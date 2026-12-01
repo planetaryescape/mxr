@@ -222,7 +222,7 @@ export const UpdateLineRow = memo(function UpdateLineRow({
             onClick={() => onTogglePeek(line)}
           />
           {canLetGoSource(line) ? (
-            <RowVerb keys="e" label="let go" onClick={() => onLetGo(line)} />
+            <RowVerb keys="e" label="let go" short="let go" onClick={() => onLetGo(line)} />
           ) : null}
           {canToDo ? (
             <RowVerb

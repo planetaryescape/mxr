@@ -170,9 +170,11 @@ export function RowVerb({
   plain = false,
   title,
   nameFrom = "sm",
+  short,
 }: {
   keys?: string;
   label: string;
+  short?: string;
   Icon?: LucideIcon;
   onClick?: () => void;
   href?: string;
@@ -197,7 +199,9 @@ export function RowVerb({
       ) : null}
       {Icon ? <Icon aria-hidden className="size-4 sm:hidden" /> : null}
       <span className={NAME_FROM[nameFrom]}>{label}</span>
-      {Icon || nameFrom !== "sm" ? null : <span className="sm:hidden">{label.split(" ")[0]}</span>}
+      {Icon || nameFrom !== "sm" ? null : (
+        <span className="sm:hidden">{short ?? label.split(" ")[0]}</span>
+      )}
     </>
   );
   if (plain) {

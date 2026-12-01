@@ -65,9 +65,13 @@ const nextTime = createNextTime({
   now: () => Date.now(),
 });
 
+function hasKeyboard(): boolean {
+  return !window.matchMedia("(pointer: coarse)").matches;
+}
+
 export function notePointerUse(actionId: string, name?: string): void {
   const action = getRegistry().get(actionId);
-  if (action) void nextTime.offer(action, name);
+  if (action && hasKeyboard()) void nextTime.offer(action, name);
 }
 
 export function notePointerCommand(scope: ActionScope, command: string): void {
@@ -90,6 +94,6 @@ export function runPointerCommand(scope: ActionScope, command: string): boolean 
 
 export function installKeyHints(): () => void {
   return onActionInvoked((action, source) => {
-    if (source !== "key") void nextTime.offer(action);
+    if (source !== "key" && hasKeyboard()) void nextTime.offer(action);
   });
 }

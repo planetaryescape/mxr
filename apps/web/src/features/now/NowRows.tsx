@@ -280,6 +280,7 @@ export const UpdatesRow = memo(function UpdatesRow({
           <RowVerb
             keys={definedShortcut("now.let-go-digest")}
             label="let go"
+            short="let go"
             ariaLabel={`Let go of this digest (${definedShortcut("now.let-go-digest")})`}
             testId="now-let-go"
             onClick={onLetGo}
@@ -310,6 +311,7 @@ export const ReadingRow = memo(function ReadingRow({
         <RowVerb
           keys="e"
           label="let go"
+          short="let go"
           ariaLabel="Let go (e)"
           testId="now-done"
           onClick={() => state.onDone(item, "pointer")}

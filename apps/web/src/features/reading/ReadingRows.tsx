@@ -120,6 +120,7 @@ export const ReadingIssueRow = memo(function ReadingIssueRow({
           <RowVerb
             keys="e"
             label="let go"
+            short="let go"
             testId="reading-let-go"
             onClick={() => handlers.onLetGo(item)}
           />

@@ -20,7 +20,7 @@ import { useNewMessageNotifier } from "@/features/notifications/useNewMessageNot
 import { chimeSettingsQuery } from "@/features/sound/api";
 import { installSoundFeedback } from "@/features/sound/feedback";
 import { useDesktopMenu } from "@/hooks/useDesktopMenu";
-import { useComposeTypeAhead } from "@/features/compose/typeAhead";
+import { useKeepTypedWhileOpening } from "@/features/compose/typedWhileOpening";
 import { useKeyDispatcher } from "@/hooks/useKeyDispatcher";
 import { NARROW_SHELL_QUERY, useMediaQuery } from "@/hooks/useMediaQuery";
 import { SIDEBAR_ID, SIDEBAR_SIZE, useResizableSidebar } from "@/hooks/useResizableSidebar";
@@ -123,7 +123,7 @@ export function AppShell() {
       navigate: (to) => void navigate(to.includes("?") ? { href: to } : { to }),
     });
   }, [navigate]);
-  useComposeTypeAhead();
+  useKeepTypedWhileOpening();
   useKeyDispatcher();
 
   const railSection = path.split("/").slice(0, 3).join("/");

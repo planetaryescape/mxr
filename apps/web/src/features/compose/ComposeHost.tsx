@@ -13,7 +13,7 @@ import { ComposeEditorPanel } from "./ComposeEditorPanel";
 import { htmlDraftRefusal, HtmlDraftNotice } from "./HtmlDraftNotice";
 import { useComposeUi, type ComposeSurface } from "./composeUiStore";
 import { isComposeActionChord } from "./session/composeShortcuts";
-import { useTypeAhead } from "./typeAhead";
+import { useTypedWhileOpening } from "./typedWhileOpening";
 import { useComposeSession, type ComposeIntent } from "./useComposeSession";
 
 export function ComposeHost() {
@@ -46,7 +46,7 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
 
   const controllerRef = useRef(controller);
   controllerRef.current = controller;
-  const typed = useTypeAhead((s) => s.typed);
+  const typed = useTypedWhileOpening((s) => s.typed);
   const sessionReady = !controller.sessionLoading && controller.draft !== null;
   useEffect(() => {
     if (!sessionReady) return;
@@ -103,8 +103,8 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
   const failed = controller.sessionError !== null;
   useEffect(() => {
     if (sessionLoading) return;
-    if (failed) useTypeAhead.getState().over();
-    else useTypeAhead.getState().opened();
+    if (failed) useTypedWhileOpening.getState().over();
+    else useTypedWhileOpening.getState().opened();
   }, [failed, sessionLoading]);
   useEffect(() => {
     if (!slot) return;

@@ -15,7 +15,7 @@ const OTHER_OWNERS =
 
 type Phase = "opening" | "opened" | "delivering" | "over";
 
-interface TypeAheadState {
+interface TypedWhileOpening {
   phase: Phase;
   typed: string;
   start: () => void;
@@ -25,7 +25,7 @@ interface TypeAheadState {
   keep: (typed: string) => void;
 }
 
-export const useTypeAhead = create<TypeAheadState>((set) => ({
+export const useTypedWhileOpening = create<TypedWhileOpening>((set) => ({
   phase: "over",
   typed: "",
   start: () => set({ phase: "opening", typed: "" }),
@@ -68,7 +68,7 @@ function insertText(field: HTMLElement, text: string): void {
 }
 
 function deliverNext(field: HTMLElement): void {
-  const { phase, typed, keep, over } = useTypeAhead.getState();
+  const { phase, typed, keep, over } = useTypedWhileOpening.getState();
   if (phase !== "delivering") return;
   const next = field.isContentEditable ? typed.slice(0, 1) : typed;
   if (!next || !field.isConnected) {
@@ -86,7 +86,7 @@ function deliverNext(field: HTMLElement): void {
 }
 
 function keepKey(event: KeyboardEvent): void {
-  const state = useTypeAhead.getState();
+  const state = useTypedWhileOpening.getState();
   if (inserting || state.phase === "over" || isComposingKey(event)) return;
   if (state.phase !== "delivering" && belongsElsewhere(event.target)) return;
   const altGraph = event.getModifierState("AltGraph");
@@ -108,7 +108,7 @@ function keepKey(event: KeyboardEvent): void {
 }
 
 function deliver(event: FocusEvent): void {
-  const { phase, typed, deliver: begin, over } = useTypeAhead.getState();
+  const { phase, typed, deliver: begin, over } = useTypedWhileOpening.getState();
   const field = composerField(event.target);
   if (!field || phase === "delivering") return;
   if (!typed) {
@@ -121,18 +121,18 @@ function deliver(event: FocusEvent): void {
 
 function leave(event: PointerEvent): void {
   const target = event.target instanceof Element ? event.target : null;
-  if (useTypeAhead.getState().phase !== "delivering" && !target?.closest(SURFACE))
-    useTypeAhead.getState().over();
+  if (useTypedWhileOpening.getState().phase !== "delivering" && !target?.closest(SURFACE))
+    useTypedWhileOpening.getState().over();
 }
 
-export function useComposeTypeAhead(): void {
-  const phase = useTypeAhead((s) => s.phase);
+export function useKeepTypedWhileOpening(): void {
+  const phase = useTypedWhileOpening((s) => s.phase);
 
   useEffect(() => {
     const unsubscribe = useComposeUi.subscribe((state, previous) => {
       if (state.intent?.key === previous.intent?.key) return;
-      if (state.intent) useTypeAhead.getState().start();
-      else useTypeAhead.setState({ phase: "over", typed: "" });
+      if (state.intent) useTypedWhileOpening.getState().start();
+      else useTypedWhileOpening.setState({ phase: "over", typed: "" });
     });
     window.addEventListener("keydown", keepKey, true);
     window.addEventListener("pointerdown", leave, true);
@@ -147,7 +147,7 @@ export function useComposeTypeAhead(): void {
 
   useEffect(() => {
     if (phase !== "opened") return;
-    const giveUp = setTimeout(() => useTypeAhead.getState().over(), EDITOR_MOUNT_WAIT_MS);
+    const giveUp = setTimeout(() => useTypedWhileOpening.getState().over(), EDITOR_MOUNT_WAIT_MS);
     return () => clearTimeout(giveUp);
   }, [phase]);
 }

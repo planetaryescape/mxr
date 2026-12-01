@@ -132,6 +132,16 @@ Paths are relative to the repository root.
 **Rejected**: Per-page key listeners (kept only in an allowlisted test list), and bare-letter shortcuts that cannot be disabled.
 **Where**: `apps/web/src/lib/keys/dispatcher.ts`; `typeAhead.ts`; `chord.ts`; `hooks/useKeyDispatcher.ts`
 
+### What is typed while a composer opens is held until a field takes focus, however long that takes
+**Chosen**: From the moment a compose intent is set, plain keys are captured, shown in the opening composer, and delivered one at a time to the first field of the composer that takes focus. CodeMirror receives them as a keydown (vim may take it) and then through `INSERT_TYPED`, because `execCommand` text was reverted when the editor re-rendered. Esc cancels, a click elsewhere hands the keys back, and a failed session stops the capture. The editors drop the echo of a value they sent earlier (`editorEchoes.ts`) so a late render cannot write it over newer text.
+**Rejected**: `holdTypeAhead`, the palettes' version, which gives up after 1.5 s and only writes to text fields; suspending shortcuts without keeping the text. Until this, an inline reply left shortcuts live while the daemon started the session, so `r` and a word starting with `e` archived the email.
+**Where**: `apps/web/src/features/compose/typedWhileOpening.ts`; `editorEchoes.ts`; `ComposeHost.tsx`
+
+### An overlay whose code is loaded renders in the same frame
+**Chosen**: `lazyNamed` renders the component directly once its loader has run, and falls back to `React.lazy` only when it has not. The shell preloads the overlays when idle.
+**Rejected**: Plain `React.lazy`, which suspends on its first render even when the module is loaded; React then holds the fallback for 300 ms, and keys typed in that window were dropped.
+**Where**: `apps/web/src/lib/lazyNamed.tsx`; `components/AppShell.tsx`
+
 ### Keymap: a cached served keymap is rebuilt field by field, and a rejected one falls back to defaults
 **Chosen**: The cached record is untrusted, so each entry is shape-checked and dropped if wrong. A keymap this build's registry rejects (a daemon from another release) must not take the keyboard away. Cached keys are applied before first render; the daemon's list arrives after first paint without blocking.
 **Rejected**: Trusting browser storage; waiting for the request before painting.

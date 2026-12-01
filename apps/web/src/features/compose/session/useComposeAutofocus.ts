@@ -1,6 +1,6 @@
 import { useEffect, useRef, type MutableRefObject, type RefObject } from "react";
 
-import { EDITOR_MOUNT_WAIT_MS } from "../typeAhead";
+import { EDITOR_MOUNT_WAIT_MS } from "../typedWhileOpening";
 import type { ComposeDraftState } from "./composeDraft";
 
 const BODY_SELECTOR = "[data-compose-surface] .cm-content, [data-compose-surface] .ProseMirror";

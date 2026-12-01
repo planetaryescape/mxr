@@ -12,7 +12,7 @@ import { useUndo } from "@/state/undoStore";
 import type { ComposeSessionResponse, DraftSafetyReport } from "./api";
 import { ComposeHost } from "./ComposeHost";
 import { draftIntent, useComposeUi } from "./composeUiStore";
-import { useComposeTypeAhead } from "./typeAhead";
+import { useKeepTypedWhileOpening } from "./typedWhileOpening";
 
 const router = vi.hoisted(() => ({
   navigate: vi.fn<(options: unknown) => Promise<void>>(),
@@ -338,7 +338,7 @@ describe("ComposeHost keeps what is typed while it opens", () => {
     const shortcut = vi.fn<(event: KeyboardEvent) => void>();
     window.addEventListener("keydown", shortcut);
     function Shell() {
-      useComposeTypeAhead();
+      useKeepTypedWhileOpening();
       return <ComposeHost />;
     }
     renderHost(<Shell />);

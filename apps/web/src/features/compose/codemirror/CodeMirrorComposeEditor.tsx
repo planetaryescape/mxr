@@ -11,7 +11,7 @@ import {
   isComposeChord,
 } from "@/features/compose/session/composeShortcuts";
 import { createEditorEchoes } from "@/features/compose/editorEchoes";
-import { INSERT_TYPED } from "@/features/compose/typeAhead";
+import { INSERT_TYPED } from "@/features/compose/typedWhileOpening";
 import { definedShortcut } from "@/lib/actions/definition";
 import type { ModelSpan } from "@/features/compose/assist/modelSpans";
 

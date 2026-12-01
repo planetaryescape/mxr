@@ -228,6 +228,10 @@ const ALLOWED = {
     rule: "compose",
     why: "runs the compose chords, by id, and the discard dialog's y and n",
   },
+  "features/compose/typedWhileOpening.ts": {
+    rule: "compose",
+    why: "holds what is typed while the composer opens, so it never runs as shortcuts",
+  },
   "features/compose/ComposeHost.tsx": {
     rule: "compose",
     why: "runs compose.fullscreen, by id",

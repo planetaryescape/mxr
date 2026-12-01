@@ -1345,7 +1345,7 @@ const MIGRATIONS: &[Migration] = &[
         MigrationStep::AddColumn { table: "message_arrivals", column: "arrived_live", sql: "ALTER TABLE message_arrivals ADD COLUMN arrived_live INTEGER NOT NULL DEFAULT 0 CHECK(arrived_live IN (0,1))" },
         MigrationStep::Sql(include_str!("../migrations/115_message_arrivals_arrived_live.sql")),
     ]) },
-    Migration { version: 116, name: "screener_assessment_scope", kind: MigrationKind::Sql(include_str!("../migrations/116_screener_assessment_scope.sql")) },
+    Migration { version: 116, name: "assessment_scope", kind: MigrationKind::Sql(include_str!("../migrations/116_assessment_scope.sql")) },
 ];
 
 /// Each account's colour slot and stored tag (blueprint 33). Both are set when

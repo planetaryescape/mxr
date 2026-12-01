@@ -1,3 +1,11 @@
+DROP VIEW IF EXISTS assessment_effective_thread_inputs;
+CREATE VIEW assessment_effective_thread_inputs AS
+SELECT i.*, max(i.revision, COALESCE((
+    SELECT max(s.revision) FROM messages m JOIN assessment_sender_inputs s
+      ON s.account_id = m.account_id AND s.email = lower(m.from_email)
+    WHERE m.account_id = i.account_id AND m.thread_id = i.thread_id AND m.direction != 'outbound'
+), -1)) AS effective_revision
+FROM assessment_thread_inputs i;
 DROP TRIGGER IF EXISTS assessment_input_screener_decisions_insert;
 DROP TRIGGER IF EXISTS assessment_input_screener_decisions_update;
 DROP TRIGGER IF EXISTS assessment_input_screener_decisions_delete;

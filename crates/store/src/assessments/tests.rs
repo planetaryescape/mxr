@@ -199,3 +199,59 @@ async fn a_screener_decision_reassesses_only_the_threads_its_sender_is_in() {
         .unwrap();
     assert_eq!(dirty, involved, "a cleared decision");
 }
+
+#[tokio::test]
+async fn a_sent_message_does_not_reassess_the_other_threads_you_wrote_in() {
+    let store = Store::in_memory().await.unwrap();
+    let account = test_account();
+    store.insert_account(&account).await.unwrap();
+    let send = |from: &str, to: &str| {
+        let mut mail = TestEnvelopeBuilder::new()
+            .account_id(account.id.clone())
+            .build();
+        mail.provider_id = mail.id.as_str();
+        mail.from.email = from.into();
+        mail.to = vec![mxr_core::types::Address {
+            name: None,
+            email: to.into(),
+        }];
+        mail
+    };
+    for (mail, direction) in [
+        (
+            send("me@example.com", "other@example.com"),
+            MessageDirection::Outbound,
+        ),
+        (
+            send("sam@example.com", "me@example.com"),
+            MessageDirection::Inbound,
+        ),
+    ] {
+        store
+            .upsert_envelope_with_direction(&mail, direction)
+            .await
+            .unwrap();
+    }
+    let from_sam = store
+        .dirty_assessment_threads(&account.id, None)
+        .await
+        .unwrap()[1]
+        .clone();
+    acknowledge_all(&store, &account.id).await;
+
+    let sent = send("me@example.com", "sam@example.com");
+    store
+        .upsert_envelope_with_direction(&sent, MessageDirection::Outbound)
+        .await
+        .unwrap();
+
+    let dirty = store
+        .dirty_assessment_threads(&account.id, None)
+        .await
+        .unwrap();
+    assert_eq!(
+        dirty,
+        vec![from_sam, sent.thread_id],
+        "only the sent thread and the recipient's own mail"
+    );
+}

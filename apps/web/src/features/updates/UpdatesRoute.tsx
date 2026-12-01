@@ -61,6 +61,8 @@ import { LetGoAllDialog, TuneDialog } from "./UpdatesDialogs";
 import { UpdateLineRow } from "./UpdateLineRow";
 import {
   letGo,
+  LET_GO_ASKS_ABOVE,
+  letGoSmallSource,
   letGoSource,
   needsMe,
   sweepSource,
@@ -99,7 +101,8 @@ function Briefing({ status }: { status: ReturnType<typeof useDigest> }) {
   const guide = useModeGuide("updates");
   const phase = useDelayedPending(status.isLoading);
   const data = status.data;
-  const subtitle = guide.data?.header ?? (phase === "ready" ? data?.header : undefined) ?? DEFAULT_SUBTITLE;
+  const subtitle =
+    guide.data?.header ?? (phase === "ready" ? data?.header : undefined) ?? DEFAULT_SUBTITLE;
   const plainHeader = <PageFrame title="Updates" purpose={subtitle} />;
   if (phase !== "ready") {
     return (
@@ -249,14 +252,37 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
     },
     [nav, markRowSeen],
   );
+  const advancePast = useCallback(
+    (line: UpdateLine) => {
+      if (!params.threadId) return;
+      const at = rows.findIndex((row) => row.line.id === line.id);
+      const next = rows
+        .slice(at + 1)
+        .concat(rows.slice(0, Math.max(at, 0)))
+        .find((row) => row.line.source_key !== line.source_key && row.line.latest_thread_id);
+      if (next?.line.latest_thread_id) {
+        setCursorId(next.line.id);
+        nav?.open(next.line.latest_thread_id);
+      }
+    },
+    [nav, params.threadId, rows, setCursorId],
+  );
   const letGoLine = useCallback(
     (line: UpdateLine) => {
       if (!canLetGoSource(line)) return;
       dismissSourceHint();
-      setLetGoLineOf(line);
-      setLetGoOpen(true);
+      const ask = () => {
+        setLetGoLineOf(line);
+        setLetGoOpen(true);
+      };
+      if (line.count > LET_GO_ASKS_ABOVE) {
+        ask();
+        return;
+      }
+      void letGoSmallSource(line, digest.cut.at, ask);
+      advancePast(line);
     },
-    [dismissSourceHint],
+    [advancePast, digest.cut.at, dismissSourceHint],
   );
   const needs = useCallback(
     (line: UpdateLine) => {
@@ -281,19 +307,7 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
   const commitLetGoAll = (selectionToken: string) => {
     if (letGoLineOf) {
       void letGoSource(letGoLineOf, digest.cut.at, selectionToken);
-      if (params.threadId) {
-        const at = rows.findIndex((row) => row.line.id === letGoLineOf.id);
-        const next = rows
-          .slice(at + 1)
-          .concat(rows.slice(0, Math.max(at, 0)))
-          .find(
-            (row) => row.line.source_key !== letGoLineOf.source_key && row.line.latest_thread_id,
-          );
-        if (next?.line.latest_thread_id) {
-          setCursorId(next.line.id);
-          nav?.open(next.line.latest_thread_id);
-        }
-      }
+      advancePast(letGoLineOf);
       return;
     }
     void letGo(
@@ -433,7 +447,6 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
             <Button
               size="sm"
               data-testid="updates-let-go-all"
-              title={`Let go of all (${definedShortcut("updates.let-go-all")})`}
               aria-keyshortcuts={definedShortcut("updates.let-go-all")}
               onClick={() => {
                 dismissLetGoHint();

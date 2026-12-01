@@ -69,15 +69,27 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+export const LET_GO_ASKS_ABOVE = 20;
+
+type Selected = string | (() => Promise<string | null>);
+
 export async function letGo(
-  input: Omit<LetGoInput, "dryRun">,
+  input: Omit<LetGoInput, "dryRun" | "selectionToken"> & { selectionToken: Selected },
   lineIds: readonly string[],
 ): Promise<UpdatesLetGo | null> {
   if (refuseWhileDaemonDown("let go")) return null;
   startLeaving(lineIds);
   const claim = claimUndo();
   try {
-    const result = await letGoRequest({ ...input, dryRun: false });
+    const selectionToken =
+      typeof input.selectionToken === "string"
+        ? input.selectionToken
+        : await input.selectionToken();
+    if (selectionToken === null) {
+      claim.settle(null);
+      return null;
+    }
+    const result = await letGoRequest({ ...input, selectionToken, dryRun: false });
     const mutationId = result.mutation_id ?? null;
     const reverse = mutationId
       ? async () => {
@@ -118,10 +130,24 @@ export async function letGo(
   }
 }
 
-export function letGoSource(line: UpdateLine, cut: string, selectionToken: string) {
+export function letGoSource(line: UpdateLine, cut: string, selectionToken: Selected) {
   return letGo({ account: line.account_id, cut, sourceKey: line.source_key, selectionToken }, [
     line.id,
   ]);
+}
+
+export function letGoSmallSource(line: UpdateLine, cut: string, ask: () => void) {
+  return letGoSource(line, cut, async () => {
+    const preview = await letGoRequest({
+      account: line.account_id,
+      cut,
+      sourceKey: line.source_key,
+      dryRun: true,
+    });
+    if (preview.message_count <= LET_GO_ASKS_ABOVE) return preview.selection_token;
+    ask();
+    return null;
+  });
 }
 
 export async function needsMe(line: UpdateLine): Promise<void> {

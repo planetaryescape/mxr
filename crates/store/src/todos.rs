@@ -484,8 +484,7 @@ impl super::Store {
     /// key the newer evidence.
     ///
     /// An existing row is rewritten only when this evidence is at least as
-    /// new as what it holds and the user hasn't touched it; its claim, its
-    /// user decisions and its catch-up place are never cleared. An expired
+    /// new as what it holds and the user hasn't touched it. An expired
     /// row whose new evidence is still in its window reopens: a reminder or
     /// final notice for a bill brings it back. A row the user let go in the
     /// catch-up stays let go.

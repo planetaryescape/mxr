@@ -8,8 +8,10 @@ Review the source before accepting a task change. When a later email appears to 
 An RSVP can complete without review when mxr sees your answer. mxr checks
 your attendee status on the invite or matches a calendar reply from Sent to
 that invite, version and occurrence. A newer version that asks you to respond
-can reopen an automatically detected RSVP. If the calendar app keeps the
-answer outside your synced mail, tick off the RSVP yourself.
+can reopen an automatically detected RSVP. mxr uses the revised invite to
+decide when to show the task again and whether to put it in catch-up.
+If the calendar app keeps the answer outside your synced mail, tick off the
+RSVP yourself.
 
 Local rules catch clear completion confirmations. A later email that proposes a new date needs the optional Commitments model, which runs only when an LLM is enabled and configured. Commitments carries your mail history, so on a model off this machine it also needs `llm.allow_cloud_relationship_data = true`. Neither path completes or retimes a task automatically; each match remains an offer for you to review. Model checks run in small background batches, so offers may appear after sync finishes. Pending checks survive a daemon restart; turning the model off pauses them until it is enabled again.
 

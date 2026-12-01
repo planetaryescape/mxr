@@ -1,4 +1,5 @@
 import { ActionKey } from "@/components/ActionKey";
+import { Tip } from "@/components/Tip";
 import { PenLine } from "lucide-react";
 
 import { useComposeUi } from "@/features/compose/composeUiStore";
@@ -29,17 +30,18 @@ export function ReplyField({
           {name ? `Reply to ${name}…` : "Reply…"}
         </button>
         {onDraftInVoice ? (
-          <button
-            type="button"
-            onClick={onDraftInVoice}
-            aria-label="Draft in your voice"
-            title="Draft in your voice"
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
-          >
-            <PenLine className="size-3.5" aria-hidden />
-            {/* Icon only in a narrow reader, so the name of who you reply to fits. */}
-            <span className="hidden @md:inline">Draft in your voice</span>
-          </button>
+          <Tip label="Draft in your voice">
+            <button
+              type="button"
+              onClick={onDraftInVoice}
+              aria-label="Draft in your voice"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+            >
+              <PenLine className="size-3.5" aria-hidden />
+              {/* Icon only in a narrow reader, so the name of who you reply to fits. */}
+              <span className="hidden @md:inline">Draft in your voice</span>
+            </button>
+          </Tip>
         ) : null}
         <ActionKey id="mail.reply" className="shrink-0" />
       </div>

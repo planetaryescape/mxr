@@ -31,7 +31,7 @@ import { refuseWhileDaemonDown } from "@/lib/daemonAvailability";
 import { useShortcutScope } from "@/hooks/useShortcutScope";
 import { formatLongDate } from "@/lib/format";
 import { useScopeController } from "@/lib/keys/controllers";
-import { definedShortcut, stripKeys, shownShortcut, withKey } from "@/lib/actions/definition";
+import { definedShortcut, stripKeys, shownShortcut } from "@/lib/actions/definition";
 import { usePageKeys } from "@/state/pageKeysStore";
 import { useUiPrefs } from "@/state/uiPrefsStore";
 
@@ -599,14 +599,7 @@ function ArticleStatus({
         The article is on {site}. Fetching it tells that site you clicked, so mxr only does it when
         you ask.
       </p>
-      <Button
-        size="sm"
-        variant="outline"
-        className="mt-3"
-        title={withKey("Fetch", "reading.reader-article")}
-        aria-keyshortcuts="L"
-        onClick={onFetch}
-      >
+      <Button size="sm" variant="outline" className="mt-3" aria-keyshortcuts="L" onClick={onFetch}>
         Fetch from {site}
       </Button>
     </div>

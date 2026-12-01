@@ -1,4 +1,5 @@
 import { Ban, Bell, MessagesSquare, Newspaper, type LucideIcon } from "lucide-react";
+import { Tip } from "@/components/Tip";
 
 import { correctSender } from "@/features/places/senderKind";
 import type { SenderKind } from "@/features/places/api";
@@ -74,19 +75,19 @@ export function NewSenderChips({
       className={cn("flex items-center gap-1.5", className)}
     >
       {NEW_SENDER_ANSWERS.map(({ kind, key, label: name, Glyph }) => (
-        <button
-          key={kind}
-          type="button"
-          title={`${name} (${MOVE_KEY} then ${key})`}
-          aria-label={name}
-          onClick={(event) => {
-            event.stopPropagation();
-            void answerNewSender(question, label, kind);
-          }}
-          className="inline-flex h-6 items-center gap-1 rounded-md border border-rule px-1.5 text-text-2 hover:border-text-3 hover:text-text-1 focus-visible:border-signal"
-        >
-          <Glyph aria-hidden className="size-3.5" strokeWidth={1.75} />
-        </button>
+        <Tip key={kind} label={`${name} (${MOVE_KEY} then ${key})`}>
+          <button
+            type="button"
+            aria-label={name}
+            onClick={(event) => {
+              event.stopPropagation();
+              void answerNewSender(question, label, kind);
+            }}
+            className="inline-flex h-6 items-center gap-1 rounded-md border border-rule px-1.5 text-text-2 hover:border-text-3 hover:text-text-1 focus-visible:border-signal"
+          >
+            <Glyph aria-hidden className="size-3.5" strokeWidth={1.75} />
+          </button>
+        </Tip>
       ))}
     </div>
   );

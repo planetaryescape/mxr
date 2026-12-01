@@ -225,7 +225,6 @@ function EditionHeader({
         view !== "later" && anything ? (
           <Button
             size="sm"
-            title={`Let go of all (${definedShortcut("reading.let-go-all")})`}
             aria-keyshortcuts={definedShortcut("reading.let-go-all")}
             onClick={onLetGoAll}
           >

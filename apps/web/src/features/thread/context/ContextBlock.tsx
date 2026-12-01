@@ -2,6 +2,7 @@ import { Check, RefreshCw } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 
 import { ModelMark } from "@/components/ModelMark";
+import { Tip } from "@/components/Tip";
 import { cn } from "@/lib/utils";
 
 import type { ThreadContext, ThreadGist } from "./api";
@@ -63,16 +64,17 @@ export function ContextBlock({
           {promises.map((promise) => (
             <li key={promise.id} className="type-body group flex items-start gap-1.5 text-text-1">
               <span className="min-w-0 text-pretty">{promise.text}</span>
-              <button
-                type="button"
-                disabled={resolving}
-                onClick={() => onResolvePromise(promise.id)}
-                aria-label={`Mark done: ${promise.text}`}
-                title="Mark done"
-                className="mt-0.5 shrink-0 rounded-sm text-text-3 opacity-60 hover:text-text-1 hover:opacity-100 focus-visible:opacity-100 disabled:opacity-30"
-              >
-                <Check className="size-3.5" />
-              </button>
+              <Tip label="Mark done">
+                <button
+                  type="button"
+                  disabled={resolving}
+                  onClick={() => onResolvePromise(promise.id)}
+                  aria-label={`Mark done: ${promise.text}`}
+                  className="mt-0.5 shrink-0 rounded-sm text-text-3 opacity-60 hover:text-text-1 hover:opacity-100 focus-visible:opacity-100 disabled:opacity-30"
+                >
+                  <Check className="size-3.5" />
+                </button>
+              </Tip>
             </li>
           ))}
         </ul>

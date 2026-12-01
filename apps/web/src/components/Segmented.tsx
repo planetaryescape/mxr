@@ -21,7 +21,6 @@ export function Segmented({
     <div
       role="radiogroup"
       aria-label={label}
-      title="Arrow keys change the choice; Home and End jump to the first and last"
       className={cn("inline-flex border border-rule bg-transparent", className)}
     >
       {options.map(([id, text]) => (

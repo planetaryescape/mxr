@@ -1,4 +1,4 @@
-import { Suspense, useState, type ReactNode } from "react";
+import { Suspense, useLayoutEffect, useState, type ReactNode } from "react";
 
 import { lazyNamed, loader } from "@/lib/lazyNamed";
 import { cn } from "@/lib/utils";
@@ -10,6 +10,8 @@ import { useSplitPane, type SidePaneSize } from "@/hooks/useSplitPane";
 
 export const loadAssistant = loader(() => import("./AssistantSidebar"));
 const AssistantSidebar = lazyNamed(loadAssistant, "AssistantSidebar");
+
+const ASSISTANT_WIDTH = "--shell-assistant-w";
 
 const PANE_SIZE: SidePaneSize = {
   defaultSize: "400px",
@@ -52,6 +54,19 @@ export function AssistantSplit({ children }: { children: ReactNode }) {
   const drawer = useMediaQuery(SINGLE_PANE_QUERY);
   const beside = open && !drawer;
   const pane = useSplitPane("assistant", PANE_SIZE, { active: beside });
+  useLayoutEffect(() => {
+    const side = document.getElementById("assistant-pane");
+    if (!beside || !side) return undefined;
+    const root = document.documentElement.style;
+    const observer = new ResizeObserver(() =>
+      root.setProperty(ASSISTANT_WIDTH, `${side.offsetWidth}px`),
+    );
+    observer.observe(side);
+    return () => {
+      observer.disconnect();
+      root.removeProperty(ASSISTANT_WIDTH);
+    };
+  }, [beside]);
   const [loaded, setLoaded] = useState(open);
   if (open && !loaded) setLoaded(true);
 

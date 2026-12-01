@@ -13,6 +13,8 @@ const BELOW_TOPBAR = "calc(var(--shell-topbar-h) + 0.75rem)";
 const ABOVE_STATUSBAR = "calc(var(--shell-statusbar-h) + 0.75rem)";
 const ABOVE_MOBILE_TABS = "calc(env(safe-area-inset-bottom, 0px) + 4.5rem)";
 
+const BESIDE_ASSISTANT = "calc(var(--shell-assistant-w, 0px) + 24px)";
+
 const ICONS = {
   success: <CircleCheck className="size-4" aria-hidden />,
   info: <Info className="size-4" aria-hidden />,
@@ -48,7 +50,7 @@ function useOneAtATime(preferred: ToastCorner): ToastCorner {
     const mobile = window.innerWidth < MOBILE_WIDTH;
     setCorner(
       cornerAvoiding(preferred, litRowBox(), {
-        width: window.innerWidth,
+        width: window.innerWidth - pxVar("--shell-assistant-w", 0),
         height: window.innerHeight,
         top: pxVar("--shell-topbar-h", 48) + 12,
         bottom: mobile ? 72 : pxVar("--shell-statusbar-h", 28) + 12,
@@ -71,7 +73,11 @@ export function Toaster({ position: preferred = "bottom-right" }: { position?: T
         theme={resolved}
         position={position}
         richColors
-        offset={position === "top-right" ? { top: BELOW_TOPBAR } : { bottom: ABOVE_STATUSBAR }}
+        offset={
+          position === "top-right"
+            ? { top: BELOW_TOPBAR, right: BESIDE_ASSISTANT }
+            : { bottom: ABOVE_STATUSBAR, right: BESIDE_ASSISTANT }
+        }
         mobileOffset={
           position === "top-right" ? { top: BELOW_TOPBAR } : { bottom: ABOVE_MOBILE_TABS }
         }

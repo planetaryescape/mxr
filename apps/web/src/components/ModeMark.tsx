@@ -50,7 +50,6 @@ export function ModeMark({
       data-testid="mode-mark"
       data-mode={mode}
       aria-label={label}
-      title={detail ?? MODE_NAMES[mode]}
       className={cn("inline-flex shrink-0 text-text-3", className)}
     >
       <Glyph aria-hidden className="size-3.5" strokeWidth={1.75} />

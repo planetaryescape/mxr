@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { resetRowGistsForTest } from "@/features/gists/rowGists";
 
 import type { UpdateLine } from "./api";
@@ -39,16 +40,18 @@ function renderLine(line: UpdateLine, options: { focused?: boolean; peeked?: boo
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
-      <ul>
-        <UpdateLineRow
-          line={line}
-          index={0}
-          lit={options.focused ?? true}
-          via="key"
-          peeked={options.peeked ?? false}
-          {...h}
-        />
-      </ul>
+      <TooltipProvider>
+        <ul>
+          <UpdateLineRow
+            line={line}
+            index={0}
+            lit={options.focused ?? true}
+            via="key"
+            peeked={options.peeked ?? false}
+            {...h}
+          />
+        </ul>
+      </TooltipProvider>
     </QueryClientProvider>,
   );
   return { handlers: h, row: screen.getByTestId("update-line") };

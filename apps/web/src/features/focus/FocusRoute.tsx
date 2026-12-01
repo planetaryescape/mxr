@@ -14,10 +14,13 @@ import { targetFromThread } from "@/features/mail-actions/target";
 import type { ThreadResponse } from "@/features/mailbox/types";
 import { useReplaceSearch } from "@/hooks/useSearchParam";
 import { useShortcutScope } from "@/hooks/useShortcutScope";
+import { stripKeys } from "@/lib/actions/definition";
 import { runPointerCommand } from "@/lib/actions/keyHints";
 import { useScopeController } from "@/lib/keys/controllers";
 import { ownsKeyboard } from "@/lib/keys/dispatcher";
 import { getActiveQueryClient } from "@/lib/queryClient";
+
+import { usePageKeys } from "@/state/pageKeysStore";
 
 import { FocusFinish } from "./FocusFinish";
 import { FocusThread } from "./FocusThread";
@@ -40,6 +43,7 @@ export function FocusRoute({ from, lane, at }: { from?: string; lane?: "owed"; a
   const pageRef = useRef<HTMLDivElement>(null);
   const replyRef = useRef<HTMLDivElement>(null);
   useShortcutScope("focus");
+  usePageKeys(current ? stripKeys("focus.page") : []);
 
   const leave = () => void navigate({ href: safeReturnPath(from) });
   const replyCommands = () => {
@@ -151,8 +155,8 @@ export function FocusRoute({ from, lane, at }: { from?: string; lane?: "owed"; a
           ) : null
         }
         primary={
-          <Button variant="outline" size="sm" onClick={leave} className="gap-2">
-            Leave <ActionKey id="focus.leave" className="h-4 px-1" />
+          <Button variant="outline" size="sm" onClick={leave}>
+            Leave
           </Button>
         }
       />
@@ -235,7 +239,7 @@ export function FocusRoute({ from, lane, at }: { from?: string; lane?: "owed"; a
                   className="flex w-full items-center gap-2 rounded-none border border-border bg-surface/60 px-4 py-3 text-left text-sm text-muted-foreground hover:border-border-strong"
                 >
                   <MessageSquareReply className="size-4" aria-hidden />
-                  Reply to {current.sender}…<ActionKey id="focus.reply" className="ml-auto" />
+                  Reply to {current.sender}…
                 </button>
               ) : null}
             </div>

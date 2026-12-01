@@ -5,6 +5,7 @@ import { memo, type ReactNode } from "react";
 import { Avatar } from "@/components/Avatar";
 import { ModeMarks, NewMark } from "@/components/ModeMark";
 import { Row, RowVerb, type LampVia } from "@/components/Row";
+import { Tip } from "@/components/Tip";
 import { useRowAccountMark } from "@/features/accounts/useAccountIdentities";
 import { rowAge, rowPerson } from "@/features/desk/deskCopy";
 import { rowParty } from "@/features/todo/todoRows";
@@ -183,17 +184,18 @@ export const TodoRow = memo(function TodoRow({
       label={`Open in To do: ${todo.title}, ${todo.when_label}. ${item.todo.why}`}
       leadControl
       lead={
-        <button
-          type="button"
-          data-testid="now-tick"
-          aria-label={`Tick off ${todo.title}`}
-          title={withKey("Tick off", "now.done")}
-          onClick={(event) => {
-            event.stopPropagation();
-            state.onDone(item, "pointer");
-          }}
-          className="grid size-4 shrink-0 place-items-center rounded-sm border border-text-3 hover:border-text-1 focus-visible:border-signal"
-        />
+        <Tip label={withKey("Tick off", "now.done")}>
+          <button
+            type="button"
+            data-testid="now-tick"
+            aria-label={`Tick off ${todo.title}`}
+            onClick={(event) => {
+              event.stopPropagation();
+              state.onDone(item, "pointer");
+            }}
+            className="grid size-4 shrink-0 place-items-center rounded-sm border border-text-3 hover:border-text-1 focus-visible:border-signal"
+          />
+        </Tip>
       }
       primary={
         <>

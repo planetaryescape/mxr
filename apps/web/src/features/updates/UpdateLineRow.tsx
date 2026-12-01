@@ -14,6 +14,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Tip } from "@/components/Tip";
 import { useRowGist, type RowGist } from "@/features/gists/rowGists";
 import { fetchThread } from "@/features/mailbox/api";
 import { useMarkRowSeen } from "@/features/modes/rowSeen";
@@ -165,19 +166,20 @@ export const UpdateLineRow = memo(function UpdateLineRow({
             ) : null}
           </span>
           {line.code ? (
-            <button
-              type="button"
-              data-testid="update-code"
-              aria-label={`Copy code ${line.code}`}
-              title={withKey("Copy the code", "updates.copy-code")}
-              className="type-meta ml-3 rounded border border-border px-1.5 font-mono tracking-wider text-text-1 hover:bg-muted"
-              onClick={(event) => {
-                event.stopPropagation();
-                if (line.code) copyCode(line.code, lineSender(name, line.sender_email));
-              }}
-            >
-              {line.code}
-            </button>
+            <Tip label={withKey("Copy the code", "updates.copy-code")}>
+              <button
+                type="button"
+                data-testid="update-code"
+                aria-label={`Copy code ${line.code}`}
+                className="type-meta ml-3 rounded border border-border px-1.5 font-mono tracking-wider text-text-1 hover:bg-muted"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  if (line.code) copyCode(line.code, lineSender(name, line.sender_email));
+                }}
+              >
+                {line.code}
+              </button>
+            </Tip>
           ) : null}
           <span
             data-testid="update-fact"
@@ -377,7 +379,6 @@ function TrailingValue({
           size="xs"
           variant="ghost"
           aria-label={`Add to To do: ${todoTitle}`}
-          title={withKey("Add to To do", "updates.needs-me")}
           onClick={(event) => {
             event.stopPropagation();
             onNeedsMe();
@@ -513,12 +514,7 @@ function Peek({
             </Button>
           ) : null}
           {line.latest_thread_id ? (
-            <Button
-              size="sm"
-              variant="ghost"
-              title={withKey("Open the email", "updates.open-email")}
-              onClick={() => onOpenEmail(line)}
-            >
+            <Button size="sm" variant="ghost" onClick={() => onOpenEmail(line)}>
               Open email
             </Button>
           ) : null}

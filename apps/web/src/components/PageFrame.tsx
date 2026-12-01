@@ -197,7 +197,6 @@ function PageOverflow({ actions }: { actions: readonly PageAction[] }) {
           variant="ghost"
           size="icon-sm"
           aria-label="More actions"
-          title="More actions"
           className="-mr-2 text-text-2"
         >
           <MoreHorizontal className="size-4" />

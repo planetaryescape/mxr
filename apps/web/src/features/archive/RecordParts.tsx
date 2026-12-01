@@ -1,4 +1,4 @@
-import { shownShortcut, withKey } from "@/lib/actions/definition";
+import { shownShortcut } from "@/lib/actions/definition";
 import { Copy, FileText, Mail, X } from "lucide-react";
 import { memo, type ReactNode } from "react";
 
@@ -10,6 +10,7 @@ import type { RecordAnswer, RecordAnswerList, RecordData, RecordField } from "./
 import { longDate, matchSpan, provenanceLine, shortDate } from "./ledger";
 import { SectionHeading } from "@/components/SectionHeading";
 import { StatusDot } from "@/components/StatusDot";
+import { Tip } from "@/components/Tip";
 
 export function OpenDot({ label = "unchecked" }: { label?: string }) {
   return (
@@ -185,15 +186,16 @@ export function RecordCard({
             <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-0.5">
               <span className="font-mono tabular-nums text-foreground">{field.value}</span>
               {field.field === "reference" || field.field === "amount" ? (
-                <button
-                  type="button"
-                  onClick={() => onCopy(field)}
-                  aria-label={`Copy ${field.label.toLowerCase()} (${field.field === "amount" ? "Y" : "y"})`}
-                  title={`Copy (${field.field === "amount" ? "Y" : "y"})`}
-                  className="inline-flex h-6 items-center rounded-sm px-1 text-text-3 hover:bg-ink-lamp hover:text-text-1"
-                >
-                  <Copy aria-hidden className="size-3.5" />
-                </button>
+                <Tip label={`Copy (${field.field === "amount" ? "Y" : "y"})`}>
+                  <button
+                    type="button"
+                    onClick={() => onCopy(field)}
+                    aria-label={`Copy ${field.label.toLowerCase()} (${field.field === "amount" ? "Y" : "y"})`}
+                    className="inline-flex h-6 items-center rounded-sm px-1 text-text-3 hover:bg-ink-lamp hover:text-text-1"
+                  >
+                    <Copy aria-hidden className="size-3.5" />
+                  </button>
+                </Tip>
               ) : null}
               <Provenance field={field} />
             </span>
@@ -214,7 +216,6 @@ export function RecordCard({
             type="button"
             onClick={onOpenDocument}
             data-testid="record-pdf"
-            title={withKey("Open the document", "archive.open-document")}
             className="type-body inline-flex min-h-8 items-center gap-2 border border-rule px-3 text-text-1 hover:bg-ink-lamp"
           >
             <FileText aria-hidden className="size-4" />
@@ -226,7 +227,6 @@ export function RecordCard({
           <button
             type="button"
             onClick={onOpenEmail}
-            title={withKey("Open the email", "archive.open-email")}
             className="type-body inline-flex min-h-8 items-center gap-2 px-2 text-text-2 hover:bg-ink-lamp hover:text-text-1"
           >
             <Mail aria-hidden className="size-4" />
@@ -266,7 +266,6 @@ export function RecordCard({
         <button
           type="button"
           onClick={onIssuer}
-          title={withKey("This issuer's records", "archive.issuer")}
           className="w-fit text-left text-xs text-foreground underline decoration-border-strong underline-offset-4 hover:decoration-primary"
         >
           Also from {record.issuer}: {record.issuer_records} more
@@ -342,7 +341,6 @@ export function AnswerCard({
           <button
             type="button"
             onClick={() => onCopy(card.copy)}
-            title={withKey("Copy", "archive.copy-reference")}
             className="inline-flex h-6 items-center gap-1 px-1.5 text-xs text-text-2 hover:bg-ink-lamp hover:text-text-1"
           >
             <Copy aria-hidden className="size-3.5" /> copy
@@ -365,7 +363,6 @@ export function AnswerCard({
           <button
             type="button"
             onClick={() => onOpenDocument(record)}
-            title={withKey("Open the document", "archive.open-document")}
             className="inline-flex items-center gap-1 text-xs text-foreground hover:underline"
           >
             <FileText aria-hidden className="size-3.5" /> {record.pdf.filename}
@@ -374,7 +371,6 @@ export function AnswerCard({
         <button
           type="button"
           onClick={() => onOpenEmail(record)}
-          title={withKey("Open the email", "archive.open-email")}
           className="inline-flex items-center gap-1 text-xs text-foreground hover:underline"
         >
           <Mail aria-hidden className="size-3.5" /> email
@@ -411,13 +407,7 @@ export function MatchesHeader({
         <h2 data-testid="answer-list-header" className="text-md font-semibold">
           {list.header}
         </h2>
-        <Button
-          variant="ghost"
-          size="sm"
-          title="Clear search (Esc)"
-          className="ml-auto text-text-2"
-          onClick={onClear}
-        >
+        <Button variant="ghost" size="sm" className="ml-auto text-text-2" onClick={onClear}>
           <X aria-hidden className="size-3.5" /> Clear search
         </Button>
       </div>

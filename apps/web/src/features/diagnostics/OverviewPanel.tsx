@@ -2,7 +2,8 @@ import type { UseQueryResult } from "@tanstack/react-query";
 
 import { DiagnosticValue } from "./DiagnosticValue";
 import { PageSection } from "@/components/Page";
-import { FactList, PageError, PageSkeleton, RuledList, RuledRow } from "@/components/PageParts";
+import { FactList, PageError, RuledList, RuledRow } from "@/components/PageParts";
+import { useAccountIdentities } from "@/features/accounts/useAccountIdentities";
 import { formatRelative, plural } from "@/lib/format";
 import { formatBytes } from "@/lib/utils";
 import { useHeldPending } from "@/hooks/useDelayedPending";
@@ -47,6 +48,27 @@ function healthTone(status: string | undefined): string {
   return "text-muted-foreground";
 }
 
+const FEATURES = [
+  "commitments",
+  "draft assist",
+  "humanizer",
+  "relationship profile",
+  "search",
+  "semantic",
+  "summarize",
+  "voice match",
+];
+const DAEMON_FACTS = ["Version", "Uptime", "Messages", "Protocol", "Health", "PID"];
+const DOCTOR_FACTS = ["Result", "Findings", "Database", "Index"];
+
+function FactsPending({ label, names }: { label: string; names: readonly string[] }) {
+  return (
+    <div role="status" aria-busy="true" aria-label={label}>
+      <FactList facts={names.map((name) => [name, "\u00a0"])} />
+    </div>
+  );
+}
+
 export function OverviewPanel({
   status,
   doctor,
@@ -54,6 +76,7 @@ export function OverviewPanel({
   status: UseQueryResult<Record_>;
   doctor: UseQueryResult<{ report: Record_ }>;
 }) {
+  const accounts = useAccountIdentities();
   const data = status.data;
   const syncRows = Array.isArray(data?.sync_statuses)
     ? (data.sync_statuses as SyncStatusRow[])
@@ -70,7 +93,7 @@ export function OverviewPanel({
     <div className="grid gap-x-10 xl:grid-cols-2">
       <PageSection title="Daemon">
         {statusHeld ? (
-          <PageSkeleton rows={3} label="Loading daemon status" />
+          <FactsPending label="Loading daemon status" names={DAEMON_FACTS} />
         ) : status.isError ? (
           <PageError
             title="Daemon status unavailable"
@@ -102,7 +125,13 @@ export function OverviewPanel({
 
       <PageSection title="Sync">
         {statusHeld ? (
-          <PageSkeleton rows={2} label="Loading sync status" />
+          <div role="status" aria-busy="true" aria-label="Loading sync status">
+            <RuledList label="Sync status by account">
+              {[...accounts.accountsById.values()].map((account) => (
+                <RuledRow key={account.account_id} title={account.name} meta={"\u00a0"} />
+              ))}
+            </RuledList>
+          </div>
         ) : syncRows.length === 0 ? (
           <p className="text-sm text-muted-foreground">No accounts are syncing.</p>
         ) : (
@@ -134,7 +163,7 @@ export function OverviewPanel({
               <RuledRow
                 key={name}
                 title={name.replace(/_/g, " ")}
-                meta={health.reason}
+                meta={health.reason ?? "\u00a0"}
                 aside={
                   <span className={healthTone(health.status)}>{health.status ?? "unknown"}</span>
                 }
@@ -142,7 +171,13 @@ export function OverviewPanel({
             ))}
           </RuledList>
         ) : statusHeld || doctorHeld ? (
-          <PageSkeleton rows={4} label="Loading feature health" />
+          <div role="status" aria-busy="true" aria-label="Loading feature health">
+            <RuledList label="Feature health">
+              {FEATURES.map((name) => (
+                <RuledRow key={name} title={name} meta={"\u00a0"} />
+              ))}
+            </RuledList>
+          </div>
         ) : (
           <p className="text-sm text-muted-foreground">No feature health reported.</p>
         )}
@@ -150,7 +185,7 @@ export function OverviewPanel({
 
       <PageSection title="Doctor">
         {doctorHeld ? (
-          <PageSkeleton rows={4} label="Loading doctor report" />
+          <FactsPending label="Loading doctor report" names={DOCTOR_FACTS} />
         ) : doctor.isError ? (
           <PageError
             title="Doctor report unavailable"

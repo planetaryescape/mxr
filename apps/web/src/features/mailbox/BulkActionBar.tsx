@@ -16,6 +16,7 @@ import { rowKey } from "./rowKey";
 import type { MessageRowView } from "./types";
 import { KeyChip } from "@/components/KeyChip";
 import { Button } from "@/components/ui/button";
+import { Tip } from "@/components/Tip";
 import { createMailVerbs, type MailVerbHooks } from "@/features/mail-actions/mailVerbs";
 import type { MailTarget } from "@/features/mail-actions/target";
 import { notePointerCommand } from "@/lib/actions/keyHints";
@@ -78,20 +79,21 @@ export function BulkActionBar({
       ) : null}
       <span className="mx-1 h-5 w-px bg-border" aria-hidden />
       {BUTTONS.map((button) => (
-        <Button
-          key={button.command}
-          variant="ghost"
-          size="sm"
-          className="h-8 gap-1.5 px-2 text-sm"
-          title={withKey(button.label, button.action)}
-          onClick={() => {
-            verbs[button.command]?.();
-            notePointerCommand("list", button.command);
-          }}
-        >
-          <button.Icon className="size-3.5" />
-          <span className="hidden @3xl:inline">{button.label}</span>
-        </Button>
+        <Tip key={button.command} label={withKey(button.label, button.action)}>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-8 gap-1.5 px-2 text-sm"
+            aria-label={button.label}
+            onClick={() => {
+              verbs[button.command]?.();
+              notePointerCommand("list", button.command);
+            }}
+          >
+            <button.Icon className="size-3.5" />
+            <span className="hidden @3xl:inline">{button.label}</span>
+          </Button>
+        </Tip>
       ))}
       <Button variant="ghost" size="sm" className="ml-auto h-8 gap-1.5 px-2" onClick={clear}>
         <X className="size-3.5" />

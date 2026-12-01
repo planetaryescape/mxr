@@ -57,7 +57,7 @@ import { AnswerCard, LedgerRow, MatchesHeader, RecordCard } from "./RecordParts"
 import { SubscriptionCard, SubscriptionsList } from "./Subscriptions";
 import { subscriptionAmountCopy } from "./subscriptionRows";
 import { useLitReason } from "@/state/litReasonStore";
-import { stripKeys, withKey } from "@/lib/actions/definition";
+import { stripKeys } from "@/lib/actions/definition";
 import { usePageKeys } from "@/state/pageKeysStore";
 import { SectionHeading } from "@/components/SectionHeading";
 import { listMotions } from "@/features/modes/listMotions";
@@ -723,7 +723,6 @@ function Ledger({
                     type="button"
                     variant="ghost"
                     size="sm"
-                    title={withKey("Filters", "archive.filter")}
                     aria-label="Filters"
                     aria-keyshortcuts="g f"
                     onClick={() => setFacetsOpen(true)}

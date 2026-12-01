@@ -62,7 +62,7 @@ Nobody's real mail was read, sent or changed.
 | Measurement (median) | Before | After |
 |---|---|---|
 | Archive: key to row gone (release, 5 runs) | 378 ms | 31 ms |
-| `b`, first open, key to focus (debug daemon, 3 runs) | 545 ms | 119 ms |
+| `b`, first open, key to focus (debug daemon, 3 runs, as the rows below) | 545 ms | 119 ms |
 | `l`, first open | 576 ms | 110 ms |
 | `/`, first open | 388 ms | 69 ms |
 | Palette, first open | 490 ms | 133 ms |

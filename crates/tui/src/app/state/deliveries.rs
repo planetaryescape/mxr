@@ -44,6 +44,7 @@ pub struct DeliveriesState {
     pub filter: DeliveryFilter,
     pub preview_active: bool,
     pub closed: Option<ClosedDelivery>,
+    pub turn: u64,
 }
 
 impl DeliveriesState {

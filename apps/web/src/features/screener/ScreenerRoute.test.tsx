@@ -174,6 +174,20 @@ describe("ScreenerRoute", () => {
     );
   });
 
+  test("a second key for a sender being decided sends nothing", async () => {
+    screener.setScreenerDecision.mockReturnValue(new Promise(() => {}));
+    renderWithQueryClient(<ScreenerRoute />);
+    expect(await screen.findByText("Unknown Sender")).toBeVisible();
+
+    fireEvent.keyDown(window, { key: "a" });
+    fireEvent.keyDown(window, { key: "d" });
+
+    await waitFor(() => expect(screen.queryByText("Unknown Sender")).not.toBeInTheDocument());
+    expect(screener.setScreenerDecision).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ disposition: "allow" }),
+    );
+  });
+
   test("Decisions tab lists decisions and clears one", async () => {
     renderWithQueryClient(<ScreenerRoute />);
 

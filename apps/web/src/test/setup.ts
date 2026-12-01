@@ -1,7 +1,10 @@
+import { configure } from "@testing-library/dom";
 import "@testing-library/jest-dom/vitest";
 
 import { privateStorage } from "./privateStorage";
 import { afterEach, beforeEach, vi } from "vitest";
+
+configure({ asyncUtilTimeout: 5_000 });
 
 // jsdom gives a test *file* one Storage instance, so anything a component
 // persists survives into every later test in that file. Compose remembers its

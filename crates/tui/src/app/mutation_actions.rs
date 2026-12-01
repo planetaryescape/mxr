@@ -154,13 +154,16 @@ impl App {
                                 MutationEffect::RefreshList
                             };
                             self.mailbox.return_to = self.mailbox.last_removed.take();
+                            let search_rows = self.search.page.removed.take();
+                            let mut undo = None;
                             for mutation_id in mutation_ids {
-                                self.queue_mutation(
+                                undo = Some(self.queue_mutation(
                                     Request::UndoMutation { mutation_id },
                                     effect.clone(),
                                     status.clone(),
-                                );
+                                ));
                             }
+                            self.search.page.returning = undo.zip(search_rows);
                         }
                         UndoAction::Todos(todo_ids) => {
                             self.queue_mutation(

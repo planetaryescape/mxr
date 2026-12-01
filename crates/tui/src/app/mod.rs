@@ -384,7 +384,8 @@ pub struct App {
     pub pending_screener_decisions: Vec<PendingScreenerDecision>,
     pub pending_undo: Option<PendingUndo>,
     pub undo_when_settled: bool,
-    last_change_queued_at: Option<std::time::Instant>,
+    pending_undo_of: Option<MutationId>,
+    last_change: Option<MutationId>,
     newest_change: Option<MutationId>,
     pub pending_invite_send: Option<PendingInviteSend>,
     pub pending_promise_check: Option<MessageId>,
@@ -525,7 +526,8 @@ impl App {
             pending_screener_decisions: Vec::new(),
             pending_undo: None,
             undo_when_settled: false,
-            last_change_queued_at: None,
+            pending_undo_of: None,
+            last_change: None,
             newest_change: None,
             pending_invite_send: None,
             pending_promise_check: None,
@@ -678,7 +680,21 @@ impl App {
     }
 
     pub fn set_pending_undo(&mut self, undo: PendingUndo) {
+        let change = self.mutation_id_generator.next_id();
+        self.last_change = Some(change);
+        self.capture_undo(change, undo);
+    }
+
+    pub fn capture_undo(&mut self, change: MutationId, undo: PendingUndo) {
+        if self.undo_change().is_some_and(|newer| newer > change) {
+            return;
+        }
         self.pending_undo = Some(undo);
+        self.pending_undo_of = Some(change);
+    }
+
+    fn undo_change(&self) -> Option<MutationId> {
+        self.pending_undo.as_ref().and(self.pending_undo_of)
     }
 
     pub fn tick_pending_undo(&mut self, now: std::time::Instant) {
@@ -743,12 +759,8 @@ impl App {
     }
 
     pub(crate) fn newest_change_unanswered(&self) -> bool {
-        self.newest_change.is_some()
-            && self.last_change_queued_at.is_some_and(|queued_at| {
-                self.pending_undo
-                    .as_ref()
-                    .is_none_or(|undo| undo.applied_at < queued_at)
-            })
+        self.newest_change
+            .is_some_and(|change| self.undo_change() < Some(change))
     }
 
     pub fn run_undo_when_settled(&mut self) {
@@ -756,12 +768,7 @@ impl App {
             return;
         }
         self.undo_when_settled = false;
-        let made_it = self.last_change_queued_at.is_some_and(|queued_at| {
-            self.pending_undo
-                .as_ref()
-                .is_some_and(|undo| undo.applied_at >= queued_at)
-        });
-        if made_it {
+        if self.pending_undo.is_some() && self.undo_change() >= self.last_change {
             self.apply(Action::UndoLastMutation);
         } else {
             self.status_message = Some("That change cannot be undone".into());

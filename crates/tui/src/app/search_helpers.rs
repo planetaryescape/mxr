@@ -98,6 +98,61 @@ impl App {
         }
     }
 
+    pub(super) fn note_removed_search_rows(&mut self, ids: &[MessageId]) {
+        let rows: Vec<_> = self
+            .search
+            .page
+            .results
+            .iter()
+            .enumerate()
+            .filter(|(_, envelope)| ids.contains(&envelope.id))
+            .map(|(at, envelope)| (at, envelope.clone()))
+            .collect();
+        if !rows.is_empty() {
+            self.search.page.removed = Some(super::state::RemovedSearchRows {
+                session_id: self.search.page.session_id,
+                rows,
+            });
+        }
+    }
+
+    pub(super) fn keep_search_rows_for_retry(&mut self, id: MutationId) {
+        if let Some((_, rows)) = self.search.page.returning.take_if(|(undo, _)| *undo == id) {
+            self.search.page.removed = Some(rows);
+        }
+    }
+
+    pub fn put_back_search_rows(&mut self, id: MutationId) {
+        let Some((_, removed)) = self.search.page.returning.take_if(|(undo, _)| *undo == id) else {
+            return;
+        };
+        if removed.session_id != self.search.page.session_id {
+            return;
+        }
+        let first = removed
+            .rows
+            .first()
+            .map(|(_, envelope)| envelope.id.clone());
+        for (at, envelope) in removed.rows {
+            let results = &mut self.search.page.results;
+            if results.iter().all(|result| result.id != envelope.id) {
+                results.insert(at.min(results.len()), envelope);
+            }
+        }
+        let Some(index) = first.and_then(|id| self.search_row_index_for_message(&id)) else {
+            return;
+        };
+        self.search.page.selected_index = index;
+        if self.screen != Screen::Search {
+            return;
+        }
+        if self.search.page.result_selected {
+            self.sync_search_cursor_after_move();
+        } else {
+            self.ensure_search_visible();
+        }
+    }
+
     pub(crate) fn search_row_count(&self) -> usize {
         self.search_mail_list_rows().len()
     }

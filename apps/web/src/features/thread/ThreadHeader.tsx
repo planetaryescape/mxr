@@ -90,7 +90,7 @@ export function ThreadHeader({
           label="Next conversation"
           keys={shownShortcut("reader.next-thread")}
           command="nextThread"
-          disabled={!position || position.index >= position.total - 1}
+          disabled={!position || (position.index >= position.total - 1 && !position.more)}
         />
         {position ? (
           <span className="type-meta ml-1 whitespace-nowrap text-text-3">

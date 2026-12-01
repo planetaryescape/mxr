@@ -15,7 +15,13 @@ import {
 } from "./railFormat";
 import { RelationshipPanel } from "./RelationshipPanel";
 
-export function SenderProfilePanel({ payload }: { payload: unknown }) {
+export function SenderProfilePanel({
+  payload,
+  onResolved,
+}: {
+  payload: unknown;
+  onResolved?: () => void;
+}) {
   const profile = extractSenderProfile(payload);
   if (!profile) {
     return (
@@ -132,7 +138,11 @@ export function SenderProfilePanel({ payload }: { payload: unknown }) {
       </div>
 
       {profile.relationship ? (
-        <RelationshipPanel payload={payload} relationship={profile.relationship} />
+        <RelationshipPanel
+          payload={payload}
+          relationship={profile.relationship}
+          onResolved={onResolved}
+        />
       ) : null}
 
       <div className="space-y-2 rounded-md border border-border bg-muted/30 p-3">

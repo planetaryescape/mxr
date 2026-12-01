@@ -3040,6 +3040,7 @@ pub async fn run() -> anyhow::Result<()> {
                 attempts,
                 run_after: _,
             } = queued_mutation;
+            let queued_change = mutation_id;
             let retry = (attempts < app::TRANSIENT_MUTATION_MAX_RETRIES
                 && mutation_can_auto_retry(&req))
             .then(|| app::QueuedMutation {
@@ -3205,7 +3206,7 @@ pub async fn run() -> anyhow::Result<()> {
                     }) if result.succeeded > 0 => {
                         if let Some(daemon_mutation_id) = result.mutation_id.clone() {
                             let _ =
-                                result_tx_inner.send(AsyncResult::UndoCaptured(app::PendingUndo {
+                                result_tx_inner.send(AsyncResult::UndoCaptured(queued_change, app::PendingUndo {
                                     action: app::UndoAction::Mutations(vec![daemon_mutation_id]),
                                     verb_past: verb.into(),
                                     count: result.succeeded,
@@ -3285,7 +3286,7 @@ pub async fn run() -> anyhow::Result<()> {
                         if let Some(daemon_mutation_id) = change.mutation_id {
                             copy.push_str(". u to undo");
                             let _ =
-                                result_tx_inner.send(AsyncResult::UndoCaptured(app::PendingUndo {
+                                result_tx_inner.send(AsyncResult::UndoCaptured(queued_change, app::PendingUndo {
                                     action: app::UndoAction::Mutations(vec![daemon_mutation_id]),
                                     verb_past: if removed { "Removed" } else { "Edited" }.into(),
                                     count: 1,
@@ -3322,7 +3323,7 @@ pub async fn run() -> anyhow::Result<()> {
                         data: ResponseData::RecordChange { change },
                     }) => {
                         if let Some(undo) = records_undo(&change) {
-                            let _ = result_tx_inner.send(AsyncResult::UndoCaptured(undo));
+                            let _ = result_tx_inner.send(AsyncResult::UndoCaptured(queued_change, undo));
                         }
                         Ok(app::MutationEffect::Records(change.message))
                     }
@@ -3330,7 +3331,7 @@ pub async fn run() -> anyhow::Result<()> {
                         data: ResponseData::TodoChange { change },
                     }) => {
                         if let Some(undo) = todo_undo(&change) {
-                            let _ = result_tx_inner.send(AsyncResult::UndoCaptured(undo));
+                            let _ = result_tx_inner.send(AsyncResult::UndoCaptured(queued_change, undo));
                         }
                         if change.changed.is_empty() {
                             Ok(app::MutationEffect::Todo(change.summary))
@@ -3349,7 +3350,7 @@ pub async fn run() -> anyhow::Result<()> {
                     }) => {
                         if matches!(effect, app::MutationEffect::SenderMoved(_)) {
                             let _ =
-                                result_tx_inner.send(AsyncResult::UndoCaptured(app::PendingUndo {
+                                result_tx_inner.send(AsyncResult::UndoCaptured(queued_change, app::PendingUndo {
                                     action: app::UndoAction::SenderKind {
                                         account_id,
                                         sender_email,
@@ -3378,7 +3379,7 @@ pub async fn run() -> anyhow::Result<()> {
                             let (effect, undo) =
                                 updates_pin_outcome(message_id, prior_pinned, status, changed);
                             if let Some(undo) = undo {
-                                let _ = result_tx_inner.send(AsyncResult::UndoCaptured(undo));
+                                let _ = result_tx_inner.send(AsyncResult::UndoCaptured(queued_change, undo));
                             }
                             Ok(effect)
                         }
@@ -3389,7 +3390,7 @@ pub async fn run() -> anyhow::Result<()> {
                     }) => {
                         if let Some(correction_id) = outcome.correction_id {
                             let _ =
-                                result_tx_inner.send(AsyncResult::UndoCaptured(app::PendingUndo {
+                                result_tx_inner.send(AsyncResult::UndoCaptured(queued_change, app::PendingUndo {
                                     action: app::UndoAction::Move(correction_id),
                                     verb_past: "Moved".into(),
                                     count: 1,
@@ -3416,7 +3417,7 @@ pub async fn run() -> anyhow::Result<()> {
                         let (effect, undo) =
                             mode_done_outcome(&items, mutation_id, undo_unavailable);
                         if let Some(undo) = undo {
-                            let _ = result_tx_inner.send(AsyncResult::UndoCaptured(undo));
+                            let _ = result_tx_inner.send(AsyncResult::UndoCaptured(queued_change, undo));
                         }
                         effect
                     }
@@ -3425,7 +3426,7 @@ pub async fn run() -> anyhow::Result<()> {
                     }) if !result.dry_run => {
                         let (effect, undo) = updates_let_go_outcome(&result);
                         if let Some(undo) = undo {
-                            let _ = result_tx_inner.send(AsyncResult::UndoCaptured(undo));
+                            let _ = result_tx_inner.send(AsyncResult::UndoCaptured(queued_change, undo));
                         }
                         effect
                     }
@@ -3438,7 +3439,7 @@ pub async fn run() -> anyhow::Result<()> {
                         );
                         if !undoing {
                             let _ =
-                                result_tx_inner.send(AsyncResult::UndoCaptured(app::PendingUndo {
+                                result_tx_inner.send(AsyncResult::UndoCaptured(queued_change, app::PendingUndo {
                                     action: app::UndoAction::UpdateSource {
                                         account_id: change.account_id.clone(),
                                         source_key: change.source_key.clone(),
@@ -3477,7 +3478,7 @@ pub async fn run() -> anyhow::Result<()> {
                         };
                         if let Some(daemon_mutation_id) = mutation_id {
                             let _ =
-                                result_tx_inner.send(AsyncResult::UndoCaptured(app::PendingUndo {
+                                result_tx_inner.send(AsyncResult::UndoCaptured(queued_change, app::PendingUndo {
                                     action: app::UndoAction::Mutations(vec![daemon_mutation_id]),
                                     verb_past: "Done".into(),
                                     count: done as u32,
@@ -3515,7 +3516,7 @@ pub async fn run() -> anyhow::Result<()> {
                         };
                         if let Some(daemon_mutation_id) = mutation_id {
                             let _ =
-                                result_tx_inner.send(AsyncResult::UndoCaptured(app::PendingUndo {
+                                result_tx_inner.send(AsyncResult::UndoCaptured(queued_change, app::PendingUndo {
                                     action: app::UndoAction::Mutations(vec![daemon_mutation_id]),
                                     verb_past: "Time set".into(),
                                     count: set.len() as u32,
@@ -3537,14 +3538,14 @@ pub async fn run() -> anyhow::Result<()> {
                     }) => {
                         if code == "archive_incomplete" {
                             if let Some(undo) = archive_partial_undo(details, verb) {
-                                let _ = result_tx_inner.send(AsyncResult::UndoCaptured(undo));
+                                let _ = result_tx_inner.send(AsyncResult::UndoCaptured(queued_change, undo));
                             }
                         }
                         if let (Some(mutation_id), Some(failed)) =
                             (undo_id, undo_retry_count(&message))
                         {
                             let _ =
-                                result_tx_inner.send(AsyncResult::UndoCaptured(app::PendingUndo {
+                                result_tx_inner.send(AsyncResult::UndoCaptured(queued_change, app::PendingUndo {
                                     action: app::UndoAction::Mutations(vec![mutation_id]),
                                     verb_past: "Not yet restored:".into(),
                                     count: failed,
@@ -4468,7 +4469,7 @@ pub async fn run() -> anyhow::Result<()> {
                                     let show_completion_status = app.pending_mutation_count == 0;
                                     let effect = app.with_done_note(id, effect);
                                     let archive_step = app.take_archive_step(id);
-                                    app.apply_mutation_completion(effect, show_completion_status);
+                                    app.complete_mutation(id, effect, show_completion_status);
                                     if let Some((step, reader_on_it)) = archive_step {
                                         app.finish_archive_step(step, reader_on_it);
                                     }
@@ -4883,8 +4884,8 @@ pub async fn run() -> anyhow::Result<()> {
                         AsyncResult::ReportedError(entry) => {
                             app.push_reported_error(entry);
                         }
-                        AsyncResult::UndoCaptured(undo) => {
-                            app.set_pending_undo(undo);
+                        AsyncResult::UndoCaptured(change, undo) => {
+                            app.capture_undo(change, undo);
                         }
                         AsyncResult::SyncBatch(results) => {
                             handle_sync_batch(&mut app, results);

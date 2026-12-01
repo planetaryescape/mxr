@@ -50,7 +50,7 @@ impl App {
                             removed,
                         } if added + removed > 0 => {
                             let count = added + removed;
-                            self.pending_undo = Some(PendingUndo {
+                            self.set_pending_undo(PendingUndo {
                                 action: UndoAction::CategoryMembership(mutation_id),
                                 verb_past: "Updated category assignments".into(),
                                 count,
@@ -202,6 +202,9 @@ impl App {
                     state.membership_preview = None;
                     state.staged.clear();
                     if count > 0 {
+                        let change = self.mutation_id_generator.next_id();
+                        self.last_change = Some(change);
+                        self.pending_undo_of = Some(change);
                         self.pending_undo = Some(PendingUndo {
                             action: UndoAction::CategoryMembership(mutation_id),
                             verb_past: "Updated category assignments".into(),

@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect } from "react";
 import { create } from "zustand";
 
 import { isComposingKey } from "@/lib/keys/composition";
@@ -142,7 +142,7 @@ function leave(event: PointerEvent): void {
 export function useKeepTypedWhileOpening(): void {
   const phase = useTypedWhileOpening((s) => s.phase);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const unsubscribe = useComposeUi.subscribe((state, previous) => {
       if (state.intent?.key === previous.intent?.key) return;
       if (state.intent && !state.intent.opensItself) useTypedWhileOpening.getState().start();

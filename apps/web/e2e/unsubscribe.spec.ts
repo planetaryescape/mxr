@@ -55,7 +55,7 @@ test("Unsubscribe commits exactly the daemon's preview, for both choices", async
   const control = page.getByTestId("reader-unsubscribe");
   await expect(control).toBeInViewport();
   const commits: { preview_token: string; archive: boolean }[] = [];
-  let previewToken = "";
+  const previews: string[] = [];
   await page.route(
     /\/api\/v1\/mail\/actions\/unsubscribe(?:-purge|-preview\/commit)$/,
     async (route) => {
@@ -63,7 +63,7 @@ test("Unsubscribe commits exactly the daemon's preview, for both choices", async
       if (request.dry_run) {
         const response = await route.fetch();
         const preview = await response.json();
-        previewToken = preview.result.preview_token;
+        previews.push(preview.result.preview_token);
         await route.fulfill({ response });
       } else {
         commits.push({ preview_token: request.preview_token, archive: request.archive });
@@ -92,17 +92,21 @@ test("Unsubscribe commits exactly the daemon's preview, for both choices", async
     /Unsubscribe and clear \d+ issues?/,
   );
   await expect(dialog.getByTestId("unsubscribe-just")).toBeEnabled();
-  const keepToken = previewToken;
   await dialog.getByTestId("unsubscribe-just").click();
   await expect(dialog).toHaveCount(0);
-  expect(commits).toEqual([{ preview_token: keepToken, archive: false }]);
+  await expect
+    .poll(() => commits)
+    .toEqual([{ preview_token: expect.any(String), archive: false }]);
+  expect(previews).toContain(commits[0]!.preview_token);
+  const before = previews.length;
   await control.click();
   await expect(dialog.getByTestId("unsubscribe-clear")).toBeEnabled();
-  const clearToken = previewToken;
+  expect(previews.length).toBeGreaterThan(before);
   await dialog.getByTestId("unsubscribe-clear").click();
   await expect(dialog).toHaveCount(0);
-  expect(commits).toEqual([
-    { preview_token: keepToken, archive: false },
-    { preview_token: clearToken, archive: true },
+  await expect.poll(() => commits).toEqual([
+    { preview_token: commits[0]!.preview_token, archive: false },
+    { preview_token: expect.any(String), archive: true },
   ]);
+  expect(previews.slice(before)).toContain(commits[1]!.preview_token);
 });

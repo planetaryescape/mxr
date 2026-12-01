@@ -13,6 +13,7 @@ pub struct DeliveryChange {
     pub request: Request,
     pub done: String,
     pub closed: ClosedDelivery,
+    pub turn: u64,
 }
 
 impl App {
@@ -49,10 +50,16 @@ impl App {
             at: self.deliveries.selected,
         };
         self.deliveries.closed = Some(closed.clone());
+        self.queue_delivery_change(change, format!("{done}. u undoes it"), closed);
+    }
+
+    fn queue_delivery_change(&mut self, request: Request, done: String, closed: ClosedDelivery) {
+        self.deliveries.turn += 1;
         self.pending_delivery_change = Some(DeliveryChange {
-            request: change,
-            done: format!("{done}. u undoes it"),
+            request,
+            done,
             closed,
+            turn: self.deliveries.turn,
         });
     }
 
@@ -62,13 +69,10 @@ impl App {
             return;
         };
         self.deliveries.selected = closed.at;
-        self.pending_delivery_change = Some(DeliveryChange {
-            request: Request::ReopenDelivery {
-                delivery_id: closed.id.clone(),
-            },
-            done: "Put back".into(),
-            closed,
-        });
+        let request = Request::ReopenDelivery {
+            delivery_id: closed.id.clone(),
+        };
+        self.queue_delivery_change(request, "Put back".into(), closed);
     }
 
     pub(crate) fn delivery_changed(
@@ -77,11 +81,13 @@ impl App {
         changed: Result<(), MxrError>,
         rows: Result<Vec<DeliveryData>, MxrError>,
     ) {
+        let newest = change.turn == self.deliveries.turn;
         match rows {
+            _ if !newest => {}
             Ok(rows) => self.deliveries.set_rows(rows),
             Err(error) => self.deliveries.set_error(error.to_string()),
         }
-        if changed.is_ok() && matches!(change.request, Request::ReopenDelivery { .. }) {
+        if newest && changed.is_ok() && matches!(change.request, Request::ReopenDelivery { .. }) {
             if let Some(at) = self
                 .deliveries
                 .rows

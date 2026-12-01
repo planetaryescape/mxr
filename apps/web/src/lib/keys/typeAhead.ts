@@ -16,12 +16,16 @@ function typeInto(field: HTMLInputElement | HTMLTextAreaElement, text: string): 
 
 let release: (() => void) | null = null;
 
-export function holdTypeAhead(target: Window = window): void {
+export function dropTypeAhead(): void {
+  release?.();
+}
+
+export function holdTypeAhead(holdMs = HOLD_MS, target: Window = window): void {
   release?.();
   let held = "";
   let enterHeld = false;
   const onKeyDown = (event: KeyboardEvent) => {
-    if (isTextField(event.target)) {
+    if (event.key === "Escape" || isTextField(event.target)) {
       stop();
       return;
     }
@@ -49,14 +53,16 @@ export function holdTypeAhead(target: Window = window): void {
       );
     }
   };
-  const timer = setTimeout(() => stop(), HOLD_MS);
+  const timer = setTimeout(() => stop(), holdMs);
   const stop = () => {
     clearTimeout(timer);
     target.removeEventListener("keydown", onKeyDown, true);
     target.removeEventListener("focusin", onFocusIn, true);
+    target.removeEventListener("pointerdown", stop, true);
     if (release === stop) release = null;
   };
   release = stop;
   target.addEventListener("keydown", onKeyDown, true);
   target.addEventListener("focusin", onFocusIn, true);
+  target.addEventListener("pointerdown", stop, true);
 }

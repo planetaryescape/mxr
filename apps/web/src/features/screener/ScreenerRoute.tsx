@@ -159,6 +159,7 @@ function ScreenerQueue({ accountId }: { accountId: string }) {
   const qc = useQueryClient();
   const [focused, setFocused] = useState(0);
   const via = useRef<LampVia>("key");
+  const deciding = useRef(new Set<string>());
   const [allSenders, setAllSenders] = useState(false);
   const queue = useQuery({
     queryKey: ["screener", accountId, allSenders],
@@ -219,7 +220,8 @@ function ScreenerQueue({ accountId }: { accountId: string }) {
       void context?.putBack();
       toast.error(`Could not screen ${entry.sender_email}`, { description: error.message });
     },
-    onSettled: () => {
+    onSettled: (_result, _error, { entry }) => {
+      deciding.current.delete(entry.sender_email);
       if (qc.isMutating({ mutationKey: ["screener-decide", accountId] }) === 1) refresh();
     },
   });
@@ -233,10 +235,15 @@ function ScreenerQueue({ accountId }: { accountId: string }) {
     if (focused >= rows.length) setFocused(Math.max(0, rows.length - 1));
   }, [focused, rows.length]);
 
+  const decideOn = (entry: Decision["entry"], disposition: ScreenerDisposition) => {
+    if (deciding.current.has(entry.sender_email)) return;
+    deciding.current.add(entry.sender_email);
+    decide.mutate({ entry, disposition });
+  };
   const decideFocused = (disposition: ScreenerDisposition) => {
     const entry = rows[focused];
     if (!entry) return;
-    decide.mutate({ entry, disposition });
+    decideOn(entry, disposition);
   };
 
   useShortcutScope("screener", rows.length > 0);
@@ -314,7 +321,7 @@ function ScreenerQueue({ accountId }: { accountId: string }) {
                   label={label}
                   Icon={Icon}
                   ariaLabel={`${label} ${entry.sender_email}`}
-                  onClick={() => decide.mutate({ entry, disposition })}
+                  onClick={() => decideOn(entry, disposition)}
                 />
               ))}
               renderMain={(content, className) => (

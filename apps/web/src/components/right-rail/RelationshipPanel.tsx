@@ -13,9 +13,11 @@ import { formatShortDate, styleSummary } from "./railFormat";
 export function RelationshipPanel({
   payload,
   relationship,
+  onResolved,
 }: {
   payload: unknown;
   relationship: RelationshipProfile;
+  onResolved?: () => void;
 }) {
   const commitments = relationship.open_commitments ?? [];
   const queryClient = useQueryClient();
@@ -23,7 +25,8 @@ export function RelationshipPanel({
   const resolveCommitment = useMutation({
     mutationFn: resolveCommitmentApi,
     onSuccess: (_result, commitmentId) => {
-      openRail("sender-profile", removeCommitmentFromSenderPayload(payload, commitmentId));
+      if (onResolved) onResolved();
+      else openRail("sender-profile", removeCommitmentFromSenderPayload(payload, commitmentId));
       void queryClient.invalidateQueries({ queryKey: ["thread"] });
       toast.success("Commitment resolved");
     },

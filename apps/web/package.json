@@ -86,6 +86,7 @@
     "@playwright/test": "*",
     "@tanstack/react-router-devtools": "*",
     "@tanstack/router-plugin": "*",
+    "@testing-library/dom": "^10.4.2",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.0",
     "@types/culori": "4.0.1",

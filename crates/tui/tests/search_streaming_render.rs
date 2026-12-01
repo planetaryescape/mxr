@@ -81,6 +81,8 @@ fn result_list_renders_first_batch_before_query_completes() {
         scroll_offset: 0,
         result_selected: false,
         throbber: Default::default(),
+        removed: None,
+        returning: None,
     };
     let rows = vec![streaming_row(envelope.clone())];
 

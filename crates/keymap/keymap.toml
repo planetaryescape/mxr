@@ -3971,7 +3971,7 @@ short_label = "Open"
 group = "Move"
 scopes = ["tool"]
 keys = ["Enter", "o"]
-note = "Not on Invites, whose rows open from their own button"
+note = "Not on Invites, whose rows answer the invite with their own buttons"
 hide_in_palette = true
 clients = ["web"]
 

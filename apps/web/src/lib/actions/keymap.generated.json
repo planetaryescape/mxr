@@ -7689,7 +7689,7 @@
         "o"
       ],
       "hide_in_palette": true,
-      "note": "Not on Invites, whose rows open from their own button",
+      "note": "Not on Invites, whose rows answer the invite with their own buttons",
       "clients": [
         "web"
       ]

@@ -23183,6 +23183,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description The draft id is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Missing or invalid bridge token */
             401: {
                 headers: {

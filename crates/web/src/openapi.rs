@@ -529,6 +529,7 @@ fn scheduled_sends_create() {}
     responses(
         (status = 200, description = "OK"),
         (status = 401, description = "Missing or invalid bridge token"),
+        (status = 400, description = "The draft id is not valid"),
         (status = 404, description = "No send is waiting for this draft"),
         (status = 422, description = "The send has already started")
     )

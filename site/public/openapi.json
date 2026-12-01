@@ -5789,6 +5789,9 @@
           "200": {
             "description": "OK"
           },
+          "400": {
+            "description": "The draft id is not valid"
+          },
           "401": {
             "description": "Missing or invalid bridge token"
           },

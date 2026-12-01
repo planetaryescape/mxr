@@ -77,8 +77,8 @@ export function OverviewPanel({
   doctor: UseQueryResult<{ report: Record_ }>;
 }) {
   const accounts = useAccountIdentities();
-  const known = [...accounts.accountsById.values()].map((account) => account.name);
-  const accountNames = known.length > 0 ? known : ["\u00a0"];
+  const known = [...accounts.accountsById].map(([id, account]) => [id, account.name] as const);
+  const pendingAccounts = known.length > 0 ? known : [["unknown", "\u00a0"] as const];
   const data = status.data;
   const syncRows = Array.isArray(data?.sync_statuses)
     ? (data.sync_statuses as SyncStatusRow[])
@@ -129,8 +129,8 @@ export function OverviewPanel({
         {statusHeld ? (
           <div role="status" aria-busy="true" aria-label="Loading sync status">
             <RuledList label="Sync status by account">
-              {accountNames.map((name) => (
-                <RuledRow key={name} title={name} meta={"\u00a0"} />
+              {pendingAccounts.map(([id, name]) => (
+                <RuledRow key={id} title={name} meta={"\u00a0"} />
               ))}
             </RuledList>
           </div>

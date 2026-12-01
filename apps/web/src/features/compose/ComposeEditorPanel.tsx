@@ -423,7 +423,7 @@ export function ComposeEditorPanel({
           </Suspense>
         </div>
         {dragActive ? (
-          <div className="absolute inset-0 z-20 flex items-center justify-center bg-background/80 backdrop-blur-sm">
+          <div className="absolute inset-0 z-20 flex items-center justify-center bg-scrim">
             <div className="border border-primary bg-popover px-5 py-4 text-center shadow-xl">
               <FilePlus2 className="mx-auto mb-2 size-6 text-primary" />
               <div className="text-sm font-medium">Drop files to attach</div>

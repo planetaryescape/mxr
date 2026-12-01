@@ -680,7 +680,7 @@ function MessagesBody({
       setPageOpen(false);
       setFilterFocusRequest((request) => request + 1);
     },
-    open: () => selectedId && openRow(selectedId),
+    open: () => (selectedId ? openRow(selectedId) : move(1)),
     personPage: () => {
       if (!selectedId) return;
       setPageOpen(true);

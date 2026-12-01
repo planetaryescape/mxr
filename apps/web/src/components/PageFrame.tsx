@@ -146,7 +146,7 @@ export function PageFrame({
         {tabs ? (
           <div className="mt-auto flex h-8 shrink-0 items-end justify-between gap-4">
             <div
-              className="min-w-0 flex-1 overflow-x-auto"
+              className="min-w-0 flex-1 overflow-x-auto [scrollbar-width:none]"
               data-choice-controls
               onKeyDown={(event) => {
                 if (

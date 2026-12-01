@@ -2,18 +2,20 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
 import { KeyChip } from "@/components/KeyChip";
+import { ModeFrame } from "@/components/ModeFrame";
 import { PageFrame } from "@/components/PageFrame";
-import { Button } from "@/components/ui/button";
+import { Row, RowVerb, type LampVia } from "@/components/Row";
 import { PageError, PageSkeleton } from "@/components/PageParts";
 import { useDelayedPending } from "@/hooks/useDelayedPending";
 import { useShortcutScope } from "@/hooks/useShortcutScope";
+import { definedShortcut } from "@/lib/actions/definition";
 import { formatTime } from "@/lib/format";
 import { useScopeController } from "@/lib/keys/controllers";
-import { cn } from "@/lib/utils";
+import { useLitReason } from "@/state/litReasonStore";
 
 import { useArrivalList } from "./api";
 import { listTitle } from "./arrivalLine";
-import { openMovePicker } from "./moves";
+import { isMode, openMovePicker } from "./moves";
 import { moveCommands } from "./moveSubjects";
 import type { ArrivalBucket, ArrivalItem } from "./types";
 
@@ -69,72 +71,78 @@ export function ArrivalsRoute({
 function ArrivalRows({ items, total }: { items: ArrivalItem[]; total: number }) {
   const navigate = useNavigate();
   const [cursor, setCursor] = useState(0);
+  const [via, setVia] = useState<LampVia>("key");
   const listRef = useRef<HTMLUListElement>(null);
   const at = Math.min(cursor, items.length - 1);
+  const lit = items[at];
+  const move = (delta: number) => {
+    setVia("key");
+    setCursor(Math.min(items.length - 1, Math.max(0, at + delta)));
+  };
   useEffect(() => {
-    const row = listRef.current?.querySelector<HTMLElement>(`[data-index="${at}"]`);
-    if (row && listRef.current?.contains(document.activeElement)) row.focus();
+    listRef.current?.querySelector(`[data-index="${at}"]`)?.scrollIntoView({ block: "nearest" });
   }, [at]);
 
+  useLitReason(lit ? `went to ${lit.chip.replace(/^→\s*/, "")}` : null, null, lit?.account_id);
   useShortcutScope("arrivals");
   useScopeController("arrivals", {
-    down: () => setCursor(Math.min(items.length - 1, at + 1)),
-    up: () => setCursor(Math.max(0, at - 1)),
+    down: () => move(1),
+    up: () => move(-1),
     open: () => {
-      const item = items[at];
-      if (item) void navigate({ to: threadPath(item) });
+      if (lit) void navigate({ to: threadPath(lit) });
     },
-    ...moveCommands(() => {
-      const item = items[at];
-      return item ? subjectOf(item) : null;
-    }),
+    ...moveCommands(() => (lit ? subjectOf(lit) : null)),
   });
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto pb-6">
-      <ul ref={listRef} aria-label="Emails" className="grid grid-cols-[minmax(0,1fr)]">
-        {items.map((item, index) => (
-          <li
-            key={item.message_id}
-            data-index={index}
-            data-testid="arrival-row"
-            tabIndex={0}
-            aria-current={index === at ? "true" : undefined}
-            onFocus={() => setCursor(index)}
-            className={cn(
-              "grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 border-b border-border/60 px-5 py-2 outline-none focus-visible:bg-accent/60",
-              index === at && "bg-accent/40",
-            )}
-          >
-            <Link to={threadPath(item)} className="min-w-0">
-              <span className={cn("block truncate text-sm", item.unread && "font-semibold")}>
-                {item.sender_name || item.sender_email}
-              </span>
-              <span className="block truncate text-sm text-foreground/90">
-                {item.subject || "(no subject)"}
-              </span>
-              <span className="block truncate text-xs text-muted-foreground">{item.chip}</span>
-            </Link>
-            <span className="flex items-center gap-1 text-xs text-muted-foreground">
-              <time dateTime={item.first_seen_at}>{formatTime(new Date(item.first_seen_at))}</time>
-              <Button
-                size="sm"
-                variant="ghost"
-                className="h-7 px-2 text-xs"
-                aria-label={`Move "${item.subject || "(no subject)"}" to another mode`}
-                onClick={() => openMovePicker(subjectOf(item))}
-              >
-                Move
-              </Button>
-            </span>
-          </li>
-        ))}
-      </ul>
-      {total > items.length ? (
-        <p className="px-5 pt-3 text-xs text-muted-foreground">
-          The newest {items.length} of {total}.
-        </p>
-      ) : null}
+      <ModeFrame width="list">
+        <ul ref={listRef} aria-label="Emails" className="grid grid-cols-[minmax(0,1fr)]">
+          {items.map((item, index) => (
+            <Row
+              key={item.message_id}
+              accountId={item.account_id}
+              data-index={index}
+              data-testid="arrival-row"
+              aria-current={index === at ? "true" : undefined}
+              lit={index === at}
+              via={via}
+              unread={item.unread}
+              onPointerDownCapture={() => {
+                setVia("pointer");
+                setCursor(index);
+              }}
+              onFocusCapture={() => setCursor(index)}
+              renderMain={(content, className) => (
+                <Link to={threadPath(item)} className={className}>
+                  {content}
+                </Link>
+              )}
+              primary={item.sender_name || item.sender_email}
+              secondary={item.subject || "(no subject)"}
+              trail={item.chip}
+              time={
+                <time dateTime={item.first_seen_at}>
+                  {formatTime(new Date(item.first_seen_at))}
+                </time>
+              }
+              verbs={
+                <RowVerb
+                  keys={definedShortcut("modes.move")}
+                  label="move"
+                  ariaLabel={`Move "${item.subject || "(no subject)"}" to another mode`}
+                  onClick={() => openMovePicker(subjectOf(item))}
+                />
+              }
+            />
+          ))}
+        </ul>
+        {total > items.length ? (
+          <p className="type-meta px-5 pt-3 text-text-3">
+            The newest {items.length} of {total}.
+          </p>
+        ) : null}
+      </ModeFrame>
     </div>
   );
 }
@@ -148,5 +156,6 @@ function subjectOf(item: ArrivalItem) {
     messageId: item.message_id,
     label: item.subject || "(no subject)",
     senderLabel: item.sender_name || item.sender_email,
+    here: isMode(item.bucket) ? item.bucket : undefined,
   };
 }

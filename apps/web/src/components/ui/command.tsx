@@ -29,7 +29,7 @@ const CommandDialog = ({ children, shouldFilter, ...props }: CommandDialogProps)
   <Dialog {...props}>
     <DialogContent
       aria-describedby={undefined}
-      className="top-[18vh] max-h-[74vh] translate-y-0 gap-0 overflow-hidden rounded-none border-border/80 bg-popover/95 p-0 shadow-2xl backdrop-blur sm:max-w-[680px]"
+      className="top-[18vh] max-h-[74vh] translate-y-0 gap-0 overflow-hidden rounded-none border-border/80 bg-popover p-0 shadow-2xl sm:max-w-[680px]"
     >
       <DialogTitle className="sr-only">Command palette</DialogTitle>
       <Command

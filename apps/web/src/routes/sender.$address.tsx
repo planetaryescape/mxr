@@ -7,10 +7,11 @@ import { fetchAccounts } from "@/features/accounts/api";
 import {
   fetchSenderProfile,
   getRecipientBriefing,
-  getRelationshipProfile,
   type ThreadBriefing,
 } from "@/features/mailbox/api";
 import { Page } from "@/components/Page";
+import { PageError, PageSkeleton } from "@/components/PageParts";
+import { SenderProfilePanel } from "@/components/right-rail/SenderProfilePanel";
 import { Button } from "@/components/ui/button";
 
 export const Route = createFileRoute("/sender/$address")({
@@ -24,11 +25,6 @@ function SenderProfilePage() {
   const profile = useQuery({
     queryKey: ["sender-profile", accountId, address],
     queryFn: () => fetchSenderProfile({ accountId, email: address }),
-    enabled: Boolean(accountId && address),
-  });
-  const relationship = useQuery({
-    queryKey: ["relationship", accountId, address],
-    queryFn: () => getRelationshipProfile({ accountId, email: address }),
     enabled: Boolean(accountId && address),
   });
   const briefing = useMutation({
@@ -67,31 +63,17 @@ function SenderProfilePage() {
         </section>
       ) : null}
 
-      <section className="space-y-2">
-        <h2 className="text-sm font-semibold">Relationship</h2>
-        {relationship.isLoading ? (
-          <div className="text-xs text-muted-foreground">Loading relationship…</div>
-        ) : relationship.isError ? (
-          <div className="text-xs text-destructive">{relationship.error.message}</div>
-        ) : (
-          <pre className="overflow-auto rounded-md border border-border bg-muted/40 p-4 font-mono text-2xs">
-            {JSON.stringify(relationship.data, null, 2)}
-          </pre>
-        )}
-      </section>
-
-      <section className="space-y-2">
-        <h2 className="text-sm font-semibold">Profile</h2>
-        {profile.isLoading ? (
-          <div className="text-xs text-muted-foreground">Loading…</div>
-        ) : profile.isError ? (
-          <div className="text-xs text-destructive">{profile.error.message}</div>
-        ) : (
-          <pre className="overflow-auto rounded-md border border-border bg-muted/40 p-4 font-mono text-2xs">
-            {JSON.stringify(profile.data, null, 2)}
-          </pre>
-        )}
-      </section>
+      {profile.isLoading ? (
+        <PageSkeleton rows={4} label="Loading the sender" />
+      ) : profile.isError ? (
+        <PageError
+          title="Couldn't load this sender"
+          error={profile.error}
+          onRetry={() => void profile.refetch()}
+        />
+      ) : (
+        <SenderProfilePanel payload={profile.data} />
+      )}
     </Page>
   );
 }

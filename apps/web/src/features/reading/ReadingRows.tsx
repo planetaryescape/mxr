@@ -5,6 +5,7 @@ import { ModeMarks } from "@/components/ModeMark";
 import { SourceFiled } from "@/components/SourceFiled";
 import { Row, RowVerb, type LampVia } from "@/components/Row";
 import { otherModes, type ThreadModes } from "@/features/modes/membership";
+import { shownShortcut } from "@/lib/actions/definition";
 import { cn } from "@/lib/utils";
 
 import type { ReadingItem, ReadingLink } from "./api";
@@ -106,19 +107,19 @@ export const ReadingIssueRow = memo(function ReadingIssueRow({
       verbs={
         <>
           <RowVerb
-            keys="Enter"
+            keys={shownShortcut("reading.read")}
             label="read"
             testId="reading-read"
             onClick={() => handlers.onRead(item.item_key)}
           />
           <RowVerb
-            keys="b"
+            keys={shownShortcut("reading.later")}
             label="later"
             testId="reading-later"
             onClick={() => handlers.onLater(item.item_key)}
           />
           <RowVerb
-            keys="e"
+            keys={shownShortcut("reading.let-go")}
             label="let go"
             short="let go"
             testId="reading-let-go"
@@ -126,7 +127,7 @@ export const ReadingIssueRow = memo(function ReadingIssueRow({
           />
           {canUnsubscribe ? (
             <RowVerb
-              keys="D"
+              keys={shownShortcut("reading.unsubscribe")}
               label="unsubscribe"
               testId="reading-row-unsubscribe"
               onClick={() => handlers.onUnsubscribe(item)}
@@ -194,8 +195,16 @@ export const ReadingLinkRow = memo(function ReadingLinkRow({
       }
       verbs={
         <>
-          <RowVerb keys="Enter" label="read" onClick={() => handlers.onRead(link.item_key)} />
-          <RowVerb keys="b" label="later" onClick={() => handlers.onLater(link.item_key)} />
+          <RowVerb
+            keys={shownShortcut("reading.read")}
+            label="read"
+            onClick={() => handlers.onRead(link.item_key)}
+          />
+          <RowVerb
+            keys={shownShortcut("reading.later")}
+            label="later"
+            onClick={() => handlers.onLater(link.item_key)}
+          />
         </>
       }
     />

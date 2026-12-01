@@ -1,3 +1,4 @@
+import { shownShortcut, withKey } from "@/lib/actions/definition";
 import { Copy, FileText, Mail, X } from "lucide-react";
 import { memo, type ReactNode } from "react";
 
@@ -97,7 +98,7 @@ export const LedgerRow = memo(function LedgerRow({
         <>
           {record.thread_id ? (
             <RowVerb
-              keys="o"
+              keys={shownShortcut("archive.open-email")}
               label="email"
               testId="record-open-email"
               onClick={() => onOpen(record)}
@@ -105,7 +106,7 @@ export const LedgerRow = memo(function LedgerRow({
           ) : null}
           {record.pdf ? (
             <RowVerb
-              keys="Enter"
+              keys={shownShortcut("archive.open-document")}
               label="document"
               testId="record-open-document"
               onClick={() => onDocument(record)}
@@ -213,7 +214,7 @@ export function RecordCard({
             type="button"
             onClick={onOpenDocument}
             data-testid="record-pdf"
-            title="Open the document (Enter)"
+            title={withKey("Open the document", "archive.open-document")}
             className="type-body inline-flex min-h-8 items-center gap-2 border border-rule px-3 text-text-1 hover:bg-ink-lamp"
           >
             <FileText aria-hidden className="size-4" />
@@ -225,7 +226,7 @@ export function RecordCard({
           <button
             type="button"
             onClick={onOpenEmail}
-            title="Open the email (o)"
+            title={withKey("Open the email", "archive.open-email")}
             className="type-body inline-flex min-h-8 items-center gap-2 px-2 text-text-2 hover:bg-ink-lamp hover:text-text-1"
           >
             <Mail aria-hidden className="size-4" />
@@ -265,7 +266,7 @@ export function RecordCard({
         <button
           type="button"
           onClick={onIssuer}
-          title="This issuer's records (p)"
+          title={withKey("This issuer's records", "archive.issuer")}
           className="w-fit text-left text-xs text-foreground underline decoration-border-strong underline-offset-4 hover:decoration-primary"
         >
           Also from {record.issuer}: {record.issuer_records} more
@@ -341,7 +342,7 @@ export function AnswerCard({
           <button
             type="button"
             onClick={() => onCopy(card.copy)}
-            title="Copy (y)"
+            title={withKey("Copy", "archive.copy-reference")}
             className="inline-flex h-6 items-center gap-1 px-1.5 text-xs text-text-2 hover:bg-ink-lamp hover:text-text-1"
           >
             <Copy aria-hidden className="size-3.5" /> copy
@@ -364,7 +365,7 @@ export function AnswerCard({
           <button
             type="button"
             onClick={() => onOpenDocument(record)}
-            title="Open the document (Enter)"
+            title={withKey("Open the document", "archive.open-document")}
             className="inline-flex items-center gap-1 text-xs text-foreground hover:underline"
           >
             <FileText aria-hidden className="size-3.5" /> {record.pdf.filename}
@@ -373,7 +374,7 @@ export function AnswerCard({
         <button
           type="button"
           onClick={() => onOpenEmail(record)}
-          title="Open the email (o)"
+          title={withKey("Open the email", "archive.open-email")}
           className="inline-flex items-center gap-1 text-xs text-foreground hover:underline"
         >
           <Mail aria-hidden className="size-3.5" /> email

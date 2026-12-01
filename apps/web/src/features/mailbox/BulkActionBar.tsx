@@ -19,26 +19,27 @@ import { Button } from "@/components/ui/button";
 import { createMailVerbs, type MailVerbHooks } from "@/features/mail-actions/mailVerbs";
 import type { MailTarget } from "@/features/mail-actions/target";
 import { notePointerCommand } from "@/lib/actions/keyHints";
+import { withKey } from "@/lib/actions/definition";
 import { plural } from "@/lib/format";
 import { useSelection } from "@/state/selectionStore";
 
 interface BulkButton {
   command: string;
   label: string;
-  keys: string;
+  action: string;
   Icon: ComponentType<{ className?: string }>;
 }
 
 const BUTTONS: BulkButton[] = [
-  { command: "archive", label: "Archive", keys: "e", Icon: Archive },
-  { command: "readArchive", label: "Read + archive", keys: "m", Icon: MailCheck },
-  { command: "markRead", label: "Read", keys: "I", Icon: MailOpen },
-  { command: "markUnread", label: "Unread", keys: "U", Icon: Mail },
-  { command: "toggleStar", label: "Star", keys: "s", Icon: Star },
-  { command: "label", label: "Label", keys: "l", Icon: Tag },
-  { command: "snooze", label: "Not now", keys: "b", Icon: Clock },
-  { command: "spam", label: "Spam", keys: "!", Icon: ShieldAlert },
-  { command: "trash", label: "Trash", keys: "#", Icon: Trash2 },
+  { command: "archive", label: "Archive", action: "mail.archive", Icon: Archive },
+  { command: "readArchive", label: "Read + archive", action: "mail.read-archive", Icon: MailCheck },
+  { command: "markRead", label: "Read", action: "mail.mark-read", Icon: MailOpen },
+  { command: "markUnread", label: "Unread", action: "mail.mark-unread", Icon: Mail },
+  { command: "toggleStar", label: "Star", action: "mail.star", Icon: Star },
+  { command: "label", label: "Label", action: "mail.label", Icon: Tag },
+  { command: "snooze", label: "Not now", action: "mail.snooze", Icon: Clock },
+  { command: "spam", label: "Spam", action: "mail.spam", Icon: ShieldAlert },
+  { command: "trash", label: "Trash", action: "mail.trash", Icon: Trash2 },
 ];
 
 export function BulkActionBar({
@@ -82,7 +83,7 @@ export function BulkActionBar({
           variant="ghost"
           size="sm"
           className="h-8 gap-1.5 px-2 text-sm"
-          title={`${button.label} (${button.keys})`}
+          title={withKey(button.label, button.action)}
           onClick={() => {
             verbs[button.command]?.();
             notePointerCommand("list", button.command);

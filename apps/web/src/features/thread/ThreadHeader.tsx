@@ -77,18 +77,18 @@ export function ThreadHeader({
   return (
     <header className="shrink-0 bg-background">
       <ReaderToolbar>
-        <IconAction icon={X} label="Close" keys="Escape" command="close" />
+        <IconAction icon={X} label="Close" keys={shownShortcut("reader.close")} command="close" />
         <IconAction
           icon={ChevronUp}
           label="Previous conversation"
-          keys="N"
+          keys={shownShortcut("reader.prev-thread")}
           command="prevThread"
           disabled={!position || position.index <= 0}
         />
         <IconAction
           icon={ChevronDown}
           label="Next conversation"
-          keys="n"
+          keys={shownShortcut("reader.next-thread")}
           command="nextThread"
           disabled={!position || position.index >= position.total - 1}
         />
@@ -109,8 +109,18 @@ export function ThreadHeader({
           with its key, and in the command palette. Reply sits at the end of
           the thread (ReplyField), where reading ends.
         */}
-        <IconAction icon={Archive} label="Archive" keys="e" command="archive" />
-        <IconAction icon={Clock} label="Not now" keys="b" command="snooze" />
+        <IconAction
+          icon={Archive}
+          label="Archive"
+          keys={shownShortcut("mail.archive")}
+          command="archive"
+        />
+        <IconAction
+          icon={Clock}
+          label="Not now"
+          keys={shownShortcut("mail.snooze")}
+          command="snooze"
+        />
         <span className="ml-auto flex items-center gap-1">
           <ViewSwitch view={view} />
           <MoreMenu
@@ -157,7 +167,7 @@ function IconAction({
 }: {
   icon: LucideIcon;
   label: string;
-  keys: string;
+  keys?: string;
   command: string;
   disabled?: boolean;
 }) {

@@ -1,9 +1,10 @@
+import { withKey } from "@/lib/actions/definition";
+import { ActionKey } from "@/components/ActionKey";
 import { useQuery } from "@tanstack/react-query";
 import { Paperclip } from "lucide-react";
 import { useId, useState } from "react";
 
 import { Received } from "@/components/When";
-import { KeyChip } from "@/components/KeyChip";
 import { fetchThread } from "@/features/mailbox/api";
 import { MessageBody } from "@/features/thread/MessageBody";
 import { emailHtmlThemeForSender, useUiPrefs } from "@/state/uiPrefsStore";
@@ -169,11 +170,11 @@ function MessageItem({
             type="button"
             data-testid="trimmed-marker"
             onClick={onToggleAsSent}
-            title="Show the message as sent (o or v)"
+            title={withKey("Show the message as sent", "messages.as-sent")}
             className="inline-flex items-center gap-1 hover:text-text-1"
           >
             {asSent ? "back to what they wrote" : (message.trimmed_label ?? "show it as sent")}
-            <KeyChip className="h-4 px-1">v</KeyChip>
+            <ActionKey id="messages.as-sent" className="h-4 px-1" />
           </button>
         ) : null}
       </div>

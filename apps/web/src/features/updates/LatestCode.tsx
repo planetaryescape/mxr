@@ -1,3 +1,4 @@
+import { withKey } from "@/lib/actions/definition";
 import { formatTime } from "@/lib/format";
 
 import type { OneTimeCode } from "./api";
@@ -20,7 +21,7 @@ export function LatestCode({ code }: { code: OneTimeCode }) {
       <button
         type="button"
         aria-label={`Copy code ${code.code} from ${from}`}
-        title="Copy the code (y)"
+        title={withKey("Copy the code", "updates.copy-code")}
         className="rounded border border-border px-1.5 font-mono tracking-wider text-text-1 hover:bg-muted"
         onClick={() => copyCode(code.code, from)}
       >

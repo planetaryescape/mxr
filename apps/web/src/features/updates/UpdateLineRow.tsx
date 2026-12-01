@@ -18,6 +18,7 @@ import { useRowGist, type RowGist } from "@/features/gists/rowGists";
 import { fetchThread } from "@/features/mailbox/api";
 import { useMarkRowSeen } from "@/features/modes/rowSeen";
 import { formatLongDate, initials, plural } from "@/lib/format";
+import { shownShortcut, withKey } from "@/lib/actions/definition";
 import { cn } from "@/lib/utils";
 
 import type { UpdateLine } from "./api";
@@ -168,7 +169,7 @@ export const UpdateLineRow = memo(function UpdateLineRow({
               type="button"
               data-testid="update-code"
               aria-label={`Copy code ${line.code}`}
-              title="Copy the code (y)"
+              title={withKey("Copy the code", "updates.copy-code")}
               className="type-meta ml-3 rounded border border-border px-1.5 font-mono tracking-wider text-text-1 hover:bg-muted"
               onClick={(event) => {
                 event.stopPropagation();
@@ -216,17 +217,22 @@ export const UpdateLineRow = memo(function UpdateLineRow({
       verbs={
         <>
           <RowVerb
-            keys="Space"
+            keys={shownShortcut("updates.peek")}
             label="peek"
             className={PHONE_HIDDEN}
             onClick={() => onTogglePeek(line)}
           />
           {canLetGoSource(line) ? (
-            <RowVerb keys="e" label="let go" short="let go" onClick={() => onLetGo(line)} />
+            <RowVerb
+              keys={shownShortcut("updates.let-go-source")}
+              label="let go"
+              short="let go"
+              onClick={() => onLetGo(line)}
+            />
           ) : null}
           {canToDo ? (
             <RowVerb
-              keys="t"
+              keys={shownShortcut("updates.needs-me")}
               label="to-do"
               className={PHONE_HIDDEN}
               ariaLabel={
@@ -237,14 +243,14 @@ export const UpdateLineRow = memo(function UpdateLineRow({
           ) : null}
           {line.code ? (
             <RowVerb
-              keys="y"
+              keys={shownShortcut("updates.copy-code")}
               label="copy code"
               onClick={() => line.code && copyCode(line.code, lineSender(name, line.sender_email))}
             />
           ) : null}
           {line.latest_thread_id ? (
             <RowVerb
-              keys="o"
+              keys={shownShortcut("updates.open-email")}
               label="email"
               className={PHONE_HIDDEN}
               onClick={() => onOpenEmail(line)}
@@ -371,7 +377,7 @@ function TrailingValue({
           size="xs"
           variant="ghost"
           aria-label={`Add to To do: ${todoTitle}`}
-          title="Add to To do (t)"
+          title={withKey("Add to To do", "updates.needs-me")}
           onClick={(event) => {
             event.stopPropagation();
             onNeedsMe();
@@ -510,7 +516,7 @@ function Peek({
             <Button
               size="sm"
               variant="ghost"
-              title="Open the email (o)"
+              title={withKey("Open the email", "updates.open-email")}
               onClick={() => onOpenEmail(line)}
             >
               Open email

@@ -1,6 +1,8 @@
 import keyIndex from "virtual:mxr-key-index";
 import catalogData from "virtual:mxr-action-catalog";
 
+import { formatChord } from "@/lib/keys/chord";
+
 import type { Action, ActionBehavior, ActionGroup, ActionScope } from "./types";
 
 export interface KeyedAction {
@@ -273,6 +275,11 @@ export function shownShortcut(id: string): string | undefined {
   const action = indexActions.get(id);
   if (!action) throw new Error(`Action "${id}" is not a web action in crates/keymap/keymap.toml`);
   return action.keys?.[0];
+}
+
+export function withKey(label: string, id: string): string {
+  const keys = shownShortcut(id);
+  return keys ? `${label} (${formatChord(keys)})` : label;
 }
 
 export function definedKeys(id: string): string[] {

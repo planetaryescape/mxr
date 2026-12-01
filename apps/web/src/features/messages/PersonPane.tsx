@@ -1,3 +1,4 @@
+import { ActionKey } from "@/components/ActionKey";
 import {
   ArrowLeft,
   Check,
@@ -203,7 +204,7 @@ export function PersonPane(props: PersonPaneProps) {
                   ) : (
                     <span className="min-w-0 flex-1 truncate">{conversation.composer.label}</span>
                   )}
-                  <KeyChip className="shrink-0">r</KeyChip>
+                  <ActionKey id="messages.reply" className="shrink-0" />
                 </button>
               </div>
             ) : null}

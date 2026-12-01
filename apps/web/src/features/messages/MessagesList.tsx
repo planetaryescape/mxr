@@ -19,6 +19,7 @@ import { Row, RowVerb, type LampVia } from "@/components/Row";
 import { useModeDone } from "@/features/modes/modeDone";
 import { otherModes, type ThreadModes } from "@/features/modes/membership";
 import { NewSenderChips } from "@/features/modes/NewSenderChips";
+import { shownShortcut, withKey } from "@/lib/actions/definition";
 import { cn } from "@/lib/utils";
 
 import type { MessagesData, MessagesRow } from "./api";
@@ -376,16 +377,16 @@ const PersonRow = memo(function PersonRow({
           <>
             <RowVerb
               nameFrom="list-or-touch"
-              keys="r"
+              keys={shownShortcut("messages.reply")}
               label="reply"
               ariaLabel={`Reply to ${row.title}`}
               onClick={onReply}
             />
             <RowVerb
               nameFrom="list-or-touch"
-              keys="e"
+              keys={shownShortcut("messages.done")}
               label="done here"
-              ariaLabel="Done here (e)"
+              ariaLabel={withKey("Done here", "messages.done")}
               onClick={onDone}
             />
           </>

@@ -1,8 +1,8 @@
+import { ActionKey } from "@/components/ActionKey";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useRouterState } from "@tanstack/react-router";
 import { ChevronRight, CircleDot, CircleHelp, PenSquare, Search } from "lucide-react";
 
-import { KeyChip } from "@/components/KeyChip";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useAssistantUi } from "@/features/assistant/assistantStore";
@@ -213,7 +213,7 @@ export function Topbar() {
       >
         <Search className="size-3.5" />
         <span className="min-w-0 flex-1 truncate">Search mail</span>
-        <KeyChip>/</KeyChip>
+        <ActionKey id="shell.search-palette" />
       </Button>
 
       {phone ? (

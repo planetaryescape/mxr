@@ -9,6 +9,7 @@ import { useRowGist, type RowGist } from "@/features/gists/rowGists";
 import { notePointerUse } from "@/lib/actions/keyHints";
 import { parseAddress, plural } from "@/lib/format";
 import { Avatar } from "@/components/Avatar";
+import { shownShortcut } from "@/lib/actions/definition";
 import { cn } from "@/lib/utils";
 import { useWhen } from "@/components/When";
 import { ModeChip } from "@/features/arrivals/ModeChip";
@@ -16,10 +17,10 @@ import { useRowAccountMark } from "@/features/accounts/useAccountIdentities";
 
 export type RowQuickAction = "archive" | "trash" | "toggleRead" | "toggleStar" | "snooze";
 
-const QUICK_VERBS: readonly { action: RowQuickAction; keys: string; label: string }[] = [
-  { action: "archive", keys: "e", label: "archive" },
-  { action: "snooze", keys: "b", label: "not now" },
-  { action: "toggleStar", keys: "s", label: "star" },
+const QUICK_VERBS: readonly { action: RowQuickAction; id: string; label: string }[] = [
+  { action: "archive", id: "mail.archive", label: "archive" },
+  { action: "snooze", id: "mail.snooze", label: "not now" },
+  { action: "toggleStar", id: "mail.star", label: "star" },
 ];
 
 interface MailboxRowProps {
@@ -190,9 +191,9 @@ export const MailboxRow = memo(function MailboxRow({
               <RowVerb
                 plain
                 nameFrom="list"
-                keys="w"
+                keys={shownShortcut("list.row-action")}
                 label={rowAction.label}
-                title={`${rowAction.describe(row)} (w)`}
+                title={rowAction.describe(row)}
                 onClick={() => {
                   rowAction.run(row);
                   notePointerUse("list.row-action", rowAction.label);
@@ -206,7 +207,7 @@ export const MailboxRow = memo(function MailboxRow({
                     plain
                     nameFrom="list"
                     key={verb.action}
-                    keys={verb.keys}
+                    keys={shownShortcut(verb.id)}
                     label={verb.action === "toggleStar" && row.starred ? "unstar" : verb.label}
                     onClick={() => onQuickAction(row, verb.action)}
                   />

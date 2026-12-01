@@ -1,6 +1,6 @@
+import { ActionKey } from "@/components/ActionKey";
 import { PenLine } from "lucide-react";
 
-import { KeyChip } from "@/components/KeyChip";
 import { useComposeUi } from "@/features/compose/composeUiStore";
 import { runCommand } from "@/lib/keys/controllers";
 
@@ -41,7 +41,7 @@ export function ReplyField({
             <span className="hidden @md:inline">Draft in your voice</span>
           </button>
         ) : null}
-        <KeyChip className="shrink-0">r</KeyChip>
+        <ActionKey id="mail.reply" className="shrink-0" />
       </div>
       <p className="mt-2 flex gap-4 pl-1 text-xs text-muted-foreground">
         {canReplyAll ? (
@@ -50,7 +50,7 @@ export function ReplyField({
             onClick={run("replyAll")}
             className="inline-flex items-center gap-1.5 hover:text-foreground"
           >
-            Reply all <KeyChip className="h-4 px-1">a</KeyChip>
+            Reply all <ActionKey id="mail.reply-all" className="h-4 px-1" />
           </button>
         ) : null}
         <button
@@ -58,7 +58,7 @@ export function ReplyField({
           onClick={run("forward")}
           className="inline-flex items-center gap-1.5 hover:text-foreground"
         >
-          Forward <KeyChip className="h-4 px-1">f</KeyChip>
+          Forward <ActionKey id="mail.forward" className="h-4 px-1" />
         </button>
       </p>
     </div>

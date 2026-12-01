@@ -12,7 +12,7 @@ import { otherModes, type ThreadModes } from "@/features/modes/membership";
 import { useMarkRowSeen } from "@/features/modes/rowSeen";
 import { formatLongDate } from "@/lib/format";
 import { useClockLabel } from "@/lib/minuteClock";
-import { definedShortcut } from "@/lib/actions/definition";
+import { definedShortcut, shownShortcut } from "@/lib/actions/definition";
 import { cn } from "@/lib/utils";
 
 import type { Todo, TodoField } from "./api";
@@ -429,13 +429,18 @@ export const TodoRow = memo(function TodoRow({
       verbs={
         done ? (
           <>
-            <RowVerb keys="Enter" label="reopen" Icon={RotateCcw} onClick={() => onRestore(todo)} />
+            <RowVerb
+              keys={shownShortcut("todo.primary")}
+              label="reopen"
+              Icon={RotateCcw}
+              onClick={() => onRestore(todo)}
+            />
             <RowVerb label="details" Icon={Info} onClick={() => onToggleDetails(todo)} />
           </>
         ) : (
           <>
             <RowVerb
-              keys="e"
+              keys={shownShortcut("todo.done")}
               label="done"
               Icon={Check}
               testId="todo-tick"
@@ -443,7 +448,12 @@ export const TodoRow = memo(function TodoRow({
               onClick={() => onDone(todo, "pointer")}
             />
             {todo.thread_id ? (
-              <RowVerb keys="o" label="email" Icon={Mail} onClick={() => onOpenEmail(todo)} />
+              <RowVerb
+                keys={shownShortcut("todo.open-email")}
+                label="email"
+                Icon={Mail}
+                onClick={() => onOpenEmail(todo)}
+              />
             ) : null}
             <RowVerb label="details" Icon={Info} onClick={() => onToggleDetails(todo)} />
           </>

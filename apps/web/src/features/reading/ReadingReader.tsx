@@ -31,7 +31,7 @@ import { refuseWhileDaemonDown } from "@/lib/daemonAvailability";
 import { useShortcutScope } from "@/hooks/useShortcutScope";
 import { formatLongDate } from "@/lib/format";
 import { useScopeController } from "@/lib/keys/controllers";
-import { definedShortcut, stripKeys } from "@/lib/actions/definition";
+import { definedShortcut, stripKeys, shownShortcut, withKey } from "@/lib/actions/definition";
 import { usePageKeys } from "@/state/pageKeysStore";
 import { useUiPrefs } from "@/state/uiPrefsStore";
 
@@ -309,7 +309,7 @@ function Reader({ detail }: { detail: ReadingDetail }) {
           <ToolButton
             icon={ArrowLeft}
             label="Reading"
-            keys="Escape"
+            keys={shownShortcut("reading.reader-back")}
             hint="Back to Reading"
             onClick={back}
           />
@@ -339,7 +339,7 @@ function Reader({ detail }: { detail: ReadingDetail }) {
           <span className="ml-auto flex flex-wrap items-center gap-1">
             <ToolButton
               label="Later"
-              keys="b"
+              keys={shownShortcut("reading.reader-later")}
               icon={Bookmark}
               onClick={() =>
                 void putOnLater(
@@ -352,7 +352,7 @@ function Reader({ detail }: { detail: ReadingDetail }) {
             />
             <ToolButton
               label="Let go"
-              keys="e"
+              keys={shownShortcut("reading.reader-let-go")}
               icon={Check}
               onClick={() => {
                 void letGo([item.thread_id]);
@@ -367,7 +367,7 @@ function Reader({ detail }: { detail: ReadingDetail }) {
             />
             <ToolButton
               label={original ? "Cleaned" : "Original"}
-              keys="R"
+              keys={shownShortcut("reading.reader-original")}
               iconOnly
               icon={FileText}
               hint={original ? "Back to the cleaned layout" : "Show the sender's layout"}
@@ -389,7 +389,7 @@ function Reader({ detail }: { detail: ReadingDetail }) {
             <ToolButton
               testId="reader-unsubscribe"
               label="Unsubscribe"
-              keys="D"
+              keys={shownShortcut("reading.reader-unsubscribe")}
               iconOnly
               icon={MailX}
               onClick={() => setUnsubscribing(true)}
@@ -521,7 +521,11 @@ function Reader({ detail }: { detail: ReadingDetail }) {
                 <p>From this source: {source.evidence}.</p>
                 {/* Later, Let go and Unsubscribe live in the toolbar above, once. */}
                 <p className="-ml-2 mt-2 flex flex-wrap items-center gap-1">
-                  <ToolButton label="Next" keys="n" onClick={next} />
+                  <ToolButton
+                    label="Next"
+                    keys={shownShortcut("reading.reader-next")}
+                    onClick={next}
+                  />
                 </p>
               </footer>
             </div>
@@ -599,7 +603,7 @@ function ArticleStatus({
         size="sm"
         variant="outline"
         className="mt-3"
-        title="Fetch (L)"
+        title={withKey("Fetch", "reading.reader-article")}
         aria-keyshortcuts="L"
         onClick={onFetch}
       >

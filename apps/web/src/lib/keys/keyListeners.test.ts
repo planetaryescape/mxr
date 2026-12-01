@@ -266,3 +266,14 @@ describe("key listeners outside the definition", () => {
     expect(unexplained).toEqual([]);
   });
 });
+
+describe("the keys a control shows", () => {
+  test("come from the definition, by action id", () => {
+    const written = sourceFiles(SRC)
+      .filter((path) =>
+        /<(RowVerb|ToolButton|IconAction)\b[^>]*?\skeys="/s.test(readFileSync(path, "utf8")),
+      )
+      .map((path) => relative(SRC, path).split("\\").join("/"));
+    expect(written).toEqual(["features/assistant/History.tsx"]);
+  });
+});

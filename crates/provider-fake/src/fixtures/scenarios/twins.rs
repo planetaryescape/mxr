@@ -14,8 +14,8 @@ use crate::fixtures::{build_demo_msg, demo_message_id_header, DemoMessage};
 use chrono::{DateTime, Duration, Utc};
 use mxr_core::id::{AccountId, ThreadId};
 use mxr_core::types::{
-    Address, CalendarMetadata, CalendarPerson, Envelope, MessageBody, MessageFlags,
-    UnsubscribeMethod,
+    Address, CalendarAttendee, CalendarMetadata, CalendarPerson, Envelope, MessageBody,
+    MessageFlags, UnsubscribeMethod,
 };
 
 pub(super) struct Twins {
@@ -810,6 +810,14 @@ fn invite_or_invite_reply(b: &mut Builder) {
                 name: Some("Lena Hart".to_string()),
                 uri: None,
             }),
+            attendees: vec![CalendarAttendee {
+                email: b.me.email.clone(),
+                name: b.me.name.clone(),
+                uri: None,
+                partstat: Some("NEEDS-ACTION".to_string()),
+                role: None,
+                rsvp: Some(true),
+            }],
             rsvp_requested: true,
             ..Default::default()
         }),

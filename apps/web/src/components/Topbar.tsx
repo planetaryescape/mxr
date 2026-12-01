@@ -5,6 +5,7 @@ import { ChevronRight, CircleDot, CircleHelp, PenSquare, Search } from "lucide-r
 
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { Tip } from "@/components/Tip";
 import { useAssistantUi } from "@/features/assistant/assistantStore";
 import { newMessageIntent, useComposeUi } from "@/features/compose/composeUiStore";
 import { fetchAdminStatus } from "@/features/diagnostics/api";
@@ -29,7 +30,6 @@ const PAGE_TITLES: Record<string, string> = {
   messages: "Messages",
   updates: "Updates",
   archive: "Archive",
-  find: "Find",
   desk: "Desk",
   todo: "To do",
   search: "Search",
@@ -217,17 +217,18 @@ export function Topbar() {
       </Button>
 
       {phone ? (
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
-          className="h-8 w-8 shrink-0 p-0"
-          onClick={() => setHelpOpen(true)}
-          aria-label="Keyboard help"
-          title="Keyboard help"
-        >
-          <CircleHelp className="size-4" />
-        </Button>
+        <Tip label="Keyboard help">
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="h-8 w-8 shrink-0 p-0"
+            onClick={() => setHelpOpen(true)}
+            aria-label="Keyboard help"
+          >
+            <CircleHelp className="size-4" />
+          </Button>
+        </Tip>
       ) : null}
 
       <AssistantToggle />

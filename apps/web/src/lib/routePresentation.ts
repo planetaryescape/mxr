@@ -11,7 +11,6 @@ const ROUTE_TITLES: Record<string, string> = {
   diagnostics: "Diagnostics",
   dev: "Development tools",
   drafts: "Drafts",
-  find: "Find",
   invites: "Calendar invites",
   messages: "Messages",
   owed: "Owed replies",

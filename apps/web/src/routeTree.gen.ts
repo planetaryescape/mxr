@@ -20,7 +20,6 @@ import { Route as DeskRouteImport } from './routes/desk'
 import { Route as DevRouteImport } from './routes/dev'
 import { Route as DiagnosticsRouteImport } from './routes/diagnostics'
 import { Route as DraftsRouteImport } from './routes/drafts'
-import { Route as FindRouteImport } from './routes/find'
 import { Route as FocusRouteImport } from './routes/focus'
 import { Route as InvitesRouteImport } from './routes/invites'
 import { Route as JobsRouteImport } from './routes/jobs'
@@ -120,11 +119,6 @@ const DiagnosticsRoute = DiagnosticsRouteImport.update({
 const DraftsRoute = DraftsRouteImport.update({
   id: '/drafts',
   path: '/drafts',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const FindRoute = FindRouteImport.update({
-  id: '/find',
-  path: '/find',
   getParentRoute: () => rootRouteImport,
 } as any)
 const FocusRoute = FocusRouteImport.update({
@@ -366,7 +360,6 @@ export interface FileRoutesByFullPath {
   '/dev': typeof DevRoute
   '/diagnostics': typeof DiagnosticsRoute
   '/drafts': typeof DraftsRoute
-  '/find': typeof FindRoute
   '/focus': typeof FocusRoute
   '/invites': typeof InvitesRoute
   '/jobs': typeof JobsRoute
@@ -425,7 +418,6 @@ export interface FileRoutesByTo {
   '/dev': typeof DevRoute
   '/diagnostics': typeof DiagnosticsRoute
   '/drafts': typeof DraftsRoute
-  '/find': typeof FindRoute
   '/focus': typeof FocusRoute
   '/invites': typeof InvitesRoute
   '/jobs': typeof JobsRoute
@@ -485,7 +477,6 @@ export interface FileRoutesById {
   '/dev': typeof DevRoute
   '/diagnostics': typeof DiagnosticsRoute
   '/drafts': typeof DraftsRoute
-  '/find': typeof FindRoute
   '/focus': typeof FocusRoute
   '/invites': typeof InvitesRoute
   '/jobs': typeof JobsRoute
@@ -546,7 +537,6 @@ export interface FileRouteTypes {
     | '/dev'
     | '/diagnostics'
     | '/drafts'
-    | '/find'
     | '/focus'
     | '/invites'
     | '/jobs'
@@ -605,7 +595,6 @@ export interface FileRouteTypes {
     | '/dev'
     | '/diagnostics'
     | '/drafts'
-    | '/find'
     | '/focus'
     | '/invites'
     | '/jobs'
@@ -664,7 +653,6 @@ export interface FileRouteTypes {
     | '/dev'
     | '/diagnostics'
     | '/drafts'
-    | '/find'
     | '/focus'
     | '/invites'
     | '/jobs'
@@ -724,7 +712,6 @@ export interface RootRouteChildren {
   DevRoute: typeof DevRoute
   DiagnosticsRoute: typeof DiagnosticsRoute
   DraftsRoute: typeof DraftsRoute
-  FindRoute: typeof FindRoute
   FocusRoute: typeof FocusRoute
   InvitesRoute: typeof InvitesRoute
   JobsRoute: typeof JobsRoute
@@ -830,13 +817,6 @@ declare module '@tanstack/react-router' {
       path: '/drafts'
       fullPath: '/drafts'
       preLoaderRoute: typeof DraftsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/find': {
-      id: '/find'
-      path: '/find'
-      fullPath: '/find'
-      preLoaderRoute: typeof FindRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/focus': {
@@ -1373,7 +1353,6 @@ const rootRouteChildren: RootRouteChildren = {
   DevRoute: DevRoute,
   DiagnosticsRoute: DiagnosticsRoute,
   DraftsRoute: DraftsRoute,
-  FindRoute: FindRoute,
   FocusRoute: FocusRoute,
   InvitesRoute: InvitesRoute,
   JobsRoute: JobsRoute,

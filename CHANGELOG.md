@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.254](https://github.com/planetaryescape/mxr/compare/v0.6.253...v0.6.254) (2026-12-01)
+
+
+### Bug Fixes
+
+* reconcile to-dos from synced completion evidence ([#1050](https://github.com/planetaryescape/mxr/issues/1050)) ([47b759c](https://github.com/planetaryescape/mxr/commit/47b759cbd9021f4b90bfe6ec6bd3daf99d204001))
+
 ## [0.6.253](https://github.com/planetaryescape/mxr/compare/v0.6.252...v0.6.253) (2026-11-26)
 
 

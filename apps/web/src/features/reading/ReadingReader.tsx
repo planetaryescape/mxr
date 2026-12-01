@@ -599,7 +599,13 @@ function ArticleStatus({
         The article is on {site}. Fetching it tells that site you clicked, so mxr only does it when
         you ask.
       </p>
-      <Button size="sm" variant="outline" className="mt-3" aria-keyshortcuts="L" onClick={onFetch}>
+      <Button
+        size="sm"
+        variant="outline"
+        className="mt-3"
+        aria-keyshortcuts={shownShortcut("reading.reader-article")}
+        onClick={onFetch}
+      >
         Fetch from {site}
       </Button>
     </div>

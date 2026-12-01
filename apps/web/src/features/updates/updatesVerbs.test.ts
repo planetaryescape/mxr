@@ -42,11 +42,18 @@ test("a small source goes at once and commits exactly what the dry run selected"
   expect([...leaving, ...hidden]).toEqual(["line"]);
   await done;
   expect(vi.mocked(letGoRequest).mock.calls.map(([input]) => input)).toEqual([
-    expect.objectContaining({ dryRun: true, sourceKey: "source", cut: "cut" }),
-    expect.objectContaining({ dryRun: false, sourceKey: "source", selectionToken: "token" }),
+    expect.objectContaining({ account: "account", dryRun: true, sourceKey: "source", cut: "cut" }),
+    expect.objectContaining({
+      account: "account",
+      dryRun: false,
+      sourceKey: "source",
+      selectionToken: "token",
+    }),
   ]);
   expect(ask).not.toHaveBeenCalled();
   expect(agreed).toHaveBeenCalledOnce();
+  const after = useUpdatesHidden.getState();
+  expect([...after.leaving, ...after.hidden]).toEqual([]);
 });
 
 test("a source that turns out to be large is put back and asked about", async () => {

@@ -313,22 +313,36 @@ fn u_on_deliveries_puts_back_the_parcel_just_closed_and_a_failure_is_said() {
 
     app.handle_key(key(crossterm::event::KeyCode::Char('j')));
     app.handle_key(key(crossterm::event::KeyCode::Char('d')));
+    let dismiss = app.pending_delivery_change.take().expect("a dismiss");
     assert!(matches!(
-        app.pending_delivery_change.take(),
-        Some((Request::DismissDelivery { delivery_id }, _)) if delivery_id == rows[1].id
+        &dismiss.request,
+        Request::DismissDelivery { delivery_id } if *delivery_id == rows[1].id
     ));
-    app.delivery_changed(Ok(String::new()), Ok(rows[..1].to_vec()));
+    app.delivery_changed(dismiss, Ok(()), Ok(rows[..1].to_vec()));
 
     app.handle_key(key(crossterm::event::KeyCode::Char('u')));
+    let reopen = app.pending_delivery_change.take().expect("a reopen");
     assert!(matches!(
-        app.pending_delivery_change.take(),
-        Some((Request::ReopenDelivery { delivery_id }, _)) if delivery_id == rows[1].id
+        &reopen.request,
+        Request::ReopenDelivery { delivery_id } if *delivery_id == rows[1].id
     ));
-    app.delivery_changed(Ok(String::new()), Ok(rows.clone()));
+    app.delivery_changed(
+        reopen,
+        Err(mxr_core::MxrError::Ipc("no daemon".into())),
+        Ok(rows[..1].to_vec()),
+    );
+    app.handle_key(key(crossterm::event::KeyCode::Char('u')));
+    let reopen = app
+        .pending_delivery_change
+        .take()
+        .expect("a failed reopen can be tried again");
+    app.delivery_changed(reopen, Ok(()), Ok(rows.clone()));
     assert_eq!(app.deliveries.selected, 1, "the cursor returns to it");
 
     app.handle_key(key(crossterm::event::KeyCode::Char('r')));
+    let resolve = app.pending_delivery_change.take().expect("a resolve");
     app.delivery_changed(
+        resolve,
         Err(mxr_core::MxrError::Ipc("no daemon".into())),
         Ok(rows.clone()),
     );
@@ -338,7 +352,6 @@ fn u_on_deliveries_puts_back_the_parcel_just_closed_and_a_failure_is_said() {
         .is_some_and(|status| status.contains("Could not change the delivery")));
     assert!(app.deliveries.closed.is_none(), "nothing to undo");
 
-    app.pending_delivery_change = None;
     app.deliveries.rows[1].delivered_at = Some(chrono::Utc::now());
     app.handle_key(key(crossterm::event::KeyCode::Char('r')));
     assert!(

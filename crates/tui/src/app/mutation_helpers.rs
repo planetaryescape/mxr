@@ -430,7 +430,10 @@ impl App {
             run_after: None,
         });
         self.pending_mutation_count += 1;
-        self.last_change_queued_at = Some(std::time::Instant::now());
+        if !best_effort {
+            self.last_change_queued_at = Some(std::time::Instant::now());
+            self.newest_change = Some(id);
+        }
         self.mutation_batch_total = self.mutation_batch_total.max(self.pending_mutation_count);
         self.pending_mutation_status = Some(status_message.clone());
         self.status_message = Some(status_message);
@@ -448,9 +451,11 @@ impl App {
             error = %error,
             "retrying optimistic mutation after transient failure"
         );
+        if self.newest_change.is_none() && !queued.best_effort {
+            self.newest_change = Some(queued.id);
+        }
         self.pending_mutation_queue.push(queued);
         self.pending_mutation_count += 1;
-        self.last_change_queued_at = Some(std::time::Instant::now());
         self.mutation_batch_total = self.mutation_batch_total.max(self.pending_mutation_count);
         let status = format!("Retrying mailbox update in {}s...", delay.as_secs());
         self.pending_mutation_status = Some(status.clone());
@@ -641,7 +646,10 @@ impl App {
         }
     }
 
-    pub fn finish_pending_mutation(&mut self) {
+    pub fn finish_pending_mutation(&mut self, id: MutationId) {
+        if self.newest_change == Some(id) {
+            self.newest_change = None;
+        }
         self.pending_mutation_count = self.pending_mutation_count.saturating_sub(1);
         if self.pending_mutation_count == 0 {
             if let Some(progress) = self.pending_mutation_status.take() {
@@ -674,6 +682,8 @@ impl App {
         error: &MxrError,
     ) {
         self.undo_when_settled = false;
+        self.mailbox.last_removed = None;
+        self.mailbox.return_to = None;
         if let Some(prompt) = self
             .mailbox
             .todo_page

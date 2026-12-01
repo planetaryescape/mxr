@@ -67,7 +67,8 @@ export async function performMailAction(
     const undo = claim && response ? keepPartialUndo(response, claim.run) : null;
     claim?.settle(undo);
     announceFailure(action, error, options.payload, undo, ids.length);
-    void invalidateMailQueries().catch(() => undefined);
+    const refreshed = invalidateMailQueries().catch(() => undefined);
+    if (action === "archive") await refreshed;
     return { ok: false, error, response: response ?? undefined };
   } finally {
     if (action === "archive") for (const id of ids) archivesInFlight.delete(id);

@@ -42,7 +42,7 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
     onQueued: closeThisSession,
     onCancelled: () => {
       const ui = useComposeUi.getState();
-      if (!ui.intent) ui.openCompose(intent, surface);
+      if (!ui.intent) ui.reopenCompose(intent, surface);
     },
     onDiscarded: closeThisSession,
     onClose: closeThisSession,

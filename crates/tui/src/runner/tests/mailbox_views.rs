@@ -122,7 +122,7 @@ fn archive_response_loss_keeps_the_row_without_a_fresh_identity_retry() {
     app.apply(Action::Archive);
     let queued = app.pending_mutation_queue.remove(0);
     assert!(!super::super::mutation_can_auto_retry(&queued.request));
-    app.finish_pending_mutation();
+    app.finish_pending_mutation(queued.id);
     assert_eq!(app.mailbox.envelopes.len(), 3);
     assert!(!app.pending_optimistic.is_removed(&archived_id));
     assert!(app.pending_mutation_queue.is_empty());

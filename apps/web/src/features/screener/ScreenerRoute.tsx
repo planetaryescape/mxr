@@ -172,7 +172,7 @@ function ScreenerQueue({ accountId }: { accountId: string }) {
     mutationFn: ({ entry, disposition }: Decision) =>
       setScreenerDecision({ accountId, senderEmail: entry.sender_email, disposition }),
     onMutate: async ({ entry }) => {
-      const claim = claimUndo();
+      const claim = claimUndo({ touchesMail: false });
       await qc.cancelQueries({ queryKey: queueKey });
       const before = qc.getQueriesData<ScreenerQueuePage>({ queryKey: queueKey });
       qc.setQueriesData<ScreenerQueuePage>({ queryKey: queueKey }, (page) =>

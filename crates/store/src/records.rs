@@ -502,7 +502,9 @@ pub(crate) async fn unfile_delivery_in_tx(
             "DELETE FROM record_fields WHERE record_id = ?1 AND source = 'delivery'
              AND message_id IN (SELECT message_id FROM delivery_messages WHERE delivery_id = ?2)",
             "DELETE FROM record_messages WHERE record_id = ?1 AND filed_by = 'delivery'
-             AND message_id IN (SELECT message_id FROM delivery_messages WHERE delivery_id = ?2)",
+             AND message_id IN (SELECT message_id FROM delivery_messages WHERE delivery_id = ?2)
+             AND NOT EXISTS (SELECT 1 FROM record_fields rf
+                             WHERE rf.record_id = ?1 AND rf.message_id = record_messages.message_id)",
             "DELETE FROM records WHERE id = ?1 AND origin = 'delivery'
              AND NOT EXISTS (SELECT 1 FROM record_fields WHERE record_id = ?1)",
         ] {

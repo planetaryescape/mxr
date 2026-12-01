@@ -112,9 +112,10 @@ export function CommandPaletteMount() {
 
   const lenses = useMemo(() => lensesFromShell(shell.data), [shell.data]);
   const [query, setQuery] = useState("");
-  const [wasOpen, setWasOpen] = useState(open);
-  if (wasOpen !== open) {
-    setWasOpen(open);
+  const shown = open ? mode : null;
+  const [wasShown, setWasShown] = useState(shown);
+  if (wasShown !== shown) {
+    setWasShown(shown);
     setQuery("");
   }
   const lensItem = (lens: MailLens) => (

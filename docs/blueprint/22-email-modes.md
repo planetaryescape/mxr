@@ -130,7 +130,8 @@ new message brings the thread back to that mode only (now-and-handoff.md
 The destination's rail count ticks up (120 ms) and the item carries "Just
 now, from Messages" until the user leaves that mode. NN/g's guidance to
 prefer undo over confirmation for routine actions is why none of these
-asks first; `u` undoes each.
+asks first; `u` undoes each. The one exception is an Updates source with
+more than 20 emails (D195).
 
 The provider archive happens when the last mode lets go, by default. The
 toast says which happened every time, and Inbox shows a "held by To do"

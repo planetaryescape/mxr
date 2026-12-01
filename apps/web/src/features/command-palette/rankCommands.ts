@@ -24,7 +24,7 @@ function tokenScore(token: string, item: Rankable): number {
 
 export function rankCommands<T extends Rankable>(items: readonly T[], query: string): T[] {
   const tokens = words(query);
-  if (tokens.length === 0) return [...items];
+  if (tokens.length === 0) return query.trim() ? [] : [...items];
   const typed = query.trim().toLowerCase();
   return items
     .map((item) => {

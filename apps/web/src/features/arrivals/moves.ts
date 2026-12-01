@@ -39,6 +39,7 @@ function knownMode(messageId: string): ModeId | undefined {
   const answers =
     getActiveQueryClient()?.getQueriesData<ReadonlyMap<string, ArrivalItem>>({
       queryKey: ARRIVAL_MODES_KEY,
+      predicate: (query) => !query.state.isInvalidated,
     }) ?? [];
   for (const [, items] of answers) {
     const bucket = items?.get(messageId)?.bucket;

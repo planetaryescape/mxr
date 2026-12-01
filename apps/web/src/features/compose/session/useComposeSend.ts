@@ -426,6 +426,8 @@ export function useComposeSend({
       } catch (error) {
         setPendingSends((count) => Math.max(0, count - 1));
         releaseSendLock();
+        emitSendEvent({ kind: "failed", ...sendEvent });
+        options.onCancelled?.();
         toast.error("Cannot retain send identity", { description: errorMessage(error) });
         return;
       }
@@ -550,7 +552,13 @@ export function useComposeSend({
       if (released === "unsure") {
         toast.warning("Not sent: mxr's daemon is not answering", { description: KEPT_WHILE_DOWN });
         keepHere();
-        void held?.releaseWhenBack();
+        void held?.releaseWhenBack().then((later) => {
+          if (later !== "daemon") return;
+          daemonHasIt();
+          toast.warning("It was sent after all", {
+            description: "mxr's daemon had the send. Do not send it again.",
+          });
+        });
         return;
       }
       setPendingSends((count) => Math.max(0, count - 1));

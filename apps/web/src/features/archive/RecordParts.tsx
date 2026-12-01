@@ -1,4 +1,4 @@
-import { shownShortcut } from "@/lib/actions/definition";
+import { shownShortcut, withKey } from "@/lib/actions/definition";
 import { Copy, FileText, Mail, X } from "lucide-react";
 import { memo, type ReactNode } from "react";
 
@@ -11,6 +11,9 @@ import { longDate, matchSpan, provenanceLine, shortDate } from "./ledger";
 import { SectionHeading } from "@/components/SectionHeading";
 import { StatusDot } from "@/components/StatusDot";
 import { Tip } from "@/components/Tip";
+
+const copyAction = (field: string) =>
+  field === "amount" ? "archive.copy-amount" : "archive.copy-reference";
 
 export function OpenDot({ label = "unchecked" }: { label?: string }) {
   return (
@@ -186,11 +189,14 @@ export function RecordCard({
             <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-0.5">
               <span className="font-mono tabular-nums text-foreground">{field.value}</span>
               {field.field === "reference" || field.field === "amount" ? (
-                <Tip label={`Copy (${field.field === "amount" ? "Y" : "y"})`}>
+                <Tip label={withKey("Copy", copyAction(field.field))}>
                   <button
                     type="button"
                     onClick={() => onCopy(field)}
-                    aria-label={`Copy ${field.label.toLowerCase()} (${field.field === "amount" ? "Y" : "y"})`}
+                    aria-label={withKey(
+                      `Copy ${field.label.toLowerCase()}`,
+                      copyAction(field.field),
+                    )}
                     className="inline-flex h-6 items-center rounded-sm px-1 text-text-3 hover:bg-ink-lamp hover:text-text-1"
                   >
                     <Copy aria-hidden className="size-3.5" />

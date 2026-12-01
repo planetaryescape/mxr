@@ -32,7 +32,7 @@ export function NotNowDialog({ picker, onClose }: { picker: NotNowPicker; onClos
   const contentRef = useRef<HTMLDivElement>(null);
   const laterRef = useRef<HTMLButtonElement>(null);
   const presets = useQuery({
-    queryKey: ["snooze-presets"],
+    queryKey: ["snooze-presets", browserTimeZone(), new Date().toDateString()],
     queryFn: () => fetchSnoozePresets(browserTimeZone()),
     staleTime: 60_000,
   });

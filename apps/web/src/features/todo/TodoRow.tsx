@@ -12,7 +12,7 @@ import { otherModes, type ThreadModes } from "@/features/modes/membership";
 import { useMarkRowSeen } from "@/features/modes/rowSeen";
 import { formatLongDate } from "@/lib/format";
 import { useClockLabel } from "@/lib/minuteClock";
-import { definedShortcut, shownShortcut } from "@/lib/actions/definition";
+import { shownShortcut, withKey } from "@/lib/actions/definition";
 import { cn } from "@/lib/utils";
 
 import type { Todo, TodoField } from "./api";
@@ -362,7 +362,7 @@ export const TodoRow = memo(function TodoRow({
           checked={done}
           data-testid="todo-done"
           aria-label={done ? `Reopen ${todo.title}` : `Tick off ${todo.title}`}
-          title={done ? "Reopen" : `Tick off (${definedShortcut("todo.done")})`}
+          title={done ? "Reopen" : withKey("Tick off", "todo.done")}
           onClick={(event) => event.stopPropagation()}
           onCheckedChange={(checked) => (checked ? onDone(todo, "pointer") : onRestore(todo))}
           className="size-4 border-text-3 bg-transparent shadow-none hover:border-text-1"

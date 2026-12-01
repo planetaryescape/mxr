@@ -66,7 +66,6 @@ export function MessagesList({
       measure={slot?.measure}
       memberships={memberships}
       lit={row.id === litId}
-      open={row.id === selectedId}
       via={via}
       onSelect={onSelect}
       onReply={onReply}
@@ -267,7 +266,6 @@ const PersonRow = memo(function PersonRow({
   row,
   memberships,
   lit,
-  open,
   via,
   onSelect,
   onReply,
@@ -282,7 +280,6 @@ const PersonRow = memo(function PersonRow({
   row: MessagesRow;
   memberships?: ReadonlyMap<string, ThreadModes>;
   lit: boolean;
-  open: boolean;
   via: LampVia;
   onSelect: (id: string) => void;
   onReply: (id: string) => void;
@@ -401,7 +398,7 @@ const PersonRow = memo(function PersonRow({
           data-testid="messages-row"
           data-row-id={row.id}
           data-band={row.band}
-          aria-current={open ? "true" : undefined}
+          aria-current={lit ? "true" : undefined}
           title={row.why}
           onClick={(event) => {
             event.stopPropagation();

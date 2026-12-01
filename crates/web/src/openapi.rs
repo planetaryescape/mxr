@@ -518,7 +518,23 @@ endpoint!(get scheduled_sends_list "/api/v1/mail/scheduled-sends", "List pending
 #[utoipa::path(post, path = "/api/v1/mail/scheduled-sends", request_body = crate::request_types::ScheduleStoredDraftRequest, responses((status = 200, description = "Scheduled draft", body = ResponseData), (status = 422, description = "Managed attachments require explicit review")))]
 #[allow(dead_code)]
 fn scheduled_sends_create() {}
-endpoint!(delete scheduled_sends_cancel "/api/v1/mail/scheduled-sends/{draft_id}", "Cancel a scheduled send");
+#[utoipa::path(
+    delete,
+    path = "/api/v1/mail/scheduled-sends/{draft_id}",
+    summary = "Cancel a scheduled send",
+    params(
+        ("draft_id" = String, Path, description = "The scheduled draft"),
+        ("undo_window" = Option<bool>, Query, description = "The send was held for a client's undo window; kept out of the activity log")
+    ),
+    responses(
+        (status = 200, description = "OK"),
+        (status = 401, description = "Missing or invalid bridge token"),
+        (status = 404, description = "No send is waiting for this draft"),
+        (status = 422, description = "The send has already started")
+    )
+)]
+#[allow(dead_code)]
+fn scheduled_sends_cancel() {}
 endpoint!(get snippets_list "/api/v1/mail/snippets", "List snippets");
 endpoint!(post snippets_set "/api/v1/mail/snippets", "Create or update a snippet");
 endpoint!(delete snippets_delete "/api/v1/mail/snippets/{name}", "Delete a snippet");

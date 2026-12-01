@@ -1,5 +1,4 @@
 import { X } from "lucide-react";
-import { Tip } from "@/components/Tip";
 
 import { cn } from "@/lib/utils";
 
@@ -29,19 +28,17 @@ export function AnchoredHint({
         className="absolute -top-[5px] left-4 size-2 rotate-45 border-l border-t border-rule bg-ink-overlay"
       />
       <p className="min-w-0 flex-1 text-pretty">{hint.text}</p>
-      <Tip label="Dismiss hint (Esc)">
-        <button
-          type="button"
-          onClick={(event) => {
-            event.stopPropagation();
-            onDismiss();
-          }}
-          aria-label="Dismiss hint (Esc)"
-          className="-my-0.5 grid size-6 shrink-0 place-items-center rounded-sm text-text-3 hover:text-text-1"
-        >
-          <X className="size-3.5" aria-hidden />
-        </button>
-      </Tip>
+      <button
+        type="button"
+        onClick={(event) => {
+          event.stopPropagation();
+          onDismiss();
+        }}
+        aria-label="Dismiss hint (Esc)"
+        className="-my-0.5 grid size-6 shrink-0 place-items-center rounded-sm text-text-3 hover:text-text-1"
+      >
+        <X className="size-3.5" aria-hidden />
+      </button>
     </div>
   );
 }

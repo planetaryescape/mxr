@@ -103,7 +103,7 @@ async function withUndo(
   run: () => Promise<RecordChange>,
   failure: string,
 ): Promise<RecordChange | null> {
-  const claim = claimUndo();
+  const claim = claimUndo({ touchesMail: false });
   try {
     const change = await run();
     claim.settle(

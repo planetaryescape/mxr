@@ -186,8 +186,13 @@ function firstThread(row: MessagesRow | undefined): string {
   return row?.topics[0]?.thread_id ?? "";
 }
 
-function unopenedSubject(row: MessagesRow, question: ScreenerQuestion) {
-  const topic = row.topics[0];
+function unopenedSubject(
+  row: MessagesRow,
+  question: ScreenerQuestion,
+  hidden: ReadonlySet<string>,
+) {
+  const open = openThreads(row, hidden);
+  const topic = row.topics.find((candidate) => open.has(candidate.thread_id));
   if (!topic) return null;
   return {
     messageId: topic.reply_to_message_id,
@@ -790,7 +795,7 @@ function MessagesBody({
             here: "messages" as const,
           }
         : !selectedId && newSender && litRow
-          ? unopenedSubject(litRow, newSender)
+          ? unopenedSubject(litRow, newSender, excludedDone)
           : null;
     }),
   });

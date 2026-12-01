@@ -18,6 +18,7 @@ export interface ComposeUiState {
   surface: ComposeSurface;
   commands: ComposeCommands | null;
   openCompose: (intent: ComposeIntent, surface?: ComposeSurface) => void;
+  reopenCompose: (intent: ComposeIntent, surface: ComposeSurface) => void;
   setSurface: (surface: ComposeSurface) => void;
   closeCompose: () => void;
   setCommands: (commands: ComposeCommands | null) => void;
@@ -34,6 +35,7 @@ export const useComposeUi = create<ComposeUiState>((set, get) => ({
     if (get().intent?.key !== intent.key && refuseWhileDaemonDown("open the composer")) return;
     set({ intent, surface });
   },
+  reopenCompose: (intent, surface) => set({ intent, surface }),
   setSurface: (surface) => set({ surface }),
   closeCompose: () => set({ intent: null }),
   setCommands: (commands) => set({ commands }),

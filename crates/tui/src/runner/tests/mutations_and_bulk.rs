@@ -217,13 +217,35 @@ fn partial_archive_error_keeps_undo_for_confirmed_completed_items() {
 }
 
 #[test]
+fn undo_after_a_change_with_no_undo_leaves_an_older_change_alone() {
+    let mut app = App::new();
+    app.set_pending_undo(crate::app::PendingUndo {
+        action: crate::app::UndoAction::Mutations(vec!["older".into()]),
+        verb_past: "Archived".into(),
+        count: 1,
+        applied_at: std::time::Instant::now(),
+    });
+    app.mailbox.envelopes = make_test_envelopes(1);
+    app.mailbox.all_envelopes = app.mailbox.envelopes.clone();
+    app.apply(Action::Archive);
+    let newer = app.pending_mutation_queue.remove(0).id;
+
+    app.apply(Action::UndoLastMutation);
+    app.finish_pending_mutation(newer);
+    app.run_undo_when_settled();
+
+    assert!(app.pending_mutation_queue.is_empty());
+    assert!(app.pending_undo.is_some());
+}
+
+#[test]
 fn undo_pressed_before_the_daemon_answers_waits_and_undoes_that_change() {
     let mut app = App::new();
     app.mailbox.envelopes = make_test_envelopes(2);
     app.mailbox.all_envelopes = app.mailbox.envelopes.clone();
     app.apply(Action::Archive);
     assert_eq!(app.pending_mutation_count, 1);
-    app.pending_mutation_queue.clear();
+    let archive = app.pending_mutation_queue.remove(0).id;
 
     app.apply(Action::UndoLastMutation);
     app.run_undo_when_settled();
@@ -235,7 +257,7 @@ fn undo_pressed_before_the_daemon_answers_waits_and_undoes_that_change() {
         count: 1,
         applied_at: std::time::Instant::now(),
     });
-    app.finish_pending_mutation();
+    app.finish_pending_mutation(archive);
     app.run_undo_when_settled();
 
     assert!(app.pending_undo.is_none());

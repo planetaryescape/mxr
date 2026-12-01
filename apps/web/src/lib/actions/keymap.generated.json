@@ -7689,6 +7689,7 @@
         "o"
       ],
       "hide_in_palette": true,
+      "note": "Not on Invites, whose rows open from their own button",
       "clients": [
         "web"
       ]

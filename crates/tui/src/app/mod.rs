@@ -12,7 +12,7 @@ pub(crate) mod bulk_preview;
 mod compose_actions;
 mod compose_assist;
 mod compose_helpers;
-mod delivery_actions;
+pub(crate) mod delivery_actions;
 mod diagnostics_actions;
 mod draw;
 mod export_helpers;
@@ -366,7 +366,7 @@ pub struct App {
     pub pending_reply_draft_resume: Option<ReplyDraftResume>,
     pub pending_draft_operation: Option<StoredDraftOperation>,
     pub pending_deliveries_refresh: bool,
-    pub pending_delivery_change: Option<(Request, String)>,
+    pub pending_delivery_change: Option<delivery_actions::DeliveryChange>,
     pub pending_delivery_open: Option<mxr_core::ThreadId>,
     pub pending_assistant_thread_open: Option<mxr_core::ThreadId>,
     pub pending_activity_refresh: bool,
@@ -385,6 +385,7 @@ pub struct App {
     pub pending_undo: Option<PendingUndo>,
     pub undo_when_settled: bool,
     last_change_queued_at: Option<std::time::Instant>,
+    newest_change: Option<MutationId>,
     pub pending_invite_send: Option<PendingInviteSend>,
     pub pending_promise_check: Option<MessageId>,
     pub promise_prompts: VecDeque<PromisePrompt>,
@@ -525,6 +526,7 @@ impl App {
             pending_undo: None,
             undo_when_settled: false,
             last_change_queued_at: None,
+            newest_change: None,
             pending_invite_send: None,
             pending_promise_check: None,
             promise_prompts: VecDeque::new(),
@@ -741,7 +743,7 @@ impl App {
     }
 
     pub(crate) fn newest_change_unanswered(&self) -> bool {
-        self.pending_mutation_count > 0
+        self.newest_change.is_some()
             && self.last_change_queued_at.is_some_and(|queued_at| {
                 self.pending_undo
                     .as_ref()
@@ -750,9 +752,19 @@ impl App {
     }
 
     pub fn run_undo_when_settled(&mut self) {
-        if self.undo_when_settled && self.pending_mutation_count == 0 {
-            self.undo_when_settled = false;
+        if !self.undo_when_settled || self.newest_change.is_some() {
+            return;
+        }
+        self.undo_when_settled = false;
+        let made_it = self.last_change_queued_at.is_some_and(|queued_at| {
+            self.pending_undo
+                .as_ref()
+                .is_some_and(|undo| undo.applied_at >= queued_at)
+        });
+        if made_it {
             self.apply(Action::UndoLastMutation);
+        } else {
+            self.status_message = Some("That change cannot be undone".into());
         }
     }
 

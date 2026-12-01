@@ -8,6 +8,13 @@ pub struct ClosedDelivery {
     pub at: usize,
 }
 
+#[derive(Debug, Clone)]
+pub struct DeliveryChange {
+    pub request: Request,
+    pub done: String,
+    pub closed: ClosedDelivery,
+}
+
 impl App {
     pub(super) fn resolve_selected_delivery(&mut self) {
         let Some(row) = self.deliveries.selected_row() else {
@@ -37,11 +44,16 @@ impl App {
     }
 
     fn close_delivery(&mut self, id: mxr_core::DeliveryId, change: Request, done: &str) {
-        self.deliveries.closed = Some(ClosedDelivery {
+        let closed = ClosedDelivery {
             id,
             at: self.deliveries.selected,
+        };
+        self.deliveries.closed = Some(closed.clone());
+        self.pending_delivery_change = Some(DeliveryChange {
+            request: change,
+            done: format!("{done}. u undoes it"),
+            closed,
         });
-        self.pending_delivery_change = Some((change, format!("{done}. u undoes it")));
     }
 
     pub(super) fn reopen_closed_delivery(&mut self) {
@@ -50,17 +62,19 @@ impl App {
             return;
         };
         self.deliveries.selected = closed.at;
-        self.pending_delivery_change = Some((
-            Request::ReopenDelivery {
-                delivery_id: closed.id,
+        self.pending_delivery_change = Some(DeliveryChange {
+            request: Request::ReopenDelivery {
+                delivery_id: closed.id.clone(),
             },
-            "Put back".into(),
-        ));
+            done: "Put back".into(),
+            closed,
+        });
     }
 
     pub(crate) fn delivery_changed(
         &mut self,
-        changed: Result<String, MxrError>,
+        change: DeliveryChange,
+        changed: Result<(), MxrError>,
         rows: Result<Vec<DeliveryData>, MxrError>,
     ) {
         match rows {
@@ -68,9 +82,13 @@ impl App {
             Err(error) => self.deliveries.set_error(error.to_string()),
         }
         self.status_message = Some(match changed {
-            Ok(done) => done,
+            Ok(()) => change.done,
             Err(error) => {
-                self.deliveries.closed = None;
+                if matches!(change.request, Request::ReopenDelivery { .. }) {
+                    self.deliveries.closed.get_or_insert(change.closed);
+                } else if self.deliveries.closed.as_ref() == Some(&change.closed) {
+                    self.deliveries.closed = None;
+                }
                 format!("Could not change the delivery: {error}")
             }
         });

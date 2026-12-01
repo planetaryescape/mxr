@@ -12,6 +12,7 @@ export const loadAssistant = loader(() => import("./AssistantSidebar"));
 const AssistantSidebar = lazyNamed(loadAssistant, "AssistantSidebar");
 
 const ASSISTANT_WIDTH = "--shell-assistant-w";
+const TOAST_ROOM = 404;
 
 const PANE_SIZE: SidePaneSize = {
   defaultSize: "400px",
@@ -55,18 +56,21 @@ export function AssistantSplit({ children }: { children: ReactNode }) {
   const beside = open && !drawer;
   const pane = useSplitPane("assistant", PANE_SIZE, { active: beside });
   useLayoutEffect(() => {
-    const side = document.getElementById("assistant-pane");
-    if (!beside || !side) return undefined;
-    const root = document.documentElement.style;
-    const observer = new ResizeObserver(() =>
-      root.setProperty(ASSISTANT_WIDTH, `${side.offsetWidth}px`),
+    const side = document.querySelector<HTMLElement>(
+      beside ? "#assistant-pane" : ".assistant-drawer",
     );
+    if (!open || !side) return undefined;
+    const root = document.documentElement.style;
+    const observer = new ResizeObserver(() => {
+      const fits = window.innerWidth - side.offsetWidth >= TOAST_ROOM;
+      root.setProperty(ASSISTANT_WIDTH, fits ? `${side.offsetWidth}px` : "0px");
+    });
     observer.observe(side);
     return () => {
       observer.disconnect();
       root.removeProperty(ASSISTANT_WIDTH);
     };
-  }, [beside]);
+  }, [beside, open]);
   const [loaded, setLoaded] = useState(open);
   if (open && !loaded) setLoaded(true);
 

@@ -41,7 +41,7 @@ export function useCloseDelivery() {
     mutationFn: ({ delivery, as }: Close) =>
       as === "delivered" ? resolveDelivery(delivery.id) : dismissDelivery(delivery.id),
     onMutate: async (close) => {
-      const claim = claimUndo();
+      const claim = claimUndo({ touchesMail: false });
       await qc.cancelQueries({ queryKey: KEY });
       const before = qc.getQueriesData<DeliveriesPage>({ queryKey: KEY });
       for (const [key, page] of before) {

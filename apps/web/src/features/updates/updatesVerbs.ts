@@ -150,7 +150,7 @@ export function letGoSmallSource(
       dryRun: true,
     });
     if (preview.message_count <= LET_GO_ASKS_ABOVE) {
-      agreed();
+      if (preview.message_count > 0) agreed();
       return preview.selection_token;
     }
     ask();

@@ -60,7 +60,7 @@ interface UndoClaim {
   settle: (undo: (() => Promise<boolean>) | null) => void;
 }
 
-export function claimUndo(): UndoClaim {
+export function claimUndo({ touchesMail = true } = {}): UndoClaim {
   let settle!: UndoClaim["settle"];
   const settled = new Promise<(() => Promise<boolean>) | null>((resolve) => {
     settle = resolve;
@@ -70,7 +70,7 @@ export function claimUndo(): UndoClaim {
     const undo = await settled;
     return undo ? undo() : false;
   };
-  restores.set(run, snapshotLists());
+  if (touchesMail) restores.set(run, snapshotLists());
   useUndo.getState().recordUndo(run);
   return {
     run,
@@ -127,6 +127,7 @@ export function keepPartialUndo(
   if (!reverse) return null;
   const undo = async () => {
     useUndo.getState().retireUndo(undo);
+    await restores.get(claim)?.();
     return reverse();
   };
   if (useUndo.getState().lastUndo === claim) {

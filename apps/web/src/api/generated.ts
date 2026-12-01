@@ -23163,9 +23163,15 @@ export interface operations {
     };
     scheduled_sends_cancel: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The send was held for a client's undo window; kept out of the activity log */
+                undo_window?: boolean;
+            };
             header?: never;
-            path?: never;
+            path: {
+                /** @description The scheduled draft */
+                draft_id: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -23179,6 +23185,20 @@ export interface operations {
             };
             /** @description Missing or invalid bridge token */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No send is waiting for this draft */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The send has already started */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

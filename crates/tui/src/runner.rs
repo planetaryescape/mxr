@@ -882,13 +882,13 @@ pub async fn run() -> anyhow::Result<()> {
             });
         }
 
-        if let Some((change, done)) = app.pending_delivery_change.take() {
+        if let Some(change) = app.pending_delivery_change.take() {
             let filter = app.deliveries.filter.as_str().to_string();
             let bg = bg.clone();
             let _ = submit_task(&queued, async move {
-                let changed = match ipc_call(&bg, change).await {
+                let changed = match ipc_call(&bg, change.request.clone()).await {
                     Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                    Ok(_) => Ok(done),
+                    Ok(_) => Ok(()),
                     Err(error) => Err(error),
                 };
                 let resp = ipc_call(
@@ -909,7 +909,11 @@ pub async fn run() -> anyhow::Result<()> {
                         "unexpected response to ListDeliveries".into(),
                     )),
                 };
-                AsyncResult::DeliveryChanged { changed, result }
+                AsyncResult::DeliveryChanged {
+                    change,
+                    changed,
+                    result,
+                }
             });
         }
 
@@ -3858,8 +3862,8 @@ pub async fn run() -> anyhow::Result<()> {
                                 "Provider draft copy failed: {e}"
                             )));
                         }
-                        AsyncResult::DeliveryChanged { changed, result } => {
-                            app.delivery_changed(changed, result);
+                        AsyncResult::DeliveryChanged { change, changed, result } => {
+                            app.delivery_changed(change, changed, result);
                         }
                         AsyncResult::DeliveriesList(Ok(rows)) => {
                             let count = rows.len();
@@ -4455,7 +4459,7 @@ pub async fn run() -> anyhow::Result<()> {
                             sync_request_pending_failure,
                             outcome,
                         } => {
-                            app.finish_pending_mutation();
+                            app.finish_pending_mutation(id);
                             match *outcome {
                                 Ok(effect) => {
                                     app.finish_compose_mutation(id);

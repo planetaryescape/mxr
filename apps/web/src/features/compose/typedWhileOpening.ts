@@ -50,6 +50,12 @@ function composerField(target: EventTarget | null): HTMLElement | null {
 }
 
 function insertText(field: HTMLElement, text: string): void {
+  if (field instanceof HTMLInputElement && text === "\n") {
+    field.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+    );
+    return;
+  }
   if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) {
     const end = field.value.length;
     field.setRangeText(text, field.selectionStart ?? end, field.selectionEnd ?? end, "end");
@@ -70,7 +76,11 @@ function insertText(field: HTMLElement, text: string): void {
 function deliverNext(field: HTMLElement): void {
   const { phase, typed, keep, over } = useTypedWhileOpening.getState();
   if (phase !== "delivering") return;
-  const next = field.isContentEditable ? typed.slice(0, 1) : typed;
+  const next = field.isContentEditable
+    ? typed.slice(0, 1)
+    : field instanceof HTMLInputElement
+      ? (typed.match(/^(?:\n|[^\n]+)/)?.[0] ?? "")
+      : typed;
   if (!next || !field.isConnected) {
     over();
     return;

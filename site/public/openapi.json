@@ -5765,12 +5765,38 @@
         "tags": [],
         "summary": "Cancel a scheduled send",
         "operationId": "scheduled_sends_cancel",
+        "parameters": [
+          {
+            "name": "draft_id",
+            "in": "path",
+            "description": "The scheduled draft",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "undo_window",
+            "in": "query",
+            "description": "The send was held for a client's undo window; kept out of the activity log",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK"
           },
           "401": {
             "description": "Missing or invalid bridge token"
+          },
+          "404": {
+            "description": "No send is waiting for this draft"
+          },
+          "422": {
+            "description": "The send has already started"
           }
         }
       }

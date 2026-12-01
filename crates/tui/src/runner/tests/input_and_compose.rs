@@ -397,7 +397,7 @@ fn send_failure_key_result_path_reopens_the_same_reviewed_file() {
     let queued = app.pending_mutation_queue.pop().unwrap();
     assert!(app.compose.pending_send_confirm.is_none());
     assert!(matches!(&queued.request, Request::SendDraft { draft, .. } if draft.id == draft_id));
-    app.finish_pending_mutation();
+    app.finish_pending_mutation(queued.id);
     app.handle_mutation_failure_result(
         queued.id,
         false,
@@ -614,7 +614,7 @@ async fn alternate_compose_actions_block_unknown_or_accepted_before_persistence(
         let error = crate::compose_persistence::prepare_reviewed_compose(&tx, draft, &file)
             .await
             .unwrap_err();
-        app.finish_pending_mutation();
+        app.finish_pending_mutation(queued.id);
         app.handle_mutation_failure_result(queued.id, false, &error);
         assert!(file.exists());
         assert!(app.take_pending_draft_cleanup().is_empty());
@@ -666,7 +666,7 @@ async fn stale_provider_save_keeps_edited_file_and_has_no_provider_effect() {
         .await
         .unwrap_err();
     assert!(error.to_string().contains("stale"));
-    app.finish_pending_mutation();
+    app.finish_pending_mutation(queued.id);
     app.handle_mutation_failure_result(queued.id, false, &error);
     assert_eq!(std::fs::read_to_string(file).unwrap(), "unsaved edit");
     assert!(app.take_pending_draft_cleanup().is_empty());

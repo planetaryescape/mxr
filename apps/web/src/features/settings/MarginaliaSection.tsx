@@ -58,10 +58,9 @@ export function MarginaliaSection() {
   return (
     <div>
       <p className="mb-5 max-w-prose text-sm text-muted-foreground">
-        Press <ActionKey id="reading.marginalia" /> on a Reading item to open it in Marginalia, with
-        its themes, margin notes and companion. The first time, mxr sends the item's text there;
-        highlights you make in Marginalia come back to the item here. Nothing is sent until you
-        press <ActionKey id="reading.marginalia" />.
+        Open a Reading item in Marginalia <ActionKey id="reading.marginalia" /> for its themes,
+        margin notes and companion. The first time, mxr sends the item's text there; highlights you
+        make in Marginalia come back to the item here. Nothing is sent until you open one there.
       </p>
       {current?.connected ? (
         <>

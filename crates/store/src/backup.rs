@@ -221,6 +221,9 @@ pub fn file_metadata(root: &Path, relative: &str) -> BackupResult<BackupFile> {
 
 /// `user_activity` as migrations 035 and 036 created it, before 089 widened
 /// its sources. Run against a migrated schema, it restores that definition.
+pub(crate) const PRE_ASSESSMENT_SCOPE_SCHEMA: &str =
+    include_str!("backup/pre_assessment_scope.sql");
+
 pub(crate) const PRE_ASSESSMENT_SCHEMA: &str = include_str!("backup/pre_assessment.sql");
 
 pub(crate) const PRE_APPROVED_SENDS_SCHEMA: &str = "DROP TRIGGER IF EXISTS approved_send_draft_edited; DROP TABLE IF EXISTS approved_send_attempts; DROP TABLE IF EXISTS approved_sends;";
@@ -309,6 +312,11 @@ pub async fn inspect(bundle: &Path) -> BackupResult<BackupManifest> {
     }
     if manifest.schema_version < 117 {
         sqlx::raw_sql("ALTER TABLE deliveries DROP COLUMN closed_from_status;")
+            .execute(expected.writer())
+            .await?;
+    }
+    if manifest.schema_version < 116 {
+        sqlx::raw_sql(PRE_ASSESSMENT_SCOPE_SCHEMA)
             .execute(expected.writer())
             .await?;
     }

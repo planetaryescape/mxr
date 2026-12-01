@@ -311,7 +311,8 @@ pub(crate) enum AsyncResult {
     ReplyQueueList(Result<Vec<Envelope>, MxrError>),
     DeliveriesList(Result<Vec<DeliveryData>, MxrError>),
     DeliveryChanged {
-        changed: Result<String, MxrError>,
+        change: crate::app::delivery_actions::DeliveryChange,
+        changed: Result<(), MxrError>,
         result: Result<Vec<DeliveryData>, MxrError>,
     },
     DeliveryThreadOpened(Result<Vec<Envelope>, MxrError>),

@@ -58,9 +58,19 @@ Paths are relative to the repository root.
 **Where**: `apps/web/src/features/compose/ComposeHost.tsx`; `ComposeEditorPanel.tsx`
 
 ### The composer closes when a send is queued
-**Chosen**: The undo window runs with the composer closed, so the list has focus and `u` or `z` cancels. Cancel opens the composer again with the saved draft, in the surface it had. If another message is open by then, the cancelled one stays in Drafts. A tab that closes during the window is warned, as before.
+**Chosen**: The undo window runs with the composer closed, so the list has focus and `u` or `z` cancels. Cancel opens the composer again with the saved draft, in the surface it had. If another message is open by then, the cancelled one stays in Drafts.
 **Rejected**: Keeping the composer open for the window. The body kept focus, so `u` typed a letter, and any edit changed the draft's revision and made the send fail with "Draft changed in another editor". Focus and Messages already moved on when a send was queued.
 **Where**: `apps/web/src/features/compose/ComposeHost.tsx`; `session/useComposeSend.ts`
+
+### The daemon holds a queued send too, and the page takes it back before it sends
+**Chosen**: When a send is queued, the page schedules the stored draft for 20 s after its undo window (`undo_window: true`). Before it sends or cancels, it cancels that schedule. The daemon's cancel succeeds only while the draft is unclaimed, so one side sends. Four cases follow. Cancelled: the page sends, with the override token, reminder and archive it already handles. Refused at the start (an older daemon, a gateway without the grant): the page alone holds the send and warns before the tab closes. Already claimed: the daemon is sending and the page sends nothing. Daemon unreachable: the daemon sends when it is back, and the page says so. Undo says "Send cancelled" only after the cancel succeeded. A send with a safety override is not held, because the daemon would block it.
+**Rejected**: A page timer alone, which loses the send when the tab closes or crashes. The daemon as the only sender, which needs the override token, the sent id for the reminder, and a timer finer than the 60 s flush.
+**Where**: `apps/web/src/features/compose/session/heldSend.ts`; `useComposeSend.ts`
+
+### A composer starts its session with the workspace the page already knows
+**Chosen**: Every response names the workspace, so `startComposeSession` sends that name at once. The bridge refuses a compose command from another workspace before it does anything; the page then asks for the current one and starts again. The first compose of a page that has had no response still asks first.
+**Rejected**: Asking for the status and the workspace before each composer, which cost one round trip and checked nothing that the bridge does not check itself.
+**Where**: `apps/web/src/features/compose/api.ts`; `crates/web/src/workspace_owner.rs`
 
 ### Compose reopen reads the saved file, and a refresh after an outage does not reload it
 **Chosen**: Reopening an intent (undo send, reopened reply) reads the saved file, not the first-loaded session. Loading again resets the editor and drops typed text, so it is never part of recovery after an outage. Autosave flushes when the tab is hidden and on teardown, and stops writing once the file is gone.

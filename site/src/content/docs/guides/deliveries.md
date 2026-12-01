@@ -54,7 +54,13 @@ mxr deliveries resolve DELIVERY_ID    # mark delivered/done; leaves the active l
 mxr deliveries dismiss DELIVERY_ID    # hide a misfire; kept under --filter dismissed
 ```
 
-Both are single-row, non-destructive — the row and its provenance are retained.
+Both are single-row, non-destructive — the row and its provenance are retained. Take the last one back with:
+
+```bash
+mxr deliveries reopen DELIVERY_ID     # the delivery returns as it was
+```
+
+Reopening also removes the Archive record that the resolve filed. A parcel whose own mail says it arrived cannot be reopened.
 
 ## A parcel with no news goes quiet and leaves the active list
 
@@ -137,8 +143,8 @@ mxr records list --kind order
 
 ## In the apps
 
-- **TUI:** press `g` then `P` for the **Deliveries** tab. `j`/`k` to move, `o`/`Enter` to open the source email inline in a split preview (`Ctrl-d`/`Ctrl-u` scroll it, `Esc` closes it), `r` to resolve, `d` to dismiss, `D` to cycle the active/delivered/all filter, `R` to refresh. Opening the source email is handy for inspecting a false positive — e.g. a phishing "DHL" mail misread as a shipment — before dismissing it. See [keybindings](/reference/keybindings/).
-- **Web:** the **Deliveries** page in the sidebar shows the same list with resolve/dismiss buttons and a link to each delivery's thread. See [Web app](/guides/web-app/).
+- **TUI:** press `g` then `P` for the **Deliveries** tab. `j`/`k` to move, `o`/`Enter` to open the source email inline in a split preview (`Ctrl-d`/`Ctrl-u` scroll it, `Esc` closes it), `r` to resolve, `d` to dismiss, `u` to undo the last of those, `D` to cycle the active/delivered/all filter, `R` to refresh. Opening the source email is handy for inspecting a false positive — e.g. a phishing "DHL" mail misread as a shipment — before dismissing it. See [keybindings](/reference/keybindings/).
+- **Web:** the **Deliveries** page in the sidebar shows the same list with resolve/dismiss buttons and a link to each delivery's thread. The row leaves at once; `u` or **Undo** brings it back. See [Web app](/guides/web-app/).
 
 ## See also
 

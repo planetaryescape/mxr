@@ -233,7 +233,7 @@ The keys:
 | `Enter` | Open Routine, when it is collapsed (web) |
 | `Space` | Open or close the details under this line |
 | `E` | Let go of the digest, after a preview |
-| `e` | Let go of this source |
+| `e` | Let go of this source, after a preview when it holds more than 20 emails |
 | `t` | This needs me: make a to-do from the line |
 | `P` | Tune this source |
 | `L` | Open the line's link (a tracker page, a build). Never a pay link |

@@ -752,14 +752,13 @@ clear state when there is nothing to do.
 
 **Every client draws the same filters:**
 
-- **Web and desktop.** The Messages header holds the shared square
-  segmented control (Needs attention, All conversations, Your turn, Waiting
-  on them), then Unread and Past your pace as two toggles. The URL must
+- **Web and desktop.** One line above the list holds the view as a menu
+  (Needs attention, All conversations, Your turn, Waiting on them), then
+  Unread and Past your pace as two toggles (D195). The URL must
   distinguish the explicit history choice from the default. `g f` moves
-  focus to the filter bar. A visible `f` Cycle views button teaches the
-  one-key cycle: Needs attention → All conversations → Your turn → Waiting
-  on them → Needs attention. It preserves both toggles and works while a
-  view is loading or empty.
+  focus to the menu. `f`, shown in the strip, cycles Needs attention → All
+  conversations → Your turn → Waiting on them → Needs attention. It
+  preserves both toggles and works while a view is loading or empty.
 - **TUI.** `Ctrl-f`, the TUI's filter key everywhere (the web uses `g f`
   because `Ctrl+f` is the browser's Find), opens the same facets as a picker. The active filters
   show in the status line ("Unread · Your turn"). `f` cycles the same four
@@ -892,7 +891,8 @@ letting it go. New content makes it unseen again. Google's SRE book is the
 model: only actionable
 alerts may interrupt, the rest belongs on a dashboard that shows state. `A`
 lets go of the cut with a dry-run preview ("Let go of 31 updates from 12
-sources; 2 also in To do stay there"), `e` lets go of one source, `t` hands
+sources; 2 also in To do stay there"), `e` lets go of one source (it asks
+first only above 20 emails, D195), `t` hands
 to To do, `K` tunes a source (mute, changes only, breakthrough, never
 summarise).
 

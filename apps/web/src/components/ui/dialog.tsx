@@ -7,6 +7,8 @@ import { cn } from "@/lib/utils";
 
 import { overlayMotion, scrimMotion, sheetMotion } from "./motion";
 
+const PICKER_TOP = "top-[14vh] translate-y-0";
+
 const Dialog = DialogPrimitive.Root;
 const DialogTrigger = DialogPrimitive.Trigger;
 const DialogPortal = DialogPrimitive.Portal;
@@ -109,4 +111,5 @@ export {
   DialogPortal,
   DialogTitle,
   DialogTrigger,
+  PICKER_TOP,
 };

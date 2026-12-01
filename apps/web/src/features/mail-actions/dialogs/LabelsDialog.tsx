@@ -23,7 +23,13 @@ import {
   CommandItem,
   CommandList,
 } from "@/components/ui/command";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+  PICKER_TOP,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { createLabel, deleteLabel, renameLabel, shellKey } from "@/features/mailbox/api";
 import { lensesFromShell } from "@/features/mailbox/lenses";
@@ -63,6 +69,11 @@ export function LabelsDialog({ target, onClose }: { target: MailTarget; onClose:
     }
     return map;
   }, [labels, target.rows]);
+
+  const shown = useMemo(() => {
+    const applied = (name: string) => (presence.get(name) ?? "none") !== "none";
+    return [...labels.filter(applied), ...labels.filter((name) => !applied(name))];
+  }, [labels, presence]);
 
   const trimmed = query.trim();
   const exists = labels.some(
@@ -111,7 +122,7 @@ export function LabelsDialog({ target, onClose }: { target: MailTarget; onClose:
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent
-        className="max-w-md gap-0 overflow-hidden p-0"
+        className={cn("max-w-md gap-0 overflow-hidden p-0", PICKER_TOP)}
         // Radix hears Escape on the document before the rename field does, so
         // the dialog decides: the first Escape backs out of managing a label.
         onEscapeKeyDown={(event) => {
@@ -143,7 +154,7 @@ export function LabelsDialog({ target, onClose }: { target: MailTarget; onClose:
               {trimmed ? null : "No labels yet. Type a name to create one."}
             </CommandEmpty>
             <CommandGroup>
-              {labels.map((name) => {
+              {shown.map((name) => {
                 const state = effective(name);
                 const changed = staged.has(name);
                 return (

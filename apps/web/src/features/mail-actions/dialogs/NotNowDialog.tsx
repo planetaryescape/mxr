@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Bookmark, Clock } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { KeyChip } from "@/components/KeyChip";
 import { Button } from "@/components/ui/button";
@@ -11,12 +11,14 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  PICKER_TOP,
 } from "@/components/ui/dialog";
 import { fetchSnoozePresets, type SnoozePreset } from "@/features/mailbox/api";
 import { browserTimeZone, describeChoice, type TimeChoice } from "@/features/time/api";
 import { NaturalTimeInput } from "@/features/time/NaturalTimeInput";
 import { useNaturalTime } from "@/features/time/useNaturalTime";
 import { formatLongDate } from "@/lib/format";
+import { cn } from "@/lib/utils";
 
 import type { NotNowPicker } from "../notNow";
 import { definedKeys } from "@/lib/actions/definition";
@@ -32,7 +34,7 @@ export function NotNowDialog({ picker, onClose }: { picker: NotNowPicker; onClos
   const presets = useQuery({
     queryKey: ["snooze-presets"],
     queryFn: () => fetchSnoozePresets(browserTimeZone()),
-    staleTime: 0,
+    staleTime: 60_000,
   });
   const choices = (presets.data?.presets ?? []).filter(isDisplayablePreset);
   const presetKeys = definedKeys("not-now.preset");
@@ -75,6 +77,30 @@ export function NotNowDialog({ picker, onClose }: { picker: NotNowPicker; onClos
     return setAt(choice.at, describeChoice(choice));
   }
 
+  const [asked, setAsked] = useState<{ nth: number; id?: string } | null>(null);
+  const settled = !presets.isFetching;
+  function ask(nth: number) {
+    const preset = choices[nth];
+    if (settled) {
+      if (preset) void pickPreset(preset);
+      return;
+    }
+    setAsked({ nth, id: preset ? presetValue(preset) : undefined });
+  }
+  const answer = useRef(pickPreset);
+  answer.current = pickPreset;
+  const answered =
+    asked && settled
+      ? asked.id
+        ? choices.find((preset) => presetValue(preset) === asked.id)
+        : choices[asked.nth]
+      : undefined;
+  useEffect(() => {
+    if (!asked || !settled) return;
+    setAsked(null);
+    if (answered) void answer.current(answered);
+  }, [answered, asked, settled]);
+
   function step(delta: 1 | -1) {
     const options = [...(contentRef.current?.querySelectorAll<HTMLElement>(`[${OPTION}]`) ?? [])];
     if (options.length === 0) return;
@@ -88,7 +114,7 @@ export function NotNowDialog({ picker, onClose }: { picker: NotNowPicker; onClos
       <DialogContent
         ref={contentRef}
         data-testid="not-now-dialog"
-        className="max-w-md grid-cols-[minmax(0,1fr)] outline-none"
+        className={cn("max-w-md grid-cols-[minmax(0,1fr)] outline-none", PICKER_TOP)}
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           (laterRef.current ?? (event.currentTarget as HTMLElement | null))?.focus();
@@ -105,8 +131,7 @@ export function NotNowDialog({ picker, onClose }: { picker: NotNowPicker; onClos
           const nth = definedKeys("not-now.preset").indexOf(event.key);
           if (nth >= 0) {
             event.preventDefault();
-            const preset = choices[nth];
-            if (preset) void pickPreset(preset);
+            ask(nth);
             return;
           }
           if (event.key.length === 1 && event.key !== " ") customRef.current?.focus();
@@ -153,7 +178,7 @@ export function NotNowDialog({ picker, onClose }: { picker: NotNowPicker; onClos
                   key={`${presetLabel(preset)}-${wake ?? index}`}
                   type="button"
                   {...{ [OPTION]: "" }}
-                  onClick={() => void pickPreset(preset)}
+                  onClick={() => ask(index)}
                   className="flex items-center gap-3 rounded-md px-3 py-2 text-left outline-none hover:bg-accent focus-visible:bg-accent"
                 >
                   <Clock className="size-4 text-muted-foreground" />

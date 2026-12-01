@@ -1,7 +1,7 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
-import { KeyChip } from "@/components/KeyChip";
+import { ActionKey } from "@/components/ActionKey";
 import { ModeFrame } from "@/components/ModeFrame";
 import { PageFrame } from "@/components/PageFrame";
 import { Row, RowVerb, type LampVia } from "@/components/Row";
@@ -45,8 +45,8 @@ export function ArrivalsRoute({
         title={list.data ? listTitle(list.data.total, bucket, list.data.since) : "Arrivals"}
         purpose={
           <>
-            Newest first. <KeyChip>X</KeyChip> moves an email, <KeyChip>P</KeyChip> everything from
-            its sender.
+            Newest first. <ActionKey id="modes.move" /> moves an email,{" "}
+            <ActionKey id="modes.move-sender" /> everything from its sender.
           </>
         }
       />

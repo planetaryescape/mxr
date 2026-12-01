@@ -7,14 +7,11 @@ export interface Loader<M> {
 
 export function loader<M>(load: () => Promise<M>): Loader<M> {
   const state: { loaded: M | null } = { loaded: null };
-  const run = Object.assign(
-    async () => {
-      const module = await load();
-      run.loaded = module;
-      return module;
-    },
-    state,
-  );
+  const run = Object.assign(async () => {
+    const module = await load();
+    run.loaded = module;
+    return module;
+  }, state);
   return run;
 }
 

@@ -3,7 +3,7 @@ import { MessageSquareReply } from "lucide-react";
 import { useEffect, useRef } from "react";
 
 import { Button } from "@/components/ui/button";
-import { KeyChip } from "@/components/KeyChip";
+import { ActionKey } from "@/components/ActionKey";
 import { PageFrame } from "@/components/PageFrame";
 import { PageError } from "@/components/PageParts";
 import { explainError } from "@/components/RequestError";
@@ -152,7 +152,7 @@ export function FocusRoute({ from, lane, at }: { from?: string; lane?: "owed"; a
         }
         primary={
           <Button variant="outline" size="sm" onClick={leave} className="gap-2">
-            Leave <KeyChip className="h-4 px-1">esc</KeyChip>
+            Leave <ActionKey id="focus.leave" className="h-4 px-1" />
           </Button>
         }
       />
@@ -235,7 +235,7 @@ export function FocusRoute({ from, lane, at }: { from?: string; lane?: "owed"; a
                   className="flex w-full items-center gap-2 rounded-none border border-border bg-surface/60 px-4 py-3 text-left text-sm text-muted-foreground hover:border-border-strong"
                 >
                   <MessageSquareReply className="size-4" aria-hidden />
-                  Reply to {current.sender}…<KeyChip className="ml-auto">r</KeyChip>
+                  Reply to {current.sender}…<ActionKey id="focus.reply" className="ml-auto" />
                 </button>
               ) : null}
             </div>
@@ -255,12 +255,12 @@ function FocusKeys({
   run: (command: "send" | "skip" | "done" | "snooze" | "remind" | "draft") => void;
 }) {
   const keys = [
-    ["send", "⌘↵", "Send and next"],
-    ["skip", "j", "Skip"],
-    ["done", "e", "Done, no reply needed"],
-    ["snooze", "b", "Not now"],
-    ["remind", null, "Send, remind if no reply"],
-    ["draft", "d", "Draft in your voice"],
+    ["send", "Send and next"],
+    ["skip", "Skip"],
+    ["done", "Done, no reply needed"],
+    ["snooze", "Not now"],
+    ["remind", "Send, remind if no reply"],
+    ["draft", "Draft in your voice"],
   ] as const;
   return (
     <div
@@ -268,7 +268,7 @@ function FocusKeys({
       aria-label="Move through the queue"
       className="flex shrink-0 flex-wrap items-center gap-x-1 gap-y-1 border-t border-border px-3 py-2"
     >
-      {keys.map(([command, key, label]) => (
+      {keys.map(([command, label]) => (
         <button
           key={command}
           type="button"
@@ -276,7 +276,7 @@ function FocusKeys({
           onClick={() => run(command)}
           className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-2xs text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50"
         >
-          {key ? <KeyChip className="h-4 px-1">{key}</KeyChip> : null}
+          <ActionKey id={`focus.${command}`} className="h-4 px-1" />
           {label}
         </button>
       ))}

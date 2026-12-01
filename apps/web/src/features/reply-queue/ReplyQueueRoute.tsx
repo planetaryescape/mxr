@@ -10,7 +10,10 @@ import { ListWithReader } from "@/features/mailbox/ListWithReader";
 import { PageEmpty } from "@/components/PageParts";
 import { SweptClear } from "@/features/places/SweptClear";
 import type { MessageRowView } from "@/features/mailbox/types";
+import { definedShortcut } from "@/lib/actions/definition";
 import { plural } from "@/lib/format";
+
+const HOW_TO_ADD = `Press ${definedShortcut("mail.snooze")} on a conversation and choose Later to add it here.`;
 
 function toRow(message: ReplyQueueMessage): MessageRowView {
   return {
@@ -79,14 +82,10 @@ export function ReplyQueueRoute() {
       empty={
         lowTide ? (
           <SweptClear place="Reply later" line="Low tide. Nobody's waiting on a reply.">
-            Press b on any conversation to add it here.
+            {HOW_TO_ADD}
           </SweptClear>
         ) : (
-          <PageEmpty
-            framed
-            title="Nothing waiting on a reply"
-            body="Press b on any conversation to add it here."
-          />
+          <PageEmpty framed title="Nothing waiting on a reply" body={HOW_TO_ADD} />
         )
       }
     />

@@ -535,7 +535,7 @@ function Bands({
           framed
           glyph="reading"
           title="Nothing on Later"
-          body="Press b on an item or a link to keep it here. Later never fades, and a link's article is saved so it reads offline."
+          body={`Press ${definedShortcut("reading.later")} on an item or a link to keep it here. Later never fades, and a link's article is saved so it reads offline.`}
         />
       );
     }

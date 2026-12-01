@@ -73,7 +73,7 @@ export function DraftsRoute() {
         ) : rows.length === 0 ? (
           <PageEmpty
             title="No saved drafts"
-            body="Drafts persisted in mxr’s local store appear here."
+            body="A message you start and don’t send waits here."
           />
         ) : (
           <ul data-testid="draft-list" aria-label="Drafts">

@@ -1,3 +1,4 @@
+import { ActionKey } from "@/components/ActionKey";
 import { Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -270,8 +271,7 @@ function ClearDesk({
         >
           <NextDue />
           <p className="mt-3">
-            New mail still arrives in the inbox: <kbd className="font-mono">g</kbd>{" "}
-            <kbd className="font-mono">i</kbd>.
+            New mail still arrives in the inbox: <ActionKey id="nav.inbox" />.
           </p>
         </LowTide>
       </div>
@@ -287,8 +287,7 @@ function ClearDesk({
             : "The desk is clear."}
       </p>
       <p className="max-w-sm text-sm text-muted-foreground">
-        New mail still arrives in the inbox, one key away: <kbd className="font-mono">g</kbd>{" "}
-        <kbd className="font-mono">i</kbd>.
+        New mail still arrives in the inbox, one key away: <ActionKey id="nav.inbox" />.
       </p>
     </div>
   );

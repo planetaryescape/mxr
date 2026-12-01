@@ -533,7 +533,7 @@ function Ledger({
               </Link>
             </Button>
             <span className="type-meta text-text-3">
-              To file one by hand, light an email and press <KeyChip>X</KeyChip> then{" "}
+              To file one by hand, light an email and press <ActionKey id="modes.move" /> then{" "}
               <KeyChip>e</KeyChip>.
             </span>
           </div>

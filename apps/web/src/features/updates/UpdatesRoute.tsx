@@ -19,6 +19,7 @@ import { useModeGuide } from "@/features/modes/api";
 import { ModeFrame } from "@/components/ModeFrame";
 import { PageFrame } from "@/components/PageFrame";
 import { PlaceLayout } from "@/features/places/PlaceLayout";
+import { useAdvanceOnRemoval } from "@/hooks/useAdvanceOnRemoval";
 import { useDelayedPending } from "@/hooks/useDelayedPending";
 import { useSearchParam } from "@/hooks/useSearchParam";
 import { useShortcutScope } from "@/hooks/useShortcutScope";
@@ -26,7 +27,7 @@ import { plural } from "@/lib/format";
 import { useScopeController } from "@/lib/keys/controllers";
 import { useMailboxPane } from "@/state/mailboxPaneStore";
 import { useLitReason } from "@/state/litReasonStore";
-import { stripKeys } from "@/lib/actions/definition";
+import { definedShortcut, stripKeys } from "@/lib/actions/definition";
 import { usePageKeys } from "@/state/pageKeysStore";
 import { useUiPrefs } from "@/state/uiPrefsStore";
 import { listMotions } from "@/features/modes/listMotions";
@@ -60,6 +61,8 @@ import { LetGoAllDialog, TuneDialog } from "./UpdatesDialogs";
 import { UpdateLineRow } from "./UpdateLineRow";
 import {
   letGo,
+  LET_GO_ASKS_ABOVE,
+  letGoSmallSource,
   letGoSource,
   needsMe,
   sweepSource,
@@ -98,7 +101,8 @@ function Briefing({ status }: { status: ReturnType<typeof useDigest> }) {
   const guide = useModeGuide("updates");
   const phase = useDelayedPending(status.isLoading);
   const data = status.data;
-  const subtitle = guide.data?.header ?? (phase === "ready" ? data?.header : undefined) ?? DEFAULT_SUBTITLE;
+  const subtitle =
+    guide.data?.header ?? (phase === "ready" ? data?.header : undefined) ?? DEFAULT_SUBTITLE;
   const plainHeader = <PageFrame title="Updates" purpose={subtitle} />;
   if (phase !== "ready") {
     return (
@@ -157,6 +161,13 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
     rows.findIndex((row) => row.line.id === cursorId),
   );
   const current = rows[index]?.line;
+  const lineIds = useMemo(() => rows.map((row) => row.line.id), [rows]);
+  useAdvanceOnRemoval({
+    ids: lineIds,
+    selectedId: cursorId,
+    onAdvance: (next) => setCursorId(next),
+    onEmpty: () => setCursorId(null),
+  });
   const folded = useCallback(
     (id: string | null) =>
       id !== null && !routineOpen && digest.routine.some((line) => line.id === id),
@@ -241,14 +252,39 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
     },
     [nav, markRowSeen],
   );
+  const advancePast = useCallback(
+    (line: UpdateLine) => {
+      const read = rows.find((row) => row.line.latest_thread_id === params.threadId);
+      if (!params.threadId || read?.line.source_key !== line.source_key) return;
+      const at = rows.findIndex((row) => row.line.id === line.id);
+      const next = rows
+        .slice(at + 1)
+        .concat(rows.slice(0, Math.max(at, 0)))
+        .find((row) => row.line.source_key !== line.source_key && row.line.latest_thread_id);
+      if (next?.line.latest_thread_id) {
+        setCursorId(next.line.id);
+        nav?.open(next.line.latest_thread_id);
+      }
+    },
+    [nav, params.threadId, rows, setCursorId],
+  );
   const letGoLine = useCallback(
     (line: UpdateLine) => {
       if (!canLetGoSource(line)) return;
       dismissSourceHint();
-      setLetGoLineOf(line);
-      setLetGoOpen(true);
+      const ask = () => {
+        setLetGoLineOf(line);
+        setLetGoOpen(true);
+      };
+      if (line.count > LET_GO_ASKS_ABOVE) {
+        ask();
+        return;
+      }
+      void letGoSmallSource(line, digest.cut.at, ask).then((result) => {
+        if (result && result.message_count > 0) advancePast(line);
+      });
     },
-    [dismissSourceHint],
+    [advancePast, digest.cut.at, dismissSourceHint],
   );
   const needs = useCallback(
     (line: UpdateLine) => {
@@ -273,19 +309,7 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
   const commitLetGoAll = (selectionToken: string) => {
     if (letGoLineOf) {
       void letGoSource(letGoLineOf, digest.cut.at, selectionToken);
-      if (params.threadId) {
-        const at = rows.findIndex((row) => row.line.id === letGoLineOf.id);
-        const next = rows
-          .slice(at + 1)
-          .concat(rows.slice(0, Math.max(at, 0)))
-          .find(
-            (row) => row.line.source_key !== letGoLineOf.source_key && row.line.latest_thread_id,
-          );
-        if (next?.line.latest_thread_id) {
-          setCursorId(next.line.id);
-          nav?.open(next.line.latest_thread_id);
-        }
-      }
+      advancePast(letGoLineOf);
       return;
     }
     void letGo(
@@ -425,7 +449,7 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
             <Button
               size="sm"
               data-testid="updates-let-go-all"
-              title="Let go of all (A)"
+              aria-keyshortcuts={definedShortcut("updates.let-go-all")}
               onClick={() => {
                 dismissLetGoHint();
                 setLetGoLineOf(null);

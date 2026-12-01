@@ -63,7 +63,7 @@ const shell: ShellResponse = {
       {
         id: "labels",
         title: "Labels",
-        items: ["Work", "Receipts", "Later"].map((name) => ({
+        items: ["Later", "Receipts", "Work"].map((name) => ({
           id: name.toLowerCase(),
           label: name,
           lens: { kind: "label", labelId: `Label_${name}` },
@@ -121,6 +121,20 @@ afterEach(() => {
 });
 
 describe("LabelsDialog", () => {
+  test("what is already on the mail comes first, and a toggled label keeps its place", async () => {
+    renderDialog();
+    const order = async () => {
+      await screen.findByRole("option", { name: /^Work/ });
+      return screen
+        .getAllByRole("option")
+        .map((option) => option.getAttribute("aria-label")?.split(":")[0]);
+    };
+    expect(await order()).toEqual(["Receipts", "Work", "Later"]);
+    await toggle("Later");
+    await toggle("Work");
+    expect(await order()).toEqual(["Receipts", "Work", "Later"]);
+  });
+
   test("stages adds and removals and applies them in one change", async () => {
     renderDialog();
 

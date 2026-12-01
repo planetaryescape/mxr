@@ -814,7 +814,10 @@ pub async fn run() -> anyhow::Result<()> {
                         let draft_id = draft.id.clone();
                         let result = match ipc_call(
                             &bg,
-                            Request::CancelScheduledSend { draft_id: draft.id },
+                            Request::CancelScheduledSend {
+                                draft_id: draft.id,
+                                undo_window: false,
+                            },
                         )
                         .await
                         {
@@ -879,11 +882,15 @@ pub async fn run() -> anyhow::Result<()> {
             });
         }
 
-        if let Some(delivery_id) = app.pending_delivery_resolve.take() {
+        if let Some(change) = app.pending_delivery_change.take() {
             let filter = app.deliveries.filter.as_str().to_string();
             let bg = bg.clone();
             let _ = submit_task(&queued, async move {
-                let _ = ipc_call(&bg, Request::ResolveDelivery { delivery_id }).await;
+                let changed = match ipc_call(&bg, change.request.clone()).await {
+                    Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
+                    Ok(_) => Ok(()),
+                    Err(error) => Err(error),
+                };
                 let resp = ipc_call(
                     &bg,
                     Request::ListDeliveries {
@@ -902,34 +909,11 @@ pub async fn run() -> anyhow::Result<()> {
                         "unexpected response to ListDeliveries".into(),
                     )),
                 };
-                AsyncResult::DeliveriesList(result)
-            });
-        }
-
-        if let Some(delivery_id) = app.pending_delivery_dismiss.take() {
-            let filter = app.deliveries.filter.as_str().to_string();
-            let bg = bg.clone();
-            let _ = submit_task(&queued, async move {
-                let _ = ipc_call(&bg, Request::DismissDelivery { delivery_id }).await;
-                let resp = ipc_call(
-                    &bg,
-                    Request::ListDeliveries {
-                        account_id: None,
-                        filter: Some(filter),
-                    },
-                )
-                .await;
-                let result = match resp {
-                    Ok(Response::Ok {
-                        data: ResponseData::Deliveries { deliveries },
-                    }) => Ok(deliveries),
-                    Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                    Err(e) => Err(e),
-                    _ => Err(MxrError::Ipc(
-                        "unexpected response to ListDeliveries".into(),
-                    )),
-                };
-                AsyncResult::DeliveriesList(result)
+                AsyncResult::DeliveryChanged {
+                    change,
+                    changed,
+                    result,
+                }
             });
         }
 
@@ -2417,7 +2401,11 @@ pub async fn run() -> anyhow::Result<()> {
             let source = app.mailbox.updates_page.let_go_source.clone();
             let bg = bg.clone();
             let _ = submit_task(&queued, async move {
-                AsyncResult::UpdatesLetGoPreview(preview_let_go(&bg, cut, source).await)
+                AsyncResult::UpdatesLetGoPreview(
+                    preview_let_go(&bg, cut, source.clone())
+                        .await
+                        .map(|preview| (source, preview)),
+                )
             });
         }
 
@@ -3037,6 +3025,7 @@ pub async fn run() -> anyhow::Result<()> {
 
         let now = std::time::Instant::now();
         let mut deferred_mutations = Vec::new();
+        app.run_undo_when_settled();
         for queued_mutation in app.pending_mutation_queue.drain(..) {
             if !queued_mutation.ready_to_run(now) {
                 deferred_mutations.push(queued_mutation);
@@ -3873,6 +3862,9 @@ pub async fn run() -> anyhow::Result<()> {
                                 "Provider draft copy failed: {e}"
                             )));
                         }
+                        AsyncResult::DeliveryChanged { change, changed, result } => {
+                            app.delivery_changed(change, changed, result);
+                        }
                         AsyncResult::DeliveriesList(Ok(rows)) => {
                             let count = rows.len();
                             app.deliveries.set_rows(rows);
@@ -4467,7 +4459,7 @@ pub async fn run() -> anyhow::Result<()> {
                             sync_request_pending_failure,
                             outcome,
                         } => {
-                            app.finish_pending_mutation();
+                            app.finish_pending_mutation(id);
                             match *outcome {
                                 Ok(effect) => {
                                     app.finish_compose_mutation(id);
@@ -4695,8 +4687,8 @@ pub async fn run() -> anyhow::Result<()> {
                         AsyncResult::NowDigestPreview(Ok(preview)) => {
                             app.show_now_digest_preview(preview);
                         }
-                        AsyncResult::UpdatesLetGoPreview(Ok(preview)) => {
-                            app.show_updates_let_go_preview(preview);
+                        AsyncResult::UpdatesLetGoPreview(Ok((source, preview))) => {
+                            app.show_updates_let_go_preview(source, preview);
                         }
                         AsyncResult::LatestCodes(Ok(codes)) => app.copy_latest_code(&codes),
                         AsyncResult::LatestCodes(Err(e)) => {

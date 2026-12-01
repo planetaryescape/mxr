@@ -1522,7 +1522,7 @@
     {
       "id": "settings.theme",
       "label": "Theme settings",
-      "description": "Switch color theme",
+      "description": "Dark or light: switch color theme",
       "group": "Settings",
       "scopes": [
         "global"
@@ -7611,6 +7611,90 @@
       ]
     },
     {
+      "id": "tool.down",
+      "label": "Next row",
+      "short_label": "Next",
+      "group": "Move",
+      "scopes": [
+        "tool"
+      ],
+      "keys": [
+        "j",
+        "ArrowDown"
+      ],
+      "hide_in_palette": true,
+      "clients": [
+        "web"
+      ]
+    },
+    {
+      "id": "tool.up",
+      "label": "Previous row",
+      "short_label": "Previous",
+      "group": "Move",
+      "scopes": [
+        "tool"
+      ],
+      "keys": [
+        "k",
+        "ArrowUp"
+      ],
+      "hide_in_palette": true,
+      "clients": [
+        "web"
+      ]
+    },
+    {
+      "id": "tool.top",
+      "label": "First row",
+      "group": "Move",
+      "scopes": [
+        "tool"
+      ],
+      "keys": [
+        "g g",
+        "Home"
+      ],
+      "hide_in_palette": true,
+      "clients": [
+        "web"
+      ]
+    },
+    {
+      "id": "tool.bottom",
+      "label": "Last row",
+      "group": "Move",
+      "scopes": [
+        "tool"
+      ],
+      "keys": [
+        "G",
+        "End"
+      ],
+      "hide_in_palette": true,
+      "clients": [
+        "web"
+      ]
+    },
+    {
+      "id": "tool.open",
+      "label": "Open the row",
+      "short_label": "Open",
+      "group": "Move",
+      "scopes": [
+        "tool"
+      ],
+      "keys": [
+        "Enter",
+        "o"
+      ],
+      "hide_in_palette": true,
+      "note": "Not on Invites, whose rows answer the invite with their own buttons",
+      "clients": [
+        "web"
+      ]
+    },
+    {
       "id": "semantic.backfill",
       "label": "Backfill semantic now",
       "description": "Queue local semantic chunk and embedding repair",
@@ -10679,6 +10763,26 @@
           "name": "inline:dismiss",
           "keys": [
             "d"
+          ],
+          "contexts": [
+            "deliveries"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tui.deliveries.undo",
+      "label": "Undo the last resolve or dismiss",
+      "group": "Deliveries",
+      "hide_in_palette": true,
+      "clients": [
+        "tui"
+      ],
+      "tui": [
+        {
+          "name": "inline:undo",
+          "keys": [
+            "u"
           ],
           "contexts": [
             "deliveries"
@@ -14827,6 +14931,16 @@
       ]
     },
     {
+      "id": "messages.lit",
+      "actions": [
+        "messages.open",
+        "messages.reply",
+        "messages.done",
+        "messages.cycle-filter",
+        "messages.pin"
+      ]
+    },
+    {
       "id": "messages.empty",
       "actions": [
         "messages.cycle-filter",
@@ -14867,6 +14981,13 @@
         "focus.done",
         "focus.snooze",
         "focus.draft",
+        "focus.leave"
+      ]
+    },
+    {
+      "id": "focus.page",
+      "actions": [
+        "focus.reply",
         "focus.leave"
       ]
     },
@@ -14925,6 +15046,20 @@
         "archive.open-email",
         "archive.issuer",
         "archive.filter"
+      ]
+    },
+    {
+      "id": "empty",
+      "actions": [
+        "shell.search-palette",
+        "shell.compose"
+      ]
+    },
+    {
+      "id": "tool",
+      "actions": [
+        "tool.down",
+        "tool.open"
       ]
     },
     {

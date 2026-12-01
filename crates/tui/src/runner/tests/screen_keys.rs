@@ -278,3 +278,84 @@ fn every_screen_with_keys_is_probed() {
         .collect();
     assert!(unprobed.is_empty(), "add {unprobed:?} to SCREENS");
 }
+
+#[test]
+fn u_on_deliveries_puts_back_the_parcel_just_closed_and_a_failure_is_said() {
+    use mxr_protocol::{DeliveryData, Request};
+    let mut app = App::new();
+    let parcel = |name: &str| DeliveryData {
+        id: mxr_core::DeliveryId::new(),
+        account_id: mxr_core::AccountId::new(),
+        merchant: Some(name.into()),
+        carrier: None,
+        tracking_number: None,
+        tracking_url: None,
+        order_number: None,
+        status: "in_transit".into(),
+        eta_from: None,
+        eta_until: None,
+        delivered_at: None,
+        items: Vec::new(),
+        confidence: 1.0,
+        source: "schema".into(),
+        thread_id: None,
+        last_event_at: chrono::Utc::now(),
+        created_at: chrono::Utc::now(),
+        updated_at: chrono::Utc::now(),
+        resolved_at: None,
+        dismissed_at: None,
+        message_ids: Vec::new(),
+    };
+    let rows = vec![parcel("First"), parcel("Second")];
+    app.screen = Screen::Deliveries;
+    app.deliveries.set_rows(rows.clone());
+    let key = |code| crossterm::event::KeyEvent::new(code, crossterm::event::KeyModifiers::NONE);
+
+    app.handle_key(key(crossterm::event::KeyCode::Char('j')));
+    app.handle_key(key(crossterm::event::KeyCode::Char('d')));
+    let dismiss = app.pending_delivery_change.take().expect("a dismiss");
+    assert!(matches!(
+        &dismiss.request,
+        Request::DismissDelivery { delivery_id } if *delivery_id == rows[1].id
+    ));
+    app.delivery_changed(dismiss, Ok(()), Ok(rows[..1].to_vec()));
+
+    app.handle_key(key(crossterm::event::KeyCode::Char('u')));
+    let reopen = app.pending_delivery_change.take().expect("a reopen");
+    assert!(matches!(
+        &reopen.request,
+        Request::ReopenDelivery { delivery_id } if *delivery_id == rows[1].id
+    ));
+    app.delivery_changed(
+        reopen,
+        Err(mxr_core::MxrError::Ipc("no daemon".into())),
+        Ok(rows[..1].to_vec()),
+    );
+    app.handle_key(key(crossterm::event::KeyCode::Char('u')));
+    let reopen = app
+        .pending_delivery_change
+        .take()
+        .expect("a failed reopen can be tried again");
+    app.delivery_changed(reopen, Ok(()), Ok(rows.clone()));
+    assert_eq!(app.deliveries.selected, 1, "the cursor returns to it");
+
+    app.handle_key(key(crossterm::event::KeyCode::Char('r')));
+    let resolve = app.pending_delivery_change.take().expect("a resolve");
+    app.delivery_changed(
+        resolve,
+        Err(mxr_core::MxrError::Ipc("no daemon".into())),
+        Ok(rows.clone()),
+    );
+    assert!(app
+        .status_message
+        .as_deref()
+        .is_some_and(|status| status.contains("Could not change the delivery")));
+    assert!(app.deliveries.closed.is_none(), "nothing to undo");
+
+    app.deliveries.rows[1].delivered_at = Some(chrono::Utc::now());
+    app.handle_key(key(crossterm::event::KeyCode::Char('r')));
+    assert!(
+        app.pending_delivery_change.is_none() && app.deliveries.closed.is_none(),
+        "a delivered parcel has nothing to resolve or undo"
+    );
+}

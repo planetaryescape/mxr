@@ -565,4 +565,7 @@ pub(super) struct ScheduleStoredDraftRequest {
     /// True only after reviewing the current managed attachment metadata.
     #[serde(default)]
     pub(super) managed_attachments_reviewed: bool,
+    /// Holds a send for a client's undo window; kept out of the activity log.
+    #[serde(default)]
+    pub(super) undo_window: bool,
 }

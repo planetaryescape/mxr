@@ -5,6 +5,7 @@ import { memo, type ReactNode } from "react";
 import { Avatar } from "@/components/Avatar";
 import { ModeMarks, NewMark } from "@/components/ModeMark";
 import { Row, RowVerb, type LampVia } from "@/components/Row";
+import { Tip } from "@/components/Tip";
 import { useRowAccountMark } from "@/features/accounts/useAccountIdentities";
 import { rowAge, rowPerson } from "@/features/desk/deskCopy";
 import { rowParty } from "@/features/todo/todoRows";
@@ -12,7 +13,7 @@ import { otherModes, type ThreadModes } from "@/features/modes/membership";
 import { NewSenderChips } from "@/features/modes/NewSenderChips";
 import { displaySourceName } from "@/features/updates/digestView";
 import { useClockLabel } from "@/lib/minuteClock";
-import { definedShortcut } from "@/lib/actions/definition";
+import { definedShortcut, shownShortcut, withKey } from "@/lib/actions/definition";
 import { cn } from "@/lib/utils";
 
 import { itemTarget, nowRowAccount, sinceLabel, type NowItem } from "./nowItems";
@@ -141,16 +142,16 @@ export const PersonRow = memo(function PersonRow({
         ) : (
           <>
             <RowVerb
-              keys="r"
+              keys={shownShortcut("now.reply")}
               label="reply"
               ariaLabel={`Reply to ${who}`}
               testId="now-reply"
               onClick={() => onReply(item)}
             />
             <RowVerb
-              keys="e"
+              keys={shownShortcut("now.done")}
               label="done here"
-              ariaLabel="Done in Messages (e)"
+              ariaLabel={withKey("Done in Messages", "now.done")}
               testId="now-done"
               onClick={() => state.onDone(item, "pointer")}
             />
@@ -183,17 +184,18 @@ export const TodoRow = memo(function TodoRow({
       label={`Open in To do: ${todo.title}, ${todo.when_label}. ${item.todo.why}`}
       leadControl
       lead={
-        <button
-          type="button"
-          data-testid="now-tick"
-          aria-label={`Tick off ${todo.title}`}
-          title="Tick off (e)"
-          onClick={(event) => {
-            event.stopPropagation();
-            state.onDone(item, "pointer");
-          }}
-          className="grid size-4 shrink-0 place-items-center rounded-sm border border-text-3 hover:border-text-1 focus-visible:border-signal"
-        />
+        <Tip label={withKey("Tick off", "now.done")}>
+          <button
+            type="button"
+            data-testid="now-tick"
+            aria-label={`Tick off ${todo.title}`}
+            onClick={(event) => {
+              event.stopPropagation();
+              state.onDone(item, "pointer");
+            }}
+            className="grid size-4 shrink-0 place-items-center rounded-sm border border-text-3 hover:border-text-1 focus-visible:border-signal"
+          />
+        </Tip>
       }
       primary={
         <>
@@ -215,9 +217,9 @@ export const TodoRow = memo(function TodoRow({
       }
       verbs={
         <RowVerb
-          keys="e"
+          keys={shownShortcut("now.done")}
           label="tick off"
-          ariaLabel="Tick off (e)"
+          ariaLabel={withKey("Tick off", "now.done")}
           testId="now-done"
           onClick={() => state.onDone(item, "pointer")}
         />
@@ -271,15 +273,16 @@ export const UpdatesRow = memo(function UpdatesRow({
       verbs={
         <>
           <RowVerb
-            keys="g u"
+            keys={shownShortcut("nav.updates")}
             label="open"
-            ariaLabel="Open Updates (g u)"
+            ariaLabel={withKey("Open Updates", "nav.updates")}
             testId="now-open-updates"
             onClick={() => state.onOpen(item)}
           />
           <RowVerb
             keys={definedShortcut("now.let-go-digest")}
             label="let go"
+            short="let go"
             ariaLabel={`Let go of this digest (${definedShortcut("now.let-go-digest")})`}
             testId="now-let-go"
             onClick={onLetGo}
@@ -308,9 +311,10 @@ export const ReadingRow = memo(function ReadingRow({
       trail={<ModeMarks modes={marksOf(modes, "reading")} />}
       verbs={
         <RowVerb
-          keys="e"
+          keys={shownShortcut("now.done")}
           label="let go"
-          ariaLabel="Let go (e)"
+          short="let go"
+          ariaLabel={withKey("Let go", "now.done")}
           testId="now-done"
           onClick={() => state.onDone(item, "pointer")}
         />

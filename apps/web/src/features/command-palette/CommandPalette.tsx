@@ -1,7 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Bookmark, Inbox, Tag } from "lucide-react";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import {
@@ -36,6 +36,8 @@ import {
 } from "@/lib/actions";
 import { isMacPlatform } from "@/lib/keys/chord";
 import { useModals } from "@/state/modalStore";
+
+import { rankCommands } from "./rankCommands";
 
 const GROUP_ORDER: ActionGroup[] = [
   "Mail",
@@ -109,96 +111,130 @@ export function CommandPaletteMount() {
   );
 
   const lenses = useMemo(() => lensesFromShell(shell.data), [shell.data]);
-  const lensGroup = (
-    <CommandGroup heading="Mailboxes, labels and saved searches">
-      {lenses.map((lens) => (
-        <CommandItem
-          key={lens.key}
-          value={`${lens.label} ${lens.section}`}
-          onSelect={() => openLens(lens, navigate, setOpen)}
-        >
-          <LensIcon lens={lens} />
-          <span>{lens.label}</span>
-          {lens.unread > 0 ? (
-            <CommandShortcut>{lens.unread.toLocaleString()}</CommandShortcut>
-          ) : null}
-        </CommandItem>
-      ))}
-    </CommandGroup>
+  const [query, setQuery] = useState("");
+  const shown = open ? mode : null;
+  const [wasShown, setWasShown] = useState(shown);
+  if (wasShown !== shown) {
+    setWasShown(shown);
+    setQuery("");
+  }
+  const lensItem = (lens: MailLens) => (
+    <CommandItem
+      key={lens.key}
+      value={`lens ${lens.key}`}
+      onSelect={() => openLens(lens, navigate, setOpen)}
+    >
+      <LensIcon lens={lens} />
+      <span>{lens.label}</span>
+      {lens.unread > 0 ? <CommandShortcut>{lens.unread.toLocaleString()}</CommandShortcut> : null}
+    </CommandItem>
   );
+  const actionItem = (action: Action) => (
+    <CommandItem
+      key={action.id}
+      value={action.id}
+      onSelect={() => {
+        setOpen(false);
+        invokeAction(action, ctx, "palette");
+      }}
+    >
+      {renderIcon(action)}
+      <div>
+        <div>{action.label}</div>
+        {action.description ? (
+          <div className="text-2xs text-muted-foreground">{action.description}</div>
+        ) : null}
+      </div>
+      {/* Every key it has, not only the first (blueprint 35). */}
+      {action.shortcut && !action.paletteOnly ? (
+        <CommandShortcut>
+          {chordsOf(action, isMacPlatform())
+            .map((chord) => formatChord(chord))
+            .join(" / ")}
+        </CommandShortcut>
+      ) : null}
+    </CommandItem>
+  );
+  const typed = query.trim() !== "";
+  const searchableLenses = lenses.map((lens) => ({ ...lens, description: lens.section }));
+  const lensResults = rankCommands(searchableLenses, query);
+  const results = typed
+    ? rankCommands(
+        [
+          ...GROUP_ORDER.flatMap((group) => grouped.get(group) ?? []).map((action) => ({
+            label: action.label,
+            description: action.description,
+            render: () => actionItem(action),
+          })),
+          ...semanticProfileItems.map((action) => ({
+            label: action.label,
+            description: action.description,
+            render: () => actionItem(action),
+          })),
+          ...searchableLenses.map((lens) => ({
+            label: lens.label,
+            description: lens.description,
+            render: () => lensItem(lens),
+          })),
+        ],
+        query,
+      )
+    : [];
 
   if (mode === "lens") {
     return (
-      <CommandDialog open={open} onOpenChange={setOpen}>
-        <CommandInput placeholder="Jump to a mailbox, label or saved search…" />
+      <CommandDialog open={open} onOpenChange={setOpen} shouldFilter={false}>
+        <CommandInput
+          value={query}
+          onValueChange={setQuery}
+          placeholder="Jump to a mailbox, label or saved search…"
+        />
         <CommandList>
           <CommandEmpty>No mailbox or label by that name.</CommandEmpty>
-          {lensGroup}
+          <CommandGroup heading="Mailboxes, labels and saved searches">
+            {lensResults.map(lensItem)}
+          </CommandGroup>
         </CommandList>
       </CommandDialog>
     );
   }
 
   return (
-    <CommandDialog open={open} onOpenChange={setOpen}>
-      <CommandInput placeholder="Run a command or jump somewhere…" />
+    <CommandDialog open={open} onOpenChange={setOpen} shouldFilter={false}>
+      <CommandInput
+        value={query}
+        onValueChange={setQuery}
+        placeholder="Run a command or jump somewhere…"
+      />
       <CommandList>
         <CommandEmpty>No command found.</CommandEmpty>
-        {GROUP_ORDER.flatMap((group) => {
-          const items = grouped.get(group);
-          if (!items || items.length === 0) return [];
-          return [
-            <CommandGroup key={group} heading={group}>
-              {items.map((action) => (
-                <CommandItem
-                  key={action.id}
-                  value={`${action.label} ${action.description ?? ""}`}
-                  onSelect={() => {
-                    setOpen(false);
-                    invokeAction(action, ctx, "palette");
-                  }}
-                >
-                  {renderIcon(action)}
-                  <div>
-                    <div>{action.label}</div>
-                    {action.description ? (
-                      <div className="text-2xs text-muted-foreground">{action.description}</div>
-                    ) : null}
-                  </div>
-                  {/* Every key it has, not only the first (blueprint 35). */}
-                  {action.shortcut && !action.paletteOnly ? (
-                    <CommandShortcut>
-                      {chordsOf(action, isMacPlatform())
-                        .map((chord) => formatChord(chord))
-                        .join(" / ")}
-                    </CommandShortcut>
-                  ) : null}
-                </CommandItem>
-              ))}
-            </CommandGroup>,
-            <CommandSeparator key={`${group}-sep`} />,
-          ];
-        })}
-        {semanticProfileItems.length > 0 ? (
+        {typed ? (
+          <CommandGroup>{results.map((result) => result.render())}</CommandGroup>
+        ) : (
           <>
-            <CommandGroup heading="Semantic profiles">
-              {semanticProfileItems.map((action) => (
-                <CommandItem
-                  key={action.id}
-                  value={`${action.label} ${action.description ?? ""}`}
-                  onSelect={() => invokeAction(action, ctx, "palette")}
-                >
-                  <div>
-                    <div>{action.label}</div>
-                    <div className="text-2xs text-muted-foreground">{action.description}</div>
-                  </div>
-                </CommandItem>
-              ))}
+            {GROUP_ORDER.flatMap((group) => {
+              const items = grouped.get(group);
+              if (!items || items.length === 0) return [];
+              return [
+                <CommandGroup key={group} heading={group}>
+                  {items.map(actionItem)}
+                </CommandGroup>,
+                <CommandSeparator key={`${group}-sep`} />,
+              ];
+            })}
+            {semanticProfileItems.length > 0 ? (
+              <>
+                <CommandGroup heading="Semantic profiles">
+                  {semanticProfileItems.map(actionItem)}
+                </CommandGroup>
+                <CommandSeparator />
+              </>
+            ) : null}
+            <CommandGroup heading="Mailboxes, labels and saved searches">
+              {lenses.map(lensItem)}
             </CommandGroup>
-            <CommandSeparator />
           </>
-        ) : null}
-        {lensGroup}
+        )}
       </CommandList>
     </CommandDialog>
   );

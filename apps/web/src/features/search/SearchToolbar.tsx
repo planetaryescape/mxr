@@ -1,3 +1,6 @@
+import { Tip } from "@/components/Tip";
+import { withKey } from "@/lib/actions/definition";
+import { ActionKey } from "@/components/ActionKey";
 import { Bookmark, BookmarkPlus, ListFilter, Search, X } from "lucide-react";
 import { useEffect, useRef, type RefObject } from "react";
 
@@ -15,7 +18,6 @@ import { CompactSelect } from "./SearchControls";
 import { facetOperator, facetValue, quoteIfNeeded, shortFacet } from "./searchFacets";
 import type { Scope, SearchUpdate, Verdict } from "./searchRouteParams";
 import { SyntaxHelp } from "./SyntaxHelp";
-import { KeyChip } from "@/components/KeyChip";
 
 export function SearchToolbar({
   q,
@@ -111,16 +113,18 @@ export function SearchToolbar({
         >
           <BookmarkPlus className="size-4" /> <span className="hidden @lg:inline">Save</span>
         </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="size-10"
-          aria-label="Manage saved searches"
-          onClick={onManageClick}
-        >
-          <Bookmark className="size-4" />
-        </Button>
+        <Tip label="Manage saved searches">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="size-10"
+            aria-label="Manage saved searches"
+            onClick={onManageClick}
+          >
+            <Bookmark className="size-4" />
+          </Button>
+        </Tip>
       </form>
       {/* Plain words alone are the title and the box; chips earn their place once an operator is in. */}
       {tokens.some((token) => token.kind === "operator") ? (
@@ -163,13 +167,13 @@ export function SearchToolbar({
           aria-label={`Filters${narrowed > 0 ? ` · ${narrowed}` : ""}`}
           ref={filterButtonRef}
           aria-keyshortcuts="g f"
-          title="Filters (g f)"
+          title={withKey("Filters", "list.filter")}
           onClick={onFiltersToggle}
           className="type-body h-7 gap-1.5 px-2 font-normal text-text-2 hover:bg-ink-lamp hover:text-text-1"
         >
           <ListFilter aria-hidden className="size-4" strokeWidth={1.75} />
           Filters{narrowed > 0 ? ` · ${narrowed}` : ""}
-          <KeyChip>g f</KeyChip>
+          <ActionKey id="list.filter" />
         </Button>
       </div>
       {filtersOpen ? (

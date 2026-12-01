@@ -1,10 +1,9 @@
 import { useEffect, useRef, type MutableRefObject, type RefObject } from "react";
 
+import { EDITOR_MOUNT_WAIT_MS } from "../typedWhileOpening";
 import type { ComposeDraftState } from "./composeDraft";
 
 const BODY_SELECTOR = "[data-compose-surface] .cm-content, [data-compose-surface] .ProseMirror";
-
-export const EDITOR_MOUNT_WAIT_MS = 5000;
 
 export function useComposeAutofocus(
   draftPath: string | undefined,

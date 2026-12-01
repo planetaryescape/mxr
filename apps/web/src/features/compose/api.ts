@@ -1,5 +1,11 @@
-import { assertWorkspaceBinding, type WorkspaceBinding } from "@/lib/workspaceOwner";
+import {
+  assertWorkspaceBinding,
+  selectedWorkspace,
+  WorkspaceConflictError,
+  type WorkspaceBinding,
+} from "@/lib/workspaceOwner";
 import { captureWorkspaceBinding, apiFetch } from "@/api/client";
+import { getBridgeBaseUrl } from "@/lib/tokenStorage";
 import type { components } from "@/api/generated";
 
 export interface ComposeFrontmatter {
@@ -65,14 +71,16 @@ export async function startComposeSession(
   messageId?: string,
   inviteAction?: InviteReplyAction,
 ): Promise<ComposeSessionResponse> {
-  return ownedSession(
-    "/api/v1/mail/compose/session",
-    {
-      kind,
-      message_id: messageId,
-      ...(kind === "invite_reply" && inviteAction ? { action: inviteAction } : {}),
-    },
-    await captureWorkspaceBinding(),
+  return withCurrentOwner((binding) =>
+    ownedSession(
+      "/api/v1/mail/compose/session",
+      {
+        kind,
+        message_id: messageId,
+        ...(kind === "invite_reply" && inviteAction ? { action: inviteAction } : {}),
+      },
+      binding,
+    ),
   );
 }
 
@@ -80,11 +88,9 @@ export async function restoreComposeSession(
   draftId: string,
   original?: WorkspaceBinding,
 ): Promise<ComposeSessionResponse> {
-  return ownedSession(
-    "/api/v1/mail/compose/session/restore",
-    { draft_id: draftId },
-    original ?? (await captureWorkspaceBinding()),
-  );
+  const restore = (binding: WorkspaceBinding) =>
+    ownedSession("/api/v1/mail/compose/session/restore", { draft_id: draftId }, binding);
+  return original ? restore(original) : withCurrentOwner(restore);
 }
 
 export function setComposeAudience(input: {
@@ -278,6 +284,32 @@ export function cancelScheduledSend(draftId: string): Promise<unknown> {
   });
 }
 
+export function holdSend(input: {
+  draftId: string;
+  expectedRevision: number;
+  sendAt: Date;
+  binding?: WorkspaceBinding;
+}): Promise<unknown> {
+  return composeFetch<unknown>("/api/v1/mail/scheduled-sends", {
+    method: "POST",
+    binding: input.binding,
+    body: {
+      draft_id: input.draftId,
+      expected_revision: input.expectedRevision,
+      send_at: input.sendAt.toISOString(),
+      managed_attachments_reviewed: true,
+      undo_window: true,
+    },
+  });
+}
+
+export function releaseHeldSend(draftId: string, binding?: WorkspaceBinding): Promise<unknown> {
+  return composeFetch<unknown>(
+    `/api/v1/mail/scheduled-sends/${encodeURIComponent(draftId)}?undo_window=true`,
+    { method: "DELETE", binding },
+  );
+}
+
 export function saveComposeSession(
   draftPath: string,
   accountId: string,
@@ -411,6 +443,16 @@ function composeFetch<T>(path: string, opts: Parameters<typeof apiFetch>[1] = {}
     ...opts,
     binding: draftPath ? requireComposeBinding(draftPath) : opts.binding,
   });
+}
+async function withCurrentOwner<T>(run: (binding: WorkspaceBinding) => Promise<T>): Promise<T> {
+  const known = selectedWorkspace();
+  if (known?.target !== getBridgeBaseUrl()) return run(await captureWorkspaceBinding());
+  try {
+    return await run(known);
+  } catch (error) {
+    if (!(error instanceof WorkspaceConflictError)) throw error;
+    return run(await captureWorkspaceBinding());
+  }
 }
 async function ownedSession(
   path: string,

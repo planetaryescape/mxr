@@ -12,12 +12,19 @@ import {
   CommandItem,
   CommandList,
 } from "@/components/ui/command";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+  PICKER_TOP,
+} from "@/components/ui/dialog";
 import { routeMessages } from "@/features/mailbox/api";
 import { lensesFromShell } from "@/features/mailbox/lenses";
 import { useShellQuery } from "@/features/mailbox/useMailboxQuery";
 import { isComposingKey } from "@/lib/keys/composition";
 import { plural } from "@/lib/format";
+import { cn } from "@/lib/utils";
 
 import { performMailAction } from "../mailMutations";
 import { describeTarget } from "../mailVerbs";
@@ -78,7 +85,7 @@ export function MoveDialog({
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-md gap-0 overflow-hidden p-0">
+      <DialogContent className={cn("max-w-md gap-0 overflow-hidden p-0", PICKER_TOP)}>
         <div className="border-b border-border px-4 pb-3 pt-4">
           <DialogTitle>{route ? `Route out of ${route.fromQueueLabel}` : "Move to"}</DialogTitle>
           <DialogDescription className="mt-1 truncate">

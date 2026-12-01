@@ -1758,6 +1758,7 @@ pub async fn schedule_send(
             expected_revision: Some(revision),
             draft_id: draft_id.clone(),
             send_at,
+            undo_window: false,
         })
         .await?;
     match resp {
@@ -1786,6 +1787,7 @@ pub async fn cancel_scheduled_send(
     let resp = client
         .request(Request::CancelScheduledSend {
             draft_id: draft_id.clone(),
+            undo_window: false,
         })
         .await?;
     match resp {

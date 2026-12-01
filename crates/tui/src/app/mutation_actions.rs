@@ -135,6 +135,10 @@ impl App {
                 if self.pending_invite_send.take().is_some() {
                     self.status_message =
                         Some(mxr_core::i18n::EN.status.invite_cancelled.to_string());
+                } else if self.newest_change_unanswered() {
+                    self.undo_when_settled = true;
+                    self.status_message =
+                        Some(mxr_core::i18n::EN.status.undo_when_settled.to_string());
                 } else if let Some(undo) = self.take_pending_undo() {
                     let status = undo.undoing_label();
                     let focus_effect = self.focus_undo_effect(&undo.verb_past);
@@ -149,6 +153,7 @@ impl App {
                             } else {
                                 MutationEffect::RefreshList
                             };
+                            self.mailbox.return_to = self.mailbox.last_removed.take();
                             for mutation_id in mutation_ids {
                                 self.queue_mutation(
                                     Request::UndoMutation { mutation_id },
@@ -419,40 +424,43 @@ impl App {
                     if let Some(refusal) = self.label_refusal(&ids, label_name) {
                         self.status_message = Some(refusal);
                     } else if !ids.is_empty() {
-                        let optimistic_effect = MutationEffect::ModifyLabels {
+                        let removing = self.all_have_label(&ids, label_name);
+                        let (add, remove) = if removing {
+                            (vec![], vec![label_name.clone()])
+                        } else {
+                            (vec![label_name.clone()], vec![])
+                        };
+                        let modify = |status: String| MutationEffect::ModifyLabels {
                             message_ids: ids.clone(),
-                            add: vec![label_name.clone()],
-                            remove: vec![],
-                            status: String::new(),
+                            add: add.clone(),
+                            remove: remove.clone(),
+                            status,
+                        };
+                        let (title, verb, preposition, done, doing) = if removing {
+                            ("Remove label", "remove", "from", "Removed", "Removing")
+                        } else {
+                            ("Apply label", "apply", "to", "Applied", "Applying")
                         };
                         self.queue_or_confirm_bulk_action(BulkActionRequest {
-                            title: "Apply label".into(),
+                            title: title.into(),
                             detail: format!(
-                                "You are about to apply '{}' to {} {}.",
-                                label_name,
+                                "You are about to {verb} '{label_name}' {preposition} {} {}.",
                                 ids.len(),
                                 pluralize_messages(ids.len())
                             ),
                             request: Request::mutation(MutationCommand::ModifyLabels {
                                 message_ids: ids.clone(),
-                                add: vec![label_name.clone()],
-                                remove: vec![],
+                                add: add.clone(),
+                                remove: remove.clone(),
                             }),
-                            effect: MutationEffect::ModifyLabels {
-                                message_ids: ids.clone(),
-                                add: vec![label_name.clone()],
-                                remove: vec![],
-                                status: format!("Applied label '{label_name}'"),
-                            },
-                            optimistic_effect: Some(optimistic_effect),
-                            status_message: format!("Applying label '{label_name}'..."),
+                            effect: modify(format!("{done} label '{label_name}'")),
+                            optimistic_effect: Some(modify(String::new())),
+                            status_message: format!("{doing} label '{label_name}'..."),
                             count: ids.len(),
                         });
                     }
                 } else {
-                    self.modals
-                        .label_picker
-                        .open(self.label_picker_labels(), LabelPickerMode::Apply);
+                    self.open_label_picker(LabelPickerMode::Apply);
                 }
             }
             Action::MoveToLabel => {
@@ -481,9 +489,7 @@ impl App {
                         });
                     }
                 } else {
-                    self.modals
-                        .label_picker
-                        .open(self.label_picker_labels(), LabelPickerMode::Move);
+                    self.open_label_picker(LabelPickerMode::Move);
                 }
             }
             Action::RouteToLabel => {
@@ -519,9 +525,7 @@ impl App {
                         });
                     }
                 } else if self.active_label_record().is_some() {
-                    self.modals
-                        .label_picker
-                        .open(self.label_picker_labels(), LabelPickerMode::Route);
+                    self.open_label_picker(LabelPickerMode::Route);
                 } else {
                     self.status_message = Some("Open a queue label before routing".into());
                 }

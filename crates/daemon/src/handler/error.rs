@@ -33,6 +33,10 @@ pub(crate) enum HandlerError {
         outcome: Box<mxr_core::DraftSendOutcome>,
         diagnostic: Option<String>,
     },
+    #[error("Too late to stop it: this send has already started")]
+    ScheduledSendStarted,
+    #[error("This draft has no send waiting: it was cancelled, or it did not go")]
+    SendNotScheduled,
     #[error("Remote operation was refused")]
     RemoteResponse(Box<Response>),
     #[error("{message}")]
@@ -57,6 +61,12 @@ impl HandlerError {
                 message: self.to_string(), kind: IpcErrorKind::InvalidRequest,
                 code: "classification_pending".into(), retryable: true, details: None,
             },
+            Self::ScheduledSendStarted => {
+                Response::error_kinded(self.to_string(), IpcErrorKind::InvalidRequest)
+            }
+            Self::SendNotScheduled => {
+                Response::error_kinded(self.to_string(), IpcErrorKind::NotFound)
+            }
             Self::RemoteResponse(response) => *response,
             Self::PortableDraft => Response::Error {
                 message: self.to_string(), kind: IpcErrorKind::InvalidRequest,

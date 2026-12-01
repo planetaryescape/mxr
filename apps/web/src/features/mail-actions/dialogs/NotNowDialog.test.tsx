@@ -86,6 +86,32 @@ describe("NotNowDialog", () => {
     vi.clearAllMocks();
   });
 
+  test("a digit pressed before the times load picks that time once they do", async () => {
+    let load!: (value: unknown) => void;
+    api.fetchSnoozePresets.mockReturnValue(
+      new Promise((resolve) => {
+        load = resolve;
+      }),
+    );
+    const onOpenChange = vi.fn<(open: boolean) => void>();
+    renderWithQueryClient(<SnoozeDialog messageIds={["m-1"]} onOpenChange={onOpenChange} />);
+
+    fireEvent.keyDown(await screen.findByTestId("not-now-dialog"), { key: "1" });
+    expect(api.performMailAction).not.toHaveBeenCalled();
+
+    load({
+      presets: [{ id: "tomorrow", label: "Tomorrow morning", wakeAt: "2026-05-12T09:00:00Z" }],
+    });
+    await waitFor(() =>
+      expect(api.performMailAction).toHaveBeenCalledWith(
+        "snooze",
+        ["m-1"],
+        expect.objectContaining({ until: "2026-05-12T09:00:00Z" }),
+      ),
+    );
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
   test("a preset stores the wake time it showed", async () => {
     const onOpenChange = vi.fn<(open: boolean) => void>();
     renderWithQueryClient(<SnoozeDialog open messageIds={["msg-1"]} onOpenChange={onOpenChange} />);

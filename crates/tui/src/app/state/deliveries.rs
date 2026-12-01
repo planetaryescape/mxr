@@ -1,3 +1,4 @@
+use crate::app::delivery_actions::ClosedDelivery;
 use mxr_protocol::DeliveryData;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -42,6 +43,7 @@ pub struct DeliveriesState {
     pub error: Option<String>,
     pub filter: DeliveryFilter,
     pub preview_active: bool,
+    pub closed: Option<ClosedDelivery>,
 }
 
 impl DeliveriesState {

@@ -31,7 +31,6 @@ export function ReaderSettingsMenu() {
           type="button"
           data-testid="reader-settings"
           aria-label="Reader settings"
-          title="Reader settings"
           className="type-body inline-flex h-7 items-center gap-1.5 px-2 text-text-2 hover:bg-ink-lamp hover:text-text-1"
         >
           <Type aria-hidden className="size-3.5" /> Aa

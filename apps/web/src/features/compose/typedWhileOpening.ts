@@ -1,0 +1,167 @@
+import { useEffect } from "react";
+import { create } from "zustand";
+
+import { isComposingKey } from "@/lib/keys/composition";
+
+import { useComposeUi } from "./composeUiStore";
+
+export const EDITOR_MOUNT_WAIT_MS = 5000;
+export const INSERT_TYPED = "mxr-insert-typed";
+
+const EDITABLE = "input, textarea, select, [contenteditable='true']";
+const SURFACE = "[data-compose-surface]";
+const OTHER_OWNERS =
+  "[role='dialog'], [role='alertdialog'], [role='menu'], [data-radix-popper-content-wrapper]";
+
+type Phase = "opening" | "opened" | "delivering" | "over";
+
+interface TypedWhileOpening {
+  phase: Phase;
+  typed: string;
+  start: () => void;
+  opened: () => void;
+  deliver: () => void;
+  over: () => void;
+  keep: (typed: string) => void;
+}
+
+export const useTypedWhileOpening = create<TypedWhileOpening>((set) => ({
+  phase: "over",
+  typed: "",
+  start: () => set({ phase: "opening", typed: "" }),
+  opened: () => set((state) => (state.phase === "opening" ? { phase: "opened" } : state)),
+  deliver: () => set({ phase: "delivering" }),
+  over: () => set({ phase: "over" }),
+  keep: (typed) => set({ typed }),
+}));
+
+let inserting = false;
+
+function belongsElsewhere(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable || target.closest(`${EDITABLE}, ${SURFACE}`)) return true;
+  const owner = target.closest(OTHER_OWNERS);
+  return owner !== null && owner.querySelector(SURFACE) === null;
+}
+
+function composerField(target: EventTarget | null): HTMLElement | null {
+  if (!(target instanceof HTMLElement) || !target.closest(SURFACE)) return null;
+  return target.isContentEditable || target.matches("input, textarea") ? target : null;
+}
+
+function insertText(field: HTMLElement, text: string): void {
+  if (field instanceof HTMLInputElement && text === "\n") {
+    field.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+    );
+    return;
+  }
+  if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) {
+    const end = field.value.length;
+    field.setRangeText(text, field.selectionStart ?? end, field.selectionEnd ?? end, "end");
+    field.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    return;
+  }
+  const key = text === "\n" ? "Enter" : text;
+  const free = field.dispatchEvent(
+    new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
+  );
+  if (!free) return;
+  const typed = new CustomEvent<string>(INSERT_TYPED, { detail: text, cancelable: true });
+  if (!field.dispatchEvent(typed)) return;
+  if (text === "\n") document.execCommand("insertParagraph");
+  else document.execCommand("insertText", false, text);
+}
+
+function deliverNext(field: HTMLElement): void {
+  const { phase, typed, keep, over } = useTypedWhileOpening.getState();
+  if (phase !== "delivering") return;
+  const next = field.isContentEditable
+    ? typed.slice(0, 1)
+    : field instanceof HTMLInputElement
+      ? (typed.match(/^(?:\n|[^\n]+)/)?.[0] ?? "")
+      : typed;
+  if (!next || !field.isConnected) {
+    over();
+    return;
+  }
+  keep(typed.slice(next.length));
+  inserting = true;
+  try {
+    insertText(field, next);
+  } finally {
+    inserting = false;
+  }
+  setTimeout(() => deliverNext(field), 0);
+}
+
+function keepKey(event: KeyboardEvent): void {
+  const state = useTypedWhileOpening.getState();
+  if (inserting || state.phase === "over" || isComposingKey(event)) return;
+  if (state.phase !== "delivering" && belongsElsewhere(event.target)) return;
+  const altGraph = event.getModifierState("AltGraph");
+  if (event.metaKey || ((event.ctrlKey || event.altKey) && !altGraph)) return;
+  if (event.key === "Tab") return;
+  if (event.key === "Escape") {
+    if (state.phase !== "opening") return;
+    event.preventDefault();
+    event.stopPropagation();
+    useComposeUi.getState().closeCompose();
+    return;
+  }
+  event.stopPropagation();
+  if (event.repeat) {
+    event.preventDefault();
+    return;
+  }
+  if (event.key.length === 1) state.keep(state.typed + event.key);
+  else if (event.key === "Enter") state.keep(`${state.typed}\n`);
+  else if (event.key === "Backspace") state.keep(state.typed.slice(0, -1));
+  else return;
+  event.preventDefault();
+}
+
+function deliver(event: FocusEvent): void {
+  const { phase, typed, deliver: begin, over } = useTypedWhileOpening.getState();
+  const field = composerField(event.target);
+  if (!field || phase === "delivering") return;
+  if (!typed) {
+    over();
+    return;
+  }
+  begin();
+  queueMicrotask(() => deliverNext(field));
+}
+
+function leave(event: PointerEvent): void {
+  const target = event.target instanceof Element ? event.target : null;
+  if (useTypedWhileOpening.getState().phase !== "delivering" && !target?.closest(SURFACE))
+    useTypedWhileOpening.getState().over();
+}
+
+export function useKeepTypedWhileOpening(): void {
+  const phase = useTypedWhileOpening((s) => s.phase);
+
+  useEffect(() => {
+    const unsubscribe = useComposeUi.subscribe((state, previous) => {
+      if (state.intent?.key === previous.intent?.key) return;
+      if (state.intent && !state.intent.opensItself) useTypedWhileOpening.getState().start();
+      else useTypedWhileOpening.setState({ phase: "over", typed: "" });
+    });
+    window.addEventListener("keydown", keepKey, true);
+    window.addEventListener("pointerdown", leave, true);
+    document.addEventListener("focusin", deliver, true);
+    return () => {
+      unsubscribe();
+      window.removeEventListener("keydown", keepKey, true);
+      window.removeEventListener("pointerdown", leave, true);
+      document.removeEventListener("focusin", deliver, true);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (phase !== "opened") return;
+    const giveUp = setTimeout(() => useTypedWhileOpening.getState().over(), EDITOR_MOUNT_WAIT_MS);
+    return () => clearTimeout(giveUp);
+  }, [phase]);
+}

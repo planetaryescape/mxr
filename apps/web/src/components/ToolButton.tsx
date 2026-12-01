@@ -11,6 +11,10 @@ import { cn } from "@/lib/utils";
 export const TOOL_BUTTON_CLASS =
   "type-body h-7 gap-1.5 px-2 font-normal text-text-2 hover:bg-ink-lamp hover:text-text-1";
 
+function named(label: string, keys: string | undefined): string {
+  return keys ? `${label} (${formatChord(keys)})` : label;
+}
+
 export function ToolButton({
   icon: Icon,
   label,
@@ -23,7 +27,7 @@ export function ToolButton({
 }: {
   icon?: LucideIcon;
   label: string;
-  keys: string;
+  keys?: string;
   onClick: () => void;
   testId?: string;
   hint?: string;
@@ -39,7 +43,7 @@ export function ToolButton({
           size="sm"
           data-testid={testId}
           aria-keyshortcuts={keys}
-          aria-label={iconOnly ? `${label} (${formatChord(keys)})` : undefined}
+          aria-label={iconOnly ? named(label, keys) : undefined}
           disabled={disabled}
           onClick={onClick}
           className={cn(TOOL_BUTTON_CLASS, iconOnly && "w-7 px-0")}
@@ -48,7 +52,7 @@ export function ToolButton({
           {iconOnly ? null : Icon ? <span className="max-sm:sr-only">{label}</span> : label}
         </Button>
       </TooltipTrigger>
-      <TooltipContent>{`${hint ?? label} (${formatChord(keys)})`}</TooltipContent>
+      <TooltipContent>{named(hint ?? label, keys)}</TooltipContent>
     </Tooltip>
   );
 }

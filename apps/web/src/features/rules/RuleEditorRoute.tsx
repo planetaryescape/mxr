@@ -348,6 +348,7 @@ function RuleEditor({ id, saved }: { id: string; saved: RuleForm | null }) {
             >
               <select
                 id="rule-account"
+                className="h-8 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 value={form.account_id ?? ""}
                 onChange={(event) => setForm({ ...form, account_id: event.target.value || null })}
               >
@@ -364,6 +365,7 @@ function RuleEditor({ id, saved }: { id: string; saved: RuleForm | null }) {
             <Field label="Name" htmlFor="rule-name">
               <Input
                 id="rule-name"
+                autoFocus={isNew}
                 value={form.name}
                 onChange={(event) => setForm({ ...form, name: event.target.value })}
                 placeholder="Archive newsletters"

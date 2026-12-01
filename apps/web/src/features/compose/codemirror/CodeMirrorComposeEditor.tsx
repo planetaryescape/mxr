@@ -10,6 +10,8 @@ import {
   composeCommandOf,
   isComposeChord,
 } from "@/features/compose/session/composeShortcuts";
+import { createEditorEchoes } from "@/features/compose/editorEchoes";
+import { INSERT_TYPED } from "@/features/compose/typedWhileOpening";
 import { definedShortcut } from "@/lib/actions/definition";
 import type { ModelSpan } from "@/features/compose/assist/modelSpans";
 
@@ -130,6 +132,7 @@ export function CodeMirrorComposeEditor({
   const callbacksRef = useRef({ onChange, onSave, onSend, onDiscard, onClose, onSelectionChange });
   callbacksRef.current = { onChange, onSave, onSend, onDiscard, onClose, onSelectionChange };
   const [vimMode, setVimMode] = useState("normal");
+  const [echoes] = useState(createEditorEchoes);
 
   useEffect(() => {
     if (!hostRef.current) return;
@@ -210,13 +213,22 @@ export function CodeMirrorComposeEditor({
             ),
           ),
           EditorView.updateListener.of((update) => {
-            if (update.docChanged) callbacksRef.current.onChange(update.state.doc.toString());
+            if (update.docChanged) {
+              const next = update.state.doc.toString();
+              echoes.sent(next);
+              callbacksRef.current.onChange(next);
+            }
             if (update.docChanged || update.selectionSet) reportSelection(update.state);
           }),
         ],
       }),
     });
     viewRef.current = view;
+    view.contentDOM.addEventListener(INSERT_TYPED, (event) => {
+      if (!(event instanceof CustomEvent)) return;
+      event.preventDefault();
+      view.dispatch(view.state.replaceSelection(String(event.detail)), { userEvent: "input.type" });
+    });
     const cm = getCM(view);
     cm?.on("vim-mode-change", (event: { mode: string; subMode?: string }) => {
       setVimMode(event.subMode ? `${event.mode} ${event.subMode}` : event.mode);
@@ -226,7 +238,7 @@ export function CodeMirrorComposeEditor({
       view.destroy();
       viewRef.current = null;
     };
-  }, [autoFocus, editableLayout, inlineLayout]);
+  }, [autoFocus, echoes, editableLayout, inlineLayout]);
 
   useLayoutEffect(() => {
     const view = viewRef.current;
@@ -253,7 +265,7 @@ export function CodeMirrorComposeEditor({
     const view = viewRef.current;
     if (!view) return;
     const current = view.state.doc.toString();
-    const textChanged = value !== current;
+    const textChanged = !echoes.isEcho(value) && value !== current;
     const marksChanged = appliedSpans.current !== modelSpans;
     if (!textChanged && !marksChanged) return;
     appliedSpans.current = modelSpans;
@@ -261,7 +273,7 @@ export function CodeMirrorComposeEditor({
       ...(textChanged ? { changes: { from: 0, to: current.length, insert: value } } : {}),
       ...(marksChanged ? { effects: setModelSpans.of(modelSpans ?? []) } : {}),
     });
-  }, [value, modelSpans]);
+  }, [echoes, value, modelSpans]);
 
   return (
     <div className="relative flex h-full min-h-0 flex-col">

@@ -3,6 +3,7 @@ import { useState } from "react";
 
 import { ModelMark } from "@/components/ModelMark";
 import { Button } from "@/components/ui/button";
+import { Tip } from "@/components/Tip";
 import { describeChoice } from "@/features/time/api";
 import { NaturalTimeInput } from "@/features/time/NaturalTimeInput";
 import { useNaturalTime } from "@/features/time/useNaturalTime";
@@ -81,15 +82,16 @@ function PromiseCard({ offer }: { offer: PromiseOffer }) {
             </p>
           ) : null}
         </div>
-        <button
-          type="button"
-          onClick={() => dismissOffer(offer.id)}
-          aria-label="Not now"
-          title="Not now"
-          className="-mr-1 shrink-0 rounded-sm p-0.5 text-muted-foreground hover:text-foreground"
-        >
-          <X className="size-3.5" />
-        </button>
+        <Tip label="Not now">
+          <button
+            type="button"
+            onClick={() => dismissOffer(offer.id)}
+            aria-label="Not now"
+            className="-mr-1 shrink-0 rounded-sm p-0.5 text-muted-foreground hover:text-foreground"
+          >
+            <X className="size-3.5" />
+          </button>
+        </Tip>
       </div>
       {offer.accepted ? null : (
         <div className="mt-2.5 flex items-center justify-end gap-1.5">

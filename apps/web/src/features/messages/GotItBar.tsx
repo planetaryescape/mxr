@@ -1,7 +1,6 @@
+import { ActionKey } from "@/components/ActionKey";
 import { Undo2 } from "lucide-react";
 import { useEffect, useState } from "react";
-
-import { KeyChip } from "@/components/KeyChip";
 
 import { countdownLabel } from "./messagesView";
 import type { PendingAck } from "./useGotIt";
@@ -61,7 +60,8 @@ export function GotItBar({ pending, onUndo }: { pending: PendingAck; onUndo: () 
           data-testid="got-it-undo"
           className="inline-flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1 text-xs text-foreground hover:bg-accent"
         >
-          <Undo2 className="size-3.5" aria-hidden /> Undo <KeyChip className="h-4 px-1">u</KeyChip>
+          <Undo2 className="size-3.5" aria-hidden /> Undo{" "}
+          <ActionKey id="mail.undo" className="h-4 px-1" />
         </button>
       </div>
     </section>

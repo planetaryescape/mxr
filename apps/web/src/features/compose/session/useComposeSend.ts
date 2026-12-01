@@ -37,10 +37,13 @@ import {
   type ComposeDraftState,
   type ComposeIntent,
 } from "./composeDraft";
+import { holdInDaemon, type Released } from "./heldSend";
 import { emitSendEvent } from "./sendEvents";
 
 export interface ComposeSessionOptions {
   onSent?: () => void;
+  onQueued?: () => void;
+  onCancelled?: () => void;
   onDiscarded?: () => void;
   onClose?: () => void;
 }
@@ -60,6 +63,12 @@ interface ComposeSendInput {
 }
 
 const KEPT_WHILE_DOWN = "Your message stays here. Send it once the daemon is back.";
+
+const waitingSends = new Set<() => void>();
+
+function warnBeforeUnload(event: BeforeUnloadEvent) {
+  if (waitingSends.size > 0) event.preventDefault();
+}
 
 export function useComposeSend({
   intent,
@@ -370,6 +379,18 @@ export function useComposeSend({
     remindAfterSendRef.current = null;
     const sendEvent = { intentKey: intent.key, sendId: `${intent.key}@${Date.now()}` };
 
+    const archiveSource = async () => {
+      if (!archiveSourceId) return;
+      try {
+        if (sendReference.binding) assertWorkspaceBinding(sendReference.binding);
+        await archiveMessages([archiveSourceId]);
+        void queryClient.invalidateQueries({ queryKey: ["mailbox"] });
+        void queryClient.invalidateQueries({ queryKey: ["thread"] });
+        toast.success("Conversation archived");
+      } catch (error) {
+        toast.error("Archive after send failed", { description: errorMessage(error) });
+      }
+    };
     const afterSend = async (response: Awaited<ReturnType<typeof sendComposeSession>>) => {
       if (!sendReference.binding)
         throw new Error("Send owner is missing; retain this outcome for explicit recovery");
@@ -391,17 +412,7 @@ export function useComposeSend({
       toast.success(VERB_FEEDBACK.send.pastTense);
       if (remind)
         await setReminderAfterSend(response.message_id ?? undefined, remind, sendReference.binding);
-      if (archiveSourceId) {
-        try {
-          assertWorkspaceBinding(sendReference.binding);
-          await archiveMessages([archiveSourceId]);
-          void queryClient.invalidateQueries({ queryKey: ["mailbox"] });
-          void queryClient.invalidateQueries({ queryKey: ["thread"] });
-          toast.success("Conversation archived");
-        } catch (error) {
-          toast.error("Archive after send failed", { description: errorMessage(error) });
-        }
-      }
+      await archiveSource();
       if (options.onSent) {
         options.onSent();
       } else {
@@ -417,10 +428,12 @@ export function useComposeSend({
       } catch (error) {
         setPendingSends((count) => Math.max(0, count - 1));
         releaseSendLock();
+        emitSendEvent({ kind: "failed", ...sendEvent });
+        options.onCancelled?.();
         toast.error("Cannot retain send identity", { description: errorMessage(error) });
         return;
       }
-      sendSession
+      await sendSession
         .mutateAsync({
           draftPath,
           accountId,
@@ -454,46 +467,142 @@ export function useComposeSend({
       .then((detection) => offerPromises(sendEvent.sendId, detection))
       .catch(() => undefined);
     if (windowSeconds === 0) {
-      fire();
+      void fire();
       return;
     }
 
+    const held = overrideToken
+      ? null
+      : holdInDaemon({
+          draftId: current.draftId,
+          expectedRevision,
+          windowSeconds,
+          binding: current.binding,
+        });
     let cancelled = false;
     const cancelThis = () => {
       if (cancelled) return;
       cancelled = true;
       window.clearTimeout(timer);
+      waitingSends.delete(cancelThis);
       pendingCancelsRef.current.delete(cancelThis);
       setPendingSends((count) => Math.max(0, count - 1));
       toast.dismiss(toastId);
     };
-    const cancel = () => {
-      for (const pending of pendingCancelsRef.current) pending();
-      useUndo.getState().clearPendingSendCancel(cancel);
+    const backToEditor = () => {
       releaseSendLock();
       emitSendEvent({ kind: "cancelled", ...sendEvent });
-      toast.info("Send cancelled");
+      options.onCancelled?.();
+    };
+    const forgetOnLeave = () => forgetActiveDraft(intent.key, sendReference.binding);
+    const daemonHasIt = () => {
+      markSessionFinished();
+      forgetOnLeave();
+      void queryClient.invalidateQueries({ queryKey: ["drafts"] });
+      releaseSendLock();
+      emitSendEvent({ kind: "sent", ...sendEvent });
+    };
+    const settleUndo = (released: Released) => {
+      if (released === "here" || released === "stopped") {
+        backToEditor();
+        toast.info("Send cancelled");
+        return;
+      }
+      daemonHasIt();
+      if (released === "daemon")
+        toast.error("Too late to stop it", { description: "mxr is sending it now." });
+      else
+        toast.error("Couldn't stop the send", {
+          description: "mxr's daemon has not answered. It sends this when it is back.",
+        });
+    };
+    const undo = async () => {
+      const released = (await held?.release()) ?? "here";
+      if (!held || (released !== "unreachable" && released !== "unsure")) {
+        settleUndo(released);
+        return;
+      }
+      toast.info("Stopping the send", {
+        description: "mxr's daemon is not answering. The send stops when it is back.",
+      });
+      settleUndo(await held.releaseWhenBack());
+    };
+    const cancel = () => {
+      if (cancelled) return;
+      for (const pending of pendingCancelsRef.current) pending();
+      window.removeEventListener("pagehide", forgetOnLeave);
+      useUndo.getState().clearPendingSendCancel(cancel);
+      void undo();
     };
     const toastId = showSendCountdown({
       seconds: windowSeconds,
       summary: sendSummary(current),
       onUndo: cancel,
     });
+    const keepHere = () => {
+      setPendingSends((count) => Math.max(0, count - 1));
+      backToEditor();
+    };
+    const sendNow = async () => {
+      const released = (await held?.release()) ?? "here";
+      window.removeEventListener("pagehide", forgetOnLeave);
+      if (released === "here") {
+        if (refuseWhileDaemonDown("send", KEPT_WHILE_DOWN)) keepHere();
+        else await fire();
+        return;
+      }
+      if (released === "unsure") {
+        toast.warning("Not sent: mxr's daemon is not answering", { description: KEPT_WHILE_DOWN });
+        keepHere();
+        void held?.releaseWhenBack().then((later) => {
+          if (later !== "daemon") return;
+          daemonHasIt();
+          toast.warning("It was sent after all", {
+            description: "mxr's daemon had the send. Do not send it again.",
+          });
+          void archiveSource();
+        });
+        return;
+      }
+      setPendingSends((count) => Math.max(0, count - 1));
+      if (released === "stopped") {
+        releaseSendLock();
+        emitSendEvent({ kind: "cancelled", ...sendEvent });
+        void queryClient.invalidateQueries({ queryKey: ["drafts"] });
+        toast.warning("Not sent", {
+          description: "The send was stopped outside this composer. The message is in Drafts.",
+        });
+        return;
+      }
+      daemonHasIt();
+      if (released === "unreachable") {
+        toast.warning("Waiting for mxr's daemon", {
+          description: "It sends your message when it is back.",
+        });
+        return;
+      }
+      toast.info("mxr's daemon is sending it", {
+        description: remind ? "No reminder was set." : undefined,
+      });
+      await archiveSource();
+    };
     const timer = window.setTimeout(() => {
       if (cancelled) return;
       pendingCancelsRef.current.delete(cancelThis);
       useUndo.getState().clearPendingSendCancel(cancel);
       toast.dismiss(toastId);
-      if (refuseWhileDaemonDown("send", KEPT_WHILE_DOWN)) {
-        setPendingSends((count) => Math.max(0, count - 1));
-        releaseSendLock();
-        emitSendEvent({ kind: "cancelled", ...sendEvent });
-        return;
-      }
-      fire();
+      void sendNow().finally(() => waitingSends.delete(cancelThis));
     }, windowSeconds * 1000);
+    void held?.ready.then((state) => {
+      if (state === "refused" || !waitingSends.has(cancelThis)) return;
+      window.addEventListener("pagehide", forgetOnLeave);
+      if (state === "held" && !archiveSourceId && !remind) waitingSends.delete(cancelThis);
+    });
     pendingCancelsRef.current.add(cancelThis);
+    waitingSends.add(cancelThis);
+    window.addEventListener("beforeunload", warnBeforeUnload);
     useUndo.getState().setPendingSendCancel(cancel);
+    options.onQueued?.();
   }
 
   return {
@@ -529,7 +638,7 @@ function sendSummary(draft: ComposeDraftState): string {
   );
   const more = recipients.length > 1 ? ` and ${recipients.length - 1} more` : "";
   const from = draft.frontmatter.from.trim();
-  return `To ${recipients[0] ?? "no one"}${more}${from ? `, from ${from}` : ""}. Press z to cancel.`;
+  return `To ${recipients[0] ?? "no one"}${more}${from ? `, from ${from}` : ""}.`;
 }
 
 async function setReminderAfterSend(

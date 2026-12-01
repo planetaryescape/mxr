@@ -157,7 +157,7 @@ export function ComposeSettingsSection() {
           />
           <SelectSetting
             label="Undo send window"
-            description="Time to cancel after pressing send, from z or the toast."
+            description="Time to cancel after pressing send, with undo or from the toast."
             value={String(undoSendSeconds)}
             options={[
               { value: "0", label: "Send immediately" },

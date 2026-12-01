@@ -152,6 +152,12 @@ export const Row = memo(function Row({
   );
 });
 
+const NAME_FROM = {
+  sm: "hidden sm:inline",
+  list: "hidden @xl/list:inline",
+  "list-or-touch": "hidden pointer-coarse:inline @xl/list:inline",
+} as const;
+
 export function RowVerb({
   keys,
   label,
@@ -164,9 +170,11 @@ export function RowVerb({
   plain = false,
   title,
   nameFrom = "sm",
+  short,
 }: {
   keys?: string;
   label: string;
+  short?: string;
   Icon?: LucideIcon;
   onClick?: () => void;
   href?: string;
@@ -175,7 +183,7 @@ export function RowVerb({
   className?: string;
   plain?: boolean;
   title?: string;
-  nameFrom?: "sm" | "list";
+  nameFrom?: "sm" | "list" | "list-or-touch";
 }) {
   const classes = cn(
     "inline-flex h-7 items-center gap-1.5 whitespace-nowrap px-1.5 hover:text-text-1 focus-visible:text-text-1",
@@ -190,11 +198,9 @@ export function RowVerb({
         </KeyChip>
       ) : null}
       {Icon ? <Icon aria-hidden className="size-4 sm:hidden" /> : null}
-      <span className={nameFrom === "list" ? "hidden @xl/list:inline" : "hidden sm:inline"}>
-        {label}
-      </span>
-      {Icon || nameFrom === "list" ? null : (
-        <span className="sm:hidden">{label.split(" ")[0]}</span>
+      <span className={NAME_FROM[nameFrom]}>{label}</span>
+      {Icon || nameFrom !== "sm" ? null : (
+        <span className="sm:hidden">{short ?? label.split(" ")[0]}</span>
       )}
     </>
   );

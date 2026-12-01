@@ -101,6 +101,33 @@ pub async fn run(
                 _ => anyhow::bail!("Unexpected response"),
             }
         }
+        DeliveriesAction::Reopen { delivery_id } => {
+            ensure_delivery_id_account(&mut client, &delivery_id, account_id.as_ref()).await?;
+            let resp = client
+                .request(Request::ReopenDelivery {
+                    delivery_id: parse_id(&delivery_id)?,
+                })
+                .await?;
+            match resp {
+                Response::Ok {
+                    data: ResponseData::Delivery { delivery },
+                } => match resolve_format(format) {
+                    OutputFormat::Json => {
+                        println!("{}", serde_json::to_string_pretty(&delivery)?);
+                    }
+                    OutputFormat::Jsonl => println!("{}", jsonl(std::slice::from_ref(&delivery))?),
+                    _ => println!(
+                        "Reopened {} ({})",
+                        short(&delivery.id.to_string()),
+                        delivery.status
+                    ),
+                },
+                Response::Error { message, kind, .. } => {
+                    return Err(daemon_response_error(message, kind))
+                }
+                _ => anyhow::bail!("Unexpected response"),
+            }
+        }
         DeliveriesAction::Scan {
             since_days,
             dry_run,

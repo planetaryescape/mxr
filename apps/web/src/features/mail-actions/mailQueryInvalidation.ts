@@ -1,4 +1,4 @@
-import type { QueryClient } from "@tanstack/react-query";
+import type { Query, QueryClient } from "@tanstack/react-query";
 
 import { getActiveQueryClient } from "@/lib/queryClient";
 
@@ -24,7 +24,16 @@ const MAIL_QUERY_ROOTS = new Set([
   "arrivals",
   "arrival-modes",
   "updates",
+  "rail",
 ]);
+
+const NOT_LISTS = new Set(["thread", "message-kind", "search-palette"]);
+
+export function isMailList(query: Pick<Query, "queryKey">): boolean {
+  const root = String(query.queryKey[0]);
+  if (root === "reading") return query.queryKey[1] === "edition";
+  return MAIL_QUERY_ROOTS.has(root) && !NOT_LISTS.has(root);
+}
 
 export async function invalidateMailQueries(qc: QueryClient | null = getActiveQueryClient()) {
   if (!qc) return;

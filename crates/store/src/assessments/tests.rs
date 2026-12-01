@@ -127,3 +127,161 @@ async fn idle_batch_checks_stale_generations_without_acquiring_the_writer() {
     );
     tx.rollback().await.unwrap();
 }
+
+#[tokio::test]
+async fn a_screener_decision_reassesses_only_the_threads_its_sender_is_in() {
+    let store = Store::in_memory().await.unwrap();
+    let account = test_account();
+    store.insert_account(&account).await.unwrap();
+    let address = |email: &str| mxr_core::types::Address {
+        name: None,
+        email: email.into(),
+    };
+    let mut threads = Vec::new();
+    for (from, to, cc) in [
+        ("Sam@Example.com", "me@example.com", None),
+        ("me@example.com", "sam@example.com", None),
+        (
+            "other@example.com",
+            "me@example.com",
+            Some("sam@example.com"),
+        ),
+        ("other@example.com", "me@example.com", None),
+    ] {
+        let mut mail = TestEnvelopeBuilder::new()
+            .account_id(account.id.clone())
+            .build();
+        mail.provider_id = mail.id.as_str();
+        mail.from = address(from);
+        mail.to = vec![address(to)];
+        mail.cc = cc.map(address).into_iter().collect();
+        store
+            .upsert_envelope_with_direction(&mail, MessageDirection::Unknown)
+            .await
+            .unwrap();
+        threads.push(mail.thread_id);
+    }
+    acknowledge_all(&store, &account.id).await;
+    let mut involved = threads[..3].to_vec();
+    involved.sort_by_key(ThreadId::as_str);
+
+    let mut decision = crate::ScreenerDecision {
+        account_id: account.id.clone(),
+        sender_email: "sam@example.com".into(),
+        disposition: crate::ScreenerDisposition::Allow,
+        route_label: None,
+        decided_at: chrono::Utc::now(),
+    };
+    store.set_screener_decision(&decision).await.unwrap();
+    let dirty = store
+        .dirty_assessment_threads(&account.id, None)
+        .await
+        .unwrap();
+    assert_eq!(dirty, involved, "a new decision");
+
+    acknowledge_all(&store, &account.id).await;
+    decision.disposition = crate::ScreenerDisposition::Deny;
+    store.set_screener_decision(&decision).await.unwrap();
+    let dirty = store
+        .dirty_assessment_threads(&account.id, None)
+        .await
+        .unwrap();
+    assert_eq!(dirty, involved, "a changed decision");
+
+    acknowledge_all(&store, &account.id).await;
+    store
+        .delete_screener_decision(&account.id, "sam@example.com")
+        .await
+        .unwrap();
+    let dirty = store
+        .dirty_assessment_threads(&account.id, None)
+        .await
+        .unwrap();
+    assert_eq!(dirty, involved, "a cleared decision");
+}
+
+#[tokio::test]
+async fn a_sent_message_does_not_reassess_the_other_threads_you_wrote_in() {
+    let store = Store::in_memory().await.unwrap();
+    let account = test_account();
+    store.insert_account(&account).await.unwrap();
+    let send = |from: &str, to: &str| {
+        let mut mail = TestEnvelopeBuilder::new()
+            .account_id(account.id.clone())
+            .build();
+        mail.provider_id = mail.id.as_str();
+        mail.from.email = from.into();
+        mail.to = vec![mxr_core::types::Address {
+            name: None,
+            email: to.into(),
+        }];
+        mail
+    };
+    for (mail, direction) in [
+        (
+            send("me@example.com", "other@example.com"),
+            MessageDirection::Outbound,
+        ),
+        (
+            send("sam@example.com", "me@example.com"),
+            MessageDirection::Inbound,
+        ),
+    ] {
+        store
+            .upsert_envelope_with_direction(&mail, direction)
+            .await
+            .unwrap();
+    }
+    let from_sam = store
+        .dirty_assessment_threads(&account.id, None)
+        .await
+        .unwrap()[1]
+        .clone();
+    acknowledge_all(&store, &account.id).await;
+
+    let sent = send("me@example.com", "sam@example.com");
+    store
+        .upsert_envelope_with_direction(&sent, MessageDirection::Outbound)
+        .await
+        .unwrap();
+
+    let dirty = store
+        .dirty_assessment_threads(&account.id, None)
+        .await
+        .unwrap();
+    assert_eq!(
+        dirty,
+        vec![from_sam, sent.thread_id],
+        "only the sent thread and the recipient's own mail"
+    );
+}
+
+#[tokio::test]
+async fn sender_history_is_read_from_the_indexes_alone() {
+    let store = Store::in_memory().await.unwrap();
+    let desk = crate::desk::CONVERSATION_THREADS
+        .replace("?1", "'a'")
+        .replace("?3", "0")
+        .replace("?4", "0")
+        .replace("?5", "'p'");
+    for (query, step) in [
+        (
+            "SELECT effective_revision FROM assessment_effective_thread_inputs".to_string(),
+            "m USING COVERING INDEX idx_assessment_thread_senders (account_id=? AND thread_id=?)",
+        ),
+        (
+            desk,
+            "m USING COVERING INDEX idx_assessment_sender (account_id=? AND <expr>=?)",
+        ),
+    ] {
+        let plan: Vec<(i64, i64, i64, String)> =
+            sqlx::query_as(sqlx::AssertSqlSafe(format!("EXPLAIN QUERY PLAN {query}")))
+                .fetch_all(store.reader())
+                .await
+                .unwrap();
+        assert!(
+            plan.iter().any(|(_, _, _, detail)| detail.contains(step)),
+            "{step} is not in {plan:#?}"
+        );
+    }
+}

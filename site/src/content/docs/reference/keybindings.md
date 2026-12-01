@@ -959,6 +959,7 @@ The year in review moves between tiles instead of rows.
 | `Ctrl+u` | Scroll the open email up |
 | `r` | Resolve: mark it delivered |
 | `d` | Dismiss a false positive |
+| `u` | Undo the last resolve or dismiss |
 | `D` | Active, delivered or all |
 | `R` | Refresh the list |
 
@@ -2121,6 +2122,18 @@ The emails behind one of Now's arrival counts. `X` (in Mail actions) moves the e
 | `j`, `ArrowDown` | Next |  |
 | `k`, `ArrowUp` | Previous |  |
 | `Enter`, `o` | Open conversation |  |
+
+### Tool pages
+
+The lit row of Drafts, Deliveries, Subscriptions and Invites.
+
+| Key | Action | Note |
+|-----|--------|------|
+| `j`, `ArrowDown` | Next row |  |
+| `k`, `ArrowUp` | Previous row |  |
+| `g g`, `Home` | First row |  |
+| `G`, `End` | Last row |  |
+| `Enter`, `o` | Open the row | Not on Invites, whose rows answer the invite with their own buttons |
 
 ### Compose
 

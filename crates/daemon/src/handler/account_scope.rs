@@ -420,7 +420,7 @@ fn request_scope(req: &Request) -> RequestScope<'_> {
         | Request::ApplyComposeProposal { draft_id, .. }
         | Request::SendStoredDraft { draft_id, .. }
         | Request::ScheduleSend { draft_id, .. }
-        | Request::CancelScheduledSend { draft_id }
+        | Request::CancelScheduledSend { draft_id, .. }
         | Request::DeleteDraft { draft_id, .. }
         | Request::SetReplyDraftAudience { draft_id, .. }
         | Request::GetDraft { draft_id }
@@ -454,7 +454,8 @@ fn request_scope(req: &Request) -> RequestScope<'_> {
         }
         Request::GetDelivery { delivery_id }
         | Request::ResolveDelivery { delivery_id }
-        | Request::DismissDelivery { delivery_id } => Targets(vec![T::Delivery(delivery_id)]),
+        | Request::DismissDelivery { delivery_id }
+        | Request::ReopenDelivery { delivery_id } => Targets(vec![T::Delivery(delivery_id)]),
         Request::ResolveCommitment { commitment_id } => {
             Targets(vec![T::Commitment(commitment_id)])
         }

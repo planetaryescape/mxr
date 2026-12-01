@@ -33,7 +33,7 @@ pub(crate) const CONVERSATION_THREADS: &str = "SELECT thread_id FROM messages
               WHERE m.account_id = ?1 AND m.direction = 'inbound' AND m.date >= ?3 AND m.date <= ?4
                  AND (home.message_id IS NULL OR home.input_revision != inputs.revision)
              UNION SELECT m.thread_id FROM assessment_sender_inputs sender
-             CROSS JOIN messages m ON m.account_id = sender.account_id AND lower(m.from_email) = +sender.email
+             CROSS JOIN messages m ON m.account_id = sender.account_id AND lower(m.from_email) = +sender.email AND m.direction != 'outbound'
              JOIN assessment_thread_inputs inputs ON inputs.account_id = m.account_id AND inputs.thread_id = m.thread_id
              WHERE sender.account_id = ?1 AND sender.revision > inputs.revision
                  AND EXISTS (SELECT 1 FROM messages recent WHERE recent.account_id = m.account_id

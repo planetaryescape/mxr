@@ -38,6 +38,7 @@ pub fn remote_triage_allowed(request: &crate::Request) -> bool {
             | crate::Request::CancelAutoReminder { .. }
             | crate::Request::ResolveDelivery { .. }
             | crate::Request::DismissDelivery { .. }
+            | crate::Request::ReopenDelivery { .. }
             | crate::Request::ResolveCommitment { .. }
             | crate::Request::SetScreenerDecision { .. }
             | crate::Request::ClearScreenerDecision { .. }

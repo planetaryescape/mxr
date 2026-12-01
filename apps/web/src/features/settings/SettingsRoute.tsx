@@ -194,13 +194,27 @@ export function SettingsRoute() {
   );
 }
 
+const FADES: Record<string, string> = {
+  end: "[mask-image:linear-gradient(to_right,black_calc(100%-2.5rem),transparent)]",
+  start: "[mask-image:linear-gradient(to_right,transparent,black_2.5rem)]",
+  startend:
+    "[mask-image:linear-gradient(to_right,transparent,black_2.5rem,black_calc(100%-2.5rem),transparent)]",
+};
+
 function SectionTabs({ current }: { current: string }) {
   const strip = useRef<HTMLUListElement>(null);
   const tabs = useScrollFade<HTMLElement>();
   useEffect(() => {
-    strip.current
-      ?.querySelector('[aria-current="page"]')
-      ?.scrollIntoView({ inline: "center", block: "nearest" });
+    const showCurrent = () =>
+      strip.current
+        ?.querySelector('[aria-current="page"]')
+        ?.scrollIntoView({ inline: "center", block: "nearest" });
+    showCurrent();
+    let mounted = true;
+    void document.fonts?.ready.then(() => mounted && showCurrent());
+    return () => {
+      mounted = false;
+    };
   }, [current]);
   return (
     <nav
@@ -208,7 +222,7 @@ function SectionTabs({ current }: { current: string }) {
       aria-label="Settings sections"
       className={cn(
         "overflow-x-auto [scrollbar-width:none]",
-        tabs.fade && "[mask-image:linear-gradient(to_right,black_calc(100%-2.5rem),transparent)]",
+        FADES[`${tabs.fadeStart ? "start" : ""}${tabs.fade ? "end" : ""}`],
       )}
     >
       <ul ref={strip} className="-mb-px flex h-8 gap-6">

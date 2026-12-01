@@ -4,14 +4,8 @@ import { Check, ExternalLink, Mail, Package, ScanSearch, X } from "lucide-react"
 import { useState } from "react";
 import { toast } from "sonner";
 
-import {
-  dismissDelivery,
-  fetchDeliveries,
-  resolveDelivery,
-  scanDeliveries,
-  type Delivery,
-  type DeliveryFilter,
-} from "./api";
+import { fetchDeliveries, scanDeliveries, type Delivery, type DeliveryFilter } from "./api";
+import { useCloseDelivery } from "./useCloseDelivery";
 import { Page, PageTabs } from "@/components/Page";
 import { PageEmpty, PageError, PageSkeleton } from "@/components/PageParts";
 import { Row, RowVerb } from "@/components/Row";
@@ -73,22 +67,7 @@ export function DeliveriesRoute() {
   const deliveriesHeld = useHeldPending(deliveries.isPending);
   const invalidate = () => qc.invalidateQueries({ queryKey: ["deliveries"] });
 
-  const resolve = useMutation({
-    mutationFn: resolveDelivery,
-    onSuccess: () => {
-      toast.success("Marked delivered");
-      void invalidate();
-    },
-    onError: (e) => toast.error("Could not mark delivered", { description: e.message }),
-  });
-  const dismiss = useMutation({
-    mutationFn: dismissDelivery,
-    onSuccess: () => {
-      toast.success("Dismissed");
-      void invalidate();
-    },
-    onError: (e) => toast.error("Could not dismiss", { description: e.message }),
-  });
+  const close = useCloseDelivery();
   const scan = useMutation({
     mutationFn: () => scanDeliveries(),
     onSuccess: ({ summary }) => {
@@ -105,10 +84,15 @@ export function DeliveriesRoute() {
   });
 
   const rows = deliveries.data?.deliveries ?? [];
-  const { rowProps } = useLitRow(rows.map((delivery) => delivery.id));
-  const busy = resolve.isPending || dismiss.isPending;
   const openEmail = (threadId: string) =>
     void navigate({ to: "/m/$mailbox/$threadId", params: { mailbox: "archive", threadId } });
+  const { rowProps } = useLitRow(
+    rows.map((delivery) => delivery.id),
+    (id) => {
+      const threadId = rows.find((delivery) => delivery.id === id)?.thread_id;
+      if (threadId) openEmail(threadId);
+    },
+  );
 
   return (
     <Page
@@ -200,14 +184,14 @@ export function DeliveriesRoute() {
                         label="Delivered"
                         Icon={Check}
                         ariaLabel={`Mark ${title} delivered`}
-                        onClick={() => !busy && resolve.mutate(delivery.id)}
+                        onClick={() => close.mutate({ delivery, title, as: "delivered" })}
                       />
                     ) : null}
                     <RowVerb
                       label="Dismiss"
                       Icon={X}
                       ariaLabel={`Dismiss ${title}`}
-                      onClick={() => !busy && dismiss.mutate(delivery.id)}
+                      onClick={() => close.mutate({ delivery, title, as: "dismissed" })}
                     />
                   </>
                 }

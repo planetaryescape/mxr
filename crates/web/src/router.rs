@@ -101,6 +101,7 @@ fn mail_router() -> Router<AppState> {
         .route("/deliveries/{delivery_id}", get(get_delivery))
         .route("/deliveries/{delivery_id}/resolve", post(resolve_delivery))
         .route("/deliveries/{delivery_id}/dismiss", post(dismiss_delivery))
+        .route("/deliveries/{delivery_id}/reopen", post(reopen_delivery))
         .route("/sync", post(trigger_sync))
         .route("/sync/all", post(trigger_sync_all))
         .route("/sync/preview", post(preview_sync_all))

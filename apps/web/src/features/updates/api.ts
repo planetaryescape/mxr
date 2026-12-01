@@ -3,6 +3,7 @@ import { useRef } from "react";
 
 import { apiFetch } from "@/api/client";
 import type { components } from "@/api/generated";
+import { keepDigestOrder } from "./digestOrder";
 import { useUiPrefs } from "@/state/uiPrefsStore";
 
 type Schemas = components["schemas"];
@@ -49,10 +50,11 @@ export function useDigest() {
   const seen = useRef(new Set<string>());
   return useQuery({
     queryKey: [...UPDATES_KEY, "digest", scope],
-    queryFn: () => {
+    queryFn: async ({ client, queryKey }) => {
       const markSeen = !seen.current.has(scope);
       seen.current.add(scope);
-      return fetchDigest(account, markSeen);
+      const digest = await fetchDigest(account, markSeen);
+      return keepDigestOrder(client.getQueryData<UpdatesDigest>(queryKey), digest);
     },
     staleTime: 15_000,
     refetchInterval: 60_000,

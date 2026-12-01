@@ -38,6 +38,8 @@ export const REPEATABLE_ACTION_IDS: ReadonlySet<string> = new Set([
   "screener.up",
   "arrivals.down",
   "arrivals.up",
+  "tool.down",
+  "tool.up",
   "reader.scroll-down",
   "reader.scroll-up",
   "reader.page-down",

@@ -579,7 +579,7 @@ contexts = ["list", "reader", "sidebar", "place", "todo", "catchup", "expired", 
 [[action]]
 id = "settings.theme"
 label = "Theme settings"
-description = "Switch color theme"
+description = "Dark or light: switch color theme"
 group = "Settings"
 scopes = ["global"]
 palette_only = true
@@ -3924,6 +3924,57 @@ name = "inline:open"
 keys = ["Enter", "o"]
 contexts = ["arrivals-list"]
 
+# The lit row of a tool page (Drafts, Deliveries, Subscriptions, Invites). The
+# TUI's tool screens bind their own cursor keys, so these are the web's alone.
+[[action]]
+id = "tool.down"
+label = "Next row"
+short_label = "Next"
+group = "Move"
+scopes = ["tool"]
+keys = ["j", "ArrowDown"]
+hide_in_palette = true
+clients = ["web"]
+
+[[action]]
+id = "tool.up"
+label = "Previous row"
+short_label = "Previous"
+group = "Move"
+scopes = ["tool"]
+keys = ["k", "ArrowUp"]
+hide_in_palette = true
+clients = ["web"]
+
+[[action]]
+id = "tool.top"
+label = "First row"
+group = "Move"
+scopes = ["tool"]
+keys = ["g g", "Home"]
+hide_in_palette = true
+clients = ["web"]
+
+[[action]]
+id = "tool.bottom"
+label = "Last row"
+group = "Move"
+scopes = ["tool"]
+keys = ["G", "End"]
+hide_in_palette = true
+clients = ["web"]
+
+[[action]]
+id = "tool.open"
+label = "Open the row"
+short_label = "Open"
+group = "Move"
+scopes = ["tool"]
+keys = ["Enter", "o"]
+note = "Not on Invites, whose rows answer the invite with their own buttons"
+hide_in_palette = true
+clients = ["web"]
+
 [[action]]
 id = "semantic.backfill"
 label = "Backfill semantic now"
@@ -4768,6 +4819,10 @@ id = "messages"
 actions = ["messages.reply", "messages.got-it", "messages.done", "messages.cycle-filter", "messages.to-do", "messages.pin"]
 
 [[strip]]
+id = "messages.lit"
+actions = ["messages.open", "messages.reply", "messages.done", "messages.cycle-filter", "messages.pin"]
+
+[[strip]]
 id = "messages.empty"
 actions = ["messages.cycle-filter", "messages.open"]
 
@@ -4786,6 +4841,10 @@ actions = ["todo.catchup-keep", "todo.catchup-let-go", "todo.catchup-let-go-all"
 [[strip]]
 id = "focus"
 actions = ["focus.reply", "focus.skip", "focus.done", "focus.snooze", "focus.draft", "focus.leave"]
+
+[[strip]]
+id = "focus.page"
+actions = ["focus.reply", "focus.leave"]
 
 [[strip]]
 id = "expired"
@@ -4810,6 +4869,14 @@ actions = ["archive.ask", "archive.open-email", "archive.open-document", "archiv
 [[strip]]
 id = "archive.subscriptions"
 actions = ["archive.ask", "archive.open-email", "archive.issuer", "archive.filter"]
+
+[[strip]]
+id = "empty"
+actions = ["shell.search-palette", "shell.compose"]
+
+[[strip]]
+id = "tool"
+actions = ["tool.down", "tool.open"]
 
 [[strip]]
 id = "screener"
@@ -5920,6 +5987,18 @@ hide_in_palette = true
 [[action.tui]]
 name = "inline:dismiss"
 keys = ["d"]
+contexts = ["deliveries"]
+
+[[action]]
+id = "tui.deliveries.undo"
+label = "Undo the last resolve or dismiss"
+group = "Deliveries"
+clients = ["tui"]
+hide_in_palette = true
+
+[[action.tui]]
+name = "inline:undo"
+keys = ["u"]
 contexts = ["deliveries"]
 
 [[action]]

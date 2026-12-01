@@ -1,9 +1,9 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
-import { lazy, Suspense, useEffect, useRef, useState, type ComponentType } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 
 import { ArchiveRecoveryPanel } from "@/features/mail-actions/ArchiveRecoveryPanel";
-import { AssistantSplit } from "@/features/assistant/AssistantSplit";
+import { AssistantSplit, loadAssistant } from "@/features/assistant/AssistantSplit";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { MobileTabs } from "@/components/MobileTabs";
 import { MoreSheet } from "@/components/MoreSheet";
@@ -20,6 +20,7 @@ import { useNewMessageNotifier } from "@/features/notifications/useNewMessageNot
 import { chimeSettingsQuery } from "@/features/sound/api";
 import { installSoundFeedback } from "@/features/sound/feedback";
 import { useDesktopMenu } from "@/hooks/useDesktopMenu";
+import { useKeepTypedWhileOpening } from "@/features/compose/typedWhileOpening";
 import { useKeyDispatcher } from "@/hooks/useKeyDispatcher";
 import { NARROW_SHELL_QUERY, useMediaQuery } from "@/hooks/useMediaQuery";
 import { SIDEBAR_ID, SIDEBAR_SIZE, useResizableSidebar } from "@/hooks/useResizableSidebar";
@@ -32,27 +33,35 @@ import { usePromiseOffers } from "@/features/promises/promiseOffers";
 import { useMailboxPane } from "@/state/mailboxPaneStore";
 import { useModals } from "@/state/modalStore";
 import { useUiPrefs } from "@/state/uiPrefsStore";
+import { lazyNamed, loader } from "@/lib/lazyNamed";
 import { routeTitleForPath } from "@/lib/routePresentation";
 
-const loadPalette = () => import("@/features/command-palette/CommandPalette");
-const loadSearchPalette = () => import("@/features/search/SearchPalette");
-const HelpDialog = lazyNamed(() => import("@/components/HelpDialog"), "HelpDialog");
-const RightRail = lazyNamed(() => import("@/components/RightRail"), "RightRail");
+const loadPalette = loader(() => import("@/features/command-palette/CommandPalette"));
+const loadSearchPalette = loader(() => import("@/features/search/SearchPalette"));
+const loadHelp = loader(() => import("@/components/HelpDialog"));
+const loadRightRail = loader(() => import("@/components/RightRail"));
+const loadLauncher = loader(() => import("@/features/compose/ComposeLauncher"));
+const loadPromises = loader(() => import("@/features/promises/PromiseTray"));
+const loadMailDialogs = loader(() => import("@/features/mail-actions/MailDialogs"));
+const loadCompose = loader(() => import("@/features/compose/ComposeHost"));
+const HelpDialog = lazyNamed(loadHelp, "HelpDialog");
+const RightRail = lazyNamed(loadRightRail, "RightRail");
 const CommandPaletteMount = lazyNamed(loadPalette, "CommandPaletteMount");
-const ComposeHost = lazyNamed(() => import("@/features/compose/ComposeHost"), "ComposeHost");
-const ComposeLauncher = lazyNamed(
-  () => import("@/features/compose/ComposeLauncher"),
-  "ComposeLauncher",
-);
-const MailDialogs = lazyNamed(() => import("@/features/mail-actions/MailDialogs"), "MailDialogs");
-const PromiseTray = lazyNamed(() => import("@/features/promises/PromiseTray"), "PromiseTray");
+const ComposeHost = lazyNamed(loadCompose, "ComposeHost");
+const ComposeLauncher = lazyNamed(loadLauncher, "ComposeLauncher");
+const MailDialogs = lazyNamed(loadMailDialogs, "MailDialogs");
+const PromiseTray = lazyNamed(loadPromises, "PromiseTray");
 const SearchPalette = lazyNamed(loadSearchPalette, "SearchPalette");
 
-function usePreloadPalettes(): void {
+function usePreloadOverlays(): void {
   useEffect(() => {
     const preload = () => {
       void loadPalette();
       void loadSearchPalette();
+      void loadMailDialogs();
+      void loadCompose();
+      void loadHelp();
+      void loadAssistant();
     };
     if ("requestIdleCallback" in window) {
       const handle = window.requestIdleCallback(preload, { timeout: 2000 });
@@ -61,11 +70,6 @@ function usePreloadPalettes(): void {
     const timer = setTimeout(preload, 500);
     return () => clearTimeout(timer);
   }, []);
-}
-
-function lazyNamed<M, K extends keyof M>(load: () => Promise<M>, name: K) {
-  type Props = M[K] extends ComponentType<infer P> ? P : never;
-  return lazy(async () => ({ default: (await load())[name] as ComponentType<Props> }));
 }
 
 function useOnceTrue(value: boolean): boolean {
@@ -100,7 +104,7 @@ export function AppShell() {
   }, [path, routeTitle]);
   const announcedRouteTitle = routeAnnouncement.path === path ? routeAnnouncement.title : "";
   useNewMessageNotifier();
-  usePreloadPalettes();
+  usePreloadOverlays();
   const accounts = useQuery({
     queryKey: ["accounts"],
     queryFn: fetchAccounts,
@@ -120,6 +124,7 @@ export function AppShell() {
       navigate: (to) => void navigate(to.includes("?") ? { href: to } : { to }),
     });
   }, [navigate]);
+  useKeepTypedWhileOpening();
   useKeyDispatcher();
 
   const railSection = path.split("/").slice(0, 3).join("/");

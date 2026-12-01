@@ -262,7 +262,7 @@ fn e_ticks_off_at_once_and_u_puts_it_back() {
         "the row folds away and the next takes the cursor"
     );
     assert_eq!(app.status_message.as_deref(), Some("Ticking off..."));
-    app.finish_pending_mutation();
+    app.finish_pending_mutation(app.pending_mutation_queue[0].id);
     app.apply_mutation_completion(MutationEffect::Todo("Ticked off 1 to-do".into()), true);
     assert_eq!(app.pending_mutation_count, 0);
     assert_eq!(app.status_message, None);

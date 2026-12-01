@@ -396,3 +396,14 @@ Paths are relative to the repository root.
 **Chosen**: Clients format to local time.
 **Rejected**: Server-side local time.
 **Where**: crates/store/src/user_activity.rs `activity_stats_by_source`
+
+### A Screener decision re-assesses only the threads its sender is in
+**Chosen**: The triggers mark threads that have the sender in From, To, Cc or Bcc. `human_address` reads the decision for any recipient, and the message signals read it for the author. No other input to an assessment depends on it.
+**Rejected**: Every thread in the account (migration 097). On 12,000 demo messages one decision marked all 2,473 threads, and the desk, Updates, rail and Screener reads waited 19 to 38 seconds for them on a busy computer.
+**Where**: crates/store/migrations/116_assessment_scope.sql
+
+### Your own sent mail does not count as sender history
+**Chosen**: `assessment_effective_thread_inputs` and the desk's candidate query ignore the author of an outbound message. An assessment reads sender history only for authors of mail that is not outbound.
+**Rejected**: Every author. A send changed your own address's history, so every thread you had written in was assessed again. On the same demo mailbox the desk waited 28 seconds after one send.
+Both sender indexes hold `direction`. Without it the view fetched every message row (25 columns) and the desk query scanned the account once per sender: on 3,300 messages the view took 1.4 s instead of 0.02 s, and the classifier evaluation took twice as long.
+**Where**: crates/store/migrations/116_assessment_scope.sql; crates/store/src/desk.rs

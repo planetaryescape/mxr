@@ -147,7 +147,15 @@ pub(crate) enum AsyncResult {
         Result<Box<mxr_protocol::UnsubscribePurgeResultData>, MxrError>,
     ),
     ReadingOriginal(Result<String, MxrError>),
-    UpdatesLetGoPreview(Result<mxr_protocol::UpdatesLetGoData, MxrError>),
+    UpdatesLetGoPreview(
+        Result<
+            (
+                Option<(mxr_core::id::AccountId, String)>,
+                mxr_protocol::UpdatesLetGoData,
+            ),
+            MxrError,
+        >,
+    ),
     LatestCodes(Result<Vec<mxr_protocol::OneTimeCodeData>, MxrError>),
     TodoRunway(
         Result<
@@ -302,6 +310,11 @@ pub(crate) enum AsyncResult {
     SnippetsList(Result<Vec<SnippetData>, MxrError>),
     ReplyQueueList(Result<Vec<Envelope>, MxrError>),
     DeliveriesList(Result<Vec<DeliveryData>, MxrError>),
+    DeliveryChanged {
+        change: crate::app::delivery_actions::DeliveryChange,
+        changed: Result<(), MxrError>,
+        result: Result<Vec<DeliveryData>, MxrError>,
+    },
     DeliveryThreadOpened(Result<Vec<Envelope>, MxrError>),
     AssistantThreadOpened(Result<Vec<Envelope>, MxrError>),
     ActivityList(Result<Vec<mxr_protocol::ActivityEntry>, MxrError>),

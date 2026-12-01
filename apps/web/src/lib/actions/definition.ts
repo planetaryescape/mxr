@@ -1,6 +1,8 @@
 import keyIndex from "virtual:mxr-key-index";
 import catalogData from "virtual:mxr-action-catalog";
 
+import { formatChord } from "@/lib/keys/chord";
+
 import type { Action, ActionBehavior, ActionGroup, ActionScope } from "./types";
 
 export interface KeyedAction {
@@ -62,6 +64,7 @@ const SCOPES: Record<ActionScope, true> = {
   "reading-reader": true,
   compose: true,
   arrivals: true,
+  tool: true,
 };
 
 export const MXR_VERSION: string = MXR_BUILD_VERSION;
@@ -266,6 +269,17 @@ export function definedShortcut(id: string): string {
   const shortcut = indexActions.get(id)?.keys?.[0];
   if (!shortcut) throw new Error(`Action "${id}" has no web key in crates/keymap/keymap.toml`);
   return shortcut;
+}
+
+export function shownShortcut(id: string): string | undefined {
+  const action = indexActions.get(id);
+  if (!action) throw new Error(`Action "${id}" is not a web action in crates/keymap/keymap.toml`);
+  return action.keys?.[0];
+}
+
+export function withKey(label: string, id: string): string {
+  const keys = shownShortcut(id);
+  return keys ? `${label} (${formatChord(keys)})` : label;
 }
 
 export function definedKeys(id: string): string[] {

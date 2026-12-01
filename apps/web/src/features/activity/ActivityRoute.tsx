@@ -1,3 +1,4 @@
+import { Tip } from "@/components/Tip";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Pause, Play, RefreshCw } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
@@ -143,14 +144,16 @@ export function ActivityBrowser({ embedded = false }: ActivityBrowserProps) {
 
   const controls = (
     <>
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        aria-label="Refresh activity"
-        onClick={() => void queryClient.invalidateQueries({ queryKey: ["activity"] })}
-      >
-        <RefreshCw className="size-3.5" />
-      </Button>
+      <Tip label="Refresh activity">
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Refresh activity"
+          onClick={() => void queryClient.invalidateQueries({ queryKey: ["activity"] })}
+        >
+          <RefreshCw className="size-3.5" />
+        </Button>
+      </Tip>
       {paused ? (
         <Button
           variant="outline"

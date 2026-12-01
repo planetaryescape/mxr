@@ -130,7 +130,8 @@ new message brings the thread back to that mode only (now-and-handoff.md
 The destination's rail count ticks up (120 ms) and the item carries "Just
 now, from Messages" until the user leaves that mode. NN/g's guidance to
 prefer undo over confirmation for routine actions is why none of these
-asks first; `u` undoes each.
+asks first; `u` undoes each. The one exception is an Updates source with
+more than 20 emails (D195).
 
 The provider archive happens when the last mode lets go, by default. The
 toast says which happened every time, and Inbox shows a "held by To do"
@@ -752,14 +753,13 @@ clear state when there is nothing to do.
 
 **Every client draws the same filters:**
 
-- **Web and desktop.** The Messages header holds the shared square
-  segmented control (Needs attention, All conversations, Your turn, Waiting
-  on them), then Unread and Past your pace as two toggles. The URL must
+- **Web and desktop.** One line above the list holds the view as a menu
+  (Needs attention, All conversations, Your turn, Waiting on them), then
+  Unread and Past your pace as two toggles (D195). The URL must
   distinguish the explicit history choice from the default. `g f` moves
-  focus to the filter bar. A visible `f` Cycle views button teaches the
-  one-key cycle: Needs attention → All conversations → Your turn → Waiting
-  on them → Needs attention. It preserves both toggles and works while a
-  view is loading or empty.
+  focus to the menu. `f`, shown in the strip, cycles Needs attention → All
+  conversations → Your turn → Waiting on them → Needs attention. It
+  preserves both toggles and works while a view is loading or empty.
 - **TUI.** `Ctrl-f`, the TUI's filter key everywhere (the web uses `g f`
   because `Ctrl+f` is the browser's Find), opens the same facets as a picker. The active filters
   show in the status line ("Unread · Your turn"). `f` cycles the same four
@@ -892,7 +892,8 @@ letting it go. New content makes it unseen again. Google's SRE book is the
 model: only actionable
 alerts may interrupt, the rest belongs on a dashboard that shows state. `A`
 lets go of the cut with a dry-run preview ("Let go of 31 updates from 12
-sources; 2 also in To do stay there"), `e` lets go of one source, `t` hands
+sources; 2 also in To do stay there"), `e` lets go of one source (it asks
+first only above 20 emails, D195), `t` hands
 to To do, `K` tunes a source (mute, changes only, breakthrough, never
 summarise).
 

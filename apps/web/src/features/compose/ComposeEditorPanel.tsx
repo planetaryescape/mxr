@@ -21,6 +21,8 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
+import { withKey } from "@/lib/actions/definition";
+import { Tip } from "@/components/Tip";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
@@ -251,24 +253,28 @@ export function ComposeEditorPanel({
                 trailing={
                   <>
                     {!controller.showCc ? (
-                      <Button
-                        variant="ghost"
-                        size="xs"
-                        onClick={controller.revealCc}
-                        title="Add Cc (⇧⌘C)"
-                      >
-                        Cc
-                      </Button>
+                      <Tip label={withKey("Add Cc", "compose.add-cc")}>
+                        <Button
+                          variant="ghost"
+                          size="xs"
+                          tabIndex={-1}
+                          onClick={controller.revealCc}
+                        >
+                          Cc
+                        </Button>
+                      </Tip>
                     ) : null}
                     {!controller.showBcc ? (
-                      <Button
-                        variant="ghost"
-                        size="xs"
-                        onClick={controller.revealBcc}
-                        title="Add Bcc (⇧⌘B)"
-                      >
-                        Bcc
-                      </Button>
+                      <Tip label={withKey("Add Bcc", "compose.add-bcc")}>
+                        <Button
+                          variant="ghost"
+                          size="xs"
+                          tabIndex={-1}
+                          onClick={controller.revealBcc}
+                        >
+                          Bcc
+                        </Button>
+                      </Tip>
                     ) : null}
                   </>
                 }
@@ -423,7 +429,7 @@ export function ComposeEditorPanel({
           </Suspense>
         </div>
         {dragActive ? (
-          <div className="absolute inset-0 z-20 flex items-center justify-center bg-background/80 backdrop-blur-sm">
+          <div className="absolute inset-0 z-20 flex items-center justify-center bg-scrim">
             <div className="border border-primary bg-popover px-5 py-4 text-center shadow-xl">
               <FilePlus2 className="mx-auto mb-2 size-6 text-primary" />
               <div className="text-sm font-medium">Drop files to attach</div>

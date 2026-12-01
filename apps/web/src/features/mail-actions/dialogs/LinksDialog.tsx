@@ -4,7 +4,7 @@ import { find as findLinks } from "linkifyjs";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import { KeyChip } from "@/components/KeyChip";
+import { ActionKey } from "@/components/ActionKey";
 import {
   Dialog,
   DialogContent,
@@ -164,8 +164,9 @@ export function LinksDialog({ target, onClose }: { target: MailTarget; onClose: 
           </ul>
         )}
         <p className="flex items-center gap-2 text-2xs text-muted-foreground">
-          <KeyChip>j</KeyChip>
-          <KeyChip>k</KeyChip> move <KeyChip>Enter</KeyChip> open <KeyChip>y</KeyChip> copy
+          <ActionKey id="overlay.down" />
+          <ActionKey id="overlay.up" /> move <ActionKey id="links.open" /> open{" "}
+          <ActionKey id="links.copy" /> copy
         </p>
       </DialogContent>
     </Dialog>

@@ -57,6 +57,21 @@ Paths are relative to the repository root.
 **Rejected**: Esc discarding, or a sheet thrown over the list on Back (a phone's Back would look dead).
 **Where**: `apps/web/src/features/compose/ComposeHost.tsx`; `ComposeEditorPanel.tsx`
 
+### The composer closes when a send is queued
+**Chosen**: The undo window runs with the composer closed, so the list has focus and `u` or `z` cancels. Cancel opens the composer again with the saved draft, in the surface it had. If another message is open by then, the cancelled one stays in Drafts.
+**Rejected**: Keeping the composer open for the window. The body kept focus, so `u` typed a letter, and any edit changed the draft's revision and made the send fail with "Draft changed in another editor". Focus and Messages already moved on when a send was queued.
+**Where**: `apps/web/src/features/compose/ComposeHost.tsx`; `session/useComposeSend.ts`
+
+### The daemon holds a queued send too, and the page takes it back before it sends
+**Chosen**: When a send is queued, the page schedules the stored draft for 20 s after its undo window (`undo_window: true`). The daemon moves a held time to at least 60 s from its own clock, so a wrong browser clock cannot end the undo window early. Before it sends or cancels, the page cancels that schedule. The daemon's cancel succeeds only while the draft is unclaimed, so one side sends. The answers: cancelled, so the page sends, with the reminder and archive it already handles. Refused at the start with a 4xx (a gateway without the grant), so the page alone holds the send and warns before the tab closes. Started (422), so the daemon is sending and the page sends nothing. Nothing waiting (404), so the send was stopped elsewhere and the page neither sends it nor says it was sent. Daemon away: a hold that landed sends when the daemon is back; a hold with no answer is kept in the composer and cancelled when the daemon is back. Undo says "Send cancelled" only after the cancel succeeded, and it keeps trying for five minutes while the daemon is away. A tab that closes with a held send forgets its private copy, because the daemon owns the message. A send with a safety override is not held, because the daemon would block it.
+**Rejected**: A page timer alone, which loses the send when the tab closes or crashes. The daemon as the only sender, which needs the override token, the sent id for the reminder, and a timer finer than the 60 s flush.
+**Where**: `apps/web/src/features/compose/session/heldSend.ts`; `useComposeSend.ts`
+
+### A composer starts its session with the workspace the page already knows
+**Chosen**: Every response names the workspace, so `startComposeSession` sends that name at once. The bridge refuses a compose command from another workspace before it does anything; the page then asks for the current one and starts again. The first compose of a page that has had no response still asks first.
+**Rejected**: Asking for the status and the workspace before each composer, which cost one round trip and checked nothing that the bridge does not check itself.
+**Where**: `apps/web/src/features/compose/api.ts`; `crates/web/src/workspace_owner.rs`
+
 ### Compose reopen reads the saved file, and a refresh after an outage does not reload it
 **Chosen**: Reopening an intent (undo send, reopened reply) reads the saved file, not the first-loaded session. Loading again resets the editor and drops typed text, so it is never part of recovery after an outage. Autosave flushes when the tab is hidden and on teardown, and stops writing once the file is gone.
 **Rejected**: Reusing the first-loaded session; waiting for the 3 s debounce on hide or teardown.
@@ -118,8 +133,8 @@ Paths are relative to the repository root.
 **Where**: `apps/web/src/features/mail-actions/mailUndo.ts`; `verbFeedback.ts`; `state/undoStore.ts`
 
 ### Mutation toasts and refreshes go through one serial queue; large batches run as daemon jobs
-**Chosen**: Every mail mutation records a pending operation (instant UI), goes through the serial queue and refreshes every mail query family. Batches over a threshold run as a daemon job (TUI parity) so the daemon chunks provider calls and reports progress. Archive does not project optimistically; the row stays until the daemon confirms, so a second `e` on the same row cannot double-send.
-**Rejected**: Parallel requests per surface; optimistic archive.
+**Chosen**: Every mail mutation records a pending operation (instant UI), goes through the serial queue and refreshes every mail query family. Batches over a threshold run as a daemon job (TUI parity) so the daemon chunks provider calls and reports progress. Archive projects like every other mutation, so its row leaves at once (D143, blueprint 26); `archivesInFlight` is what stops a second `e` on the same message from starting a second operation. Archive stays off the job path because its reviewed operation already runs as one.
+**Rejected**: Parallel requests per surface; keeping an archived row until the daemon confirms, which #384 added for the review dialog that D143 removed.
 **Where**: `apps/web/src/features/mail-actions/mailMutations.ts`; `mailMutationJobs.ts`; `mailQueryInvalidation.ts`; `pendingMailOps.ts`
 
 ### While the daemon is down, mutations fail at once instead of queueing
@@ -131,6 +146,16 @@ Paths are relative to the repository root.
 **Chosen**: Only moving and scrolling repeat on a held key (a held `e` must not empty a list). A repeat never starts or extends a chord. Modifier chords work from text fields and closing dialogs, editing chords stay with the field, and Radix dialogs animating closed (still mounted, focus inside) no longer own keys. A palette or dialog owns the keyboard from the moment it opens, and type-ahead after the palette key is inserted as input so Enter picks from the filtered list. Single-character shortcuts turn off with `single_keys = false` (WCAG 2.1.4). Off macOS Ctrl is `Mod`, and browser essentials are never claimed for a Ctrl chord.
 **Rejected**: Per-page key listeners (kept only in an allowlisted test list), and bare-letter shortcuts that cannot be disabled.
 **Where**: `apps/web/src/lib/keys/dispatcher.ts`; `typeAhead.ts`; `chord.ts`; `hooks/useKeyDispatcher.ts`
+
+### What is typed while a composer opens is held until a field takes focus, however long that takes
+**Chosen**: From the moment a compose intent is set, plain keys are captured, shown in the opening composer, and delivered one at a time to the first field of the composer that takes focus. CodeMirror receives them as a keydown (vim may take it) and then through `INSERT_TYPED`, because `execCommand` text was reverted when the editor re-rendered. Esc cancels, a click elsewhere hands the keys back, and a failed session stops the capture. A composer that opened itself (Focus) does not hold keys, because the page's verbs are what the person is pressing. The editors drop the echo of a value they sent earlier (`editorEchoes.ts`) so a late render cannot write it over newer text.
+**Rejected**: `holdTypeAhead`, the palettes' version, which gives up after 1.5 s and only writes to text fields; suspending shortcuts without keeping the text. Until this, an inline reply left shortcuts live while the daemon started the session, so `r` and a word starting with `e` archived the email.
+**Where**: `apps/web/src/features/compose/typedWhileOpening.ts`; `editorEchoes.ts`; `ComposeHost.tsx`
+
+### An overlay whose code is loaded renders in the same frame
+**Chosen**: `lazyNamed` renders the component directly once its loader has run, and falls back to `React.lazy` only when it has not. The shell preloads the overlays when idle.
+**Rejected**: Plain `React.lazy`, which suspends on its first render even when the module is loaded; React then holds the fallback for 300 ms, and keys typed in that window were dropped.
+**Where**: `apps/web/src/lib/lazyNamed.tsx`; `components/AppShell.tsx`
 
 ### Keymap: a cached served keymap is rebuilt field by field, and a rejected one falls back to defaults
 **Chosen**: The cached record is untrusted, so each entry is shape-checked and dropped if wrong. A keymap this build's registry rejects (a daemon from another release) must not take the keyboard away. Cached keys are applied before first render; the daemon's list arrives after first paint without blocking.

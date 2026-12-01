@@ -1,5 +1,6 @@
-import { lazy, Suspense, useState, type ReactNode } from "react";
+import { Suspense, useLayoutEffect, useState, type ReactNode } from "react";
 
+import { lazyNamed, loader } from "@/lib/lazyNamed";
 import { cn } from "@/lib/utils";
 
 import { useAssistantUi, type OpenVia } from "./assistantStore";
@@ -7,9 +8,11 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/componen
 import { SINGLE_PANE_QUERY, useMediaQuery } from "@/hooks/useMediaQuery";
 import { useSplitPane, type SidePaneSize } from "@/hooks/useSplitPane";
 
-const AssistantSidebar = lazy(async () => ({
-  default: (await import("./AssistantSidebar")).AssistantSidebar,
-}));
+export const loadAssistant = loader(() => import("./AssistantSidebar"));
+const AssistantSidebar = lazyNamed(loadAssistant, "AssistantSidebar");
+
+const ASSISTANT_WIDTH = "--shell-assistant-w";
+const TOAST_ROOM = 404;
 
 const PANE_SIZE: SidePaneSize = {
   defaultSize: "400px",
@@ -52,6 +55,25 @@ export function AssistantSplit({ children }: { children: ReactNode }) {
   const drawer = useMediaQuery(SINGLE_PANE_QUERY);
   const beside = open && !drawer;
   const pane = useSplitPane("assistant", PANE_SIZE, { active: beside });
+  useLayoutEffect(() => {
+    const side = document.querySelector<HTMLElement>(
+      beside ? "#assistant-pane" : ".assistant-drawer",
+    );
+    if (!open || !side) return undefined;
+    const root = document.documentElement.style;
+    const measure = () => {
+      const fits = window.innerWidth - side.offsetWidth >= TOAST_ROOM;
+      root.setProperty(ASSISTANT_WIDTH, fits ? `${side.offsetWidth}px` : "0px");
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(side);
+    window.addEventListener("resize", measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", measure);
+      root.removeProperty(ASSISTANT_WIDTH);
+    };
+  }, [beside, open]);
   const [loaded, setLoaded] = useState(open);
   if (open && !loaded) setLoaded(true);
 

@@ -1380,6 +1380,7 @@ async fn schedule_send(
             expected_revision: body.expected_revision,
             draft_id: id,
             send_at: body.send_at,
+            undo_window: body.undo_window,
         },
     )
     .await?;
@@ -1416,19 +1417,30 @@ async fn list_scheduled_sends(
     }
 }
 
+#[derive(Debug, Deserialize)]
+struct CancelScheduledSendQuery {
+    #[serde(default)]
+    token: Option<String>,
+    #[serde(default)]
+    undo_window: bool,
+}
+
 async fn cancel_scheduled_send(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(draft_id): Path<String>,
-    Query(auth): Query<AuthQuery>,
+    Query(query): Query<CancelScheduledSendQuery>,
 ) -> Result<Json<Value>, BridgeError> {
     let id = DraftId::from_str(&draft_id)
         .map_err(|err| BridgeError::BadRequest(format!("invalid draft_id: {err}")))?;
     let response = dispatch(
         &state,
         &headers,
-        auth.token.as_deref(),
-        Request::CancelScheduledSend { draft_id: id },
+        query.token.as_deref(),
+        Request::CancelScheduledSend {
+            draft_id: id,
+            undo_window: query.undo_window,
+        },
     )
     .await?;
     passthrough(response)

@@ -35,7 +35,6 @@ export function AnchoredHint({
           onDismiss();
         }}
         aria-label="Dismiss hint (Esc)"
-        title="Dismiss hint (Esc)"
         className="-my-0.5 grid size-6 shrink-0 place-items-center rounded-sm text-text-3 hover:text-text-1"
       >
         <X className="size-3.5" aria-hidden />

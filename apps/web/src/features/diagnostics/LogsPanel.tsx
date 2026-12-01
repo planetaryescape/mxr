@@ -7,6 +7,7 @@ import { PageError, PageSkeleton } from "@/components/PageParts";
 import { Button } from "@/components/ui/button";
 import { plural } from "@/lib/format";
 import { SectionHeading } from "@/components/SectionHeading";
+import { Tip } from "@/components/Tip";
 import { useHeldPending } from "@/hooks/useDelayedPending";
 
 const LEVELS = ["all", "trace", "debug", "info", "warn", "error"] as const;
@@ -124,15 +125,12 @@ export function LogsPanel() {
               </option>
             ))}
           </select>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setFollow((f) => !f)}
-            title={follow ? "Pause auto-refresh" : "Resume auto-refresh"}
-          >
-            {follow ? <Pause className="size-3" /> : <Play className="size-3" />}
-            {follow ? "Live" : "Paused"}
-          </Button>
+          <Tip label={follow ? "Pause auto-refresh" : "Resume auto-refresh"}>
+            <Button variant="outline" size="sm" onClick={() => setFollow((f) => !f)}>
+              {follow ? <Pause className="size-3" /> : <Play className="size-3" />}
+              {follow ? "Live" : "Paused"}
+            </Button>
+          </Tip>
           <Button
             variant="ghost"
             size="sm"

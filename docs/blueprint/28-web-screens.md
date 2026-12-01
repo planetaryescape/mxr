@@ -82,7 +82,7 @@ Mockups are at 1440px with the rail expanded and the assistant closed, unless no
 └──────────────────────────────────────────────┴──────────────────────────────────────────────┘
 ```
 
-**Intent.** iMessage's shape (D112): people on the left, the conversation as a page on the right. The eye lands on the first Your-turn person, then on the open conversation's newest message in the reading voice. Nothing opens until asked (BK, 2026-10-09). The person's page has one Title (their name), one purpose line (the relationship in one sentence), a compact topic control naming the selected subject, then the conversation. The latest message opens in full at its start. A folded People disclosure expands through the reading area and scrolls long address lists internally; message info retains message-specific roles. Reply mode is explicit, and the live draft's populated audience and sending identity appear when writing opens. Done folds recipient editing again; an empty To field offers Add recipient. Leaving the conversation saves an open reply and closes it; the person's row shows `Draft:` in the accent colour with the start of the reply, and opening the row resumes it inline (D187).
+**Intent.** iMessage's shape (D112): people on the left, the conversation as a page on the right. The eye lands on the first Your-turn person, then on the open conversation's newest message in the reading voice. The first row is lit and nothing opens until asked (BK, 2026-10-09; D195). The person's page has one Title (their name), one purpose line (the relationship in one sentence), a compact topic control naming the selected subject, then the conversation. The latest message opens in full at its start. A folded People disclosure expands through the reading area and scrolls long address lists internally; message info retains message-specific roles. Reply mode is explicit, and the live draft's populated audience and sending identity appear when writing opens. Done folds recipient editing again; an empty To field offers Add recipient. Leaving the conversation saves an open reply and closes it; the person's row shows `Draft:` in the accent colour with the start of the reply, and opening the row resumes it inline (D187).
 
 **The lit row** shows the verbs in its trail, and for a new sender the keep-or-move choice with keys (`1` to `4`) in place of the verbs; the status bar gives the reason.
 
@@ -232,7 +232,7 @@ The palette groups commands with eyebrows in the one eyebrow style, every item w
 
 ## Focus & reply
 
-**Intent.** One person at a time, the composer ready, the rest of the app dimmed to the room colour. The person's name is the Title, the reply field the hero. Its count of people comes from the same "waiting on you" definition as Now (D132). The finishing moment when the last person is answered is the strongest in the app: "Everyone's answered." in Display, the scene, and "Next: 2 due in To do."
+**Intent.** One person at a time, the composer ready, the rest of the app dimmed to the room colour. The person's name is the Title, the reply field the hero. Its count of people comes from the same "waiting on you" definition as Now (D132). The toolbar under the reply holds the verbs with their keys; the strip holds only reply and leave (D195). The finishing moment when the last person is answered is the strongest in the app: "Everyone's answered." in Display, the scene, and "Next: 2 due in To do."
 
 ## Phone
 

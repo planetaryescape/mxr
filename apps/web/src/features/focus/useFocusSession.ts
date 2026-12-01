@@ -140,7 +140,7 @@ export function useFocusSession(lane?: "owed", start?: string) {
     const intent = focusReplyIntent(current);
     intentThreads.current.set(intent.key, current.threadId);
     if (useComposeUi.getState().intent?.key === intent.key) return;
-    useComposeUi.getState().openCompose(intent, "inline");
+    useComposeUi.getState().openCompose({ ...intent, opensItself: true }, "inline");
   }, [current]);
 
   useEffect(

@@ -464,6 +464,15 @@ pub fn map_request(
             })),
         ),
         Request::ScheduleSend {
+            undo_window: true, ..
+        }
+        | Request::CancelScheduledSend {
+            undo_window: true, ..
+        } => skip_activity!(
+            "undo_window_hold",
+            "a hold for an undo window; the send the client makes after it is recorded"
+        ),
+        Request::ScheduleSend {
             managed_attachments_reviewed: _,
             draft_id,
             send_at,
@@ -477,7 +486,7 @@ pub fn map_request(
                 "when": send_at.timestamp_millis(),
             })),
         ),
-        Request::CancelScheduledSend { draft_id } => (
+        Request::CancelScheduledSend { draft_id, .. } => (
             "draft.discard",
             Some("draft"),
             Some(draft_id.as_str().clone()),
@@ -891,6 +900,7 @@ pub fn map_request(
         | Request::GetDelivery { .. }
         | Request::ResolveDelivery { .. }
         | Request::DismissDelivery { .. }
+        | Request::ReopenDelivery { .. }
         | Request::ScanDeliveries { .. } => {
             skip_activity!(
                 "delivery_tracker",

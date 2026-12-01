@@ -1,6 +1,7 @@
+import { ActionKey } from "@/components/ActionKey";
+import { Tip } from "@/components/Tip";
 import { PenLine } from "lucide-react";
 
-import { KeyChip } from "@/components/KeyChip";
 import { useComposeUi } from "@/features/compose/composeUiStore";
 import { runCommand } from "@/lib/keys/controllers";
 
@@ -29,19 +30,20 @@ export function ReplyField({
           {name ? `Reply to ${name}…` : "Reply…"}
         </button>
         {onDraftInVoice ? (
-          <button
-            type="button"
-            onClick={onDraftInVoice}
-            aria-label="Draft in your voice"
-            title="Draft in your voice"
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
-          >
-            <PenLine className="size-3.5" aria-hidden />
-            {/* Icon only in a narrow reader, so the name of who you reply to fits. */}
-            <span className="hidden @md:inline">Draft in your voice</span>
-          </button>
+          <Tip label="Draft in your voice">
+            <button
+              type="button"
+              onClick={onDraftInVoice}
+              aria-label="Draft in your voice"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+            >
+              <PenLine className="size-3.5" aria-hidden />
+              {/* Icon only in a narrow reader, so the name of who you reply to fits. */}
+              <span className="hidden @md:inline">Draft in your voice</span>
+            </button>
+          </Tip>
         ) : null}
-        <KeyChip className="shrink-0">r</KeyChip>
+        <ActionKey id="mail.reply" className="shrink-0" />
       </div>
       <p className="mt-2 flex gap-4 pl-1 text-xs text-muted-foreground">
         {canReplyAll ? (
@@ -50,7 +52,7 @@ export function ReplyField({
             onClick={run("replyAll")}
             className="inline-flex items-center gap-1.5 hover:text-foreground"
           >
-            Reply all <KeyChip className="h-4 px-1">a</KeyChip>
+            Reply all <ActionKey id="mail.reply-all" className="h-4 px-1" />
           </button>
         ) : null}
         <button
@@ -58,7 +60,7 @@ export function ReplyField({
           onClick={run("forward")}
           className="inline-flex items-center gap-1.5 hover:text-foreground"
         >
-          Forward <KeyChip className="h-4 px-1">f</KeyChip>
+          Forward <ActionKey id="mail.forward" className="h-4 px-1" />
         </button>
       </p>
     </div>

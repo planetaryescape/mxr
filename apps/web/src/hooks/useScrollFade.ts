@@ -9,10 +9,13 @@ import { useEffect, useState } from "react";
 export function useScrollFade<T extends HTMLElement>() {
   const [scroller, ref] = useState<T | null>(null);
   const [fade, setFade] = useState(false);
+  const [fadeStart, setFadeStart] = useState(false);
   useEffect(() => {
     if (!scroller) return;
-    const measure = () =>
+    const measure = () => {
       setFade(scroller.scrollWidth - scroller.clientWidth - scroller.scrollLeft > 4);
+      setFadeStart(scroller.scrollLeft > 4);
+    };
     measure();
     scroller.addEventListener("scroll", measure, { passive: true });
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
@@ -22,5 +25,5 @@ export function useScrollFade<T extends HTMLElement>() {
       observer?.disconnect();
     };
   }, [scroller]);
-  return { ref, fade };
+  return { ref, fade, fadeStart };
 }

@@ -1,3 +1,4 @@
+import { ActionKey } from "@/components/ActionKey";
 import { Link, useParams, useSearch } from "@tanstack/react-router";
 import { ArrowLeft, SlidersHorizontal, X } from "lucide-react";
 import { toast } from "sonner";
@@ -56,7 +57,7 @@ import { AnswerCard, LedgerRow, MatchesHeader, RecordCard } from "./RecordParts"
 import { SubscriptionCard, SubscriptionsList } from "./Subscriptions";
 import { subscriptionAmountCopy } from "./subscriptionRows";
 import { useLitReason } from "@/state/litReasonStore";
-import { stripKeys } from "@/lib/actions/definition";
+import { shownShortcut, stripKeys } from "@/lib/actions/definition";
 import { usePageKeys } from "@/state/pageKeysStore";
 import { SectionHeading } from "@/components/SectionHeading";
 import { listMotions } from "@/features/modes/listMotions";
@@ -532,7 +533,7 @@ function Ledger({
               </Link>
             </Button>
             <span className="type-meta text-text-3">
-              To file one by hand, light an email and press <KeyChip>X</KeyChip> then{" "}
+              To file one by hand, light an email and press <ActionKey id="modes.move" /> then{" "}
               <KeyChip>e</KeyChip>.
             </span>
           </div>
@@ -722,14 +723,13 @@ function Ledger({
                     type="button"
                     variant="ghost"
                     size="sm"
-                    title="Filters (g f)"
                     aria-label="Filters"
-                    aria-keyshortcuts="g f"
+                    aria-keyshortcuts={shownShortcut("archive.filter")}
                     onClick={() => setFacetsOpen(true)}
                     className="type-body ml-auto h-7 shrink-0 gap-1.5 px-2 font-normal text-text-2 hover:bg-ink-lamp hover:text-text-1"
                   >
                     <SlidersHorizontal aria-hidden className="size-4" strokeWidth={1.75} /> Filters
-                    <KeyChip>g f</KeyChip>
+                    <ActionKey id="archive.filter" />
                   </Button>
                 </div>
                 {showingSubscriptions ? (

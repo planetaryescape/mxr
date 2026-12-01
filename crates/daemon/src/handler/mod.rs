@@ -1417,16 +1417,24 @@ async fn dispatch(
             draft_id,
             send_at,
             expected_revision,
+            undo_window,
         } => {
             async {
                 if !managed_attachments_reviewed {
                     draft_attachments::require_review_flag(state, draft_id).await?;
                 }
-                mutations::schedule_send(state, draft_id, *send_at, *expected_revision).await
+                mutations::schedule_send(
+                    state,
+                    draft_id,
+                    *send_at,
+                    *expected_revision,
+                    *undo_window,
+                )
+                .await
             }
             .await
         }
-        Request::CancelScheduledSend { draft_id } => {
+        Request::CancelScheduledSend { draft_id, .. } => {
             mutations::cancel_scheduled_send(state, draft_id).await
         }
         Request::ListScheduledSends { account_id } => {
@@ -1446,6 +1454,9 @@ async fn dispatch(
         }
         Request::DismissDelivery { delivery_id } => {
             deliveries::dismiss_delivery(state, delivery_id).await
+        }
+        Request::ReopenDelivery { delivery_id } => {
+            deliveries::reopen_delivery(state, delivery_id).await
         }
         Request::ScanDeliveries {
             account_id,
@@ -2880,6 +2891,7 @@ fn classify_request(req: &Request) -> RequestClass {
         | Request::DeleteSnippet { .. }
         | Request::ResolveDelivery { .. }
         | Request::DismissDelivery { .. }
+        | Request::ReopenDelivery { .. }
         | Request::ScanDeliveries { .. }
         | Request::SetSignature { .. }
         | Request::DeleteSignature { .. }
@@ -3129,6 +3141,7 @@ fn request_kind(req: &Request) -> &'static str {
         Request::GetDelivery { .. } => "get_delivery",
         Request::ResolveDelivery { .. } => "resolve_delivery",
         Request::DismissDelivery { .. } => "dismiss_delivery",
+        Request::ReopenDelivery { .. } => "reopen_delivery",
         Request::ScanDeliveries { .. } => "scan_deliveries",
         Request::ListSignatures => "list_signatures",
         Request::ListSignatureDefaults => "list_signature_defaults",

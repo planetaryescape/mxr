@@ -1,6 +1,6 @@
 import { HelpCircle } from "lucide-react";
 
-import { KeyChip } from "@/components/KeyChip";
+import { ActionKey } from "@/components/ActionKey";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { searchSyntaxRows } from "@/lib/searchSyntax";
@@ -30,7 +30,7 @@ export function SyntaxHelp() {
           ))}
         </div>
         <p className="mt-3 text-2xs text-muted-foreground">
-          Press <KeyChip>/</KeyChip> anywhere for quick search.
+          Press <ActionKey id="shell.search-palette" /> anywhere for quick search.
         </p>
       </PopoverContent>
     </Popover>

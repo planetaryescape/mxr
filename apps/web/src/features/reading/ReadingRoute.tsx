@@ -19,6 +19,7 @@ import { useModeDone } from "@/features/modes/modeDone";
 import { PlaceLayout } from "@/features/places/PlaceLayout";
 import { openMoveSenderFor } from "@/features/places/placeVerbs";
 import { useRowSwipe, SwipeLayer, type SwipeLayerHandle } from "@/features/swipe/RowSwipe";
+import { useAdvanceOnRemoval } from "@/hooks/useAdvanceOnRemoval";
 import { useDelayedPending } from "@/hooks/useDelayedPending";
 import { pickSearch, useSearchParam } from "@/hooks/useSearchParam";
 import { useShortcutScope } from "@/hooks/useShortcutScope";
@@ -224,7 +225,6 @@ function EditionHeader({
         view !== "later" && anything ? (
           <Button
             size="sm"
-            title={`Let go of all (${definedShortcut("reading.let-go-all")})`}
             aria-keyshortcuts={definedShortcut("reading.let-go-all")}
             onClick={onLetGoAll}
           >
@@ -284,6 +284,13 @@ function Bands({
     entries.findIndex((entry) => entry.key === cursorKey),
   );
   const current: EditionEntry | undefined = entries[index];
+  const entryKeys = useMemo(() => entries.map((entry) => entry.key), [entries]);
+  useAdvanceOnRemoval({
+    ids: entryKeys,
+    selectedId: cursorKey,
+    onAdvance: (next) => setCursorKey(next),
+    onEmpty: () => setCursorKey(null),
+  });
   const listRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     listRef.current?.querySelector(`[data-index="${index}"]`)?.scrollIntoView({ block: "nearest" });
@@ -527,7 +534,7 @@ function Bands({
           framed
           glyph="reading"
           title="Nothing on Later"
-          body="Press b on an item or a link to keep it here. Later never fades, and a link's article is saved so it reads offline."
+          body={`Press ${definedShortcut("reading.later")} on an item or a link to keep it here. Later never fades, and a link's article is saved so it reads offline.`}
         />
       );
     }

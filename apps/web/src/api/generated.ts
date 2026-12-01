@@ -12225,11 +12225,18 @@ export interface components {
                   managed_attachments_reviewed?: boolean;
                   /** Format: date-time */
                   send_at: string;
+                  /**
+                   * @description A client holds the send for its undo window and will cancel
+                   *     this before it sends. Kept out of the activity log, which
+                   *     records the send itself.
+                   */
+                  undo_window?: boolean;
               }
             | {
                   /** @enum {string} */
                   cmd: "CancelScheduledSend";
                   draft_id: components["schemas"]["DraftId"];
+                  undo_window?: boolean;
               }
             | {
                   account_id?: components["schemas"]["AccountId"] | null;
@@ -12271,6 +12278,11 @@ export interface components {
             | {
                   /** @enum {string} */
                   cmd: "DismissDelivery";
+                  delivery_id: components["schemas"]["DeliveryId"];
+              }
+            | {
+                  /** @enum {string} */
+                  cmd: "ReopenDelivery";
                   delivery_id: components["schemas"]["DeliveryId"];
               }
             | {
@@ -15197,6 +15209,8 @@ export interface components {
             managed_attachments_reviewed?: boolean;
             /** Format: date-time */
             send_at: string;
+            /** @description Holds a send for a client's undo window; kept out of the activity log. */
+            undo_window?: boolean;
         };
         ScheduledComposeResponse: {
             cleanup_warnings: string[];
@@ -23149,9 +23163,15 @@ export interface operations {
     };
     scheduled_sends_cancel: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The send was held for a client's undo window; kept out of the activity log */
+                undo_window?: boolean;
+            };
             header?: never;
-            path?: never;
+            path: {
+                /** @description The scheduled draft */
+                draft_id: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -23163,8 +23183,29 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description The draft id is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Missing or invalid bridge token */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No send is waiting for this draft */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The send has already started */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

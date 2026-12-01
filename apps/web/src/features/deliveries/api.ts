@@ -49,6 +49,12 @@ export function dismissDelivery(id: string) {
   });
 }
 
+export function reopenDelivery(id: string) {
+  return apiFetch<unknown>(`/api/v1/mail/deliveries/${encodeURIComponent(id)}/reopen`, {
+    method: "POST",
+  });
+}
+
 export interface DeliveryScanSummary {
   scanned: number;
   created: number;

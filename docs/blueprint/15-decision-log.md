@@ -1664,3 +1664,22 @@ The lexical index converts HTML to text with the reader's built-in converter and
 **Why**: BK, 2026-11-25: "I don't mind syncing the whole mailbox but I mind inference on arrival for a ten year old mailbox." A fresh install with a hosted model must not send years of history to it.
 
 **Trade-offs accepted**: A new install has no relationship summaries until mail flows or the user runs a rebuild. Mail stored before migration 115 counts as backfill, except rows already marked `is_live`. A re-sync after a provider cursor reset counts as backfill. A contact's summary, once live mail triggers it, reads their recent mail including backfilled messages. The held-back counts are process-local. `RebuildRelationshipProfiles` moved the IPC protocol to 33.
+
+## D195: The open interface findings of December 2026 are decided
+
+BK, 2026-12-01: "Decide for me on the findings left and make the decisions and implement and ship". Each finding is in the [interface craft audit](../research/interface-craft-2026-12-01.md).
+
+**Chosen**:
+
+- **Messages lights its first row and opens nothing**, as D124 (W2) says for every list. The lit row and the open person are two values. `j` moves from the lit row, `Enter` opens it, and `r` and `e` act on it. A row's own verbs act on that row; until now they acted on the open conversation, so "done here" on a hovered row marked another person done.
+- **The Messages view is a menu**, with Unread and Past your pace beside it, on one line. The segmented control of D162 fitted three choices; the fourth made four lines of filters above the list. The "Cycle views" button is gone, because the strip already shows `f` (D130).
+- **Focus & reply shows each verb once.** The toolbar is the lit item's actions and keeps its keys (D130's first place). The strip keeps reply and leave, which the toolbar does not have, and the buttons for those two lose their chips.
+- **Letting go of one Updates source asks only above 20 emails**, the number at which archive asks. The client still asks the daemon for the dry run and commits its selection token, so the preview path and the real path are one. Web and TUI. `E` always previews.
+- **A mode mark has no tooltip.** The row hides its marks when its verbs show, so the tooltip could never open. Its name stays for a screen reader, and the status bar gives the lit row's reason.
+- **A resolved or dismissed delivery can be reopened** (`ReopenDelivery`, `mxr deliveries reopen`, `u` in the TUI and web). Migration 117 keeps the status a manual resolve replaced. Reopening also takes back the Archive record that the resolve filed. A parcel that its mail says was delivered is not reopened.
+- **A queued web send is held in the daemon as well as in the page.** The page schedules the stored draft for 20 s after its undo window (the daemon makes that at least 60 s) and takes it back before it sends, so a closed tab no longer loses the message (a send with a safety override excepted). The schedule and the cancel carry `undo_window`, which keeps them out of the activity log.
+- **The Find page is removed.** No link, key or command led to it.
+
+**Considered**: Keeping Messages unlit until a key (BK's words were about a message opening, and a lit row opens nothing). One menu for the view and both toggles (two presses for Unread). Removing the Focus toolbar (a pointer has nothing else, and "Send, remind if no reply" has no key). No question for any source (one source can hold hundreds of emails). Making the daemon the only sender of a web send (it would need the override token, the sent message's id and an exact timer; the page's path already has them).
+
+**Trade-offs accepted**: A send with a safety override is not held, because the daemon would block it, so its tab still warns before it closes. A send the daemon makes for a closed tab has no activity row, archives nothing and sets no reminder; the tab still warns when one of those two was asked for. When the daemon goes down inside the window, it sends when it is back, and the page says so; an Undo in that time is made when the daemon is back, unless the daemon sends first. `ReopenDelivery` moved the IPC protocol to 34.

@@ -77,8 +77,7 @@ and on person pages.
 
 Choose Needs attention, All conversations, Your turn or Waiting on them.
 Press `f` to cycle through those four views, wrapping back to Needs attention.
-The web filter bar shows the key beside **Cycle views**, which also works as a
-button. Cycling keeps the Unread and Past your pace toggles as they are.
+In the web app, the view is a menu above the list. Cycling keeps the Unread and Past your pace toggles as they are.
 The shortcut still works while a view loads, has no matching rows or reports
 an error. While a new view loads in the web app, the selected conversation
 stays open and the filter controls stay in place. Loading rows appear in the
@@ -91,14 +90,14 @@ choice combine, so Your turn with Unread shows only the unread people you
 owe a reply.
 
 The view and toggles change which rows show, never the attention counts.
-The filter line separates the visible rows from attention
-("29 shown · 2 need attention"), with Clear filters beside it.
+When a filter is on, a line under it separates the visible rows from
+attention ("29 shown · 2 need attention"), with Clear filters beside it.
 An empty filtered list says why: "No unread messages from people." and what
 is still waiting in Your turn.
 
 | Where | How |
 |---|---|
-| Web app | The filter line above the list. `g f` moves focus to it |
+| Web app | The line above the list: the view menu and the two toggles. `g f` moves focus to the menu |
 | TUI | `Ctrl-f` opens a picker; `Enter` picks or toggles, `Esc` closes. The status bar names the filters on |
 | Raycast | `⌘F` opens a Filter menu. Reopening the command starts with Needs attention |
 | CLI | `mxr messages list --turn all` opens history; `--unread` and `--past-pace` narrow the view; `--format json` echoes the filter and reports `matched` |

@@ -536,19 +536,24 @@ pub(super) fn apply_labels_refresh(app: &mut App, mut labels: Vec<mxr_core::Labe
 }
 
 pub(super) fn restore_mail_list_selection(app: &mut App, selected_id: Option<mxr_core::MessageId>) {
-    let row_count = app.mail_list_rows().len();
+    let rows = app.mail_list_rows();
+    let row_count = rows.len();
     if row_count == 0 {
         app.mailbox.selected_index = 0;
         app.mailbox.scroll_offset = 0;
         return;
     }
 
-    if let Some(id) = selected_id {
-        if let Some(position) = app
-            .mail_list_rows()
-            .iter()
-            .position(|row| row.representative.id == id)
-        {
+    let at = |id: &mxr_core::MessageId| rows.iter().position(|row| row.representative.id == *id);
+    let returned = app.mailbox.return_to.as_ref().and_then(at);
+    if returned.is_some() {
+        app.mailbox.return_to = None;
+    }
+
+    if let Some(position) = returned {
+        app.mailbox.selected_index = position;
+    } else if let Some(id) = selected_id {
+        if let Some(position) = at(&id) {
             app.mailbox.selected_index = position;
         } else {
             app.mailbox.selected_index =

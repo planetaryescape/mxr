@@ -861,6 +861,7 @@ impl App {
                                     draft_id,
                                     send_at,
                                     expected_revision,
+                                    undo_window: false,
                                 },
                                 "Scheduled send",
                                 "Saving draft and scheduling send...",
@@ -1904,17 +1905,15 @@ impl App {
                 None
             }
             (KeyCode::Char('r'), _) => {
-                if let Some(row) = self.deliveries.selected_row() {
-                    self.pending_delivery_resolve = Some(row.id.clone());
-                    self.status_message = Some("Resolving delivery…".into());
-                }
+                self.resolve_selected_delivery();
                 None
             }
             (KeyCode::Char('d'), _) => {
-                if let Some(row) = self.deliveries.selected_row() {
-                    self.pending_delivery_dismiss = Some(row.id.clone());
-                    self.status_message = Some("Dismissing delivery…".into());
-                }
+                self.dismiss_selected_delivery();
+                None
+            }
+            (KeyCode::Char('u'), KeyModifiers::NONE) => {
+                self.reopen_closed_delivery();
                 None
             }
             (KeyCode::Char('o') | KeyCode::Enter | KeyCode::Right, _) => {

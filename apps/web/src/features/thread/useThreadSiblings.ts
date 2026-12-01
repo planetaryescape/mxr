@@ -7,8 +7,8 @@ export function useThreadSiblings(threadId: string, nav: ReaderNav | null) {
   const position = useMemo(() => {
     const ids = siblings();
     const index = ids.indexOf(threadId);
-    return index >= 0 ? { index, total: ids.length } : null;
-  }, [threadId, siblings]);
+    return index >= 0 ? { index, total: ids.length, more: nav?.hasMore ?? false } : null;
+  }, [nav, threadId, siblings]);
 
   const step = useCallback(
     (delta: 1 | -1) => {

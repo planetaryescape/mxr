@@ -1,3 +1,4 @@
+import { Tip } from "@/components/Tip";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { Maximize2, Minimize2, PictureInPicture2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -13,6 +14,7 @@ import { ComposeEditorPanel } from "./ComposeEditorPanel";
 import { htmlDraftRefusal, HtmlDraftNotice } from "./HtmlDraftNotice";
 import { useComposeUi, type ComposeSurface } from "./composeUiStore";
 import { isComposeActionChord } from "./session/composeShortcuts";
+import { useTypedWhileOpening } from "./typedWhileOpening";
 import { useComposeSession, type ComposeIntent } from "./useComposeSession";
 
 export function ComposeHost() {
@@ -33,9 +35,15 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
   const closeThisSession = () => {
     if (useComposeUi.getState().intent?.key === intent.key) closeCompose();
     if (intent.kind === "reply" || intent.kind === "reply_all") void refreshMessages();
+    focusPaneIfNothingHasIt();
   };
   const controller = useComposeSession(intent, {
     onSent: closeThisSession,
+    onQueued: closeThisSession,
+    onCancelled: () => {
+      const ui = useComposeUi.getState();
+      if (!ui.intent) ui.reopenCompose(intent, surface);
+    },
     onDiscarded: closeThisSession,
     onClose: closeThisSession,
   });
@@ -45,6 +53,7 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
 
   const controllerRef = useRef(controller);
   controllerRef.current = controller;
+  const typed = useTypedWhileOpening((s) => s.typed);
   const sessionReady = !controller.sessionLoading && controller.draft !== null;
   useEffect(() => {
     if (!sessionReady) return;
@@ -98,16 +107,26 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
   }, [intent.key, leftConversation, setSurface]);
 
   const sessionLoading = controller.sessionLoading;
+  const failed = controller.sessionError !== null;
   useEffect(() => {
-    if (!slot || sessionLoading) return;
+    if (sessionLoading) return;
+    if (failed) useTypedWhileOpening.getState().over();
+    else useTypedWhileOpening.getState().opened();
+  }, [failed, sessionLoading]);
+  useEffect(() => {
+    if (!slot) return;
     const frame = requestAnimationFrame(() => slot.scrollIntoView({ block: "nearest" }));
     return () => cancelAnimationFrame(frame);
   }, [slot, sessionLoading]);
 
   const htmlDraft = htmlDraftRefusal(controller.sessionError);
   const body = controller.sessionLoading ? (
-    <div role="status" className="type-body flex h-40 items-center justify-center text-text-2">
-      Opening {surfaceTitle.toLowerCase()}…
+    <div role="status" className="type-body flex h-40 items-center justify-center px-5 text-text-2">
+      {typed ? (
+        <span className="min-w-0 whitespace-pre-wrap break-words text-text-1">{typed}</span>
+      ) : (
+        `Opening ${surfaceTitle.toLowerCase()}…`
+      )}
     </div>
   ) : htmlDraft ? (
     <HtmlDraftNotice refusal={htmlDraft} />
@@ -167,16 +186,17 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
             onClick={() => setSurface("fullscreen")}
             icon={<Maximize2 className="size-3.5" />}
           />
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Close composer (saves draft)"
-            title="Close composer (saves draft)"
-            className="text-text-2"
-            onClick={() => void controller.requestClose()}
-          >
-            <X className="size-4" />
-          </Button>
+          <Tip label="Close composer (saves draft)">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Close composer (saves draft)"
+              className="text-text-2"
+              onClick={() => void controller.requestClose()}
+            >
+              <X className="size-4" />
+            </Button>
+          </Tip>
         </span>
       </div>
       <div className="flex min-h-0 flex-1 flex-col">{body}</div>
@@ -211,9 +231,7 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
           onCloseAutoFocus={() => {
             // Radix puts focus back where it was; when that is gone (a key opened the sheet
             // from the page), the pane gets it.
-            requestAnimationFrame(() => {
-              if (document.activeElement === document.body) focusActivePane();
-            });
+            focusPaneIfNothingHasIt();
           }}
           onInteractOutside={(event) => event.preventDefault()}
           onEscapeKeyDown={(event) => {
@@ -253,6 +271,12 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
   );
 }
 
+function focusPaneIfNothingHasIt() {
+  requestAnimationFrame(() => {
+    if (document.activeElement === document.body) focusActivePane();
+  });
+}
+
 function SurfaceButton({
   label,
   active,
@@ -265,17 +289,18 @@ function SurfaceButton({
   icon: React.ReactNode;
 }) {
   return (
-    <Button
-      variant="ghost"
-      size="icon-sm"
-      aria-label={label}
-      aria-pressed={active}
-      title={label}
-      className={active ? "bg-signal-soft text-text-1" : "text-text-2"}
-      onClick={onClick}
-    >
-      {icon}
-    </Button>
+    <Tip label={label}>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        aria-label={label}
+        aria-pressed={active}
+        className={active ? "bg-signal-soft text-text-1" : "text-text-2"}
+        onClick={onClick}
+      >
+        {icon}
+      </Button>
+    </Tip>
   );
 }
 

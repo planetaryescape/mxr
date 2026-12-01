@@ -4314,13 +4314,21 @@ pub(super) async fn check_before_send(state: &AppState, draft: &Draft) -> Result
     Ok(())
 }
 
+const UNDO_WINDOW_HOLD: chrono::Duration = chrono::Duration::seconds(60);
+
 pub(super) async fn schedule_send(
     state: &AppState,
     draft_id: &mxr_core::DraftId,
     send_at: chrono::DateTime<chrono::Utc>,
     expected_revision: Option<i64>,
+    undo_window: bool,
 ) -> HandlerResult {
     let _draft_guard = state.acquire_draft_operation(draft_id).await;
+    let send_at = if undo_window {
+        send_at.max(chrono::Utc::now() + UNDO_WINDOW_HOLD)
+    } else {
+        send_at
+    };
     let revision = expected_revision.ok_or("Scheduling requires the reviewed draft revision")?;
     let draft = checked_draft(state, draft_id, Some(revision)).await?;
     if state.store.get_draft_status(draft_id).await? != Some(DraftStatus::Draft) {
@@ -4343,12 +4351,14 @@ pub(super) async fn cancel_scheduled_send(
     state: &AppState,
     draft_id: &mxr_core::DraftId,
 ) -> HandlerResult {
-    if !state.store.cancel_scheduled_send(draft_id).await? {
-        return Err(
-            "Too late to stop it: this send has already started, or it was not scheduled".into(),
-        );
+    if state.store.cancel_scheduled_send(draft_id).await? {
+        return Ok(ResponseData::Ack);
     }
-    Ok(ResponseData::Ack)
+    Err(if state.store.send_has_started(draft_id).await? {
+        HandlerError::ScheduledSendStarted
+    } else {
+        HandlerError::SendNotScheduled
+    })
 }
 
 pub(super) async fn list_scheduled_sends(

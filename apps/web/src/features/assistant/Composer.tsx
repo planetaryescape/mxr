@@ -7,6 +7,7 @@ import { ModelMenu } from "./ModelMenu";
 import { KeyChip } from "@/components/KeyChip";
 import { isComposingKey } from "@/lib/keys/composition";
 import { formatChord } from "@/lib/keys/chord";
+import { focusActivePane } from "@/lib/keys/focusPane";
 import { cn } from "@/lib/utils";
 
 export function Composer({
@@ -49,7 +50,6 @@ export function Composer({
         ref={input}
         aria-label="Message the assistant"
         value={text}
-        disabled={disabled}
         onChange={(event) => setText(event.target.value)}
         onKeyDown={(event) => {
           if (event.key === "Enter" && !event.shiftKey && !isComposingKey(event)) {
@@ -61,16 +61,21 @@ export function Composer({
               ? document.querySelector<HTMLElement>(`[${PENDING_CARD_ATTRIBUTE}]`)
               : null;
             if (card) card.focus();
-            else input.current?.blur();
+            else {
+              input.current?.blur();
+              focusActivePane();
+            }
           }
         }}
         placeholder={
-          waiting
-            ? "Esc to answer above, or write to move on"
-            : "Ask about your mail, or say what to do"
+          disabled
+            ? "Set up a model to send. What you write stays here."
+            : waiting
+              ? "Esc to answer above, or write to move on"
+              : "Ask about your mail, or say what to do"
         }
         rows={2}
-        className="type-body block max-h-48 min-h-14 w-full resize-none bg-transparent px-3 pt-2.5 pb-1 text-text-1 outline-none placeholder:text-text-3 disabled:cursor-not-allowed"
+        className="type-body block max-h-48 min-h-14 w-full resize-none bg-transparent px-3 pt-2.5 pb-1 text-text-1 outline-none placeholder:text-text-3"
       />
       <div className="type-meta flex items-center gap-2 px-3 pb-2 text-text-3">
         <span className="min-w-0 flex-1 truncate">

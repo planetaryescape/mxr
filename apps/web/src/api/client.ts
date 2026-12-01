@@ -253,14 +253,14 @@ export function logoutAndReload(): void {
 
 export async function captureWorkspaceBinding(): Promise<WorkspaceBinding> {
   const target = getBridgeBaseUrl();
+  const owner = apiFetch<{ workspace: unknown }>("/api/v1/mail/archive-operations/workspace");
+  owner.catch(() => undefined);
   const status = await apiFetch<{ workspace_owner_supported?: boolean }>("/api/v1/admin/status");
   if (status.workspace_owner_supported !== true)
     throw new Error(
       "Daemon does not support durable workspace ownership; upgrade before opening private compose work",
     );
-  const result = await apiFetch<{ workspace: unknown }>(
-    "/api/v1/mail/archive-operations/workspace",
-  );
+  const result = await owner;
   assertTarget(target);
   const workspace = parseWorkspace(result.workspace);
   if (!workspace)

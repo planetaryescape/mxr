@@ -6,12 +6,15 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
+import { BridgeRequestError, DaemonUnavailableError } from "@/api/client";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { useUiPrefs } from "@/state/uiPrefsStore";
 import { useConnectionStore } from "@/state/connectionStore";
 import { useUndo } from "@/state/undoStore";
 import type { ComposeSessionResponse, DraftSafetyReport } from "./api";
 import { ComposeHost } from "./ComposeHost";
 import { draftIntent, useComposeUi } from "./composeUiStore";
+import { useKeepTypedWhileOpening } from "./typedWhileOpening";
 
 const router = vi.hoisted(() => ({
   navigate: vi.fn<(options: unknown) => Promise<void>>(),
@@ -23,6 +26,8 @@ const api = vi.hoisted(() => ({
   setAutoReminder: vi.fn<(sentMessageId: string, remindAt: Date) => Promise<unknown>>(),
   cancelAutoReminder: vi.fn<(sentMessageId: string) => Promise<unknown>>(),
   cancelScheduledSend: vi.fn<(draftId: string) => Promise<unknown>>(),
+  holdSend: vi.fn<(input: unknown) => Promise<unknown>>(),
+  releaseHeldSend: vi.fn<(draftId: string) => Promise<unknown>>(),
   checkComposeSafety:
     vi.fn<(draftPath: string, accountId: string) => Promise<{ report: DraftSafetyReport }>>(),
   discardComposeSession: vi.fn<(draftPath: string) => Promise<unknown>>(),
@@ -166,7 +171,11 @@ function renderHost(children: ReactNode = <ComposeHost />) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
-  return render(<QueryClientProvider client={queryClient}>{children}</QueryClientProvider>);
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <TooltipProvider>{children}</TooltipProvider>
+    </QueryClientProvider>,
+  );
 }
 
 function openNewMessage() {
@@ -189,6 +198,8 @@ beforeEach(() => {
   resetWorkspaceOwnerForTest();
   observeWorkspace(originalBinding());
   rawApi.fetch.mockResolvedValue({ snippets: [] });
+  api.holdSend.mockResolvedValue({});
+  api.releaseHeldSend.mockResolvedValue({});
   api.fetchContactsAutocomplete.mockResolvedValue([]);
   api.suggestComposeCollaborators.mockResolvedValue({ suggestions: [] });
   api.fetchAccounts.mockResolvedValue({
@@ -223,24 +234,22 @@ afterEach(async () => {
 });
 
 describe("ComposeHost send safety", () => {
-  test("pressing send again during the undo window never sends twice", async () => {
+  test("pressing send again before the send is queued never sends twice", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     renderHost();
     openNewMessage();
 
     const send = await screen.findByRole("button", { name: "Send⌘↵" });
     fireEvent.click(send);
+    fireEvent.keyDown(screen.getByLabelText("To"), { key: "Enter", metaKey: true });
+    fireEvent.click(screen.getByRole("button", { name: "Editor send hotkey" }));
+    fireEvent.click(screen.getByRole("button", { name: "Editor send hotkey" }));
     await waitFor(() =>
       expect(toasts).toHaveBeenCalledWith(
         expect.anything(),
         expect.objectContaining({ duration: 5000 }),
       ),
     );
-
-    expect(send).toBeDisabled();
-    fireEvent.keyDown(screen.getByLabelText("To"), { key: "Enter", metaKey: true });
-    fireEvent.click(screen.getByRole("button", { name: "Editor send hotkey" }));
-    fireEvent.click(screen.getByRole("button", { name: "Editor send hotkey" }));
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(6000);
@@ -277,14 +286,16 @@ describe("ComposeHost send safety", () => {
     await waitFor(() => expect(api.sendComposeSession).toHaveBeenCalledTimes(1));
   });
 
-  test("undo cancels the send and lets the user send again", async () => {
+  test("the composer closes while the send waits, and undo brings the message back to send again", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
+    api.updateComposeSession.mockResolvedValue(session());
     renderHost();
     openNewMessage();
 
     const send = await screen.findByRole("button", { name: "Send⌘↵" });
     fireEvent.click(send);
     await waitFor(() => expect(useUndo.getState().pendingSendCancel).not.toBeNull());
+    expect(screen.queryByRole("button", { name: "Send⌘↵" })).toBeNull();
 
     act(() => useUndo.getState().pendingSendCancel?.());
     await act(async () => {
@@ -293,8 +304,9 @@ describe("ComposeHost send safety", () => {
     expect(api.sendComposeSession).not.toHaveBeenCalled();
     expect(toasts.info).toHaveBeenCalledWith("Send cancelled");
 
-    await waitFor(() => expect(send).toBeEnabled());
-    fireEvent.click(send);
+    const sendAgain = await screen.findByRole("button", { name: "Send⌘↵" });
+    await waitFor(() => expect(sendAgain).toBeEnabled());
+    fireEvent.click(sendAgain);
     await waitFor(() => expect(useUndo.getState().pendingSendCancel).not.toBeNull());
     await act(async () => {
       await vi.advanceTimersByTimeAsync(6000);
@@ -302,8 +314,9 @@ describe("ComposeHost send safety", () => {
     await waitFor(() => expect(api.sendComposeSession).toHaveBeenCalledTimes(1));
   });
 
-  test("a send whose undo window closes while mxr is down is cancelled, not sent once it is back", async () => {
+  test("a send that only the page holds is cancelled when mxr is down, not sent once it is back", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
+    api.holdSend.mockRejectedValue(new BridgeRequestError(422, "not allowed"));
     renderHost();
     openNewMessage();
 
@@ -324,6 +337,142 @@ describe("ComposeHost send safety", () => {
     });
     expect(api.sendComposeSession).not.toHaveBeenCalled();
   });
+
+  test.each([
+    ["is already sending it", new BridgeRequestError(422, "too late"), "info"],
+    ["went down", new DaemonUnavailableError(), "warning"],
+  ] as const)("a send the daemon holds is left to it when it %s", async (_when, error, tone) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    api.releaseHeldSend.mockRejectedValue(error);
+    renderHost();
+    openNewMessage();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Send⌘↵" }));
+    await waitFor(() => expect(useUndo.getState().pendingSendCancel).not.toBeNull());
+    expect(api.holdSend).toHaveBeenCalledWith(
+      expect.objectContaining({ draftId: "draft-1", expectedRevision: 1 }),
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6000);
+    });
+    await waitFor(() =>
+      expect(toasts[tone]).toHaveBeenCalledWith(
+        expect.stringContaining("mxr's daemon"),
+        expect.anything(),
+      ),
+    );
+    expect(api.sendComposeSession).not.toHaveBeenCalled();
+  });
+
+  test("undo stops the send the daemon holds before it says cancelled", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let released!: () => void;
+    api.releaseHeldSend.mockReturnValue(
+      new Promise((resolve) => {
+        released = () => resolve({ ok: true });
+      }),
+    );
+    renderHost();
+    openNewMessage();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Send⌘↵" }));
+    await waitFor(() => expect(useUndo.getState().pendingSendCancel).not.toBeNull());
+    act(() => useUndo.getState().pendingSendCancel?.());
+    await waitFor(() => expect(api.releaseHeldSend).toHaveBeenCalledOnce());
+    expect(toasts.info).not.toHaveBeenCalledWith("Send cancelled");
+    await act(async () => released());
+    await waitFor(() => expect(toasts.info).toHaveBeenCalledWith("Send cancelled"));
+    expect(api.sendComposeSession).not.toHaveBeenCalled();
+  });
+
+  test("a send stopped outside the composer is neither sent nor called sent", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    api.releaseHeldSend.mockRejectedValue(new BridgeRequestError(404, "no send waiting"));
+    renderHost();
+    openNewMessage();
+    fireEvent.click(await screen.findByRole("button", { name: "Send⌘↵" }));
+    await waitFor(() => expect(useUndo.getState().pendingSendCancel).not.toBeNull());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6000);
+    });
+    await waitFor(() => expect(toasts.warning).toHaveBeenCalledWith("Not sent", expect.anything()));
+    expect(api.sendComposeSession).not.toHaveBeenCalled();
+  });
+
+  test("a second press on Undo does not claim the send is under way", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    api.releaseHeldSend
+      .mockResolvedValueOnce({})
+      .mockRejectedValue(new BridgeRequestError(404, "no send waiting"));
+    renderHost();
+    openNewMessage();
+    fireEvent.click(await screen.findByRole("button", { name: "Send⌘↵" }));
+    await waitFor(() => expect(useUndo.getState().pendingSendCancel).not.toBeNull());
+    const cancel = useUndo.getState().pendingSendCancel!;
+    act(() => {
+      cancel();
+      cancel();
+    });
+    await waitFor(() => expect(toasts.info).toHaveBeenCalledWith("Send cancelled"));
+    expect(api.releaseHeldSend).toHaveBeenCalledOnce();
+    expect(toasts.error).not.toHaveBeenCalled();
+  });
+});
+
+describe("ComposeHost keeps what is typed while it opens", () => {
+  test("typed letters run no shortcut and land in the field that gets focus", async () => {
+    let open!: (value: ComposeSessionResponse) => void;
+    api.startComposeSession.mockReturnValue(
+      new Promise<ComposeSessionResponse>((resolve) => {
+        open = resolve;
+      }),
+    );
+    const shortcut = vi.fn<(event: KeyboardEvent) => void>();
+    window.addEventListener("keydown", shortcut);
+    function Shell() {
+      useKeepTypedWhileOpening();
+      return <ComposeHost />;
+    }
+    renderHost(<Shell />);
+    openNewMessage();
+
+    for (const key of ["e", "v", "a", "x", "Backspace"]) {
+      fireEvent.keyDown(document.body, { key });
+    }
+    expect(shortcut).not.toHaveBeenCalled();
+    expect(await screen.findByRole("status")).toHaveTextContent("eva");
+
+    await act(async () => {
+      const started = session();
+      open({
+        session: { ...started.session, frontmatter: { ...started.session.frontmatter, to: "" } },
+      });
+    });
+    await waitFor(() => expect(screen.getByLabelText("To")).toHaveFocus());
+    await waitFor(() => expect(screen.getByLabelText("To")).toHaveValue("eva"));
+
+    fireEvent.keyDown(document.body, { key: "j" });
+    expect(shortcut).toHaveBeenCalledOnce();
+    window.removeEventListener("keydown", shortcut);
+  });
+});
+
+test("a composer that opened itself, as in Focus, leaves the page its keys", () => {
+  const shortcut = vi.fn<(event: KeyboardEvent) => void>();
+  window.addEventListener("keydown", shortcut);
+  function Shell() {
+    useKeepTypedWhileOpening();
+    return <ComposeHost />;
+  }
+  renderHost(<Shell />);
+  act(() => {
+    useComposeUi
+      .getState()
+      .openCompose({ key: "focus", title: "Reply", kind: "new", opensItself: true }, "inline");
+  });
+  fireEvent.keyDown(document.body, { key: "j" });
+  expect(shortcut).toHaveBeenCalledOnce();
+  window.removeEventListener("keydown", shortcut);
 });
 
 describe("ComposeHost never loses typing on the way out", () => {

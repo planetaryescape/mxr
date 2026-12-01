@@ -228,6 +228,10 @@ const ALLOWED = {
     rule: "compose",
     why: "runs the compose chords, by id, and the discard dialog's y and n",
   },
+  "features/compose/typedWhileOpening.ts": {
+    rule: "compose",
+    why: "holds what is typed while the composer opens, so it never runs as shortcuts",
+  },
   "features/compose/ComposeHost.tsx": {
     rule: "compose",
     why: "runs compose.fullscreen, by id",
@@ -260,5 +264,16 @@ describe("key listeners outside the definition", () => {
   test("live only in the allowed files", () => {
     const unexplained = withRawKeys.filter((path) => !Object.hasOwn(ALLOWED, path));
     expect(unexplained).toEqual([]);
+  });
+});
+
+describe("the keys a control shows", () => {
+  test("come from the definition, by action id", () => {
+    const written = sourceFiles(SRC)
+      .filter((path) =>
+        /<(RowVerb|ToolButton|IconAction)\b[^>]*?\skeys="/s.test(readFileSync(path, "utf8")),
+      )
+      .map((path) => relative(SRC, path).split("\\").join("/"));
+    expect(written).toEqual(["features/assistant/History.tsx"]);
   });
 });

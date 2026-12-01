@@ -729,6 +729,25 @@
     ],
     "key": "b"
   },
+  "tool.bottom": {
+    "modifiers": [
+      "cmd",
+      "shift"
+    ],
+    "key": "g"
+  },
+  "tool.down": {
+    "modifiers": [
+      "cmd"
+    ],
+    "key": "j"
+  },
+  "tool.open": {
+    "modifiers": [
+      "cmd"
+    ],
+    "key": "o"
+  },
   "updates.copy-code": {
     "modifiers": [
       "cmd",

@@ -15,6 +15,8 @@ export type OtherVerb =
   | "digest-let-go"
   | "pin"
   | "move-sender"
+  | "screen-sender"
+  | "close-delivery"
   | "mode-move"
   | "todo-done"
   | "todo-dismiss"
@@ -415,6 +417,24 @@ export const VERB_FEEDBACK: Record<Verb, VerbFeedback> = {
     alsoFrom: "the line under a message in Reading or Paper trail",
     optimistic: "The sender's mail leaves this place at once.",
     pastTense: "Moved",
+    tone: "info",
+    sound: null,
+    undo: "reverse-request",
+  },
+  "screen-sender": {
+    actions: ["screener.allow", "screener.deny", "screener.feed", "screener.paper-trail"],
+    alsoFrom: "the row's buttons in the Screener",
+    optimistic: "The sender leaves the queue at once.",
+    pastTense: "Decided",
+    tone: "info",
+    sound: null,
+    undo: "reverse-request",
+  },
+  "close-delivery": {
+    actions: [],
+    alsoFrom: "the row's buttons on Deliveries",
+    optimistic: "The parcel leaves the list at once.",
+    pastTense: "Closed",
     tone: "info",
     sound: null,
     undo: "reverse-request",

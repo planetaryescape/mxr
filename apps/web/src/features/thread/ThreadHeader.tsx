@@ -31,7 +31,7 @@ import {
 
 import { PageFrame } from "@/components/PageFrame";
 import { Segmented } from "@/components/Segmented";
-import { definedShortcut } from "@/lib/actions/definition";
+import { definedShortcut, shownShortcut } from "@/lib/actions/definition";
 import { ReaderToolbar, TOOL_BUTTON_CLASS, ToolbarRule, ToolButton } from "@/components/ToolButton";
 import { Button } from "@/components/ui/button";
 import {
@@ -60,7 +60,7 @@ interface ThreadHeaderProps {
   hasAttachments: boolean;
   view: ReaderView;
   full: boolean;
-  position: { index: number; total: number } | null;
+  position: { index: number; total: number; more: boolean } | null;
 }
 
 export function ThreadHeader({
@@ -77,24 +77,29 @@ export function ThreadHeader({
   return (
     <header className="shrink-0 bg-background">
       <ReaderToolbar>
-        <IconAction icon={X} label="Close" keys="Escape" command="close" />
+        <IconAction icon={X} label="Close" keys={shownShortcut("reader.close")} command="close" />
         <IconAction
           icon={ChevronUp}
           label="Previous conversation"
-          keys="N"
+          keys={shownShortcut("reader.prev-thread")}
           command="prevThread"
           disabled={!position || position.index <= 0}
         />
         <IconAction
           icon={ChevronDown}
           label="Next conversation"
-          keys="n"
+          keys={shownShortcut("reader.next-thread")}
           command="nextThread"
           disabled={!position || position.index >= position.total - 1}
         />
         {position ? (
-          <span className="type-meta ml-1 text-text-3">
-            {position.index + 1} of {plural(position.total, "conversation")}
+          <span className="type-meta ml-1 whitespace-nowrap text-text-3">
+            {position.index + 1} of {position.total}
+            {position.more ? "+" : ""}
+            <span className="max-sm:sr-only">
+              {" "}
+              {position.total === 1 && !position.more ? "conversation" : "conversations"}
+            </span>
           </span>
         ) : null}
         <ToolbarRule />
@@ -106,8 +111,18 @@ export function ThreadHeader({
           with its key, and in the command palette. Reply sits at the end of
           the thread (ReplyField), where reading ends.
         */}
-        <IconAction icon={Archive} label="Archive" keys="e" command="archive" />
-        <IconAction icon={Clock} label="Not now" keys="b" command="snooze" />
+        <IconAction
+          icon={Archive}
+          label="Archive"
+          keys={shownShortcut("mail.archive")}
+          command="archive"
+        />
+        <IconAction
+          icon={Clock}
+          label="Not now"
+          keys={shownShortcut("mail.snooze")}
+          command="snooze"
+        />
         <span className="ml-auto flex items-center gap-1">
           <ViewSwitch view={view} />
           <MoreMenu
@@ -154,7 +169,7 @@ function IconAction({
 }: {
   icon: LucideIcon;
   label: string;
-  keys: string;
+  keys?: string;
   command: string;
   disabled?: boolean;
 }) {
@@ -198,41 +213,67 @@ function ViewSwitch({ view }: { view: ReaderView }) {
 interface MoreItem {
   label: string;
   command: string;
-  keys?: string;
+  action?: string;
   icon: LucideIcon;
   divider?: boolean;
 }
 
 function moreItems(state: { starred: boolean; full: boolean }): MoreItem[] {
   return [
-    { label: "Reply", command: "reply", keys: "r", icon: Reply },
-    { label: "Reply all", command: "replyAll", keys: "a", icon: ReplyAll },
-    { label: "Forward", command: "forward", keys: "f", icon: Forward, divider: true },
-    { label: state.starred ? "Unstar" : "Star", command: "toggleStar", keys: "s", icon: Star },
-    { label: "Labels…", command: "label", keys: "l", icon: Tag },
-    { label: "Mark unread", command: "markUnread", keys: "U", icon: Mail },
-    { label: "Mark read and archive", command: "readArchive", keys: "m", icon: Archive },
-    { label: "Move to label…", command: "move", keys: "v", icon: ArrowRightCircle },
+    { label: "Reply", command: "reply", action: "mail.reply", icon: Reply },
+    { label: "Reply all", command: "replyAll", action: "mail.reply-all", icon: ReplyAll },
+    { label: "Forward", command: "forward", action: "mail.forward", icon: Forward, divider: true },
+    {
+      label: state.starred ? "Unstar" : "Star",
+      command: "toggleStar",
+      action: "mail.star",
+      icon: Star,
+    },
+    { label: "Labels…", command: "label", action: "mail.label", icon: Tag },
+    { label: "Mark unread", command: "markUnread", action: "mail.mark-unread", icon: Mail },
+    {
+      label: "Mark read and archive",
+      command: "readArchive",
+      action: "mail.read-archive",
+      icon: Archive,
+    },
+    { label: "Move to label…", command: "move", action: "mail.move", icon: ArrowRightCircle },
     { label: "Reply later at a time…", command: "replyLater", icon: CornerDownRight },
-    { label: "Move to Trash", command: "trash", keys: "#", icon: Trash2 },
-    { label: "Mark as spam", command: "spam", keys: "!", icon: ShieldAlert },
-    { label: "Unsubscribe…", command: "unsubscribe", keys: "D", icon: MailX, divider: true },
+    { label: "Move to Trash", command: "trash", action: "mail.trash", icon: Trash2 },
+    { label: "Mark as spam", command: "spam", action: "mail.spam", icon: ShieldAlert },
+    {
+      label: "Unsubscribe…",
+      command: "unsubscribe",
+      action: "mail.unsubscribe",
+      icon: MailX,
+      divider: true,
+    },
     { label: "Summarize", command: "summarize", icon: TextQuote },
-    { label: "Thread briefing", command: "briefing", keys: "B", icon: FileText },
+    { label: "Thread briefing", command: "briefing", action: "mail.briefing", icon: FileText },
     { label: "Who is this sender?", command: "whois", icon: UserSearch },
-    { label: "Sender profile", command: "senderProfile", keys: "p", icon: UserRound },
+    {
+      label: "Sender profile",
+      command: "senderProfile",
+      action: "mail.sender-profile",
+      icon: UserRound,
+    },
     { label: "Draft a reply", command: "draftAssist", icon: PenLine, divider: true },
     {
       label: state.full ? "Show the list" : "Full width",
       command: "fullscreen",
-      keys: "F",
+      action: "reader.fullscreen",
       icon: state.full ? Minimize2 : Maximize2,
     },
-    { label: "Links", command: "links", keys: "L", icon: LinkIcon },
-    { label: "Attachments", command: "attachments", keys: "A", icon: Paperclip },
-    { label: "Export as Markdown", command: "exportThread", keys: "E", icon: Download },
-    { label: "Raw headers", command: "headers", keys: "g h", icon: FileText },
-    { label: "Open original in a new tab", command: "openOriginal", keys: "O", icon: Maximize2 },
+    { label: "Links", command: "links", action: "mail.links", icon: LinkIcon },
+    { label: "Attachments", command: "attachments", action: "mail.attachments", icon: Paperclip },
+    { label: "Export as Markdown", command: "exportThread", action: "mail.export", icon: Download },
+    { label: "Raw headers", command: "headers", action: "reader.headers", icon: FileText },
+    {
+      label: "Open original in a new tab",
+      command: "openOriginal",
+      action: "reader.open-original",
+      icon: Maximize2,
+    },
   ];
 }
 
@@ -265,18 +306,23 @@ function MoreMenu({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="max-h-[70vh] w-64 overflow-y-auto">
-        {items.map((item) => (
-          <div key={item.command}>
-            <DropdownMenuItem onSelect={run(item.command)}>
-              <item.icon className="size-3.5" />
-              {item.label}
-              {item.keys ? (
-                <DropdownMenuShortcut>{formatChord(item.keys)}</DropdownMenuShortcut>
-              ) : null}
-            </DropdownMenuItem>
-            {item.divider ? <DropdownMenuSeparator /> : null}
-          </div>
-        ))}
+        {items.map((item) => {
+          const keys = item.action ? shownShortcut(item.action) : undefined;
+          return (
+            <div key={item.command}>
+              <DropdownMenuItem onSelect={run(item.command)}>
+                <item.icon className="size-3.5" />
+                {item.label}
+                {keys ? (
+                  <DropdownMenuShortcut className="pointer-coarse:hidden">
+                    {formatChord(keys)}
+                  </DropdownMenuShortcut>
+                ) : null}
+              </DropdownMenuItem>
+              {item.divider ? <DropdownMenuSeparator /> : null}
+            </div>
+          );
+        })}
       </DropdownMenuContent>
     </DropdownMenu>
   );

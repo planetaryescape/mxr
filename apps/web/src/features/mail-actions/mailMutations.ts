@@ -43,9 +43,9 @@ export async function performMailAction(
   }
   if (action === "archive") for (const id of ids) archivesInFlight.add(id);
   const opId = `op-${Date.now()}-${(opSequence += 1)}`;
-  const pending = usePendingMailOps.getState();
-  if (action !== "archive")
-    pending.add({ id: opId, action, messageIds: new Set(ids), payload: options.payload });
+  usePendingMailOps
+    .getState()
+    .add({ id: opId, action, messageIds: new Set(ids), payload: options.payload });
   if (isDestructive(action)) useSelection.getState().clear();
   const claim = options.silent ? null : claimUndo();
 
@@ -56,20 +56,19 @@ export async function performMailAction(
         ? await runAsJob(action, command, ids.length, options.payload)
         : await requestCoordinator.enqueueMutation(() => runAction(action, ids, options));
     assertCompleted(response, ids.length);
-    if (action === "archive") await invalidateMailQueries().catch(() => undefined);
     if (claim) claim.settle(announceSuccess(action, ids, response, claim.run, options.payload));
     if (!options.silent) playMailActionSound(action);
-    if (action !== "archive") await invalidateMailQueries().catch(() => undefined);
+    await invalidateMailQueries().catch(() => undefined);
     return { ok: true, response };
   } catch (caught) {
     const error = caught instanceof Error ? caught : new Error(String(caught));
     usePendingMailOps.getState().remove(opId);
     const response = failedResponse(error);
-    if (action === "archive") await invalidateMailQueries().catch(() => undefined);
     const undo = claim && response ? keepPartialUndo(response, claim.run) : null;
     claim?.settle(undo);
     announceFailure(action, error, options.payload, undo, ids.length);
-    if (action !== "archive") void invalidateMailQueries().catch(() => undefined);
+    const refreshed = invalidateMailQueries().catch(() => undefined);
+    if (action === "archive") await refreshed;
     return { ok: false, error, response: response ?? undefined };
   } finally {
     if (action === "archive") for (const id of ids) archivesInFlight.delete(id);

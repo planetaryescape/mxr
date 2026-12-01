@@ -88,7 +88,9 @@ Change it under **Settings > Compose > Undo send window** to 5, 10 or 30
 seconds, or **Send immediately**, which sends at once with no undo.
 
 The toast counts the seconds down. **Undo** stops the send and keeps the
-draft. In focus mode, undo also brings the conversation back to the front of
+draft. If the tab closes before then, mxr's daemon sends the message within about
+two and a half minutes. It waits in **Drafts** until then, where **Cancel
+send** stops it. **Send immediately** has no window, so nothing waits. In focus mode, undo also brings the conversation back to the front of
 the queue with your reply as you left it. With reduced motion on, the bar is
 hidden and the seconds still count.
 

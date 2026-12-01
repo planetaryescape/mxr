@@ -24,6 +24,7 @@ import { rowMessageIds } from "@/features/mail-actions/pendingMailOps";
 import { targetFromRows, type MailTarget } from "@/features/mail-actions/target";
 import { SwipeLayer, useRowSwipe, type SwipeLayerHandle } from "@/features/swipe/RowSwipe";
 import type { SwipeMap } from "@/features/swipe/swipeRules";
+import { useAdvanceOnRemoval } from "@/hooks/useAdvanceOnRemoval";
 import { useShortcutScope } from "@/hooks/useShortcutScope";
 import { notePointerUse } from "@/lib/actions/keyHints";
 import { useScopeController } from "@/lib/keys/controllers";
@@ -313,6 +314,19 @@ export function MailboxList({
     [flatIndexById, virtualizer],
   );
 
+  const rowIds = useMemo(() => rows.map(rowKey), [rows]);
+  useAdvanceOnRemoval({
+    ids: rowIds,
+    selectedId: focusedId,
+    onAdvance: (next) => {
+      viaRef.current = "key";
+      setFocusedId(next);
+      const index = rowIndexById.get(next);
+      if (index !== undefined) scrollToRow(rows[index]);
+    },
+    onEmpty: () => setFocusedId(null),
+  });
+
   const listFocused = activePane === "mailbox";
   useShortcutScope("list", listFocused);
 
@@ -391,9 +405,11 @@ export function MailboxList({
   });
 
   usePageKeys(
-    readOnly
-      ? stripKeys("list.read-only", rowAction ? [] : ["list.row-action"])
-      : stripKeys("list"),
+    rows.length === 0
+      ? stripKeys("empty")
+      : readOnly
+        ? stripKeys("list.read-only", rowAction ? [] : ["list.row-action"])
+        : stripKeys("list"),
   );
 
   useScopeController("list", {

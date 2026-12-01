@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/button";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { SINGLE_PANE_QUERY, useMediaQuery } from "@/hooks/useMediaQuery";
 import { useSplitPane } from "@/hooks/useSplitPane";
+import { formatChord } from "@/lib/keys/chord";
 import { isComposingKey } from "@/lib/keys/composition";
 import { focusActivePane } from "@/lib/keys/focusPane";
 import { useMailboxPane } from "@/state/mailboxPaneStore";
@@ -174,6 +175,7 @@ export function ListWithReader({
       close,
       expectRemoval,
       isListed,
+      hasMore: listProps.hasMore && !filter.trim(),
       queueLabel: listProps.queueLabel,
       intercept: listProps.interceptVerb,
     }),
@@ -182,6 +184,8 @@ export function ListWithReader({
       expectRemoval,
       visibleGroups,
       isListed,
+      listProps.hasMore,
+      filter,
       listProps.queueLabel,
       listProps.interceptVerb,
       open,
@@ -254,7 +258,7 @@ export function ListWithReader({
                       type="button"
                       onClick={() => void navigate({ to: "/search", search: { q: filter.trim() } })}
                       className="shrink-0 text-xs text-primary hover:underline"
-                      title="Search all mail (⌘Enter)"
+                      title={`Search all mail (${formatChord("Mod+Enter")})`}
                     >
                       Search all mail
                     </button>

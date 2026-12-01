@@ -1,7 +1,8 @@
 import { Copy, Mail } from "lucide-react";
 import { memo } from "react";
 
-import { KeyChip } from "@/components/KeyChip";
+import { ActionKey } from "@/components/ActionKey";
+import { withKey } from "@/lib/actions/definition";
 import { plural } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -180,11 +181,11 @@ export function SubscriptionCard({
                     <button
                       type="button"
                       onClick={onCopyAmount}
-                      aria-label="Copy amount (Y)"
+                      aria-label={withKey("Copy amount", "archive.copy-amount")}
                       className="inline-flex items-center gap-1 rounded-sm px-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
                     >
                       <Copy aria-hidden className="size-3" />
-                      <KeyChip className="h-4 px-1">Y</KeyChip>
+                      <ActionKey id="archive.copy-amount" className="h-4 px-1" />
                     </button>
                   ) : null}
                   <Provenance field={field} />
@@ -229,7 +230,7 @@ export function SubscriptionCard({
         >
           <Mail aria-hidden className="size-4" />
           The latest email
-          <KeyChip className="h-4 px-1">o</KeyChip>
+          <ActionKey id="archive.open-email" className="h-4 px-1" />
         </button>
       </div>
       <button
@@ -239,7 +240,7 @@ export function SubscriptionCard({
       >
         Every record from {subscription.issuer}
         {subscription.one_offs > 0 ? ` (${subscription.one_offs} not part of this)` : ""}{" "}
-        <KeyChip className="h-4 px-1">p</KeyChip>
+        <ActionKey id="archive.issuer" className="h-4 px-1" />
       </button>
       <p data-testid="subscription-why" className="text-xs text-muted-foreground">
         {subscription.why}

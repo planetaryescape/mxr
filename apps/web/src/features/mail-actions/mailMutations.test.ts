@@ -147,13 +147,13 @@ afterEach(() => {
 });
 
 describe("performMailAction", () => {
-  test("Archive keeps the row visible until the daemon result is known", async () => {
+  test("Archive takes the row out at once, while the daemon reviews and runs it", async () => {
     const request = deferred<MutationResponse>();
     api.archiveMessages.mockReturnValue(request.promise);
 
     const done = performMailAction("archive", ["a-1", "a-2"]);
 
-    expect(renderedInbox().map((item) => item.id)).toEqual(["a", "b"]);
+    expect(renderedInbox().map((item) => item.id)).toEqual(["b"]);
     request.resolve(ok(2));
     await done;
   });
@@ -185,7 +185,6 @@ describe("performMailAction", () => {
     const first = performMailAction("archive", ["a-1", "a-2"]);
     const second = performMailAction("star", ["b-1", "b-2"]);
     expect(renderedInbox().map(({ id, starred }) => ({ id, starred }))).toEqual([
-      { id: "a", starred: false },
       { id: "b", starred: true },
     ]);
 
@@ -274,6 +273,21 @@ describe("undo", () => {
     expect(useUndo.getState().lastMutationId).toBeNull();
   });
 
+  test("undo puts the row back before the daemon answers", async () => {
+    const undone = deferred<{ ok: boolean }>();
+    api.archiveMessages.mockResolvedValue(ok(2, "mut-back"));
+    api.undoMutation.mockReturnValue(undone.promise);
+    refetch.mockResolvedValueOnce(page([row("b")]));
+    await performMailAction("archive", ["a-1", "a-2"]);
+    await vi.waitFor(() => expect(renderedInbox().map((item) => item.id)).toEqual(["b"]));
+
+    const back = useUndo.getState().lastUndo!();
+    await vi.waitFor(() => expect(renderedInbox().map((item) => item.id)).toEqual(["a", "b"]));
+
+    undone.resolve({ ok: true });
+    await expect(back).resolves.toBe(true);
+  });
+
   test("u pressed before the daemon answers waits for it, then undoes", async () => {
     const answer = deferred<MutationResponse>();
     const serverAnswer = deferred<MailboxResponse>();
@@ -287,13 +301,11 @@ describe("undo", () => {
     const undone = early!();
 
     answer.resolve(ok(1, "mut-early"));
-    await vi.waitFor(() => expect(refetch).toHaveBeenCalled());
-    expect(api.undoMutation).not.toHaveBeenCalled();
-
+    await vi.waitFor(() => expect(api.undoMutation).toHaveBeenCalledWith("mut-early"));
     serverAnswer.resolve(page([row("b")]));
     await done;
     await expect(undone).resolves.toBe(true);
-    expect(api.undoMutation).toHaveBeenCalledWith("mut-early");
+    expect(renderedInbox().map((item) => item.id)).toEqual(["a", "b"]);
     expect(useUndo.getState().lastUndo).toBeNull();
   });
 

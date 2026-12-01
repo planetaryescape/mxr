@@ -272,6 +272,7 @@ fn common_entries(
             UiContext::Deliveries => &[
                 "tui.deliveries.resolve",
                 "tui.deliveries.dismiss",
+                "tui.deliveries.undo",
                 "tui.deliveries.filter",
                 "tui.deliveries.refresh",
             ],

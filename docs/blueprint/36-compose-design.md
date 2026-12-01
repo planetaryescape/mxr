@@ -193,17 +193,18 @@ read your past mail" (with "Off: cloud drafts see only the conversation"),
 and "Your voice" (when and from how many sent emails it was built, and
 Rebuild). Settings › Language model loses the four drafting overrides.
 
-## Messages filters are one segmented control and two toggles
+## Messages filters are one menu and two toggles
 
 ```
  Messages                                     12 people · 4 your turn
  People you write with. Reply, or done here.
- [ All | Your turn | Waiting on them ]  [Unread]  [Past your pace]
- Showing 2 of 12 · Clear filters
+ [ Needs attention v ]  [Unread]  [Past your pace]
+ 2 shown · 12 need attention · Clear filters
 ```
 
 - The header count never changes with a filter (D132).
-- The turn is the square segmented control; Unread and Past your pace are
+- The view is a menu, because four choices do not fit the list beside the
+  toggles (D195). The second line shows only when a filter is on. Unread and Past your pace are
   toggles drawn with `--signal-soft` when on.
 - Rows are unchanged: the turn is the state, unread is the existing 2px bar,
   and only past-your-pace uses `--cue`.

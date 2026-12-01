@@ -12,6 +12,7 @@ import { otherModes, type ThreadModes } from "@/features/modes/membership";
 import { useMarkRowSeen } from "@/features/modes/rowSeen";
 import { formatLongDate } from "@/lib/format";
 import { useClockLabel } from "@/lib/minuteClock";
+import { shownShortcut, withKey } from "@/lib/actions/definition";
 import { cn } from "@/lib/utils";
 
 import type { Todo, TodoField } from "./api";
@@ -296,6 +297,11 @@ export interface TodoRowProps {
   hint?: ReactNode;
 }
 
+function actBy(whenLabel: string): string {
+  const parts = whenLabel.split(" · ");
+  return parts.find((part) => part.startsWith("act by")) ?? parts.at(-1) ?? whenLabel;
+}
+
 export const TodoRow = memo(function TodoRow({
   todo,
   band,
@@ -356,7 +362,7 @@ export const TodoRow = memo(function TodoRow({
           checked={done}
           data-testid="todo-done"
           aria-label={done ? `Reopen ${todo.title}` : `Tick off ${todo.title}`}
-          title={done ? "Reopen" : "Tick off (Space)"}
+          title={done ? "Reopen" : withKey("Tick off", "todo.done")}
           onClick={(event) => event.stopPropagation()}
           onCheckedChange={(checked) => (checked ? onDone(todo, "pointer") : onRestore(todo))}
           className="size-4 border-text-3 bg-transparent shadow-none hover:border-text-1"
@@ -391,9 +397,9 @@ export const TodoRow = memo(function TodoRow({
           <span
             data-testid="todo-mobile-when"
             title={todo.when_label}
-            className={cn("max-w-[45%] shrink-0 truncate sm:hidden", cue && !done && "text-cue")}
+            className={cn("shrink-0 sm:hidden", cue && !done && "text-cue")}
           >
-            {todo.when_label}
+            {actBy(todo.when_label)}
           </span>
         </span>
       }
@@ -416,7 +422,11 @@ export const TodoRow = memo(function TodoRow({
       time={
         <span
           data-testid="todo-when"
-          className={cn("hidden max-w-[16rem] truncate sm:inline", cue && !done && "text-cue")}
+          title={todo.when_label}
+          className={cn(
+            "hidden max-w-[16rem] truncate sm:inline @3xl/list:max-w-[24rem]",
+            cue && !done && "text-cue",
+          )}
         >
           {todo.when_label}
         </span>
@@ -424,13 +434,18 @@ export const TodoRow = memo(function TodoRow({
       verbs={
         done ? (
           <>
-            <RowVerb keys="Enter" label="reopen" Icon={RotateCcw} onClick={() => onRestore(todo)} />
+            <RowVerb
+              keys={shownShortcut("todo.primary")}
+              label="reopen"
+              Icon={RotateCcw}
+              onClick={() => onRestore(todo)}
+            />
             <RowVerb label="details" Icon={Info} onClick={() => onToggleDetails(todo)} />
           </>
         ) : (
           <>
             <RowVerb
-              keys="e"
+              keys={shownShortcut("todo.done")}
               label="done"
               Icon={Check}
               testId="todo-tick"
@@ -438,7 +453,12 @@ export const TodoRow = memo(function TodoRow({
               onClick={() => onDone(todo, "pointer")}
             />
             {todo.thread_id ? (
-              <RowVerb keys="o" label="email" Icon={Mail} onClick={() => onOpenEmail(todo)} />
+              <RowVerb
+                keys={shownShortcut("todo.open-email")}
+                label="email"
+                Icon={Mail}
+                onClick={() => onOpenEmail(todo)}
+              />
             ) : null}
             <RowVerb label="details" Icon={Info} onClick={() => onToggleDetails(todo)} />
           </>

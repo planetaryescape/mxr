@@ -5,10 +5,11 @@ import { UNDO_TOAST_DURATION_MS, UndoLabel } from "@/components/ui/sonner";
 
 import { undoMutation, unsnoozeMessage } from "@/features/mailbox/api";
 import type { MutationResponse } from "@/features/mailbox/types";
-import { refuseWhileDaemonDown } from "@/lib/daemonAvailability";
+import { isDaemonDown, refuseWhileDaemonDown } from "@/lib/daemonAvailability";
 import { plural } from "@/lib/format";
 import { useUndo } from "@/state/undoStore";
 import { verb } from "./actionPastTense";
+import { snapshotLists, type RestoreLists } from "./listSnapshot";
 import { invalidateMailQueries } from "./mailQueryInvalidation";
 import type { MailAction, MailActionPayload } from "./pendingMailOps";
 import { toneFor, type Verb } from "./verbFeedback";
@@ -29,6 +30,7 @@ export async function performUndo(mutationId: string): Promise<boolean> {
       await invalidateMailQueries().catch(() => undefined);
     } else {
       toast.error("Undo failed", { description: message });
+      await invalidateMailQueries().catch(() => undefined);
     }
     return false;
   }
@@ -51,12 +53,14 @@ function offerRetry(undoIds: string[], description: string): void {
   });
 }
 
+const restores = new WeakMap<() => Promise<boolean>, RestoreLists>();
+
 interface UndoClaim {
   run: () => Promise<boolean>;
   settle: (undo: (() => Promise<boolean>) | null) => void;
 }
 
-export function claimUndo(): UndoClaim {
+export function claimUndo({ touchesMail = true } = {}): UndoClaim {
   let settle!: UndoClaim["settle"];
   const settled = new Promise<(() => Promise<boolean>) | null>((resolve) => {
     settle = resolve;
@@ -66,6 +70,7 @@ export function claimUndo(): UndoClaim {
     const undo = await settled;
     return undo ? undo() : false;
   };
+  if (touchesMail) restores.set(run, snapshotLists());
   useUndo.getState().recordUndo(run);
   return {
     run,
@@ -122,6 +127,7 @@ export function keepPartialUndo(
   if (!reverse) return null;
   const undo = async () => {
     useUndo.getState().retireUndo(undo);
+    if (!isDaemonDown()) await restores.get(claim)?.();
     return reverse();
   };
   if (useUndo.getState().lastUndo === claim) {
@@ -142,6 +148,7 @@ export function offerUndo(
     ? async () => {
         useUndo.getState().retireUndo(undo!);
         toast.dismiss(toastId);
+        if (!isDaemonDown()) await restores.get(claim)?.();
         return reverse();
       }
     : null;

@@ -412,6 +412,14 @@ impl App {
         let retained_owner = crate::send_recovery_state::owner_for_request(&request)
             .ok()
             .flatten();
+        if !best_effort
+            && !matches!(
+                effect,
+                MutationEffect::RemoveFromList(_) | MutationEffect::RemoveFromListMany(_)
+            )
+        {
+            self.mailbox.last_removed = None;
+        }
         self.pending_mutation_queue.push(QueuedMutation {
             expected_workspace: retained_owner.or_else(|| self.compose.workspace_owner.clone()),
             id,
@@ -422,6 +430,10 @@ impl App {
             run_after: None,
         });
         self.pending_mutation_count += 1;
+        if !best_effort {
+            self.last_change_queued_at = Some(std::time::Instant::now());
+            self.newest_change = Some(id);
+        }
         self.mutation_batch_total = self.mutation_batch_total.max(self.pending_mutation_count);
         self.pending_mutation_status = Some(status_message.clone());
         self.status_message = Some(status_message);
@@ -439,6 +451,9 @@ impl App {
             error = %error,
             "retrying optimistic mutation after transient failure"
         );
+        if self.newest_change.is_none() && !queued.best_effort {
+            self.newest_change = Some(queued.id);
+        }
         self.pending_mutation_queue.push(queued);
         self.pending_mutation_count += 1;
         self.mutation_batch_total = self.mutation_batch_total.max(self.pending_mutation_count);
@@ -565,6 +580,19 @@ impl App {
         }
     }
 
+    pub(super) fn all_have_label(&self, message_ids: &[MessageId], label_name: &str) -> bool {
+        !message_ids.is_empty()
+            && message_ids.iter().all(|message_id| {
+                let Some(account_id) = self.message_account_id(message_id) else {
+                    return false;
+                };
+                let wanted =
+                    label_provider_ids(&self.mailbox.labels, &account_id, &[label_name.into()]);
+                self.label_provider_ids_for(message_id)
+                    .is_some_and(|applied| wanted.iter().all(|id| applied.contains(id)))
+            })
+    }
+
     fn label_provider_ids_for(&self, message_id: &MessageId) -> Option<Vec<String>> {
         self.mailbox
             .envelopes
@@ -618,7 +646,10 @@ impl App {
         }
     }
 
-    pub fn finish_pending_mutation(&mut self) {
+    pub fn finish_pending_mutation(&mut self, id: MutationId) {
+        if self.newest_change == Some(id) {
+            self.newest_change = None;
+        }
         self.pending_mutation_count = self.pending_mutation_count.saturating_sub(1);
         if self.pending_mutation_count == 0 {
             if let Some(progress) = self.pending_mutation_status.take() {
@@ -650,6 +681,11 @@ impl App {
         best_effort: bool,
         error: &MxrError,
     ) {
+        self.undo_when_settled = false;
+        if !best_effort {
+            self.mailbox.last_removed = None;
+            self.mailbox.return_to = None;
+        }
         if let Some(prompt) = self
             .mailbox
             .todo_page
@@ -711,6 +747,14 @@ impl App {
             .is_some_and(|envelope| ids.iter().any(|id| id == &envelope.id));
         let reader_was_open = self.mailbox.layout_mode == LayoutMode::ThreePane
             && self.mailbox.viewing_envelope.is_some();
+        if let Some(row) = self
+            .mail_list_rows()
+            .into_iter()
+            .find(|row| ids.contains(&row.representative.id))
+        {
+            self.mailbox.last_removed = Some(row.representative.id);
+            self.mailbox.return_to = None;
+        }
 
         self.mailbox
             .envelopes

@@ -116,6 +116,7 @@ pub(crate) async fn prepare_compose_schedule(
         draft_id: draft_id.clone(),
         send_at,
         expected_revision: draft.revision,
+        undo_window: false,
     };
     pending.prelude.clear();
     #[cfg(not(test))]

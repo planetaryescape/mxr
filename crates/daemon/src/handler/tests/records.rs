@@ -482,3 +482,77 @@ async fn a_field_query_is_an_answer_and_show_all_lists_its_matches() {
         list.header
     );
 }
+
+#[tokio::test]
+async fn reopening_a_parcel_takes_back_the_record_its_resolve_filed() {
+    let fx = Fixture::new().await;
+    let now = Utc::now();
+    let message = put(
+        &fx,
+        ("Acme", "hello@acme.example"),
+        "A note about your parcel",
+        "It left the depot this morning.",
+        None,
+        now - Duration::days(1),
+    )
+    .await;
+    let id = mxr_core::DeliveryId::new();
+    let delivery = mxr_store::Delivery {
+        id: id.clone(),
+        account_id: fx.account.clone(),
+        dedup_key: "parcel-1".into(),
+        merchant: Some("Acme".into()),
+        carrier: None,
+        tracking_number: None,
+        tracking_url: None,
+        order_number: None,
+        status: "in_transit".into(),
+        eta_from: None,
+        eta_until: None,
+        delivered_at: None,
+        items: Vec::new(),
+        confidence: 1.0,
+        source: "heuristic".into(),
+        thread_id: None,
+        last_event_at: now,
+        created_at: now,
+        updated_at: now,
+        resolved_at: None,
+        dismissed_at: None,
+    };
+    fx.state.store.insert_delivery(&delivery).await.unwrap();
+    fx.state
+        .store
+        .link_delivery_message(&id, &message, None, Some("in_transit"), now)
+        .await
+        .unwrap();
+    let total = || async {
+        crate::handler::records::tick(&fx.state, Utc::now())
+            .await
+            .unwrap();
+        ledger(&fx, RecordFilterData::default()).await.total
+    };
+    let before = total().await;
+
+    request(
+        &fx,
+        Request::ResolveDelivery {
+            delivery_id: id.clone(),
+        },
+    )
+    .await;
+    assert_eq!(total().await, before + 1, "the delivered order is filed");
+
+    let reopened = request(
+        &fx,
+        Request::ReopenDelivery {
+            delivery_id: id.clone(),
+        },
+    )
+    .await;
+    assert!(matches!(
+        reopened,
+        ResponseData::Delivery { delivery } if delivery.status == "in_transit" && delivery.delivered_at.is_none()
+    ));
+    assert_eq!(total().await, before, "and taken back with the resolve");
+}

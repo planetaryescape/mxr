@@ -9,10 +9,17 @@ import { claimUndo } from "@/features/mail-actions/mailUndo";
 import { toneFor } from "@/features/mail-actions/verbFeedback";
 import type { ScreenerQuestion } from "@/features/modes/membership";
 import { refuseWhileDaemonDown } from "@/lib/daemonAvailability";
+import { getActiveQueryClient } from "@/lib/queryClient";
 import { useUndo } from "@/state/undoStore";
 
-import { moveMessage, undoMove, type MoveRequest } from "./api";
-import type { ModeId, MoveOutcome } from "./types";
+import { ARRIVAL_MODES_KEY, moveMessage, undoMove, type MoveRequest } from "./api";
+import {
+  MODE_NAMES,
+  type ArrivalBucket,
+  type ArrivalItem,
+  type ModeId,
+  type MoveOutcome,
+} from "./types";
 import { hintSeen, markHintSeen } from "./useTrustHint";
 
 export interface MoveSubject {
@@ -24,9 +31,27 @@ export interface MoveSubject {
   newSender?: { question: ScreenerQuestion; label: string };
 }
 
+export function isMode(bucket: ArrivalBucket): bucket is ModeId {
+  return Object.hasOwn(MODE_NAMES, bucket);
+}
+
+function knownMode(messageId: string): ModeId | undefined {
+  const answers =
+    getActiveQueryClient()?.getQueriesData<ReadonlyMap<string, ArrivalItem>>({
+      queryKey: ARRIVAL_MODES_KEY,
+      predicate: (query) => !query.state.isInvalidated,
+    }) ?? [];
+  for (const [, items] of answers) {
+    const bucket = items?.get(messageId)?.bucket;
+    if (bucket && isMode(bucket)) return bucket;
+  }
+  return undefined;
+}
+
 export function openMovePicker(subject: MoveSubject, sender = false): void {
   if (refuseWhileDaemonDown(sender ? "move the sender" : "move it")) return;
-  openMailDialog({ kind: "move-to-mode", subject, sender });
+  const here = subject.here ?? knownMode(subject.messageId);
+  openMailDialog({ kind: "move-to-mode", subject: { ...subject, here }, sender });
 }
 
 interface SenderAskState {

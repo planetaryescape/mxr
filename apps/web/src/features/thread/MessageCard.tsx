@@ -1,5 +1,5 @@
 import { ChevronDown, MoreHorizontal, Palette, Reply, ReplyAll, Forward, Star } from "lucide-react";
-import { forwardRef, useMemo, useState } from "react";
+import { forwardRef, useMemo, useState, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -10,9 +10,9 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
-  DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { replyIntent, useComposeUi } from "@/features/compose/composeUiStore";
 import { performMailAction } from "@/features/mail-actions/mailMutations";
 import type { AddressView, MessageBodyView, MessageRowView } from "@/features/mailbox/types";
@@ -155,10 +155,8 @@ export const MessageCard = forwardRef<HTMLElement, MessageCardProps>(function Me
           <Received value={message.date} />
         </time>
         <span className="flex shrink-0 items-center gap-1 max-sm:col-start-3 max-sm:row-start-1">
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            aria-label={message.starred ? "Unstar message" : "Star message"}
+          <MessageAction
+            label={message.starred ? "Unstar message" : "Star message"}
             onClick={() =>
               void performMailAction(message.starred ? "unstar" : "star", [message.id])
             }
@@ -169,17 +167,15 @@ export const MessageCard = forwardRef<HTMLElement, MessageCardProps>(function Me
                 message.starred ? "fill-star text-star" : "text-muted-foreground",
               )}
             />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            aria-label="Reply to this message"
+          </MessageAction>
+          <MessageAction
+            label="Reply to this message"
             onClick={() =>
               useComposeUi.getState().openCompose(replyIntent(message.id, "single"), "inline")
             }
           >
             <Reply className="size-3.5 text-muted-foreground" />
-          </Button>
+          </MessageAction>
           <MessageMenu message={message} onShowHeaders={onShowHeaders} />
         </span>
       </header>
@@ -485,6 +481,27 @@ function shortName(address: AddressView): string {
   return address.name?.trim() || address.email;
 }
 
+function MessageAction({
+  label,
+  onClick,
+  children,
+}: {
+  label: string;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button variant="ghost" size="icon-xs" aria-label={label} onClick={onClick}>
+          {children}
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
+  );
+}
+
 function MessageMenu({
   message,
   onShowHeaders,
@@ -517,9 +534,7 @@ function MessageMenu({
         >
           Mark {message.unread ? "read" : "unread"} from here
         </DropdownMenuItem>
-        <DropdownMenuItem onSelect={onShowHeaders}>
-          Raw headers <DropdownMenuShortcut>g h</DropdownMenuShortcut>
-        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={onShowHeaders}>Raw headers</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );

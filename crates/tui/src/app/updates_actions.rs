@@ -14,6 +14,8 @@ pub(crate) const TUNE_CHOICES: [(UpdateSourceSettingData, &str); 4] = [
     ),
 ];
 
+const LET_GO_ASKS_ABOVE: usize = 20;
+
 pub(crate) fn is_tracker_line(line: &UpdateLineData) -> bool {
     line.tracker.as_ref().is_some_and(|t| t.kind == "parcel")
 }
@@ -191,13 +193,24 @@ impl App {
         self.status_message = Some("Checking what letting go would change…".into());
     }
 
-    pub(crate) fn show_updates_let_go_preview(&mut self, preview: mxr_protocol::UpdatesLetGoData) {
+    pub(crate) fn show_updates_let_go_preview(
+        &mut self,
+        source: Option<(mxr_core::id::AccountId, String)>,
+        preview: mxr_protocol::UpdatesLetGoData,
+    ) {
         self.status_message = None;
         if preview.message_ids.is_empty() {
             self.push_toast(Toast::success("Nothing left to let go of"));
             return;
         }
-        self.mailbox.updates_page.let_go_preview = Some(preview);
+        let page = &mut self.mailbox.updates_page;
+        page.let_go_source = source;
+        let small_source =
+            page.let_go_source.is_some() && preview.message_ids.len() <= LET_GO_ASKS_ABOVE;
+        page.let_go_preview = Some(preview);
+        if small_source {
+            self.updates_let_go_all();
+        }
     }
 
     fn updates_let_go_source(&mut self) {

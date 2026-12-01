@@ -643,7 +643,9 @@ write to, or who has written to you rarely, may not be suggested.
 Drafts save as you type and when you close the composer. Sending asks for
 confirmation with the recipients, the From address and the pre-send safety
 check, and then waits 10 seconds so you can undo
-([undo a send](/guides/focus-and-reply/#undo-a-send)). When the message
+([undo a send](/guides/focus-and-reply/#undo-a-send)). The composer closes
+while it waits, and undo opens it again with your message. If another message
+is open by then, the cancelled one waits in **Drafts**. When the message
 promises something with a date, mxr offers to remind you then
 ([keep the promises you make](/guides/focus-and-reply/#keep-the-promises-you-make)). **More send options** has send
 later, send and archive, and send with a reminder if nobody replies.

@@ -223,6 +223,9 @@ pub fn file_metadata(root: &Path, relative: &str) -> BackupResult<BackupFile> {
 /// its sources. Run against a migrated schema, it restores that definition.
 pub(crate) const PRE_ASSESSMENT_SCHEMA: &str = include_str!("backup/pre_assessment.sql");
 
+pub(crate) const PRE_ASSESSMENT_SCOPE_SCHEMA: &str =
+    include_str!("backup/pre_assessment_scope.sql");
+
 pub(crate) const PRE_APPROVED_SENDS_SCHEMA: &str = "DROP TRIGGER IF EXISTS approved_send_draft_edited; DROP TABLE IF EXISTS approved_send_attempts; DROP TABLE IF EXISTS approved_sends;";
 
 pub(crate) const LEGACY_ACTIVITY_SCHEMA: &str = concat!(
@@ -238,7 +241,7 @@ pub async fn inspect(bundle: &Path) -> BackupResult<BackupManifest> {
     plain_file(&bundle.join("manifest.json"))?;
     let manifest: BackupManifest =
         serde_json::from_slice(&std::fs::read(bundle.join("manifest.json"))?)?;
-    if manifest.format_version != 1 || !(81..=115).contains(&manifest.schema_version) {
+    if manifest.format_version != 1 || !(81..=117).contains(&manifest.schema_version) {
         return Err("Unsupported backup format or schema".into());
     }
     let mut names = BTreeSet::new();
@@ -306,6 +309,16 @@ pub async fn inspect(bundle: &Path) -> BackupResult<BackupManifest> {
         )
         .execute(expected.writer())
         .await?;
+    }
+    if manifest.schema_version < 117 {
+        sqlx::raw_sql("ALTER TABLE deliveries DROP COLUMN closed_from_status;")
+            .execute(expected.writer())
+            .await?;
+    }
+    if manifest.schema_version < 116 {
+        sqlx::raw_sql(PRE_ASSESSMENT_SCOPE_SCHEMA)
+            .execute(expected.writer())
+            .await?;
     }
     let bundle_has_thread_role_pages: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name = 'thread_role_pages')",
@@ -629,7 +642,7 @@ pub async fn populate(source: &Path, stage: &Path) -> BackupResult<BackupManifes
     let version: i64 = sqlx::query_scalar("SELECT MAX(version) FROM source.schema_migrations")
         .fetch_one(&mut *connection)
         .await?;
-    if !(80..=115).contains(&version) {
+    if !(80..=117).contains(&version) {
         return Err("Unsupported source schema; upgrade before backup".into());
     }
     for required in [

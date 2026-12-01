@@ -1345,6 +1345,10 @@ const MIGRATIONS: &[Migration] = &[
         MigrationStep::AddColumn { table: "message_arrivals", column: "arrived_live", sql: "ALTER TABLE message_arrivals ADD COLUMN arrived_live INTEGER NOT NULL DEFAULT 0 CHECK(arrived_live IN (0,1))" },
         MigrationStep::Sql(include_str!("../migrations/115_message_arrivals_arrived_live.sql")),
     ]) },
+    Migration { version: 116, name: "assessment_scope", kind: MigrationKind::Sql(include_str!("../migrations/116_assessment_scope.sql")) },
+    Migration { version: 117, name: "delivery_closed_from", kind: MigrationKind::Composite(&[
+        MigrationStep::AddColumn { table: "deliveries", column: "closed_from_status", sql: "ALTER TABLE deliveries ADD COLUMN closed_from_status TEXT" },
+    ]) },
 ];
 
 /// Each account's colour slot and stored tag (blueprint 33). Both are set when
@@ -2180,7 +2184,7 @@ pub(crate) mod tests {
             assert_eq!(
                 versions.iter().map(|v| v.0).collect::<Vec<_>>(),
                 (83..=106)
-                    .chain([108, 109, 110, 111, 112, 113, 114, 115])
+                    .chain([108, 109, 110, 111, 112, 113, 114, 115, 116, 117])
                     .collect::<Vec<_>>(),
                 "from {from}"
             );

@@ -1164,27 +1164,6 @@ impl super::Store {
         .await
     }
 
-    /// RSVP rows whose invite the user has answered are done: answering is
-    /// the action, not a guess about it.
-    pub async fn complete_answered_rsvp_todos(
-        &self,
-        now: DateTime<Utc>,
-    ) -> Result<u64, sqlx::Error> {
-        let result = sqlx::query(
-            "UPDATE todos SET state = 'done', done_at = ?1, updated_at = ?1
-             WHERE kind = 'rsvp' AND state = 'open' AND source_message_id IS NOT NULL
-               AND EXISTS (
-                   SELECT 1 FROM calendar_invites invite
-                   WHERE invite.message_id = todos.source_message_id
-                     AND UPPER(COALESCE(invite.current_partstat, ''))
-                         IN ('ACCEPTED', 'DECLINED', 'TENTATIVE'))",
-        )
-        .bind(now.timestamp())
-        .execute(self.writer())
-        .await?;
-        Ok(result.rows_affected())
-    }
-
     pub async fn schedule_todo(
         &self,
         id: &str,

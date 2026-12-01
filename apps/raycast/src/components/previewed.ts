@@ -10,6 +10,7 @@ export interface Previewed<R> {
   describe: (preview: R) => string;
   failures?: (result: R) => string[];
   undoId?: (result: R) => string | null | undefined;
+  undo?: (result: R) => (() => Promise<void>) | undefined;
   done: string;
   refresh: () => void;
 }
@@ -34,11 +35,12 @@ export async function runPreviewed<R>(change: Previewed<R>): Promise<void> {
     const result = await change.commit();
     change.refresh();
     const undoId = change.undoId?.(result);
+    const undo = change.undo?.(result) ?? (undoId ? () => undoMutation(undoId) : undefined);
     const failed = change.failures?.(result) ?? [];
     progress.style = failed.length ? Toast.Style.Failure : Toast.Style.Success;
     progress.title = failed.length ? `${change.done}, not everything` : change.done;
     if (failed.length) progress.message = failed.join(" ");
-    if (undoId) {
+    if (undo) {
       progress.primaryAction = {
         title: "Undo",
         shortcut: keyFor("mail.undo"),
@@ -46,7 +48,7 @@ export async function runPreviewed<R>(change: Previewed<R>): Promise<void> {
           shown.style = Toast.Style.Animated;
           shown.title = "Undoing…";
           try {
-            await undoMutation(undoId);
+            await undo();
             change.refresh();
             shown.style = Toast.Style.Success;
             shown.title = "Undone";

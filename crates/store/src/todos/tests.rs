@@ -4,6 +4,8 @@ use crate::Store;
 use chrono::{Duration, TimeZone};
 use mxr_core::types::{Address, MessageDirection};
 
+mod rsvp;
+
 fn at(hours: i64) -> DateTime<Utc> {
     Utc.with_ymd_and_hms(2026, 10, 1, 9, 0, 0)
         .single()

@@ -366,23 +366,4 @@ impl super::Store {
             .map(row_to_todo)
             .collect()
     }
-
-    /// The message's calendar invite when it asks for a reply nobody has
-    /// given yet: a REQUEST with RSVP asked and no answer recorded.
-    pub async fn invite_awaiting_reply(
-        &self,
-        message_id: &MessageId,
-    ) -> Result<Option<mxr_core::types::CalendarMetadata>, sqlx::Error> {
-        let metadata: Option<String> = sqlx::query_scalar(
-            "SELECT metadata_json FROM calendar_invites
-             WHERE message_id = ? AND UPPER(COALESCE(method, '')) = 'REQUEST'
-               AND rsvp_requested = 1
-               AND UPPER(COALESCE(current_partstat, 'NEEDS-ACTION')) = 'NEEDS-ACTION'
-             ORDER BY updated_at DESC LIMIT 1",
-        )
-        .bind(message_id.as_str())
-        .fetch_optional(self.reader())
-        .await?;
-        metadata.as_deref().map(crate::decode_json).transpose()
-    }
 }

@@ -6,6 +6,7 @@ import type {
   ReadingEdition,
   RecordLedger,
   Reply,
+  Schemas,
   TodoRunway,
   UpdatesDigest,
 } from "./types";
@@ -70,6 +71,20 @@ export function tickOffTodo(todoId: string, dryRun: boolean): Promise<Reply<"Tod
   return request("/api/v1/mail/todos/state", {
     body: { todo_ids: [todoId], action: "done", dry_run: dryRun },
   });
+}
+
+export function resolveTodoCompletion(
+  todoId: string,
+  suggestionId: string,
+  action: "accept" | "undo",
+  dryRun: boolean,
+): Promise<Reply<"TodoChange">> {
+  const body: Schemas["TodoResolutionBody"] = {
+    action,
+    suggestion_id: suggestionId,
+    dry_run: dryRun,
+  };
+  return request(`/api/v1/mail/todos/${encodeURIComponent(todoId)}/resolution`, { body });
 }
 
 export function letGoDigest(

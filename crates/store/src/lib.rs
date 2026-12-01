@@ -148,6 +148,7 @@ mod todo_first_run;
 mod todo_microsoft;
 mod todo_resolution;
 mod todo_resolution_queue;
+mod todo_rsvp;
 mod todos;
 mod triage;
 mod undo;

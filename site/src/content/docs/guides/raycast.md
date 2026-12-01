@@ -74,6 +74,14 @@ its summary.
 Rows show when mail arrived: the time today, "Yesterday 14:32", the weekday
 within a week, then the date. The tooltip has the full date.
 
+In To Do, the received date sits beside the task's timing label. If mxr sees
+the source email leave your inbox, the row also shows when mxr saw it.
+Use **Tick Off** to close a task you finished.
+
+If a later email offers proof of completion, the row says **Completion evidence**.
+Choose **Review Completion** to read the quote. Choose **Complete** if the
+quote matches the task. Use **Undo** on the confirmation toast to reopen it.
+
 The Inbox loads a page at a time as you scroll.
 
 A list opens with its last copy at once and asks the daemon again

@@ -180,3 +180,75 @@ async fn owners_answer_on_the_invite_closes_the_rsvp_without_a_sent_copy() {
         TodoState::Done
     );
 }
+
+#[tokio::test]
+async fn a_revised_invite_needs_a_fresh_reply_regardless_of_sweep_order() {
+    for sweep_before_revision in [true, false] {
+        let fx = Fx::new().await;
+        let first = fx.message("first-request", at(0)).await;
+        let request = invite("REQUEST", vec![attendee(OWNER, "NEEDS-ACTION")]);
+        fx.store
+            .replace_calendar_invite_for_body(&first.0, Some(&request))
+            .await
+            .unwrap();
+        let mut first_task = fx.record("rsvp", &first, at(0));
+        first_task.kind = "rsvp".into();
+        first_task.origin = "ics".into();
+        fx.store.insert_todo(&first_task).await.unwrap();
+        save_reply(
+            &fx,
+            "first-reply",
+            &invite("REPLY", vec![attendee(OWNER, "ACCEPTED")]),
+            MessageFlags::SENT,
+        )
+        .await;
+        if sweep_before_revision {
+            assert_eq!(
+                fx.store.complete_answered_rsvp_todos(at(2)).await.unwrap(),
+                1
+            );
+        }
+
+        let revised = fx.message("revised-request", at(2)).await;
+        fx.store
+            .replace_calendar_invite_for_body(
+                &revised.0,
+                Some(&CalendarMetadata {
+                    sequence: Some(3),
+                    ..request.clone()
+                }),
+            )
+            .await
+            .unwrap();
+        let mut revised_task = fx.record("revised", &revised, at(2));
+        revised_task.kind = first_task.kind.clone();
+        revised_task.origin = first_task.origin.clone();
+        assert_eq!(
+            fx.store.upsert_detected_todo(&revised_task).await.unwrap(),
+            TodoUpsert::Updated {
+                id: first_task.id.clone(),
+                reopened: sweep_before_revision
+            }
+        );
+        assert_eq!(
+            fx.store.complete_answered_rsvp_todos(at(3)).await.unwrap(),
+            0
+        );
+        let current = fx.store.get_todo("rsvp").await.unwrap().unwrap();
+        assert_eq!(current.state, TodoState::Open);
+        assert_eq!(current.done_at, None);
+        assert_eq!(current.source_message_id, Some(revised.0));
+
+        let late_copy = fx.message("late-copy-of-first-request", at(3)).await;
+        fx.store
+            .replace_calendar_invite_for_body(&late_copy.0, Some(&request))
+            .await
+            .unwrap();
+        first_task.source_message_id = Some(late_copy.0);
+        first_task.source_date = Some(at(3));
+        assert_eq!(
+            fx.store.upsert_detected_todo(&first_task).await.unwrap(),
+            TodoUpsert::Unchanged
+        );
+    }
+}

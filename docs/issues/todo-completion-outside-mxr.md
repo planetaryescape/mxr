@@ -9,7 +9,7 @@ invite still said `NEEDS-ACTION`. The verification had no later incoming
 email from the same sender or thread. The four bills had no resolution offers.
 
 At `origin/main` commit `c2240b0a106152b21dc3be053afd40e1a27bcaec`,
-[the task sweep](../../crates/store/src/todos.rs#L1133) checks stored attendee
+[the task sweep](https://github.com/planetaryescape/mxr/blob/c2240b0a106152b21dc3be053afd40e1a27bcaec/crates/store/src/todos.rs#L1133-L1185) checks stored attendee
 status and keeps bills open past their relevance window.
 [Provider filing](../reference/mode-filing.md) records when mail leaves the
 inbox. [D117](../blueprint/15-decision-log.md#d117-the-open-modes-questions-are-decided-so-building-can-start)

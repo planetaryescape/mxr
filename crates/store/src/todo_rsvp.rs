@@ -1,5 +1,9 @@
+use std::cmp::Ordering;
+
 use chrono::{DateTime, Utc};
 use mxr_core::{CalendarMetadata, MessageFlags, MessageId};
+
+use crate::TodoRecord;
 
 const VIEWER_ATTENDEE: &str = "
     SELECT CASE WHEN COUNT(*) = 1 THEN MIN(attendee.value) END
@@ -39,6 +43,42 @@ const ANSWERED: &str = "
           AND UPPER(json_extract(reply.metadata_json, '$.attendees[0].partstat'))
               IN ('ACCEPTED', 'DECLINED', 'TENTATIVE')
     )";
+
+pub(crate) async fn request_order(
+    connection: &mut sqlx::SqliteConnection,
+    previous: &TodoRecord,
+    incoming: &TodoRecord,
+) -> Result<Option<Ordering>, sqlx::Error> {
+    if previous.kind != "rsvp"
+        || incoming.kind != "rsvp"
+        || previous.origin != "ics"
+        || incoming.origin != "ics"
+    {
+        return Ok(None);
+    }
+    let (Some(previous_id), Some(incoming_id)) = (
+        previous.source_message_id.as_ref(),
+        incoming.source_message_id.as_ref(),
+    ) else {
+        return Ok(None);
+    };
+    let versions: Option<(i64, i64)> = sqlx::query_as(
+        "SELECT COALESCE(incoming.sequence, 0), COALESCE(previous.sequence, 0)
+         FROM calendar_invites previous
+         JOIN calendar_invites incoming
+           ON incoming.account_id = previous.account_id AND incoming.uid = previous.uid
+          AND incoming.recurrence_id IS previous.recurrence_id
+          AND incoming.organizer_email = previous.organizer_email COLLATE NOCASE
+         WHERE previous.message_id = ?1 AND incoming.message_id = ?2
+           AND previous.uid <> '' AND previous.organizer_email <> ''
+           AND UPPER(previous.method) = 'REQUEST' AND UPPER(incoming.method) = 'REQUEST'",
+    )
+    .bind(previous_id.as_str())
+    .bind(incoming_id.as_str())
+    .fetch_optional(connection)
+    .await?;
+    Ok(versions.map(|(incoming, previous)| incoming.cmp(&previous)))
+}
 
 impl super::Store {
     pub async fn invite_awaiting_reply(

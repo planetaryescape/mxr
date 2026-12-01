@@ -62,14 +62,9 @@ export default function TodoCommand() {
                       const quote = reply.change.changed[0]?.resolution?.quote;
                       return quote ? `${reply.change.summary}\n\n“${quote}”` : reply.change.summary;
                     },
-                    failures: (reply) =>
-                      reply.change.changed.length ? [] : [reply.change.summary],
-                    undo: (reply) => {
-                      if (reply.change.changed.length) {
-                        return async () => {
-                          await resolveTodoCompletion(todo.id, completion.id, "undo", false);
-                        };
-                      }
+                    noChange: (reply) => reply.change.changed.length === 0,
+                    undo: () => async () => {
+                      await resolveTodoCompletion(todo.id, completion.id, "undo", false);
                     },
                     done: "Completed",
                     refresh: revalidate,

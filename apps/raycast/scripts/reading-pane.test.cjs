@@ -218,6 +218,7 @@ const payment = {
     quote: "We received your payment for registration 42.",
   },
 };
+const completionPath = "/api/v1/mail/todos/bill1/resolution";
 
 const routes = {
   "/api/v1/auth/local-token": { token: "test-token" },
@@ -259,9 +260,6 @@ const routes = {
       whenever: [{ id: "todo2", account_id: "a1", title: "Buy stamps", when_label: "no date" }],
     },
   },
-  "/api/v1/mail/todos/bill1/resolution": {
-    change: { summary: "Complete the registration fee task.", changed: [payment] },
-  },
   "/api/v1/mail/reading": {
     edition: {
       bands: [{ band: "earlier", label: "Earlier", items: [readingItem] }],
@@ -278,6 +276,7 @@ let requests;
 let alerts;
 let toasts;
 let confirmChange;
+let completionResult;
 const originalFetch = global.fetch;
 const mounted = [];
 beforeEach(() => {
@@ -285,10 +284,12 @@ beforeEach(() => {
   alerts = [];
   toasts = [];
   confirmChange = false;
+  completionResult = { summary: "Complete the registration fee task.", changed: [payment] };
   cacheStore.clear();
   global.fetch = async (input, init = {}) => {
     const { pathname } = new URL(input);
     requests.push({ method: init.method ?? "GET", path: pathname, body: init.body });
+    if (pathname === completionPath) return Response.json({ change: completionResult });
     if (!(pathname in routes)) throw new Error(`Unexpected bridge request: ${pathname}`);
     return Response.json(routes[pathname]);
   };
@@ -379,9 +380,7 @@ test("To Do previews the quoted receipt before accepting completion and offers u
     .findAllByType("Action")
     .find((action) => action.props.title === "Review Completion");
   const resolutionRequests = () =>
-    requests
-      .filter(({ path }) => path === "/api/v1/mail/todos/bill1/resolution")
-      .map(({ body }) => JSON.parse(body));
+    requests.filter(({ path }) => path === completionPath).map(({ body }) => JSON.parse(body));
   assert.equal(bill.props.subtitle, "Completion evidence");
 
   await act(async () => review.props.onAction());
@@ -400,6 +399,23 @@ test("To Do previews the quoted receipt before accepting completion and offers u
     { action: "accept", suggestion_id: "receipt1", dry_run: false },
     { action: "undo", suggestion_id: "receipt1", dry_run: false },
   ]);
+});
+
+test("To Do skips confirmation when the completion is already accepted", async () => {
+  const view = await mount(React.createElement(Todo));
+  const review = view.root
+    .findAllByType("Action")
+    .find((action) => action.props.title === "Review Completion");
+  completionResult = { summary: "This resolution was already accepted.", changed: [] };
+  confirmChange = true;
+
+  await act(async () => review.props.onAction());
+  assert.deepEqual(alerts, []);
+  assert.equal(toasts.at(-1).message, completionResult.summary);
+  assert.deepEqual(
+    requests.filter(({ path }) => path === completionPath).map(({ body }) => JSON.parse(body)),
+    [{ action: "accept", suggestion_id: "receipt1", dry_run: true }],
+  );
 });
 
 test("initials are drawn locally and survive a hostile sender name", () => {

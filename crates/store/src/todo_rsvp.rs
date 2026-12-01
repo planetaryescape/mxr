@@ -56,7 +56,8 @@ impl super::Store {
                    AND UPPER(invite.method) = 'REQUEST' AND invite.rsvp_requested = 1
              )
              SELECT metadata_json FROM requests request
-             WHERE UPPER(COALESCE(json_extract(request.viewer, '$.partstat'), 'NEEDS-ACTION'))
+             WHERE request.viewer IS NOT NULL
+               AND UPPER(COALESCE(json_extract(request.viewer, '$.partstat'), 'NEEDS-ACTION'))
                    = 'NEEDS-ACTION'
                AND NOT ({ANSWERED})
              ORDER BY updated_at DESC LIMIT 1"

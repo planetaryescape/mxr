@@ -52,13 +52,9 @@ impl App {
         let mut applied = std::collections::HashSet::new();
         let mut partly = std::collections::HashSet::new();
         for label in &labels {
-            let having = targets
-                .iter()
-                .filter(|id| self.has_label(id, &label.name))
-                .count();
-            if having > 0 && having == targets.len() {
+            if self.all_have_label(&targets, &label.name) {
                 applied.insert(label.name.clone());
-            } else if having > 0 {
+            } else if targets.iter().any(|id| self.has_label(id, &label.name)) {
                 partly.insert(label.name.clone());
             }
         }

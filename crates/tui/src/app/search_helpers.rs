@@ -110,20 +110,39 @@ impl App {
             .collect();
         if !rows.is_empty() {
             self.search.page.removed = Some(super::state::RemovedSearchRows {
+                by: None,
                 session_id: self.search.page.session_id,
                 rows,
             });
         }
     }
 
+    fn take_returning_search_rows(
+        &mut self,
+        id: MutationId,
+    ) -> Option<super::state::RemovedSearchRows> {
+        let returning = &mut self.search.page.returning;
+        let at = returning.iter().position(|(undo, _)| *undo == id)?;
+        Some(returning.swap_remove(at).1)
+    }
+
     pub(super) fn keep_search_rows_for_retry(&mut self, id: MutationId) {
-        if let Some((_, rows)) = self.search.page.returning.take_if(|(undo, _)| *undo == id) {
-            self.search.page.removed = Some(rows);
+        if let Some(rows) = self.take_returning_search_rows(id) {
+            self.search.page.removed = Some(super::state::RemovedSearchRows {
+                by: Some(id),
+                ..rows
+            });
+        }
+    }
+
+    pub(super) fn claim_removed_search_rows(&mut self, id: MutationId) {
+        if let Some(rows) = self.search.page.removed.as_mut() {
+            rows.by.get_or_insert(id);
         }
     }
 
     pub fn put_back_search_rows(&mut self, id: MutationId) {
-        let Some((_, removed)) = self.search.page.returning.take_if(|(undo, _)| *undo == id) else {
+        let Some(removed) = self.take_returning_search_rows(id) else {
             return;
         };
         if removed.session_id != self.search.page.session_id {

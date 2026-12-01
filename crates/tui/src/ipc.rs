@@ -558,25 +558,31 @@ mod tests {
     use mxr_protocol::IpcCodec;
     use tokio_util::codec::Framed;
 
-    #[tokio::test(start_paused = true)]
+    #[tokio::test]
     async fn unresponsive_daemon_times_out_instead_of_hanging() {
         let dir = tempfile::tempdir().expect("tempdir");
         let sock = dir.path().join("mxr.sock");
         let listener = tokio::net::UnixListener::bind(&sock).expect("bind");
 
+        let (asked_tx, asked_rx) = tokio::sync::oneshot::channel();
         tokio::spawn(async move {
             let Ok((stream, _)) = listener.accept().await else {
                 return;
             };
             let mut framed = Framed::new(stream, IpcCodec::new());
             crate::selected_daemon_tests::accept_declaration(&mut framed).await;
+            let _ = framed.next().await;
+            let _ = asked_tx.send(());
             while let Some(Ok(_)) = framed.next().await {}
         });
 
         let (result_tx, _result_rx) = mpsc::unbounded_channel();
         let worker = spawn_ipc_worker(sock, result_tx);
 
-        let result = ipc_call(&worker, Request::Ping).await;
+        let call = tokio::spawn(async move { ipc_call(&worker, Request::Ping).await });
+        asked_rx.await.expect("the daemon is asked");
+        tokio::time::pause();
+        let result = call.await.expect("the call ends");
         let error = result.expect_err("must not hang or succeed");
         assert!(
             error.to_string().contains("did not respond"),

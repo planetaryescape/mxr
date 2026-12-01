@@ -10,6 +10,7 @@ export interface ReaderNav {
   expectRemoval?: ExpectRemoval;
   isListed?: (threadId: string) => boolean;
   hasMore?: boolean;
+  loadingMore?: boolean;
   loadMore?: () => void;
   queueLabel?: string;
   intercept?: MailVerbHooks["intercept"];

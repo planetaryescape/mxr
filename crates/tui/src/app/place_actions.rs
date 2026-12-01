@@ -300,6 +300,7 @@ impl App {
         }
         if let Some(confirm) = self.mailbox.sweep_confirm.take() {
             self.status_message = Some(format!("Sweeping {}…", confirm.preview.count));
+            self.sweep_change = Some(self.mutation_id_generator.next_id());
             self.mailbox.pending_sweep = Some(confirm);
         }
     }
@@ -309,12 +310,19 @@ impl App {
         if undo_ids.is_empty() {
             self.push_toast(Toast::success(format!("Swept {archived}")));
         } else {
-            self.set_pending_undo(PendingUndo {
-                action: UndoAction::Mutations(undo_ids),
-                verb_past: "Swept".into(),
-                count: archived,
-                applied_at: std::time::Instant::now(),
-            });
+            let change = self
+                .sweep_change
+                .take()
+                .unwrap_or_else(|| self.mutation_id_generator.next_id());
+            self.capture_undo(
+                change,
+                PendingUndo {
+                    action: UndoAction::Mutations(undo_ids),
+                    verb_past: "Swept".into(),
+                    count: archived,
+                    applied_at: std::time::Instant::now(),
+                },
+            );
         }
         self.refresh_places();
         self.mailbox.updates_page.pending_refresh = true;

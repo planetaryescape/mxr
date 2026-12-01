@@ -210,6 +210,7 @@ impl App {
         if self.mailbox.last_removed != removed {
             self.mailbox.last_removed_by = Some(id);
         }
+        self.claim_removed_search_rows(id);
         self.put_back_search_rows(id);
     }
 
@@ -426,16 +427,14 @@ impl App {
         let retained_owner = crate::send_recovery_state::owner_for_request(&request)
             .ok()
             .flatten();
-        if !best_effort
-            && !matches!(
-                effect,
-                MutationEffect::RemoveFromList(_) | MutationEffect::RemoveFromListMany(_)
-            )
-        {
-            self.mailbox.last_removed = None;
-            self.search.page.removed = None;
-        } else {
+        if matches!(
+            effect,
+            MutationEffect::RemoveFromList(_) | MutationEffect::RemoveFromListMany(_)
+        ) {
             self.mailbox.last_removed_by = Some(id);
+            self.claim_removed_search_rows(id);
+        } else if !best_effort {
+            self.mailbox.last_removed = None;
         }
         self.pending_mutation_queue.push(QueuedMutation {
             expected_workspace: retained_owner.or_else(|| self.compose.workspace_owner.clone()),
@@ -707,8 +706,8 @@ impl App {
         }
         if self.mailbox.last_removed_by == Some(id) {
             self.mailbox.last_removed = None;
-            self.search.page.removed = None;
         }
+        self.search.page.removed.take_if(|rows| rows.by == Some(id));
         self.keep_search_rows_for_retry(id);
         if let Some(prompt) = self
             .mailbox

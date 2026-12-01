@@ -82,12 +82,15 @@ impl App {
         rows: Result<Vec<DeliveryData>, MxrError>,
     ) {
         let newest = change.turn == self.deliveries.turn;
+        if !newest && changed.is_ok() {
+            return;
+        }
         match rows {
             _ if !newest => {}
             Ok(rows) => self.deliveries.set_rows(rows),
             Err(error) => self.deliveries.set_error(error.to_string()),
         }
-        if newest && changed.is_ok() && matches!(change.request, Request::ReopenDelivery { .. }) {
+        if changed.is_ok() && matches!(change.request, Request::ReopenDelivery { .. }) {
             if let Some(at) = self
                 .deliveries
                 .rows
@@ -100,7 +103,7 @@ impl App {
         self.status_message = Some(match changed {
             Ok(()) => change.done,
             Err(error) => {
-                if matches!(change.request, Request::ReopenDelivery { .. }) {
+                if newest && matches!(change.request, Request::ReopenDelivery { .. }) {
                     self.deliveries.closed.get_or_insert(change.closed);
                 } else if self.deliveries.closed.as_ref() == Some(&change.closed) {
                     self.deliveries.closed = None;

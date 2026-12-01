@@ -36,6 +36,7 @@ pub enum SearchUiStatus {
 
 #[derive(Debug, Clone)]
 pub struct RemovedSearchRows {
+    pub by: Option<crate::app::MutationId>,
     pub session_id: u64,
     pub rows: Vec<(usize, Envelope)>,
 }
@@ -65,7 +66,7 @@ pub struct SearchPageState {
     pub result_selected: bool,
     pub throbber: ThrobberState,
     pub removed: Option<RemovedSearchRows>,
-    pub returning: Option<(crate::app::MutationId, RemovedSearchRows)>,
+    pub returning: Vec<(crate::app::MutationId, RemovedSearchRows)>,
 }
 
 impl SearchPageState {
@@ -100,7 +101,7 @@ impl Default for SearchPageState {
             result_selected: false,
             throbber: ThrobberState::default(),
             removed: None,
-            returning: None,
+            returning: Vec::new(),
         }
     }
 }

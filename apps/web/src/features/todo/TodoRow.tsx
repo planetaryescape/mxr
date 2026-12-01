@@ -397,7 +397,7 @@ export const TodoRow = memo(function TodoRow({
           <span
             data-testid="todo-mobile-when"
             title={todo.when_label}
-            className={cn("max-w-[45%] shrink-0 truncate sm:hidden", cue && !done && "text-cue")}
+            className={cn("shrink-0 sm:hidden", cue && !done && "text-cue")}
           >
             {actBy(todo.when_label)}
           </span>

@@ -60,7 +60,7 @@ Both are single-row, non-destructive — the row and its provenance are retained
 mxr deliveries reopen DELIVERY_ID     # the delivery returns as it was
 ```
 
-Reopening a resolved delivery also takes back what the resolve filed in Archive: the record itself, or the delivery date when other mail shares that record. Reopening a dismissed one changes nothing in Archive. A parcel whose own mail says it arrived cannot be reopened.
+Reopening a resolved delivery also takes back what the resolve filed in Archive: the record itself, or the delivery date when other mail shares that record. Reopening a dismissed one changes nothing in Archive. A resolved parcel whose own mail says it arrived cannot be reopened.
 
 ## A parcel with no news goes quiet and leaves the active list
 

@@ -72,7 +72,7 @@ function SenderProfilePage() {
           onRetry={() => void profile.refetch()}
         />
       ) : (
-        <SenderProfilePanel payload={profile.data} onResolved={() => void profile.refetch()} />
+        <SenderProfilePanel payload={profile.data} onResolved={() => profile.refetch()} />
       )}
     </Page>
   );

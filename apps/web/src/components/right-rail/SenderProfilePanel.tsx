@@ -20,7 +20,7 @@ export function SenderProfilePanel({
   onResolved,
 }: {
   payload: unknown;
-  onResolved?: () => void;
+  onResolved?: () => Promise<unknown>;
 }) {
   const profile = extractSenderProfile(payload);
   if (!profile) {

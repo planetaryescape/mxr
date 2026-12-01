@@ -385,6 +385,8 @@ pub struct App {
     pub pending_undo: Option<PendingUndo>,
     pub undo_when_settled: bool,
     pending_undo_of: Option<MutationId>,
+    pub(crate) sweep_change: Option<MutationId>,
+    category_change: Option<MutationId>,
     last_change: Option<MutationId>,
     newest_change: Option<MutationId>,
     pub pending_invite_send: Option<PendingInviteSend>,
@@ -527,6 +529,8 @@ impl App {
             pending_undo: None,
             undo_when_settled: false,
             pending_undo_of: None,
+            sweep_change: None,
+            category_change: None,
             last_change: None,
             newest_change: None,
             pending_invite_send: None,
@@ -681,7 +685,6 @@ impl App {
 
     pub fn set_pending_undo(&mut self, undo: PendingUndo) {
         let change = self.mutation_id_generator.next_id();
-        self.last_change = Some(change);
         self.capture_undo(change, undo);
     }
 

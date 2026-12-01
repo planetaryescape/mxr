@@ -1,8 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
 
 import type { ReaderNav } from "@/features/mailbox/readerNav";
 
 const LOAD_AHEAD = 3;
+
+export const NO_NEXT = "That was the last conversation";
+
+interface Waiting {
+  from: string;
+  loading: boolean;
+}
 
 export function useThreadSiblings(threadId: string, nav: ReaderNav | null) {
   const siblings = useCallback(() => nav?.threadIds() ?? [], [nav]);
@@ -12,22 +20,32 @@ export function useThreadSiblings(threadId: string, nav: ReaderNav | null) {
     return index >= 0 ? { index, total: ids.length, more: nav?.hasMore ?? false } : null;
   }, [nav, threadId, siblings]);
 
-  const askedAt = useRef<number | null>(null);
+  const asked = useRef<string | null>(null);
   useEffect(() => {
     if (!position?.more || position.index < position.total - LOAD_AHEAD) return;
-    if (!nav?.loadMore || askedAt.current === position.total) return;
-    askedAt.current = position.total;
+    const list = `${siblings()[0]} ${position.total}`;
+    if (!nav?.loadMore || nav.loadingMore || asked.current === list) return;
+    asked.current = list;
     nav.loadMore();
-  }, [nav, position]);
+  }, [nav, position, siblings]);
 
-  const [waitingFrom, setWaitingFrom] = useState<string | null>(null);
+  const [waiting, setWaiting] = useState<Waiting | null>(null);
   useEffect(() => {
-    if (waitingFrom === null) return;
+    if (!waiting) return;
     const ids = siblings();
-    const next = waitingFrom === threadId ? ids[ids.indexOf(threadId) + 1] : undefined;
-    if (waitingFrom !== threadId || next || !nav?.hasMore) setWaitingFrom(null);
-    if (next) nav?.open(next, { focusReader: true });
-  }, [nav, siblings, threadId, waitingFrom]);
+    const index = ids.indexOf(threadId);
+    const next = index >= 0 ? ids[index + 1] : undefined;
+    if (waiting.from !== threadId || index < 0) setWaiting(null);
+    else if (next) {
+      setWaiting(null);
+      nav?.open(next, { focusReader: true });
+    } else if (nav?.loadingMore) {
+      if (!waiting.loading) setWaiting({ ...waiting, loading: true });
+    } else if (waiting.loading || !nav?.hasMore) {
+      setWaiting(null);
+      toast.info(nav?.hasMore ? "Couldn't load more conversations" : NO_NEXT);
+    }
+  }, [nav, siblings, threadId, waiting]);
 
   const step = useCallback(
     (delta: 1 | -1) => {
@@ -35,9 +53,9 @@ export function useThreadSiblings(threadId: string, nav: ReaderNav | null) {
       const index = ids.indexOf(threadId);
       const next = index >= 0 ? ids[index + delta] : undefined;
       if (next) nav?.open(next, { focusReader: true });
-      else if (delta === 1 && index >= 0 && nav?.hasMore) {
-        setWaitingFrom(threadId);
-        nav.loadMore?.();
+      else if (delta === 1 && index >= 0 && nav?.hasMore && nav.loadMore) {
+        setWaiting({ from: threadId, loading: false });
+        if (!nav.loadingMore) nav.loadMore();
         return true;
       }
       return Boolean(next);

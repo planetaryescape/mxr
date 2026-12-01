@@ -2133,7 +2133,7 @@ The lit row of Drafts, Deliveries, Subscriptions and Invites.
 | `k`, `ArrowUp` | Previous row |  |
 | `g g`, `Home` | First row |  |
 | `G`, `End` | Last row |  |
-| `Enter`, `o` | Open the row |  |
+| `Enter`, `o` | Open the row | Not on Invites, whose rows open from their own button |
 
 ### Compose
 

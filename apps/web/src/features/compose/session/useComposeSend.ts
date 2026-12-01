@@ -37,6 +37,7 @@ import {
   type ComposeDraftState,
   type ComposeIntent,
 } from "./composeDraft";
+import { holdInDaemon } from "./heldSend";
 import { emitSendEvent } from "./sendEvents";
 
 export interface ComposeSessionOptions {
@@ -466,6 +467,14 @@ export function useComposeSend({
       return;
     }
 
+    const held = overrideToken
+      ? null
+      : holdInDaemon({
+          draftId: current.draftId,
+          expectedRevision,
+          windowSeconds,
+          binding: current.binding,
+        });
     let cancelled = false;
     const cancelThis = () => {
       if (cancelled) return;
@@ -481,30 +490,73 @@ export function useComposeSend({
       emitSendEvent({ kind: "cancelled", ...sendEvent });
       options.onCancelled?.();
     };
+    const daemonHasIt = () => {
+      markSessionFinished();
+      forgetActiveDraft(intent.key, sendReference.binding);
+      void queryClient.invalidateQueries({ queryKey: ["drafts"] });
+      releaseSendLock();
+    };
     const cancel = () => {
       for (const pending of pendingCancelsRef.current) pending();
       useUndo.getState().clearPendingSendCancel(cancel);
-      backToEditor();
-      toast.info("Send cancelled");
+      void (held?.release() ?? Promise.resolve("here" as const)).then((released) => {
+        if (released === "here") {
+          backToEditor();
+          toast.info("Send cancelled");
+          return;
+        }
+        daemonHasIt();
+        toast.error(
+          released === "daemon" ? "Too late to stop it" : "Couldn't stop the send",
+          released === "daemon"
+            ? { description: "mxr is sending it now." }
+            : {
+                description:
+                  "mxr's daemon is not answering, and it sends this when it is back. Cancel it in Drafts before then.",
+              },
+        );
+      });
     };
     const toastId = showSendCountdown({
       seconds: windowSeconds,
       summary: sendSummary(current),
       onUndo: cancel,
     });
+    const sendNow = async () => {
+      const released = (await held?.release()) ?? "here";
+      if (released === "here") {
+        if (refuseWhileDaemonDown("send", KEPT_WHILE_DOWN)) {
+          setPendingSends((count) => Math.max(0, count - 1));
+          backToEditor();
+          return;
+        }
+        await fire();
+        return;
+      }
+      setPendingSends((count) => Math.max(0, count - 1));
+      daemonHasIt();
+      if (released === "unreachable") {
+        toast.warning("Waiting for mxr's daemon", {
+          description: "It sends your message when it is back. To stop it, cancel it in Drafts.",
+        });
+        return;
+      }
+      emitSendEvent({ kind: "sent", ...sendEvent });
+      toast.info("mxr's daemon is sending it", {
+        description: remind ? "No reminder was set." : undefined,
+      });
+      if (archiveSourceId) await archiveMessages([archiveSourceId]).catch(() => undefined);
+    };
     const timer = window.setTimeout(() => {
       if (cancelled) return;
       pendingCancelsRef.current.delete(cancelThis);
       useUndo.getState().clearPendingSendCancel(cancel);
       toast.dismiss(toastId);
-      if (refuseWhileDaemonDown("send", KEPT_WHILE_DOWN)) {
-        waitingSends.delete(cancelThis);
-        setPendingSends((count) => Math.max(0, count - 1));
-        backToEditor();
-        return;
-      }
-      void fire().finally(() => waitingSends.delete(cancelThis));
+      void sendNow().finally(() => waitingSends.delete(cancelThis));
     }, windowSeconds * 1000);
+    void held?.ready.then((state) => {
+      if (state === "held" && !archiveSourceId && !remind) waitingSends.delete(cancelThis);
+    });
     pendingCancelsRef.current.add(cancelThis);
     waitingSends.add(cancelThis);
     window.addEventListener("beforeunload", warnBeforeUnload);

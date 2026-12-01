@@ -6,6 +6,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
+import { DaemonUnavailableError } from "@/api/client";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useUiPrefs } from "@/state/uiPrefsStore";
 import { useConnectionStore } from "@/state/connectionStore";
@@ -25,6 +26,8 @@ const api = vi.hoisted(() => ({
   setAutoReminder: vi.fn<(sentMessageId: string, remindAt: Date) => Promise<unknown>>(),
   cancelAutoReminder: vi.fn<(sentMessageId: string) => Promise<unknown>>(),
   cancelScheduledSend: vi.fn<(draftId: string) => Promise<unknown>>(),
+  holdSend: vi.fn<(input: unknown) => Promise<unknown>>(),
+  releaseHeldSend: vi.fn<(draftId: string) => Promise<unknown>>(),
   checkComposeSafety:
     vi.fn<(draftPath: string, accountId: string) => Promise<{ report: DraftSafetyReport }>>(),
   discardComposeSession: vi.fn<(draftPath: string) => Promise<unknown>>(),
@@ -195,6 +198,8 @@ beforeEach(() => {
   resetWorkspaceOwnerForTest();
   observeWorkspace(originalBinding());
   rawApi.fetch.mockResolvedValue({ snippets: [] });
+  api.holdSend.mockResolvedValue({});
+  api.releaseHeldSend.mockResolvedValue({});
   api.fetchContactsAutocomplete.mockResolvedValue([]);
   api.suggestComposeCollaborators.mockResolvedValue({ suggestions: [] });
   api.fetchAccounts.mockResolvedValue({
@@ -309,8 +314,9 @@ describe("ComposeHost send safety", () => {
     await waitFor(() => expect(api.sendComposeSession).toHaveBeenCalledTimes(1));
   });
 
-  test("a send whose undo window closes while mxr is down is cancelled, not sent once it is back", async () => {
+  test("a send that only the page holds is cancelled when mxr is down, not sent once it is back", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
+    api.holdSend.mockRejectedValue(new Error("this daemon does not hold sends"));
     renderHost();
     openNewMessage();
 
@@ -329,6 +335,53 @@ describe("ComposeHost send safety", () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(12_000);
     });
+    expect(api.sendComposeSession).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ["is already sending it", new Error("Too late to stop it"), "info"],
+    ["went down", new DaemonUnavailableError(), "warning"],
+  ] as const)("a send the daemon holds is left to it when it %s", async (_when, error, tone) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    api.releaseHeldSend.mockRejectedValue(error);
+    renderHost();
+    openNewMessage();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Send⌘↵" }));
+    await waitFor(() => expect(useUndo.getState().pendingSendCancel).not.toBeNull());
+    expect(api.holdSend).toHaveBeenCalledWith(
+      expect.objectContaining({ draftId: "draft-1", expectedRevision: 1 }),
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6000);
+    });
+    await waitFor(() =>
+      expect(toasts[tone]).toHaveBeenCalledWith(
+        expect.stringContaining("mxr's daemon"),
+        expect.anything(),
+      ),
+    );
+    expect(api.sendComposeSession).not.toHaveBeenCalled();
+  });
+
+  test("undo stops the send the daemon holds before it says cancelled", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let released!: () => void;
+    api.releaseHeldSend.mockReturnValue(
+      new Promise((resolve) => {
+        released = () => resolve({ ok: true });
+      }),
+    );
+    renderHost();
+    openNewMessage();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Send⌘↵" }));
+    await waitFor(() => expect(useUndo.getState().pendingSendCancel).not.toBeNull());
+    act(() => useUndo.getState().pendingSendCancel?.());
+    await waitFor(() => expect(api.releaseHeldSend).toHaveBeenCalledOnce());
+    expect(toasts.info).not.toHaveBeenCalledWith("Send cancelled");
+    await act(async () => released());
+    await waitFor(() => expect(toasts.info).toHaveBeenCalledWith("Send cancelled"));
     expect(api.sendComposeSession).not.toHaveBeenCalled();
   });
 });

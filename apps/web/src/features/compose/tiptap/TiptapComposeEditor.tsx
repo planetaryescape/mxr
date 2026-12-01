@@ -5,6 +5,7 @@ import { Bold, Italic, Link2, List, ListOrdered, RemoveFormatting } from "lucide
 import { useEffect, useLayoutEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { Tip } from "@/components/Tip";
 import { createEditorEchoes } from "@/features/compose/editorEchoes";
 import { composeCommandOf } from "@/features/compose/session/composeShortcuts";
 
@@ -213,19 +214,20 @@ function ToolbarButton({
   disabled?: boolean;
 }) {
   return (
-    <Button
-      type="button"
-      variant={active ? "secondary" : "ghost"}
-      size="icon-xs"
-      aria-label={label}
-      disabled={disabled}
-      aria-pressed={active ?? false}
-      title={label}
-      onMouseDown={(event) => event.preventDefault()}
-      onClick={onClick}
-    >
-      {children}
-    </Button>
+    <Tip label={label}>
+      <Button
+        type="button"
+        variant={active ? "secondary" : "ghost"}
+        size="icon-xs"
+        aria-label={label}
+        disabled={disabled}
+        aria-pressed={active ?? false}
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={onClick}
+      >
+        {children}
+      </Button>
+    </Tip>
   );
 }
 

@@ -89,7 +89,6 @@ export function ComposeActionBar({
               size="icon-sm"
               disabled={busy}
               aria-label="More send options"
-              title="More send options"
             >
               <ChevronDown className="size-3.5" />
             </Button>

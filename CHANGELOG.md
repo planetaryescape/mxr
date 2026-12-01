@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.258](https://github.com/planetaryescape/mxr/compare/v0.6.257...v0.6.258) (2026-12-01)
+
+
+### Bug Fixes
+
+* **store:** take sqlx 0.9.1, whose pool does not spin and stall every database read and write ([#1061](https://github.com/planetaryescape/mxr/issues/1061)) ([9c9dfd4](https://github.com/planetaryescape/mxr/commit/9c9dfd4d5667284e0948871970bd9aca6f996384))
+* **web:** bump terser to 5.51.4 to clear npm audit ([#1060](https://github.com/planetaryescape/mxr/issues/1060)) ([03f92d4](https://github.com/planetaryescape/mxr/commit/03f92d4b14950370932b798c36da21d197fa9d40))
+
 ## [0.6.257](https://github.com/planetaryescape/mxr/compare/v0.6.256...v0.6.257) (2026-12-01)
 
 

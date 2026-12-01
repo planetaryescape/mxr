@@ -44,7 +44,7 @@ export function ModeChip({ messageId }: { messageId: string }) {
       className="inline-flex shrink-0"
     >
       <ModeMark mode={item.bucket} />
-      {item.not_sure ? <span className="type-meta ml-1 text-text-3">Not sure</span> : null}
+      {item.not_sure ? <span className="type-meta ml-1 text-text-3 max-sm:sr-only">Not sure</span> : null}
     </span>
   );
 }

@@ -297,6 +297,11 @@ export interface TodoRowProps {
   hint?: ReactNode;
 }
 
+function actBy(whenLabel: string): string {
+  const parts = whenLabel.split(" · ");
+  return parts.find((part) => part.startsWith("act by")) ?? parts.at(-1) ?? whenLabel;
+}
+
 export const TodoRow = memo(function TodoRow({
   todo,
   band,
@@ -392,9 +397,9 @@ export const TodoRow = memo(function TodoRow({
           <span
             data-testid="todo-mobile-when"
             title={todo.when_label}
-            className={cn("max-w-[45%] shrink-0 truncate sm:hidden", cue && !done && "text-cue")}
+            className={cn("shrink-0 sm:hidden", cue && !done && "text-cue")}
           >
-            {todo.when_label}
+            {actBy(todo.when_label)}
           </span>
         </span>
       }

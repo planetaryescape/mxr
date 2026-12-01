@@ -53,7 +53,7 @@ export function MessagesFilterBar({
         className="type-body inline-flex h-7 items-center gap-1.5 px-1 text-text-2 outline-none hover:text-text-1 focus-visible:ring-2 focus-visible:ring-signal"
       >
         <KeyChip>{cycleKey}</KeyChip>
-        Cycle views
+        <span className="hidden pointer-coarse:inline">Cycle views</span>
       </button>
       <Toggle
         label="Unread"

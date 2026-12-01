@@ -93,11 +93,13 @@ export function ThreadHeader({
           disabled={!position || position.index >= position.total - 1}
         />
         {position ? (
-          <span className="type-meta ml-1 text-text-3">
-            {position.index + 1} of{" "}
-            {position.more
-              ? `${position.total}+ conversations`
-              : plural(position.total, "conversation")}
+          <span className="type-meta ml-1 whitespace-nowrap text-text-3">
+            {position.index + 1} of {position.total}
+            {position.more ? "+" : ""}
+            <span className="max-sm:sr-only">
+              {" "}
+              {position.total === 1 && !position.more ? "conversation" : "conversations"}
+            </span>
           </span>
         ) : null}
         <ToolbarRule />
@@ -311,7 +313,11 @@ function MoreMenu({
               <DropdownMenuItem onSelect={run(item.command)}>
                 <item.icon className="size-3.5" />
                 {item.label}
-                {keys ? <DropdownMenuShortcut>{formatChord(keys)}</DropdownMenuShortcut> : null}
+                {keys ? (
+                  <DropdownMenuShortcut className="pointer-coarse:hidden">
+                    {formatChord(keys)}
+                  </DropdownMenuShortcut>
+                ) : null}
               </DropdownMenuItem>
               {item.divider ? <DropdownMenuSeparator /> : null}
             </div>

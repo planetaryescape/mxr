@@ -105,7 +105,7 @@ impl App {
             Err(error) => {
                 if newest && matches!(change.request, Request::ReopenDelivery { .. }) {
                     self.deliveries.closed.get_or_insert(change.closed);
-                } else if self.deliveries.closed.as_ref() == Some(&change.closed) {
+                } else if newest && self.deliveries.closed.as_ref() == Some(&change.closed) {
                     self.deliveries.closed = None;
                 }
                 format!("Could not change the delivery: {error}")

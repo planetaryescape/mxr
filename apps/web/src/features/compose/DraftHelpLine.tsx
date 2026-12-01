@@ -1,8 +1,10 @@
 import { PenLine } from "lucide-react";
 import { useEffect, useRef } from "react";
 
+import { Tip } from "@/components/Tip";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { withKey } from "@/lib/actions/definition";
 import { isComposingKey } from "@/lib/keys/composition";
 import { cn } from "@/lib/utils";
 import type { ComposeAssistAdjust } from "./assist/types";
@@ -65,18 +67,20 @@ export function DraftHelpLine({
     return (
       <div className="shrink-0 border-b border-border">
         <div className="mx-auto flex w-full max-w-[860px] px-5 py-1.5">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="gap-1.5 text-muted-foreground"
-            onClick={onOpen}
-            aria-keyshortcuts="Meta+J"
-            title="Draft for me (⌘J)"
-          >
-            <PenLine className="size-3.5" />
-            Draft for me
-          </Button>
+          <Tip label={withKey("Draft for me", "compose.draft-for-me")}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              tabIndex={-1}
+              className="gap-1.5 text-muted-foreground"
+              onClick={onOpen}
+              aria-keyshortcuts="Meta+J"
+            >
+              <PenLine className="size-3.5" />
+              Draft for me
+            </Button>
+          </Tip>
         </div>
       </div>
     );

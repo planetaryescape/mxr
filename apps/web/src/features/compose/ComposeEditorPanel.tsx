@@ -21,6 +21,8 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
+import { withKey } from "@/lib/actions/definition";
+import { Tip } from "@/components/Tip";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
@@ -251,24 +253,28 @@ export function ComposeEditorPanel({
                 trailing={
                   <>
                     {!controller.showCc ? (
-                      <Button
-                        variant="ghost"
-                        size="xs"
-                        onClick={controller.revealCc}
-                        title="Add Cc (⇧⌘C)"
-                      >
-                        Cc
-                      </Button>
+                      <Tip label={withKey("Add Cc", "compose.add-cc")}>
+                        <Button
+                          variant="ghost"
+                          size="xs"
+                          tabIndex={-1}
+                          onClick={controller.revealCc}
+                        >
+                          Cc
+                        </Button>
+                      </Tip>
                     ) : null}
                     {!controller.showBcc ? (
-                      <Button
-                        variant="ghost"
-                        size="xs"
-                        onClick={controller.revealBcc}
-                        title="Add Bcc (⇧⌘B)"
-                      >
-                        Bcc
-                      </Button>
+                      <Tip label={withKey("Add Bcc", "compose.add-bcc")}>
+                        <Button
+                          variant="ghost"
+                          size="xs"
+                          tabIndex={-1}
+                          onClick={controller.revealBcc}
+                        >
+                          Bcc
+                        </Button>
+                      </Tip>
                     ) : null}
                   </>
                 }

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.255](https://github.com/planetaryescape/mxr/compare/v0.6.254...v0.6.255) (2026-12-01)
+
+
+### Bug Fixes
+
+* act at once, keep what you type, and undo in more places across the web app and TUI ([#1053](https://github.com/planetaryescape/mxr/issues/1053)) ([cfbea7e](https://github.com/planetaryescape/mxr/commit/cfbea7eeef5ade479256a9149bd820bb8e56536c))
+
 ## [0.6.254](https://github.com/planetaryescape/mxr/compare/v0.6.253...v0.6.254) (2026-12-01)
 
 

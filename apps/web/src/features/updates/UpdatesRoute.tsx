@@ -254,7 +254,8 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
   );
   const advancePast = useCallback(
     (line: UpdateLine) => {
-      if (!params.threadId) return;
+      const read = rows.find((row) => row.line.latest_thread_id === params.threadId);
+      if (!params.threadId || read?.line.source_key !== line.source_key) return;
       const at = rows.findIndex((row) => row.line.id === line.id);
       const next = rows
         .slice(at + 1)
@@ -279,7 +280,9 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
         ask();
         return;
       }
-      void letGoSmallSource(line, digest.cut.at, ask, () => advancePast(line));
+      void letGoSmallSource(line, digest.cut.at, ask).then((result) => {
+        if (result && result.message_count > 0) advancePast(line);
+      });
     },
     [advancePast, digest.cut.at, dismissSourceHint],
   );

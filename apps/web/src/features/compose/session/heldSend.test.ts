@@ -1,4 +1,4 @@
-import { beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { BridgeRequestError, DaemonUnavailableError } from "@/api/client";
 
@@ -11,6 +11,10 @@ vi.mock("../api", () => ({
 }));
 
 const hold = () => holdInDaemon({ draftId: "draft", expectedRevision: 3, windowSeconds: 10 });
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -74,5 +78,4 @@ test("a stop asked for while the daemon is away is made when it is back", async 
   await vi.advanceTimersByTimeAsync(5_000);
   expect(await released).toBe("here");
   expect(releaseHeldSend).toHaveBeenCalledTimes(2);
-  vi.useRealTimers();
 });

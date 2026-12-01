@@ -591,9 +591,9 @@ export function useComposeSend({
       void sendNow().finally(() => waitingSends.delete(cancelThis));
     }, windowSeconds * 1000);
     void held?.ready.then((state) => {
-      if (state !== "held" || !waitingSends.has(cancelThis)) return;
+      if (state === "refused" || !waitingSends.has(cancelThis)) return;
       window.addEventListener("pagehide", forgetOnLeave);
-      if (!archiveSourceId && !remind) waitingSends.delete(cancelThis);
+      if (state === "held" && !archiveSourceId && !remind) waitingSends.delete(cancelThis);
     });
     pendingCancelsRef.current.add(cancelThis);
     waitingSends.add(cancelThis);

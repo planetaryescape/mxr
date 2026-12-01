@@ -524,14 +524,17 @@ test("Done on the lit row with nothing open moves the light to the next person",
   const b = row("person:b", [topic("b-live")]);
   client.setQueryData(listKey, listOf(a, b));
   const answer = deferred<FixtureReply>();
-  http.send.mockImplementation(async (path) => {
+  const posts: string[][] = [];
+  http.send.mockImplementation(async (path, options) => {
     const url = new URL(path, "http://synthetic.local");
     if (url.pathname.endsWith("/people")) return { messages: listOf(a, b) };
+    posts.push(options?.body?.thread_ids ?? []);
     return answer.promise;
   });
   const router = await mountMessages("/messages?turn=mine");
   fireEvent.click(await screen.findByRole("button", { name: "Done with person:a" }));
   await waitFor(() => expect(litRow()).toBe("person:b"));
+  await waitFor(() => expect(posts).toEqual([["a-live"]]));
   expect(router.state.location.search).not.toHaveProperty("person");
   await act(async () => answer.resolve({ items: [] }));
 });

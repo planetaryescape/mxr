@@ -156,7 +156,8 @@ export function CommandPaletteMount() {
     </CommandItem>
   );
   const typed = query.trim() !== "";
-  const lensResults = rankCommands(lenses, query);
+  const searchableLenses = lenses.map((lens) => ({ ...lens, description: lens.section }));
+  const lensResults = rankCommands(searchableLenses, query);
   const results = typed
     ? rankCommands(
         [
@@ -170,7 +171,11 @@ export function CommandPaletteMount() {
             description: action.description,
             render: () => actionItem(action),
           })),
-          ...lenses.map((lens) => ({ label: lens.label, render: () => lensItem(lens) })),
+          ...searchableLenses.map((lens) => ({
+            label: lens.label,
+            description: lens.description,
+            render: () => lensItem(lens),
+          })),
         ],
         query,
       )

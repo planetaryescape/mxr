@@ -81,6 +81,16 @@ impl App {
             Ok(rows) => self.deliveries.set_rows(rows),
             Err(error) => self.deliveries.set_error(error.to_string()),
         }
+        if changed.is_ok() && matches!(change.request, Request::ReopenDelivery { .. }) {
+            if let Some(at) = self
+                .deliveries
+                .rows
+                .iter()
+                .position(|row| row.id == change.closed.id)
+            {
+                self.deliveries.selected = at;
+            }
+        }
         self.status_message = Some(match changed {
             Ok(()) => change.done,
             Err(error) => {

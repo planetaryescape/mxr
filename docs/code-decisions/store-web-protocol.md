@@ -403,6 +403,6 @@ Paths are relative to the repository root.
 **Where**: crates/store/migrations/116_assessment_scope.sql
 
 ### Your own sent mail does not count as sender history
-**Chosen**: `assessment_effective_thread_inputs` and the desk's candidate query ignore the author of an outbound message. An assessment reads sender history for inbound authors only.
+**Chosen**: `assessment_effective_thread_inputs` and the desk's candidate query ignore the author of an outbound message. An assessment reads sender history only for authors of mail that is not outbound.
 **Rejected**: Every author. A send changed your own address's history, so every thread you had written in was assessed again. On the same demo mailbox the desk waited 28 seconds after one send.
 **Where**: crates/store/migrations/116_assessment_scope.sql; crates/store/src/desk.rs

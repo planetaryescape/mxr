@@ -36,8 +36,7 @@ beforeEach(() => {
 test("a small source goes at once and commits exactly what the dry run selected", async () => {
   vi.mocked(letGoRequest).mockResolvedValue(previewOf(20));
   const ask = vi.fn<() => void>();
-  const agreed = vi.fn<() => void>();
-  const done = letGoSmallSource(line, "cut", ask, agreed);
+  const done = letGoSmallSource(line, "cut", ask);
   const { leaving, hidden } = useUpdatesHidden.getState();
   expect([...leaving, ...hidden]).toEqual(["line"]);
   await done;
@@ -51,7 +50,6 @@ test("a small source goes at once and commits exactly what the dry run selected"
     }),
   ]);
   expect(ask).not.toHaveBeenCalled();
-  expect(agreed).toHaveBeenCalledOnce();
   const after = useUpdatesHidden.getState();
   expect([...after.leaving, ...after.hidden]).toEqual([]);
 });
@@ -59,11 +57,9 @@ test("a small source goes at once and commits exactly what the dry run selected"
 test("a source that turns out to be large is put back and asked about", async () => {
   vi.mocked(letGoRequest).mockResolvedValue(previewOf(21));
   const ask = vi.fn<() => void>();
-  const agreed = vi.fn<() => void>();
-  await letGoSmallSource(line, "cut", ask, agreed);
+  await letGoSmallSource(line, "cut", ask);
   expect(letGoRequest).toHaveBeenCalledOnce();
   expect(ask).toHaveBeenCalledOnce();
-  expect(agreed).not.toHaveBeenCalled();
   const { leaving, hidden } = useUpdatesHidden.getState();
   expect([...leaving, ...hidden]).toEqual([]);
 });

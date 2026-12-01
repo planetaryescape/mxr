@@ -626,10 +626,12 @@ function MessagesBody({
   const doneUnopened = useCallback(
     (id: string, how: LeaveVia) => {
       const row = allRows.find((candidate) => candidate.id === id);
-      const thread = row && openThreads(row, excludedDone).values().next().value;
+      const open = row ? openThreads(row, excludedDone) : new Set<string>();
+      const thread =
+        id === selectedId && topic && open.has(topic) ? topic : open.values().next().value;
       if (!row || !thread) return;
       const leaving = row.topics.find((candidate) => candidate.thread_id === thread);
-      const last = openThreads(row, excludedDone).size === 1;
+      const last = open.size === 1;
       const what = last || !leaving ? { person: row.title } : { subject: leaving.subject };
       const forget = () =>
         setSettled((prev) => new Set([...prev].filter((candidate) => candidate !== thread)));
@@ -644,7 +646,7 @@ function MessagesBody({
         if (!succeeded) forget();
       });
     },
-    [allRows, excludedDone],
+    [allRows, excludedDone, selectedId, topic],
   );
 
   const target = useCallback(async () => {
@@ -803,7 +805,8 @@ function MessagesBody({
   const rowVerbs = {
     open: openRow,
     reply: (id: string) => (id === selectedId ? openReply(replyAll) : replyTo(id, null)),
-    done: (id: string) => (id === selectedId ? done("pointer") : doneUnopened(id, "pointer")),
+    done: (id: string) =>
+      id === selectedId && pageReady ? done("pointer") : doneUnopened(id, "pointer"),
   };
   const latest = useRef(rowVerbs);
   latest.current = rowVerbs;

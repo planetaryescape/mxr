@@ -136,12 +136,7 @@ export function letGoSource(line: UpdateLine, cut: string, selectionToken: Selec
   ]);
 }
 
-export function letGoSmallSource(
-  line: UpdateLine,
-  cut: string,
-  ask: () => void,
-  agreed: () => void,
-) {
+export function letGoSmallSource(line: UpdateLine, cut: string, ask: () => void) {
   return letGoSource(line, cut, async () => {
     const preview = await letGoRequest({
       account: line.account_id,
@@ -150,7 +145,6 @@ export function letGoSmallSource(
       dryRun: true,
     });
     if (preview.message_count <= LET_GO_ASKS_ABOVE) {
-      if (preview.message_count > 0) agreed();
       return preview.selection_token;
     }
     ask();

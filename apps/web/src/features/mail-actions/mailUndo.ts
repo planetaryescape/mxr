@@ -5,7 +5,7 @@ import { UNDO_TOAST_DURATION_MS, UndoLabel } from "@/components/ui/sonner";
 
 import { undoMutation, unsnoozeMessage } from "@/features/mailbox/api";
 import type { MutationResponse } from "@/features/mailbox/types";
-import { refuseWhileDaemonDown } from "@/lib/daemonAvailability";
+import { isDaemonDown, refuseWhileDaemonDown } from "@/lib/daemonAvailability";
 import { plural } from "@/lib/format";
 import { useUndo } from "@/state/undoStore";
 import { verb } from "./actionPastTense";
@@ -127,7 +127,7 @@ export function keepPartialUndo(
   if (!reverse) return null;
   const undo = async () => {
     useUndo.getState().retireUndo(undo);
-    await restores.get(claim)?.();
+    if (!isDaemonDown()) await restores.get(claim)?.();
     return reverse();
   };
   if (useUndo.getState().lastUndo === claim) {
@@ -148,7 +148,7 @@ export function offerUndo(
     ? async () => {
         useUndo.getState().retireUndo(undo!);
         toast.dismiss(toastId);
-        await restores.get(claim)?.();
+        if (!isDaemonDown()) await restores.get(claim)?.();
         return reverse();
       }
     : null;

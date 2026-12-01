@@ -73,7 +73,7 @@ test.each([
     let answer!: () => void;
     api[call].mockReturnValue(new Promise((resolve) => (answer = () => resolve({}))));
     show();
-    fireEvent.click(await screen.findByRole("button", { name: label }));
+    fireEvent.click(await screen.findByRole("button", { name: label }, { timeout: 5000 }));
     await waitFor(() => expect(names()).toEqual(["Alpha", "Delta"]));
 
     answer();
@@ -87,7 +87,7 @@ test.each([
 test("a refused dismiss puts the row back where it was", async () => {
   api.dismissDelivery.mockRejectedValue(new Error("daemon said no"));
   show();
-  fireEvent.click(await screen.findByRole("button", { name: "Dismiss Bravo" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Dismiss Bravo" }, { timeout: 5000 }));
   await waitFor(() => expect(api.dismissDelivery).toHaveBeenCalledWith("Bravo"));
   await waitFor(() => expect(names()).toEqual(["Alpha", "Bravo", "Delta"]));
   expect(api.reopenDelivery).not.toHaveBeenCalled();

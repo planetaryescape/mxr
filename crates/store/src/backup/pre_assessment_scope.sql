@@ -1,3 +1,7 @@
+DROP INDEX IF EXISTS idx_assessment_sender;
+CREATE INDEX IF NOT EXISTS idx_assessment_sender ON messages(account_id, lower(from_email), thread_id);
+DROP INDEX IF EXISTS idx_assessment_thread_senders;
+CREATE INDEX IF NOT EXISTS idx_assessment_thread_senders ON messages(account_id, thread_id, lower(from_email));
 DROP VIEW IF EXISTS assessment_effective_thread_inputs;
 CREATE VIEW IF NOT EXISTS assessment_effective_thread_inputs AS
 SELECT i.*, max(i.revision, COALESCE((

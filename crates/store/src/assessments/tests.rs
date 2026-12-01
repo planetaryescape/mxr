@@ -255,3 +255,33 @@ async fn a_sent_message_does_not_reassess_the_other_threads_you_wrote_in() {
         "only the sent thread and the recipient's own mail"
     );
 }
+
+#[tokio::test]
+async fn sender_history_is_read_from_the_indexes_alone() {
+    let store = Store::in_memory().await.unwrap();
+    let desk = crate::desk::CONVERSATION_THREADS
+        .replace("?1", "'a'")
+        .replace("?3", "0")
+        .replace("?4", "0")
+        .replace("?5", "'p'");
+    for (query, step) in [
+        (
+            "SELECT effective_revision FROM assessment_effective_thread_inputs".to_string(),
+            "m USING COVERING INDEX idx_assessment_thread_senders (account_id=? AND thread_id=?)",
+        ),
+        (
+            desk,
+            "m USING COVERING INDEX idx_assessment_sender (account_id=? AND <expr>=?)",
+        ),
+    ] {
+        let plan: Vec<(i64, i64, i64, String)> =
+            sqlx::query_as(sqlx::AssertSqlSafe(format!("EXPLAIN QUERY PLAN {query}")))
+                .fetch_all(store.reader())
+                .await
+                .unwrap();
+        assert!(
+            plan.iter().any(|(_, _, _, detail)| detail.contains(step)),
+            "{step} is not in {plan:#?}"
+        );
+    }
+}

@@ -19,6 +19,7 @@ import { useModeGuide } from "@/features/modes/api";
 import { ModeFrame } from "@/components/ModeFrame";
 import { PageFrame } from "@/components/PageFrame";
 import { PlaceLayout } from "@/features/places/PlaceLayout";
+import { useAdvanceOnRemoval } from "@/hooks/useAdvanceOnRemoval";
 import { useDelayedPending } from "@/hooks/useDelayedPending";
 import { useSearchParam } from "@/hooks/useSearchParam";
 import { useShortcutScope } from "@/hooks/useShortcutScope";
@@ -157,6 +158,13 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
     rows.findIndex((row) => row.line.id === cursorId),
   );
   const current = rows[index]?.line;
+  const lineIds = useMemo(() => rows.map((row) => row.line.id), [rows]);
+  useAdvanceOnRemoval({
+    ids: lineIds,
+    selectedId: cursorId,
+    onAdvance: (next) => setCursorId(next),
+    onEmpty: () => setCursorId(null),
+  });
   const folded = useCallback(
     (id: string | null) =>
       id !== null && !routineOpen && digest.routine.some((line) => line.id === id),

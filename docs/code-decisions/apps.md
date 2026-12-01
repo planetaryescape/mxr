@@ -118,8 +118,8 @@ Paths are relative to the repository root.
 **Where**: `apps/web/src/features/mail-actions/mailUndo.ts`; `verbFeedback.ts`; `state/undoStore.ts`
 
 ### Mutation toasts and refreshes go through one serial queue; large batches run as daemon jobs
-**Chosen**: Every mail mutation records a pending operation (instant UI), goes through the serial queue and refreshes every mail query family. Batches over a threshold run as a daemon job (TUI parity) so the daemon chunks provider calls and reports progress. Archive does not project optimistically; the row stays until the daemon confirms, so a second `e` on the same row cannot double-send.
-**Rejected**: Parallel requests per surface; optimistic archive.
+**Chosen**: Every mail mutation records a pending operation (instant UI), goes through the serial queue and refreshes every mail query family. Batches over a threshold run as a daemon job (TUI parity) so the daemon chunks provider calls and reports progress. Archive projects like every other mutation, so its row leaves at once (D143, blueprint 26); `archivesInFlight` is what stops a second `e` on the same message from starting a second operation. Archive stays off the job path because its reviewed operation already runs as one.
+**Rejected**: Parallel requests per surface; keeping an archived row until the daemon confirms, which #384 added for the review dialog that D143 removed.
 **Where**: `apps/web/src/features/mail-actions/mailMutations.ts`; `mailMutationJobs.ts`; `mailQueryInvalidation.ts`; `pendingMailOps.ts`
 
 ### While the daemon is down, mutations fail at once instead of queueing

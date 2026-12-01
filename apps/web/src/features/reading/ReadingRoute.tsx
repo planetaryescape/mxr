@@ -19,6 +19,7 @@ import { useModeDone } from "@/features/modes/modeDone";
 import { PlaceLayout } from "@/features/places/PlaceLayout";
 import { openMoveSenderFor } from "@/features/places/placeVerbs";
 import { useRowSwipe, SwipeLayer, type SwipeLayerHandle } from "@/features/swipe/RowSwipe";
+import { useAdvanceOnRemoval } from "@/hooks/useAdvanceOnRemoval";
 import { useDelayedPending } from "@/hooks/useDelayedPending";
 import { pickSearch, useSearchParam } from "@/hooks/useSearchParam";
 import { useShortcutScope } from "@/hooks/useShortcutScope";
@@ -284,6 +285,13 @@ function Bands({
     entries.findIndex((entry) => entry.key === cursorKey),
   );
   const current: EditionEntry | undefined = entries[index];
+  const entryKeys = useMemo(() => entries.map((entry) => entry.key), [entries]);
+  useAdvanceOnRemoval({
+    ids: entryKeys,
+    selectedId: cursorKey,
+    onAdvance: (next) => setCursorKey(next),
+    onEmpty: () => setCursorKey(null),
+  });
   const listRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     listRef.current?.querySelector(`[data-index="${index}"]`)?.scrollIntoView({ block: "nearest" });

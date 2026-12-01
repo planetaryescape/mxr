@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { getRegistry, snapshotActionContext } from "@/lib/actions";
 import { installKeyDispatcher } from "@/lib/keys/dispatcher";
+import { useUndo } from "@/state/undoStore";
 
 import { ScreenerRoute } from "./ScreenerRoute";
 
@@ -40,6 +41,8 @@ vi.mock("sonner", () => ({
   toast: {
     success: vi.fn<(message: string) => void>(),
     error: vi.fn<(message: string, options?: unknown) => void>(),
+    info: vi.fn<(message: string, options?: unknown) => void>(),
+    dismiss: vi.fn<(id?: string) => void>(),
   },
 }));
 
@@ -139,6 +142,36 @@ describe("ScreenerRoute", () => {
       });
     });
     await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    expect(await screen.findByText("Second")).toBeVisible();
+  });
+
+  test("a decided sender leaves before the daemon answers, and undo puts it back", async () => {
+    let answer: ((value: unknown) => void) | undefined;
+    screener.setScreenerDecision.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    renderWithQueryClient(<ScreenerRoute />);
+
+    expect(await screen.findByText("Unknown Sender")).toBeVisible();
+    fireEvent.keyDown(window, { key: "a" });
+    await waitFor(() => expect(screen.queryByText("Unknown Sender")).toBeNull());
+
+    screener.fetchScreenerQueue.mockResolvedValue({ entries: [] });
+    answer?.({ ok: true });
+    await waitFor(() => expect(useUndo.getState().lastUndo).not.toBeNull());
+    await screen.findByText("Queue empty");
+    screener.fetchScreenerQueue.mockReturnValue(new Promise(() => {}));
+    void useUndo.getState().lastUndo?.();
+
+    expect(await screen.findByText("Unknown Sender")).toBeVisible();
+    await waitFor(() =>
+      expect(screener.clearScreenerDecision).toHaveBeenCalledWith({
+        accountId: "account-1",
+        senderEmail: "unknown@example.com",
+      }),
+    );
   });
 
   test("Decisions tab lists decisions and clears one", async () => {

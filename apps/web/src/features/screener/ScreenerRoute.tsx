@@ -1,4 +1,10 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+  type QueryKey,
+} from "@tanstack/react-query";
 import { Ban, Check, Receipt, Rss, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -24,16 +30,39 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { fetchAccounts } from "@/features/accounts/api";
+import { claimUndo, offerUndo } from "@/features/mail-actions/mailUndo";
 import { useUiPrefs } from "@/state/uiPrefsStore";
 import { useShortcutScope } from "@/hooks/useShortcutScope";
 import { formatWhen, formatRelative, plural } from "@/lib/format";
-import { cn } from "@/lib/utils";
 import { useScopeController } from "@/lib/keys/controllers";
 import { stripKeys } from "@/lib/actions/definition";
 import { usePageKeys } from "@/state/pageKeysStore";
 import { useHeldPending } from "@/hooks/useDelayedPending";
 
 type Tab = "queue" | "decisions";
+
+interface Decision {
+  entry: ScreenerEntry;
+  disposition: ScreenerDisposition;
+}
+
+interface ScreenerQueuePage {
+  entries: ScreenerEntry[];
+}
+
+function restoreEntry(
+  qc: QueryClient,
+  key: QueryKey,
+  before: ScreenerQueuePage | undefined,
+  entry: ScreenerEntry,
+): void {
+  const at = before?.entries.findIndex((e) => e.sender_email === entry.sender_email) ?? -1;
+  if (at < 0) return;
+  qc.setQueryData<ScreenerQueuePage>(key, (page) => {
+    if (!page || page.entries.some((e) => e.sender_email === entry.sender_email)) return page;
+    return { ...page, entries: page.entries.toSpliced(at, 0, entry) };
+  });
+}
 
 const DECISIONS: {
   disposition: ScreenerDisposition;
@@ -137,24 +166,67 @@ function ScreenerQueue({ accountId }: { accountId: string }) {
       allSenders ? fetchScreenerQueue(accountId, true) : fetchScreenerQueue(accountId),
   });
   const queueHeld = useHeldPending(queue.isPending);
+  const queueKey = ["screener", accountId];
   const decide = useMutation({
-    mutationFn: ({
-      entry,
-      disposition,
-    }: {
-      entry: ScreenerEntry;
-      disposition: ScreenerDisposition;
-    }) => setScreenerDecision({ accountId, senderEmail: entry.sender_email, disposition }),
-    onSuccess: (_result, { entry, disposition }) => {
-      toast.success(
-        `${DISPOSITION_LABELS[disposition]}: ${entry.display_name || entry.sender_email}`,
+    mutationKey: ["screener-decide", accountId],
+    mutationFn: ({ entry, disposition }: Decision) =>
+      setScreenerDecision({ accountId, senderEmail: entry.sender_email, disposition }),
+    onMutate: async ({ entry }) => {
+      const claim = claimUndo();
+      await qc.cancelQueries({ queryKey: queueKey });
+      const before = qc.getQueriesData<ScreenerQueuePage>({ queryKey: queueKey });
+      qc.setQueriesData<ScreenerQueuePage>({ queryKey: queueKey }, (page) =>
+        page
+          ? { ...page, entries: page.entries.filter((e) => e.sender_email !== entry.sender_email) }
+          : page,
       );
-      void qc.invalidateQueries({ queryKey: ["screener", accountId] });
-      void qc.invalidateQueries({ queryKey: ["screener-decisions", accountId] });
+      const putBack = async () => {
+        await qc.cancelQueries({ queryKey: queueKey });
+        for (const [key, page] of before) restoreEntry(qc, key, page, entry);
+        const at = rows.findIndex((row) => row.sender_email === entry.sender_email);
+        if (at >= 0) setFocused(at);
+      };
+      return { claim, putBack };
     },
-    onError: (error, { entry }) =>
-      toast.error(`Could not screen ${entry.sender_email}`, { description: error.message }),
+    onSuccess: (_result, { entry, disposition }, { claim, putBack }) => {
+      const name = entry.display_name || entry.sender_email;
+      claim.settle(
+        offerUndo(
+          "screen-sender",
+          `${DISPOSITION_LABELS[disposition]}: ${name}`,
+          `screen-${accountId}-${entry.sender_email}`,
+          async () => {
+            await putBack();
+            try {
+              await clearScreenerDecision({ accountId, senderEmail: entry.sender_email });
+              toast.success(`${name} waits in the Screener again`);
+              return true;
+            } catch (error) {
+              toast.error(`Could not undo the decision on ${name}`, {
+                description: error instanceof Error ? error.message : String(error),
+              });
+              return false;
+            } finally {
+              refresh();
+            }
+          },
+          claim.run,
+        ),
+      );
+    },
+    onError: (error, { entry }, context) => {
+      context?.claim.settle(null);
+      void context?.putBack();
+      toast.error(`Could not screen ${entry.sender_email}`, { description: error.message });
+    },
+    onSettled: () => {
+      if (qc.isMutating({ mutationKey: ["screener-decide", accountId] }) === 1) refresh();
+    },
   });
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: queueKey });
+    void qc.invalidateQueries({ queryKey: ["screener-decisions", accountId] });
+  };
   const rows = queue.data?.entries ?? [];
 
   useEffect(() => {
@@ -163,7 +235,7 @@ function ScreenerQueue({ accountId }: { accountId: string }) {
 
   const decideFocused = (disposition: ScreenerDisposition) => {
     const entry = rows[focused];
-    if (!entry || decide.isPending) return;
+    if (!entry) return;
     decide.mutate({ entry, disposition });
   };
 
@@ -242,10 +314,7 @@ function ScreenerQueue({ accountId }: { accountId: string }) {
                   label={label}
                   Icon={Icon}
                   ariaLabel={`${label} ${entry.sender_email}`}
-                  onClick={() => {
-                    if (!decide.isPending) decide.mutate({ entry, disposition });
-                  }}
-                  className={cn(decide.isPending && "pointer-events-none opacity-50")}
+                  onClick={() => decide.mutate({ entry, disposition })}
                 />
               ))}
               renderMain={(content, className) => (

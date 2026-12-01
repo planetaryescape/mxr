@@ -33,14 +33,20 @@ fn invite(method: &str, attendees: Vec<CalendarAttendee>) -> CalendarMetadata {
     }
 }
 
-async fn save_reply(fx: &Fx, name: &str, calendar: &CalendarMetadata, flags: MessageFlags) {
+async fn save_reply(
+    fx: &Fx,
+    name: &str,
+    sender: &str,
+    calendar: &CalendarMetadata,
+    flags: MessageFlags,
+) {
     let mut mail = TestEnvelopeBuilder::new()
         .account_id(fx.account.clone())
         .flags(flags)
         .build();
     mail.provider_id = name.into();
     mail.date = at(1);
-    mail.from.email = calendar.attendees[0].email.clone();
+    mail.from.email = sender.into();
     mail.to[0].email = ORGANIZER.into();
     fx.store
         .upsert_envelope_with_direction(&mail, MessageDirection::Outbound)
@@ -76,10 +82,18 @@ async fn an_rsvp_needs_the_owners_answer_to_the_same_invite_version() {
     fx.store.insert_todo(&task).await.unwrap();
 
     let reply = invite("REPLY", vec![attendee("TEST@example.com", "DECLINED")]);
-    save_reply(&fx, "inferred-outbound", &reply, MessageFlags::empty()).await;
+    save_reply(
+        &fx,
+        "inferred-outbound",
+        OWNER,
+        &reply,
+        MessageFlags::empty(),
+    )
+    .await;
     save_reply(
         &fx,
         "earlier-version",
+        OWNER,
         &CalendarMetadata {
             sequence: Some(1),
             ..reply.clone()
@@ -87,16 +101,14 @@ async fn an_rsvp_needs_the_owners_answer_to_the_same_invite_version() {
         MessageFlags::SENT,
     )
     .await;
-    save_reply(
-        &fx,
-        "another-attendee",
-        &invite("REPLY", vec![attendee(GUEST, "ACCEPTED")]),
-        MessageFlags::SENT,
-    )
-    .await;
+    let guest_reply = invite("REPLY", vec![attendee(GUEST, "ACCEPTED")]);
+    for sender in [GUEST, OWNER] {
+        save_reply(&fx, sender, sender, &guest_reply, MessageFlags::SENT).await;
+    }
     save_reply(
         &fx,
         "other-instance",
+        OWNER,
         &CalendarMetadata {
             recurrence_id: None,
             ..reply.clone()
@@ -109,7 +121,7 @@ async fn an_rsvp_needs_the_owners_answer_to_the_same_invite_version() {
         0
     );
 
-    save_reply(&fx, "matching", &reply, MessageFlags::SENT).await;
+    save_reply(&fx, "matching", OWNER, &reply, MessageFlags::SENT).await;
     assert_eq!(
         fx.store.complete_answered_rsvp_todos(at(2)).await.unwrap(),
         1
@@ -198,6 +210,7 @@ async fn a_revised_invite_needs_a_fresh_reply_regardless_of_sweep_order() {
         save_reply(
             &fx,
             "first-reply",
+            OWNER,
             &invite("REPLY", vec![attendee(OWNER, "ACCEPTED")]),
             MessageFlags::SENT,
         )

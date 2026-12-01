@@ -46,7 +46,6 @@ test("with the daemon stopped, loaded mail stays readable and keys move; archive
   await expect(page.getByTestId("messages-row").first()).toBeVisible();
   const openedPersonId = await page.getByTestId("messages-row").first().getAttribute("data-row-id");
   expect(openedPersonId).toBeTruthy();
-  await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("conversation-message").first()).toBeVisible();
   const openedPerson = await page.getByTestId("person-name").textContent();

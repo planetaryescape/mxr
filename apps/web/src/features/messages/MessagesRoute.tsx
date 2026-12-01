@@ -22,7 +22,7 @@ import { useModeGuide, type ModeGuide } from "@/features/modes/api";
 import { FinishingMoment } from "@/features/low-tide/FinishingMoment";
 import { useLowTide } from "@/features/low-tide/lowTideMemory";
 import { NextPlace } from "@/features/modes/NextPlace";
-import { useThreadModesMap } from "@/features/modes/membership";
+import { useThreadModesMap, type ScreenerQuestion } from "@/features/modes/membership";
 import { NEW_SENDER_NOTE } from "@/features/modes/NewSenderChips";
 import type { LampVia } from "@/components/Row";
 import type { LeaveVia } from "@/lib/leaving";
@@ -69,6 +69,7 @@ import {
   newTopicAddress,
   openThreads,
   rowForThread,
+  rowGone,
   stepTopic,
   topicsLeft,
 } from "./messagesView";
@@ -183,6 +184,18 @@ function MessagesHeader({
 
 function firstThread(row: MessagesRow | undefined): string {
   return row?.topics[0]?.thread_id ?? "";
+}
+
+function unopenedSubject(row: MessagesRow, question: ScreenerQuestion) {
+  const topic = row.topics[0];
+  if (!topic) return null;
+  return {
+    messageId: topic.reply_to_message_id,
+    label: topic.subject || "(no subject)",
+    senderLabel: row.title,
+    newSender: { question, label: row.title },
+    here: "messages" as const,
+  };
 }
 
 function MessagesBody({
@@ -377,6 +390,12 @@ function MessagesBody({
   }, [clearSelection, excludedDone, loading, select, selected, selectedId, stillOpen, topic]);
 
   const rowIds = useMemo(() => rows.map((row) => row.id), [rows]);
+  const litRow: MessagesRow | undefined = selectedId
+    ? selected
+    : loading
+      ? undefined
+      : rows.find((row) => !rowGone(row, excludedDone));
+  const litId = selectedId ?? litRow?.id ?? null;
   const listRef = useRef<HTMLDivElement>(null);
   // A callback ref into state, not a ref object: React attaches a parent's ref after its
   // children's layout effects, so the bands would mount without their scroller, and with
@@ -446,7 +465,7 @@ function MessagesBody({
   const [resume, setResume] = useState<{
     person: string;
     thread: string;
-    replyAll: boolean;
+    replyAll: boolean | null;
   } | null>(null);
   const openRow = useCallback(
     (id: string) => {
@@ -455,6 +474,19 @@ function MessagesBody({
       select(id, { open: true, topic: draft?.thread_id });
     },
     [allRows, select],
+  );
+  const replyTo = useCallback(
+    (id: string, all: boolean | null) => {
+      const row = allRows.find((candidate) => candidate.id === id);
+      if (!row || row.draft) {
+        openRow(id);
+        return;
+      }
+      const thread = openThreads(row, excludedDone).values().next().value ?? firstThread(row);
+      setResume({ person: id, thread, replyAll: all });
+      select(id, { open: true, topic: thread });
+    },
+    [allRows, excludedDone, openRow, select],
   );
   const pageReady = Boolean(page && page.row.id === selectedId && !person.isPlaceholderData);
   const resumeReached = useRef(false);
@@ -471,8 +503,8 @@ function MessagesBody({
     if (!pageReady || conversation?.thread_id !== resume.thread) return;
     setResume(null);
     if (useComposeUi.getState().intent?.contextThreadId === resume.thread) return;
-    openReply(resume.replyAll);
-  }, [conversation?.thread_id, openReply, pageReady, resume, selectedId]);
+    openReply(resume.replyAll ?? conversation.composer.reply_all);
+  }, [conversation, openReply, pageReady, resume, selectedId]);
 
   const here = useRef({
     mounted: true,
@@ -586,6 +618,30 @@ function MessagesBody({
     ],
   );
 
+  const doneUnopened = useCallback(
+    (id: string, how: LeaveVia) => {
+      const row = allRows.find((candidate) => candidate.id === id);
+      const thread = row && openThreads(row, excludedDone).values().next().value;
+      if (!row || !thread) return;
+      const leaving = row.topics.find((candidate) => candidate.thread_id === thread);
+      const last = openThreads(row, excludedDone).size === 1;
+      const what = last || !leaving ? { person: row.title } : { subject: leaving.subject };
+      const forget = () =>
+        setSettled((prev) => new Set([...prev].filter((candidate) => candidate !== thread)));
+      setSettled((prev) => new Set([...prev, thread]));
+      void markModeDone("messages", [thread], {
+        via: how,
+        message: withDoneHereHint((outcomes) =>
+          doneLine(what, doneToast(outcomes), { kind: "none" }),
+        ),
+        onUndone: forget,
+      }).then((succeeded) => {
+        if (!succeeded) forget();
+      });
+    },
+    [allRows, excludedDone],
+  );
+
   const target = useCallback(async () => {
     if (!conversation) return null;
     try {
@@ -625,7 +681,7 @@ function MessagesBody({
   }, [target]);
 
   const pin = useCallback(async () => {
-    const row = page?.row ?? selected;
+    const row = page?.row ?? litRow;
     if (!row?.person || refuseWhileDaemonDown("pin")) return;
     try {
       await setPinned(row.account_id, row.person.id, !row.pinned);
@@ -636,17 +692,17 @@ function MessagesBody({
       });
     }
     await refreshMessages();
-  }, [page?.row, selected]);
+  }, [litRow, page?.row]);
 
   const newTopic = useCallback(() => {
-    const row = page?.row ?? selected;
+    const row = page?.row ?? litRow;
     const to = row ? newTopicAddress(row) : null;
     if (!to) {
       toast.info("A new topic goes to one person; open a person, not a group.");
       return;
     }
     useComposeUi.getState().openCompose(prefilledMessageIntent(to), "overlay");
-  }, [page?.row, selected]);
+  }, [litRow, page?.row]);
 
   const stepTopicBy = (delta: 1 | -1) => {
     if (!page || !selectedId) return;
@@ -659,7 +715,7 @@ function MessagesBody({
     conversation?.messages.toReversed().find((message) => message.trimmed_label) ??
     conversation?.messages.at(-1);
 
-  const index = rows.findIndex((row) => row.id === selectedId);
+  const index = rows.findIndex((row) => row.id === litId);
   const move = (delta: number) => {
     const nextIndex = index < 0 ? (delta > 0 ? 0 : rows.length - 1) : index + delta;
     const next = rows[Math.min(rows.length - 1, Math.max(0, nextIndex))];
@@ -667,9 +723,9 @@ function MessagesBody({
     via.current = "key";
     select(next.id);
   };
-  const newSender = selectedId ? memberships?.get(firstThread(selected))?.new_sender : undefined;
-  useLitReason(selected?.why, newSender ? NEW_SENDER_NOTE : null, selected?.account_id);
-  usePageKeys(stripKeys(selectedId ? "messages" : "messages.empty"));
+  const newSender = litRow ? memberships?.get(firstThread(litRow))?.new_sender : undefined;
+  useLitReason(litRow?.why, newSender ? NEW_SENDER_NOTE : null, litRow?.account_id);
+  usePageKeys(stripKeys(selectedId ? "messages" : litId ? "messages.lit" : "messages.empty"));
   useShortcutScope("messages", true);
   useScopeController("messages", {
     down: () => move(1),
@@ -680,7 +736,9 @@ function MessagesBody({
       setPageOpen(false);
       setFilterFocusRequest((request) => request + 1);
     },
-    open: () => (selectedId ? openRow(selectedId) : move(1)),
+    open: () => {
+      if (litId) openRow(litId);
+    },
     personPage: () => {
       if (!selectedId) return;
       setPageOpen(true);
@@ -695,10 +753,10 @@ function MessagesBody({
         (currentTopic ?? topicTrigger)?.focus();
       });
     },
-    reply: () => openReply(replyAll),
-    replyAll: () => openReply(true),
+    reply: () => (selectedId ? openReply(replyAll) : litId && replyTo(litId, null)),
+    replyAll: () => (selectedId ? openReply(true) : litId && replyTo(litId, true)),
     gotIt: startGotIt,
-    done: () => done("key"),
+    done: () => (selectedId || !litId ? done("key") : doneUnopened(litId, "key")),
     makeTodo: () => void makeTodo(),
     replyLater: () => void replyLater(),
     pin: () => void pin(),
@@ -728,23 +786,28 @@ function MessagesBody({
             messageId: theirs.message_id,
             label: conversation.subject || "(no subject)",
             senderLabel: theirs.from.name || theirs.from.email,
-            newSender: newSender
-              ? { question: newSender, label: selected?.title ?? "" }
-              : undefined,
+            newSender: newSender ? { question: newSender, label: litRow?.title ?? "" } : undefined,
             here: "messages" as const,
           }
-        : null;
+        : !selectedId && newSender && litRow
+          ? unopenedSubject(litRow, newSender)
+          : null;
     }),
   });
 
-  const latest = useRef({ openRow, openReply, done, replyAll });
-  latest.current = { openRow, openReply, done, replyAll };
+  const rowVerbs = {
+    open: openRow,
+    reply: (id: string) => (id === selectedId ? openReply(replyAll) : replyTo(id, null)),
+    done: (id: string) => (id === selectedId ? done("pointer") : doneUnopened(id, "pointer")),
+  };
+  const latest = useRef(rowVerbs);
+  latest.current = rowVerbs;
   const onSelectRow = useCallback((id: string) => {
     via.current = "pointer";
-    latest.current.openRow(id);
+    latest.current.open(id);
   }, []);
-  const onReplyRow = useCallback(() => latest.current.openReply(latest.current.replyAll), []);
-  const onDoneRow = useCallback(() => latest.current.done("pointer"), []);
+  const onReplyRow = useCallback((id: string) => latest.current.reply(id), []);
+  const onDoneRow = useCallback((id: string) => latest.current.done(id), []);
 
   const empty = !stale && data.empty_state != null;
   const filter = filterOf(search);
@@ -816,6 +879,7 @@ function MessagesBody({
             ) : (
               <MessagesList
                 data={data}
+                litId={litId}
                 selectedId={selectedId}
                 via={via.current}
                 quietOpen={quietOpen}

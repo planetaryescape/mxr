@@ -34,6 +34,13 @@ export function cursorRows(data: MessagesData, quietOpen: boolean): MessagesRow[
   return [...data.your_turn, ...data.recent, ...(quietOpen ? data.quiet : [])];
 }
 
+export function rowGone(row: MessagesRow, hidden: ReadonlySet<string>): boolean {
+  return (
+    row.topics.some((topic) => hidden.has(topic.thread_id)) &&
+    row.topics.every((topic) => topic.state === "done" || hidden.has(topic.thread_id))
+  );
+}
+
 export function rowForThread(data: MessagesData, threadId: string): MessagesRow | undefined {
   const all = [...data.your_turn, ...data.pinned, ...data.recent, ...data.quiet];
   return all.find((row) => row.topics.some((topic) => topic.thread_id === threadId));

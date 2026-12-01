@@ -23,12 +23,13 @@ import { shownShortcut, withKey } from "@/lib/actions/definition";
 import { cn } from "@/lib/utils";
 
 import type { MessagesData, MessagesRow } from "./api";
-import { rowTime, type Arrival } from "./messagesView";
+import { rowGone, rowTime, type Arrival } from "./messagesView";
 import { SectionHeading } from "@/components/SectionHeading";
 import { StatusDot } from "@/components/StatusDot";
 
 export function MessagesList({
   data,
+  litId,
   selectedId,
   via,
   quietOpen,
@@ -42,14 +43,15 @@ export function MessagesList({
   arrival,
 }: {
   data: MessagesData;
+  litId: string | null;
   selectedId: string | null;
   via: LampVia;
   quietOpen: boolean;
   onToggleQuiet: () => void;
   scroller: HTMLElement | null;
   onSelect: (id: string) => void;
-  onReply: () => void;
-  onDone: () => void;
+  onReply: (id: string) => void;
+  onDone: (id: string) => void;
   memberships?: ReadonlyMap<string, ThreadModes>;
   hidden: ReadonlySet<string>;
   arrival: Arrival | null;
@@ -63,7 +65,8 @@ export function MessagesList({
       setSize={slot?.setSize}
       measure={slot?.measure}
       memberships={memberships}
-      lit={row.id === selectedId}
+      lit={row.id === litId}
+      open={row.id === selectedId}
       via={via}
       onSelect={onSelect}
       onReply={onReply}
@@ -78,7 +81,7 @@ export function MessagesList({
         <Band id="band-your-turn" title="Your turn" testId="band-your_turn">
           <VirtualRows
             rows={data.your_turn}
-            selectedId={selectedId}
+            litId={litId}
             scroller={scroller}
             renderRow={renderPerson}
           />
@@ -121,7 +124,7 @@ export function MessagesList({
         <Band id="band-recent" title="Recent" testId="band-recent">
           <VirtualRows
             rows={data.recent}
-            selectedId={selectedId}
+            litId={litId}
             scroller={scroller}
             renderRow={renderPerson}
           />
@@ -151,7 +154,7 @@ export function MessagesList({
             <>
               <VirtualRows
                 rows={data.quiet}
-                selectedId={selectedId}
+                litId={litId}
                 scroller={scroller}
                 renderRow={renderPerson}
               />
@@ -189,12 +192,12 @@ const OVERSCAN = 12;
 
 function VirtualRows({
   rows,
-  selectedId,
+  litId,
   scroller,
   renderRow,
 }: {
   rows: readonly MessagesRow[];
-  selectedId: string | null;
+  litId: string | null;
   scroller: HTMLElement | null;
   renderRow: (row: MessagesRow, slot: RowSlot) => ReactNode;
 }) {
@@ -211,7 +214,7 @@ function VirtualRows({
   });
   const getItemKey = useCallback((index: number) => rows[index]?.id ?? index, [rows]);
   const indexById = useMemo(() => new Map(rows.map((row, index) => [row.id, index])), [rows]);
-  const litIndex = selectedId ? indexById.get(selectedId) : undefined;
+  const litIndex = litId ? indexById.get(litId) : undefined;
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scroller,
@@ -264,6 +267,7 @@ const PersonRow = memo(function PersonRow({
   row,
   memberships,
   lit,
+  open,
   via,
   onSelect,
   onReply,
@@ -278,10 +282,11 @@ const PersonRow = memo(function PersonRow({
   row: MessagesRow;
   memberships?: ReadonlyMap<string, ThreadModes>;
   lit: boolean;
+  open: boolean;
   via: LampVia;
   onSelect: (id: string) => void;
-  onReply: () => void;
-  onDone: () => void;
+  onReply: (id: string) => void;
+  onDone: (id: string) => void;
   hidden: ReadonlySet<string>;
   arrival: number | null;
   slotIndex?: number;
@@ -294,9 +299,7 @@ const PersonRow = memo(function PersonRow({
   const topicCount = row.topics.filter(
     (topic) => topic.state !== "done" && !hidden.has(topic.thread_id),
   ).length;
-  const allGone =
-    row.topics.some((topic) => hidden.has(topic.thread_id)) &&
-    row.topics.every((topic) => topic.state === "done" || hidden.has(topic.thread_id));
+  const allGone = rowGone(row, hidden);
   const folding = useModeDone((s) => row.topics.some((t) => s.folding.messages.has(t.thread_id)));
   const settle = useModeDone((s) => s.settle);
   const landIds = useMemo(
@@ -380,14 +383,14 @@ const PersonRow = memo(function PersonRow({
               keys={shownShortcut("messages.reply")}
               label="reply"
               ariaLabel={`Reply to ${row.title}`}
-              onClick={onReply}
+              onClick={() => onReply(row.id)}
             />
             <RowVerb
               nameFrom="list-or-touch"
               keys={shownShortcut("messages.done")}
               label="done here"
               ariaLabel={withKey("Done here", "messages.done")}
-              onClick={onDone}
+              onClick={() => onDone(row.id)}
             />
           </>
         )
@@ -398,7 +401,7 @@ const PersonRow = memo(function PersonRow({
           data-testid="messages-row"
           data-row-id={row.id}
           data-band={row.band}
-          aria-current={lit ? "true" : undefined}
+          aria-current={open ? "true" : undefined}
           title={row.why}
           onClick={(event) => {
             event.stopPropagation();

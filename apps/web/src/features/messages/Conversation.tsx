@@ -1,4 +1,3 @@
-import { withKey } from "@/lib/actions/definition";
 import { ActionKey } from "@/components/ActionKey";
 import { useQuery } from "@tanstack/react-query";
 import { Paperclip } from "lucide-react";
@@ -170,7 +169,6 @@ function MessageItem({
             type="button"
             data-testid="trimmed-marker"
             onClick={onToggleAsSent}
-            title={withKey("Show the message as sent", "messages.as-sent")}
             className="inline-flex items-center gap-1 hover:text-text-1"
           >
             {asSent ? "back to what they wrote" : (message.trimmed_label ?? "show it as sent")}

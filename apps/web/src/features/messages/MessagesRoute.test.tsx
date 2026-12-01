@@ -64,11 +64,33 @@ vi.mock("@/features/mail-actions/verbFeedback", () => ({
   toneFor: () => "success",
 }));
 vi.mock("./MessagesList", () => ({
-  MessagesList: ({ data, onSelect }: { data: MessagesData; onSelect: (id: string) => void }) => (
+  MessagesList: ({
+    data,
+    litId,
+    onSelect,
+    onDone,
+  }: {
+    data: MessagesData;
+    litId: string | null;
+    onSelect: (id: string) => void;
+    onDone: (id: string) => void;
+  }) => (
     <ul>
       {[...data.your_turn, ...data.recent, ...data.quiet].map((listed) => (
-        <li key={listed.id} data-testid="listed-row" onClick={() => onSelect(listed.id)}>
+        <li
+          key={listed.id}
+          data-testid="listed-row"
+          data-lit={listed.id === litId}
+          onClick={() => onSelect(listed.id)}
+        >
           {listed.id}
+          <button
+            aria-label={`Done with ${listed.id}`}
+            onClick={(event) => {
+              event.stopPropagation();
+              onDone(listed.id);
+            }}
+          />
         </li>
       ))}
     </ul>
@@ -455,4 +477,61 @@ test("switching account never shows the previous account's rows", async () => {
   } finally {
     act(() => useUiPrefs.setState({ accountScope: previousScope }));
   }
+});
+
+const litRow = () =>
+  screen.getAllByTestId("listed-row").find((listed) => listed.dataset.lit === "true")?.textContent;
+
+test("the first person is lit and nothing opens until asked", async () => {
+  const a = row("person:a", [topic("a-live")]);
+  const b = row("person:b", [topic("b-live")]);
+  client.setQueryData(listKey, listOf(a, b));
+  http.send.mockImplementation(async (path) => {
+    const url = new URL(path, "http://synthetic.local");
+    if (url.pathname.endsWith("/people")) return { messages: listOf(a, b) };
+    throw new Error(`Unexpected synthetic request: ${path}`);
+  });
+  const router = await mountMessages("/messages?turn=mine");
+  await waitFor(() => expect(litRow()).toBe("person:a"));
+  expect(router.state.location.search).not.toHaveProperty("person");
+  expect(screen.queryByTestId("person-page")).toBeNull();
+});
+
+test("Done on a row that is not open acts on that row and leaves the open one alone", async () => {
+  const a = row("person:a", [topic("a-live")]);
+  const b = row("person:b", [topic("b-live")]);
+  client.setQueryData(listKey, listOf(a, b));
+  cachePage(a, "a-live", "a-live");
+  const posts: string[][] = [];
+  http.send.mockImplementation(async (path, options) => {
+    const url = new URL(path, "http://synthetic.local");
+    if (url.pathname.endsWith("/people")) return { messages: listOf(a, b) };
+    if (url.pathname.includes("/done")) {
+      posts.push(options?.body?.thread_ids ?? []);
+      return { items: [], mutation_id: "m" };
+    }
+    return { page: personPage(a, "a-live") };
+  });
+  const router = await mountMessages("/messages?turn=mine&person=person:a&topic=a-live");
+  fireEvent.click(await screen.findByRole("button", { name: "Done with person:b" }));
+  await waitFor(() => expect(posts).toEqual([["b-live"]]));
+  expect(router.state.location.search).toMatchObject({ person: "person:a", topic: "a-live" });
+  expect(litRow()).toBe("person:a");
+});
+
+test("Done on the lit row with nothing open moves the light to the next person", async () => {
+  const a = row("person:a", [topic("a-live")]);
+  const b = row("person:b", [topic("b-live")]);
+  client.setQueryData(listKey, listOf(a, b));
+  const answer = deferred<FixtureReply>();
+  http.send.mockImplementation(async (path) => {
+    const url = new URL(path, "http://synthetic.local");
+    if (url.pathname.endsWith("/people")) return { messages: listOf(a, b) };
+    return answer.promise;
+  });
+  const router = await mountMessages("/messages?turn=mine");
+  fireEvent.click(await screen.findByRole("button", { name: "Done with person:a" }));
+  await waitFor(() => expect(litRow()).toBe("person:b"));
+  expect(router.state.location.search).not.toHaveProperty("person");
+  await act(async () => answer.resolve({ items: [] }));
 });

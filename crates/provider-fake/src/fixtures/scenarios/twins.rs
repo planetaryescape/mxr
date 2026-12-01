@@ -834,10 +834,11 @@ fn invite_or_invite_reply(b: &mut Builder) {
             &["todo"],
             "Invites have a home in Updates (blueprint 32). Whether an invitation that asks for an RSVP is a to-do is a policy call; labelled yes because an RSVP is a to-do kind."),
     );
+    let kofi = addr("Kofi Adeyemi", "kofi@moorfield.example");
     let reply = b.inbound(
         Mail::new(
             "p09-invite-reply",
-            addr("Kofi Adeyemi", "kofi@moorfield.example"),
+            kofi.clone(),
             &format!("Accepted: Design review @ {when}"),
             "Kofi Adeyemi has accepted this invitation.",
             9,
@@ -855,6 +856,14 @@ fn invite_or_invite_reply(b: &mut Builder) {
                 name: Some("Lena Hart".to_string()),
                 uri: None,
             }),
+            attendees: vec![CalendarAttendee {
+                email: kofi.email,
+                name: kofi.name,
+                uri: None,
+                partstat: Some("ACCEPTED".to_string()),
+                role: None,
+                rsvp: None,
+            }],
             rsvp_requested: false,
             ..Default::default()
         }),

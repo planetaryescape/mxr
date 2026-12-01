@@ -429,7 +429,7 @@ parent registration, current workspace owner and recovery pause in one
 fresh reader statement. It retains constant-time verifier comparisons.
 Pairing, approval, claim and revocation still commit through the writer.
 The vendored SQLx executor resets statements on completion or drop
-(`vendor/sqlx-sqlite/src/connection/execute.rs`), so these autocommit statements
+(`sqlx-sqlite/src/connection/execute.rs`), so these autocommit statements
 do not retain a prior request's snapshot.
 
 The file-backed regression holds an older reader snapshot and an uncommitted

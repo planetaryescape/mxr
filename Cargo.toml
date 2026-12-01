@@ -115,7 +115,6 @@ exclude = [
     "apps/desktop/src-tauri",
     "fuzz",
     "vendor/hnsw_rs",
-    "vendor/sqlx-sqlite",
 ]
 
 [workspace.package]
@@ -217,7 +216,7 @@ serde_json = "1"
 serde_bytes = "0.11"
 
 # Database
-sqlx = { version = "0.9", features = ["runtime-tokio", "sqlite", "uuid", "chrono", "migrate"] }
+sqlx = { version = "0.9.1", features = ["runtime-tokio", "sqlite", "uuid", "chrono", "migrate"] }
 
 # Search
 tantivy = "0.27"
@@ -528,10 +527,5 @@ workspace = true
 # hnsw_rs 0.3.4 drops layer-0 back-links for any chunk drawn at level >= 1, so
 # semantic search never returns those chunks (about 1% of a 5,000-vector index).
 # The vendored copy applies upstream's fix; see vendor/hnsw_rs/Cargo.toml.
-# sqlx-sqlite 0.9.0 caps libsqlite3-sys below 0.38, whose bundled SQLite is
-# affected by RUSTSEC-2026-0459. The vendored copy takes upstream's range
-# bump so the lock can carry libsqlite3-sys 0.39; see
-# vendor/sqlx-sqlite/Cargo.toml.
 [patch.crates-io]
 hnsw_rs = { path = "vendor/hnsw_rs" }
-sqlx-sqlite = { path = "vendor/sqlx-sqlite" }

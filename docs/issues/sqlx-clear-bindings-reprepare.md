@@ -4,7 +4,7 @@ Status: open, found 2026-11-12. Not fixed. The fix belongs in sqlx-sqlite, so it
 
 ## What happens
 
-sqlx-sqlite calls `sqlite3_clear_bindings` before it binds a cached statement (`vendor/sqlx-sqlite/src/connection/execute.rs`, the "sanity check" before `bind`) and again when it resets one (`vendor/sqlx-sqlite/src/statement/virtual.rs`, `VirtualStatement::reset`). sqlx does this so a parameter with no argument reads as NULL.
+sqlx-sqlite calls `sqlite3_clear_bindings` before it binds a cached statement (`sqlx-sqlite`'s `src/connection/execute.rs`, the "sanity check" before `bind`) and again when it resets one (`src/statement/virtual.rs`, `VirtualStatement::reset`). sqlx does this so a parameter with no argument reads as NULL.
 
 SQLite expires a statement in `sqlite3_clear_bindings` when the planner marked any of its parameters as "re-prepare on bind" (`if( p->expmask ) p->expired = 1;`). The planner marks parameters in several cases. One is an equality filter such as `col = ?`: `whereLoopOutputAdjust` calls `sqlite3ExprIsInteger` with a parse context, and that marks the parameter. Every marked statement is parsed and planned again on each run, so its cached plan is of no use.
 
@@ -19,6 +19,6 @@ The daemon uses the same sqlx code with its file database, so it pays this cost 
 
 ## Options
 
-1. Patch `vendor/sqlx-sqlite` to clear bindings only when the arguments do not cover every parameter, and otherwise let the new bind replace the old value. This extends a vendored copy that `sqlite-advisory-vendored-sqlx-sqlite.md` plans to delete, so it also needs an upstream sqlx change.
+1. Change sqlx-sqlite upstream to clear bindings only when the arguments do not cover every parameter, and otherwise let the new bind replace the old value. mxr has no vendored copy since sqlx 0.9.1.
 2. Turn on `SQLITE_DBCONFIG_ENABLE_QPSG` for each connection. SQLite then never marks parameters, but it also stops plans that depend on bound values, such as a partial index matched against `?`.
 3. Rewrite only the hot statements. This is fragile, because any new `col = ?` filter brings the cost back.

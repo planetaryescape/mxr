@@ -105,10 +105,16 @@ export function DeliveriesRoute() {
   });
 
   const rows = deliveries.data?.deliveries ?? [];
-  const { rowProps } = useLitRow(rows.map((delivery) => delivery.id));
   const busy = resolve.isPending || dismiss.isPending;
   const openEmail = (threadId: string) =>
     void navigate({ to: "/m/$mailbox/$threadId", params: { mailbox: "archive", threadId } });
+  const { rowProps } = useLitRow(
+    rows.map((delivery) => delivery.id),
+    (id) => {
+      const threadId = rows.find((delivery) => delivery.id === id)?.thread_id;
+      if (threadId) openEmail(threadId);
+    },
+  );
 
   return (
     <Page

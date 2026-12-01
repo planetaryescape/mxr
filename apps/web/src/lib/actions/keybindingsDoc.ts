@@ -95,6 +95,11 @@ const SECTIONS: { title: string; intro: string; match: (action: Action) => boole
     match: (action) => inScope(action, "arrivals"),
   },
   {
+    title: "Tool pages",
+    intro: "The lit row of Drafts, Deliveries, Subscriptions and Invites.",
+    match: (action) => inScope(action, "tool"),
+  },
+  {
     title: "Compose",
     intro: "While writing a message. ⌘ and Ctrl both work, on every platform.",
     match: (action) => inScope(action, "compose"),

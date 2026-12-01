@@ -2122,6 +2122,18 @@ The emails behind one of Now's arrival counts. `X` (in Mail actions) moves the e
 | `k`, `ArrowUp` | Previous |  |
 | `Enter`, `o` | Open conversation |  |
 
+### Tool pages
+
+The lit row of Drafts, Deliveries, Subscriptions and Invites.
+
+| Key | Action | Note |
+|-----|--------|------|
+| `j`, `ArrowDown` | Next row |  |
+| `k`, `ArrowUp` | Previous row |  |
+| `g g`, `Home` | First row |  |
+| `G`, `End` | Last row |  |
+| `Enter`, `o` | Open the row |  |
+
 ### Compose
 
 While writing a message. ⌘ and Ctrl both work, on every platform.

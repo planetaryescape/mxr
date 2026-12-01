@@ -405,9 +405,11 @@ export function MailboxList({
   });
 
   usePageKeys(
-    readOnly
-      ? stripKeys("list.read-only", rowAction ? [] : ["list.row-action"])
-      : stripKeys("list"),
+    rows.length === 0
+      ? stripKeys("empty")
+      : readOnly
+        ? stripKeys("list.read-only", rowAction ? [] : ["list.row-action"])
+        : stripKeys("list"),
   );
 
   useScopeController("list", {

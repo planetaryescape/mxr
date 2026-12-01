@@ -50,7 +50,10 @@ export function SubscriptionsDashboard() {
     onError: (error) => toast.error("Unsubscribe not finished", { description: error.message }),
   });
   const rows = sortSubscriptions(subscriptions.data?.subscriptions ?? [], sort);
-  const { rowProps } = useLitRow(rows.map(rowId));
+  const { rowProps } = useLitRow(rows.map(rowId), (id) => {
+    const row = rows.find((candidate) => rowId(candidate) === id);
+    if (row) drill(`from:${row.sender_email}`);
+  });
 
   return (
     <>

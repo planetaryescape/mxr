@@ -41,6 +41,7 @@ const SCOPE_TITLE: Record<Exclude<ActionScope, "global">, string> = {
   "reading-reader": "Reading: the reader",
   compose: "Compose",
   arrivals: "Arrivals",
+  tool: "Tool pages",
 };
 
 const PANE_ORDER: readonly string[] = ["reader", "list", "sidebar", "screener", "focus"];

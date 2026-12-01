@@ -42,6 +42,14 @@ export const listActions: ActionBehavior[] = [
   { id: "list.toggle-threads", command: "toggleThreads", icon: SquareStack },
 ];
 
+export const toolActions: ActionBehavior[] = [
+  { id: "tool.down", command: "down" },
+  { id: "tool.up", command: "up" },
+  { id: "tool.top", command: "top" },
+  { id: "tool.bottom", command: "bottom" },
+  { id: "tool.open", command: "open" },
+];
+
 export const readerActions: ActionBehavior[] = [
   { id: "reader.scroll-down", command: "scrollDown" },
   { id: "reader.scroll-up", command: "scrollUp" },

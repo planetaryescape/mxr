@@ -7611,6 +7611,89 @@
       ]
     },
     {
+      "id": "tool.down",
+      "label": "Next row",
+      "short_label": "Next",
+      "group": "Move",
+      "scopes": [
+        "tool"
+      ],
+      "keys": [
+        "j",
+        "ArrowDown"
+      ],
+      "hide_in_palette": true,
+      "clients": [
+        "web"
+      ]
+    },
+    {
+      "id": "tool.up",
+      "label": "Previous row",
+      "short_label": "Previous",
+      "group": "Move",
+      "scopes": [
+        "tool"
+      ],
+      "keys": [
+        "k",
+        "ArrowUp"
+      ],
+      "hide_in_palette": true,
+      "clients": [
+        "web"
+      ]
+    },
+    {
+      "id": "tool.top",
+      "label": "First row",
+      "group": "Move",
+      "scopes": [
+        "tool"
+      ],
+      "keys": [
+        "g g",
+        "Home"
+      ],
+      "hide_in_palette": true,
+      "clients": [
+        "web"
+      ]
+    },
+    {
+      "id": "tool.bottom",
+      "label": "Last row",
+      "group": "Move",
+      "scopes": [
+        "tool"
+      ],
+      "keys": [
+        "G",
+        "End"
+      ],
+      "hide_in_palette": true,
+      "clients": [
+        "web"
+      ]
+    },
+    {
+      "id": "tool.open",
+      "label": "Open the row",
+      "short_label": "Open",
+      "group": "Move",
+      "scopes": [
+        "tool"
+      ],
+      "keys": [
+        "Enter",
+        "o"
+      ],
+      "hide_in_palette": true,
+      "clients": [
+        "web"
+      ]
+    },
+    {
       "id": "semantic.backfill",
       "label": "Backfill semantic now",
       "description": "Queue local semantic chunk and embedding repair",
@@ -14925,6 +15008,20 @@
         "archive.open-email",
         "archive.issuer",
         "archive.filter"
+      ]
+    },
+    {
+      "id": "empty",
+      "actions": [
+        "shell.search-palette",
+        "shell.compose"
+      ]
+    },
+    {
+      "id": "tool",
+      "actions": [
+        "tool.down",
+        "tool.open"
       ]
     },
     {

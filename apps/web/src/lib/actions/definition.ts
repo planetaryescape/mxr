@@ -62,6 +62,7 @@ const SCOPES: Record<ActionScope, true> = {
   "reading-reader": true,
   compose: true,
   arrivals: true,
+  tool: true,
 };
 
 export const MXR_VERSION: string = MXR_BUILD_VERSION;

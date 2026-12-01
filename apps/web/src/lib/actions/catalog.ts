@@ -25,7 +25,7 @@ import { getActiveQueryClient } from "@/lib/queryClient";
 import { fromDefinition, isDefinitionLoaded, loadDefinition } from "./definition";
 import { installActions } from "./installActions";
 import { navigationActions } from "./navigationActions";
-import { listActions, readerActions, sidebarActions } from "./paneActions";
+import { listActions, readerActions, sidebarActions, toolActions } from "./paneActions";
 import { getRegistry } from "./registry";
 import { getRuntimeNavigate } from "./runtime";
 import { settingsActions } from "./settingsActions";
@@ -54,6 +54,7 @@ const featureActions: ActionBehavior[] = [
   ...mailboxActions,
   ...sidebarActions,
   ...listActions,
+  ...toolActions,
   ...readerActions,
   ...screenerActions,
   ...focusActions,

@@ -41,7 +41,10 @@ export function DraftsRoute() {
   });
 
   const rows = drafts.data?.drafts ?? [];
-  const { rowProps } = useLitRow(rows.map((draft) => draft.id));
+  const { rowProps } = useLitRow(
+    rows.map((draft) => draft.id),
+    openDraft,
+  );
   return (
     <Page
       title="Drafts"
@@ -182,5 +185,9 @@ function openDraftInPlace(event: MouseEvent<HTMLAnchorElement>, draftId: string)
     return;
   }
   event.preventDefault();
+  openDraft(draftId);
+}
+
+function openDraft(draftId: string) {
   useComposeUi.getState().openCompose(draftIntent(draftId), "overlay");
 }

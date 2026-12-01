@@ -3924,6 +3924,56 @@ name = "inline:open"
 keys = ["Enter", "o"]
 contexts = ["arrivals-list"]
 
+# The lit row of a tool page (Drafts, Deliveries, Subscriptions, Invites). The
+# TUI's tool screens bind their own cursor keys, so these are the web's alone.
+[[action]]
+id = "tool.down"
+label = "Next row"
+short_label = "Next"
+group = "Move"
+scopes = ["tool"]
+keys = ["j", "ArrowDown"]
+hide_in_palette = true
+clients = ["web"]
+
+[[action]]
+id = "tool.up"
+label = "Previous row"
+short_label = "Previous"
+group = "Move"
+scopes = ["tool"]
+keys = ["k", "ArrowUp"]
+hide_in_palette = true
+clients = ["web"]
+
+[[action]]
+id = "tool.top"
+label = "First row"
+group = "Move"
+scopes = ["tool"]
+keys = ["g g", "Home"]
+hide_in_palette = true
+clients = ["web"]
+
+[[action]]
+id = "tool.bottom"
+label = "Last row"
+group = "Move"
+scopes = ["tool"]
+keys = ["G", "End"]
+hide_in_palette = true
+clients = ["web"]
+
+[[action]]
+id = "tool.open"
+label = "Open the row"
+short_label = "Open"
+group = "Move"
+scopes = ["tool"]
+keys = ["Enter", "o"]
+hide_in_palette = true
+clients = ["web"]
+
 [[action]]
 id = "semantic.backfill"
 label = "Backfill semantic now"
@@ -4810,6 +4860,14 @@ actions = ["archive.ask", "archive.open-email", "archive.open-document", "archiv
 [[strip]]
 id = "archive.subscriptions"
 actions = ["archive.ask", "archive.open-email", "archive.issuer", "archive.filter"]
+
+[[strip]]
+id = "empty"
+actions = ["shell.search-palette", "shell.compose"]
+
+[[strip]]
+id = "tool"
+actions = ["tool.down", "tool.open"]
 
 [[strip]]
 id = "screener"

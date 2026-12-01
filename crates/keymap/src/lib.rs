@@ -148,7 +148,7 @@ pub const OVERLAY_CONTEXTS: [&str; 58] = [
     "popover",
 ];
 
-pub const WEB_SCOPES: [&str; 19] = [
+pub const WEB_SCOPES: [&str; 20] = [
     "global",
     "sidebar",
     "list",
@@ -168,6 +168,7 @@ pub const WEB_SCOPES: [&str; 19] = [
     "reading-reader",
     "compose",
     "arrivals",
+    "tool",
 ];
 
 /// The key a mode guide shows for an action: the first web key the TUI also

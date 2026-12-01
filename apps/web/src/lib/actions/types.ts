@@ -40,7 +40,8 @@ export type ActionScope =
   | "reading"
   | "reading-reader"
   | "compose"
-  | "arrivals";
+  | "arrivals"
+  | "tool";
 
 export interface ActionContext {
   path: string;

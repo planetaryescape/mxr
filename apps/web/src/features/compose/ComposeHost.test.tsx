@@ -229,24 +229,22 @@ afterEach(async () => {
 });
 
 describe("ComposeHost send safety", () => {
-  test("pressing send again during the undo window never sends twice", async () => {
+  test("pressing send again before the send is queued never sends twice", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     renderHost();
     openNewMessage();
 
     const send = await screen.findByRole("button", { name: "Send⌘↵" });
     fireEvent.click(send);
+    fireEvent.keyDown(screen.getByLabelText("To"), { key: "Enter", metaKey: true });
+    fireEvent.click(screen.getByRole("button", { name: "Editor send hotkey" }));
+    fireEvent.click(screen.getByRole("button", { name: "Editor send hotkey" }));
     await waitFor(() =>
       expect(toasts).toHaveBeenCalledWith(
         expect.anything(),
         expect.objectContaining({ duration: 5000 }),
       ),
     );
-
-    expect(send).toBeDisabled();
-    fireEvent.keyDown(screen.getByLabelText("To"), { key: "Enter", metaKey: true });
-    fireEvent.click(screen.getByRole("button", { name: "Editor send hotkey" }));
-    fireEvent.click(screen.getByRole("button", { name: "Editor send hotkey" }));
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(6000);
@@ -283,24 +281,27 @@ describe("ComposeHost send safety", () => {
     await waitFor(() => expect(api.sendComposeSession).toHaveBeenCalledTimes(1));
   });
 
-  test("undo cancels the send and lets the user send again", async () => {
+  test("the composer closes while the send waits, and undo brings the message back to send again", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
+    api.updateComposeSession.mockResolvedValue(session());
     renderHost();
     openNewMessage();
 
     const send = await screen.findByRole("button", { name: "Send⌘↵" });
     fireEvent.click(send);
     await waitFor(() => expect(useUndo.getState().pendingSendCancel).not.toBeNull());
+    expect(screen.queryByRole("button", { name: "Send⌘↵" })).toBeNull();
 
     act(() => useUndo.getState().pendingSendCancel?.());
     await act(async () => {
       await vi.advanceTimersByTimeAsync(6000);
     });
     expect(api.sendComposeSession).not.toHaveBeenCalled();
-    expect(toasts.info).toHaveBeenCalledWith("Send cancelled");
+    expect(toasts.info).toHaveBeenCalledWith("Send cancelled", undefined);
 
-    await waitFor(() => expect(send).toBeEnabled());
-    fireEvent.click(send);
+    const sendAgain = await screen.findByRole("button", { name: "Send⌘↵" });
+    await waitFor(() => expect(sendAgain).toBeEnabled());
+    fireEvent.click(sendAgain);
     await waitFor(() => expect(useUndo.getState().pendingSendCancel).not.toBeNull());
     await act(async () => {
       await vi.advanceTimersByTimeAsync(6000);

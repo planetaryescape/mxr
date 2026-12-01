@@ -35,9 +35,16 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
   const closeThisSession = () => {
     if (useComposeUi.getState().intent?.key === intent.key) closeCompose();
     if (intent.kind === "reply" || intent.kind === "reply_all") void refreshMessages();
+    focusPaneIfNothingHasIt();
   };
   const controller = useComposeSession(intent, {
     onSent: closeThisSession,
+    onQueued: closeThisSession,
+    onCancelled: () => {
+      const open = useComposeUi.getState().intent;
+      if (!open) useComposeUi.getState().openCompose(intent, surface);
+      return !open || open.key === intent.key;
+    },
     onDiscarded: closeThisSession,
     onClose: closeThisSession,
   });
@@ -225,9 +232,7 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
           onCloseAutoFocus={() => {
             // Radix puts focus back where it was; when that is gone (a key opened the sheet
             // from the page), the pane gets it.
-            requestAnimationFrame(() => {
-              if (document.activeElement === document.body) focusActivePane();
-            });
+            focusPaneIfNothingHasIt();
           }}
           onInteractOutside={(event) => event.preventDefault()}
           onEscapeKeyDown={(event) => {
@@ -265,6 +270,12 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
   );
+}
+
+function focusPaneIfNothingHasIt() {
+  requestAnimationFrame(() => {
+    if (document.activeElement === document.body) focusActivePane();
+  });
 }
 
 function SurfaceButton({

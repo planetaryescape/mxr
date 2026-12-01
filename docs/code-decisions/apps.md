@@ -57,6 +57,11 @@ Paths are relative to the repository root.
 **Rejected**: Esc discarding, or a sheet thrown over the list on Back (a phone's Back would look dead).
 **Where**: `apps/web/src/features/compose/ComposeHost.tsx`; `ComposeEditorPanel.tsx`
 
+### The composer closes when a send is queued
+**Chosen**: The undo window runs with the composer closed, so the list has focus and `u` or `z` cancels. Cancel opens the composer again with the saved draft, in the surface it had. If another message is open by then, the cancelled one stays in Drafts and the toast says so. A tab that closes during the window is warned, as before.
+**Rejected**: Keeping the composer open for the window. The body kept focus, so `u` typed a letter, and any edit changed the draft's revision and made the send fail with "Draft changed in another editor". Focus and Messages already moved on when a send was queued.
+**Where**: `apps/web/src/features/compose/ComposeHost.tsx`; `session/useComposeSend.ts`
+
 ### Compose reopen reads the saved file, and a refresh after an outage does not reload it
 **Chosen**: Reopening an intent (undo send, reopened reply) reads the saved file, not the first-loaded session. Loading again resets the editor and drops typed text, so it is never part of recovery after an outage. Autosave flushes when the tab is hidden and on teardown, and stops writing once the file is gone.
 **Rejected**: Reusing the first-loaded session; waiting for the 3 s debounce on hide or teardown.

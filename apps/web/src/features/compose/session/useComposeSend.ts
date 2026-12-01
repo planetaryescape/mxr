@@ -41,6 +41,8 @@ import { emitSendEvent } from "./sendEvents";
 
 export interface ComposeSessionOptions {
   onSent?: () => void;
+  onQueued?: () => void;
+  onCancelled?: () => boolean;
   onDiscarded?: () => void;
   onClose?: () => void;
 }
@@ -60,6 +62,12 @@ interface ComposeSendInput {
 }
 
 const KEPT_WHILE_DOWN = "Your message stays here. Send it once the daemon is back.";
+
+const waitingSends = new Set<() => void>();
+
+function warnBeforeUnload(event: BeforeUnloadEvent) {
+  if (waitingSends.size > 0) event.preventDefault();
+}
 
 export function useComposeSend({
   intent,
@@ -420,7 +428,7 @@ export function useComposeSend({
         toast.error("Cannot retain send identity", { description: errorMessage(error) });
         return;
       }
-      sendSession
+      await sendSession
         .mutateAsync({
           draftPath,
           accountId,
@@ -454,7 +462,7 @@ export function useComposeSend({
       .then((detection) => offerPromises(sendEvent.sendId, detection))
       .catch(() => undefined);
     if (windowSeconds === 0) {
-      fire();
+      void fire();
       return;
     }
 
@@ -463,16 +471,23 @@ export function useComposeSend({
       if (cancelled) return;
       cancelled = true;
       window.clearTimeout(timer);
+      waitingSends.delete(cancelThis);
       pendingCancelsRef.current.delete(cancelThis);
       setPendingSends((count) => Math.max(0, count - 1));
       toast.dismiss(toastId);
     };
+    const backToEditor = () => {
+      releaseSendLock();
+      emitSendEvent({ kind: "cancelled", ...sendEvent });
+      return options.onCancelled?.() ?? true;
+    };
     const cancel = () => {
       for (const pending of pendingCancelsRef.current) pending();
       useUndo.getState().clearPendingSendCancel(cancel);
-      releaseSendLock();
-      emitSendEvent({ kind: "cancelled", ...sendEvent });
-      toast.info("Send cancelled");
+      toast.info(
+        "Send cancelled",
+        backToEditor() ? undefined : { description: "Your message is in Drafts." },
+      );
     };
     const toastId = showSendCountdown({
       seconds: windowSeconds,
@@ -485,15 +500,18 @@ export function useComposeSend({
       useUndo.getState().clearPendingSendCancel(cancel);
       toast.dismiss(toastId);
       if (refuseWhileDaemonDown("send", KEPT_WHILE_DOWN)) {
+        waitingSends.delete(cancelThis);
         setPendingSends((count) => Math.max(0, count - 1));
-        releaseSendLock();
-        emitSendEvent({ kind: "cancelled", ...sendEvent });
+        backToEditor();
         return;
       }
-      fire();
+      void fire().finally(() => waitingSends.delete(cancelThis));
     }, windowSeconds * 1000);
     pendingCancelsRef.current.add(cancelThis);
+    waitingSends.add(cancelThis);
+    window.addEventListener("beforeunload", warnBeforeUnload);
     useUndo.getState().setPendingSendCancel(cancel);
+    options.onQueued?.();
   }
 
   return {
@@ -529,7 +547,7 @@ function sendSummary(draft: ComposeDraftState): string {
   );
   const more = recipients.length > 1 ? ` and ${recipients.length - 1} more` : "";
   const from = draft.frontmatter.from.trim();
-  return `To ${recipients[0] ?? "no one"}${more}${from ? `, from ${from}` : ""}. Press z to cancel.`;
+  return `To ${recipients[0] ?? "no one"}${more}${from ? `, from ${from}` : ""}.`;
 }
 
 async function setReminderAfterSend(

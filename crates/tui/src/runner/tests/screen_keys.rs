@@ -352,6 +352,14 @@ fn u_on_deliveries_puts_back_the_parcel_just_closed_and_a_failure_is_said() {
         .is_some_and(|status| status.contains("Could not change the delivery")));
     assert!(app.deliveries.closed.is_none(), "nothing to undo");
 
+    app.handle_key(key(crossterm::event::KeyCode::Char('d')));
+    let earlier = app.pending_delivery_change.take().expect("a dismiss");
+    app.handle_key(key(crossterm::event::KeyCode::Char('u')));
+    let later = app.pending_delivery_change.take().expect("a reopen");
+    app.delivery_changed(later, Ok(()), Ok(rows.clone()));
+    app.delivery_changed(earlier, Ok(()), Ok(rows[..1].to_vec()));
+    assert_eq!(app.deliveries.rows.len(), 2, "a late answer is not shown");
+
     app.deliveries.rows[1].delivered_at = Some(chrono::Utc::now());
     app.handle_key(key(crossterm::event::KeyCode::Char('r')));
     assert!(

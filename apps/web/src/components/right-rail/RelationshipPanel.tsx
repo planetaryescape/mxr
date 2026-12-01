@@ -13,17 +13,20 @@ import { formatShortDate, styleSummary } from "./railFormat";
 export function RelationshipPanel({
   payload,
   relationship,
+  onResolved,
 }: {
   payload: unknown;
   relationship: RelationshipProfile;
+  onResolved?: () => Promise<unknown>;
 }) {
   const commitments = relationship.open_commitments ?? [];
   const queryClient = useQueryClient();
   const openRail = useModals((state) => state.openRightRail);
   const resolveCommitment = useMutation({
     mutationFn: resolveCommitmentApi,
-    onSuccess: (_result, commitmentId) => {
-      openRail("sender-profile", removeCommitmentFromSenderPayload(payload, commitmentId));
+    onSuccess: async (_result, commitmentId) => {
+      if (onResolved) await onResolved();
+      else openRail("sender-profile", removeCommitmentFromSenderPayload(payload, commitmentId));
       void queryClient.invalidateQueries({ queryKey: ["thread"] });
       toast.success("Commitment resolved");
     },

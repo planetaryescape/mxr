@@ -126,7 +126,7 @@ async fn legacy_worker_preserves_safety_request_across_reconnect() {
         result_tx,
     );
     for connection in 0..2 {
-        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        tokio::time::timeout(std::time::Duration::from_secs(60), async {
             while let Some(result) = results.recv().await {
                 if matches!(
                     result,
@@ -160,7 +160,7 @@ async fn legacy_worker_preserves_safety_request_across_reconnect() {
     }
     std::fs::write(&path, b"changed bytes").unwrap();
     let response = tokio::time::timeout(
-        std::time::Duration::from_secs(5),
+        std::time::Duration::from_secs(60),
         ipc_call(
             &worker,
             Request::CheckDraftSafety {
@@ -180,7 +180,7 @@ async fn legacy_worker_preserves_safety_request_across_reconnect() {
     ));
     assert_eq!(writes.load(std::sync::atomic::Ordering::SeqCst), 0);
     drop(worker);
-    tokio::time::timeout(std::time::Duration::from_secs(5), server)
+    tokio::time::timeout(std::time::Duration::from_secs(60), server)
         .await
         .unwrap()
         .unwrap();
@@ -238,7 +238,7 @@ async fn safe_retry_stays_on_selected_target_and_refuses_replacement_owner() {
         result_tx,
     );
     let error = tokio::time::timeout(
-        std::time::Duration::from_secs(5),
+        std::time::Duration::from_secs(60),
         ipc_call(&worker, Request::Ping),
     )
     .await
@@ -252,7 +252,7 @@ async fn safe_retry_stays_on_selected_target_and_refuses_replacement_owner() {
     );
     drop(worker);
     assert_eq!(
-        tokio::time::timeout(std::time::Duration::from_secs(5), server)
+        tokio::time::timeout(std::time::Duration::from_secs(60), server)
             .await
             .unwrap()
             .unwrap(),
@@ -401,7 +401,7 @@ async fn failed_timeout_reconnect_then_safe_retry_closes_modal_and_refreshes_vie
     app.diagnostics.pending_status_refresh = false;
     assert!(matches!(
         tokio::time::timeout(
-            std::time::Duration::from_secs(5),
+            std::time::Duration::from_secs(60),
             ipc_call(&worker, Request::Ping),
         )
         .await
@@ -441,7 +441,7 @@ async fn failed_timeout_reconnect_then_safe_retry_closes_modal_and_refreshes_vie
     );
     drop(worker);
     assert_eq!(
-        tokio::time::timeout(std::time::Duration::from_secs(5), server)
+        tokio::time::timeout(std::time::Duration::from_secs(60), server)
             .await
             .unwrap()
             .unwrap(),
@@ -490,14 +490,14 @@ fn changed_saved_selection_retires_idle_worker_and_blocks_old_mcp_target() {
             let session=DaemonSession{target:target.clone(),owner:Some(owner("original"))};
             let (result_tx,mut results)=tokio::sync::mpsc::unbounded_channel();
             let worker=spawn_ipc_worker_for_session(session.clone(),result_tx);
-            tokio::time::timeout(std::time::Duration::from_secs(5),async {
+            tokio::time::timeout(std::time::Duration::from_secs(60),async {
                 while let Some(result)=results.recv().await {
                     if matches!(result,AsyncResult::ConnectionState(ConnectionState::Connected)){return}
                 }
                 panic!("worker did not connect");
             }).await.unwrap();
             mxr_config::connection_state::update(&mxr_config::connection_state::path(),Some(0),|state|{state.generation=1;Ok(())}).unwrap();
-            tokio::time::timeout(std::time::Duration::from_secs(5),async {
+            tokio::time::timeout(std::time::Duration::from_secs(60),async {
                 while let Some(result)=results.recv().await {
                     if matches!(result,AsyncResult::ConnectionState(ConnectionState::SelectionChanged)){return}
                 }

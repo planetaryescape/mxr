@@ -166,6 +166,11 @@ export function ListWithReader({
       if (stillShows(removed)) close();
     },
   });
+  const listLoad = useRef(listProps);
+  listLoad.current = listProps;
+  const loadMore = useCallback(() => {
+    if (!listLoad.current.loadingMore) listLoad.current.onLoadMore?.();
+  }, []);
   const nav = useMemo<ReaderNav>(
     () => ({
       threadIds: () => [
@@ -176,6 +181,8 @@ export function ListWithReader({
       expectRemoval,
       isListed,
       hasMore: listProps.hasMore && !filter.trim(),
+      loadingMore: listProps.loadingMore,
+      loadMore,
       queueLabel: listProps.queueLabel,
       intercept: listProps.interceptVerb,
     }),
@@ -185,6 +192,8 @@ export function ListWithReader({
       visibleGroups,
       isListed,
       listProps.hasMore,
+      listProps.loadingMore,
+      loadMore,
       filter,
       listProps.queueLabel,
       listProps.interceptVerb,

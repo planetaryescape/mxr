@@ -23,6 +23,22 @@ impl App {
             .push((generation, Request::ListCategories { account_id: None }));
     }
 
+    fn capture_category_undo(&mut self, mutation_id: String, count: u32) {
+        let change = self
+            .category_change
+            .take()
+            .unwrap_or_else(|| self.mutation_id_generator.next_id());
+        self.capture_undo(
+            change,
+            PendingUndo {
+                action: UndoAction::CategoryMembership(mutation_id),
+                verb_past: "Updated category assignments".into(),
+                count,
+                applied_at: std::time::Instant::now(),
+            },
+        );
+    }
+
     pub(crate) fn handle_personal_category_result(
         &mut self,
         generation: u64,
@@ -50,12 +66,7 @@ impl App {
                             removed,
                         } if added + removed > 0 => {
                             let count = added + removed;
-                            self.pending_undo = Some(PendingUndo {
-                                action: UndoAction::CategoryMembership(mutation_id),
-                                verb_past: "Updated category assignments".into(),
-                                count,
-                                applied_at: std::time::Instant::now(),
-                            });
+                            self.capture_category_undo(mutation_id, count);
                             self.status_message = Some(format!(
                                 "Added {added}, removed {removed} category assignment(s) · u to undo"
                             ));
@@ -202,18 +213,14 @@ impl App {
                     state.membership_preview = None;
                     state.staged.clear();
                     if count > 0 {
-                        self.pending_undo = Some(PendingUndo {
-                            action: UndoAction::CategoryMembership(mutation_id),
-                            verb_past: "Updated category assignments".into(),
-                            count,
-                            applied_at: std::time::Instant::now(),
-                        });
+                        self.capture_category_undo(mutation_id, count);
                         self.status_message = Some(format!(
                             "Added {added}, removed {removed} category assignment(s) · u to undo"
                         ));
                     } else {
                         self.status_message = Some("Category assignments were unchanged".into());
                     }
+                    let state = &mut self.modals.personal_categories;
                     let categories = state
                         .categories
                         .iter()
@@ -358,6 +365,7 @@ impl App {
                 KeyCode::Esc | KeyCode::Char('q') => state.membership_preview = None,
                 KeyCode::Enter => {
                     if let Some(preview) = state.membership_preview.take() {
+                        self.category_change = Some(self.mutation_id_generator.next_id());
                         self.pending_category_requests.push((
                             generation,
                             Request::ApplyCategoryMembership {

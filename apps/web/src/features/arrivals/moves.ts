@@ -13,13 +13,7 @@ import { getActiveQueryClient } from "@/lib/queryClient";
 import { useUndo } from "@/state/undoStore";
 
 import { ARRIVAL_MODES_KEY, moveMessage, undoMove, type MoveRequest } from "./api";
-import {
-  MODE_NAMES,
-  type ArrivalBucket,
-  type ArrivalItem,
-  type ModeId,
-  type MoveOutcome,
-} from "./types";
+import { isMode, type ArrivalItem, type ModeId, type MoveOutcome } from "./types";
 import { hintSeen, markHintSeen } from "./useTrustHint";
 
 export interface MoveSubject {
@@ -29,10 +23,6 @@ export interface MoveSubject {
   notSure?: { mode: ModeId; answer: (mode: ModeId, sender: boolean) => void };
   here?: ModeId;
   newSender?: { question: ScreenerQuestion; label: string };
-}
-
-export function isMode(bucket: ArrivalBucket): bucket is ModeId {
-  return Object.hasOwn(MODE_NAMES, bucket);
 }
 
 function knownMode(messageId: string): ModeId | undefined {

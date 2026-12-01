@@ -44,7 +44,7 @@ import { initialExpanded, initialLanding } from "./threadExpansion";
 import { ThreadHeader } from "./ThreadHeader";
 import { ReplyField } from "./ReplyField";
 import { ThreadSummaryAccordion, ThreadSummaryLoading } from "./ThreadInsights";
-import { useThreadSiblings } from "./useThreadSiblings";
+import { NO_NEXT, useThreadSiblings } from "./useThreadSiblings";
 import { useThreadSummary } from "./useThreadSummary";
 
 const LANDING_MARGIN_PX = 160;
@@ -374,7 +374,7 @@ export function ThreadReader({
           : new Set(messages.map((message) => message.id)),
       ),
     nextThread: () => {
-      if (!step(1)) toast.info("That was the last conversation");
+      if (!step(1)) toast.info(NO_NEXT);
     },
     prevThread: () => {
       if (!step(-1)) toast.info("That was the first conversation");

@@ -85,8 +85,8 @@ pub use records::{
 };
 pub use rules::{RuleFormState, RulesPageState, RulesPanel, RulesState};
 pub use search::{
-    PendingSearchCountRequest, PendingSearchDebounce, PendingSearchRequest, SearchPageState,
-    SearchPane, SearchState, SearchTarget, SearchUiStatus,
+    PendingSearchCountRequest, PendingSearchDebounce, PendingSearchRequest, RemovedSearchRows,
+    SearchPageState, SearchPane, SearchState, SearchTarget, SearchUiStatus,
 };
 pub use toasts::{Toast, ToastQueue, ToastSeverity, TOAST_DEFAULT_TTL, TOAST_MAX_VISIBLE};
 pub use todo::{

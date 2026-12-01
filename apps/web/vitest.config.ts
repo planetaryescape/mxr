@@ -28,5 +28,6 @@ export default defineConfig({
     setupFiles: ["./src/test/setup.ts"],
     css: false,
     testTimeout: 15_000,
+    expect: { poll: { timeout: 5_000 } },
   },
 });

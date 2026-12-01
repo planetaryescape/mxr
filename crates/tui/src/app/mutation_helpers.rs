@@ -199,6 +199,21 @@ impl App {
         }
     }
 
+    pub fn complete_mutation(
+        &mut self,
+        id: MutationId,
+        effect: MutationEffect,
+        show_completion_status: bool,
+    ) {
+        let removed = self.mailbox.last_removed.clone();
+        self.apply_mutation_completion(effect, show_completion_status);
+        if self.mailbox.last_removed != removed {
+            self.mailbox.last_removed_by = Some(id);
+        }
+        self.claim_removed_search_rows(id);
+        self.put_back_search_rows(id);
+    }
+
     pub fn apply_mutation_completion(
         &mut self,
         effect: MutationEffect,
@@ -412,12 +427,13 @@ impl App {
         let retained_owner = crate::send_recovery_state::owner_for_request(&request)
             .ok()
             .flatten();
-        if !best_effort
-            && !matches!(
-                effect,
-                MutationEffect::RemoveFromList(_) | MutationEffect::RemoveFromListMany(_)
-            )
-        {
+        if matches!(
+            effect,
+            MutationEffect::RemoveFromList(_) | MutationEffect::RemoveFromListMany(_)
+        ) {
+            self.mailbox.last_removed_by = Some(id);
+            self.claim_removed_search_rows(id);
+        } else if !best_effort {
             self.mailbox.last_removed = None;
         }
         self.pending_mutation_queue.push(QueuedMutation {
@@ -431,7 +447,7 @@ impl App {
         });
         self.pending_mutation_count += 1;
         if !best_effort {
-            self.last_change_queued_at = Some(std::time::Instant::now());
+            self.last_change = Some(id);
             self.newest_change = Some(id);
         }
         self.mutation_batch_total = self.mutation_batch_total.max(self.pending_mutation_count);
@@ -582,15 +598,18 @@ impl App {
 
     pub(super) fn all_have_label(&self, message_ids: &[MessageId], label_name: &str) -> bool {
         !message_ids.is_empty()
-            && message_ids.iter().all(|message_id| {
-                let Some(account_id) = self.message_account_id(message_id) else {
-                    return false;
-                };
-                let wanted =
-                    label_provider_ids(&self.mailbox.labels, &account_id, &[label_name.into()]);
-                self.label_provider_ids_for(message_id)
-                    .is_some_and(|applied| wanted.iter().all(|id| applied.contains(id)))
-            })
+            && message_ids
+                .iter()
+                .all(|message_id| self.has_label(message_id, label_name))
+    }
+
+    pub(super) fn has_label(&self, message_id: &MessageId, label_name: &str) -> bool {
+        let Some(account_id) = self.message_account_id(message_id) else {
+            return false;
+        };
+        let wanted = label_provider_ids(&self.mailbox.labels, &account_id, &[label_name.into()]);
+        self.label_provider_ids_for(message_id)
+            .is_some_and(|applied| wanted.iter().all(|id| applied.contains(id)))
     }
 
     fn label_provider_ids_for(&self, message_id: &MessageId) -> Option<Vec<String>> {
@@ -681,11 +700,15 @@ impl App {
         best_effort: bool,
         error: &MxrError,
     ) {
-        self.undo_when_settled = false;
-        if !best_effort {
-            self.mailbox.last_removed = None;
+        if self.last_change == Some(id) {
+            self.undo_when_settled = false;
             self.mailbox.return_to = None;
         }
+        if self.mailbox.last_removed_by == Some(id) {
+            self.mailbox.last_removed = None;
+        }
+        self.search.page.removed.take_if(|rows| rows.by == Some(id));
+        self.keep_search_rows_for_retry(id);
         if let Some(prompt) = self
             .mailbox
             .todo_page
@@ -754,6 +777,9 @@ impl App {
         {
             self.mailbox.last_removed = Some(row.representative.id);
             self.mailbox.return_to = None;
+        }
+        if self.screen == Screen::Search {
+            self.note_removed_search_rows(ids);
         }
 
         self.mailbox

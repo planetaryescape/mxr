@@ -17,6 +17,7 @@ pub struct LabelPicker {
     pub input: String,
     pub labels: Vec<Label>,
     pub applied: HashSet<String>,
+    pub partly: HashSet<String>,
     pub filtered: Vec<usize>,
     pub selected: usize,
     pub mode: LabelPickerMode,
@@ -29,6 +30,7 @@ impl Default for LabelPicker {
             input: String::new(),
             labels: Vec::new(),
             applied: HashSet::new(),
+            partly: HashSet::new(),
             filtered: Vec::new(),
             selected: 0,
             mode: LabelPickerMode::Apply,
@@ -41,10 +43,17 @@ impl LabelPicker {
         &mut self,
         mut labels: Vec<Label>,
         applied: HashSet<String>,
+        partly: HashSet<String>,
         mode: LabelPickerMode,
     ) {
-        labels.sort_by_key(|label| !applied.contains(&label.name));
+        labels.sort_by_key(|label| {
+            (
+                !applied.contains(&label.name),
+                !partly.contains(&label.name),
+            )
+        });
         self.applied = applied;
+        self.partly = partly;
         self.visible = true;
         self.input.clear();
         self.selected = 0;
@@ -58,6 +67,7 @@ impl LabelPicker {
         self.input.clear();
         self.labels.clear();
         self.applied.clear();
+        self.partly.clear();
         self.filtered.clear();
     }
 
@@ -214,6 +224,8 @@ pub fn draw(frame: &mut Frame, area: Rect, picker: &LabelPicker, theme: &crate::
             let name = &picker.labels[label_idx].name;
             let mark = if picker.applied.contains(name) {
                 "✓"
+            } else if picker.partly.contains(name) {
+                "-"
             } else {
                 " "
             };
@@ -262,7 +274,12 @@ mod tests {
             })
             .collect();
         let mut picker = LabelPicker::default();
-        picker.open(labels, HashSet::new(), LabelPickerMode::Apply);
+        picker.open(
+            labels,
+            HashSet::new(),
+            HashSet::new(),
+            LabelPickerMode::Apply,
+        );
         for _ in 0..20 {
             picker.select_next();
         }

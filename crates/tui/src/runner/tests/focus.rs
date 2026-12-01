@@ -139,7 +139,7 @@ fn j_skips_to_the_end_and_e_puts_it_away_with_undo() {
     assert_eq!(app.mailbox.focus_page.progress().done, 1);
 
     app.pending_mutation_queue.clear();
-    app.pending_undo = Some(PendingUndo {
+    app.set_pending_undo(PendingUndo {
         action: UndoAction::Mutations(vec!["done-1".into()]),
         verb_past: "Done".into(),
         count: 1,

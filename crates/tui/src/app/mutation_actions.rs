@@ -140,6 +140,7 @@ impl App {
                     self.status_message =
                         Some(mxr_core::i18n::EN.status.undo_when_settled.to_string());
                 } else if let Some(undo) = self.take_pending_undo() {
+                    let undone = self.pending_undo_of.take();
                     let status = undo.undoing_label();
                     let focus_effect = self.focus_undo_effect(&undo.verb_past);
                     match undo.action {
@@ -154,13 +155,17 @@ impl App {
                                 MutationEffect::RefreshList
                             };
                             self.mailbox.return_to = self.mailbox.last_removed.take();
+                            let search_rows =
+                                self.search.page.removed.take_if(|rows| rows.by == undone);
+                            let mut undo = None;
                             for mutation_id in mutation_ids {
-                                self.queue_mutation(
+                                undo = Some(self.queue_mutation(
                                     Request::UndoMutation { mutation_id },
                                     effect.clone(),
                                     status.clone(),
-                                );
+                                ));
                             }
+                            self.search.page.returning.extend(undo.zip(search_rows));
                         }
                         UndoAction::Todos(todo_ids) => {
                             self.queue_mutation(

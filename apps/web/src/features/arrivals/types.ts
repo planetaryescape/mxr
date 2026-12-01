@@ -134,4 +134,8 @@ export const MODE_NAMES = {
   archive: "Archive",
 } as const satisfies Record<ModeId, string>;
 
+export function isMode(bucket: ArrivalBucket): bucket is ModeId {
+  return Object.hasOwn(MODE_NAMES, bucket);
+}
+
 export const SENDER_MODES: readonly ModeId[] = ["messages", "updates", "reading"];

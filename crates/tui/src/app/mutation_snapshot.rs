@@ -15,7 +15,7 @@ pub const TRANSIENT_MUTATION_MAX_RETRIES: u8 = 3;
 const MUTATION_RETRY_INITIAL_BACKOFF: Duration = Duration::from_secs(2);
 const MUTATION_RETRY_MAX_BACKOFF: Duration = Duration::from_secs(30);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct MutationId(u64);
 
 impl MutationId {

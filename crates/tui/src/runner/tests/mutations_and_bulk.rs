@@ -264,6 +264,169 @@ fn undo_pressed_before_the_daemon_answers_waits_and_undoes_that_change() {
     assert_eq!(app.pending_mutation_queue.len(), 1);
 }
 
+fn archived_undo(mutation: &str) -> crate::app::PendingUndo {
+    crate::app::PendingUndo {
+        action: crate::app::UndoAction::Mutations(vec![mutation.into()]),
+        verb_past: "Archived".into(),
+        count: 1,
+        applied_at: std::time::Instant::now(),
+    }
+}
+
+#[test]
+fn undo_waits_for_the_newest_change_when_an_older_one_answers_late() {
+    let mut app = App::new();
+    app.mailbox.mail_list_mode = crate::app::MailListMode::Messages;
+    app.mailbox.envelopes = make_test_envelopes(3);
+    app.mailbox.all_envelopes = app.mailbox.envelopes.clone();
+    app.apply(Action::Archive);
+    app.apply(Action::Archive);
+    let older = app.pending_mutation_queue.remove(0).id;
+    let newer = app.pending_mutation_queue.remove(0).id;
+
+    app.apply(Action::UndoLastMutation);
+    app.capture_undo(older, archived_undo("older"));
+    app.finish_pending_mutation(older);
+    app.run_undo_when_settled();
+    assert!(app.pending_mutation_queue.is_empty());
+
+    app.capture_undo(newer, archived_undo("newer"));
+    app.finish_pending_mutation(newer);
+    app.run_undo_when_settled();
+    assert!(matches!(
+        &app.pending_mutation_queue[0].request,
+        Request::UndoMutation { mutation_id } if mutation_id == "newer"
+    ));
+}
+
+#[test]
+fn an_older_changes_late_answer_does_not_replace_the_newer_undo() {
+    let mut app = App::new();
+    app.mailbox.mail_list_mode = crate::app::MailListMode::Messages;
+    app.mailbox.envelopes = make_test_envelopes(3);
+    app.mailbox.all_envelopes = app.mailbox.envelopes.clone();
+    app.apply(Action::Archive);
+    app.apply(Action::Archive);
+    let older = app.pending_mutation_queue.remove(0).id;
+    let newer = app.pending_mutation_queue.remove(0).id;
+
+    app.capture_undo(newer, archived_undo("newer"));
+    app.finish_pending_mutation(newer);
+    app.capture_undo(older, archived_undo("older"));
+    app.finish_pending_mutation(older);
+    app.apply(Action::UndoLastMutation);
+
+    assert!(matches!(
+        &app.pending_mutation_queue[0].request,
+        Request::UndoMutation { mutation_id } if mutation_id == "newer"
+    ));
+}
+
+#[test]
+fn a_failure_elsewhere_keeps_the_row_to_return_to() {
+    let mut app = App::new();
+    app.mailbox.mail_list_mode = crate::app::MailListMode::Messages;
+    app.mailbox.envelopes = make_test_envelopes(3);
+    app.mailbox.all_envelopes = app.mailbox.envelopes.clone();
+    app.apply(Action::Star);
+    let star = app.pending_mutation_queue.remove(0).id;
+    app.apply(Action::Trash);
+    let trash = app.pending_mutation_queue.remove(0).id;
+    let removed = app.mailbox.last_removed.clone();
+    assert!(removed.is_some());
+
+    let error = mxr_core::MxrError::Ipc("refused".into());
+    app.handle_mutation_failure_result(star, false, &error);
+    assert_eq!(app.mailbox.last_removed, removed);
+
+    app.handle_mutation_failure_result(trash, false, &error);
+    assert!(app.mailbox.last_removed.is_none());
+}
+
+#[test]
+fn undo_in_search_puts_the_result_back_where_it_was_once_the_daemon_agrees() {
+    let mut app = App::new();
+    app.mailbox.mail_list_mode = crate::app::MailListMode::Messages;
+    let results = make_test_envelopes(3);
+    app.screen = crate::app::Screen::Search;
+    app.search.page.results = results.clone();
+    app.search.page.selected_index = 1;
+
+    app.apply(Action::Trash);
+    let trash = app.pending_mutation_queue.remove(0).id;
+    assert_eq!(app.search.page.results.len(), 2);
+    app.capture_undo(trash, archived_undo("archive"));
+    app.finish_pending_mutation(trash);
+
+    app.apply(Action::UndoLastMutation);
+    let undo = app.pending_mutation_queue.remove(0).id;
+    assert_eq!(app.search.page.results.len(), 2);
+    let error = mxr_core::MxrError::Ipc("refused".into());
+    app.finish_pending_mutation(undo);
+    app.handle_mutation_failure_result(undo, false, &error);
+    assert_eq!(app.search.page.results.len(), 2);
+
+    app.capture_undo(undo, archived_undo("archive"));
+    app.apply(Action::UndoLastMutation);
+    let undo = app.pending_mutation_queue.remove(0).id;
+    app.complete_mutation(undo, crate::app::MutationEffect::RefreshList, true);
+
+    let ids = |list: &[mxr_core::types::Envelope]| {
+        list.iter().map(|row| row.id.clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(ids(&app.search.page.results), ids(&results));
+    assert_eq!(app.search.page.selected_index, 1);
+}
+
+#[test]
+fn undo_of_a_mailbox_change_leaves_an_older_search_removal_alone() {
+    let mut app = App::new();
+    app.mailbox.mail_list_mode = crate::app::MailListMode::Messages;
+    let results = make_test_envelopes(2);
+    app.screen = crate::app::Screen::Search;
+    app.search.page.results = results.clone();
+    app.apply(Action::Trash);
+    let first = app.pending_mutation_queue.remove(0).id;
+    app.complete_mutation(
+        first,
+        crate::app::MutationEffect::RemoveFromList(results[0].id.clone()),
+        true,
+    );
+    app.finish_pending_mutation(first);
+
+    app.screen = crate::app::Screen::Mailbox;
+    app.mailbox.envelopes = make_test_envelopes(2);
+    app.mailbox.all_envelopes = app.mailbox.envelopes.clone();
+    app.apply(Action::Trash);
+    let second = app.pending_mutation_queue.remove(0).id;
+    app.capture_undo(second, archived_undo("second"));
+    app.finish_pending_mutation(second);
+    app.apply(Action::UndoLastMutation);
+    let undo = app.pending_mutation_queue.remove(0).id;
+    app.complete_mutation(undo, crate::app::MutationEffect::RefreshList, true);
+
+    assert_eq!(app.search.page.results.len(), 1);
+}
+
+#[test]
+fn a_sweep_that_answers_late_does_not_replace_a_newer_undo() {
+    let mut app = App::new();
+    app.mailbox.envelopes = make_test_envelopes(2);
+    app.mailbox.all_envelopes = app.mailbox.envelopes.clone();
+    app.sweep_change = Some(app.mutation_id_generator.next_id());
+    app.apply(Action::Trash);
+    let newer = app.pending_mutation_queue.remove(0).id;
+    app.capture_undo(newer, archived_undo("newer"));
+    app.finish_pending_mutation(newer);
+
+    app.finish_sweep(2, vec!["sweep".into()]);
+
+    assert!(matches!(
+        app.pending_undo.as_ref().map(|undo| &undo.action),
+        Some(crate::app::UndoAction::Mutations(ids)) if ids == &["newer".to_string()]
+    ));
+}
+
 #[test]
 fn undo_returns_the_cursor_to_the_row_that_came_back() {
     let mut app = App::new();

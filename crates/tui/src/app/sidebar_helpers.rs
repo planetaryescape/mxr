@@ -48,17 +48,17 @@ impl App {
 
     pub(crate) fn open_label_picker(&mut self, mode: LabelPickerMode) {
         let labels = self.label_picker_labels(mode);
-        let applied = self.applied_label_names(&labels);
-        self.modals.label_picker.open(labels, applied, mode);
-    }
-
-    fn applied_label_names(&self, labels: &[Label]) -> std::collections::HashSet<String> {
         let targets = self.mutation_target_ids();
-        labels
-            .iter()
-            .filter(|label| self.all_have_label(&targets, &label.name))
-            .map(|label| label.name.clone())
-            .collect()
+        let mut applied = std::collections::HashSet::new();
+        let mut partly = std::collections::HashSet::new();
+        for label in &labels {
+            if self.all_have_label(&targets, &label.name) {
+                applied.insert(label.name.clone());
+            } else if targets.iter().any(|id| self.has_label(id, &label.name)) {
+                partly.insert(label.name.clone());
+            }
+        }
+        self.modals.label_picker.open(labels, applied, partly, mode);
     }
 
     pub(crate) fn starred_role_item_shown(&self) -> bool {

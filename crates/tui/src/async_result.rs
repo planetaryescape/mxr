@@ -267,7 +267,7 @@ pub(crate) enum AsyncResult {
         reason = "background producers can report through this path"
     )]
     ReportedError(app::UserError),
-    UndoCaptured(app::PendingUndo),
+    UndoCaptured(app::MutationId, app::PendingUndo),
     SavedSearchMutation(Result<(), MxrError>),
     SavedSearchListRefreshed(Result<Vec<mxr_core::types::SavedSearch>, MxrError>),
     SavedSearchUnreadCountsRefreshed(

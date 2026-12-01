@@ -62,6 +62,9 @@ function usePreloadOverlays(): void {
       void loadCompose();
       void loadHelp();
       void loadAssistant();
+      void loadRightRail();
+      void loadLauncher();
+      void loadPromises();
     };
     if ("requestIdleCallback" in window) {
       const handle = window.requestIdleCallback(preload, { timeout: 2000 });

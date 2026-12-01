@@ -93,7 +93,7 @@ fn x_takes_a_record_out_at_once_and_u_brings_it_back() {
     })
     .expect("an undo");
     app.pending_mutation_queue.clear();
-    app.pending_undo = Some(undo);
+    app.set_pending_undo(undo);
     press(&mut app, KeyCode::Char('u'));
     assert!(matches!(
         queued(&app).as_slice(),

@@ -131,3 +131,34 @@ fn the_picker_marks_applied_labels_first_and_choosing_one_removes_it() {
         } if add.is_empty() && remove == &["Work".to_string()]
     )));
 }
+
+#[test]
+fn the_picker_tells_a_partly_applied_label_from_an_applied_one() {
+    let account = AccountId::new();
+    let mut app = App::new();
+    app.mailbox.mail_list_mode = MailListMode::Messages;
+    app.mailbox.labels = vec![
+        label(&account, "Alpha", "l-alpha"),
+        label(&account, "Some", "l-some"),
+        label(&account, "Every", "l-every"),
+    ];
+    let mut first = envelope(&account);
+    first.label_provider_ids = vec!["l-every".into(), "l-some".into()];
+    let mut second = envelope(&account);
+    second.label_provider_ids = vec!["l-every".into()];
+    app.mailbox.envelopes = vec![first.clone(), second.clone()];
+    app.mailbox.all_envelopes = app.mailbox.envelopes.clone();
+    app.mailbox.selected_set = [first.id.clone(), second.id.clone()].into();
+
+    app.apply(Action::ApplyLabel);
+
+    let picker = &app.modals.label_picker;
+    let names: Vec<_> = picker
+        .labels
+        .iter()
+        .map(|label| label.name.as_str())
+        .collect();
+    assert_eq!(names, ["Every", "Some", "Alpha"]);
+    assert!(picker.applied.contains("Every") && !picker.applied.contains("Some"));
+    assert!(picker.partly.contains("Some") && !picker.partly.contains("Alpha"));
+}

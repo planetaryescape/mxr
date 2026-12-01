@@ -15,9 +15,9 @@ import { useLitReason } from "@/state/litReasonStore";
 
 import { useArrivalList } from "./api";
 import { listTitle } from "./arrivalLine";
-import { isMode, openMovePicker } from "./moves";
+import { openMovePicker } from "./moves";
 import { moveCommands } from "./moveSubjects";
-import type { ArrivalBucket, ArrivalItem } from "./types";
+import { isMode, type ArrivalBucket, type ArrivalItem } from "./types";
 
 export function ArrivalsRoute({
   bucket,

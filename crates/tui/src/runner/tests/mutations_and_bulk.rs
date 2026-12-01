@@ -241,3 +241,28 @@ fn undo_pressed_before_the_daemon_answers_waits_and_undoes_that_change() {
     assert!(app.pending_undo.is_none());
     assert_eq!(app.pending_mutation_queue.len(), 1);
 }
+
+#[test]
+fn undo_returns_the_cursor_to_the_row_that_came_back() {
+    let mut app = App::new();
+    app.mailbox.mail_list_mode = crate::app::MailListMode::Messages;
+    app.mailbox.envelopes = make_test_envelopes(4);
+    app.mailbox.all_envelopes = app.mailbox.envelopes.clone();
+    let before = app.mailbox.envelopes.clone();
+    let rows = app.mail_list_rows();
+    let archived = rows[1].representative.id.clone();
+    app.mailbox.selected_index = 1;
+
+    app.apply_removed_message_ids(std::slice::from_ref(&archived));
+    app.set_pending_undo(crate::app::PendingUndo {
+        action: crate::app::UndoAction::Mutations(vec!["mutation-1".into()]),
+        verb_past: "Archived".into(),
+        count: 1,
+        applied_at: std::time::Instant::now(),
+    });
+    app.mailbox.selected_index = 2;
+    app.apply(Action::UndoLastMutation);
+    crate::daemon_events::apply_all_envelopes_refresh(&mut app, before);
+
+    assert_eq!(app.selected_mail_row().unwrap().representative.id, archived);
+}

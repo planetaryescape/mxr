@@ -89,3 +89,45 @@ fn apply_label_refuses_when_the_message_account_lacks_it() {
     assert!(app.modals.pending_bulk_confirm.is_none());
     assert!(app.mailbox.envelopes[1].label_provider_ids.is_empty());
 }
+
+#[test]
+fn the_picker_marks_applied_labels_first_and_choosing_one_removes_it() {
+    let account = AccountId::new();
+    let mut app = App::new();
+    app.mailbox.mail_list_mode = MailListMode::Messages;
+    let mut inbox = label(&account, "INBOX", "INBOX");
+    inbox.kind = LabelKind::System;
+    app.mailbox.labels = vec![
+        inbox,
+        label(&account, "Alpha", "l-alpha"),
+        label(&account, "Work", "l-work"),
+    ];
+    let mut mail = envelope(&account);
+    mail.label_provider_ids = vec!["INBOX".into(), "l-work".into()];
+    app.mailbox.envelopes = vec![mail.clone()];
+    app.mailbox.all_envelopes = vec![mail.clone()];
+
+    app.apply(Action::ApplyLabel);
+
+    let names: Vec<_> = app
+        .modals
+        .label_picker
+        .labels
+        .iter()
+        .map(|label| label.name.as_str())
+        .collect();
+    assert_eq!(names, ["Work", "Alpha"]);
+
+    app.modals.label_picker.close();
+    app.modals.pending_label_action = Some((LabelPickerMode::Apply, "Work".into()));
+    app.apply(Action::ApplyLabel);
+
+    assert_eq!(app.mailbox.envelopes[0].label_provider_ids, ["INBOX"]);
+    assert!(app.pending_mutation_queue.iter().any(|queued| matches!(
+        &queued.request,
+        Request::Mutation {
+            mutation: MutationCommand::ModifyLabels { add, remove, .. },
+            ..
+        } if add.is_empty() && remove == &["Work".to_string()]
+    )));
+}

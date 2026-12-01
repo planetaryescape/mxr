@@ -412,6 +412,14 @@ impl App {
         let retained_owner = crate::send_recovery_state::owner_for_request(&request)
             .ok()
             .flatten();
+        if !best_effort
+            && !matches!(
+                effect,
+                MutationEffect::RemoveFromList(_) | MutationEffect::RemoveFromListMany(_)
+            )
+        {
+            self.mailbox.last_removed = None;
+        }
         self.pending_mutation_queue.push(QueuedMutation {
             expected_workspace: retained_owner.or_else(|| self.compose.workspace_owner.clone()),
             id,
@@ -567,6 +575,19 @@ impl App {
         }
     }
 
+    pub(super) fn all_have_label(&self, message_ids: &[MessageId], label_name: &str) -> bool {
+        !message_ids.is_empty()
+            && message_ids.iter().all(|message_id| {
+                let Some(account_id) = self.message_account_id(message_id) else {
+                    return false;
+                };
+                let wanted =
+                    label_provider_ids(&self.mailbox.labels, &account_id, &[label_name.into()]);
+                self.label_provider_ids_for(message_id)
+                    .is_some_and(|applied| wanted.iter().all(|id| applied.contains(id)))
+            })
+    }
+
     fn label_provider_ids_for(&self, message_id: &MessageId) -> Option<Vec<String>> {
         self.mailbox
             .envelopes
@@ -714,6 +735,14 @@ impl App {
             .is_some_and(|envelope| ids.iter().any(|id| id == &envelope.id));
         let reader_was_open = self.mailbox.layout_mode == LayoutMode::ThreePane
             && self.mailbox.viewing_envelope.is_some();
+        if let Some(row) = self
+            .mail_list_rows()
+            .into_iter()
+            .find(|row| ids.contains(&row.representative.id))
+        {
+            self.mailbox.last_removed = Some(row.representative.id);
+            self.mailbox.return_to = None;
+        }
 
         self.mailbox
             .envelopes

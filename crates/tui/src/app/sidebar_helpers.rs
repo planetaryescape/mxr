@@ -11,7 +11,7 @@ impl App {
         (account.enabled || restored_profile) && account.sync_kind.is_some()
     }
 
-    pub(crate) fn label_picker_labels(&self) -> Vec<Label> {
+    pub(crate) fn label_picker_labels(&self, mode: LabelPickerMode) -> Vec<Label> {
         let mut target_accounts: Vec<mxr_core::AccountId> = Vec::new();
         for message_id in self.mutation_target_ids() {
             if let Some(account_id) = self.message_account_id(&message_id) {
@@ -36,12 +36,28 @@ impl App {
             .labels
             .iter()
             .filter(|label| {
-                label.kind == LabelKind::System
-                    || target_accounts.is_empty()
-                    || target_accounts.contains(&label.account_id)
+                if label.kind == LabelKind::System {
+                    return mode != LabelPickerMode::Apply;
+                }
+                target_accounts.is_empty() || target_accounts.contains(&label.account_id)
             })
             .filter(|label| names.insert(label.name.clone()))
             .cloned()
+            .collect()
+    }
+
+    pub(crate) fn open_label_picker(&mut self, mode: LabelPickerMode) {
+        let labels = self.label_picker_labels(mode);
+        let applied = self.applied_label_names(&labels);
+        self.modals.label_picker.open(labels, applied, mode);
+    }
+
+    fn applied_label_names(&self, labels: &[Label]) -> std::collections::HashSet<String> {
+        let targets = self.mutation_target_ids();
+        labels
+            .iter()
+            .filter(|label| self.all_have_label(&targets, &label.name))
+            .map(|label| label.name.clone())
             .collect()
     }
 

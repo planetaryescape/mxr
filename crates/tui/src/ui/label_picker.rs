@@ -3,6 +3,7 @@ use nucleo::pattern::{AtomKind, CaseMatching, Normalization, Pattern};
 use nucleo::{Config, Matcher, Utf32Str};
 use ratatui::prelude::*;
 use ratatui::widgets::*;
+use std::collections::HashSet;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LabelPickerMode {
@@ -15,6 +16,7 @@ pub struct LabelPicker {
     pub visible: bool,
     pub input: String,
     pub labels: Vec<Label>,
+    pub applied: HashSet<String>,
     pub filtered: Vec<usize>,
     pub selected: usize,
     pub mode: LabelPickerMode,
@@ -26,6 +28,7 @@ impl Default for LabelPicker {
             visible: false,
             input: String::new(),
             labels: Vec::new(),
+            applied: HashSet::new(),
             filtered: Vec::new(),
             selected: 0,
             mode: LabelPickerMode::Apply,
@@ -34,7 +37,14 @@ impl Default for LabelPicker {
 }
 
 impl LabelPicker {
-    pub fn open(&mut self, labels: Vec<Label>, mode: LabelPickerMode) {
+    pub fn open(
+        &mut self,
+        mut labels: Vec<Label>,
+        applied: HashSet<String>,
+        mode: LabelPickerMode,
+    ) {
+        labels.sort_by_key(|label| !applied.contains(&label.name));
+        self.applied = applied;
         self.visible = true;
         self.input.clear();
         self.selected = 0;
@@ -47,6 +57,7 @@ impl LabelPicker {
         self.visible = false;
         self.input.clear();
         self.labels.clear();
+        self.applied.clear();
         self.filtered.clear();
     }
 
@@ -157,7 +168,7 @@ pub fn draw(frame: &mut Frame, area: Rect, picker: &LabelPicker, theme: &crate::
     }
 
     let title = match picker.mode {
-        LabelPickerMode::Apply => " Apply Label ",
+        LabelPickerMode::Apply => " Labels ",
         LabelPickerMode::Move => " Move to Label ",
         LabelPickerMode::Route => " Route to Label ",
     };
@@ -200,8 +211,13 @@ pub fn draw(frame: &mut Frame, area: Rect, picker: &LabelPicker, theme: &crate::
         .filtered
         .iter()
         .map(|&label_idx| {
-            let display = humanize_label(&picker.labels[label_idx].name);
-            ListItem::new(format!("  {display}"))
+            let name = &picker.labels[label_idx].name;
+            let mark = if picker.applied.contains(name) {
+                "✓"
+            } else {
+                " "
+            };
+            ListItem::new(format!("{mark} {}", humanize_label(name)))
         })
         .collect();
 
@@ -246,7 +262,7 @@ mod tests {
             })
             .collect();
         let mut picker = LabelPicker::default();
-        picker.open(labels, LabelPickerMode::Apply);
+        picker.open(labels, HashSet::new(), LabelPickerMode::Apply);
         for _ in 0..20 {
             picker.select_next();
         }

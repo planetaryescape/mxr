@@ -4570,8 +4570,9 @@ pub async fn run() -> anyhow::Result<()> {
                         }
                         AsyncResult::Unsubscribe(Ok(result)) => {
                             if !result.archived_ids.is_empty() {
+                                let undoable = app.search.page.removed.take();
                                 app.apply_removed_message_ids(&result.archived_ids);
-                                app.search.page.removed = None;
+                                app.search.page.removed = undoable;
                             }
                             app.status_message = Some(result.message);
                             app.mailbox.pending_subscriptions_refresh = true;

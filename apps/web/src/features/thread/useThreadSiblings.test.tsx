@@ -55,14 +55,16 @@ test("Next on the last loaded conversation opens the first one of the next page"
 });
 
 test("a page that fails to load is asked for once, and the wait for it ends", () => {
-  const { result, rerender } = reader(nav(["a", "b"], { loadingMore: true }));
+  const first = nav(["a", "b"]);
+  const { result, rerender } = reader(first);
+  expect(first.loadMore).toHaveBeenCalledTimes(1);
+  rerender({ value: nav(["a", "b"], { loadingMore: true }), id: "b" });
   pressNext(result.current.step);
-  rerender({ value: nav(["a", "b"]), id: "b" });
-  expect(toast.info).toHaveBeenCalledTimes(1);
 
-  const again = nav(["a", "b"]);
-  rerender({ value: again, id: "b" });
-  expect(again.loadMore).not.toHaveBeenCalled();
+  const failed = nav(["a", "b"]);
+  rerender({ value: failed, id: "b" });
+  expect(failed.loadMore).not.toHaveBeenCalled();
+  expect(toast.info).toHaveBeenCalledTimes(1);
 
   const later = nav(["a", "b", "c"]);
   rerender({ value: later, id: "b" });

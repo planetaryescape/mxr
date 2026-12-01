@@ -289,9 +289,9 @@ export function CategoriesDialog({
                         )}
                       >
                         {current === "all" ? (
-                          <Check className="size-3" strokeWidth={3} />
+                          <Check className="size-3 text-primary-foreground!" strokeWidth={3} />
                         ) : current === "some" ? (
-                          <Minus className="size-3" strokeWidth={3} />
+                          <Minus className="size-3 text-primary-foreground!" strokeWidth={3} />
                         ) : null}
                       </span>
                       <span className="min-w-0 flex-1 truncate">{category.name}</span>

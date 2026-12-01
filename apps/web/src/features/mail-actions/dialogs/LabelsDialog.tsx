@@ -175,8 +175,12 @@ export function LabelsDialog({ target, onClose }: { target: MailTarget; onClose:
                           : "border-primary bg-primary text-primary-foreground",
                       )}
                     >
-                      {state === "all" ? <Check className="size-3" strokeWidth={3} /> : null}
-                      {state === "some" ? <Minus className="size-3" strokeWidth={3} /> : null}
+                      {state === "all" ? (
+                        <Check className="size-3 text-primary-foreground!" strokeWidth={3} />
+                      ) : null}
+                      {state === "some" ? (
+                        <Minus className="size-3 text-primary-foreground!" strokeWidth={3} />
+                      ) : null}
                     </span>
                     <span className="min-w-0 flex-1 truncate">{name}</span>
                     {changed ? (

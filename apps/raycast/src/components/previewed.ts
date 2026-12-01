@@ -8,16 +8,27 @@ export interface Previewed<R> {
   preview: () => Promise<R>;
   commit: () => Promise<R>;
   describe: (preview: R) => string;
+  noChange?: (result: R) => boolean;
   failures?: (result: R) => string[];
   undoId?: (result: R) => string | null | undefined;
+  undo?: (result: R) => (() => Promise<void>) | undefined;
   done: string;
   refresh: () => void;
 }
 
 export async function runPreviewed<R>(change: Previewed<R>): Promise<void> {
+  const reportNoChange = (result: R, toast: Toast) => {
+    if (!change.noChange?.(result)) return false;
+    change.refresh();
+    toast.style = Toast.Style.Failure;
+    toast.title = "No changes";
+    toast.message = change.describe(result);
+    return true;
+  };
   const toast = await showToast({ style: Toast.Style.Animated, title: "Checking…" });
   try {
     const preview = await change.preview();
+    if (reportNoChange(preview, toast)) return;
     await toast.hide();
     const blocked = change.failures?.(preview) ?? [];
     const confirmed = await confirmAlert({
@@ -32,13 +43,15 @@ export async function runPreviewed<R>(change: Previewed<R>): Promise<void> {
 
     const progress = await showToast({ style: Toast.Style.Animated, title: "Working…" });
     const result = await change.commit();
+    if (reportNoChange(result, progress)) return;
     change.refresh();
-    const undoId = change.undoId?.(result);
+    const undoId = change.undo ? undefined : change.undoId?.(result);
+    const undo = change.undo?.(result) ?? (undoId ? () => undoMutation(undoId) : undefined);
     const failed = change.failures?.(result) ?? [];
     progress.style = failed.length ? Toast.Style.Failure : Toast.Style.Success;
     progress.title = failed.length ? `${change.done}, not everything` : change.done;
     if (failed.length) progress.message = failed.join(" ");
-    if (undoId) {
+    if (undo) {
       progress.primaryAction = {
         title: "Undo",
         shortcut: keyFor("mail.undo"),
@@ -46,7 +59,7 @@ export async function runPreviewed<R>(change: Previewed<R>): Promise<void> {
           shown.style = Toast.Style.Animated;
           shown.title = "Undoing…";
           try {
-            await undoMutation(undoId);
+            await undo();
             change.refresh();
             shown.style = Toast.Style.Success;
             shown.title = "Undone";

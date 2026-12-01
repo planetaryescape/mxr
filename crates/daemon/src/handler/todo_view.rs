@@ -156,7 +156,7 @@ fn next_line(kind: TodoKind, record: &TodoRecord) -> Option<String> {
         }
         TodoKind::Verify => Some("Lets go by itself once the link expires.".to_string()),
         TodoKind::Rsvp if record.origin == "ics" => {
-            Some("Ticks itself off when you answer the invite.".to_string())
+            Some("Ticks itself off when mxr sees your answer to the invite.".to_string())
         }
         TodoKind::Renewal | TodoKind::Sign => {
             Some("When the confirmation arrives, the row says it looks done.".to_string())

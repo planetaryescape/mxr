@@ -5,9 +5,9 @@
 //! primitives, as `deliveries` does. Queries are unchecked (`sqlx::query`)
 //! so the table needs no offline cache entry.
 //!
-//! Upserts use `ON CONFLICT(account_id, dedup_key)`, never `INSERT OR
-//! REPLACE`, and never clear a claim (`surfaced_at`), an expiry or a user
-//! decision.
+//! Upserts use `ON CONFLICT(account_id, dedup_key)`, never `INSERT OR REPLACE`.
+
+use std::cmp::Ordering;
 
 use crate::{decode_id, decode_optional_timestamp, decode_timestamp, in_list, in_list_after_first};
 use chrono::{DateTime, Utc};
@@ -348,6 +348,20 @@ async fn write_todo_from_assessment(
     .as_ref()
     .map(row_to_todo)
     .transpose()?;
+    let invite_order = match &prior {
+        Some(previous) => crate::todo_rsvp::request_order(connection, previous, record).await?,
+        None => None,
+    };
+    if invite_order == Some(Ordering::Less) {
+        return Ok(TodoUpsert::Unchanged);
+    }
+    let revised_invite = invite_order == Some(Ordering::Greater);
+    let reopen_rsvp = revised_invite
+        && record.state == TodoState::Open
+        && prior
+            .as_ref()
+            .is_some_and(|row| row.state == TodoState::Done);
+    let reopens = format!("({REOPENS}) OR {reopen_rsvp}");
     let predicate = if answer.is_some() {
         concat!(
             "WHERE EXISTS (SELECT 1 FROM mail_assessments a JOIN messages m ON m.id = a.message_id AND m.account_id = a.account_id JOIN assessment_effective_thread_inputs i ON i.account_id = m.account_id AND i.thread_id = m.thread_id WHERE a.message_id = ?41 AND a.account_id = ?42 AND a.policy_version = ?43 AND a.input_fingerprint = ?44 AND a.input_revision = i.effective_revision AND json_extract(a.assessment_json, '$.context_token') = ?45) AND NOT EXISTS (SELECT 1 FROM todos legacy WHERE legacy.account_id = ?42 AND legacy.rules_version < 2 AND legacy.origin IN ('rule', 'schema', 'model', 'ics') AND legacy.source_message_id = ?41 AND legacy.kind = ?6) AND NOT EXISTS (SELECT 1 FROM asks_legacy_links l JOIN todos old ON old.id = l.todo_id WHERE old.account_id = ?42 AND l.dedup_key = ?35 AND ",
@@ -359,7 +373,9 @@ async fn write_todo_from_assessment(
     } else {
         "WHERE 1"
     };
-    let newer_source = if answer.is_some() {
+    let newer_source = if revised_invite {
+        "1"
+    } else if answer.is_some() {
         "(SELECT rowid FROM messages WHERE id = excluded.source_message_id) >= COALESCE((SELECT rowid FROM messages WHERE id = todos.source_message_id), -1)"
     } else {
         "todos.source_date IS NULL OR excluded.source_date > todos.source_date OR (excluded.source_date = todos.source_date AND excluded.source_message_id IS todos.source_message_id)"
@@ -398,9 +414,12 @@ async fn write_todo_from_assessment(
             user_edited = excluded.user_edited,
             commitment_id = excluded.commitment_id,
             rules_version = excluded.rules_version,
-            state = CASE WHEN {REOPENS} THEN 'open' ELSE todos.state END,
-            expired_at = CASE WHEN {REOPENS} THEN NULL ELSE todos.expired_at END,
-            expired_at_birth = CASE WHEN {REOPENS} THEN 0 ELSE todos.expired_at_birth END,
+            state = CASE WHEN {reopens} THEN 'open' ELSE todos.state END,
+            expired_at = CASE WHEN {reopens} THEN NULL ELSE todos.expired_at END,
+            expired_at_birth = CASE WHEN {reopens} THEN 0 ELSE todos.expired_at_birth END,
+            done_at = CASE WHEN {reopen_rsvp} THEN NULL ELSE todos.done_at END,
+            surfaced_at = CASE WHEN {reopen_rsvp} THEN NULL ELSE todos.surfaced_at END,
+            catchup = CASE WHEN {reopen_rsvp} THEN excluded.catchup ELSE todos.catchup END,
             updated_at = excluded.updated_at
          WHERE {UNTOUCHED_EXISTING}
            AND (excluded.user_edited = 0 OR todos.state NOT IN ('done', 'dismissed'))
@@ -454,7 +473,8 @@ async fn write_todo_from_assessment(
         None => TodoUpsert::Inserted { id, state },
         Some(prior) => TodoUpsert::Updated {
             id,
-            reopened: prior.state == TodoState::Expired && state == TodoState::Open,
+            reopened: matches!(prior.state, TodoState::Expired | TodoState::Done)
+                && state == TodoState::Open,
         },
     })
 }
@@ -464,8 +484,7 @@ impl super::Store {
     /// key the newer evidence.
     ///
     /// An existing row is rewritten only when this evidence is at least as
-    /// new as what it holds and the user hasn't touched it; its claim, its
-    /// user decisions and its catch-up place are never cleared. An expired
+    /// new as what it holds and the user hasn't touched it. An expired
     /// row whose new evidence is still in its window reopens: a reminder or
     /// final notice for a bill brings it back. A row the user let go in the
     /// catch-up stays let go.
@@ -1162,27 +1181,6 @@ impl super::Store {
         .bind(now.timestamp())
         .fetch_all(self.writer())
         .await
-    }
-
-    /// RSVP rows whose invite the user has answered are done: answering is
-    /// the action, not a guess about it.
-    pub async fn complete_answered_rsvp_todos(
-        &self,
-        now: DateTime<Utc>,
-    ) -> Result<u64, sqlx::Error> {
-        let result = sqlx::query(
-            "UPDATE todos SET state = 'done', done_at = ?1, updated_at = ?1
-             WHERE kind = 'rsvp' AND state = 'open' AND source_message_id IS NOT NULL
-               AND EXISTS (
-                   SELECT 1 FROM calendar_invites invite
-                   WHERE invite.message_id = todos.source_message_id
-                     AND UPPER(COALESCE(invite.current_partstat, ''))
-                         IN ('ACCEPTED', 'DECLINED', 'TENTATIVE'))",
-        )
-        .bind(now.timestamp())
-        .execute(self.writer())
-        .await?;
-        Ok(result.rows_affected())
     }
 
     pub async fn schedule_todo(

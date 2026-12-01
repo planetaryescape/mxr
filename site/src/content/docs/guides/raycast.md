@@ -39,7 +39,7 @@ changes. They stay in Raycast after you stop it.
 | Inbox | Every inbox conversation, newest first | Read, Reply, Open in mxr |
 | Copy Latest Code | No window | Copies the newest current one-time code |
 | Messages | Your Turn, Pinned, Recent, Quiet | Read, Reply, Reply All (groups), Done Here, Filter (⌘F), Open in mxr |
-| To Do | Now, each coming week, Whenever, Later | Tick Off, Read Source Email, Open in mxr, Open Source Email in mxr |
+| To Do | Now, each coming week, Whenever, Later | Tick Off, Read Source Email, Open in mxr, Open Source Email in mxr, Review Completion and Read Evidence Email when evidence appears |
 | Updates | Needs a Look, Changed, Routine | Copy Code, Read, Done Here, Let Go of This Digest, Open Link, Open in mxr |
 | Reading | The edition's bands, then Later | Read, Read in mxr, Open Original, Save for Later, Let Go |
 | Archive | Records | Read Source Email, Open in mxr, Copy Reference |
@@ -73,6 +73,14 @@ its summary.
 
 Rows show when mail arrived: the time today, "Yesterday 14:32", the weekday
 within a week, then the date. The tooltip has the full date.
+
+In To Do, the received date sits beside the task's timing label. If mxr sees
+the source email leave your inbox, the row also shows when mxr saw it.
+Use **Tick Off** to close a task you finished.
+
+If a later email offers proof of completion, the row says **Completion evidence**.
+Choose **Review Completion** to read the quote. Choose **Complete** if the
+quote matches the task. Use **Undo** on the confirmation toast to reopen it.
 
 The Inbox loads a page at a time as you scroll.
 

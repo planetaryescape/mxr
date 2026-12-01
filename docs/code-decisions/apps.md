@@ -58,7 +58,7 @@ Paths are relative to the repository root.
 **Where**: `apps/web/src/features/compose/ComposeHost.tsx`; `ComposeEditorPanel.tsx`
 
 ### The composer closes when a send is queued
-**Chosen**: The undo window runs with the composer closed, so the list has focus and `u` or `z` cancels. Cancel opens the composer again with the saved draft, in the surface it had. If another message is open by then, the cancelled one stays in Drafts and the toast says so. A tab that closes during the window is warned, as before.
+**Chosen**: The undo window runs with the composer closed, so the list has focus and `u` or `z` cancels. Cancel opens the composer again with the saved draft, in the surface it had. If another message is open by then, the cancelled one stays in Drafts. A tab that closes during the window is warned, as before.
 **Rejected**: Keeping the composer open for the window. The body kept focus, so `u` typed a letter, and any edit changed the draft's revision and made the send fail with "Draft changed in another editor". Focus and Messages already moved on when a send was queued.
 **Where**: `apps/web/src/features/compose/ComposeHost.tsx`; `session/useComposeSend.ts`
 

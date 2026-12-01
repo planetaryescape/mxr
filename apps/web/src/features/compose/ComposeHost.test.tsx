@@ -297,7 +297,7 @@ describe("ComposeHost send safety", () => {
       await vi.advanceTimersByTimeAsync(6000);
     });
     expect(api.sendComposeSession).not.toHaveBeenCalled();
-    expect(toasts.info).toHaveBeenCalledWith("Send cancelled", undefined);
+    expect(toasts.info).toHaveBeenCalledWith("Send cancelled");
 
     const sendAgain = await screen.findByRole("button", { name: "Send⌘↵" });
     await waitFor(() => expect(sendAgain).toBeEnabled());

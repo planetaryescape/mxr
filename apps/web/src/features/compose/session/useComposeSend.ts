@@ -42,7 +42,7 @@ import { emitSendEvent } from "./sendEvents";
 export interface ComposeSessionOptions {
   onSent?: () => void;
   onQueued?: () => void;
-  onCancelled?: () => boolean;
+  onCancelled?: () => void;
   onDiscarded?: () => void;
   onClose?: () => void;
 }
@@ -479,15 +479,13 @@ export function useComposeSend({
     const backToEditor = () => {
       releaseSendLock();
       emitSendEvent({ kind: "cancelled", ...sendEvent });
-      return options.onCancelled?.() ?? true;
+      options.onCancelled?.();
     };
     const cancel = () => {
       for (const pending of pendingCancelsRef.current) pending();
       useUndo.getState().clearPendingSendCancel(cancel);
-      toast.info(
-        "Send cancelled",
-        backToEditor() ? undefined : { description: "Your message is in Drafts." },
-      );
+      backToEditor();
+      toast.info("Send cancelled");
     };
     const toastId = showSendCountdown({
       seconds: windowSeconds,

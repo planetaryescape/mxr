@@ -72,6 +72,7 @@ pub struct StatusStrings {
     pub invite_pending_decline: &'static str,
     /// Shown after `u` cancels the pending send.
     pub invite_cancelled: &'static str,
+    pub undo_when_settled: &'static str,
 }
 
 /// A calendar participation status that can be sent back to an organizer.
@@ -168,6 +169,7 @@ pub const EN: Locale = Locale {
         invite_pending_tentative: "Tentatively accepting invite: u to undo (1s)",
         invite_pending_decline: "Declining invite: u to undo (1s)",
         invite_cancelled: "Cancelled, no reply sent",
+        undo_when_settled: "Undoing as soon as the change is in",
     },
 };
 
@@ -240,6 +242,7 @@ mod tests {
                 ("invite_pending_tentative", s.invite_pending_tentative),
                 ("invite_pending_decline", s.invite_pending_decline),
                 ("invite_cancelled", s.invite_cancelled),
+                ("undo_when_settled", s.undo_when_settled),
             ] {
                 assert!(
                     !value.is_empty(),

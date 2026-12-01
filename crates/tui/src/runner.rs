@@ -3037,6 +3037,7 @@ pub async fn run() -> anyhow::Result<()> {
 
         let now = std::time::Instant::now();
         let mut deferred_mutations = Vec::new();
+        app.run_undo_when_settled();
         for queued_mutation in app.pending_mutation_queue.drain(..) {
             if !queued_mutation.ready_to_run(now) {
                 deferred_mutations.push(queued_mutation);

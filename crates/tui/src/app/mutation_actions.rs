@@ -135,6 +135,10 @@ impl App {
                 if self.pending_invite_send.take().is_some() {
                     self.status_message =
                         Some(mxr_core::i18n::EN.status.invite_cancelled.to_string());
+                } else if self.newest_change_unanswered() {
+                    self.undo_when_settled = true;
+                    self.status_message =
+                        Some(mxr_core::i18n::EN.status.undo_when_settled.to_string());
                 } else if let Some(undo) = self.take_pending_undo() {
                     let status = undo.undoing_label();
                     let focus_effect = self.focus_undo_effect(&undo.verb_past);

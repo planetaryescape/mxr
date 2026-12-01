@@ -163,7 +163,7 @@ pub fn draw(frame: &mut Frame, area: Rect, picker: &LabelPicker, theme: &crate::
     };
 
     let width = (area.width as u32 * 50 / 100).min(60) as u16;
-    let height = (picker.filtered.len() as u16 + 4)
+    let height = (picker.labels.len() as u16 + 4)
         .min(area.height * 50 / 100)
         .max(6);
     let x = area.x + (area.width.saturating_sub(width)) / 2;
@@ -199,22 +199,15 @@ pub fn draw(frame: &mut Frame, area: Rect, picker: &LabelPicker, theme: &crate::
     let items: Vec<ListItem> = picker
         .filtered
         .iter()
-        .enumerate()
-        .take(list_area.height as usize)
-        .map(|(i, &label_idx)| {
-            let label = &picker.labels[label_idx];
-            let display = humanize_label(&label.name);
-            let style = if i == picker.selected {
-                theme.highlight_style()
-            } else {
-                Style::default()
-            };
-            ListItem::new(format!("  {display}")).style(style)
+        .map(|&label_idx| {
+            let display = humanize_label(&picker.labels[label_idx].name);
+            ListItem::new(format!("  {display}"))
         })
         .collect();
 
-    let list = List::new(items);
-    frame.render_widget(list, list_area);
+    let mut state = ListState::default().with_selected(Some(picker.selected));
+    let list = List::new(items).highlight_style(theme.highlight_style());
+    frame.render_stateful_widget(list, list_area, &mut state);
 }
 
 fn humanize_label(name: &str) -> &str {
@@ -228,5 +221,44 @@ fn humanize_label(name: &str) -> &str {
         "IMPORTANT" => "Important",
         "UNREAD" => "Unread",
         other => other,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mxr_core::types::LabelKind;
+    use mxr_test_support::render_to_string;
+
+    #[test]
+    fn the_selected_label_stays_in_view_past_the_bottom_of_the_list() {
+        let labels = (0..30)
+            .map(|index| Label {
+                id: mxr_core::id::LabelId::new(),
+                account_id: mxr_core::id::AccountId::new(),
+                name: format!("Label {index:02}"),
+                kind: LabelKind::User,
+                color: None,
+                provider_id: format!("label-{index:02}"),
+                unread_count: 0,
+                total_count: 0,
+                role: None,
+            })
+            .collect();
+        let mut picker = LabelPicker::default();
+        picker.open(labels, LabelPickerMode::Apply);
+        for _ in 0..20 {
+            picker.select_next();
+        }
+        let screen = render_to_string(80, 24, |frame| {
+            draw(
+                frame,
+                Rect::new(0, 0, 80, 24),
+                &picker,
+                &crate::theme::Theme::default(),
+            );
+        });
+        assert!(screen.contains("Label 20"), "{screen}");
+        assert!(!screen.contains("Label 00"), "{screen}");
     }
 }

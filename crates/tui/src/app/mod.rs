@@ -383,6 +383,8 @@ pub struct App {
     pub pending_screener_refresh: Option<mxr_core::AccountId>,
     pub pending_screener_decisions: Vec<PendingScreenerDecision>,
     pub pending_undo: Option<PendingUndo>,
+    pub undo_when_settled: bool,
+    last_change_queued_at: Option<std::time::Instant>,
     pub pending_invite_send: Option<PendingInviteSend>,
     pub pending_promise_check: Option<MessageId>,
     pub promise_prompts: VecDeque<PromisePrompt>,
@@ -522,6 +524,8 @@ impl App {
             pending_screener_refresh: None,
             pending_screener_decisions: Vec::new(),
             pending_undo: None,
+            undo_when_settled: false,
+            last_change_queued_at: None,
             pending_invite_send: None,
             pending_promise_check: None,
             promise_prompts: VecDeque::new(),
@@ -735,6 +739,22 @@ impl App {
             || !self.mailbox.in_flight_body_requests.is_empty()
             || !self.mailbox.thread_summary_in_flight.is_empty()
             || self.accounts.page.operation_in_flight
+    }
+
+    pub(crate) fn newest_change_unanswered(&self) -> bool {
+        self.pending_mutation_count > 0
+            && self.last_change_queued_at.is_some_and(|queued_at| {
+                self.pending_undo
+                    .as_ref()
+                    .is_none_or(|undo| undo.applied_at < queued_at)
+            })
+    }
+
+    pub fn run_undo_when_settled(&mut self) {
+        if self.undo_when_settled && self.pending_mutation_count == 0 {
+            self.undo_when_settled = false;
+            self.apply(Action::UndoLastMutation);
+        }
     }
 
     pub fn take_pending_undo(&mut self) -> Option<PendingUndo> {

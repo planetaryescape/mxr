@@ -2,9 +2,10 @@ import Placeholder from "@tiptap/extension-placeholder";
 import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { Bold, Italic, Link2, List, ListOrdered, RemoveFormatting } from "lucide-react";
-import { useEffect, useLayoutEffect } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { createEditorEchoes } from "@/features/compose/editorEchoes";
 import { composeCommandOf } from "@/features/compose/session/composeShortcuts";
 
 interface TiptapComposeEditorProps {
@@ -30,6 +31,7 @@ export function TiptapComposeEditor({
   focusNonce = 0,
   readOnly = false,
 }: TiptapComposeEditorProps) {
+  const [echoes] = useState(createEditorEchoes);
   const editor = useEditor({
     extensions: [StarterKit, Placeholder.configure({ placeholder: "Write the message body..." })],
     content: textToDoc(value),
@@ -62,17 +64,24 @@ export function TiptapComposeEditor({
         return true;
       },
     },
-    onUpdate: ({ editor: activeEditor }) =>
-      onChange(activeEditor.state.doc.textBetween(0, activeEditor.state.doc.content.size, "\n\n")),
+    onUpdate: ({ editor: activeEditor }) => {
+      const next = activeEditor.state.doc.textBetween(
+        0,
+        activeEditor.state.doc.content.size,
+        "\n\n",
+      );
+      echoes.sent(next);
+      onChange(next);
+    },
   });
 
   useEffect(() => {
-    if (!editor) return;
+    if (!editor || echoes.isEcho(value)) return;
     const current = editor.state.doc.textBetween(0, editor.state.doc.content.size, "\n\n");
     if (current !== value) {
       editor.commands.setContent(textToDoc(value), { emitUpdate: false });
     }
-  }, [editor, value]);
+  }, [echoes, editor, value]);
 
   useEffect(() => {
     if (!editor || !autoFocus) return;

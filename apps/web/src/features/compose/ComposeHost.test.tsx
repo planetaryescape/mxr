@@ -12,6 +12,7 @@ import { useUndo } from "@/state/undoStore";
 import type { ComposeSessionResponse, DraftSafetyReport } from "./api";
 import { ComposeHost } from "./ComposeHost";
 import { draftIntent, useComposeUi } from "./composeUiStore";
+import { useComposeTypeAhead } from "./typeAhead";
 
 const router = vi.hoisted(() => ({
   navigate: vi.fn<(options: unknown) => Promise<void>>(),
@@ -323,6 +324,44 @@ describe("ComposeHost send safety", () => {
       await vi.advanceTimersByTimeAsync(12_000);
     });
     expect(api.sendComposeSession).not.toHaveBeenCalled();
+  });
+});
+
+describe("ComposeHost keeps what is typed while it opens", () => {
+  test("typed letters run no shortcut and land in the field that gets focus", async () => {
+    let open!: (value: ComposeSessionResponse) => void;
+    api.startComposeSession.mockReturnValue(
+      new Promise<ComposeSessionResponse>((resolve) => {
+        open = resolve;
+      }),
+    );
+    const shortcut = vi.fn<(event: KeyboardEvent) => void>();
+    window.addEventListener("keydown", shortcut);
+    function Shell() {
+      useComposeTypeAhead();
+      return <ComposeHost />;
+    }
+    renderHost(<Shell />);
+    openNewMessage();
+
+    for (const key of ["e", "v", "a", "x", "Backspace"]) {
+      fireEvent.keyDown(document.body, { key });
+    }
+    expect(shortcut).not.toHaveBeenCalled();
+    expect(await screen.findByRole("status")).toHaveTextContent("eva");
+
+    await act(async () => {
+      const started = session();
+      open({
+        session: { ...started.session, frontmatter: { ...started.session.frontmatter, to: "" } },
+      });
+    });
+    await waitFor(() => expect(screen.getByLabelText("To")).toHaveFocus());
+    await waitFor(() => expect(screen.getByLabelText("To")).toHaveValue("eva"));
+
+    fireEvent.keyDown(document.body, { key: "j" });
+    expect(shortcut).toHaveBeenCalledOnce();
+    window.removeEventListener("keydown", shortcut);
   });
 });
 

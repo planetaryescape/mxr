@@ -13,6 +13,7 @@ import { ComposeEditorPanel } from "./ComposeEditorPanel";
 import { htmlDraftRefusal, HtmlDraftNotice } from "./HtmlDraftNotice";
 import { useComposeUi, type ComposeSurface } from "./composeUiStore";
 import { isComposeActionChord } from "./session/composeShortcuts";
+import { useTypeAhead } from "./typeAhead";
 import { useComposeSession, type ComposeIntent } from "./useComposeSession";
 
 export function ComposeHost() {
@@ -45,6 +46,7 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
 
   const controllerRef = useRef(controller);
   controllerRef.current = controller;
+  const typed = useTypeAhead((s) => s.typed);
   const sessionReady = !controller.sessionLoading && controller.draft !== null;
   useEffect(() => {
     if (!sessionReady) return;
@@ -98,16 +100,26 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
   }, [intent.key, leftConversation, setSurface]);
 
   const sessionLoading = controller.sessionLoading;
+  const failed = controller.sessionError !== null;
   useEffect(() => {
-    if (!slot || sessionLoading) return;
+    if (sessionLoading) return;
+    if (failed) useTypeAhead.getState().over();
+    else useTypeAhead.getState().opened();
+  }, [failed, sessionLoading]);
+  useEffect(() => {
+    if (!slot) return;
     const frame = requestAnimationFrame(() => slot.scrollIntoView({ block: "nearest" }));
     return () => cancelAnimationFrame(frame);
   }, [slot, sessionLoading]);
 
   const htmlDraft = htmlDraftRefusal(controller.sessionError);
   const body = controller.sessionLoading ? (
-    <div role="status" className="type-body flex h-40 items-center justify-center text-text-2">
-      Opening {surfaceTitle.toLowerCase()}…
+    <div role="status" className="type-body flex h-40 items-center justify-center px-5 text-text-2">
+      {typed ? (
+        <span className="min-w-0 whitespace-pre-wrap break-words text-text-1">{typed}</span>
+      ) : (
+        `Opening ${surfaceTitle.toLowerCase()}…`
+      )}
     </div>
   ) : htmlDraft ? (
     <HtmlDraftNotice refusal={htmlDraft} />

@@ -52,7 +52,7 @@ Nobody's real mail was read, sent or changed.
 | 32 | Press Tab after the subject | Tab went to "Draft for me". Typing the message there pressed the button, and Ctrl+Enter asked an AI model for a draft. From To, Tab stopped at Cc and Bcc. | Open with the cursor in the box, type at once | Fixed |
 | 33 | Type "settings" in the palette and press Enter | It ran Undo. The palette sorted its groups in the wrong order. | The result you meant is first | Fixed |
 | 34 | Open a sender's page | It showed raw JSON. | Match the help to the reader | Fixed |
-| 35 | Use the keyboard on Drafts, Deliveries, Subscriptions, Arrivals or Invites | `j`, `k` and `Enter` did nothing. | Every list moves the same way | Fixed |
+| 35 | Use the keyboard on Drafts, Deliveries or Subscriptions | `j`, `k` and `Enter` did nothing. | Every list moves the same way | Fixed |
 | 36 | Open the assistant with no model | The field was disabled, and keys went to the mail behind it. | Open with the cursor in the box, type at once | Fixed |
 | 37 | Read a key in Focus, Archive, Links, Reply later or the Marginalia setting | They were written by hand. The Marginalia setting named `M`; the key is `O`. The composer showed Mac keys on every computer. | Controls show their own shortcuts | Fixed |
 | 38 | Open a late settings tab on a narrow window | The selected tab was off screen. | Menus show state | Fixed |

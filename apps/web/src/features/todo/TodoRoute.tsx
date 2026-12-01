@@ -450,7 +450,7 @@ function Bands({
   }
 
   return (
-    <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto pb-6">
+    <div ref={listRef} className="@container/list min-h-0 flex-1 overflow-y-auto pb-6">
       <ModeFrame>
         {runway.catchup_count > 0 ? (
           <div className="mx-5 mt-3">

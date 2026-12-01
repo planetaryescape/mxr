@@ -268,6 +268,12 @@ export function definedShortcut(id: string): string {
   return shortcut;
 }
 
+export function shownShortcut(id: string): string | undefined {
+  const action = indexActions.get(id);
+  if (!action) throw new Error(`Action "${id}" is not a web action in crates/keymap/keymap.toml`);
+  return action.keys?.[0];
+}
+
 export function definedKeys(id: string): string[] {
   const keys = indexActions.get(id)?.keys;
   if (!keys?.length) throw new Error(`Action "${id}" has no web key in crates/keymap/keymap.toml`);

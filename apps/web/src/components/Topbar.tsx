@@ -4,6 +4,7 @@ import { ChevronRight, CircleDot, CircleHelp, PenSquare, Search } from "lucide-r
 
 import { KeyChip } from "@/components/KeyChip";
 import { Button } from "@/components/ui/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useAssistantUi } from "@/features/assistant/assistantStore";
 import { newMessageIntent, useComposeUi } from "@/features/compose/composeUiStore";
 import { fetchAdminStatus } from "@/features/diagnostics/api";
@@ -231,17 +232,21 @@ export function Topbar() {
 
       <AssistantToggle />
 
-      <Button
-        size="sm"
-        variant="secondary"
-        className="shrink-0 border-t border-primary/35 shadow-sm shadow-black/5"
-        onClick={() => useComposeUi.getState().openCompose(newMessageIntent(), "overlay")}
-        aria-label="Compose new email"
-        title={`Compose (${formatChord("c")})`}
-      >
-        <PenSquare className="size-3.5" />
-        <span className="hidden md:inline">Compose</span>
-      </Button>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button
+            size="sm"
+            variant="secondary"
+            className="shrink-0 border-t border-primary/35 shadow-sm shadow-black/5"
+            onClick={() => useComposeUi.getState().openCompose(newMessageIntent(), "overlay")}
+            aria-label="Compose new email"
+          >
+            <PenSquare className="size-3.5" />
+            <span className="hidden md:inline">Compose</span>
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent>{`Compose (${formatChord(definedShortcut("shell.compose"))})`}</TooltipContent>
+      </Tooltip>
     </div>
   );
 }
@@ -250,17 +255,21 @@ function AssistantToggle() {
   const open = useAssistantUi((s) => s.open);
   const toggle = useAssistantUi((s) => s.toggle);
   return (
-    <Button
-      type="button"
-      size="sm"
-      variant="ghost"
-      className={cn("h-8 w-8 shrink-0 p-0", open && "bg-muted text-primary")}
-      onClick={() => toggle("pointer")}
-      aria-pressed={open}
-      aria-label="Assistant"
-      title={`Assistant (${formatChord(definedShortcut("assistant.toggle"))})`}
-    >
-      <CircleDot className="size-4" />
-    </Button>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          className={cn("h-8 w-8 shrink-0 p-0", open && "bg-muted text-primary")}
+          onClick={() => toggle("pointer")}
+          aria-pressed={open}
+          aria-label="Assistant"
+        >
+          <CircleDot className="size-4" />
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>{`Assistant (${formatChord(definedShortcut("assistant.toggle"))})`}</TooltipContent>
+    </Tooltip>
   );
 }

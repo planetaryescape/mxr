@@ -804,7 +804,7 @@ function MessagesBody({
           <div
             ref={setScroller}
             aria-busy={loading}
-            className="min-h-0 flex-1 overflow-y-auto pb-6"
+            className="@container/list min-h-0 flex-1 overflow-y-auto pb-6"
           >
             {empty && emptyState ? (
               <div data-testid="messages-empty" className="mx-5 mt-6">

@@ -374,8 +374,20 @@ const PersonRow = memo(function PersonRow({
           <NewSenderChips question={newSender} label={row.title} />
         ) : (
           <>
-            <RowVerb keys="r" label="reply" ariaLabel={`Reply to ${row.title}`} onClick={onReply} />
-            <RowVerb keys="e" label="done here" ariaLabel="Done here (e)" onClick={onDone} />
+            <RowVerb
+              nameFrom="list-or-touch"
+              keys="r"
+              label="reply"
+              ariaLabel={`Reply to ${row.title}`}
+              onClick={onReply}
+            />
+            <RowVerb
+              nameFrom="list-or-touch"
+              keys="e"
+              label="done here"
+              ariaLabel="Done here (e)"
+              onClick={onDone}
+            />
           </>
         )
       }

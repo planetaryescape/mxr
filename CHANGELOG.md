@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.257](https://github.com/planetaryescape/mxr/compare/v0.6.256...v0.6.257) (2026-12-01)
+
+
+### Bug Fixes
+
+* **web:** bump minimatch to 11.0.9 to clear npm audit ([#1058](https://github.com/planetaryescape/mxr/issues/1058)) ([f4eb0a8](https://github.com/planetaryescape/mxr/commit/f4eb0a80f1b7cbcee459d9ffc878ae1c436cd7f2))
+
 ## [0.6.256](https://github.com/planetaryescape/mxr/compare/v0.6.255...v0.6.256) (2026-12-01)
 
 

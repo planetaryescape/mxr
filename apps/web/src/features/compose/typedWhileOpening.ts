@@ -100,6 +100,10 @@ function keepKey(event: KeyboardEvent): void {
     return;
   }
   event.stopPropagation();
+  if (event.repeat) {
+    event.preventDefault();
+    return;
+  }
   if (event.key.length === 1) state.keep(state.typed + event.key);
   else if (event.key === "Enter") state.keep(`${state.typed}\n`);
   else if (event.key === "Backspace") state.keep(state.typed.slice(0, -1));

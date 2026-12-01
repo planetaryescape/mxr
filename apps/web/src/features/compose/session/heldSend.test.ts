@@ -1,6 +1,6 @@
 import { beforeEach, expect, test, vi } from "vitest";
 
-import { DaemonUnavailableError } from "@/api/client";
+import { BridgeRequestError, DaemonUnavailableError } from "@/api/client";
 
 import { holdSend, releaseHeldSend } from "../api";
 import { holdInDaemon } from "./heldSend";
@@ -30,23 +30,49 @@ test("a released send is the page's again", async () => {
 });
 
 test("a refused hold leaves the send with the page and cancels nothing", async () => {
-  vi.mocked(holdSend).mockRejectedValue(new Error("not allowed"));
+  vi.mocked(holdSend).mockRejectedValue(new BridgeRequestError(422, "not allowed"));
   expect(await hold().release()).toBe("here");
   expect(releaseHeldSend).not.toHaveBeenCalled();
 });
 
-test("a hold whose answer was lost is still cancelled", async () => {
-  vi.mocked(holdSend).mockRejectedValue(new DaemonUnavailableError());
+test.each([
+  ["the daemon was away", new DaemonUnavailableError()],
+  ["the answer broke off", new BridgeRequestError(502, "connection closed", "ipc")],
+  ["the body broke off", new SyntaxError("Unexpected end of JSON input")],
+])("a hold whose answer was lost because %s is still cancelled", async (_why, error) => {
+  vi.mocked(holdSend).mockRejectedValue(error);
   expect(await hold().release()).toBe("here");
   expect(releaseHeldSend).toHaveBeenCalledOnce();
 });
 
-test("a send the daemon already took is not sent again", async () => {
-  vi.mocked(releaseHeldSend).mockRejectedValue(new Error("Too late to stop it"));
-  expect(await hold().release()).toBe("daemon");
+const NOT_WAITING = new BridgeRequestError(404, "no send waiting", "not_found");
+const STARTED = new BridgeRequestError(422, "too late", "invalid_request");
+
+test.each([
+  ["held, and the daemon started it", {}, STARTED, "daemon"],
+  ["held, and someone stopped it", {}, NOT_WAITING, "stopped"],
+  ["held, and the daemon is away", {}, new DaemonUnavailableError(), "unreachable"],
+  ["never landed", new DaemonUnavailableError(), NOT_WAITING, "here"],
+  [
+    "perhaps held, and the daemon is away",
+    new DaemonUnavailableError(),
+    new DaemonUnavailableError(),
+    "unsure",
+  ],
+] as const)("%s", async (_case, held, released, expected) => {
+  if (held instanceof Error) vi.mocked(holdSend).mockRejectedValue(held);
+  vi.mocked(releaseHeldSend).mockRejectedValue(released);
+  expect(await hold().release()).toBe(expected);
 });
 
-test("with the daemon away, the page does not claim it stopped the send", async () => {
-  vi.mocked(releaseHeldSend).mockRejectedValue(new DaemonUnavailableError());
-  expect(await hold().release()).toBe("unreachable");
+test("a stop asked for while the daemon is away is made when it is back", async () => {
+  vi.useFakeTimers();
+  vi.mocked(releaseHeldSend)
+    .mockRejectedValueOnce(new DaemonUnavailableError())
+    .mockResolvedValueOnce({});
+  const released = hold().releaseWhenBack();
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(await released).toBe("here");
+  expect(releaseHeldSend).toHaveBeenCalledTimes(2);
+  vi.useRealTimers();
 });

@@ -315,16 +315,16 @@ fn u_on_deliveries_puts_back_the_parcel_just_closed_and_a_failure_is_said() {
     app.handle_key(key(crossterm::event::KeyCode::Char('d')));
     assert!(matches!(
         app.pending_delivery_change.take(),
-        Some(Request::DismissDelivery { delivery_id }) if delivery_id == rows[1].id
+        Some((Request::DismissDelivery { delivery_id }, _)) if delivery_id == rows[1].id
     ));
-    app.delivery_changed(Ok(()), Ok(rows[..1].to_vec()));
+    app.delivery_changed(Ok(String::new()), Ok(rows[..1].to_vec()));
 
     app.handle_key(key(crossterm::event::KeyCode::Char('u')));
     assert!(matches!(
         app.pending_delivery_change.take(),
-        Some(Request::ReopenDelivery { delivery_id }) if delivery_id == rows[1].id
+        Some((Request::ReopenDelivery { delivery_id }, _)) if delivery_id == rows[1].id
     ));
-    app.delivery_changed(Ok(()), Ok(rows.clone()));
+    app.delivery_changed(Ok(String::new()), Ok(rows.clone()));
     assert_eq!(app.deliveries.selected, 1, "the cursor returns to it");
 
     app.handle_key(key(crossterm::event::KeyCode::Char('r')));
@@ -337,4 +337,12 @@ fn u_on_deliveries_puts_back_the_parcel_just_closed_and_a_failure_is_said() {
         .as_deref()
         .is_some_and(|status| status.contains("Could not change the delivery")));
     assert!(app.deliveries.closed.is_none(), "nothing to undo");
+
+    app.pending_delivery_change = None;
+    app.deliveries.rows[1].delivered_at = Some(chrono::Utc::now());
+    app.handle_key(key(crossterm::event::KeyCode::Char('r')));
+    assert!(
+        app.pending_delivery_change.is_none() && app.deliveries.closed.is_none(),
+        "a delivered parcel has nothing to resolve or undo"
+    );
 }

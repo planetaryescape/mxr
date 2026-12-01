@@ -882,13 +882,13 @@ pub async fn run() -> anyhow::Result<()> {
             });
         }
 
-        if let Some(change) = app.pending_delivery_change.take() {
+        if let Some((change, done)) = app.pending_delivery_change.take() {
             let filter = app.deliveries.filter.as_str().to_string();
             let bg = bg.clone();
             let _ = submit_task(&queued, async move {
                 let changed = match ipc_call(&bg, change).await {
                     Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                    Ok(_) => Ok(()),
+                    Ok(_) => Ok(done),
                     Err(error) => Err(error),
                 };
                 let resp = ipc_call(
@@ -2397,7 +2397,11 @@ pub async fn run() -> anyhow::Result<()> {
             let source = app.mailbox.updates_page.let_go_source.clone();
             let bg = bg.clone();
             let _ = submit_task(&queued, async move {
-                AsyncResult::UpdatesLetGoPreview(preview_let_go(&bg, cut, source).await)
+                AsyncResult::UpdatesLetGoPreview(
+                    preview_let_go(&bg, cut, source.clone())
+                        .await
+                        .map(|preview| (source, preview)),
+                )
             });
         }
 
@@ -4679,8 +4683,8 @@ pub async fn run() -> anyhow::Result<()> {
                         AsyncResult::NowDigestPreview(Ok(preview)) => {
                             app.show_now_digest_preview(preview);
                         }
-                        AsyncResult::UpdatesLetGoPreview(Ok(preview)) => {
-                            app.show_updates_let_go_preview(preview);
+                        AsyncResult::UpdatesLetGoPreview(Ok((source, preview))) => {
+                            app.show_updates_let_go_preview(source, preview);
                         }
                         AsyncResult::LatestCodes(Ok(codes)) => app.copy_latest_code(&codes),
                         AsyncResult::LatestCodes(Err(e)) => {

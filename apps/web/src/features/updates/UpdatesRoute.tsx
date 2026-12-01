@@ -279,8 +279,7 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
         ask();
         return;
       }
-      void letGoSmallSource(line, digest.cut.at, ask);
-      advancePast(line);
+      void letGoSmallSource(line, digest.cut.at, ask, () => advancePast(line));
     },
     [advancePast, digest.cut.at, dismissSourceHint],
   );

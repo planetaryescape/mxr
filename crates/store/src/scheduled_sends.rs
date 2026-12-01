@@ -86,6 +86,22 @@ impl super::Store {
         Ok(result.rows_affected() > 0)
     }
 
+    pub async fn send_has_started(&self, draft_id: &DraftId) -> Result<bool, sqlx::Error> {
+        sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM drafts WHERE id = ?1 AND status <> 'draft')
+                 OR EXISTS(SELECT 1 FROM draft_send_outcomes
+                           WHERE draft_id = ?1 AND state IN ('accepted', 'waiting', 'unknown'))
+                 OR EXISTS(SELECT 1 FROM scheduled_send_attempts a
+                           WHERE a.draft_id = ?1
+                             AND (a.outcome IS NULL OR a.outcome NOT IN ('failed', 'blocked'))
+                             AND a.attempted_at = (SELECT MAX(attempted_at)
+                                 FROM scheduled_send_attempts WHERE draft_id = ?1))",
+        )
+        .bind(draft_id.as_str())
+        .fetch_one(self.reader())
+        .await
+    }
+
     /// Claim a due scheduled send for the flusher: in one writer
     /// transaction, read the schedule's reviewed identity, clear `send_at`
     /// and record a send-attempt marker. A crash can never leave the

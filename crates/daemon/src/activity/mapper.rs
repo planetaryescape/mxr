@@ -470,7 +470,7 @@ pub fn map_request(
             undo_window: true, ..
         } => skip_activity!(
             "undo_window_hold",
-            "a client holds a send for its undo window; the send itself is recorded"
+            "a hold for an undo window; the send the client makes after it is recorded"
         ),
         Request::ScheduleSend {
             managed_attachments_reviewed: _,

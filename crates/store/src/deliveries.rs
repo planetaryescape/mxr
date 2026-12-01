@@ -422,7 +422,9 @@ impl super::Store {
             && sqlx::query(
                 "UPDATE deliveries SET status = closed_from_status, closed_from_status = NULL,
                      delivered_at = NULL, resolved_at = NULL, updated_at = ?1
-                 WHERE id = ?2 AND closed_from_status IS NOT NULL",
+                 WHERE id = ?2 AND closed_from_status IS NOT NULL
+                   AND NOT EXISTS (SELECT 1 FROM delivery_messages
+                                   WHERE delivery_id = ?2 AND email_kind = 'delivered')",
             )
             .bind(now.timestamp())
             .bind(id.as_str())
@@ -595,11 +597,20 @@ mod tests {
     #[tokio::test]
     async fn a_parcel_the_mail_says_arrived_is_not_reopened() {
         let store = Store::in_memory().await.unwrap();
-        let (account_id, _) = seed(&store).await;
+        let (account_id, message) = seed(&store).await;
         let mut d = sample(&account_id, "k1", "delivered");
         d.delivered_at = Some(anchor());
         store.insert_delivery(&d).await.unwrap();
         store.resolve_delivery(&d.id, anchor()).await.unwrap();
+
+        let later = sample(&account_id, "k2", "in_transit");
+        store.insert_delivery(&later).await.unwrap();
+        store.resolve_delivery(&later.id, anchor()).await.unwrap();
+        store
+            .link_delivery_message(&later.id, &message.id, None, Some("delivered"), anchor())
+            .await
+            .unwrap();
+        assert!(!store.reopen_delivery(&later.id, anchor()).await.unwrap());
 
         assert!(!store.reopen_delivery(&d.id, anchor()).await.unwrap());
         let got = store.get_delivery(&d.id).await.unwrap().unwrap();

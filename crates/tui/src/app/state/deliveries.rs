@@ -44,7 +44,6 @@ pub struct DeliveriesState {
     pub filter: DeliveryFilter,
     pub preview_active: bool,
     pub closed: Option<ClosedDelivery>,
-    pub settled: String,
 }
 
 impl DeliveriesState {

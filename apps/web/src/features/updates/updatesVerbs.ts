@@ -136,7 +136,12 @@ export function letGoSource(line: UpdateLine, cut: string, selectionToken: Selec
   ]);
 }
 
-export function letGoSmallSource(line: UpdateLine, cut: string, ask: () => void) {
+export function letGoSmallSource(
+  line: UpdateLine,
+  cut: string,
+  ask: () => void,
+  agreed: () => void,
+) {
   return letGoSource(line, cut, async () => {
     const preview = await letGoRequest({
       account: line.account_id,
@@ -144,7 +149,10 @@ export function letGoSmallSource(line: UpdateLine, cut: string, ask: () => void)
       sourceKey: line.source_key,
       dryRun: true,
     });
-    if (preview.message_count <= LET_GO_ASKS_ABOVE) return preview.selection_token;
+    if (preview.message_count <= LET_GO_ASKS_ABOVE) {
+      agreed();
+      return preview.selection_token;
+    }
     ask();
     return null;
   });

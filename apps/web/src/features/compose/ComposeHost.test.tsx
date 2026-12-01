@@ -6,7 +6,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { DaemonUnavailableError } from "@/api/client";
+import { BridgeRequestError, DaemonUnavailableError } from "@/api/client";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useUiPrefs } from "@/state/uiPrefsStore";
 import { useConnectionStore } from "@/state/connectionStore";
@@ -316,7 +316,7 @@ describe("ComposeHost send safety", () => {
 
   test("a send that only the page holds is cancelled when mxr is down, not sent once it is back", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    api.holdSend.mockRejectedValue(new Error("this daemon does not hold sends"));
+    api.holdSend.mockRejectedValue(new BridgeRequestError(422, "not allowed"));
     renderHost();
     openNewMessage();
 
@@ -339,7 +339,7 @@ describe("ComposeHost send safety", () => {
   });
 
   test.each([
-    ["is already sending it", new Error("Too late to stop it"), "info"],
+    ["is already sending it", new BridgeRequestError(422, "too late"), "info"],
     ["went down", new DaemonUnavailableError(), "warning"],
   ] as const)("a send the daemon holds is left to it when it %s", async (_when, error, tone) => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -383,6 +383,39 @@ describe("ComposeHost send safety", () => {
     await act(async () => released());
     await waitFor(() => expect(toasts.info).toHaveBeenCalledWith("Send cancelled"));
     expect(api.sendComposeSession).not.toHaveBeenCalled();
+  });
+
+  test("a send stopped outside the composer is neither sent nor called sent", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    api.releaseHeldSend.mockRejectedValue(new BridgeRequestError(404, "no send waiting"));
+    renderHost();
+    openNewMessage();
+    fireEvent.click(await screen.findByRole("button", { name: "Send⌘↵" }));
+    await waitFor(() => expect(useUndo.getState().pendingSendCancel).not.toBeNull());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6000);
+    });
+    await waitFor(() => expect(toasts.warning).toHaveBeenCalledWith("Not sent", expect.anything()));
+    expect(api.sendComposeSession).not.toHaveBeenCalled();
+  });
+
+  test("a second press on Undo does not claim the send is under way", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    api.releaseHeldSend
+      .mockResolvedValueOnce({})
+      .mockRejectedValue(new BridgeRequestError(404, "no send waiting"));
+    renderHost();
+    openNewMessage();
+    fireEvent.click(await screen.findByRole("button", { name: "Send⌘↵" }));
+    await waitFor(() => expect(useUndo.getState().pendingSendCancel).not.toBeNull());
+    const cancel = useUndo.getState().pendingSendCancel!;
+    act(() => {
+      cancel();
+      cancel();
+    });
+    await waitFor(() => expect(toasts.info).toHaveBeenCalledWith("Send cancelled"));
+    expect(api.releaseHeldSend).toHaveBeenCalledOnce();
+    expect(toasts.error).not.toHaveBeenCalled();
   });
 });
 

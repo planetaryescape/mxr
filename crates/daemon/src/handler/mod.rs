@@ -1417,13 +1417,20 @@ async fn dispatch(
             draft_id,
             send_at,
             expected_revision,
-            ..
+            undo_window,
         } => {
             async {
                 if !managed_attachments_reviewed {
                     draft_attachments::require_review_flag(state, draft_id).await?;
                 }
-                mutations::schedule_send(state, draft_id, *send_at, *expected_revision).await
+                mutations::schedule_send(
+                    state,
+                    draft_id,
+                    *send_at,
+                    *expected_revision,
+                    *undo_window,
+                )
+                .await
             }
             .await
         }

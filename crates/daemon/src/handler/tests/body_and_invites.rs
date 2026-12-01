@@ -818,6 +818,30 @@ async fn dispatch_schedule_send_persists_and_loop_flushes_when_due() {
         "draft no longer in 'draft' status: {status:?}"
     );
 
+    let late = handle_request(
+        &state,
+        &IpcMessage {
+            expected_workspace: None,
+            id: 401,
+            source: ::mxr_protocol::ClientKind::default(),
+            payload: IpcPayload::Request(Request::CancelScheduledSend {
+                draft_id: draft.id.clone(),
+                undo_window: true,
+            }),
+        },
+    )
+    .await;
+    assert!(
+        matches!(
+            &late.payload,
+            IpcPayload::Response(Response::Error {
+                kind: mxr_protocol::IpcErrorKind::InvalidRequest,
+                ..
+            })
+        ),
+        "a sent draft is too late to stop: {late:?}"
+    );
+
     assert!(state
         .store
         .get_scheduled_send(&draft.id)
@@ -892,5 +916,89 @@ async fn modify_labels_on_folder_provider_does_not_leave_one_message_in_two_fold
             .iter()
             .any(|envelope| envelope.label_provider_ids == vec!["Archive".to_string()]),
         "expected archive copy after folder add"
+    );
+}
+
+#[tokio::test]
+async fn a_held_send_waits_past_any_undo_window_and_a_second_stop_finds_nothing_waiting() {
+    let fx = super::desk::Fixture::new().await;
+    let state = &fx.state;
+    let draft = mxr_core::types::Draft {
+        revision: Some(1),
+        id: mxr_core::DraftId::new(),
+        account_id: fx.account.clone(),
+        from: None,
+        reply_headers: None,
+        intent: mxr_core::types::DraftIntent::New,
+        to: vec![mxr_core::types::Address {
+            name: None,
+            email: "you@example.com".into(),
+        }],
+        cc: vec![],
+        bcc: vec![],
+        subject: "held".into(),
+        content: mxr_core::types::DraftContent::markdown("Body"),
+        inline_assets: Vec::new(),
+        managed_attachments: None,
+        attachments: vec![],
+        inline_calendar_reply: None,
+        created_at: chrono::Utc::now(),
+        updated_at: chrono::Utc::now(),
+    };
+    state.store.insert_draft(&draft).await.unwrap();
+    let ask = |request| async {
+        handle_request(
+            state,
+            &IpcMessage {
+                expected_workspace: None,
+                id: 402,
+                source: ::mxr_protocol::ClientKind::default(),
+                payload: IpcPayload::Request(request),
+            },
+        )
+        .await
+        .payload
+    };
+
+    let held = ask(Request::ScheduleSend {
+        managed_attachments_reviewed: true,
+        expected_revision: Some(1),
+        draft_id: draft.id.clone(),
+        send_at: chrono::Utc::now() - chrono::Duration::hours(1),
+        undo_window: true,
+    })
+    .await;
+    assert!(
+        matches!(held, IpcPayload::Response(Response::Ok { .. })),
+        "{held:?}"
+    );
+    let in_window = chrono::Utc::now() + chrono::Duration::seconds(45);
+    assert_eq!(
+        crate::loops::process_due_scheduled_sends(state, in_window)
+            .await
+            .unwrap(),
+        0,
+        "a slow client clock does not end the window early"
+    );
+
+    let stop = || Request::CancelScheduledSend {
+        draft_id: draft.id.clone(),
+        undo_window: true,
+    };
+    let stopped = ask(stop()).await;
+    assert!(
+        matches!(stopped, IpcPayload::Response(Response::Ok { .. })),
+        "{stopped:?}"
+    );
+    let again = ask(stop()).await;
+    assert!(
+        matches!(
+            &again,
+            IpcPayload::Response(Response::Error {
+                kind: mxr_protocol::IpcErrorKind::NotFound,
+                ..
+            })
+        ),
+        "{again:?}"
     );
 }

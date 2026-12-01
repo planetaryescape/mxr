@@ -61,7 +61,7 @@ fn shift_e_lets_go_of_the_digest_only_after_the_preview_and_commits_that_selecti
         "asks the daemon for a dry run"
     );
     let preview = super::now::let_go_preview(&[ThreadId::new(), ThreadId::new()]);
-    app.show_updates_let_go_preview(preview.clone());
+    app.show_updates_let_go_preview(None, preview.clone());
     let rendered = render_to_string(100, 30, |frame| app.draw(frame));
     assert!(rendered.contains("Let go of this digest"), "{rendered}");
     assert!(rendered.contains("Let go of 2 updates"), "{rendered}");
@@ -185,17 +185,26 @@ fn letting_go_of_one_small_source_needs_no_second_key_and_a_large_one_asks() {
         let mut app = updates_app();
         select_source(&mut app, "Stripe (stripe.com)");
         press(&mut app, KeyCode::Char('e'));
+        let source = app.mailbox.updates_page.let_go_source.clone();
+        select_source(&mut app, "Strava");
+        press(&mut app, KeyCode::Char('e'));
+        assert_ne!(
+            app.mailbox.updates_page.let_go_source, source,
+            "a second source is asked about before the first preview answers"
+        );
         let threads: Vec<ThreadId> = (0..emails).map(|_| ThreadId::new()).collect();
         let preview = super::now::let_go_preview(&threads);
-        app.show_updates_let_go_preview(preview.clone());
+        app.show_updates_let_go_preview(source.clone(), preview.clone());
         assert_eq!(app.mailbox.updates_page.let_go_preview.is_some(), asks);
         let sent = queued(&app);
         assert_eq!(sent.is_empty(), asks, "{emails} emails");
-        if !asks {
+        if asks {
+            assert_eq!(app.mailbox.updates_page.let_go_source, source);
+        } else {
             assert!(matches!(
                 sent.as_slice(),
-                [Request::LetGoDigest { source_key: Some(_), selection_token: Some(token), dry_run: false, .. }]
-                    if token == &preview.selection_token
+                [Request::LetGoDigest { source_key, selection_token: Some(token), dry_run: false, .. }]
+                    if *source_key == source.map(|(_, key)| key) && token == &preview.selection_token
             ));
         }
     }

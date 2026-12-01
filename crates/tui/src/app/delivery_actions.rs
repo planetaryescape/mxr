@@ -10,9 +10,14 @@ pub struct ClosedDelivery {
 
 impl App {
     pub(super) fn resolve_selected_delivery(&mut self) {
-        let Some(id) = self.deliveries.selected_row().map(|row| row.id.clone()) else {
+        let Some(row) = self.deliveries.selected_row() else {
             return;
         };
+        if row.delivered_at.is_some() {
+            self.status_message = Some("Already delivered".into());
+            return;
+        }
+        let id = row.id.clone();
         self.close_delivery(
             id.clone(),
             Request::ResolveDelivery { delivery_id: id },
@@ -36,8 +41,7 @@ impl App {
             id,
             at: self.deliveries.selected,
         });
-        self.deliveries.settled = format!("{done}. u undoes it");
-        self.pending_delivery_change = Some(change);
+        self.pending_delivery_change = Some((change, format!("{done}. u undoes it")));
     }
 
     pub(super) fn reopen_closed_delivery(&mut self) {
@@ -46,15 +50,17 @@ impl App {
             return;
         };
         self.deliveries.selected = closed.at;
-        self.deliveries.settled = "Put back".into();
-        self.pending_delivery_change = Some(Request::ReopenDelivery {
-            delivery_id: closed.id,
-        });
+        self.pending_delivery_change = Some((
+            Request::ReopenDelivery {
+                delivery_id: closed.id,
+            },
+            "Put back".into(),
+        ));
     }
 
     pub(crate) fn delivery_changed(
         &mut self,
-        changed: Result<(), MxrError>,
+        changed: Result<String, MxrError>,
         rows: Result<Vec<DeliveryData>, MxrError>,
     ) {
         match rows {
@@ -62,7 +68,7 @@ impl App {
             Err(error) => self.deliveries.set_error(error.to_string()),
         }
         self.status_message = Some(match changed {
-            Ok(()) => std::mem::take(&mut self.deliveries.settled),
+            Ok(done) => done,
             Err(error) => {
                 self.deliveries.closed = None;
                 format!("Could not change the delivery: {error}")

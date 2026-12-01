@@ -366,7 +366,7 @@ pub struct App {
     pub pending_reply_draft_resume: Option<ReplyDraftResume>,
     pub pending_draft_operation: Option<StoredDraftOperation>,
     pub pending_deliveries_refresh: bool,
-    pub pending_delivery_change: Option<Request>,
+    pub pending_delivery_change: Option<(Request, String)>,
     pub pending_delivery_open: Option<mxr_core::ThreadId>,
     pub pending_assistant_thread_open: Option<mxr_core::ThreadId>,
     pub pending_activity_refresh: bool,

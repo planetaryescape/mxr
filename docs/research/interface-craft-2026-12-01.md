@@ -74,6 +74,12 @@ Nobody's real mail was read, sent or changed.
    ![The lit row keeps the name](interface-craft-2026-12-01/messages-lit-row.webp)
 5. The reader's More menu.
    ![Export no longer claims E](interface-craft-2026-12-01/reader-menu-keys.webp)
+6. Palette, "settings". Before, the first result is Undo and the page is blurred.
+   ![The command you typed is first](interface-craft-2026-12-01/palette-settings.webp)
+7. Send, then `u` in the undo window. Before, `u` goes into the message and the send continues.
+   ![Undo brings the message back](interface-craft-2026-12-01/undo-send.webp)
+8. To do and the inbox at 390 px, before and after in pairs.
+   ![The act-by date and the subject on a phone](interface-craft-2026-12-01/phone-dates-and-subjects.webp)
 
 | Measurement (median) | Before | After |
 |---|---|---|

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.256](https://github.com/planetaryescape/mxr/compare/v0.6.255...v0.6.256) (2026-12-01)
+
+
+### Bug Fixes
+
+* undo the newest change, put a search result back, and page on from the last conversation ([#1055](https://github.com/planetaryescape/mxr/issues/1055)) ([fb59d57](https://github.com/planetaryescape/mxr/commit/fb59d57a0a811039c4d815283581f72e978814b0))
+
 ## [0.6.255](https://github.com/planetaryescape/mxr/compare/v0.6.254...v0.6.255) (2026-12-01)
 
 

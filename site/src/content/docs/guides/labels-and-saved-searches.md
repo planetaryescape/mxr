@@ -33,7 +33,7 @@ mxr move Done --search "label:inbox from:billing@example.com"
 
 ## TUI label flows
 
-- `l`: apply label
+- `l`: open the labels. The ones the mail has come first with a ✓. `Enter` on one of those removes it, and on any other applies it
 - `v`: move to label
 - Sidebar labels change mailbox scope
 - Open messages and thread headers show label chips

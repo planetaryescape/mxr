@@ -396,3 +396,8 @@ Paths are relative to the repository root.
 **Chosen**: Clients format to local time.
 **Rejected**: Server-side local time.
 **Where**: crates/store/src/user_activity.rs `activity_stats_by_source`
+
+### A Screener decision re-assesses only the threads its sender is in
+**Chosen**: The triggers mark threads that have the sender in From, To, Cc or Bcc. `human_address` reads the decision for any recipient, and the message signals read it for the author. No other input to an assessment depends on it.
+**Rejected**: Every thread in the account (migration 097). On 12,000 demo messages one decision marked all 2,473 threads, and the desk, Updates, rail and Screener reads waited 19 to 38 seconds for them on a busy computer.
+**Where**: crates/store/migrations/116_screener_assessment_scope.sql

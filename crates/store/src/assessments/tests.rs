@@ -127,3 +127,75 @@ async fn idle_batch_checks_stale_generations_without_acquiring_the_writer() {
     );
     tx.rollback().await.unwrap();
 }
+
+#[tokio::test]
+async fn a_screener_decision_reassesses_only_the_threads_its_sender_is_in() {
+    let store = Store::in_memory().await.unwrap();
+    let account = test_account();
+    store.insert_account(&account).await.unwrap();
+    let address = |email: &str| mxr_core::types::Address {
+        name: None,
+        email: email.into(),
+    };
+    let mut threads = Vec::new();
+    for (from, to, cc) in [
+        ("Sam@Example.com", "me@example.com", None),
+        ("me@example.com", "sam@example.com", None),
+        (
+            "other@example.com",
+            "me@example.com",
+            Some("sam@example.com"),
+        ),
+        ("other@example.com", "me@example.com", None),
+    ] {
+        let mut mail = TestEnvelopeBuilder::new()
+            .account_id(account.id.clone())
+            .build();
+        mail.provider_id = mail.id.as_str();
+        mail.from = address(from);
+        mail.to = vec![address(to)];
+        mail.cc = cc.map(address).into_iter().collect();
+        store
+            .upsert_envelope_with_direction(&mail, MessageDirection::Unknown)
+            .await
+            .unwrap();
+        threads.push(mail.thread_id);
+    }
+    acknowledge_all(&store, &account.id).await;
+    let mut involved = threads[..3].to_vec();
+    involved.sort_by_key(ThreadId::as_str);
+
+    let mut decision = crate::ScreenerDecision {
+        account_id: account.id.clone(),
+        sender_email: "sam@example.com".into(),
+        disposition: crate::ScreenerDisposition::Allow,
+        route_label: None,
+        decided_at: chrono::Utc::now(),
+    };
+    store.set_screener_decision(&decision).await.unwrap();
+    let dirty = store
+        .dirty_assessment_threads(&account.id, None)
+        .await
+        .unwrap();
+    assert_eq!(dirty, involved, "a new decision");
+
+    acknowledge_all(&store, &account.id).await;
+    decision.disposition = crate::ScreenerDisposition::Deny;
+    store.set_screener_decision(&decision).await.unwrap();
+    let dirty = store
+        .dirty_assessment_threads(&account.id, None)
+        .await
+        .unwrap();
+    assert_eq!(dirty, involved, "a changed decision");
+
+    acknowledge_all(&store, &account.id).await;
+    store
+        .delete_screener_decision(&account.id, "sam@example.com")
+        .await
+        .unwrap();
+    let dirty = store
+        .dirty_assessment_threads(&account.id, None)
+        .await
+        .unwrap();
+    assert_eq!(dirty, involved, "a cleared decision");
+}

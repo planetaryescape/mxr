@@ -1,9 +1,9 @@
-# Most tooltips are the browser's, not the app's
+# Some controls still use the browser's tooltip
 
-**Status:** open · **Found:** 2026-12-01, [interface craft audit](../research/interface-craft-2026-12-01.md), at `c2240b0a1`
+**Status:** open · **Found:** 2026-12-01, [interface craft audit](../research/interface-craft-2026-12-01.md)
 
-About 70 controls set the HTML `title`. The browser waits, shows its own box, does not show the next one at once, and shows nothing on keyboard focus. The app's `Tooltip` waits 300 ms and then answers at once for the next control.
+Icon-only buttons now use the app's tooltip (`components/Tip.tsx`). An HTML `title` stays on controls whose visible text already names them (Segmented, Accounts, Analytics, the send menu, the Sound play buttons), on PageFrame's ⋯ and on Archive's record marks. The browser waits, shows its own box, and shows nothing on keyboard focus.
 
 ## Smallest fix
 
-Move the icon-only controls first (PageFrame's ⋯, Archive's record buttons, Drafts, the composer's surface buttons), through one small wrapper. Text that only repeats a visible label needs no tooltip. Menu triggers need a check: focus returns to the trigger when the menu closes and would open its tooltip.
+Remove the `title` where it only repeats the label. Put the rest through `Tip`. A menu trigger needs a check: focus returns to it when the menu closes and would open its tooltip.

@@ -1,8 +1,8 @@
-# The composer waits for three requests in a row
+# The composer opens after two request rounds
 
-**Status:** open · **Found:** 2026-12-01, [interface craft audit](../research/interface-craft-2026-12-01.md), at `c2240b0a1`
+**Status:** open · **Found:** 2026-12-01, [interface craft audit](../research/interface-craft-2026-12-01.md)
 
-`r` and `c` run `GET /admin/status`, `GET /mail/archive-operations/workspace` and `POST /mail/compose/session` one after the other, and the first field exists after the last one. What is typed meanwhile is now kept (`typedWhileOpening.ts`), but the person still waits.
+`r` and `c` ask for the status and the workspace at the same time, then start the session. They were three rounds, and are now two. The first field still exists only after the second one. What is typed meanwhile is kept (`typedWhileOpening.ts`).
 
 ## Smallest fix
 

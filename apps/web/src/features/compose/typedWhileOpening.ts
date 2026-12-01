@@ -131,7 +131,7 @@ export function useKeepTypedWhileOpening(): void {
   useEffect(() => {
     const unsubscribe = useComposeUi.subscribe((state, previous) => {
       if (state.intent?.key === previous.intent?.key) return;
-      if (state.intent) useTypedWhileOpening.getState().start();
+      if (state.intent && !state.intent.opensItself) useTypedWhileOpening.getState().start();
       else useTypedWhileOpening.setState({ phase: "over", typed: "" });
     });
     window.addEventListener("keydown", keepKey, true);

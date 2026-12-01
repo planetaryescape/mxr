@@ -365,6 +365,24 @@ describe("ComposeHost keeps what is typed while it opens", () => {
   });
 });
 
+test("a composer that opened itself, as in Focus, leaves the page its keys", () => {
+  const shortcut = vi.fn<(event: KeyboardEvent) => void>();
+  window.addEventListener("keydown", shortcut);
+  function Shell() {
+    useKeepTypedWhileOpening();
+    return <ComposeHost />;
+  }
+  renderHost(<Shell />);
+  act(() => {
+    useComposeUi
+      .getState()
+      .openCompose({ key: "focus", title: "Reply", kind: "new", opensItself: true }, "inline");
+  });
+  fireEvent.keyDown(document.body, { key: "j" });
+  expect(shortcut).toHaveBeenCalledOnce();
+  window.removeEventListener("keydown", shortcut);
+});
+
 describe("ComposeHost never loses typing on the way out", () => {
   beforeEach(() => {
     api.updateComposeSession.mockImplementation(async (input) => {

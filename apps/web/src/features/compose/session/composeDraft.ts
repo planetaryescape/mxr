@@ -42,6 +42,7 @@ export interface ComposeIntent {
   prefillSubject?: string;
   prefillBody?: string;
   openAssist?: boolean;
+  opensItself?: boolean;
   quiet?: boolean;
 }
 

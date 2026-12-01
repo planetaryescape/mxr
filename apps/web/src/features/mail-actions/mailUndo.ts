@@ -9,6 +9,7 @@ import { refuseWhileDaemonDown } from "@/lib/daemonAvailability";
 import { plural } from "@/lib/format";
 import { useUndo } from "@/state/undoStore";
 import { verb } from "./actionPastTense";
+import { snapshotLists, type RestoreLists } from "./listSnapshot";
 import { invalidateMailQueries } from "./mailQueryInvalidation";
 import type { MailAction, MailActionPayload } from "./pendingMailOps";
 import { toneFor, type Verb } from "./verbFeedback";
@@ -29,6 +30,7 @@ export async function performUndo(mutationId: string): Promise<boolean> {
       await invalidateMailQueries().catch(() => undefined);
     } else {
       toast.error("Undo failed", { description: message });
+      await invalidateMailQueries().catch(() => undefined);
     }
     return false;
   }
@@ -51,6 +53,8 @@ function offerRetry(undoIds: string[], description: string): void {
   });
 }
 
+const restores = new WeakMap<() => Promise<boolean>, RestoreLists>();
+
 interface UndoClaim {
   run: () => Promise<boolean>;
   settle: (undo: (() => Promise<boolean>) | null) => void;
@@ -66,6 +70,7 @@ export function claimUndo(): UndoClaim {
     const undo = await settled;
     return undo ? undo() : false;
   };
+  restores.set(run, snapshotLists());
   useUndo.getState().recordUndo(run);
   return {
     run,
@@ -142,6 +147,7 @@ export function offerUndo(
     ? async () => {
         useUndo.getState().retireUndo(undo!);
         toast.dismiss(toastId);
+        await restores.get(claim)?.();
         return reverse();
       }
     : null;

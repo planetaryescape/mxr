@@ -273,6 +273,21 @@ describe("undo", () => {
     expect(useUndo.getState().lastMutationId).toBeNull();
   });
 
+  test("undo puts the row back before the daemon answers", async () => {
+    const undone = deferred<{ ok: boolean }>();
+    api.archiveMessages.mockResolvedValue(ok(2, "mut-back"));
+    api.undoMutation.mockReturnValue(undone.promise);
+    refetch.mockResolvedValueOnce(page([row("b")]));
+    await performMailAction("archive", ["a-1", "a-2"]);
+    await vi.waitFor(() => expect(renderedInbox().map((item) => item.id)).toEqual(["b"]));
+
+    const back = useUndo.getState().lastUndo!();
+    await vi.waitFor(() => expect(renderedInbox().map((item) => item.id)).toEqual(["a", "b"]));
+
+    undone.resolve({ ok: true });
+    await expect(back).resolves.toBe(true);
+  });
+
   test("u pressed before the daemon answers waits for it, then undoes", async () => {
     const answer = deferred<MutationResponse>();
     const serverAnswer = deferred<MailboxResponse>();

@@ -1,3 +1,4 @@
+import { Tip } from "@/components/Tip";
 import { Link } from "@tanstack/react-router";
 import { ChevronDown, CircleDot, History as HistoryIcon, SquarePen, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -200,20 +201,21 @@ function HeaderButton({
   children: React.ReactNode;
 }) {
   return (
-    <Button
-      size="icon-sm"
-      variant="ghost"
-      onClick={onClick}
-      aria-label={label}
-      aria-pressed={pressed}
-      title={title ?? label}
-      className={cn(
-        "text-text-2 hover:bg-ink-lamp hover:text-text-1",
-        pressed && "bg-ink-lamp text-text-1",
-      )}
-    >
-      {children}
-    </Button>
+    <Tip label={title ?? label}>
+      <Button
+        size="icon-sm"
+        variant="ghost"
+        onClick={onClick}
+        aria-label={label}
+        aria-pressed={pressed}
+        className={cn(
+          "text-text-2 hover:bg-ink-lamp hover:text-text-1",
+          pressed && "bg-ink-lamp text-text-1",
+        )}
+      >
+        {children}
+      </Button>
+    </Tip>
   );
 }
 

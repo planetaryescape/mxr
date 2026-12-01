@@ -1,3 +1,4 @@
+import { Tip } from "@/components/Tip";
 import { withKey } from "@/lib/actions/definition";
 import { ActionKey } from "@/components/ActionKey";
 import { Bookmark, BookmarkPlus, ListFilter, Search, X } from "lucide-react";
@@ -112,16 +113,18 @@ export function SearchToolbar({
         >
           <BookmarkPlus className="size-4" /> <span className="hidden @lg:inline">Save</span>
         </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="size-10"
-          aria-label="Manage saved searches"
-          onClick={onManageClick}
-        >
-          <Bookmark className="size-4" />
-        </Button>
+        <Tip label="Manage saved searches">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="size-10"
+            aria-label="Manage saved searches"
+            onClick={onManageClick}
+          >
+            <Bookmark className="size-4" />
+          </Button>
+        </Tip>
       </form>
       {/* Plain words alone are the title and the box; chips earn their place once an operator is in. */}
       {tokens.some((token) => token.kind === "operator") ? (

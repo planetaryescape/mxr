@@ -1,3 +1,4 @@
+import { Tip } from "@/components/Tip";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { Maximize2, Minimize2, PictureInPicture2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -179,16 +180,17 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
             onClick={() => setSurface("fullscreen")}
             icon={<Maximize2 className="size-3.5" />}
           />
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Close composer (saves draft)"
-            title="Close composer (saves draft)"
-            className="text-text-2"
-            onClick={() => void controller.requestClose()}
-          >
-            <X className="size-4" />
-          </Button>
+          <Tip label="Close composer (saves draft)">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Close composer (saves draft)"
+              className="text-text-2"
+              onClick={() => void controller.requestClose()}
+            >
+              <X className="size-4" />
+            </Button>
+          </Tip>
         </span>
       </div>
       <div className="flex min-h-0 flex-1 flex-col">{body}</div>
@@ -277,17 +279,18 @@ function SurfaceButton({
   icon: React.ReactNode;
 }) {
   return (
-    <Button
-      variant="ghost"
-      size="icon-sm"
-      aria-label={label}
-      aria-pressed={active}
-      title={label}
-      className={active ? "bg-signal-soft text-text-1" : "text-text-2"}
-      onClick={onClick}
-    >
-      {icon}
-    </Button>
+    <Tip label={label}>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        aria-label={label}
+        aria-pressed={active}
+        className={active ? "bg-signal-soft text-text-1" : "text-text-2"}
+        onClick={onClick}
+      >
+        {icon}
+      </Button>
+    </Tip>
   );
 }
 

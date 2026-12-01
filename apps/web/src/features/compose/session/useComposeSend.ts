@@ -379,6 +379,18 @@ export function useComposeSend({
     remindAfterSendRef.current = null;
     const sendEvent = { intentKey: intent.key, sendId: `${intent.key}@${Date.now()}` };
 
+    const archiveSource = async () => {
+      if (!archiveSourceId) return;
+      try {
+        if (sendReference.binding) assertWorkspaceBinding(sendReference.binding);
+        await archiveMessages([archiveSourceId]);
+        void queryClient.invalidateQueries({ queryKey: ["mailbox"] });
+        void queryClient.invalidateQueries({ queryKey: ["thread"] });
+        toast.success("Conversation archived");
+      } catch (error) {
+        toast.error("Archive after send failed", { description: errorMessage(error) });
+      }
+    };
     const afterSend = async (response: Awaited<ReturnType<typeof sendComposeSession>>) => {
       if (!sendReference.binding)
         throw new Error("Send owner is missing; retain this outcome for explicit recovery");
@@ -400,17 +412,7 @@ export function useComposeSend({
       toast.success(VERB_FEEDBACK.send.pastTense);
       if (remind)
         await setReminderAfterSend(response.message_id ?? undefined, remind, sendReference.binding);
-      if (archiveSourceId) {
-        try {
-          assertWorkspaceBinding(sendReference.binding);
-          await archiveMessages([archiveSourceId]);
-          void queryClient.invalidateQueries({ queryKey: ["mailbox"] });
-          void queryClient.invalidateQueries({ queryKey: ["thread"] });
-          toast.success("Conversation archived");
-        } catch (error) {
-          toast.error("Archive after send failed", { description: errorMessage(error) });
-        }
-      }
+      await archiveSource();
       if (options.onSent) {
         options.onSent();
       } else {
@@ -558,7 +560,7 @@ export function useComposeSend({
           toast.warning("It was sent after all", {
             description: "mxr's daemon had the send. Do not send it again.",
           });
-          if (archiveSourceId) void archiveMessages([archiveSourceId]).catch(() => undefined);
+          void archiveSource();
         });
         return;
       }
@@ -582,7 +584,7 @@ export function useComposeSend({
       toast.info("mxr's daemon is sending it", {
         description: remind ? "No reminder was set." : undefined,
       });
-      if (archiveSourceId) await archiveMessages([archiveSourceId]).catch(() => undefined);
+      await archiveSource();
     };
     const timer = window.setTimeout(() => {
       if (cancelled) return;

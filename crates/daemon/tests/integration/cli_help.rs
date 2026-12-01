@@ -485,6 +485,10 @@ fn help_cases() -> &'static [(&'static str, &'static [&'static str])] {
             &["deliveries", "dismiss", "--help"],
         ),
         (
+            "cli_help_deliveries_reopen",
+            &["deliveries", "reopen", "--help"],
+        ),
+        (
             "cli_help_deliveries_scan",
             &["deliveries", "scan", "--help"],
         ),

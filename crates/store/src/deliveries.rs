@@ -367,20 +367,18 @@ impl super::Store {
         id: &DeliveryId,
         now: DateTime<Utc>,
     ) -> Result<(), sqlx::Error> {
-        let id = id.as_str();
-        let ts = now.timestamp();
-        sqlx::query!(
-            r#"UPDATE deliveries SET
-                   status = 'delivered',
-                   delivered_at = COALESCE(delivered_at, ?),
-                   resolved_at = COALESCE(resolved_at, ?),
-                   updated_at = ?
-               WHERE id = ?"#,
-            ts,
-            ts,
-            ts,
-            id,
+        sqlx::query(
+            "UPDATE deliveries SET
+                 closed_from_status =
+                     CASE WHEN delivered_at IS NULL THEN status ELSE closed_from_status END,
+                 status = 'delivered',
+                 delivered_at = COALESCE(delivered_at, ?1),
+                 resolved_at = COALESCE(resolved_at, ?1),
+                 updated_at = ?1
+             WHERE id = ?2",
         )
+        .bind(now.timestamp())
+        .bind(id.as_str())
         .execute(self.writer())
         .await?;
         Ok(())
@@ -403,6 +401,40 @@ impl super::Store {
         .execute(self.writer())
         .await?;
         Ok(())
+    }
+
+    pub async fn reopen_delivery(
+        &self,
+        id: &DeliveryId,
+        now: DateTime<Utc>,
+    ) -> Result<bool, sqlx::Error> {
+        let mut tx = self.writer().begin().await?;
+        let shown_again = sqlx::query(
+            "UPDATE deliveries SET dismissed_at = NULL, updated_at = ?1
+             WHERE id = ?2 AND dismissed_at IS NOT NULL",
+        )
+        .bind(now.timestamp())
+        .bind(id.as_str())
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        let reopened = shown_again == 0
+            && sqlx::query(
+                "UPDATE deliveries SET status = closed_from_status, closed_from_status = NULL,
+                     delivered_at = NULL, resolved_at = NULL, updated_at = ?1
+                 WHERE id = ?2 AND closed_from_status IS NOT NULL",
+            )
+            .bind(now.timestamp())
+            .bind(id.as_str())
+            .execute(&mut *tx)
+            .await?
+            .rows_affected()
+                > 0;
+        if reopened {
+            crate::records::unfile_delivery_in_tx(&mut tx, id).await?;
+        }
+        tx.commit().await?;
+        Ok(shown_again > 0 || reopened)
     }
 
     /// Record that a message contributed to a delivery (provenance). Idempotent
@@ -528,6 +560,50 @@ mod tests {
             .await
             .unwrap()
             .is_empty());
+    }
+
+    #[tokio::test]
+    async fn reopen_takes_back_the_dismiss_then_the_resolve() {
+        let store = Store::in_memory().await.unwrap();
+        let (account_id, _) = seed(&store).await;
+        let d = sample(&account_id, "k1", "out_for_delivery");
+        store.insert_delivery(&d).await.unwrap();
+        store.resolve_delivery(&d.id, anchor()).await.unwrap();
+        store.resolve_delivery(&d.id, anchor()).await.unwrap();
+        store.dismiss_delivery(&d.id, anchor()).await.unwrap();
+
+        assert!(store.reopen_delivery(&d.id, anchor()).await.unwrap());
+        let got = store.get_delivery(&d.id).await.unwrap().unwrap();
+        assert_eq!((got.status.as_str(), got.dismissed_at), ("delivered", None));
+
+        assert!(store.reopen_delivery(&d.id, anchor()).await.unwrap());
+        let got = store.get_delivery(&d.id).await.unwrap().unwrap();
+        assert_eq!(got.status, "out_for_delivery");
+        assert_eq!((got.delivered_at, got.resolved_at), (None, None));
+        assert_eq!(
+            store
+                .list_deliveries(DeliveryListFilter::Active)
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
+
+        assert!(!store.reopen_delivery(&d.id, anchor()).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn a_parcel_the_mail_says_arrived_is_not_reopened() {
+        let store = Store::in_memory().await.unwrap();
+        let (account_id, _) = seed(&store).await;
+        let mut d = sample(&account_id, "k1", "delivered");
+        d.delivered_at = Some(anchor());
+        store.insert_delivery(&d).await.unwrap();
+        store.resolve_delivery(&d.id, anchor()).await.unwrap();
+
+        assert!(!store.reopen_delivery(&d.id, anchor()).await.unwrap());
+        let got = store.get_delivery(&d.id).await.unwrap().unwrap();
+        assert_eq!(got.status, "delivered");
     }
 
     #[tokio::test]

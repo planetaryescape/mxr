@@ -814,7 +814,10 @@ pub async fn run() -> anyhow::Result<()> {
                         let draft_id = draft.id.clone();
                         let result = match ipc_call(
                             &bg,
-                            Request::CancelScheduledSend { draft_id: draft.id },
+                            Request::CancelScheduledSend {
+                                draft_id: draft.id,
+                                undo_window: false,
+                            },
                         )
                         .await
                         {
@@ -879,11 +882,15 @@ pub async fn run() -> anyhow::Result<()> {
             });
         }
 
-        if let Some(delivery_id) = app.pending_delivery_resolve.take() {
+        if let Some(change) = app.pending_delivery_change.take() {
             let filter = app.deliveries.filter.as_str().to_string();
             let bg = bg.clone();
             let _ = submit_task(&queued, async move {
-                let _ = ipc_call(&bg, Request::ResolveDelivery { delivery_id }).await;
+                let changed = match ipc_call(&bg, change).await {
+                    Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
+                    Ok(_) => Ok(()),
+                    Err(error) => Err(error),
+                };
                 let resp = ipc_call(
                     &bg,
                     Request::ListDeliveries {
@@ -902,34 +909,7 @@ pub async fn run() -> anyhow::Result<()> {
                         "unexpected response to ListDeliveries".into(),
                     )),
                 };
-                AsyncResult::DeliveriesList(result)
-            });
-        }
-
-        if let Some(delivery_id) = app.pending_delivery_dismiss.take() {
-            let filter = app.deliveries.filter.as_str().to_string();
-            let bg = bg.clone();
-            let _ = submit_task(&queued, async move {
-                let _ = ipc_call(&bg, Request::DismissDelivery { delivery_id }).await;
-                let resp = ipc_call(
-                    &bg,
-                    Request::ListDeliveries {
-                        account_id: None,
-                        filter: Some(filter),
-                    },
-                )
-                .await;
-                let result = match resp {
-                    Ok(Response::Ok {
-                        data: ResponseData::Deliveries { deliveries },
-                    }) => Ok(deliveries),
-                    Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                    Err(e) => Err(e),
-                    _ => Err(MxrError::Ipc(
-                        "unexpected response to ListDeliveries".into(),
-                    )),
-                };
-                AsyncResult::DeliveriesList(result)
+                AsyncResult::DeliveryChanged { changed, result }
             });
         }
 
@@ -3873,6 +3853,9 @@ pub async fn run() -> anyhow::Result<()> {
                             app.push_toast(crate::app::Toast::error(format!(
                                 "Provider draft copy failed: {e}"
                             )));
+                        }
+                        AsyncResult::DeliveryChanged { changed, result } => {
+                            app.delivery_changed(changed, result);
                         }
                         AsyncResult::DeliveriesList(Ok(rows)) => {
                             let count = rows.len();

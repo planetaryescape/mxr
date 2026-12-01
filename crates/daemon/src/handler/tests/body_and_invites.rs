@@ -786,6 +786,7 @@ async fn dispatch_schedule_send_persists_and_loop_flushes_when_due() {
                 expected_revision: Some(1),
                 draft_id: draft.id.clone(),
                 send_at: chrono::Utc::now() - chrono::Duration::hours(1),
+                undo_window: false,
             }),
         },
     )

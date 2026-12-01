@@ -959,6 +959,7 @@ The year in review moves between tiles instead of rows.
 | `Ctrl+u` | Scroll the open email up |
 | `r` | Resolve: mark it delivered |
 | `d` | Dismiss a false positive |
+| `u` | Undo the last resolve or dismiss |
 | `D` | Active, delivered or all |
 | `R` | Refresh the list |
 

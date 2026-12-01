@@ -30571,6 +30571,10 @@
               "send_at": {
                 "type": "string",
                 "format": "date-time"
+              },
+              "undo_window": {
+                "type": "boolean",
+                "description": "A client holds the send for its undo window and will cancel\nthis before it sends. Kept out of the activity log, which\nrecords the send itself."
               }
             }
           },
@@ -30590,6 +30594,9 @@
               },
               "draft_id": {
                 "$ref": "#/components/schemas/DraftId"
+              },
+              "undo_window": {
+                "type": "boolean"
               }
             }
           },
@@ -30763,6 +30770,25 @@
                 "type": "string",
                 "enum": [
                   "DismissDelivery"
+                ]
+              },
+              "delivery_id": {
+                "$ref": "#/components/schemas/DeliveryId"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Take back the last dismiss or manual resolve of a delivery.",
+            "required": [
+              "delivery_id",
+              "cmd"
+            ],
+            "properties": {
+              "cmd": {
+                "type": "string",
+                "enum": [
+                  "ReopenDelivery"
                 ]
               },
               "delivery_id": {
@@ -41784,6 +41810,10 @@
           "send_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "undo_window": {
+            "type": "boolean",
+            "description": "Holds a send for a client's undo window; kept out of the activity log."
           }
         }
       },

@@ -33,6 +33,8 @@
 //!
 //! Protocol 33 adds `RebuildRelationshipProfiles`, the bulk relationship
 //! rebuild for contacts whose mail was backfilled.
+//!
+//! Protocol 34 adds `ReopenDelivery`, the undo of a resolve or a dismiss.
 
 mod archive;
 mod codec;
@@ -52,7 +54,7 @@ pub use types::*;
 /// capability that older protocol versions cannot provide; additive fields
 /// stay decodable across versions via serde defaults. New enum variants require
 /// a bump because older peers reject unknown variants.
-pub const IPC_PROTOCOL_VERSION: u32 = 33;
+pub const IPC_PROTOCOL_VERSION: u32 = 34;
 
 #[cfg(test)]
 mod tests {

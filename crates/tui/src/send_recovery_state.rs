@@ -391,7 +391,7 @@ pub(crate) fn owner_for_request(
         | Request::DeleteDraft { draft_id, .. }
         | Request::SendStoredDraft { draft_id, .. }
         | Request::ScheduleSend { draft_id, .. }
-        | Request::CancelScheduledSend { draft_id } => Some(draft_id.clone()),
+        | Request::CancelScheduledSend { draft_id, .. } => Some(draft_id.clone()),
         Request::SaveDraft { draft }
         | Request::UpdateDraft { draft }
         | Request::SaveDraftToServer { draft }

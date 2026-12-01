@@ -12225,11 +12225,18 @@ export interface components {
                   managed_attachments_reviewed?: boolean;
                   /** Format: date-time */
                   send_at: string;
+                  /**
+                   * @description A client holds the send for its undo window and will cancel
+                   *     this before it sends. Kept out of the activity log, which
+                   *     records the send itself.
+                   */
+                  undo_window?: boolean;
               }
             | {
                   /** @enum {string} */
                   cmd: "CancelScheduledSend";
                   draft_id: components["schemas"]["DraftId"];
+                  undo_window?: boolean;
               }
             | {
                   account_id?: components["schemas"]["AccountId"] | null;
@@ -12271,6 +12278,11 @@ export interface components {
             | {
                   /** @enum {string} */
                   cmd: "DismissDelivery";
+                  delivery_id: components["schemas"]["DeliveryId"];
+              }
+            | {
+                  /** @enum {string} */
+                  cmd: "ReopenDelivery";
                   delivery_id: components["schemas"]["DeliveryId"];
               }
             | {
@@ -15197,6 +15209,8 @@ export interface components {
             managed_attachments_reviewed?: boolean;
             /** Format: date-time */
             send_at: string;
+            /** @description Holds a send for a client's undo window; kept out of the activity log. */
+            undo_window?: boolean;
         };
         ScheduledComposeResponse: {
             cleanup_warnings: string[];

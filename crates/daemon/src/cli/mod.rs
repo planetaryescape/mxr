@@ -3348,6 +3348,8 @@ pub enum DeliveriesAction {
     Resolve { delivery_id: String },
     /// Hide a delivery (false positive).
     Dismiss { delivery_id: String },
+    /// Take back the last dismiss or resolve: the delivery returns as it was.
+    Reopen { delivery_id: String },
     /// Re-scan recent mail for deliveries.
     Scan {
         /// Window in days to scan (default 90).

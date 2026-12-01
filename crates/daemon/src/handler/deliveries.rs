@@ -64,6 +64,13 @@ pub(super) async fn dismiss_delivery(state: &AppState, delivery_id: &DeliveryId)
     Ok(ResponseData::Ack)
 }
 
+pub(super) async fn reopen_delivery(state: &AppState, delivery_id: &DeliveryId) -> HandlerResult {
+    if !state.store.reopen_delivery(delivery_id, Utc::now()).await? {
+        return Err("nothing to reopen: this delivery was not dismissed or marked by hand".into());
+    }
+    get_delivery(state, delivery_id).await
+}
+
 pub(super) async fn scan_deliveries(
     state: &AppState,
     account_id: Option<&AccountId>,

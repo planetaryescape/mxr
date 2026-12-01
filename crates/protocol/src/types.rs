@@ -1509,10 +1509,17 @@ pub enum Request {
         expected_revision: Option<i64>,
         draft_id: DraftId,
         send_at: chrono::DateTime<chrono::Utc>,
+        /// A client holds the send for its undo window and will cancel
+        /// this before it sends. Kept out of the activity log, which
+        /// records the send itself.
+        #[serde(default)]
+        undo_window: bool,
     },
     /// Cancel a pending scheduled send (the draft itself is preserved).
     CancelScheduledSend {
         draft_id: DraftId,
+        #[serde(default)]
+        undo_window: bool,
     },
     /// List drafts scheduled to send later that have not fired yet,
     /// soonest first. `account_id: None` lists every account.
@@ -1550,6 +1557,10 @@ pub enum Request {
     },
     /// Dismiss a delivery (hide a false positive).
     DismissDelivery {
+        delivery_id: DeliveryId,
+    },
+    /// Take back the last dismiss or manual resolve of a delivery.
+    ReopenDelivery {
         delivery_id: DeliveryId,
     },
     /// Re-scan recent mail for deliveries. `dry_run` reports what would be
@@ -3241,6 +3252,7 @@ impl Request {
             | Self::GetDelivery { .. }
             | Self::ResolveDelivery { .. }
             | Self::DismissDelivery { .. }
+            | Self::ReopenDelivery { .. }
             | Self::ScanDeliveries { .. }
             | Self::ListSignatures
             | Self::ListSignatureDefaults

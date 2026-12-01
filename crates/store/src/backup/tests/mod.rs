@@ -198,7 +198,7 @@ async fn a_pre_105_source_with_duplicate_tags_and_no_label_roles_backs_up_both_r
     store.insert_account(&older).await.unwrap();
     store.insert_account(&newer).await.unwrap();
     sqlx::raw_sql(
-        "DROP TABLE message_arrivals; DROP TABLE alert_todo_claims; DROP TABLE mode_row_seen",
+        "DROP TABLE message_arrivals; DROP TABLE alert_todo_claims; ALTER TABLE deliveries DROP COLUMN closed_from_status; DROP TABLE mode_row_seen",
     )
     .execute(store.writer())
     .await
@@ -227,7 +227,7 @@ async fn a_pre_105_source_with_duplicate_tags_and_no_label_roles_backs_up_both_r
         stage.path(),
         populate(source.path(), stage.path()).await.unwrap(),
     );
-    assert_eq!(manifest.schema_version, 116);
+    assert_eq!(manifest.schema_version, 117);
     inspect(stage.path()).await.unwrap();
     std::fs::copy(stage.path().join("mxr.db"), restored.path().join("mxr.db")).unwrap();
     retire_restored(&restored.path().join("mxr.db"))
@@ -272,7 +272,7 @@ async fn a_backup_from_before_95_marks_dated_draft_candidates_as_unverified() {
     .await
     .unwrap();
     sqlx::raw_sql(
-        "DROP TABLE message_arrivals; DROP TABLE alert_todo_claims; DROP TABLE mode_row_seen; DROP TRIGGER IF EXISTS thread_role_pages_message_insert; DROP TRIGGER IF EXISTS thread_role_pages_message_update; DROP TRIGGER IF EXISTS thread_role_pages_message_delete; DROP TRIGGER IF EXISTS thread_role_pages_label_insert; DROP TRIGGER IF EXISTS thread_role_pages_label_delete; DROP TRIGGER IF EXISTS thread_role_pages_message_flags; DROP TRIGGER IF EXISTS thread_role_pages_label_role_update; DROP TABLE thread_role_pages; ALTER TABLE labels DROP COLUMN role; DROP INDEX IF EXISTS idx_accounts_identity_tag; ALTER TABLE accounts DROP COLUMN identity_color; ALTER TABLE accounts DROP COLUMN identity_tag; ALTER TABLE draft_commitment_candidates DROP COLUMN by_when_source;
+        "DROP TABLE message_arrivals; DROP TABLE alert_todo_claims; ALTER TABLE deliveries DROP COLUMN closed_from_status; DROP TABLE mode_row_seen; DROP TRIGGER IF EXISTS thread_role_pages_message_insert; DROP TRIGGER IF EXISTS thread_role_pages_message_update; DROP TRIGGER IF EXISTS thread_role_pages_message_delete; DROP TRIGGER IF EXISTS thread_role_pages_label_insert; DROP TRIGGER IF EXISTS thread_role_pages_label_delete; DROP TRIGGER IF EXISTS thread_role_pages_message_flags; DROP TRIGGER IF EXISTS thread_role_pages_label_role_update; DROP TABLE thread_role_pages; ALTER TABLE labels DROP COLUMN role; DROP INDEX IF EXISTS idx_accounts_identity_tag; ALTER TABLE accounts DROP COLUMN identity_color; ALTER TABLE accounts DROP COLUMN identity_tag; ALTER TABLE draft_commitment_candidates DROP COLUMN by_when_source;
          DELETE FROM schema_migrations WHERE version>=95;",
     )
     .execute(&mut db)
@@ -298,7 +298,7 @@ async fn a_backup_from_before_95_marks_dated_draft_candidates_as_unverified() {
 
     let manifest = populate(source.path(), stage.path()).await.unwrap();
 
-    assert_eq!(manifest.schema_version, 116);
+    assert_eq!(manifest.schema_version, 117);
     let restored = Store::new(&stage.path().join("mxr.db")).await.unwrap();
     let rows = restored
         .list_draft_commitment_candidates(&draft)
@@ -325,7 +325,7 @@ async fn exact_schema_86_backup_without_paragraph_is_inspectable_and_87_is_not_r
         stage.path(),
         populate(source.path(), stage.path()).await.unwrap(),
     );
-    assert_eq!(manifest.schema_version, 116);
+    assert_eq!(manifest.schema_version, 117);
 
     let mut db = SqliteConnection::connect_with(
         &SqliteConnectOptions::new().filename(stage.path().join("mxr.db")),
@@ -342,7 +342,7 @@ async fn exact_schema_86_backup_without_paragraph_is_inspectable_and_87_is_not_r
         .await
         .unwrap();
     sqlx::raw_sql(
-        "DROP TABLE message_arrivals; DROP TABLE alert_todo_claims; DROP TABLE mode_row_seen; DROP TRIGGER IF EXISTS thread_role_pages_message_insert; DROP TRIGGER IF EXISTS thread_role_pages_message_update; DROP TRIGGER IF EXISTS thread_role_pages_message_delete; DROP TRIGGER IF EXISTS thread_role_pages_label_insert; DROP TRIGGER IF EXISTS thread_role_pages_label_delete; DROP TRIGGER IF EXISTS thread_role_pages_message_flags; DROP TRIGGER IF EXISTS thread_role_pages_label_role_update; DROP TABLE thread_role_pages; ALTER TABLE labels DROP COLUMN role; DROP INDEX IF EXISTS idx_accounts_identity_tag; ALTER TABLE accounts DROP COLUMN identity_color; ALTER TABLE accounts DROP COLUMN identity_tag; ALTER TABLE contact_commitments DROP COLUMN by_when_source; ALTER TABLE draft_commitment_candidates DROP COLUMN by_when_source; DROP TABLE unsubscribe_receipts; DROP INDEX idx_messages_account_thread_date; DROP TABLE todo_microsoft_exports; DROP TABLE assistant_messages; DROP TABLE assistant_conversations;
+        "DROP TABLE message_arrivals; DROP TABLE alert_todo_claims; ALTER TABLE deliveries DROP COLUMN closed_from_status; DROP TABLE mode_row_seen; DROP TRIGGER IF EXISTS thread_role_pages_message_insert; DROP TRIGGER IF EXISTS thread_role_pages_message_update; DROP TRIGGER IF EXISTS thread_role_pages_message_delete; DROP TRIGGER IF EXISTS thread_role_pages_label_insert; DROP TRIGGER IF EXISTS thread_role_pages_label_delete; DROP TRIGGER IF EXISTS thread_role_pages_message_flags; DROP TRIGGER IF EXISTS thread_role_pages_label_role_update; DROP TABLE thread_role_pages; ALTER TABLE labels DROP COLUMN role; DROP INDEX IF EXISTS idx_accounts_identity_tag; ALTER TABLE accounts DROP COLUMN identity_color; ALTER TABLE accounts DROP COLUMN identity_tag; ALTER TABLE contact_commitments DROP COLUMN by_when_source; ALTER TABLE draft_commitment_candidates DROP COLUMN by_when_source; DROP TABLE unsubscribe_receipts; DROP INDEX idx_messages_account_thread_date; DROP TABLE todo_microsoft_exports; DROP TABLE assistant_messages; DROP TABLE assistant_conversations;
          ALTER TABLE reading_highlights DROP COLUMN paragraph_index;
          DELETE FROM schema_migrations WHERE version>=87;",
     )
@@ -384,7 +384,7 @@ async fn exact_schema_85_backup_without_marginalia_is_inspectable_and_86_is_not_
         stage.path(),
         populate(source.path(), stage.path()).await.unwrap(),
     );
-    assert_eq!(manifest.schema_version, 116);
+    assert_eq!(manifest.schema_version, 117);
     inspect(stage.path()).await.unwrap();
 
     let mut db = SqliteConnection::connect_with(
@@ -402,7 +402,7 @@ async fn exact_schema_85_backup_without_marginalia_is_inspectable_and_86_is_not_
         .await
         .unwrap();
     sqlx::raw_sql(
-        "DROP TABLE message_arrivals; DROP TABLE alert_todo_claims; DROP TABLE mode_row_seen; DROP TRIGGER IF EXISTS thread_role_pages_message_insert; DROP TRIGGER IF EXISTS thread_role_pages_message_update; DROP TRIGGER IF EXISTS thread_role_pages_message_delete; DROP TRIGGER IF EXISTS thread_role_pages_label_insert; DROP TRIGGER IF EXISTS thread_role_pages_label_delete; DROP TRIGGER IF EXISTS thread_role_pages_message_flags; DROP TRIGGER IF EXISTS thread_role_pages_label_role_update; DROP TABLE thread_role_pages; ALTER TABLE labels DROP COLUMN role; DROP INDEX IF EXISTS idx_accounts_identity_tag; ALTER TABLE accounts DROP COLUMN identity_color; ALTER TABLE accounts DROP COLUMN identity_tag; ALTER TABLE contact_commitments DROP COLUMN by_when_source; ALTER TABLE draft_commitment_candidates DROP COLUMN by_when_source; DROP TABLE unsubscribe_receipts; DROP INDEX idx_messages_account_thread_date; DROP TABLE todo_microsoft_exports; DROP TABLE assistant_messages; DROP TABLE assistant_conversations; DROP TABLE reading_marginalia; DROP INDEX idx_reading_highlights_origin;
+        "DROP TABLE message_arrivals; DROP TABLE alert_todo_claims; ALTER TABLE deliveries DROP COLUMN closed_from_status; DROP TABLE mode_row_seen; DROP TRIGGER IF EXISTS thread_role_pages_message_insert; DROP TRIGGER IF EXISTS thread_role_pages_message_update; DROP TRIGGER IF EXISTS thread_role_pages_message_delete; DROP TRIGGER IF EXISTS thread_role_pages_label_insert; DROP TRIGGER IF EXISTS thread_role_pages_label_delete; DROP TRIGGER IF EXISTS thread_role_pages_message_flags; DROP TRIGGER IF EXISTS thread_role_pages_label_role_update; DROP TABLE thread_role_pages; ALTER TABLE labels DROP COLUMN role; DROP INDEX IF EXISTS idx_accounts_identity_tag; ALTER TABLE accounts DROP COLUMN identity_color; ALTER TABLE accounts DROP COLUMN identity_tag; ALTER TABLE contact_commitments DROP COLUMN by_when_source; ALTER TABLE draft_commitment_candidates DROP COLUMN by_when_source; DROP TABLE unsubscribe_receipts; DROP INDEX idx_messages_account_thread_date; DROP TABLE todo_microsoft_exports; DROP TABLE assistant_messages; DROP TABLE assistant_conversations; DROP TABLE reading_marginalia; DROP INDEX idx_reading_highlights_origin;
          ALTER TABLE reading_highlights DROP COLUMN paragraph_index;
          ALTER TABLE reading_highlights DROP COLUMN origin_id;
          ALTER TABLE reading_highlights DROP COLUMN origin;
@@ -464,7 +464,7 @@ async fn exact_schema_93_backup_without_commitment_date_source_remains_inspectab
         .await
         .unwrap();
     sqlx::raw_sql(
-        "DROP TABLE message_arrivals; DROP TABLE alert_todo_claims; DROP TABLE mode_row_seen; DROP TRIGGER IF EXISTS thread_role_pages_message_insert; DROP TRIGGER IF EXISTS thread_role_pages_message_update; DROP TRIGGER IF EXISTS thread_role_pages_message_delete; DROP TRIGGER IF EXISTS thread_role_pages_label_insert; DROP TRIGGER IF EXISTS thread_role_pages_label_delete; DROP TRIGGER IF EXISTS thread_role_pages_message_flags; DROP TRIGGER IF EXISTS thread_role_pages_label_role_update; DROP TABLE thread_role_pages; ALTER TABLE labels DROP COLUMN role; DROP INDEX IF EXISTS idx_accounts_identity_tag; ALTER TABLE accounts DROP COLUMN identity_color; ALTER TABLE accounts DROP COLUMN identity_tag; ALTER TABLE contact_commitments DROP COLUMN by_when_source; ALTER TABLE draft_commitment_candidates DROP COLUMN by_when_source; DELETE FROM schema_migrations WHERE version>=94;",
+        "DROP TABLE message_arrivals; DROP TABLE alert_todo_claims; ALTER TABLE deliveries DROP COLUMN closed_from_status; DROP TABLE mode_row_seen; DROP TRIGGER IF EXISTS thread_role_pages_message_insert; DROP TRIGGER IF EXISTS thread_role_pages_message_update; DROP TRIGGER IF EXISTS thread_role_pages_message_delete; DROP TRIGGER IF EXISTS thread_role_pages_label_insert; DROP TRIGGER IF EXISTS thread_role_pages_label_delete; DROP TRIGGER IF EXISTS thread_role_pages_message_flags; DROP TRIGGER IF EXISTS thread_role_pages_label_role_update; DROP TABLE thread_role_pages; ALTER TABLE labels DROP COLUMN role; DROP INDEX IF EXISTS idx_accounts_identity_tag; ALTER TABLE accounts DROP COLUMN identity_color; ALTER TABLE accounts DROP COLUMN identity_tag; ALTER TABLE contact_commitments DROP COLUMN by_when_source; ALTER TABLE draft_commitment_candidates DROP COLUMN by_when_source; DELETE FROM schema_migrations WHERE version>=94;",
     )
     .execute(&mut db)
     .await
@@ -507,7 +507,7 @@ async fn exact_schema_94_backup_without_draft_candidate_date_source_remains_insp
         .await
         .unwrap();
     sqlx::raw_sql(
-        "DROP TABLE message_arrivals; DROP TABLE alert_todo_claims; DROP TABLE mode_row_seen; DROP TRIGGER IF EXISTS thread_role_pages_message_insert; DROP TRIGGER IF EXISTS thread_role_pages_message_update; DROP TRIGGER IF EXISTS thread_role_pages_message_delete; DROP TRIGGER IF EXISTS thread_role_pages_label_insert; DROP TRIGGER IF EXISTS thread_role_pages_label_delete; DROP TRIGGER IF EXISTS thread_role_pages_message_flags; DROP TRIGGER IF EXISTS thread_role_pages_label_role_update; DROP TABLE thread_role_pages; ALTER TABLE labels DROP COLUMN role; DROP INDEX IF EXISTS idx_accounts_identity_tag; ALTER TABLE accounts DROP COLUMN identity_color; ALTER TABLE accounts DROP COLUMN identity_tag; ALTER TABLE draft_commitment_candidates DROP COLUMN by_when_source; DELETE FROM schema_migrations WHERE version>=95;",
+        "DROP TABLE message_arrivals; DROP TABLE alert_todo_claims; ALTER TABLE deliveries DROP COLUMN closed_from_status; DROP TABLE mode_row_seen; DROP TRIGGER IF EXISTS thread_role_pages_message_insert; DROP TRIGGER IF EXISTS thread_role_pages_message_update; DROP TRIGGER IF EXISTS thread_role_pages_message_delete; DROP TRIGGER IF EXISTS thread_role_pages_label_insert; DROP TRIGGER IF EXISTS thread_role_pages_label_delete; DROP TRIGGER IF EXISTS thread_role_pages_message_flags; DROP TRIGGER IF EXISTS thread_role_pages_label_role_update; DROP TABLE thread_role_pages; ALTER TABLE labels DROP COLUMN role; DROP INDEX IF EXISTS idx_accounts_identity_tag; ALTER TABLE accounts DROP COLUMN identity_color; ALTER TABLE accounts DROP COLUMN identity_tag; ALTER TABLE draft_commitment_candidates DROP COLUMN by_when_source; DELETE FROM schema_migrations WHERE version>=95;",
     )
     .execute(&mut db)
     .await
@@ -550,7 +550,7 @@ async fn exact_schema_92_backup_without_unsubscribe_receipts_remains_inspectable
         .await
         .unwrap();
     sqlx::raw_sql(
-        "DROP TABLE message_arrivals; DROP TABLE alert_todo_claims; DROP TABLE mode_row_seen; DROP TRIGGER IF EXISTS thread_role_pages_message_insert; DROP TRIGGER IF EXISTS thread_role_pages_message_update; DROP TRIGGER IF EXISTS thread_role_pages_message_delete; DROP TRIGGER IF EXISTS thread_role_pages_label_insert; DROP TRIGGER IF EXISTS thread_role_pages_label_delete; DROP TRIGGER IF EXISTS thread_role_pages_message_flags; DROP TRIGGER IF EXISTS thread_role_pages_label_role_update; DROP TABLE thread_role_pages; ALTER TABLE labels DROP COLUMN role; DROP INDEX IF EXISTS idx_accounts_identity_tag; ALTER TABLE accounts DROP COLUMN identity_color; ALTER TABLE accounts DROP COLUMN identity_tag; ALTER TABLE contact_commitments DROP COLUMN by_when_source; ALTER TABLE draft_commitment_candidates DROP COLUMN by_when_source; DROP TABLE unsubscribe_receipts; DELETE FROM schema_migrations WHERE version>=93;",
+        "DROP TABLE message_arrivals; DROP TABLE alert_todo_claims; ALTER TABLE deliveries DROP COLUMN closed_from_status; DROP TABLE mode_row_seen; DROP TRIGGER IF EXISTS thread_role_pages_message_insert; DROP TRIGGER IF EXISTS thread_role_pages_message_update; DROP TRIGGER IF EXISTS thread_role_pages_message_delete; DROP TRIGGER IF EXISTS thread_role_pages_label_insert; DROP TRIGGER IF EXISTS thread_role_pages_label_delete; DROP TRIGGER IF EXISTS thread_role_pages_message_flags; DROP TRIGGER IF EXISTS thread_role_pages_label_role_update; DROP TABLE thread_role_pages; ALTER TABLE labels DROP COLUMN role; DROP INDEX IF EXISTS idx_accounts_identity_tag; ALTER TABLE accounts DROP COLUMN identity_color; ALTER TABLE accounts DROP COLUMN identity_tag; ALTER TABLE contact_commitments DROP COLUMN by_when_source; ALTER TABLE draft_commitment_candidates DROP COLUMN by_when_source; DROP TABLE unsubscribe_receipts; DELETE FROM schema_migrations WHERE version>=93;",
     )
     .execute(&mut db)
     .await
@@ -593,7 +593,7 @@ async fn exact_schema_91_backup_without_the_thread_index_remains_inspectable() {
         .await
         .unwrap();
     sqlx::raw_sql(
-        "DROP TABLE message_arrivals; DROP TABLE alert_todo_claims; DROP TABLE mode_row_seen; DROP TRIGGER IF EXISTS thread_role_pages_message_insert; DROP TRIGGER IF EXISTS thread_role_pages_message_update; DROP TRIGGER IF EXISTS thread_role_pages_message_delete; DROP TRIGGER IF EXISTS thread_role_pages_label_insert; DROP TRIGGER IF EXISTS thread_role_pages_label_delete; DROP TRIGGER IF EXISTS thread_role_pages_message_flags; DROP TRIGGER IF EXISTS thread_role_pages_label_role_update; DROP TABLE thread_role_pages; ALTER TABLE labels DROP COLUMN role; DROP INDEX IF EXISTS idx_accounts_identity_tag; ALTER TABLE accounts DROP COLUMN identity_color; ALTER TABLE accounts DROP COLUMN identity_tag; ALTER TABLE contact_commitments DROP COLUMN by_when_source; ALTER TABLE draft_commitment_candidates DROP COLUMN by_when_source; DROP TABLE unsubscribe_receipts; DROP INDEX idx_messages_account_thread_date; DELETE FROM schema_migrations WHERE version>=92;",
+        "DROP TABLE message_arrivals; DROP TABLE alert_todo_claims; ALTER TABLE deliveries DROP COLUMN closed_from_status; DROP TABLE mode_row_seen; DROP TRIGGER IF EXISTS thread_role_pages_message_insert; DROP TRIGGER IF EXISTS thread_role_pages_message_update; DROP TRIGGER IF EXISTS thread_role_pages_message_delete; DROP TRIGGER IF EXISTS thread_role_pages_label_insert; DROP TRIGGER IF EXISTS thread_role_pages_label_delete; DROP TRIGGER IF EXISTS thread_role_pages_message_flags; DROP TRIGGER IF EXISTS thread_role_pages_label_role_update; DROP TABLE thread_role_pages; ALTER TABLE labels DROP COLUMN role; DROP INDEX IF EXISTS idx_accounts_identity_tag; ALTER TABLE accounts DROP COLUMN identity_color; ALTER TABLE accounts DROP COLUMN identity_tag; ALTER TABLE contact_commitments DROP COLUMN by_when_source; ALTER TABLE draft_commitment_candidates DROP COLUMN by_when_source; DROP TABLE unsubscribe_receipts; DROP INDEX idx_messages_account_thread_date; DELETE FROM schema_migrations WHERE version>=92;",
     )
     .execute(&mut db)
     .await
@@ -636,7 +636,7 @@ async fn exact_schema_90_backup_without_microsoft_links_remains_inspectable() {
         .await
         .unwrap();
     sqlx::raw_sql(
-        "DROP TABLE message_arrivals; DROP TABLE alert_todo_claims; DROP TABLE mode_row_seen; DROP TRIGGER IF EXISTS thread_role_pages_message_insert; DROP TRIGGER IF EXISTS thread_role_pages_message_update; DROP TRIGGER IF EXISTS thread_role_pages_message_delete; DROP TRIGGER IF EXISTS thread_role_pages_label_insert; DROP TRIGGER IF EXISTS thread_role_pages_label_delete; DROP TRIGGER IF EXISTS thread_role_pages_message_flags; DROP TRIGGER IF EXISTS thread_role_pages_label_role_update; DROP TABLE thread_role_pages; ALTER TABLE labels DROP COLUMN role; DROP INDEX IF EXISTS idx_accounts_identity_tag; ALTER TABLE accounts DROP COLUMN identity_color; ALTER TABLE accounts DROP COLUMN identity_tag; ALTER TABLE contact_commitments DROP COLUMN by_when_source; ALTER TABLE draft_commitment_candidates DROP COLUMN by_when_source; DROP TABLE unsubscribe_receipts; DROP INDEX idx_messages_account_thread_date; DROP TABLE todo_microsoft_exports; DELETE FROM schema_migrations WHERE version>=91;",
+        "DROP TABLE message_arrivals; DROP TABLE alert_todo_claims; ALTER TABLE deliveries DROP COLUMN closed_from_status; DROP TABLE mode_row_seen; DROP TRIGGER IF EXISTS thread_role_pages_message_insert; DROP TRIGGER IF EXISTS thread_role_pages_message_update; DROP TRIGGER IF EXISTS thread_role_pages_message_delete; DROP TRIGGER IF EXISTS thread_role_pages_label_insert; DROP TRIGGER IF EXISTS thread_role_pages_label_delete; DROP TRIGGER IF EXISTS thread_role_pages_message_flags; DROP TRIGGER IF EXISTS thread_role_pages_label_role_update; DROP TABLE thread_role_pages; ALTER TABLE labels DROP COLUMN role; DROP INDEX IF EXISTS idx_accounts_identity_tag; ALTER TABLE accounts DROP COLUMN identity_color; ALTER TABLE accounts DROP COLUMN identity_tag; ALTER TABLE contact_commitments DROP COLUMN by_when_source; ALTER TABLE draft_commitment_candidates DROP COLUMN by_when_source; DROP TABLE unsubscribe_receipts; DROP INDEX idx_messages_account_thread_date; DROP TABLE todo_microsoft_exports; DELETE FROM schema_migrations WHERE version>=91;",
     )
     .execute(&mut db)
     .await
@@ -695,7 +695,7 @@ async fn microsoft_link_baselines_and_uncertain_receipts_survive_backup_and_rest
         stage.path(),
         populate(source.path(), stage.path()).await.unwrap(),
     );
-    assert_eq!(manifest.schema_version, 116);
+    assert_eq!(manifest.schema_version, 117);
     inspect(stage.path()).await.unwrap();
     retire_restored(&stage.path().join("mxr.db")).await.unwrap();
     let restored = Store::new(&stage.path().join("mxr.db")).await.unwrap();
@@ -750,7 +750,7 @@ async fn unsubscribe_receipts_round_trip_through_backup_and_restore() {
         .await
         .unwrap();
 
-    assert_eq!(manifest.schema_version, 116);
+    assert_eq!(manifest.schema_version, 117);
     let restored_store = Store::new(&restored.path().join("mxr.db")).await.unwrap();
     assert!(
         restored_store
@@ -927,7 +927,7 @@ async fn resolution_queue_round_trips_through_backup_and_restore() {
         stage.path(),
         populate(source.path(), stage.path()).await.unwrap(),
     );
-    assert_eq!(manifest.schema_version, 116);
+    assert_eq!(manifest.schema_version, 117);
     inspect(stage.path()).await.unwrap();
     std::fs::copy(stage.path().join("mxr.db"), restored.path().join("mxr.db")).unwrap();
     retire_restored(&restored.path().join("mxr.db"))
@@ -976,7 +976,7 @@ async fn inspect_accepts_exact_schema_81_and_rejects_schemas_outside_the_support
         .await
         .unwrap();
     sqlx::raw_sql(
-        "DROP TABLE message_arrivals; DROP TABLE alert_todo_claims; DROP TABLE mode_row_seen; DROP TRIGGER IF EXISTS thread_role_pages_message_insert; DROP TRIGGER IF EXISTS thread_role_pages_message_update; DROP TRIGGER IF EXISTS thread_role_pages_message_delete; DROP TRIGGER IF EXISTS thread_role_pages_label_insert; DROP TRIGGER IF EXISTS thread_role_pages_label_delete; DROP TRIGGER IF EXISTS thread_role_pages_message_flags; DROP TRIGGER IF EXISTS thread_role_pages_label_role_update; DROP TABLE thread_role_pages; ALTER TABLE labels DROP COLUMN role; DROP INDEX IF EXISTS idx_accounts_identity_tag; ALTER TABLE accounts DROP COLUMN identity_color; ALTER TABLE accounts DROP COLUMN identity_tag; ALTER TABLE contact_commitments DROP COLUMN by_when_source; ALTER TABLE draft_commitment_candidates DROP COLUMN by_when_source; DROP TABLE unsubscribe_receipts; DROP INDEX idx_messages_account_thread_date; DROP TABLE todo_microsoft_exports; DROP TABLE assistant_messages; DROP TABLE assistant_conversations; DROP TABLE reading_marginalia; DROP INDEX idx_reading_highlights_origin; ALTER TABLE reading_highlights DROP COLUMN paragraph_index; ALTER TABLE reading_highlights DROP COLUMN origin_id; ALTER TABLE reading_highlights DROP COLUMN origin; DROP TABLE remote_pairing_retirements; DROP TABLE remote_host; DROP TABLE remote_pairings; DROP TABLE remote_clients; DROP TABLE todo_resolution_queue; DELETE FROM schema_migrations WHERE version>=82;",
+        "DROP TABLE message_arrivals; DROP TABLE alert_todo_claims; ALTER TABLE deliveries DROP COLUMN closed_from_status; DROP TABLE mode_row_seen; DROP TRIGGER IF EXISTS thread_role_pages_message_insert; DROP TRIGGER IF EXISTS thread_role_pages_message_update; DROP TRIGGER IF EXISTS thread_role_pages_message_delete; DROP TRIGGER IF EXISTS thread_role_pages_label_insert; DROP TRIGGER IF EXISTS thread_role_pages_label_delete; DROP TRIGGER IF EXISTS thread_role_pages_message_flags; DROP TRIGGER IF EXISTS thread_role_pages_label_role_update; DROP TABLE thread_role_pages; ALTER TABLE labels DROP COLUMN role; DROP INDEX IF EXISTS idx_accounts_identity_tag; ALTER TABLE accounts DROP COLUMN identity_color; ALTER TABLE accounts DROP COLUMN identity_tag; ALTER TABLE contact_commitments DROP COLUMN by_when_source; ALTER TABLE draft_commitment_candidates DROP COLUMN by_when_source; DROP TABLE unsubscribe_receipts; DROP INDEX idx_messages_account_thread_date; DROP TABLE todo_microsoft_exports; DROP TABLE assistant_messages; DROP TABLE assistant_conversations; DROP TABLE reading_marginalia; DROP INDEX idx_reading_highlights_origin; ALTER TABLE reading_highlights DROP COLUMN paragraph_index; ALTER TABLE reading_highlights DROP COLUMN origin_id; ALTER TABLE reading_highlights DROP COLUMN origin; DROP TABLE remote_pairing_retirements; DROP TABLE remote_host; DROP TABLE remote_pairings; DROP TABLE remote_clients; DROP TABLE todo_resolution_queue; DELETE FROM schema_migrations WHERE version>=82;",
     )
     .execute(&mut db)
     .await
@@ -996,7 +996,7 @@ async fn inspect_accepts_exact_schema_81_and_rejects_schemas_outside_the_support
     .unwrap();
     inspect(stage.path()).await.unwrap();
 
-    for unsupported in [80, 117] {
+    for unsupported in [80, 118] {
         manifest.schema_version = unsupported;
         std::fs::write(
             stage.path().join("manifest.json"),
@@ -1243,7 +1243,7 @@ async fn exact_schema_82_backup_remains_restorable() {
         .execute(&mut db)
         .await
         .unwrap();
-    sqlx::raw_sql("DROP TABLE message_arrivals; DROP TABLE alert_todo_claims; DROP TABLE mode_row_seen; DROP TRIGGER IF EXISTS thread_role_pages_message_insert; DROP TRIGGER IF EXISTS thread_role_pages_message_update; DROP TRIGGER IF EXISTS thread_role_pages_message_delete; DROP TRIGGER IF EXISTS thread_role_pages_label_insert; DROP TRIGGER IF EXISTS thread_role_pages_label_delete; DROP TRIGGER IF EXISTS thread_role_pages_message_flags; DROP TRIGGER IF EXISTS thread_role_pages_label_role_update; DROP TABLE thread_role_pages; ALTER TABLE labels DROP COLUMN role; DROP INDEX IF EXISTS idx_accounts_identity_tag; ALTER TABLE accounts DROP COLUMN identity_color; ALTER TABLE accounts DROP COLUMN identity_tag; ALTER TABLE contact_commitments DROP COLUMN by_when_source; ALTER TABLE draft_commitment_candidates DROP COLUMN by_when_source; DROP TABLE unsubscribe_receipts; DROP INDEX idx_messages_account_thread_date; DROP TABLE todo_microsoft_exports; DROP TABLE assistant_messages; DROP TABLE assistant_conversations; DROP TABLE reading_marginalia; DROP INDEX idx_reading_highlights_origin; ALTER TABLE reading_highlights DROP COLUMN paragraph_index; ALTER TABLE reading_highlights DROP COLUMN origin_id; ALTER TABLE reading_highlights DROP COLUMN origin; DROP TABLE remote_pairing_retirements; DROP TABLE remote_host; DROP TABLE remote_pairings; DROP TABLE remote_clients; DELETE FROM schema_migrations WHERE version>=83;").execute(&mut db).await.unwrap();
+    sqlx::raw_sql("DROP TABLE message_arrivals; DROP TABLE alert_todo_claims; ALTER TABLE deliveries DROP COLUMN closed_from_status; DROP TABLE mode_row_seen; DROP TRIGGER IF EXISTS thread_role_pages_message_insert; DROP TRIGGER IF EXISTS thread_role_pages_message_update; DROP TRIGGER IF EXISTS thread_role_pages_message_delete; DROP TRIGGER IF EXISTS thread_role_pages_label_insert; DROP TRIGGER IF EXISTS thread_role_pages_label_delete; DROP TRIGGER IF EXISTS thread_role_pages_message_flags; DROP TRIGGER IF EXISTS thread_role_pages_label_role_update; DROP TABLE thread_role_pages; ALTER TABLE labels DROP COLUMN role; DROP INDEX IF EXISTS idx_accounts_identity_tag; ALTER TABLE accounts DROP COLUMN identity_color; ALTER TABLE accounts DROP COLUMN identity_tag; ALTER TABLE contact_commitments DROP COLUMN by_when_source; ALTER TABLE draft_commitment_candidates DROP COLUMN by_when_source; DROP TABLE unsubscribe_receipts; DROP INDEX idx_messages_account_thread_date; DROP TABLE todo_microsoft_exports; DROP TABLE assistant_messages; DROP TABLE assistant_conversations; DROP TABLE reading_marginalia; DROP INDEX idx_reading_highlights_origin; ALTER TABLE reading_highlights DROP COLUMN paragraph_index; ALTER TABLE reading_highlights DROP COLUMN origin_id; ALTER TABLE reading_highlights DROP COLUMN origin; DROP TABLE remote_pairing_retirements; DROP TABLE remote_host; DROP TABLE remote_pairings; DROP TABLE remote_clients; DELETE FROM schema_migrations WHERE version>=83;").execute(&mut db).await.unwrap();
     db.close().await.unwrap();
     manifest.schema_version = 82;
     *manifest
@@ -1312,7 +1312,7 @@ async fn exact_schema_83_and_84_backups_remain_restorable_before_migrations() {
             .await
             .unwrap();
         }
-        sqlx::raw_sql("DROP TABLE message_arrivals; DROP TABLE alert_todo_claims; DROP TABLE mode_row_seen; DROP TRIGGER IF EXISTS thread_role_pages_message_insert; DROP TRIGGER IF EXISTS thread_role_pages_message_update; DROP TRIGGER IF EXISTS thread_role_pages_message_delete; DROP TRIGGER IF EXISTS thread_role_pages_label_insert; DROP TRIGGER IF EXISTS thread_role_pages_label_delete; DROP TRIGGER IF EXISTS thread_role_pages_message_flags; DROP TRIGGER IF EXISTS thread_role_pages_label_role_update; DROP TABLE thread_role_pages; ALTER TABLE labels DROP COLUMN role; DROP INDEX IF EXISTS idx_accounts_identity_tag; ALTER TABLE accounts DROP COLUMN identity_color; ALTER TABLE accounts DROP COLUMN identity_tag;")
+        sqlx::raw_sql("DROP TABLE message_arrivals; DROP TABLE alert_todo_claims; ALTER TABLE deliveries DROP COLUMN closed_from_status; DROP TABLE mode_row_seen; DROP TRIGGER IF EXISTS thread_role_pages_message_insert; DROP TRIGGER IF EXISTS thread_role_pages_message_update; DROP TRIGGER IF EXISTS thread_role_pages_message_delete; DROP TRIGGER IF EXISTS thread_role_pages_label_insert; DROP TRIGGER IF EXISTS thread_role_pages_label_delete; DROP TRIGGER IF EXISTS thread_role_pages_message_flags; DROP TRIGGER IF EXISTS thread_role_pages_label_role_update; DROP TABLE thread_role_pages; ALTER TABLE labels DROP COLUMN role; DROP INDEX IF EXISTS idx_accounts_identity_tag; ALTER TABLE accounts DROP COLUMN identity_color; ALTER TABLE accounts DROP COLUMN identity_tag;")
             .execute(&mut db)
             .await
             .unwrap();
@@ -1416,7 +1416,7 @@ async fn a_backup_from_before_94_backfills_where_each_commitment_date_came_from(
     .await
     .unwrap();
     sqlx::raw_sql(
-        "DROP TABLE message_arrivals; DROP TABLE alert_todo_claims; DROP TABLE mode_row_seen; DROP TRIGGER IF EXISTS thread_role_pages_message_insert; DROP TRIGGER IF EXISTS thread_role_pages_message_update; DROP TRIGGER IF EXISTS thread_role_pages_message_delete; DROP TRIGGER IF EXISTS thread_role_pages_label_insert; DROP TRIGGER IF EXISTS thread_role_pages_label_delete; DROP TRIGGER IF EXISTS thread_role_pages_message_flags; DROP TRIGGER IF EXISTS thread_role_pages_label_role_update; DROP TABLE thread_role_pages; ALTER TABLE labels DROP COLUMN role; DROP INDEX IF EXISTS idx_accounts_identity_tag; ALTER TABLE accounts DROP COLUMN identity_color; ALTER TABLE accounts DROP COLUMN identity_tag; ALTER TABLE contact_commitments DROP COLUMN by_when_source;
+        "DROP TABLE message_arrivals; DROP TABLE alert_todo_claims; ALTER TABLE deliveries DROP COLUMN closed_from_status; DROP TABLE mode_row_seen; DROP TRIGGER IF EXISTS thread_role_pages_message_insert; DROP TRIGGER IF EXISTS thread_role_pages_message_update; DROP TRIGGER IF EXISTS thread_role_pages_message_delete; DROP TRIGGER IF EXISTS thread_role_pages_label_insert; DROP TRIGGER IF EXISTS thread_role_pages_label_delete; DROP TRIGGER IF EXISTS thread_role_pages_message_flags; DROP TRIGGER IF EXISTS thread_role_pages_label_role_update; DROP TABLE thread_role_pages; ALTER TABLE labels DROP COLUMN role; DROP INDEX IF EXISTS idx_accounts_identity_tag; ALTER TABLE accounts DROP COLUMN identity_color; ALTER TABLE accounts DROP COLUMN identity_tag; ALTER TABLE contact_commitments DROP COLUMN by_when_source;
          ALTER TABLE draft_commitment_candidates DROP COLUMN by_when_source;
          DELETE FROM schema_migrations WHERE version>=94;",
     )
@@ -1448,7 +1448,7 @@ async fn a_backup_from_before_94_backfills_where_each_commitment_date_came_from(
 
     let manifest = populate(source.path(), stage.path()).await.unwrap();
 
-    assert_eq!(manifest.schema_version, 116);
+    assert_eq!(manifest.schema_version, 117);
     let restored = Store::new(&stage.path().join("mxr.db")).await.unwrap();
     let mut sources: Vec<(String, Option<ByWhenSource>)> = restored
         .list_contact_commitments(&account.id, None, None)
@@ -1540,7 +1540,7 @@ async fn stored_assessment_policy_history_survives_schema_97_backup_and_restore(
         stage.path(),
         populate(source.path(), stage.path()).await.unwrap(),
     );
-    assert_eq!(manifest.schema_version, 116);
+    assert_eq!(manifest.schema_version, 117);
     inspect(stage.path()).await.unwrap();
     retire_restored(&stage.path().join("mxr.db")).await.unwrap();
     let restored = Store::new(&stage.path().join("mxr.db")).await.unwrap();
@@ -1588,7 +1588,7 @@ async fn a_pre_108_source_with_duplicate_identity_tags_backs_up_and_restores_dis
         .execute(store.writer())
         .await
         .unwrap();
-    sqlx::raw_sql("DROP TABLE message_arrivals; DROP TABLE alert_todo_claims; DELETE FROM schema_migrations WHERE version >= 108")
+    sqlx::raw_sql("DROP TABLE message_arrivals; DROP TABLE alert_todo_claims; ALTER TABLE deliveries DROP COLUMN closed_from_status; DELETE FROM schema_migrations WHERE version >= 108")
         .execute(store.writer())
         .await
         .unwrap();
@@ -1598,7 +1598,7 @@ async fn a_pre_108_source_with_duplicate_identity_tags_backs_up_and_restores_dis
         stage.path(),
         populate(source.path(), stage.path()).await.unwrap(),
     );
-    assert_eq!(manifest.schema_version, 116);
+    assert_eq!(manifest.schema_version, 117);
     inspect(stage.path()).await.unwrap();
     std::fs::copy(stage.path().join("mxr.db"), restored.path().join("mxr.db")).unwrap();
     retire_restored(&restored.path().join("mxr.db"))

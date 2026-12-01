@@ -4818,6 +4818,10 @@ id = "messages"
 actions = ["messages.reply", "messages.got-it", "messages.done", "messages.cycle-filter", "messages.to-do", "messages.pin"]
 
 [[strip]]
+id = "messages.lit"
+actions = ["messages.open", "messages.reply", "messages.done", "messages.cycle-filter", "messages.pin"]
+
+[[strip]]
 id = "messages.empty"
 actions = ["messages.cycle-filter", "messages.open"]
 
@@ -4836,6 +4840,10 @@ actions = ["todo.catchup-keep", "todo.catchup-let-go", "todo.catchup-let-go-all"
 [[strip]]
 id = "focus"
 actions = ["focus.reply", "focus.skip", "focus.done", "focus.snooze", "focus.draft", "focus.leave"]
+
+[[strip]]
+id = "focus.page"
+actions = ["focus.reply", "focus.leave"]
 
 [[strip]]
 id = "expired"
@@ -5978,6 +5986,18 @@ hide_in_palette = true
 [[action.tui]]
 name = "inline:dismiss"
 keys = ["d"]
+contexts = ["deliveries"]
+
+[[action]]
+id = "tui.deliveries.undo"
+label = "Undo the last resolve or dismiss"
+group = "Deliveries"
+clients = ["tui"]
+hide_in_palette = true
+
+[[action.tui]]
+name = "inline:undo"
+keys = ["u"]
 contexts = ["deliveries"]
 
 [[action]]

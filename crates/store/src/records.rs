@@ -13,7 +13,7 @@
 
 use crate::{decode_id, decode_optional_timestamp, decode_timestamp, in_list};
 use chrono::{DateTime, Utc};
-use mxr_core::id::{AccountId, MessageId, ThreadId};
+use mxr_core::id::{AccountId, DeliveryId, MessageId, ThreadId};
 use sqlx::sqlite::SqliteRow;
 use sqlx::Row;
 
@@ -483,6 +483,38 @@ async fn recompute_in_tx(
         .execute(&mut **tx)
         .await?;
     Ok(())
+}
+
+pub(crate) async fn unfile_delivery_in_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    delivery_id: &DeliveryId,
+) -> Result<(), sqlx::Error> {
+    let touched: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT rf.record_id FROM record_fields rf
+         JOIN delivery_messages dm ON dm.message_id = rf.message_id
+         WHERE dm.delivery_id = ? AND rf.source = 'delivery'",
+    )
+    .bind(delivery_id.as_str())
+    .fetch_all(&mut **tx)
+    .await?;
+    for record_id in &touched {
+        for sql in [
+            "DELETE FROM record_fields WHERE record_id = ?1 AND source = 'delivery'
+             AND message_id IN (SELECT message_id FROM delivery_messages WHERE delivery_id = ?2)",
+            "DELETE FROM record_messages WHERE record_id = ?1 AND filed_by = 'delivery'
+             AND message_id IN (SELECT message_id FROM delivery_messages WHERE delivery_id = ?2)",
+            "DELETE FROM records WHERE id = ?1 AND origin = 'delivery'
+             AND NOT EXISTS (SELECT 1 FROM record_fields WHERE record_id = ?1)",
+        ] {
+            sqlx::query(sql)
+                .bind(record_id)
+                .bind(delivery_id.as_str())
+                .execute(&mut **tx)
+                .await?;
+        }
+    }
+    let touched: Vec<&str> = touched.iter().map(String::as_str).collect();
+    recompute_in_tx(tx, &touched).await
 }
 
 /// Writes a field candidate. With `only_if_changed`, an existing candidate

@@ -302,6 +302,10 @@ pub(crate) enum AsyncResult {
     SnippetsList(Result<Vec<SnippetData>, MxrError>),
     ReplyQueueList(Result<Vec<Envelope>, MxrError>),
     DeliveriesList(Result<Vec<DeliveryData>, MxrError>),
+    DeliveryChanged {
+        changed: Result<(), MxrError>,
+        result: Result<Vec<DeliveryData>, MxrError>,
+    },
     DeliveryThreadOpened(Result<Vec<Envelope>, MxrError>),
     AssistantThreadOpened(Result<Vec<Envelope>, MxrError>),
     ActivityList(Result<Vec<mxr_protocol::ActivityEntry>, MxrError>),

@@ -1598,6 +1598,7 @@ async fn schedule_compose_session(
                 expected_revision: draft.revision,
                 draft_id: draft_id.clone(),
                 send_at: request.send_at,
+                undo_window: false,
             },
         )
         .await?
@@ -4869,6 +4870,26 @@ async fn dismiss_delivery(
     .await?
     {
         ResponseData::Ack => Ok(Json(json!({ "ok": true }))),
+        _ => Err(BridgeError::UnexpectedResponse),
+    }
+}
+
+async fn reopen_delivery(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(auth): Query<AuthQuery>,
+    AxumPath(delivery_id): AxumPath<String>,
+) -> Result<Json<serde_json::Value>, BridgeError> {
+    ensure_authorized(&headers, auth.token.as_deref(), &state.config.auth_token)?;
+    match ipc_request(
+        &state.config.socket_path,
+        Request::ReopenDelivery {
+            delivery_id: parse_delivery_id(&delivery_id)?,
+        },
+    )
+    .await?
+    {
+        ResponseData::Delivery { delivery } => Ok(Json(json!({ "delivery": delivery }))),
         _ => Err(BridgeError::UnexpectedResponse),
     }
 }

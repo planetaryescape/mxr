@@ -12,6 +12,7 @@ pub(crate) mod bulk_preview;
 mod compose_actions;
 mod compose_assist;
 mod compose_helpers;
+mod delivery_actions;
 mod diagnostics_actions;
 mod draw;
 mod export_helpers;
@@ -365,8 +366,7 @@ pub struct App {
     pub pending_reply_draft_resume: Option<ReplyDraftResume>,
     pub pending_draft_operation: Option<StoredDraftOperation>,
     pub pending_deliveries_refresh: bool,
-    pub pending_delivery_resolve: Option<mxr_core::DeliveryId>,
-    pub pending_delivery_dismiss: Option<mxr_core::DeliveryId>,
+    pub pending_delivery_change: Option<Request>,
     pub pending_delivery_open: Option<mxr_core::ThreadId>,
     pub pending_assistant_thread_open: Option<mxr_core::ThreadId>,
     pub pending_activity_refresh: bool,
@@ -506,8 +506,7 @@ impl App {
             pending_reply_draft_resume: None,
             pending_draft_operation: None,
             pending_deliveries_refresh: false,
-            pending_delivery_resolve: None,
-            pending_delivery_dismiss: None,
+            pending_delivery_change: None,
             pending_delivery_open: None,
             pending_assistant_thread_open: None,
             pending_activity_refresh: false,

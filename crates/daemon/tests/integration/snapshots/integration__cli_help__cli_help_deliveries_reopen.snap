@@ -1,0 +1,13 @@
+---
+source: crates/daemon/tests/integration/cli_help.rs
+expression: stdout
+---
+Take back the last dismiss or resolve: the delivery returns as it was
+
+Usage: mxr deliveries reopen <DELIVERY_ID>
+
+Arguments:
+  <DELIVERY_ID>
+
+Options:
+  -h, --help  Print help

@@ -10770,6 +10770,26 @@
       ]
     },
     {
+      "id": "tui.deliveries.undo",
+      "label": "Undo the last resolve or dismiss",
+      "group": "Deliveries",
+      "hide_in_palette": true,
+      "clients": [
+        "tui"
+      ],
+      "tui": [
+        {
+          "name": "inline:undo",
+          "keys": [
+            "u"
+          ],
+          "contexts": [
+            "deliveries"
+          ]
+        }
+      ]
+    },
+    {
       "id": "tui.deliveries.filter",
       "label": "Active, delivered or all",
       "group": "Deliveries",
@@ -14910,6 +14930,16 @@
       ]
     },
     {
+      "id": "messages.lit",
+      "actions": [
+        "messages.open",
+        "messages.reply",
+        "messages.done",
+        "messages.cycle-filter",
+        "messages.pin"
+      ]
+    },
+    {
       "id": "messages.empty",
       "actions": [
         "messages.cycle-filter",
@@ -14950,6 +14980,13 @@
         "focus.done",
         "focus.snooze",
         "focus.draft",
+        "focus.leave"
+      ]
+    },
+    {
+      "id": "focus.page",
+      "actions": [
+        "focus.reply",
         "focus.leave"
       ]
     },

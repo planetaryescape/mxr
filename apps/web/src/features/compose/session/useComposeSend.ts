@@ -558,6 +558,7 @@ export function useComposeSend({
           toast.warning("It was sent after all", {
             description: "mxr's daemon had the send. Do not send it again.",
           });
+          if (archiveSourceId) void archiveMessages([archiveSourceId]).catch(() => undefined);
         });
         return;
       }

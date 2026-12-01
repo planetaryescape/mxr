@@ -223,7 +223,7 @@ fn undo_after_a_change_with_no_undo_leaves_an_older_change_alone() {
         action: crate::app::UndoAction::Mutations(vec!["older".into()]),
         verb_past: "Archived".into(),
         count: 1,
-        applied_at: std::time::Instant::now(),
+        applied_at: std::time::Instant::now() - std::time::Duration::from_secs(1),
     });
     app.mailbox.envelopes = make_test_envelopes(1);
     app.mailbox.all_envelopes = app.mailbox.envelopes.clone();

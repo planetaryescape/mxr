@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import { Tip } from "@/components/Tip";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { isMacPlatform } from "@/lib/keys/chord";
 import { shownShortcut, withKey } from "@/lib/actions/definition";
 import { isComposingKey } from "@/lib/keys/composition";
 import { cn } from "@/lib/utils";
@@ -75,7 +76,10 @@ export function DraftHelpLine({
               tabIndex={-1}
               className="gap-1.5 text-muted-foreground"
               onClick={onOpen}
-              aria-keyshortcuts={shownShortcut("compose.draft-for-me")}
+              aria-keyshortcuts={shownShortcut("compose.draft-for-me")?.replace(
+                "Mod+",
+                isMacPlatform() ? "Meta+" : "Control+",
+              )}
             >
               <PenLine className="size-3.5" />
               Draft for me

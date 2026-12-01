@@ -682,8 +682,10 @@ impl App {
         error: &MxrError,
     ) {
         self.undo_when_settled = false;
-        self.mailbox.last_removed = None;
-        self.mailbox.return_to = None;
+        if !best_effort {
+            self.mailbox.last_removed = None;
+            self.mailbox.return_to = None;
+        }
         if let Some(prompt) = self
             .mailbox
             .todo_page

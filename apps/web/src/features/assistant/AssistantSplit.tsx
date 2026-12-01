@@ -61,13 +61,16 @@ export function AssistantSplit({ children }: { children: ReactNode }) {
     );
     if (!open || !side) return undefined;
     const root = document.documentElement.style;
-    const observer = new ResizeObserver(() => {
+    const measure = () => {
       const fits = window.innerWidth - side.offsetWidth >= TOAST_ROOM;
       root.setProperty(ASSISTANT_WIDTH, fits ? `${side.offsetWidth}px` : "0px");
-    });
+    };
+    const observer = new ResizeObserver(measure);
     observer.observe(side);
+    window.addEventListener("resize", measure);
     return () => {
       observer.disconnect();
+      window.removeEventListener("resize", measure);
       root.removeProperty(ASSISTANT_WIDTH);
     };
   }, [beside, open]);

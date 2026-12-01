@@ -579,7 +579,7 @@ contexts = ["list", "reader", "sidebar", "place", "todo", "catchup", "expired", 
 [[action]]
 id = "settings.theme"
 label = "Theme settings"
-description = "Switch color theme"
+description = "Dark or light: switch color theme"
 group = "Settings"
 scopes = ["global"]
 palette_only = true

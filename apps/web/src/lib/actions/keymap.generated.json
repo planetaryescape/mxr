@@ -1522,7 +1522,7 @@
     {
       "id": "settings.theme",
       "label": "Theme settings",
-      "description": "Switch color theme",
+      "description": "Dark or light: switch color theme",
       "group": "Settings",
       "scopes": [
         "global"

@@ -1,5 +1,6 @@
-import { lazy, Suspense, useState, type ReactNode } from "react";
+import { Suspense, useState, type ReactNode } from "react";
 
+import { lazyNamed, loader } from "@/lib/lazyNamed";
 import { cn } from "@/lib/utils";
 
 import { useAssistantUi, type OpenVia } from "./assistantStore";
@@ -7,9 +8,8 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/componen
 import { SINGLE_PANE_QUERY, useMediaQuery } from "@/hooks/useMediaQuery";
 import { useSplitPane, type SidePaneSize } from "@/hooks/useSplitPane";
 
-const AssistantSidebar = lazy(async () => ({
-  default: (await import("./AssistantSidebar")).AssistantSidebar,
-}));
+export const loadAssistant = loader(() => import("./AssistantSidebar"));
+const AssistantSidebar = lazyNamed(loadAssistant, "AssistantSidebar");
 
 const PANE_SIZE: SidePaneSize = {
   defaultSize: "400px",

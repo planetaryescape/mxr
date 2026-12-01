@@ -3,7 +3,7 @@ import { Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
 import { Suspense, useEffect, useRef, useState } from "react";
 
 import { ArchiveRecoveryPanel } from "@/features/mail-actions/ArchiveRecoveryPanel";
-import { AssistantSplit } from "@/features/assistant/AssistantSplit";
+import { AssistantSplit, loadAssistant } from "@/features/assistant/AssistantSplit";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { MobileTabs } from "@/components/MobileTabs";
 import { MoreSheet } from "@/components/MoreSheet";
@@ -61,6 +61,7 @@ function usePreloadOverlays(): void {
       void loadMailDialogs();
       void loadCompose();
       void loadHelp();
+      void loadAssistant();
     };
     if ("requestIdleCallback" in window) {
       const handle = window.requestIdleCallback(preload, { timeout: 2000 });

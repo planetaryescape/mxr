@@ -2,6 +2,7 @@ import { CircleDot, SquarePen } from "lucide-react";
 
 import { useAssistantUi } from "./assistantStore";
 import { definedKeys, definedShortcut } from "@/lib/actions/definition";
+import { holdTypeAhead } from "@/lib/keys/typeAhead";
 import type { ActionBehavior } from "@/lib/actions/types";
 import { useModals } from "@/state/modalStore";
 
@@ -15,6 +16,7 @@ export const assistantActions: ActionBehavior[] = [
     icon: CircleDot,
     run: () => {
       useModals.getState().setCommandPaletteOpen(false);
+      if (!useAssistantUi.getState().open) holdTypeAhead();
       useAssistantUi.getState().toggle("key");
     },
   },

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.260](https://github.com/planetaryescape/mxr/compare/v0.6.259...v0.6.260) (2026-12-02)
+
+
+### Bug Fixes
+
+* **deps:** update compatible Rust dependencies and patch ZIP, cookie and QUIC advisories ([#1063](https://github.com/planetaryescape/mxr/issues/1063)) ([daaaece](https://github.com/planetaryescape/mxr/commit/daaaece676c74c4103a5dd4e567cc0e79ae5d57a))
+
 ## [0.6.259](https://github.com/planetaryescape/mxr/compare/v0.6.258...v0.6.259) (2026-12-02)
 
 

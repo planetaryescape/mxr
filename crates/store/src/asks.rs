@@ -8,6 +8,16 @@ use std::collections::HashMap;
 const ASKS_FOR_MESSAGES: &str = "SELECT a.assessment_json FROM (SELECT DISTINCT value FROM json_each(?3)) requested CROSS JOIN mail_assessments a ON a.message_id = requested.value JOIN messages m ON m.id = a.message_id AND m.account_id = a.account_id JOIN assessment_effective_thread_inputs i ON i.account_id = m.account_id AND i.thread_id = m.thread_id
             WHERE a.account_id = ?1 AND a.policy_version = ?2 AND a.input_revision = i.effective_revision ORDER BY a.message_id";
 
+const ASK_FRESHNESS_FOR_MESSAGES: &str = "SELECT a.message_id, json_extract(a.assessment_json, '$.input_fingerprint'), json_extract(a.assessment_json, '$.pending_body'), COALESCE(json_extract(a.assessment_json, '$.context_token'), '') FROM (SELECT DISTINCT value FROM json_each(?3)) requested CROSS JOIN mail_assessments a ON a.message_id = requested.value JOIN messages m ON m.id = a.message_id AND m.account_id = a.account_id JOIN assessment_effective_thread_inputs i ON i.account_id = m.account_id AND i.thread_id = m.thread_id
+            WHERE a.account_id = ?1 AND a.policy_version = ?2 AND a.input_revision = i.effective_revision";
+
+/// The fields that decide whether an automatic asks to-do still stands.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AskFreshness {
+    pub input_fingerprint: String,
+    pub pending_body: bool,
+}
+
 const FACETS_FOR_MESSAGES: &str = "WITH wanted AS MATERIALIZED (
             SELECT m.id, m.thread_id FROM (SELECT DISTINCT value FROM json_each(?4)) requested
             CROSS JOIN messages m ON m.id = requested.value WHERE m.account_id = ?1
@@ -177,6 +187,82 @@ impl super::Store {
             homes.len() + asks.len(),
         );
         Ok((homes, asks))
+    }
+
+    /// [`Self::asks_for_messages`] reduced to what to-do freshness reads. A
+    /// full assessment is about 23 KB; a to-do list holds hundreds of them.
+    pub async fn ask_freshness_for_messages(
+        &self,
+        account: &AccountId,
+        ids: &[MessageId],
+    ) -> Result<HashMap<MessageId, AskFreshness>, sqlx::Error> {
+        let rows: Vec<(String, Option<String>, Option<bool>, String)> =
+            sqlx::query_as(ASK_FRESHNESS_FOR_MESSAGES)
+                .bind(account.as_str())
+                .bind(ASKS_POLICY_VERSION)
+                .bind(encode_json(&ids)?)
+                .fetch_all(self.reader())
+                .await?;
+        let context = asks_context_token().map_err(sqlx::Error::Io)?;
+        Ok(rows
+            .into_iter()
+            .filter(|(_, _, _, token)| *token == context)
+            .filter_map(|(id, fingerprint, pending_body, _)| {
+                Some((
+                    id.parse::<MessageId>().ok()?,
+                    AskFreshness {
+                        input_fingerprint: fingerprint?,
+                        pending_body: pending_body?,
+                    },
+                ))
+            })
+            .collect())
+    }
+
+    /// Delete up to `limit` asks answers from earlier policies, walking keys
+    /// after `after`. An answer goes only once its message has a current answer
+    /// with nothing left to project: until then the current policy may still
+    /// carry identities forward from it. Returns the rows deleted and the key
+    /// to continue from, or `None` once the walk is done.
+    pub async fn prune_superseded_asks(
+        &self,
+        after: Option<(String, String)>,
+        limit: u32,
+    ) -> Result<(u64, Option<(String, String)>), sqlx::Error> {
+        let (after_message, after_policy) = after.unwrap_or_default();
+        let candidates: Vec<(String, String)> = sqlx::query_as(
+            "SELECT message_id, policy_version FROM mail_assessments
+             WHERE (message_id, policy_version) > (?1, ?2)
+               AND policy_version LIKE 'asks-%' AND policy_version != ?3
+             ORDER BY message_id, policy_version LIMIT ?4",
+        )
+        .bind(&after_message)
+        .bind(&after_policy)
+        .bind(ASKS_POLICY_VERSION)
+        .bind(limit)
+        .fetch_all(self.reader())
+        .await?;
+        let Some(next) = candidates.last().cloned() else {
+            return Ok((0, None));
+        };
+        let deleted = sqlx::query(
+            "DELETE FROM mail_assessments
+             WHERE (message_id, policy_version) IN (
+                 SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?1))
+               AND policy_version != ?2
+               AND EXISTS (SELECT 1 FROM mail_assessments current
+                   WHERE current.message_id = mail_assessments.message_id
+                     AND current.account_id = mail_assessments.account_id
+                     AND current.policy_version = ?2)
+               AND NOT EXISTS (SELECT 1 FROM asks_projection_outbox pending
+                   WHERE pending.message_id = mail_assessments.message_id)",
+        )
+        .bind(encode_json(&candidates)?)
+        .bind(ASKS_POLICY_VERSION)
+        .execute(self.writer())
+        .await?
+        .rows_affected();
+        Ok((deleted, Some(next)))
     }
 
     /// Missing or stale asks are pending. Reading never judges or repairs.

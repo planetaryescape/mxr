@@ -2327,9 +2327,43 @@ pub async fn mutation_dedup_prune_loop(
             Ok(n) => tracing::debug!(rows = n, "mutation undo prune deleted rows"),
             Err(e) => tracing::warn!(error = %e, "mutation undo prune failed"),
         }
+        prune_superseded_asks(&state.store, &mut shutdown_rx).await;
         if let Err(e) = state.store.optimize().await {
             tracing::warn!(error = %e, "PRAGMA optimize failed");
         }
+    }
+}
+
+const SUPERSEDED_ASKS_BATCH: u32 = 500;
+const SUPERSEDED_ASKS_PAUSE: Duration = Duration::from_millis(50);
+
+/// One short write per batch, with a pause between, so interactive writes
+/// never wait behind the whole cleanup.
+async fn prune_superseded_asks(store: &mxr_store::Store, shutdown_rx: &mut watch::Receiver<bool>) {
+    let mut after = None;
+    let mut total = 0;
+    loop {
+        match store
+            .prune_superseded_asks(after.take(), SUPERSEDED_ASKS_BATCH)
+            .await
+        {
+            Ok((deleted, Some(next))) => {
+                total += deleted;
+                after = Some(next);
+            }
+            Ok((_, None)) => break,
+            Err(e) => {
+                tracing::warn!(error = %e, "superseded asks prune failed");
+                break;
+            }
+        }
+        if *shutdown_rx.borrow() {
+            break;
+        }
+        tokio::time::sleep(SUPERSEDED_ASKS_PAUSE).await;
+    }
+    if total > 0 {
+        tracing::info!(rows = total, "removed asks answers from earlier policies");
     }
 }
 

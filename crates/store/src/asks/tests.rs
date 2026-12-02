@@ -55,6 +55,17 @@ async fn sent_asks_persist_without_inbound_home_and_stale_answers_read_pending()
         .await
         .unwrap();
     assert_eq!(rows.get(&message.id), Some(&ask));
+    let freshness = store
+        .ask_freshness_for_messages(&account.id, std::slice::from_ref(&message.id))
+        .await
+        .unwrap();
+    assert_eq!(
+        freshness.get(&message.id),
+        Some(&crate::asks::AskFreshness {
+            input_fingerprint: ask.input_fingerprint.clone(),
+            pending_body: ask.pending_body,
+        })
+    );
     assert!(store
         .assessments(&account.id, mxr_core::assessment::CLASSIFIER_POLICY_VERSION)
         .await
@@ -72,6 +83,11 @@ async fn sent_asks_persist_without_inbound_home_and_stale_answers_read_pending()
         .unwrap();
     assert!(store
         .asks_for_messages(&account.id, std::slice::from_ref(&message.id))
+        .await
+        .unwrap()
+        .is_empty());
+    assert!(store
+        .ask_freshness_for_messages(&account.id, std::slice::from_ref(&message.id))
         .await
         .unwrap()
         .is_empty());
@@ -370,4 +386,104 @@ async fn uncertain_asks_walk_mail_newest_first_and_never_scan_every_assessment()
             "the uncertain asks must not read every assessment or sort every match: {steps:#?}"
         );
     }
+}
+
+#[tokio::test]
+async fn superseded_asks_go_once_the_current_answer_is_projected() {
+    let store = Store::in_memory().await.unwrap();
+    let account = test_account();
+    store.insert_account(&account).await.unwrap();
+    let mut messages = Vec::new();
+    for index in 0..3 {
+        let mut message = TestEnvelopeBuilder::new()
+            .account_id(account.id.clone())
+            .build();
+        message.provider_id = format!("fake-{index}");
+        message.message_id_header = Some(format!("<prune-{index}@example.com>"));
+        store.upsert_envelope(&message).await.unwrap();
+        messages.push(message);
+    }
+    let threads: Vec<_> = messages.iter().map(|m| m.thread_id.clone()).collect();
+    let revisions = store
+        .assessment_thread_revisions(&account.id, &threads)
+        .await
+        .unwrap();
+    let answers: Vec<_> = messages.iter().map(|m| answer(&account.id, m)).collect();
+    assert!(store
+        .save_asks_batch(&account.id, &revisions, &answers)
+        .await
+        .unwrap());
+    sqlx::query(
+        "INSERT INTO mail_assessments
+         SELECT message_id, account_id, 'asks-r2c-3', input_fingerprint, input_revision, assessment_json
+         FROM mail_assessments WHERE policy_version = ?",
+    )
+    .bind(ASKS_POLICY_VERSION)
+    .execute(store.writer())
+    .await
+    .unwrap();
+    let [projected, pending, unanswered] = [&messages[0], &messages[1], &messages[2]];
+    sqlx::query("DELETE FROM asks_projection_outbox WHERE message_id != ?")
+        .bind(pending.id.as_str())
+        .execute(store.writer())
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM mail_assessments WHERE message_id = ? AND policy_version = ?")
+        .bind(unanswered.id.as_str())
+        .bind(ASKS_POLICY_VERSION)
+        .execute(store.writer())
+        .await
+        .unwrap();
+    let view_revision = || async {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT COALESCE(sum(revision), 0) FROM conversation_view_inputs",
+        )
+        .fetch_one(store.reader())
+        .await
+        .unwrap()
+    };
+    let before = view_revision().await;
+
+    let mut after = None;
+    let mut deleted = 0;
+    loop {
+        let (rows, next) = store.prune_superseded_asks(after, 1).await.unwrap();
+        deleted += rows;
+        let Some(next) = next else { break };
+        after = Some(next);
+    }
+
+    assert_eq!(deleted, 1);
+    let remaining: Vec<(String, String)> = sqlx::query_as(
+        "SELECT message_id, policy_version FROM mail_assessments ORDER BY message_id, policy_version",
+    )
+    .fetch_all(store.reader())
+    .await
+    .unwrap();
+    let has = |message: &mxr_core::Envelope, version: &str| {
+        remaining
+            .iter()
+            .any(|(id, v)| *id == message.id.as_str() && v.as_str() == version)
+    };
+    assert!(!has(projected, "asks-r2c-3"));
+    assert!(has(projected, ASKS_POLICY_VERSION));
+    assert!(has(pending, "asks-r2c-3"), "projection may still read it");
+    assert!(
+        has(unanswered, "asks-r2c-3"),
+        "no current answer replaces it yet"
+    );
+    let orphan_summaries: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ask_view_summaries s WHERE NOT EXISTS (
+             SELECT 1 FROM mail_assessments a
+             WHERE a.message_id = s.message_id AND a.policy_version = s.policy_version)",
+    )
+    .fetch_one(store.reader())
+    .await
+    .unwrap();
+    assert_eq!(orphan_summaries, 0);
+    assert_eq!(
+        view_revision().await,
+        before,
+        "superseded rows change no view"
+    );
 }

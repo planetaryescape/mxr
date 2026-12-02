@@ -15,7 +15,7 @@ import { useKeymapVersion } from "@/state/keymapStore";
 
 import { performMove, type MoveSubject } from "./moves";
 import { MODE_NAMES, modeForKey, moveKeys, type ModeId } from "./types";
-import { optionLetter, pressedOverlayKey } from "@/lib/keys/overlayKeys";
+import { pressedOverlayKey } from "@/lib/keys/overlayKeys";
 import { definedKeys } from "@/lib/actions/definition";
 
 const OPTION = "data-move-option";
@@ -27,10 +27,10 @@ const SENDER_CHOICES = [
 ] as const satisfies readonly (readonly [ModeId, string, string])[];
 
 function senderLetters(sender: boolean): [string, ModeId][] {
-  return SENDER_CHOICES.map(([mode, capital, either]) => [
-    optionLetter(sender ? either : capital),
-    mode,
-  ]);
+  return SENDER_CHOICES.map(([mode, capital, either]) => {
+    const letters = definedKeys(sender ? either : capital).filter((key) => key.length === 1);
+    return [letters.find((key) => key !== key.toLowerCase()) ?? letters[0] ?? "", mode];
+  });
 }
 
 export function pickerChoice(
@@ -166,7 +166,7 @@ export function MoveToModeDialog({
                       </span>
                     ) : null}
                   </span>
-                  <KeyChip>{sender ? key.toUpperCase() : key}</KeyChip>
+                  <KeyChip>{key}</KeyChip>
                 </button>
               </li>
             ))}
@@ -186,7 +186,7 @@ export function MoveToModeDialog({
                     className={optionClass}
                   >
                     <span className="flex-1 font-medium">{MODE_NAMES[mode]}</span>
-                    <KeyChip>{key.toUpperCase()}</KeyChip>
+                    <KeyChip>{key}</KeyChip>
                   </button>
                 </li>
               ))}

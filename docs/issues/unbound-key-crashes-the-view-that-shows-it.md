@@ -14,8 +14,8 @@ for that action, and `withServedKeys` stores the empty list
 read it while rendering, so unbinding one of those actions throws during
 render. The top bar reads `shell.compose` and `assistant.toggle`, so unbinding
 either one breaks the app shell. Other callers are `page.controls` in `Page`,
-the Reading, Updates, Snoozed, Reply later and Arrivals views, and the reader
-view switch.
+the Messages filter bar, the Now rows, the Reading, Updates, Snoozed, Reply
+later and Arrivals views, and the reader view switch.
 
 PR #1065 fixed the sidebar, the nav map, the move dialog, the new-sender note,
 the assistant hints and the compose keys. `definedKeys` now returns `[]` for an
@@ -24,8 +24,9 @@ unbound key and throws only when keymap.toml itself gives the action no key.
 ## Fix
 
 Read these keys with `shownShortcut(id)` and leave the key out of the copy
-when it is undefined, as `withKey` does. Then `definedShortcut` keeps its job:
-a key the code needs from keymap.toml, checked against the defaults.
+when it is undefined, as `withKey` does. Today `definedShortcut` throws when
+the served keys are empty. Change it as `definedKeys` was changed: throw only
+when keymap.toml itself gives the action no key.
 
 ## Test
 

@@ -10,6 +10,7 @@ use std::{
 pub const SELECTION_CHANGED_MESSAGE: &str = "Saved connection changed. Close and reopen this client. Retained drafts and operation outcomes still belong to their original workspace.";
 
 const SETUP_TIMEOUT: Duration = Duration::from_secs(30);
+const OWN_HOST_TIMEOUT: Duration = Duration::from_secs(2);
 const SETUP_TIMEOUT_MESSAGE: &str =
     "connect/authentication/declaration/status handshake timed out after 30 seconds";
 
@@ -144,7 +145,10 @@ impl SelectedDaemonTarget {
         self.require_current_selection().await?;
         crate::remote_connection::schedule_cleanup();
         if let Some((saved, generation)) = &self.saved {
-            let connection = connect_registration(saved, source).await?;
+            let connection = match self.connect_own_host(saved, source).await {
+                Some(connection) => connection,
+                None => connect_registration(saved, source).await?,
+            };
             self.require_current_selection().await?;
             return Ok(connection.with_selection_generation(*generation));
         }
@@ -192,6 +196,45 @@ impl SelectedDaemonTarget {
             })?;
         self.require_current_selection().await?;
         Ok(connection)
+    }
+
+    async fn connect_own_host(
+        &self,
+        saved: &mxr_config::connection_state::ConnectionRegistration,
+        source: ClientKind,
+    ) -> Option<IpcConnection> {
+        let TransportAddr::Unix(path) = &self.address else {
+            return None;
+        };
+        if saved.host_id.is_empty() || saved.workspace_id.is_empty() {
+            return None;
+        }
+        let attempt = async {
+            let mut connection = IpcConnection::connect(path, source).await.ok()?;
+            match connection.request(Request::GetStatus).await.ok()? {
+                ResponseData::Status {
+                    protocol_version, ..
+                } if protocol_version == IPC_PROTOCOL_VERSION => {}
+                _ => return None,
+            }
+            match connection
+                .request(Request::GetArchiveWorkspace)
+                .await
+                .ok()?
+            {
+                ResponseData::ArchiveWorkspace { workspace }
+                    if workspace.workspace_id == saved.workspace_id
+                        && workspace.recovery_generation == saved.recovery_generation =>
+                {
+                    Some(connection)
+                }
+                _ => None,
+            }
+        };
+        tokio::time::timeout(OWN_HOST_TIMEOUT, attempt)
+            .await
+            .ok()
+            .flatten()
     }
 
     fn setup_error(&self, reason: &str) -> ClientError {
@@ -400,6 +443,130 @@ mod tests {
             request,
             Request::Authenticate { .. } | Request::DeclareClient { .. } | Request::GetStatus
         )));
+    }
+
+    fn registration(
+        host_id: &str,
+        recovery_generation: &str,
+    ) -> mxr_config::connection_state::ConnectionRegistration {
+        mxr_config::connection_state::ConnectionRegistration {
+            capabilities: vec![mxr_core::RemoteCapability::MailRead],
+            origin: "https://127.0.0.1:9".into(),
+            client_id: "client".into(),
+            host_id: host_id.into(),
+            workspace_id: "workspace".into(),
+            recovery_generation: recovery_generation.into(),
+            mail_secret: mxr_core::RemoteSecret::new("mail".into()),
+            cleanup_secret: mxr_core::RemoteSecret::new("cleanup".into()),
+        }
+    }
+
+    async fn own_host(
+        saved: mxr_config::connection_state::ConnectionRegistration,
+    ) -> (
+        SelectedDaemonTarget,
+        tokio::task::JoinHandle<Vec<Request>>,
+        tempfile::TempDir,
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let socket = dir.path().join("mxr.sock");
+        let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+        let target = SelectedDaemonTarget {
+            address: TransportAddr::Unix(socket),
+            token: None,
+            generation: None,
+            saved: Some((
+                saved,
+                mxr_config::connection_state::read(&mxr_config::connection_state::path())
+                    .unwrap()
+                    .generation,
+            )),
+        };
+        let task = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut framed = Framed::new(stream, IpcCodec::new());
+            let mut requests = Vec::new();
+            while let Some(Ok(message)) = framed.next().await {
+                let IpcPayload::Request(request) = message.payload else {
+                    panic!("request")
+                };
+                let response = match &request {
+                    Request::DeclareClient { .. } => ResponseData::Ack,
+                    Request::GetStatus => {
+                        let mut value =
+                            serde_json::to_value(status(Some(IPC_PROTOCOL_VERSION), true)).unwrap();
+                        value["archive_recovery_supported"] = true.into();
+                        serde_json::from_value(value).unwrap()
+                    }
+                    Request::GetArchiveWorkspace => ResponseData::ArchiveWorkspace {
+                        workspace: mxr_protocol::ArchiveWorkspaceData {
+                            workspace_id: "workspace".into(),
+                            recovery_generation: "generation".into(),
+                        },
+                    },
+                    Request::Ping => ResponseData::Pong,
+                    _ => panic!("unexpected request {request:?}"),
+                };
+                requests.push(request);
+                framed
+                    .send(IpcMessage {
+                        expected_workspace: None,
+                        id: message.id,
+                        source: ClientKind::Daemon,
+                        payload: IpcPayload::Response(Response::Ok { data: response }),
+                    })
+                    .await
+                    .unwrap();
+            }
+            requests
+        });
+        (target, task, dir)
+    }
+
+    #[tokio::test]
+    async fn own_daemon_holding_the_saved_mailbox_serves_the_selection_locally() {
+        let (target, server, _dir) = own_host(registration("host", "generation")).await;
+        let mut connection = target.connect(ClientKind::Cli).await.unwrap();
+        assert!(!connection.is_paired_remote());
+        assert!(matches!(
+            connection.request(Request::Ping).await.unwrap(),
+            ResponseData::Pong
+        ));
+        drop(connection);
+        assert!(matches!(
+            server.await.unwrap().as_slice(),
+            [
+                Request::DeclareClient { .. },
+                Request::GetStatus,
+                Request::GetStatus,
+                Request::GetArchiveWorkspace,
+                Request::Ping
+            ]
+        ));
+    }
+
+    #[tokio::test]
+    async fn own_daemon_with_another_recovery_generation_leaves_the_remote_in_charge() {
+        let (target, server, _dir) = own_host(registration("host", "restored")).await;
+        let error = target.connect(ClientKind::Cli).await.err().unwrap();
+        assert!(!matches!(error, ClientError::Connect { .. }), "{error}");
+        assert!(matches!(
+            server.await.unwrap().as_slice(),
+            [
+                Request::DeclareClient { .. },
+                Request::GetStatus,
+                Request::GetStatus,
+                Request::GetArchiveWorkspace
+            ]
+        ));
+    }
+
+    #[tokio::test]
+    async fn registration_without_host_identity_never_asks_the_local_daemon() {
+        let (target, server, _dir) = own_host(registration("", "generation")).await;
+        assert!(target.connect(ClientKind::Cli).await.is_err());
+        assert!(!server.is_finished());
+        server.abort();
     }
 
     #[tokio::test]

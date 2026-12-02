@@ -83,12 +83,6 @@ export function fetchEventCategories() {
   return apiFetch<{ categories: string[] }>(`/api/v1/admin/events/categories`);
 }
 
-export function fetchSyncStatus(accountId: string) {
-  return apiFetch<Record<string, unknown>>(
-    `/api/v1/mail/sync/status?account_id=${encodeURIComponent(accountId)}`,
-  );
-}
-
 export const semanticProfiles = ["bge-small-en-v1.5", "multilingual-e5-small", "bge-m3"] as const;
 
 export type SemanticProfile = (typeof semanticProfiles)[number];

@@ -439,16 +439,6 @@ impl App {
                 let issue = row.issue();
                 (issue.message_id.clone(), issue.source.clone())
             })
-        } else if self.place_list_focused() {
-            self.selected_place_row().map(|(bundle, message)| {
-                (
-                    message.message_id.clone(),
-                    bundle
-                        .sender_name
-                        .clone()
-                        .unwrap_or_else(|| bundle.sender_email.clone()),
-                )
-            })
         } else {
             self.context_envelope().map(|envelope| {
                 (

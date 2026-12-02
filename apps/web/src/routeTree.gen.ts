@@ -17,7 +17,6 @@ import { Route as ArchiveRouteImport } from './routes/archive'
 import { Route as ArrivalsRouteImport } from './routes/arrivals'
 import { Route as DeliveriesRouteImport } from './routes/deliveries'
 import { Route as DeskRouteImport } from './routes/desk'
-import { Route as DevRouteImport } from './routes/dev'
 import { Route as DiagnosticsRouteImport } from './routes/diagnostics'
 import { Route as DraftsRouteImport } from './routes/drafts'
 import { Route as FocusRouteImport } from './routes/focus'
@@ -104,11 +103,6 @@ const DeliveriesRoute = DeliveriesRouteImport.update({
 const DeskRoute = DeskRouteImport.update({
   id: '/desk',
   path: '/desk',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const DevRoute = DevRouteImport.update({
-  id: '/dev',
-  path: '/dev',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DiagnosticsRoute = DiagnosticsRouteImport.update({
@@ -357,7 +351,6 @@ export interface FileRoutesByFullPath {
   '/arrivals': typeof ArrivalsRoute
   '/deliveries': typeof DeliveriesRoute
   '/desk': typeof DeskRouteWithChildren
-  '/dev': typeof DevRoute
   '/diagnostics': typeof DiagnosticsRoute
   '/drafts': typeof DraftsRoute
   '/focus': typeof FocusRoute
@@ -415,7 +408,6 @@ export interface FileRoutesByTo {
   '/arrivals': typeof ArrivalsRoute
   '/deliveries': typeof DeliveriesRoute
   '/desk': typeof DeskRouteWithChildren
-  '/dev': typeof DevRoute
   '/diagnostics': typeof DiagnosticsRoute
   '/drafts': typeof DraftsRoute
   '/focus': typeof FocusRoute
@@ -474,7 +466,6 @@ export interface FileRoutesById {
   '/arrivals': typeof ArrivalsRoute
   '/deliveries': typeof DeliveriesRoute
   '/desk': typeof DeskRouteWithChildren
-  '/dev': typeof DevRoute
   '/diagnostics': typeof DiagnosticsRoute
   '/drafts': typeof DraftsRoute
   '/focus': typeof FocusRoute
@@ -534,7 +525,6 @@ export interface FileRouteTypes {
     | '/arrivals'
     | '/deliveries'
     | '/desk'
-    | '/dev'
     | '/diagnostics'
     | '/drafts'
     | '/focus'
@@ -592,7 +582,6 @@ export interface FileRouteTypes {
     | '/arrivals'
     | '/deliveries'
     | '/desk'
-    | '/dev'
     | '/diagnostics'
     | '/drafts'
     | '/focus'
@@ -650,7 +639,6 @@ export interface FileRouteTypes {
     | '/arrivals'
     | '/deliveries'
     | '/desk'
-    | '/dev'
     | '/diagnostics'
     | '/drafts'
     | '/focus'
@@ -709,7 +697,6 @@ export interface RootRouteChildren {
   ArrivalsRoute: typeof ArrivalsRoute
   DeliveriesRoute: typeof DeliveriesRoute
   DeskRoute: typeof DeskRouteWithChildren
-  DevRoute: typeof DevRoute
   DiagnosticsRoute: typeof DiagnosticsRoute
   DraftsRoute: typeof DraftsRoute
   FocusRoute: typeof FocusRoute
@@ -796,13 +783,6 @@ declare module '@tanstack/react-router' {
       path: '/desk'
       fullPath: '/desk'
       preLoaderRoute: typeof DeskRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/dev': {
-      id: '/dev'
-      path: '/dev'
-      fullPath: '/dev'
-      preLoaderRoute: typeof DevRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/diagnostics': {
@@ -1350,7 +1330,6 @@ const rootRouteChildren: RootRouteChildren = {
   ArrivalsRoute: ArrivalsRoute,
   DeliveriesRoute: DeliveriesRoute,
   DeskRoute: DeskRouteWithChildren,
-  DevRoute: DevRoute,
   DiagnosticsRoute: DiagnosticsRoute,
   DraftsRoute: DraftsRoute,
   FocusRoute: FocusRoute,

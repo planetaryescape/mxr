@@ -692,8 +692,6 @@ impl App {
                 MailboxView::Snoozed => "snoozed".into(),
                 MailboxView::Desk => "desk".into(),
                 MailboxView::CalendarInvites => "invites".into(),
-                MailboxView::Place(mxr_protocol::MailPlaceData::Reading) => "reading".into(),
-                MailboxView::Place(mxr_protocol::MailPlaceData::PaperTrail) => "paper-trail".into(),
                 MailboxView::Todo => "todo".into(),
                 MailboxView::Now => "now".into(),
                 MailboxView::Reading => "reading".into(),

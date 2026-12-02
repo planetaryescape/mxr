@@ -143,7 +143,6 @@ impl App {
             MailboxView::Subscriptions
                 | MailboxView::CalendarInvites
                 | MailboxView::Desk
-                | MailboxView::Place(_)
                 | MailboxView::Todo
                 | MailboxView::Now
                 | MailboxView::People

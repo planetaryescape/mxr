@@ -3,49 +3,17 @@ import type { components } from "@/api/generated";
 
 type Schemas = components["schemas"];
 
-export type Place = Schemas["MailPlaceData"];
 export type SenderKind = Schemas["SenderKindData"];
 export type MailKind = Schemas["MailKindData"];
-export type PlaceBundle = Schemas["PlaceBundleData"];
-export type PlaceMessage = Schemas["PlaceMessageData"];
 export type SweepPreview = Schemas["SweepPreviewData"];
-export type PlaceResponse = Extract<Schemas["ResponseData"], { kind: "Place" }>;
 export type PlaceSwept = Extract<Schemas["ResponseData"], { kind: "PlaceSwept" }>;
 export type MessageKindResponse = Extract<Schemas["ResponseData"], { kind: "MessageKind" }>;
 export type SenderKindSet = Extract<Schemas["ResponseData"], { kind: "SenderKindSet" }>;
 export type MessagesPinned = Extract<Schemas["ResponseData"], { kind: "MessagesPinned" }>;
 
-export const PLACE_SLUG: Record<Place, "reading" | "paper-trail"> = {
-  reading: "reading",
-  paper_trail: "paper-trail",
-};
-
-export const PLACE_PAGE_SIZE = 50;
-
-export interface PlacePageRequest {
-  account?: string | null;
-  sender?: string;
-  offset?: number;
-  messagesPerBundle: number;
-  messageOffset?: number;
-}
-
-export function fetchPlace(place: Place, request: PlacePageRequest): Promise<PlaceResponse> {
-  const query = new URLSearchParams({
-    limit: String(PLACE_PAGE_SIZE),
-    offset: String(request.offset ?? 0),
-    messages_per_bundle: String(request.messagesPerBundle),
-  });
-  if (request.account) query.set("account", request.account);
-  if (request.sender) query.set("sender", request.sender);
-  if (request.messageOffset) query.set("message_offset", String(request.messageOffset));
-  return apiFetch<PlaceResponse>(`/api/v1/mail/places/${PLACE_SLUG[place]}?${query.toString()}`);
-}
-
 export interface SweepScope {
-  place: Place;
-  accountId?: string | null;
-  senderEmail?: string;
+  accountId: string;
+  senderEmail: string;
 }
 
 export function previewSweep(scope: SweepScope): Promise<PlaceSwept> {
@@ -60,10 +28,10 @@ function postSweep(
   scope: SweepScope,
   body: { dry_run: boolean; preview_token?: string },
 ): Promise<PlaceSwept> {
-  return apiFetch<PlaceSwept>(`/api/v1/mail/places/${PLACE_SLUG[scope.place]}/sweep`, {
+  return apiFetch<PlaceSwept>("/api/v1/mail/places/paper-trail/sweep", {
     method: "POST",
     body: {
-      account_id: scope.accountId ?? undefined,
+      account_id: scope.accountId,
       sender_email: scope.senderEmail,
       ...body,
     },

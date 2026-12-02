@@ -212,7 +212,7 @@ export function sweepSource(line: UpdateLine): void {
   if (!line.sender_email) return;
   openMailDialog({
     kind: "sweep",
-    scope: { place: "paper_trail", accountId: line.account_id, senderEmail: line.sender_email },
+    scope: { accountId: line.account_id, senderEmail: line.sender_email },
     senderLabel: displaySourceName(line.source_name),
   });
 }

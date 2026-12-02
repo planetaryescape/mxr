@@ -7,7 +7,6 @@ export interface Binding {
   chord: ShortcutChord;
   scope: ActionScope;
   action: Action;
-  retired: boolean;
   macOnly: boolean;
   moved: boolean;
   movedTo?: ShortcutChord;
@@ -23,10 +22,9 @@ export class ActionRegistry {
       throw new Error(`ActionRegistry: duplicate id "${action.id}"`);
     }
     if (!action.paletteOnly) {
-      const retired = new Set(action.retiredAliases ?? []);
       const macOnly = new Set(action.macAliases ?? []);
       for (const scope of scopesOf(action)) {
-        for (const chord of [...chordsOf(action), ...retired]) {
+        for (const chord of chordsOf(action)) {
           const key = `${scope}|${normalize(chord)}`;
           const owner = this.#bindings.get(key);
           if (owner) {
@@ -39,7 +37,6 @@ export class ActionRegistry {
             chord: normalize(chord),
             scope,
             action,
-            retired: retired.has(chord),
             macOnly: macOnly.has(chord),
             moved: false,
           });
@@ -60,7 +57,6 @@ export class ActionRegistry {
           chord: normalize(chord),
           scope,
           action,
-          retired: true,
           macOnly: false,
           moved: true,
           movedTo: to,

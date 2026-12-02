@@ -235,21 +235,24 @@ In the mail list, the reader, the sidebar and every mode.
 
 ### List and reader
 
-In the mail list, the reader, and the Reading and Paper trail lists. Mail verbs act on the selected conversations, or on the open one.
+In the mail list and the reader. Mail verbs act on the selected conversations or the open conversation.
 
 | Key | Action |
 |-----|--------|
 | `/` | Search mail |
 | `c` | Compose |
 | `u`, `z` | Undo last action |
+| `e` | Archive |
 | `m` | Mark read and archive |
 | `#`, `Delete`, `Backspace` | Move to Trash |
 | `!` | Mark as spam |
+| `s` | Star or unstar |
 | `I` | Mark read |
 | `U` | Mark unread |
 | `l` | Labels… |
 | `v` | Move to label… |
 | `b` | Not now… |
+| `D` | Unsubscribe… |
 | `t` | Make a to-do from this |
 | `r` | Reply |
 | `a` | Reply all |
@@ -271,7 +274,7 @@ In the mail list, the reader, and the Reading and Paper trail lists. Mail verbs 
 | `* r` | Select read |
 | `* u` | Select unread |
 | `* s` | Select starred |
-| `g f` | Filter this list |
+| `g f`, `Ctrl+f` | Filter this list |
 | `R` | Reader view, or back to plain |
 | `S` | Show or hide signatures |
 | `O` | Open original in a new tab |
@@ -285,9 +288,6 @@ Inbox, labels and saved searches.
 
 | Key | Action |
 |-----|--------|
-| `e` | Archive |
-| `s` | Star or unstar |
-| `D` | Unsubscribe… |
 | `j`, `↓` | Next conversation |
 | `k`, `↑` | Previous conversation |
 | `Home`, `g g` | First conversation |
@@ -298,7 +298,6 @@ Inbox, labels and saved searches.
 | `←`, `h` | Go to sidebar |
 | `w` | Wake: bring it back now |
 | `Esc` | Clear selection, then close |
-| `Ctrl+f` | Filter this list |
 | `P` | Send everything from this sender to… |
 | `q` | Quit view |
 
@@ -308,10 +307,6 @@ An open conversation.
 
 | Key | Action |
 |-----|--------|
-| `e` | Archive |
-| `s` | Star or unstar |
-| `D` | Unsubscribe… |
-| `Ctrl+f` | Filter this list |
 | `↓`, `j` | Scroll down |
 | `↑`, `k` | Scroll up |
 | `Ctrl+d`, `PageDown`, `Space` | Page down |
@@ -370,28 +365,6 @@ Places, labels and saved searches, on the left.
 | `Tab` | Switch pane |
 | `q` | Quit view |
 | `c` | New saved search |
-
-### Reading and Paper trail lists
-
-Newsletters and automated mail, bundled by sender, opened from the sidebar.
-
-| Key | Action |
-|-----|--------|
-| `Home`, `g g` | First conversation |
-| `End`, `G` | Last conversation |
-| `Ctrl+d`, `PageDown` | Half page down |
-| `Ctrl+u`, `PageUp` | Half page up |
-| `←`, `h` | Go to sidebar |
-| `Esc` | Clear selection, then close |
-| `↓`, `j` | Next |
-| `↑`, `k` | Previous |
-| `→`, `Enter`, `o` | Open, or expand a bundle |
-| `e` | Done here: let go of this in Updates or Reading |
-| `s` | Pin or unpin (a sweep leaves pins) |
-| `E` | Sweep the whole place… |
-| `P` | Move sender to… |
-| `D` | Unsubscribe… |
-| `q` | Quit view |
 
 ### Now
 
@@ -1135,7 +1108,7 @@ An open overlay takes every key until it closes. Each one closes with `Esc` with
 
 #### Move sender to
 
-`P` in Reading and Paper trail. Either case picks.
+`P` in Reading. Either case picks.
 
 | Key | Action |
 |-----|--------|
@@ -1145,7 +1118,7 @@ An open overlay takes every key until it closes. Each one closes with `Esc` with
 | `Enter` | Run the highlighted option |
 | `m`, `M` | Move the sender to People |
 | `r`, `R` | Move the sender to Reading |
-| `u`, `U` | Move the sender to Paper trail |
+| `u`, `U` | Move the sender to Updates |
 | `d`, `D` | Move the sender to Screened out |
 | `a`, `A` | Automatic: let the rules decide |
 
@@ -1216,7 +1189,7 @@ A batch action over many conversations shows them first.
 
 #### Sweep preview
 
-`E` in Reading and Paper trail. A whole place's sweep opens on Cancel.
+Choose Sweep this sender out of Updates in the palette to preview the sweep.
 
 | Key | Action |
 |-----|--------|
@@ -2302,7 +2275,7 @@ Letters type into its filter, and `Enter` ticks or unticks a category; Preview s
 | `Enter` | Run the highlighted option | The browser's own key |
 | `m`, `M` | Move the sender to People |  |
 | `r`, `R` | Move the sender to Reading |  |
-| `u`, `U` | Move the sender to Paper trail |  |
+| `u`, `U` | Move the sender to Updates |  |
 | `d`, `D` | Move the sender to Screened out |  |
 | `a`, `A` | Automatic: let the rules decide |  |
 
@@ -2376,7 +2349,7 @@ A batch action over many conversations shows them first.
 
 #### Sweep preview
 
-Sweeping a sender or a whole place. A whole place's sweep opens on Cancel.
+Preview a sender sweep from Updates.
 
 | Key | Action | Note |
 |-----|--------|------|

@@ -36,7 +36,7 @@ pub mod move_menu;
 pub mod now_lens;
 pub mod owed_lens;
 pub mod personal_category_picker;
-pub mod place_lens;
+pub mod place_dialogs;
 pub mod platform_modal;
 pub(crate) mod prefix_guide;
 pub mod reading_lens;

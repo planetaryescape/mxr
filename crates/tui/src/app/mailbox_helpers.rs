@@ -29,9 +29,6 @@ impl App {
         if self.mailbox.mailbox_view == MailboxView::Desk {
             return self.mailbox.desk_page.row_count();
         }
-        if matches!(self.mailbox.mailbox_view, MailboxView::Place(_)) {
-            return self.mailbox.place_page.row_count();
-        }
         if self.mailbox.mailbox_view == MailboxView::Todo {
             return self.mailbox.todo_page.row_count();
         }
@@ -156,7 +153,6 @@ impl App {
 
     pub(crate) fn context_envelope(&self) -> Option<&Envelope> {
         if self.desk_list_focused()
-            || self.place_list_focused()
             || self.todo_list_focused()
             || self.now_list_focused()
             || self.messages_list_focused()

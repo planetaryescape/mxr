@@ -1758,7 +1758,7 @@ fits under 25.
 | Reply queue, Owed, Waiting on | Messages filters, sharing one owed rule with Now |
 | Focus & reply (`routes/focus.tsx`) | `g F` inside Messages and To do |
 | Snoozed (`snooze.rs`) | A state each mode shows; the cross-mode list under More |
-| Paper trail (`places.rs`) | Split: notifications to Updates, records to Archive; `/paper-trail` redirects |
+| Paper trail (`places.rs`) | Notifications go to Updates and records go to Archive. `/paper-trail` and the saved TUI action `open_paper_trail` open Updates. Sender bundles remain available in the CLI. |
 | Reading place (`ReadingRoute.tsx`, full renders 12 at a time) | Reading's edition, reader and Later |
 | Screener (`screener.rs`) | An inline per-row question; the page under More as history |
 | Promises (`024_contact_commitments.sql`) | To do rows with `kind = promise` |

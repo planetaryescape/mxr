@@ -179,7 +179,7 @@ const OVERLAYS: { scope: string; title: string; intro: string }[] = [
   {
     scope: "sweep-confirm",
     title: "Sweep preview",
-    intro: "Sweeping a sender or a whole place. A whole place's sweep opens on Cancel.",
+    intro: "Preview a sender sweep from Updates.",
   },
   {
     scope: "let-go-preview",

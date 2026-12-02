@@ -401,7 +401,7 @@ impl App {
             MailboxView::Todo => self.refresh_todo(),
             MailboxView::Reading => self.refresh_reading(),
             MailboxView::ArchiveMode => self.refresh_records(),
-            MailboxView::Desk | MailboxView::Place(_) => self.refresh_places(),
+            MailboxView::Desk => self.refresh_places(),
             MailboxView::Messages => {
                 if let Some(label_id) = self.mailbox.active_label.clone() {
                     self.mailbox.pending_label_fetch = Some(label_id);

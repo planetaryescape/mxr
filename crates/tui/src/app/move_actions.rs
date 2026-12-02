@@ -153,14 +153,6 @@ impl App {
                 .selected_messages_topic()
                 .map(|topic| (topic.reply_to, topic.who));
         }
-        if self.place_list_focused() {
-            return self.selected_place_row().map(|(bundle, message)| {
-                (
-                    message.message_id.clone(),
-                    name(bundle.sender_name.as_ref(), &bundle.sender_email),
-                )
-            });
-        }
         self.context_envelope().map(|envelope| {
             (
                 envelope.id.clone(),
@@ -478,7 +470,7 @@ impl App {
         self.refresh_now();
         match self.mailbox.mailbox_view {
             MailboxView::People => self.refresh_messages(),
-            MailboxView::Place(_) | MailboxView::Desk => self.refresh_places(),
+            MailboxView::Desk => self.refresh_places(),
             MailboxView::Todo => self.refresh_todo(),
             MailboxView::Updates => self.refresh_updates(),
             MailboxView::Reading => self.refresh_reading(),

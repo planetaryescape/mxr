@@ -9,7 +9,6 @@ export interface KeyedAction {
   id: string;
   keys?: string[];
   mac_keys?: string[];
-  retired_keys?: string[];
   scopes?: string[];
   palette_only?: boolean;
   moved?: { key: string; contexts: string[]; until: string; to?: string; to_key?: string }[];
@@ -109,7 +108,7 @@ export function withServedKeys<T extends KeyedAction>(
     const own = result.get(id);
     const keys = servedById.get(id)?.keys;
     if (!own || !keys) continue;
-    result.set(id, { ...own, keys, mac_keys: [], retired_keys: [] });
+    result.set(id, { ...own, keys, mac_keys: [] });
   }
   if (!served.remapped?.length) return result;
   const bound: { scope: string; chord: string }[] = [];
@@ -253,7 +252,6 @@ export function fromDefinition(behavior: ActionBehavior): Action {
     shortcut,
     aliases: aliases.length > 0 ? aliases : undefined,
     macAliases: defined.mac_keys,
-    retiredAliases: defined.retired_keys,
     movedAliases: defined.moved?.map(({ key, contexts, to, to_key }) => ({
       chord: key,
       scopes: contexts.filter(isScope),

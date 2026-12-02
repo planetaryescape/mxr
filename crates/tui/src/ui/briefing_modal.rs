@@ -1,5 +1,5 @@
 use super::centered_rect;
-use crate::app::{BriefingModalState, BriefingModalSubject};
+use crate::app::BriefingModalState;
 use ratatui::prelude::*;
 use ratatui::widgets::*;
 
@@ -15,11 +15,8 @@ pub fn draw(
     let popup = centered_rect(80, 70, area);
     frame.render_widget(Clear, popup);
 
-    let title = match &state.subject {
-        Some(BriefingModalSubject::Thread(id)) => {
-            format!(" Briefing: thread {} ", short_id(&id.to_string()))
-        }
-        Some(BriefingModalSubject::Recipient(email)) => format!(" Briefing: {email} "),
+    let title = match &state.thread_id {
+        Some(id) => format!(" Briefing: thread {} ", short_id(&id.to_string())),
         None => " Briefing ".to_string(),
     };
 

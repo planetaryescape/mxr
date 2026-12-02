@@ -86,14 +86,7 @@ export function MailDialogs() {
     case "links":
       return <LinksDialog target={dialog.target} onClose={close} />;
     case "sweep":
-      return (
-        <SweepDialog
-          scope={dialog.scope}
-          senderLabel={dialog.senderLabel}
-          shownHere={dialog.shownHere}
-          onClose={close}
-        />
-      );
+      return <SweepDialog scope={dialog.scope} senderLabel={dialog.senderLabel} onClose={close} />;
     case "sender-kind":
       return (
         <SenderKindDialog

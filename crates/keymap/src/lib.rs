@@ -31,11 +31,10 @@ pub const DEFAULT_KEYMAP: &str = include_str!("../keymap.toml");
 
 /// The mail contexts the TUI's keymap probe covers. A TUI binding with
 /// `contexts = "all"` is live in every one of them.
-pub const TUI_CONTEXTS: [&str; 15] = [
+pub const TUI_CONTEXTS: [&str; 14] = [
     "list",
     "reader",
     "sidebar",
-    "place",
     "screener",
     "todo",
     "catchup",
@@ -277,8 +276,6 @@ pub struct KeyAction {
     pub keys: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mac_keys: Vec<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub retired_keys: Vec<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub palette_only: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -473,7 +470,6 @@ pub struct WebBinding {
     pub scope: String,
     pub chord: String,
     pub id: String,
-    pub retired: bool,
     pub mac_only: bool,
 }
 
@@ -577,21 +573,16 @@ impl Keymap {
         let mut bindings = Vec::new();
         for action in self.actions.iter().filter(|a| a.is_for(Client::Web)) {
             for scope in action.web_scopes() {
-                let mut push = |chord: &String, retired: bool, mac_only: bool| {
+                let mut push = |chord: &String, mac_only: bool| {
                     bindings.push(WebBinding {
                         scope: scope.to_string(),
                         chord: chord.clone(),
                         id: action.id.clone(),
-                        retired,
                         mac_only,
                     });
                 };
-                action.keys.iter().for_each(|k| push(k, false, false));
-                action.mac_keys.iter().for_each(|k| push(k, false, true));
-                action
-                    .retired_keys
-                    .iter()
-                    .for_each(|k| push(k, true, false));
+                action.keys.iter().for_each(|k| push(k, false));
+                action.mac_keys.iter().for_each(|k| push(k, true));
             }
         }
         bindings.sort();
@@ -633,11 +624,7 @@ impl Keymap {
                     "{id}: only an overlay's web keys can be the browser's own (`web_native`)"
                 ));
             }
-            let web_keys = action
-                .keys
-                .iter()
-                .chain(&action.mac_keys)
-                .chain(&action.retired_keys);
+            let web_keys = action.keys.iter().chain(&action.mac_keys);
             if !action.is_for(Client::Web) && web_keys.clone().next().is_some() {
                 problems.push(format!("{id}: has web keys but is not a web action"));
             }

@@ -161,21 +161,16 @@ impl App {
                         return;
                     };
                     use mxr_core::types::StorageGroupBy;
-                    let (query, hint) = match self.analytics.storage_group_by {
-                        StorageGroupBy::Sender => (format!("from:{}", row.key), None),
-                        StorageGroupBy::Mimetype => (
-                            "has:attachment".to_string(),
-                            Some(format!(
-                                "Showing all attachments (mime drill-down for {} not indexed)",
-                                row.key
-                            )),
-                        ),
-                        StorageGroupBy::Label => (format!("label:{}", row.key), None),
+                    let query = match self.analytics.storage_group_by {
+                        StorageGroupBy::Sender => format!("from:{}", row.key),
+                        StorageGroupBy::Label => format!("label:{}", row.key),
+                        StorageGroupBy::Mimetype => {
+                            self.status_message =
+                                Some("Choose a sender or label bucket to search its mail".into());
+                            return;
+                        }
                     };
                     self.jump_to_search(query);
-                    if let Some(hint) = hint {
-                        self.status_message = Some(hint);
-                    }
                 }
                 StorageMode::LargestMessages => {
                     let Some(row) = self

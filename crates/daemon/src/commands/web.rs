@@ -19,7 +19,6 @@ pub struct Args {
     pub no_open: bool,
     pub auto_port: bool,
     pub strict_port: bool,
-    pub remote_host: Option<String>,
     pub foreground: bool,
     pub detached_child: bool,
 }
@@ -35,11 +34,6 @@ pub async fn run(args: Args) -> anyhow::Result<()> {
         };
     }
 
-    if args.remote_host.is_some() {
-        anyhow::bail!(
-            "Use mxr connect for paired HTTPS web access; legacy token launch URLs are unsupported"
-        );
-    }
     if crate::server::selected_daemon_target()?.is_paired_remote() {
         if args.foreground || args.detached_child {
             anyhow::bail!("--foreground requires the local bridge");
@@ -677,7 +671,6 @@ mod tests {
                             no_open: true,
                             auto_port: false,
                             strict_port: false,
-                            remote_host: None,
                             foreground: true,
                             detached_child: false,
                         }),

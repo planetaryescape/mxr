@@ -174,12 +174,6 @@ pub enum MutationEffect {
     },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum BriefingRequest {
-    Thread(mxr_core::ThreadId),
-    Recipient { email: String },
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Screen {
     Mailbox,
@@ -377,7 +371,7 @@ pub struct App {
     pub pending_thread_context: Option<mxr_core::ThreadId>,
     pub pending_gist_debounce: Option<(mxr_core::ThreadId, tokio::time::Instant)>,
     pub row_gists: RowGistState,
-    pub pending_briefing_request: Option<BriefingRequest>,
+    pub pending_briefing_request: Option<mxr_core::ThreadId>,
     pub pending_whois_query: Option<String>,
     pub pending_expert_query: Option<String>,
     pub pending_screener_refresh: Option<mxr_core::AccountId>,

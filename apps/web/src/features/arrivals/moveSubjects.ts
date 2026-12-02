@@ -1,6 +1,4 @@
-import type { PlaceBundle, PlaceMessage } from "@/features/places/api";
 import type { NowItem } from "@/features/now/nowItems";
-import { bundleSender } from "@/features/places/placeCopy";
 import type { EditionEntry } from "@/features/reading/readingView";
 import type { UpdateLine } from "@/features/updates/api";
 import { displaySourceName } from "@/features/updates/digestView";
@@ -41,16 +39,6 @@ export function nowMoveSubject(item: NowItem): MoveSubject | null {
     case "updates":
       return null;
   }
-}
-
-export function placeMoveSubject(bundle: PlaceBundle, message?: PlaceMessage): MoveSubject | null {
-  const email = message ?? bundle.messages[0];
-  if (!email) return null;
-  return {
-    messageId: email.message_id,
-    label: email.subject || "(no subject)",
-    senderLabel: bundleSender(bundle),
-  };
 }
 
 export function updateMoveSubject(line: UpdateLine): MoveSubject | null {

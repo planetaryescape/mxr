@@ -33,10 +33,6 @@ export function fetchAccounts() {
   return apiFetch<{ accounts: RuntimeAccount[] }>("/api/v1/platform/accounts");
 }
 
-export function fetchAccountConfigs() {
-  return apiFetch<{ accounts: AccountConfig[] }>("/api/v1/platform/accounts/config");
-}
-
 export function testAccount(account: AccountConfig) {
   return apiFetch<{ result: { ok: boolean; summary: string; [key: string]: unknown } }>(
     "/api/v1/platform/accounts/test",

@@ -30,8 +30,7 @@ export type MailDialog =
   | {
       kind: "sweep";
       scope: SweepScope;
-      senderLabel?: string;
-      shownHere?: number;
+      senderLabel: string;
     }
   | {
       kind: "sender-kind";

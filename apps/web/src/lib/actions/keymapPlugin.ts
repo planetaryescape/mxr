@@ -7,7 +7,6 @@ export interface IndexedAction {
   id: string;
   keys?: string[];
   mac_keys?: string[];
-  retired_keys?: string[];
   scopes?: string[];
   palette_only?: boolean;
   moved?: {
@@ -61,15 +60,7 @@ interface RawKeymap {
 
 const RAW = fileURLToPath(new URL("./keymap.generated.json", import.meta.url));
 
-const INDEX_FIELDS = [
-  "id",
-  "keys",
-  "mac_keys",
-  "retired_keys",
-  "scopes",
-  "palette_only",
-  "moved",
-] as const;
+const INDEX_FIELDS = ["id", "keys", "mac_keys", "scopes", "palette_only", "moved"] as const;
 
 function webActions(keymap: RawKeymap): RawAction[] {
   return keymap.action.filter((action) => !action.clients || action.clients.includes("web"));

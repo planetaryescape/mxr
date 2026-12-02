@@ -123,8 +123,8 @@ Paths are relative to the repository root.
 **Where**: `apps/web/src/features/focus/useFocusSession.ts`; `focusQueue.ts`; `FocusRoute.tsx`
 
 ### Desk and place sweeps follow the daemon's removal rules
-**Chosen**: Archive, snooze, trash and moves remove owed and new-from-people rows as they leave the inbox. A promise stays until resolved whatever happens to its thread, so due rows leave only for trash and spam. Sweep dialogs open on Cancel because `A` sits next to `S` and a slip plus Enter must not archive a whole place.
-**Rejected**: Treating every row alike; opening sweeps on the action button.
+**Chosen**: Archive, snooze, trash and moves remove owed and new-from-people rows as they leave the inbox. A promise stays until resolved whatever happens to its thread, so due rows leave only for trash and spam. The web app limits sweeps to the selected Updates sender and account. The daemon shows a preview before the user confirms. Use `mxr sweep` to sweep a whole place.
+**Rejected**: Treating every row alike or adding a whole-place sweep to Updates.
 **Where**: `apps/web/src/features/desk/deskRows.ts`; `places/SweepDialog.tsx`
 
 ### Undo is a single slot that is claimed, retired once, and never reaches past an irreversible change

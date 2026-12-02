@@ -589,10 +589,5 @@ impl super::Store {
     }
 }
 
-#[allow(dead_code)]
-fn _types_used(_: AccountId, _: ContactRow) {
-    let _ = decode_id::<AccountId>;
-}
-
 #[cfg(test)]
 mod tests;

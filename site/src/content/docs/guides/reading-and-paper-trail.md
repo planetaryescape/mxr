@@ -3,18 +3,10 @@ title: Reading and Paper trail compatibility
 description: Use the retained Paper trail sender-bundle commands and find current Reading, Updates and Archive workflows.
 ---
 
-:::note
-This page retains the older Paper trail sender-bundle workflow and its CLI
-and TUI compatibility commands. In the web app, `/paper-trail` redirects to
-[Updates](/guides/updates/). Sourced receipts, orders and bookings live in
-[Archive](/guides/archive/), and newsletters have their own
-[Reading](/guides/reading/) edition. The examples below cover the retained
-sender moves, pins and sweeps.
-:::
-
-The older workflow grouped mail outside Messages into Reading and Paper
-trail. Reading now has its own edition. Paper trail remains a sender-bundle
-compatibility view; current notifications are handled in Updates.
+Use `mxr paper-trail` to list automated mail by sender. The TUI and web
+app open [Updates](/guides/updates/) for notifications and
+[Reading](/guides/reading/) for newsletters. The old `/paper-trail` URL
+and saved TUI shortcuts open Updates.
 
 | Place | What is in it | How it reads |
 |---|---|---|
@@ -33,13 +25,11 @@ and `mxr sweep` still address the older sender-bundle view.
 Both places are views over the inbox. Archiving a message takes it out, and
 undo puts it back. Deliveries and calendar invites have their own pages, so
 they are in neither. Neither place carries a count in the sidebar; the
-desk's **Everything else** line says how much arrived this week.
+desk has links to other mailbox views.
 
-## Open a place
+## List sender bundles
 
-In the TUI, Reading and Paper trail remain sidebar lenses. The web app's old
-`/paper-trail` route redirects to Updates. From the command line, inspect the
-legacy sender bundles with:
+Run this command to see up to two messages per sender.
 
 ```bash
 mxr paper-trail --messages 2
@@ -83,9 +73,8 @@ The full list of rules, in the order they apply, is in the
 
 ## Move a sender for good
 
-When a sender is in the wrong place, move them from the CLI or the TUI's
-Reading and Paper trail lenses. Choose the legacy Paper trail destination
-only when you want to keep using sender bundles:
+Run `mxr sender kind` to change where future mail from a sender goes.
+You can also move a sender from Reading in the TUI or web app.
 
 | Kind | Where their mail goes |
 |---|---|
@@ -127,7 +116,7 @@ paper-trail senders stays archived. Their new mail appears in the place.
 ## Pin what you want to keep
 
 A sweep leaves pinned messages where they are. Pin the few you want to keep
-in view before you sweep, from the TUI or command line:
+in view before you sweep. To pin by message ID, run:
 
 ```bash
 mxr pin cc2cbc75-87a9-5c63-b941-aa63ec3607fb
@@ -176,8 +165,7 @@ Undo with:
 Add `--sender ADDRESS` to sweep one bundle. Without `--yes` or `--dry-run`,
 `mxr sweep` shows the preview and asks; outside a terminal it refuses.
 
-In the TUI, preview a sender's bundle or the whole place before confirming
-the sweep. The preview comes from the same daemon request as the apply.
+To sweep one sender from the TUI or web app, open [Updates](/guides/updates/#pin-an-email-before-sweeping-its-sender).
 
 What a sweep archives:
 
@@ -188,8 +176,7 @@ What a sweep archives:
 
 ## Undo a sweep
 
-Undo puts every swept message back. Use the TUI toast's **Undo** or an id
-the sweep printed:
+To undo the sweep, pass an ID from its output to `mxr undo`:
 
 ```bash
 mxr undo 01a0e733-cc1f-71c0-b554-c03d6170d24c
@@ -201,12 +188,6 @@ Undone
 
 A large sweep runs in chunks and prints one undo id per chunk; run
 `mxr undo` for each. The undo window is about a minute.
-
-## Keys
-
-Use the TUI's Reading and Paper trail keys from the
-[keybindings reference](/reference/keybindings/#reading). For the current
-web workflows, use [Reading](/guides/reading/) and [Updates](/guides/updates/).
 
 Next: when the desk is clear, the web app shows
 [low tide](/guides/sound-hints-and-touch/#low-tide). Back to

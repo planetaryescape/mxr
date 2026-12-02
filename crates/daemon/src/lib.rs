@@ -1181,7 +1181,6 @@ async fn run_parsed_cli(mut cli: Cli) -> anyhow::Result<()> {
                 no_open,
                 auto_port,
                 strict_port,
-                remote_host,
                 foreground,
                 detached_child,
             })

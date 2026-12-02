@@ -11,7 +11,7 @@ interface LinkBase {
 
 export type ElsewhereLink = LinkBase &
   (
-    | { to: "/reading" | "/updates" | "/deliveries" | "/invites" }
+    | { to: "/reading" | "/deliveries" | "/invites" }
     | { to: "/screener"; search: { account?: string } }
   );
 
@@ -23,13 +23,6 @@ export function elsewhereLinks(counts: DeskElsewhere): ElsewhereLink[] {
       count: counts.reading,
       suffix: "this week",
       to: "/reading",
-    },
-    {
-      key: "paper_trail",
-      label: "Updates",
-      count: counts.paper_trail,
-      suffix: "this week",
-      to: "/updates",
     },
     { key: "deliveries", label: "Deliveries", count: counts.deliveries, to: "/deliveries" },
     { key: "invites", label: "Invites", count: counts.invites, to: "/invites" },

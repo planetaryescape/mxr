@@ -69,7 +69,6 @@ interface ActionBase {
   shortcut?: ShortcutChord;
   aliases?: ShortcutChord[];
   macAliases?: ShortcutChord[];
-  retiredAliases?: ShortcutChord[];
   movedAliases?: { chord: ShortcutChord; scopes: ActionScope[]; to?: ShortcutChord }[];
   paletteOnly?: boolean;
   scopes?: ActionScope[];

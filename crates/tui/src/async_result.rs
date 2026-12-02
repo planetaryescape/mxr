@@ -175,10 +175,6 @@ pub(crate) enum AsyncResult {
         String,
         Result<mxr_protocol::TodoChangeData, MxrError>,
     ),
-    Place(
-        crate::app::PlaceFetch,
-        Result<crate::app::PlacePageState, MxrError>,
-    ),
     SweepPreview(Result<crate::app::PendingSweepConfirm, MxrError>),
     PlaceSwept(Result<(u32, Vec<String>), MxrError>),
     CalendarInvites(Result<Vec<mxr_protocol::CalendarInviteData>, MxrError>),

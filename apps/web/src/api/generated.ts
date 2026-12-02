@@ -12793,6 +12793,10 @@ export interface components {
               }
             | {
                   /** @enum {string} */
+                  cmd: "RestrictToLocalReads";
+              }
+            | {
+                  /** @enum {string} */
                   cmd: "GetStatus";
               }
             | {

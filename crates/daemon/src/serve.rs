@@ -254,6 +254,7 @@ pub(crate) async fn serve_client_connection<S>(
     let mut auth = ConnectionAuth::new(&peer, auth_token);
     let mut client_kind: Option<ClientKind> = None;
     let mut event_profile: Option<&'static str> = None;
+    let mut local_reads_only = false;
     let setup_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
 
     loop {
@@ -363,6 +364,18 @@ pub(crate) async fn serve_client_connection<S>(
                             (_, Some(kind)) if kind != ipc_msg.source => Some(Response::error_kinded(
                                 "request source conflicts with the declared client identity", IpcErrorKind::Policy,
                             )),
+                            (IpcPayload::Request(Request::RestrictToLocalReads), Some(_)) => {
+                                local_reads_only = true;
+                                Some(Response::Ok { data: ResponseData::Ack })
+                            }
+                            (IpcPayload::Request(request), Some(_))
+                                if local_reads_only && !crate::handler::local_read::allows(request) =>
+                            {
+                                Some(Response::error_kinded(
+                                    crate::handler::local_read::refusal(request),
+                                    IpcErrorKind::Policy,
+                                ))
+                            }
                             _ => None,
                         };
                         if let Some(response) = setup_response {

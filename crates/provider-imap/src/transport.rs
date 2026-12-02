@@ -296,10 +296,24 @@ async fn connect_mode(
     }
 }
 
+const TCP_KEEPALIVE_IDLE: Duration = Duration::from_secs(60);
+const TCP_KEEPALIVE_INTERVAL: Duration = Duration::from_secs(20);
+
 async fn tcp_connect(host: &str, port: u16) -> Result<TcpStream> {
-    TcpStream::connect((host, port))
+    let tcp = TcpStream::connect((host, port))
         .await
-        .map_err(|e| ImapProviderError::Connection(e.to_string()))
+        .map_err(|e| ImapProviderError::Connection(e.to_string()))?;
+    enable_keepalive(&tcp);
+    Ok(tcp)
+}
+
+fn enable_keepalive(tcp: &TcpStream) {
+    let keepalive = socket2::TcpKeepalive::new()
+        .with_time(TCP_KEEPALIVE_IDLE)
+        .with_interval(TCP_KEEPALIVE_INTERVAL);
+    if let Err(error) = socket2::SockRef::from(tcp).set_tcp_keepalive(&keepalive) {
+        tracing::warn!(%error, "could not enable TCP keepalive on the IMAP connection");
+    }
 }
 
 async fn read_greeting(client: &mut async_imap::Client<ImapStream>) -> Result<Greeting> {

@@ -51,7 +51,17 @@ async fn fallback_handler(req: Request) -> Response {
     if let Some(resp) = serve_path(path) {
         return resp;
     }
+    if !is_app_route(path) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
     serve_path("index.html").unwrap_or_else(missing_dist_response)
+}
+
+/// Client-side routes get the app shell. An unknown API path or a missing
+/// hashed asset is a 404: a browser would otherwise run HTML as a script, and
+/// an API caller would read a page as success.
+fn is_app_route(path: &str) -> bool {
+    !(path == "api" || path.starts_with("api/") || path.starts_with("assets/"))
 }
 
 fn serve_path(path: &str) -> Option<Response> {
@@ -113,6 +123,26 @@ pub(crate) fn _types_used(_: Uri) {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn unknown_api_paths_and_missing_assets_are_not_found() {
+        for path in ["/api/v1/mail/accounts", "/api", "/assets/gone-123.js"] {
+            let request = Request::builder()
+                .uri(path)
+                .body(axum::body::Body::empty())
+                .unwrap();
+            assert_eq!(
+                fallback_handler(request).await.status(),
+                StatusCode::NOT_FOUND,
+                "{path}"
+            );
+        }
+        let route = Request::builder()
+            .uri("/mail/inbox")
+            .body(axum::body::Body::empty())
+            .unwrap();
+        assert_eq!(fallback_handler(route).await.status(), StatusCode::OK);
+    }
 
     #[test]
     fn hashed_assets_are_immutable_and_html_is_revalidated() {

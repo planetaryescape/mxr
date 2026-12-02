@@ -254,6 +254,7 @@ pub(crate) async fn serve_client_connection<S>(
     let mut auth = ConnectionAuth::new(&peer, auth_token);
     let mut client_kind: Option<ClientKind> = None;
     let mut event_profile: Option<&'static str> = None;
+    let mut local_reads_only = false;
     let setup_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
 
     loop {
@@ -363,57 +364,74 @@ pub(crate) async fn serve_client_connection<S>(
                             (_, Some(kind)) if kind != ipc_msg.source => Some(Response::error_kinded(
                                 "request source conflicts with the declared client identity", IpcErrorKind::Policy,
                             )),
+                            (IpcPayload::Request(Request::RestrictToLocalReads), Some(_)) => {
+                                local_reads_only = true;
+                                Some(Response::Ok { data: ResponseData::Ack })
+                            }
+                            (IpcPayload::Request(request), Some(_))
+                                if local_reads_only && !crate::handler::local_read::allows(request) =>
+                            {
+                                Some(Response::error_kinded(
+                                    crate::handler::local_read::refusal(request),
+                                    IpcErrorKind::Policy,
+                                ))
+                            }
                             _ => None,
                         };
                         if let Some(response) = setup_response {
-                            if sink.send(response_frame(ipc_msg.id, response)).await.is_err() || client_kind.is_none() {
+                            let sent = sink.send(response_frame(ipc_msg.id, response)).await.is_ok();
+                            if client_kind.is_none() {
                                 break;
                             }
-                            continue;
-                        }
-                        let permit_wait_started = std::time::Instant::now();
-                        let lane = match &ipc_msg.payload {
-                            mxr_protocol::IpcPayload::Request(req) => request_lane(req),
-                            _ => IpcLane::Hot,
-                        };
-                        let semaphore = match lane {
-                            IpcLane::Hot => request_semaphore.clone(),
-                            IpcLane::Bulk => bulk_semaphore.clone(),
-                        };
-                        let permit = match semaphore.acquire_owned().await {
-                            Ok(permit) => permit,
-                            Err(_) => {
+                            if !sent {
+                                can_send = false;
                                 accept_requests = false;
-                                continue;
                             }
-                        };
-                        let state = state.clone();
-                        let peer = peer.clone();
-                        let abandonable_request = matches!(
-                            &ipc_msg.payload,
-                            mxr_protocol::IpcPayload::Request(req) if request_is_abandonable(req)
-                        );
-                        let task = request_tasks.spawn(async move {
-                            let _permit = permit;
-                            tracing::trace!(
-                                wait_ms = permit_wait_started.elapsed().as_secs_f64() * 1000.0,
-                                lane = ?lane,
-                                "ipc request permit acquired"
-                            );
-                            guard_ipc_response(ipc_msg.id, async {
-                                #[cfg(test)]
-                                if let Some(response) =
-                                    ipc_conformance::gate::maybe_intercept(&ipc_msg).await
-                                {
-                                    return response;
+                        } else {
+                            let permit_wait_started = std::time::Instant::now();
+                            let lane = match &ipc_msg.payload {
+                                mxr_protocol::IpcPayload::Request(req) => request_lane(req),
+                                _ => IpcLane::Hot,
+                            };
+                            let semaphore = match lane {
+                                IpcLane::Hot => request_semaphore.clone(),
+                                IpcLane::Bulk => bulk_semaphore.clone(),
+                            };
+                            let permit = match semaphore.acquire_owned().await {
+                                Ok(permit) => permit,
+                                Err(_) => {
+                                    accept_requests = false;
+                                    continue;
                                 }
-                                handle_request_with_peer(&state, &ipc_msg, peer).await
-                            })
-                            .await
-                        });
-                        abandonable.retain(|handle| !handle.is_finished());
-                        if abandonable_request {
-                            abandonable.push(task);
+                            };
+                            let state = state.clone();
+                            let peer = peer.clone();
+                            let abandonable_request = matches!(
+                                &ipc_msg.payload,
+                                mxr_protocol::IpcPayload::Request(req) if request_is_abandonable(req)
+                            );
+                            let task = request_tasks.spawn(async move {
+                                let _permit = permit;
+                                tracing::trace!(
+                                    wait_ms = permit_wait_started.elapsed().as_secs_f64() * 1000.0,
+                                    lane = ?lane,
+                                    "ipc request permit acquired"
+                                );
+                                guard_ipc_response(ipc_msg.id, async {
+                                    #[cfg(test)]
+                                    if let Some(response) =
+                                        ipc_conformance::gate::maybe_intercept(&ipc_msg).await
+                                    {
+                                        return response;
+                                    }
+                                    handle_request_with_peer(&state, &ipc_msg, peer).await
+                                })
+                                .await
+                            });
+                            abandonable.retain(|handle| !handle.is_finished());
+                            if abandonable_request {
+                                abandonable.push(task);
+                            }
                         }
                     }
                     Some(Err(error)) => {
@@ -803,11 +821,95 @@ mod tests {
         state.shutdown_runtime_tasks(Duration::from_secs(1)).await;
     }
 
+    /// When the reply to a setup request cannot be sent, the connection
+    /// closes at once if nothing is running.
+    #[tokio::test]
+    async fn a_failed_setup_reply_closes_an_idle_connection() {
+        let (server, client, state) = start_connection().await;
+        let mut client = stop_reading(client);
+
+        client
+            .send(local_read_limit())
+            .await
+            .expect("send the local-read limit");
+
+        tokio::time::timeout(Duration::from_secs(2), server)
+            .await
+            .expect("connection task exits after the failed reply")
+            .expect("connection task join");
+        state.shutdown_runtime_tasks(Duration::from_secs(1)).await;
+    }
+
+    /// When the reply to a setup request cannot be sent, an in-flight read is
+    /// cancelled as on any lost connection, and the connection closes.
+    #[tokio::test]
+    async fn a_failed_setup_reply_cancels_an_in_flight_read() {
+        let gate = super::ipc_conformance::gate::install().await;
+        let (server, client, state) = start_gated_request(Request::GetKeymap).await;
+        gate.wait_until_entered(1).await;
+        let mut client = stop_reading(client);
+
+        client
+            .send(local_read_limit())
+            .await
+            .expect("send the local-read limit");
+
+        tokio::time::timeout(Duration::from_secs(2), server)
+            .await
+            .expect("connection task exits after the failed reply")
+            .expect("connection task join");
+        assert_eq!(gate.cancelled(), 1, "the in-flight read must be cancelled");
+        assert_eq!(gate.completed(), 0);
+        state.shutdown_runtime_tasks(Duration::from_secs(1)).await;
+    }
+
+    fn local_read_limit() -> IpcMessage {
+        IpcMessage {
+            expected_workspace: None,
+            id: 13,
+            source: mxr_protocol::ClientKind::Cli,
+            payload: IpcPayload::Request(Request::RestrictToLocalReads),
+        }
+    }
+
+    /// Shut down the client's read side, so every later daemon reply fails
+    /// to send.
+    fn stop_reading(client: Framed<UnixStream, IpcCodec>) -> Framed<UnixStream, IpcCodec> {
+        let stream = client.into_inner().into_std().expect("std unix stream");
+        stream
+            .shutdown(std::net::Shutdown::Read)
+            .expect("shut down the client read side");
+        Framed::new(
+            UnixStream::from_std(stream).expect("tokio unix stream"),
+            IpcCodec::new(),
+        )
+    }
+
     /// Serve one connection, send `request` on it and hand back the server
     /// task, the client end and the state.
     async fn start_gated_request(
         request: Request,
     ) -> (
+        tokio::task::JoinHandle<()>,
+        Framed<UnixStream, IpcCodec>,
+        Arc<AppState>,
+    ) {
+        let (server, mut client, state) = start_connection().await;
+        client
+            .send(IpcMessage {
+                expected_workspace: None,
+                id: 12,
+                source: ::mxr_protocol::ClientKind::default(),
+                payload: IpcPayload::Request(request),
+            })
+            .await
+            .expect("send request");
+        (server, client, state)
+    }
+
+    /// Serve one declared connection and hand back the server task, the
+    /// client end and the state.
+    async fn start_connection() -> (
         tokio::task::JoinHandle<()>,
         Framed<UnixStream, IpcCodec>,
         Arc<AppState>,
@@ -834,15 +936,6 @@ mod tests {
         });
         let mut client = Framed::new(client_stream, IpcCodec::new());
         declare(&mut client).await;
-        client
-            .send(IpcMessage {
-                expected_workspace: None,
-                id: 12,
-                source: ::mxr_protocol::ClientKind::default(),
-                payload: IpcPayload::Request(request),
-            })
-            .await
-            .expect("send request");
         (server, client, state)
     }
 }

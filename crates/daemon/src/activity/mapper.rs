@@ -1169,6 +1169,7 @@ pub fn map_request(
             );
         }
         Request::DeclareClient { .. }
+        | Request::RestrictToLocalReads
         | Request::GetStatus
         | Request::Ping
         | Request::Shutdown

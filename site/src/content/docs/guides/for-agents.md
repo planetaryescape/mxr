@@ -56,6 +56,20 @@ choosing one value without evidence.
 4. **Carry account scope through the whole loop.** If the user says "work account" or "personal account", resolve it with `mxr accounts`, then use `--account <selector>` on CLI search, dry-run, mutation, and verification reads. MCP tools take `account_id` where they can select an account; daemon profiles also enforce `allowed_accounts` for `agent` and `mcp` IPC origins.
 5. **Use `mxr history` / `mxr activity`.** An undoable mutation normally returns a `mutation_id`. Capture it and offer `mxr undo <id>` within ~60 seconds. An `--all` run returns a `job.job_id` and cannot be undone. Operations that aren't undoable return no `mutation_id`. When a result carries `"undo_unavailable": true`, the mutation ran but its undo entry could not be recorded. Activity rows include the request origin (`cli`, `agent`, `mcp`, etc.) and stay local.
 
+## Local-read mode
+
+`mxr --local-read <command>` runs one read that changes no mail, contacts no provider or network, calls no model, and sends or exports nothing. Put the flag before the command:
+
+```bash
+mxr --local-read status
+mxr --local-read arrivals --format json
+mxr --local-read desk --gists
+```
+
+The daemon enforces the limit. The connection tells the daemon that it reads only, and the daemon refuses every other request with a `policy` error. The CLI also refuses commands that act outside the daemon, such as compose, export, `config`, daemon control and `status --watch`. Commands that work in this mode: `status`, `sync --status`, `arrivals`, `todo`, `desk`, `now`, `search`, `count`, `thread`, `threads`, `headers`, `owed`, `snoozed`, `version`, and `messages`, `updates`, `labels` and `drafts` with no subcommand. Search and count with no `--mode` run lexically, and the daemon refuses a semantic or hybrid `--mode`. The mode works only with the daemon on the same computer.
+
+The mode does not stop the daemon autostart. When no daemon runs, the command starts one, and the daemon then syncs on its own schedule.
+
 ## Worked example 1 — Newsletter prune
 
 **Goal:** unsubscribe from low-engagement subscriptions, archive the residue.

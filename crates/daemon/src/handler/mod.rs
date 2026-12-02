@@ -68,6 +68,7 @@ mod job_records;
 pub(crate) mod job_recovery;
 mod keymap;
 mod llm_routes;
+pub(crate) mod local_read;
 mod mail_kind;
 mod mailbox;
 pub(crate) mod messages;
@@ -1204,6 +1205,9 @@ async fn dispatch(
         Request::Shutdown => admin::shutdown(state).await,
         Request::DeclareClient { .. } => Err(HandlerError::InvalidRequest(
             "client declaration is only accepted during connection setup".into(),
+        )),
+        Request::RestrictToLocalReads => Err(HandlerError::InvalidRequest(
+            "a local-read limit is only accepted on a client connection".into(),
         )),
         Request::Authenticate { .. } => Ok(ResponseData::Authenticated),
 
@@ -2752,6 +2756,7 @@ fn classify_request(req: &Request) -> RequestClass {
         | Request::GetStatus
         | Request::Ping
         | Request::DeclareClient { .. }
+        | Request::RestrictToLocalReads
         | Request::Authenticate { .. }
         | Request::ListEventCategories
         | Request::CountEvents { .. }
@@ -3312,6 +3317,7 @@ fn request_kind(req: &Request) -> &'static str {
         Request::PreviewDraft { .. } => "preview_draft",
         Request::RemoteAuthority { .. } => "remote_authority",
         Request::DeclareClient { .. } => "declare_client",
+        Request::RestrictToLocalReads => "restrict_to_local_reads",
         Request::Authenticate { .. } => "authenticate",
         Request::ListEventCategories => "list_event_categories",
         Request::CountEvents { .. } => "count_events",

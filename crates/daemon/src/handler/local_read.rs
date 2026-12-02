@@ -1,0 +1,74 @@
+//! The requests a `RestrictToLocalReads` connection may send.
+//!
+//! A strict local read changes no mail, contacts no provider or network
+//! (no sync, no body fetch), calls no model and queues no model work, and
+//! sends or exports nothing. Writes to mxr's own store, such as seen markers
+//! and caches, are allowed. Search must name the lexical mode, because the
+//! semantic modes can download an embedding model on their first query. The
+//! list is closed: a request not named here is refused, so a new request
+//! stays refused until someone checks it.
+
+use mxr_core::types::SearchMode;
+use mxr_protocol::Request;
+
+pub(crate) fn allows(req: &Request) -> bool {
+    matches!(
+        req,
+        Request::Ping
+            | Request::GetStatus
+            | Request::GetSyncStatus { .. }
+            | Request::ListAccounts
+            | Request::GetArrivals { .. }
+            | Request::ListArrivals { .. }
+            | Request::GetArrivalModes { .. }
+            | Request::ListCorrections { .. }
+            | Request::GetTodoRunway { .. }
+            | Request::ListTodos { .. }
+            | Request::GetTodo { .. }
+            | Request::GetTodoCatchup { .. }
+            | Request::GetDesk { .. }
+            | Request::GetThreadGists {
+                generate: false,
+                ..
+            }
+            | Request::GetNow { .. }
+            | Request::GetRail { .. }
+            | Request::GetModeGuide { .. }
+            | Request::GetFreshness { .. }
+            | Request::Search {
+                mode: Some(SearchMode::Lexical),
+                ..
+            }
+            | Request::Count {
+                mode: Some(SearchMode::Lexical),
+                ..
+            }
+            | Request::SearchAggregation {
+                mode: Some(SearchMode::Lexical),
+                ..
+            }
+            | Request::ListEnvelopes { .. }
+            | Request::ListEnvelopesByIds { .. }
+            | Request::GetEnvelope { .. }
+            | Request::ListThreads { .. }
+            | Request::GetThread { .. }
+            | Request::GetThreadPreviews { .. }
+            | Request::ListLabels { .. }
+            | Request::GetHeaders { .. }
+            | Request::ListMessages { .. }
+            | Request::GetPerson { .. }
+            | Request::ListOwedReplies { .. }
+            | Request::GetUpdatesDigest { .. }
+            | Request::ListDrafts
+            | Request::ListSnoozed
+            | Request::ListSavedSearches
+            | Request::GetSemanticStatus
+    )
+}
+
+pub(crate) fn refusal(req: &Request) -> String {
+    format!(
+        "Request `{}` refused: this connection is limited to local reads (mxr --local-read)",
+        super::request_kind(req)
+    )
+}

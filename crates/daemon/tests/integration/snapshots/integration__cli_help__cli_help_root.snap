@@ -4,7 +4,7 @@ expression: stdout
 ---
 Terminal email client (pronounced "Mixer")
 
-Usage: mxr [COMMAND]
+Usage: mxr [OPTIONS] [COMMAND]
 
 Commands:
   connect             Save an HTTPS mailbox connection, inspect it, or switch this installation to local
@@ -134,5 +134,13 @@ Commands:
   help                Print this message or the help of the given subcommand(s)
 
 Options:
-  -h, --help     Print help
-  -V, --version  Print version
+      --local-read
+          Run one read command that changes no mail and sends nothing
+
+          No mail change, no provider or network contact, no model call and nothing sent or exported. mxr may still update its own local records, such as seen markers. The daemon refuses every other request. Put it before the command.
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+  -V, --version
+          Print version

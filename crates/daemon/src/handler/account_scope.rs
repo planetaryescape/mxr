@@ -552,6 +552,7 @@ fn request_scope(req: &Request) -> RequestScope<'_> {
         | Request::GetStatus
         | Request::Ping
         | Request::DeclareClient { .. }
+        | Request::RestrictToLocalReads
         | Request::Authenticate { .. }
         | Request::GetLlmStatus
         | Request::GetLlmConfig

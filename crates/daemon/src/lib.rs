@@ -26,6 +26,7 @@ pub(crate) mod llm_background;
 pub(crate) mod llm_keys;
 #[cfg(feature = "langfuse")]
 pub(crate) mod llm_tracing;
+pub mod local_read;
 pub(crate) mod logging;
 pub(crate) mod loops;
 pub(crate) mod message_deletion;
@@ -90,6 +91,9 @@ where
 }
 
 async fn run_parsed_cli(mut cli: Cli) -> anyhow::Result<()> {
+    if cli.local_read {
+        local_read::enter(&mut cli.command)?;
+    }
     match cli.command.take() {
         Some(Command::Backup { action }) => return commands::backup::run(action).await,
         Some(Command::Updates {

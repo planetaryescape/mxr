@@ -2083,6 +2083,12 @@ pub enum Request {
         kind: ClientKind,
         protocol_version: u32,
     },
+    /// Limit this connection to strict local reads for the rest of its life,
+    /// after `DeclareClient`. The daemon then refuses any request that could
+    /// change mail, contact a provider or the network, call a model, or send
+    /// or export anything. There is no request that lifts the limit. Success
+    /// is `Ack`.
+    RestrictToLocalReads,
     GetStatus,
     Ping,
     Shutdown,
@@ -3488,6 +3494,7 @@ impl Request {
             | Self::Ping
             | Self::Shutdown
             | Self::DeclareClient { .. }
+            | Self::RestrictToLocalReads
             | Self::Authenticate { .. }
             | Self::ListActivity { .. }
             | Self::CountActivity { .. }

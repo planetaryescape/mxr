@@ -25,6 +25,14 @@ use std::path::PathBuf;
     version = concat!(env!("CARGO_PKG_VERSION"), " (Mixer)"),
 )]
 pub struct Cli {
+    /// Run one read command that changes no mail and sends nothing
+    ///
+    /// No mail change, no provider or network contact, no model call and
+    /// nothing sent or exported. mxr may still update its own local records,
+    /// such as seen markers. The daemon refuses every other request. Put it
+    /// before the command.
+    #[arg(long)]
+    pub local_read: bool,
     #[command(subcommand)]
     pub command: Option<Command>,
 }

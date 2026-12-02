@@ -32749,6 +32749,21 @@
           },
           {
             "type": "object",
+            "description": "Limit this connection to strict local reads for the rest of its life,\nafter `DeclareClient`. The daemon then refuses any request that could\nchange mail, contact a provider or the network, call a model, or send\nor export anything. There is no request that lifts the limit. Success\nis `Ack`.",
+            "required": [
+              "cmd"
+            ],
+            "properties": {
+              "cmd": {
+                "type": "string",
+                "enum": [
+                  "RestrictToLocalReads"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
             "required": [
               "cmd"
             ],

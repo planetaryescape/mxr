@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.264](https://github.com/planetaryescape/mxr/compare/v0.6.263...v0.6.264) (2026-12-02)
+
+
+### Bug Fixes
+
+* make mxr todo fast on a large mailbox, and say when a paired request times out ([#1072](https://github.com/planetaryescape/mxr/issues/1072)) ([901ba4d](https://github.com/planetaryescape/mxr/commit/901ba4d1953ad3a6e103242402e7919333d6d793))
+
 ## [0.6.263](https://github.com/planetaryescape/mxr/compare/v0.6.262...v0.6.263) (2026-12-02)
 
 

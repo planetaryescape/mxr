@@ -55,8 +55,10 @@ export const kindOptions = (): readonly KindOption[] => [
 ];
 
 export function kindOptionForKey(key: string): KindOption | undefined {
-  return kindOptions().find(
-    (option) => option.key !== "" && option.key.toLowerCase() === key.toLowerCase(),
+  const options = kindOptions().filter((option) => option.key !== "");
+  return (
+    options.find((option) => option.key === key) ??
+    options.find((option) => option.key.toLowerCase() === key.toLowerCase())
   );
 }
 

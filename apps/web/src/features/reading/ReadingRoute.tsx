@@ -28,6 +28,7 @@ import { refuseWhileDaemonDown } from "@/lib/daemonAvailability";
 import { useMailboxPane } from "@/state/mailboxPaneStore";
 import { useLitReason } from "@/state/litReasonStore";
 import { shownShortcut, stripKeys, withKey } from "@/lib/actions/definition";
+import { formatChord } from "@/lib/keys/chord";
 import { usePageKeys } from "@/state/pageKeysStore";
 import { useThreadModesMap } from "@/features/modes/membership";
 import type { LampVia } from "@/components/Row";
@@ -92,7 +93,7 @@ export function sourceOf(edition: ReadingEdition | undefined, item: ReadingItem)
 
 function laterHow(): string {
   const key = shownShortcut("reading.later");
-  return key ? `Press ${key} on` : "Choose Later on";
+  return key ? `Press ${formatChord(key)} on` : "Choose Later on";
 }
 
 export function ReadingRoute({ view }: { view?: "later" }) {

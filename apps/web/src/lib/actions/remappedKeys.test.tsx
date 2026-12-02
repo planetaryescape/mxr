@@ -65,6 +65,9 @@ describe("a remap made while the app is open", () => {
     remap({ "new-sender-picker.people": ["p"], "sender-kind-picker.people": ["P"] });
     expect(newSenderChoice("p", false)).toBe("people");
     expect(kindOptionForKey("p")?.kind).toBe("people");
+    remap({ "sender-kind-picker.people": ["P"], "sender-kind-picker.reading": ["p"] });
+    expect(kindOptionForKey("p")?.kind).toBe("reading");
+    expect(kindOptionForKey("P")?.kind).toBe("people");
   });
 
   it("changes the assistant and compose chords", () => {
@@ -95,7 +98,7 @@ describe("a remap made while the app is open", () => {
   });
 
   it("keeps every other move choice when two move keys are unbound", () => {
-    remap({ "move-picker.todo": [], "move-picker.updates": [] });
+    remap({ "move-picker.todo": [], "move-picker.updates": [], "move-picker.archive": ["g a"] });
     expect(moveKeys().map(([, mode]) => mode)).toEqual([
       "messages",
       "todo",
@@ -105,6 +108,7 @@ describe("a remap made while the app is open", () => {
     ]);
     expect(modeForKey("")).toBeUndefined();
     expect(modeForKey("r")).toBe("reading");
+    expect(moveKeys().find(([, mode]) => mode === "archive")?.[0]).toBe("");
   });
 
   it("shows a page and its copy when their keys are unbound", () => {
@@ -114,6 +118,8 @@ describe("a remap made while the app is open", () => {
         <p>{snoozedEmptyBody()}</p>
       </Page>,
     );
+    expect(screen.getByRole("heading", { name: "Snoozed" })).toBeInTheDocument();
+    expect(screen.getByText("filters")).toBeInTheDocument();
     expect(
       screen.getByText("Snooze a conversation to send it away until later."),
     ).toBeInTheDocument();

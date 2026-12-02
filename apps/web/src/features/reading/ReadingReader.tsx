@@ -32,6 +32,7 @@ import { useShortcutScope } from "@/hooks/useShortcutScope";
 import { formatLongDate } from "@/lib/format";
 import { useScopeController } from "@/lib/keys/controllers";
 import { stripKeys, shownShortcut } from "@/lib/actions/definition";
+import { formatChord } from "@/lib/keys/chord";
 import { usePageKeys } from "@/state/pageKeysStore";
 import { useUiPrefs } from "@/state/uiPrefsStore";
 
@@ -224,8 +225,9 @@ function Reader({ detail }: { detail: ReadingDetail }) {
   const highlightCount = detail.highlights.length;
   const showHighlights = useCallback(() => {
     if (highlightCount === 0) {
+      const highlightKey = shownShortcut("reading.reader-highlight");
       toast(
-        `No highlights in this issue yet: ${shownShortcut("reading.reader-highlight") ?? "Highlight"} highlights the paragraph at the top, or a passage you select.`,
+        `No highlights in this issue yet: ${highlightKey ? formatChord(highlightKey) : "Highlight"} highlights the paragraph at the top, or a passage you select.`,
       );
       return;
     }

@@ -119,7 +119,10 @@ export const moveKeys = (): [string, ModeId][] =>
       ["reading", "move-picker.reading"],
       ["archive", "move-picker.archive"],
     ] as const
-  ).map(([mode, id]) => [optionLetter(id), mode]);
+  ).map(([mode, id]) => {
+    const letter = optionLetter(id);
+    return [letter.length === 1 ? letter : "", mode];
+  });
 
 export function modeForKey(key: string): ModeId | undefined {
   if (key === "") return undefined;

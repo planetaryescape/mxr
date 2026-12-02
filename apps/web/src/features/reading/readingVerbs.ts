@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { claimUndo, offerUndo, performUndo } from "@/features/mail-actions/mailUndo";
 import { markModeDone } from "@/features/modes/modeDone";
 import { shownShortcut } from "@/lib/actions/definition";
+import { formatChord } from "@/lib/keys/chord";
 import { refuseWhileDaemonDown } from "@/lib/daemonAvailability";
 import { getActiveQueryClient } from "@/lib/queryClient";
 
@@ -140,7 +141,7 @@ export async function highlightSelection(
   if (!payload) {
     const key = shownShortcut("reading.reader-highlight");
     toast.info(
-      `Scroll to a paragraph or select some text, then ${key ? `press ${key}` : "choose Highlight"}`,
+      `Scroll to a paragraph or select some text, then ${key ? `press ${formatChord(key)}` : "choose Highlight"}`,
     );
     return false;
   }

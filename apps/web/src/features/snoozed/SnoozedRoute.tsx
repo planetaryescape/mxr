@@ -8,13 +8,14 @@ import { fetchSnoozed, unsnoozeMessage, type SnoozedEntry } from "@/features/mai
 import { ListWithReader } from "@/features/mailbox/ListWithReader";
 import { PageEmpty } from "@/components/PageParts";
 import { shownShortcut } from "@/lib/actions/definition";
+import { formatChord } from "@/lib/keys/chord";
 import type { MessageRowView } from "@/features/mailbox/types";
 import { formatLongDate, formatRelative, plural } from "@/lib/format";
 import { useKeymapVersion } from "@/state/keymapStore";
 
 export function snoozedEmptyBody(): string {
   const key = shownShortcut("mail.snooze");
-  return `${key ? `Press ${key} on` : "Snooze"} a conversation to send it away until later.`;
+  return `${key ? `Press ${formatChord(key)} on` : "Snooze"} a conversation to send it away until later.`;
 }
 
 function toRows(entries: SnoozedEntry[]): MessageRowView[] {

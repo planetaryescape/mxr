@@ -397,33 +397,37 @@ async fn thread(
             messages,
             summary,
         } => {
-            let labels = match ipc_request(
-                &state.config.socket_path,
-                Request::ListLabels {
-                    account_id: Some(thread.account_id.clone()),
-                    all_accounts: false,
-                },
-            )
-            .await?
-            {
-                ResponseData::Labels { labels } => labels,
-                _ => return Err(BridgeError::UnexpectedResponse),
+            let labels = async {
+                match ipc_request(
+                    &state.config.socket_path,
+                    Request::ListLabels {
+                        account_id: Some(thread.account_id.clone()),
+                        all_accounts: false,
+                    },
+                )
+                .await?
+                {
+                    ResponseData::Labels { labels } => Ok(labels),
+                    _ => Err(BridgeError::UnexpectedResponse),
+                }
             };
-
-            let (bodies, body_failures) = match ipc_request(
-                &state.config.socket_path,
-                Request::ListBodies {
-                    message_ids: messages
-                        .iter()
-                        .map(|message| message.id.clone())
-                        .collect::<Vec<MessageId>>(),
-                },
-            )
-            .await?
-            {
-                ResponseData::Bodies { bodies, failures } => (bodies, failures),
-                _ => return Err(BridgeError::UnexpectedResponse),
+            let bodies = async {
+                match ipc_request(
+                    &state.config.socket_path,
+                    Request::ListBodies {
+                        message_ids: messages
+                            .iter()
+                            .map(|message| message.id.clone())
+                            .collect::<Vec<MessageId>>(),
+                    },
+                )
+                .await?
+                {
+                    ResponseData::Bodies { bodies, failures } => Ok((bodies, failures)),
+                    _ => Err(BridgeError::UnexpectedResponse),
+                }
             };
+            let (labels, (bodies, body_failures)) = tokio::try_join!(labels, bodies)?;
 
             let attachment_count = bodies
                 .iter()

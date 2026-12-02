@@ -63,16 +63,33 @@ fn serve_path(path: &str) -> Option<Response> {
     let mut response = Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, mime.clone());
-    if path.ends_with(".html") || mime.starts_with("text/html") {
+    if is_html(path, &mime) {
         response = response.header(header::CONTENT_SECURITY_POLICY, CSP);
-        response = response.header(header::CACHE_CONTROL, "no-cache");
-    } else if path.contains("/assets/") {
-        response = response.header(header::CACHE_CONTROL, "public, max-age=31536000, immutable");
+    }
+    if let Some(cache) = cache_control(path, &mime) {
+        response = response.header(header::CACHE_CONTROL, cache);
     }
     response
         .body(axum::body::Body::from(content))
         .map(IntoResponse::into_response)
         .ok()
+}
+
+fn is_html(path: &str, mime: &str) -> bool {
+    path.ends_with(".html") || mime.starts_with("text/html")
+}
+
+/// `path` is relative to the dist root. Vite content-hashes every file under
+/// `assets/`, so those never change; HTML must be revalidated to pick up new
+/// hashes after an upgrade.
+fn cache_control(path: &str, mime: &str) -> Option<&'static str> {
+    if is_html(path, mime) {
+        Some("no-cache")
+    } else if path.starts_with("assets/") {
+        Some("public, max-age=31536000, immutable")
+    } else {
+        None
+    }
 }
 
 fn missing_dist_response() -> Response {
@@ -92,3 +109,18 @@ fn missing_dist_response() -> Response {
 
 #[allow(dead_code)]
 pub(crate) fn _types_used(_: Uri) {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hashed_assets_are_immutable_and_html_is_revalidated() {
+        assert_eq!(
+            cache_control("assets/index-CR_4FzMq.js", "text/javascript"),
+            Some("public, max-age=31536000, immutable")
+        );
+        assert_eq!(cache_control("index.html", "text/html"), Some("no-cache"));
+        assert_eq!(cache_control("favicon.svg", "image/svg+xml"), None);
+    }
+}

@@ -1,5 +1,5 @@
 import { assertWorkspaceBinding, sameOwner, type WorkspaceBinding } from "@/lib/workspaceOwner";
-import { captureWorkspaceBinding, apiFetch } from "@/api/client";
+import { captureWorkspaceBinding, apiFetch, DaemonUnavailableError } from "@/api/client";
 import { getBridgeBaseUrl } from "@/lib/tokenStorage";
 import type { components } from "@/api/generated";
 import type { MutationResponse } from "@/features/mailbox/types";
@@ -107,7 +107,7 @@ export async function previewArchive(
   ids: string[],
   signal?: AbortSignal,
 ): Promise<ArchiveOperation> {
-  const binding = await captureWorkspaceBinding();
+  const binding = await captureWorkspaceBinding(signal);
   const identity: Identity = {
     operation_id: crypto.randomUUID(),
     caller_id: callerId(),
@@ -200,7 +200,7 @@ async function refuseSecondArchive(
   requested: Set<string>,
   signal: AbortSignal,
 ): Promise<void> {
-  const { workspace } = await captureWorkspaceBinding();
+  const { workspace } = await captureWorkspaceBinding(signal);
   await Promise.all(
     candidates
       .filter((operation) => sameOwner(operation.identity.workspace, workspace))
@@ -258,15 +258,22 @@ async function settleWithinLimit(ids: string[]): Promise<ArchiveOperation> {
         new Error(`mxr got no Archive review within ${waited}, so it didn't submit this Archive.`),
     );
     let receipt = operation;
-    return await withinLimit(
-      signal,
-      submitArchive(operation, signal).then((accepted) =>
-        waitForOutcome(operation, accepted, (seen) => {
-          receipt = seen;
-        }),
-      ),
-      () => new ArchiveUnsettledError(receipt, waited),
-    );
+    try {
+      return await withinLimit(
+        signal,
+        submitArchive(operation, signal).then((accepted) =>
+          waitForOutcome(operation, accepted, (seen) => {
+            receipt = seen;
+          }),
+        ),
+        () => new ArchiveUnsettledError(receipt, `after ${waited}`),
+      );
+    } catch (error) {
+      if (error instanceof DaemonUnavailableError) {
+        throw new ArchiveUnsettledError(receipt, "because the connection dropped");
+      }
+      throw error;
+    }
   } finally {
     window.clearTimeout(timer);
   }

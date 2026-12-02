@@ -86,21 +86,30 @@ function fakeBridge() {
   const { identity: owner } = operation();
   const reviews = new Map<string, ArchiveOperation>();
   const paths: string[] = [];
+  let heldSignal: AbortSignal | null | undefined;
   const bridge = {
     held: null as string | null,
+    disconnected: false,
     answer: (reviewed: ArchiveOperation): ArchiveOperation => ({
       ...reviewed,
       accepted: true,
       running: true,
     }),
     count: (suffix: string) => paths.filter((path) => path.endsWith(suffix)).length,
+    heldRequestAborted: () => heldSignal?.aborted === true,
   };
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const path = String(input);
       paths.push(path);
-      if (bridge.held && path.endsWith(bridge.held)) return neverAnswers(init?.signal);
+      if (bridge.disconnected && path.endsWith("/query")) {
+        throw new TypeError("Fixture connection dropped");
+      }
+      if (bridge.held && path.endsWith(bridge.held)) {
+        heldSignal = init?.signal;
+        return neverAnswers(heldSignal);
+      }
       if (path.endsWith("/archive-operations/workspace"))
         return Response.json({ workspace: owner.workspace });
       if (path.endsWith("/admin/status")) return Response.json({ workspace_owner_supported: true });
@@ -246,6 +255,26 @@ describe("Archive wait limit", () => {
     },
   );
 
+  test("a lost connection after submission keeps the Archive outcome unknown", async () => {
+    const bridge = fakeBridge();
+    bridge.disconnected = true;
+    useFakeWaits();
+
+    const archive = performMailAction("archive", ["m-1"]);
+    await vi.advanceTimersByTimeAsync(100);
+
+    await expect(archive).resolves.toMatchObject({ ok: false });
+    const retained = onlyRetained();
+    expect(retained).toMatchObject({ accepted: true, running: true });
+    expect(toast.warning).toHaveBeenCalledWith(
+      "Archive not confirmed for 1 message",
+      expect.objectContaining({
+        description: expect.stringContaining("because the connection dropped"),
+      }),
+    );
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
   test.each(["/archive-operations/workspace", "/preview"])(
     "a stalled %s request releases the next action and never submits",
     async (held) => {
@@ -259,6 +288,7 @@ describe("Archive wait limit", () => {
 
       await expect(archive).resolves.toMatchObject({ ok: false });
       await expect(read).resolves.toMatchObject({ ok: true });
+      expect(bridge.heldRequestAborted()).toBe(true);
       expect(bridge.count("/submit")).toBe(0);
       expect(retainedArchives()).toEqual([]);
       expect(toast.error).toHaveBeenCalledWith(

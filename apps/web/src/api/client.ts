@@ -251,11 +251,15 @@ export function logoutAndReload(): void {
   if (typeof window !== "undefined") window.location.reload();
 }
 
-export async function captureWorkspaceBinding(): Promise<WorkspaceBinding> {
+export async function captureWorkspaceBinding(signal?: AbortSignal): Promise<WorkspaceBinding> {
   const target = getBridgeBaseUrl();
-  const owner = apiFetch<{ workspace: unknown }>("/api/v1/mail/archive-operations/workspace");
+  const owner = apiFetch<{ workspace: unknown }>("/api/v1/mail/archive-operations/workspace", {
+    signal,
+  });
   owner.catch(() => undefined);
-  const status = await apiFetch<{ workspace_owner_supported?: boolean }>("/api/v1/admin/status");
+  const status = await apiFetch<{ workspace_owner_supported?: boolean }>("/api/v1/admin/status", {
+    signal,
+  });
   if (status.workspace_owner_supported !== true)
     throw new Error(
       "Daemon does not support durable workspace ownership; upgrade before opening private compose work",

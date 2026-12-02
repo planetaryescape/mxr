@@ -6,12 +6,33 @@
 //! and caches, are allowed. Search must name the lexical mode, because the
 //! semantic modes can download an embedding model on their first query. The
 //! list is closed: a request not named here is refused, so a new request
-//! stays refused until someone checks it.
+//! stays refused until someone checks it. A paired client's requests reach
+//! the host wrapped in `RemoteRead`, so the host checks the wrapped request.
 
 use mxr_core::types::SearchMode;
 use mxr_protocol::Request;
 
+pub(crate) fn is_restriction(req: &Request) -> bool {
+    matches!(unwrap_remote(req), Request::RestrictToLocalReads)
+}
+
 pub(crate) fn allows(req: &Request) -> bool {
+    match req {
+        Request::RemoteRead { request, .. } => {
+            matches!(**request, Request::GetRemoteReady) || allows_direct(request)
+        }
+        direct => allows_direct(direct),
+    }
+}
+
+fn unwrap_remote(req: &Request) -> &Request {
+    match req {
+        Request::RemoteRead { request, .. } => request,
+        direct => direct,
+    }
+}
+
+fn allows_direct(req: &Request) -> bool {
     matches!(
         req,
         Request::Ping
@@ -69,6 +90,6 @@ pub(crate) fn allows(req: &Request) -> bool {
 pub(crate) fn refusal(req: &Request) -> String {
     format!(
         "Request `{}` refused: this connection is limited to local reads (mxr --local-read)",
-        super::request_kind(req)
+        super::request_kind(unwrap_remote(req))
     )
 }

@@ -106,7 +106,11 @@ mxr connect https://mail-host.example-tailnet.ts.net:8443 \
 
 The flags set the whole grant list. An approved request replaces this installation's registration, so a request with only `--allow-send` drops `mail_triage` and `mail_ai`. Pass every grant the client should keep, and check `capabilities` in the `--dry-run` output before you confirm.
 
-When the host refuses an operation, the error names the operation. An error that says the connection lacks a host-approved grant also names the flag to request. An error that says the operation runs only on the host means no grant covers it. `mxr status` and `mxr doctor` are examples. Run those on the host computer.
+When the host refuses an operation, the error names the operation. An error that says the connection lacks a host-approved grant also names the flag to request. An error that says the operation runs only on the host means no grant covers it. `mxr doctor` is an example. Run it on the host computer.
+
+`mxr status` and `mxr sync --status` work from a paired client. The host leaves out its process id, build id and recovery status, and it replaces sync error text with a generic message. Run `mxr status` on the host computer for those details.
+
+`mxr --local-read <command>` works from a paired client. The host enforces the limit for that connection, whatever grants the pairing has. See [Local-read mode](/guides/for-agents/#local-read-mode).
 
 The host records completed mail actions from paired clients in its local `mxr activity` log. Paired clients cannot read that log.
 

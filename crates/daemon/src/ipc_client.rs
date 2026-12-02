@@ -76,8 +76,8 @@ impl IpcClient {
 
     pub async fn connect() -> anyhow::Result<Self> {
         let target = crate::server::selected_daemon_target()?;
-        if crate::local_read::enabled() && target.is_remote() {
-            anyhow::bail!("mxr --local-read works only with the daemon on this computer; the selected daemon is remote");
+        if crate::local_read::enabled() && target.is_remote() && !target.is_paired_remote() {
+            anyhow::bail!("mxr --local-read works only with the daemon on this computer or a paired host; the selected daemon is a tcp:// or cmd:// address");
         }
         let mut conn = target
             .connect(ClientKind::Cli)

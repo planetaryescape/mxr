@@ -122,8 +122,10 @@ fn render_status(view: StatusRender<'_>, format: OutputFormat) -> anyhow::Result
                 format!("Uptime: {}s", view.uptime_secs),
                 format!(
                     "Daemon PID: {}",
-                    view.daemon_pid
-                        .map_or_else(|| "unknown".to_string(), |pid| pid.to_string())
+                    view.daemon_pid.map_or_else(
+                        || hidden_by_remote(view.remote_target, "unknown").to_string(),
+                        |pid| pid.to_string()
+                    )
                 ),
                 format!(
                     "Accounts: {}",
@@ -147,7 +149,8 @@ fn render_status(view: StatusRender<'_>, format: OutputFormat) -> anyhow::Result
                 ),
                 format!(
                     "Build: {}",
-                    view.daemon_build_id.unwrap_or("legacy/unknown")
+                    view.daemon_build_id
+                        .unwrap_or_else(|| hidden_by_remote(view.remote_target, "legacy/unknown"))
                 ),
                 "Sync:".to_string(),
             ];
@@ -214,6 +217,14 @@ fn render_status(view: StatusRender<'_>, format: OutputFormat) -> anyhow::Result
             lines.join("\n")
         }
     })
+}
+
+fn hidden_by_remote(remote_target: bool, local: &'static str) -> &'static str {
+    if remote_target {
+        "kept on the host"
+    } else {
+        local
+    }
 }
 
 pub async fn run(format: Option<OutputFormat>, watch: bool) -> anyhow::Result<()> {

@@ -562,13 +562,21 @@ pub(super) async fn read_owned_as(
                         state.llm.policy_generation()
                     ),
                 ),
-                ResponseData::SyncStatus { sync } => {
-                    if sync.last_error.is_some() {
-                        sync.last_error = Some("Sync failed; inspect host diagnostics".into());
-                    }
-                    sync.current_cursor_summary = None;
-                    if let Some(progress) = &mut sync.progress {
-                        progress.message = "Syncing mail".into();
+                ResponseData::SyncStatus { sync } => sanitize_sync_status(sync),
+                ResponseData::Status {
+                    daemon_pid,
+                    daemon_build_id,
+                    recovery,
+                    sync_statuses,
+                    feature_health,
+                    ..
+                } => {
+                    *daemon_pid = None;
+                    *daemon_build_id = None;
+                    *recovery = None;
+                    sync_statuses.iter_mut().for_each(sanitize_sync_status);
+                    if let Some(health) = feature_health {
+                        sanitize_feature_health(health);
                     }
                 }
                 ResponseData::SyncBatch { results } => {
@@ -629,6 +637,43 @@ pub(super) async fn read_owned_as(
             Ok(data)
         }
         error => Err(sanitize_error(error)),
+    }
+}
+
+fn sanitize_sync_status(sync: &mut mxr_protocol::AccountSyncStatus) {
+    if sync.last_error.is_some() {
+        sync.last_error = Some("Sync failed; inspect host diagnostics".into());
+    }
+    sync.current_cursor_summary = None;
+    if let Some(progress) = &mut sync.progress {
+        progress.message = "Syncing mail".into();
+    }
+}
+
+fn sanitize_feature_health(health: &mut mxr_protocol::FeatureHealthReport) {
+    let mxr_protocol::FeatureHealthReport {
+        search,
+        semantic,
+        summarize,
+        relationship_profile,
+        commitments,
+        draft_assist,
+        voice_match,
+        humanizer,
+    } = health;
+    for feature in [
+        search,
+        semantic,
+        summarize,
+        relationship_profile,
+        commitments,
+        draft_assist,
+        voice_match,
+        humanizer,
+    ] {
+        if let mxr_protocol::FeatureHealth::Degraded { reason } = feature {
+            *reason = "Degraded; inspect host diagnostics".into();
+        }
     }
 }
 

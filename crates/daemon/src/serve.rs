@@ -364,7 +364,9 @@ pub(crate) async fn serve_client_connection<S>(
                             (_, Some(kind)) if kind != ipc_msg.source => Some(Response::error_kinded(
                                 "request source conflicts with the declared client identity", IpcErrorKind::Policy,
                             )),
-                            (IpcPayload::Request(Request::RestrictToLocalReads), Some(_)) => {
+                            (IpcPayload::Request(request), Some(_))
+                                if crate::handler::local_read::is_restriction(request) =>
+                            {
                                 local_reads_only = true;
                                 Some(Response::Ok { data: ResponseData::Ack })
                             }

@@ -123,6 +123,30 @@ async fn remote_read_status_is_available_without_enabling_ai_or_exposing_host_ke
 }
 
 #[tokio::test]
+async fn remote_status_keeps_the_host_process_build_and_recovery_on_the_host() {
+    let state = Arc::new(AppState::in_memory().await.unwrap());
+    let (client_id, mail) = registered_client(&state).await;
+    let ResponseData::Status {
+        daemon_pid,
+        daemon_build_id,
+        daemon_version,
+        recovery,
+        protocol_version,
+        ..
+    } = remote::read(&state, &client_id, &mail, &Request::GetStatus)
+        .await
+        .unwrap()
+    else {
+        panic!("expected the remote status view");
+    };
+    assert!(daemon_pid.is_none());
+    assert!(daemon_build_id.is_none());
+    assert!(recovery.is_none());
+    assert!(daemon_version.is_some());
+    assert_eq!(protocol_version, mxr_protocol::IPC_PROTOCOL_VERSION);
+}
+
+#[tokio::test]
 async fn body_reads_remove_host_paths_from_bodies_and_failure_details() {
     let state = Arc::new(AppState::in_memory().await.unwrap());
     let (client_id, mail) = registered_client(&state).await;
@@ -195,7 +219,6 @@ async fn remote_admission_rejects_writes_private_diagnostics_and_nested_wrappers
         .is_ok());
 
     for request in [
-        Request::GetStatus,
         Request::GetDoctorReport,
         Request::Shutdown,
         Request::Mutation {

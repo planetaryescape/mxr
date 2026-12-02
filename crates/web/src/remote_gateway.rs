@@ -23,7 +23,7 @@ use tokio_util::{
 
 const LIMIT: usize = 16 * 1024 * 1024 + 4;
 #[cfg(not(test))]
-const REQUEST_LIMIT: std::time::Duration = std::time::Duration::from_secs(120);
+const REQUEST_LIMIT: std::time::Duration = std::time::Duration::from_secs(110);
 #[cfg(test)]
 const REQUEST_LIMIT: std::time::Duration = std::time::Duration::from_millis(300);
 

@@ -10,12 +10,13 @@ import { ListWithReader } from "@/features/mailbox/ListWithReader";
 import { PageEmpty } from "@/components/PageParts";
 import { SweptClear } from "@/features/places/SweptClear";
 import type { MessageRowView } from "@/features/mailbox/types";
-import { definedShortcut } from "@/lib/actions/definition";
+import { shownShortcut } from "@/lib/actions/definition";
 import { plural } from "@/lib/format";
 import { useKeymapVersion } from "@/state/keymapStore";
 
 function howToAdd(): string {
-  return `Press ${definedShortcut("mail.snooze")} on a conversation and choose Later to add it here.`;
+  const key = shownShortcut("mail.snooze");
+  return `${key ? `Press ${key} on` : "Snooze"} a conversation and choose Later to add it here.`;
 }
 
 function toRow(message: ReplyQueueMessage): MessageRowView {

@@ -48,8 +48,11 @@ export function pickerChoice(
 }
 
 export function newSenderChoice(key: string, sender: boolean): SenderKind | null {
-  if (key.length !== 1 || (!sender && key === key.toLowerCase())) return null;
-  return newSenderAnswers().find((answer) => answer.key === key.toUpperCase())?.kind ?? null;
+  if (key.length !== 1) return null;
+  const answers = newSenderAnswers().filter((answer) => answer.key !== "");
+  const exact = answers.find((answer) => answer.key === key);
+  if (exact || !sender) return exact?.kind ?? null;
+  return answers.find((answer) => answer.key.toLowerCase() === key.toLowerCase())?.kind ?? null;
 }
 
 export function MoveToModeDialog({
@@ -77,7 +80,7 @@ export function MoveToModeDialog({
     onClose();
     void answerNewSender(newSender.question, newSender.label, kind);
   };
-  const emailModes = sender ? (newSender ? [] : senderLetters(true)) : Object.entries(moveKeys());
+  const emailModes = sender ? (newSender ? [] : senderLetters(true)) : moveKeys();
   const who = subject.senderLabel ?? newSender?.label ?? "this sender";
   const start = subject.notSure?.mode;
   const here = start ?? subject.here;
@@ -166,7 +169,7 @@ export function MoveToModeDialog({
                       </span>
                     ) : null}
                   </span>
-                  <KeyChip>{key}</KeyChip>
+                  {key ? <KeyChip>{key}</KeyChip> : null}
                 </button>
               </li>
             ))}
@@ -186,7 +189,7 @@ export function MoveToModeDialog({
                     className={optionClass}
                   >
                     <span className="flex-1 font-medium">{MODE_NAMES[mode]}</span>
-                    <KeyChip>{key}</KeyChip>
+                    {key ? <KeyChip>{key}</KeyChip> : null}
                   </button>
                 </li>
               ))}
@@ -212,7 +215,7 @@ export function MoveToModeDialog({
                   >
                     <Glyph aria-hidden className="size-3.5 text-muted-foreground" />
                     <span className="flex-1 font-medium">{label}</span>
-                    <KeyChip>{key}</KeyChip>
+                    {key ? <KeyChip>{key}</KeyChip> : null}
                   </button>
                 </li>
               ))}

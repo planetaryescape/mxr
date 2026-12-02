@@ -31,7 +31,7 @@ import {
 
 import { PageFrame } from "@/components/PageFrame";
 import { Segmented } from "@/components/Segmented";
-import { definedShortcut, shownShortcut } from "@/lib/actions/definition";
+import { shownShortcut } from "@/lib/actions/definition";
 import { ReaderToolbar, TOOL_BUTTON_CLASS, ToolbarRule, ToolButton } from "@/components/ToolButton";
 import { Button } from "@/components/ui/button";
 import {
@@ -201,8 +201,8 @@ function ViewSwitch({ view }: { view: ReaderView }) {
       value={view}
       options={VIEWS.map((option) => [option.id, option.label])}
       keys={{
-        formatted: definedShortcut("reader.view-html"),
-        reader: definedShortcut("reader.view-reader"),
+        formatted: shownShortcut("reader.view-html"),
+        reader: shownShortcut("reader.view-reader"),
       }}
       onChange={(id) => {
         const option = VIEWS.find((candidate) => candidate.id === id);

@@ -7,7 +7,7 @@ import { choiceIndex } from "@/lib/keys/choiceNavigation";
 import { KeyChip } from "@/components/KeyChip";
 import { useShortcutScope } from "@/hooks/useShortcutScope";
 import { useScopeController } from "@/lib/keys/controllers";
-import { definedShortcut } from "@/lib/actions/definition";
+import { shownShortcut } from "@/lib/actions/definition";
 import { useKeymapVersion } from "@/state/keymapStore";
 
 export function Page({
@@ -53,6 +53,7 @@ export function Page({
         }
       : {},
   );
+  const controlsKey = shownShortcut("page.controls");
   const max =
     width === "narrow" ? "max-w-[44rem]" : width === "full" ? "max-w-none" : "max-w-[72rem]";
   return (
@@ -69,7 +70,7 @@ export function Page({
         primary={primary}
         overflow={overflow}
         tabs={tabs}
-        tabsShortcut={tabs ? definedShortcut("page.controls") : undefined}
+        tabsShortcut={tabs ? controlsKey : undefined}
         freshness={freshness}
         width={width === "default" ? "list" : width}
       />
@@ -78,7 +79,7 @@ export function Page({
           {toolbar ? (
             <div className="mb-4 flex flex-wrap items-center gap-2">
               {toolbar}
-              {!tabs ? <KeyChip>{definedShortcut("page.controls")}</KeyChip> : null}
+              {!tabs && controlsKey ? <KeyChip>{controlsKey}</KeyChip> : null}
             </div>
           ) : null}
           {children}

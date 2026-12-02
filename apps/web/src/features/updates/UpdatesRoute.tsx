@@ -27,7 +27,7 @@ import { plural } from "@/lib/format";
 import { useScopeController } from "@/lib/keys/controllers";
 import { useMailboxPane } from "@/state/mailboxPaneStore";
 import { useLitReason } from "@/state/litReasonStore";
-import { definedShortcut, stripKeys } from "@/lib/actions/definition";
+import { shownShortcut, stripKeys } from "@/lib/actions/definition";
 import { usePageKeys } from "@/state/pageKeysStore";
 import { useUiPrefs } from "@/state/uiPrefsStore";
 import { listMotions } from "@/features/modes/listMotions";
@@ -451,7 +451,7 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
             <Button
               size="sm"
               data-testid="updates-let-go-all"
-              aria-keyshortcuts={definedShortcut("updates.let-go-all")}
+              aria-keyshortcuts={shownShortcut("updates.let-go-all")}
               onClick={() => {
                 dismissLetGoHint();
                 setLetGoLineOf(null);

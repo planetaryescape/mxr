@@ -110,22 +110,20 @@ export type ArrivalModesResponse = { kind: "ArrivalModes"; items: ArrivalItem[] 
 export type MessageMovedResponse = { kind: "MessageMoved"; outcome: MoveOutcome };
 export type MoveUndoneResponse = { kind: "MoveUndone"; correction_id: number; copy: string };
 
-export const moveKeys = (): Readonly<Record<string, ModeId>> =>
-  Object.fromEntries(
-    (
-      [
-        ["messages", "move-picker.messages"],
-        ["todo", "move-picker.todo"],
-        ["updates", "move-picker.updates"],
-        ["reading", "move-picker.reading"],
-        ["archive", "move-picker.archive"],
-      ] as const
-    ).map(([mode, id]) => [optionLetter(id), mode]),
-  );
+export const moveKeys = (): [string, ModeId][] =>
+  (
+    [
+      ["messages", "move-picker.messages"],
+      ["todo", "move-picker.todo"],
+      ["updates", "move-picker.updates"],
+      ["reading", "move-picker.reading"],
+      ["archive", "move-picker.archive"],
+    ] as const
+  ).map(([mode, id]) => [optionLetter(id), mode]);
 
 export function modeForKey(key: string): ModeId | undefined {
-  const keys = moveKeys();
-  return Object.hasOwn(keys, key) ? keys[key] : undefined;
+  if (key === "") return undefined;
+  return moveKeys().find(([letter]) => letter === key)?.[1];
 }
 
 export const MODE_NAMES = {

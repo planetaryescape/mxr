@@ -143,7 +143,7 @@ function NotSureRow({
       });
       return;
     }
-    const nowVerb = event.shiftKey ? undefined : nowKeys().get(event.key);
+    const nowVerb = nowKeys().get(event.key);
     if (nowVerb) {
       event.preventDefault();
       nowVerb(question);

@@ -14,8 +14,7 @@ import { lensesFromShell, resolveLens } from "@/features/mailbox/lenses";
 import { useShellQuery } from "@/features/mailbox/useMailboxQuery";
 import { fetchThread } from "@/features/mailbox/api";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
-import { definedShortcut } from "@/lib/actions/definition";
-import { formatChord } from "@/lib/keys/chord";
+import { withKey } from "@/lib/actions/definition";
 import { cn } from "@/lib/utils";
 import { useModals } from "@/state/modalStore";
 import { usePageTitleStore } from "@/state/pageTitleStore";
@@ -248,7 +247,7 @@ export function Topbar() {
             <span className="hidden md:inline">Compose</span>
           </Button>
         </TooltipTrigger>
-        <TooltipContent>{`Compose (${formatChord(definedShortcut("shell.compose"))})`}</TooltipContent>
+        <TooltipContent>{withKey("Compose", "shell.compose")}</TooltipContent>
       </Tooltip>
     </div>
   );
@@ -273,7 +272,7 @@ function AssistantToggle() {
           <CircleDot className="size-4" />
         </Button>
       </TooltipTrigger>
-      <TooltipContent>{`Assistant (${formatChord(definedShortcut("assistant.toggle"))})`}</TooltipContent>
+      <TooltipContent>{withKey("Assistant", "assistant.toggle")}</TooltipContent>
     </Tooltip>
   );
 }

@@ -15,7 +15,7 @@ export function Segmented({
   options: readonly (readonly [id: string, text: string])[];
   onChange: (value: string) => void;
   className?: string;
-  keys?: Readonly<Record<string, string>>;
+  keys?: Readonly<Record<string, string | undefined>>;
 }) {
   return (
     <div

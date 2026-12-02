@@ -89,7 +89,7 @@ export function SenderKindDialog({
                 {isCurrent(option) ? (
                   <Check aria-label="Current" className="size-3.5 text-primary" />
                 ) : null}
-                <KeyChip>{option.key}</KeyChip>
+                {option.key ? <KeyChip>{option.key}</KeyChip> : null}
               </button>
             </li>
           ))}

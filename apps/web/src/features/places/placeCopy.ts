@@ -55,7 +55,9 @@ export const kindOptions = (): readonly KindOption[] => [
 ];
 
 export function kindOptionForKey(key: string): KindOption | undefined {
-  return kindOptions().find((option) => option.key === key.toLowerCase());
+  return kindOptions().find(
+    (option) => option.key !== "" && option.key.toLowerCase() === key.toLowerCase(),
+  );
 }
 
 export function bundleSender(bundle: Pick<PlaceBundle, "sender_name" | "sender_email">): string {

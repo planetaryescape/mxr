@@ -31,7 +31,7 @@ import { refuseWhileDaemonDown } from "@/lib/daemonAvailability";
 import { useShortcutScope } from "@/hooks/useShortcutScope";
 import { formatLongDate } from "@/lib/format";
 import { useScopeController } from "@/lib/keys/controllers";
-import { definedShortcut, stripKeys, shownShortcut } from "@/lib/actions/definition";
+import { stripKeys, shownShortcut } from "@/lib/actions/definition";
 import { usePageKeys } from "@/state/pageKeysStore";
 import { useUiPrefs } from "@/state/uiPrefsStore";
 
@@ -225,7 +225,7 @@ function Reader({ detail }: { detail: ReadingDetail }) {
   const showHighlights = useCallback(() => {
     if (highlightCount === 0) {
       toast(
-        `No highlights in this issue yet: ${definedShortcut("reading.reader-highlight")} highlights the paragraph at the top, or a passage you select.`,
+        `No highlights in this issue yet: ${shownShortcut("reading.reader-highlight") ?? "Highlight"} highlights the paragraph at the top, or a passage you select.`,
       );
       return;
     }
@@ -320,8 +320,8 @@ function Reader({ detail }: { detail: ReadingDetail }) {
               label="What to read"
               value={view}
               keys={{
-                issue: definedShortcut("reading.reader-article"),
-                article: definedShortcut("reading.reader-article"),
+                issue: shownShortcut("reading.reader-article"),
+                article: shownShortcut("reading.reader-article"),
               }}
               options={[
                 ["issue", "Issue"],
@@ -363,7 +363,7 @@ function Reader({ detail }: { detail: ReadingDetail }) {
             />
             <ToolButton
               label="Highlight"
-              keys={definedShortcut("reading.reader-highlight")}
+              keys={shownShortcut("reading.reader-highlight")}
               icon={Highlighter}
               onClick={highlight}
             />
@@ -378,7 +378,7 @@ function Reader({ detail }: { detail: ReadingDetail }) {
             <ToolButton
               testId="reader-marginalia"
               label={sentTo ? "In Marginalia" : "Marginalia"}
-              keys={definedShortcut("reading.reader-marginalia")}
+              keys={shownShortcut("reading.reader-marginalia")}
               iconOnly
               icon={BookOpenText}
               hint={

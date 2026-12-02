@@ -4,13 +4,17 @@ import { act, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { ActionKey } from "@/components/ActionKey";
+import { Page } from "@/components/Page";
 import { mailEntries } from "@/components/navMap";
 import { railNavEntries } from "@/components/sidebarRail";
-import { modeForKey } from "@/features/arrivals/types";
+import { newSenderChoice } from "@/features/arrivals/MoveToModeDialog";
+import { modeForKey, moveKeys } from "@/features/arrivals/types";
 import type { Rail } from "@/features/modes/rail";
 import { assistantShortcut } from "@/features/assistant/actions";
 import { composeCommandOf } from "@/features/compose/session/composeShortcuts";
 import { newSenderNote } from "@/features/modes/NewSenderChips";
+import { kindOptionForKey } from "@/features/places/placeCopy";
+import { snoozedEmptyBody } from "@/features/snoozed/SnoozedRoute";
 import { useKeymapStore } from "@/state/keymapStore";
 
 import { reregisterCatalog } from "./catalog";
@@ -55,6 +59,14 @@ describe("a remap made while the app is open", () => {
     expect(newSenderNote()).toMatch(/^New sender: W then /);
   });
 
+  it("answers and picks with a remapped key in the case it was bound", () => {
+    expect(newSenderChoice("m", false)).toBeNull();
+    expect(newSenderChoice("m", true)).toBe("people");
+    remap({ "new-sender-picker.people": ["p"], "sender-kind-picker.people": ["P"] });
+    expect(newSenderChoice("p", false)).toBe("people");
+    expect(kindOptionForKey("p")?.kind).toBe("people");
+  });
+
   it("changes the assistant and compose chords", () => {
     remap({ "assistant.toggle": ["Mod+j"], "compose.save": ["Mod+Shift+y"] });
     expect(assistantShortcut()).toBe("Mod+j");
@@ -80,5 +92,30 @@ describe("a remap made while the app is open", () => {
     const save = { key: "s", metaKey: false, ctrlKey: true, shiftKey: false };
     expect(composeCommandOf(save)).toBeNull();
     expect(composeCommandOf({ ...save, key: "Enter" })).toBe("requestSend");
+  });
+
+  it("keeps every other move choice when two move keys are unbound", () => {
+    remap({ "move-picker.todo": [], "move-picker.updates": [] });
+    expect(moveKeys().map(([, mode]) => mode)).toEqual([
+      "messages",
+      "todo",
+      "updates",
+      "reading",
+      "archive",
+    ]);
+    expect(modeForKey("")).toBeUndefined();
+    expect(modeForKey("r")).toBe("reading");
+  });
+
+  it("shows a page and its copy when their keys are unbound", () => {
+    remap({ "page.controls": [], "mail.snooze": [] });
+    render(
+      <Page title="Snoozed" toolbar={<span>filters</span>}>
+        <p>{snoozedEmptyBody()}</p>
+      </Page>,
+    );
+    expect(
+      screen.getByText("Snooze a conversation to send it away until later."),
+    ).toBeInTheDocument();
   });
 });

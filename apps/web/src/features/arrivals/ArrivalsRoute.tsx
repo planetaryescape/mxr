@@ -8,7 +8,7 @@ import { Row, RowVerb, type LampVia } from "@/components/Row";
 import { PageError, PageSkeleton } from "@/components/PageParts";
 import { useDelayedPending } from "@/hooks/useDelayedPending";
 import { useShortcutScope } from "@/hooks/useShortcutScope";
-import { definedShortcut } from "@/lib/actions/definition";
+import { shownShortcut } from "@/lib/actions/definition";
 import { formatTime } from "@/lib/format";
 import { useScopeController } from "@/lib/keys/controllers";
 import { useLitReason } from "@/state/litReasonStore";
@@ -130,7 +130,7 @@ function ArrivalRows({ items, total }: { items: ArrivalItem[]; total: number }) 
               }
               verbs={
                 <RowVerb
-                  keys={definedShortcut("modes.move")}
+                  keys={shownShortcut("modes.move")}
                   label="move"
                   ariaLabel={`Move "${item.subject || "(no subject)"}" to another mode`}
                   onClick={() => openMovePicker(subjectOf(item))}

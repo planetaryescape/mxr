@@ -13,7 +13,7 @@ import { otherModes, type ThreadModes } from "@/features/modes/membership";
 import { NewSenderChips } from "@/features/modes/NewSenderChips";
 import { displaySourceName } from "@/features/updates/digestView";
 import { useClockLabel } from "@/lib/minuteClock";
-import { definedShortcut, shownShortcut, withKey } from "@/lib/actions/definition";
+import { shownShortcut, withKey } from "@/lib/actions/definition";
 import { cn } from "@/lib/utils";
 
 import { itemTarget, nowRowAccount, sinceLabel, type NowItem } from "./nowItems";
@@ -284,10 +284,10 @@ export const UpdatesRow = memo(function UpdatesRow({
             onClick={() => state.onOpen(item)}
           />
           <RowVerb
-            keys={definedShortcut("now.let-go-digest")}
+            keys={shownShortcut("now.let-go-digest")}
             label="let go"
             short="let go"
-            ariaLabel={`Let go of this digest (${definedShortcut("now.let-go-digest")})`}
+            ariaLabel={withKey("Let go of this digest", "now.let-go-digest")}
             testId="now-let-go"
             onClick={onLetGo}
           />

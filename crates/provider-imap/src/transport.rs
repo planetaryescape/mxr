@@ -299,7 +299,7 @@ async fn connect_mode(
 const TCP_KEEPALIVE_IDLE: Duration = Duration::from_secs(60);
 const TCP_KEEPALIVE_INTERVAL: Duration = Duration::from_secs(20);
 
-async fn tcp_connect(host: &str, port: u16) -> Result<TcpStream> {
+pub(crate) async fn tcp_connect(host: &str, port: u16) -> Result<TcpStream> {
     let tcp = TcpStream::connect((host, port))
         .await
         .map_err(|e| ImapProviderError::Connection(e.to_string()))?;

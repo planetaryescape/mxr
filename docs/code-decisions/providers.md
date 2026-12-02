@@ -30,7 +30,7 @@ Paths are relative to the repository root.
 ### IMAP connections send TCP keepalives
 **Chosen**: every IMAP socket sends keepalive probes after 60 seconds of silence. An IDLE connection is silent for up to 25 minutes, and some home routers drop a silent flow sooner. The client then learns of the loss only when it sends DONE, and new mail is not pushed until then.
 **Rejected**: a shorter re-IDLE interval (more IMAP commands for the same effect, and it still guesses the router's timeout); the OS default keepalive time (two hours on macOS).
-**Where**: `crates/provider-imap/src/transport.rs`, `tcp_connect`.
+**Where**: `crates/provider-imap/src/transport.rs`, `tcp_connect`, used by both the password and the XOAUTH2 session factories.
 
 ### IMAP refuses a move or delete without MOVE or UIDPLUS before touching the server
 **Chosen**: without MOVE a move is COPY plus delete, and the delete needs UIDPLUS to target one UID. A server with neither is refused before COPY, so no partial move leaves a duplicate that grows on each daemon retry. Bare EXPUNGE is never used for the same reason (it removes every `\Deleted` message).

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
-import { ASSISTANT_SHORTCUT } from "./actions";
+import { assistantShortcut } from "./actions";
 import { useAssistantUi } from "./assistantStore";
 import { PENDING_CARD_ATTRIBUTE } from "./cardKeys";
 import { ModelMenu } from "./ModelMenu";
@@ -9,6 +9,7 @@ import { isComposingKey } from "@/lib/keys/composition";
 import { formatChord } from "@/lib/keys/chord";
 import { focusActivePane } from "@/lib/keys/focusPane";
 import { cn } from "@/lib/utils";
+import { useKeymapVersion } from "@/state/keymapStore";
 
 export function Composer({
   disabled,
@@ -21,6 +22,8 @@ export function Composer({
   waiting: boolean;
   onSend: (text: string) => void;
 }) {
+  useKeymapVersion();
+  const hideKey = assistantShortcut();
   const [text, setText] = useState("");
   const input = useRef<HTMLTextAreaElement>(null);
   const focusRequest = useAssistantUi((s) => s.focusRequest);
@@ -84,8 +87,12 @@ export function Composer({
         <span className="flex shrink-0 items-center gap-1 pointer-coarse:hidden">
           <KeyChip className="h-4 px-1">↵</KeyChip>
           <span>send</span>
-          <KeyChip className="ml-1 h-4 px-1">{formatChord(ASSISTANT_SHORTCUT)}</KeyChip>
-          <span>hide</span>
+          {hideKey ? (
+            <>
+              <KeyChip className="ml-1 h-4 px-1">{formatChord(hideKey)}</KeyChip>
+              <span>hide</span>
+            </>
+          ) : null}
         </span>
       </div>
     </form>

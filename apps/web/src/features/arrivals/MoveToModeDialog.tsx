@@ -8,12 +8,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { NEW_SENDER_ANSWERS, answerNewSender } from "@/features/modes/NewSenderChips";
+import { answerNewSender, newSenderAnswers } from "@/features/modes/NewSenderChips";
 import type { SenderKind } from "@/features/places/api";
 import { cn } from "@/lib/utils";
+import { useKeymapVersion } from "@/state/keymapStore";
 
 import { performMove, type MoveSubject } from "./moves";
-import { MODE_NAMES, modeForKey, MOVE_KEYS, SENDER_MODES, type ModeId } from "./types";
+import { MODE_NAMES, modeForKey, moveKeys, type ModeId } from "./types";
 import { pressedOverlayKey } from "@/lib/keys/overlayKeys";
 import { definedKeys } from "@/lib/actions/definition";
 
@@ -24,6 +25,13 @@ const SENDER_CHOICES = [
   ["updates", "move-picker.sender-updates", "move-picker-sender.updates"],
   ["reading", "move-picker.sender-reading", "move-picker-sender.reading"],
 ] as const satisfies readonly (readonly [ModeId, string, string])[];
+
+function senderLetters(sender: boolean): [string, ModeId][] {
+  return SENDER_CHOICES.map(([mode, capital, either]) => {
+    const letters = definedKeys(sender ? either : capital).filter((key) => key.length === 1);
+    return [letters.find((key) => key !== key.toLowerCase()) ?? letters[0] ?? "", mode];
+  });
+}
 
 export function pickerChoice(
   key: string,
@@ -40,8 +48,11 @@ export function pickerChoice(
 }
 
 export function newSenderChoice(key: string, sender: boolean): SenderKind | null {
-  if (key.length !== 1 || (!sender && key === key.toLowerCase())) return null;
-  return NEW_SENDER_ANSWERS.find((answer) => answer.key === key.toUpperCase())?.kind ?? null;
+  if (key.length !== 1) return null;
+  const answers = newSenderAnswers().filter((answer) => answer.key !== "");
+  const exact = answers.find((answer) => answer.key === key);
+  if (exact || !sender) return exact?.kind ?? null;
+  return answers.find((answer) => answer.key.toLowerCase() === key.toLowerCase())?.kind ?? null;
 }
 
 export function MoveToModeDialog({
@@ -53,6 +64,7 @@ export function MoveToModeDialog({
   sender: boolean;
   onClose: () => void;
 }) {
+  useKeymapVersion();
   const contentRef = useRef<HTMLDivElement>(null);
   const newSender = subject.newSender;
   const choose = (mode: ModeId, forSender: boolean) => {
@@ -68,11 +80,7 @@ export function MoveToModeDialog({
     onClose();
     void answerNewSender(newSender.question, newSender.label, kind);
   };
-  const emailModes = sender
-    ? newSender
-      ? []
-      : Object.entries(MOVE_KEYS).filter(([, mode]) => SENDER_MODES.includes(mode))
-    : Object.entries(MOVE_KEYS);
+  const emailModes = sender ? (newSender ? [] : senderLetters(true)) : moveKeys();
   const who = subject.senderLabel ?? newSender?.label ?? "this sender";
   const start = subject.notSure?.mode;
   const here = start ?? subject.here;
@@ -161,7 +169,7 @@ export function MoveToModeDialog({
                       </span>
                     ) : null}
                   </span>
-                  <KeyChip>{sender ? key.toUpperCase() : key}</KeyChip>
+                  {key ? <KeyChip>{key}</KeyChip> : null}
                 </button>
               </li>
             ))}
@@ -171,22 +179,20 @@ export function MoveToModeDialog({
           <section aria-label={`Everything from ${who}`} className="grid gap-1">
             <h3 className="px-3 text-2xs text-muted-foreground">Everything from {who}</h3>
             <ul className="grid gap-1">
-              {Object.entries(MOVE_KEYS)
-                .filter(([, mode]) => SENDER_MODES.includes(mode))
-                .map(([key, mode]) => (
-                  <li key={mode}>
-                    <button
-                      type="button"
-                      {...{ [OPTION]: "" }}
-                      data-testid={`move-sender-choice-${mode}`}
-                      onClick={() => choose(mode, true)}
-                      className={optionClass}
-                    >
-                      <span className="flex-1 font-medium">{MODE_NAMES[mode]}</span>
-                      <KeyChip>{key.toUpperCase()}</KeyChip>
-                    </button>
-                  </li>
-                ))}
+              {senderLetters(false).map(([key, mode]) => (
+                <li key={mode}>
+                  <button
+                    type="button"
+                    {...{ [OPTION]: "" }}
+                    data-testid={`move-sender-choice-${mode}`}
+                    onClick={() => choose(mode, true)}
+                    className={optionClass}
+                  >
+                    <span className="flex-1 font-medium">{MODE_NAMES[mode]}</span>
+                    {key ? <KeyChip>{key}</KeyChip> : null}
+                  </button>
+                </li>
+              ))}
             </ul>
           </section>
         ) : null}
@@ -198,7 +204,7 @@ export function MoveToModeDialog({
                 : `New sender: everything from ${who}`}
             </h3>
             <ul className="grid gap-1">
-              {NEW_SENDER_ANSWERS.map(({ kind, key, label, Glyph }) => (
+              {newSenderAnswers().map(({ kind, key, label, Glyph }) => (
                 <li key={kind}>
                   <button
                     type="button"
@@ -209,7 +215,7 @@ export function MoveToModeDialog({
                   >
                     <Glyph aria-hidden className="size-3.5 text-muted-foreground" />
                     <span className="flex-1 font-medium">{label}</span>
-                    <KeyChip>{key}</KeyChip>
+                    {key ? <KeyChip>{key}</KeyChip> : null}
                   </button>
                 </li>
               ))}

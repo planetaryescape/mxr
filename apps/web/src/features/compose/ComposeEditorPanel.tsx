@@ -42,6 +42,7 @@ import { SignaturePicker } from "./SignaturePicker";
 import { SnippetPicker } from "./SnippetPicker";
 import type { ComposeController, ComposeUploadProgress } from "./useComposeSession";
 import { pressedOverlayKey } from "@/lib/keys/overlayKeys";
+import { useKeymapVersion } from "@/state/keymapStore";
 
 const CodeMirrorComposeEditor = lazy(() =>
   import("./codemirror/CodeMirrorComposeEditor").then((module) => ({
@@ -67,6 +68,7 @@ export function ComposeEditorPanel({
   controller: ComposeController;
   inline?: boolean;
 }) {
+  useKeymapVersion();
   const editorPreference = useUiPrefs((state) => {
     const key = controller.draft?.draftId ?? controller.draft?.draftPath ?? controller.intent.key;
     return state.composeEditorByDraft[key] ?? state.composeEditor;

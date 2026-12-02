@@ -1,18 +1,17 @@
 import { markdown } from "@codemirror/lang-markdown";
 import { Compartment, EditorState, Prec, StateEffect, StateField } from "@codemirror/state";
-import { Decoration, type DecorationSet, EditorView, keymap } from "@codemirror/view";
+import { Decoration, type DecorationSet, EditorView } from "@codemirror/view";
 import { getCM, Vim, vim } from "@replit/codemirror-vim";
 import { basicSetup } from "codemirror";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import {
-  codeMirrorKey,
   composeCommandOf,
+  isComposeActionChord,
   isComposeChord,
 } from "@/features/compose/session/composeShortcuts";
 import { createEditorEchoes } from "@/features/compose/editorEchoes";
 import { INSERT_TYPED } from "@/features/compose/typedWhileOpening";
-import { definedShortcut } from "@/lib/actions/definition";
 import type { ModelSpan } from "@/features/compose/assist/modelSpans";
 
 interface CodeMirrorComposeEditorProps {
@@ -168,6 +167,11 @@ export function CodeMirrorComposeEditor({
                   event.preventDefault();
                   return true;
                 }
+                if (isComposeActionChord(event, "compose.save")) {
+                  event.preventDefault();
+                  callbacksRef.current.onSave();
+                  return true;
+                }
                 if (!isSendChord(event)) return false;
                 event.preventDefault();
                 callbacksRef.current.onSend();
@@ -184,15 +188,6 @@ export function CodeMirrorComposeEditor({
           editableLayout.of([
             EditorView.editable.of(!readOnlyRef.current),
             EditorState.readOnly.of(readOnlyRef.current),
-          ]),
-          keymap.of([
-            {
-              key: codeMirrorKey(definedShortcut("compose.save")),
-              run: () => {
-                callbacksRef.current.onSave();
-                return true;
-              },
-            },
           ]),
           EditorView.lineWrapping,
           EditorView.contentAttributes.of({

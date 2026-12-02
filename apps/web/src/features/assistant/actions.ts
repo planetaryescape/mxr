@@ -1,16 +1,17 @@
 import { CircleDot, SquarePen } from "lucide-react";
 
 import { useAssistantUi } from "./assistantStore";
-import { definedKeys, definedShortcut } from "@/lib/actions/definition";
+import { definedKeys } from "@/lib/actions/definition";
 import { dropTypeAhead, holdTypeAhead } from "@/lib/keys/typeAhead";
 import type { ActionBehavior } from "@/lib/actions/types";
 import { useModals } from "@/state/modalStore";
 
 const COMPOSER_WAIT_MS = 10_000;
 
-export const ASSISTANT_SHORTCUT =
-  definedKeys("assistant.toggle").find((key) => key.startsWith("Mod+")) ??
-  definedShortcut("assistant.toggle");
+export function assistantShortcut(): string | undefined {
+  const keys = definedKeys("assistant.toggle");
+  return keys.find((key) => key.startsWith("Mod+")) ?? keys[0];
+}
 
 export const assistantActions: ActionBehavior[] = [
   {

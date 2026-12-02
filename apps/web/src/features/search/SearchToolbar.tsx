@@ -18,6 +18,7 @@ import { CompactSelect } from "./SearchControls";
 import { facetOperator, facetValue, quoteIfNeeded, shortFacet } from "./searchFacets";
 import type { Scope, SearchUpdate, Verdict } from "./searchRouteParams";
 import { SyntaxHelp } from "./SyntaxHelp";
+import { useKeymapVersion } from "@/state/keymapStore";
 
 export function SearchToolbar({
   q,
@@ -58,6 +59,7 @@ export function SearchToolbar({
   onSaveClick: () => void;
   onManageClick: () => void;
 }) {
+  useKeymapVersion();
   const setActivePane = useMailboxPane((s) => s.setActivePane);
   const filtersRef = useRef<HTMLDivElement>(null);
   const filterButtonRef = useRef<HTMLButtonElement>(null);

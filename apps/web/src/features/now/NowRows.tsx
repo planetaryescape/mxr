@@ -13,10 +13,11 @@ import { otherModes, type ThreadModes } from "@/features/modes/membership";
 import { NewSenderChips } from "@/features/modes/NewSenderChips";
 import { displaySourceName } from "@/features/updates/digestView";
 import { useClockLabel } from "@/lib/minuteClock";
-import { definedShortcut, shownShortcut, withKey } from "@/lib/actions/definition";
+import { shownShortcut, withKey } from "@/lib/actions/definition";
 import { cn } from "@/lib/utils";
 
 import { itemTarget, nowRowAccount, sinceLabel, type NowItem } from "./nowItems";
+import { useKeymapVersion } from "@/state/keymapStore";
 
 type Person = Extract<NowItem, { kind: "person" }>;
 type Due = Extract<NowItem, { kind: "todo" }>;
@@ -111,6 +112,7 @@ export const PersonRow = memo(function PersonRow({
   modes?: ThreadModes;
   onReply: (item: NowItem) => void;
 }) {
+  useKeymapVersion();
   const row = item.person.row;
   const who = rowPerson(row);
   const age = useClockLabel((now) => rowAge(row, now).label);
@@ -176,6 +178,7 @@ export const TodoRow = memo(function TodoRow({
   modes,
   ...state
 }: RowState & { item: Due; modes?: ThreadModes }) {
+  useKeymapVersion();
   const todo = item.todo.todo;
   return (
     <NowRow
@@ -233,6 +236,7 @@ export const UpdatesRow = memo(function UpdatesRow({
   onLetGo,
   ...state
 }: RowState & { item: Card; onLetGo: () => void }) {
+  useKeymapVersion();
   const card = item.card;
   const lines = card.lines ?? [];
   const needsLook = lines.filter((line) => line.section === "needs_a_look").length;
@@ -280,10 +284,10 @@ export const UpdatesRow = memo(function UpdatesRow({
             onClick={() => state.onOpen(item)}
           />
           <RowVerb
-            keys={definedShortcut("now.let-go-digest")}
+            keys={shownShortcut("now.let-go-digest")}
             label="let go"
             short="let go"
-            ariaLabel={`Let go of this digest (${definedShortcut("now.let-go-digest")})`}
+            ariaLabel={withKey("Let go of this digest", "now.let-go-digest")}
             testId="now-let-go"
             onClick={onLetGo}
           />
@@ -298,6 +302,7 @@ export const ReadingRow = memo(function ReadingRow({
   modes,
   ...state
 }: RowState & { item: Pick; modes?: ThreadModes }) {
+  useKeymapVersion();
   const pick = item.pick;
   const from = pick.sender_name?.trim() || pick.sender_email;
   return (

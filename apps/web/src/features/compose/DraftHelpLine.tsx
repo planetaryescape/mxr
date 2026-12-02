@@ -10,6 +10,7 @@ import { isComposingKey } from "@/lib/keys/composition";
 import { cn } from "@/lib/utils";
 import type { ComposeAssistAdjust } from "./assist/types";
 import type { components } from "@/api/generated";
+import { useKeymapVersion } from "@/state/keymapStore";
 
 type ModelChoice = components["schemas"]["ModelChoiceData"];
 
@@ -59,6 +60,7 @@ export function DraftHelpLine({
   modelChoices,
   onModelChange,
 }: DraftHelpLineProps) {
+  useKeymapVersion();
   const inputRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (open && focusNonce > 0) inputRef.current?.focus();

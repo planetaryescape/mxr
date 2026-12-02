@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use futures::{SinkExt, StreamExt};
 use mxr_protocol::{
-    ClientKind, IpcCodec, IpcMessage, IpcPayload, Request, Response, ResponseData,
+    ClientKind, IpcCodec, IpcErrorKind, IpcMessage, IpcPayload, Request, Response, ResponseData,
     IPC_PROTOCOL_VERSION,
 };
 use tokio::net::UnixListener;
@@ -67,8 +67,77 @@ fn spawn_fake_daemon(path: &Path) -> (tokio::task::JoinHandle<()>, Arc<AtomicUsi
                     ) {
                         counter.fetch_add(1, Ordering::Relaxed);
                     }
+                    if matches!(
+                        message.payload,
+                        IpcPayload::Request(Request::ListAccountsConfig)
+                    ) {
+                        let refused = IpcMessage {
+                            expected_workspace: None,
+                            id: message.id,
+                            source: ClientKind::Daemon,
+                            payload: IpcPayload::Response(Response::error_kinded(
+                                "Remote operation `list_accounts_config` runs only on the host; run it on the host machine",
+                                IpcErrorKind::Policy,
+                            )),
+                        };
+                        if framed.send(refused).await.is_err() {
+                            break;
+                        }
+                        continue;
+                    }
                     let data = match message.payload {
                         IpcPayload::Request(Request::DeclareClient { .. }) => ResponseData::Ack,
+                        IpcPayload::Request(Request::ListAccounts) => ResponseData::Accounts {
+                            accounts: serde_json::from_value(serde_json::json!([
+                                {
+                                    "account_id": "00000000-0000-0000-0000-00000000000a",
+                                    "key": "work",
+                                    "name": "Work",
+                                    "email": "work@example.com",
+                                    "provider_kind": "imap",
+                                    "sync_kind": "imap",
+                                    "send_kind": "smtp",
+                                    "enabled": true,
+                                    "is_default": true,
+                                    "source": "both",
+                                    "editable": "full",
+                                    "sync": null,
+                                    "send": null,
+                                    "identity": { "color": "amber", "tag": "WK" }
+                                },
+                                {
+                                    "account_id": "00000000-0000-0000-0000-00000000000b",
+                                    "key": "home",
+                                    "name": "Home",
+                                    "email": "home@example.com",
+                                    "provider_kind": "gmail",
+                                    "sync_kind": "gmail",
+                                    "send_kind": null,
+                                    "enabled": false,
+                                    "is_default": false,
+                                    "source": "config",
+                                    "editable": "full",
+                                    "sync": null,
+                                    "send": null
+                                },
+                                {
+                                    "account_id": "00000000-0000-0000-0000-00000000000c",
+                                    "key": null,
+                                    "name": "Restored",
+                                    "email": "restored@example.com",
+                                    "provider_kind": "fake",
+                                    "sync_kind": "fake",
+                                    "send_kind": null,
+                                    "enabled": true,
+                                    "is_default": false,
+                                    "source": "runtime",
+                                    "editable": "runtime_only",
+                                    "sync": null,
+                                    "send": null
+                                }
+                            ]))
+                            .unwrap(),
+                        },
                         IpcPayload::Request(Request::GetStatus) => ResponseData::Status {
                             workspace_owner_supported: false,
                             draft_revision_supported: true,
@@ -598,4 +667,50 @@ async fn unreachable_target_and_remote_reindex_never_touch_client_store() {
         "remote maintenance must not autostart a daemon"
     );
     assert!(!local_data.join("mxr.db").exists());
+}
+
+#[tokio::test]
+async fn accounts_list_works_through_a_remote_daemon_that_keeps_config_on_the_host() {
+    let root = tempfile::tempdir().unwrap();
+    let target_socket = root.path().join("selected.sock");
+    let (_server, _requests) = spawn_fake_daemon(&target_socket);
+    let envs = isolated_env(root.path());
+    let addr = format!(
+        "cmd://env MXR_SOCKET_PATH={} {} daemon dial-stdio",
+        target_socket.display(),
+        MXR_BIN
+    );
+
+    let output = run_mxr(&envs, &["accounts", "--format", "json"], &addr).await;
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let accounts: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        accounts,
+        serde_json::json!([
+            {
+                "key": "home",
+                "name": "Home",
+                "email": "home@example.com",
+                "sync": "gmail",
+                "send": "none",
+                "enabled": false,
+                "account_id": "00000000-0000-0000-0000-00000000000b",
+                "identity": null
+            },
+            {
+                "key": "work",
+                "name": "Work",
+                "email": "work@example.com",
+                "sync": "imap",
+                "send": "smtp",
+                "enabled": true,
+                "account_id": "00000000-0000-0000-0000-00000000000a",
+                "identity": { "color": "amber", "tag": "WK" }
+            }
+        ])
+    );
 }

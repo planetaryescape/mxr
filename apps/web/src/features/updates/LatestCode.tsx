@@ -4,6 +4,7 @@ import { Tip } from "@/components/Tip";
 
 import type { OneTimeCode } from "./api";
 import { copyCode } from "./copyCode";
+import { useKeymapVersion } from "@/state/keymapStore";
 
 export function codeSender(code: OneTimeCode): string {
   return code.sender_host && code.sender_host.toLowerCase() !== code.sender_name.toLowerCase()
@@ -12,6 +13,7 @@ export function codeSender(code: OneTimeCode): string {
 }
 
 export function LatestCode({ code }: { code: OneTimeCode }) {
+  useKeymapVersion();
   const from = codeSender(code);
   return (
     <div

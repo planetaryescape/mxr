@@ -3,13 +3,12 @@ import { Tip } from "@/components/Tip";
 
 import { correctSender } from "@/features/places/senderKind";
 import type { SenderKind } from "@/features/places/api";
-import { definedShortcut } from "@/lib/actions/definition";
+import { shownShortcut } from "@/lib/actions/definition";
 import { cn } from "@/lib/utils";
+import { useKeymapVersion } from "@/state/keymapStore";
 
 import type { ScreenerQuestion } from "./membership";
 import { optionLetter } from "@/lib/keys/overlayKeys";
-
-const MOVE_KEY = definedShortcut("modes.move");
 
 interface SenderAnswer {
   kind: SenderKind;
@@ -18,7 +17,7 @@ interface SenderAnswer {
   Glyph: LucideIcon;
 }
 
-export const NEW_SENDER_ANSWERS: readonly SenderAnswer[] = [
+export const newSenderAnswers = (): readonly SenderAnswer[] => [
   {
     kind: "people",
     key: optionLetter("new-sender-picker.people"),
@@ -45,7 +44,13 @@ export const NEW_SENDER_ANSWERS: readonly SenderAnswer[] = [
   },
 ];
 
-export const NEW_SENDER_NOTE = `New sender: ${MOVE_KEY} then ${NEW_SENDER_ANSWERS.map((c) => `${c.key} ${c.label}`).join(" · ")}`;
+export function newSenderNote(): string | null {
+  const moveKey = shownShortcut("modes.move");
+  if (!moveKey) return null;
+  return `New sender: ${moveKey} then ${newSenderAnswers()
+    .map((c) => `${c.key} ${c.label}`)
+    .join(" · ")}`;
+}
 
 export function answerNewSender(
   question: ScreenerQuestion,
@@ -67,6 +72,8 @@ export function NewSenderChips({
   label: string;
   className?: string;
 }) {
+  useKeymapVersion();
+  const moveKey = shownShortcut("modes.move");
   return (
     <div
       data-testid="new-sender-question"
@@ -74,8 +81,8 @@ export function NewSenderChips({
       aria-label={question.question}
       className={cn("flex items-center gap-1.5", className)}
     >
-      {NEW_SENDER_ANSWERS.map(({ kind, key, label: name, Glyph }) => (
-        <Tip key={kind} label={`${name} (${MOVE_KEY} then ${key})`}>
+      {newSenderAnswers().map(({ kind, key, label: name, Glyph }) => (
+        <Tip key={kind} label={moveKey ? `${name} (${moveKey} then ${key})` : name}>
           <button
             type="button"
             aria-label={name}

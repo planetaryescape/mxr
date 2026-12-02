@@ -27,7 +27,7 @@ import { plural } from "@/lib/format";
 import { useScopeController } from "@/lib/keys/controllers";
 import { useMailboxPane } from "@/state/mailboxPaneStore";
 import { useLitReason } from "@/state/litReasonStore";
-import { definedShortcut, stripKeys } from "@/lib/actions/definition";
+import { shownShortcut, stripKeys } from "@/lib/actions/definition";
 import { usePageKeys } from "@/state/pageKeysStore";
 import { useUiPrefs } from "@/state/uiPrefsStore";
 import { listMotions } from "@/features/modes/listMotions";
@@ -70,6 +70,7 @@ import {
   tuneSource,
   useUpdatesHidden,
 } from "./updatesVerbs";
+import { useKeymapVersion } from "@/state/keymapStore";
 
 const UPDATES_LIST_SEARCH = ["row", "peek"] as const;
 
@@ -130,6 +131,7 @@ function Briefing({ status }: { status: ReturnType<typeof useDigest> }) {
 }
 
 function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string }) {
+  useKeymapVersion();
   const latestCode = useLatestCode().data ?? null;
   const account = useUiPrefs((s) => s.accountScope);
   const nav = useReaderNav();
@@ -449,7 +451,7 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
             <Button
               size="sm"
               data-testid="updates-let-go-all"
-              aria-keyshortcuts={definedShortcut("updates.let-go-all")}
+              aria-keyshortcuts={shownShortcut("updates.let-go-all")}
               onClick={() => {
                 dismissLetGoHint();
                 setLetGoLineOf(null);

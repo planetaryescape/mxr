@@ -7,12 +7,13 @@ import { cn } from "@/lib/utils";
 
 import { replyIntent, useComposeUi } from "@/features/compose/composeUiStore";
 import { markModeDone } from "@/features/modes/modeDone";
-import { definedShortcut } from "@/lib/actions/definition";
+import { definedKeys } from "@/lib/actions/definition";
 
 import { openMovePicker, performMove } from "./moves";
 import { SENDER_MODES, type ModeId, type NotSure } from "./types";
 import { useTrustHint } from "./useTrustHint";
 import { optionLetter, pressedOverlayKey } from "@/lib/keys/overlayKeys";
+import { useKeymapVersion } from "@/state/keymapStore";
 
 interface PendingAsk {
   question: NotSure;
@@ -102,15 +103,14 @@ export function NotSureSection({
   );
 }
 
-const MOVE_KEY = definedShortcut("modes.move");
-const NOW_KEYS: ReadonlyMap<string, (question: NotSure) => void> = new Map([
-  [definedShortcut("now.done"), doneWithEmail],
-  [
-    definedShortcut("now.reply"),
-    (question: NotSure) =>
-      useComposeUi.getState().openCompose(replyIntent(question.message_id, "single"), "overlay"),
-  ],
-]);
+const replyToQuestion = (question: NotSure) =>
+  useComposeUi.getState().openCompose(replyIntent(question.message_id, "single"), "overlay");
+
+const nowKeys = (): ReadonlyMap<string, (question: NotSure) => void> =>
+  new Map([
+    ...definedKeys("now.done").map((key) => [key, doneWithEmail] as const),
+    ...definedKeys("now.reply").map((key) => [key, replyToQuestion] as const),
+  ]);
 
 function doneWithEmail(question: NotSure) {
   if (question.mode === "archive") {
@@ -127,9 +127,10 @@ function NotSureRow({
   question: NotSure;
   onAnswer: (question: NotSure, mode: ModeId, sender: boolean) => void;
 }) {
+  useKeymapVersion();
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.metaKey || event.ctrlKey || event.altKey) return;
-    if (event.key === MOVE_KEY) {
+    if (definedKeys("modes.move").includes(event.key)) {
       event.preventDefault();
       openMovePicker({
         messageId: question.message_id,
@@ -142,7 +143,7 @@ function NotSureRow({
       });
       return;
     }
-    const nowVerb = event.shiftKey ? undefined : NOW_KEYS.get(event.key);
+    const nowVerb = nowKeys().get(event.key);
     if (nowVerb) {
       event.preventDefault();
       nowVerb(question);
@@ -182,6 +183,7 @@ function NotSureRow({
 }
 
 function SenderAsk({ ask, onDone }: { ask: PendingAsk; onDone: () => void }) {
+  useKeymapVersion();
   const who = ask.question.sender_name || ask.question.sender_email;
   const yes = () => {
     onDone();

@@ -8,7 +8,7 @@ import { Row, RowVerb, type LampVia } from "@/components/Row";
 import { PageError, PageSkeleton } from "@/components/PageParts";
 import { useDelayedPending } from "@/hooks/useDelayedPending";
 import { useShortcutScope } from "@/hooks/useShortcutScope";
-import { definedShortcut } from "@/lib/actions/definition";
+import { shownShortcut } from "@/lib/actions/definition";
 import { formatTime } from "@/lib/format";
 import { useScopeController } from "@/lib/keys/controllers";
 import { useLitReason } from "@/state/litReasonStore";
@@ -18,6 +18,7 @@ import { listTitle } from "./arrivalLine";
 import { openMovePicker } from "./moves";
 import { moveCommands } from "./moveSubjects";
 import { isMode, type ArrivalBucket, type ArrivalItem } from "./types";
+import { useKeymapVersion } from "@/state/keymapStore";
 
 export function ArrivalsRoute({
   bucket,
@@ -69,6 +70,7 @@ export function ArrivalsRoute({
 }
 
 function ArrivalRows({ items, total }: { items: ArrivalItem[]; total: number }) {
+  useKeymapVersion();
   const navigate = useNavigate();
   const [cursor, setCursor] = useState(0);
   const [via, setVia] = useState<LampVia>("key");
@@ -128,7 +130,7 @@ function ArrivalRows({ items, total }: { items: ArrivalItem[]; total: number }) 
               }
               verbs={
                 <RowVerb
-                  keys={definedShortcut("modes.move")}
+                  keys={shownShortcut("modes.move")}
                   label="move"
                   ariaLabel={`Move "${item.subject || "(no subject)"}" to another mode`}
                   onClick={() => openMovePicker(subjectOf(item))}

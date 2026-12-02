@@ -10,11 +10,14 @@ import { ListWithReader } from "@/features/mailbox/ListWithReader";
 import { PageEmpty } from "@/components/PageParts";
 import { SweptClear } from "@/features/places/SweptClear";
 import type { MessageRowView } from "@/features/mailbox/types";
-import { definedShortcut } from "@/lib/actions/definition";
+import { shownShortcut } from "@/lib/actions/definition";
+import { formatChord } from "@/lib/keys/chord";
 import { plural } from "@/lib/format";
+import { useKeymapVersion } from "@/state/keymapStore";
 
 function howToAdd(): string {
-  return `Press ${definedShortcut("mail.snooze")} on a conversation and choose Later to add it here.`;
+  const key = shownShortcut("mail.snooze");
+  return `${key ? `Press ${formatChord(key)} on` : "Snooze"} a conversation and choose Later to add it here.`;
 }
 
 function toRow(message: ReplyQueueMessage): MessageRowView {
@@ -40,6 +43,7 @@ function toRow(message: ReplyQueueMessage): MessageRowView {
 const LENS = { kind: "other" } as const;
 
 export function ReplyQueueRoute() {
+  useKeymapVersion();
   const queue = useQuery({ queryKey: ["reply-queue"], queryFn: fetchReplyQueue });
   const rows = (queue.data?.messages ?? []).map(toRow);
   const groups = useProjectedGroups(

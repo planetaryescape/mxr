@@ -21,6 +21,7 @@ import type { ReadingSource } from "./api";
 import { unsubscribeMethodLine, unsubscribePreview } from "./readingView";
 import { letGo, refreshReading } from "./readingVerbs";
 import { announceMovedOverlayKey, optionLetter, pressedOverlayKey } from "@/lib/keys/overlayKeys";
+import { useKeymapVersion } from "@/state/keymapStore";
 
 const IRREVERSIBLE = "This can't be undone from mxr; you'd resubscribe on their site.";
 
@@ -31,6 +32,7 @@ export function ReadingUnsubscribeDialog({
   source: ReadingSource;
   onClose: () => void;
 }) {
+  useKeymapVersion();
   const [busy, setBusy] = useState(false);
   const preview = useQuery({
     queryKey: ["reading", "unsubscribe-preview", source.account_id, source.sender_email],

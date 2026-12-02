@@ -5,10 +5,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { definedShortcut } from "@/lib/actions/definition";
+import { shownShortcut } from "@/lib/actions/definition";
 import { cn } from "@/lib/utils";
 
 import { isFiltered, MESSAGES_VIEWS, NO_FILTER, type MessagesFilter } from "./filters";
+import { useKeymapVersion } from "@/state/keymapStore";
 
 const FILTER_BAR = '[data-testid="messages-filters"]';
 
@@ -25,6 +26,7 @@ export function MessagesFilterBar({
   counts: { matched: number; total: number } | null;
   onChange: (next: MessagesFilter) => void;
 }) {
+  useKeymapVersion();
   const filtered = isFiltered(filter);
   return (
     <div
@@ -41,7 +43,7 @@ export function MessagesFilterBar({
       >
         <SelectTrigger
           aria-label="Show"
-          aria-keyshortcuts={definedShortcut("messages.cycle-filter")}
+          aria-keyshortcuts={shownShortcut("messages.cycle-filter")}
           className="w-auto gap-1 rounded-none border-rule bg-transparent px-1.5 text-text-1"
         >
           <SelectValue />

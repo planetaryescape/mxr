@@ -31,7 +31,7 @@ import {
 
 import { PageFrame } from "@/components/PageFrame";
 import { Segmented } from "@/components/Segmented";
-import { definedShortcut, shownShortcut } from "@/lib/actions/definition";
+import { shownShortcut } from "@/lib/actions/definition";
 import { ReaderToolbar, TOOL_BUTTON_CLASS, ToolbarRule, ToolButton } from "@/components/ToolButton";
 import { Button } from "@/components/ui/button";
 import {
@@ -49,6 +49,7 @@ import { plural } from "@/lib/format";
 import type { ReaderView } from "@/state/uiPrefsStore";
 
 import { LabelBadge } from "./LabelBadge";
+import { useKeymapVersion } from "@/state/keymapStore";
 
 const run = (command: string) => () => runPointerCommand("reader", command);
 
@@ -73,6 +74,7 @@ export function ThreadHeader({
   full,
   position,
 }: ThreadHeaderProps) {
+  useKeymapVersion();
   const people = data.thread.participants.map((person) => person.name?.trim() || person.email);
   return (
     <header className="shrink-0 bg-background">
@@ -192,14 +194,15 @@ const VIEWS: { id: ReaderView; label: string; command: string }[] = [
 ];
 
 function ViewSwitch({ view }: { view: ReaderView }) {
+  useKeymapVersion();
   return (
     <Segmented
       label="Message view"
       value={view}
       options={VIEWS.map((option) => [option.id, option.label])}
       keys={{
-        formatted: definedShortcut("reader.view-html"),
-        reader: definedShortcut("reader.view-reader"),
+        formatted: shownShortcut("reader.view-html"),
+        reader: shownShortcut("reader.view-reader"),
       }}
       onChange={(id) => {
         const option = VIEWS.find((candidate) => candidate.id === id);
@@ -288,6 +291,7 @@ function MoreMenu({
   starred: boolean;
   full: boolean;
 }) {
+  useKeymapVersion();
   const items = moreItems({ starred, full }).filter(
     (item) =>
       (item.command !== "attachments" || hasAttachments) &&

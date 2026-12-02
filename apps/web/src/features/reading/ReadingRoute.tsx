@@ -27,7 +27,8 @@ import { useScopeController } from "@/lib/keys/controllers";
 import { refuseWhileDaemonDown } from "@/lib/daemonAvailability";
 import { useMailboxPane } from "@/state/mailboxPaneStore";
 import { useLitReason } from "@/state/litReasonStore";
-import { definedShortcut, stripKeys } from "@/lib/actions/definition";
+import { shownShortcut, stripKeys, withKey } from "@/lib/actions/definition";
+import { formatChord } from "@/lib/keys/chord";
 import { usePageKeys } from "@/state/pageKeysStore";
 import { useThreadModesMap } from "@/features/modes/membership";
 import type { LampVia } from "@/components/Row";
@@ -64,6 +65,7 @@ import { pageTabClass } from "@/components/Page";
 import { PageFrame } from "@/components/PageFrame";
 import { SectionHeading } from "@/components/SectionHeading";
 import { listMotions } from "@/features/modes/listMotions";
+import { useKeymapVersion } from "@/state/keymapStore";
 
 export const EDITION_KEY = (scope: string) => [...READING_KEY, "edition", scope] as const;
 
@@ -87,6 +89,11 @@ export function sourceOf(edition: ReadingEdition | undefined, item: ReadingItem)
   return edition?.sources.find(
     (source) => source.account_id === item.account_id && source.sender_email === item.sender_email,
   );
+}
+
+function laterHow(): string {
+  const key = shownShortcut("reading.later");
+  return key ? `Press ${formatChord(key)} on` : "Choose Later on";
 }
 
 export function ReadingRoute({ view }: { view?: "later" }) {
@@ -186,6 +193,7 @@ function EditionHeader({
   view?: "later";
   onLetGoAll: () => void;
 }) {
+  useKeymapVersion();
   const later = edition?.later_count ?? 0;
   const anything = (edition?.bands.length ?? 0) > 0;
   return (
@@ -200,8 +208,8 @@ function EditionHeader({
         <nav aria-label="Reading views" className="-mb-px flex h-8 gap-6">
           <Link
             to="/reading"
-            title={`Edition (${definedShortcut("reading.edition")})`}
-            aria-keyshortcuts={definedShortcut("reading.edition")}
+            title={withKey("Edition", "reading.edition")}
+            aria-keyshortcuts={shownShortcut("reading.edition")}
             aria-current={view === "later" ? undefined : "page"}
             className={pageTabClass(view !== "later")}
           >
@@ -210,8 +218,8 @@ function EditionHeader({
           <Link
             to="/reading"
             search={{ view: "later" }}
-            title={`Later (${definedShortcut("reading.later-shelf")})`}
-            aria-keyshortcuts={definedShortcut("reading.later-shelf")}
+            title={withKey("Later", "reading.later-shelf")}
+            aria-keyshortcuts={shownShortcut("reading.later-shelf")}
             data-testid="later-count"
             aria-current={view === "later" ? "page" : undefined}
             className={pageTabClass(view === "later")}
@@ -225,7 +233,7 @@ function EditionHeader({
         view !== "later" && anything ? (
           <Button
             size="sm"
-            aria-keyshortcuts={definedShortcut("reading.let-go-all")}
+            aria-keyshortcuts={shownShortcut("reading.let-go-all")}
             onClick={onLetGoAll}
           >
             Let go of all
@@ -249,6 +257,7 @@ function Bands({
   setDialog: (dialog: Dialog) => void;
   finished: boolean;
 }) {
+  useKeymapVersion();
   const navigate = useNavigate();
   const marginalia = useMarginaliaStatus();
   const params = useParams({ strict: false }) as { threadId?: string };
@@ -534,7 +543,7 @@ function Bands({
           framed
           glyph="reading"
           title="Nothing on Later"
-          body={`Press ${definedShortcut("reading.later")} on an item or a link to keep it here. Later never fades, and a link's article is saved so it reads offline.`}
+          body={`${laterHow()} an item or a link to keep it here. Later never fades, and a link's article is saved so it reads offline.`}
         />
       );
     }

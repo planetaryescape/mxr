@@ -11,6 +11,7 @@ import { longDate, matchSpan, provenanceLine, shortDate } from "./ledger";
 import { SectionHeading } from "@/components/SectionHeading";
 import { StatusDot } from "@/components/StatusDot";
 import { Tip } from "@/components/Tip";
+import { useKeymapVersion } from "@/state/keymapStore";
 
 const copyAction = (field: string) =>
   field === "amount" ? "archive.copy-amount" : "archive.copy-reference";
@@ -60,6 +61,7 @@ export const LedgerRow = memo(function LedgerRow({
   onOpen: (record: RecordData) => void;
   onDocument: (record: RecordData) => void;
 }) {
+  useKeymapVersion();
   const what = record.title ?? record.kind_label;
   const secondary = [what, record.stage_line, record.detail_line].filter(Boolean).join(" · ");
   return (
@@ -170,6 +172,7 @@ export function RecordCard({
   onIssuer: () => void;
   emailButton?: boolean;
 }) {
+  useKeymapVersion();
   const fields = cardFields(record);
   return (
     <article aria-label="Record" data-testid="record-card" className="grid gap-3 px-5 py-4">

@@ -110,7 +110,7 @@ export type ArrivalModesResponse = { kind: "ArrivalModes"; items: ArrivalItem[] 
 export type MessageMovedResponse = { kind: "MessageMoved"; outcome: MoveOutcome };
 export type MoveUndoneResponse = { kind: "MoveUndone"; correction_id: number; copy: string };
 
-export const MOVE_KEYS: Readonly<Record<string, ModeId>> = Object.fromEntries(
+export const moveKeys = (): [string, ModeId][] =>
   (
     [
       ["messages", "move-picker.messages"],
@@ -119,11 +119,14 @@ export const MOVE_KEYS: Readonly<Record<string, ModeId>> = Object.fromEntries(
       ["reading", "move-picker.reading"],
       ["archive", "move-picker.archive"],
     ] as const
-  ).map(([mode, id]) => [optionLetter(id), mode]),
-);
+  ).map(([mode, id]) => {
+    const letter = optionLetter(id);
+    return [letter.length === 1 ? letter : "", mode];
+  });
 
 export function modeForKey(key: string): ModeId | undefined {
-  return Object.hasOwn(MOVE_KEYS, key) ? MOVE_KEYS[key] : undefined;
+  if (key === "") return undefined;
+  return moveKeys().find(([letter]) => letter === key)?.[1];
 }
 
 export const MODE_NAMES = {

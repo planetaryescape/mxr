@@ -23,7 +23,7 @@ import { FinishingMoment } from "@/features/low-tide/FinishingMoment";
 import { useLowTide } from "@/features/low-tide/lowTideMemory";
 import { NextPlace } from "@/features/modes/NextPlace";
 import { useThreadModesMap, type ScreenerQuestion } from "@/features/modes/membership";
-import { NEW_SENDER_NOTE } from "@/features/modes/NewSenderChips";
+import { newSenderNote } from "@/features/modes/NewSenderChips";
 import type { LampVia } from "@/components/Row";
 import type { LeaveVia } from "@/lib/leaving";
 import { useLitReason } from "@/state/litReasonStore";
@@ -77,6 +77,7 @@ import { PersonPane } from "./PersonPane";
 import { useGotIt } from "./useGotIt";
 import { FramePanesContext, PageFrame } from "@/components/PageFrame";
 import { listMotions } from "@/features/modes/listMotions";
+import { useKeymapVersion } from "@/state/keymapStore";
 
 const MESSAGES_SPLIT_QUERY = "(min-width: 768px)";
 const PEOPLE_PANE_SIZE = {
@@ -220,6 +221,7 @@ function MessagesBody({
   search: MessagesSearch;
   threadId?: string;
 }) {
+  useKeymapVersion();
   const navigate = useNavigate();
   const [quietOpen, setQuietOpen] = useState(false);
   const [pageOpen, setPageOpen] = useState(Boolean(search.person || threadId));
@@ -731,7 +733,7 @@ function MessagesBody({
     select(next.id);
   };
   const newSender = litRow ? memberships?.get(firstThread(litRow))?.new_sender : undefined;
-  useLitReason(litRow?.why, newSender ? NEW_SENDER_NOTE : null, litRow?.account_id);
+  useLitReason(litRow?.why, newSender ? newSenderNote() : null, litRow?.account_id);
   usePageKeys(stripKeys(selectedId ? "messages" : litId ? "messages.lit" : "messages.empty"));
   useShortcutScope("messages", true);
   useScopeController("messages", {

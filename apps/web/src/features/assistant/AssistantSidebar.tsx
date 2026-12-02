@@ -4,7 +4,7 @@ import { ChevronDown, CircleDot, History as HistoryIcon, SquarePen, X } from "lu
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { assistantToast } from "./assistantToast";
 
-import { ASSISTANT_SHORTCUT } from "./actions";
+import { assistantShortcut } from "./actions";
 import type { AssistantConversation } from "./api";
 import { useAssistantUi } from "./assistantStore";
 import { Composer } from "./Composer";
@@ -30,8 +30,14 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { formatChord } from "@/lib/keys/chord";
 import { cn } from "@/lib/utils";
+import { useKeymapVersion } from "@/state/keymapStore";
+
+function withChord(label: string, chord: string | undefined): string {
+  return chord ? `${label} (${formatChord(chord)})` : label;
+}
 
 export function AssistantSidebar() {
+  useKeymapVersion();
   const conversationId = useAssistantUi((s) => s.conversationId);
   const showConversation = useAssistantUi((s) => s.showConversation);
   const newConversation = useAssistantUi((s) => s.newConversation);
@@ -100,7 +106,7 @@ export function AssistantSidebar() {
         </HeaderButton>
         <HeaderButton
           label="Close assistant"
-          title={`Close (${formatChord(ASSISTANT_SHORTCUT)})`}
+          title={withChord("Close", assistantShortcut())}
           onClick={() => setOpen(false)}
         >
           <X className="size-4" strokeWidth={1.75} />

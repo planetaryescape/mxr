@@ -11,6 +11,7 @@ import { longDate } from "./ledger";
 import { OpenDot, Provenance } from "./RecordParts";
 import { splitLive, subscriptionAmountUnchecked, whenLabel } from "./subscriptionRows";
 import { SectionHeading } from "@/components/SectionHeading";
+import { useKeymapVersion } from "@/state/keymapStore";
 
 const SubscriptionRow = memo(function SubscriptionRow({
   subscription,
@@ -152,6 +153,7 @@ export function SubscriptionCard({
   onOpenEmail: () => void;
   onIssuer: () => void;
 }) {
+  useKeymapVersion();
   return (
     <article
       aria-label="Subscription"

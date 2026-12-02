@@ -21,7 +21,7 @@ export interface KindOption {
   hint: string;
 }
 
-export const KIND_OPTIONS: readonly KindOption[] = [
+export const kindOptions = (): readonly KindOption[] => [
   {
     kind: "people",
     label: "People",
@@ -55,7 +55,11 @@ export const KIND_OPTIONS: readonly KindOption[] = [
 ];
 
 export function kindOptionForKey(key: string): KindOption | undefined {
-  return KIND_OPTIONS.find((option) => option.key === key.toLowerCase());
+  const options = kindOptions().filter((option) => option.key !== "");
+  return (
+    options.find((option) => option.key === key) ??
+    options.find((option) => option.key.toLowerCase() === key.toLowerCase())
+  );
 }
 
 export function bundleSender(bundle: Pick<PlaceBundle, "sender_name" | "sender_email">): string {

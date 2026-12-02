@@ -6,8 +6,8 @@ use mxr_core::id::AccountId;
 use mxr_core::types::AccountAddress;
 use mxr_protocol::{
     AccountConfigData, AccountIdentityData, AccountOperationResult, AccountSendConfigData,
-    AccountSummaryData, AccountSyncConfigData, AuthFlowData, AuthSessionData, AuthSessionStateData,
-    GmailCredentialSourceData, Request, Response, ResponseData,
+    AccountSourceData, AccountSummaryData, AccountSyncConfigData, AuthFlowData, AuthSessionData,
+    AuthSessionStateData, GmailCredentialSourceData, Request, Response, ResponseData,
 };
 use std::io::IsTerminal;
 use std::time::Duration;
@@ -328,21 +328,13 @@ async fn client() -> anyhow::Result<IpcClient> {
 }
 
 async fn list_accounts(format: Option<OutputFormat>) -> anyhow::Result<()> {
-    let accounts = account_configs().await?;
-    let summaries_by_key = account_identities().await?;
-    let summaries: Vec<AccountSummaryRow> = accounts
-        .iter()
-        .map(|account| {
-            let found = summaries_by_key
-                .iter()
-                .find(|(key, _, _)| key == &account.key);
-            AccountSummaryRow::new(
-                account,
-                found.map(|(_, id, _)| id.clone()),
-                found.map(|(_, _, identity)| identity.clone()),
-            )
-        })
+    let mut summaries: Vec<AccountSummaryRow> = account_summaries()
+        .await?
+        .into_iter()
+        .filter(|summary| summary.source != AccountSourceData::Runtime)
+        .filter_map(AccountSummaryRow::configured)
         .collect();
+    summaries.sort_by(|left, right| left.key.cmp(&right.key));
 
     match resolve_format(format) {
         OutputFormat::Json => {
@@ -362,8 +354,8 @@ async fn list_accounts(format: Option<OutputFormat>) -> anyhow::Result<()> {
                     row.key.as_str(),
                     row.name.as_str(),
                     row.email.as_str(),
-                    row.sync,
-                    row.send,
+                    row.sync.as_str(),
+                    row.send.as_str(),
                     if row.enabled { "true" } else { "false" },
                     tag.as_str(),
                     color.as_str(),
@@ -404,8 +396,8 @@ struct AccountSummaryRow {
     key: String,
     name: String,
     email: String,
-    sync: &'static str,
-    send: &'static str,
+    sync: String,
+    send: String,
     enabled: bool,
     /// The id mail rows carry as `account_id`, so scripts can join the two.
     account_id: Option<AccountId>,
@@ -413,32 +405,18 @@ struct AccountSummaryRow {
 }
 
 impl AccountSummaryRow {
-    fn new(
-        account: &AccountConfigData,
-        account_id: Option<AccountId>,
-        identity: Option<AccountIdentityData>,
-    ) -> Self {
-        Self {
-            key: account.key.clone(),
-            name: account.name.clone(),
-            email: account.email.clone(),
-            sync: describe_sync_data(account.sync.as_ref()),
-            send: describe_send_data(account.send.as_ref()),
-            enabled: account.enabled,
-            account_id,
-            identity,
-        }
+    fn configured(summary: AccountSummaryData) -> Option<Self> {
+        Some(Self {
+            key: summary.key?,
+            name: summary.name,
+            email: summary.email,
+            sync: summary.sync_kind.unwrap_or_else(|| "none".into()),
+            send: summary.send_kind.unwrap_or_else(|| "none".into()),
+            enabled: summary.enabled,
+            account_id: Some(summary.account_id),
+            identity: summary.identity,
+        })
     }
-}
-
-/// Each account's key, id and resolved identity, from the daemon. An account
-/// without an identity (an older daemon) is left out.
-async fn account_identities() -> anyhow::Result<Vec<(String, AccountId, AccountIdentityData)>> {
-    Ok(account_summaries()
-        .await?
-        .into_iter()
-        .filter_map(|summary| Some((summary.key?, summary.account_id, summary.identity?)))
-        .collect())
 }
 
 async fn account_summaries() -> anyhow::Result<Vec<AccountSummaryData>> {

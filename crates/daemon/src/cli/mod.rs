@@ -29,8 +29,8 @@ pub struct Cli {
     ///
     /// No mail change, no provider or network contact, no model call and
     /// nothing sent or exported. mxr may still update its own local records,
-    /// such as seen markers. The daemon refuses every other request. Put it
-    /// before the command.
+    /// such as seen markers. The daemon refuses every other request. On a
+    /// paired client, the host refuses them. Put it before the command.
     #[arg(long)]
     pub local_read: bool,
     #[command(subcommand)]

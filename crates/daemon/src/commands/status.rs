@@ -122,8 +122,10 @@ fn render_status(view: StatusRender<'_>, format: OutputFormat) -> anyhow::Result
                 format!("Uptime: {}s", view.uptime_secs),
                 format!(
                     "Daemon PID: {}",
-                    view.daemon_pid
-                        .map_or_else(|| "unknown".to_string(), |pid| pid.to_string())
+                    view.daemon_pid.map_or_else(
+                        || hidden_by_paired_host(&view.selected_target, "unknown").to_string(),
+                        |pid| pid.to_string()
+                    )
                 ),
                 format!(
                     "Accounts: {}",
@@ -147,7 +149,11 @@ fn render_status(view: StatusRender<'_>, format: OutputFormat) -> anyhow::Result
                 ),
                 format!(
                     "Build: {}",
-                    view.daemon_build_id.unwrap_or("legacy/unknown")
+                    view.daemon_build_id
+                        .unwrap_or_else(|| hidden_by_paired_host(
+                            &view.selected_target,
+                            "legacy/unknown"
+                        ))
                 ),
                 "Sync:".to_string(),
             ];
@@ -214,6 +220,14 @@ fn render_status(view: StatusRender<'_>, format: OutputFormat) -> anyhow::Result
             lines.join("\n")
         }
     })
+}
+
+fn hidden_by_paired_host(selected_target: &serde_json::Value, local: &'static str) -> &'static str {
+    if selected_target["kind"] == "paired_remote" {
+        "kept on the host"
+    } else {
+        local
+    }
 }
 
 pub async fn run(format: Option<OutputFormat>, watch: bool) -> anyhow::Result<()> {

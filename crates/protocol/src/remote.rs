@@ -189,6 +189,7 @@ pub fn remote_read_allowed(request: &crate::Request) -> bool {
             | crate::Request::ListSavedSearchUnreadCounts
             | crate::Request::RunSavedSearch { .. }
             | crate::Request::ListSubscriptions { .. }
+            | crate::Request::GetStatus
             | crate::Request::GetSyncStatus { .. }
             | crate::Request::GetFreshness { .. }
             | crate::Request::SearchAggregation { .. }
@@ -309,7 +310,6 @@ mod tests {
     #[test]
     fn read_policy_denies_admin_and_credential_wrappers() {
         for request in [
-            crate::Request::GetStatus,
             crate::Request::GetLlmConfig,
             crate::Request::ListAccountsConfig,
             crate::Request::GetRecoveryStatus,

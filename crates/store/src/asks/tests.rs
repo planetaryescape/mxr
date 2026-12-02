@@ -363,7 +363,10 @@ async fn uncertain_asks_walk_mail_newest_first_and_never_scan_every_assessment()
     );
     for step in &steps {
         assert!(
-            !matches!(*step, "SCAN a" | "SCAN s" | "USE TEMP B-TREE FOR ORDER BY"),
+            !(["SCAN a", "SCAN s"]
+                .iter()
+                .any(|scan| *step == *scan || step.starts_with(&format!("{scan} ")))
+                || *step == "USE TEMP B-TREE FOR ORDER BY"),
             "the uncertain asks must not read every assessment or sort every match: {steps:#?}"
         );
     }

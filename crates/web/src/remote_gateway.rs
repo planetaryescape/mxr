@@ -548,12 +548,12 @@ async fn request_with_events(
 fn timed_out(limit: std::time::Duration) -> Response {
     Response::Error {
         message: format!(
-            "The request timed out: the mxr host did not answer within {} seconds. It may still finish on the host. Retry, or check the host with `mxr status` there.",
+            "The request timed out: the mxr host did not answer within {} seconds. It may still finish on the host, so check the result before you repeat a change.",
             limit.as_secs_f64()
         ),
         kind: mxr_protocol::IpcErrorKind::Internal,
         code: "remote_request_timeout".into(),
-        retryable: true,
+        retryable: false,
         details: Some(serde_json::json!({ "timeout_secs": limit.as_secs_f64() })),
     }
 }

@@ -311,7 +311,7 @@ async fn paired_gateway_says_a_slow_request_timed_out_before_it_closes_the_sessi
             ..
         }) => {
             assert_eq!(code, "remote_request_timeout");
-            assert!(retryable);
+            assert!(!retryable);
             assert!(message.starts_with("The request timed out"), "{message}");
             assert!(!message.contains("crashed"), "{message}");
         }

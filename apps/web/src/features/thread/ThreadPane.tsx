@@ -28,17 +28,15 @@ export function ThreadPane({
     queryFn: () =>
       fetchThread(threadId, focusMessageId ? { focus: focusMessageId } : {}),
   });
-  const context = useQuery(threadContextQuery(threadId));
-  const modes = useThreadModes(threadId);
+  useQuery(threadContextQuery(threadId));
+  useThreadModes(threadId);
   const llm = useLlmStatus();
   const policy = llmPolicyKey(llm.data?.status);
   const queryClient = useQueryClient();
   useEffect(() => {
     if (llm.enabled) void queryClient.prefetchQuery(threadGistQuery(threadId, policy));
   }, [llm.enabled, policy, queryClient, threadId]);
-  const phase = useDelayedPending(
-    !query.isError && (query.isLoading || context.isLoading || modes.isLoading),
-  );
+  const phase = useDelayedPending(!query.isError && query.isLoading);
   const setOpenThread = useOpenThread((s) => s.setThreadId);
   useEffect(() => {
     setOpenThread(threadId);

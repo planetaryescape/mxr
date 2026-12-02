@@ -4,6 +4,7 @@ async fn assert_request_waits_for_provider_lock(
     state: Arc<AppState>,
     request: Request,
     action: &str,
+    while_held: impl FnOnce(),
 ) -> IpcMessage {
     let provider_guard = state
         .acquire_provider_operation(&state.default_account_id())
@@ -25,6 +26,7 @@ async fn assert_request_waits_for_provider_lock(
         }
         _ = tokio::time::sleep(std::time::Duration::from_millis(50)) => {}
     }
+    while_held();
 
     drop(provider_guard);
     task.await.expect("request task should complete")
@@ -124,6 +126,7 @@ async fn snooze_waits_for_account_provider_lock() {
             wake_at: chrono::Utc::now() + chrono::Duration::hours(4),
         },
         "snooze",
+        || {},
     )
     .await;
 
@@ -394,6 +397,77 @@ async fn undo_archive_restores_inbox_label() {
         }
         other => panic!("expected Error on replay; got {other:?}"),
     }
+}
+
+#[tokio::test]
+async fn undo_restores_nothing_at_the_provider_while_a_sync_holds_the_account_lock() {
+    let (state, provider) = AppState::in_memory_with_fake().await.unwrap();
+    let state = Arc::new(state);
+    let id = sync_and_get_first_id(&state).await;
+    let before = state.store.get_envelope(&id).await.unwrap().unwrap();
+    assert!(
+        before.label_provider_ids.iter().any(|l| l == "INBOX"),
+        "fixture must start in INBOX; got {:?}",
+        before.label_provider_ids
+    );
+
+    let archive = IpcMessage {
+        expected_workspace: None,
+        id: 1,
+        source: ::mxr_protocol::ClientKind::default(),
+        payload: IpcPayload::Request(Request::mutation(MutationCommand::Archive {
+            message_ids: vec![id.clone()],
+        })),
+    };
+    let result = assert_mutation_succeeded(handle_request(&state, &archive).await.payload);
+    let mutation_id = result
+        .mutation_id
+        .expect("Archive must return a mutation_id");
+    let archived = state.store.get_envelope(&id).await.unwrap().unwrap();
+    assert!(!archived.label_provider_ids.iter().any(|l| l == "INBOX"));
+    let calls_before_undo = provider.mutations().len();
+
+    let response = assert_request_waits_for_provider_lock(
+        state.clone(),
+        Request::UndoMutation { mutation_id },
+        "undo",
+        || {
+            assert_eq!(
+                provider.mutations().len(),
+                calls_before_undo,
+                "undo must not restore at the provider while the account lock is held: {:?}",
+                provider.mutations()
+            );
+        },
+    )
+    .await;
+
+    match response.payload {
+        IpcPayload::Response(Response::Ok {
+            data: ResponseData::Ack,
+        }) => {}
+        other => panic!("expected Ack from UndoMutation; got {other:?}"),
+    }
+    let undo_calls = provider.mutations()[calls_before_undo..].to_vec();
+    assert!(
+        matches!(
+            undo_calls.as_slice(),
+            [mxr_provider_fake::RecordedMutation::LabelsModified {
+                provider_id,
+                added,
+                removed,
+            }] if *provider_id == before.provider_id
+                && added == &vec!["INBOX".to_string()]
+                && removed.is_empty()
+        ),
+        "undo must send one INBOX restore for this message: {undo_calls:?}"
+    );
+    let restored = state.store.get_envelope(&id).await.unwrap().unwrap();
+    let mut expected = before.label_provider_ids.clone();
+    let mut actual = restored.label_provider_ids.clone();
+    expected.sort();
+    actual.sort();
+    assert_eq!(actual, expected, "undo must restore the exact prior labels");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

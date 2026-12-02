@@ -406,6 +406,7 @@ pub async fn run() -> anyhow::Result<()> {
         .ok()
         .and_then(Result::ok);
     let session = crate::client::DaemonSession { target, owner };
+    let paired_remote = client.is_paired_remote();
     let config = load_config()?;
     let local_state = local_state::load();
 
@@ -414,7 +415,7 @@ pub async fn run() -> anyhow::Result<()> {
     if let Some(directory) = config_path.parent() {
         app.load_keybindings_from(directory);
     }
-    if session.target.is_paired_remote() {
+    if paired_remote {
         app.enable_paired_remote_read_only_session();
     }
     app.compose.workspace_owner = session.owner.clone();
@@ -434,13 +435,13 @@ pub async fn run() -> anyhow::Result<()> {
         app.accounts.page.refresh_pending = true;
     } else {
         app.load(&mut client).await?;
-        if session.target.is_paired_remote() {
+        if paired_remote {
             app.apply(crate::action::Action::OpenMailboxScreen);
             app.status_message = Some("Remote mailbox: reading and downloads are available; replies require host-approved send access".into());
         } else {
             app.apply(crate::action::Action::OpenNow);
         }
-        app.accounts.page.refresh_pending = !session.target.is_paired_remote();
+        app.accounts.page.refresh_pending = !paired_remote;
     }
 
     let mut terminal = crate::terminal_session::init();

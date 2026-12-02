@@ -145,6 +145,10 @@ impl Client {
         })
     }
 
+    pub(crate) fn is_paired_remote(&self) -> bool {
+        self.conn.is_paired_remote()
+    }
+
     pub fn with_event_channel(mut self, tx: mpsc::UnboundedSender<DaemonEvent>) -> Self {
         self.event_tx = Some(tx);
         self

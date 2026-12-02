@@ -1100,6 +1100,12 @@ pub enum Request {
     /// for users who want the link indicator/search filters to populate on
     /// pre-existing rows without waiting for the next sync.
     RecomputeLinkCounts,
+    /// Rewrite the database file to hand free pages back to the disk and turn
+    /// on incremental vacuum. `dry_run` only reports what it would reclaim
+    /// and whether the disk has room. Writes wait while it runs.
+    CompactStore {
+        dry_run: bool,
+    },
     ListResponseTime {
         account_id: Option<AccountId>,
         direction: ResponseTimeDirection,
@@ -3457,6 +3463,7 @@ impl Request {
             | Self::RefreshContacts
             | Self::RebuildAnalytics
             | Self::RecomputeLinkCounts
+            | Self::CompactStore { .. }
             | Self::ListResponseTime { .. }
             | Self::ListAccountAddresses { .. }
             | Self::AddAccountAddress { .. }
@@ -4365,6 +4372,9 @@ pub enum ResponseData {
     RefreshedContacts {
         rows: u32,
     },
+    StoreCompaction {
+        report: StoreCompactionReport,
+    },
     AnalyticsRebuildSummary {
         directions_reclassified: u32,
         list_ids_backfilled: u32,
@@ -5250,6 +5260,7 @@ impl ResponseData {
             | Self::ContactAsymmetry { .. }
             | Self::ContactDecay { .. }
             | Self::RefreshedContacts { .. }
+            | Self::StoreCompaction { .. }
             | Self::AnalyticsRebuildSummary { .. }
             | Self::ResponseTime { .. }
             | Self::AccountAddresses { .. }
@@ -5887,6 +5898,25 @@ pub struct AccountSyncHistory {
     /// `None` when either comparison window has fewer than five finished syncs.
     pub trend: Option<SyncDurationTrend>,
     pub recurring_errors: Vec<RecurringSyncError>,
+}
+
+/// What compacting the database reclaims, and what it needs to run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct StoreCompactionReport {
+    pub database_bytes: u64,
+    /// Space held by free pages, which compaction hands back to the disk.
+    pub reclaimable_bytes: u64,
+    /// Free disk space a rewrite needs: a temporary copy plus its WAL.
+    pub required_disk_bytes: u64,
+    pub available_disk_bytes: u64,
+    /// Freed pages already return to the disk hourly.
+    pub incremental_vacuum: bool,
+    pub compacted: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub database_bytes_after: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub elapsed_ms: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

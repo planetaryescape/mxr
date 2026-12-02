@@ -79,6 +79,7 @@ Current conclusion:
 | `ExportThread` | Request | core-mail | `handler::diagnostics` | `handler::runtime` | move | Export is reusable mail data workflow. | Not admin. |
 | `ExportSearch` | Request | core-mail | `handler::diagnostics` | `handler::runtime` | move | Export is reusable mail data workflow. | Not admin. |
 | `GetStatus` | Request | admin-maintenance | `handler::diagnostics` | `handler::admin` | move | Daemon status is operational inspection, not mail domain. | Kept in IPC, fenced off. |
+| `CompactStore` | Request | admin-maintenance | `handler::store_compaction` | `handler::store_compaction` | document | Rewrite the database file once, previewed with `dry_run`. | Writes wait while it runs. |
 | `GetDaemonIdentity` | Request | admin-maintenance | `handler::admin` | `handler::admin` | document | Build identity for version checks, with no store reads. | Operational utility; older daemons fall back to `GetStatus`. |
 | `Ping` | Request | admin-maintenance | `protocol utility` | `handler::admin` | document | Transport/daemon liveness probe. | Operational utility. |
 | `Shutdown` | Request | admin-maintenance | `server control` | `handler::admin` | document | Daemon lifecycle control. | High-friction admin surface. |
@@ -122,6 +123,7 @@ Current conclusion:
 | `BugReport` | ResponseData | admin-maintenance | diagnostics handlers | admin handlers | move | Support/diagnostic output. | Fence off conceptually. |
 | `RuleHistory` | ResponseData | admin-maintenance | rules handlers | rules/admin boundary | document | Historical operational output about rule runs. | Kept where it is for now; conceptual overlap documented. |
 | `Status` | ResponseData | admin-maintenance | diagnostics handlers | admin handlers | move | Daemon/runtime health snapshot. | Not core mail API. |
+| `StoreCompaction` | ResponseData | admin-maintenance | admin handlers | admin handlers | document | Reclaimable space, disk room and the result of a compaction. | Operational utility. |
 | `DaemonIdentity` | ResponseData | admin-maintenance | admin handlers | admin handlers | document | Protocol, version, build id and pid of the running daemon. | Operational utility. |
 | `Pong` | ResponseData | admin-maintenance | protocol utility | admin utility | document | Liveness probe response. | Operational utility. |
 | `Ack` | ResponseData | admin-maintenance | protocol utility | protocol utility | document | Cross-cutting generic success marker. | Transitional utility reused by multiple buckets. |

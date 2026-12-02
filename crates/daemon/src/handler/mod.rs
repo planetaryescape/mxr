@@ -113,6 +113,7 @@ mod sender_view;
 mod signatures;
 mod snippets;
 mod status_helpers;
+mod store_compaction;
 mod suggest_recipients;
 pub(crate) mod summarize;
 mod thread_context;
@@ -454,6 +455,7 @@ pub fn request_lane(req: &Request) -> IpcLane {
         | Request::RebuildRelationshipProfiles { .. }
         | Request::RebuildUserVoice { .. }
         | Request::RecomputeLinkCounts
+        | Request::CompactStore { .. }
         | Request::RefreshContacts
         | Request::BackfillCalendarInvites { .. }
         | Request::ReindexSemantic { .. }
@@ -1031,6 +1033,7 @@ async fn dispatch(
         Request::RefreshContacts => platform::refresh_contacts(state).await,
         Request::RebuildAnalytics => platform::rebuild_analytics(state).await,
         Request::RecomputeLinkCounts => platform::recompute_link_counts(state).await,
+        Request::CompactStore { dry_run } => store_compaction::compact_store(state, *dry_run).await,
         Request::ListResponseTime {
             account_id,
             direction,
@@ -2750,6 +2753,7 @@ fn classify_request(req: &Request) -> RequestClass {
         | Request::ListOrphanedDrafts
         | Request::GetSendOutcome { .. }
         | Request::RecoverSendOutcome { dry_run: true, .. }
+        | Request::CompactStore { dry_run: true }
         | Request::GetDraft { .. }
         | Request::ExportThread { .. }
         | Request::ExportSearch { .. }
@@ -2857,6 +2861,7 @@ fn classify_request(req: &Request) -> RequestClass {
         | Request::RefreshContacts
         | Request::RebuildAnalytics
         | Request::RecomputeLinkCounts
+        | Request::CompactStore { dry_run: false }
         | Request::AddAccountAddress { .. }
         | Request::RemoveAccountAddress { .. }
         | Request::SetPrimaryAccountAddress { .. }
@@ -3087,6 +3092,7 @@ fn request_kind(req: &Request) -> &'static str {
         Request::RefreshContacts => "refresh_contacts",
         Request::RebuildAnalytics => "rebuild_analytics",
         Request::RecomputeLinkCounts => "recompute_link_counts",
+        Request::CompactStore { .. } => "compact_store",
         Request::ListResponseTime { .. } => "list_response_time",
         Request::ListAccountAddresses { .. } => "list_account_addresses",
         Request::AddAccountAddress { .. } => "add_account_address",

@@ -241,6 +241,28 @@ leave partial progress. The daemon also prunes event and sync history automatica
 [automatic history retention](#automatic-history-retention). Activity's existing
 pruning is unchanged.
 
+### Reclaim database disk space
+
+The daemon removes data no view reads any more, such as AI answers from
+replaced policy versions, once an hour. SQLite keeps the freed space inside the
+file. Compacting the database once hands that space back to the disk:
+
+```bash
+mxr doctor --compact --dry-run --format json
+mxr doctor --compact --format json
+```
+
+The preview reports `database_bytes`, `reclaimable_bytes`,
+`required_disk_bytes` and `available_disk_bytes`, with `compacted: false`.
+Compaction rewrites the whole file, so it needs about twice the size of the
+data left in the database free on the same disk, and it refuses to start
+without that room. Writes such as sync, actions and drafts wait while it runs;
+on a 12 GB database that takes minutes.
+
+Compaction also turns on incremental vacuum. From then on the daemon returns
+freed space to the disk in small steps every hour, so you only need to compact
+once.
+
 ## Inspect persisted events
 
 The event log keeps mutation, sync, and rule events with structured columns. Filter by level, category, time, or free-text:

@@ -118,6 +118,8 @@ mod tests {
             rebuild_analytics: false,
             refresh_contacts: false,
             recompute_link_counts: false,
+            compact: false,
+            dry_run: false,
             format: None,
         })
         .await

@@ -1485,6 +1485,13 @@ pub enum Command {
         /// rows synced before the link-extractor existed.
         #[arg(long)]
         recompute_link_counts: bool,
+        /// Rewrite the database file to hand free space back to the disk.
+        /// Writes wait while it runs; preview first with --dry-run.
+        #[arg(long)]
+        compact: bool,
+        /// With --compact, report what it would reclaim and change nothing.
+        #[arg(long, requires = "compact")]
+        dry_run: bool,
         #[arg(long)]
         format: Option<OutputFormat>,
     },

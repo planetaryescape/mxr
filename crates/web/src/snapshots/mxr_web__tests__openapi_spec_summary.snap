@@ -561,6 +561,7 @@ expression: summary
     "StaleThreadRow",
     "StorageBucket",
     "StorageGroupBy",
+    "StoreCompactionReport",
     "SubscriptionSummary",
     "SuggestedRecipientData",
     "SweepPlaceBody",

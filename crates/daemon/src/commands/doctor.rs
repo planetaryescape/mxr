@@ -28,6 +28,8 @@ pub struct DoctorRunOptions {
     pub rebuild_analytics: bool,
     pub refresh_contacts: bool,
     pub recompute_link_counts: bool,
+    pub compact: bool,
+    pub dry_run: bool,
     pub format: Option<OutputFormat>,
 }
 
@@ -44,6 +46,7 @@ pub async fn run(options: DoctorRunOptions) -> anyhow::Result<()> {
         && (options.rebuild_analytics
             || options.refresh_contacts
             || options.recompute_link_counts
+            || options.compact
             || options.semantic_status
             || options.reindex_semantic
             || options.backfill_semantic)
@@ -161,6 +164,30 @@ pub async fn run(options: DoctorRunOptions) -> anyhow::Result<()> {
                 return Err(daemon_response_error(message, kind))
             }
             other => anyhow::bail!("Unexpected response: {other:?}"),
+        }
+        return Ok(());
+    }
+
+    if options.compact {
+        let mut client = IpcClient::connect().await?;
+        let report = match client
+            .request(Request::CompactStore {
+                dry_run: options.dry_run,
+            })
+            .await?
+        {
+            Response::Ok {
+                data: ResponseData::StoreCompaction { report },
+            } => report,
+            Response::Error { message, kind, .. } => {
+                return Err(daemon_response_error(message, kind))
+            }
+            other => anyhow::bail!("Unexpected response: {other:?}"),
+        };
+        if json_mode {
+            println!("{}", serde_json::to_string_pretty(&report)?);
+        } else {
+            print!("{}", compaction_text(&report));
         }
         return Ok(());
     }
@@ -1196,5 +1223,96 @@ fn history_retention_label(days: Option<u32>) -> String {
             crate::sync_history::WINDOW
         ),
         None => "unknown (config unreadable or daemon predates this field)".to_string(),
+    }
+}
+
+fn compaction_text(report: &mxr_protocol::StoreCompactionReport) -> String {
+    use super::storage::human_bytes;
+    let mut text = String::new();
+    if report.compacted {
+        let after = report.database_bytes_after.unwrap_or(report.database_bytes);
+        text.push_str(&format!(
+            "Compacted the database from {} to {}",
+            human_bytes(report.database_bytes),
+            human_bytes(after)
+        ));
+        if let Some(ms) = report.elapsed_ms {
+            text.push_str(&format!(
+                " in {}",
+                format_duration(std::time::Duration::from_millis(ms))
+            ));
+        }
+        text.push_str(".\n");
+        return text;
+    }
+    text.push_str(&format!(
+        "Database: {}, of which {} is free and can be reclaimed.\n",
+        human_bytes(report.database_bytes),
+        human_bytes(report.reclaimable_bytes)
+    ));
+    text.push_str(&format!(
+        "Compaction needs {} free on the data disk; {} is free.\n",
+        human_bytes(report.required_disk_bytes),
+        human_bytes(report.available_disk_bytes)
+    ));
+    if report.incremental_vacuum {
+        text.push_str("Freed space already returns to the disk every hour.\n");
+    } else {
+        text.push_str(
+            "After compaction, freed space returns to the disk every hour without another rewrite.\n",
+        );
+    }
+    if report.available_disk_bytes < report.required_disk_bytes {
+        text.push_str("Not enough disk space to compact now.\n");
+    } else {
+        text.push_str("Run `mxr doctor --compact` to compact. Writes wait while it runs.\n");
+    }
+    text
+}
+
+#[cfg(test)]
+mod compaction_text_tests {
+    use super::compaction_text;
+    use mxr_protocol::StoreCompactionReport;
+
+    fn report() -> StoreCompactionReport {
+        StoreCompactionReport {
+            database_bytes: 12 * 1024 * 1024 * 1024,
+            reclaimable_bytes: 5 * 1024 * 1024 * 1024,
+            required_disk_bytes: 14 * 1024 * 1024 * 1024,
+            available_disk_bytes: 40 * 1024 * 1024 * 1024,
+            incremental_vacuum: false,
+            compacted: false,
+            database_bytes_after: None,
+            elapsed_ms: None,
+        }
+    }
+
+    #[test]
+    fn preview_names_what_it_reclaims_and_whether_the_disk_has_room() {
+        let text = compaction_text(&report());
+        assert!(text.contains("12.0 GB, of which 5.0 GB is free"), "{text}");
+        assert!(text.contains("Run `mxr doctor --compact`"), "{text}");
+
+        let short = StoreCompactionReport {
+            available_disk_bytes: 1024,
+            ..report()
+        };
+        assert!(compaction_text(&short).contains("Not enough disk space"));
+    }
+
+    #[test]
+    fn a_finished_compaction_reports_the_new_size() {
+        let done = StoreCompactionReport {
+            compacted: true,
+            database_bytes_after: Some(7 * 1024 * 1024 * 1024),
+            elapsed_ms: Some(95_000),
+            ..report()
+        };
+        let text = compaction_text(&done);
+        assert!(
+            text.starts_with("Compacted the database from 12.0 GB to 7.0 GB"),
+            "{text}"
+        );
     }
 }

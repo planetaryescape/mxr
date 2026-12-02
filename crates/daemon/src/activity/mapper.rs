@@ -815,6 +815,7 @@ pub fn map_request(
         | Request::RefreshContacts
         | Request::RebuildAnalytics
         | Request::RecomputeLinkCounts
+        | Request::CompactStore { .. }
         | Request::ReindexSemantic { .. }
         | Request::BackfillSemantic
         | Request::RebuildRelationshipProfile { .. }

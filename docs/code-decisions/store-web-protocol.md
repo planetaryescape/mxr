@@ -437,3 +437,8 @@ Both sender indexes hold `direction`. Without it the view and the desk query rea
 **Chosen**: The hourly maintenance loop deletes asks rows whose policy is not current, in batches of 500, but only for a message that has a current answer and no pending projection. Migration 118 stops those deletes from marking thread history stale. The run is automatic with no preview: no reader can reach these rows, so it is cleanup of unreachable derived data, not a user-visible mutation.
 **Rejected**: Keeping every policy's answers: two superseded versions held about 5 GB of a 12.6 GB store and grew with each policy bump. Deleting all non-current rows at once: `asks_before_current_policy` and `asks_before_payment_grouping` read the previous answer until the current one is projected.
 **Where**: crates/store/src/asks.rs `prune_superseded_asks`; crates/daemon/src/loops.rs `prune_superseded_asks`; crates/store/migrations/118_superseded_asks_quiet_delete.sql
+
+### Compaction is one previewed rewrite, then incremental vacuum every hour
+**Chosen**: `mxr doctor --compact` (`CompactStore`) sets `auto_vacuum = INCREMENTAL` and runs `VACUUM` once, after a `--dry-run` preview and a free-disk check of twice the live data. The hourly maintenance loop then runs `PRAGMA incremental_vacuum` in steps of 1,000 pages, so freed pages return to the disk without another rewrite.
+**Rejected**: A `VACUUM` in the maintenance loop: it holds the single writer for minutes on a large store and needs the disk room every time. Leaving free pages in the file: pruning stops the file growing but never shrinks it.
+**Where**: crates/store/src/compaction.rs; crates/daemon/src/handler/store_compaction.rs; crates/daemon/src/loops.rs `release_free_pages`

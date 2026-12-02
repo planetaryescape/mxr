@@ -2328,9 +2328,35 @@ pub async fn mutation_dedup_prune_loop(
             Err(e) => tracing::warn!(error = %e, "mutation undo prune failed"),
         }
         prune_superseded_asks(&state.store, &mut shutdown_rx).await;
+        release_free_pages(&state.store, &shutdown_rx).await;
         if let Err(e) = state.store.optimize().await {
             tracing::warn!(error = %e, "PRAGMA optimize failed");
         }
+    }
+}
+
+const FREE_PAGES_STEP: u32 = 1000;
+
+/// Return free pages to the disk in short steps once `mxr doctor --compact`
+/// has turned on incremental vacuum, so freed space never piles up.
+async fn release_free_pages(store: &mxr_store::Store, shutdown_rx: &watch::Receiver<bool>) {
+    let mut total = 0;
+    loop {
+        match store.release_free_pages(FREE_PAGES_STEP).await {
+            Ok(0) => break,
+            Ok(released) => total += released,
+            Err(e) => {
+                tracing::warn!(error = %e, "releasing free pages failed");
+                break;
+            }
+        }
+        if *shutdown_rx.borrow() {
+            break;
+        }
+        tokio::time::sleep(SUPERSEDED_ASKS_PAUSE).await;
+    }
+    if total > 0 {
+        tracing::info!(pages = total, "returned free database pages to the disk");
     }
 }
 

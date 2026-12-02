@@ -306,6 +306,8 @@ async fn run_parsed_cli(mut cli: Cli) -> anyhow::Result<()> {
             rebuild_analytics,
             refresh_contacts,
             recompute_link_counts,
+            compact,
+            dry_run,
             format,
         }) => boxed(move || async move {
             commands::doctor::run(commands::doctor::DoctorRunOptions {
@@ -320,6 +322,8 @@ async fn run_parsed_cli(mut cli: Cli) -> anyhow::Result<()> {
                 store_stats,
                 rebuild_analytics,
                 refresh_contacts,
+                compact,
+                dry_run,
                 format,
             })
             .await?;

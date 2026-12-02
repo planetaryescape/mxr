@@ -756,6 +756,7 @@ mod selection_jobs;
 mod send_outcomes;
 mod sent_assessments;
 mod stars;
+mod store_compaction;
 mod system_mailboxes;
 mod thread_gists;
 mod thread_previews;

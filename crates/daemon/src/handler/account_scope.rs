@@ -499,6 +499,7 @@ fn request_scope(req: &Request) -> RequestScope<'_> {
         | Request::RefreshContacts
         | Request::RebuildAnalytics
         | Request::RecomputeLinkCounts
+        | Request::CompactStore { .. }
         | Request::UpdateLlmConfig { .. }
         | Request::ReloadLlmConfig
         | Request::SetLlmKey { .. }

@@ -14,7 +14,7 @@ fn header_for(group_by: StorageGroupBy) -> &'static str {
     }
 }
 
-fn human_bytes(bytes: u64) -> String {
+pub(crate) fn human_bytes(bytes: u64) -> String {
     const UNITS: &[&str] = &["B", "KB", "MB", "GB", "TB"];
     let mut value = bytes as f64;
     let mut idx = 0;

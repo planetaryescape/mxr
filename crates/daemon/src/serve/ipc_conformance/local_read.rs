@@ -73,11 +73,29 @@ fn refused_requests() -> Vec<(&'static str, Request)> {
             },
         ),
         (
+            "a semantic count",
+            Request::Count {
+                query: "invoice".into(),
+                account_id: None,
+                mode: Some(SearchMode::Semantic),
+            },
+        ),
+        (
             "a semantic search aggregation",
             Request::SearchAggregation {
                 query: "invoice".into(),
                 account_id: None,
                 mode: Some(SearchMode::Semantic),
+                group_by: SearchAggregationGroupBy::From,
+                limit: None,
+            },
+        ),
+        (
+            "a search aggregation in the configured mode",
+            Request::SearchAggregation {
+                query: "invoice".into(),
+                account_id: None,
+                mode: None,
                 group_by: SearchAggregationGroupBy::From,
                 limit: None,
             },

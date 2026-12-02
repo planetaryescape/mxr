@@ -10,6 +10,7 @@ import { PageEmpty } from "@/components/PageParts";
 import { definedShortcut } from "@/lib/actions/definition";
 import type { MessageRowView } from "@/features/mailbox/types";
 import { formatLongDate, formatRelative, plural } from "@/lib/format";
+import { useKeymapVersion } from "@/state/keymapStore";
 
 export function snoozedEmptyBody(): string {
   return `Press ${definedShortcut("mail.snooze")} on a conversation to send it away until later.`;
@@ -50,6 +51,7 @@ function toRows(entries: SnoozedEntry[]): MessageRowView[] {
 const LENS = { kind: "other" } as const;
 
 export function SnoozedRoute() {
+  useKeymapVersion();
   const snoozed = useQuery({ queryKey: ["snoozed"], queryFn: fetchSnoozed });
   const rows = toRows(snoozed.data?.snoozed ?? []);
   const groups = useProjectedGroups(

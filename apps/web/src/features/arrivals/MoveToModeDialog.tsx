@@ -8,12 +8,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { NEW_SENDER_ANSWERS, answerNewSender } from "@/features/modes/NewSenderChips";
+import { answerNewSender, newSenderAnswers } from "@/features/modes/NewSenderChips";
 import type { SenderKind } from "@/features/places/api";
 import { cn } from "@/lib/utils";
+import { useKeymapVersion } from "@/state/keymapStore";
 
 import { performMove, type MoveSubject } from "./moves";
-import { MODE_NAMES, modeForKey, MOVE_KEYS, SENDER_MODES, type ModeId } from "./types";
+import { MODE_NAMES, modeForKey, moveKeys, SENDER_MODES, type ModeId } from "./types";
 import { pressedOverlayKey } from "@/lib/keys/overlayKeys";
 import { definedKeys } from "@/lib/actions/definition";
 
@@ -41,7 +42,7 @@ export function pickerChoice(
 
 export function newSenderChoice(key: string, sender: boolean): SenderKind | null {
   if (key.length !== 1 || (!sender && key === key.toLowerCase())) return null;
-  return NEW_SENDER_ANSWERS.find((answer) => answer.key === key.toUpperCase())?.kind ?? null;
+  return newSenderAnswers().find((answer) => answer.key === key.toUpperCase())?.kind ?? null;
 }
 
 export function MoveToModeDialog({
@@ -53,6 +54,7 @@ export function MoveToModeDialog({
   sender: boolean;
   onClose: () => void;
 }) {
+  useKeymapVersion();
   const contentRef = useRef<HTMLDivElement>(null);
   const newSender = subject.newSender;
   const choose = (mode: ModeId, forSender: boolean) => {
@@ -71,8 +73,8 @@ export function MoveToModeDialog({
   const emailModes = sender
     ? newSender
       ? []
-      : Object.entries(MOVE_KEYS).filter(([, mode]) => SENDER_MODES.includes(mode))
-    : Object.entries(MOVE_KEYS);
+      : Object.entries(moveKeys()).filter(([, mode]) => SENDER_MODES.includes(mode))
+    : Object.entries(moveKeys());
   const who = subject.senderLabel ?? newSender?.label ?? "this sender";
   const start = subject.notSure?.mode;
   const here = start ?? subject.here;
@@ -171,7 +173,7 @@ export function MoveToModeDialog({
           <section aria-label={`Everything from ${who}`} className="grid gap-1">
             <h3 className="px-3 text-2xs text-muted-foreground">Everything from {who}</h3>
             <ul className="grid gap-1">
-              {Object.entries(MOVE_KEYS)
+              {Object.entries(moveKeys())
                 .filter(([, mode]) => SENDER_MODES.includes(mode))
                 .map(([key, mode]) => (
                   <li key={mode}>
@@ -198,7 +200,7 @@ export function MoveToModeDialog({
                 : `New sender: everything from ${who}`}
             </h3>
             <ul className="grid gap-1">
-              {NEW_SENDER_ANSWERS.map(({ kind, key, label, Glyph }) => (
+              {newSenderAnswers().map(({ kind, key, label, Glyph }) => (
                 <li key={kind}>
                   <button
                     type="button"

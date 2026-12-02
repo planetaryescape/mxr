@@ -64,6 +64,7 @@ import { pageTabClass } from "@/components/Page";
 import { PageFrame } from "@/components/PageFrame";
 import { SectionHeading } from "@/components/SectionHeading";
 import { listMotions } from "@/features/modes/listMotions";
+import { useKeymapVersion } from "@/state/keymapStore";
 
 export const EDITION_KEY = (scope: string) => [...READING_KEY, "edition", scope] as const;
 
@@ -186,6 +187,7 @@ function EditionHeader({
   view?: "later";
   onLetGoAll: () => void;
 }) {
+  useKeymapVersion();
   const later = edition?.later_count ?? 0;
   const anything = (edition?.bands.length ?? 0) > 0;
   return (
@@ -249,6 +251,7 @@ function Bands({
   setDialog: (dialog: Dialog) => void;
   finished: boolean;
 }) {
+  useKeymapVersion();
   const navigate = useNavigate();
   const marginalia = useMarginaliaStatus();
   const params = useParams({ strict: false }) as { threadId?: string };

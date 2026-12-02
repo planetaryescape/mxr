@@ -10,6 +10,7 @@ import { Row } from "@/components/Row";
 import { Button } from "@/components/ui/button";
 import { formatWhen } from "@/lib/format";
 import { optionLetter, pressedOverlayKey } from "@/lib/keys/overlayKeys";
+import { useKeymapVersion } from "@/state/keymapStore";
 
 const PREVIEW_ROWS = 5;
 const COMPACT = { "--row-height": "44px" } as React.CSSProperties;
@@ -25,6 +26,7 @@ export function Proof({
   busy: boolean;
   onDecide: (decision: AssistantDecision) => void;
 }) {
+  useKeymapVersion();
   const [rejecting, setRejecting] = useState(false);
   const [note, setNote] = useState("");
   const [showAll, setShowAll] = useState(false);

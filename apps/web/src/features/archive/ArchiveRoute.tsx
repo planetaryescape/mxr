@@ -63,6 +63,7 @@ import { SectionHeading } from "@/components/SectionHeading";
 import { listMotions } from "@/features/modes/listMotions";
 import { ArchiveSkeleton } from "./ArchiveSkeleton";
 import { CARD_PANE_SIZE } from "./archiveLayout";
+import { useKeymapVersion } from "@/state/keymapStore";
 
 const PAGE = 200;
 const SUBSCRIPTIONS_SEGMENT = "subscriptions";
@@ -260,6 +261,7 @@ function Ledger({
   onMore,
   onMoreMatches,
 }: LedgerProps) {
+  useKeymapVersion();
   const nav = useReaderNav();
   const params = useParams({ strict: false }) as { threadId?: string };
   const activePane = useMailboxPane((s) => s.activePane);

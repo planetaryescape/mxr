@@ -14,6 +14,7 @@ import { createEditorEchoes } from "@/features/compose/editorEchoes";
 import { INSERT_TYPED } from "@/features/compose/typedWhileOpening";
 import { definedShortcut } from "@/lib/actions/definition";
 import type { ModelSpan } from "@/features/compose/assist/modelSpans";
+import { useKeymapVersion } from "@/state/keymapStore";
 
 interface CodeMirrorComposeEditorProps {
   value: string;
@@ -120,6 +121,7 @@ export function CodeMirrorComposeEditor({
   focusNonce = 0,
   readOnly = false,
 }: CodeMirrorComposeEditorProps) {
+  useKeymapVersion();
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const [inlineLayout] = useState(() => new Compartment());

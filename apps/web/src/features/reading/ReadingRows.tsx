@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 
 import type { ReadingItem, ReadingLink } from "./api";
 import { domainLabel, minutesLabel } from "./readingView";
+import { useKeymapVersion } from "@/state/keymapStore";
 
 export interface RowHandlers {
   onPoint: (key: string) => void;
@@ -57,6 +58,7 @@ export const ReadingIssueRow = memo(function ReadingIssueRow({
   modes?: ThreadModes;
   handlers: RowHandlers;
 }) {
+  useKeymapVersion();
   const meta = [item.source, minutesLabel(item.minutes)].filter(Boolean).join(" · ");
   const canUnsubscribe = Boolean(item.unsubscribe_offer) && !shelf;
   return (
@@ -161,6 +163,7 @@ export const ReadingLinkRow = memo(function ReadingLinkRow({
   handlers: RowHandlers;
   hint?: ReactNode;
 }) {
+  useKeymapVersion();
   return (
     <Row
       data-testid="reading-link"

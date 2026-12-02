@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils";
 import { useWhen } from "@/components/When";
 import { ModeChip } from "@/features/arrivals/ModeChip";
 import { useRowAccountMark } from "@/features/accounts/useAccountIdentities";
+import { useKeymapVersion } from "@/state/keymapStore";
 
 export type RowQuickAction = "archive" | "trash" | "toggleRead" | "toggleStar" | "snooze";
 
@@ -54,6 +55,7 @@ export const MailboxRow = memo(function MailboxRow({
   onQuickAction,
   rowAction,
 }: MailboxRowProps) {
+  useKeymapVersion();
   const count =
     typeof row.message_count === "number" && row.message_count > 1 ? row.message_count : null;
   const commitments =

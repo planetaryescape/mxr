@@ -42,6 +42,7 @@ import {
 import { previewLines, previewSource } from "./emailPreview";
 import { copyCode, lineSender } from "./copyCode";
 import { useUpdatesHidden } from "./updatesVerbs";
+import { useKeymapVersion } from "@/state/keymapStore";
 
 /**
  * Clicks on these belong to the control or the peek inside the row, not to
@@ -88,6 +89,7 @@ export const UpdateLineRow = memo(function UpdateLineRow({
   onTogglePeek: (line: UpdateLine) => void;
   hint?: ReactNode;
 }) {
+  useKeymapVersion();
   const leaving = useUpdatesHidden((s) => s.leaving.has(line.id));
   const markRowSeen = useMarkRowSeen("updates");
   const openedRow = useRef<string | undefined>(undefined);

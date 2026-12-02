@@ -18,6 +18,7 @@ import { listTitle } from "./arrivalLine";
 import { openMovePicker } from "./moves";
 import { moveCommands } from "./moveSubjects";
 import { isMode, type ArrivalBucket, type ArrivalItem } from "./types";
+import { useKeymapVersion } from "@/state/keymapStore";
 
 export function ArrivalsRoute({
   bucket,
@@ -69,6 +70,7 @@ export function ArrivalsRoute({
 }
 
 function ArrivalRows({ items, total }: { items: ArrivalItem[]; total: number }) {
+  useKeymapVersion();
   const navigate = useNavigate();
   const [cursor, setCursor] = useState(0);
   const [via, setVia] = useState<LampVia>("key");

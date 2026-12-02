@@ -8,6 +8,7 @@ import { KeyChip } from "@/components/KeyChip";
 import { useShortcutScope } from "@/hooks/useShortcutScope";
 import { useScopeController } from "@/lib/keys/controllers";
 import { definedShortcut } from "@/lib/actions/definition";
+import { useKeymapVersion } from "@/state/keymapStore";
 
 export function Page({
   title,
@@ -34,6 +35,7 @@ export function Page({
   children: ReactNode;
   className?: string;
 }) {
+  useKeymapVersion();
   const root = useRef<HTMLDivElement>(null);
   const hasControls = Boolean(tabs || toolbar);
   useShortcutScope("page", hasControls);

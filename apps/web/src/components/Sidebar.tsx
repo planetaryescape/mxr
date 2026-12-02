@@ -14,9 +14,9 @@ import { AccountMark } from "@/components/AccountMark";
 import { AccountSwitcher } from "@/components/AccountSwitcher";
 import {
   isEntryActive,
-  MAIL_ENTRIES,
-  TOOL_ENTRIES,
-  VIEW_ENTRIES,
+  mailEntries,
+  toolEntries,
+  viewEntries,
   type NavEntry,
   type NavSection,
 } from "@/components/navMap";
@@ -40,6 +40,7 @@ import { useScopeController } from "@/lib/keys/controllers";
 import { cn } from "@/lib/utils";
 import { useMailboxPane } from "@/state/mailboxPaneStore";
 import { useModals } from "@/state/modalStore";
+import { useKeymapVersion } from "@/state/keymapStore";
 import { useUiPrefs } from "@/state/uiPrefsStore";
 
 export function screenerEntry(desk: Desk): NavEntry | null {
@@ -70,6 +71,7 @@ export function useNavSections(): NavSection[] {
   const shell = useShellQuery();
   const desk = useDeskQuery();
   const rail = useRailQuery();
+  const keys = useKeymapVersion();
   return useMemo<NavSection[]>(() => {
     const lenses = lensesFromShell(shell.data);
     const labels = lenses.filter((lens) => lens.section === "labels");
@@ -88,14 +90,14 @@ export function useNavSections(): NavSection[] {
       hint: [entry.header, entry.early].filter(Boolean).join(" ") || undefined,
     }));
     const screener = desk.data ? screenerEntry(desk.data) : null;
-    const views = VIEW_ENTRIES.map((entry) =>
+    const views = viewEntries().map((entry) =>
       entry.key === "screener" && screener ? screener : entry,
     );
     const result: NavSection[] = [
       { id: "places", foldable: false, entries: places },
-      { id: "mail", title: "Mail", foldable: true, entries: MAIL_ENTRIES },
+      { id: "mail", title: "Mail", foldable: true, entries: mailEntries() },
       { id: "views", title: "Views", foldable: true, entries: views },
-      { id: "tools", title: "Tools", foldable: true, entries: TOOL_ENTRIES },
+      { id: "tools", title: "Tools", foldable: true, entries: toolEntries() },
     ];
     if (labels.length > 0) {
       result.push({
@@ -140,7 +142,8 @@ export function useNavSections(): NavSection[] {
       });
     }
     return result;
-  }, [archiveSearch, desk.data, rail.data, shell.data]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the entries read keys, which change when the keymap does
+  }, [archiveSearch, desk.data, rail.data, shell.data, keys]);
 }
 
 export function Sidebar({ collapsed }: { collapsed: boolean }) {

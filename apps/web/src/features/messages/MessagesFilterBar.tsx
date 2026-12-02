@@ -9,6 +9,7 @@ import { definedShortcut } from "@/lib/actions/definition";
 import { cn } from "@/lib/utils";
 
 import { isFiltered, MESSAGES_VIEWS, NO_FILTER, type MessagesFilter } from "./filters";
+import { useKeymapVersion } from "@/state/keymapStore";
 
 const FILTER_BAR = '[data-testid="messages-filters"]';
 
@@ -25,6 +26,7 @@ export function MessagesFilterBar({
   counts: { matched: number; total: number } | null;
   onChange: (next: MessagesFilter) => void;
 }) {
+  useKeymapVersion();
   const filtered = isFiltered(filter);
   return (
     <div

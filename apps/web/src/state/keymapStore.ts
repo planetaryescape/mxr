@@ -25,6 +25,10 @@ export const useKeymapStore = create<KeymapState>((set) => ({
   },
 }));
 
+export function useKeymapVersion(): number {
+  return useKeymapStore((state) => state.version);
+}
+
 export function isCharacterKey(chord: string): boolean {
   const first = chord.split(" ")[0] ?? "";
   return [...first].length === 1;

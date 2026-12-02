@@ -27,6 +27,7 @@ import {
   rowSecondary,
   type Band,
 } from "./todoRows";
+import { useKeymapVersion } from "@/state/keymapStore";
 
 function Details({
   todo,
@@ -318,6 +319,7 @@ export const TodoRow = memo(function TodoRow({
   onOpenResolution,
   hint,
 }: TodoRowProps) {
+  useKeymapVersion();
   const markRowSeen = useMarkRowSeen("todo");
   const openedRow = useRef<string | undefined>(undefined);
   useEffect(() => {

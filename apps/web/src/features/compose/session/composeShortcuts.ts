@@ -52,11 +52,12 @@ function eventChord(chord: string): string {
   return `${match[1] ? "shift+" : ""}${match[2].toLowerCase()}`;
 }
 
-export const COMPOSE_CHORDS: Readonly<Record<string, Command>> = Object.fromEntries(
-  Object.entries(COMPOSE_COMMANDS).flatMap(([id, command]) =>
-    definedKeys(id).map((chord) => [eventChord(chord), command] as const),
-  ),
-);
+export const composeChords = (): Readonly<Record<string, Command>> =>
+  Object.fromEntries(
+    Object.entries(COMPOSE_COMMANDS).flatMap(([id, command]) =>
+      definedKeys(id).map((chord) => [eventChord(chord), command] as const),
+    ),
+  );
 
 const WAITS_WHILE_BUSY = new Set<Command>([
   "requestSendLater",
@@ -78,8 +79,8 @@ interface ChordEvent {
 
 export function composeCommandOf(event: ChordEvent): Command | null {
   const chord = chordOf(event);
-  const command =
-    chord !== null && Object.hasOwn(COMPOSE_CHORDS, chord) ? (COMPOSE_CHORDS[chord] ?? null) : null;
+  const chords = composeChords();
+  const command = chord !== null && Object.hasOwn(chords, chord) ? (chords[chord] ?? null) : null;
   if (
     command === "requestDiscard" &&
     typeof Element !== "undefined" &&

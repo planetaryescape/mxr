@@ -19,6 +19,7 @@ import { formatChord } from "@/lib/keys/chord";
 import { cn } from "@/lib/utils";
 import { useModals } from "@/state/modalStore";
 import { usePageTitleStore } from "@/state/pageTitleStore";
+import { useKeymapVersion } from "@/state/keymapStore";
 
 interface Crumb {
   label: string;
@@ -140,6 +141,7 @@ function humanize(value: string): string {
 const PHONE_QUERY = "(max-width: 639px)";
 
 export function Topbar() {
+  useKeymapVersion();
   const location = useRouterState({ select: (s) => s.location });
   const setSearchOpen = useModals((state) => state.setSearchPaletteOpen);
   const setHelpOpen = useModals((state) => state.setHelpOpen);
@@ -253,6 +255,7 @@ export function Topbar() {
 }
 
 function AssistantToggle() {
+  useKeymapVersion();
   const open = useAssistantUi((s) => s.open);
   const toggle = useAssistantUi((s) => s.toggle);
   return (

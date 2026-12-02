@@ -23,6 +23,7 @@ import { notePointerCommand } from "@/lib/actions/keyHints";
 import { withKey } from "@/lib/actions/definition";
 import { plural } from "@/lib/format";
 import { useSelection } from "@/state/selectionStore";
+import { useKeymapVersion } from "@/state/keymapStore";
 
 interface BulkButton {
   command: string;
@@ -52,6 +53,7 @@ export function BulkActionBar({
   getTarget: () => MailTarget | null;
   intercept?: MailVerbHooks["intercept"];
 }) {
+  useKeymapVersion();
   const ids = useSelection((s) => s.ids);
   const clear = useSelection((s) => s.clear);
   const selectMany = useSelection((s) => s.selectMany);

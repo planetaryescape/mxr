@@ -17,6 +17,7 @@ import { definedShortcut, shownShortcut, withKey } from "@/lib/actions/definitio
 import { cn } from "@/lib/utils";
 
 import { itemTarget, nowRowAccount, sinceLabel, type NowItem } from "./nowItems";
+import { useKeymapVersion } from "@/state/keymapStore";
 
 type Person = Extract<NowItem, { kind: "person" }>;
 type Due = Extract<NowItem, { kind: "todo" }>;
@@ -111,6 +112,7 @@ export const PersonRow = memo(function PersonRow({
   modes?: ThreadModes;
   onReply: (item: NowItem) => void;
 }) {
+  useKeymapVersion();
   const row = item.person.row;
   const who = rowPerson(row);
   const age = useClockLabel((now) => rowAge(row, now).label);
@@ -176,6 +178,7 @@ export const TodoRow = memo(function TodoRow({
   modes,
   ...state
 }: RowState & { item: Due; modes?: ThreadModes }) {
+  useKeymapVersion();
   const todo = item.todo.todo;
   return (
     <NowRow
@@ -233,6 +236,7 @@ export const UpdatesRow = memo(function UpdatesRow({
   onLetGo,
   ...state
 }: RowState & { item: Card; onLetGo: () => void }) {
+  useKeymapVersion();
   const card = item.card;
   const lines = card.lines ?? [];
   const needsLook = lines.filter((line) => line.section === "needs_a_look").length;
@@ -298,6 +302,7 @@ export const ReadingRow = memo(function ReadingRow({
   modes,
   ...state
 }: RowState & { item: Pick; modes?: ThreadModes }) {
+  useKeymapVersion();
   const pick = item.pick;
   const from = pick.sender_name?.trim() || pick.sender_email;
   return (

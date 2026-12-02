@@ -11,9 +11,10 @@ import {
 import { cn } from "@/lib/utils";
 
 import type { MailKind } from "./api";
-import { KIND_LABELS, KIND_OPTIONS, kindOptionForKey, type KindOption } from "./placeCopy";
+import { KIND_LABELS, kindOptionForKey, kindOptions, type KindOption } from "./placeCopy";
 import { correctSender } from "./senderKind";
 import { pressedOverlayKey } from "@/lib/keys/overlayKeys";
+import { useKeymapVersion } from "@/state/keymapStore";
 
 export function SenderKindDialog({
   accountId,
@@ -28,6 +29,7 @@ export function SenderKindDialog({
   current?: MailKind;
   onClose: () => void;
 }) {
+  useKeymapVersion();
   const choose = (option: KindOption) => {
     onClose();
     void correctSender({ accountId, senderEmail, label: senderLabel }, option.kind);
@@ -69,7 +71,7 @@ export function SenderKindDialog({
           </DialogDescription>
         </DialogHeader>
         <ul className="grid gap-1">
-          {KIND_OPTIONS.map((option) => (
+          {kindOptions().map((option) => (
             <li key={option.key}>
               <button
                 type="button"

@@ -70,6 +70,7 @@ import {
   tuneSource,
   useUpdatesHidden,
 } from "./updatesVerbs";
+import { useKeymapVersion } from "@/state/keymapStore";
 
 const UPDATES_LIST_SEARCH = ["row", "peek"] as const;
 
@@ -130,6 +131,7 @@ function Briefing({ status }: { status: ReturnType<typeof useDigest> }) {
 }
 
 function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string }) {
+  useKeymapVersion();
   const latestCode = useLatestCode().data ?? null;
   const account = useUiPrefs((s) => s.accountScope);
   const nav = useReaderNav();

@@ -8,7 +8,7 @@ import { useModals } from "@/state/modalStore";
 
 const COMPOSER_WAIT_MS = 10_000;
 
-export const ASSISTANT_SHORTCUT =
+export const assistantShortcut = (): string =>
   definedKeys("assistant.toggle").find((key) => key.startsWith("Mod+")) ??
   definedShortcut("assistant.toggle");
 

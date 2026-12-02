@@ -12,6 +12,7 @@ import { openMailDialog } from "@/features/mail-actions/mailDialogStore";
 import type { Todo } from "./api";
 import { correctRow } from "./todoVerbs";
 import { optionLetter, pressedOverlayKey } from "@/lib/keys/overlayKeys";
+import { useKeymapVersion } from "@/state/keymapStore";
 
 const REASONS = [
   ["not_a_todo", "Not a to-do", "correct-todo.not-a-todo"],
@@ -21,6 +22,7 @@ const REASONS = [
 ] as const;
 
 export function TodoCorrectionDialog({ todo, onClose }: { todo: Todo; onClose: () => void }) {
+  useKeymapVersion();
   const [saving, setSaving] = useState(false);
   const active = useRef(true);
   const inFlight = useRef(false);

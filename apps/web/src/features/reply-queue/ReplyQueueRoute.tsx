@@ -12,6 +12,7 @@ import { SweptClear } from "@/features/places/SweptClear";
 import type { MessageRowView } from "@/features/mailbox/types";
 import { definedShortcut } from "@/lib/actions/definition";
 import { plural } from "@/lib/format";
+import { useKeymapVersion } from "@/state/keymapStore";
 
 function howToAdd(): string {
   return `Press ${definedShortcut("mail.snooze")} on a conversation and choose Later to add it here.`;
@@ -40,6 +41,7 @@ function toRow(message: ReplyQueueMessage): MessageRowView {
 const LENS = { kind: "other" } as const;
 
 export function ReplyQueueRoute() {
+  useKeymapVersion();
   const queue = useQuery({ queryKey: ["reply-queue"], queryFn: fetchReplyQueue });
   const rows = (queue.data?.messages ?? []).map(toRow);
   const groups = useProjectedGroups(

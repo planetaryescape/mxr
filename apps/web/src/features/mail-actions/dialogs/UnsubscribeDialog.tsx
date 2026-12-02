@@ -18,6 +18,7 @@ import { useUndo } from "@/state/undoStore";
 import { invalidateMailQueries, performUndo } from "../mailMutations";
 import type { MailTarget } from "../target";
 import { announceMovedOverlayKey, optionLetter, pressedOverlayKey } from "@/lib/keys/overlayKeys";
+import { useKeymapVersion } from "@/state/keymapStore";
 
 export function UnsubscribeDialog({
   target,
@@ -28,6 +29,7 @@ export function UnsubscribeDialog({
   onDone?: () => void;
   onClose: () => void;
 }) {
+  useKeymapVersion();
   const sender = parseAddress(target.primary?.sender_detail ?? target.primary?.sender);
   const address = sender.email ?? "";
   const preview = useQuery({

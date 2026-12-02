@@ -9,13 +9,13 @@ import { Button } from "@/components/ui/button";
 import { definedKeys } from "@/lib/actions/definition";
 import { isComposingKey } from "@/lib/keys/composition";
 import { pressedOverlayKey } from "@/lib/keys/overlayKeys";
+import { useKeymapVersion } from "@/state/keymapStore";
 
 interface Draft {
   selected: string[];
   other: string;
 }
 
-const CHOOSE_KEYS = definedKeys("assistant.choose");
 const ROWS = { "--row-height": "52px" } as React.CSSProperties;
 
 export interface Option {
@@ -45,6 +45,7 @@ export function QuestionCard({
   busy: boolean;
   onDecide: (decision: AssistantDecision) => void;
 }) {
+  useKeymapVersion();
   const [answers, setAnswers] = useState<Draft[]>(() =>
     item.questions.map(() => ({ selected: [], other: "" })),
   );
@@ -83,7 +84,7 @@ export function QuestionCard({
         const answer = answers[active];
         if (!question || !answer) return false;
         if (pressedOverlayKey(event, "assistant.choose")) {
-          const option = orderedOptions(question)[CHOOSE_KEYS.indexOf(key)];
+          const option = orderedOptions(question)[definedKeys("assistant.choose").indexOf(key)];
           if (!option) return false;
           update(active, choose(question, answer, option.label));
           return true;
@@ -169,6 +170,8 @@ function QuestionField({
   onSubmit: () => void;
   keyed: boolean;
 }) {
+  useKeymapVersion();
+  const chooseKeys = definedKeys("assistant.choose");
   const options = orderedOptions(question);
   const Mark = (chosen: boolean) => {
     const Icon = question.multi_select
@@ -219,8 +222,8 @@ function QuestionField({
               }
               secondary={option.description ?? undefined}
               trail={
-                keyed && index < CHOOSE_KEYS.length ? (
-                  <KeyChip className="h-4 px-1 pointer-coarse:hidden">{CHOOSE_KEYS[index]}</KeyChip>
+                keyed && index < chooseKeys.length ? (
+                  <KeyChip className="h-4 px-1 pointer-coarse:hidden">{chooseKeys[index]}</KeyChip>
                 ) : undefined
               }
               renderMain={(content, className) => (

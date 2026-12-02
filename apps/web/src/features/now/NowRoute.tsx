@@ -17,7 +17,7 @@ import { withDoneHereHint } from "@/features/hints/doneHereHint";
 import { useActiveHintDismiss, useHint } from "@/features/hints/useHint";
 import { useModeGuide, type ModeGuide } from "@/features/modes/api";
 import { useThreadModesMap } from "@/features/modes/membership";
-import { NEW_SENDER_NOTE } from "@/features/modes/NewSenderChips";
+import { newSenderNote } from "@/features/modes/NewSenderChips";
 import { doneToast, markModeDone, NONE_HIDDEN, useModeDone } from "@/features/modes/modeDone";
 import { useAdvanceOnRemoval } from "@/hooks/useAdvanceOnRemoval";
 import { tickOff } from "@/features/todo/todoVerbs";
@@ -50,6 +50,7 @@ import {
 import { PersonRow, ReadingRow, TodoRow, UpdatesRow } from "./NowRows";
 import { SectionHeading } from "@/components/SectionHeading";
 import { listMotions } from "@/features/modes/listMotions";
+import { useKeymapVersion } from "@/state/keymapStore";
 
 const MORE_LINK = "hover:text-text-1 hover:underline";
 
@@ -132,6 +133,7 @@ function NowHeader({ now, guide }: { now?: Now; guide?: ModeGuide }) {
 }
 
 function NowBody({ now }: { now: Now }) {
+  useKeymapVersion();
   const navigate = useNavigate();
   const hidden = useModeDone((s) => s.hidden);
   const items = useMemo(() => nowItems(now, hidden), [hidden, now]);
@@ -277,7 +279,7 @@ function NowBody({ now }: { now: Now }) {
   const litSender = litPerson?.person.new_sender;
   useLitReason(
     reasonOf(current),
-    litSender ? NEW_SENDER_NOTE : null,
+    litSender ? newSenderNote() : null,
     current ? nowRowAccount(current) : undefined,
   );
   usePageKeys(keysOf(current));

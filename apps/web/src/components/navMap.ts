@@ -51,7 +51,7 @@ export interface NavSection {
   entries: NavEntry[];
 }
 
-export const MAIL_ENTRIES: NavEntry[] = [
+export const mailEntries = (): NavEntry[] => [
   {
     key: "starred",
     to: "/m/starred",
@@ -104,7 +104,7 @@ export const MAIL_ENTRIES: NavEntry[] = [
   },
 ];
 
-export const VIEW_ENTRIES: NavEntry[] = [
+export const viewEntries = (): NavEntry[] => [
   {
     key: "waiting",
     to: "/messages",
@@ -144,7 +144,7 @@ export const VIEW_ENTRIES: NavEntry[] = [
   },
 ];
 
-export const TOOL_ENTRIES: NavEntry[] = [
+export const toolEntries = (): NavEntry[] => [
   {
     key: "search",
     to: "/search",

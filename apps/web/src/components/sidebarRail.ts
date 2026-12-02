@@ -17,7 +17,17 @@ export interface RailNavEntry {
   header?: string;
 }
 
-const FALLBACK: Pick<RailEntry, "id" | "name" | "key" | "group">[] = [
+const NAV_ACTIONS: Readonly<Record<string, string>> = {
+  now: "nav.now",
+  messages: "nav.messages",
+  todo: "nav.todo",
+  updates: "nav.updates",
+  reading: "nav.reading",
+  archive: "nav.archive-mode",
+  inbox: "nav.inbox",
+};
+
+const fallback = (): Pick<RailEntry, "id" | "name" | "key" | "group">[] => [
   { id: "now", name: "Now", key: definedShortcut("nav.now"), group: "home" },
   { id: "messages", name: "Messages", key: definedShortcut("nav.messages"), group: "modes" },
   { id: "todo", name: "To do", key: definedShortcut("nav.todo"), group: "modes" },
@@ -28,7 +38,7 @@ const FALLBACK: Pick<RailEntry, "id" | "name" | "key" | "group">[] = [
 ];
 
 export function railNavEntries(rail: Rail | undefined): RailNavEntry[] {
-  const entries: Pick<RailEntry, "id" | "name" | "key" | "group">[] = rail?.entries ?? FALLBACK;
+  const entries: Pick<RailEntry, "id" | "name" | "key" | "group">[] = rail?.entries ?? fallback();
   return entries.map((entry) => {
     const full = entry as Partial<RailEntry>;
     const count = full.status ? railCount(full as RailEntry) : null;
@@ -37,7 +47,9 @@ export function railNavEntries(rail: Rail | undefined): RailNavEntry[] {
       to: RAIL_PATHS[entry.id] ?? "/now",
       label: entry.name,
       Icon: MODE_GLYPHS[entry.id as ModeGlyphId] ?? Inbox,
-      shortcut: entry.key,
+      shortcut: Object.hasOwn(NAV_ACTIONS, entry.id)
+        ? definedShortcut(NAV_ACTIONS[entry.id]!)
+        : entry.key,
       group: entry.group,
       count: count?.value,
       badge: count?.badge ?? false,

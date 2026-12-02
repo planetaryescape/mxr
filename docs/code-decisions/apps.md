@@ -162,6 +162,11 @@ Paths are relative to the repository root.
 **Rejected**: Trusting browser storage; waiting for the request before painting.
 **Where**: `apps/web/src/lib/actions/servedKeymap.ts`; `catalog.ts`
 
+### Keys are read when they are shown or pressed, never when a module loads
+**Chosen**: The person's keys change after modules load: the action catalog imports feature modules before the cached keymap applies, the daemon's keymap arrives after first paint, and Settings saves a remap while the app is open. So a key is never held in a module constant, and a component that reads one while rendering calls `useKeymapVersion()` to render again when the keymap changes. `ActionKey` does this itself.
+**Rejected**: Remounting the page on a keymap change, which loses form and scroll state; keys fixed at module load, which kept the defaults for the whole session.
+**Where**: `apps/web/src/state/keymapStore.ts`; `components/ActionKey.tsx`; `components/navMap.ts`
+
 ### Group and scope tables are Records so the compiler enforces them
 **Chosen**: Records rather than arrays: adding a group or scope to the union without updating the table fails compilation. The Rust side checks scopes but not groups, so a misspelt group would otherwise appear in help as a new section.
 **Rejected**: Arrays of known values.

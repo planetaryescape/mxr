@@ -77,6 +77,7 @@ import {
 import { OtherAccountLine } from "@/features/thread/OtherAccountLine";
 
 import type { ReadingEdition } from "./api";
+import { useKeymapVersion } from "@/state/keymapStore";
 
 const REPORT_EVERY_MS = 10_000;
 const FITS_READ_AFTER_MS = 8_000;
@@ -105,6 +106,7 @@ export function ReadingReader({ itemKey }: { itemKey: string }) {
 }
 
 function Reader({ detail }: { detail: ReadingDetail }) {
+  useKeymapVersion();
   const { item, source_data: source } = detail;
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -548,6 +550,7 @@ function ArticleStatus({
   detail: ReadingDetail;
   onFetch: () => void;
 }) {
+  useKeymapVersion();
   const { item, article, article_error: error } = detail;
   const site = domainLabel(item.domain, item.tracked) || "the article's site";
   if (fetching) {

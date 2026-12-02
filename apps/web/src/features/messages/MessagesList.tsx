@@ -26,6 +26,7 @@ import type { MessagesData, MessagesRow } from "./api";
 import { rowGone, rowTime, type Arrival } from "./messagesView";
 import { SectionHeading } from "@/components/SectionHeading";
 import { StatusDot } from "@/components/StatusDot";
+import { useKeymapVersion } from "@/state/keymapStore";
 
 export function MessagesList({
   data,
@@ -291,6 +292,7 @@ const PersonRow = memo(function PersonRow({
   setSize?: number;
   measure?: (element: Element | null) => void;
 }) {
+  useKeymapVersion();
   const preview = row.preview;
   const modes = memberships?.get(row.topics[0]?.thread_id ?? "");
   const topicCount = row.topics.filter(

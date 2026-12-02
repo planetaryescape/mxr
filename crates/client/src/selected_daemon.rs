@@ -4,6 +4,7 @@ use mxr_protocol::{ClientKind, Request, ResponseData, IPC_PROTOCOL_VERSION};
 use mxr_transport::{CmdConnector, Connector, TcpConnector, UnixConnector};
 use std::{
     path::{Path, PathBuf},
+    sync::{Arc, OnceLock},
     time::Duration,
 };
 
@@ -20,7 +21,16 @@ pub struct SelectedDaemonTarget {
     token: Option<String>,
     generation: Option<u64>,
     saved: Option<(mxr_config::connection_state::ConnectionRegistration, u64)>,
+    saved_route: Arc<OnceLock<SavedRoute>>,
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SavedRoute {
+    OwnHost,
+    Remote,
+}
+
+const OWN_HOST_UNAVAILABLE: &str = "This session uses this machine's own mxr daemon, which holds the saved mailbox, and that daemon did not answer. Check the daemon, or reopen this client to choose a connection again";
 
 impl std::fmt::Debug for SelectedDaemonTarget {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -43,6 +53,7 @@ impl SelectedDaemonTarget {
             token,
             saved: None,
             generation: None,
+            saved_route: Arc::default(),
         }
     }
 
@@ -62,6 +73,7 @@ impl SelectedDaemonTarget {
                     token: None,
                     saved: Some((saved, state.generation)),
                     generation: Some(state.generation),
+                    saved_route: Arc::default(),
                 });
             }
             return Ok(Self {
@@ -69,6 +81,7 @@ impl SelectedDaemonTarget {
                 token: None,
                 saved: None,
                 generation: Some(state.generation),
+                saved_route: Arc::default(),
             });
         }
         let address = TransportAddr::resolve(default_socket)?;
@@ -145,10 +158,7 @@ impl SelectedDaemonTarget {
         self.require_current_selection().await?;
         crate::remote_connection::schedule_cleanup();
         if let Some((saved, generation)) = &self.saved {
-            let connection = match self.connect_own_host(saved, source).await {
-                Some(connection) => connection,
-                None => connect_registration(saved, source).await?,
-            };
+            let connection = self.connect_saved(saved, source).await?;
             self.require_current_selection().await?;
             return Ok(connection.with_selection_generation(*generation));
         }
@@ -196,6 +206,43 @@ impl SelectedDaemonTarget {
             })?;
         self.require_current_selection().await?;
         Ok(connection)
+    }
+
+    async fn connect_saved(
+        &self,
+        saved: &mxr_config::connection_state::ConnectionRegistration,
+        source: ClientKind,
+    ) -> Result<IpcConnection, ClientError> {
+        let chosen = match self.saved_route.get() {
+            Some(route) => return self.connect_route(*route, saved, source).await,
+            None => match self.connect_own_host(saved, source).await {
+                Some(connection) => (SavedRoute::OwnHost, connection),
+                None => (
+                    SavedRoute::Remote,
+                    connect_registration(saved, source).await?,
+                ),
+            },
+        };
+        let route = *self.saved_route.get_or_init(|| chosen.0);
+        if route == chosen.0 {
+            return Ok(chosen.1);
+        }
+        self.connect_route(route, saved, source).await
+    }
+
+    async fn connect_route(
+        &self,
+        route: SavedRoute,
+        saved: &mxr_config::connection_state::ConnectionRegistration,
+        source: ClientKind,
+    ) -> Result<IpcConnection, ClientError> {
+        match route {
+            SavedRoute::OwnHost => self
+                .connect_own_host(saved, source)
+                .await
+                .ok_or_else(|| ClientError::Io(std::io::Error::other(OWN_HOST_UNAVAILABLE))),
+            SavedRoute::Remote => connect_registration(saved, source).await,
+        }
     }
 
     async fn connect_own_host(
@@ -475,6 +522,7 @@ mod tests {
             address: TransportAddr::Unix(socket),
             token: None,
             generation: None,
+            saved_route: Arc::default(),
             saved: Some((
                 saved,
                 mxr_config::connection_state::read(&mxr_config::connection_state::path())
@@ -559,6 +607,16 @@ mod tests {
                 Request::GetArchiveWorkspace
             ]
         ));
+    }
+
+    #[tokio::test]
+    async fn a_session_on_its_own_daemon_never_switches_to_the_remote() {
+        let (target, server, _dir) = own_host(registration("host", "generation")).await;
+        let reconnect = target.clone();
+        drop(target.connect(ClientKind::Tui).await.unwrap());
+        server.await.unwrap();
+        let error = reconnect.connect(ClientKind::Tui).await.err().unwrap();
+        assert!(error.to_string().contains(OWN_HOST_UNAVAILABLE), "{error}");
     }
 
     #[tokio::test]

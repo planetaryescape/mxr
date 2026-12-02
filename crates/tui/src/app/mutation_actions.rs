@@ -7,18 +7,8 @@ impl App {
         {
             return;
         }
-        if action == Action::Archive && self.done_in_place_row() {
-            return;
-        }
-        let row_lens_hint = if self.desk_list_focused() {
-            Some("Open the conversation (Enter) to do that from the desk")
-        } else if self.place_list_focused() {
-            Some("Open the message (Enter) to do that from here")
-        } else {
-            None
-        };
-        if let Some(hint) = row_lens_hint {
-            if matches!(
+        if self.desk_list_focused()
+            && matches!(
                 action,
                 Action::ApplyLabel
                     | Action::MoveToLabel
@@ -27,13 +17,11 @@ impl App {
                     | Action::ToggleSelect
                     | Action::VisualLineMode
                     | Action::PatternSelect(_)
-            ) || (matches!(action, Action::Snooze)
-                && self.place_list_focused()
-                && !self.modals.snooze_panel.visible)
-            {
-                self.status_message = Some(hint.into());
-                return;
-            }
+            )
+        {
+            self.status_message =
+                Some("Open the conversation (Enter) to do that from the desk".into());
+            return;
         }
         match action {
             Action::ArchiveNext => self.archive_and_step(true),
@@ -294,12 +282,6 @@ impl App {
                         .flatten()
                     {
                         !row.starred
-                    } else if let Some((_, message)) = self
-                        .place_list_focused()
-                        .then(|| self.selected_place_row())
-                        .flatten()
-                    {
-                        !message.starred
                     } else if conversation_row {
                         let shown = if self.screen == Screen::Search {
                             self.selected_search_envelope()

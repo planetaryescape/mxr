@@ -23,7 +23,7 @@ export function shortcutContinuations(
   const start = `${prefix} `;
   const rows = new Map<string, Continuation & { priority: number; order: number }>();
   for (const binding of registry.bindings()) {
-    if (!binding.chord.startsWith(start) || binding.moved || binding.retired) continue;
+    if (!binding.chord.startsWith(start) || binding.moved) continue;
     if (
       registry.resolve(binding.chord, context.scopes, mac) !== binding ||
       !isAvailable(binding.action, context)

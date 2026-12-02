@@ -114,17 +114,14 @@ impl App {
             | Action::RepairAccount
             | Action::SetDefaultAccount
             | Action::SwitchAccount(_) => self.apply_account_action(action),
-            Action::TogglePin if self.mailbox.mailbox_view == MailboxView::Updates => {
-                self.apply_updates_action(action);
+            Action::TogglePin => {
+                if self.mailbox.mailbox_view == MailboxView::Updates {
+                    self.apply_updates_action(action);
+                }
             }
-            Action::OpenPlace(_)
-            | Action::TogglePin
-            | Action::OpenSenderKindMenu
-            | Action::SetSenderKind(_)
-            | Action::SweepBundle
-            | Action::SweepPlace
-            | Action::MorePlaceSenders
-            | Action::MoreFromSender => self.apply_place_action(action),
+            Action::OpenSenderKindMenu | Action::SetSenderKind(_) => {
+                self.apply_sender_kind_action(action)
+            }
             Action::OpenTodo
             | Action::TodoPrimary
             | Action::TodoDone
@@ -333,7 +330,6 @@ impl App {
             | Action::SummarizeCurrentThread
             | Action::CloseSummaryModal
             | Action::OpenThreadBriefing
-            | Action::OpenRecipientBriefing
             | Action::CloseBriefingModal
             | Action::OpenWhoisOnFocusedSender
             | Action::CloseWhoisModal

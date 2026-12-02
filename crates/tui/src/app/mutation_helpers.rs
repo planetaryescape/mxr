@@ -255,7 +255,7 @@ impl App {
                     MailboxView::Now => self.refresh_now(),
                     MailboxView::People => self.refresh_messages(),
                     MailboxView::Updates => self.refresh_updates(),
-                    MailboxView::Desk | MailboxView::Place(_) => self.refresh_places(),
+                    MailboxView::Desk => self.refresh_places(),
                     MailboxView::Reading => self.refresh_reading(),
                     _ => {}
                 }
@@ -946,12 +946,6 @@ impl App {
     pub(super) fn mutation_target_ids(&self) -> Vec<MessageId> {
         if self.desk_list_focused() {
             return self.selected_desk_row_message_ids();
-        }
-        if self.place_list_focused() {
-            return self
-                .selected_place_row()
-                .map(|(_, message)| vec![message.message_id.clone()])
-                .unwrap_or_default();
         }
         if !self.mailbox.selected_set.is_empty() {
             return self.mailbox.selected_set.iter().cloned().collect();

@@ -25,7 +25,7 @@ note = "Ctrl+P works on macOS only, where it is not the browser's Print; the TUI
 [[action.tui]]
 name = "OpenCommandPalette"
 keys = [":", "Ctrl+k", "Ctrl+p"]
-contexts = ["list", "reader", "sidebar", "place", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
+contexts = ["list", "reader", "sidebar", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
 
 [[action]]
 id = "shell.search-palette"
@@ -38,7 +38,7 @@ keys = ["/"]
 [[action.tui]]
 name = "OpenGlobalSearch"
 keys = ["/"]
-contexts = ["list", "reader", "sidebar", "place", "todo", "catchup", "expired", "now", "messages", "reading", "reading-reader", "updates", "focus"]
+contexts = ["list", "reader", "sidebar", "todo", "catchup", "expired", "now", "messages", "reading", "reading-reader", "updates", "focus"]
 
 [[action]]
 id = "shell.help"
@@ -51,7 +51,7 @@ keys = ["?"]
 [[action.tui]]
 name = "Help"
 keys = ["?"]
-contexts = ["list", "reader", "sidebar", "place", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
+contexts = ["list", "reader", "sidebar", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
 
 [[action]]
 id = "shell.compose"
@@ -64,7 +64,7 @@ keys = ["c"]
 [[action.tui]]
 name = "Compose"
 keys = ["c"]
-contexts = ["list", "reader", "place", "todo", "catchup", "expired", "now", "archive", "reading", "reading-reader", "updates", "search", "search-preview", "focus"]
+contexts = ["list", "reader", "todo", "catchup", "expired", "now", "archive", "reading", "reading-reader", "updates", "search", "search-preview", "focus"]
 
 [[action]]
 id = "mail.undo"
@@ -80,7 +80,7 @@ note = "z also undoes, for Gmail muscle memory"
 [[action.tui]]
 name = "UndoLastMutation"
 keys = ["u", "z"]
-contexts = ["list", "reader", "sidebar", "place", "todo", "catchup", "now", "messages", "archive", "reading", "reading-reader", "updates", "search", "search-preview", "arrivals-list", "focus"]
+contexts = ["list", "reader", "sidebar", "todo", "catchup", "now", "messages", "archive", "reading", "reading-reader", "updates", "search", "search-preview", "arrivals-list", "focus"]
 
 # Now and the modes, in rail order. g + letter, as in the TUI.
 [[action]]
@@ -94,7 +94,7 @@ keys = ["g h"]
 [[action.tui]]
 name = "OpenNow"
 keys = ["g h"]
-contexts = ["list", "reader", "sidebar", "place", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
+contexts = ["list", "reader", "sidebar", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
 
 [[action]]
 id = "nav.messages"
@@ -107,7 +107,7 @@ keys = ["g m"]
 [[action.tui]]
 name = "OpenMessages"
 keys = ["g m"]
-contexts = ["list", "reader", "sidebar", "place", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
+contexts = ["list", "reader", "sidebar", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
 
 [[action]]
 id = "nav.updates"
@@ -120,7 +120,7 @@ keys = ["g u"]
 [[action.tui]]
 name = "OpenUpdates"
 keys = ["g u"]
-contexts = ["list", "reader", "sidebar", "place", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
+contexts = ["list", "reader", "sidebar", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
 
 [[action]]
 id = "nav.archive-mode"
@@ -133,7 +133,7 @@ keys = ["g e"]
 [[action.tui]]
 name = "OpenArchiveMode"
 keys = ["g e"]
-contexts = ["list", "reader", "sidebar", "place", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
+contexts = ["list", "reader", "sidebar", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
 
 [[action]]
 id = "nav.desk"
@@ -155,7 +155,7 @@ note = "Waiting on lives in Messages in the TUI, so g w opens that"
 [[action.tui]]
 name = "OpenMessages"
 keys = ["g w"]
-contexts = ["list", "reader", "sidebar", "place", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
+contexts = ["list", "reader", "sidebar", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
 
 [[action]]
 id = "nav.inbox"
@@ -167,12 +167,12 @@ keys = ["g i", "g 0"]
 [[action.tui]]
 name = "GoToInbox"
 keys = ["g i"]
-contexts = ["list", "reader", "sidebar", "place", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
+contexts = ["list", "reader", "sidebar", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
 
 [[action.tui]]
 name = "OpenSavedSearchByIndex(0)"
 keys = ["g 0"]
-contexts = ["list", "reader", "sidebar", "place", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
+contexts = ["list", "reader", "sidebar", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
 
 [[action]]
 id = "nav.starred"
@@ -184,7 +184,7 @@ keys = ["g s"]
 [[action.tui]]
 name = "GoToStarred"
 keys = ["g s"]
-contexts = ["list", "reader", "sidebar", "place", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
+contexts = ["list", "reader", "sidebar", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
 
 [[action]]
 id = "nav.sent"
@@ -196,7 +196,7 @@ keys = ["g t"]
 [[action.tui]]
 name = "GoToSent"
 keys = ["g t"]
-contexts = ["list", "reader", "sidebar", "place", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
+contexts = ["list", "reader", "sidebar", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
 
 [[action]]
 id = "nav.drafts"
@@ -209,7 +209,7 @@ note = "One page here; in the TUI g d is the Drafts mailbox, and its local draft
 [[action.tui]]
 name = "GoToDrafts"
 keys = ["g d"]
-contexts = ["list", "reader", "sidebar", "place", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
+contexts = ["list", "reader", "sidebar", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
 
 [[action]]
 id = "nav.archive"
@@ -221,7 +221,7 @@ keys = ["g a"]
 [[action.tui]]
 name = "GoToAllMail"
 keys = ["g a"]
-contexts = ["list", "reader", "sidebar", "place", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
+contexts = ["list", "reader", "sidebar", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
 
 [[action]]
 id = "nav.labels"
@@ -234,7 +234,7 @@ keys = ["g l"]
 [[action.tui]]
 name = "GoToLabel"
 keys = ["g l"]
-contexts = ["list", "reader", "sidebar", "place", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
+contexts = ["list", "reader", "sidebar", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
 
 [[action]]
 id = "nav.analytics"
@@ -246,7 +246,7 @@ keys = ["g A"]
 [[action.tui]]
 name = "OpenAnalyticsScreen"
 keys = ["g A"]
-contexts = ["list", "reader", "sidebar", "place", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
+contexts = ["list", "reader", "sidebar", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
 
 [[action]]
 id = "nav.activity"
@@ -258,7 +258,7 @@ keys = ["g Y"]
 [[action.tui]]
 name = "OpenActivityScreen"
 keys = ["g Y"]
-contexts = ["list", "reader", "sidebar", "place", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
+contexts = ["list", "reader", "sidebar", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
 
 [[action]]
 id = "nav.logs"
@@ -270,7 +270,7 @@ keys = ["g L"]
 [[action.tui]]
 name = "OpenLogs"
 keys = ["g L"]
-contexts = ["list", "reader", "sidebar", "place", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
+contexts = ["list", "reader", "sidebar", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
 
 [[action]]
 id = "nav.settings"
@@ -283,7 +283,7 @@ note = "The TUI opens its Accounts screen, where its settings live; Edit config 
 [[action.tui]]
 name = "OpenTab4"
 keys = ["g C"]
-contexts = ["list", "reader", "sidebar", "place", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
+contexts = ["list", "reader", "sidebar", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
 
 [[action]]
 id = "nav.snoozed"
@@ -295,7 +295,7 @@ keys = ["g n"]
 [[action.tui]]
 name = "OpenSnoozed"
 keys = ["g n"]
-contexts = ["list", "reader", "sidebar", "place", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
+contexts = ["list", "reader", "sidebar", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
 
 [[action]]
 id = "nav.trash"
@@ -307,7 +307,7 @@ keys = ["g #"]
 [[action.tui]]
 name = "GoToTrash"
 keys = ["g #"]
-contexts = ["list", "reader", "sidebar", "place", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
+contexts = ["list", "reader", "sidebar", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
 
 [[action]]
 id = "nav.spam"
@@ -319,7 +319,7 @@ keys = ["g !"]
 [[action.tui]]
 name = "GoToSpam"
 keys = ["g !"]
-contexts = ["list", "reader", "sidebar", "place", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
+contexts = ["list", "reader", "sidebar", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
 
 # Triage views. The same chords open the TUI's lenses and modals.
 [[action]]
@@ -332,7 +332,7 @@ keys = ["g q"]
 [[action.tui]]
 name = "OpenReplyQueue"
 keys = ["g q"]
-contexts = ["list", "reader", "sidebar", "place", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
+contexts = ["list", "reader", "sidebar", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
 
 [[action]]
 id = "nav.owed"
@@ -344,7 +344,7 @@ keys = ["g o"]
 [[action.tui]]
 name = "OpenOwedReplies"
 keys = ["g o"]
-contexts = ["list", "reader", "sidebar", "place", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
+contexts = ["list", "reader", "sidebar", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
 
 [[action]]
 id = "nav.invites"
@@ -356,7 +356,7 @@ keys = ["g v"]
 [[action.tui]]
 name = "OpenCalendarInvites"
 keys = ["g v"]
-contexts = ["list", "reader", "sidebar", "place", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
+contexts = ["list", "reader", "sidebar", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
 
 [[action]]
 id = "nav.reading"
@@ -369,7 +369,7 @@ keys = ["g r"]
 [[action.tui]]
 name = "OpenReading"
 keys = ["g r"]
-contexts = ["list", "reader", "sidebar", "place", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
+contexts = ["list", "reader", "sidebar", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
 
 # g u opens Updates now; Subscriptions lives under More and the palette.
 [[action]]
@@ -394,7 +394,7 @@ keys = ["g S"]
 [[action.tui]]
 name = "OpenScreenerQueue"
 keys = ["g S"]
-contexts = ["list", "reader", "sidebar", "place", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
+contexts = ["list", "reader", "sidebar", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
 
 [[action]]
 id = "nav.jobs"
@@ -427,7 +427,7 @@ keys = ["g R"]
 [[action.tui]]
 name = "OpenTab3"
 keys = ["g R"]
-contexts = ["list", "reader", "sidebar", "place", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
+contexts = ["list", "reader", "sidebar", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
 
 [[action]]
 id = "nav.accounts"
@@ -445,7 +445,7 @@ keys = ["g D"]
 [[action.tui]]
 name = "OpenTab5"
 keys = ["g D"]
-contexts = ["list", "reader", "sidebar", "place", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
+contexts = ["list", "reader", "sidebar", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
 
 [[action]]
 id = "nav.deliveries"
@@ -457,7 +457,7 @@ keys = ["g P"]
 [[action.tui]]
 name = "OpenTab7"
 keys = ["g P"]
-contexts = ["list", "reader", "sidebar", "place", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
+contexts = ["list", "reader", "sidebar", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
 
 [[action]]
 id = "nav.saved-search-1"
@@ -470,7 +470,7 @@ hide_in_palette = true
 [[action.tui]]
 name = "OpenSavedSearchByIndex(1)"
 keys = ["g 1"]
-contexts = ["list", "reader", "sidebar", "place", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
+contexts = ["list", "reader", "sidebar", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
 
 [[action]]
 id = "nav.saved-search-2"
@@ -483,7 +483,7 @@ hide_in_palette = true
 [[action.tui]]
 name = "OpenSavedSearchByIndex(2)"
 keys = ["g 2"]
-contexts = ["list", "reader", "sidebar", "place", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
+contexts = ["list", "reader", "sidebar", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
 
 [[action]]
 id = "nav.saved-search-3"
@@ -496,7 +496,7 @@ hide_in_palette = true
 [[action.tui]]
 name = "OpenSavedSearchByIndex(3)"
 keys = ["g 3"]
-contexts = ["list", "reader", "sidebar", "place", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
+contexts = ["list", "reader", "sidebar", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
 
 [[action]]
 id = "nav.saved-search-4"
@@ -509,7 +509,7 @@ hide_in_palette = true
 [[action.tui]]
 name = "OpenSavedSearchByIndex(4)"
 keys = ["g 4"]
-contexts = ["list", "reader", "sidebar", "place", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
+contexts = ["list", "reader", "sidebar", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
 
 [[action]]
 id = "nav.saved-search-5"
@@ -522,7 +522,7 @@ hide_in_palette = true
 [[action.tui]]
 name = "OpenSavedSearchByIndex(5)"
 keys = ["g 5"]
-contexts = ["list", "reader", "sidebar", "place", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
+contexts = ["list", "reader", "sidebar", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
 
 [[action]]
 id = "nav.saved-search-6"
@@ -535,7 +535,7 @@ hide_in_palette = true
 [[action.tui]]
 name = "OpenSavedSearchByIndex(6)"
 keys = ["g 6"]
-contexts = ["list", "reader", "sidebar", "place", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
+contexts = ["list", "reader", "sidebar", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
 
 [[action]]
 id = "nav.saved-search-7"
@@ -548,7 +548,7 @@ hide_in_palette = true
 [[action.tui]]
 name = "OpenSavedSearchByIndex(7)"
 keys = ["g 7"]
-contexts = ["list", "reader", "sidebar", "place", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
+contexts = ["list", "reader", "sidebar", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
 
 [[action]]
 id = "nav.saved-search-8"
@@ -561,7 +561,7 @@ hide_in_palette = true
 [[action.tui]]
 name = "OpenSavedSearchByIndex(8)"
 keys = ["g 8"]
-contexts = ["list", "reader", "sidebar", "place", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
+contexts = ["list", "reader", "sidebar", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
 
 [[action]]
 id = "nav.saved-search-9"
@@ -574,7 +574,7 @@ hide_in_palette = true
 [[action.tui]]
 name = "OpenSavedSearchByIndex(9)"
 keys = ["g 9"]
-contexts = ["list", "reader", "sidebar", "place", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
+contexts = ["list", "reader", "sidebar", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
 
 [[action]]
 id = "settings.theme"
@@ -828,7 +828,7 @@ note = "Same as the TUI; read/unread are I and U"
 [[action.tui]]
 name = "MarkReadAndArchive"
 keys = ["m"]
-contexts = ["list", "reader", "place", "search", "search-preview"]
+contexts = ["list", "reader", "search", "search-preview"]
 
 [[action]]
 id = "mail.trash"
@@ -840,7 +840,7 @@ keys = ["#", "Delete", "Backspace"]
 [[action.tui]]
 name = "Trash"
 keys = ["#", "Delete", "Backspace"]
-contexts = ["list", "reader", "place", "search", "search-preview"]
+contexts = ["list", "reader", "search", "search-preview"]
 
 [[action]]
 id = "mail.spam"
@@ -852,7 +852,7 @@ keys = ["!"]
 [[action.tui]]
 name = "Spam"
 keys = ["!"]
-contexts = ["list", "reader", "place", "search", "search-preview"]
+contexts = ["list", "reader", "search", "search-preview"]
 
 [[action]]
 id = "mail.star"
@@ -876,7 +876,7 @@ keys = ["I"]
 [[action.tui]]
 name = "MarkRead"
 keys = ["I"]
-contexts = ["list", "reader", "place", "search", "search-preview"]
+contexts = ["list", "reader", "search", "search-preview"]
 
 [[action]]
 id = "mail.mark-unread"
@@ -888,7 +888,7 @@ keys = ["U"]
 [[action.tui]]
 name = "MarkUnread"
 keys = ["U"]
-contexts = ["list", "reader", "place", "search", "search-preview"]
+contexts = ["list", "reader", "search", "search-preview"]
 
 [[action]]
 id = "mail.label"
@@ -900,7 +900,7 @@ keys = ["l"]
 [[action.tui]]
 name = "ApplyLabel"
 keys = ["l"]
-contexts = ["list", "reader", "place", "search", "search-preview"]
+contexts = ["list", "reader", "search", "search-preview"]
 
 [[action]]
 id = "mail.move"
@@ -912,7 +912,7 @@ keys = ["v"]
 [[action.tui]]
 name = "MoveToLabel"
 keys = ["v"]
-contexts = ["list", "reader", "place", "search", "search-preview"]
+contexts = ["list", "reader", "search", "search-preview"]
 
 # Not now (D173): one picker, "Later (no time)" first, then times. Later
 # is the untimed reply later; a time snoozes.
@@ -928,7 +928,7 @@ keys = ["b"]
 [[action.tui]]
 name = "Snooze"
 keys = ["b"]
-contexts = ["list", "reader", "sidebar", "place", "now"]
+contexts = ["list", "reader", "sidebar", "now"]
 
 [[action]]
 id = "mail.unsubscribe"
@@ -967,7 +967,7 @@ keys = ["t"]
 [[action.tui]]
 name = "CreateTodoFromMessage"
 keys = ["t"]
-contexts = ["list", "reader", "place", "reading", "reading-reader", "search", "search-preview"]
+contexts = ["list", "reader", "reading", "reading-reader", "search", "search-preview"]
 
 [[action]]
 id = "mail.pass-to-mode"
@@ -981,7 +981,7 @@ palette_only = true
 [[action.tui]]
 name = "PassToMode"
 keys = []
-contexts = ["list", "reader", "place"]
+contexts = ["list", "reader"]
 
 [[action]]
 id = "mail.reply"
@@ -993,7 +993,7 @@ keys = ["r"]
 [[action.tui]]
 name = "Reply"
 keys = ["r"]
-contexts = ["list", "reader", "place", "search", "search-preview"]
+contexts = ["list", "reader", "search", "search-preview"]
 
 [[action]]
 id = "mail.reply-all"
@@ -1007,7 +1007,7 @@ keys = ["a"]
 [[action.tui]]
 name = "ReplyAll"
 keys = ["a"]
-contexts = ["list", "reader", "place", "search", "search-preview"]
+contexts = ["list", "reader", "search", "search-preview"]
 
 [[action]]
 id = "mail.forward"
@@ -1019,7 +1019,7 @@ keys = ["f"]
 [[action.tui]]
 name = "Forward"
 keys = ["f"]
-contexts = ["list", "reader", "place", "search", "search-preview"]
+contexts = ["list", "reader", "search", "search-preview"]
 
 [[action]]
 id = "mail.export"
@@ -1043,7 +1043,7 @@ keys = ["B"]
 [[action.tui]]
 name = "OpenThreadBriefing"
 keys = ["B"]
-contexts = ["list", "reader", "place", "search", "search-preview"]
+contexts = ["list", "reader", "search", "search-preview"]
 
 # On the person page (`p`) and in the palette.
 [[action]]
@@ -1057,7 +1057,7 @@ palette_only = true
 [[action.tui]]
 name = "OpenWhoisOnFocusedSender"
 keys = []
-contexts = ["list", "reader", "place"]
+contexts = ["list", "reader"]
 
 [[action]]
 id = "mail.sender-profile"
@@ -1069,7 +1069,7 @@ keys = ["p"]
 [[action.tui]]
 name = "OpenSenderView"
 keys = ["p"]
-contexts = ["list", "reader", "place", "search", "search-preview"]
+contexts = ["list", "reader", "search", "search-preview"]
 
 [[action]]
 id = "mail.links"
@@ -1081,7 +1081,7 @@ keys = ["L"]
 [[action.tui]]
 name = "OpenLinks"
 keys = ["L"]
-contexts = ["list", "reader", "place", "search", "search-preview"]
+contexts = ["list", "reader", "search", "search-preview"]
 
 [[action]]
 id = "mail.attachments"
@@ -1093,7 +1093,7 @@ keys = ["A"]
 [[action.tui]]
 name = "AttachmentList"
 keys = ["A"]
-contexts = ["list", "reader", "sidebar", "place"]
+contexts = ["list", "reader", "sidebar"]
 
 [[action]]
 id = "invite.accept"
@@ -1105,7 +1105,7 @@ keys = ["i a"]
 [[action.tui]]
 name = "RespondInvite(Accept)"
 keys = ["i a"]
-contexts = ["list", "reader", "sidebar", "place"]
+contexts = ["list", "reader", "sidebar"]
 
 [[action]]
 id = "invite.tentative"
@@ -1117,7 +1117,7 @@ keys = ["i m"]
 [[action.tui]]
 name = "RespondInvite(Tentative)"
 keys = ["i m"]
-contexts = ["list", "reader", "sidebar", "place"]
+contexts = ["list", "reader", "sidebar"]
 
 [[action]]
 id = "invite.decline"
@@ -1129,7 +1129,7 @@ keys = ["i d"]
 [[action.tui]]
 name = "RespondInvite(Decline)"
 keys = ["i d"]
-contexts = ["list", "reader", "sidebar", "place"]
+contexts = ["list", "reader", "sidebar"]
 
 [[action]]
 id = "invite.accept-comment"
@@ -1141,7 +1141,7 @@ keys = ["i A"]
 [[action.tui]]
 name = "RespondInviteWithComment(Accept)"
 keys = ["i A"]
-contexts = ["list", "reader", "sidebar", "place"]
+contexts = ["list", "reader", "sidebar"]
 
 [[action]]
 id = "invite.tentative-comment"
@@ -1153,7 +1153,7 @@ keys = ["i M"]
 [[action.tui]]
 name = "RespondInviteWithComment(Tentative)"
 keys = ["i M"]
-contexts = ["list", "reader", "sidebar", "place"]
+contexts = ["list", "reader", "sidebar"]
 
 [[action]]
 id = "invite.decline-comment"
@@ -1165,7 +1165,7 @@ keys = ["i D"]
 [[action.tui]]
 name = "RespondInviteWithComment(Decline)"
 keys = ["i D"]
-contexts = ["list", "reader", "sidebar", "place"]
+contexts = ["list", "reader", "sidebar"]
 
 [[action]]
 id = "mail.cancel-reminder"
@@ -1389,7 +1389,7 @@ hide_in_palette = true
 [[action.tui]]
 name = "JumpTop"
 keys = ["Home", "g g"]
-contexts = ["list", "place", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates"]
+contexts = ["list", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates"]
 
 [[action]]
 id = "list.bottom"
@@ -1403,7 +1403,7 @@ hide_in_palette = true
 [[action.tui]]
 name = "JumpBottom"
 keys = ["End", "G"]
-contexts = ["list", "place", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates"]
+contexts = ["list", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates"]
 
 [[action]]
 id = "list.page-down"
@@ -1417,7 +1417,7 @@ hide_in_palette = true
 [[action.tui]]
 name = "PageDown"
 keys = ["Ctrl+d", "PageDown"]
-contexts = ["list", "sidebar", "place", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "updates"]
+contexts = ["list", "sidebar", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "updates"]
 
 # The Reading reader pages its own body with the keyboard's keys.
 [[action.tui]]
@@ -1437,7 +1437,7 @@ hide_in_palette = true
 [[action.tui]]
 name = "PageUp"
 keys = ["Ctrl+u", "PageUp"]
-contexts = ["list", "sidebar", "place", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "updates"]
+contexts = ["list", "sidebar", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "updates"]
 
 # The Reading reader pages its own body with the keyboard's keys.
 [[action.tui]]
@@ -1494,7 +1494,7 @@ hide_in_palette = true
 [[action.tui]]
 name = "inline:focus_sidebar"
 keys = ["ArrowLeft", "h"]
-contexts = ["list", "place", "todo", "now", "messages", "archive", "reading", "updates"]
+contexts = ["list", "todo", "now", "messages", "archive", "reading", "updates"]
 
 [[action]]
 id = "list.row-action"
@@ -1523,7 +1523,7 @@ hide_in_palette = true
 [[action.tui]]
 name = "ToggleSelect"
 keys = ["x"]
-contexts = ["list", "reader", "sidebar", "place"]
+contexts = ["list", "reader", "sidebar"]
 
 [[action]]
 id = "list.visual"
@@ -1537,7 +1537,7 @@ hide_in_palette = true
 [[action.tui]]
 name = "VisualLineMode"
 keys = ["V"]
-contexts = ["list", "reader", "sidebar", "place"]
+contexts = ["list", "reader", "sidebar"]
 
 [[action]]
 id = "list.select-all"
@@ -1550,7 +1550,7 @@ hide_in_palette = true
 [[action.tui]]
 name = "PatternSelect(All)"
 keys = ["* a"]
-contexts = ["list", "reader", "sidebar", "place"]
+contexts = ["list", "reader", "sidebar"]
 
 [[action]]
 id = "list.select-all-chord"
@@ -1573,7 +1573,7 @@ hide_in_palette = true
 [[action.tui]]
 name = "PatternSelect(None)"
 keys = ["* n"]
-contexts = ["list", "reader", "sidebar", "place"]
+contexts = ["list", "reader", "sidebar"]
 
 [[action]]
 id = "list.select-read"
@@ -1586,7 +1586,7 @@ hide_in_palette = true
 [[action.tui]]
 name = "PatternSelect(Read)"
 keys = ["* r"]
-contexts = ["list", "reader", "sidebar", "place"]
+contexts = ["list", "reader", "sidebar"]
 
 [[action]]
 id = "list.select-unread"
@@ -1599,7 +1599,7 @@ hide_in_palette = true
 [[action.tui]]
 name = "PatternSelect(Unread)"
 keys = ["* u"]
-contexts = ["list", "reader", "sidebar", "place"]
+contexts = ["list", "reader", "sidebar"]
 
 [[action]]
 id = "list.select-starred"
@@ -1612,7 +1612,7 @@ hide_in_palette = true
 [[action.tui]]
 name = "PatternSelect(Starred)"
 keys = ["* s"]
-contexts = ["list", "reader", "sidebar", "place"]
+contexts = ["list", "reader", "sidebar"]
 
 [[action]]
 id = "list.escape"
@@ -1626,7 +1626,7 @@ hide_in_palette = true
 [[action.tui]]
 name = "Back"
 keys = ["Escape"]
-contexts = ["list", "sidebar", "place"]
+contexts = ["list", "sidebar"]
 
 [[action]]
 id = "list.filter"
@@ -1641,11 +1641,6 @@ note = "Ctrl+F works on macOS only, where it is not the browser's Find"
 name = "OpenMailboxFilter"
 keys = ["g f", "Ctrl+f"]
 contexts = ["list", "reader", "sidebar"]
-
-[[action.tui]]
-name = "OpenMailboxFilter"
-keys = ["g f"]
-contexts = ["place"]
 
 [[action]]
 id = "list.toggle-threads"
@@ -1889,7 +1884,7 @@ hide_in_palette = true
 [[action.tui]]
 name = "ToggleReaderMode"
 keys = ["R"]
-contexts = ["list", "reader", "place", "search", "search-preview"]
+contexts = ["list", "reader", "search", "search-preview"]
 
 [[action]]
 id = "reader.view-html"
@@ -1936,7 +1931,7 @@ hide_in_palette = true
 [[action.tui]]
 name = "ToggleSignature"
 keys = ["S"]
-contexts = ["list", "reader", "place", "search", "search-preview"]
+contexts = ["list", "reader", "search", "search-preview"]
 
 [[action]]
 id = "reader.quotes"
@@ -1970,7 +1965,7 @@ hide_in_palette = true
 [[action.tui]]
 name = "OpenInBrowser"
 keys = ["O"]
-contexts = ["list", "reader", "place", "search", "search-preview"]
+contexts = ["list", "reader", "search", "search-preview"]
 
 
 # The TUI reader's o opened the original, as O does; o is the email itself now.
@@ -1996,7 +1991,7 @@ keys = ["F"]
 [[action.tui]]
 name = "ToggleFullscreen"
 keys = ["F"]
-contexts = ["list", "reader", "sidebar", "place"]
+contexts = ["list", "reader", "sidebar"]
 
 # A sender's decision is a letter in both clients, printed on each option:
 # the four are a choice, not an ordered list (blueprint 35, "Pick").
@@ -2086,7 +2081,7 @@ keys = ["g F"]
 [[action.tui]]
 name = "OpenFocus"
 keys = ["g F"]
-contexts = ["list", "reader", "sidebar", "place", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
+contexts = ["list", "reader", "sidebar", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
 
 [[action]]
 id = "focus.send"
@@ -2194,115 +2189,6 @@ keys = ["Escape", "q"]
 contexts = ["focus"]
 
 [[action]]
-id = "place.down"
-label = "Next"
-short_label = "Next"
-group = "Move"
-clients = ["tui"]
-
-[[action.tui]]
-name = "MoveDown"
-keys = ["ArrowDown", "j"]
-contexts = ["place"]
-
-[[action]]
-id = "place.up"
-label = "Previous"
-short_label = "Previous"
-group = "Move"
-clients = ["tui"]
-
-[[action.tui]]
-name = "MoveUp"
-keys = ["ArrowUp", "k"]
-contexts = ["place"]
-
-[[action]]
-id = "place.open"
-label = "Open, or expand a bundle"
-short_label = "Open"
-group = "Move"
-clients = ["tui"]
-
-[[action.tui]]
-name = "OpenSelected"
-keys = ["ArrowRight", "Enter", "o"]
-contexts = ["place"]
-
-[[action]]
-id = "place.done"
-label = "Done here: let go of this in Updates or Reading"
-short_label = "Done here"
-description = "On a sender's row in Updates, every conversation of theirs, after a preview"
-group = "Triage"
-clients = ["tui"]
-
-[[action.tui]]
-name = "Archive"
-keys = ["e"]
-contexts = ["place"]
-
-[[action]]
-id = "place.pin"
-label = "Pin or unpin (a sweep leaves pins)"
-short_label = "Pin"
-group = "Triage"
-clients = ["tui"]
-
-[[action.tui]]
-name = "TogglePin"
-keys = ["s"]
-contexts = ["place"]
-
-[[action]]
-id = "place.sweep-bundle"
-label = "Sweep this sender's bundle…"
-short_label = "Sweep sender"
-group = "Triage"
-palette_only = true
-clients = ["tui"]
-
-[[action.tui]]
-name = "SweepBundle"
-keys = []
-contexts = ["place"]
-
-[[action]]
-id = "place.sweep-all"
-label = "Sweep the whole place…"
-short_label = "Sweep all"
-group = "Triage"
-clients = ["tui"]
-
-[[action.tui]]
-name = "SweepPlace"
-keys = ["E"]
-contexts = ["place"]
-
-[[action]]
-id = "place.move-sender"
-label = "Move sender to…"
-description = "People, Reading, Paper trail, Screened out or automatic, for their future mail too"
-group = "Triage"
-clients = ["tui"]
-
-[[action.tui]]
-name = "OpenSenderKindMenu"
-keys = ["P"]
-contexts = ["place"]
-
-[[action]]
-id = "place.unsubscribe"
-label = "Unsubscribe…"
-group = "Triage"
-clients = ["tui"]
-
-[[action.tui]]
-name = "Unsubscribe"
-keys = ["D"]
-contexts = ["place"]
-
-[[action]]
 id = "reader.move-sender"
 label = "Move sender to…"
 description = "People, Reading, Paper trail, Screened out or automatic, for their future mail too"
@@ -2321,7 +2207,7 @@ keys = ["g x"]
 [[action.tui]]
 name = "OpenTodo"
 keys = ["g x"]
-contexts = ["list", "reader", "sidebar", "place", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
+contexts = ["list", "reader", "sidebar", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
 
 [[action]]
 id = "todo.down"
@@ -3869,7 +3755,7 @@ keys = ["X"]
 [[action.tui]]
 name = "OpenMoveMenu"
 keys = ["X"]
-contexts = ["list", "reader", "place", "now", "messages", "reading", "reading-reader", "updates", "arrivals-list"]
+contexts = ["list", "reader", "now", "messages", "reading", "reading-reader", "updates", "arrivals-list"]
 
 [[action]]
 id = "modes.move-sender"
@@ -4095,7 +3981,7 @@ note = "Mod+. also works from a text field; terminals don't pass it through"
 [[action.tui]]
 name = "ToggleAssistant"
 keys = ["@"]
-contexts = ["list", "reader", "sidebar", "place", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
+contexts = ["list", "reader", "sidebar", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates", "focus"]
 
 [[action]]
 id = "assistant.new"
@@ -4119,7 +4005,7 @@ note = "The web lists conversations, not their messages, so it has no thread pat
 [[action.tui]]
 name = "PatternSelect(Thread)"
 keys = ["* t"]
-contexts = ["list", "reader", "sidebar", "place", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates"]
+contexts = ["list", "reader", "sidebar", "todo", "catchup", "expired", "now", "messages", "archive", "reading", "reading-reader", "updates"]
 
 [[action]]
 id = "tui.switch-pane"
@@ -4131,7 +4017,7 @@ note = "A browser keeps Tab for focus order; h and l move between panes in both 
 [[action.tui]]
 name = "SwitchPane"
 keys = ["Tab"]
-contexts = ["list", "reader", "sidebar", "place"]
+contexts = ["list", "reader", "sidebar"]
 
 [[action]]
 id = "tui.quit-view"
@@ -4143,7 +4029,7 @@ note = "q closes the innermost layer and quits at the TUI's root; a browser tab 
 [[action.tui]]
 name = "QuitView"
 keys = ["q"]
-contexts = ["list", "sidebar", "place", "todo", "now", "messages", "archive", "reading", "updates"]
+contexts = ["list", "sidebar", "todo", "now", "messages", "archive", "reading", "updates"]
 
 [[action]]
 id = "tui.center-current"
@@ -4180,30 +4066,6 @@ note = "c makes what a place holds: a saved search from the TUI sidebar; the web
 name = "OpenSavedSearchFormNew"
 keys = ["c"]
 contexts = ["sidebar"]
-
-[[action]]
-id = "tui.more-from-sender"
-label = "More from this sender"
-group = "TUI"
-palette_only = true
-clients = ["tui"]
-
-[[action.tui]]
-name = "MoreFromSender"
-keys = []
-contexts = ["place"]
-
-[[action]]
-id = "tui.more-place-senders"
-label = "More senders in this place"
-group = "TUI"
-palette_only = true
-clients = ["tui"]
-
-[[action.tui]]
-name = "MorePlaceSenders"
-keys = []
-contexts = ["place"]
 
 [[action]]
 id = "tui.close-screener-modal"

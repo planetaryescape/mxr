@@ -296,20 +296,6 @@ impl App {
                                 },
                                 theme,
                             );
-                        } else if let MailboxView::Place(place) = self.mailbox.mailbox_view {
-                            ui::place_lens::draw(
-                                frame,
-                                chunks[1],
-                                &ui::place_lens::PlaceView {
-                                    zone: crate::ui::received_label::DisplayZone::Local,
-                                    page: &self.mailbox.place_page,
-                                    place,
-                                    selected_index: self.mailbox.selected_index,
-                                    active_pane: &self.mailbox.active_pane,
-                                    account_marks: &account_marks,
-                                },
-                                theme,
-                            );
                         } else if self.mailbox.mailbox_view == MailboxView::Now {
                             ui::now_lens::draw(
                                 frame,
@@ -482,20 +468,6 @@ impl App {
                                     gist_lines: self.row_gists.lines_reserved(),
                                     quiet: self.rail_entry("messages").and_then(|e| e.quiet),
                                     account_marks: account_marks.clone(),
-                                },
-                                theme,
-                            );
-                        } else if let MailboxView::Place(place) = self.mailbox.mailbox_view {
-                            ui::place_lens::draw(
-                                frame,
-                                chunks[1],
-                                &ui::place_lens::PlaceView {
-                                    zone: crate::ui::received_label::DisplayZone::Local,
-                                    page: &self.mailbox.place_page,
-                                    place,
-                                    selected_index: self.mailbox.selected_index,
-                                    active_pane: &self.mailbox.active_pane,
-                                    account_marks: &account_marks,
                                 },
                                 theme,
                             );
@@ -872,14 +844,14 @@ impl App {
             theme,
         );
 
-        ui::place_lens::draw_sweep_confirm(
+        ui::place_dialogs::draw_sweep_confirm(
             frame,
             area,
             self.mailbox.sweep_confirm.as_ref(),
             &self.accounts.page.accounts,
             theme,
         );
-        ui::place_lens::draw_sender_kind_menu(
+        ui::place_dialogs::draw_sender_kind_menu(
             frame,
             area,
             self.mailbox.sender_kind_menu.as_ref(),

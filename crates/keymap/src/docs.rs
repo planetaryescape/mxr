@@ -15,16 +15,12 @@ fn mail_contexts() -> impl Iterator<Item = &'static str> {
         .filter(|c| *c != "screener" && *c != "focus")
 }
 
-const ON_AN_EMAIL: [&str; 3] = ["list", "reader", "place"];
+const ON_AN_EMAIL: [&str; 2] = ["list", "reader"];
 
 pub(crate) const PLACES: &[(&str, &str)] = &[
     ("list", "Inbox, labels and saved searches."),
     ("reader", "An open conversation."),
     ("sidebar", "Places, labels and saved searches, on the left."),
-    (
-        "place",
-        "Newsletters and automated mail, bundled by sender, opened from the sidebar.",
-    ),
     (
         "now",
         "The front page the TUI opens on. Acting on a row does it in that row's own mode.",
@@ -120,7 +116,7 @@ pub(crate) const OVERLAYS: &[(&str, &str)] = &[
         "Deleting a saved search, rule, category, draft or assistant conversation, and cancelling a scheduled send. It opens on Keep, so a bare `Enter` changes nothing.",
     ),
     ("bulk-confirm", "A batch action over many conversations shows them first."),
-    ("sweep-confirm", "`E` in Reading and Paper trail. A whole place's sweep opens on Cancel."),
+    ("sweep-confirm", "Choose Sweep this sender out of Updates in the palette to preview the sweep."),
     (
         "reply-later",
         "Letters type when to bring it back; with nothing typed, `Enter` flags it for reply later.",
@@ -191,7 +187,7 @@ impl Keymap {
             &mut out,
             "###",
             "List and reader",
-            "In the mail list, the reader, and the Reading and Paper trail lists. Mail verbs act on the selected conversations, or on the open one.",
+            "In the mail list and the reader. Mail verbs act on the selected conversations or the open conversation.",
             self.place_rows("list", |action, key| {
                 on_an_email.contains(&(action.id.clone(), key.to_string()))
             }),

@@ -11,7 +11,7 @@
 
 use axum::{
     extract::Request,
-    http::{header, HeaderMap, StatusCode, Uri},
+    http::{header, HeaderMap, Uri},
     response::{IntoResponse, Redirect, Response},
 };
 
@@ -158,17 +158,4 @@ pub async fn redirect_legacy_paths(request: Request, next: axum::middleware::Nex
     }
 
     next.run(request).await
-}
-
-/// Returns 410 Gone for `/api/v1/...` paths that don't match a known route,
-/// keeping unauthenticated probes from leaking into the auth layer's 401.
-/// (Used by slice 4 — exposed here to avoid circular imports.)
-#[allow(dead_code)]
-pub async fn unknown_v1_path() -> Response {
-    (
-        StatusCode::NOT_FOUND,
-        [(header::CONTENT_TYPE, "application/json")],
-        r#"{"error":"unknown api path"}"#,
-    )
-        .into_response()
 }

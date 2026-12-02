@@ -29,12 +29,6 @@ const GROUPS: { id: StorageGroupBy; label: string }[] = [
   { id: "label", label: "Label" },
 ];
 
-function drillQuery(groupBy: StorageGroupBy, key: string): string {
-  if (groupBy === "sender") return `from:${searchValue(key)}`;
-  if (groupBy === "label") return `label:${searchValue(key)}`;
-  return "has:attachment";
-}
-
 export function StorageDashboard({ range }: { range: AnalyticsRange }) {
   const drill = useDrillToSearch();
   const [groupBy, setGroupBy] = useState<StorageGroupBy>("sender");
@@ -50,6 +44,7 @@ export function StorageDashboard({ range }: { range: AnalyticsRange }) {
   });
   const largestHeld = useHeldPending(largest.isPending);
 
+  const searchField = { sender: "from", label: "label", mimetype: null }[groupBy];
   const needle = keyword.trim().toLowerCase();
   const rows = (breakdown.data?.rows ?? []).filter((row) => row.key.toLowerCase().includes(needle));
 
@@ -67,11 +62,8 @@ export function StorageDashboard({ range }: { range: AnalyticsRange }) {
         }
       >
         <PageNote>
-          Local message and attachment weight, all time. Select a row to search that{" "}
-          {groupBy === "mimetype"
-            ? "slice (MIME types are not indexed, so it opens all attachments)"
-            : groupBy}
-          .
+          Local message and attachment size across all dates.
+          {groupBy !== "mimetype" ? ` Select a row to search by ${groupBy}.` : null}
         </PageNote>
         <Input
           aria-label="Filter storage rows"
@@ -104,7 +96,10 @@ export function StorageDashboard({ range }: { range: AnalyticsRange }) {
               value: row.bytes,
               display: formatBytes(row.bytes),
               meta: plural(row.count, "message"),
-              onSelect: () => drill(drillQuery(groupBy, row.key)),
+              onSelect:
+                searchField === null
+                  ? undefined
+                  : () => drill(`${searchField}:${searchValue(row.key)}`),
             }))}
           />
         )}

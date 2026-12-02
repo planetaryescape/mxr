@@ -1,13 +1,11 @@
 use super::*;
 use crate::app::AccountFormMode;
-use mxr_protocol::MailPlaceData;
 use std::collections::BTreeMap;
 
 const CONTEXTS: &[&str] = &[
     "list",
     "reader",
     "sidebar",
-    "place",
     "screener",
     "todo",
     "catchup",
@@ -98,8 +96,6 @@ const INLINE: &[InlineKey] = &[
     inline("reader", "ArrowLeft", "focus_list", no_setup, pane),
     inline("list", "h", "focus_sidebar", no_setup, pane),
     inline("list", "ArrowLeft", "focus_sidebar", no_setup, pane),
-    inline("place", "h", "focus_sidebar", no_setup, pane),
-    inline("place", "ArrowLeft", "focus_sidebar", no_setup, pane),
     inline("todo", "h", "focus_sidebar", no_setup, pane),
     inline("todo", "ArrowLeft", "focus_sidebar", no_setup, pane),
     inline("now", "h", "focus_sidebar", no_setup, pane),
@@ -173,7 +169,6 @@ fn app_in(context: &str) -> App {
         "list" => {}
         "reader" => app.mailbox.active_pane = ActivePane::MessageView,
         "sidebar" => app.mailbox.active_pane = ActivePane::Sidebar,
-        "place" => app.mailbox.mailbox_view = MailboxView::Place(MailPlaceData::Reading),
         "todo" => app.mailbox.mailbox_view = MailboxView::Todo,
         "catchup" | "expired" => {
             app.mailbox.mailbox_view = MailboxView::Todo;
@@ -224,6 +219,17 @@ fn remapped_app(context: &str, toml: &str) -> App {
     let mut app = app_in(context);
     app.load_keybindings_from(dir.path());
     app
+}
+
+#[test]
+fn configured_paper_trail_key_opens_updates() {
+    let mut app = remapped_app("list", "[mail_list]\n\";\" = \"open_paper_trail\"\n");
+    let action = app
+        .handle_key(KeyEvent::new(KeyCode::Char(';'), KeyModifiers::NONE))
+        .expect("configured shortcut");
+    app.apply(action);
+    assert_eq!(app.mailbox.mailbox_view, MailboxView::Updates);
+    assert!(app.mailbox.updates_page.pending_refresh);
 }
 
 #[test]
@@ -653,13 +659,7 @@ fn a_moved_key_names_its_new_key_and_runs_nothing() {
     );
 
     let mut app = app_in("list");
-    with_move(
-        &mut app,
-        "mail.snooze",
-        "Z",
-        &["list", "reader", "place"],
-        "999.0.0",
-    );
+    with_move(&mut app, "mail.snooze", "Z", &["list", "reader"], "999.0.0");
     assert_eq!(app.handle_key(shifted('Z')), None);
     let notice = app.status_message.clone().unwrap_or_default();
     assert!(notice.ends_with("is now b"), "{notice}");

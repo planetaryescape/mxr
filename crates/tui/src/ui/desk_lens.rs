@@ -237,7 +237,6 @@ pub(crate) fn short_duration(seconds: i64) -> String {
 pub(crate) fn elsewhere_line(elsewhere: &DeskElsewhereData) -> String {
     let parts: Vec<String> = [
         ("Reading", elsewhere.reading, " new this week (g r)"),
-        ("Paper trail", elsewhere.paper_trail, " this week (g u)"),
         ("Deliveries", elsewhere.deliveries, ""),
         ("Invites", elsewhere.invites, ""),
         ("Screener", elsewhere.screener, ""),

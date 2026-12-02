@@ -238,7 +238,7 @@ The verbs are shared, so a mode's map is short: what `Enter`, `e`, `,` and the t
 
 Every mode also gets `x`, `V`, `*`, `g g`, `G`, `Ctrl-d` and `Ctrl-u`, because modes now inherit the list context. Today they have only `j` and `k`, and held keys repeat only in the mailbox list.
 
-The TUI's place view (Paper trail bundles) follows the same verbs. Its `>` and `+` (more senders) move to the palette. Whether Paper trail stays a place at all is `docs/issues/paper-trail-hard-to-reach.md`. The invites screen's bare `a`, `t`, `m` and `d` give way to the `i` prefix, which already works everywhere. Bare `a` there collides with reply all.
+Saved Paper trail shortcuts open Updates. The invites screen's bare `a`, `t`, `m` and `d` give way to the `i` prefix, which already works everywhere. Bare `a` there collides with reply all.
 
 ## Contexts form one tree in both clients
 

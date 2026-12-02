@@ -83,7 +83,7 @@ impl KeyRows<'_> {
         }
         let mapped = matches!(
             place,
-            "list" | "reader" | "sidebar" | "place" | "search" | "search-preview"
+            "list" | "reader" | "sidebar" | "search" | "search-preview"
         );
         if !mapped {
             return binding.keys.iter().map(|key| shown_key(key)).collect();

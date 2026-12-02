@@ -111,6 +111,9 @@ mxr storage --by message --limit 10 --format ids | xargs -n1 mxr trash
 The pattern: any storage view + `--format ids` pipes into `mxr search`
 or directly into a mutation (`mxr trash`, `mxr archive`).
 
+In the TUI and web app, open a storage row to search its sender or label.
+MIME type rows show totals.
+
 ### Subscriptions
 
 The list of eligible subscription senders. Aliased as `mxr unsub`.

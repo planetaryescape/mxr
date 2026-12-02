@@ -12,7 +12,7 @@ import createClient, { type Middleware } from "openapi-fetch";
 
 import type { paths } from "./generated";
 import { tryLocalHandshake } from "@/lib/localHandshake";
-import { clearToken, getBridgeBaseUrl, getToken } from "@/lib/tokenStorage";
+import { getBridgeBaseUrl, getToken } from "@/lib/tokenStorage";
 import { OFFLINE_HEADER } from "@/pwa/offlineReads";
 
 export class UnauthorizedError extends Error {
@@ -71,10 +71,7 @@ async function sendToBridge(
     reportReachability(false);
     throw new DaemonUnavailableError({ cause: error });
   }
-  if (
-    res.headers.get(OFFLINE_HEADER) === "1" ||
-    res.headers.get("x-mxr-tailnet-required") === "1"
-  )
+  if (res.headers.get(OFFLINE_HEADER) === "1" || res.headers.get("x-mxr-tailnet-required") === "1")
     reportReachability(false);
   else if (res.status < 500) reportReachability(true);
   return res;
@@ -244,11 +241,6 @@ export async function apiFetchBlob(
   const blob = await res.blob();
   observeResponseOwner(res, context);
   return blob;
-}
-
-export function logoutAndReload(): void {
-  clearToken();
-  if (typeof window !== "undefined") window.location.reload();
 }
 
 export async function captureWorkspaceBinding(): Promise<WorkspaceBinding> {

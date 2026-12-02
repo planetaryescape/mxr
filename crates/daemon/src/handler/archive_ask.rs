@@ -1,5 +1,4 @@
 use crate::state::AppState;
-use mxr_core::id::AccountId;
 use mxr_core::SortOrder;
 use mxr_llm::{
     guarded_system_prompt, wrap_untrusted_mail, ChatMessage, CompletionRequest, LlmError,
@@ -376,11 +375,6 @@ fn pass_filter(env: &mxr_core::types::Envelope, f: &ArchiveAskFiltersData) -> bo
         }
     }
     true
-}
-
-#[allow(dead_code)]
-fn _silence_unused() -> Option<AccountId> {
-    None
 }
 
 #[cfg(test)]

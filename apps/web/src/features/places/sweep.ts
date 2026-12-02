@@ -9,30 +9,28 @@ import { playSound } from "@/features/sound/player";
 import { plural } from "@/lib/format";
 
 import { commitSweep, type SweepPreview, type SweepScope } from "./api";
-import { isStalePreview, PLACE_TITLES } from "./placeCopy";
 
 export async function runSweep(
   scope: SweepScope,
   preview: SweepPreview,
-  senderLabel?: string,
+  senderLabel: string,
 ): Promise<boolean> {
-  const where = senderLabel ?? PLACE_TITLES[scope.place];
   const claim = claimUndo();
   try {
     const token = preview.preview_token;
     if (!token) {
       claim.settle(null);
-      toast.info(`Nothing to sweep from ${where}`);
+      toast.info(`Nothing to sweep from ${senderLabel}`);
       return true;
     }
     const swept = await commitSweep(scope, token);
     if (!swept.job) {
       claim.settle(null);
-      toast.info(`Nothing left to sweep from ${where}`);
+      toast.info(`Nothing left to sweep from ${senderLabel}`);
       return true;
     }
     const response = await awaitJob(swept.job.job_id, {
-      start: `Archiving ${plural(swept.preview.count, "message")} from ${where}…`,
+      start: `Archiving ${plural(swept.preview.count, "message")} from ${senderLabel}…`,
       progress: (completed, total) =>
         `Archiving ${completed.toLocaleString()} of ${plural(total, "message")}`,
     });
@@ -57,7 +55,7 @@ export async function runSweep(
     claim.settle(
       offerUndo(
         "sweep",
-        `Archived ${plural(archived, "message")} from ${where}${leftNote}`,
+        `Archived ${plural(archived, "message")} from ${senderLabel}${leftNote}`,
         `sweep-${swept.job.job_id}`,
         undoIds.length > 0 ? () => undoAll(undoIds) : null,
         claim.run,
@@ -66,7 +64,7 @@ export async function runSweep(
     return true;
   } catch (caught) {
     claim.settle(null);
-    if (isStalePreview(caught)) {
+    if (caught instanceof Error && /preview again/i.test(caught.message)) {
       toast.error("That preview has expired", {
         description: "Nothing was archived. Preview again to see what the sweep covers now.",
         action: {
@@ -76,7 +74,7 @@ export async function runSweep(
       });
       return false;
     }
-    toast.error(`Couldn't sweep ${where}`, {
+    toast.error(`Couldn't sweep ${senderLabel}`, {
       description: caught instanceof Error ? caught.message : String(caught),
     });
     return false;

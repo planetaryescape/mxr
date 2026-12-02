@@ -16,9 +16,9 @@ pub const SINGLE_KEYS_SETTING: &str = "single_keys";
 /// whose keys come from the `[mail_list]`, `[message_view]` and
 /// `[thread_view]` tables, and the modes. The sidebar, the screener and
 /// overlays read their own keys and keep the defaults.
-pub const TUI_REMAP_CONTEXTS: [&str; 11] = [
-    "list", "reader", "place", "now", "messages", "todo", "catchup", "expired", "updates",
-    "reading", "archive",
+pub const TUI_REMAP_CONTEXTS: [&str; 10] = [
+    "list", "reader", "now", "messages", "todo", "catchup", "expired", "updates", "reading",
+    "archive",
 ];
 
 /// Chords the browser keeps for itself, so a web binding on one silently
@@ -307,7 +307,6 @@ impl Keymap {
         if action.is_for(crate::Client::Web) {
             action.keys = keys.to_vec();
             action.mac_keys.clear();
-            action.retired_keys.clear();
         }
         let tui_keys: Vec<String> = keys.iter().map(|key| tui_key(key)).collect();
         let mut bindings = Vec::new();

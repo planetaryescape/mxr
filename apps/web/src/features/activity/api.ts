@@ -35,20 +35,6 @@ export interface ActivityListResponse {
   next_cursor: ActivityCursor | null;
 }
 
-export interface ActivityStatBucket {
-  key: string;
-  count: number;
-}
-
-export interface SavedActivityFilter {
-  slug: string;
-  name: string;
-  filter: ActivityFilter;
-  created_at: number;
-  updated_at: number;
-  last_used_at: number | null;
-}
-
 export interface ActivityFilter {
   since?: number | null;
   until?: number | null;
@@ -101,21 +87,6 @@ export function fetchActivityCount(params: FetchListParams = {}) {
   return apiFetch<{ count: number }>(`/api/v1/admin/activity/count${qs ? `?${qs}` : ""}`);
 }
 
-export interface StatsParams {
-  since: number;
-  until: number;
-  group_by: "action" | "day" | "source" | "target_kind" | "hour";
-}
-
-export function fetchActivityStats(p: StatsParams) {
-  const qs = new URLSearchParams({
-    since: p.since.toString(),
-    until: p.until.toString(),
-    group_by: p.group_by,
-  }).toString();
-  return apiFetch<{ buckets: ActivityStatBucket[] }>(`/api/v1/admin/activity/stats?${qs}`);
-}
-
 export async function redactActivity(
   ids: number[] | null,
   filter: ActivityFilter | null,
@@ -138,33 +109,6 @@ export async function resumeActivity() {
   return apiFetch<{ kind: string }>("/api/v1/admin/activity/resume", {
     method: "POST",
     body: {},
-  });
-}
-
-export async function exportActivity(filter: ActivityFilter, format: "csv" | "json" | "ndjson") {
-  return apiFetch<{ count: number; size_bytes: number; body?: string; path?: string }>(
-    "/api/v1/admin/activity/export",
-    {
-      method: "POST",
-      body: { filter, format },
-    },
-  );
-}
-
-export async function listSavedFilters() {
-  return apiFetch<{ entries: SavedActivityFilter[] }>("/api/v1/admin/activity/saved");
-}
-
-export async function upsertSavedFilter(slug: string, name: string, filter: ActivityFilter) {
-  return apiFetch("/api/v1/admin/activity/saved", {
-    method: "POST",
-    body: { slug, name, filter },
-  });
-}
-
-export async function deleteSavedFilter(slug: string) {
-  return apiFetch(`/api/v1/admin/activity/saved/${encodeURIComponent(slug)}`, {
-    method: "DELETE",
   });
 }
 

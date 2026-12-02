@@ -1132,7 +1132,7 @@ impl App {
         }
 
         if let Some(menu) = self.mailbox.sender_kind_menu.as_mut() {
-            let choices = crate::ui::place_lens::SENDER_KIND_CHOICES;
+            let choices = crate::ui::place_dialogs::SENDER_KIND_CHOICES;
             return match (key.code, key.modifiers) {
                 (KeyCode::Esc, _) | (KeyCode::Char('q'), KeyModifiers::NONE) => {
                     self.mailbox.sender_kind_menu = None;
@@ -1151,7 +1151,7 @@ impl App {
                     .map(|(_, kind, _)| Action::SetSenderKind(*kind)),
                 (KeyCode::Char(c), modifiers) if plain_or_shift(modifiers) => {
                     let c = c.to_ascii_lowercase();
-                    crate::ui::place_lens::SENDER_KIND_CHOICES
+                    crate::ui::place_dialogs::SENDER_KIND_CHOICES
                         .iter()
                         .find(|(choice, _, _)| *choice == c)
                         .map(|(_, kind, _)| Action::SetSenderKind(*kind))
@@ -1759,9 +1759,6 @@ impl App {
             ActivePane::MailList if self.mailbox.mailbox_view == MailboxView::CalendarInvites => {
                 self.calendar_invites_key(key)
             }
-            ActivePane::MailList if matches!(self.mailbox.mailbox_view, MailboxView::Place(_)) => {
-                self.place_lens_key(key)
-            }
             ActivePane::MailList if self.mailbox.mailbox_view == MailboxView::Todo => {
                 self.todo_lens_key(key)
             }
@@ -1801,29 +1798,6 @@ impl App {
                 _ if self.mail_action_key(key).is_some() => self.mail_action_key(key),
                 _ => self.contextual_input_action(key),
             },
-        }
-    }
-
-    fn place_lens_key(&mut self, key: crossterm::event::KeyEvent) -> Option<Action> {
-        match (key.code, key.modifiers) {
-            (KeyCode::Char('/'), KeyModifiers::NONE) => Some(Action::OpenGlobalSearch),
-            (KeyCode::Char('h') | KeyCode::Left, KeyModifiers::NONE) => {
-                self.mailbox.active_pane = ActivePane::Sidebar;
-                None
-            }
-            (KeyCode::Right, KeyModifiers::NONE) => Some(Action::OpenSelected),
-            (KeyCode::Char('s'), KeyModifiers::NONE) => Some(Action::TogglePin),
-            (KeyCode::Char('P'), modifiers) if plain_or_shift(modifiers) => {
-                Some(Action::OpenSenderKindMenu)
-            }
-            (KeyCode::Char('X'), modifiers) if plain_or_shift(modifiers) => {
-                Some(Action::OpenMoveMenu)
-            }
-            (KeyCode::Char('E'), modifiers) if plain_or_shift(modifiers) => {
-                Some(Action::SweepPlace)
-            }
-            _ if self.mail_action_key(key).is_some() => self.mail_action_key(key),
-            _ => self.contextual_input_action(key),
         }
     }
 

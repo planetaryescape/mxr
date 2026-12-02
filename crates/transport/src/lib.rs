@@ -28,7 +28,7 @@ use tokio::io::{AsyncRead, AsyncWrite};
 
 mod addr;
 mod wss;
-pub use wss::{https_origin, WssConnector};
+pub use wss::{https_origin, WssConnector, DECLARATION_PIPELINING_HEADER};
 mod caps;
 mod cmd;
 mod error;
@@ -156,5 +156,13 @@ pub trait Connector: Send + Sync {
     /// implicit-trust transport) means "send no handshake."
     fn auth_token(&self) -> Option<&str> {
         None
+    }
+
+    /// Whether the client may send its first request before the daemon
+    /// acknowledges the client declaration. High-latency transports turn this
+    /// on to save one round trip per connection; the ack is then read before
+    /// the first response.
+    fn pipelines_declaration(&self) -> bool {
+        false
     }
 }

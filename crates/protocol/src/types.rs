@@ -2090,6 +2090,10 @@ pub enum Request {
     /// is `Ack`.
     RestrictToLocalReads,
     GetStatus,
+    /// Build identity only: protocol, version, build id and pid. Answers
+    /// without touching the store, so version checks stay cheap under load.
+    /// Older daemons reject it; callers fall back to [`Request::GetStatus`].
+    GetDaemonIdentity,
     Ping,
     Shutdown,
     /// In-band authentication handshake for token-bearing transports
@@ -3491,6 +3495,7 @@ impl Request {
             | Self::GetDoctorReport
             | Self::GenerateBugReport { .. }
             | Self::GetStatus
+            | Self::GetDaemonIdentity
             | Self::Ping
             | Self::Shutdown
             | Self::DeclareClient { .. }
@@ -4471,6 +4476,12 @@ pub enum ResponseData {
         degraded: bool,
     },
     Pong,
+    DaemonIdentity {
+        protocol_version: u32,
+        daemon_version: String,
+        daemon_build_id: String,
+        daemon_pid: u32,
+    },
     Ack,
     /// Success reply to [`Request::Authenticate`]: the connection is now
     /// trusted for the remainder of its lifetime (phase 5 token transports).
@@ -5263,6 +5274,7 @@ impl ResponseData {
             | Self::RuleHistory { .. }
             | Self::Status { .. }
             | Self::Pong
+            | Self::DaemonIdentity { .. }
             | Self::Ack
             | Self::Authenticated
             | Self::ActivityEntries { .. }

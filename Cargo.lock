@@ -4826,6 +4826,7 @@ dependencies = [
 name = "mxr-client"
 version = "0.6.273"
 dependencies = [
+ "async-trait",
  "base16ct",
  "base64 0.23.1",
  "chrono",

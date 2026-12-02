@@ -550,6 +550,7 @@ fn request_scope(req: &Request) -> RequestScope<'_> {
             account_id: None, ..
         }
         | Request::GetStatus
+        | Request::GetDaemonIdentity
         | Request::Ping
         | Request::DeclareClient { .. }
         | Request::RestrictToLocalReads

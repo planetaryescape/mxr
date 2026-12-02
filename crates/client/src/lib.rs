@@ -51,7 +51,7 @@ use mxr_protocol::{
 use mxr_transport::{BoxedIo, Connector, TransportError, UnixConnector};
 use tokio_util::codec::Framed;
 
-pub use mxr_transport::TransportAddr;
+pub use mxr_transport::{TransportAddr, DECLARATION_PIPELINING_HEADER};
 
 /// Whether a client may start a local daemon when its selected Unix socket is
 /// unavailable. Supervised installations set this to `off` so only their
@@ -107,6 +107,56 @@ pub fn daemon_matches_current_binary(
     protocol_version == mxr_protocol::IPC_PROTOCOL_VERSION
         && daemon_version == Some(env!("CARGO_PKG_VERSION"))
         && daemon_build_id == Some(current_daemon_build_id().as_str())
+}
+
+/// The build a running daemon reports: enough to decide whether it matches
+/// this binary, without the store reads a full status costs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DaemonIdentity {
+    pub protocol_version: u32,
+    pub daemon_version: Option<String>,
+    pub daemon_build_id: Option<String>,
+    pub daemon_pid: Option<u32>,
+}
+
+impl DaemonIdentity {
+    /// Reads the identity from either a `DaemonIdentity` or a full `Status` reply.
+    pub fn from_response(data: ResponseData) -> Option<Self> {
+        match data {
+            ResponseData::DaemonIdentity {
+                protocol_version,
+                daemon_version,
+                daemon_build_id,
+                daemon_pid,
+            } => Some(Self {
+                protocol_version,
+                daemon_version: Some(daemon_version),
+                daemon_build_id: Some(daemon_build_id),
+                daemon_pid: Some(daemon_pid),
+            }),
+            ResponseData::Status {
+                protocol_version,
+                daemon_version,
+                daemon_build_id,
+                daemon_pid,
+                ..
+            } => Some(Self {
+                protocol_version,
+                daemon_version,
+                daemon_build_id,
+                daemon_pid,
+            }),
+            _ => None,
+        }
+    }
+
+    pub fn matches_current_binary(&self) -> bool {
+        daemon_matches_current_binary(
+            self.protocol_version,
+            self.daemon_version.as_deref(),
+            self.daemon_build_id.as_deref(),
+        )
+    }
 }
 
 /// Resolve `MXR_DAEMON_ADDR` to a Unix socket path for unix-only clients. Thin
@@ -225,6 +275,7 @@ pub struct IpcConnection {
     selection_generation: Option<u64>,
     remote_admission: Option<(String, mxr_core::RemoteSecret)>,
     pub(crate) remote_shutdown_notice: Option<DaemonEvent>,
+    declaration_pending: bool,
 }
 
 impl IpcConnection {
@@ -330,34 +381,23 @@ impl IpcConnection {
     /// A status failure is actionable and never starts, stops, or replaces the
     /// supervised process.
     pub async fn connect_supervised(path: &Path, source: ClientKind) -> Result<Self, ClientError> {
-        let mut connection = Self::connect(path, source).await?;
-        let status = tokio::time::timeout(
-            Duration::from_secs(5),
-            connection.request(Request::GetStatus),
-        )
-        .await
-        .map_err(|_| supervised_connection_error(path, "daemon status request timed out"))?
-        .map_err(|error| {
-            supervised_connection_error(path, &format!("daemon status request failed: {error}"))
-        })?;
+        let connection = Self::connect(path, source).await?;
+        let (connection, identity) =
+            tokio::time::timeout(Duration::from_secs(5), connection.identify(path, source))
+                .await
+                .map_err(|_| supervised_connection_error(path, "daemon status request timed out"))?
+                .map_err(|error| {
+                    supervised_connection_error(
+                        path,
+                        &format!("daemon status request failed: {error}"),
+                    )
+                })?;
 
-        match status {
-            ResponseData::Status {
-                protocol_version,
-                daemon_version,
-                daemon_build_id,
-                ..
-            } if daemon_matches_current_binary(
-                protocol_version,
-                daemon_version.as_deref(),
-                daemon_build_id.as_deref(),
-            ) =>
-            {
-                Ok(connection)
-            }
-            ResponseData::Status {
+        match identity {
+            Some(identity) if identity.matches_current_binary() => Ok(connection),
+            Some(DaemonIdentity {
                 protocol_version, ..
-            } if protocol_version != mxr_protocol::IPC_PROTOCOL_VERSION => {
+            }) if protocol_version != mxr_protocol::IPC_PROTOCOL_VERSION => {
                 Err(ClientError::DaemonIncompatible {
                     message: supervised_message(
                         path,
@@ -368,17 +408,44 @@ impl IpcConnection {
                     ),
                 })
             }
-            ResponseData::Status { .. } => Err(ClientError::DaemonIncompatible {
+            Some(_) => Err(ClientError::DaemonIncompatible {
                 message: supervised_message(
                     path,
                     "the running daemon is incompatible with this mxr binary",
                 ),
             }),
-            _ => Err(supervised_connection_error(
+            None => Err(supervised_connection_error(
                 path,
                 "the daemon returned an unexpected response to its status request",
             )),
         }
+    }
+
+    /// Connect to `path` and read the daemon's build identity. A daemon older
+    /// than `GetDaemonIdentity` stops reading the connection on it, so any
+    /// failure there retries on a new connection with the full `GetStatus`.
+    /// `None` means the daemon answered with something that is not an identity.
+    pub async fn connect_with_identity(
+        path: &Path,
+        source: ClientKind,
+    ) -> Result<(Self, Option<DaemonIdentity>), ClientError> {
+        Self::connect(path, source)
+            .await?
+            .identify(path, source)
+            .await
+    }
+
+    async fn identify(
+        mut self,
+        path: &Path,
+        source: ClientKind,
+    ) -> Result<(Self, Option<DaemonIdentity>), ClientError> {
+        if let Ok(data) = self.request(Request::GetDaemonIdentity).await {
+            return Ok((self, DaemonIdentity::from_response(data)));
+        }
+        let mut connection = Self::connect(path, source).await?;
+        let data = connection.request(Request::GetStatus).await?;
+        Ok((connection, DaemonIdentity::from_response(data)))
     }
 
     /// Connect through any [`Connector`], authenticate if required, and declare
@@ -417,6 +484,7 @@ impl IpcConnection {
                 selection_generation: None,
                 remote_admission: None,
                 remote_shutdown_notice: None,
+                declaration_pending: false,
             };
             if let Some(token) = connector.auth_token() {
                 let response = conn
@@ -430,20 +498,47 @@ impl IpcConnection {
                     });
                 }
             }
-            let response = conn
-                .setup_request(Request::DeclareClient {
-                    kind: source,
-                    protocol_version: mxr_protocol::IPC_PROTOCOL_VERSION,
-                })
-                .await?;
-            if !matches!(response, ResponseData::Ack) {
-                return Err(ClientError::DaemonIncompatible { message: "daemon did not acknowledge the client declaration; update host and clients together".into() });
+            let declaration = Request::DeclareClient {
+                kind: source,
+                protocol_version: mxr_protocol::IPC_PROTOCOL_VERSION,
+            };
+            if connector.pipelines_declaration() {
+                conn.framed.send(conn.envelope(0, declaration)).await?;
+                conn.declaration_pending = true;
+                return Ok(conn);
             }
+            expect_declaration_ack(conn.setup_request(declaration).await?)?;
             Ok(conn)
         };
         tokio::time::timeout(limit, setup)
             .await
             .map_err(|_| ClientError::Timeout(limit))?
+    }
+
+    /// Read the acknowledgement of a pipelined client declaration. The daemon
+    /// withholds events until it declares, so the ack is the first frame.
+    async fn await_declaration(&mut self) -> Result<(), ClientError> {
+        if !self.declaration_pending {
+            return Ok(());
+        }
+        let response = match self.framed.next().await {
+            Some(Ok(IpcMessage {
+                id: 0,
+                payload: IpcPayload::Response(response),
+                ..
+            })) => response,
+            Some(Ok(frame)) => {
+                return Err(ClientError::UnexpectedFrame {
+                    frame_id: frame.id,
+                    expected_id: 0,
+                    is_response: matches!(frame.payload, IpcPayload::Response(_)),
+                })
+            }
+            Some(Err(error)) => return Err(ClientError::Io(error)),
+            None => return Err(ClientError::Closed),
+        };
+        self.declaration_pending = false;
+        expect_declaration_ack(into_data(response)?)
     }
 
     /// Setup cannot consume or discard mailbox events: a peer releasing them
@@ -877,6 +972,7 @@ impl IpcConnection {
         self.framed.send(message).await?;
 
         let wait_for_response = async {
+            self.await_declaration().await?;
             loop {
                 match self.framed.next().await {
                     Some(Ok(frame)) => match frame.payload {
@@ -1108,6 +1204,7 @@ impl IpcConnection {
                 payload: IpcPayload::Event(event),
             });
         }
+        self.await_declaration().await?;
         loop {
             self.verify_selection().await?;
             remote_connection::schedule_cleanup();
@@ -1150,6 +1247,17 @@ fn supervised_message(path: &Path, reason: &str) -> String {
 }
 
 fn drop_event(_event: DaemonEvent) {}
+
+fn expect_declaration_ack(response: ResponseData) -> Result<(), ClientError> {
+    if matches!(response, ResponseData::Ack) {
+        return Ok(());
+    }
+    Err(ClientError::DaemonIncompatible {
+        message:
+            "daemon did not acknowledge the client declaration; update host and clients together"
+                .into(),
+    })
+}
 
 fn into_data(response: Response) -> Result<ResponseData, ClientError> {
     match response {
@@ -1539,6 +1647,17 @@ mod tests {
             let seen_writer = seen.clone();
             let _server =
                 spawn_fake_daemon(&sock, Vec::new(), move |message| match &message.payload {
+                    IpcPayload::Request(Request::GetDaemonIdentity) => {
+                        seen_writer.lock().unwrap().push("identity");
+                        Some(Response::Ok {
+                            data: ResponseData::DaemonIdentity {
+                                protocol_version: protocol,
+                                daemon_version: version.unwrap_or_default().into(),
+                                daemon_build_id: build_id.clone().unwrap_or_default(),
+                                daemon_pid: 1,
+                            },
+                        })
+                    }
                     IpcPayload::Request(Request::GetStatus) => {
                         seen_writer.lock().unwrap().push("status");
                         Some(status_response(protocol, version, build_id.clone()))
@@ -1573,7 +1692,7 @@ mod tests {
                 );
                 assert!(message.contains("service manager"), "{message}");
             }
-            assert_eq!(seen.lock().unwrap().as_slice(), &["status"]);
+            assert_eq!(seen.lock().unwrap().as_slice(), &["identity"]);
         }
     }
 
@@ -1930,3 +2049,6 @@ mod workspace_owner_tests;
 
 #[cfg(test)]
 mod connection_profile_tests;
+
+#[cfg(test)]
+mod handshake_tests;

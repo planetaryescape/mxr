@@ -17,10 +17,20 @@ Paths are relative to the repository root.
 **Rejected**: Always carrying them: reviews for a different daemon would be trusted without being reviewed again.
 **Where**: crates/client/src/lib.rs `is_paired_remote`
 
-### Connection setup is sequential and hidden; ordinary request ids stay unchanged
-**Chosen**: Authenticate, then declare the cooperative profile, with setup requests on id 0; neither releases events ahead of its ack.
-**Rejected**: Consuming ordinary correlation ids in setup, which would shift bridge-supplied start ids.
-**Where**: crates/client/src/lib.rs `setup_request`; crates/client/src/lib.rs `with_default_timeout`
+### Connection setup is hidden; ordinary request ids stay unchanged
+**Chosen**: Authenticate, then declare the cooperative profile, with setup requests on id 0; neither releases events ahead of its ack. A connector that sets `pipelines_declaration` sends its first request before the declaration ack and reads the ack first. The WSS remote does so only when the gateway's upgrade response carries `x-mxr-declaration-pipelining`; an older gateway reads only the declaration from a coalesced message and would strand the request.
+**Rejected**: Consuming ordinary correlation ids in setup, which would shift bridge-supplied start ids. Waiting for the ack on WSS, which cost one proxied round trip (about 0.5 s over a tailnet) per command.
+**Where**: crates/client/src/lib.rs `setup_request`; crates/client/src/lib.rs `await_declaration`; crates/web/src/remote_gateway.rs `forward_buffered`
+
+### Version checks ask for the daemon identity, not the full status
+**Chosen**: The CLI pre-check, the TUI start check and supervised connections send `GetDaemonIdentity`, which reads no store. A daemon that drops the connection on it gets a second connection with `GetStatus`.
+**Rejected**: `GetStatus` for every check: it reads accounts, counts, sync state and recovery with 2 s budgets, and ran once per CLI command and twice per hosted-web request.
+**Where**: crates/client/src/lib.rs `connect_with_identity`; crates/daemon/src/server.rs `fetch_daemon_status_snapshot_from_path`
+
+### Reader connections keep a 32 MiB page cache and sort in memory
+**Chosen**: `cache_size=-32768` and `temp_store=MEMORY` on the six reader connections, about 192 MiB at most.
+**Rejected**: SQLite defaults (2 MB cache, sorts in temp files): the todo asks query took 39 ms against 7 ms with the larger cache on a copy of a 12.6 GB store.
+**Where**: crates/store/src/pool.rs `READER_CACHE_SIZE`
 
 ### Pairing and proof handshakes against a saved remote origin use a 30 second timeout
 **Chosen**: SETUP_TIMEOUT and the remote connection timeout are 30s.
@@ -422,3 +432,8 @@ Both sender indexes hold `direction`. Without it the view and the desk query rea
 **Chosen**: `REQUEST_LIMIT` is 110 seconds, ten seconds under the CLI's default request limit of 120. A paired command gets nearly the same time as a command on the host, and the gateway's answer reaches the CLI before the CLI's own timer, which started earlier, runs out. When the host does not answer in time, the gateway sends a `remote_request_timeout` error that says the request timed out, then closes the session. It must close: the host's late answer would arrive out of order on that daemon connection. The error is not retryable: a timed-out change may still finish on the host. A client with a shorter limit of its own, such as the TUI at 60 seconds, reports its own timeout first.
 **Rejected**: Thirty seconds, with no recorded reason. It cut paired reads shorter than local ones. Closing the session with no answer: the client then reported that the daemon may have restarted or crashed. No limit: a stuck host request would hold the gateway session and its daemon connection with no end.
 **Where**: crates/web/src/remote_gateway.rs, `REQUEST_LIMIT` and `timed_out`.
+
+### Asks answers from earlier policies are pruned hourly, once nothing can read them
+**Chosen**: The hourly maintenance loop deletes asks rows whose policy is not current, in batches of 500, but only for a message that has a current answer and no pending projection. Migration 118 stops those deletes from marking thread history stale. The run is automatic with no preview: no reader can reach these rows, so it is cleanup of unreachable derived data, not a user-visible mutation.
+**Rejected**: Keeping every policy's answers: two superseded versions held about 5 GB of a 12.6 GB store and grew with each policy bump. Deleting all non-current rows at once: `asks_before_current_policy` and `asks_before_payment_grouping` read the previous answer until the current one is projected.
+**Where**: crates/store/src/asks.rs `prune_superseded_asks`; crates/daemon/src/loops.rs `prune_superseded_asks`; crates/store/migrations/118_superseded_asks_quiet_delete.sql

@@ -29,6 +29,7 @@ base16ct = { workspace = true }
 reqwest = { workspace = true }
 
 [dev-dependencies]
+async-trait = { workspace = true }
 chrono = { workspace = true }
 mxr-core = { workspace = true }
 mxr-transport = { workspace = true, features = ["test-util"] }

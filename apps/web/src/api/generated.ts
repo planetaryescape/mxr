@@ -12801,6 +12801,10 @@ export interface components {
               }
             | {
                   /** @enum {string} */
+                  cmd: "GetDaemonIdentity";
+              }
+            | {
+                  /** @enum {string} */
                   cmd: "Ping";
               }
             | {
@@ -14416,6 +14420,16 @@ export interface components {
             | {
                   /** @enum {string} */
                   kind: "Pong";
+              }
+            | {
+                  daemon_build_id: string;
+                  /** Format: int32 */
+                  daemon_pid: number;
+                  daemon_version: string;
+                  /** @enum {string} */
+                  kind: "DaemonIdentity";
+                  /** Format: int32 */
+                  protocol_version: number;
               }
             | {
                   /** @enum {string} */

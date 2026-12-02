@@ -1201,6 +1201,7 @@ async fn dispatch(
             since,
         } => admin::bug_report(*verbose, *full_logs, since.clone()).await,
         Request::GetStatus => admin::get_status(state).await,
+        Request::GetDaemonIdentity => Ok(admin::daemon_identity()),
         Request::Ping => Ok(ResponseData::Pong),
         Request::Shutdown => admin::shutdown(state).await,
         Request::DeclareClient { .. } => Err(HandlerError::InvalidRequest(
@@ -2754,6 +2755,7 @@ fn classify_request(req: &Request) -> RequestClass {
         | Request::ExportSearch { .. }
         | Request::PreviewDraftAttachment { .. }
         | Request::GetStatus
+        | Request::GetDaemonIdentity
         | Request::Ping
         | Request::DeclareClient { .. }
         | Request::RestrictToLocalReads
@@ -3310,6 +3312,7 @@ fn request_kind(req: &Request) -> &'static str {
         Request::ExportThread { .. } => "export_thread",
         Request::ExportSearch { .. } => "export_search",
         Request::GetStatus => "get_status",
+        Request::GetDaemonIdentity => "get_daemon_identity",
         Request::Ping => "ping",
         Request::Shutdown => "shutdown",
         Request::RemoteRead { .. } => "remote_read",

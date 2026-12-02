@@ -51,6 +51,12 @@ async fn fixture(missing_profile: bool) -> Fixture {
                             assert_eq!(*protocol_version, IPC_PROTOCOL_VERSION);
                             Response::Ok { data: ResponseData::Ack }
                         }
+                        IpcPayload::Request(Request::GetDaemonIdentity) => Response::Ok { data: ResponseData::DaemonIdentity {
+                            protocol_version: IPC_PROTOCOL_VERSION,
+                            daemon_version: env!("CARGO_PKG_VERSION").into(),
+                            daemon_build_id: mxr_client::current_daemon_build_id(),
+                            daemon_pid: 1,
+                        } },
                         IpcPayload::Request(Request::GetStatus) => Response::Ok { data: serde_json::from_value(serde_json::json!({
                             "kind":"Status", "uptime_secs":0, "accounts":[], "total_messages":0,
                             "protocol_version":IPC_PROTOCOL_VERSION, "daemon_version":env!("CARGO_PKG_VERSION"),

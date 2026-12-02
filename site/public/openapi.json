@@ -32778,6 +32778,21 @@
           },
           {
             "type": "object",
+            "description": "Build identity only: protocol, version, build id and pid. Answers\nwithout touching the store, so version checks stay cheap under load.\nOlder daemons reject it; callers fall back to [`Request::GetStatus`].",
+            "required": [
+              "cmd"
+            ],
+            "properties": {
+              "cmd": {
+                "type": "string",
+                "enum": [
+                  "GetDaemonIdentity"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
             "required": [
               "cmd"
             ],
@@ -38873,6 +38888,40 @@
                 "enum": [
                   "Pong"
                 ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "protocol_version",
+              "daemon_version",
+              "daemon_build_id",
+              "daemon_pid",
+              "kind"
+            ],
+            "properties": {
+              "daemon_build_id": {
+                "type": "string"
+              },
+              "daemon_pid": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0
+              },
+              "daemon_version": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "DaemonIdentity"
+                ]
+              },
+              "protocol_version": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0
               }
             }
           },

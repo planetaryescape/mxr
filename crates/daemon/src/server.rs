@@ -1705,10 +1705,10 @@ async fn fetch_daemon_status_snapshot_from_path(
     sock_path: &std::path::Path,
     timeout: Duration,
 ) -> anyhow::Result<DaemonStatusSnapshot> {
-    let resp = tokio::time::timeout(timeout, async {
-        let mut client = IpcClient::connect_to(sock_path).await?;
-        client.request(Request::GetStatus).await
-    })
+    let (_, identity) = tokio::time::timeout(
+        timeout,
+        mxr_client::IpcConnection::connect_with_identity(sock_path, mxr_protocol::ClientKind::Cli),
+    )
     .await
     .map_err(|_| {
         anyhow::anyhow!(
@@ -1716,27 +1716,22 @@ async fn fetch_daemon_status_snapshot_from_path(
             sock_path.display(),
             timeout.as_secs()
         )
-    })??;
-
-    match resp {
-        Response::Ok {
-            data:
-                ResponseData::Status {
-                    daemon_pid,
-                    protocol_version,
-                    daemon_version,
-                    daemon_build_id,
-                    ..
-                },
-        } => Ok(DaemonStatusSnapshot {
-            daemon_pid,
-            protocol_version,
-            daemon_version,
-            daemon_build_id,
-        }),
-        Response::Error { message, .. } => anyhow::bail!("{message}"),
-        _ => anyhow::bail!("Unexpected daemon status response"),
-    }
+    })?
+    .map_err(|error| match error {
+        mxr_client::ClientError::Connect { path, source } => CliError::daemon_unavailable(format!(
+            "Cannot connect to daemon at {}: {}. Is the daemon running? Try: mxr daemon",
+            path.display(),
+            source
+        )),
+        other => anyhow::Error::new(other),
+    })?;
+    let identity = identity.ok_or_else(|| anyhow::anyhow!("Unexpected daemon status response"))?;
+    Ok(DaemonStatusSnapshot {
+        daemon_pid: identity.daemon_pid,
+        protocol_version: identity.protocol_version,
+        daemon_version: identity.daemon_version,
+        daemon_build_id: identity.daemon_build_id,
+    })
 }
 
 async fn restart_daemon_process(

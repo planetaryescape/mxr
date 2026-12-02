@@ -565,6 +565,7 @@ impl ImapProvider {
         let mailbox_info = session
             .select(&backfill.mailbox.mailbox)
             .await
+            .and_then(|info| info.require_uid_validity(&backfill.mailbox.mailbox))
             .map_err(mxr_core::error::MxrError::from)?;
         let _ = session.logout().await;
 
@@ -614,6 +615,7 @@ impl ImapProvider {
         let mailbox_info = session
             .select(&all_mail.name)
             .await
+            .and_then(|info| info.require_uid_validity(&all_mail.name))
             .map_err(mxr_core::error::MxrError::from)?;
         let mailbox = ImapMailboxCursor {
             mailbox: all_mail.name.clone(),
@@ -792,6 +794,7 @@ impl ImapProvider {
         let mailbox_info = session
             .select(&all_mail.name)
             .await
+            .and_then(|info| info.require_uid_validity(&all_mail.name))
             .map_err(mxr_core::error::MxrError::from)?;
         let mut mailbox = ImapMailboxCursor {
             mailbox: all_mail.name.clone(),
@@ -893,6 +896,11 @@ impl ImapProvider {
                         .await
                     {
                         Ok(response) => {
+                            let qresync_mailbox = response
+                                .mailbox
+                                .clone()
+                                .require_uid_validity(&folder.name)
+                                .map_err(mxr_core::error::MxrError::from)?;
                             qresync_used = true;
                             deleted_provider_ids.extend(
                                 response
@@ -925,7 +933,7 @@ impl ImapProvider {
                                     )
                                     .await?;
                             }
-                            response.mailbox
+                            qresync_mailbox
                         }
                         // A timeout leaves the QRESYNC response mid-flight on
                         // the wire; issuing SELECT on the same session would
@@ -957,6 +965,9 @@ impl ImapProvider {
                 .await
                 .map_err(mxr_core::error::MxrError::from)?
         };
+        let mailbox_info = mailbox_info
+            .require_uid_validity(&folder.name)
+            .map_err(mxr_core::error::MxrError::from)?;
 
         let mut mailbox = ImapMailboxCursor {
             mailbox: folder.name.clone(),
@@ -2124,6 +2135,91 @@ mod tests {
         assert_eq!(batch.upserted[0].envelope.subject, "After reset");
 
         assert_eq!(decoded_imap_inbox(&batch.next_cursor).uid_validity, 2);
+    }
+
+    #[tokio::test]
+    async fn delta_sync_fails_when_select_omits_uid_validity() {
+        let msg = make_fetched_message(1, "Refetched", "alice@example.com");
+        let factory = MockImapSessionFactory::new(mailbox_info(0, 200, 1), vec![vec![msg]], vec![]);
+        let provider =
+            ImapProvider::with_session_factory(AccountId::new(), test_config(), Box::new(factory));
+
+        let error = provider
+            .sync_messages(&imap_cursor(1, 100))
+            .await
+            .expect_err("a SELECT without UIDVALIDITY must not produce a cursor");
+
+        assert!(error.to_string().contains("UIDVALIDITY"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn qresync_without_uid_validity_fails_before_fetching_changes() {
+        let factory = MockImapSessionFactory::new(
+            mailbox_info(1, 5, 4),
+            vec![vec![make_fetched_message(
+                3,
+                "Changed",
+                "alice@example.com",
+            )]],
+            vec![],
+        )
+        .with_capabilities(ImapCapabilities {
+            condstore: true,
+            qresync: true,
+            ..Default::default()
+        })
+        .with_qresync(QresyncInfo {
+            mailbox: MailboxInfo {
+                uid_validity: 0,
+                uid_next: 5,
+                exists: 4,
+                highest_modseq: Some(20),
+            },
+            vanished: vec![],
+            changed: vec![3],
+        });
+        let log = factory.log.clone();
+        let provider =
+            ImapProvider::with_session_factory(AccountId::new(), test_config(), Box::new(factory));
+        let cursor = imap_cursor_mailboxes(vec![ImapMailboxCursor {
+            mailbox: "INBOX".into(),
+            uid_validity: 1,
+            uid_next: 4,
+            highest_modseq: Some(10),
+        }]);
+
+        let error = provider
+            .sync_messages(&cursor)
+            .await
+            .expect_err("a QRESYNC reply without UIDVALIDITY must not produce a cursor");
+
+        assert!(error.to_string().contains("UIDVALIDITY"), "{error}");
+        let commands = log.lock().unwrap().commands.clone();
+        assert!(
+            !commands
+                .iter()
+                .any(|command| command.starts_with("UID FETCH")),
+            "{commands:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn initial_sync_fails_when_select_omits_uid_validity() {
+        let msg = make_fetched_message(1, "First", "alice@example.com");
+        let factory = MockImapSessionFactory::new(
+            mailbox_info(0, 2, 1),
+            vec![vec![msg]],
+            vec![folder_info("INBOX", Some("\\Inbox"))],
+        );
+        let provider =
+            ImapProvider::with_session_factory(AccountId::new(), test_config(), Box::new(factory));
+
+        let error = provider
+            .sync_messages(&SyncCursor::empty())
+            .await
+            .expect_err("a SELECT without UIDVALIDITY must not produce a cursor");
+
+        assert!(error.to_string().contains("UIDVALIDITY"), "{error}");
     }
 
     #[tokio::test]

@@ -8,6 +8,20 @@ pub struct MailboxInfo {
     pub highest_modseq: Option<u64>,
 }
 
+impl MailboxInfo {
+    pub(crate) fn require_uid_validity(
+        self,
+        mailbox: &str,
+    ) -> Result<Self, crate::error::ImapProviderError> {
+        if self.uid_validity == 0 {
+            return Err(crate::error::ImapProviderError::Protocol(format!(
+                "SELECT {mailbox} reply had no UIDVALIDITY; keeping the saved sync position"
+            )));
+        }
+        Ok(self)
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct ImapCapabilities {
     pub move_ext: bool,

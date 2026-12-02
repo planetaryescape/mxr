@@ -220,9 +220,7 @@ impl XOAuth2ImapSessionFactory {
             .await
             .map_err(|e| ImapProviderError::Auth(format!("token fetch failed: {e}")))?;
 
-        let tcp = async_std::net::TcpStream::connect((&*self.host, self.port))
-            .await
-            .map_err(|e| ImapProviderError::Connection(e.to_string()))?;
+        let tcp = transport::tcp_connect(&self.host, self.port).await?;
 
         let tls = async_native_tls::TlsConnector::new();
         let tls_stream = tls

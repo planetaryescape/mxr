@@ -123,6 +123,7 @@ impl ImapProvider {
         let info = session
             .select(&folder.mailbox)
             .await
+            .and_then(|info| info.require_uid_validity(&folder.mailbox))
             .map_err(mxr_core::error::MxrError::from)?;
 
         let restart = match folder.started.as_ref() {

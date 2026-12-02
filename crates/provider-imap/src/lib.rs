@@ -565,6 +565,7 @@ impl ImapProvider {
         let mailbox_info = session
             .select(&backfill.mailbox.mailbox)
             .await
+            .and_then(|info| info.require_uid_validity(&backfill.mailbox.mailbox))
             .map_err(mxr_core::error::MxrError::from)?;
         let _ = session.logout().await;
 
@@ -614,6 +615,7 @@ impl ImapProvider {
         let mailbox_info = session
             .select(&all_mail.name)
             .await
+            .and_then(|info| info.require_uid_validity(&all_mail.name))
             .map_err(mxr_core::error::MxrError::from)?;
         let mailbox = ImapMailboxCursor {
             mailbox: all_mail.name.clone(),
@@ -792,6 +794,7 @@ impl ImapProvider {
         let mailbox_info = session
             .select(&all_mail.name)
             .await
+            .and_then(|info| info.require_uid_validity(&all_mail.name))
             .map_err(mxr_core::error::MxrError::from)?;
         let mut mailbox = ImapMailboxCursor {
             mailbox: all_mail.name.clone(),
@@ -957,6 +960,9 @@ impl ImapProvider {
                 .await
                 .map_err(mxr_core::error::MxrError::from)?
         };
+        let mailbox_info = mailbox_info
+            .require_uid_validity(&folder.name)
+            .map_err(mxr_core::error::MxrError::from)?;
 
         let mut mailbox = ImapMailboxCursor {
             mailbox: folder.name.clone(),
@@ -2124,6 +2130,40 @@ mod tests {
         assert_eq!(batch.upserted[0].envelope.subject, "After reset");
 
         assert_eq!(decoded_imap_inbox(&batch.next_cursor).uid_validity, 2);
+    }
+
+    #[tokio::test]
+    async fn delta_sync_fails_when_select_omits_uid_validity() {
+        let msg = make_fetched_message(1, "Refetched", "alice@example.com");
+        let factory = MockImapSessionFactory::new(mailbox_info(0, 200, 1), vec![vec![msg]], vec![]);
+        let provider =
+            ImapProvider::with_session_factory(AccountId::new(), test_config(), Box::new(factory));
+
+        let error = provider
+            .sync_messages(&imap_cursor(1, 100))
+            .await
+            .expect_err("a SELECT without UIDVALIDITY must not produce a cursor");
+
+        assert!(error.to_string().contains("UIDVALIDITY"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn initial_sync_fails_when_select_omits_uid_validity() {
+        let msg = make_fetched_message(1, "First", "alice@example.com");
+        let factory = MockImapSessionFactory::new(
+            mailbox_info(0, 2, 1),
+            vec![vec![msg]],
+            vec![folder_info("INBOX", Some("\\Inbox"))],
+        );
+        let provider =
+            ImapProvider::with_session_factory(AccountId::new(), test_config(), Box::new(factory));
+
+        let error = provider
+            .sync_messages(&SyncCursor::empty())
+            .await
+            .expect_err("a SELECT without UIDVALIDITY must not produce a cursor");
+
+        assert!(error.to_string().contains("UIDVALIDITY"), "{error}");
     }
 
     #[tokio::test]

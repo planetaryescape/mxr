@@ -22,6 +22,11 @@ Paths are relative to the repository root.
 **Rejected**: trusting 0 (it can never satisfy `new > old`, so the folder would never fetch new mail).
 **Where**: `crates/provider-imap/src/lib.rs`, `delta_sync_folder`.
 
+### IMAP fails a sync when SELECT omits UIDVALIDITY
+**Chosen**: RFC 3501 requires UIDVALIDITY in every SELECT reply. When a sync SELECT has none, that sync fails and the saved cursor stays as it was; the next tick retries. Zoho sent such replies while it was dropping connections on 2 December 2026.
+**Rejected**: saving the missing value as 0. The next good SELECT then looks like a UIDVALIDITY change and refetches the whole folder. On a large folder that refetch can time out on every attempt, so the account never syncs.
+**Where**: `crates/provider-imap/src/types.rs`, `MailboxInfo::require_uid_validity`; its callers in `lib.rs` and `generic_backfill.rs`.
+
 ### IMAP refuses a move or delete without MOVE or UIDPLUS before touching the server
 **Chosen**: without MOVE a move is COPY plus delete, and the delete needs UIDPLUS to target one UID. A server with neither is refused before COPY, so no partial move leaves a duplicate that grows on each daemon retry. Bare EXPUNGE is never used for the same reason (it removes every `\Deleted` message).
 **Rejected**: COPY first and fail on the delete.

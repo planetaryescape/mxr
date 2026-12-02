@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.262](https://github.com/planetaryescape/mxr/compare/v0.6.261...v0.6.262) (2026-12-02)
+
+
+### Features
+
+* add mxr --local-read, a read-only mode the daemon enforces ([#1067](https://github.com/planetaryescape/mxr/issues/1067)) ([6e036db](https://github.com/planetaryescape/mxr/commit/6e036db918ce63644c0c24c1ae9abdbb231a2c3b))
+
 ## [0.6.261](https://github.com/planetaryescape/mxr/compare/v0.6.260...v0.6.261) (2026-12-02)
 
 

@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.259](https://github.com/planetaryescape/mxr/compare/v0.6.258...v0.6.259) (2026-12-02)
+
+
+### Bug Fixes
+
+* **daemon:** rebuild a stale search index in `mxr daemon --stdio` ([#1045](https://github.com/planetaryescape/mxr/issues/1045)) ([55c2245](https://github.com/planetaryescape/mxr/commit/55c224592ab0f58e4b75a992924c27e6ecd79778))
+* **imap:** read Gmail's quoted system labels without their escapes ([#1047](https://github.com/planetaryescape/mxr/issues/1047)) ([b5ab99f](https://github.com/planetaryescape/mxr/commit/b5ab99f9ebfc481521de4c7692b820bf56114115))
+
 ## [0.6.258](https://github.com/planetaryescape/mxr/compare/v0.6.257...v0.6.258) (2026-12-01)
 
 

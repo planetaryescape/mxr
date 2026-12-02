@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.265](https://github.com/planetaryescape/mxr/compare/v0.6.264...v0.6.265) (2026-12-02)
+
+
+### Bug Fixes
+
+* a host paired with itself reads its own daemon over the Unix socket ([#1073](https://github.com/planetaryescape/mxr/issues/1073)) ([f173add](https://github.com/planetaryescape/mxr/commit/f173addfd8328e2603aa93e5b4f21a1fdff1bdcd))
+
 ## [0.6.264](https://github.com/planetaryescape/mxr/compare/v0.6.263...v0.6.264) (2026-12-02)
 
 

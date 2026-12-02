@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.263](https://github.com/planetaryescape/mxr/compare/v0.6.262...v0.6.263) (2026-12-02)
+
+
+### Features
+
+* let mxr --local-read run through a paired host, which enforces it ([#1070](https://github.com/planetaryescape/mxr/issues/1070)) ([41e89fb](https://github.com/planetaryescape/mxr/commit/41e89fbca6da16952676d64c3b9cc04661b30648))
+
 ## [0.6.262](https://github.com/planetaryescape/mxr/compare/v0.6.261...v0.6.262) (2026-12-02)
 
 

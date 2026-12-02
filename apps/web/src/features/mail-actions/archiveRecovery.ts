@@ -1,8 +1,10 @@
-import { assertWorkspaceBinding, type WorkspaceBinding } from "@/lib/workspaceOwner";
+import { assertWorkspaceBinding, sameOwner, type WorkspaceBinding } from "@/lib/workspaceOwner";
 import { captureWorkspaceBinding, apiFetch } from "@/api/client";
 import { getBridgeBaseUrl } from "@/lib/tokenStorage";
 import type { components } from "@/api/generated";
 import type { MutationResponse } from "@/features/mailbox/types";
+import { plural } from "@/lib/format";
+import { ArchiveUnsettledError } from "./archiveUnsettled";
 
 export type ArchiveOperation = components["schemas"]["ArchiveOperationData"] & {
   binding?: WorkspaceBinding;
@@ -10,6 +12,7 @@ export type ArchiveOperation = components["schemas"]["ArchiveOperationData"] & {
 type Identity = components["schemas"]["ArchiveIdentityData"];
 const PREFIX = "mxr.archive.operation.";
 const CALLER = "mxr.archive.caller";
+const ARCHIVE_WAIT_LIMIT_MS = 60_000;
 export const ARCHIVE_JOURNAL_CHANGED = "mxr-archive-journal-changed";
 const STATES = new Set(["pending", "unknown", "provider_succeeded", "completed", "not_executed"]);
 function object(value: unknown): value is Record<string, unknown> {
@@ -100,7 +103,10 @@ function callerId(): string {
   localStorage.setItem(CALLER, id);
   return id;
 }
-export async function previewArchive(ids: string[]): Promise<ArchiveOperation> {
+export async function previewArchive(
+  ids: string[],
+  signal?: AbortSignal,
+): Promise<ArchiveOperation> {
   const binding = await captureWorkspaceBinding();
   const identity: Identity = {
     operation_id: crypto.randomUUID(),
@@ -112,6 +118,7 @@ export async function previewArchive(ids: string[]): Promise<ArchiveOperation> {
     {
       method: "POST",
       binding,
+      signal,
       body: {
         identity,
         mutation: { mutation: "Archive", message_ids: [...new Set(ids)].toSorted() },
@@ -124,11 +131,14 @@ export async function previewArchive(ids: string[]): Promise<ArchiveOperation> {
   retainArchive(operation);
   return operation;
 }
-export async function queryArchive(operation: ArchiveOperation): Promise<ArchiveOperation> {
+export async function queryArchive(
+  operation: ArchiveOperation,
+  signal?: AbortSignal,
+): Promise<ArchiveOperation> {
   const binding = archiveBinding(operation);
   const response = await apiFetch<{ kind: string; operation: ArchiveOperation }>(
     "/api/v1/mail/archive-operations/query",
-    { method: "POST", binding, body: { identity: operation.identity } },
+    { method: "POST", binding, signal, body: { identity: operation.identity } },
   );
   if (response.kind !== "ArchiveOperation" || !isOperation(response.operation))
     throw new Error("Invalid Archive receipt response");
@@ -136,7 +146,10 @@ export async function queryArchive(operation: ArchiveOperation): Promise<Archive
   retainArchive(updated);
   return updated;
 }
-export async function submitArchive(operation: ArchiveOperation): Promise<ArchiveOperation> {
+export async function submitArchive(
+  operation: ArchiveOperation,
+  signal?: AbortSignal,
+): Promise<ArchiveOperation> {
   const binding = archiveBinding(operation);
   retainArchive(operation);
   const response = await apiFetch<{ kind: string; operation: ArchiveOperation }>(
@@ -144,6 +157,7 @@ export async function submitArchive(operation: ArchiveOperation): Promise<Archiv
     {
       method: "POST",
       binding,
+      signal,
       body: {
         identity: operation.identity,
         review_id: operation.review_id,
@@ -160,14 +174,105 @@ export async function submitArchive(operation: ArchiveOperation): Promise<Archiv
   retainArchive(updated);
   return updated;
 }
-export async function archiveMessagesRecoverably(ids: string[]): Promise<MutationResponse> {
-  const operation = await previewArchive(ids);
-  async function waitForOutcome(outcome: ArchiveOperation): Promise<ArchiveOperation> {
+function unsettledOverlap(operation: ArchiveOperation, requested: Set<string>): number {
+  if (operation.accepted && !operation.running) return 0;
+  return operation.items.filter(
+    (item) =>
+      requested.has(item.message_id) && item.state !== "completed" && item.state !== "not_executed",
+  ).length;
+}
+function overlappingArchives(requested: Set<string>): ArchiveOperation[] {
+  let retained: ArchiveOperation[];
+  try {
+    retained = retainedArchives();
+  } catch {
+    return [];
+  }
+  const target = getBridgeBaseUrl();
+  return retained.filter(
+    (operation) =>
+      (operation.binding?.target ?? target) === target &&
+      unsettledOverlap(operation, requested) > 0,
+  );
+}
+async function refuseSecondArchive(
+  candidates: ArchiveOperation[],
+  requested: Set<string>,
+  signal: AbortSignal,
+): Promise<void> {
+  const { workspace } = await captureWorkspaceBinding();
+  await Promise.all(
+    candidates
+      .filter((operation) => sameOwner(operation.identity.workspace, workspace))
+      .map(async (retained) => {
+        const current = await queryArchive(retained, signal);
+        const overlap = unsettledOverlap(current, requested);
+        if (overlap === 0) return;
+        throw new Error(
+          `Archive operation ${current.identity.operation_id} hasn't settled and includes ${plural(overlap, "message")} from this selection, so mxr didn't start another Archive. Open Archive recovery and ${current.accepted ? "choose Query outcome" : "choose Submit reviewed selection"}.`,
+        );
+      }),
+  );
+}
+function withinLimit<T>(signal: AbortSignal, work: Promise<T>, expired: () => Error): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const expire = () => reject(expired());
+    if (signal.aborted) expire();
+    else signal.addEventListener("abort", expire, { once: true });
+    work.then(resolve, (error: unknown) => (signal.aborted ? expire() : reject(error)));
+  });
+}
+async function settleWithinLimit(ids: string[]): Promise<ArchiveOperation> {
+  const limit = new AbortController();
+  const { signal } = limit;
+  const timer = window.setTimeout(() => limit.abort(), ARCHIVE_WAIT_LIMIT_MS);
+  const waited = `${ARCHIVE_WAIT_LIMIT_MS / 1000} seconds`;
+  async function waitForOutcome(
+    operation: ArchiveOperation,
+    outcome: ArchiveOperation,
+    seen: (receipt: ArchiveOperation) => void,
+  ): Promise<ArchiveOperation> {
+    seen(outcome);
     if (!outcome.running) return outcome;
     await new Promise<void>((resolve) => window.setTimeout(resolve, 100));
-    return waitForOutcome(await queryArchive(operation));
+    signal.throwIfAborted();
+    return waitForOutcome(operation, await queryArchive(operation, signal), seen);
   }
-  const outcome = await waitForOutcome(await submitArchive(operation));
+  try {
+    const requested = new Set(ids);
+    const candidates = overlappingArchives(requested);
+    if (candidates.length > 0) {
+      await withinLimit(
+        signal,
+        refuseSecondArchive(candidates, requested, signal),
+        () =>
+          new Error(
+            `mxr couldn't check Archive operation ${candidates.map((operation) => operation.identity.operation_id).join(", ")} within ${waited}, so it didn't start another Archive. Open Archive recovery and choose Query outcome.`,
+          ),
+      );
+    }
+    const operation = await withinLimit(
+      signal,
+      previewArchive(ids, signal),
+      () =>
+        new Error(`mxr got no Archive review within ${waited}, so it didn't submit this Archive.`),
+    );
+    let receipt = operation;
+    return await withinLimit(
+      signal,
+      submitArchive(operation, signal).then((accepted) =>
+        waitForOutcome(operation, accepted, (seen) => {
+          receipt = seen;
+        }),
+      ),
+      () => new ArchiveUnsettledError(receipt, waited),
+    );
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+export async function archiveMessagesRecoverably(ids: string[]): Promise<MutationResponse> {
+  const outcome = await settleWithinLimit(ids);
   const succeeded = outcome.items.filter((item) => item.state === "completed").length;
   const incomplete = outcome.items.filter((item) => item.state !== "completed");
   const error =

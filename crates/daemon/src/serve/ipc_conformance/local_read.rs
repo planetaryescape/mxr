@@ -347,13 +347,17 @@ async fn an_unrestricted_paired_connection_keeps_what_its_grants_allow() {
     for (id, (what, req)) in (2..).zip(granted) {
         served.send(id, through_gateway(&client, req)).await;
         let payload = served.recv_response(id).await.payload;
-        if let Some(message) = refusal_text(&payload) {
-            assert!(
-                !message.contains("limited to local reads")
-                    && !message.contains("needs a host-approved grant")
-                    && !message.contains("runs only on the host"),
-                "{what} must pass the grant check without the limit: {message}"
-            );
+        match (what, &payload) {
+            ("an assistant call", IpcPayload::Response(Response::Error { code, kind, .. })) => {
+                assert!(
+                    code != "remote_authority_denied" && *kind != IpcErrorKind::Policy,
+                    "{what} must pass the grant check and fail only for lack of a model, got {payload:?}"
+                );
+            }
+            _ => assert!(
+                matches!(payload, IpcPayload::Response(Response::Ok { .. })),
+                "{what} must run for a paired connection with its grant, got {payload:?}"
+            ),
         }
     }
 

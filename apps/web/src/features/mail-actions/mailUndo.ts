@@ -5,7 +5,7 @@ import { UNDO_TOAST_DURATION_MS, UndoLabel } from "@/components/ui/sonner";
 
 import { undoMutation, unsnoozeMessage } from "@/features/mailbox/api";
 import type { MutationResponse } from "@/features/mailbox/types";
-import { isDaemonDown, refuseWhileDaemonDown } from "@/lib/daemonAvailability";
+import { refuseWhileDaemonDown } from "@/lib/daemonAvailability";
 import { plural } from "@/lib/format";
 import { useUndo } from "@/state/undoStore";
 import { verb } from "./actionPastTense";
@@ -42,6 +42,7 @@ function isRetryableUndo(message: string): boolean {
 
 function offerRetry(undoIds: string[], description: string): void {
   const retry = async () => {
+    if (refuseWhileDaemonDown("undo")) return false;
     useUndo.getState().retireUndo(retry);
     return undoIds.length === 1 ? performUndo(undoIds[0]!) : undoAll(undoIds);
   };
@@ -126,8 +127,9 @@ export function keepPartialUndo(
   const reverse = daemonReverse(response);
   if (!reverse) return null;
   const undo = async () => {
+    if (refuseWhileDaemonDown("undo")) return false;
     useUndo.getState().retireUndo(undo);
-    if (!isDaemonDown()) await restores.get(claim)?.();
+    await restores.get(claim)?.();
     return reverse();
   };
   if (useUndo.getState().lastUndo === claim) {
@@ -146,9 +148,10 @@ export function offerUndo(
 ): (() => Promise<boolean>) | null {
   const undo = reverse
     ? async () => {
+        if (refuseWhileDaemonDown("undo")) return false;
         useUndo.getState().retireUndo(undo!);
         toast.dismiss(toastId);
-        if (!isDaemonDown()) await restores.get(claim)?.();
+        await restores.get(claim)?.();
         return reverse();
       }
     : null;

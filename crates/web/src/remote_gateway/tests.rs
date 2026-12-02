@@ -68,6 +68,7 @@ async fn fixture(missing_profile: bool) -> Fixture {
                                     capabilities: vec![], attachment_transfer_supported: false, draft_attachment_upload_supported: false, draft_revision_supported: false, send_outcome_supported: false,
                                 },
                                 Request::Ping => ResponseData::Pong,
+                                Request::GetTodoRunway { .. } => std::future::pending::<ResponseData>().await,
                                 other => panic!("unexpected remote request {other:?}"),
                             };
                             Response::Ok { data }
@@ -271,4 +272,59 @@ async fn paired_gateway_reports_missing_host_profile_and_never_admits_undeclared
         .await
         .expect_err("headerless clients cannot authenticate");
     assert!(error.to_string().contains("401"));
+}
+
+#[tokio::test]
+async fn paired_gateway_says_a_slow_request_timed_out_before_it_closes_the_session() {
+    let fixture = fixture(false).await;
+    let mut socket = connect(&fixture).await;
+    socket
+        .send(encode(
+            1,
+            ClientKind::Cli,
+            Request::DeclareClient {
+                kind: ClientKind::Cli,
+                protocol_version: IPC_PROTOCOL_VERSION,
+            },
+        ))
+        .await
+        .expect("declare");
+    receive(&mut socket).await;
+    socket
+        .send(encode(
+            2,
+            ClientKind::Cli,
+            Request::GetTodoRunway {
+                account_id: None,
+                mark_seen: false,
+            },
+        ))
+        .await
+        .expect("slow request");
+    let reply = receive(&mut socket).await;
+    assert_eq!(reply.id, 2);
+    match reply.payload {
+        IpcPayload::Response(Response::Error {
+            message,
+            code,
+            retryable,
+            ..
+        }) => {
+            assert_eq!(code, "remote_request_timeout");
+            assert!(retryable);
+            assert!(message.starts_with("The request timed out"), "{message}");
+            assert!(!message.contains("crashed"), "{message}");
+        }
+        other => panic!("expected a timeout error, got {other:?}"),
+    }
+    let after = tokio::time::timeout(std::time::Duration::from_secs(5), socket.next())
+        .await
+        .expect("session ends");
+    assert!(
+        matches!(
+            after,
+            None | Some(Ok(tokio_tungstenite::tungstenite::Message::Close(_)) | Err(_))
+        ),
+        "the session must close after a timed-out request, got {after:?}"
+    );
 }

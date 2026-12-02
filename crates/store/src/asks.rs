@@ -22,6 +22,19 @@ const FACETS_FOR_MESSAGES: &str = "WITH wanted AS MATERIALIZED (
         FROM wanted CROSS JOIN ask_view_summaries s ON s.message_id = wanted.id AND s.policy_version = ?3 AND s.account_id = ?1
         JOIN revisions i ON i.thread_id = wanted.thread_id AND i.effective_revision = s.input_revision";
 
+const UNCERTAIN_ASKS: &str = "SELECT m.thread_id, substr(m.subject, 1, 240), a.assessment_json
+        FROM messages m
+        CROSS JOIN ask_view_summaries s ON s.message_id = m.id AND s.account_id = m.account_id AND s.policy_version = ?2
+        CROSS JOIN assessment_effective_thread_inputs i ON i.account_id = m.account_id AND i.thread_id = m.thread_id
+        CROSS JOIN mail_assessments a ON a.message_id = s.message_id AND a.policy_version = s.policy_version
+        WHERE (?1 IS NULL OR m.account_id = ?1) AND (m.flags & ?4) = 0
+            AND s.input_revision = i.effective_revision
+            AND json_extract(s.summary_json, '$.context_token') = ?3
+            AND EXISTS (SELECT 1 FROM json_each(s.summary_json, '$.answers') u WHERE u.value = 'not_sure')
+            AND a.input_revision = s.input_revision
+            AND json_extract(a.assessment_json, '$.pending_body') = 0
+        ORDER BY m.date DESC, m.id LIMIT 100";
+
 /// Mail views need answers, not the authored/quoted source zones and audit
 /// evidence retained by a full asks assessment. Keep those on detail reads.
 #[derive(Debug, Clone, serde::Deserialize)]
@@ -104,8 +117,17 @@ impl super::Store {
         account: Option<&AccountId>,
     ) -> Result<Vec<(ThreadId, String, AskAssessment)>, sqlx::Error> {
         let context = asks_context_token().map_err(sqlx::Error::Io)?;
-        let rows: Vec<(String, String, String)> = sqlx::query_as("SELECT m.thread_id, substr(m.subject, 1, 240), a.assessment_json FROM mail_assessments a JOIN messages m ON m.id = a.message_id AND m.account_id = a.account_id JOIN assessment_effective_thread_inputs i ON i.account_id = m.account_id AND i.thread_id = m.thread_id WHERE (?1 IS NULL OR a.account_id = ?1) AND a.policy_version = ?2 AND a.input_revision = i.effective_revision AND json_extract(a.assessment_json, '$.context_token') = ?3 AND json_extract(a.assessment_json, '$.pending_body') = 0 AND (m.flags & ?4) = 0 AND EXISTS (SELECT 1 FROM json_each(a.assessment_json, '$.units') u WHERE json_extract(u.value, '$.answer') = 'not_sure') ORDER BY m.date DESC, m.id LIMIT 100")
-            .bind(account.map(AccountId::as_str)).bind(ASKS_POLICY_VERSION).bind(context).bind(i64::from((mxr_core::MessageFlags::SPAM | mxr_core::MessageFlags::TRASH).bits())).fetch_all(self.reader()).await?;
+        let started_at = std::time::Instant::now();
+        let rows: Vec<(String, String, String)> = sqlx::query_as(UNCERTAIN_ASKS)
+            .bind(account.map(AccountId::as_str))
+            .bind(ASKS_POLICY_VERSION)
+            .bind(context)
+            .bind(i64::from(
+                (mxr_core::MessageFlags::SPAM | mxr_core::MessageFlags::TRASH).bits(),
+            ))
+            .fetch_all(self.reader())
+            .await?;
+        trace_query("asks.uncertain", started_at, rows.len());
         rows.into_iter()
             .map(|(thread, subject, json)| {
                 Ok((crate::decode_id(&thread)?, subject, decode_json(&json)?))

@@ -407,3 +407,13 @@ Paths are relative to the repository root.
 **Rejected**: Every author. A send changed your own address's history, so every thread you had written in was assessed again. On the same demo mailbox the desk waited 28 seconds after one send.
 Both sender indexes hold `direction`. Without it the view and the desk query read matching rows from the 25-column messages table instead of the index alone: on 3,300 messages the view took 1.4 s instead of 0.02 s, and the classifier evaluation took twice as long.
 **Where**: crates/store/migrations/116_assessment_scope.sql; crates/store/src/desk.rs
+
+### Uncertain asks walk mail newest first and decide on the answer summaries
+**Chosen**: `uncertain_asks` scans messages by `idx_messages_date`, newest first, and stops at the hundredth match. It filters on the small `ask_view_summaries` row (context token, revision, a `not_sure` answer) and joins the full assessment last, so the full JSON is read only for a row that passes. The joins are `CROSS JOIN` so SQLite keeps that order.
+**Rejected**: filtering the full `mail_assessments` JSON. An asks assessment holds the source zones and evidence, about 48 KB on average, so a 121,000-message store read about 5.8 GB on every `mxr todo` and took 16 to 36 seconds. A stored `not_sure` column: it needs a migration and a backfill over every asks row, and the summaries already hold the answers.
+**Where**: crates/store/src/asks.rs, `UNCERTAIN_ASKS`.
+
+### The paired gateway waits 120 seconds for the host, then answers with a timeout error and closes the session
+**Chosen**: `REQUEST_LIMIT` is 120 seconds, the CLI's default request limit, so a paired command gets the same time as a command on the host. When the host does not answer in time, the gateway sends a `remote_request_timeout` error that says the request timed out, then closes the session. It must close: the host's late answer would arrive out of order on that daemon connection.
+**Rejected**: Thirty seconds, with no recorded reason. It cut paired reads shorter than local ones. Closing the session with no answer: the client then reported that the daemon may have restarted or crashed. No limit: a stuck host request would hold the gateway session and its daemon connection with no end.
+**Where**: crates/web/src/remote_gateway.rs, `REQUEST_LIMIT` and `timed_out`.

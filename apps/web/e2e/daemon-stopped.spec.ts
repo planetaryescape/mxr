@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 import {
   expectCursorOn,
-  mailRows,
+  openList,
   pressSequence,
   renderedRowIds,
   rowById,
@@ -122,8 +122,7 @@ test("a reply typed while the daemon is stopped keeps its text and saves once it
   page,
 }) => {
   test.setTimeout(120_000);
-  await openApp(page, "/m/inbox");
-  await expect(mailRows(page).first()).toBeVisible();
+  await openList(page, "/m/inbox");
   await page.keyboard.press("Enter");
   await expect(threadMessages(page).first()).toBeVisible();
   await page.keyboard.press("r");

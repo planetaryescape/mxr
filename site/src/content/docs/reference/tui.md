@@ -147,7 +147,7 @@ shortcut now opens Updates. Use `open_updates` for new shortcut entries.
 If your `keys.toml` remaps a `place.*` action, remove that entry and use
 the [Updates key list](/reference/keybindings/#updates) to find its current action.
 
-In Updates, `s` pins the latest email on the selected line. To preview a
+In Updates, `s` pins or unpins the latest email on the selected line. To preview a
 sender sweep, choose **Sweep this sender out of Updates** in the palette.
 Press `u` after the sweep to undo it.
 

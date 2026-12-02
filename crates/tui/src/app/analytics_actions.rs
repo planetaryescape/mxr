@@ -164,7 +164,11 @@ impl App {
                     let query = match self.analytics.storage_group_by {
                         StorageGroupBy::Sender => format!("from:{}", row.key),
                         StorageGroupBy::Label => format!("label:{}", row.key),
-                        StorageGroupBy::Mimetype => return,
+                        StorageGroupBy::Mimetype => {
+                            self.status_message =
+                                Some("Choose a sender or label bucket to search its mail".into());
+                            return;
+                        }
                     };
                     self.jump_to_search(query);
                 }

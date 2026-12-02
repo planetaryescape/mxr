@@ -279,6 +279,9 @@ pub(crate) fn defined_commands(
         let Some(tui_action) = live.first().and_then(|b| action_named(&b.name)) else {
             continue;
         };
+        if tui_action == Action::TogglePin && place != Some("updates") {
+            continue;
+        }
         if commands.iter().any(|command| command.action == tui_action) {
             continue;
         }
@@ -667,6 +670,14 @@ mod tests {
     use crate::keybindings::{shown_keybindings, ViewContext};
     use crate::keymap_names::action_named;
     use mxr_keymap::{Client, TUI_CONTEXTS};
+
+    #[test]
+    fn deliveries_palette_keeps_the_updates_pin_command_out() {
+        let commands = super::commands_for_context(UiContext::Deliveries);
+        assert!(commands
+            .iter()
+            .all(|command| command.id != Some("updates.pin")));
+    }
 
     #[test]
     fn every_bound_key_is_findable_in_the_palette_where_it_works() {

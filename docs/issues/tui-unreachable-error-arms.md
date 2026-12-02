@@ -1,14 +1,13 @@
-# TUI treats some errors as unreachable and falls back silently
+# TUI drops the error if the From field fails to parse again
 
 ## Where
 
-- `crates/tui/src/app/compose_helpers.rs` and `crates/tui/src/compose_flow.rs`: a failed parse of `fm.from` is treated as "no override" because `validate_draft` ran earlier.
-- `crates/tui/src/client.rs`, `map_request_error`: the `ClientError::Transport` arm "is unreachable here" and exists to keep the match exhaustive.
+`crates/tui/src/app/compose_helpers.rs` and `crates/tui/src/compose_flow.rs` parse `fm.from` again after draft validation.
 
 ## Problem
 
-Each site hides a failure behind a comment that says it cannot happen, or works around a missing capability. If the assumption breaks, the code swallows the error.
+If the second parse fails, the TUI treats the draft as if it had no From override.
 
 ## Smallest fix
 
-Carry the parsed `from` through the type so no second parse exists. Return an explicit error for the unreachable `Transport` arm.
+Carry the parsed From address through the draft type so the TUI parses it once.

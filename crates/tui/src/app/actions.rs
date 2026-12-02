@@ -115,12 +115,12 @@ impl App {
             | Action::SetDefaultAccount
             | Action::SwitchAccount(_) => self.apply_account_action(action),
             Action::TogglePin => {
-                if self.mailbox.mailbox_view == MailboxView::Updates {
+                if self.mode_key_context() == Some("updates") {
                     self.apply_updates_action(action);
                 }
             }
             Action::OpenSenderKindMenu | Action::SetSenderKind(_) => {
-                self.apply_sender_kind_action(action)
+                self.apply_sender_kind_action(action);
             }
             Action::OpenTodo
             | Action::TodoPrimary

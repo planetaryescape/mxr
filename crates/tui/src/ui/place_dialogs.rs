@@ -104,7 +104,7 @@ pub fn draw_sweep_confirm(
 pub const SENDER_KIND_CHOICES: [(char, Option<SenderKindData>, &str); 5] = [
     ('m', Some(SenderKindData::People), "People: on the desk"),
     ('r', Some(SenderKindData::Reading), "Reading"),
-    ('u', Some(SenderKindData::PaperTrail), "Paper trail"),
+    ('u', Some(SenderKindData::PaperTrail), "Updates"),
     ('d', Some(SenderKindData::ScreenedOut), "Screened out"),
     ('a', None, "Automatic: let the rules decide"),
 ];
@@ -129,13 +129,13 @@ pub fn draw_sender_kind_menu(
     frame.render_widget(block, popup);
     let mut lines = vec![
         Line::from(Span::styled(
-            truncate(&one_line(&menu.display), 46),
+            truncate(&one_line(&menu.display), usize::from(inner.width)),
             Style::default()
                 .fg(theme.text_primary)
                 .add_modifier(Modifier::BOLD),
         )),
         Line::from(Span::styled(
-            format!("here because: {}", one_line(&menu.current.reason)),
+            truncate(&one_line(&menu.current.reason), usize::from(inner.width)),
             Style::default().fg(theme.text_muted),
         )),
         Line::from(""),
@@ -163,7 +163,11 @@ pub fn draw_sender_kind_menu(
     }
     lines.push(Line::from(""));
     lines.push(Line::from(Span::styled(
-        "Remembered for this sender's future mail. j/k move, Enter picks, Esc closes.",
+        "Applies to this sender's future mail.",
+        Style::default().fg(theme.text_muted),
+    )));
+    lines.push(Line::from(Span::styled(
+        "j/k move, Enter picks, Esc closes.",
         Style::default().fg(theme.text_muted),
     )));
     frame.render_widget(Paragraph::new(lines), inner);
@@ -180,6 +184,34 @@ mod tests {
     use mxr_core::AccountId;
     use mxr_protocol::{MailPlaceData, SweepPreviewData};
     use mxr_test_support::render_to_string;
+    #[test]
+    fn sender_picker_shows_the_reason_and_all_key_hints() {
+        let menu = SenderKindMenu {
+            account_id: AccountId::new(),
+            sender_email: "news@example.com".into(),
+            display: "News".into(),
+            current: mxr_protocol::MailKindData {
+                kind: SenderKindData::Reading,
+                rule: mxr_protocol::KindRuleData::ListUnsubscribe,
+                reason: "Here because: you subscribed.".into(),
+                corrected: false,
+            },
+            selected: 0,
+        };
+        let rendered = render_to_string(80, 24, |frame| {
+            draw_sender_kind_menu(
+                frame,
+                Rect::new(0, 0, 80, 24),
+                Some(&menu),
+                &crate::theme::Theme::default(),
+            );
+        });
+        assert_eq!(rendered.to_lowercase().matches("here because:").count(), 1);
+        assert!(rendered.contains("Here because: you subscribed."));
+        assert!(rendered.contains("u  Updates"));
+        assert!(rendered.contains("j/k move, Enter picks, Esc closes."));
+    }
+
     #[test]
     fn the_sweep_preview_names_the_count_and_the_pins_that_stay() {
         let confirm = PendingSweepConfirm {

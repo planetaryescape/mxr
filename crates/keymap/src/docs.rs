@@ -104,7 +104,7 @@ pub(crate) const OVERLAYS: &[(&str, &str)] = &[
         "new-sender-picker",
         "`X` or `P` on a new sender: a capital answers its question (from `P`, either case does).",
     ),
-    ("sender-kind-picker", "`P` in Reading and Paper trail. Either case picks."),
+    ("sender-kind-picker", "`P` in Reading. Either case picks."),
     ("not-now", "`b` opens it on Later; the digits pick the presets."),
     (
         "not-now-custom",

@@ -1108,7 +1108,7 @@ An open overlay takes every key until it closes. Each one closes with `Esc` with
 
 #### Move sender to
 
-`P` in Reading and Paper trail. Either case picks.
+`P` in Reading. Either case picks.
 
 | Key | Action |
 |-----|--------|
@@ -1118,7 +1118,7 @@ An open overlay takes every key until it closes. Each one closes with `Esc` with
 | `Enter` | Run the highlighted option |
 | `m`, `M` | Move the sender to People |
 | `r`, `R` | Move the sender to Reading |
-| `u`, `U` | Move the sender to Paper trail |
+| `u`, `U` | Move the sender to Updates |
 | `d`, `D` | Move the sender to Screened out |
 | `a`, `A` | Automatic: let the rules decide |
 
@@ -2275,7 +2275,7 @@ Letters type into its filter, and `Enter` ticks or unticks a category; Preview s
 | `Enter` | Run the highlighted option | The browser's own key |
 | `m`, `M` | Move the sender to People |  |
 | `r`, `R` | Move the sender to Reading |  |
-| `u`, `U` | Move the sender to Paper trail |  |
+| `u`, `U` | Move the sender to Updates |  |
 | `d`, `D` | Move the sender to Screened out |  |
 | `a`, `A` | Automatic: let the rules decide |  |
 

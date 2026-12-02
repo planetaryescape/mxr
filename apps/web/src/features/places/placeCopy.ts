@@ -5,7 +5,7 @@ import { optionLetter } from "@/lib/keys/overlayKeys";
 export const KIND_LABELS: Record<SenderKind, string> = {
   people: "People",
   reading: "Reading",
-  paper_trail: "Paper trail",
+  paper_trail: "Updates",
   screened_out: "Screened out",
 };
 
@@ -31,9 +31,9 @@ export const kindOptions = (): readonly KindOption[] => [
   },
   {
     kind: "paper_trail",
-    label: "Paper trail",
+    label: KIND_LABELS.paper_trail,
     key: optionLetter("sender-kind-picker.paper-trail"),
-    hint: "Receipts and notifications, bundled",
+    hint: "Automated mail, grouped in a digest",
   },
   {
     kind: "screened_out",

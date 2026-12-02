@@ -414,7 +414,7 @@ export const VERB_FEEDBACK: Record<Verb, VerbFeedback> = {
   },
   "move-sender": {
     actions: ["reader.move-sender"],
-    alsoFrom: "the line under a message in Reading or Paper trail",
+    alsoFrom: "the message's Why here line",
     optimistic: "The sender's mail leaves this place at once.",
     pastTense: "Moved",
     tone: "info",

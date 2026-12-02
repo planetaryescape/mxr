@@ -2191,7 +2191,7 @@ contexts = ["focus"]
 [[action]]
 id = "reader.move-sender"
 label = "Move sender to…"
-description = "People, Reading, Paper trail, Screened out or automatic, for their future mail too"
+description = "People, Reading, Updates, Screened out or automatic, for their future mail too"
 group = "Triage"
 scopes = ["reader"]
 palette_only = true
@@ -2889,7 +2889,7 @@ contexts = ["reading", "reading-reader"]
 [[action]]
 id = "reading.move-sender"
 label = "This sender here: move to…"
-description = "People, Reading, Paper trail, Screened out or automatic, for their future mail too"
+description = "People, Reading, Updates, Screened out or automatic, for their future mail too"
 group = "Read"
 scopes = ["reading"]
 keys = ["P"]
@@ -7123,7 +7123,7 @@ contexts = ["sender-kind-picker"]
 
 [[action]]
 id = "sender-kind-picker.paper-trail"
-label = "Move the sender to Paper trail"
+label = "Move the sender to Updates"
 group = "Move"
 scopes = ["sender-kind-picker"]
 keys = ["u", "U"]

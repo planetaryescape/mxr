@@ -419,6 +419,9 @@ pub struct MailboxState {
     pub pending_role_fetch: Option<mxr_core::Role>,
     pub pending_labels_refresh: bool,
     pub pending_all_envelopes_refresh: bool,
+    /// Startup skipped the mail lists so Now paints first; the loop queues
+    /// them once the Now request is submitted.
+    pub startup_mail_lists_deferred: bool,
     pub pending_subscriptions_refresh: bool,
     pub pending_owed_refresh: bool,
     pub pending_snoozed_refresh: bool,
@@ -529,6 +532,7 @@ impl MailboxState {
             pending_role_fetch: None,
             pending_labels_refresh: false,
             pending_all_envelopes_refresh: false,
+            startup_mail_lists_deferred: false,
             pending_subscriptions_refresh: false,
             pending_owed_refresh: false,
             pending_snoozed_refresh: false,

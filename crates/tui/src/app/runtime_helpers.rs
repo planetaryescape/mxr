@@ -10,6 +10,31 @@ impl App {
             self.queue_body_window();
             return Ok(());
         }
+        self.load_sidebar_and_status(client).await;
+        Ok(())
+    }
+
+    /// Startup for a session that opens on Now. The two mail lists cost about
+    /// a second on a large mailbox and Now does not show them, so they load in
+    /// the background after the Now request.
+    pub async fn load_for_now(&mut self, client: &mut Client) -> Result<(), MxrError> {
+        self.mailbox.labels = client.list_labels().await?;
+        if let Some(inbox_id) = self
+            .mailbox
+            .labels
+            .iter()
+            .find(|label| label.name == "INBOX")
+            .map(|label| label.id.clone())
+        {
+            self.mailbox.active_label = Some(inbox_id);
+            self.mailbox.sidebar_selected = 0;
+        }
+        self.mailbox.startup_mail_lists_deferred = true;
+        self.load_sidebar_and_status(client).await;
+        Ok(())
+    }
+
+    async fn load_sidebar_and_status(&mut self, client: &mut Client) {
         self.mailbox.pending_commitment_counts_refresh = true;
         self.mailbox.saved_searches = client.list_saved_searches().await.unwrap_or_default();
         self.set_subscriptions(client.list_subscriptions(500).await.unwrap_or_default());
@@ -43,7 +68,6 @@ impl App {
             });
         }
         self.queue_body_window();
-        Ok(())
     }
 
     pub(super) async fn load_initial_mailbox(

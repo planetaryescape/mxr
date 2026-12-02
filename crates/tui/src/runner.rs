@@ -433,15 +433,14 @@ pub async fn run() -> anyhow::Result<()> {
         .restore_recents_from_labels(&local_state.recent_action_labels);
     if config.accounts.is_empty() && !session.target.is_remote() {
         app.accounts.page.refresh_pending = true;
-    } else {
+    } else if paired_remote {
         app.load(&mut client).await?;
-        if paired_remote {
-            app.apply(crate::action::Action::OpenMailboxScreen);
-            app.status_message = Some("Remote mailbox: reading and downloads are available; replies require host-approved send access".into());
-        } else {
-            app.apply(crate::action::Action::OpenNow);
-        }
-        app.accounts.page.refresh_pending = !paired_remote;
+        app.apply(crate::action::Action::OpenMailboxScreen);
+        app.status_message = Some("Remote mailbox: reading and downloads are available; replies require host-approved send access".into());
+    } else {
+        app.load_for_now(&mut client).await?;
+        app.apply(crate::action::Action::OpenNow);
+        app.accounts.page.refresh_pending = true;
     }
 
     let mut terminal = crate::terminal_session::init();
@@ -467,6 +466,7 @@ pub async fn run() -> anyhow::Result<()> {
     let assistant_io = spawn_task_worker(result_tx.clone());
 
     loop {
+        crate::daemon_events::release_deferred_startup_mail_lists(&mut app);
         crate::local_io::submit_pending_work(&mut app, &local_io);
 
         if std::mem::take(&mut app.pending_suspend) {

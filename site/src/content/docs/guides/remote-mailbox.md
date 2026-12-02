@@ -197,11 +197,12 @@ Each new client process uses the saved selection. The remote TUI opens the mailb
 
 The client never starts a local daemon as a fallback when the selected remote is unavailable. Restore host or network access and retry. If another process changes selection while a client is open, close and reopen that client before continuing. Keep private work with its original workspace.
 
-A paired host waits up to 110 seconds for each request. When the host does not answer in time, the client gets the error code `remote_request_timeout` with the message "The request timed out". The request can still finish on the host. Before you repeat a change, read the item again to see whether the change happened. For a send, inspect its operation instead:
+A paired host waits up to 110 seconds for each request. When the host does not answer in time, the client gets the error code `remote_request_timeout` with a message that starts "The request timed out". The request can still finish on the host. Before you repeat a change, read the item again to see whether the change happened. For a send, inspect its operation instead:
 
 ```sh
 mxr thread THREAD_ID --format json
-mxr send-outcome OPERATION_ID --account ACCOUNT --format json
+mxr send-outcome ORIGINAL_OPERATION_ID --account ACCOUNT_ID \
+  --expected-workspace '<OWNER_JSON_FROM_PREVIEW>' --format json
 ```
 
 ## A host paired with its own gateway reads its own socket

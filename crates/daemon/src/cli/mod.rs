@@ -25,9 +25,11 @@ use std::path::PathBuf;
     version = concat!(env!("CARGO_PKG_VERSION"), " (Mixer)"),
 )]
 pub struct Cli {
-    /// Run one read command with no mail change, no provider or network
-    /// contact, no model call and nothing sent or exported. The daemon
-    /// refuses every other request. Put it before the command.
+    /// Run one read command that changes and sends nothing
+    ///
+    /// No mail change, no provider or network contact, no model call and
+    /// nothing sent or exported. The daemon refuses every other request. Put
+    /// it before the command.
     #[arg(long)]
     pub local_read: bool,
     #[command(subcommand)]

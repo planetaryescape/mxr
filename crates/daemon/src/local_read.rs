@@ -28,6 +28,7 @@ pub fn enter(command: &mut Option<Command>) -> anyhow::Result<()> {
     if let Some(Command::Search { mode, .. } | Command::Count { mode, .. }) = command {
         mode.get_or_insert(SearchModeArg::Lexical);
     }
+    mxr_client::remote_connection::suspend_cleanup();
     ENABLED.store(true, Ordering::Relaxed);
     Ok(())
 }
@@ -56,6 +57,7 @@ fn refusal(command: Option<&Command>) -> Option<&'static str> {
             ..
         } => None,
         Command::Sync { .. } => Some("only `sync --status` is a local read"),
+        Command::Search { triage: true, .. } => Some("--triage calls a model"),
         Command::Search { .. }
         | Command::Count { .. }
         | Command::Thread { .. }
@@ -236,6 +238,7 @@ mod tests {
             &["--local-read", "events"],
             &["--local-read", "todo", "list"],
             &["--local-read", "archive", "message-id"],
+            &["--local-read", "search", "invoice", "--triage"],
         ] {
             let error = check(parse(args).command.as_ref())
                 .expect_err(&format!("{args:?} must be refused"));

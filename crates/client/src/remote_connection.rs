@@ -6,7 +6,7 @@ use mxr_protocol::{RemoteRequest, Response, ResponseData};
 use sha2::Digest;
 use std::future::Future;
 use std::sync::{
-    atomic::{AtomicU64, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
     Mutex,
 };
 const CLEANUP_BUDGET: std::time::Duration = std::time::Duration::from_secs(5);
@@ -246,8 +246,19 @@ async fn retire_registration(
     Ok(())
 }
 
+static CLEANUP_SUSPENDED: AtomicBool = AtomicBool::new(false);
+
+/// Stop this process from retrying remote cleanup, which contacts retired
+/// remote origins. `mxr --local-read` calls it before any daemon contact.
+pub fn suspend_cleanup() {
+    CLEANUP_SUSPENDED.store(true, Ordering::Relaxed);
+}
+
 /// Retired credentials are independent of current selection, including environment overrides.
 pub(crate) fn schedule_cleanup() {
+    if CLEANUP_SUSPENDED.load(Ordering::Relaxed) {
+        return;
+    }
     static LAST: AtomicU64 = AtomicU64::new(0);
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

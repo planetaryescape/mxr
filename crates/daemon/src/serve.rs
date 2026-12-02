@@ -379,8 +379,13 @@ pub(crate) async fn serve_client_connection<S>(
                             _ => None,
                         };
                         if let Some(response) = setup_response {
-                            if sink.send(response_frame(ipc_msg.id, response)).await.is_err() || client_kind.is_none() {
+                            let sent = sink.send(response_frame(ipc_msg.id, response)).await.is_ok();
+                            if client_kind.is_none() {
                                 break;
+                            }
+                            if !sent {
+                                can_send = false;
+                                accept_requests = false;
                             }
                             continue;
                         }

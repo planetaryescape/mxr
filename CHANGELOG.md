@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.267](https://github.com/planetaryescape/mxr/compare/v0.6.266...v0.6.267) (2026-12-02)
+
+
+### Bug Fixes
+
+* retire superseded mail screens and unused client paths ([#1080](https://github.com/planetaryescape/mxr/issues/1080)) ([82aa331](https://github.com/planetaryescape/mxr/commit/82aa3315a3c007d35114d41cb8e906666905c998))
+
 ## [0.6.266](https://github.com/planetaryescape/mxr/compare/v0.6.265...v0.6.266) (2026-12-02)
 
 

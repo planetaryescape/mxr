@@ -258,3 +258,116 @@ async fn projection_outbox_survives_restart_and_rejects_same_fingerprint_new_gen
         .unwrap()
         .is_empty());
 }
+
+fn unit(answer: &str) -> AskUnit {
+    serde_json::from_value(serde_json::json!({
+        "zone": 0,
+        "span": {"start": 0, "end": 1},
+        "votes": [],
+        "tags": null,
+        "document": {"kind": "other", "status": "due", "required_fields_present": false},
+        "answer": answer,
+    }))
+    .unwrap()
+}
+
+#[tokio::test]
+async fn uncertain_asks_are_the_newest_settled_answers_with_a_not_sure_unit() {
+    let store = Store::in_memory().await.unwrap();
+    let account = test_account();
+    store.insert_account(&account).await.unwrap();
+    let start = chrono::Utc::now() - chrono::Duration::days(10);
+    let mut messages = Vec::new();
+    let mut readings = Vec::new();
+    for (day, reading, pending_body, flags) in [
+        (0, "not_sure", false, mxr_core::MessageFlags::empty()),
+        (1, "not_sure", true, mxr_core::MessageFlags::empty()),
+        (2, "nothing", false, mxr_core::MessageFlags::empty()),
+        (3, "not_sure", false, mxr_core::MessageFlags::TRASH),
+        (4, "not_sure", false, mxr_core::MessageFlags::empty()),
+    ] {
+        let mut message = TestEnvelopeBuilder::new()
+            .account_id(account.id.clone())
+            .flags(flags)
+            .build();
+        message.date = start + chrono::Duration::days(day);
+        message.provider_id = format!("uncertain-{day}");
+        message.message_id_header = Some(format!("<uncertain-{day}@example.com>"));
+        store.upsert_envelope(&message).await.unwrap();
+        messages.push(message);
+        readings.push((reading, pending_body));
+    }
+    let threads: Vec<_> = messages.iter().map(|m| m.thread_id.clone()).collect();
+    let revisions = store
+        .assessment_thread_revisions(&account.id, &threads)
+        .await
+        .unwrap();
+    let asks: Vec<_> = messages
+        .iter()
+        .zip(&readings)
+        .map(|(message, (reading, pending_body))| {
+            let mut ask = answer(&account.id, message);
+            ask.pending_body = *pending_body;
+            ask.units = vec![unit("nothing"), unit(reading)];
+            ask
+        })
+        .collect();
+    assert!(store
+        .save_asks_batch(&account.id, &revisions, &asks)
+        .await
+        .unwrap());
+
+    let found: Vec<_> = store
+        .uncertain_asks(Some(&account.id))
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|(thread, _, ask)| (thread, ask.message_id))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            (messages[4].thread_id.clone(), messages[4].id.clone()),
+            (messages[0].thread_id.clone(), messages[0].id.clone()),
+        ]
+    );
+    assert!(store
+        .uncertain_asks(Some(&AccountId::new()))
+        .await
+        .unwrap()
+        .is_empty());
+}
+
+#[tokio::test]
+async fn uncertain_asks_walk_mail_newest_first_and_never_scan_every_assessment() {
+    let store = Store::in_memory().await.unwrap();
+    let plan: Vec<(i64, i64, i64, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "EXPLAIN QUERY PLAN {}",
+        super::UNCERTAIN_ASKS
+    )))
+    .bind(Option::<&str>::None)
+    .bind(ASKS_POLICY_VERSION)
+    .bind("context")
+    .bind(48_i64)
+    .fetch_all(store.reader())
+    .await
+    .unwrap();
+    let steps: Vec<&str> = plan
+        .iter()
+        .map(|(_, _, _, detail)| detail.as_str())
+        .collect();
+    assert_eq!(
+        steps.first().copied(),
+        Some("SCAN m USING INDEX idx_messages_date"),
+        "{steps:#?}"
+    );
+    for step in &steps {
+        assert!(
+            !(["SCAN a", "SCAN s"]
+                .iter()
+                .any(|scan| *step == *scan || step.starts_with(&format!("{scan} ")))
+                || *step == "USE TEMP B-TREE FOR ORDER BY"),
+            "the uncertain asks must not read every assessment or sort every match: {steps:#?}"
+        );
+    }
+}

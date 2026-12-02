@@ -22,6 +22,15 @@ use tokio_util::{
 };
 
 const LIMIT: usize = 16 * 1024 * 1024 + 4;
+#[cfg(not(test))]
+const REQUEST_LIMIT: std::time::Duration = std::time::Duration::from_secs(110);
+#[cfg(test)]
+const REQUEST_LIMIT: std::time::Duration = std::time::Duration::from_millis(300);
+
+enum Relayed {
+    Answered(Response),
+    TimedOut(Response),
+}
 
 pub fn router(socket: PathBuf) -> Router {
     Router::new()
@@ -310,10 +319,12 @@ async fn session(mut ws: WebSocket, socket: PathBuf, id: String, secret: RemoteS
                                         request: Box::new(request),
                                     },
                                 ).await {
-                                    Ok(response) => response,
+                                    Ok(Relayed::Answered(response)) => (response, false),
+                                    Ok(Relayed::TimedOut(response)) => (response, true),
                                     Err(()) => break 'session,
                                 };
-                                if !send_frame(&mut ws, &mut codec, frame.id, IpcPayload::Response(response)).await {
+                                let (response, desynchronised) = response;
+                                if !send_frame(&mut ws, &mut codec, frame.id, IpcPayload::Response(response)).await || desynchronised {
                                     break 'session;
                                 }
                             }
@@ -469,7 +480,7 @@ async fn request_with_events(
     id: &str,
     secret: &RemoteSecret,
     request: Request,
-) -> Result<Response, ()> {
+) -> Result<Relayed, ()> {
     use mxr_protocol::DaemonEvent;
     use std::sync::{
         atomic::{AtomicU64, Ordering},
@@ -488,7 +499,7 @@ async fn request_with_events(
                 dropped.fetch_add(1, Ordering::Relaxed);
             }
         },
-        Some(std::time::Duration::from_secs(30)),
+        Some(REQUEST_LIMIT),
     );
     tokio::pin!(call);
     let mut events_open = true;
@@ -524,9 +535,26 @@ async fn request_with_events(
                 }
                 let skipped = skipped.load(Ordering::Relaxed);
                 if skipped > 0 && !send_frame(ws, codec, 0, IpcPayload::Event(DaemonEvent::EventsLagged { skipped })).await { return Err(()); }
-                return response.map_err(|_| ());
+                return match response {
+                    Ok(response) => Ok(Relayed::Answered(response)),
+                    Err(mxr_client::ClientError::Timeout(limit)) => Ok(Relayed::TimedOut(timed_out(limit))),
+                    Err(_) => Err(()),
+                };
             }
         }
+    }
+}
+
+fn timed_out(limit: std::time::Duration) -> Response {
+    Response::Error {
+        message: format!(
+            "The request timed out: the mxr host did not answer within {} seconds. It may still finish on the host, so check the result before you repeat a change.",
+            limit.as_secs_f64()
+        ),
+        kind: mxr_protocol::IpcErrorKind::Internal,
+        code: "remote_request_timeout".into(),
+        retryable: false,
+        details: Some(serde_json::json!({ "timeout_secs": limit.as_secs_f64() })),
     }
 }
 

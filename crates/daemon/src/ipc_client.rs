@@ -87,7 +87,7 @@ impl IpcClient {
         if crate::local_read::enabled() {
             conn.restrict_to_local_reads()
                 .await
-                .map_err(map_request_error)?;
+                .map_err(map_connect_error)?;
         }
         Ok(Self {
             conn,

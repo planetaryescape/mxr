@@ -1016,9 +1016,6 @@ impl IpcConnection {
         )
     }
 
-    /// Send `request` and return its [`ResponseData`] payload, mapping a
-    /// `Response::Error` to [`ClientError::Daemon`]. Applies the connection's
-    /// [default timeout](Self::with_default_timeout).
     /// Limit this connection to strict local reads. The daemon enforces the
     /// limit for the rest of the connection; nothing lifts it.
     pub async fn restrict_to_local_reads(&mut self) -> Result<(), ClientError> {
@@ -1032,6 +1029,9 @@ impl IpcConnection {
         }
     }
 
+    /// Send `request` and return its [`ResponseData`] payload, mapping a
+    /// `Response::Error` to [`ClientError::Daemon`]. Applies the connection's
+    /// [default timeout](Self::with_default_timeout).
     pub async fn request(&mut self, request: Request) -> Result<ResponseData, ClientError> {
         let request_timeout = self.default_timeout;
         into_data(

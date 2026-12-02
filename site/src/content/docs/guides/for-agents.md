@@ -66,7 +66,7 @@ mxr --local-read arrivals --format json
 mxr --local-read desk --gists
 ```
 
-The daemon enforces the limit. The connection tells the daemon that it reads only, and the daemon refuses every other request with a `policy` error. The CLI also refuses commands that act outside the daemon, such as compose, export, `config`, daemon control and `status --watch`. Commands that work in this mode: `status`, `sync --status`, `arrivals`, `todo`, `desk`, `now`, `search`, `count`, `thread`, `threads`, `headers`, `owed`, `snoozed`, `version`, and `messages`, `updates`, `labels` and `drafts` with no subcommand. A search with no `--mode` runs lexically. The mode works only with the daemon on the same computer.
+The daemon enforces the limit. The connection tells the daemon that it reads only, and the daemon refuses every other request with a `policy` error. The CLI also refuses commands that act outside the daemon, such as compose, export, `config`, daemon control and `status --watch`. Commands that work in this mode: `status`, `sync --status`, `arrivals`, `todo`, `desk`, `now`, `search`, `count`, `thread`, `threads`, `headers`, `owed`, `snoozed`, `version`, and `messages`, `updates`, `labels` and `drafts` with no subcommand. Search and count with no `--mode` run lexically, and the daemon refuses a semantic or hybrid `--mode`. The mode works only with the daemon on the same computer.
 
 The mode does not stop the daemon autostart. When no daemon runs, the command starts one, and the daemon then syncs on its own schedule.
 

@@ -2,7 +2,9 @@
 //! strict local reads, and nothing lifts the limit.
 use super::*;
 use mxr_core::types::{ExportFormat, SearchMode};
-use mxr_protocol::{AssistantViewContextData, IpcErrorKind, MutationCommand};
+use mxr_protocol::{
+    AssistantViewContextData, IpcErrorKind, MutationCommand, SearchAggregationGroupBy,
+};
 
 fn search(mode: Option<SearchMode>) -> Request {
     Request::Search {
@@ -62,6 +64,24 @@ fn refused_requests() -> Vec<(&'static str, Request)> {
         ),
         ("a semantic search", search(Some(SearchMode::Semantic))),
         ("a search in the configured mode", search(None)),
+        (
+            "a count in the configured mode",
+            Request::Count {
+                query: "invoice".into(),
+                account_id: None,
+                mode: None,
+            },
+        ),
+        (
+            "a semantic search aggregation",
+            Request::SearchAggregation {
+                query: "invoice".into(),
+                account_id: None,
+                mode: Some(SearchMode::Semantic),
+                group_by: SearchAggregationGroupBy::From,
+                limit: None,
+            },
+        ),
         ("daemon shutdown", Request::Shutdown),
     ]
 }

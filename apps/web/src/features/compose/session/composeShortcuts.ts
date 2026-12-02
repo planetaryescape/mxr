@@ -2,7 +2,6 @@ import type { KeyboardEvent } from "react";
 
 import { definedKeys } from "@/lib/actions/definition";
 import type { ActionBehavior } from "@/lib/actions/types";
-import { parseChord } from "@/lib/keys/chord";
 
 export interface ComposeShortcutHandlers {
   busy: boolean;
@@ -45,17 +44,17 @@ export const composeKeyActions: ActionBehavior[] = [
   { id: "compose.fullscreen", command: "toggleFullscreen" },
 ];
 
-function eventChord(chord: string): string {
-  const match = /^Mod\+(Shift\+)?(.+)$/.exec(chord);
-  if (!match?.[2])
-    throw new Error(`Compose chord "${chord}" must be Mod, optional Shift, and a key`);
-  return `${match[1] ? "shift+" : ""}${match[2].toLowerCase()}`;
+function eventChords(id: string): string[] {
+  return definedKeys(id).flatMap((chord) => {
+    const match = /^Mod\+(Shift\+)?(.+)$/.exec(chord);
+    return match?.[2] ? [`${match[1] ? "shift+" : ""}${match[2].toLowerCase()}`] : [];
+  });
 }
 
-export const composeChords = (): Readonly<Record<string, Command>> =>
+const composeChords = (): Readonly<Record<string, Command>> =>
   Object.fromEntries(
     Object.entries(COMPOSE_COMMANDS).flatMap(([id, command]) =>
-      definedKeys(id).map((chord) => [eventChord(chord), command] as const),
+      eventChords(id).map((chord) => [chord, command] as const),
     ),
   );
 
@@ -79,8 +78,9 @@ interface ChordEvent {
 
 export function composeCommandOf(event: ChordEvent): Command | null {
   const chord = chordOf(event);
+  if (chord === null) return null;
   const chords = composeChords();
-  const command = chord !== null && Object.hasOwn(chords, chord) ? (chords[chord] ?? null) : null;
+  const command = Object.hasOwn(chords, chord) ? (chords[chord] ?? null) : null;
   if (
     command === "requestDiscard" &&
     typeof Element !== "undefined" &&
@@ -97,22 +97,12 @@ export function isComposeChord(event: ChordEvent): boolean {
 
 export function isComposeActionChord(event: ChordEvent, id: string): boolean {
   const chord = chordOf(event);
-  return chord !== null && definedKeys(id).map(eventChord).includes(chord);
+  return chord !== null && eventChords(id).includes(chord);
 }
 
 function chordOf(event: ChordEvent): string | null {
   if (!(event.metaKey || event.ctrlKey)) return null;
   return `${event.shiftKey ? "shift+" : ""}${event.key.toLowerCase()}`;
-}
-
-export function codeMirrorKey(chord: string): string {
-  return parseChord(chord)
-    .map((token) => {
-      const parts = token.split("+");
-      if (parts.at(-1) === "") return [...parts.slice(0, -2), "+"].join("-");
-      return parts.join("-");
-    })
-    .join(" ");
 }
 
 export function handleComposeShortcut(

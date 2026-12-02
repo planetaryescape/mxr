@@ -283,9 +283,10 @@ export function withKey(label: string, id: string): string {
 }
 
 export function definedKeys(id: string): string[] {
-  const keys = indexActions.get(id)?.keys;
-  if (!keys?.length) throw new Error(`Action "${id}" has no web key in crates/keymap/keymap.toml`);
-  return keys;
+  if (!INDEX.get(id)?.keys?.length) {
+    throw new Error(`Action "${id}" has no web key in crates/keymap/keymap.toml`);
+  }
+  return indexActions.get(id)?.keys ?? [];
 }
 
 const strips = new Map((keyIndex.strip ?? []).map((strip) => [strip.id, strip.actions]));

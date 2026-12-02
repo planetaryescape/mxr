@@ -69,7 +69,7 @@ Repeat the client's confirmed `mxr connect` command to claim the registration an
 
 A registration grants the supported reads across the host's mailbox accounts. Paired CLI and web clients use that grant. Paired MCP and agent clients must also satisfy the host's `[agents.profiles.mcp]` or `[agents.profiles.agent]` policy. Configure the matching profile on the host before connecting; a missing-profile error names that TOML section. Restart the host daemon through its service manager, or `mxr restart` for a manually managed daemon, then reconnect. See [agent profiles](/reference/config/#agentsprofiles) for a narrow account allowlist. Pair only clients that should have the registration's access. Client kind is cooperative metadata: a registration holder that declares `cli` uses the registration's full grant.
 
-A paired CLI lists the host's accounts with `mxr accounts`. Each row has the account's key, name, address, provider kinds and colour, but not its server settings or credentials. Add, test, reauthorize and remove accounts on the host.
+A paired CLI lists the host's accounts with `mxr accounts`. Each row has the account's key, name, address and provider kinds, and its colour and tag when the host has one for it. Rows never include server settings or credentials. Add, test, reauthorize and remove accounts on the host.
 
 Omitting `--confirm` previews without contacting the host or creating credentials. `--dry-run` and `--confirm` conflict. Unset `MXR_DAEMON_ADDR` before changing a saved connection; that environment variable temporarily overrides saved selection.
 

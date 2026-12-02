@@ -62,4 +62,23 @@ describe("a remap made while the app is open", () => {
     expect(composeCommandOf(save)).toBe("handleSaveClick");
     expect(composeCommandOf({ ...save, key: "s", shiftKey: false })).toBeNull();
   });
+
+  it("leaves a key the person unbound off screen, without breaking anything", () => {
+    remap({
+      "nav.now": [],
+      "nav.starred": [],
+      "modes.move": [],
+      "assistant.toggle": [],
+      "compose.save": ["x"],
+    });
+    expect(
+      railNavEntries(undefined).find((entry) => entry.key === "now")?.shortcut,
+    ).toBeUndefined();
+    expect(mailEntries().find((entry) => entry.key === "starred")?.shortcut).toBeUndefined();
+    expect(newSenderNote()).toBeNull();
+    expect(assistantShortcut()).toBeUndefined();
+    const save = { key: "s", metaKey: false, ctrlKey: true, shiftKey: false };
+    expect(composeCommandOf(save)).toBeNull();
+    expect(composeCommandOf({ ...save, key: "Enter" })).toBe("requestSend");
+  });
 });

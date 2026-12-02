@@ -3,7 +3,7 @@ import { Tip } from "@/components/Tip";
 
 import { correctSender } from "@/features/places/senderKind";
 import type { SenderKind } from "@/features/places/api";
-import { definedShortcut } from "@/lib/actions/definition";
+import { shownShortcut } from "@/lib/actions/definition";
 import { cn } from "@/lib/utils";
 import { useKeymapVersion } from "@/state/keymapStore";
 
@@ -44,10 +44,13 @@ export const newSenderAnswers = (): readonly SenderAnswer[] => [
   },
 ];
 
-export const newSenderNote = (): string =>
-  `New sender: ${definedShortcut("modes.move")} then ${newSenderAnswers()
+export function newSenderNote(): string | null {
+  const moveKey = shownShortcut("modes.move");
+  if (!moveKey) return null;
+  return `New sender: ${moveKey} then ${newSenderAnswers()
     .map((c) => `${c.key} ${c.label}`)
     .join(" · ")}`;
+}
 
 export function answerNewSender(
   question: ScreenerQuestion,
@@ -70,7 +73,7 @@ export function NewSenderChips({
   className?: string;
 }) {
   useKeymapVersion();
-  const moveKey = definedShortcut("modes.move");
+  const moveKey = shownShortcut("modes.move");
   return (
     <div
       data-testid="new-sender-question"
@@ -79,7 +82,7 @@ export function NewSenderChips({
       className={cn("flex items-center gap-1.5", className)}
     >
       {newSenderAnswers().map(({ kind, key, label: name, Glyph }) => (
-        <Tip key={kind} label={`${name} (${moveKey} then ${key})`}>
+        <Tip key={kind} label={moveKey ? `${name} (${moveKey} then ${key})` : name}>
           <button
             type="button"
             aria-label={name}

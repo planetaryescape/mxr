@@ -23,6 +23,7 @@ export function Composer({
   onSend: (text: string) => void;
 }) {
   useKeymapVersion();
+  const hideKey = assistantShortcut();
   const [text, setText] = useState("");
   const input = useRef<HTMLTextAreaElement>(null);
   const focusRequest = useAssistantUi((s) => s.focusRequest);
@@ -86,8 +87,12 @@ export function Composer({
         <span className="flex shrink-0 items-center gap-1 pointer-coarse:hidden">
           <KeyChip className="h-4 px-1">↵</KeyChip>
           <span>send</span>
-          <KeyChip className="ml-1 h-4 px-1">{formatChord(assistantShortcut())}</KeyChip>
-          <span>hide</span>
+          {hideKey ? (
+            <>
+              <KeyChip className="ml-1 h-4 px-1">{formatChord(hideKey)}</KeyChip>
+              <span>hide</span>
+            </>
+          ) : null}
         </span>
       </div>
     </form>

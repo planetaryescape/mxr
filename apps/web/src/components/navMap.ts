@@ -24,7 +24,7 @@ import {
 } from "lucide-react";
 import type { ComponentType } from "react";
 
-import { definedShortcut } from "@/lib/actions/definition";
+import { shownShortcut } from "@/lib/actions/definition";
 import type { ArchiveSearch } from "@/features/archive/archiveSearch";
 
 export type NavIcon = ComponentType<{ className?: string }>;
@@ -57,50 +57,50 @@ export const mailEntries = (): NavEntry[] => [
     to: "/m/starred",
     label: "Starred",
     Icon: Star,
-    shortcut: definedShortcut("nav.starred"),
+    shortcut: shownShortcut("nav.starred"),
   },
-  { key: "sent", to: "/m/sent", label: "Sent", Icon: Send, shortcut: definedShortcut("nav.sent") },
+  { key: "sent", to: "/m/sent", label: "Sent", Icon: Send, shortcut: shownShortcut("nav.sent") },
   {
     key: "drafts",
     to: "/drafts",
     label: "Drafts",
     Icon: FileText,
-    shortcut: definedShortcut("nav.drafts"),
+    shortcut: shownShortcut("nav.drafts"),
   },
   {
     key: "snoozed",
     to: "/snoozed",
     label: "Snoozed",
     Icon: Clock,
-    shortcut: definedShortcut("nav.snoozed"),
+    shortcut: shownShortcut("nav.snoozed"),
   },
   {
     key: "reply-queue",
     to: "/reply-queue",
     label: "Reply later",
     Icon: Reply,
-    shortcut: definedShortcut("nav.reply-queue"),
+    shortcut: shownShortcut("nav.reply-queue"),
   },
   {
     key: "archive",
     to: "/m/archive",
     label: "All Mail",
     Icon: Layers,
-    shortcut: definedShortcut("nav.archive"),
+    shortcut: shownShortcut("nav.archive"),
   },
   {
     key: "spam",
     to: "/m/spam",
     label: "Spam",
     Icon: ShieldAlert,
-    shortcut: definedShortcut("nav.spam"),
+    shortcut: shownShortcut("nav.spam"),
   },
   {
     key: "trash",
     to: "/m/trash",
     label: "Trash",
     Icon: Trash2,
-    shortcut: definedShortcut("nav.trash"),
+    shortcut: shownShortcut("nav.trash"),
   },
 ];
 
@@ -111,21 +111,21 @@ export const viewEntries = (): NavEntry[] => [
     search: { turn: "theirs" },
     label: "Waiting on",
     Icon: Timer,
-    shortcut: definedShortcut("nav.waiting"),
+    shortcut: shownShortcut("nav.waiting"),
   },
   {
     key: "owed",
     to: "/owed",
     label: "Owed replies",
     Icon: Hourglass,
-    shortcut: definedShortcut("nav.owed"),
+    shortcut: shownShortcut("nav.owed"),
   },
   {
     key: "screener",
     to: "/screener",
     label: "Screener",
     Icon: Shield,
-    shortcut: definedShortcut("nav.screener"),
+    shortcut: shownShortcut("nav.screener"),
   },
   { key: "subscriptions", to: "/subscriptions", label: "Subscriptions", Icon: MailX },
   {
@@ -133,14 +133,14 @@ export const viewEntries = (): NavEntry[] => [
     to: "/invites",
     label: "Invites",
     Icon: CalendarDays,
-    shortcut: definedShortcut("nav.invites"),
+    shortcut: shownShortcut("nav.invites"),
   },
   {
     key: "deliveries",
     to: "/deliveries",
     label: "Deliveries",
     Icon: Package,
-    shortcut: definedShortcut("nav.deliveries"),
+    shortcut: shownShortcut("nav.deliveries"),
   },
 ];
 
@@ -150,21 +150,21 @@ export const toolEntries = (): NavEntry[] => [
     to: "/search",
     label: "Search",
     Icon: Search,
-    shortcut: definedShortcut("shell.search-palette"),
+    shortcut: shownShortcut("shell.search-palette"),
   },
   {
     key: "analytics",
     to: "/analytics",
     label: "Analytics",
     Icon: BarChart3,
-    shortcut: definedShortcut("nav.analytics"),
+    shortcut: shownShortcut("nav.analytics"),
   },
   {
     key: "rules",
     to: "/rules",
     label: "Rules",
     Icon: Workflow,
-    shortcut: definedShortcut("nav.rules"),
+    shortcut: shownShortcut("nav.rules"),
   },
   {
     key: "accounts",
@@ -177,7 +177,7 @@ export const toolEntries = (): NavEntry[] => [
     to: "/activity",
     label: "Activity",
     Icon: History,
-    shortcut: definedShortcut("nav.activity"),
+    shortcut: shownShortcut("nav.activity"),
   },
   { key: "jobs", to: "/jobs", label: "Jobs", Icon: ListChecks },
   {
@@ -185,14 +185,14 @@ export const toolEntries = (): NavEntry[] => [
     to: "/diagnostics",
     label: "Diagnostics",
     Icon: Stethoscope,
-    shortcut: definedShortcut("nav.diagnostics"),
+    shortcut: shownShortcut("nav.diagnostics"),
   },
   {
     key: "settings",
     to: "/settings/all",
     label: "Settings",
     Icon: Settings,
-    shortcut: definedShortcut("nav.settings"),
+    shortcut: shownShortcut("nav.settings"),
   },
 ];
 

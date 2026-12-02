@@ -32,6 +32,10 @@ import { formatChord } from "@/lib/keys/chord";
 import { cn } from "@/lib/utils";
 import { useKeymapVersion } from "@/state/keymapStore";
 
+function withChord(label: string, chord: string | undefined): string {
+  return chord ? `${label} (${formatChord(chord)})` : label;
+}
+
 export function AssistantSidebar() {
   useKeymapVersion();
   const conversationId = useAssistantUi((s) => s.conversationId);
@@ -102,7 +106,7 @@ export function AssistantSidebar() {
         </HeaderButton>
         <HeaderButton
           label="Close assistant"
-          title={`Close (${formatChord(assistantShortcut())})`}
+          title={withChord("Close", assistantShortcut())}
           onClick={() => setOpen(false)}
         >
           <X className="size-4" strokeWidth={1.75} />

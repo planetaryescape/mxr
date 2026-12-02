@@ -21,6 +21,7 @@ export function threadMessages(page: Page): Locator {
 export async function openList(page: Page, path: string): Promise<void> {
   await openApp(page, path);
   await expect(mailRows(page).first()).toBeVisible();
+  await expect(page.locator('html[data-keys-ready="true"]')).toBeAttached();
 }
 
 export async function cursorRowId(page: Page): Promise<string> {

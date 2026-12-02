@@ -1,12 +1,32 @@
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { createElement } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { resetWorkspaceOwnerForTest } from "@/lib/workspaceOwner";
 import {
   queryArchive,
   retainedArchives,
   submitArchive,
   type ArchiveOperation,
 } from "./archiveRecovery";
+import { ArchiveRecoveryPanel } from "./ArchiveRecoveryPanel";
+import { performMailAction } from "./mailMutations";
 
-function operation(): ArchiveOperation {
+interface ToastOptions {
+  description?: string;
+  action?: unknown;
+}
+const toast = vi.hoisted(() => ({
+  success: vi.fn<(title: string, options?: ToastOptions) => void>(),
+  error: vi.fn<(title: string, options?: ToastOptions) => void>(),
+  warning: vi.fn<(title: string, options?: ToastOptions) => void>(),
+  info: vi.fn<(title: string, options?: ToastOptions) => void>(),
+  dismiss: vi.fn<(id?: string) => void>(),
+}));
+vi.mock("sonner", () => ({ toast }));
+
+const WAIT_LIMIT_MS = 60_000;
+
+function operation(messageIds: string[] = [crypto.randomUUID()]): ArchiveOperation {
   return {
     identity: {
       operation_id: crypto.randomUUID(),
@@ -19,18 +39,16 @@ function operation(): ArchiveOperation {
     running: false,
     undo_available: false,
     started_at: 1,
-    items: [
-      {
-        message_id: crypto.randomUUID(),
-        account_id: crypto.randomUUID(),
-        provider_id: "fake-1",
-        was_inbox: true,
-        prior_flags_bits: 0,
-        prior_label_provider_ids: ["INBOX"],
-        state: "pending",
-        reason: null,
-      },
-    ],
+    items: messageIds.map((messageId) => ({
+      message_id: messageId,
+      account_id: crypto.randomUUID(),
+      provider_id: "fake-1",
+      was_inbox: true,
+      prior_flags_bits: 0,
+      prior_label_provider_ids: ["INBOX"],
+      state: "pending",
+      reason: null,
+    })),
   };
 }
 // Keep the storage contract stable on Node 26, which shadows jsdom storage.
@@ -48,11 +66,84 @@ beforeEach(() => {
   };
   vi.stubGlobal("localStorage", storage);
   localStorage.setItem("mxr.bridgeToken", "synthetic-test-token");
+  resetWorkspaceOwnerForTest();
 });
 afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.clearAllMocks();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
+
+function neverAnswers(signal?: AbortSignal | null): Promise<Response> {
+  return new Promise((_, reject) => {
+    signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
+  });
+}
+
+function fakeBridge() {
+  const { identity: owner } = operation();
+  const reviews = new Map<string, ArchiveOperation>();
+  const paths: string[] = [];
+  let heldSignal: AbortSignal | null | undefined;
+  const bridge = {
+    held: null as string | null,
+    disconnected: false,
+    answer: (reviewed: ArchiveOperation): ArchiveOperation => ({
+      ...reviewed,
+      accepted: true,
+      running: true,
+    }),
+    count: (suffix: string) => paths.filter((path) => path.endsWith(suffix)).length,
+    heldRequestAborted: () => heldSignal?.aborted === true,
+  };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input);
+      paths.push(path);
+      if (bridge.disconnected && path.endsWith("/query")) {
+        throw new TypeError("Fixture connection dropped");
+      }
+      if (bridge.held && path.endsWith(bridge.held)) {
+        heldSignal = init?.signal;
+        return neverAnswers(heldSignal);
+      }
+      if (path.endsWith("/archive-operations/workspace"))
+        return Response.json({ workspace: owner.workspace });
+      if (path.endsWith("/admin/status")) return Response.json({ workspace_owner_supported: true });
+      if (path.endsWith("/mutations/read"))
+        return Response.json({
+          ok: true,
+          result: { requested: 1, succeeded: 1, skipped: 0, failed: 0 },
+        });
+      const body = JSON.parse(String(init?.body));
+      if (path.endsWith("/preview")) {
+        const reviewed = {
+          ...operation(body.mutation.message_ids as string[]),
+          identity: body.identity,
+        };
+        reviews.set(reviewed.identity.operation_id, reviewed);
+        return Response.json({ kind: "ArchiveOperation", operation: reviewed });
+      }
+      const reviewed = reviews.get(body.identity.operation_id);
+      if (!reviewed) throw new Error(`no review for ${path}`);
+      return Response.json({ kind: "ArchiveOperation", operation: bridge.answer(reviewed) });
+    }),
+  );
+  return bridge;
+}
+
+function onlyRetained(): ArchiveOperation {
+  const [retained, ...others] = retainedArchives();
+  if (!retained || others.length > 0) throw new Error("expected one retained operation");
+  return retained;
+}
+
+function useFakeWaits(): void {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+}
 describe("Archive consuming client recovery", () => {
   test("a lost submit response retains the identity before dispatch and query uses it without submitting", async () => {
     const reviewed = operation();
@@ -103,5 +194,178 @@ describe("Archive consuming client recovery", () => {
     });
     await expect(submitArchive(reviewed)).rejects.toThrow("storage unavailable");
     expect(fetcher).not.toHaveBeenCalled();
+  });
+});
+
+describe("Archive wait limit", () => {
+  test("a still running Archive releases the next action and keeps its identity", async () => {
+    const bridge = fakeBridge();
+    useFakeWaits();
+
+    const archive = performMailAction("archive", ["m-1", "m-2"]);
+    const read = performMailAction("read", ["m-3"]);
+    await vi.advanceTimersByTimeAsync(WAIT_LIMIT_MS - 1);
+    expect(bridge.count("/mutations/read")).toBe(0);
+    await vi.advanceTimersByTimeAsync(1);
+
+    await expect(archive).resolves.toMatchObject({ ok: false });
+    await expect(read).resolves.toMatchObject({ ok: true });
+    expect(bridge.count("/mutations/read")).toBe(1);
+    const retained = onlyRetained();
+    expect(retained).toMatchObject({ accepted: true, running: true });
+    const id = retained.identity.operation_id;
+    expect(toast.warning).toHaveBeenCalledWith(
+      "Archive not confirmed for 2 messages",
+      expect.objectContaining({
+        description: expect.stringMatching(
+          new RegExp(`${id}.*may still be running.*0 of 2.*may be archived`),
+        ),
+      }),
+    );
+    expect(toast.error).not.toHaveBeenCalled();
+    const queries = bridge.count("/query");
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(bridge.count("/query")).toBe(queries);
+    render(createElement(ArchiveRecoveryPanel));
+    fireEvent.click(screen.getByRole("button", { name: "Archive recovery (1)" }));
+    expect(screen.getByText(id)).toBeInTheDocument();
+  });
+
+  test.each(["/submit", "/query"])(
+    "a stalled %s request releases the next action without claiming an outcome",
+    async (held) => {
+      const bridge = fakeBridge();
+      bridge.held = held;
+      useFakeWaits();
+
+      const archive = performMailAction("archive", ["m-1"]);
+      const read = performMailAction("read", ["m-3"]);
+      await vi.advanceTimersByTimeAsync(WAIT_LIMIT_MS);
+
+      await expect(archive).resolves.toMatchObject({ ok: false });
+      await expect(read).resolves.toMatchObject({ ok: true });
+      const retained = onlyRetained();
+      expect(retained.accepted).toBe(held === "/query");
+      expect(toast.warning).toHaveBeenCalledWith(
+        "Archive not confirmed for 1 message",
+        expect.objectContaining({
+          description: expect.stringMatching(new RegExp(`${retained.identity.operation_id}.*may`)),
+        }),
+      );
+    },
+  );
+
+  test("a lost connection after submission keeps the Archive outcome unknown", async () => {
+    const bridge = fakeBridge();
+    bridge.disconnected = true;
+    useFakeWaits();
+
+    const archive = performMailAction("archive", ["m-1"]);
+    await vi.advanceTimersByTimeAsync(100);
+
+    await expect(archive).resolves.toMatchObject({ ok: false });
+    const retained = onlyRetained();
+    expect(retained).toMatchObject({ accepted: true, running: true });
+    expect(toast.warning).toHaveBeenCalledWith(
+      "Archive not confirmed for 1 message",
+      expect.objectContaining({
+        description: expect.stringContaining("because the connection dropped"),
+      }),
+    );
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  test.each(["/archive-operations/workspace", "/preview"])(
+    "a stalled %s request releases the next action and never submits",
+    async (held) => {
+      const bridge = fakeBridge();
+      bridge.held = held;
+      useFakeWaits();
+
+      const archive = performMailAction("archive", ["m-1"]);
+      const read = performMailAction("read", ["m-3"]);
+      await vi.advanceTimersByTimeAsync(WAIT_LIMIT_MS);
+
+      await expect(archive).resolves.toMatchObject({ ok: false });
+      await expect(read).resolves.toMatchObject({ ok: true });
+      expect(bridge.heldRequestAborted()).toBe(true);
+      expect(bridge.count("/submit")).toBe(0);
+      expect(retainedArchives()).toEqual([]);
+      expect(toast.error).toHaveBeenCalledWith(
+        "Couldn't archive 1 message",
+        expect.objectContaining({ description: expect.stringContaining("didn't submit") }),
+      );
+    },
+  );
+
+  test("messages in an unsettled operation get no second Archive until the daemon settles it", async () => {
+    const bridge = fakeBridge();
+    useFakeWaits();
+    const first = performMailAction("archive", ["m-1", "m-2"]);
+    await vi.advanceTimersByTimeAsync(WAIT_LIMIT_MS);
+    await first;
+    const id = onlyRetained().identity.operation_id;
+
+    await expect(performMailAction("archive", ["m-2", "m-4"])).resolves.toMatchObject({
+      ok: false,
+    });
+    expect(toast.error).toHaveBeenLastCalledWith(
+      "Couldn't archive 2 messages",
+      expect.objectContaining({
+        description: expect.stringMatching(new RegExp(`${id}.*1 message.*didn't start`)),
+      }),
+    );
+
+    bridge.held = "/query";
+    const unchecked = performMailAction("archive", ["m-1"]);
+    await vi.advanceTimersByTimeAsync(WAIT_LIMIT_MS);
+    await expect(unchecked).resolves.toMatchObject({ ok: false });
+    expect(toast.error).toHaveBeenLastCalledWith(
+      "Couldn't archive 1 message",
+      expect.objectContaining({
+        description: expect.stringMatching(new RegExp(`couldn't check.*${id}`)),
+      }),
+    );
+    expect(bridge.count("/preview")).toBe(1);
+
+    bridge.held = null;
+    bridge.answer = (reviewed) => ({
+      ...reviewed,
+      accepted: true,
+      items: reviewed.items.map((item) => ({ ...item, state: "completed" })),
+    });
+    await expect(performMailAction("archive", ["m-1"])).resolves.toMatchObject({ ok: true });
+    expect(bridge.count("/preview")).toBe(2);
+  });
+
+  test("a partial outcome inside the limit still offers Undo", async () => {
+    const bridge = fakeBridge();
+    let answers = 0;
+    bridge.answer = (reviewed) => {
+      answers += 1;
+      if (answers < 3) return { ...reviewed, accepted: true, running: true };
+      return {
+        ...reviewed,
+        accepted: true,
+        undo_available: true,
+        items: reviewed.items.map((item, index) => ({
+          ...item,
+          state: index === 0 ? "completed" : "not_executed",
+        })),
+      };
+    };
+    useFakeWaits();
+
+    const archive = performMailAction("archive", ["m-1", "m-2"]);
+    await vi.advanceTimersByTimeAsync(200);
+
+    await expect(archive).resolves.toMatchObject({
+      ok: false,
+      response: { result: { succeeded: 1, failed: 1, mutation_id: expect.any(String) } },
+    });
+    expect(toast.warning).toHaveBeenCalledWith(
+      "Archived 1 of 2 messages; the rest failed",
+      expect.objectContaining({ action: expect.anything() }),
+    );
   });
 });

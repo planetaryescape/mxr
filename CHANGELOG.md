@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.261](https://github.com/planetaryescape/mxr/compare/v0.6.260...v0.6.261) (2026-12-02)
+
+
+### Bug Fixes
+
+* list accounts through a remote daemon, and show remapped keys at once ([#1065](https://github.com/planetaryescape/mxr/issues/1065)) ([7c32cdd](https://github.com/planetaryescape/mxr/commit/7c32cddffadbb05314125cf033c57b34115ce85e))
+
 ## [0.6.260](https://github.com/planetaryescape/mxr/compare/v0.6.259...v0.6.260) (2026-12-02)
 
 

@@ -2034,16 +2034,17 @@ async fn restore_snapshot(
     }
 
     if !to_add.is_empty() || !to_remove.is_empty() {
-        apply_undo_provider_mutation(
-            provider,
-            &undo_mutation_id,
-            &mxr_core::Mutation::ModifyLabels {
-                provider_message_id: snapshot.provider_id.clone(),
-                add: to_add.clone(),
-                remove: to_remove.clone(),
-            },
-        )
-        .await?;
+        provider
+            .apply_mutation(
+                &undo_mutation_id,
+                &mxr_core::Mutation::ModifyLabels {
+                    provider_message_id: snapshot.provider_id.clone(),
+                    add: to_add.clone(),
+                    remove: to_remove.clone(),
+                },
+            )
+            .await
+            .map_err(classify_provider_error)?;
         let now = chrono::Utc::now().timestamp();
         if let Err(error) = state
             .store
@@ -2114,7 +2115,10 @@ async fn restore_flag(
             "read",
         )
     };
-    apply_undo_provider_mutation(provider, undo_mutation_id, &mutation).await?;
+    provider
+        .apply_mutation(undo_mutation_id, &mutation)
+        .await
+        .map_err(classify_provider_error)?;
     let now = chrono::Utc::now().timestamp();
     if let Err(error) = state
         .store
@@ -2174,25 +2178,6 @@ fn uncertain_label_changes(
         | UndoableMutationKind::Deferral
         | UndoableMutationKind::Highlight => (Vec::new(), Vec::new()),
     }
-}
-
-async fn apply_undo_provider_mutation(
-    provider: &dyn mxr_core::MailSyncProvider,
-    undo_mutation_id: &str,
-    mutation: &mxr_core::Mutation,
-) -> Result<(), SnapshotError> {
-    tokio::time::timeout(
-        PROVIDER_MUTATION_TIMEOUT,
-        provider.apply_mutation(undo_mutation_id, mutation),
-    )
-    .await
-    .map_err(|_| {
-        SnapshotError::Other(format!(
-            "mutation timed out after {}s",
-            PROVIDER_MUTATION_TIMEOUT.as_secs()
-        ))
-    })?
-    .map_err(classify_provider_error)
 }
 
 fn classify_provider_error(error: mxr_core::MxrError) -> SnapshotError {

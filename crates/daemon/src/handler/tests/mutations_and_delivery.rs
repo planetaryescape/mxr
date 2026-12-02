@@ -4,7 +4,7 @@ async fn assert_request_waits_for_provider_lock(
     state: Arc<AppState>,
     request: Request,
     action: &str,
-    while_held: impl FnOnce(),
+    while_held: impl std::future::Future<Output = ()>,
 ) -> IpcMessage {
     let provider_guard = state
         .acquire_provider_operation(&state.default_account_id())
@@ -24,9 +24,11 @@ async fn assert_request_waits_for_provider_lock(
         result = &mut task => {
             panic!("{action} completed before provider lock was released: {result:?}");
         }
-        _ = tokio::time::sleep(std::time::Duration::from_millis(50)) => {}
+        _ = async {
+            while_held.await;
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        } => {}
     }
-    while_held();
 
     drop(provider_guard);
     task.await.expect("request task should complete")
@@ -126,7 +128,7 @@ async fn snooze_waits_for_account_provider_lock() {
             wake_at: chrono::Utc::now() + chrono::Duration::hours(4),
         },
         "snooze",
-        || {},
+        async {},
     )
     .await;
 
@@ -429,9 +431,24 @@ async fn undo_restores_nothing_at_the_provider_while_a_sync_holds_the_account_lo
 
     let response = assert_request_waits_for_provider_lock(
         state.clone(),
-        Request::UndoMutation { mutation_id },
+        Request::UndoMutation {
+            mutation_id: mutation_id.clone(),
+        },
         "undo",
-        || {
+        async {
+            tokio::time::timeout(std::time::Duration::from_secs(2), async {
+                while state
+                    .store
+                    .read_undo_entry(&mutation_id)
+                    .await
+                    .unwrap()
+                    .is_some()
+                {
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+            .expect("Undo must claim the saved entry while the account lock is held");
             assert_eq!(
                 provider.mutations().len(),
                 calls_before_undo,

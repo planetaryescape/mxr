@@ -5,9 +5,9 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { mergeMailboxPages } from "@/features/mailbox/useMailboxQuery";
 import type { MailboxResponse, MessageRowView, MutationResponse } from "@/features/mailbox/types";
 import { setActiveQueryClient } from "@/lib/queryClient";
-import { useUndo } from "@/state/undoStore";
+import { runLatestUndo, useUndo } from "@/state/undoStore";
 
-import { performMailAction, performUndo } from "./mailMutations";
+import { performMailAction } from "./mailMutations";
 import { projectGroups, usePendingMailOps, type LensIdentity } from "./pendingMailOps";
 
 type Deferred<T> = { promise: Promise<T>; resolve: (value: T) => void; reject: (e: Error) => void };
@@ -309,15 +309,29 @@ describe("undo", () => {
     expect(useUndo.getState().lastUndo).toBeNull();
   });
 
-  test("a failed undo says so and keeps the undo available", async () => {
-    useUndo.setState({ lastMutationId: "mut-old" });
-    api.undoMutation.mockRejectedValue(new Error("undo window expired"));
+  test("the toast keeps the archive undo available while the daemon is down", async () => {
+    api.archiveMessages.mockResolvedValue(ok(2, "mut-offline"));
+    api.undoMutation.mockResolvedValue({ ok: true });
+    refetch.mockResolvedValueOnce(page([row("b")]));
+    await performMailAction("archive", ["a-1", "a-2"]);
+    expect(renderedInbox().map((item) => item.id)).toEqual(["b"]);
+    const action = toast.info.mock.calls[0]?.[1]?.action;
+    const undo = useUndo.getState().lastUndo;
+    if (!action) throw new Error("Archive did not offer an Undo action");
+    expect(undo).toBeTypeOf("function");
 
-    await expect(performUndo("mut-old")).resolves.toBe(false);
+    daemon.down = true;
+    action.onClick();
+    expect(daemon.refused).toEqual(["undo"]);
+    expect(api.undoMutation).not.toHaveBeenCalled();
+    expect(useUndo.getState().lastUndo).toBe(undo);
+    expect(renderedInbox().map((item) => item.id)).toEqual(["b"]);
 
-    expect(toast.error).toHaveBeenCalledWith("Undo failed", {
-      description: "undo window expired",
-    });
-    expect(useUndo.getState().lastMutationId).toBe("mut-old");
+    daemon.down = false;
+    expect(runLatestUndo()).toBe("mail");
+    await vi.waitFor(() => expect(toast.success).toHaveBeenCalledWith("Undone"));
+    expect(api.undoMutation).toHaveBeenCalledExactlyOnceWith("mut-offline");
+    expect(renderedInbox().map((item) => item.id)).toEqual(["a", "b"]);
+    expect(useUndo.getState().lastUndo).toBeNull();
   });
 });

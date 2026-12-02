@@ -321,6 +321,14 @@ nothing. Behind the scenes the web app still reviews the selection with the
 daemon, keeps a record of it in the browser, submits exactly what was reviewed
 and polls the outcome.
 
+The web app waits up to 60 seconds. Then it stops waiting, so your next mail
+action can run. If it had not sent the submission, the error says that mxr did
+not submit the Archive. If it had sent it, the **Archive not confirmed** warning
+names the operation. The daemon may still be archiving, and some or all of the
+messages may be archived. The web app offers no **Undo** after this warning.
+While that operation is still running, or its submission has no answer, an
+Archive that includes one of its messages does not start.
+
 If the action loses its response, open the **Archive recovery** panel (it shows
 a count of retained operations) and choose **Query outcome** on the retained
 operation. **Submit reviewed selection** or **Resume undispatched items** sends

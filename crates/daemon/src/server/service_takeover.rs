@@ -127,7 +127,25 @@ mod tests {
         if client_autostart {
             command.env("MXR_DAEMON_CLIENT_AUTOSTART", "1");
         }
-        command.spawn().expect("spawn sleep")
+        let child = command.spawn().expect("spawn sleep");
+        wait_until_exec(child.id());
+        child
+    }
+
+    /// `spawn` returns before the child execs, and until then its environment
+    /// is still the parent's.
+    fn wait_until_exec(pid: u32) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while std::time::Instant::now() < deadline {
+            let running_sleep = crate::process_probe::command_words(pid)
+                .and_then(|words| words.first().cloned())
+                .is_some_and(|program| program.ends_with("sleep"));
+            if running_sleep {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        panic!("sleep pid {pid} did not exec within 5 s");
     }
 
     #[test]

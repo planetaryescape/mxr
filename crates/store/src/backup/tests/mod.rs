@@ -750,6 +750,52 @@ async fn microsoft_link_baselines_and_uncertain_receipts_survive_backup_and_rest
 }
 
 #[tokio::test]
+async fn restored_contacts_drop_senders_whose_last_message_was_deleted_before_backup() {
+    let source = tempfile::tempdir().unwrap();
+    let stage = tempfile::tempdir().unwrap();
+    let store = Store::fresh_backup(&source.path().join("mxr.db"))
+        .await
+        .unwrap();
+    let account = test_account();
+    store.insert_account(&account).await.unwrap();
+    let envelope = TestEnvelopeBuilder::new()
+        .account_id(account.id.clone())
+        .build();
+    store
+        .upsert_envelope_with_direction(&envelope, MessageDirection::Inbound)
+        .await
+        .unwrap();
+    assert_eq!(store.refresh_contacts().await.unwrap(), 1);
+    store
+        .delete_messages_and_derived(&account.id, &[envelope.provider_id])
+        .await
+        .unwrap();
+    assert_eq!(
+        store
+            .list_known_contacts(&account.id, 10)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    store.writer().close().await;
+
+    write_manifest(
+        stage.path(),
+        populate(source.path(), stage.path()).await.unwrap(),
+    );
+    inspect(stage.path()).await.unwrap();
+    retire_restored(&stage.path().join("mxr.db")).await.unwrap();
+    let restored = Store::new(&stage.path().join("mxr.db")).await.unwrap();
+    restored.refresh_contacts().await.unwrap();
+    assert!(restored
+        .list_known_contacts(&account.id, 10)
+        .await
+        .unwrap()
+        .is_empty());
+}
+
+#[tokio::test]
 async fn unsubscribe_receipts_round_trip_through_backup_and_restore() {
     let source = tempfile::tempdir().unwrap();
     let stage = tempfile::tempdir().unwrap();

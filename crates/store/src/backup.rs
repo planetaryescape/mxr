@@ -752,6 +752,14 @@ pub async fn populate(source: &Path, stage: &Path) -> BackupResult<BackupManifes
         };
         sqlx::query(AssertSqlSafe(format!("INSERT INTO main.\"{table}\" ({rowid}{columns}) SELECT {rowid}{select_columns} FROM source.\"{table}\""))).execute(&mut *connection).await.map_err(|e|format!("Copying durable table {table}: {e}"))?;
     }
+    sqlx::query(
+        "INSERT INTO main.contacts_dirty (account_id, email)
+         SELECT account_id, email FROM main.contacts
+         EXCEPT SELECT account_id, email FROM main.contacts_dirty",
+    )
+    .execute(&mut *connection)
+    .await
+    .map_err(|e| format!("Queuing copied contacts: {e}"))?;
     let receipts_in_source: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM source.sqlite_schema WHERE type='table' AND name='unsubscribe_receipts')",
     )

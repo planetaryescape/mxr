@@ -312,6 +312,10 @@ Paths are relative to the repository root.
 **Rejected**: Scanning all mail on each refresh took a reader connection away from interactive queries. A single large write blocked other writers.
 **Where**: `crates/store/migrations/119_contacts_dirty.sql`, `crates/store/src/contacts.rs` and `crates/store/src/contacts_refresh_handle.rs`.
 
+Store callers use `refresh_contacts` for queued addresses, `rebuild_contacts` for all addresses, and `contacts_refresh_pending` to check for queued work. Both refresh methods return the number of contact aggregates they process.
+
+A backup also queues copied contacts. The first refresh after restore can then prune a contact whose last message was deleted before the backup.
+
 ### The sqlite pool uses full synchronous commits and a fixed reader count
 **Chosen**: synchronous=Full; six readers; planner statistics after migrations; a named shared-cache memory database with an anchor connection; VACUUM INTO via a scratch connection.
 **Rejected**: Weaker durability, or relying on sqlx connection recycling: authority commits must survive power loss and a replaced connection would open an empty memory database.

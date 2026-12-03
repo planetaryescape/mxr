@@ -130,7 +130,7 @@ mod tests {
         if std::env::var_os(SLEEPER_ENV).is_none() {
             return;
         }
-        println!("{SLEEPER_READY}");
+        println!("\n{SLEEPER_READY}");
         let _ = std::io::stdout().flush();
         let mut buf = [0u8; 1];
         let _ = std::io::stdin().read(&mut buf);
@@ -162,19 +162,52 @@ mod tests {
         if client_autostart {
             command.env("MXR_DAEMON_CLIENT_AUTOSTART", "1");
         }
-        let mut child = command.spawn().expect("spawn test helper");
-        let stdout = child.stdout.take().expect("helper stdout");
-        let mut reader = BufReader::new(stdout);
-        let mut line = String::new();
-        loop {
-            line.clear();
-            let read = reader.read_line(&mut line).expect("read helper readiness");
-            assert!(read > 0, "helper exited before signalling readiness");
-            if line.trim() == SLEEPER_READY {
-                break;
+        let mut sleeper = Sleeper(command.spawn().expect("spawn test helper"));
+        let stdout = sleeper.0.stdout.take().expect("helper stdout");
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut reader = BufReader::new(stdout);
+            let mut line = String::new();
+            let mut seen = Vec::new();
+            loop {
+                line.clear();
+                match reader.read_line(&mut line) {
+                    Ok(0) | Err(_) => {
+                        let _ = tx.send(Err(seen));
+                        break;
+                    }
+                    Ok(_) => {
+                        let trimmed = line.trim();
+                        if trimmed == SLEEPER_READY {
+                            let _ = tx.send(Ok(()));
+                            break;
+                        }
+                        seen.push(trimmed.to_string());
+                    }
+                }
+            }
+        });
+        match rx.recv_timeout(std::time::Duration::from_secs(15)) {
+            Ok(Ok(())) => sleeper,
+            Ok(Err(seen)) => {
+                panic!(
+                    "helper pid {} exited before signalling readiness (saw {seen:?})",
+                    sleeper.0.id()
+                );
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                panic!(
+                    "helper pid {} did not signal readiness within 15 s",
+                    sleeper.0.id()
+                );
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                panic!(
+                    "helper pid {} reader disconnected before signalling readiness",
+                    sleeper.0.id()
+                );
             }
         }
-        Sleeper(child)
     }
 
     #[test]

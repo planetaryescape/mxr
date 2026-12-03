@@ -291,12 +291,14 @@ impl VerifiedDaemon {
             (Some(_), None) => return false,
             _ => {}
         }
-        if runs_daemon_argv() == Some(false) {
+        let daemon_argv = runs_daemon_argv();
+        if daemon_argv == Some(false) {
             return false;
         }
         match evidence {
             DaemonEvidence::PidFile if started_at.is_some() => true,
-            DaemonEvidence::PidFile | DaemonEvidence::ProcessScan => runs_our_profile(),
+            DaemonEvidence::PidFile => daemon_argv == Some(true) && runs_our_profile(),
+            DaemonEvidence::ProcessScan => runs_our_profile(),
         }
     }
 }
@@ -1532,6 +1534,13 @@ mod tests {
             || Some(true),
             || false,
         ));
+        assert!(!VerifiedDaemon::still_the_same_process(
+            None,
+            DaemonEvidence::PidFile,
+            None,
+            || None,
+            || true,
+        ));
         assert!(VerifiedDaemon::still_the_same_process(
             None,
             DaemonEvidence::PidFile,
@@ -1580,6 +1589,27 @@ mod tests {
         );
     }
 
+    const ZOMBIE_HOLDER_ENV: &str = "MXR_TEST_ZOMBIE_HOLDER";
+    const ZOMBIE_PID_PREFIX: &str = "MXR_TEST_ZOMBIE_PID=";
+
+    #[test]
+    fn zombie_holder_helper() {
+        use std::io::{Read, Write};
+
+        if std::env::var_os(ZOMBIE_HOLDER_ENV).is_none() {
+            return;
+        }
+        let child = std::process::Command::new("true")
+            .spawn()
+            .expect("spawn zombie grandchild");
+        let pid = child.id();
+        std::mem::forget(child);
+        println!("\n{ZOMBIE_PID_PREFIX}{pid}");
+        let _ = std::io::stdout().flush();
+        let mut buf = [0u8; 1];
+        let _ = std::io::stdin().read(&mut buf);
+    }
+
     #[tokio::test]
     async fn shutdown_daemon_for_maintenance_does_not_wait_on_a_zombie_daemon() {
         let sock_path = std::path::PathBuf::from(format!(
@@ -1616,11 +1646,65 @@ mod tests {
             let _ = std::fs::remove_file(&server_sock);
         });
 
-        let child = std::process::Command::new("true")
-            .spawn()
-            .expect("spawn child");
-        let zombie_pid = child.id();
-        std::mem::forget(child);
+        struct ChildGuard(std::process::Child);
+        impl Drop for ChildGuard {
+            fn drop(&mut self) {
+                let _ = self.0.kill();
+                let _ = self.0.wait();
+            }
+        }
+
+        let mut holder = ChildGuard(
+            std::process::Command::new(std::env::current_exe().expect("current test binary"))
+                .args([
+                    "server::tests::zombie_holder_helper",
+                    "--exact",
+                    "--nocapture",
+                ])
+                .env(ZOMBIE_HOLDER_ENV, "1")
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .expect("spawn zombie holder"),
+        );
+        let stdout = holder.0.stdout.take().expect("holder stdout");
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            use std::io::BufRead;
+            let mut reader = std::io::BufReader::new(stdout);
+            let mut line = String::new();
+            loop {
+                line.clear();
+                match reader.read_line(&mut line) {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {
+                        if let Some(rest) = line.trim().strip_prefix(ZOMBIE_PID_PREFIX) {
+                            if let Ok(pid) = rest.parse::<u32>() {
+                                let _ = tx.send(pid);
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        });
+        let zombie_pid = rx
+            .recv_timeout(Duration::from_secs(15))
+            .expect("zombie holder did not report grandchild pid within 15 s");
+
+        let zombie_deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while !super::process_is_zombie(zombie_pid) {
+            assert!(
+                std::time::Instant::now() < zombie_deadline,
+                "grandchild pid {zombie_pid} did not become a zombie"
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(
+            super::process_is_alive(zombie_pid),
+            "zombie must still appear alive to kill(pid, 0)"
+        );
 
         let started = std::time::Instant::now();
         let state = tokio::time::timeout(
@@ -1636,6 +1720,7 @@ mod tests {
         .expect("maintenance shutdown ok");
 
         server.await.expect("server join");
+        drop(holder);
         assert_eq!(state, super::SocketState::Missing);
         assert!(
             started.elapsed() < Duration::from_secs(4),

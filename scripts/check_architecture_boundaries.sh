@@ -179,29 +179,49 @@ def resolve_dep_package(name, spec, workspace_deps):
 
 
 def is_internal_dep(dep_name, key, spec, workspace_deps, internal_packages):
-    if dep_name in internal_packages:
-        return True
-    if dep_name == "mxr" or dep_name.startswith("mxr-"):
-        if isinstance(spec, dict):
-            if "path" in spec:
-                return True
-            if spec.get("workspace") is True:
-                ws_spec = workspace_deps.get(key)
-                if isinstance(ws_spec, dict) and "path" in ws_spec:
-                    return True
+    if isinstance(spec, dict):
+        if "path" in spec:
+            return (
+                dep_name in internal_packages
+                or dep_name == "mxr"
+                or dep_name.startswith("mxr-")
+            )
+        if spec.get("workspace") is True:
+            ws_spec = workspace_deps.get(key)
+            if isinstance(ws_spec, dict):
+                return "path" in ws_spec and (
+                    dep_name in internal_packages
+                    or dep_name == "mxr"
+                    or dep_name.startswith("mxr-")
+                )
+            return dep_name in internal_packages
     return False
 
 
 manifests = []
 root_manifest = ROOT / "Cargo.toml"
+root_data = {}
 if root_manifest.exists():
     manifests.append(root_manifest)
-manifests.extend(sorted((ROOT / "crates").glob("*/Cargo.toml")))
+    root_data = tomllib.loads(root_manifest.read_text())
 
-loaded = [(path, tomllib.loads(path.read_text())) for path in manifests]
-workspace_deps = {}
-if loaded and loaded[0][0] == root_manifest:
-    workspace_deps = loaded[0][1].get("workspace", {}).get("dependencies", {})
+members = root_data.get("workspace", {}).get("members", [])
+if members:
+    member_manifests = {
+        path
+        for member in members
+        for path in ROOT.glob(f"{member}/Cargo.toml")
+        if path != root_manifest
+    }
+    manifests.extend(sorted(member_manifests))
+else:
+    manifests.extend(sorted((ROOT / "crates").glob("*/Cargo.toml")))
+
+loaded = [
+    (path, root_data if path == root_manifest else tomllib.loads(path.read_text()))
+    for path in manifests
+]
+workspace_deps = root_data.get("workspace", {}).get("dependencies", {})
 
 workspace_packages = {
     data.get("package", {}).get("name")

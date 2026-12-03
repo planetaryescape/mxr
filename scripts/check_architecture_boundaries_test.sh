@@ -135,4 +135,29 @@ async-imap = { workspace = true }
 EOF
 expect_pass "published external mxr-async-imap fork is allowed" "${tmp}/external-fork"
 
+mkdir -p "${tmp}/registry-dep/crates/core"
+cat > "${tmp}/registry-dep/crates/core/Cargo.toml" <<'EOF'
+[package]
+name = "mxr-core"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+mxr-store = "0.1.0"
+EOF
+expect_pass "plain registry dependency without path is not treated as internal" "${tmp}/registry-dep"
+
+mkdir -p "${tmp}/outside-crates/tools/extra"
+cat > "${tmp}/outside-crates/Cargo.toml" <<'EOF'
+[workspace]
+members = ["tools/*"]
+EOF
+cat > "${tmp}/outside-crates/tools/extra/Cargo.toml" <<'EOF'
+[package]
+name = "mxr-extra"
+version = "0.1.0"
+edition = "2021"
+EOF
+expect_fail "workspace member outside crates/* is checked" "${tmp}/outside-crates" "mxr-extra has no entry in ALLOW"
+
 echo "architecture boundary script tests passed"

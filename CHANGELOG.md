@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.274](https://github.com/planetaryescape/mxr/compare/v0.6.273...v0.6.274) (2026-12-03)
+
+
+### Bug Fixes
+
+* copy new sign-in codes sooner from Raycast ([#1100](https://github.com/planetaryescape/mxr/issues/1100)) ([319ae80](https://github.com/planetaryescape/mxr/commit/319ae8076258d9d52217ea2fc26095c9ff18d353))
+
 ## [0.6.273](https://github.com/planetaryescape/mxr/compare/v0.6.272...v0.6.273) (2026-12-03)
 
 

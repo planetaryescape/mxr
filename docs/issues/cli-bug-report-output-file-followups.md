@@ -7,15 +7,17 @@ All three are in `crates/cli/src/commands/bug_report.rs`, checked on `origin/mai
 ## The report file can be read by other local users
 
 `run` writes the report with `std::fs::write`, which uses default permissions. The default
-path is in the shared temp directory. With `--no-sanitize`, the report can contain tokens.
+path is in `std::env::temp_dir()`. On macOS that directory is per user, but `TMPDIR` can point
+to a shared one, and on Linux it is usually the shared `/tmp`. With `--no-sanitize`, the report
+can contain tokens.
 
 Fix: create the file with mode `0o600`, and with `create_new` on the default path.
 
 ## Two reports can get the same default path
 
 `default_report_path` keeps only the first 8 characters of a UUIDv7. Those characters are
-timestamp bits, so two reports made on the same day within about 65 s get the same path,
-and the second overwrites the first.
+timestamp bits that change about every 65.5 s. Two reports made on the same day in the same
+65.5 s window get the same path, and the second overwrites the first.
 
 Fix: keep the full UUID in the file name.
 

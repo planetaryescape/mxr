@@ -6,12 +6,13 @@
 
 ## Crates with no `ALLOW` entry are skipped
 
-The loop runs `continue` for a package that is not in `ALLOW`. Five workspace crates have no
-entry: `mxr-client`, `mxr-mcp`, `mxr-transport`, `mxr-composer` and `mxr-deliveries`. The
+The loop runs `continue` for a package that is not in `ALLOW`. Six packages have no entry: the
+root `mxr` package and the crates `mxr-client`, `mxr-mcp`, `mxr-transport`, `mxr-composer` and
+`mxr-deliveries`. The
 architecture doc says `mxr-transport` depends on no mxr crate, but an internal dependency
 added there passes CI.
 
-Fix: add entries for these crates, and report an unknown package as an error.
+Fix: add entries for these packages, and report an unknown package as an error.
 
 ## Aliased and target-specific dependencies are not checked
 

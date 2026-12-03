@@ -4,7 +4,7 @@
 
 ## What happens
 
-The test in `crates/cli/src/server/service_takeover.rs` starts `/bin/sleep` as a stand-in
+The test in `crates/cli/src/server/service_takeover.rs` starts `sleep` from `PATH` (`/bin/sleep` on macOS) as a stand-in
 daemon, with and without the client-started environment variable. It then reads that
 variable back through `ps -E`.
 
@@ -15,4 +15,4 @@ environment of other programs.
 ## Smallest fix
 
 Use a stand-in that `ps -E` can read on macOS, such as a copy of a non-platform binary or a
-test helper binary, in place of `/bin/sleep`.
+test helper binary, in place of `sleep`.

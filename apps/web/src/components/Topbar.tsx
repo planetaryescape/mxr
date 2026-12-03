@@ -1,4 +1,5 @@
 import { ActionKey } from "@/components/ActionKey";
+import { ArchiveRecoveryPanel } from "@/features/mail-actions/ArchiveRecoveryPanel";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useRouterState } from "@tanstack/react-router";
 import { ChevronRight, CircleDot, CircleHelp, PenSquare, Search } from "lucide-react";
@@ -158,7 +159,7 @@ export function Topbar() {
   const phone = useMediaQuery(PHONE_QUERY);
 
   return (
-    <div className="flex w-full min-w-0 items-center gap-3">
+    <div className="flex w-full min-w-0 items-center gap-3 max-sm:has-[[data-archive-recovery]]:gap-1.5">
       <nav
         aria-label="Breadcrumb"
         className="flex min-w-0 flex-1 items-center gap-1 text-sm max-sm:flex-none max-sm:[&>span:not([data-demo])]:hidden"
@@ -233,6 +234,7 @@ export function Topbar() {
       ) : null}
 
       <AssistantToggle />
+      <ArchiveRecoveryPanel />
 
       <Tooltip>
         <TooltipTrigger asChild>

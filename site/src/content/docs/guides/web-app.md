@@ -329,10 +329,11 @@ messages may be archived. The web app offers no **Undo** after this warning.
 While that operation is still running, or its submission has no answer, an
 Archive that includes one of its messages does not start.
 
-If the action loses its response, open the **Archive recovery** panel (it shows
-a count of retained operations) and choose **Query outcome** on the retained
-operation. **Submit reviewed selection** or **Resume undispatched items** sends
-that same reviewed operation again, only to continue `pending` items. An
+If the action loses its response, choose **Archive recovery** in the top bar.
+On a phone, look for **Recovery** or the Archive icon. The button shows how many
+operations mxr retained. Choose **Query outcome** for the operation. Use
+**Submit reviewed selection** or **Resume undispatched items** to send that same
+reviewed operation again and continue its `pending` items. An
 `unknown` item may have reached the provider; query again and do not start a
 second Archive action for it.
 

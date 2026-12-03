@@ -68,7 +68,11 @@ export function announceFailure(
   requested?: number,
 ): void {
   if (error instanceof ArchiveUnsettledError) {
-    toast.warning(error.title, { description: error.message, duration: 60_000 });
+    toast.warning(error.title, {
+      id: error.operationId,
+      description: error.message,
+      duration: 60_000,
+    });
     return;
   }
   const account = reauthableAccount(error);

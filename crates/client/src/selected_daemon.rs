@@ -258,17 +258,15 @@ impl SelectedDaemonTarget {
         }
         let attempt = async {
             let mut connection = IpcConnection::connect(path, source).await.ok()?;
-            match connection.request(Request::GetStatus).await.ok()? {
-                ResponseData::Status {
-                    protocol_version, ..
-                } if protocol_version == IPC_PROTOCOL_VERSION => {}
-                _ => return None,
-            }
-            match connection
-                .request(Request::GetArchiveWorkspace)
+            let response = connection
+                .request_response_unchecked(
+                    Request::GetArchiveWorkspace,
+                    |_: mxr_protocol::DaemonEvent| {},
+                    None,
+                )
                 .await
-                .ok()?
-            {
+                .ok()?;
+            match crate::into_data(response).ok()? {
                 ResponseData::ArchiveWorkspace { workspace }
                     if workspace.workspace_id == saved.workspace_id
                         && workspace.recovery_generation == saved.recovery_generation =>
@@ -540,12 +538,6 @@ mod tests {
                 };
                 let response = match &request {
                     Request::DeclareClient { .. } => ResponseData::Ack,
-                    Request::GetStatus => {
-                        let mut value =
-                            serde_json::to_value(status(Some(IPC_PROTOCOL_VERSION), true)).unwrap();
-                        value["archive_recovery_supported"] = true.into();
-                        serde_json::from_value(value).unwrap()
-                    }
                     Request::GetArchiveWorkspace => ResponseData::ArchiveWorkspace {
                         workspace: mxr_protocol::ArchiveWorkspaceData {
                             workspace_id: "workspace".into(),
@@ -585,8 +577,6 @@ mod tests {
             server.await.unwrap().as_slice(),
             [
                 Request::DeclareClient { .. },
-                Request::GetStatus,
-                Request::GetStatus,
                 Request::GetArchiveWorkspace,
                 Request::Ping
             ]
@@ -600,12 +590,7 @@ mod tests {
         assert!(!matches!(error, ClientError::Connect { .. }), "{error}");
         assert!(matches!(
             server.await.unwrap().as_slice(),
-            [
-                Request::DeclareClient { .. },
-                Request::GetStatus,
-                Request::GetStatus,
-                Request::GetArchiveWorkspace
-            ]
+            [Request::DeclareClient { .. }, Request::GetArchiveWorkspace]
         ));
     }
 

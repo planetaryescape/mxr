@@ -1143,6 +1143,7 @@ pub mod mock {
     }
 
     pub(crate) struct MockSessionState {
+        select_responses: VecDeque<MailboxInfo>,
         pub(crate) fetch_queues_by_mailbox: HashMap<String, VecDeque<Result<Vec<FetchedMessage>>>>,
         /// Per-mailbox UID set returned by `UID SEARCH ALL`. None means an empty
         /// set; tests opt in by inserting via `MockImapSessionFactory`.
@@ -1226,7 +1227,13 @@ pub mod mock {
                 .unwrap()
                 .commands
                 .push(format!("SELECT {mailbox}"));
-            Ok(self.mailbox_info.clone())
+            Ok(self
+                .state
+                .lock()
+                .unwrap()
+                .select_responses
+                .pop_front()
+                .unwrap_or_else(|| self.mailbox_info.clone()))
         }
 
         async fn select_qresync(
@@ -1425,6 +1432,7 @@ pub mod mock {
                 folders,
                 log: Arc::new(Mutex::new(CommandLog::default())),
                 state: Arc::new(Mutex::new(MockSessionState {
+                    select_responses: VecDeque::new(),
                     fetch_queues_by_mailbox,
                     uid_search_results,
                     append_uid: None,
@@ -1456,6 +1464,11 @@ pub mod mock {
 
         pub fn with_qresync_timeout(mut self) -> Self {
             self.qresync_times_out = true;
+            self
+        }
+
+        pub fn with_select_responses(self, responses: Vec<MailboxInfo>) -> Self {
+            self.state.lock().unwrap().select_responses = responses.into();
             self
         }
 

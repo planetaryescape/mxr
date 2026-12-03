@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { useUndo } from "@/state/undoStore";
+import { runLatestUndo, useUndo } from "@/state/undoStore";
 
 import { markModeDone } from "./modeDone";
 
@@ -15,7 +15,12 @@ const todoDone = (id: string) => ({
 });
 
 describe("done here when nothing was done", () => {
-  test("keeps the daemon's undo when it changed something part way", async () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  test("keeps the daemon's partial undo for one minute", async () => {
+    vi.useFakeTimers();
     fetchMock.mockResolvedValueOnce({
       kind: "ModeDone",
       dry_run: false,
@@ -33,7 +38,14 @@ describe("done here when nothing was done", () => {
     const done = await markModeDone("messages", ["t1"]);
     expect(done).toBe(false);
     expect(useUndo.getState().lastMutationId).toBe("m-partial");
-    expect(useUndo.getState().lastUndo).not.toBeNull();
+    const undo = useUndo.getState().lastUndo;
+    expect(undo).toBeTypeOf("function");
+
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(runLatestUndo()).toBeNull();
+    await expect(undo?.()).resolves.toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
 

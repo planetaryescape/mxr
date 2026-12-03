@@ -84,10 +84,10 @@ export async function putOnLater(
         "reading-later",
         answer.copy,
         `reading-later-${itemKey}`,
-        async () => {
+        async (expiresAt) => {
           if (refuseWhileDaemonDown("undo")) return false;
           try {
-            await setLater([itemKey], false);
+            await setLater([itemKey], false, false, expiresAt);
             toast.success("Undone");
             return true;
           } catch (error) {
@@ -174,8 +174,8 @@ async function changeHighlight(
     const result = await change();
     const mutationId = result.mutation_id ?? null;
     const reverse = mutationId
-      ? async () => {
-          const undone = await performUndo(mutationId);
+      ? async (expiresAt: number) => {
+          const undone = await performUndo(mutationId, expiresAt);
           if (undone) await refresh();
           return undone;
         }

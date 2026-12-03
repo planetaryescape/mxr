@@ -65,8 +65,8 @@ export async function markDeskDone(
     const done = result.items.length - failed.length;
     const mutationId = result.mutation_id;
     const reverse = mutationId
-      ? async () => {
-          const undone = await performUndo(mutationId);
+      ? async (expiresAt: number) => {
+          const undone = await performUndo(mutationId, expiresAt);
           if (undone) options.onUndone?.();
           return undone;
         }

@@ -129,6 +129,7 @@ Paths are relative to the repository root.
 
 ### Undo is a single slot that is claimed, retired once, and never reaches past an irreversible change
 **Chosen**: `u` undoes the newest reversible action (a send in its window or the last mail change). Running an undo retires it, from key or toast, and clears only itself. A change that cannot be undone retires the previous undo. Each verb is either reversible or marked irreversible with a reason and always confirms first.
+For a daemon-backed mail Undo, the browser checks its 60-second deadline before it restores the list or sends the request. The browser starts its timer when it offers Undo. Retry uses the same deadline. The daemon starts its own timer when it applies the change, and the reply omits that deadline.
 **Rejected**: A history stack, which lets `u` undo an older action than the user expects.
 **Where**: `apps/web/src/features/mail-actions/mailUndo.ts`; `verbFeedback.ts`; `state/undoStore.ts`
 

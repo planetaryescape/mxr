@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
+import { tryLocalHandshake } from "@/lib/localHandshake";
+
 import {
   apiFetch,
   BridgeRequestError,
@@ -129,5 +131,33 @@ describe("telling a stopped daemon from a failed request", () => {
     expect(await failure()).toBeInstanceOf(DaemonUnavailableError);
     expect(heard).toEqual([false]);
     off();
+  });
+});
+
+describe("request deadline", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  test("a deadline reached during authentication prevents a second submission", async () => {
+    vi.setSystemTime(new Date());
+    const send = vi.fn<() => Promise<Response>>();
+    send.mockResolvedValueOnce(new Response(null, { status: 401 }));
+    send.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", send);
+    vi.mocked(tryLocalHandshake).mockImplementationOnce(async () => {
+      vi.setSystemTime(Date.now() + 1);
+      return "fresh-token";
+    });
+
+    await expect(
+      apiFetch("/api/v1/mail/mutations/undo", {
+        method: "POST",
+        expiresAt: Date.now() + 1,
+        body: { mutation_id: "mutation-1" },
+      }),
+    ).rejects.toThrow("The request deadline has passed.");
+    expect(send).toHaveBeenCalledTimes(1);
   });
 });

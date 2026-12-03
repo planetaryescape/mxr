@@ -99,7 +99,7 @@ test("previews the selection, closes after apply, and exposes the same mutation 
   await act(async () => {
     expect(await useUndo.getState().lastUndo?.()).toBe(true);
   });
-  expect(api.undoCategoryMembership).toHaveBeenCalledWith("change-1");
+  expect(api.undoCategoryMembership).toHaveBeenCalledWith("change-1", expect.any(Number));
   expect(useUndo.getState().lastUndo).toBeNull();
 });
 test("failed membership loading cannot turn existing assignments into guessed removals", async () => {

@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import { openMailDialog } from "@/features/mail-actions/mailDialogStore";
 import { awaitJob } from "@/features/mail-actions/mailMutationJobs";
 import { invalidateMailQueries } from "@/features/mail-actions/mailQueryInvalidation";
-import { claimUndo, offerUndo, undoAll } from "@/features/mail-actions/mailUndo";
+import { claimUndo, offerUndo, undoAll, undoDeadline } from "@/features/mail-actions/mailUndo";
 import { soundFor } from "@/features/mail-actions/verbFeedback";
 import { playSound } from "@/features/sound/player";
 import { plural } from "@/lib/format";
@@ -36,14 +36,15 @@ export async function runSweep(
     });
     const archived = response.result?.succeeded ?? 0;
     const undoIds = response.result?.undo_ids ?? [];
+    const reverse = undoIds.length > 0 ? (expiresAt: number) => undoAll(undoIds, expiresAt) : null;
     if (!response.ok) {
-      claim.settle(undoIds.length > 0 ? () => undoAll(undoIds) : null);
+      const expiresAt = undoDeadline();
+      const undo = reverse ? () => reverse(expiresAt) : null;
+      claim.settle(undo);
       const error = response.result?.accounts?.[0]?.error ?? "The daemon stopped the sweep";
       toast.error(`Swept ${plural(archived, "message")} before it stopped`, {
         description: error,
-        ...(undoIds.length > 0
-          ? { action: { label: "Undo", onClick: () => void undoAll(undoIds) } }
-          : {}),
+        action: undo ? { label: "Undo", onClick: () => void undo() } : undefined,
       });
       return false;
     }
@@ -57,7 +58,7 @@ export async function runSweep(
         "sweep",
         `Archived ${plural(archived, "message")} from ${senderLabel}${leftNote}`,
         `sweep-${swept.job.job_id}`,
-        undoIds.length > 0 ? () => undoAll(undoIds) : null,
+        reverse,
         claim.run,
       ),
     );

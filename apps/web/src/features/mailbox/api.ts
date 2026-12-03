@@ -399,9 +399,11 @@ export function deleteCategory(
 
 export function undoCategoryMembership(
   mutationId: string,
+  expiresAt?: number,
 ): Promise<{ restored: number; skipped: number }> {
   return apiFetch("/api/v1/mail/categories/undo", {
     method: "POST",
+    expiresAt,
     body: { mutation_id: mutationId },
   });
 }
@@ -504,11 +506,23 @@ export function commitUnsubscribePreview(input: {
   });
 }
 
-export function undoMutation(mutationId: string): Promise<unknown> {
-  return apiFetch<unknown>("/api/v1/mail/mutations/undo", {
-    method: "POST",
-    body: { mutation_id: mutationId },
-  });
+export function undoMutation(mutationId: string, expiresAt: number) {
+  return requestUndoMutation(mutationId, expiresAt);
+}
+
+export function undoHistoryMutation(mutationId: string) {
+  return requestUndoMutation(mutationId);
+}
+
+function requestUndoMutation(mutationId: string, expiresAt?: number) {
+  return apiFetch<Extract<components["schemas"]["ResponseData"], { kind: "Ack" }>>(
+    "/api/v1/mail/mutations/undo",
+    {
+      method: "POST",
+      expiresAt,
+      body: { mutation_id: mutationId },
+    },
+  );
 }
 
 export function fetchSnoozePresets(timeZone: string): Promise<{ presets: SnoozePreset[] }> {
@@ -525,9 +539,10 @@ export function snoozeMessage(input: { messageId: string; until: string }): Prom
   });
 }
 
-export function unsnoozeMessage(messageId: string): Promise<unknown> {
+export function unsnoozeMessage(messageId: string, expiresAt?: number): Promise<unknown> {
   return apiFetch<unknown>(`/api/v1/mail/snoozed/${encodeURIComponent(messageId)}/wake`, {
     method: "POST",
+    expiresAt,
   });
 }
 

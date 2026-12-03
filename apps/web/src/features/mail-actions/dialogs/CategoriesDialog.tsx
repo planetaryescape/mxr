@@ -182,7 +182,7 @@ export function CategoriesDialog({
         return;
       }
       const reverse = result.mutation_id
-        ? () => undoCategoryChanges(result.mutation_id, queryClient)
+        ? (expiresAt: number) => undoCategoryChanges(result.mutation_id, queryClient, expiresAt)
         : null;
       claim.settle(
         offerUndo(

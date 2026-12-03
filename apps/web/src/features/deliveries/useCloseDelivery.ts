@@ -47,8 +47,9 @@ export function useCloseDelivery() {
       for (const [key, page] of before) {
         if (page) qc.setQueryData<DeliveriesPage>(key, closed(page, close, key[1]));
       }
-      const putBack = async () => {
+      const putBack = async (expiresAt?: number) => {
         await qc.cancelQueries({ queryKey: KEY });
+        if (expiresAt !== undefined && Date.now() >= expiresAt) return;
         for (const [key, page] of before) {
           const at = page?.deliveries.findIndex((item) => item.id === close.delivery.id) ?? -1;
           if (at < 0) continue;
@@ -71,10 +72,11 @@ export function useCloseDelivery() {
           "close-delivery",
           as === "delivered" ? `Marked delivered: ${title}` : `Dismissed: ${title}`,
           `delivery-${delivery.id}`,
-          async () => {
-            await putBack();
+          async (expiresAt) => {
             try {
-              await reopenDelivery(delivery.id);
+              await putBack(expiresAt);
+              if (Date.now() >= expiresAt) return false;
+              await reopenDelivery(delivery.id, expiresAt);
               toast.success(`${title} is back`);
               return true;
             } catch (error) {

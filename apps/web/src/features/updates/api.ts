@@ -107,9 +107,11 @@ export async function setSourceRequest(input: {
   source: string;
   setting: UpdateSetting;
   dryRun?: boolean;
+  expiresAt?: number;
 }): Promise<UpdateSourceChange> {
   const answer = await apiFetch<{ kind?: unknown }>("/api/v1/mail/updates/sources", {
     method: "POST",
+    expiresAt: input.expiresAt,
     body: {
       account_id: input.accountId,
       source: input.source,

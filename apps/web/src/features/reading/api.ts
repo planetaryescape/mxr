@@ -51,9 +51,10 @@ export async function fetchItem(key: string): Promise<ReadingDetail> {
   return (await apiFetch<Item>(itemPath(key))).item;
 }
 
-export function setLater(keys: string[], later: boolean, dryRun = false) {
+export function setLater(keys: string[], later: boolean, dryRun = false, expiresAt?: number) {
   return apiFetch<Later>("/api/v1/mail/reading/later", {
     method: "POST",
+    expiresAt,
     body: { item_keys: keys, later, dry_run: dryRun },
   });
 }

@@ -52,7 +52,8 @@ function renderWithQueryClient(children: ReactNode) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
-  return render(<QueryClientProvider client={queryClient}>{children}</QueryClientProvider>);
+  render(<QueryClientProvider client={queryClient}>{children}</QueryClientProvider>);
+  return queryClient;
 }
 
 describe("ScreenerRoute", () => {
@@ -103,6 +104,7 @@ describe("ScreenerRoute", () => {
 
   afterEach(() => {
     uninstall();
+    vi.useRealTimers();
     vi.clearAllMocks();
   });
 
@@ -170,8 +172,38 @@ describe("ScreenerRoute", () => {
       expect(screener.clearScreenerDecision).toHaveBeenCalledWith({
         accountId: "account-1",
         senderEmail: "unknown@example.com",
+        expiresAt: expect.any(Number),
       }),
     );
+  });
+
+  test("Undo that expires during query cancellation keeps the sender screened", async () => {
+    vi.setSystemTime(new Date());
+    useUndo.getState().recordNoUndo();
+    const client = renderWithQueryClient(<ScreenerRoute />);
+    expect(await screen.findByText("Unknown Sender")).toBeVisible();
+    screener.fetchScreenerQueue.mockResolvedValue({ entries: [] });
+    fireEvent.keyDown(window, { key: "a" });
+    await waitFor(() => expect(useUndo.getState().lastUndo).toBeTypeOf("function"));
+    await screen.findByText("Queue empty");
+    screener.fetchScreenerQueue.mockClear();
+
+    let finishCancellation!: () => void;
+    const cancel = vi
+      .spyOn(client, "cancelQueries")
+      .mockReturnValueOnce(new Promise((resolve) => (finishCancellation = resolve)));
+    const setQueryData = vi.spyOn(client, "setQueryData");
+    vi.setSystemTime(Date.now() + 59_999);
+    const reversed = useUndo.getState().lastUndo?.();
+    await waitFor(() => expect(cancel).toHaveBeenCalledTimes(1));
+    vi.setSystemTime(Date.now() + 1);
+    finishCancellation();
+
+    await expect(reversed).resolves.toBe(false);
+    expect(setQueryData).not.toHaveBeenCalled();
+    expect(screener.clearScreenerDecision).not.toHaveBeenCalled();
+    expect(screener.fetchScreenerQueue).toHaveBeenCalled();
+    expect(screen.getByText("Queue empty")).toBeVisible();
   });
 
   test("a second key for a sender being decided sends nothing", async () => {

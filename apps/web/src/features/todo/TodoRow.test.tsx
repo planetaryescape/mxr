@@ -120,6 +120,44 @@ describe("TodoRow", () => {
     expect(screen.queryByRole("button", { name: "Accept and complete" })).toBeNull();
   });
 
+  test("a previously accepted offer can be reverted from a newly opened row", async () => {
+    setToken("todo-revert-test");
+    const fetch = vi.fn<() => Promise<Response>>();
+    fetch.mockResolvedValue(
+      Response.json({ kind: "TodoChange", change: { summary: "Reverted the date change" } }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    renderRow(
+      todoFixture({
+        id: "todo-accepted",
+        thread_id: null,
+        resolution: {
+          id: "accepted-offer",
+          message_id: "source-message",
+          thread_id: "source-thread",
+          source_date: "2026-10-04T09:00:00Z",
+          quote: "The new due date is 9 October",
+          quote_location: "body",
+          source_method: "model",
+          action: "revise_date",
+          status: "accepted",
+        },
+      }),
+      "now",
+      { details: true },
+    );
+
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Undo" })));
+
+    expect(fetch).toHaveBeenCalledWith(
+      expect.stringMatching(/\/todos\/todo-accepted\/resolution$/),
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ suggestion_id: "accepted-offer", action: "undo", dry_run: false }),
+      }),
+    );
+  });
+
   test("a completed row stays checked and reopens from the same checkbox", () => {
     const { row, props } = renderRow(todoFixture(), "done");
     const checkbox = within(row).getByRole("checkbox", { name: "Reopen Pay council tax" });

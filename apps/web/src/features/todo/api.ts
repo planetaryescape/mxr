@@ -103,13 +103,18 @@ export function useExpiredQuery(enabled = true) {
   });
 }
 
-async function change(path: string, body: unknown): Promise<TodoChange> {
-  const answer = await apiFetch<Change>(path, { method: "POST", body });
+async function change(path: string, body: unknown, expiresAt?: number): Promise<TodoChange> {
+  const answer = await apiFetch<Change>(path, { method: "POST", body, expiresAt });
   return answer.change;
 }
 
-export function setTodoState(ids: string[], action: TodoStateAction, dryRun = false) {
-  return change("/api/v1/mail/todos/state", { todo_ids: ids, action, dry_run: dryRun });
+export function setTodoState(
+  ids: string[],
+  action: TodoStateAction,
+  dryRun = false,
+  expiresAt?: number,
+) {
+  return change("/api/v1/mail/todos/state", { todo_ids: ids, action, dry_run: dryRun }, expiresAt);
 }
 
 export function resolveTodoSuggestion(
@@ -117,19 +122,28 @@ export function resolveTodoSuggestion(
   suggestionId: string,
   action: TodoResolutionAction,
   dryRun = false,
+  expiresAt?: number,
 ) {
-  return change(`/api/v1/mail/todos/${encodeURIComponent(todoId)}/resolution`, {
-    suggestion_id: suggestionId,
-    action,
-    dry_run: dryRun,
-  });
+  return change(
+    `/api/v1/mail/todos/${encodeURIComponent(todoId)}/resolution`,
+    {
+      suggestion_id: suggestionId,
+      action,
+      dry_run: dryRun,
+    },
+    expiresAt,
+  );
 }
 
-export function scheduleTodo(id: string, when: string | null) {
-  return change(`/api/v1/mail/todos/${encodeURIComponent(id)}/schedule`, {
-    when,
-    time_zone: browserTimeZone(),
-  });
+export function scheduleTodo(id: string, when: string | null, expiresAt?: number) {
+  return change(
+    `/api/v1/mail/todos/${encodeURIComponent(id)}/schedule`,
+    {
+      when,
+      time_zone: browserTimeZone(),
+    },
+    expiresAt,
+  );
 }
 
 export function editTodo(id: string, edits: { field: string; value: string }[]) {
@@ -148,17 +162,30 @@ export function createTodo(input: { messageId: string; title: string; due?: stri
   });
 }
 
-export function setCatchup(account: string | null, decision: TodoCatchupDecision, dryRun = false) {
-  return change("/api/v1/mail/todos/catchup", {
-    account_id: account ?? undefined,
-    decision,
-    dry_run: dryRun,
-  });
+export function setCatchup(
+  account: string | null,
+  decision: TodoCatchupDecision,
+  dryRun = false,
+  expiresAt?: number,
+) {
+  return change(
+    "/api/v1/mail/todos/catchup",
+    {
+      account_id: account ?? undefined,
+      decision,
+      dry_run: dryRun,
+    },
+    expiresAt,
+  );
 }
 
 export function correctTodo(todoId: string, reason: "not_a_todo" | "not_mine" | "already_done" | "wrong_details", edits: { field: string; value: string }[] = [], dryRun = false) {
   return change(`/api/v1/mail/todos/${encodeURIComponent(todoId)}/correct`, { reason, edits, time_zone: browserTimeZone(), dry_run: dryRun });
 }
-export function undoTodoCorrection(todoId: string, correctionId: string) {
-  return change(`/api/v1/mail/todos/${encodeURIComponent(todoId)}/correction/undo`, { correction_id: correctionId, dry_run: false });
+export function undoTodoCorrection(todoId: string, correctionId: string, expiresAt?: number) {
+  return change(
+    `/api/v1/mail/todos/${encodeURIComponent(todoId)}/correction/undo`,
+    { correction_id: correctionId, dry_run: false },
+    expiresAt,
+  );
 }

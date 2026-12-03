@@ -166,14 +166,14 @@ export function AppShell() {
 
   return (
     <>
-      <ArchiveRecoveryPanel />
       <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
         {announcedRouteTitle}
       </div>
       {onboardingOnlyShell ? (
         <div className="flex h-dvh min-h-0 flex-col bg-background">
-          <header className="flex h-12 shrink-0 items-center border-b border-border px-6">
+          <header className="flex h-12 shrink-0 items-center justify-between border-b border-border px-6">
             <span className="font-mono text-sm font-semibold">mxr</span>
+            <ArchiveRecoveryPanel />
           </header>
           <main id="main" className="flex min-h-0 flex-1 flex-col">
             <ErrorBoundary resetKey={path}>

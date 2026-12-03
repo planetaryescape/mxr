@@ -1,28 +1,17 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { createElement } from "react";
+import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { resetWorkspaceOwnerForTest } from "@/lib/workspaceOwner";
 import {
   queryArchive,
+  retainArchive,
   retainedArchives,
   submitArchive,
   type ArchiveOperation,
 } from "./archiveRecovery";
 import { ArchiveRecoveryPanel } from "./ArchiveRecoveryPanel";
 import { performMailAction } from "./mailMutations";
-
-interface ToastOptions {
-  description?: string;
-  action?: unknown;
-}
-const toast = vi.hoisted(() => ({
-  success: vi.fn<(title: string, options?: ToastOptions) => void>(),
-  error: vi.fn<(title: string, options?: ToastOptions) => void>(),
-  warning: vi.fn<(title: string, options?: ToastOptions) => void>(),
-  info: vi.fn<(title: string, options?: ToastOptions) => void>(),
-  dismiss: vi.fn<(id?: string) => void>(),
-}));
-vi.mock("sonner", () => ({ toast }));
 
 const WAIT_LIMIT_MS = 60_000;
 
@@ -53,6 +42,12 @@ function operation(messageIds: string[] = [crypto.randomUUID()]): ArchiveOperati
 }
 // Keep the storage contract stable on Node 26, which shadows jsdom storage.
 beforeEach(() => {
+  vi.spyOn(toast, "success").mockReturnValue(0);
+  vi.spyOn(toast, "error").mockReturnValue(0);
+  vi.spyOn(toast, "warning").mockReturnValue(0);
+  vi.spyOn(toast, "info").mockReturnValue(0);
+  vi.spyOn(toast, "dismiss").mockReturnValue(0);
+  vi.spyOn(toast, "getToasts").mockReturnValue([]);
   const items = new Map<string, string>();
   const storage: Storage = {
     get length() {
@@ -197,6 +192,36 @@ describe("Archive consuming client recovery", () => {
   });
 });
 
+test("Archive recovery signals a journal error without opening the dialog", () => {
+  const key = "mxr.archive.operation.fixture";
+  localStorage.setItem(key, "{}");
+  render(createElement(ArchiveRecoveryPanel));
+
+  expect(screen.getByRole("alert")).toHaveTextContent("Archive recovery needs attention");
+  fireEvent.click(screen.getByRole("button", { name: "Archive recovery needs attention" }));
+  expect(screen.getByRole("alert")).toHaveTextContent("Archive recovery journal is malformed");
+
+  localStorage.removeItem(key);
+  fireEvent(window, new StorageEvent("storage", { key }));
+  expect(screen.queryByRole("button", { name: /Archive recovery/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
+test("Archive recovery shows a failed query beside an unreadable journal", async () => {
+  retainArchive(operation());
+  fakeBridge().disconnected = true;
+  render(createElement(ArchiveRecoveryPanel));
+
+  const key = "mxr.archive.operation.fixture";
+  localStorage.setItem(key, "{}");
+  fireEvent(window, new StorageEvent("storage", { key }));
+  fireEvent.click(screen.getByRole("button", { name: "Archive recovery needs attention" }));
+  fireEvent.click(screen.getByRole("button", { name: "Query outcome" }));
+
+  expect(await screen.findByText(/Couldn't reach mxr's daemon/)).toBeVisible();
+  expect(screen.getByText(/Archive recovery journal is malformed/)).toBeVisible();
+});
+
 describe("Archive wait limit", () => {
   test("a still running Archive releases the next action and keeps its identity", async () => {
     const bridge = fakeBridge();
@@ -217,6 +242,7 @@ describe("Archive wait limit", () => {
     expect(toast.warning).toHaveBeenCalledWith(
       "Archive not confirmed for 2 messages",
       expect.objectContaining({
+        id,
         description: expect.stringMatching(
           new RegExp(`${id}.*may still be running.*0 of 2.*may be archived`),
         ),
@@ -226,9 +252,12 @@ describe("Archive wait limit", () => {
     const queries = bridge.count("/query");
     await vi.advanceTimersByTimeAsync(1_000);
     expect(bridge.count("/query")).toBe(queries);
+    vi.mocked(toast.getToasts).mockReturnValue([{ id }, { id: "other-toast" }]);
     render(createElement(ArchiveRecoveryPanel));
     fireEvent.click(screen.getByRole("button", { name: "Archive recovery (1)" }));
-    expect(screen.getByText(id)).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Archive recovery" })).toHaveTextContent(id);
+    expect(toast.dismiss).toHaveBeenCalledWith(id);
+    expect(toast.dismiss).not.toHaveBeenCalledWith("other-toast");
   });
 
   test.each(["/submit", "/query"])(

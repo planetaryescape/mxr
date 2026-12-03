@@ -1804,18 +1804,28 @@ pub async fn contacts_refresher_loop(state: Arc<AppState>, mut shutdown_rx: watc
                 continue;
             }
         }
-        let changes = state.store.changes_landed(Duration::from_secs(5)).await;
-        if changes.is_some() && changes == refreshed_from {
-            continue;
-        }
-        match crate::handler::places::refresh_contacts(&state).await {
-            Ok(n) => {
-                refreshed_from = changes;
-                tracing::debug!(rows = n, "contacts refresher updated table");
-            }
+        match refresh_contacts_if_changed(&state, &mut refreshed_from).await {
+            Ok(Some(n)) => tracing::debug!(rows = n, "contacts refresher updated table"),
+            Ok(None) => {}
             Err(e) => tracing::warn!("Contacts refresh error: {e}"),
         }
     }
+}
+
+/// Refresh contacts unless no counted write has landed since the refresh
+/// that `refreshed_from` records. Returns the rows refreshed, or `None` when
+/// skipped. A failed refresh leaves the marker unchanged.
+async fn refresh_contacts_if_changed(
+    state: &AppState,
+    refreshed_from: &mut Option<u64>,
+) -> Result<Option<u32>, crate::handler::HandlerError> {
+    let changes = state.store.changes_landed(Duration::from_secs(5)).await;
+    if changes.is_some() && changes == *refreshed_from {
+        return Ok(None);
+    }
+    let rows = crate::handler::places::refresh_contacts(state).await?;
+    *refreshed_from = changes;
+    Ok(Some(rows))
 }
 
 /// Tell connected clients when the debounced contacts rebuild commits, so an
@@ -1889,7 +1899,7 @@ async fn warm_default_wrapped(
         };
         let changes = state.store.changes_landed(Duration::from_secs(5)).await;
         let unchanged = changes.is_some() && warmed_from.get(&cache_key) == changes.as_ref();
-        if unchanged && state.wrapped_cache_renew(&cache_key) {
+        if unchanged && renew_unchanged_wrapped(state, &cache_key, until_unix).await {
             continue;
         }
         let started = std::time::Instant::now();
@@ -1921,6 +1931,31 @@ async fn warm_default_wrapped(
             }
         }
     }
+}
+
+/// Renew a cached summary whose mail has not changed, unless stored mail is
+/// dated after its window end: a future-dated message that has since come due
+/// belongs in the window without any new write.
+async fn renew_unchanged_wrapped(
+    state: &AppState,
+    key: &crate::state::WrappedCacheKey,
+    until_unix: i64,
+) -> bool {
+    let Some(cached) = state.wrapped_cache_get(key) else {
+        return false;
+    };
+    let gap = state
+        .store
+        .wrapped_mail_dated_between(
+            key.account_id.as_ref(),
+            cached.window_end.timestamp(),
+            until_unix,
+        )
+        .await;
+    let Some(window_end) = chrono::DateTime::from_timestamp(until_unix, 0) else {
+        return false;
+    };
+    matches!(gap, Ok(false)) && state.wrapped_cache_renew(key, window_end)
 }
 
 /// One wake pass over the times users set, at `now`:
@@ -2861,6 +2896,74 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_wrapped_warmer_recomputes_when_stored_mail_comes_due() {
+        use chrono::Datelike;
+        let state = Arc::new(AppState::in_memory().await.unwrap());
+        let account = crate::test_fixtures::test_account();
+        state.store.insert_account(&account).await.unwrap();
+        let now = chrono::Utc::now();
+        let mail = crate::test_fixtures::TestEnvelopeBuilder::new()
+            .account_id(account.id.clone())
+            .date(now - chrono::Duration::minutes(1))
+            .build();
+        state
+            .store
+            .upsert_envelope_with_direction(&mail, mxr_core::MessageDirection::Inbound)
+            .await
+            .unwrap();
+        let key = crate::state::WrappedCacheKey {
+            account_id: None,
+            label: format!("{} year-to-date", now.year()),
+        };
+        let mut warmed_from = std::collections::HashMap::new();
+        warm_default_wrapped(&state, &mut warmed_from).await;
+        let mut before_it_came_due = (*state.wrapped_cache_get(&key).unwrap()).clone();
+        before_it_came_due.volume.inbound_count = 4242;
+        before_it_came_due.window_end = now - chrono::Duration::hours(1);
+        state.wrapped_cache_put(
+            key.clone(),
+            Arc::new(before_it_came_due),
+            state.wrapped_cache_generation(),
+        );
+
+        warm_default_wrapped(&state, &mut warmed_from).await;
+        assert_ne!(
+            state.wrapped_cache_get(&key).unwrap().volume.inbound_count,
+            4242,
+            "mail dated after the cached window end is counted"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_contacts_refresher_skips_until_a_change_lands() {
+        let state = AppState::in_memory().await.unwrap();
+        let mut refreshed_from = None;
+        assert!(refresh_contacts_if_changed(&state, &mut refreshed_from)
+            .await
+            .unwrap()
+            .is_some());
+        assert!(
+            refresh_contacts_if_changed(&state, &mut refreshed_from)
+                .await
+                .unwrap()
+                .is_none(),
+            "nothing landed since the last refresh"
+        );
+        state
+            .store
+            .insert_account(&crate::test_fixtures::test_account())
+            .await
+            .unwrap();
+        assert!(
+            refresh_contacts_if_changed(&state, &mut refreshed_from)
+                .await
+                .unwrap()
+                .is_some(),
+            "a landed change refreshes"
+        );
+    }
+
+    #[tokio::test]
     async fn the_wrapped_warmer_recomputes_a_summary_only_after_mail_changes() {
         use chrono::Datelike;
         let state = Arc::new(AppState::in_memory().await.unwrap());
@@ -2871,12 +2974,24 @@ mod tests {
         let cached = || state.wrapped_cache_get(&key).expect("warmed");
         let mut warmed_from = std::collections::HashMap::new();
         warm_default_wrapped(&state, &mut warmed_from).await;
-        let first = cached();
+        let mut marked = (*cached()).clone();
+        marked.volume.inbound_count = 4242;
+        marked.window_end = chrono::DateTime::<chrono::Utc>::UNIX_EPOCH;
+        state.wrapped_cache_put(
+            key.clone(),
+            Arc::new(marked),
+            state.wrapped_cache_generation(),
+        );
 
         warm_default_wrapped(&state, &mut warmed_from).await;
-        assert!(
-            Arc::ptr_eq(&first, &cached()),
+        assert_eq!(
+            cached().volume.inbound_count,
+            4242,
             "unchanged mail keeps the entry"
+        );
+        assert!(
+            cached().window_end > chrono::DateTime::<chrono::Utc>::UNIX_EPOCH,
+            "a renewed entry ends now"
         );
 
         state
@@ -2885,8 +3000,9 @@ mod tests {
             .await
             .unwrap();
         warm_default_wrapped(&state, &mut warmed_from).await;
-        assert!(
-            !Arc::ptr_eq(&first, &cached()),
+        assert_eq!(
+            cached().volume.inbound_count,
+            0,
             "a landed change recomputes"
         );
     }

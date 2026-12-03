@@ -1307,7 +1307,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_unchanged_pass_leaves_label_counts_until_mail_or_labels_change() {
+    async fn an_idle_pass_recounts_labels_only_after_a_local_change() {
         let store = Arc::new(Store::in_memory().await.unwrap());
         let engine = SyncEngine::new(store.clone(), in_memory_search());
         let account = AccountId::new();
@@ -1315,12 +1315,22 @@ mod tests {
             .insert_account(&test_account(account.clone()))
             .await
             .unwrap();
-        let inbox = make_test_label(&account, "Inbox", "INBOX");
         let mail = make_test_envelope(&account, "counted", vec!["INBOX".into()]);
-        let provider = |labels: Vec<Label>, pages: Vec<(&[u8], SyncBatch)>| LabelRepairProvider {
+        let message_id = mail.id.clone();
+        let mut pages = vec![(
+            b"".as_slice(),
+            label_repair_page(vec![mail], b"settled", false),
+        )];
+        pages.extend((0..3).map(|_| {
+            (
+                b"settled".as_slice(),
+                label_repair_page(vec![], b"settled", false),
+            )
+        }));
+        let provider = LabelRepairProvider {
             account_id: account.clone(),
             supports_labels: true,
-            labels,
+            labels: vec![make_test_label(&account, "Inbox", "INBOX")],
             pages: std::sync::Mutex::new(
                 pages
                     .into_iter()
@@ -1328,53 +1338,30 @@ mod tests {
                     .collect(),
             ),
         };
-        let total = |provider_id: &'static str| {
-            let store = store.clone();
-            let account = account.clone();
-            async move {
-                store
-                    .list_labels_by_account(&account)
-                    .await
-                    .unwrap()
-                    .into_iter()
-                    .find(|label| label.provider_id == provider_id)
-                    .map(|label| label.total_count)
-            }
-        };
-        engine
-            .sync_account(&provider(
-                vec![inbox.clone()],
-                vec![(b"", label_repair_page(vec![mail], b"settled", false))],
-            ))
-            .await
-            .unwrap();
-        assert_eq!(total("INBOX").await, Some(1));
-        sqlx::query("UPDATE labels SET total_count = 99 WHERE provider_id = 'INBOX'")
-            .execute(store.writer())
-            .await
-            .unwrap();
+        let unread =
+            || async { store.list_labels_by_account(&account).await.unwrap()[0].unread_count };
+        engine.sync_account(&provider).await.unwrap();
+        assert_eq!(unread().await, 1);
 
-        engine
-            .sync_account(&provider(
-                vec![inbox.clone()],
-                vec![(b"settled", label_repair_page(vec![], b"settled", false))],
-            ))
+        store
+            .set_read(&message_id, true, EventSource::User)
             .await
             .unwrap();
+        engine.sync_account(&provider).await.unwrap();
         assert_eq!(
-            total("INBOX").await,
-            Some(99),
-            "a pass that changed no mail and no labels must not recount labels"
+            unread().await,
+            0,
+            "a local mark-read that the provider never reports is still recounted"
         );
 
-        engine
-            .sync_account(&provider(
-                vec![inbox, make_test_label(&account, "Receipts", "RECEIPTS")],
-                vec![(b"settled", label_repair_page(vec![], b"settled", false))],
-            ))
-            .await
-            .unwrap();
-        assert_eq!(total("INBOX").await, Some(1), "a new label recounts labels");
+        engine.sync_account(&provider).await.unwrap();
+        let settled = store.change_feed().seq();
+        engine.sync_account(&provider).await.unwrap();
+        assert_eq!(
+            store.change_feed().seq(),
+            settled,
+            "an idle pass after the recount settles commits nothing"
+        );
     }
 
     #[tokio::test]

@@ -1064,7 +1064,7 @@ impl super::Store {
         Ok(row.cnt as u32)
     }
 
-    /// Count label associations belonging to messages in one account.
+    /// Whether any message in one account has a label association.
     pub async fn account_has_message_labels(
         &self,
         account_id: &AccountId,

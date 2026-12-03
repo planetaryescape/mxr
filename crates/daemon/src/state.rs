@@ -1608,12 +1608,20 @@ impl AppState {
         cache.insert(key, (Instant::now(), summary));
     }
 
-    /// Serve a cached `Wrapped` summary for another full TTL. Returns false
-    /// when there is no live entry to renew.
-    pub(crate) fn wrapped_cache_renew(&self, key: &WrappedCacheKey) -> bool {
+    /// Serve a cached `Wrapped` summary for another full TTL, its window now
+    /// ending at `window_end`. Only for a summary whose mail has not changed
+    /// since it was computed. Returns false when there is no live entry.
+    pub(crate) fn wrapped_cache_renew(
+        &self,
+        key: &WrappedCacheKey,
+        window_end: chrono::DateTime<chrono::Utc>,
+    ) -> bool {
         let mut cache = self.wrapped_cache.lock();
         match cache.get_mut(key) {
-            Some((stored_at, _)) if stored_at.elapsed() < WRAPPED_CACHE_TTL => {
+            Some((stored_at, summary)) if stored_at.elapsed() < WRAPPED_CACHE_TTL => {
+                let mut renewed = (**summary).clone();
+                renewed.window_end = window_end;
+                *summary = Arc::new(renewed);
                 *stored_at = Instant::now();
                 true
             }

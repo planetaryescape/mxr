@@ -7,6 +7,8 @@ use mxr_store::{DeletedMessages, ScreenerDisposition, Store, SyncUpsert};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+const LABEL_COUNT_LAND_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
 pub struct SyncOutcome {
     pub synced_count: u32,
     pub upserted_message_ids: Vec<MessageId>,
@@ -82,6 +84,9 @@ pub struct SyncEngine {
     store: Arc<Store>,
     search: SearchServiceHandle,
     address_lookup: Arc<dyn AccountAddressLookup>,
+    /// Per account, the change-feed sequence its label counts were last
+    /// recounted from.
+    label_counts_from: std::sync::Mutex<HashMap<AccountId, u64>>,
 }
 
 impl SyncEngine {
@@ -101,6 +106,7 @@ impl SyncEngine {
             store,
             search,
             address_lookup,
+            label_counts_from: std::sync::Mutex::new(HashMap::new()),
         }
     }
 
@@ -127,6 +133,32 @@ impl SyncEngine {
 
     /// Account labels keyed by provider id, read once per batch instead of
     /// once per message.
+    /// Recount an account's labels unless no counted write has landed since
+    /// its last recount. Local flag changes, which no provider reports back,
+    /// move the change feed too.
+    async fn recount_labels_if_changed(&self, account_id: &AccountId) -> Result<(), MxrError> {
+        let changes = self.store.changes_landed(LABEL_COUNT_LAND_WAIT).await;
+        let counted_from = self
+            .label_counts_from
+            .lock()
+            .ok()
+            .and_then(|seen| seen.get(account_id).copied());
+        if changes.is_some() && changes == counted_from {
+            return Ok(());
+        }
+        self.store
+            .recalculate_label_counts(account_id)
+            .await
+            .map_err(|e| MxrError::Store(e.to_string()))?;
+        if let Ok(mut seen) = self.label_counts_from.lock() {
+            match changes {
+                Some(changes) => seen.insert(account_id.clone(), changes),
+                None => seen.remove(account_id),
+            };
+        }
+        Ok(())
+    }
+
     async fn label_ids_by_provider_id(
         &self,
         account_id: &AccountId,
@@ -331,14 +363,9 @@ impl SyncEngine {
                 .map_err(|e| MxrError::Store(e.to_string()))?
                 .unwrap_or_default();
 
-            let mut labels_added = false;
             if !provider.is_backfill_cursor(&cursor) {
                 let labels = provider.sync_labels().await?;
                 tracing::debug!(count = labels.len(), "synced labels from provider");
-                let known = self.label_ids_by_provider_id(account_id).await?;
-                labels_added = labels
-                    .iter()
-                    .any(|label| !known.contains_key(&label.provider_id));
                 for label in &labels {
                     self.store
                         .upsert_label(label)
@@ -376,9 +403,6 @@ impl SyncEngine {
             };
             let synced_count = batch.upserted.len() as u32;
             let has_more = batch.has_more;
-            let mail_changed = synced_count > 0
-                || !batch.deleted_provider_ids.is_empty()
-                || !batch.label_changes.is_empty();
             progress(SyncProgress::PageFetched {
                 messages: synced_count,
                 has_more,
@@ -574,12 +598,7 @@ impl SyncEngine {
                 messages: synced_count,
             });
 
-            if mail_changed || labels_added {
-                self.store
-                    .recalculate_label_counts(account_id)
-                    .await
-                    .map_err(|e| MxrError::Store(e.to_string()))?;
-            }
+            self.recount_labels_if_changed(account_id).await?;
 
             if !provider.capabilities().sync.native_threading {
                 let rethread_touched = self.rethread_account(account_id).await?;

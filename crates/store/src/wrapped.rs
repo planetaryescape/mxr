@@ -33,6 +33,25 @@ impl super::Store {
     /// The `label` is a human-readable window name ("2025", "year-to-date",
     /// "last 90 days") used by the CLI render; the store only echoes it
     /// back via `WrappedSummary::label`.
+    /// Whether any message dated after `after_unix`, up to and including
+    /// `until_unix`, would fall in a Wrapped window extended to `until_unix`.
+    pub async fn wrapped_mail_dated_between(
+        &self,
+        account_id: Option<&AccountId>,
+        after_unix: i64,
+        until_unix: i64,
+    ) -> Result<bool, sqlx::Error> {
+        sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM messages m
+             WHERE (?1 IS NULL OR m.account_id = ?1) AND m.date > ?2 AND m.date <= ?3)",
+        )
+        .bind(account_id.map(mxr_core::AccountId::as_str))
+        .bind(after_unix)
+        .bind(until_unix)
+        .fetch_one(self.reader())
+        .await
+    }
+
     pub async fn wrapped_summary(
         &self,
         account_id: Option<&AccountId>,

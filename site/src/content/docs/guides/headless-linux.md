@@ -54,7 +54,9 @@ process.
 A client without `MXR_DAEMON_AUTOSTART=off` also leaves a running service
 daemon to systemd. When the service runs the same `mxr` binary on an older
 build, the client runs `systemctl --user restart mxr.service` and waits for
-the new daemon. When the service runs a different binary, the client keeps
+the new daemon. If the client cannot verify the daemon’s identity and service
+owner, restart the service through systemd. When the service runs a different
+binary, the client keeps
 the daemon if its IPC protocol matches and reports an error if it does not.
 It does not start a second daemon beside the service. When the service is
 stopped, such a client starts its own daemon.

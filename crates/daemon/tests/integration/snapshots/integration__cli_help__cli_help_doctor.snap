@@ -1,6 +1,5 @@
 ---
 source: crates/daemon/tests/integration/cli_help.rs
-assertion_line: 14
 expression: stdout
 ---
 Run diagnostics
@@ -19,5 +18,7 @@ Options:
       --rebuild-analytics      Reclassify Unknown directions, backfill list_ids, resolve reply pair pending, refresh contacts, fill business-hours latency. Idempotent
       --refresh-contacts       Force a full refresh of the materialized contacts table
       --recompute-link-counts  Recompute the `link_count` + `body_word_count` for every message so the tri-state link indicator and `has:link*` filters populate on rows synced before the link-extractor existed
+      --compact                Rewrite the database file to hand free space back to the disk. Writes wait while it runs; preview first with --dry-run
+      --dry-run                With --compact, report what it would reclaim and change nothing
       --format <FORMAT>        [possible values: table, json, jsonl, csv, ids]
   -h, --help                   Print help

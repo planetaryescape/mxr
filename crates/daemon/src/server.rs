@@ -39,6 +39,7 @@ const ORPHAN_DAEMON_EXIT_TIMEOUT: Duration = Duration::from_secs(5);
 /// drain (5s) + runtime-task drain (5s) + final flushes; matches the window
 /// `shutdown_daemon_for_maintenance` already allows.
 const DAEMON_EXIT_DRAIN_TIMEOUT: Duration = Duration::from_secs(12);
+const SERVICE_RESTART_TIMEOUT: Duration = Duration::from_secs(300);
 
 /// CLI-time overrides for the HTTP bridge. Always merged on top of the
 /// `[bridge]` section in `~/.config/mxr/config.toml`.
@@ -1503,6 +1504,9 @@ async fn recover_broken_running_daemon(
 ) -> anyhow::Result<()> {
     eprint!("{message}");
     let daemon_pid = daemon.pid;
+    if let Some(owner) = crate::service_manager::service_owning(daemon_pid) {
+        return restart_through_service_manager(sock_path, daemon_pid, &owner).await;
+    }
 
     if daemon.is_unchanged() {
         send_signal(daemon_pid, Signal::SIGTERM)?;
@@ -1654,12 +1658,42 @@ async fn ensure_current_daemon_matches_binary(sock_path: &std::path::Path) -> an
         return Ok(());
     }
 
+    if let Some(pid) = snapshot.daemon_pid {
+        if let Some(owner) = crate::service_manager::service_owning(pid) {
+            let current_exe = std::env::current_exe()?;
+            if crate::service_manager::service_restart_runs(pid, &current_exe) == Some(false) {
+                return keep_service_daemon_on_other_binary(&snapshot, &owner, &current_exe);
+            }
+        }
+    }
+
     restart_daemon_process(
         sock_path,
         snapshot.daemon_pid,
         "Restarting daemon to match the current binary...",
     )
     .await
+}
+
+fn keep_service_daemon_on_other_binary(
+    snapshot: &DaemonStatusSnapshot,
+    owner: &crate::service_manager::ServiceOwner,
+    current_exe: &std::path::Path,
+) -> anyhow::Result<()> {
+    let note = format!(
+        "The daemon is run by {} from a different mxr binary than {}; restarting it would not change that.",
+        owner.describe(),
+        current_exe.display()
+    );
+    if snapshot.protocol_version == mxr_protocol::IPC_PROTOCOL_VERSION {
+        eprintln!("{note} Using it as is.");
+        return Ok(());
+    }
+    Err(CliError::daemon_incompatible(format!(
+        "{note} It speaks IPC protocol {} and this binary needs {}. Run the binary the service uses, or point the service at this one.",
+        snapshot.protocol_version,
+        mxr_protocol::IPC_PROTOCOL_VERSION
+    )))
 }
 
 async fn fetch_daemon_status_snapshot_from_path(
@@ -1708,6 +1742,11 @@ async fn restart_daemon_process(
     eprint!("{message}");
 
     let old_pid = daemon_pid.or_else(read_daemon_pid_file);
+    if let Some((pid, owner)) = old_pid
+        .and_then(|pid| crate::service_manager::service_owning(pid).map(|owner| (pid, owner)))
+    {
+        return restart_through_service_manager(sock_path, pid, &owner).await;
+    }
 
     if matches!(
         inspect_socket_state(sock_path).await,
@@ -1752,6 +1791,53 @@ async fn restart_daemon_process(
     }
 
     spawn_daemon_process(sock_path, "").await
+}
+
+async fn restart_through_service_manager(
+    sock_path: &std::path::Path,
+    old_pid: u32,
+    owner: &crate::service_manager::ServiceOwner,
+) -> anyhow::Result<()> {
+    eprint!(" via {}", owner.describe());
+    let restart_owner = owner.clone();
+    let restarted = tokio::task::spawn_blocking(move || restart_owner.restart()).await?;
+    if let Err(error) = restarted {
+        eprintln!(" failed.");
+        return Err(CliError::daemon_unavailable(format!(
+            "Could not restart the daemon through {}: {error}",
+            owner.describe()
+        )));
+    }
+
+    let deadline = tokio::time::Instant::now() + SERVICE_RESTART_TIMEOUT;
+    while tokio::time::Instant::now() < deadline {
+        if let Ok(snapshot) =
+            fetch_daemon_status_snapshot_from_path(sock_path, Duration::from_secs(2)).await
+        {
+            if snapshot.daemon_pid.is_some_and(|pid| pid != old_pid) {
+                eprintln!(" ready.");
+                if daemon_requires_restart(
+                    snapshot.protocol_version,
+                    snapshot.daemon_version.as_deref(),
+                    snapshot.daemon_build_id.as_deref(),
+                ) {
+                    return keep_service_daemon_on_other_binary(
+                        &snapshot,
+                        owner,
+                        &std::env::current_exe()?,
+                    );
+                }
+                return Ok(());
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    eprintln!(" failed.");
+    Err(CliError::daemon_unavailable(format!(
+        "{} did not bring up a new daemon within {}s. Check the service with its manager and `mxr logs --level error`.",
+        owner.describe(),
+        SERVICE_RESTART_TIMEOUT.as_secs()
+    )))
 }
 
 pub(crate) async fn shutdown_daemon_for_maintenance(

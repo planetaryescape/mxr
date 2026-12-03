@@ -78,6 +78,8 @@ launchctl kickstart -k gui/$(id -u)/<gateway-label>
 
 On Linux, run `systemctl --user restart <unit>` for each unit. launchd waits for the job's `ThrottleInterval` before it starts a job again, so the gateway can take a few seconds to come back.
 
+If you do not restart the daemon, the next `mxr` command can do it. When a systemd user unit or a launchd job runs the daemon from the same binary as `mxr` on an older build, `mxr` restarts the unit through its service manager and waits for the new daemon. When the service runs a different binary, `mxr` keeps the daemon if its IPC protocol matches and reports an error if it does not. A systemd system unit needs root, so `mxr` prints the `sudo systemctl restart` command for it. `mxr` never starts a second daemon beside one that a service manager runs, and it does not restart the gateway.
+
 Check the version that the host daemon runs, not only the binary on the PATH:
 
 ```sh

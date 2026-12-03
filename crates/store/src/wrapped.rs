@@ -25,14 +25,6 @@ type HeaviestMessageSqlRow = (String, String, String, i64, i64);
 type TopListSqlRow = (String, i64, i64);
 
 impl super::Store {
-    /// Compute a year-in-review summary for the given window. Powers
-    /// `mxr wrapped`. Runs ~10 SQL queries against the local store; each
-    /// query filters to the same window and respects the
-    /// `EARLIEST_PLAUSIBLE_TS` floor so corrupt-date spam doesn't dominate.
-    ///
-    /// The `label` is a human-readable window name ("2025", "year-to-date",
-    /// "last 90 days") used by the CLI render; the store only echoes it
-    /// back via `WrappedSummary::label`.
     /// Whether any message dated after `after_unix`, up to and including
     /// `until_unix`, would fall in a Wrapped window extended to `until_unix`.
     pub async fn wrapped_mail_dated_between(
@@ -52,6 +44,14 @@ impl super::Store {
         .await
     }
 
+    /// Compute a year-in-review summary for the given window. Powers
+    /// `mxr wrapped`. Runs ~10 SQL queries against the local store; each
+    /// query filters to the same window and respects the
+    /// `EARLIEST_PLAUSIBLE_TS` floor so corrupt-date spam doesn't dominate.
+    ///
+    /// The `label` is a human-readable window name ("2025", "year-to-date",
+    /// "last 90 days") used by the CLI render; the store only echoes it
+    /// back via `WrappedSummary::label`.
     pub async fn wrapped_summary(
         &self,
         account_id: Option<&AccountId>,

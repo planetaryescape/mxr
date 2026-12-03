@@ -131,8 +131,6 @@ impl SyncEngine {
         MessageDirection::for_message(from_owned, flags)
     }
 
-    /// Account labels keyed by provider id, read once per batch instead of
-    /// once per message.
     /// Recount an account's labels unless no counted write has landed since
     /// its last recount. Local flag changes, which no provider reports back,
     /// move the change feed too.
@@ -159,6 +157,8 @@ impl SyncEngine {
         Ok(())
     }
 
+    /// Account labels keyed by provider id, read once per batch instead of
+    /// once per message.
     async fn label_ids_by_provider_id(
         &self,
         account_id: &AccountId,

@@ -197,6 +197,32 @@ Each new client process uses the saved selection. The remote TUI opens the mailb
 
 The client never starts a local daemon as a fallback when the selected remote is unavailable. Restore host or network access and retry. If another process changes selection while a client is open, close and reopen that client before continuing. Keep private work with its original workspace.
 
+A paired host waits up to 110 seconds for each request. When the host does not answer in time, the client gets the error code `remote_request_timeout` with a message that starts "The request timed out". The request can still finish on the host. Before you repeat a change, read the item again to see whether the change happened. For a send, inspect its operation instead:
+
+```sh
+mxr thread THREAD_ID --format json
+mxr send-outcome ORIGINAL_OPERATION_ID --account ACCOUNT_ID \
+  --expected-workspace '<OWNER_JSON_FROM_PREVIEW>' --format json
+```
+
+## A host paired with its own gateway reads its own socket
+
+The host computer can keep a saved selection of its own gateway, for example so that `mxr web` can issue browser codes. Its CLI, TUI and MCP clients then use the host daemon's local socket instead of going out through HTTPS and back. The client uses the socket only when all of these are true:
+
+- the saved registration recorded a host identity
+- a daemon answers on the socket within 2 seconds
+- that daemon reports the same IPC protocol as the client
+- that daemon's archive has the saved workspace and recovery generation
+
+In every other case the client uses the saved HTTPS connection, as before. The check never starts a local daemon. A restored copy of the archive on another computer has a new recovery generation, so it never matches. A client keeps the route that its first connection chose. `mxr web` always asks the paired gateway for browser codes.
+
+On the host's own socket, the pairing's grants do not limit the client. Any process that can open the socket already has full access to that mailbox. `mxr --local-read` still applies, because the daemon enforces it on the socket connection too.
+
+```sh
+mxr connect --status --format json
+mxr --local-read status --format json
+```
+
 ## Recover a pending pairing without switching mailboxes
 
 Inspect the current target and pending request first:

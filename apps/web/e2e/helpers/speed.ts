@@ -39,6 +39,15 @@ export async function installKeyToPaintProbe(page: Page): Promise<void> {
         list()?.querySelector(`[role="option"][aria-posinset="${index}"]`)?.id;
       return { next: at(position + 1), previous: at(position - 1) };
     };
+    const visibility = { opacityProperty: true, visibilityProperty: true };
+    const hasVisibleText = (root: Element) => {
+      const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (node.textContent?.trim() && node.parentElement?.checkVisibility(visibility))
+          return true;
+      }
+      return false;
+    };
 
     type Check = () => boolean;
     const watch = ({ change, key }: NonNullable<typeof probe.armed>): Check => {
@@ -95,19 +104,15 @@ export async function installKeyToPaintProbe(page: Page): Promise<void> {
               `article[data-thread-id="${CSS.escape(threadId)}"]`,
             );
             const text = article?.querySelector("[data-testid='message-text']");
-            if (text?.checkVisibility({ visibilityProperty: true }) && text.textContent?.trim()) {
-              return true;
-            }
+            if (text && hasVisibleText(text)) return true;
             const frame = article?.querySelector<HTMLIFrameElement>(
               'iframe[title="HTML message body"]',
             );
-            if (!frame?.checkVisibility({ opacityProperty: true, visibilityProperty: true }))
-              return false;
+            if (!frame?.checkVisibility(visibility)) return false;
             const content = frame.contentDocument;
-            if (content?.body?.textContent?.trim()) return true;
+            if (content?.body && hasVisibleText(content.body)) return true;
             return Array.from(content?.images ?? []).some(
-              (image) =>
-                image.naturalWidth > 0 && image.checkVisibility({ visibilityProperty: true }),
+              (image) => image.naturalWidth > 0 && image.checkVisibility(visibility),
             );
           };
         }

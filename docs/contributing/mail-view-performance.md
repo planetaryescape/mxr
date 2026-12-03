@@ -12,7 +12,15 @@ python3 scripts/perf-mail-views.py --repeat 3 --budget-ms 250
 python3 scripts/perf-mail-views.py --case all --repeat 3 --budget-ms 250
 ```
 
-The script prints one JSON object per case, with `case`, `samples_ms`, `median_ms`, `p95_ms`, `within_budget` and `failures`. It exits nonzero if a request fails, returns invalid JSON or exceeds the budget. Each request times out after 30 seconds; `--timeout` changes that limit. `--binary` selects another executable. Do not point a development binary at your normal mailbox.
+The script prints one JSON object per case, with `case`, `samples_ms`, `median_ms`, `p95_ms`, `within_budget` and `failures`. It exits nonzero if a request fails, exceeds the budget or returns a reply that does not match the requested view. The script checks the required JSON fields and their types. The Messages reply must also echo the requested filter. A valid reply with zero rows passes if it meets the budget.
+
+Each request times out after 30 seconds. Use `--timeout` to change that limit. Use `--binary` to select another executable. Do not point a development binary at your normal mailbox.
+
+When you compare runs, record the mailbox size alongside the results. For a cold run, collect these counts after the timed request.
+
+```sh
+mxr status --format json | jq '{accounts: (.sync_statuses | length), total_messages}'
+```
 
 Each sample covers CLI startup, daemon work, reply transfer and JSON validation. The script prints timings and errors, never mail. The sweep changes no mail:
 

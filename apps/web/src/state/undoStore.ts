@@ -4,13 +4,15 @@ import { refuseWhileDaemonDown } from "@/lib/daemonAvailability";
 
 type UndoRun = () => Promise<boolean>;
 
+const undoDeadlines = new WeakMap<UndoRun, number>();
+
 export interface UndoState {
   lastMutationId: string | null;
   lastUndo: UndoRun | null;
   lastUndoAt: number;
   pendingSendCancel: (() => void) | null;
   pendingSendAt: number;
-  recordUndo: (run: UndoRun, mutationId?: string) => void;
+  recordUndo: (run: UndoRun, mutationId?: string, expiresAt?: number) => void;
   recordNoUndo: () => void;
   retireUndo: (run: UndoRun) => void;
   setLastMutationId: (id: string) => void;
@@ -26,8 +28,10 @@ export const useUndo = create<UndoState>((set, get) => ({
   lastUndoAt: 0,
   pendingSendCancel: null,
   pendingSendAt: 0,
-  recordUndo: (run, mutationId) =>
-    set({ lastUndo: run, lastUndoAt: Date.now(), lastMutationId: mutationId ?? null }),
+  recordUndo: (run, mutationId, expiresAt) => {
+    if (expiresAt !== undefined) undoDeadlines.set(run, expiresAt);
+    set({ lastUndo: run, lastUndoAt: Date.now(), lastMutationId: mutationId ?? null });
+  },
   recordNoUndo: () => set({ lastUndo: null, lastMutationId: null }),
   retireUndo: (run) => {
     if (get().lastUndo === run) set({ lastUndo: null, lastMutationId: null });
@@ -45,14 +49,19 @@ export const useUndo = create<UndoState>((set, get) => ({
 
 export function runLatestUndo(): "send" | "mail" | null {
   const state = useUndo.getState();
+  let { lastUndo } = state;
+  if (lastUndo && Date.now() >= (undoDeadlines.get(lastUndo) ?? Infinity)) {
+    state.retireUndo(lastUndo);
+    lastUndo = null;
+  }
   const sendIsNewer =
-    state.pendingSendCancel && (!state.lastUndo || state.pendingSendAt >= state.lastUndoAt);
+    state.pendingSendCancel && (!lastUndo || state.pendingSendAt >= state.lastUndoAt);
   if (sendIsNewer && state.pendingSendCancel) {
     state.pendingSendCancel();
     return "send";
   }
-  if (state.lastUndo) {
-    if (!refuseWhileDaemonDown("undo")) void state.lastUndo();
+  if (lastUndo) {
+    if (!refuseWhileDaemonDown("undo")) void lastUndo();
     return "mail";
   }
   return null;

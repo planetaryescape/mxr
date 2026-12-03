@@ -141,6 +141,47 @@ describe("RecoveryNotice", () => {
   });
   afterEach(() => cleanup());
 
+  test("polls recovery status without asking for the daemon status again", async () => {
+    let capabilityCalls = 0;
+    let statusCalls = 0;
+    const capability = recoveryApi.capability;
+    const status = recoveryApi.status;
+    recoveryApi = {
+      ...recoveryApi,
+      capability: () => {
+        capabilityCalls += 1;
+        return capability();
+      },
+      status: () => {
+        statusCalls += 1;
+        return status();
+      },
+    };
+    const queryClient = renderNotice();
+    await screen.findByText(/"operation_id": "archive-1"/);
+    await queryClient.refetchQueries({ queryKey: ["recovery-status"] });
+
+    expect(statusCalls).toBe(2);
+    expect(capabilityCalls).toBe(1);
+  });
+
+  test("asks again after a daemon without recovery support is upgraded", async () => {
+    let supported = false;
+    recoveryApi = {
+      ...recoveryApi,
+      capability: async () => ({ recovery_supported: supported }),
+    };
+    const queryClient = renderNotice();
+    await waitFor(() =>
+      expect(queryClient.getQueryState(["recovery-status"])?.status).toBe("success"),
+    );
+    expect(screen.queryByText(/"operation_id": "archive-1"/)).toBeNull();
+
+    supported = true;
+    await queryClient.refetchQueries({ queryKey: ["recovery-status"] });
+    expect(await screen.findByText(/"operation_id": "archive-1"/)).toBeVisible();
+  });
+
   test("keeps held drafts actionable after activation and confirms the exact preview owner and revision", async () => {
     renderNotice();
     expect(await screen.findByText(/"operation_id": "archive-1"/)).toBeVisible();

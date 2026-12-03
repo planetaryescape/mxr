@@ -1100,6 +1100,12 @@ pub enum Request {
     /// for users who want the link indicator/search filters to populate on
     /// pre-existing rows without waiting for the next sync.
     RecomputeLinkCounts,
+    /// Rewrite the database file to hand free pages back to the disk and turn
+    /// on incremental vacuum. `dry_run` only reports what it would reclaim
+    /// and whether the disk has room. Writes wait while it runs.
+    CompactStore {
+        dry_run: bool,
+    },
     ListResponseTime {
         account_id: Option<AccountId>,
         direction: ResponseTimeDirection,
@@ -2090,6 +2096,10 @@ pub enum Request {
     /// is `Ack`.
     RestrictToLocalReads,
     GetStatus,
+    /// Build identity only: protocol, version, build id and pid. Answers
+    /// without touching the store, so version checks stay cheap under load.
+    /// Older daemons reject it; callers fall back to [`Request::GetStatus`].
+    GetDaemonIdentity,
     Ping,
     Shutdown,
     /// In-band authentication handshake for token-bearing transports
@@ -3453,6 +3463,7 @@ impl Request {
             | Self::RefreshContacts
             | Self::RebuildAnalytics
             | Self::RecomputeLinkCounts
+            | Self::CompactStore { .. }
             | Self::ListResponseTime { .. }
             | Self::ListAccountAddresses { .. }
             | Self::AddAccountAddress { .. }
@@ -3491,6 +3502,7 @@ impl Request {
             | Self::GetDoctorReport
             | Self::GenerateBugReport { .. }
             | Self::GetStatus
+            | Self::GetDaemonIdentity
             | Self::Ping
             | Self::Shutdown
             | Self::DeclareClient { .. }
@@ -4360,6 +4372,9 @@ pub enum ResponseData {
     RefreshedContacts {
         rows: u32,
     },
+    StoreCompaction {
+        report: StoreCompactionReport,
+    },
     AnalyticsRebuildSummary {
         directions_reclassified: u32,
         list_ids_backfilled: u32,
@@ -4471,6 +4486,12 @@ pub enum ResponseData {
         degraded: bool,
     },
     Pong,
+    DaemonIdentity {
+        protocol_version: u32,
+        daemon_version: String,
+        daemon_build_id: String,
+        daemon_pid: u32,
+    },
     Ack,
     /// Success reply to [`Request::Authenticate`]: the connection is now
     /// trusted for the remainder of its lifetime (phase 5 token transports).
@@ -5239,6 +5260,7 @@ impl ResponseData {
             | Self::ContactAsymmetry { .. }
             | Self::ContactDecay { .. }
             | Self::RefreshedContacts { .. }
+            | Self::StoreCompaction { .. }
             | Self::AnalyticsRebuildSummary { .. }
             | Self::ResponseTime { .. }
             | Self::AccountAddresses { .. }
@@ -5263,6 +5285,7 @@ impl ResponseData {
             | Self::RuleHistory { .. }
             | Self::Status { .. }
             | Self::Pong
+            | Self::DaemonIdentity { .. }
             | Self::Ack
             | Self::Authenticated
             | Self::ActivityEntries { .. }
@@ -5473,6 +5496,47 @@ pub enum DaemonHealthClass {
     Degraded,
     RestartRequired,
     RepairRequired,
+}
+
+/// What `mxr doctor` turns into findings: the daemon's report and the CLI's
+/// report without a daemon both build their findings from these.
+pub struct DoctorFindingInputs<'a> {
+    pub sync_statuses: &'a [crate::AccountSyncStatus],
+    pub recent_errors: &'a [String],
+    pub data_dir_exists: bool,
+    pub database_exists: bool,
+    pub index_exists: bool,
+    pub socket_exists: bool,
+    pub repair_required: bool,
+    pub restart_required: bool,
+    pub semantic_enabled: bool,
+    pub search_worker_stopped: bool,
+    pub address_cache_stale: bool,
+    pub data_stats: &'a crate::DoctorDataStats,
+}
+
+/// One word for what the daemon is: the header line of `mxr status`, and what
+/// `mxr doctor --check` turns into an exit code.
+///
+/// `degraded` is a reading the daemon could not take, not a reading of zero —
+/// it empties `sync_statuses`, so without it the unhealthy-account check has
+/// nothing left to look at and the same status object carries
+/// `degraded: true` beside `health_class: "healthy"`.
+pub fn classify_health(
+    sync_statuses: &[AccountSyncStatus],
+    repair_required: bool,
+    restart_required: bool,
+    degraded: bool,
+) -> DaemonHealthClass {
+    if restart_required {
+        DaemonHealthClass::RestartRequired
+    } else if repair_required {
+        DaemonHealthClass::RepairRequired
+    } else if degraded || sync_statuses.iter().any(|status| !status.healthy) {
+        DaemonHealthClass::Degraded
+    } else {
+        DaemonHealthClass::Healthy
+    }
 }
 
 impl DaemonHealthClass {
@@ -5875,6 +5939,25 @@ pub struct AccountSyncHistory {
     /// `None` when either comparison window has fewer than five finished syncs.
     pub trend: Option<SyncDurationTrend>,
     pub recurring_errors: Vec<RecurringSyncError>,
+}
+
+/// What compacting the database reclaims, and what it needs to run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct StoreCompactionReport {
+    pub database_bytes: u64,
+    /// Space held by free pages, which compaction hands back to the disk.
+    pub reclaimable_bytes: u64,
+    /// Free disk space a rewrite needs: a temporary copy plus its WAL.
+    pub required_disk_bytes: u64,
+    pub available_disk_bytes: u64,
+    /// Freed pages already return to the disk hourly.
+    pub incremental_vacuum: bool,
+    pub compacted: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub database_bytes_after: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub elapsed_ms: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

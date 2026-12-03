@@ -51,7 +51,17 @@ async fn fallback_handler(req: Request) -> Response {
     if let Some(resp) = serve_path(path) {
         return resp;
     }
+    if !is_app_route(path) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
     serve_path("index.html").unwrap_or_else(missing_dist_response)
+}
+
+/// Client-side routes get the app shell. An unknown API path or a missing
+/// hashed asset is a 404: a browser would otherwise run HTML as a script, and
+/// an API caller would read a page as success.
+fn is_app_route(path: &str) -> bool {
+    !(path == "api" || path == "assets" || path.starts_with("api/") || path.starts_with("assets/"))
 }
 
 fn serve_path(path: &str) -> Option<Response> {
@@ -63,16 +73,33 @@ fn serve_path(path: &str) -> Option<Response> {
     let mut response = Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, mime.clone());
-    if path.ends_with(".html") || mime.starts_with("text/html") {
+    if is_html(path, &mime) {
         response = response.header(header::CONTENT_SECURITY_POLICY, CSP);
-        response = response.header(header::CACHE_CONTROL, "no-cache");
-    } else if path.contains("/assets/") {
-        response = response.header(header::CACHE_CONTROL, "public, max-age=31536000, immutable");
+    }
+    if let Some(cache) = cache_control(path, &mime) {
+        response = response.header(header::CACHE_CONTROL, cache);
     }
     response
         .body(axum::body::Body::from(content))
         .map(IntoResponse::into_response)
         .ok()
+}
+
+fn is_html(path: &str, mime: &str) -> bool {
+    path.ends_with(".html") || mime.starts_with("text/html")
+}
+
+/// `path` is relative to the dist root. Vite content-hashes every file under
+/// `assets/`, so those never change; HTML must be revalidated to pick up new
+/// hashes after an upgrade.
+fn cache_control(path: &str, mime: &str) -> Option<&'static str> {
+    if is_html(path, mime) {
+        Some("no-cache")
+    } else if path.starts_with("assets/") {
+        Some("public, max-age=31536000, immutable")
+    } else {
+        None
+    }
 }
 
 fn missing_dist_response() -> Response {
@@ -92,3 +119,43 @@ fn missing_dist_response() -> Response {
 
 #[allow(dead_code)]
 pub(crate) fn _types_used(_: Uri) {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn unknown_api_paths_and_missing_assets_are_not_found() {
+        for path in [
+            "/api/v1/mail/accounts",
+            "/api",
+            "/assets",
+            "/assets/gone-123.js",
+        ] {
+            let request = Request::builder()
+                .uri(path)
+                .body(axum::body::Body::empty())
+                .unwrap();
+            assert_eq!(
+                fallback_handler(request).await.status(),
+                StatusCode::NOT_FOUND,
+                "{path}"
+            );
+        }
+        let route = Request::builder()
+            .uri("/mail/inbox")
+            .body(axum::body::Body::empty())
+            .unwrap();
+        assert_eq!(fallback_handler(route).await.status(), StatusCode::OK);
+    }
+
+    #[test]
+    fn hashed_assets_are_immutable_and_html_is_revalidated() {
+        assert_eq!(
+            cache_control("assets/index-CR_4FzMq.js", "text/javascript"),
+            Some("public, max-age=31536000, immutable")
+        );
+        assert_eq!(cache_control("index.html", "text/html"), Some("no-cache"));
+        assert_eq!(cache_control("favicon.svg", "image/svg+xml"), None);
+    }
+}

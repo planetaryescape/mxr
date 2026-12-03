@@ -144,6 +144,22 @@ async fn remote_status_keeps_the_host_process_build_and_recovery_on_the_host() {
     assert!(recovery.is_none());
     assert!(daemon_version.is_some());
     assert_eq!(protocol_version, mxr_protocol::IPC_PROTOCOL_VERSION);
+
+    let ResponseData::DaemonIdentity {
+        daemon_pid,
+        daemon_build_id,
+        daemon_version,
+        protocol_version,
+    } = remote::read(&state, &client_id, &mail, &Request::GetDaemonIdentity)
+        .await
+        .unwrap()
+    else {
+        panic!("expected the remote identity view");
+    };
+    assert_eq!(daemon_pid, 0);
+    assert!(daemon_build_id.is_empty());
+    assert!(!daemon_version.is_empty());
+    assert_eq!(protocol_version, mxr_protocol::IPC_PROTOCOL_VERSION);
 }
 
 #[tokio::test]

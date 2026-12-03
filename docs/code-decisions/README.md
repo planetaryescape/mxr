@@ -10,4 +10,4 @@ These entries replace comments in the code. When you change a choice, update its
 - [Web, Raycast and desktop apps](apps.md): 50 decisions
 - [Store, web bridge, protocol, core and client](store-web-protocol.md): 79 decisions
 - [Providers, sync and transport](providers.md): 32 decisions
-- [Other crates](other-crates.md): 37 decisions
+- [Other crates](other-crates.md): 38 decisions

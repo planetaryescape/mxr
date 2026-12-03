@@ -1,6 +1,6 @@
 use assert_cmd::Command;
 use clap::Parser;
-use mxr::cli::Cli;
+use mxr_cli::cli::Cli;
 use std::collections::BTreeMap;
 
 #[test]

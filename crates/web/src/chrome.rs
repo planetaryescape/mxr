@@ -209,6 +209,25 @@ pub(crate) fn describe_sync_state(
     (label, message)
 }
 
+async fn list_labels(
+    socket_path: &Path,
+    account_id: Option<AccountId>,
+    all_accounts: bool,
+) -> Result<Vec<mxr_core::Label>, BridgeError> {
+    match ipc_request(
+        socket_path,
+        Request::ListLabels {
+            account_id,
+            all_accounts,
+        },
+    )
+    .await?
+    {
+        ResponseData::Labels { labels } => Ok(labels),
+        _ => Err(BridgeError::UnexpectedResponse),
+    }
+}
+
 /// `account_id` scopes labels and subscriptions to one account; `None` keeps
 /// the daemon default (its default account's labels).
 pub(crate) async fn build_bridge_chrome(
@@ -216,7 +235,7 @@ pub(crate) async fn build_bridge_chrome(
     active_lens: &MailboxLensRequest,
     account_id: Option<&AccountId>,
 ) -> Result<BridgeChrome, BridgeError> {
-    let (accounts, total_messages, sync_statuses, repair_required, degraded) =
+    let status = async {
         match ipc_request(socket_path, Request::GetStatus).await? {
             ResponseData::Status {
                 accounts,
@@ -225,94 +244,95 @@ pub(crate) async fn build_bridge_chrome(
                 repair_required,
                 degraded,
                 ..
-            } => (
+            } => Ok((
                 accounts,
                 total_messages,
                 sync_statuses,
                 repair_required,
                 degraded,
-            ),
-            _ => return Err(BridgeError::UnexpectedResponse),
-        };
-
-    let labels = match ipc_request(
-        socket_path,
-        Request::ListLabels {
-            account_id: account_id.cloned(),
-            all_accounts: false,
-        },
-    )
-    .await?
-    {
-        ResponseData::Labels { labels } => labels,
-        _ => return Err(BridgeError::UnexpectedResponse),
+            )),
+            _ => Err(BridgeError::UnexpectedResponse),
+        }
     };
-
-    let scope_labels = if account_id.is_none() {
+    let labels = list_labels(socket_path, account_id.cloned(), false);
+    let scope_labels = async {
+        match account_id {
+            None => list_labels(socket_path, None, true).await.map(Some),
+            Some(_) => Ok(None),
+        }
+    };
+    let unified_counts = async {
+        Ok::<_, BridgeError>(
+            match system_mailbox_counts_request(socket_path, account_id.cloned()).await {
+                Ok(Some(mailboxes)) => mailboxes
+                    .into_iter()
+                    .filter_map(|mailbox| {
+                        Some((
+                            Role::from_system_mailbox_wire_name(&mailbox.role)?,
+                            (mailbox.unread, mailbox.total),
+                        ))
+                    })
+                    .collect::<HashMap<_, _>>(),
+                Ok(None) => HashMap::new(),
+                Err(error) => {
+                    tracing::debug!(%error, "system mailbox counts unavailable; using label counts");
+                    HashMap::new()
+                }
+            },
+        )
+    };
+    let categories = async {
         match ipc_request(
             socket_path,
-            Request::ListLabels {
-                account_id: None,
-                all_accounts: true,
+            Request::ListCategories {
+                account_id: account_id.cloned(),
             },
         )
         .await?
         {
-            ResponseData::Labels { labels } => labels,
-            _ => return Err(BridgeError::UnexpectedResponse),
-        }
-    } else {
-        labels.clone()
-    };
-
-    let unified_counts = match system_mailbox_counts_request(socket_path, account_id.cloned()).await
-    {
-        Ok(Some(mailboxes)) => mailboxes
-            .into_iter()
-            .filter_map(|mailbox| {
-                Some((
-                    Role::from_system_mailbox_wire_name(&mailbox.role)?,
-                    (mailbox.unread, mailbox.total),
-                ))
-            })
-            .collect::<HashMap<_, _>>(),
-        Ok(None) => HashMap::new(),
-        Err(error) => {
-            tracing::debug!(%error, "system mailbox counts unavailable; using label counts");
-            HashMap::new()
+            ResponseData::Categories { categories } => Ok(categories),
+            _ => Err(BridgeError::UnexpectedResponse),
         }
     };
-
-    let categories = match ipc_request(
-        socket_path,
-        Request::ListCategories {
-            account_id: account_id.cloned(),
-        },
-    )
-    .await?
-    {
-        ResponseData::Categories { categories } => categories,
-        _ => return Err(BridgeError::UnexpectedResponse),
+    let searches = async {
+        match ipc_request(socket_path, Request::ListSavedSearches).await? {
+            ResponseData::SavedSearches { searches } => Ok(searches),
+            _ => Err(BridgeError::UnexpectedResponse),
+        }
     };
-
-    let searches = match ipc_request(socket_path, Request::ListSavedSearches).await? {
-        ResponseData::SavedSearches { searches } => searches,
-        _ => return Err(BridgeError::UnexpectedResponse),
+    let subscriptions = async {
+        match ipc_request(
+            socket_path,
+            Request::ListSubscriptions {
+                account_id: account_id.cloned(),
+                limit: 8,
+                all_accounts: account_id.is_none(),
+            },
+        )
+        .await?
+        {
+            ResponseData::Subscriptions { subscriptions } => Ok(subscriptions),
+            _ => Err(BridgeError::UnexpectedResponse),
+        }
     };
-
-    let subscriptions = match ipc_request(
-        socket_path,
-        Request::ListSubscriptions {
-            account_id: account_id.cloned(),
-            limit: 8,
-            all_accounts: account_id.is_none(),
-        },
-    )
-    .await?
-    {
-        ResponseData::Subscriptions { subscriptions } => subscriptions,
-        _ => return Err(BridgeError::UnexpectedResponse),
-    };
+    let (
+        (accounts, total_messages, sync_statuses, repair_required, degraded),
+        labels,
+        scope_labels,
+        unified_counts,
+        categories,
+        searches,
+        subscriptions,
+    ) = tokio::try_join!(
+        status,
+        labels,
+        scope_labels,
+        unified_counts,
+        categories,
+        searches,
+        subscriptions
+    )?;
+    let scope_labels = scope_labels.unwrap_or_else(|| labels.clone());
 
     let (sync_label, status_message) =
         describe_sync_state(degraded, repair_required, &sync_statuses);

@@ -156,3 +156,38 @@ async fn oversized_messages_close_the_byte_stream_without_unbounded_buffering() 
     );
     server.await.unwrap();
 }
+
+#[tokio::test]
+#[expect(
+    clippy::result_large_err,
+    reason = "tungstenite fixes the error type of the upgrade header callback"
+)]
+async fn pipelining_follows_the_gateway_upgrade_header() {
+    for advertised in [false, true] {
+        let (listener, tls, connector) = fixture().await;
+        let server = tokio::spawn(async move {
+            let (tcp, _) = listener.accept().await.unwrap();
+            let tls = tls.accept(tcp).await.unwrap();
+            let mut ws = tokio_tungstenite::accept_hdr_async(
+                tls,
+                move |_: &tokio_tungstenite::tungstenite::handshake::server::Request,
+                      mut response: tokio_tungstenite::tungstenite::handshake::server::Response| {
+                    if advertised {
+                        response.headers_mut().insert(
+                            DECLARATION_PIPELINING_HEADER,
+                            "1".parse().unwrap(),
+                        );
+                    }
+                    Ok(response)
+                },
+            )
+            .await
+            .unwrap();
+            let _ = ws.next().await;
+        });
+        let stream = connector.connect().await.unwrap();
+        assert_eq!(connector.pipelines_declaration(), advertised);
+        drop(stream);
+        server.await.unwrap();
+    }
+}

@@ -113,6 +113,7 @@ mod sender_view;
 mod signatures;
 mod snippets;
 mod status_helpers;
+mod store_compaction;
 mod suggest_recipients;
 pub(crate) mod summarize;
 mod thread_context;
@@ -150,16 +151,15 @@ use tracing::Instrument;
 
 pub(crate) const HTML_ASSETS_DIR: &str = "_html_assets";
 
-pub(crate) use account_config::{config_account_id, list_account_configs, repair_account_config};
-pub(crate) use helpers::{
-    dir_size_sync, file_size_sync, recent_log_lines_sync, should_fallback_to_tantivy,
-};
+pub(crate) use account_config::config_account_id;
+pub use account_config::{list_account_configs, repair_account_config};
+pub(crate) use helpers::should_fallback_to_tantivy;
+pub use helpers::{dir_size_sync, file_size_sync, recent_log_lines_sync};
 pub(crate) use mutations::{
     drain_search_reindex_pending, reconcile_provider_drafts, send_stored_draft_reviewed_locked,
 };
-pub(crate) use status_helpers::{
+pub use status_helpers::{
     build_doctor_findings, doctor_data_stats, latest_successful_sync_at, no_error_findings,
-    DoctorFindingInputs,
 };
 
 pub(crate) use error::HandlerError;
@@ -454,6 +454,7 @@ pub fn request_lane(req: &Request) -> IpcLane {
         | Request::RebuildRelationshipProfiles { .. }
         | Request::RebuildUserVoice { .. }
         | Request::RecomputeLinkCounts
+        | Request::CompactStore { .. }
         | Request::RefreshContacts
         | Request::BackfillCalendarInvites { .. }
         | Request::ReindexSemantic { .. }
@@ -1031,6 +1032,7 @@ async fn dispatch(
         Request::RefreshContacts => platform::refresh_contacts(state).await,
         Request::RebuildAnalytics => platform::rebuild_analytics(state).await,
         Request::RecomputeLinkCounts => platform::recompute_link_counts(state).await,
+        Request::CompactStore { dry_run } => store_compaction::compact_store(state, *dry_run).await,
         Request::ListResponseTime {
             account_id,
             direction,
@@ -1201,6 +1203,7 @@ async fn dispatch(
             since,
         } => admin::bug_report(*verbose, *full_logs, since.clone()).await,
         Request::GetStatus => admin::get_status(state).await,
+        Request::GetDaemonIdentity => Ok(admin::daemon_identity()),
         Request::Ping => Ok(ResponseData::Pong),
         Request::Shutdown => admin::shutdown(state).await,
         Request::DeclareClient { .. } => Err(HandlerError::InvalidRequest(
@@ -2749,11 +2752,13 @@ fn classify_request(req: &Request) -> RequestClass {
         | Request::ListOrphanedDrafts
         | Request::GetSendOutcome { .. }
         | Request::RecoverSendOutcome { dry_run: true, .. }
+        | Request::CompactStore { dry_run: true }
         | Request::GetDraft { .. }
         | Request::ExportThread { .. }
         | Request::ExportSearch { .. }
         | Request::PreviewDraftAttachment { .. }
         | Request::GetStatus
+        | Request::GetDaemonIdentity
         | Request::Ping
         | Request::DeclareClient { .. }
         | Request::RestrictToLocalReads
@@ -2855,6 +2860,7 @@ fn classify_request(req: &Request) -> RequestClass {
         | Request::RefreshContacts
         | Request::RebuildAnalytics
         | Request::RecomputeLinkCounts
+        | Request::CompactStore { dry_run: false }
         | Request::AddAccountAddress { .. }
         | Request::RemoveAccountAddress { .. }
         | Request::SetPrimaryAccountAddress { .. }
@@ -3085,6 +3091,7 @@ fn request_kind(req: &Request) -> &'static str {
         Request::RefreshContacts => "refresh_contacts",
         Request::RebuildAnalytics => "rebuild_analytics",
         Request::RecomputeLinkCounts => "recompute_link_counts",
+        Request::CompactStore { .. } => "compact_store",
         Request::ListResponseTime { .. } => "list_response_time",
         Request::ListAccountAddresses { .. } => "list_account_addresses",
         Request::AddAccountAddress { .. } => "add_account_address",
@@ -3310,6 +3317,7 @@ fn request_kind(req: &Request) -> &'static str {
         Request::ExportThread { .. } => "export_thread",
         Request::ExportSearch { .. } => "export_search",
         Request::GetStatus => "get_status",
+        Request::GetDaemonIdentity => "get_daemon_identity",
         Request::Ping => "ping",
         Request::Shutdown => "shutdown",
         Request::RemoteRead { .. } => "remote_read",

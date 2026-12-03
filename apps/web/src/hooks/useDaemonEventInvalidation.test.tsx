@@ -109,6 +109,22 @@ describe("useDaemonEventInvalidation", () => {
     );
   });
 
+  test("a sync burst across accounts refetches mail once", () => {
+    vi.useFakeTimers();
+    try {
+      const { emit, invalidatedKeys } = setup();
+      emit({ type: "SyncCompleted", account_id: "a", messages_synced: 0 });
+      emit({ type: "SyncCompleted", account_id: "b", messages_synced: 2 });
+      emit({ type: "NewMessages", envelopes: [] });
+      expect(invalidatedKeys()).toEqual([]);
+
+      vi.advanceTimersByTime(250);
+      expect(invalidatedKeys().filter((key) => key === '["mailbox"]')).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test("MutationReconciliationFailed rolls back the affected surfaces and warns", () => {
     const { emit, invalidatedKeys } = setup();
     emit({

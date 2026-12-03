@@ -1,4 +1,4 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 import { toast } from "sonner";
 
@@ -10,6 +10,20 @@ import { useConnectionStore, type SyncProgress } from "@/state/connectionStore";
 import { useLanding } from "@/state/landingStore";
 
 const CLEAR_SYNC_PROGRESS_DELAY_MS = 1_000;
+const MAIL_EVENT_COALESCE_MS = 250;
+const pendingMailInvalidation = new WeakMap<QueryClient, ReturnType<typeof setTimeout>>();
+
+/** One sync ends with an event per account plus an operation event; refetch once for the burst. */
+function invalidateMailQueriesSoon(qc: QueryClient): void {
+  if (pendingMailInvalidation.has(qc)) return;
+  pendingMailInvalidation.set(
+    qc,
+    setTimeout(() => {
+      pendingMailInvalidation.delete(qc);
+      void invalidateMailQueries(qc);
+    }, MAIL_EVENT_COALESCE_MS),
+  );
+}
 let clearSyncProgressHandle: ReturnType<typeof setTimeout> | undefined;
 
 export function useDaemonEventInvalidation(): void {
@@ -40,14 +54,14 @@ export function useDaemonEventInvalidation(): void {
         switch (event.type) {
           case "NewMessages":
             useLanding.getState().land(arrivedIds(event.envelopes));
-            void invalidateMailQueries(qc);
+            invalidateMailQueriesSoon(qc);
             break;
           case "MessageUnsnoozed":
           case "ModesChanged":
-            void invalidateMailQueries(qc);
+            invalidateMailQueriesSoon(qc);
             break;
           case "AccountAddressesChanged":
-            void invalidateMailQueries(qc);
+            invalidateMailQueriesSoon(qc);
             void qc.invalidateQueries({ queryKey: ["analytics"] });
             break;
           case "ContactsRefreshed":
@@ -72,7 +86,7 @@ export function useDaemonEventInvalidation(): void {
           case "OperationCancelled":
             if (event.type !== "SyncCompleted" && !isSyncOperationEvent(event)) break;
             clearSyncProgressSoon();
-            void invalidateMailQueries(qc);
+            invalidateMailQueriesSoon(qc);
             break;
           case "SyncError":
             clearSyncProgressSoon();
@@ -80,7 +94,7 @@ export function useDaemonEventInvalidation(): void {
             break;
           case "ReminderTriggered":
           case "ReplyLaterReturned":
-            void invalidateMailQueries(qc);
+            invalidateMailQueriesSoon(qc);
             break;
           case "MutationReconciliationFailed":
             void invalidateMailQueries(qc);

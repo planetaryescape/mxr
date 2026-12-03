@@ -1214,7 +1214,7 @@ body {
 
 /* Agent JSON peek — closes the agent section by showing the real
    schema your agent reads. Honest, copy-able, and the actual
-   shape from crates/daemon/src/commands/search.rs. */
+   shape from crates/cli/src/commands/search.rs. */
 .agent-json-peek {
   margin-top: clamp(1.5rem, 3vw, 2.5rem);
   margin-bottom: 1.25rem;

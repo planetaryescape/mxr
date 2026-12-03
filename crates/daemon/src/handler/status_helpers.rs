@@ -380,30 +380,15 @@ fn failure_label(kind: mxr_llm::LlmFailureKind) -> &'static str {
     }
 }
 
-pub(crate) struct DoctorFindingInputs<'a> {
-    pub(crate) sync_statuses: &'a [mxr_protocol::AccountSyncStatus],
-    pub(crate) recent_errors: &'a [String],
-    pub(crate) data_dir_exists: bool,
-    pub(crate) database_exists: bool,
-    pub(crate) index_exists: bool,
-    pub(crate) socket_exists: bool,
-    pub(crate) repair_required: bool,
-    pub(crate) restart_required: bool,
-    pub(crate) semantic_enabled: bool,
-    pub(crate) search_worker_stopped: bool,
-    pub(crate) address_cache_stale: bool,
-    pub(crate) data_stats: &'a mxr_protocol::DoctorDataStats,
-}
+pub(crate) use mxr_protocol::DoctorFindingInputs;
 
-pub(crate) fn no_error_findings(findings: &[mxr_protocol::DoctorFinding]) -> bool {
+pub fn no_error_findings(findings: &[mxr_protocol::DoctorFinding]) -> bool {
     findings
         .iter()
         .all(|finding| finding.severity != mxr_protocol::DoctorFindingSeverity::Error)
 }
 
-pub(crate) fn build_doctor_findings(
-    inputs: DoctorFindingInputs<'_>,
-) -> Vec<mxr_protocol::DoctorFinding> {
+pub fn build_doctor_findings(inputs: DoctorFindingInputs<'_>) -> Vec<mxr_protocol::DoctorFinding> {
     use mxr_protocol::{DoctorFinding, DoctorFindingCategory, DoctorFindingSeverity};
     let mut findings = Vec::new();
 
@@ -642,9 +627,7 @@ fn classify_log_line(line: &str) -> Option<mxr_protocol::DoctorFinding> {
     None
 }
 
-pub(crate) fn doctor_data_stats(
-    counts: mxr_store::StoreRecordCounts,
-) -> mxr_protocol::DoctorDataStats {
+pub fn doctor_data_stats(counts: mxr_store::StoreRecordCounts) -> mxr_protocol::DoctorDataStats {
     mxr_protocol::DoctorDataStats {
         accounts: counts.accounts,
         labels: counts.labels,
@@ -717,7 +700,7 @@ fn account_sync_status(
     }
 }
 
-pub(crate) fn latest_successful_sync_at(
+pub fn latest_successful_sync_at(
     sync_statuses: &[mxr_protocol::AccountSyncStatus],
 ) -> Option<String> {
     sync_statuses

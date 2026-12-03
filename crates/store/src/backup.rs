@@ -223,6 +223,16 @@ pub fn file_metadata(root: &Path, relative: &str) -> BackupResult<BackupFile> {
 /// its sources. Run against a migrated schema, it restores that definition.
 pub(crate) const PRE_ASSESSMENT_SCHEMA: &str = include_str!("backup/pre_assessment.sql");
 
+const PRE_SUPERSEDED_ASKS_QUIET_DELETE: &str = "DROP TRIGGER conversation_facet_delete;
+CREATE TRIGGER conversation_facet_delete AFTER DELETE ON mail_assessments
+BEGIN
+    UPDATE conversation_facet_clock SET revision = revision + 1 WHERE id = 1;
+    INSERT INTO conversation_view_inputs
+    SELECT account_id, thread_id, 1 FROM messages WHERE id = OLD.message_id
+        AND EXISTS (SELECT 1 FROM accounts own WHERE own.id = messages.account_id)
+    ON CONFLICT(account_id, thread_id) DO UPDATE SET revision = revision + 1;
+END;";
+
 pub(crate) const PRE_ASSESSMENT_SCOPE_SCHEMA: &str =
     include_str!("backup/pre_assessment_scope.sql");
 
@@ -241,7 +251,7 @@ pub async fn inspect(bundle: &Path) -> BackupResult<BackupManifest> {
     plain_file(&bundle.join("manifest.json"))?;
     let manifest: BackupManifest =
         serde_json::from_slice(&std::fs::read(bundle.join("manifest.json"))?)?;
-    if manifest.format_version != 1 || !(81..=117).contains(&manifest.schema_version) {
+    if manifest.format_version != 1 || !(81..=118).contains(&manifest.schema_version) {
         return Err("Unsupported backup format or schema".into());
     }
     let mut names = BTreeSet::new();
@@ -309,6 +319,11 @@ pub async fn inspect(bundle: &Path) -> BackupResult<BackupManifest> {
         )
         .execute(expected.writer())
         .await?;
+    }
+    if manifest.schema_version < 118 {
+        sqlx::raw_sql(PRE_SUPERSEDED_ASKS_QUIET_DELETE)
+            .execute(expected.writer())
+            .await?;
     }
     if manifest.schema_version < 117 {
         sqlx::raw_sql("ALTER TABLE deliveries DROP COLUMN closed_from_status;")
@@ -642,7 +657,7 @@ pub async fn populate(source: &Path, stage: &Path) -> BackupResult<BackupManifes
     let version: i64 = sqlx::query_scalar("SELECT MAX(version) FROM source.schema_migrations")
         .fetch_one(&mut *connection)
         .await?;
-    if !(80..=117).contains(&version) {
+    if !(80..=118).contains(&version) {
         return Err("Unsupported source schema; upgrade before backup".into());
     }
     for required in [

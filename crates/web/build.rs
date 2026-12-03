@@ -10,6 +10,10 @@ fn main() {
     let dist_dir = manifest_dir.join("../../apps/web/dist");
     let index_html = dist_dir.join("index.html");
 
+    if std::env::var_os("CARGO_FEATURE_WEB_UI").is_none() {
+        println!("cargo:rerun-if-changed=build.rs");
+        return;
+    }
     println!("cargo:rerun-if-changed={}", dist_dir.display());
     println!("cargo:rerun-if-changed={}", index_html.display());
 

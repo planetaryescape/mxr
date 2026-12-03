@@ -294,7 +294,7 @@ pub(crate) fn build_llm_provider(
 /// The hosted model `[llm.fallback]` names and the routes it goes through,
 /// in order. `routes` is empty for a feature withheld from the fallback.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct LlmFallbackChain {
+pub struct LlmFallbackChain {
     pub model: String,
     pub routes: Vec<mxr_llm::Route>,
     pub context_window: Option<u32>,
@@ -313,7 +313,7 @@ impl LlmFallbackChain {
 /// it can't be used. The model must be one mxr routes to a hosted provider
 /// itself; anything else would go to `base_url`, the endpoint it stands in
 /// for.
-pub(crate) fn llm_fallback(
+pub fn llm_fallback(
     config: &mxr_config::LlmConfig,
 ) -> std::result::Result<Option<LlmFallbackChain>, String> {
     let Some(fallback) = &config.fallback else {
@@ -3814,5 +3814,26 @@ mod wrapped_cache_generation_tests {
         let current = state.wrapped_cache_generation();
         state.wrapped_cache_put(key.clone(), Arc::new(summary), current);
         assert!(state.wrapped_cache_get(&key).is_some());
+    }
+}
+
+#[cfg(test)]
+mod llm_fallback_tests {
+    use super::llm_fallback;
+
+    #[test]
+    fn a_fallback_model_mxr_cannot_route_is_refused() {
+        let config = mxr_config::LlmConfig {
+            fallback: Some(mxr_config::LlmFallbackConfig {
+                model: "gemma4:latest".to_string(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let error = llm_fallback(&config).unwrap_err();
+        assert!(
+            error.contains("`gemma4:latest` is not a hosted model mxr can route"),
+            "{error}"
+        );
     }
 }

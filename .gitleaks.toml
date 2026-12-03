@@ -23,7 +23,7 @@ id = "generic-api-key"
   [[rules.allowlists]]
   description = "RFC 6455 example nonce in the hosting probe's earlier commit"
   condition = "AND"
-  paths = ['''(^|/)crates/daemon/src/commands/serve/hosting\.rs$''']
+  paths = ['''(^|/)crates/cli/src/commands/serve/hosting\.rs$''']
   regexTarget = "secret"
   regexes = ['''^dGhlIHNhbXBsZSBub25jZQ==$''']
 

@@ -828,12 +828,7 @@ mod tests {
     #[tokio::test]
     async fn a_failed_setup_reply_closes_an_idle_connection() {
         let (server, client, state) = start_connection().await;
-        let mut client = stop_reading(client);
-
-        client
-            .send(local_read_limit())
-            .await
-            .expect("send the local-read limit");
+        send_then_close(client, local_read_limit()).await;
 
         tokio::time::timeout(Duration::from_secs(2), server)
             .await
@@ -849,12 +844,7 @@ mod tests {
         let gate = super::ipc_conformance::gate::install().await;
         let (server, client, state) = start_gated_request(Request::GetKeymap).await;
         gate.wait_until_entered(1).await;
-        let mut client = stop_reading(client);
-
-        client
-            .send(local_read_limit())
-            .await
-            .expect("send the local-read limit");
+        send_then_close(client, local_read_limit()).await;
 
         tokio::time::timeout(Duration::from_secs(2), server)
             .await
@@ -874,17 +864,12 @@ mod tests {
         }
     }
 
-    /// Shut down the client's read side, so every later daemon reply fails
-    /// to send.
-    fn stop_reading(client: Framed<UnixStream, IpcCodec>) -> Framed<UnixStream, IpcCodec> {
-        let stream = client.into_inner().into_std().expect("std unix stream");
-        stream
-            .shutdown(std::net::Shutdown::Read)
-            .expect("shut down the client read side");
-        Framed::new(
-            UnixStream::from_std(stream).expect("tokio unix stream"),
-            IpcCodec::new(),
-        )
+    /// Send `message`, then close the client, so the daemon reads the message
+    /// and its reply fails to send. Closing is the portable way: after only a
+    /// read-side shutdown, macOS accepts and discards the reply.
+    async fn send_then_close(mut client: Framed<UnixStream, IpcCodec>, message: IpcMessage) {
+        client.send(message).await.expect("send the request");
+        drop(client);
     }
 
     /// Serve one connection, send `request` on it and hand back the server

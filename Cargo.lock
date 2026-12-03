@@ -4710,6 +4710,7 @@ dependencies = [
  "mime_guess",
  "mxr-assistant",
  "mxr-async-imap",
+ "mxr-cli",
  "mxr-client",
  "mxr-compose",
  "mxr-composer",
@@ -4835,9 +4836,72 @@ dependencies = [
 ]
 
 [[package]]
+name = "mxr-cli"
+version = "0.6.275"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "base16ct",
+ "base64 0.23.1",
+ "bytes",
+ "chrono",
+ "clap",
+ "clap_complete",
+ "csv",
+ "dirs 7.0.0",
+ "futures",
+ "getrandom 0.4.3",
+ "htmlescape",
+ "inquire",
+ "libc",
+ "mxr-client",
+ "mxr-compose",
+ "mxr-composer",
+ "mxr-config",
+ "mxr-core",
+ "mxr-keymap",
+ "mxr-mail-parse",
+ "mxr-mcp",
+ "mxr-outbound",
+ "mxr-protocol",
+ "mxr-provider-fake",
+ "mxr-provider-gmail",
+ "mxr-provider-imap",
+ "mxr-reader",
+ "mxr-reading",
+ "mxr-rules",
+ "mxr-search",
+ "mxr-store",
+ "mxr-todo",
+ "mxr-transport",
+ "mxr-tui",
+ "mxr-updates",
+ "mxr-web",
+ "nix 0.30.1",
+ "open",
+ "reqwest 0.13.5",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "sqlx",
+ "temp-env",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "toml",
+ "tracing",
+ "tracing-subscriber",
+ "url",
+ "uuid",
+ "which",
+]
+
+[[package]]
 name = "mxr-client"
 version = "0.6.275"
 dependencies = [
+ "anyhow",
+ "async-trait",
  "base16ct",
  "base64 0.23.1",
  "chrono",
@@ -4854,6 +4918,8 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tokio-util",
+ "toml",
+ "tracing",
  "uuid",
 ]
 
@@ -4917,6 +4983,7 @@ dependencies = [
  "toml",
  "toml_edit",
  "tracing",
+ "tracing-subscriber",
  "uuid",
 ]
 

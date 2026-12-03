@@ -1,7 +1,19 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-python3 - <<'PY'
+python=""
+for candidate in python3.14 python3.13 python3.12 python3.11 python3; do
+  if command -v "$candidate" >/dev/null 2>&1 && "$candidate" -c 'import tomllib' 2>/dev/null; then
+    python="$candidate"
+    break
+  fi
+done
+if [[ -z "$python" ]]; then
+  echo "check_architecture_boundaries.sh needs Python 3.11 or newer (for tomllib); none was found on PATH" >&2
+  exit 1
+fi
+
+"$python" - <<'PY'
 from pathlib import Path
 import sys
 import tomllib
@@ -14,6 +26,34 @@ ALLOW = {
     # protocol or provider crate.
     "mxr-assistant": {"mxr-llm"},
     "mxr-core": set(),
+    # The command line. It reaches the daemon over IPC, and its in-process
+    # needs through the DaemonHost trait the `mxr` binary implements, so it
+    # never names the `mxr` package: a daemon edit must not rebuild it.
+    "mxr-cli": {
+        "mxr-client",
+        "mxr-compose",
+        "mxr-composer",
+        "mxr-config",
+        "mxr-core",
+        "mxr-keymap",
+        "mxr-mail-parse",
+        "mxr-mcp",
+        "mxr-outbound",
+        "mxr-protocol",
+        "mxr-provider-fake",
+        "mxr-provider-gmail",
+        "mxr-provider-imap",
+        "mxr-reader",
+        "mxr-reading",
+        "mxr-rules",
+        "mxr-search",
+        "mxr-store",
+        "mxr-todo",
+        "mxr-transport",
+        "mxr-tui",
+        "mxr-updates",
+        "mxr-web",
+    },
     "mxr-compose": {"mxr-core", "mxr-mail-parse", "mxr-outbound"},
     "mxr-config": {"mxr-core"},
     "mxr-export": {"mxr-core", "mxr-reader"},
@@ -90,7 +130,7 @@ for cargo_toml in [ROOT / "Cargo.toml", *sorted((ROOT / "crates").glob("*/Cargo.
     deps = {
         name
         for name in data.get("dependencies", {})
-        if name.startswith("mxr-")
+        if name == "mxr" or name.startswith("mxr-")
     }
     disallowed = sorted(deps - ALLOW[package])
     if disallowed:

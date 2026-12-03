@@ -179,7 +179,7 @@ There is a small fix to do before expanding transport coverage: [status appends 
 
 Current benefit: consistent profiles, clearer diagnostics and reliable SSH use. Completion: a CLI and TUI session select the same isolated remote daemon; read, reply, attach, preview and mutate without reading that host's files directly or starting a local daemon. Prove supported version skew and clear errors for unsupported versions.
 
-Implementation entry points: `crates/daemon/src/commands/status.rs`, `crates/daemon/src/commands/doctor.rs`, the connector resolution in `crates/daemon/src/server.rs`, `crates/client/src/lib.rs`, and `crates/tui/src/client.rs`.
+Implementation entry points: `crates/cli/src/commands/status.rs`, `crates/cli/src/commands/doctor.rs`, the connector resolution in `crates/cli/src/server.rs`, `crates/client/src/lib.rs`, and `crates/tui/src/client.rs`.
 
 P06a is the standalone diagnostics fix: identify client-local checks separately, obtain daemon diagnostics through the configured target, and never open a local store as a substitute for a remote result. P06b connects selected TUI and remaining CLI workflows to the existing connector. Include account setup in the supported-workflow inventory and report unsupported local interaction explicitly rather than silently switching hosts.
 

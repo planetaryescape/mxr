@@ -22,7 +22,7 @@ Paths are relative to the repository root.
 **Where**: crates/tui/src/app/analytics_actions.rs, `handle_analytics_unsubscribe`.
 
 ### The Wrapped window request mirrors the CLI's window logic
-**Chosen**: `wrapped_window_to_request` copies `crates/daemon/src/commands/wrapped.rs` so the TUI request and label match the CLI's exactly.
+**Chosen**: `wrapped_window_to_request` copies `crates/cli/src/commands/wrapped.rs` so the TUI request and label match the CLI's exactly.
 **Where**: crates/tui/src/app/analytics_actions.rs, `wrapped_window_to_request`.
 
 ### Analytics views show shares and headlines, not duplicate bar charts

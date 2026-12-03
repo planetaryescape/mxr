@@ -73,9 +73,24 @@ function readableBody(draft: PreparedDraft): string {
   return "(empty body)";
 }
 
+const recoverySupport = new WeakMap<RecoveryApi, Promise<boolean>>();
+
+function recoverySupported(api: RecoveryApi): Promise<boolean> {
+  const known = recoverySupport.get(api);
+  if (known) return known;
+  const pending = api.capability().then((capability) => capability.recovery_supported === true);
+  recoverySupport.set(api, pending);
+  pending.then(
+    (supported) => {
+      if (!supported) recoverySupport.delete(api);
+    },
+    () => recoverySupport.delete(api),
+  );
+  return pending;
+}
+
 async function fetchRecovery(api: RecoveryApi): Promise<RecoveryStatus | null> {
-  const capability = await api.capability();
-  if (capability.recovery_supported !== true) return null;
+  if (!(await recoverySupported(api))) return null;
   const response = await api.status();
   return response.kind === "RecoveryStatus" ? response.recovery : null;
 }

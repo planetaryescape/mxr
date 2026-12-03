@@ -815,6 +815,7 @@ pub fn map_request(
         | Request::RefreshContacts
         | Request::RebuildAnalytics
         | Request::RecomputeLinkCounts
+        | Request::CompactStore { .. }
         | Request::ReindexSemantic { .. }
         | Request::BackfillSemantic
         | Request::RebuildRelationshipProfile { .. }
@@ -1171,6 +1172,7 @@ pub fn map_request(
         Request::DeclareClient { .. }
         | Request::RestrictToLocalReads
         | Request::GetStatus
+        | Request::GetDaemonIdentity
         | Request::Ping
         | Request::Shutdown
         | Request::Authenticate { .. } => {

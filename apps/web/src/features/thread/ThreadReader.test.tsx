@@ -3,10 +3,13 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { TooltipProvider } from "@/components/ui/tooltip";
-import type { ThreadResponse } from "@/features/mailbox/types";
+import { MailboxList } from "@/features/mailbox/MailboxList";
+import type { MutationResponse, ThreadResponse } from "@/features/mailbox/types";
+import { getRegistry, snapshotActionContext } from "@/lib/actions";
+import { installKeyDispatcher } from "@/lib/keys/dispatcher";
 import { createQueryClient } from "@/lib/queryClient";
 import { useMailboxPane } from "@/state/mailboxPaneStore";
 
@@ -16,6 +19,7 @@ vi.mock("@tanstack/react-router", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@tanstack/react-router")>()),
   Link: ({ children }: { children: ReactNode }) => <a href="/m/inbox">{children}</a>,
   useNavigate: () => vi.fn<() => void>(),
+  useRouter: () => ({ history: { location: { pathname: "/m/inbox/thread-1" } } }),
   useRouterState: ({ select }: { select: (state: unknown) => unknown }) =>
     select({ location: { pathname: "/m/inbox/thread-1", search: {} } }),
 }));
@@ -25,10 +29,11 @@ vi.mock("@/features/llm/useLlmStatus", () => ({
 }));
 const mailbox = vi.hoisted(() => ({
   fetchThread: vi.fn<(id: string, page?: unknown) => Promise<ThreadResponse>>(),
+  markReadMessages: vi.fn<(ids: string[], read: boolean) => Promise<MutationResponse>>(),
 }));
 vi.mock("@/features/mailbox/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/features/mailbox/api")>()),
-  fetchThread: mailbox.fetchThread,
+  ...mailbox,
 }));
 
 const thread: ThreadResponse = {
@@ -46,7 +51,12 @@ const thread: ThreadResponse = {
   bodies: [],
 };
 
+beforeEach(() => {
+  vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(null, { status: 404 }));
+});
+
 afterEach(() => {
+  vi.mocked(fetch).mockRestore();
   act(() => useMailboxPane.getState().setActivePane("mailbox"));
 });
 
@@ -128,4 +138,109 @@ describe("ThreadReader", () => {
     await waitFor(() => expect(scroll.scrollTop).toBe(400));
     expect(screen.queryByTestId("thread-load-earlier")).toBeNull();
   });
+});
+
+describe("ThreadReader auto-read", () => {
+  const first = unreadThread("thread-1", "m1");
+  const next = unreadThread("thread-2", "m2");
+  const success: MutationResponse = {
+    ok: true,
+    result: { requested: 1, succeeded: 1, skipped: 0, failed: 0 },
+  };
+
+  function unreadThread(threadId: string, messageId: string): ThreadResponse {
+    return {
+      ...thread,
+      thread: {
+        ...thread.thread,
+        id: threadId,
+        message_count: 1,
+        message_ids: [messageId],
+        unread_count: 1,
+      },
+      messages: [{ ...row(messageId), thread_id: threadId, unread: true }],
+    };
+  }
+
+  function renderSplitPane() {
+    const queryClient = createQueryClient();
+    const groups = [
+      {
+        id: "today",
+        label: "Today",
+        rows: [{ ...row("m1"), kind: "thread" as const, message_ids: ["m1"], unread: true }],
+      },
+    ];
+    const page = (data: ThreadResponse) => (
+      <QueryClientProvider client={queryClient}>
+        <TooltipProvider>
+          <MailboxList
+            groups={groups}
+            scopeKey="inbox"
+            onOpenRow={() => {}}
+            empty={null}
+            label="Inbox"
+          />
+          <ThreadReader key={data.thread.id} data={data} />
+        </TooltipProvider>
+      </QueryClientProvider>
+    );
+    const view = render(page(first));
+    return { openNext: () => view.rerender(page(next)) };
+  }
+
+  test.each([
+    { pane: "mailbox", key: "I", read: true, settleEarly: false },
+    { pane: "mailbox", key: "U", read: false, settleEarly: false },
+    { pane: "reader", key: "I", read: true, settleEarly: false },
+    { pane: "reader", key: "U", read: false, settleEarly: false },
+    { pane: "mailbox", key: "U", read: false, settleEarly: true },
+  ] as const)(
+    "runs only the explicit $key from $pane (settles before timer: $settleEarly)",
+    async ({ pane, key, read, settleEarly }) => {
+      vi.useFakeTimers();
+      mailbox.markReadMessages.mockReset();
+      mailbox.markReadMessages.mockResolvedValue(success);
+      let finishMutation: (() => void) | undefined;
+      mailbox.markReadMessages.mockReturnValueOnce(
+        new Promise((resolve) => {
+          finishMutation = () => resolve(success);
+        }),
+      );
+      const uninstall = installKeyDispatcher(window, {
+        registry: getRegistry(),
+        context: snapshotActionContext,
+        mac: false,
+      });
+      try {
+        useMailboxPane.getState().setActivePane(pane);
+        const { openNext } = renderSplitPane();
+        await act(async () => {
+          fireEvent.keyDown(document.activeElement ?? document.body, { key, shiftKey: true });
+        });
+        expect(mailbox.markReadMessages.mock.calls).toEqual([[["m1"], read]]);
+
+        if (settleEarly) await act(async () => finishMutation?.());
+        await act(() => vi.advanceTimersByTimeAsync(2_000));
+        if (!settleEarly) await act(async () => finishMutation?.());
+        expect(mailbox.markReadMessages.mock.calls).toEqual([[["m1"], read]]);
+
+        act(() => useMailboxPane.getState().setActivePane("mailbox"));
+        openNext();
+        await act(async () => {
+          fireEvent.keyDown(document.activeElement ?? document.body, { key: "U", shiftKey: true });
+        });
+        await act(() => vi.advanceTimersByTimeAsync(2_000));
+        expect(mailbox.markReadMessages.mock.calls).toEqual([
+          [["m1"], read],
+          [["m1"], false],
+          [["m2"], true],
+        ]);
+      } finally {
+        finishMutation?.();
+        uninstall();
+        vi.useRealTimers();
+      }
+    },
+  );
 });

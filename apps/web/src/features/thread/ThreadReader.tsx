@@ -9,7 +9,7 @@ import { openMailDialog } from "@/features/mail-actions/mailDialogStore";
 import { performMailAction } from "@/features/mail-actions/mailMutations";
 import { createMailVerbs } from "@/features/mail-actions/mailVerbs";
 import { llmPolicyKey, useLlmStatus } from "@/features/llm/useLlmStatus";
-import { useProjectedMessages } from "@/features/mail-actions/pendingMailOps";
+import { usePendingMailOps, useProjectedMessages } from "@/features/mail-actions/pendingMailOps";
 import { targetFromThread } from "@/features/mail-actions/target";
 import { fetchThread, resolveCommitment, THREAD_PAGE_SIZE } from "@/features/mailbox/api";
 import { openMoveSenderFor } from "@/features/places/placeVerbs";
@@ -149,14 +149,39 @@ export function ThreadReader({
     if (autoReadSettled.current) return;
     const unread = messages.filter((message) => message.unread).map((message) => message.id);
     if (unread.length === 0) return;
+    const threadMessageIds = data.thread.message_ids?.length
+      ? data.thread.message_ids
+      : loadedMessages.map((message) => message.id);
     const handle = window.setTimeout(
       () => {
-        autoReadSettled.current = true;
+        settleAutoRead();
         void performMailAction("read", unread, { silent: true });
       },
       readerFocused ? 600 : 2000,
     );
-    return () => window.clearTimeout(handle);
+    const clearAutoRead = () => {
+      window.clearTimeout(handle);
+      unsubscribe();
+    };
+    const settleAutoRead = () => {
+      autoReadSettled.current = true;
+      clearAutoRead();
+    };
+    const cancelForReadStateChange = () => {
+      const { ops } = usePendingMailOps.getState();
+      if (
+        ops.some(
+          ({ action, messageIds }) =>
+            (action === "read" || action === "unread" || action === "read-and-archive") &&
+            threadMessageIds.some((id) => messageIds.has(id)),
+        )
+      ) {
+        settleAutoRead();
+      }
+    };
+    const unsubscribe = usePendingMailOps.subscribe(cancelForReadStateChange);
+    cancelForReadStateChange();
+    return clearAutoRead;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data.thread.id, readerFocused]);
 
@@ -340,14 +365,6 @@ export function ThreadReader({
 
   useScopeController("reader", {
     ...verbs,
-    markRead: () => {
-      autoReadSettled.current = true;
-      verbs.markRead?.();
-    },
-    markUnread: () => {
-      autoReadSettled.current = true;
-      verbs.markUnread?.();
-    },
     scrollDown: () => scrollBy(80),
     scrollUp: () => scrollBy(-80),
     pageDown: () => scrollBy(page()),

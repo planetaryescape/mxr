@@ -2,6 +2,7 @@ import { plural } from "@/lib/format";
 import type { ArchiveOperation } from "./archiveRecovery";
 
 export class ArchiveUnsettledError extends Error {
+  readonly operationId: string;
   readonly title: string;
   constructor(receipt: ArchiveOperation, reason: string) {
     const id = receipt.identity.operation_id;
@@ -14,6 +15,7 @@ export class ArchiveUnsettledError extends Error {
       } Open Archive recovery and choose Query outcome.`,
     );
     this.name = "ArchiveUnsettledError";
+    this.operationId = id;
     this.title = `Archive not confirmed for ${plural(receipt.items.length, "message")}`;
   }
 }

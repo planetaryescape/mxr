@@ -118,7 +118,7 @@ exclude = [
 ]
 
 [workspace.package]
-version = "0.6.268"
+version = "0.6.270"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 rust-version = "1.94"
@@ -452,7 +452,7 @@ which = { workspace = true }
 yup-oauth2 = { workspace = true }
 parking_lot = { workspace = true }
 image = { workspace = true }
-nix = { version = "0.30", features = ["signal", "process"] }
+nix = { version = "0.30", features = ["signal", "process", "user"] }
 inquire = "0.9.4"
 
 [dev-dependencies]

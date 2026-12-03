@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { mailList, mailRows, openList, reader, threadMessages } from "./helpers/mail";
+import { mailList, mailRows, openList, reader } from "./helpers/mail";
 import { KEY_TO_PAINT_P95_MS, installKeyToPaintProbe, measureKey, p95 } from "./helpers/speed";
 import { freshWaitingConversations } from "./helpers/waiting-request";
 
@@ -16,10 +16,15 @@ type KeyPaintSamples = {
   e?: number[];
 };
 
-async function holdMutations(page: Page): Promise<void> {
-  const hold = () => new Promise<void>(() => {});
-  await page.route("**/api/v1/mail/mutations/star", hold);
-  await page.route("**/api/v1/mail/desk/done", hold);
+const holdResponse = () => new Promise<void>(() => {});
+
+async function holdMutations(page: Page): Promise<Set<string>> {
+  const held = new Set<string>();
+  await page.route(/\/api\/v1\/mail\/(mutations\/star|desk\/done)$/, (route) => {
+    held.add(new URL(route.request().url()).pathname);
+    return holdResponse();
+  });
+  return held;
 }
 
 function report(
@@ -48,15 +53,18 @@ for (const path of ["/desk", "/m/inbox"]) {
       const minPresses = path === "/desk" ? 4 : MIN_PRESSES;
       expect(presses).toBeGreaterThanOrEqual(minPresses);
       await installKeyToPaintProbe(page);
-      await holdMutations(page);
+      const held = await holdMutations(page);
 
       const samples: KeyPaintSamples = {
         j: await measureKey(page, "j", presses, { change: "cursor-moves" }),
         k: await measureKey(page, "k", presses, { change: "cursor-moves" }),
         s: await measureKey(page, "s", presses, { change: "star-toggles" }),
       };
-      if (path === "/desk")
+      await expect.poll(() => held.has("/api/v1/mail/mutations/star")).toBe(true);
+      if (path === "/desk") {
         samples.e = await measureKey(page, "e", presses, { change: "row-leaves" });
+        await expect.poll(() => held.has("/api/v1/mail/desk/done")).toBe(true);
+      }
       const result = report(path, samples);
 
       for (const value of Object.values(result)) expect(value).toBeLessThan(KEY_TO_PAINT_P95_MS);
@@ -71,12 +79,16 @@ test("opening a cached conversation paints under budget", async ({ page }) => {
   await mailList(page).focus();
   for (let row = 0; row < PRESSES; row += 1) {
     await page.keyboard.press("Enter");
-    await expect(threadMessages(page).first()).toBeVisible();
+    const body = reader(page)
+      .locator('[data-testid="message-text"], iframe[title="HTML message body"]')
+      .first();
+    await expect(body).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(reader(page)).toHaveCount(0);
     await page.keyboard.press("j");
   }
   for (let row = 0; row < PRESSES; row += 1) await page.keyboard.press("k");
+  await page.route(/\/api\/v1\/mail\/threads\/[^/?]+(?:\?|$)/, holdResponse);
   await installKeyToPaintProbe(page);
 
   const enter = await measureKey(page, "Enter", PRESSES, {

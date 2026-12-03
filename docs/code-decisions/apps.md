@@ -233,9 +233,10 @@ Paths are relative to the repository root.
 **Where**: `apps/web/vite.config.ts`, `manualChunks`
 
 ### The speed gate runs against a production build with one budget
-**Chosen**: Keydown-to-paint p95 budget 50 ms (rubric B1), measured on `vite preview` because React's development build adds owner-stack work users never pay. A slower CI runner raises the bar through `MXR_KEY_TO_PAINT_BUDGET_MS`, so the change shows in the workflow. A key must change the screen (cursor, row leaving, etc.) or the press fails.
+**Chosen**: Keydown-to-paint p95 budget 50 ms (rubric B1), measured on `vite preview` because React's development build adds owner-stack work users never pay. A slower CI runner sets its budget through `MXR_KEY_TO_PAINT_BUDGET_MS`. Each press must paint the expected result. The cached-reader check requires a rendered body from the selected conversation and holds new conversation reads. The optimistic mutation checks confirm that requests reached the test routes while those routes hold the replies.
+The HTML iframe uses its themed background during load. The browser shows the body on its first render.
 **Rejected**: Timing the next paint alone, which passes a key the app ignored; loosening the assertion.
-**Where**: `apps/web/e2e/helpers/speed.ts`; `playwright.perf.config.ts`
+**Where**: `apps/web/e2e/helpers/speed.ts`, `playwright.perf.config.ts`, `apps/web/src/features/thread/MessageBody.tsx`
 
 ### E2E processes: separate process groups and a shared demo account address
 **Chosen**: `e2e-server` runs the daemon and Vite in their own process groups and stops them on SIGTERM because Playwright's default group SIGKILL never reaches them. The account uses the demo's own address so sent mail syncs as outbound. Hints are pre-dismissed because every spec shares one daemon.

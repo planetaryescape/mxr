@@ -158,8 +158,6 @@ export function MessageBody({
           height,
           backgroundColor: frameBackground,
           colorScheme: rendered.canvas === "dark" ? "dark" : "light",
-          opacity: loaded ? 1 : 0,
-          transition: "opacity var(--motion-duration-fast) var(--ease-out)",
         }}
         onLoad={handleLoad}
       />

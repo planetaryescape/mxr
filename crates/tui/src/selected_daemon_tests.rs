@@ -360,7 +360,7 @@ async fn failed_timeout_reconnect_then_safe_retry_closes_modal_and_refreshes_vie
     std::fs::write(&path, "Original private text\n").unwrap();
     let mut app = App::new();
     app.compose.workspace_owner = Some(owner("original"));
-    app.mailbox.mailbox_view = MailboxView::Place(mxr_protocol::MailPlaceData::Reading);
+    app.mailbox.mailbox_view = MailboxView::Reading;
     let now = chrono::Utc::now();
     app.pending_draft_edit_request = Some(Draft {
         revision: Some(7),
@@ -397,7 +397,7 @@ async fn failed_timeout_reconnect_then_safe_retry_closes_modal_and_refreshes_vie
     app.mailbox.pending_all_envelopes_refresh = false;
     app.mailbox.pending_subscriptions_refresh = false;
     app.mailbox.pending_desk_refresh = false;
-    app.mailbox.pending_place_refresh = None;
+    app.mailbox.reading_page.pending_refresh = false;
     app.diagnostics.pending_status_refresh = false;
     assert!(matches!(
         tokio::time::timeout(
@@ -426,10 +426,7 @@ async fn failed_timeout_reconnect_then_safe_retry_closes_modal_and_refreshes_vie
             && app.mailbox.pending_desk_refresh
             && app.diagnostics.pending_status_refresh
     );
-    assert_eq!(
-        app.mailbox.pending_place_refresh,
-        Some(mxr_protocol::MailPlaceData::Reading)
-    );
+    assert!(app.mailbox.reading_page.pending_refresh);
     assert_eq!(
         serde_json::to_value(&app.pending_draft_edit_request).unwrap(),
         private

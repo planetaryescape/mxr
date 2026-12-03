@@ -39,7 +39,6 @@ struct MailRead {
 struct Home {
     mode: String,
     reason: String,
-    live: bool,
 }
 
 #[derive(Debug, Default)]
@@ -49,7 +48,6 @@ struct Tally {
     held_out_evaluated: [u32; 3],
     held_out_correct: [u32; 3],
     held_out_present: u32,
-    placed_live: u32,
     not_placed: u32,
 }
 
@@ -108,7 +106,6 @@ fn grade(
     }
     match &actual.home {
         Some(home) => {
-            tally.placed_live += u32::from(home.live);
             check(1, label.expect.home.as_str(), &home.mode, &home.reason);
         }
         None => tally.not_placed += 1,
@@ -170,7 +167,7 @@ fn summarise(
         label_schema_version: LABEL_SCHEMA_VERSION,
         labelled_in_set,
         present,
-        placed_live: tally.placed_live,
+        placed_live: 0,
         not_placed: tally.not_placed,
         unlabelled,
         questions: QUESTIONS
@@ -302,7 +299,6 @@ pub(super) async fn classify_eval(
                 home: assessment.map(|a| Home {
                     mode: a.home.clone(),
                     reason: a.deciding.reason.clone(),
-                    live: false,
                 }),
                 reason: assessment.map_or_else(String::new, |a| a.deciding.reason.clone()),
                 reply_owed,
@@ -467,7 +463,6 @@ mod tests {
             home: Some(Home {
                 mode: "updates".into(),
                 reason: "automated sender".into(),
-                live: false,
             }),
             record: true,
         }

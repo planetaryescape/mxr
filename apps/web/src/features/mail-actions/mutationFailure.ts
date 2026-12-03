@@ -7,6 +7,7 @@ import type { AccountMutationResult, MutationResponse } from "@/features/mailbox
 import { getRuntimeNavigate } from "@/lib/actions/runtime";
 import { plural } from "@/lib/format";
 import { failureTitle, partialFailureTitle } from "./actionPastTense";
+import { ArchiveUnsettledError } from "./archiveUnsettled";
 import type { MailAction, MailActionPayload } from "./pendingMailOps";
 
 class MutationFailureError extends Error {
@@ -66,6 +67,10 @@ export function announceFailure(
   undo?: (() => Promise<boolean>) | null,
   requested?: number,
 ): void {
+  if (error instanceof ArchiveUnsettledError) {
+    toast.warning(error.title, { description: error.message, duration: 60_000 });
+    return;
+  }
   const account = reauthableAccount(error);
   const result = failedResponse(error)?.result;
   const partial = Boolean(result && result.succeeded > 0);

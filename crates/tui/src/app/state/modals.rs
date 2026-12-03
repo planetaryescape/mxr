@@ -837,7 +837,7 @@ impl ThreadSummaryModalState {
 pub struct BriefingModalState {
     pub visible: bool,
     pub loading: bool,
-    pub subject: Option<BriefingModalSubject>,
+    pub thread_id: Option<mxr_core::ThreadId>,
     pub body_markdown: Option<String>,
     pub citations: Vec<mxr_protocol::CitationRefData>,
     pub generated_at: Option<chrono::DateTime<chrono::Utc>>,
@@ -845,28 +845,11 @@ pub struct BriefingModalState {
     pub error: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum BriefingModalSubject {
-    Thread(mxr_core::ThreadId),
-    Recipient(String),
-}
-
 impl BriefingModalState {
     pub fn open_thread_loading(&mut self, thread_id: mxr_core::ThreadId) {
         self.visible = true;
         self.loading = true;
-        self.subject = Some(BriefingModalSubject::Thread(thread_id));
-        self.body_markdown = None;
-        self.citations.clear();
-        self.generated_at = None;
-        self.from_cache = false;
-        self.error = None;
-    }
-
-    pub fn open_recipient_loading(&mut self, email: String) {
-        self.visible = true;
-        self.loading = true;
-        self.subject = Some(BriefingModalSubject::Recipient(email));
+        self.thread_id = Some(thread_id);
         self.body_markdown = None;
         self.citations.clear();
         self.generated_at = None;
@@ -897,7 +880,7 @@ impl BriefingModalState {
     pub fn close(&mut self) {
         self.visible = false;
         self.loading = false;
-        self.subject = None;
+        self.thread_id = None;
         self.body_markdown = None;
         self.citations.clear();
         self.generated_at = None;

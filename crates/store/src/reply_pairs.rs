@@ -1,5 +1,4 @@
-use chrono::{Datelike, Duration, NaiveTime, TimeZone, Utc, Weekday};
-use mxr_core::id::*;
+use chrono::{Datelike, NaiveTime, TimeZone, Utc, Weekday};
 use mxr_core::types::*;
 
 impl super::Store {
@@ -251,22 +250,6 @@ pub fn compute_business_hours_seconds(start_unix: i64, end_unix: i64) -> i64 {
     total
 }
 
-/// Suppress unused-import warnings for the imports above when feature flags
-/// trim some paths. Cheap, no runtime cost.
-#[allow(dead_code)]
-fn _drop_imports() {
-    let _ = Duration::seconds(0);
-    let _ = (0i64).hours();
-}
-trait _UnusedHourMarker {
-    fn hours(&self) -> i64;
-}
-impl _UnusedHourMarker for i64 {
-    fn hours(&self) -> i64 {
-        *self
-    }
-}
-
 /// Pull the first `email` field out of the JSON-encoded `to_addrs` array on
 /// `messages`. Best-effort — if the JSON is malformed or empty, returns None.
 pub(crate) fn first_recipient_email(json: &str) -> Option<String> {
@@ -278,9 +261,6 @@ pub(crate) fn first_recipient_email(json: &str) -> Option<String> {
         .and_then(|v| v.as_str())
         .map(std::string::ToString::to_string)
 }
-
-#[allow(dead_code)]
-fn _types_used(_: AccountId, _: MessageId) {}
 
 /// Builds `reply_pairs` rows from stored replies, using their stored direction.
 /// The tail restricts it: none for the backfill, `reply.id = ?1` for one reply.

@@ -256,6 +256,26 @@ fn highlights_app() -> App {
 }
 
 #[test]
+fn p_opens_the_sender_picker_from_an_open_reading_item() {
+    let mut app = highlights_app();
+    press(&mut app, KeyCode::Esc, KeyModifiers::NONE);
+    assert_eq!(app.mode_key_context(), Some("reading-reader"));
+    let sender = app
+        .selected_reading_row()
+        .unwrap()
+        .issue()
+        .sender_email
+        .clone();
+    key(&mut app, 'P');
+    let menu = app
+        .mailbox
+        .sender_kind_menu
+        .as_ref()
+        .expect("sender picker");
+    assert_eq!(menu.sender_email, sender);
+}
+
+#[test]
 fn shift_h_removes_the_selected_highlight_only_after_asking() {
     let mut app = highlights_app();
     key(&mut app, 'x');

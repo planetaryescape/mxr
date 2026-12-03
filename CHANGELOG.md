@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.6.267](https://github.com/planetaryescape/mxr/compare/v0.6.266...v0.6.267) (2026-12-02)
+
+
+### Bug Fixes
+
+* retire superseded mail screens and unused client paths ([#1080](https://github.com/planetaryescape/mxr/issues/1080)) ([82aa331](https://github.com/planetaryescape/mxr/commit/82aa3315a3c007d35114d41cb8e906666905c998))
+
+## [0.6.266](https://github.com/planetaryescape/mxr/compare/v0.6.265...v0.6.266) (2026-12-02)
+
+
+### Bug Fixes
+
+* a slow Archive no longer blocks web mail actions, and Undo survives a daemon outage ([#1078](https://github.com/planetaryescape/mxr/issues/1078)) ([519ba0c](https://github.com/planetaryescape/mxr/commit/519ba0c22b2d7c9ccd6d6dd704952fbc336aed4f))
+* keep the IMAP sync position when SELECT omits UIDVALIDITY, and send TCP keepalives ([#1081](https://github.com/planetaryescape/mxr/issues/1081)) ([e2e3446](https://github.com/planetaryescape/mxr/commit/e2e3446fc2a88e7a4571c8dab6394fb68fc0f111))
+* serialize Undo with the account’s provider operations ([#1076](https://github.com/planetaryescape/mxr/issues/1076)) ([06720d0](https://github.com/planetaryescape/mxr/commit/06720d08a81f16611d1f701b3363b1328ee01463))
+
 ## [0.6.265](https://github.com/planetaryescape/mxr/compare/v0.6.264...v0.6.265) (2026-12-02)
 
 

@@ -209,3 +209,71 @@ fn letting_go_of_one_small_source_needs_no_second_key_and_a_large_one_asks() {
         }
     }
 }
+
+pub(super) fn sender_sweep_preview() -> App {
+    let mut app = updates_app();
+    select_source(&mut app, "Stripe (stripe.com)");
+    let Some(UpdatesRow::Line(line)) = app.selected_updates_row() else {
+        panic!("expected a sender");
+    };
+    let (account_id, sender_email) = (line.account_id.clone(), line.sender_email.clone());
+    app.apply(Action::UpdatesSweep);
+    let target = app.mailbox.pending_sweep_preview.take().expect("dry run");
+    assert!(matches!(
+        crate::runner::sweep_request(&target, true, None),
+        Request::SweepPlace {
+            place: mxr_protocol::MailPlaceData::PaperTrail,
+            account_id: Some(ref id),
+            sender_email: Some(ref email),
+            dry_run: true,
+            preview_token: None,
+        } if id == &account_id && email == &sender_email
+    ));
+    app.show_sweep_preview(crate::app::PendingSweepConfirm {
+        target,
+        preview: mxr_protocol::SweepPreviewData {
+            place: mxr_protocol::MailPlaceData::PaperTrail,
+            sender_email: Some(sender_email),
+            count: 143,
+            pinned_excluded: 1,
+            senders: vec![],
+            sample_subjects: vec!["Receipt".into()],
+            preview_token: Some("tok".into()),
+        },
+        sweep_focused: true,
+    });
+    app
+}
+
+#[test]
+fn a_sender_sweep_commits_its_preview_and_undoes_every_chunk() {
+    let mut app = sender_sweep_preview();
+    press(&mut app, KeyCode::Enter);
+    let confirmed = app.mailbox.pending_sweep.take().expect("sweep queued");
+    assert!(matches!(
+        crate::runner::sweep_request(&confirmed.target, false, confirmed.preview.preview_token),
+        Request::SweepPlace {
+            dry_run: false,
+            preview_token: Some(ref token),
+            account_id: Some(ref account_id),
+            sender_email: Some(ref sender_email),
+            ..
+        } if token == "tok"
+            && account_id == &confirmed.target.account_id
+            && sender_email == &confirmed.target.sender_email
+    ));
+
+    app.mailbox.updates_page.pending_refresh = false;
+    app.finish_sweep(143, vec!["chunk-1".into(), "chunk-2".into()]);
+    assert!(app.mailbox.updates_page.pending_refresh);
+    press(&mut app, KeyCode::Char('u'));
+    let mut undone: Vec<String> = queued(&app)
+        .into_iter()
+        .filter_map(|request| match request {
+            Request::UndoMutation { mutation_id } => Some(mutation_id),
+            _ => None,
+        })
+        .collect();
+    undone.sort();
+    assert_eq!(undone, ["chunk-1", "chunk-2"]);
+}

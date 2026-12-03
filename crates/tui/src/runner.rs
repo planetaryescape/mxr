@@ -2081,35 +2081,25 @@ pub async fn run() -> anyhow::Result<()> {
             });
         }
 
-        if let Some(briefing_req) = app.pending_briefing_request.take() {
+        if let Some(thread_id) = app.pending_briefing_request.take() {
             let bg = bg.clone();
             let _ = submit_task(&queued, async move {
-                let request = match briefing_req {
-                    crate::app::BriefingRequest::Thread(thread_id) => Request::GetThreadBriefing {
+                let resp = ipc_call(
+                    &bg,
+                    Request::GetThreadBriefing {
                         thread_id,
                         refresh: false,
                     },
-                    crate::app::BriefingRequest::Recipient { email } => {
-                        let account_id = mxr_core::AccountId::new();
-                        Request::GetRecipientBriefing {
-                            account_id,
-                            email,
-                            refresh: false,
-                        }
-                    }
-                };
-                let resp = ipc_call(&bg, request).await;
+                )
+                .await;
                 let result = match resp {
                     Ok(Response::Ok {
                         data: ResponseData::ThreadBriefing { briefing },
                     }) => Ok(briefing),
-                    Ok(Response::Ok {
-                        data: ResponseData::RecipientBriefing { briefing },
-                    }) => Ok(briefing),
                     Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
                     Err(e) => Err(e),
                     _ => Err(MxrError::Ipc(
-                        "unexpected response to GetRecipientBriefing".into(),
+                        "unexpected response to GetThreadBriefing".into(),
                     )),
                 };
                 AsyncResult::Briefing(result)
@@ -2537,29 +2527,7 @@ pub async fn run() -> anyhow::Result<()> {
             });
         }
 
-        let place_fetches = app
-            .mailbox
-            .pending_place_refresh
-            .take()
-            .map(|place| app.mailbox.place_page.refresh_fetch(place))
-            .into_iter()
-            .chain(app.mailbox.pending_place_more.take());
-        for fetch in place_fetches {
-            let bg = bg.clone();
-            let _ = submit_task(&queued, async move {
-                let resp = ipc_call(&bg, place_request(&fetch)).await;
-                let result = match resp {
-                    Ok(Response::Ok { data }) => crate::app::PlacePageState::from_response(data)
-                        .ok_or_else(|| MxrError::Ipc("unexpected response to ListPlace".into())),
-                    Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                    Err(e) => Err(e),
-                };
-                AsyncResult::Place(fetch, result)
-            });
-        }
-
         if let Some(target) = app.mailbox.pending_sweep_preview.take() {
-            let from_updates = app.mailbox.mailbox_view == crate::app::MailboxView::Updates;
             let bg = bg.clone();
             let _ = submit_task(&queued, async move {
                 let resp = ipc_call(&bg, sweep_request(&target, true, None)).await;
@@ -2569,9 +2537,7 @@ pub async fn run() -> anyhow::Result<()> {
                     }) => Ok(crate::app::PendingSweepConfirm {
                         target,
                         preview,
-                        shown: 0,
-                        sweep_focused: false,
-                        from_updates,
+                        sweep_focused: true,
                     }),
                     Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
                     Ok(_) => Err(MxrError::Ipc("unexpected response to SweepPlace".into())),
@@ -4618,10 +4584,6 @@ pub async fn run() -> anyhow::Result<()> {
                         AsyncResult::OwedReplies(Err(e)) => {
                             app.status_message = Some(format!("Owed replies error: {e}"));
                         }
-                        AsyncResult::Place(fetch, Ok(page)) => app.set_place(&fetch, page),
-                        AsyncResult::Place(_, Err(e)) => {
-                            app.status_message = Some(format!("Couldn't load the place: {e}"));
-                        }
                         AsyncResult::SweepPreview(Ok(confirm)) => app.show_sweep_preview(confirm),
                         AsyncResult::SweepPreview(Err(e)) => {
                             app.status_message = Some(format!("Couldn't preview the sweep: {e}"));
@@ -5230,57 +5192,15 @@ fn undo_retry_count(message: &str) -> Option<u32> {
 
 const SWEEP_JOB_POLL: std::time::Duration = std::time::Duration::from_millis(300);
 
-pub(crate) fn place_request(fetch: &crate::app::PlaceFetch) -> Request {
-    use crate::app::{PlaceFetch, PLACE_PAGE_MESSAGES, PLACE_PAGE_SENDERS};
-    match fetch {
-        PlaceFetch::Refresh {
-            place,
-            senders,
-            messages_per_sender,
-        } => Request::ListPlace {
-            place: *place,
-            account_id: None,
-            sender_email: None,
-            limit: *senders,
-            offset: 0,
-            messages_per_bundle: *messages_per_sender,
-            message_offset: 0,
-        },
-        PlaceFetch::MoreSenders { place, offset } => Request::ListPlace {
-            place: *place,
-            account_id: None,
-            sender_email: None,
-            limit: PLACE_PAGE_SENDERS,
-            offset: *offset,
-            messages_per_bundle: PLACE_PAGE_MESSAGES,
-            message_offset: 0,
-        },
-        PlaceFetch::MoreFromSender {
-            place,
-            account_id,
-            sender_email,
-            message_offset,
-        } => Request::ListPlace {
-            place: *place,
-            account_id: Some(account_id.clone()),
-            sender_email: Some(sender_email.clone()),
-            limit: 1,
-            offset: 0,
-            messages_per_bundle: PLACE_PAGE_MESSAGES,
-            message_offset: *message_offset,
-        },
-    }
-}
-
 pub(crate) fn sweep_request(
     target: &crate::app::SweepTarget,
     dry_run: bool,
     preview_token: Option<String>,
 ) -> Request {
     Request::SweepPlace {
-        place: target.place,
-        account_id: target.account_id.clone(),
-        sender_email: target.sender_email.clone(),
+        place: mxr_protocol::MailPlaceData::PaperTrail,
+        account_id: Some(target.account_id.clone()),
+        sender_email: Some(target.sender_email.clone()),
         dry_run,
         preview_token,
     }

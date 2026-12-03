@@ -15,7 +15,14 @@ export interface SnoozePreset {
 }
 
 export interface MailboxLensParams {
-  lens_kind: "inbox" | "all_mail" | "starred" | "label" | "category" | "saved_search" | "subscription";
+  lens_kind:
+    | "inbox"
+    | "all_mail"
+    | "starred"
+    | "label"
+    | "category"
+    | "saved_search"
+    | "subscription";
   label_id?: string;
   category_id?: string;
   saved_search?: string;
@@ -62,10 +69,7 @@ export interface ThreadPageRequest {
   focus?: string | null;
 }
 
-export function fetchThread(
-  threadId: string,
-  page?: ThreadPageRequest,
-): Promise<ThreadResponse> {
+export function fetchThread(threadId: string, page?: ThreadPageRequest): Promise<ThreadResponse> {
   const query = new URLSearchParams();
   if (page) {
     query.set("limit", String(page.limit ?? THREAD_PAGE_SIZE));
@@ -74,9 +78,7 @@ export function fetchThread(
     if (page.focus) query.set("focus", page.focus);
   }
   const suffix = page ? `?${query.toString()}` : "";
-  return apiFetch<ThreadResponse>(
-    `/api/v1/mail/threads/${encodeURIComponent(threadId)}${suffix}`,
-  );
+  return apiFetch<ThreadResponse>(`/api/v1/mail/threads/${encodeURIComponent(threadId)}${suffix}`);
 }
 
 const SUMMARY_TIMEOUT_MS = 125_000;
@@ -182,14 +184,6 @@ export function findExpert(input: {
   return apiFetch<{ experts: ExpertSuggestion[] }>(
     `/api/v1/mail/contacts/expert?${query.toString()}`,
   );
-}
-
-export function getRelationshipProfile(input: {
-  accountId: string;
-  email: string;
-}): Promise<unknown> {
-  const query = new URLSearchParams({ account_id: input.accountId, email: input.email });
-  return apiFetch<unknown>(`/api/v1/mail/relationship?${query.toString()}`);
 }
 
 export function archiveMessages(messageIds: string[]): Promise<MutationResponse> {

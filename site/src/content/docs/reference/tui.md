@@ -139,25 +139,18 @@ message and the list's keys act on the lit conversation. `w` wakes it now:
 every snoozed message in the conversation goes back to the inbox. `b` sends
 it away again. `mxr snoozed` and `mxr unsnooze` do the same from the CLI.
 
-## Reading and Paper trail
+## Reading and Updates
 
-Reading (`gr`) is the [edition](/guides/reading/): the bands, a reader, the
-tabs `1` Edition, `2` Later and `3` Highlights, and `"` to highlight the
-paragraph at the top of the reader. Its keys are in
-the [keybindings reference](/reference/keybindings/#reading).
+Open the [Reading edition](/guides/reading/) with `g r`. Open the
+[Updates digest](/guides/updates/) with `g u`. A saved `open_paper_trail`
+shortcut now opens Updates. Use `open_updates` for new shortcut entries.
+If your `keys.toml` remaps a `place.*` action, remove that entry and use
+the [Updates key list](/reference/keybindings/#updates) to find its current action.
 
-Paper trail is a lens
-([Clear Reading and Paper trail](/guides/reading-and-paper-trail/)). Mail is
-bundled by sender, each bundle with its "here because" line and no unread
-count. From a bundle, `s` pins a message, `P` moves the sender to another
-place and `E` sweeps the whole place; sweeping one sender's bundle and loading
-more senders, or more of one sender's messages, are in the palette (`:`).
-They were `p`, `K`, `A`, `S`, `>` and `+` until K3. Every sweep shows its
-preview first; the
-whole-place sweep opens on **Cancel**, so confirming it takes a deliberate
-extra step. Undo reverses every chunk of the last sweep. Mail keys (archive,
-star, trash) act on the message under the cursor. The keys are in the
-[keybindings reference](/reference/keybindings/#reading).
+In Updates, `s` pins or unpins the latest email on the selected line. To preview a
+sender sweep, choose **Sweep this sender out of Updates** in the palette.
+Press `u` after the sweep to undo it.
+
 
 ## Archive
 

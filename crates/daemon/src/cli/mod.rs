@@ -304,7 +304,7 @@ pub enum Command {
         #[arg(long)]
         explain: bool,
         /// Classify matching messages with cached ACTION/FYI/ROUTINE verdicts.
-        #[arg(long)]
+        #[arg(long, conflicts_with_all = ["offset", "sort", "group_by", "explain"])]
         triage: bool,
     },
     /// Classify search results as ACTION/FYI/ROUTINE using the cached summarizer verdict
@@ -1307,11 +1307,7 @@ pub enum Command {
         /// kept as an explicit compatibility flag.
         #[arg(long)]
         strict_port: bool,
-        /// Open the browser pointed at a manually configured remote bridge.
-        /// Prefer SSH/Tailscale tunnels unless you've set up TLS, CORS, and Host allowlists.
-        /// Format: `host[:port]`, e.g. `mxr.example.com` or `mxr.example.com:443`.
-        /// Reads the per-host token from `~/.config/mxr/bridge-tokens/<host>.token`.
-        #[arg(long, value_name = "HOST")]
+        #[arg(long, hide = true, value_name = "HOST")]
         remote_host: Option<String>,
         /// Run the bridge in the foreground instead of detaching it.
         #[arg(long)]

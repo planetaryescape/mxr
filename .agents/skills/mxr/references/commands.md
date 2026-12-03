@@ -853,11 +853,9 @@ stop                      Stop the detached local bridge
 --no-open                 Print URL, don't launch browser
 --strict-port             Explicit fail-fast compatibility flag (default behavior)
 --foreground              Run bridge in the current terminal for debugging
---remote-host <HOST[:PORT]>
-  # Point browser at a manually configured remote bridge. Prefer tunnels.
-  # Reads token from
-  # ~/.config/mxr/bridge-tokens/<host>.token
 ```
+
+For a paired mailbox, finish pairing with `mxr connect`, then run `mxr web`.
 
 ---
 

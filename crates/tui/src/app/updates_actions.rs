@@ -314,9 +314,8 @@ impl App {
             return;
         }
         self.mailbox.pending_sweep_preview = Some(SweepTarget {
-            place: mxr_protocol::MailPlaceData::PaperTrail,
-            account_id: Some(line.account_id),
-            sender_email: Some(line.sender_email),
+            account_id: line.account_id,
+            sender_email: line.sender_email,
         });
     }
 

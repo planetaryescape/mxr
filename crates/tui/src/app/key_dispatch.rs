@@ -39,9 +39,6 @@ impl App {
             return None;
         }
         self.mode_key_context().or(match self.mailbox.active_pane {
-            ActivePane::MailList if matches!(self.mailbox.mailbox_view, MailboxView::Place(_)) => {
-                Some("place")
-            }
             ActivePane::MailList => Some("list"),
             ActivePane::MessageView => Some("reader"),
             ActivePane::Sidebar => Some("sidebar"),

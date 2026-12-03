@@ -150,51 +150,11 @@ runs reopen the same process and `mxr web stop` can terminate it.
 
 Port conflicts fail fast unless you pass `mxr web --auto-port`.
 
-## Remote access
+## Open a paired mailbox
 
-First-class public bridge hosting is reserved for a later TLS/auth design.
-For now, keep the bridge bound to loopback and reach it through a private
-tunnel.
-
-SSH tunnel example:
-
-```bash
-ssh -L 42829:127.0.0.1:42829 user@vps.example.com
-```
-
-Then open `http://mxr.localhost:42829` locally. Tailscale/WireGuard work
-too, but keep the bridge itself loopback-bound on the host running mxr.
-
-### Manual remote-host mode
-
-When the daemon runs on a VPS, open the browser pointed at it:
-
-```bash
-mxr web --remote-host mxr.example.com
-```
-
-This **does not bind a local bridge**. It reads the per-host token from
-`bridge-tokens/<host>.token` next to the active config file (mode 0600;
-place it there yourself) and opens the browser to
-`https://<host>/#token=<token>&remote=<host>`.
-
-A `#remote=` link that points the app at a bridge other than the one serving
-the page asks you to confirm before it switches. The app never sends its
-local token to the new bridge: the link carries its own `#token=`, or you
-paste one at `/settings/token`.
-
-This mode is for manually configured remote bridges only; public/LAN bridge
-serving remains future product work. Requirements on the remote side:
-
-- TLS termination (Caddy / nginx / Cloudflare). The bridge itself does
-  not terminate TLS today.
-- `[bridge].cors_allowlist` includes your browser's origin.
-- `[bridge].host_allowlist` includes the public hostname (defends
-  against DNS rebinding).
-- `[bridge].auto_local_token = false`. The handshake only checks that the
-  TCP peer is loopback, and a reverse proxy on the same host connects from
-  loopback, so with the handshake on, the bridge would hand its token to
-  anyone who can reach the proxy.
+Follow [Read and reply from another computer](/guides/remote-mailbox/) to
+pair this installation. Run `mxr web` after the host approves the pairing.
+Open the URL and enter the one-time code from the terminal.
 
 Typed times follow the browser, not the server. The web app sends its
 time zone with every time it resolves, so "tomorrow 9am" typed in London
@@ -360,6 +320,14 @@ leaves the list at once. There is no confirmation dialog: the toast offers
 nothing. Behind the scenes the web app still reviews the selection with the
 daemon, keeps a record of it in the browser, submits exactly what was reviewed
 and polls the outcome.
+
+The web app waits up to 60 seconds. Then it stops waiting, so your next mail
+action can run. If it had not sent the submission, the error says that mxr did
+not submit the Archive. If it had sent it, the **Archive not confirmed** warning
+names the operation. The daemon may still be archiving, and some or all of the
+messages may be archived. The web app offers no **Undo** after this warning.
+While that operation is still running, or its submission has no answer, an
+Archive that includes one of its messages does not start.
 
 If the action loses its response, open the **Archive recovery** panel (it shows
 a count of retained operations) and choose **Query outcome** on the retained

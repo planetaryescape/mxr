@@ -54,6 +54,23 @@ async fn bind_local() -> (TcpListener, u16) {
 }
 
 #[tokio::test]
+async fn imap_connections_send_tcp_keepalives_so_silent_idle_survives_nat() {
+    let (listener, port) = bind_local().await;
+    let accept = async_std::task::spawn(async move { listener.accept().await.unwrap() });
+
+    let tcp = tcp_connect("127.0.0.1", port).await.unwrap();
+    let _server_side = accept.await;
+
+    let socket = socket2::SockRef::from(&tcp);
+    assert!(socket.keepalive().unwrap());
+    assert_eq!(socket.tcp_keepalive_time().unwrap(), TCP_KEEPALIVE_IDLE);
+    assert_eq!(
+        socket.tcp_keepalive_interval().unwrap(),
+        TCP_KEEPALIVE_INTERVAL
+    );
+}
+
+#[tokio::test]
 async fn rejects_starttls_response_with_excessive_untagged_lines() {
     let (listener, port) = bind_local().await;
     let server = async_std::task::spawn(async move {

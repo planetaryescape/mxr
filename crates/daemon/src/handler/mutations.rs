@@ -1755,7 +1755,10 @@ pub(super) async fn undo_mutation(state: &AppState, mutation_id: &str) -> Handle
             }
         };
         for snapshot in snapshots {
-            match restore_snapshot(state, provider.as_ref(), entry.kind, snapshot).await {
+            let provider_guard = state.acquire_provider_operation(&account_id).await;
+            let outcome = restore_snapshot(state, provider.as_ref(), entry.kind, snapshot).await;
+            drop(provider_guard);
+            match outcome {
                 Ok(()) => {
                     restored += 1;
                     reindex.push(snapshot.message_id.clone());

@@ -104,8 +104,7 @@ The bridge accepts the token via these mechanisms:
    `/api/v1/events`, for command-line WebSocket clients that can't
    easily set headers. Do not use query tokens for regular HTTP routes;
    they are easier to leak through history, logs, and referrers.
-4. **`x-mxr-bridge-token: <token>`** — v0.4.x compat header, kept
-   through the v0.5 cycle, removed in v0.6
+4. **`x-mxr-bridge-token: <token>`** — v0.4.x compatibility header
 
 ### Same-machine auto-handshake
 
@@ -156,14 +155,14 @@ minor release cycle.
 
 The v0.4.x experimental bridge used flat paths (`/status`,
 `/mailbox`, …) and the custom `x-mxr-bridge-token` header. Both are
-preserved through the v0.5 cycle:
+accepted for scripts that still use the v0.4 bridge:
 
 - **Flat paths** return `308 Permanent Redirect` to the new
   `/api/v1/<bucket>/...` location. The `308` (not `301`) is intentional
   — it preserves POST / DELETE method semantics.
 - **`x-mxr-bridge-token`** keeps working as an auth path.
 
-Both will be removed in v0.6. Migrate by:
+For new scripts, use the v1 paths and Bearer authentication:
 
 1. Repath every fetch to `/api/v1/<bucket>/...` — see the OpenAPI spec
    for the mapping.
@@ -227,40 +226,11 @@ cargo run --quiet --example dump_openapi_spec -p mxr-web > spec.json
 npx openapi-typescript spec.json -o src/api.ts
 ```
 
-## Remote access
+## Open a paired mailbox
 
-First-class public bridge hosting is reserved for a later TLS/auth design.
-For now, keep the bridge loopback-bound and reach it through SSH,
-Tailscale, or WireGuard.
-
-SSH tunnel example:
-
-```bash
-ssh -L 42829:127.0.0.1:42829 user@vps.example.com
-```
-
-Then open `http://mxr.localhost:42829` on your laptop.
-
-Manual remote-host mode exists for operators who have already configured
-a public reverse proxy and token distribution:
-
-```bash
-mxr web --remote-host mxr.example.com
-```
-
-Requirements for manual remote-host mode:
-
-- Terminate TLS in front of the bridge with Caddy, nginx, Cloudflare, or
-  equivalent. Remote non-loopback access should use `https://`.
-- Configure `[bridge]` `cors_allowlist` and `host_allowlist` for the
-  public origin/host you expose.
-- Copy the remote bridge token to the client machine at
-  `bridge-tokens/<host>.token` next to the active config file with mode
-  `0600`.
-
-`mxr web --remote-host mxr.example.com` reads that per-host token, opens
-`https://mxr.example.com/#token=...&remote=mxr.example.com`, and the SPA
-stores the remote origin for future API and WebSocket calls.
+Pair the client with the host using `mxr connect`. After the host approves
+the pairing, run `mxr web` and enter the one-time code from the terminal.
+Follow the [remote mailbox guide](https://mxr.sh/guides/remote-mailbox/) for setup.
 
 ## DNS rebinding hardening
 

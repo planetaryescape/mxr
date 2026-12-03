@@ -46,38 +46,6 @@ export async function fetchOrphanedDrafts(): Promise<OrphanedDraft[]> {
   return response.drafts ?? [];
 }
 
-export function resetOrphanedDraft(draftId: string): Promise<{ kind: "Ack" }> {
-  return apiFetch<{ kind: "Ack" }>(
-    `/api/v1/mail/drafts/${encodeURIComponent(draftId)}/reset-orphan`,
-    {
-      method: "POST",
-    },
-  );
-}
-
-export interface StoredDraftSendReceipt {
-  draft_id: string;
-  message_id: string | null;
-}
-export function sendStoredDraft(
-  draftId: string,
-  expectedRevision: number,
-  operationId: string,
-  managedAttachmentsReviewed: boolean,
-): Promise<StoredDraftSendReceipt> {
-  const query = new URLSearchParams({
-    expected_revision: String(expectedRevision),
-    operation_id: operationId,
-    managed_attachments_reviewed: String(managedAttachmentsReviewed),
-  });
-  return apiFetch<StoredDraftSendReceipt>(
-    `/api/v1/mail/drafts/${encodeURIComponent(draftId)}/send-stored?${query}`,
-    {
-      method: "POST",
-    },
-  );
-}
-
 export interface ScheduledSend {
   draft_id: string;
   account_id: string;

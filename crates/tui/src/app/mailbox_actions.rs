@@ -184,10 +184,6 @@ impl App {
                     self.open_selected_desk_row();
                     return;
                 }
-                if matches!(self.mailbox.mailbox_view, MailboxView::Place(_)) {
-                    self.open_selected_place_row();
-                    return;
-                }
                 if let Some(row) = self.selected_mail_row() {
                     self.open_envelope(row.representative);
                     self.mailbox.layout_mode = LayoutMode::ThreePane;
@@ -370,8 +366,6 @@ impl App {
                     self.open_selected_invite_message();
                 } else if self.mailbox.mailbox_view == MailboxView::Desk {
                     self.open_selected_desk_row();
-                } else if matches!(self.mailbox.mailbox_view, MailboxView::Place(_)) {
-                    self.open_selected_place_row();
                 } else if let Some(row) = self.selected_mail_row() {
                     self.open_envelope(row.representative);
                     self.mailbox.layout_mode = LayoutMode::ThreePane;
@@ -658,17 +652,7 @@ impl App {
                 };
                 let thread_id = env.thread_id.clone();
                 self.modals.briefing.open_thread_loading(thread_id.clone());
-                self.pending_briefing_request = Some(BriefingRequest::Thread(thread_id));
-                self.status_message = Some("Loading briefing...".into());
-            }
-            Action::OpenRecipientBriefing => {
-                let Some(env) = self.context_envelope() else {
-                    self.status_message = Some("No message selected".into());
-                    return;
-                };
-                let email = env.from.email.clone();
-                self.modals.briefing.open_recipient_loading(email.clone());
-                self.pending_briefing_request = Some(BriefingRequest::Recipient { email });
+                self.pending_briefing_request = Some(thread_id);
                 self.status_message = Some("Loading briefing...".into());
             }
             Action::CloseBriefingModal => {

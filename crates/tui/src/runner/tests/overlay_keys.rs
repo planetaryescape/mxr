@@ -301,7 +301,7 @@ fn bulk_confirm(app: &mut App) {
 }
 
 fn sweep_confirm(app: &mut App) {
-    *app = super::places::whole_place_preview();
+    *app = super::updates::sender_sweep_preview();
 }
 
 fn reply_later(app: &mut App) {

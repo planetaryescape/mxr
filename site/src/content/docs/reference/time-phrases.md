@@ -13,8 +13,8 @@ daemon and web bridge, resolves them, so every surface gives the same
 answer.
 
 Phrases resolve in your local time zone. In the web app that is the
-browser's zone, even when the daemon runs elsewhere
-([remote-host mode](/guides/web-app/#manual-remote-host-mode)). Where a phrase leaves out the time,
+browser's zone, even when you pair the web app with a
+[remote mailbox](/guides/remote-mailbox/). If a phrase leaves out the time,
 mxr uses your `[snooze]` hours from [config](/reference/config/):
 `morning_hour` (default 09:00), `evening_hour` (18:00), and `weekend_hour`
 (10:00) on `weekend_day` (Saturday; `sunday` is the only other value).

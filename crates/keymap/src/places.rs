@@ -5,7 +5,6 @@ pub fn place_title(place: &str) -> Option<&'static str> {
         "list" => "Mail list",
         "reader" => "Reader",
         "sidebar" => "Sidebar",
-        "place" => "Reading and Paper trail lists",
         "screener" => "Screener queue",
         "now" => "Now",
         "messages" => "Messages",

@@ -376,13 +376,12 @@ pub fn action_from_name(name: &str) -> Option<Action> {
         "open_desk" => Some(Action::OpenDesk),
         "open_now" => Some(Action::OpenNow),
         "open_messages" => Some(Action::OpenMessages),
-        "open_updates" => Some(Action::OpenUpdates),
+        "open_updates" | "open_paper_trail" => Some(Action::OpenUpdates),
         "open_focus" => Some(Action::OpenFocus),
         "open_archive" => Some(Action::OpenArchiveMode),
         "open_todo" => Some(Action::OpenTodo),
         "create_todo" => Some(Action::CreateTodoFromMessage),
         "open_reading" => Some(Action::OpenReading),
-        "open_paper_trail" => Some(Action::OpenPlace(mxr_protocol::MailPlaceData::PaperTrail)),
         "go_all_mail" => Some(Action::GoToAllMail),
         "go_label" => Some(Action::GoToLabel),
         "edit_config" => Some(Action::EditConfig),
@@ -735,7 +734,6 @@ fn fold_action_keys(
         for binding in &action.tui {
             for (context, views) in [
                 ("list", &[ViewContext::MailList][..]),
-                ("place", &[ViewContext::MailList][..]),
                 (
                     "reader",
                     &[ViewContext::MessageView, ViewContext::ThreadView][..],

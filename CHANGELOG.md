@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.270](https://github.com/planetaryescape/mxr/compare/v0.6.269...v0.6.270) (2026-12-03)
+
+
+### Bug Fixes
+
+* keep Archive recovery reachable beside toasts ([#1087](https://github.com/planetaryescape/mxr/issues/1087)) ([b7d902a](https://github.com/planetaryescape/mxr/commit/b7d902a01f50ec81cb57bc4266efb532d6b319c0))
+
 ## [0.6.269](https://github.com/planetaryescape/mxr/compare/v0.6.268...v0.6.269) (2026-12-03)
 
 

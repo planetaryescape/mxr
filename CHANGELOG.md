@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.6.278](https://github.com/planetaryescape/mxr/compare/v0.6.277...v0.6.278) (2026-12-03)
+
+
+### Bug Fixes
+
+* refresh contacts only when their inputs change ([#1110](https://github.com/planetaryescape/mxr/issues/1110)) ([34b1b84](https://github.com/planetaryescape/mxr/commit/34b1b84882cba0de24dec01f49a68d5166e071fc))
+
+
+### Documentation
+
+* file follow-ups from the performance release review ([#1109](https://github.com/planetaryescape/mxr/issues/1109)) ([459b67c](https://github.com/planetaryescape/mxr/commit/459b67c6314728effb978a4d38121737669230fe))
+
 ## [0.6.277](https://github.com/planetaryescape/mxr/compare/v0.6.276...v0.6.277) (2026-12-03)
 
 

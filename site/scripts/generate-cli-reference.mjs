@@ -800,7 +800,7 @@ title: "mxr ${cmd.name}"
 description: ${JSON.stringify(summary || `mxr ${cmd.name}`)}
 ---
 
-> Generated from \`mxr ${cmd.name} --help\`. After editing \`crates/daemon/src/cli/\`, update and review the snapshots with \`scripts/cargo-test -p mxr --test integration cli_help::\`, then rebuild \`site/\`.
+> Generated from \`mxr ${cmd.name} --help\`. After editing \`crates/cli/src/cli/\`, update and review the snapshots with \`scripts/cargo-test -p mxr --test integration cli_help::\`, then rebuild \`site/\`.
 
 `;
 
@@ -835,7 +835,7 @@ title: CLI reference
 description: Every \`mxr\` subcommand. Generated from --help snapshots, so it matches the binary.
 ---
 
-> Generated from the captured \`--help\` snapshots at \`crates/daemon/tests/integration/snapshots/integration__cli_help__*.snap\`. After changing a clap definition in \`crates/daemon/src/cli/\`, update and review the snapshots with \`scripts/cargo-test -p mxr --test integration cli_help::\`, then rebuild the site. Missing command-help inputs fail generation.
+> Generated from the captured \`--help\` snapshots at \`crates/daemon/tests/integration/snapshots/integration__cli_help__*.snap\`. After changing a clap definition in \`crates/cli/src/cli/\`, update and review the snapshots with \`scripts/cargo-test -p mxr --test integration cli_help::\`, then rebuild the site. Missing command-help inputs fail generation.
 
 mxr is a single binary with subcommands. Running \`mxr\` with no arguments launches the TUI.
 

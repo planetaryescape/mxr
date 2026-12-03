@@ -20,7 +20,7 @@ use mxr_protocol::{
     DaemonEvent, DraftSourceData, DraftTargetData, ResponseData, TextRangeData, VoiceRegisterData,
 };
 
-pub(crate) const PROGRESS_OPERATION: &str = "compose-assist";
+pub(crate) const PROGRESS_OPERATION: &str = mxr_protocol::COMPOSE_ASSIST_PROGRESS_OPERATION;
 
 const STAGES: u32 = 3;
 

@@ -1050,7 +1050,7 @@ mod owed_reply_filter_tests {
             &request(Request::Search {
                 limit_from_config: false,
                 query: query.clone(),
-                limit: crate::commands::selection::SEARCH_HARD_CAP,
+                limit: mxr_protocol::SEARCH_HARD_CAP,
                 offset: 0,
                 account_id: None,
                 mode: None,

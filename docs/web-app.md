@@ -48,7 +48,7 @@ build.
 
 ## `mxr web` launch model
 
-`crates/daemon/src/commands/web.rs`:
+`crates/cli/src/commands/web.rs`:
 
 - Local: opens `http://mxr.localhost:42829`, reusing a healthy daemon-hosted
   bridge or spawning a detached one. `mxr web stop` stops a detached bridge;

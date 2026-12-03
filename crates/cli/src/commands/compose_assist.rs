@@ -6,13 +6,13 @@ use crate::cli::{ComposeAction, ComposeAssistArgs, OutputFormat};
 use crate::commands::daemon_response_error;
 use crate::commands::resolve_account;
 use crate::commands::selection::parse_message_id;
-use crate::handler::compose_assist::PROGRESS_OPERATION;
 use crate::ipc_client::IpcClient;
 use crate::output::resolve_format;
 use anyhow::Context;
 use mxr_composer::check::split_body;
 use mxr_core::id::DraftId;
 use mxr_core::types::{Address, DraftContent};
+use mxr_protocol::COMPOSE_ASSIST_PROGRESS_OPERATION as PROGRESS_OPERATION;
 use mxr_protocol::{
     AssistActionData, AssistAdjustData, ComposeProposalData, DaemonEvent, DraftTargetData, Request,
     Response, ResponseData, TextChangeKindData, TextRangeData,

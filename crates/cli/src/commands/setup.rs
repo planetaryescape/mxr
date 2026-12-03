@@ -6,10 +6,15 @@ use inquire::{Confirm, CustomType, Password, PasswordDisplayMode, Select, Text};
 use mxr_config::{AccountConfig, SyncProviderConfig};
 use std::io::IsTerminal;
 
-pub async fn run(demo: bool, key: String, force: bool) -> anyhow::Result<()> {
+pub async fn run(
+    demo: bool,
+    key: String,
+    force: bool,
+    host: &dyn crate::DaemonHost,
+) -> anyhow::Result<()> {
     if !demo {
         if std::io::stdin().is_terminal() {
-            run_interactive_setup().await?;
+            run_interactive_setup(host).await?;
             return Ok(());
         }
         print_quick_start();
@@ -60,7 +65,7 @@ pub async fn run(demo: bool, key: String, force: bool) -> anyhow::Result<()> {
     Ok(())
 }
 
-async fn run_interactive_setup() -> anyhow::Result<()> {
+async fn run_interactive_setup(host: &dyn crate::DaemonHost) -> anyhow::Result<()> {
     println!("Welcome to mxr.");
 
     let choice = Select::new(
@@ -114,6 +119,7 @@ async fn run_interactive_setup() -> anyhow::Result<()> {
                     smtp_password: None,
                 }),
                 None,
+                host,
             )
             .await?;
             println!();
@@ -145,6 +151,7 @@ async fn run_interactive_setup() -> anyhow::Result<()> {
                     smtp_password: imap.smtp_password,
                 }),
                 None,
+                host,
             )
             .await?;
             println!();

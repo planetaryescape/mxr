@@ -233,11 +233,23 @@ mxr/
 │   │
 │   ├── client/                   # Shared daemon IPC connection: connect + frame +
 │   │                             # correlate + read events, kinded ClientError.
-│   │                             # Generic over a transport Connector.
-│   │                             # Depends on: protocol, transport
+│   │                             # Generic over a transport Connector. Also owns the
+│   │                             # daemon's socket, pid and identity files, which
+│   │                             # the daemon writes and the CLI reads.
+│   │                             # Depends on: protocol, transport, config, core
+│   │
+│   ├── cli/                      # The `mxr` command line (mxr-cli): clap surface,
+│   │                             # commands, output, daemon autostart and restart.
+│   │                             # A daemon client; in-process needs go through
+│   │                             # the DaemonHost trait the `mxr` binary implements.
+│   │                             # Depends on: client, protocol, config, core, store,
+│   │                             #             search, tui, web, mcp, providers'
+│   │                             #             auth helpers; never the `mxr` package
 │   │
 │   ├── daemon/                   # Background process: socket server, sync loop,
 │   │                             # snooze waker, rules executor, search indexer.
+│   │                             # The root `mxr` package: its lib is the daemon,
+│   │                             # its bin links the lib and cli.
 │   │                             # Depends on: core, store, search, sync, compose,
 │   │                             #             rules, export, protocol, client,
 │   │                             #             transport, mail-parse, providers
@@ -286,6 +298,7 @@ These are strict. Violations should be caught in code review:
 8. **`safety` owns local reply/composition safety checks.** It may depend on `core`, `reader`, `relationship`, `outbound` (to check a draft as it will be rendered and sent), and `html-worker`. It must not depend on store, protocol, daemon, clients, sync, search, semantic, or provider crates.
 9. **`sync` depends on `core`, `store`, `search`.** It orchestrates data flow between providers and local state.
 10. **`daemon` is the integration point.** It depends on most crates. This is expected and acceptable — it's the application entry point.
+10a. **`cli` is a client of the daemon and never depends on the `mxr` package.** Commands reach the daemon over IPC. The few that run the daemon itself or read its store, logs and config in-process do so through the `DaemonHost` trait in `cli`, which the `mxr` binary (`crates/daemon/src/cli_host.rs`) implements over the daemon library. A daemon edit then never rebuilds the CLI. `scripts/check_architecture_boundaries.sh` enforces it.
 11. **`tui` and `web` are clients.** They may depend on `core`, `protocol`, and client-local utility crates such as `config`, `compose`, `reader`, `html-worker`, and `mail-parse`, but they must not depend on daemon, store, search, sync, semantic, or provider crates.
 11a. **`html-worker` depends on no internal crate.** Every crate that parses mail HTML (`reader`, `reading`, `safety`, `outbound`, `tui` and the daemon) defines its parses as `Job`s from it, so the parse runs in a child process under memory, CPU and time limits (chapter 7). `outbound` may depend on it although it may not depend on `reader`.
 12. **Architectural seams are Cargo seams.** Do not fake crate boundaries with `#[path]` source inclusion; use real workspace crates and normal path dependencies.

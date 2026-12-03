@@ -11,7 +11,7 @@ const CLIENT_DAEMON_KILL_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Stop a daemon that a client started while this service-owned daemon was
 /// down, so the service daemon can take the socket and the search index.
-pub(super) async fn take_over_from_client_daemon() -> anyhow::Result<()> {
+pub(crate) async fn take_over_from_client_daemon() -> anyhow::Result<()> {
     let own_pid = std::process::id();
     let Some(owner) = service_owning(own_pid) else {
         return Ok(());
@@ -41,8 +41,8 @@ fn identity_names_daemon(
 }
 
 fn was_started_by_client(pid: u32) -> bool {
-    crate::process_probe::environment(pid).is_some_and(|environment| {
-        crate::process_probe::environment_value(&environment, "MXR_DAEMON_CLIENT_AUTOSTART")
+    mxr_client::process_probe::environment(pid).is_some_and(|environment| {
+        mxr_client::process_probe::environment_value(&environment, "MXR_DAEMON_CLIENT_AUTOSTART")
             .is_some()
     })
 }
@@ -146,7 +146,7 @@ mod tests {
     fn wait_until_exec(pid: u32) {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         while std::time::Instant::now() < deadline {
-            let running_sleep = crate::process_probe::command_words(pid)
+            let running_sleep = mxr_client::process_probe::command_words(pid)
                 .and_then(|words| words.first().cloned())
                 .is_some_and(|program| program.ends_with("sleep"));
             if running_sleep {

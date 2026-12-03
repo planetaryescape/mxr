@@ -2,8 +2,9 @@
     test,
     expect(clippy::unwrap_used, reason = "tests unwrap fixture failures")
 )]
-use crate::{cli::OutputFormat, logging};
+use crate::cli::OutputFormat;
 use chrono::{DateTime, Utc};
+use mxr_config::logging;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
@@ -47,22 +48,25 @@ async fn purge_history(db: &Path, cutoff: i64, dry_run: bool) -> anyhow::Result<
             .create_if_missing(false);
         let mut conn = sqlx::SqliteConnection::connect_with(&options).await?;
         let events = mxr_store::count_prunable_events(&mut conn, cutoff).await?;
-        let sync_logs =
-            mxr_store::count_prunable_sync_logs(&mut conn, cutoff, crate::sync_history::WINDOW)
-                .await?;
+        let sync_logs = mxr_store::count_prunable_sync_logs(
+            &mut conn,
+            cutoff,
+            mxr_protocol::SYNC_HISTORY_WINDOW,
+        )
+        .await?;
         conn.close().await?;
         Ok((events, sync_logs))
     } else {
         let store = mxr_store::Store::new(db).await?;
         let events = store.prune_events_before(cutoff).await?;
         let sync_logs = store
-            .prune_sync_logs_before(cutoff, crate::sync_history::WINDOW)
+            .prune_sync_logs_before(cutoff, mxr_protocol::SYNC_HISTORY_WINDOW)
             .await?;
         Ok((events, sync_logs))
     }
 }
 
-pub async fn run(options: LogRunOptions) -> anyhow::Result<()> {
+pub async fn run(options: LogRunOptions, host: &dyn crate::DaemonHost) -> anyhow::Result<()> {
     let dir = mxr_config::data_dir().join("logs");
     let json_mode = matches!(
         options.format,
@@ -70,7 +74,7 @@ pub async fn run(options: LogRunOptions) -> anyhow::Result<()> {
     );
     if options.purge {
         let days = mxr_config::load_config()?.logging.event_retention_days;
-        let cutoff_secs = crate::loops::history_cutoff(Utc::now(), days);
+        let cutoff_secs = host.history_cutoff(Utc::now(), days);
         let cutoff = DateTime::from_timestamp(cutoff_secs, 0).ok_or_else(|| {
             anyhow::anyhow!("logging.event_retention_days exceeds supported cutoff range")
         })?;
@@ -115,7 +119,7 @@ pub async fn run(options: LogRunOptions) -> anyhow::Result<()> {
                 events,
                 sync_logs,
                 cutoff.to_rfc3339(),
-                crate::sync_history::WINDOW,
+                mxr_protocol::SYNC_HISTORY_WINDOW,
             );
         }
         return Ok(());

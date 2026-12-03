@@ -87,8 +87,8 @@ pub(crate) async fn bug_report(
     full_logs: bool,
     since: Option<String>,
 ) -> HandlerResult {
-    let content = crate::commands::bug_report::generate_report_markdown(
-        &crate::commands::bug_report::BugReportOptions {
+    let content =
+        crate::bug_report::generate_report_markdown(&crate::bug_report::BugReportOptions {
             edit: false,
             stdout: false,
             clipboard: false,
@@ -98,10 +98,9 @@ pub(crate) async fn bug_report(
             full_logs,
             no_sanitize: false,
             since,
-        },
-    )
-    .await
-    .map_err(|e| e.to_string())?;
+        })
+        .await
+        .map_err(|e| e.to_string())?;
     Ok(ResponseData::BugReport { content })
 }
 

@@ -17,7 +17,7 @@ use mxr_provider_fake::fixtures::compose;
 const NO_MODEL: &str = "Draft eval --set quick needs a model: no model is set up for drafting. \
 Configure one under [llm], then run it again. `--set mine` also needs a model.";
 
-pub(crate) const PROGRESS_OPERATION: &str = "draft-eval-quick";
+pub(crate) const PROGRESS_OPERATION: &str = mxr_protocol::COMPOSE_EVAL_PROGRESS_OPERATION;
 
 pub(super) async fn quick(state: &AppState) -> HandlerResult {
     let policy = DraftPolicy::pin(state, LlmFeature::DraftAssist);

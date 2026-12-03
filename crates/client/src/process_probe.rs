@@ -27,7 +27,7 @@ fn ps(args: &[&str]) -> Option<String> {
 
 /// When `pid` started, as an opaque string that stays the same for the life of
 /// that process and differs from whatever pid recycling hands out next.
-pub(crate) fn start_time(pid: u32) -> Option<String> {
+pub fn start_time(pid: u32) -> Option<String> {
     let raw = ps(&["-o", "lstart=", "-p", &pid.to_string()])?;
     let trimmed = raw.trim();
     (!trimmed.is_empty()).then(|| trimmed.to_string())
@@ -42,7 +42,7 @@ pub(crate) fn start_time(pid: u32) -> Option<String> {
 /// stdout is a pipe, which it always is here. A deep exe path (a worktree, a
 /// long `$HOME`) pushes the flags off the end, and a command line cut mid-flag
 /// reads as a daemon that is not ours.
-pub(crate) fn command_words(pid: u32) -> Option<Vec<String>> {
+pub fn command_words(pid: u32) -> Option<Vec<String>> {
     let raw = ps(&["-ww", "-o", "command=", "-p", &pid.to_string()])?;
     let words: Vec<String> = raw.split_whitespace().map(ToString::to_string).collect();
     (!words.is_empty()).then_some(words)
@@ -52,7 +52,7 @@ pub(crate) fn command_words(pid: u32) -> Option<Vec<String>> {
 ///
 /// `-ww` for the same reason as [`command_words`]: a truncated command line
 /// loses the flags the scan matches on.
-pub(crate) fn all_command_lines() -> Option<Vec<(u32, String)>> {
+pub fn all_command_lines() -> Option<Vec<(u32, String)>> {
     let raw = ps(&["-eww", "-o", "pid=,command="])?;
     Some(parse_pid_command_lines(&raw))
 }
@@ -70,7 +70,7 @@ fn parse_pid_command_lines(ps_output: &str) -> Vec<(u32, String)> {
 /// The environment of `pid` as `KEY=VALUE` entries, or `None` when this
 /// platform will not say.
 #[cfg(target_os = "linux")]
-pub(crate) fn environment(pid: u32) -> Option<Vec<String>> {
+pub fn environment(pid: u32) -> Option<Vec<String>> {
     let raw = std::fs::read(format!("/proc/{pid}/environ")).ok()?;
     Some(
         raw.split(|byte| *byte == 0)
@@ -87,7 +87,7 @@ pub(crate) fn environment(pid: u32) -> Option<Vec<String>> {
 /// whitespace, or every value containing a space (`~/Library/Application
 /// Support`, i.e. every macOS mxr profile) comes back truncated.
 #[cfg(not(target_os = "linux"))]
-pub(crate) fn environment(pid: u32) -> Option<Vec<String>> {
+pub fn environment(pid: u32) -> Option<Vec<String>> {
     let raw = ps(&["-Eww", "-o", "command=", "-p", &pid.to_string()])?;
     Some(split_environment_entries(&raw))
 }
@@ -137,7 +137,7 @@ fn starts_environment_entry(word: &str) -> bool {
         && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
-pub(crate) fn environment_value<'a>(environment: &'a [String], key: &str) -> Option<&'a str> {
+pub fn environment_value<'a>(environment: &'a [String], key: &str) -> Option<&'a str> {
     environment.iter().find_map(|entry| {
         entry
             .split_once('=')
@@ -152,7 +152,7 @@ pub(crate) fn environment_value<'a>(environment: &'a [String], key: &str) -> Opt
 /// cannot be resolved from here; such a process is skipped rather than guessed
 /// at. Canonicalizing also rejects a binary that has since been replaced or
 /// deleted, which is the normal state of affairs in a rebuild loop.
-pub(crate) fn exe_is(exe: &str, expected: &Path) -> bool {
+pub fn exe_is(exe: &str, expected: &Path) -> bool {
     std::fs::canonicalize(exe).is_ok_and(|path| path == expected)
 }
 

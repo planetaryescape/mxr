@@ -8,12 +8,16 @@ use mxr_protocol::{
 };
 use std::io::{IsTerminal, Read};
 
-pub async fn run(action: Option<LlmAction>, format: Option<OutputFormat>) -> anyhow::Result<()> {
+pub async fn run(
+    action: Option<LlmAction>,
+    format: Option<OutputFormat>,
+    host: &dyn crate::DaemonHost,
+) -> anyhow::Result<()> {
     let action = action.unwrap_or(LlmAction::Status);
     let key = match &action {
         LlmAction::Key {
             action: LlmKeyAction::Set { provider, .. },
-        } => Some(read_key_from_stdin((*provider).into())?),
+        } => Some(read_key_from_stdin((*provider).into(), host)?),
         _ => None,
     };
     let mut client = IpcClient::connect().await?;
@@ -83,7 +87,10 @@ fn expect_change(response: Response) -> anyhow::Result<LlmKeyChangeData> {
 /// The key comes from a pipe, so it never appears in argv, shell history or
 /// the terminal. Refusing a terminal also means a forgotten pipe doesn't
 /// leave the command waiting for typed (and echoed) input.
-fn read_key_from_stdin(provider: LlmProviderData) -> anyhow::Result<mxr_protocol::LlmKeySecret> {
+fn read_key_from_stdin(
+    provider: LlmProviderData,
+    host: &dyn crate::DaemonHost,
+) -> anyhow::Result<mxr_protocol::LlmKeySecret> {
     let stdin = std::io::stdin();
     if stdin.is_terminal() {
         anyhow::bail!(
@@ -101,7 +108,9 @@ fn read_key_from_stdin(provider: LlmProviderData) -> anyhow::Result<mxr_protocol
     if raw.len() as u64 > MAX_STDIN_BYTES {
         anyhow::bail!("stdin is longer than any API key");
     }
-    let key = crate::llm_keys::clean_key(&raw).map_err(|reason| anyhow::anyhow!(reason))?;
+    let key = host
+        .clean_llm_key(&raw)
+        .map_err(|reason| anyhow::anyhow!(reason))?;
     Ok(mxr_protocol::LlmKeySecret::new(key))
 }
 

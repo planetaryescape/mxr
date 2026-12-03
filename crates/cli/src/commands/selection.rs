@@ -21,11 +21,7 @@ use mxr_protocol::*;
 use serde::Serialize;
 use std::io::{IsTerminal, Read, Write};
 
-/// Maximum number of search-resolved IDs to fan out across, no matter
-/// what the user typed. Saves the operator from `--search '*'` typos
-/// turning into 50k command invocations. Only applies to `--search`;
-/// piped/positional IDs are passed through verbatim.
-pub const SEARCH_HARD_CAP: u32 = 1000;
+pub use mxr_protocol::SEARCH_HARD_CAP;
 
 /// A `--search` the daemon says has more matches than the selection holds,
 /// because the hard cap cut the page. Callers say so before they act.

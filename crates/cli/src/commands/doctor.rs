@@ -2,15 +2,12 @@ use crate::cli::OutputFormat;
 use crate::commands::daemon_response_error;
 use crate::commands::diagnostics::{client_local_metadata, selected_target_metadata};
 use crate::commands::progress::{format_thousands, request_with_progress, ProgressPrinter};
-use crate::handler::{
-    build_doctor_findings, dir_size_sync, doctor_data_stats, file_size_sync, no_error_findings,
-    recent_log_lines_sync, DoctorFindingInputs,
-};
 use crate::ipc_client::IpcClient;
 use crate::output::resolve_format;
 use mxr_protocol::{
-    AccountSyncStatus, DaemonHealthClass, DoctorDataStats, DoctorReport, EventLogEntry,
-    FeatureHealth, FeatureHealthReport, Request, Response, ResponseData, SyncDurationTrend,
+    AccountSyncStatus, DaemonHealthClass, DoctorDataStats, DoctorFindingInputs, DoctorReport,
+    EventLogEntry, FeatureHealth, FeatureHealthReport, Request, Response, ResponseData,
+    SyncDurationTrend,
 };
 use mxr_search::SearchIndex;
 use mxr_store::Store;
@@ -33,7 +30,7 @@ pub struct DoctorRunOptions {
     pub format: Option<OutputFormat>,
 }
 
-pub async fn run(options: DoctorRunOptions) -> anyhow::Result<()> {
+pub async fn run(options: DoctorRunOptions, host: &dyn crate::DaemonHost) -> anyhow::Result<()> {
     let fmt = resolve_format(options.format);
     let json_mode = matches!(fmt, OutputFormat::Json | OutputFormat::Jsonl);
     let (selected_target, remote_target) = selected_target_metadata()?;
@@ -264,7 +261,7 @@ pub async fn run(options: DoctorRunOptions) -> anyhow::Result<()> {
         }
     }
 
-    let report = collect_selected_report(remote_target).await?;
+    let report = collect_selected_report(remote_target, host).await?;
 
     if options.check {
         print_report_with_context(
@@ -335,9 +332,12 @@ pub async fn run(options: DoctorRunOptions) -> anyhow::Result<()> {
     Ok(())
 }
 
-async fn collect_selected_report(remote_target: bool) -> anyhow::Result<DoctorReport> {
+async fn collect_selected_report(
+    remote_target: bool,
+    host: &dyn crate::DaemonHost,
+) -> anyhow::Result<DoctorReport> {
     if !remote_target {
-        return collect_report().await;
+        return collect_report(host).await;
     }
     let mut client = IpcClient::connect().await?;
     match client.request(Request::GetDoctorReport).await? {
@@ -438,7 +438,7 @@ async fn daemon_live_signals() -> (bool, mxr_protocol::HtmlHelperStats) {
     }
 }
 
-async fn collect_report() -> anyhow::Result<DoctorReport> {
+async fn collect_report(host: &dyn crate::DaemonHost) -> anyhow::Result<DoctorReport> {
     let data_dir = mxr_config::data_dir();
     let db_path = data_dir.join("mxr.db");
     let index_path = data_dir.join("search_index");
@@ -532,13 +532,11 @@ async fn collect_report() -> anyhow::Result<DoctorReport> {
         if sync_statuses.is_empty() {
             sync_statuses = collect_sync_statuses_from_store(&store).await?;
         }
-        sync_history = crate::sync_history::collect(&store)
-            .await
-            .unwrap_or_else(|error| {
-                tracing::warn!(%error, "doctor could not summarise sync history");
-                Vec::new()
-            });
-        data_stats = doctor_data_stats(store.collect_record_counts().await?);
+        sync_history = host.sync_history(&store).await.unwrap_or_else(|error| {
+            tracing::warn!(%error, "doctor could not summarise sync history");
+            Vec::new()
+        });
+        data_stats = host.doctor_data_stats(store.collect_record_counts().await?);
         if semantic_active_profile.is_none() {
             let config = mxr_config::load_config().unwrap_or_default();
             let active_profile = config.search.semantic.active_profile;
@@ -570,10 +568,10 @@ async fn collect_report() -> anyhow::Result<DoctorReport> {
         (false, mxr_protocol::HtmlHelperStats::default())
     };
     let (index_lock_held, index_lock_error) = probe_index_lock(&index_path, socket_reachable);
-    let recent_error_logs = recent_log_lines_sync(10, Some("error")).unwrap_or_default();
+    let recent_error_logs = host.recent_log_lines(10, Some("error")).unwrap_or_default();
     let lexical_index_freshness =
         lexical_index_freshness(index_exists, repair_required, restart_required);
-    let last_successful_sync_at = latest_successful_sync_at(&sync_statuses);
+    let last_successful_sync_at = host.latest_successful_sync_at(&sync_statuses);
     let lexical_last_rebuilt_at = if database_exists {
         let store = Store::new(&db_path).await?;
         store
@@ -605,7 +603,7 @@ async fn collect_report() -> anyhow::Result<DoctorReport> {
         restart_required,
         repair_required,
     );
-    let findings = build_doctor_findings(DoctorFindingInputs {
+    let findings = host.doctor_findings(DoctorFindingInputs {
         sync_statuses: &sync_statuses,
         recent_errors: &recent_error_logs,
         data_dir_exists,
@@ -627,7 +625,7 @@ async fn collect_report() -> anyhow::Result<DoctorReport> {
         && socket_reachable
         && !index_lock_held
         && matches!(health_class, DaemonHealthClass::Healthy)
-        && no_error_findings(&findings);
+        && host.no_error_findings(&findings);
 
     Ok(DoctorReport {
         healthy,
@@ -657,21 +655,20 @@ async fn collect_report() -> anyhow::Result<DoctorReport> {
         restart_required,
         repair_required,
         database_path: db_path.display().to_string(),
-        database_size_bytes: file_size_sync(&db_path),
+        database_size_bytes: host.file_size(&db_path),
         index_path: index_path.display().to_string(),
-        index_size_bytes: dir_size_sync(&index_path),
+        index_size_bytes: host.dir_size(&index_path),
         log_path: log_path.display().to_string(),
-        log_size_bytes: file_size_sync(&log_path),
+        log_size_bytes: host.file_size(&log_path),
         sync_statuses,
         recent_sync_events,
         recent_error_logs,
         recommended_next_steps,
         findings,
         sync_history,
-        log_total_bytes: crate::logging::total_bytes(&data_dir.join("logs")),
-        history_retention_days: crate::loops::retention_days_on_disk(
-            &mxr_config::config_file_path(),
-        ),
+        log_total_bytes: mxr_config::logging::total_bytes(&data_dir.join("logs")),
+        history_retention_days: host
+            .history_retention_days_on_disk(&mxr_config::config_file_path()),
         address_cache_stale,
         html_helper,
     })
@@ -875,7 +872,7 @@ fn print_report(report: &DoctorReport, format: OutputFormat, verbose: bool) -> a
             if !report.sync_history.is_empty() {
                 println!(
                     "\nSync history (newest {} syncs per account):",
-                    crate::sync_history::WINDOW
+                    mxr_protocol::SYNC_HISTORY_WINDOW
                 );
                 for history in &report.sync_history {
                     println!(
@@ -1011,8 +1008,8 @@ fn recommended_next_steps(
     repair_required: bool,
 ) -> Vec<String> {
     if stale_socket {
-        let sock = crate::server::resolve_daemon_socket()
-            .unwrap_or_else(|_| crate::state::AppState::socket_path());
+        let sock =
+            crate::server::resolve_daemon_socket().unwrap_or_else(|_| mxr_config::socket_path());
         return vec![
             format!("rm {}", shell_escape_path(&sock)),
             "mxr daemon --foreground".to_string(),
@@ -1080,8 +1077,6 @@ fn protocol_event_entry(entry: mxr_store::EventLogEntry) -> EventLogEntry {
         details: entry.details,
     }
 }
-
-use crate::handler::latest_successful_sync_at;
 
 fn lexical_index_freshness(
     index_exists: bool,
@@ -1220,7 +1215,7 @@ fn history_retention_label(days: Option<u32>) -> String {
         Some(0) => "kept forever (automatic prune off)".to_string(),
         Some(days) => format!(
             "kept {days} days, pruned daily (sync keeps the newest {} rows per account)",
-            crate::sync_history::WINDOW
+            mxr_protocol::SYNC_HISTORY_WINDOW
         ),
         None => "unknown (config unreadable or daemon predates this field)".to_string(),
     }

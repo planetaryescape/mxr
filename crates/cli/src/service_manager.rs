@@ -58,7 +58,7 @@ pub(crate) fn service_owning(pid: u32) -> Option<ServiceOwner> {
 }
 
 pub(crate) fn service_restart_runs(pid: u32, current_exe: &Path) -> Option<bool> {
-    let words = crate::process_probe::command_words(pid)?;
+    let words = mxr_client::process_probe::command_words(pid)?;
     let program = Path::new(words.first()?);
     if !program.is_absolute() {
         return None;

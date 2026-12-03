@@ -4,11 +4,11 @@ use crate::commands::draft_output::{
     draft_suggestion_json, eprint_draft_notes, length_data, register_data, DraftSuggestionView,
 };
 use crate::commands::resolve_account;
-use crate::handler::compose_eval::PROGRESS_OPERATION;
 use crate::ipc_client::IpcClient;
 use crate::output::resolve_format;
 use mxr_core::id::DraftId;
 use mxr_core::types::Address;
+use mxr_protocol::COMPOSE_EVAL_PROGRESS_OPERATION as PROGRESS_OPERATION;
 use mxr_protocol::*;
 use std::str::FromStr;
 

@@ -1,7 +1,7 @@
 use crate::cli::{ConfigAction, OutputFormat};
 use crate::output::resolve_format;
 
-pub async fn run(action: Option<ConfigAction>) -> anyhow::Result<()> {
+pub async fn run(action: Option<ConfigAction>, host: &dyn crate::DaemonHost) -> anyhow::Result<()> {
     match action.unwrap_or(ConfigAction::Show { format: None }) {
         ConfigAction::Show { format } => {
             let config = mxr_config::load_config().unwrap_or_default();
@@ -43,11 +43,15 @@ pub async fn run(action: Option<ConfigAction>) -> anyhow::Result<()> {
         } => {
             if dry_run {
                 let mut preview = mxr_config::load_config()?;
-                set_config_value(&mut preview, &key, &value)?;
+                set_config_value(&mut preview, &key, &value, &|llm| {
+                    host.check_llm_fallback(llm)
+                })?;
                 println!("Would set {key} = {value}");
                 return Ok(());
             }
-            mxr_config::update_config(|config| set_config_value(config, &key, &value))?;
+            mxr_config::update_config(|config| {
+                set_config_value(config, &key, &value, &|llm| host.check_llm_fallback(llm))
+            })?;
             println!("Set {key} = {value}");
             if key.starts_with("llm.") {
                 apply_llm_change_to_running_daemon().await;
@@ -150,6 +154,7 @@ fn set_config_value(
     config: &mut mxr_config::MxrConfig,
     key: &str,
     value: &str,
+    check_llm_fallback: &dyn Fn(&mxr_config::LlmConfig) -> Result<(), String>,
 ) -> anyhow::Result<()> {
     match key {
         "general.editor" => config.general.editor = Some(value.to_string()),
@@ -241,7 +246,7 @@ fn set_config_value(
             } else {
                 let fallback = config.llm.fallback.get_or_insert_with(Default::default);
                 fallback.model = value.trim().to_string();
-                crate::state::llm_fallback(&config.llm).map_err(|error| anyhow::anyhow!(error))?;
+                check_llm_fallback(&config.llm).map_err(|error| anyhow::anyhow!(error))?;
             }
         }
         "snooze.morning_hour" => {
@@ -306,17 +311,32 @@ mod tests {
     fn sets_llm_config_values() {
         let mut config = mxr_config::MxrConfig::default();
 
-        set_config_value(&mut config, "llm.enabled", "true").expect("set llm.enabled");
-        set_config_value(&mut config, "llm.base_url", "http://127.0.0.1:8000/v1")
-            .expect("set llm.base_url");
-        set_config_value(&mut config, "llm.model", "Qwen3.6-35B-A3B-MLX-8bit")
-            .expect("set llm.model");
-        set_config_value(&mut config, "llm.context_window", "80000")
+        set_config_value(&mut config, "llm.enabled", "true", &|_| Ok(())).expect("set llm.enabled");
+        set_config_value(
+            &mut config,
+            "llm.base_url",
+            "http://127.0.0.1:8000/v1",
+            &|_| Ok(()),
+        )
+        .expect("set llm.base_url");
+        set_config_value(
+            &mut config,
+            "llm.model",
+            "Qwen3.6-35B-A3B-MLX-8bit",
+            &|_| Ok(()),
+        )
+        .expect("set llm.model");
+        set_config_value(&mut config, "llm.context_window", "80000", &|_| Ok(()))
             .expect("set llm.context_window");
-        set_config_value(&mut config, "llm.request_timeout_secs", "30")
+        set_config_value(&mut config, "llm.request_timeout_secs", "30", &|_| Ok(()))
             .expect("set llm.request_timeout_secs");
-        set_config_value(&mut config, "llm.allow_cloud_relationship_data", "true")
-            .expect("set llm.allow_cloud_relationship_data");
+        set_config_value(
+            &mut config,
+            "llm.allow_cloud_relationship_data",
+            "true",
+            &|_| Ok(()),
+        )
+        .expect("set llm.allow_cloud_relationship_data");
 
         assert!(config.llm.enabled);
         assert_eq!(config.llm.base_url, "http://127.0.0.1:8000/v1");
@@ -333,19 +353,24 @@ mod tests {
             get_config_value(&config, "llm.fallback.model").unwrap(),
             "(no fallback)"
         );
-        set_config_value(&mut config, "llm.fallback.model", " gpt-6-luna ").unwrap();
+        set_config_value(&mut config, "llm.fallback.model", " gpt-6-luna ", &|_| {
+            Ok(())
+        })
+        .unwrap();
         assert_eq!(
             config.llm.fallback.as_ref().map(|f| f.model.as_str()),
             Some("gpt-6-luna")
         );
-        let error = set_config_value(&mut config, "llm.fallback.model", "gemma4:latest")
-            .unwrap_err()
-            .to_string();
-        assert!(
-            error.contains("`gemma4:latest` is not a hosted model mxr can route"),
-            "{error}"
-        );
-        set_config_value(&mut config, "llm.fallback.model", "").unwrap();
+        let error = set_config_value(&mut config, "llm.fallback.model", "gemma4:latest", &|_| {
+            Err("refused by the daemon's check".to_string())
+        })
+        .unwrap_err()
+        .to_string();
+        assert!(error.contains("refused by the daemon's check"), "{error}");
+        set_config_value(&mut config, "llm.fallback.model", "", &|_| {
+            Err("an empty value is never checked".to_string())
+        })
+        .unwrap();
         assert!(config.llm.fallback.is_none());
     }
 }

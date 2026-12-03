@@ -5498,6 +5498,47 @@ pub enum DaemonHealthClass {
     RepairRequired,
 }
 
+/// What `mxr doctor` turns into findings: the daemon's report and the CLI's
+/// report without a daemon both build their findings from these.
+pub struct DoctorFindingInputs<'a> {
+    pub sync_statuses: &'a [crate::AccountSyncStatus],
+    pub recent_errors: &'a [String],
+    pub data_dir_exists: bool,
+    pub database_exists: bool,
+    pub index_exists: bool,
+    pub socket_exists: bool,
+    pub repair_required: bool,
+    pub restart_required: bool,
+    pub semantic_enabled: bool,
+    pub search_worker_stopped: bool,
+    pub address_cache_stale: bool,
+    pub data_stats: &'a crate::DoctorDataStats,
+}
+
+/// One word for what the daemon is: the header line of `mxr status`, and what
+/// `mxr doctor --check` turns into an exit code.
+///
+/// `degraded` is a reading the daemon could not take, not a reading of zero —
+/// it empties `sync_statuses`, so without it the unhealthy-account check has
+/// nothing left to look at and the same status object carries
+/// `degraded: true` beside `health_class: "healthy"`.
+pub fn classify_health(
+    sync_statuses: &[AccountSyncStatus],
+    repair_required: bool,
+    restart_required: bool,
+    degraded: bool,
+) -> DaemonHealthClass {
+    if restart_required {
+        DaemonHealthClass::RestartRequired
+    } else if repair_required {
+        DaemonHealthClass::RepairRequired
+    } else if degraded || sync_statuses.iter().any(|status| !status.healthy) {
+        DaemonHealthClass::Degraded
+    } else {
+        DaemonHealthClass::Healthy
+    }
+}
+
 impl DaemonHealthClass {
     pub fn as_str(&self) -> &'static str {
         match self {

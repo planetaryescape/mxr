@@ -69,7 +69,7 @@ Keep generated CLI pages ignored; edit their inputs, not the generated pages.
 
 | Surface | Source of truth | Doc page |
 |---|---|---|
-| CLI commands & flags | `crates/daemon/src/cli/` | Auto-generated `site/src/content/docs/reference/cli/<cmd>.md` |
+| CLI commands & flags | `crates/cli/src/cli/` | Auto-generated `site/src/content/docs/reference/cli/<cmd>.md` |
 | CLI examples | `site/scripts/generate-cli-reference.mjs` `COMMAND_EXAMPLES` map and `site/scripts/cli-reference-examples.json` | Same |
 | Config keys | `crates/config/src/types.rs` | Hand-written `site/src/content/docs/reference/config.md` |
 | IPC | `crates/protocol/src/types.rs` | Hand-written `site/src/content/docs/reference/json-output.md` + OpenAPI dump |
@@ -324,7 +324,7 @@ generated from `--help` snapshots. **Never hand-edit pages there.**
 
 To change a CLI page:
 
-1. Add or change the flag in `crates/daemon/src/cli/`.
+1. Add or change the flag in `crates/cli/src/cli/`.
 2. Run the daemon test suite (`scripts/cargo-test -p mxr --test integration cli_help::`).
 3. Accept the new snapshot (`crates/daemon/tests/integration/snapshots/integration__cli_help__*.snap`).
 4. Edit `site/scripts/generate-cli-reference.mjs` if the

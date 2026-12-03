@@ -10,26 +10,7 @@ use crate::cli::OutputFormat;
 use serde::Serialize;
 use std::io::IsTerminal;
 
-/// Mail-controlled text made safe for a terminal line: C0 and C1 control
-/// characters (escape sequences, carriage returns, newlines, tabs) become
-/// spaces, so a subject cannot move the cursor or retitle the terminal, and
-/// bidirectional overrides are dropped, so it cannot reorder what is shown
-/// around it. Same character classes as the TUI's `strip_control_chars`,
-/// but a one-line table cell keeps no line breaks either.
-pub fn terminal_text(input: &str) -> std::borrow::Cow<'_, str> {
-    let control = |c: char| matches!(c as u32, 0x00..=0x1F | 0x7F..=0x9F | 0x2028 | 0x2029);
-    if input.chars().any(|c| control(c) || is_bidi_control(c)) {
-        std::borrow::Cow::Owned(
-            input
-                .chars()
-                .filter(|c| !is_bidi_control(*c))
-                .map(|c| if control(c) { ' ' } else { c })
-                .collect(),
-        )
-    } else {
-        std::borrow::Cow::Borrowed(input)
-    }
-}
+pub use mxr_core::text::terminal_text;
 
 /// [`terminal_text`] for a whole block printed at once: each line made
 /// safe, the line breaks the block itself uses kept.
@@ -131,15 +112,6 @@ fn sanitize_value(value: &mut serde_json::Value) -> bool {
             .fold(false, |changed, item| sanitize_value(item) | changed),
         _ => false,
     }
-}
-
-/// Marks and overrides that change the display order of the text around
-/// them (the "Trojan Source" characters).
-fn is_bidi_control(c: char) -> bool {
-    matches!(
-        c as u32,
-        0x061C | 0x200E | 0x200F | 0x202A..=0x202E | 0x2066..=0x2069
-    )
 }
 
 pub fn resolve_format(explicit: Option<OutputFormat>) -> OutputFormat {

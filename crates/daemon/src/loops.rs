@@ -2240,7 +2240,7 @@ pub(crate) struct HistoryPruneCounts {
 
 /// Unix-seconds cutoff for `event_log.timestamp` and `sync_log.started_at`.
 /// Both columns store whole seconds, unlike activity rows (milliseconds).
-pub(crate) fn history_cutoff(now: chrono::DateTime<chrono::Utc>, retention_days: u32) -> i64 {
+pub fn history_cutoff(now: chrono::DateTime<chrono::Utc>, retention_days: u32) -> i64 {
     now.timestamp()
         .saturating_sub(i64::from(retention_days).saturating_mul(86_400))
 }
@@ -2252,7 +2252,7 @@ pub(crate) fn history_cutoff(now: chrono::DateTime<chrono::Utc>, retention_days:
 /// reading it would prune on a value the user never set.
 ///
 /// Takes the config writer's lock, so a save in progress is never half-read.
-pub(crate) fn retention_days_on_disk(config_path: &std::path::Path) -> Option<u32> {
+pub fn retention_days_on_disk(config_path: &std::path::Path) -> Option<u32> {
     let _lock = mxr_config::lock_config_file_at(config_path).ok()?;
     let contents = std::fs::read_to_string(config_path).ok()?;
     if contents.trim().is_empty() {

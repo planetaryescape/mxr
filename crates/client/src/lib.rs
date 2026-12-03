@@ -29,6 +29,8 @@
 //! # }
 //! ```
 
+pub mod daemon_process;
+pub mod process_probe;
 pub mod remote_connection;
 pub mod selected_daemon;
 mod selection_recovery;

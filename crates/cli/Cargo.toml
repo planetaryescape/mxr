@@ -1,0 +1,72 @@
+[package]
+name = "mxr-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Internal: the mxr command line, a client of the daemon"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+mxr-client = { workspace = true }
+mxr-compose = { workspace = true }
+mxr-composer = { workspace = true }
+mxr-config = { workspace = true }
+mxr-core = { workspace = true }
+mxr-keymap = { workspace = true }
+mxr-mail-parse = { workspace = true }
+mxr-mcp = { workspace = true }
+mxr-outbound = { workspace = true }
+mxr-protocol = { workspace = true }
+mxr-provider-fake = { workspace = true }
+mxr-provider-gmail = { workspace = true }
+mxr-provider-imap = { workspace = true }
+mxr-reader = { workspace = true }
+mxr-reading = { workspace = true }
+mxr-rules = { workspace = true }
+mxr-search = { workspace = true }
+mxr-store = { workspace = true }
+mxr-todo = { workspace = true }
+mxr-transport = { workspace = true }
+mxr-tui = { workspace = true }
+mxr-updates = { workspace = true }
+mxr-web = { workspace = true }
+anyhow = { workspace = true }
+async-trait = { workspace = true }
+base16ct = { workspace = true }
+base64 = { workspace = true }
+bytes = { workspace = true }
+chrono = { workspace = true }
+clap = { workspace = true }
+clap_complete = { workspace = true }
+csv = { workspace = true }
+dirs = { workspace = true }
+futures = { workspace = true }
+getrandom = "0.4"
+htmlescape = { workspace = true }
+inquire = "0.9.4"
+libc = "0.2"
+nix = { version = "0.30", features = ["signal", "process", "fs"] }
+open = { workspace = true }
+reqwest = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+sqlx = { workspace = true }
+tempfile = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+toml = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+url = { workspace = true }
+uuid = { workspace = true }
+which = { workspace = true }
+
+[dev-dependencies]
+temp-env = "0.3"
+tokio = { workspace = true, features = ["test-util"] }

@@ -36,7 +36,7 @@ fn writer_child() {
     if std::env::var_os("MXR_LOG_CHILD").is_none() {
         return;
     }
-    mxr::init_tracing(std::env::var_os("MXR_LOG_MIRROR").is_some()).unwrap();
+    mxr_cli::init_tracing(std::env::var_os("MXR_LOG_MIRROR").is_some()).unwrap();
     let malformed = std::env::var_os("MXR_LOG_MALFORMED_AFTER_START").is_some();
     if malformed {
         std::fs::write(

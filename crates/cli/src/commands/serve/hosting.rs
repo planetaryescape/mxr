@@ -232,7 +232,7 @@ pub(super) async fn stop(
         Ok(ResponseData::Status { daemon_pid, .. }) => daemon_pid,
         _ => None,
     };
-    let original_started = original_pid.and_then(crate::process_probe::start_time);
+    let original_started = original_pid.and_then(mxr_client::process_probe::start_time);
     if let Ok(identity) = &current {
         anyhow::ensure!(
             identity == &config.workspace,
@@ -335,7 +335,7 @@ async fn owner_stopped(config: &Hosting, pid: Option<u32>, started: Option<&str>
             Some(pid) => {
                 !crate::server::process_is_alive(pid)
                     || started.is_some_and(|before| {
-                        crate::process_probe::start_time(pid)
+                        mxr_client::process_probe::start_time(pid)
                             .as_deref()
                             .is_some_and(|current| current != before)
                     })

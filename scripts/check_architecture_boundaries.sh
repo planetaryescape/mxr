@@ -26,6 +26,34 @@ ALLOW = {
     # protocol or provider crate.
     "mxr-assistant": {"mxr-llm"},
     "mxr-core": set(),
+    # The command line. It reaches the daemon over IPC, and its in-process
+    # needs through the DaemonHost trait the `mxr` binary implements, so it
+    # never names the `mxr` package: a daemon edit must not rebuild it.
+    "mxr-cli": {
+        "mxr-client",
+        "mxr-compose",
+        "mxr-composer",
+        "mxr-config",
+        "mxr-core",
+        "mxr-keymap",
+        "mxr-mail-parse",
+        "mxr-mcp",
+        "mxr-outbound",
+        "mxr-protocol",
+        "mxr-provider-fake",
+        "mxr-provider-gmail",
+        "mxr-provider-imap",
+        "mxr-reader",
+        "mxr-reading",
+        "mxr-rules",
+        "mxr-search",
+        "mxr-store",
+        "mxr-todo",
+        "mxr-transport",
+        "mxr-tui",
+        "mxr-updates",
+        "mxr-web",
+    },
     "mxr-compose": {"mxr-core", "mxr-mail-parse", "mxr-outbound"},
     "mxr-config": {"mxr-core"},
     "mxr-export": {"mxr-core", "mxr-reader"},
@@ -102,7 +130,7 @@ for cargo_toml in [ROOT / "Cargo.toml", *sorted((ROOT / "crates").glob("*/Cargo.
     deps = {
         name
         for name in data.get("dependencies", {})
-        if name.startswith("mxr-")
+        if name == "mxr" or name.startswith("mxr-")
     }
     disallowed = sorted(deps - ALLOW[package])
     if disallowed:

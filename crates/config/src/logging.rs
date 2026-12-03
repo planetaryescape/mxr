@@ -5,7 +5,7 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use tracing_subscriber::fmt::MakeWriter;
 
-pub(crate) const MAX_RECORD_BYTES: usize = 64 * 1024;
+pub const MAX_RECORD_BYTES: usize = 64 * 1024;
 const LOCK_NAME: &str = ".mxr-log.lock";
 
 #[derive(Clone, Copy)]
@@ -15,7 +15,7 @@ struct Limits {
 }
 
 impl Limits {
-    fn from_config(config: &mxr_config::LoggingConfig) -> io::Result<Self> {
+    fn from_config(config: &crate::LoggingConfig) -> io::Result<Self> {
         let bytes = u64::from(config.max_size_mb) * 1024 * 1024;
         if bytes == 0
             || config.max_files == 0
@@ -47,7 +47,7 @@ fn regular_open(path: &Path, create: bool, append: bool) -> io::Result<File> {
 }
 
 /// Readers never create a directory/lock. Mutation and writers use the same lock.
-pub(crate) fn lock(dir: &Path, create: bool) -> io::Result<Option<File>> {
+pub fn lock(dir: &Path, create: bool) -> io::Result<Option<File>> {
     let file = match regular_open(&dir.join(LOCK_NAME), create, false) {
         Ok(file) => file,
         Err(e) if !create && e.kind() == io::ErrorKind::NotFound => return Ok(None),
@@ -57,7 +57,7 @@ pub(crate) fn lock(dir: &Path, create: bool) -> io::Result<Option<File>> {
     Ok(Some(file))
 }
 
-pub(crate) fn archives(dir: &Path) -> io::Result<Vec<PathBuf>> {
+pub fn archives(dir: &Path) -> io::Result<Vec<PathBuf>> {
     let mut files = Vec::new();
     if !dir.exists() {
         return Ok(files);
@@ -87,7 +87,7 @@ pub(crate) fn archives(dir: &Path) -> io::Result<Vec<PathBuf>> {
 /// Active log plus every rotated archive: the disk the text logs use. An
 /// unreadable directory counts as zero, as `file_size_sync` does for a
 /// missing file, because this only feeds a diagnostic number.
-pub(crate) fn total_bytes(dir: &Path) -> u64 {
+pub fn total_bytes(dir: &Path) -> u64 {
     let size = |path: &Path| std::fs::metadata(path).map_or(0, |meta| meta.len());
     let archived: u64 = archives(dir)
         .unwrap_or_default()
@@ -97,7 +97,7 @@ pub(crate) fn total_bytes(dir: &Path) -> u64 {
     archived + size(&dir.join("mxr.log"))
 }
 
-pub(crate) fn files(dir: &Path) -> io::Result<Vec<PathBuf>> {
+pub fn files(dir: &Path) -> io::Result<Vec<PathBuf>> {
     let mut files = archives(dir)?;
     let active = dir.join("mxr.log");
     match active.symlink_metadata() {
@@ -113,7 +113,7 @@ pub(crate) fn files(dir: &Path) -> io::Result<Vec<PathBuf>> {
     Ok(files)
 }
 
-pub(crate) fn open_read(path: &Path) -> io::Result<File> {
+pub fn open_read(path: &Path) -> io::Result<File> {
     regular_open(path, false, false)
 }
 
@@ -124,24 +124,24 @@ fn diagnostic(message: &str) -> Vec<u8> {
 }
 
 #[derive(Clone)]
-pub(crate) struct LogWriter {
+pub struct LogWriter {
     dir: PathBuf,
     config_path: PathBuf,
-    fallback: mxr_config::LoggingConfig,
+    fallback: crate::LoggingConfig,
     mirror_allowed: bool,
 }
 
 impl LogWriter {
-    pub(crate) fn new(
+    pub fn new(
         dir: PathBuf,
-        config: mxr_config::LoggingConfig,
+        config: crate::LoggingConfig,
         mirror_allowed: bool,
     ) -> io::Result<Self> {
         Limits::from_config(&config)?;
         std::fs::create_dir_all(&dir)?;
         let writer = Self {
             dir,
-            config_path: mxr_config::config_file_path(),
+            config_path: crate::config_file_path(),
             fallback: config,
             mirror_allowed,
         };
@@ -149,9 +149,9 @@ impl LogWriter {
         Ok(writer)
     }
 
-    fn config(&self) -> io::Result<mxr_config::LoggingConfig> {
+    fn config(&self) -> io::Result<crate::LoggingConfig> {
         match std::fs::read_to_string(&self.config_path) {
-            Ok(text) => Ok(mxr_config::load_config_from_str(&text)
+            Ok(text) => Ok(crate::load_config_from_str(&text)
                 .map_or_else(|_| self.fallback.clone(), |c| c.logging)),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(self.fallback.clone()),
             Err(e) => Err(e),
@@ -233,7 +233,7 @@ impl LogWriter {
     }
 }
 
-pub(crate) struct Record<'a> {
+pub struct Record<'a> {
     writer: &'a LogWriter,
     bytes: Vec<u8>,
     oversized: bool,
@@ -275,12 +275,17 @@ impl<'a> MakeWriter<'a> for LogWriter {
 
 #[cfg(test)]
 mod tests {
+    #![expect(
+        clippy::unwrap_used,
+        reason = "tests use panic and unwrap for direct fixture failures"
+    )]
+
     use super::*;
     fn test_writer(dir: &Path, files: u32) -> LogWriter {
         LogWriter {
             dir: dir.into(),
             config_path: dir.join("absent-config"),
-            fallback: mxr_config::LoggingConfig {
+            fallback: crate::LoggingConfig {
                 max_size_mb: 1,
                 max_files: files,
                 stderr: false,
@@ -316,7 +321,7 @@ mod tests {
     #[test]
     fn invalid_caps_and_conflicting_paths_fail_without_deleting_history() {
         for (size, count) in [(0, 1), (1, 0), (u32::MAX, u32::MAX)] {
-            assert!(Limits::from_config(&mxr_config::LoggingConfig {
+            assert!(Limits::from_config(&crate::LoggingConfig {
                 max_size_mb: size,
                 max_files: count,
                 ..Default::default()

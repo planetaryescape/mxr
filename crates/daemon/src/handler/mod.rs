@@ -151,16 +151,15 @@ use tracing::Instrument;
 
 pub(crate) const HTML_ASSETS_DIR: &str = "_html_assets";
 
-pub(crate) use account_config::{config_account_id, list_account_configs, repair_account_config};
-pub(crate) use helpers::{
-    dir_size_sync, file_size_sync, recent_log_lines_sync, should_fallback_to_tantivy,
-};
+pub(crate) use account_config::config_account_id;
+pub use account_config::{list_account_configs, repair_account_config};
+pub(crate) use helpers::should_fallback_to_tantivy;
+pub use helpers::{dir_size_sync, file_size_sync, recent_log_lines_sync};
 pub(crate) use mutations::{
     drain_search_reindex_pending, reconcile_provider_drafts, send_stored_draft_reviewed_locked,
 };
-pub(crate) use status_helpers::{
+pub use status_helpers::{
     build_doctor_findings, doctor_data_stats, latest_successful_sync_at, no_error_findings,
-    DoctorFindingInputs,
 };
 
 pub(crate) use error::HandlerError;

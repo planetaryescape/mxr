@@ -15,6 +15,7 @@ use std::time::Duration;
 pub async fn run(
     action: Option<AccountsAction>,
     format: Option<OutputFormat>,
+    host: &dyn crate::DaemonHost,
 ) -> anyhow::Result<()> {
     if matches!(
         action,
@@ -91,7 +92,7 @@ pub async fn run(
         Some(AccountsAction::Show { name }) => show_account(&name).await?,
         Some(AccountsAction::Test { name }) => test_account(&name, format).await?,
         Some(AccountsAction::Reauth { name }) => reauth_account(&name).await?,
-        Some(AccountsAction::Repair { name }) => repair_account(&name).await?,
+        Some(AccountsAction::Repair { name }) => repair_account(&name, host).await?,
         Some(AccountsAction::Disable { name }) => {
             run_account_operation(disable_account_request(&name)).await?;
         }
@@ -1092,8 +1093,9 @@ async fn reauth_account(name: &str) -> anyhow::Result<()> {
     authorize_and_save_account(find_account_config(name).await?, true).await
 }
 
-async fn repair_account(name: &str) -> anyhow::Result<()> {
-    let mut account = crate::handler::list_account_configs()
+async fn repair_account(name: &str, host: &dyn crate::DaemonHost) -> anyhow::Result<()> {
+    let mut account = host
+        .account_configs()
         .map_err(anyhow::Error::msg)?
         .into_iter()
         .find(|account| account.key == name)
@@ -1137,7 +1139,7 @@ async fn repair_account(name: &str) -> anyhow::Result<()> {
                     .await?;
             render_account_operation(result)
         }
-        Err(_) => render_account_operation(crate::handler::repair_account_config(account)),
+        Err(_) => render_account_operation(host.repair_account_config(account)),
     }
 }
 

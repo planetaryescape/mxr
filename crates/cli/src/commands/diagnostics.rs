@@ -106,22 +106,25 @@ mod tests {
 
     async fn assert_reindex_is_refused_without_local_db() {
         let data_dir = std::env::var_os("MXR_DATA_DIR").expect("isolated data dir");
-        let error = crate::commands::doctor::run(crate::commands::doctor::DoctorRunOptions {
-            reindex: true,
-            reindex_semantic: false,
-            backfill_semantic: false,
-            check: false,
-            semantic_status: false,
-            verbose: false,
-            index_stats: false,
-            store_stats: false,
-            rebuild_analytics: false,
-            refresh_contacts: false,
-            recompute_link_counts: false,
-            compact: false,
-            dry_run: false,
-            format: None,
-        })
+        let error = crate::commands::doctor::run(
+            crate::commands::doctor::DoctorRunOptions {
+                reindex: true,
+                reindex_semantic: false,
+                backfill_semantic: false,
+                check: false,
+                semantic_status: false,
+                verbose: false,
+                index_stats: false,
+                store_stats: false,
+                rebuild_analytics: false,
+                refresh_contacts: false,
+                recompute_link_counts: false,
+                compact: false,
+                dry_run: false,
+                format: None,
+            },
+            &crate::test_fixtures::UnreachableHost,
+        )
         .await
         .expect_err("selected non-default target must prevent local reindex");
         assert!(error

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.277](https://github.com/planetaryescape/mxr/compare/v0.6.276...v0.6.277) (2026-12-03)
+
+
+### Bug Fixes
+
+* skip periodic database scans when their inputs did not change ([#1103](https://github.com/planetaryescape/mxr/issues/1103)) ([42a0211](https://github.com/planetaryescape/mxr/commit/42a021104ca35963889a79045fc692bad4e21ab5))
+
 ## [0.6.276](https://github.com/planetaryescape/mxr/compare/v0.6.275...v0.6.276) (2026-12-03)
 
 

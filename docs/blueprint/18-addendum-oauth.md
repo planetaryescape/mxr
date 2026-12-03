@@ -28,7 +28,7 @@ fall back to device code flow when the configured Google client supports it.
 2. mxr uses the configured custom client ID/Secret to initiate the OAuth2 installed-app flow via yup-oauth2. If the user explicitly chooses bundled credentials, mxr uses the compiled fallback client instead.
 3. Browser opens to Google's consent screen.
 4. User grants access. Token is returned to the localhost redirect.
-5. mxr stores the yup-oauth2 token cache in a private (`0600`) file under the token directory.
+5. mxr stores the yup-oauth2 token cache in a file under the token directory, written with mode `0600`.
 6. Subsequent API calls use the cached token. yup-oauth2 handles refresh automatically through mxr's storage adapter.
 
 ### Scopes requested
@@ -82,7 +82,7 @@ either value is omitted, the release falls back to BYOC-only Gmail setup.
 
 ### Current approach
 
-mxr wraps yup-oauth2 with `DiskTokenStorage` (`crates/provider-gmail/src/auth_storage.rs`). The store is a private (`0600`) JSON file under the token directory (`<data_dir>/tokens`, or `MXR_TOKEN_DIR`).
+mxr wraps yup-oauth2 with `DiskTokenStorage` (`crates/provider-gmail/src/auth_storage.rs`). The store is a JSON file under the token directory, written with mode `0600` (`<data_dir>/tokens`, or `MXR_TOKEN_DIR`).
 
 Older builds kept the cache in the OS credential store (Keychain Access on macOS, Secret Service on Linux) under the service `mxr-gmail-oauth`, scoped per non-production instance by `mxr_config::gmail_oauth_keychain_service()`. When the token file does not exist, mxr reads that item once and copies it to disk. `MXR_KEYCHAIN=off` skips the read. See `docs/code-decisions/providers.md` for why the keychain stopped being the store.
 

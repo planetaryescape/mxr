@@ -48,7 +48,7 @@ The following components are in scope:
 ## Design Principles
 
 - All mail data stays local after sync. No telemetry, no phone-home.
-- Provider credentials live in the OS keychain where supported, with documented mode-`0600` local fallbacks for flows that need them. mxr does not operate a token relay service.
+- Provider credentials live in mode-`0600` local files: IMAP and SMTP passwords in `secrets.toml`, OAuth tokens under the token directory. The OS keychain is only an optional fallback or migration source. mxr does not operate a token relay service.
 - The daemon IPC surface listens on a local Unix domain socket. The optional HTTP/WebSocket bridge binds to loopback by default, requires a bearer token for every route except `/api/v1/health` and the same-machine token handshake, and uses Host/CORS checks plus standard security headers.
 
 ## Local IPC Trust Boundary

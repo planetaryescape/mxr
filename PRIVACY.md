@@ -31,7 +31,7 @@ Archive's records (receipts, orders, bookings, bills and documents) are rows in 
 
 IMAP and SMTP passwords are stored in `secrets.toml` in the mxr config directory, a plaintext file with mode `0600` (owner read and write only). This is the same model as `~/.aws/credentials`: any process running as you can read it, and it is not encrypted at rest. mxr chose this because macOS revokes keychain access for the release binary on every upgrade, which used to stop the daemon from starting.
 
-Gmail OAuth refresh tokens are stored in the OS secret store when it is available (macOS Keychain, or Secret Service such as GNOME Keyring or KWallet on Linux). A private disk fallback under the active token directory keeps an otherwise valid account working when a noninteractive keychain read fails. Outlook OAuth tokens are stored as JSON files under the active token directory. `config.toml` refers to credentials and never contains a password.
+Gmail and Outlook OAuth tokens are stored as JSON files with mode `0600` under the active token directory, for the same reason. Older builds kept Gmail tokens in the OS secret store (macOS Keychain, or Secret Service such as GNOME Keyring or KWallet on Linux). When a Gmail token file is missing, mxr reads that old item once and copies it to disk. Set `MXR_KEYCHAIN=off` to stop that read. `config.toml` refers to credentials and never contains a password.
 
 ---
 

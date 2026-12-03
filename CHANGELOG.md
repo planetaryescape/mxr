@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.273](https://github.com/planetaryescape/mxr/compare/v0.6.272...v0.6.273) (2026-12-03)
+
+
+### Bug Fixes
+
+* service daemon takeover, disk-first Gmail tokens, own-host probe without status ([#1097](https://github.com/planetaryescape/mxr/issues/1097)) ([77bd7dd](https://github.com/planetaryescape/mxr/commit/77bd7ddbdc3c5cfe75b6f6e5f70fa3f196a03d43))
+
 ## [0.6.272](https://github.com/planetaryescape/mxr/compare/v0.6.271...v0.6.272) (2026-12-03)
 
 

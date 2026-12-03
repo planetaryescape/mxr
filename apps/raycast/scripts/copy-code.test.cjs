@@ -2,6 +2,7 @@ const { mkdtempSync, readFileSync, rmSync } = require("node:fs");
 const { tmpdir } = require("node:os");
 const { join } = require("node:path");
 const { after, beforeEach, test } = require("node:test");
+const { setTimeout: delay } = require("node:timers/promises");
 const assert = require("node:assert/strict");
 const Module = require("node:module");
 const ts = require("typescript");
@@ -47,51 +48,119 @@ function bridge(handler) {
     return handler(url, init);
   };
 }
-test("copy waits for started and joined syncs before querying and copying a newly arrived code", async () => {
+function code(code, age = 0, accountId = "work") {
+  return {
+    current: true,
+    code,
+    message_id: code,
+    account_id: accountId,
+    received_at: new Date(Date.now() - age).toISOString(),
+    sender_name: "Example",
+    sender_host: "example.test",
+  };
+}
+
+test("a recent code copies once its own account finishes refreshing", async () => {
   const calls = [];
-  let passes = 0;
   bridge((url, init) => {
     calls.push(url.pathname);
     if (url.pathname === "/api/v1/mail/sync/all") {
       assert.equal(init.method, "POST");
       return Response.json({
+        results: [
+          account,
+          { ...account, account_id: "personal", result: "joined" },
+          { ...account, account_id: "other", result: "failed", error: "Sign in again" },
+        ],
+      });
+    }
+    if (url.pathname === "/api/v1/mail/sync/status") {
+      return Response.json({
+        sync: { sync_in_progress: url.searchParams.get("account_id") === "personal" },
+      });
+    }
+    assert.equal(url.pathname, "/api/v1/mail/codes");
+    return Response.json({ codes: [code("v7R-pQ8")] });
+  });
+  await copyLatestCode();
+  assert.equal(calls[0], "/api/v1/mail/sync/all");
+  assert.equal(calls.filter((path) => path === "/api/v1/mail/codes").length, 1);
+  assert.deepEqual(copies, [["v7R-pQ8", { concealed: true }]]);
+  assert.equal(hud.at(-1), "Copied code from Example (example.test)");
+});
+
+test("a replacement code wins over a current code from an unfinished sync", async () => {
+  let workPolls = 0;
+  let lookups = 0;
+  bridge((url) => {
+    if (url.pathname === "/api/v1/mail/sync/all") {
+      return Response.json({
         results: [account, { ...account, account_id: "personal", result: "joined" }],
       });
     }
     if (url.pathname === "/api/v1/mail/sync/status") {
-      if (url.searchParams.get("account_id") === "work") passes++;
-      return Response.json({ sync: { sync_in_progress: passes < 2, last_error: null } });
+      const running = url.searchParams.get("account_id") === "work" && ++workPolls < 2;
+      return Response.json({ sync: { sync_in_progress: running } });
     }
     assert.equal(url.pathname, "/api/v1/mail/codes");
-    assert.equal(passes, 2, "code lookup must wait for sync completion");
     return Response.json({
-      codes: [
-        { current: true, code: "482913", sender_name: "Example", sender_host: "example.test" },
-      ],
+      codes: [++lookups === 1 ? code("482913", 5_000) : code("v7R-pQ8")],
     });
   });
   await copyLatestCode();
-  assert.equal(calls[0], "/api/v1/mail/sync/all");
-  assert.equal(calls.at(-1), "/api/v1/mail/codes");
-  assert.deepEqual(copies, [["482913", { concealed: true }]]);
-  assert.match(hud.at(-1), /Copied 482913/);
+  assert.equal(lookups, 2);
+  assert.deepEqual(copies, [["v7R-pQ8", { concealed: true }]]);
 });
-test("a sync startup failure leaves the clipboard unchanged and never searches cached codes", async () => {
+
+test("an older current code is copied after a successful refresh", async () => {
   bridge((url) => {
-    assert.equal(url.pathname, "/api/v1/mail/sync/all");
-    return Response.json({ results: [{ ...account, result: "failed", error: "Sign in again" }] });
+    if (url.pathname === "/api/v1/mail/sync/all") return Response.json({ results: [account] });
+    if (url.pathname === "/api/v1/mail/sync/status") {
+      return Response.json({ sync: { sync_in_progress: false } });
+    }
+    assert.equal(url.pathname, "/api/v1/mail/codes");
+    return Response.json({ codes: [code("482913", 60_000)] });
+  });
+  await copyLatestCode();
+  assert.deepEqual(copies, [["482913", { concealed: true }]]);
+});
+
+test("a failed refresh leaves an older current code off the clipboard", async () => {
+  bridge((url) => {
+    if (url.pathname === "/api/v1/mail/sync/all") {
+      return Response.json({ results: [{ ...account, result: "failed", error: "Sign in again" }] });
+    }
+    assert.equal(url.pathname, "/api/v1/mail/codes");
+    return Response.json({ codes: [code("482913", 60_000)] });
   });
   await copyLatestCode();
   assert.deepEqual(copies, []);
   assert.match(hud.at(-1), /Could not refresh mail: Work: Sign in again/);
 });
-test("a failed completed sync does not fall back to cached codes", async () => {
+
+test("a failed completed sync does not fall back to an older code", async () => {
   bridge((url) => {
     if (url.pathname === "/api/v1/mail/sync/all") return Response.json({ results: [account] });
-    assert.equal(url.pathname, "/api/v1/mail/sync/status");
-    return Response.json({ sync: { sync_in_progress: false, last_error: "Connection failed" } });
+    if (url.pathname === "/api/v1/mail/sync/status") {
+      return Response.json({ sync: { sync_in_progress: false, last_error: "Connection failed" } });
+    }
+    assert.equal(url.pathname, "/api/v1/mail/codes");
+    return Response.json({ codes: [code("482913", 60_000)] });
   });
   await copyLatestCode();
   assert.deepEqual(copies, []);
   assert.match(hud.at(-1), /Connection failed/);
+});
+
+test("the lookup deadline aborts a stalled bridge request", async (t) => {
+  const timeout = AbortSignal.timeout;
+  t.mock.method(AbortSignal, "timeout", (ms) => timeout(ms === 30_000 ? 50 : ms));
+  bridge(async (url, init) => {
+    assert.equal(url.pathname, "/api/v1/mail/sync/all");
+    await assert.rejects(delay(1_000, undefined, { signal: init.signal }), { name: "AbortError" });
+    init.signal.throwIfAborted();
+  });
+  await copyLatestCode();
+  assert.deepEqual(copies, []);
+  assert.match(hud.at(-1), /Mail did not finish refreshing in time/);
 });

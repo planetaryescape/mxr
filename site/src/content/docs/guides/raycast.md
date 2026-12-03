@@ -113,17 +113,17 @@ open a moment; Mark as Unread (⌘⇧U) puts it back. Reply (⌘R), Reply All
 
 ## Copy a one-time code
 
-Copy Latest Code syncs all enabled mail accounts and waits for the refresh
-before looking for a code. If refresh fails or takes too long, it reports that
-and leaves the clipboard unchanged. It copies the code from your newest sign-in, verification or
-two-factor email that is still in its window, and says whose it is:
-"Copied 482913 from Google (accounts.google.com)". The host is where the
-mail came from, so a borrowed brand shows. It opens no window, so give it
-a hotkey in Raycast's settings and paste straight into the sign-in. The
-code goes on the clipboard concealed, so Raycast's clipboard history does
-not keep it.
+Give **Copy Latest Code** a hotkey in Raycast's settings. Press it, then
+paste the code into the sign-in page. Raycast shows the sender and its host,
+for example "Copied code from Google (accounts.google.com)". Raycast excludes
+the code from clipboard history.
 
-mxr finds codes by rules, the same way as `mxr code`; see
+Raycast refreshes your enabled mail accounts. If the newest current code
+is from the last 30 seconds, Raycast can copy it as soon as its account
+finishes syncing. Raycast waits up to 30 seconds. If the refresh takes
+longer, run the command again while mxr finishes syncing.
+
+mxr finds codes by the same rules as `mxr code`. See
 [Updates](/guides/updates/#copy-a-one-time-code) for what counts. An
 Updates line with a code shows it and offers Copy Code first, and reading
 a sign-in email offers Copy Code while the code still works. Keep mxr up to date so this command can refresh mail before reading codes.

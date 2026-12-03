@@ -1784,15 +1784,8 @@ pub async fn reply_pair_reconciler_loop(
     }
 }
 
-/// Periodic refresh of the materialized `contacts` table. 5-minute cadence
-/// matches the plan; full-table aggregate is fine for typical mailboxes.
-/// Past ~100k messages, switch to incremental by `messages.id > last_seen_id`.
-///
-/// A tick is skipped while no counted write has landed since the last
-/// refresh began: the aggregate would produce the same rows.
 pub async fn contacts_refresher_loop(state: Arc<AppState>, mut shutdown_rx: watch::Receiver<bool>) {
     let mut ticker = interval(Duration::from_secs(300));
-    let mut refreshed_from = None;
     loop {
         tokio::select! {
             _ = ticker.tick() => {}
@@ -1804,7 +1797,7 @@ pub async fn contacts_refresher_loop(state: Arc<AppState>, mut shutdown_rx: watc
                 continue;
             }
         }
-        match refresh_contacts_if_changed(&state, &mut refreshed_from).await {
+        match refresh_queued_contacts(&state).await {
             Ok(Some(n)) => tracing::debug!(rows = n, "contacts refresher updated table"),
             Ok(None) => {}
             Err(e) => tracing::warn!("Contacts refresh error: {e}"),
@@ -1812,20 +1805,15 @@ pub async fn contacts_refresher_loop(state: Arc<AppState>, mut shutdown_rx: watc
     }
 }
 
-/// Refresh contacts unless no counted write has landed since the refresh
-/// that `refreshed_from` records. Returns the rows refreshed, or `None` when
-/// skipped. A failed refresh leaves the marker unchanged.
-async fn refresh_contacts_if_changed(
+async fn refresh_queued_contacts(
     state: &AppState,
-    refreshed_from: &mut Option<u64>,
 ) -> Result<Option<u32>, crate::handler::HandlerError> {
-    let changes = state.store.changes_landed(Duration::from_secs(5)).await;
-    if changes.is_some() && changes == *refreshed_from {
+    if !state.store.contacts_refresh_pending().await? {
         return Ok(None);
     }
-    let rows = crate::handler::places::refresh_contacts(state).await?;
-    *refreshed_from = changes;
-    Ok(Some(rows))
+    crate::handler::places::refresh_contacts(state, false)
+        .await
+        .map(Some)
 }
 
 /// Tell connected clients when the debounced contacts rebuild commits, so an
@@ -3002,31 +2990,29 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_contacts_refresher_skips_until_a_change_lands() {
+    async fn the_contacts_refresher_runs_only_while_an_address_is_queued() {
         let state = AppState::in_memory().await.unwrap();
-        let mut refreshed_from = None;
-        assert!(refresh_contacts_if_changed(&state, &mut refreshed_from)
-            .await
-            .unwrap()
-            .is_some());
         assert!(
-            refresh_contacts_if_changed(&state, &mut refreshed_from)
-                .await
-                .unwrap()
-                .is_none(),
-            "nothing landed since the last refresh"
+            refresh_queued_contacts(&state).await.unwrap().is_none(),
+            "nothing is queued"
         );
+        let account = crate::test_fixtures::test_account();
+        state.store.insert_account(&account).await.unwrap();
+        let mail = crate::test_fixtures::TestEnvelopeBuilder::new()
+            .account_id(account.id.clone())
+            .build();
         state
             .store
-            .insert_account(&crate::test_fixtures::test_account())
+            .upsert_envelope_with_direction(&mail, mxr_core::MessageDirection::Inbound)
             .await
             .unwrap();
         assert!(
-            refresh_contacts_if_changed(&state, &mut refreshed_from)
-                .await
-                .unwrap()
-                .is_some(),
-            "a landed change refreshes"
+            refresh_queued_contacts(&state).await.unwrap().is_some(),
+            "new mail queues its sender"
+        );
+        assert!(
+            refresh_queued_contacts(&state).await.unwrap().is_none(),
+            "the refresh's own writes queue nothing"
         );
     }
 

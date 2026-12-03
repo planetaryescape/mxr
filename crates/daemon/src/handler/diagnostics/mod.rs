@@ -561,7 +561,7 @@ pub(crate) async fn list_contact_decay(
 }
 
 pub(crate) async fn refresh_contacts(state: &AppState) -> HandlerResult {
-    let rows = crate::handler::places::refresh_contacts(state).await?;
+    let rows = crate::handler::places::refresh_contacts(state, true).await?;
     Ok(ResponseData::RefreshedContacts { rows })
 }
 
@@ -713,7 +713,7 @@ pub(crate) async fn rebuild_analytics(state: &AppState) -> HandlerResult {
     };
 
     emit_operation_event(state, progress(6, "Refreshing contacts table".into()));
-    let contacts_rows = match state.store.refresh_contacts().await {
+    let contacts_rows = match state.store.rebuild_contacts().await {
         Ok(n) => n,
         Err(e) => {
             let err = e.to_string();

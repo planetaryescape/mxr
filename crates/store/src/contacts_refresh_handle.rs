@@ -29,11 +29,6 @@ enum ContactsRefreshCommand {
 }
 
 impl ContactsRefreshHandle {
-    /// `background_db` gates the refresh below the reader-pool size. The
-    /// `refresh_contacts` aggregate scans the whole `messages` table and
-    /// pins a reader connection for its full duration; holding a permit
-    /// across it guarantees interactive/status queries keep their
-    /// headroom.
     pub fn start(store: Arc<Store>, background_db: Arc<Semaphore>) -> (Self, JoinHandle<()>) {
         Self::start_with_debounce(store, background_db, DEBOUNCE)
     }

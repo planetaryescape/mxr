@@ -31,6 +31,7 @@ const IGNORED_TABLES: &[&str] = &[
     "assessment_inputs",
     "assessment_thread_inputs",
     "assessment_sender_inputs",
+    "contacts_dirty",
     "history_text_fingerprints",
     "assistant_conversations",
     "assistant_messages",

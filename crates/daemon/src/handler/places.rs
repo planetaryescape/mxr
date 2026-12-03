@@ -698,7 +698,7 @@ impl SweepCheck {
     }
 }
 
-pub(crate) async fn refresh_contacts(state: &AppState) -> Result<u32, HandlerError> {
+pub(crate) async fn refresh_contacts(state: &AppState, rebuild: bool) -> Result<u32, HandlerError> {
     let accounts: Vec<AccountId> = state
         .store
         .list_accounts()
@@ -707,7 +707,11 @@ pub(crate) async fn refresh_contacts(state: &AppState) -> Result<u32, HandlerErr
         .map(|account| account.id)
         .collect();
     let _change = state.sweep_gate.change(&accounts).await;
-    let rows = state.store.refresh_contacts().await?;
+    let rows = if rebuild {
+        state.store.rebuild_contacts().await?
+    } else {
+        state.store.refresh_contacts().await?
+    };
     crate::chimes::emit_daemon_event(state, mxr_protocol::DaemonEvent::ContactsRefreshed);
     Ok(rows)
 }

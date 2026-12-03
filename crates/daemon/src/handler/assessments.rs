@@ -434,6 +434,7 @@ pub(crate) async fn reconciler_loop(
     let mut tick = tokio::time::interval(std::time::Duration::from_secs(2));
     let mut previous_shape = None;
     let mut previous_asks_context = None;
+    let mut settled_at: HashMap<AccountId, i64> = HashMap::new();
     loop {
         tokio::select! { _ = tick.tick() => {}, changed = shutdown.changed() => {
             if changed.is_err() || *shutdown.borrow_and_update() { break; } continue;
@@ -452,15 +453,25 @@ pub(crate) async fn reconciler_loop(
         let Ok(accounts) = state.store.list_accounts().await else {
             continue;
         };
+        let revision = state.store.assessment_input_revision().await.ok();
         for account in accounts {
+            let settled = revision.is_some() && settled_at.get(&account.id) == revision.as_ref();
             let mut after = None;
+            let mut clean = true;
             loop {
-                let result = reconcile_dirty_page(&state, &account.id, after.as_deref()).await;
+                let result = if settled {
+                    replay_projections_at(&state, &account.id, chrono::Utc::now())
+                        .await
+                        .map(|(replayed, _)| (replayed == 100).then(String::new))
+                } else {
+                    reconcile_dirty_page(&state, &account.id, after.as_deref()).await
+                };
                 match result {
                     Ok(Some(last)) => after = Some(last),
                     Ok(None) => break,
                     Err(error) => {
                         tracing::warn!(account = %account.id, %error, "assessment reconciliation pending");
+                        clean = false;
                         break;
                     }
                 }
@@ -468,6 +479,14 @@ pub(crate) async fn reconciler_loop(
                     return;
                 }
                 tokio::task::yield_now().await;
+            }
+            match revision {
+                Some(revision) if clean => {
+                    settled_at.insert(account.id.clone(), revision);
+                }
+                _ => {
+                    settled_at.remove(&account.id);
+                }
             }
             if let Err(error) = arrivals::place_pending(&state, &account.id).await {
                 tracing::warn!(account = %account.id, %error, "arrival placement pending after assessment reconciliation");

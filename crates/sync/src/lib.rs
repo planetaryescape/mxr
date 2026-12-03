@@ -1307,6 +1307,77 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_unchanged_pass_leaves_label_counts_until_mail_or_labels_change() {
+        let store = Arc::new(Store::in_memory().await.unwrap());
+        let engine = SyncEngine::new(store.clone(), in_memory_search());
+        let account = AccountId::new();
+        store
+            .insert_account(&test_account(account.clone()))
+            .await
+            .unwrap();
+        let inbox = make_test_label(&account, "Inbox", "INBOX");
+        let mail = make_test_envelope(&account, "counted", vec!["INBOX".into()]);
+        let provider = |labels: Vec<Label>, pages: Vec<(&[u8], SyncBatch)>| LabelRepairProvider {
+            account_id: account.clone(),
+            supports_labels: true,
+            labels,
+            pages: std::sync::Mutex::new(
+                pages
+                    .into_iter()
+                    .map(|(cursor, page)| (SyncCursor::from_bytes(cursor.to_vec()), Ok(page)))
+                    .collect(),
+            ),
+        };
+        let total = |provider_id: &'static str| {
+            let store = store.clone();
+            let account = account.clone();
+            async move {
+                store
+                    .list_labels_by_account(&account)
+                    .await
+                    .unwrap()
+                    .into_iter()
+                    .find(|label| label.provider_id == provider_id)
+                    .map(|label| label.total_count)
+            }
+        };
+        engine
+            .sync_account(&provider(
+                vec![inbox.clone()],
+                vec![(b"", label_repair_page(vec![mail], b"settled", false))],
+            ))
+            .await
+            .unwrap();
+        assert_eq!(total("INBOX").await, Some(1));
+        sqlx::query("UPDATE labels SET total_count = 99 WHERE provider_id = 'INBOX'")
+            .execute(store.writer())
+            .await
+            .unwrap();
+
+        engine
+            .sync_account(&provider(
+                vec![inbox.clone()],
+                vec![(b"settled", label_repair_page(vec![], b"settled", false))],
+            ))
+            .await
+            .unwrap();
+        assert_eq!(
+            total("INBOX").await,
+            Some(99),
+            "a pass that changed no mail and no labels must not recount labels"
+        );
+
+        engine
+            .sync_account(&provider(
+                vec![inbox, make_test_label(&account, "Receipts", "RECEIPTS")],
+                vec![(b"settled", label_repair_page(vec![], b"settled", false))],
+            ))
+            .await
+            .unwrap();
+        assert_eq!(total("INBOX").await, Some(1), "a new label recounts labels");
+    }
+
+    #[tokio::test]
     async fn label_repair_finishes_unresolvable_backfill_and_allows_later_retry() {
         let store = Arc::new(Store::in_memory().await.unwrap());
         let search = in_memory_search();
@@ -1380,13 +1451,7 @@ mod tests {
                     .as_bytes(),
                 b"settled"
             );
-            assert_eq!(
-                store
-                    .count_message_labels_by_account(&account)
-                    .await
-                    .unwrap(),
-                0
-            );
+            assert!(!store.account_has_message_labels(&account).await.unwrap());
             assert_eq!(store.count_messages_by_account(&account).await.unwrap(), 2);
             let page = search
                 .search_in_account(

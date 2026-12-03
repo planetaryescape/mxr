@@ -331,9 +331,14 @@ impl SyncEngine {
                 .map_err(|e| MxrError::Store(e.to_string()))?
                 .unwrap_or_default();
 
+            let mut labels_added = false;
             if !provider.is_backfill_cursor(&cursor) {
                 let labels = provider.sync_labels().await?;
                 tracing::debug!(count = labels.len(), "synced labels from provider");
+                let known = self.label_ids_by_provider_id(account_id).await?;
+                labels_added = labels
+                    .iter()
+                    .any(|label| !known.contains_key(&label.provider_id));
                 for label in &labels {
                     self.store
                         .upsert_label(label)
@@ -371,6 +376,9 @@ impl SyncEngine {
             };
             let synced_count = batch.upserted.len() as u32;
             let has_more = batch.has_more;
+            let mail_changed = synced_count > 0
+                || !batch.deleted_provider_ids.is_empty()
+                || !batch.label_changes.is_empty();
             progress(SyncProgress::PageFetched {
                 messages: synced_count,
                 has_more,
@@ -566,10 +574,12 @@ impl SyncEngine {
                 messages: synced_count,
             });
 
-            self.store
-                .recalculate_label_counts(account_id)
-                .await
-                .map_err(|e| MxrError::Store(e.to_string()))?;
+            if mail_changed || labels_added {
+                self.store
+                    .recalculate_label_counts(account_id)
+                    .await
+                    .map_err(|e| MxrError::Store(e.to_string()))?;
+            }
 
             if !provider.capabilities().sync.native_threading {
                 let rethread_touched = self.rethread_account(account_id).await?;
@@ -588,23 +598,24 @@ impl SyncEngine {
                     .map_err(|e| MxrError::Store(e.to_string()))?;
             }
 
-            let junction_count = self
-                .store
-                .count_message_labels_by_account(account_id)
-                .await
-                .map_err(|e| MxrError::Store(e.to_string()))?;
-            let message_count = self
-                .store
-                .count_messages_by_account(account_id)
-                .await
-                .map_err(|e| MxrError::Store(e.to_string()))?;
-            if provider.capabilities().mutate.labels
+            let lost_label_associations = provider.capabilities().mutate.labels
                 && !cursor.is_empty()
                 && !provider.is_backfill_cursor(&cursor)
                 && !has_more
-                && junction_count == 0
-                && message_count > 0
-            {
+                && !self
+                    .store
+                    .account_has_message_labels(account_id)
+                    .await
+                    .map_err(|e| MxrError::Store(e.to_string()))?;
+            let message_count = if lost_label_associations {
+                self.store
+                    .count_messages_by_account(account_id)
+                    .await
+                    .map_err(|e| MxrError::Store(e.to_string()))?
+            } else {
+                0
+            };
+            if message_count > 0 {
                 tracing::warn!(
                     account = %account_id,
                     message_count,

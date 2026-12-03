@@ -1608,6 +1608,19 @@ impl AppState {
         cache.insert(key, (Instant::now(), summary));
     }
 
+    /// Serve a cached `Wrapped` summary for another full TTL. Returns false
+    /// when there is no live entry to renew.
+    pub(crate) fn wrapped_cache_renew(&self, key: &WrappedCacheKey) -> bool {
+        let mut cache = self.wrapped_cache.lock();
+        match cache.get_mut(key) {
+            Some((stored_at, _)) if stored_at.elapsed() < WRAPPED_CACHE_TTL => {
+                *stored_at = Instant::now();
+                true
+            }
+            _ => false,
+        }
+    }
+
     pub fn config_snapshot(&self) -> mxr_config::MxrConfig {
         self.config.read().clone()
     }

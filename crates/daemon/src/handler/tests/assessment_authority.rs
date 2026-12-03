@@ -305,3 +305,40 @@ fn unchanged_persistent_startup_and_actual_first_and_later_reconciler_ticks_are_
         },
     );
 }
+
+#[tokio::test]
+async fn reconciler_rescans_dirty_threads_only_after_the_input_revision_moves() {
+    let state = Arc::new(
+        AppState::in_memory_with_fake_config(mxr_config::MxrConfig::default())
+            .await
+            .unwrap()
+            .0,
+    );
+    let mail = seed(&state).await;
+    let reconciler = Reconciler::start(state.clone(), None);
+    reconciler.tick().await;
+    reconciler.tick().await;
+    assert_current(&state, std::slice::from_ref(&mail)).await;
+    sqlx::query("UPDATE assessment_thread_inputs SET dirty = 1 WHERE thread_id = ?")
+        .bind(mail.thread_id.as_str())
+        .execute(state.store.writer())
+        .await
+        .unwrap();
+    reconciler.tick().await;
+    assert_eq!(
+        state
+            .store
+            .dirty_assessment_threads(&mail.account_id, None)
+            .await
+            .unwrap(),
+        vec![mail.thread_id.clone()],
+        "an unchanged input revision skips the dirty-thread scan"
+    );
+    sqlx::query("UPDATE assessment_inputs SET revision = revision + 1 WHERE id = 1")
+        .execute(state.store.writer())
+        .await
+        .unwrap();
+    reconciler.tick().await;
+    assert_current(&state, std::slice::from_ref(&mail)).await;
+    reconciler.stop().await;
+}

@@ -814,6 +814,18 @@ impl ImapProvider {
             .await
             .and_then(|info| info.require_uid_validity(&all_mail.name))
             .map_err(mxr_core::error::MxrError::from)?;
+        if mailbox_info.uid_validity != old_mailbox.uid_validity {
+            warn!(
+                mailbox = %all_mail.name,
+                old = old_mailbox.uid_validity,
+                new = mailbox_info.uid_validity,
+                "UIDVALIDITY changed, refetching Gmail All Mail page by page"
+            );
+            let _ = session.logout().await;
+            return self
+                .initial_gmail_all_mail_sync(all_mail, capabilities)
+                .await;
+        }
         let mut mailbox = ImapMailboxCursor {
             mailbox: all_mail.name.clone(),
             uid_validity: mailbox_info.uid_validity,
@@ -821,28 +833,13 @@ impl ImapProvider {
             highest_modseq: mailbox_info.highest_modseq,
         };
 
-        let query = if mailbox_info.uid_validity != old_mailbox.uid_validity {
-            warn!(
-                mailbox = %all_mail.name,
-                old = old_mailbox.uid_validity,
-                new = mailbox_info.uid_validity,
-                "UIDVALIDITY changed, resyncing Gmail All Mail from scratch"
-            );
-            (mailbox_info.exists > 0).then(|| "1:*".to_string())
-        } else if mailbox_info.uid_next > old_mailbox.uid_next {
-            Some(format!("{}:*", old_mailbox.uid_next))
-        } else {
-            None
-        };
+        let query = (mailbox_info.uid_next > old_mailbox.uid_next)
+            .then(|| format!("{}:*", old_mailbox.uid_next));
 
         let mut synced = Vec::new();
         let mut min_failed_uid = None;
         if let Some(uid_set) = query {
-            let min_uid = if mailbox_info.uid_validity == old_mailbox.uid_validity {
-                old_mailbox.uid_next
-            } else {
-                1
-            };
+            let min_uid = old_mailbox.uid_next;
             let mut seen_uids = HashSet::new();
             session = self
                 .collect_synced_messages(
@@ -2155,6 +2152,51 @@ mod tests {
         assert_eq!(page.upserted[0].envelope.subject, "After reset");
         assert!(!page.has_more);
         assert_eq!(decoded_imap_inbox(&page.next_cursor).uid_validity, 2);
+    }
+
+    #[tokio::test]
+    async fn gmail_uid_validity_change_refetches_all_mail_page_by_page() {
+        let first_page = make_fetched_message(1, "First page", "alice@example.com");
+        let second_page = make_fetched_message(501, "Second page", "bob@example.com");
+        let factory = MockImapSessionFactory::new(
+            mailbox_info(2, 502, 501),
+            vec![],
+            vec![folder_info("All Mail", Some("\\All"))],
+        )
+        .with_capabilities(ImapCapabilities {
+            x_gm_ext_1: true,
+            ..Default::default()
+        })
+        .with_mailbox_fetches("All Mail", vec![vec![first_page], vec![second_page]]);
+        let log = factory.log.clone();
+        let provider =
+            ImapProvider::with_session_factory(AccountId::new(), test_config(), Box::new(factory));
+        let cursor = imap_cursor_mailboxes(vec![ImapMailboxCursor {
+            mailbox: "All Mail".into(),
+            uid_validity: 1,
+            uid_next: 900,
+            highest_modseq: None,
+        }]);
+
+        let first = provider.sync_messages(&cursor).await.unwrap();
+        assert_eq!(first.upserted.len(), 1);
+        assert!(first.has_more);
+
+        let second = provider.sync_messages(&first.next_cursor).await.unwrap();
+        assert_eq!(second.upserted[0].envelope.provider_id, "All Mail:501");
+        assert!(!second.has_more);
+        assert_eq!(
+            decoded_imap_mailboxes(&second.next_cursor)[0].uid_validity,
+            2
+        );
+
+        let commands = log.lock().unwrap().commands.clone();
+        assert!(!commands
+            .iter()
+            .any(|command| command.contains("UID FETCH 1:*")));
+        assert!(commands
+            .iter()
+            .any(|command| command.contains("UID FETCH 1:500")));
     }
 
     #[tokio::test]

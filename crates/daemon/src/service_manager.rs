@@ -69,12 +69,33 @@ pub(crate) fn service_restart_runs(pid: u32, current_exe: &Path) -> Option<bool>
 }
 
 fn systemd_owner(pid: u32) -> Option<ServiceOwner> {
-    let environ = std::fs::read(format!("/proc/{pid}/environ")).ok()?;
-    if !exec_started_by_systemd(&environ, pid) {
+    let cgroup = std::fs::read_to_string(format!("/proc/{pid}/cgroup")).ok()?;
+    let owner = systemd_unit_from_cgroup(&cgroup)?;
+    let is_service = match std::fs::read(format!("/proc/{pid}/environ")) {
+        Ok(environ) => exec_started_by_systemd(&environ, pid),
+        Err(_) => systemd_main_pid(&owner) == Some(pid),
+    };
+    is_service.then_some(owner)
+}
+
+fn systemd_main_pid(owner: &ServiceOwner) -> Option<u32> {
+    let mut command = Command::new("systemctl");
+    let unit = match owner {
+        ServiceOwner::SystemdUser { unit } => {
+            command.arg("--user");
+            unit
+        }
+        ServiceOwner::SystemdSystem { unit } => unit,
+        ServiceOwner::Launchd { .. } => return None,
+    };
+    let output = command
+        .args(["show", "--property=MainPID", "--value", unit])
+        .output()
+        .ok()?;
+    if !output.status.success() {
         return None;
     }
-    let cgroup = std::fs::read_to_string(format!("/proc/{pid}/cgroup")).ok()?;
-    systemd_unit_from_cgroup(&cgroup)
+    String::from_utf8_lossy(&output.stdout).trim().parse().ok()
 }
 
 fn exec_started_by_systemd(environ: &[u8], pid: u32) -> bool {

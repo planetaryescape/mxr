@@ -1816,6 +1816,17 @@ async fn restart_through_service_manager(
         {
             if snapshot.daemon_pid.is_some_and(|pid| pid != old_pid) {
                 eprintln!(" ready.");
+                if daemon_requires_restart(
+                    snapshot.protocol_version,
+                    snapshot.daemon_version.as_deref(),
+                    snapshot.daemon_build_id.as_deref(),
+                ) {
+                    return keep_service_daemon_on_other_binary(
+                        &snapshot,
+                        owner,
+                        &std::env::current_exe()?,
+                    );
+                }
                 return Ok(());
             }
         }

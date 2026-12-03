@@ -28,9 +28,9 @@ Paths are relative to the repository root.
 **Where**: `crates/provider-imap/src/types.rs`, `MailboxInfo::require_uid_validity`; its callers in `lib.rs` and `generic_backfill.rs`.
 
 ### IMAP refetches a folder whose UIDVALIDITY changed through the paged backfill
-**Chosen**: when a delta sync finds a new UIDVALIDITY, that folder fetches nothing in the delta. The delta returns a generic backfill cursor with the folder pending and the other folders' fresh delta cursors completed, and `has_more`. The engine then fetches the folder newest first, 500 messages a page, and saves the cursor after each page. The refetched mail does not count as new arrivals.
+**Chosen**: when a delta sync finds a new UIDVALIDITY, that folder fetches nothing in the delta. The delta returns a generic backfill cursor with the folder pending and the other folders' fresh delta cursors completed, and `has_more`. The engine then fetches the folder newest first, 500 messages a page, and saves the cursor after each page. The refetched mail does not count as new arrivals. Gmail over IMAP syncs only All Mail; a new UIDVALIDITY there restarts the All Mail backfill, which pages by 500 UIDs.
 **Rejected**: `UID FETCH 1:*` inside the delta. A large folder cannot finish in one sync, nothing is saved until it does, so each retry starts again from the first message.
-**Where**: `crates/provider-imap/src/lib.rs`, `delta_sync` and `delta_sync_folder`; `generic_backfill.rs`.
+**Where**: `crates/provider-imap/src/lib.rs`, `delta_sync`, `delta_sync_folder` and `delta_gmail_all_mail_sync`; `generic_backfill.rs`.
 
 ### IMAP connections send TCP keepalives
 **Chosen**: every IMAP socket sends keepalive probes after 60 seconds of silence. An IDLE connection is silent for up to 25 minutes, and some home routers drop a silent flow sooner. The client then learns of the loss only when it sends DONE, and new mail is not pushed until then.

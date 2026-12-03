@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.272](https://github.com/planetaryescape/mxr/compare/v0.6.271...v0.6.272) (2026-12-03)
+
+
+### Bug Fixes
+
+* enforce the web mail undo deadline ([#1095](https://github.com/planetaryescape/mxr/issues/1095)) ([a7ef894](https://github.com/planetaryescape/mxr/commit/a7ef894dee83171be9787af7674c648824a9c230))
+
 ## [0.6.271](https://github.com/planetaryescape/mxr/compare/v0.6.270...v0.6.271) (2026-12-03)
 
 

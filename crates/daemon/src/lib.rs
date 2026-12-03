@@ -2116,7 +2116,7 @@ pub fn init_tracing(foreground: bool) -> anyhow::Result<()> {
         EnvFilter::try_new(format!(
             "mxr={configured_level},sqlx::query=warn,sqlx::pool::acquire=warn"
         ))
-        .unwrap_or_else(|_| EnvFilter::new("mxr=info"))
+        .unwrap_or_else(|_| EnvFilter::new("mxr=info,sqlx::query=warn,sqlx::pool::acquire=warn"))
     });
 
     let log_dir = state::AppState::data_dir().join("logs");

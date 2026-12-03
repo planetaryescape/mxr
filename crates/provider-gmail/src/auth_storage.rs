@@ -88,6 +88,10 @@ impl DiskTokenStorage {
         }
     }
 
+    pub(crate) fn is_empty(&self) -> bool {
+        self.cache.lock().map_or(true, |cache| cache.is_empty())
+    }
+
     fn persist(&self, json: &str) -> std::io::Result<()> {
         token_cache_file::write(&self.path, json)
     }
@@ -179,22 +183,12 @@ fn log_keychain_read_error(token_ref: &str, error: &KeychainTokenCacheError) {
     }
 }
 
-pub(crate) fn has_keychain_token_cache(keychain_service: &str, token_ref: &str) -> bool {
-    match read_keychain_token_cache(keychain_service, token_ref) {
-        Ok(_) => true,
-        Err(error) => {
-            log_keychain_read_error(token_ref, &error);
-            false
-        }
-    }
-}
-
 fn load_initial(
     token_ref: &str,
     path: &std::path::Path,
     read_keychain: impl FnOnce() -> Result<String, KeychainTokenCacheError>,
 ) -> Vec<StoredToken> {
-    if let Some(cached) = read_disk_token_cache(path) {
+    if let Some(cached) = read_disk_token_cache(token_ref, path) {
         return cached;
     }
     let payload = match read_keychain() {
@@ -222,9 +216,24 @@ fn load_initial(
     parsed
 }
 
-fn read_disk_token_cache(path: &std::path::Path) -> Option<Vec<StoredToken>> {
-    let bytes = std::fs::read(path).ok()?;
-    serde_json::from_slice::<Vec<StoredToken>>(&bytes).ok()
+/// `None` only when the file does not exist. An unreadable or malformed file
+/// loads as an empty cache, so the keychain never replaces it.
+fn read_disk_token_cache(token_ref: &str, path: &std::path::Path) -> Option<Vec<StoredToken>> {
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(error) => {
+            tracing::warn!(token_ref = %token_ref, error = %error, "could not read OAuth token cache file");
+            return Some(Vec::new());
+        }
+    };
+    match serde_json::from_slice::<Vec<StoredToken>>(&bytes) {
+        Ok(cached) => Some(cached),
+        Err(error) => {
+            tracing::warn!(token_ref = %token_ref, error = %error, "OAuth token cache file is not valid JSON");
+            Some(Vec::new())
+        }
+    }
 }
 
 #[async_trait]
@@ -327,7 +336,7 @@ mod tests {
             loaded[0].token.access_token.as_deref(),
             Some("keychain-access")
         );
-        let on_disk = read_disk_token_cache(&path).unwrap();
+        let on_disk = read_disk_token_cache("synthetic", &path).unwrap();
         assert_eq!(
             on_disk[0].token.access_token.as_deref(),
             Some("keychain-access")
@@ -345,6 +354,20 @@ mod tests {
 
         assert!(loaded.is_empty());
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn malformed_disk_cache_is_never_replaced_from_the_keychain() {
+        let temp = tempdir().unwrap();
+        let path = temp.path().join("tokens.json");
+        std::fs::write(&path, "not json").unwrap();
+
+        let loaded = load_initial("synthetic", &path, || {
+            panic!("the keychain must not be read when a disk cache file exists")
+        });
+
+        assert!(loaded.is_empty());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "not json");
     }
 
     #[cfg(unix)]
@@ -365,7 +388,7 @@ mod tests {
             });
 
         assert!(result.is_err());
-        let loaded = read_disk_token_cache(&path).unwrap();
+        let loaded = read_disk_token_cache("synthetic", &path).unwrap();
         assert_eq!(loaded[0].token.access_token.as_deref(), Some("old-access"));
         assert_eq!(std::fs::read_dir(temp.path()).unwrap().count(), 1);
     }

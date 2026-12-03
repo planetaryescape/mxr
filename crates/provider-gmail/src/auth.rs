@@ -6,7 +6,7 @@ use yup_oauth2::InstalledFlowAuthenticator;
 use yup_oauth2::InstalledFlowReturnMethod;
 
 use crate::auth_refresh::CachedTokenSource;
-use crate::auth_storage::{has_keychain_token_cache, DiskTokenStorage};
+use crate::auth_storage::DiskTokenStorage;
 
 const GOOGLE_TOKEN_URI: &str = "https://oauth2.googleapis.com/token";
 
@@ -824,14 +824,14 @@ impl GmailAuth {
 
     pub async fn load_existing(&mut self) -> Result<(), AuthError> {
         let token_path = self.token_path()?;
-        if !token_path.exists()
-            && !has_keychain_token_cache(&self.keychain_service, &self.token_ref)
-        {
+        let storage = DiskTokenStorage::new_with_service(
+            &self.token_ref,
+            token_path.clone(),
+            &self.keychain_service,
+        );
+        if storage.is_empty() && !token_path.exists() {
             return Err(AuthError::TokenExpired);
         }
-
-        let storage =
-            DiskTokenStorage::new_with_service(&self.token_ref, token_path, &self.keychain_service);
         let secret = self.make_secret();
         self.use_cached_auth(Box::new(storage), secret)
     }

@@ -98,7 +98,7 @@ Paths are relative to the repository root.
 **Where**: `crates/provider-gmail/src/auth_refresh.rs`; `auth.rs` `with_refresh_token_at`.
 
 ### Gmail OAuth token caches live on disk; the keychain is only a migration source
-**Chosen**: `DiskTokenStorage` reads and writes the 0600 token file under the token dir. Only when that file is missing does it read the `mxr-gmail-oauth` keychain item, and on a hit it copies the cache to disk. `MXR_KEYCHAIN=off` skips that read. This extends the IMAP/SMTP secrets decision in `other-crates.md` to OAuth caches.
+**Chosen**: `DiskTokenStorage` reads and writes the 0600 token file under the token dir. Only when that file does not exist does it read the `mxr-gmail-oauth` keychain item, and on a hit it copies the cache to disk. An unreadable or malformed file loads as an empty cache and is never replaced from the keychain. `load_existing` reads the keychain through the storage, not in a separate check. `MXR_KEYCHAIN=off` skips that read. This extends the IMAP/SMTP secrets decision in `other-crates.md` to OAuth caches.
 **Rejected**: keychain first with a disk fallback. The Homebrew binary is ad-hoc signed, so each upgrade gives it a new identity, and macOS then refuses a non-interactive read of an item an older build created (`errSecAuthFailed`). Every daemon start logged a WARN for each Gmail account and wrote the disk copy back to an item the next build still could not read.
 **Where**: `crates/provider-gmail/src/auth_storage.rs`, `load_initial`; `auth.rs`, `load_existing`.
 

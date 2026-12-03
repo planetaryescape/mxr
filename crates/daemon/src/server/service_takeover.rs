@@ -1,4 +1,7 @@
-use super::{live_daemon_pid, send_signal, wait_for_process_exit, VerifiedDaemon};
+use super::{
+    live_daemon_pid, read_daemon_identity_file, send_signal, wait_for_process_exit, DaemonIdentity,
+    VerifiedDaemon,
+};
 use crate::service_manager::{service_owning, ServiceOwner};
 use nix::sys::signal::Signal;
 use std::time::Duration;
@@ -16,10 +19,25 @@ pub(super) async fn take_over_from_client_daemon() -> anyhow::Result<()> {
     let Some(daemon) = live_daemon_pid() else {
         return Ok(());
     };
-    if daemon.pid == own_pid || !was_started_by_client(daemon.pid) {
+    let proven_ours = read_daemon_identity_file().is_some_and(|identity| {
+        identity_names_daemon(&identity, &daemon, identity.describes_our_profile())
+    });
+    if daemon.pid == own_pid || !proven_ours || !was_started_by_client(daemon.pid) {
         return Ok(());
     }
     stop_client_daemon(&daemon, &owner).await
+}
+
+/// The identity record proves the daemon serves this profile only when it
+/// names the same pid and the same start time as the process just verified.
+fn identity_names_daemon(
+    identity: &DaemonIdentity,
+    daemon: &VerifiedDaemon,
+    profile_matches: bool,
+) -> bool {
+    profile_matches
+        && identity.pid == daemon.pid
+        && daemon.started_at.as_deref() == Some(identity.started_at.as_str())
 }
 
 fn was_started_by_client(pid: u32) -> bool {
@@ -54,8 +72,54 @@ async fn stop_client_daemon(daemon: &VerifiedDaemon, owner: &ServiceOwner) -> an
 
 #[cfg(test)]
 mod tests {
-    use super::was_started_by_client;
+    use super::{identity_names_daemon, was_started_by_client};
+    use crate::server::{DaemonEvidence, DaemonIdentity, VerifiedDaemon};
     use std::process::{Child, Command};
+
+    fn identity(pid: u32, started_at: &str) -> DaemonIdentity {
+        DaemonIdentity {
+            pid,
+            started_at: started_at.into(),
+            exe: String::new(),
+            instance: "mxr".into(),
+            config_dir: "/config".into(),
+            data_dir: "/data".into(),
+        }
+    }
+
+    fn daemon(pid: u32, started_at: Option<&str>) -> VerifiedDaemon {
+        VerifiedDaemon {
+            pid,
+            evidence: DaemonEvidence::PidFile,
+            started_at: started_at.map(Into::into),
+        }
+    }
+
+    #[test]
+    fn only_a_record_naming_the_same_process_and_profile_proves_the_daemon_ours() {
+        let record = identity(42, "Thu Dec  3 06:51:01 2026");
+        assert!(identity_names_daemon(
+            &record,
+            &daemon(42, Some("Thu Dec  3 06:51:01 2026")),
+            true
+        ));
+        assert!(!identity_names_daemon(
+            &record,
+            &daemon(42, Some("Thu Dec  3 06:51:01 2026")),
+            false
+        ));
+        assert!(!identity_names_daemon(
+            &record,
+            &daemon(43, Some("Thu Dec  3 06:51:01 2026")),
+            true
+        ));
+        assert!(!identity_names_daemon(
+            &record,
+            &daemon(42, Some("Thu Dec  3 07:00:00 2026")),
+            true
+        ));
+        assert!(!identity_names_daemon(&record, &daemon(42, None), true));
+    }
 
     fn sleeper(client_autostart: bool) -> Child {
         let mut command = Command::new("sleep");

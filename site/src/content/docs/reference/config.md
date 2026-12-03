@@ -376,7 +376,7 @@ type = "gmail"
 credential_source = "bundled"     # bundled | custom
 client_id = "..."                 # only when credential_source = "custom"
 client_secret = "..."             # only when credential_source = "custom"
-token_ref = "gmail:personal"      # token file name; auto-set
+token_ref = "mxr/personal-gmail"  # token file name; auto-set
 ```
 
 `credential_source = "custom"` is the official Gmail v1 recommendation: use

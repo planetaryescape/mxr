@@ -183,7 +183,7 @@ impl ImapProvider {
                         capabilities,
                         CollectSyncedMessages {
                             mailbox: &folder.mailbox,
-                            expected_uid_validity: None,
+                            expected_uid_validity: info.uid_validity,
                             uid_set: &uid_set,
                             query: Self::imap_fetch_query(),
                             min_uid: 1,

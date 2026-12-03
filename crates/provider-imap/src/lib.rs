@@ -45,7 +45,7 @@ struct DeltaFolderSyncResult {
 
 struct CollectSyncedMessages<'a> {
     mailbox: &'a str,
-    expected_uid_validity: Option<u32>,
+    expected_uid_validity: u32,
     uid_set: &'a str,
     query: &'a str,
     min_uid: u32,
@@ -333,7 +333,7 @@ impl ImapProvider {
         &self,
         mailbox: &str,
         capabilities: &ImapCapabilities,
-        expected_uid_validity: Option<u32>,
+        expected_uid_validity: u32,
     ) -> mxr_core::provider::Result<Box<dyn session::ImapSession>> {
         let mut session = self
             .session_factory
@@ -345,11 +345,13 @@ impl ImapProvider {
             .select(mailbox)
             .await
             .map_err(mxr_core::error::MxrError::from)?;
-        if let Some(old) = expected_uid_validity {
-            let new = mailbox_info.require_uid_validity(mailbox)?.uid_validity;
-            if new != old {
-                return Err(error::ImapProviderError::UidValidityChanged { old, new }.into());
+        let new = mailbox_info.require_uid_validity(mailbox)?.uid_validity;
+        if new != expected_uid_validity {
+            return Err(error::ImapProviderError::UidValidityChanged {
+                old: expected_uid_validity,
+                new,
             }
+            .into());
         }
         Ok(session)
     }
@@ -646,7 +648,7 @@ impl ImapProvider {
                     &capabilities,
                     CollectSyncedMessages {
                         mailbox: mailbox_name,
-                        expected_uid_validity: Some(mailbox.uid_validity),
+                        expected_uid_validity: mailbox.uid_validity,
                         uid_set: &uid_set,
                         query: Self::gmail_fetch_query(),
                         min_uid: start_uid,
@@ -892,7 +894,7 @@ impl ImapProvider {
                     &capabilities,
                     CollectSyncedMessages {
                         mailbox: &all_mail.name,
-                        expected_uid_validity: None,
+                        expected_uid_validity: mailbox.uid_validity,
                         uid_set: &uid_set,
                         query: Self::gmail_fetch_query(),
                         min_uid,
@@ -982,7 +984,7 @@ impl ImapProvider {
                                         &capabilities,
                                         CollectSyncedMessages {
                                             mailbox: &folder.name,
-                                            expected_uid_validity: None,
+                                            expected_uid_validity: qresync_mailbox.uid_validity,
                                             uid_set: &uid_set,
                                             query: Self::imap_fetch_query(),
                                             min_uid: 1,
@@ -1077,7 +1079,7 @@ impl ImapProvider {
                             &capabilities,
                             CollectSyncedMessages {
                                 mailbox: &folder.name,
-                                expected_uid_validity: None,
+                                expected_uid_validity: mailbox.uid_validity,
                                 uid_set: "1:*",
                                 query: &changed_since_query,
                                 min_uid: 1,
@@ -1153,7 +1155,7 @@ impl ImapProvider {
                     &capabilities,
                     CollectSyncedMessages {
                         mailbox: &folder.name,
-                        expected_uid_validity: None,
+                        expected_uid_validity: mailbox.uid_validity,
                         uid_set: &query,
                         query: Self::imap_fetch_query(),
                         min_uid,
@@ -1874,7 +1876,7 @@ mod tests {
             let (mut seen, mut synced, mut failed) = (HashSet::new(), Vec::new(), None);
             let mut request = CollectSyncedMessages {
                 mailbox: "INBOX",
-                expected_uid_validity: None,
+                expected_uid_validity: 1,
                 uid_set: "7",
                 query: "BODY.PEEK[]",
                 min_uid: 1,
@@ -2186,6 +2188,86 @@ mod tests {
         assert!(commands.iter().any(|command| {
             command.contains("UID FETCH 501:501") && command.contains("X-GM-LABELS")
         }));
+    }
+
+    #[tokio::test]
+    async fn generic_backfill_rejects_a_generation_change_on_reconnect() {
+        assert_fetch_reconnect_stays_in_generation(false).await;
+    }
+
+    #[tokio::test]
+    async fn gmail_delta_rejects_a_generation_change_on_reconnect() {
+        assert_fetch_reconnect_stays_in_generation(true).await;
+    }
+
+    async fn assert_fetch_reconnect_stays_in_generation(gmail: bool) {
+        let (mailbox, special_use, cursor, range, query) = if gmail {
+            let cursor = imap_cursor_mailboxes(vec![ImapMailboxCursor {
+                mailbox: "All Mail".into(),
+                uid_validity: 1,
+                uid_next: 8,
+                highest_modseq: None,
+            }]);
+            (
+                "All Mail",
+                "\\All",
+                cursor,
+                "8:*",
+                ImapProvider::gmail_fetch_query(),
+            )
+        } else {
+            (
+                "INBOX",
+                "\\Inbox",
+                SyncCursor::empty(),
+                "8",
+                ImapProvider::imap_fetch_query(),
+            )
+        };
+        let factory = MockImapSessionFactory::new(
+            mailbox_info(2, 9, 1),
+            vec![],
+            vec![folder_info(mailbox, Some(special_use))],
+        )
+        .with_capabilities(ImapCapabilities {
+            x_gm_ext_1: gmail,
+            ..Default::default()
+        })
+        .with_select_responses(vec![mailbox_info(1, 9, 1)])
+        .with_mailbox_fetch_results(
+            mailbox,
+            vec![8],
+            vec![
+                Err(error::ImapProviderError::MalformedFetchResponse),
+                Ok(vec![make_fetched_message(
+                    8,
+                    "New generation",
+                    "alice@example.com",
+                )]),
+            ],
+        );
+        let log = factory.log.clone();
+        let provider =
+            ImapProvider::with_session_factory(AccountId::new(), test_config(), Box::new(factory));
+
+        let result = provider.sync_messages(&cursor).await;
+        assert!(
+            matches!(result, Err(mxr_core::MxrError::Provider(detail))
+                if detail.contains("UIDVALIDITY changed (was 1, now 2)")),
+            "{mailbox} must stop before fetching from the new generation",
+        );
+        let commands = &log.lock().unwrap().commands;
+        let fetch = commands
+            .iter()
+            .position(|command| command.starts_with("UID FETCH"))
+            .unwrap();
+        assert_eq!(
+            commands[fetch..],
+            [
+                format!("UID FETCH {range} {query}"),
+                format!("SELECT {mailbox}")
+            ]
+        );
     }
 
     #[tokio::test]

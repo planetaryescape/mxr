@@ -52,6 +52,11 @@ Paths are relative to `crates/daemon/`.
 **Rejected**: Treating socket-gone as done (it caused the `reset_cli` flake).
 **Where**: `src/server.rs`, `restart_daemon_process`, `shutdown_daemon_for_maintenance`.
 
+### A daemon that a service manager runs is restarted through that manager
+**Chosen**: before a client restarts or recovers a daemon, it asks who runs it. On Linux the daemon is a systemd service when `SYSTEMD_EXEC_PID` in its environment equals its own pid; its cgroup names the unit. On macOS `launchctl list` maps the pid to a job label. The client then runs `systemctl --user restart <unit>` or `launchctl kickstart -k <domain>/<label>` and waits for a daemon with a new pid. If the service's command resolves to a different binary than the client, a restart would bring back the same build: the client keeps that daemon when the IPC protocol matches, and fails with an explanation when it does not.
+**Rejected**: stopping the service's daemon and spawning one from the client. The service manager then starts its own copy, finds the socket taken, and fails in a loop. Relying on `MXR_DAEMON_AUTOSTART=off` alone (every shell, script and agent has to set it). `INVOCATION_ID` as the signal (shells started from systemd units inherit it). Comparing canonical binary paths (a Homebrew upgrade changes the Cellar path, so the check would never restart).
+**Where**: `src/service_manager.rs`; `src/server.rs`, `restart_daemon_process`, `recover_broken_running_daemon`, `ensure_current_daemon_matches_binary`.
+
 ### Autostart waits past the normal window while the child lives
 **Chosen**: A dead child fails fast with the log tail. A live one keeps getting time, because startup after an upgrade runs migrations, WAL recovery or an index rebuild before the socket binds. Autostarted daemons detach so SIGHUP from a shell does not stop them.
 **Rejected**: Declaring failure at the window, which tempts the user or a wrapper into a second daemon against a half-migrated store.

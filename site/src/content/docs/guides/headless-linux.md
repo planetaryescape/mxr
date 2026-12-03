@@ -51,6 +51,11 @@ If it is unavailable or built for an incompatible protocol, mxr tells you to
 inspect or restart the systemd service; it does not spawn or replace the
 process.
 
+A client without `MXR_DAEMON_AUTOSTART=off` also leaves the process to
+systemd. When it finds this service on an older build, it runs
+`systemctl --user restart mxr.service` and waits for the new daemon. It
+does not start a daemon of its own.
+
 With `MXR_KEYCHAIN=off`, IMAP/SMTP passwords must be in the active config
 directory's `secrets.toml` file, protected with mode `0600`. Gmail and Outlook
 OAuth keep their existing token-storage behavior. After a sync attempt, run

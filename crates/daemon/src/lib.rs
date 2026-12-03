@@ -37,6 +37,7 @@ pub mod reindex;
 pub(crate) mod remote_lifecycle;
 pub(crate) mod serve;
 pub mod server;
+pub(crate) mod service_manager;
 pub mod snooze;
 #[doc(hidden)]
 pub mod state;

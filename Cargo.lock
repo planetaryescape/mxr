@@ -4837,7 +4837,7 @@ dependencies = [
 
 [[package]]
 name = "mxr-cli"
-version = "0.6.274"
+version = "0.6.275"
 dependencies = [
  "anyhow",
  "async-trait",

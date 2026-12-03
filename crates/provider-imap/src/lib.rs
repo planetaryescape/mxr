@@ -30,7 +30,7 @@ use session::{ImapSessionFactory, RealImapSessionFactory};
 use std::collections::{HashMap, HashSet};
 use tracing::{debug, warn};
 
-use crate::types::{FolderInfo, ImapCapabilities};
+use crate::types::{FolderInfo, ImapCapabilities, MailboxInfo};
 
 const IMAP_FETCH_UID_BATCH_SIZE: usize = 100;
 const GMAIL_ALL_MAIL_SYNC_PAGE_UID_SPAN: u32 = 500;
@@ -545,7 +545,7 @@ impl ImapProvider {
             mailbox = %all_mail.name,
             "Starting Gmail-over-IMAP initial sync from All Mail"
         );
-        self.gmail_all_mail_page(all_mail, capabilities, 1, None)
+        self.gmail_all_mail_page(all_mail, capabilities, 1, None, None)
             .await
     }
 
@@ -574,17 +574,18 @@ impl ImapProvider {
             .uid_next
             .saturating_sub(1)
             .min(backfill.end_uid);
-        let start_uid = if mailbox_info.uid_validity == backfill.mailbox.uid_validity {
-            backfill.next_uid
-        } else {
-            warn!(
-                mailbox = %backfill.mailbox.mailbox,
-                old = backfill.mailbox.uid_validity,
-                new = mailbox_info.uid_validity,
-                "UIDVALIDITY changed during Gmail All Mail backfill; restarting backfill"
-            );
-            1
-        };
+        let (start_uid, min_failed_uid) =
+            if mailbox_info.uid_validity == backfill.mailbox.uid_validity {
+                (backfill.next_uid, backfill.min_failed_uid)
+            } else {
+                warn!(
+                    mailbox = %backfill.mailbox.mailbox,
+                    old = backfill.mailbox.uid_validity,
+                    new = mailbox_info.uid_validity,
+                    "UIDVALIDITY changed during Gmail All Mail backfill; restarting backfill"
+                );
+                (1, None)
+            };
 
         self.gmail_all_mail_page(
             FolderInfo {
@@ -595,6 +596,7 @@ impl ImapProvider {
             capabilities,
             start_uid,
             Some(end_uid),
+            min_failed_uid,
         )
         .await
     }
@@ -605,6 +607,7 @@ impl ImapProvider {
         capabilities: ImapCapabilities,
         start_uid: u32,
         fixed_end_uid: Option<u32>,
+        mut min_failed_uid: Option<u32>,
     ) -> mxr_core::provider::Result<SyncBatch> {
         let mut session = self
             .session_factory
@@ -633,27 +636,24 @@ impl ImapProvider {
 
         if start_uid <= page_end && mailbox_info.exists > 0 {
             let uid_set = format!("{start_uid}:{page_end}");
-            let fetched = session
-                .uid_fetch(&uid_set, Self::gmail_fetch_query())
-                .await
-                .map_err(mxr_core::error::MxrError::from)?;
-
-            for msg in &fetched {
-                match parse::imap_fetch_from_receiver(
-                    msg,
-                    &all_mail.name,
-                    &self.account_id,
-                    self.receiver,
-                ) {
-                    Ok(sm) => synced.push(sm),
-                    Err(e) => warn!(
-                        mailbox = %all_mail.name,
-                        uid = msg.uid,
-                        error = %e,
-                        "Failed to parse Gmail IMAP message"
-                    ),
-                }
-            }
+            let mut seen_uids = HashSet::new();
+            session = self
+                .collect_synced_messages(
+                    session,
+                    &capabilities,
+                    CollectSyncedMessages {
+                        mailbox: &all_mail.name,
+                        uid_set: &uid_set,
+                        query: Self::gmail_fetch_query(),
+                        min_uid: start_uid,
+                        seen_uids: &mut seen_uids,
+                        account_id: &self.account_id,
+                        receiver: self.receiver,
+                        synced: &mut synced,
+                        min_failed_uid: &mut min_failed_uid,
+                    },
+                )
+                .await?;
         }
 
         let _ = session.logout().await;
@@ -664,6 +664,7 @@ impl ImapProvider {
                 page_end.saturating_add(1),
                 end_uid,
                 true,
+                min_failed_uid,
                 Some(Self::capability_state(&capabilities)),
             )
             .encode()
@@ -672,6 +673,7 @@ impl ImapProvider {
             if fixed_end_uid.is_some() {
                 completed_mailbox.uid_next = end_uid.saturating_add(1);
             }
+            Self::floor_uid_next_to_failed(&mut completed_mailbox, min_failed_uid);
             Self::build_imap_cursor(vec![completed_mailbox], &capabilities)
         };
 
@@ -782,6 +784,43 @@ impl ImapProvider {
         })
     }
 
+    fn gmail_refetch_handoff(
+        mailbox_name: &str,
+        mailbox_info: &MailboxInfo,
+        capabilities: &ImapCapabilities,
+    ) -> SyncBatch {
+        let mailbox = ImapMailboxCursor {
+            mailbox: mailbox_name.to_string(),
+            uid_validity: mailbox_info.uid_validity,
+            uid_next: mailbox_info.uid_next,
+            highest_modseq: mailbox_info.highest_modseq,
+        };
+        let end_uid = mailbox_info.uid_next.saturating_sub(1);
+        let has_more = mailbox_info.exists > 0 && end_uid >= 1;
+        let next_cursor = if has_more {
+            ImapCursor::new_backfill(
+                mailbox,
+                1,
+                end_uid,
+                true,
+                None,
+                Some(Self::capability_state(capabilities)),
+            )
+            .encode()
+        } else {
+            Self::build_imap_cursor(vec![mailbox], capabilities)
+        };
+        SyncBatch {
+            upserted: vec![],
+            deleted_provider_ids: vec![],
+            label_changes: vec![],
+            next_cursor,
+            has_more,
+            threads_changed: vec![],
+            remaining_estimate: None,
+        }
+    }
+
     async fn delta_gmail_all_mail_sync(
         &self,
         old_mailboxes: &[ImapMailboxCursor],
@@ -822,9 +861,11 @@ impl ImapProvider {
                 "UIDVALIDITY changed, refetching Gmail All Mail page by page"
             );
             let _ = session.logout().await;
-            return self
-                .initial_gmail_all_mail_sync(all_mail, capabilities)
-                .await;
+            return Ok(Self::gmail_refetch_handoff(
+                &all_mail.name,
+                &mailbox_info,
+                &capabilities,
+            ));
         }
         let mut mailbox = ImapMailboxCursor {
             mailbox: all_mail.name.clone(),
@@ -1178,7 +1219,12 @@ impl MailSyncProvider for ImapProvider {
         ImapCursor::decode(cursor)
             .ok()
             .flatten()
-            .is_some_and(|decoded| decoded.into_generic_backfill().is_some())
+            .is_some_and(|decoded| {
+                decoded
+                    .backfill()
+                    .is_some_and(|backfill| backfill.gmail_all_mail)
+                    || decoded.into_generic_backfill().is_some()
+            })
     }
 
     /// Phase 3.1: open a dedicated IDLE watcher on a fresh
@@ -2178,13 +2224,20 @@ mod tests {
             highest_modseq: None,
         }]);
 
-        let first = provider.sync_messages(&cursor).await.unwrap();
-        assert_eq!(first.upserted.len(), 1);
+        let handoff = provider.sync_messages(&cursor).await.unwrap();
+        assert!(handoff.upserted.is_empty());
+        assert!(handoff.has_more);
+        assert!(provider.is_backfill_cursor(&handoff.next_cursor));
+
+        let first = provider.sync_messages(&handoff.next_cursor).await.unwrap();
+        assert_eq!(first.upserted[0].envelope.provider_id, "All Mail:1");
         assert!(first.has_more);
+        assert!(provider.is_backfill_cursor(&first.next_cursor));
 
         let second = provider.sync_messages(&first.next_cursor).await.unwrap();
         assert_eq!(second.upserted[0].envelope.provider_id, "All Mail:501");
         assert!(!second.has_more);
+        assert!(!provider.is_backfill_cursor(&second.next_cursor));
         assert_eq!(
             decoded_imap_mailboxes(&second.next_cursor)[0].uid_validity,
             2

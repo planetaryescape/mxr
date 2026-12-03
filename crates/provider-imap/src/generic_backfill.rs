@@ -238,7 +238,7 @@ async fn discover_uids(
 }
 
 impl ImapFolderBackfill {
-    fn fresh(mailbox: String) -> Self {
+    pub(crate) fn fresh(mailbox: String) -> Self {
         Self {
             mailbox,
             started: None,

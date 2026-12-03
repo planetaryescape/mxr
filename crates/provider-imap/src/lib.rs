@@ -20,7 +20,7 @@ pub mod types;
 
 use async_trait::async_trait;
 use config::ImapConfig;
-use cursor::{ImapBackfillCursor, ImapCursor};
+use cursor::{ImapBackfillCursor, ImapCursor, ImapFolderBackfill};
 use futures::stream::{self, StreamExt, TryStreamExt};
 use mxr_core::id::AccountId;
 use mxr_core::provider::MailSyncProvider;
@@ -30,7 +30,7 @@ use session::{ImapSessionFactory, RealImapSessionFactory};
 use std::collections::{HashMap, HashSet};
 use tracing::{debug, warn};
 
-use crate::types::{FolderInfo, ImapCapabilities};
+use crate::types::{FolderInfo, ImapCapabilities, MailboxInfo};
 
 const IMAP_FETCH_UID_BATCH_SIZE: usize = 100;
 const GMAIL_ALL_MAIL_SYNC_PAGE_UID_SPAN: u32 = 500;
@@ -40,6 +40,7 @@ struct DeltaFolderSyncResult {
     mailbox: ImapMailboxCursor,
     synced: Vec<SyncedMessage>,
     deleted_provider_ids: Vec<String>,
+    uid_validity_changed: bool,
 }
 
 struct CollectSyncedMessages<'a> {
@@ -544,7 +545,7 @@ impl ImapProvider {
             mailbox = %all_mail.name,
             "Starting Gmail-over-IMAP initial sync from All Mail"
         );
-        self.gmail_all_mail_page(all_mail, capabilities, 1, None)
+        self.gmail_all_mail_page(all_mail, capabilities, 1, None, None)
             .await
     }
 
@@ -573,17 +574,18 @@ impl ImapProvider {
             .uid_next
             .saturating_sub(1)
             .min(backfill.end_uid);
-        let start_uid = if mailbox_info.uid_validity == backfill.mailbox.uid_validity {
-            backfill.next_uid
-        } else {
-            warn!(
-                mailbox = %backfill.mailbox.mailbox,
-                old = backfill.mailbox.uid_validity,
-                new = mailbox_info.uid_validity,
-                "UIDVALIDITY changed during Gmail All Mail backfill; restarting backfill"
-            );
-            1
-        };
+        let (start_uid, min_failed_uid) =
+            if mailbox_info.uid_validity == backfill.mailbox.uid_validity {
+                (backfill.next_uid, backfill.min_failed_uid)
+            } else {
+                warn!(
+                    mailbox = %backfill.mailbox.mailbox,
+                    old = backfill.mailbox.uid_validity,
+                    new = mailbox_info.uid_validity,
+                    "UIDVALIDITY changed during Gmail All Mail backfill; restarting backfill"
+                );
+                (1, None)
+            };
 
         self.gmail_all_mail_page(
             FolderInfo {
@@ -594,6 +596,7 @@ impl ImapProvider {
             capabilities,
             start_uid,
             Some(end_uid),
+            min_failed_uid,
         )
         .await
     }
@@ -604,6 +607,7 @@ impl ImapProvider {
         capabilities: ImapCapabilities,
         start_uid: u32,
         fixed_end_uid: Option<u32>,
+        mut min_failed_uid: Option<u32>,
     ) -> mxr_core::provider::Result<SyncBatch> {
         let mut session = self
             .session_factory
@@ -632,27 +636,24 @@ impl ImapProvider {
 
         if start_uid <= page_end && mailbox_info.exists > 0 {
             let uid_set = format!("{start_uid}:{page_end}");
-            let fetched = session
-                .uid_fetch(&uid_set, Self::gmail_fetch_query())
-                .await
-                .map_err(mxr_core::error::MxrError::from)?;
-
-            for msg in &fetched {
-                match parse::imap_fetch_from_receiver(
-                    msg,
-                    &all_mail.name,
-                    &self.account_id,
-                    self.receiver,
-                ) {
-                    Ok(sm) => synced.push(sm),
-                    Err(e) => warn!(
-                        mailbox = %all_mail.name,
-                        uid = msg.uid,
-                        error = %e,
-                        "Failed to parse Gmail IMAP message"
-                    ),
-                }
-            }
+            let mut seen_uids = HashSet::new();
+            session = self
+                .collect_synced_messages(
+                    session,
+                    &capabilities,
+                    CollectSyncedMessages {
+                        mailbox: &all_mail.name,
+                        uid_set: &uid_set,
+                        query: Self::gmail_fetch_query(),
+                        min_uid: start_uid,
+                        seen_uids: &mut seen_uids,
+                        account_id: &self.account_id,
+                        receiver: self.receiver,
+                        synced: &mut synced,
+                        min_failed_uid: &mut min_failed_uid,
+                    },
+                )
+                .await?;
         }
 
         let _ = session.logout().await;
@@ -663,6 +664,7 @@ impl ImapProvider {
                 page_end.saturating_add(1),
                 end_uid,
                 true,
+                min_failed_uid,
                 Some(Self::capability_state(&capabilities)),
             )
             .encode()
@@ -671,6 +673,7 @@ impl ImapProvider {
             if fixed_end_uid.is_some() {
                 completed_mailbox.uid_next = end_uid.saturating_add(1);
             }
+            Self::floor_uid_next_to_failed(&mut completed_mailbox, min_failed_uid);
             Self::build_imap_cursor(vec![completed_mailbox], &capabilities)
         };
 
@@ -744,24 +747,78 @@ impl ImapProvider {
 
         let mut synced = Vec::new();
         let mut mailboxes = Vec::with_capacity(folder_results.len());
+        let mut refetch = Vec::new();
         let mut deleted_provider_ids = Vec::new();
         for result in folder_results {
-            mailboxes.push(result.mailbox);
+            if result.uid_validity_changed {
+                refetch.push(ImapFolderBackfill::fresh(result.mailbox.mailbox));
+            } else {
+                mailboxes.push(result.mailbox);
+            }
             synced.extend(result.synced);
             deleted_provider_ids.extend(result.deleted_provider_ids);
         }
 
         debug!("IMAP delta sync complete: {} new messages", synced.len());
 
+        let has_more = !refetch.is_empty();
+        let next_cursor = if has_more {
+            ImapCursor::new_generic_backfill(
+                mailboxes,
+                refetch,
+                Some(Self::capability_state(&capabilities)),
+            )
+            .encode()
+        } else {
+            Self::build_imap_cursor(mailboxes, &capabilities)
+        };
+
         Ok(SyncBatch {
             upserted: synced,
             deleted_provider_ids,
             label_changes: vec![],
-            next_cursor: Self::build_imap_cursor(mailboxes, &capabilities),
-            has_more: false,
+            next_cursor,
+            has_more,
             threads_changed: vec![],
             remaining_estimate: None,
         })
+    }
+
+    fn gmail_refetch_handoff(
+        mailbox_name: &str,
+        mailbox_info: &MailboxInfo,
+        capabilities: &ImapCapabilities,
+    ) -> SyncBatch {
+        let mailbox = ImapMailboxCursor {
+            mailbox: mailbox_name.to_string(),
+            uid_validity: mailbox_info.uid_validity,
+            uid_next: mailbox_info.uid_next,
+            highest_modseq: mailbox_info.highest_modseq,
+        };
+        let end_uid = mailbox_info.uid_next.saturating_sub(1);
+        let has_more = mailbox_info.exists > 0 && end_uid >= 1;
+        let next_cursor = if has_more {
+            ImapCursor::new_backfill(
+                mailbox,
+                1,
+                end_uid,
+                true,
+                None,
+                Some(Self::capability_state(capabilities)),
+            )
+            .encode()
+        } else {
+            Self::build_imap_cursor(vec![mailbox], capabilities)
+        };
+        SyncBatch {
+            upserted: vec![],
+            deleted_provider_ids: vec![],
+            label_changes: vec![],
+            next_cursor,
+            has_more,
+            threads_changed: vec![],
+            remaining_estimate: None,
+        }
     }
 
     async fn delta_gmail_all_mail_sync(
@@ -796,6 +853,20 @@ impl ImapProvider {
             .await
             .and_then(|info| info.require_uid_validity(&all_mail.name))
             .map_err(mxr_core::error::MxrError::from)?;
+        if mailbox_info.uid_validity != old_mailbox.uid_validity {
+            warn!(
+                mailbox = %all_mail.name,
+                old = old_mailbox.uid_validity,
+                new = mailbox_info.uid_validity,
+                "UIDVALIDITY changed, refetching Gmail All Mail page by page"
+            );
+            let _ = session.logout().await;
+            return Ok(Self::gmail_refetch_handoff(
+                &all_mail.name,
+                &mailbox_info,
+                &capabilities,
+            ));
+        }
         let mut mailbox = ImapMailboxCursor {
             mailbox: all_mail.name.clone(),
             uid_validity: mailbox_info.uid_validity,
@@ -803,28 +874,13 @@ impl ImapProvider {
             highest_modseq: mailbox_info.highest_modseq,
         };
 
-        let query = if mailbox_info.uid_validity != old_mailbox.uid_validity {
-            warn!(
-                mailbox = %all_mail.name,
-                old = old_mailbox.uid_validity,
-                new = mailbox_info.uid_validity,
-                "UIDVALIDITY changed, resyncing Gmail All Mail from scratch"
-            );
-            (mailbox_info.exists > 0).then(|| "1:*".to_string())
-        } else if mailbox_info.uid_next > old_mailbox.uid_next {
-            Some(format!("{}:*", old_mailbox.uid_next))
-        } else {
-            None
-        };
+        let query = (mailbox_info.uid_next > old_mailbox.uid_next)
+            .then(|| format!("{}:*", old_mailbox.uid_next));
 
         let mut synced = Vec::new();
         let mut min_failed_uid = None;
         if let Some(uid_set) = query {
-            let min_uid = if mailbox_info.uid_validity == old_mailbox.uid_validity {
-                old_mailbox.uid_next
-            } else {
-                1
-            };
+            let min_uid = old_mailbox.uid_next;
             let mut seen_uids = HashSet::new();
             session = self
                 .collect_synced_messages(
@@ -976,6 +1032,26 @@ impl ImapProvider {
             highest_modseq: mailbox_info.highest_modseq,
         };
 
+        if let Some(old_mailbox) = old_mailbox
+            .as_ref()
+            .filter(|old| old.uid_validity != mailbox_info.uid_validity)
+        {
+            warn!(
+                mailbox = %folder.name,
+                old = old_mailbox.uid_validity,
+                new = mailbox_info.uid_validity,
+                "UIDVALIDITY changed, refetching the mailbox page by page"
+            );
+            let _ = session.logout().await;
+            return Ok(DeltaFolderSyncResult {
+                folder_index,
+                mailbox,
+                synced,
+                deleted_provider_ids: Vec::new(),
+                uid_validity_changed: true,
+            });
+        }
+
         let condstore_used =
             !qresync_used && capabilities.condstore && mailbox_info.highest_modseq.is_some();
         if condstore_used {
@@ -1044,19 +1120,6 @@ impl ImapProvider {
             (mailbox_info.exists > 0).then(|| "1:*".to_string())
         } else {
             match old_mailbox.as_ref() {
-                Some(old_mailbox) if mailbox_info.uid_validity != old_mailbox.uid_validity => {
-                    warn!(
-                        mailbox = %folder.name,
-                        old = old_mailbox.uid_validity,
-                        new = mailbox_info.uid_validity,
-                        "UIDVALIDITY changed, resyncing mailbox from scratch"
-                    );
-                    if mailbox_info.exists == 0 {
-                        None
-                    } else {
-                        Some("1:*".to_string())
-                    }
-                }
                 Some(old_mailbox) if mailbox_info.uid_next > old_mailbox.uid_next => {
                     Some(format!("{}:*", old_mailbox.uid_next))
                 }
@@ -1103,6 +1166,7 @@ impl ImapProvider {
             mailbox,
             synced,
             deleted_provider_ids,
+            uid_validity_changed: false,
         })
     }
 }
@@ -1147,15 +1211,20 @@ impl MailSyncProvider for ImapProvider {
         }
     }
 
-    /// True only for the `"v":"2"` newest-first generic backfill cursor. The
-    /// daemon uses this to skip label re-sync and defer analytics and
-    /// relationship work until the last page. Gmail-over-IMAP's v1 backfill
-    /// cursor is deliberately not reported here (out of scope for G11a).
+    /// True for the `"v":"2"` generic backfill cursor and for the v1 Gmail All
+    /// Mail backfill cursor. The engine then skips label re-sync, does not
+    /// mark the fetched mail as live arrivals, and the daemon defers analytics
+    /// and relationship work until the last page.
     fn is_backfill_cursor(&self, cursor: &SyncCursor) -> bool {
         ImapCursor::decode(cursor)
             .ok()
             .flatten()
-            .is_some_and(|decoded| decoded.into_generic_backfill().is_some())
+            .is_some_and(|decoded| {
+                decoded
+                    .backfill()
+                    .is_some_and(|backfill| backfill.gmail_all_mail)
+                    || decoded.into_generic_backfill().is_some()
+            })
     }
 
     /// Phase 3.1: open a dedicated IDLE watcher on a fresh
@@ -2111,30 +2180,127 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn delta_sync_uid_validity_changed_falls_back_to_initial() {
+    async fn delta_sync_hands_a_uid_validity_change_to_the_paged_backfill() {
         let msg = make_fetched_message(1, "After reset", "alice@example.com");
-
-        let factory = MockImapSessionFactory::new(
-            MailboxInfo {
-                uid_validity: 2,
-                uid_next: 2,
-                exists: 1,
-                highest_modseq: None,
-            },
-            vec![vec![msg]],
-            vec![],
-        );
-
+        let factory = MockImapSessionFactory::new(mailbox_info(2, 2, 1), vec![vec![msg]], vec![]);
         let provider =
             ImapProvider::with_session_factory(AccountId::new(), test_config(), Box::new(factory));
 
-        let cursor = imap_cursor(1, 100);
+        let handoff = provider.sync_messages(&imap_cursor(1, 100)).await.unwrap();
+
+        assert!(handoff.upserted.is_empty());
+        assert!(handoff.has_more);
+        assert!(provider.is_backfill_cursor(&handoff.next_cursor));
+
+        let page = provider.sync_messages(&handoff.next_cursor).await.unwrap();
+
+        assert_eq!(page.upserted.len(), 1);
+        assert_eq!(page.upserted[0].envelope.subject, "After reset");
+        assert!(!page.has_more);
+        assert_eq!(decoded_imap_inbox(&page.next_cursor).uid_validity, 2);
+    }
+
+    #[tokio::test]
+    async fn gmail_uid_validity_change_refetches_all_mail_page_by_page() {
+        let first_page = make_fetched_message(1, "First page", "alice@example.com");
+        let second_page = make_fetched_message(501, "Second page", "bob@example.com");
+        let factory = MockImapSessionFactory::new(
+            mailbox_info(2, 502, 501),
+            vec![],
+            vec![folder_info("All Mail", Some("\\All"))],
+        )
+        .with_capabilities(ImapCapabilities {
+            x_gm_ext_1: true,
+            ..Default::default()
+        })
+        .with_mailbox_fetches("All Mail", vec![vec![first_page], vec![second_page]]);
+        let log = factory.log.clone();
+        let provider =
+            ImapProvider::with_session_factory(AccountId::new(), test_config(), Box::new(factory));
+        let cursor = imap_cursor_mailboxes(vec![ImapMailboxCursor {
+            mailbox: "All Mail".into(),
+            uid_validity: 1,
+            uid_next: 900,
+            highest_modseq: None,
+        }]);
+
+        let handoff = provider.sync_messages(&cursor).await.unwrap();
+        assert!(handoff.upserted.is_empty());
+        assert!(handoff.has_more);
+        assert!(provider.is_backfill_cursor(&handoff.next_cursor));
+
+        let first = provider.sync_messages(&handoff.next_cursor).await.unwrap();
+        assert_eq!(first.upserted[0].envelope.provider_id, "All Mail:1");
+        assert!(first.has_more);
+        assert!(provider.is_backfill_cursor(&first.next_cursor));
+
+        let second = provider.sync_messages(&first.next_cursor).await.unwrap();
+        assert_eq!(second.upserted[0].envelope.provider_id, "All Mail:501");
+        assert!(!second.has_more);
+        assert!(!provider.is_backfill_cursor(&second.next_cursor));
+        assert_eq!(
+            decoded_imap_mailboxes(&second.next_cursor)[0].uid_validity,
+            2
+        );
+
+        let commands = log.lock().unwrap().commands.clone();
+        assert!(!commands
+            .iter()
+            .any(|command| command.contains("UID FETCH 1:*")));
+        assert!(commands
+            .iter()
+            .any(|command| command.contains("UID FETCH 1:500")));
+    }
+
+    #[tokio::test]
+    async fn uid_validity_change_in_one_folder_keeps_the_delta_for_the_others() {
+        let factory = MockImapSessionFactory::new(
+            mailbox_info(2, 6, 2),
+            vec![
+                vec![make_fetched_message(
+                    5,
+                    "New inbox mail",
+                    "alice@example.com",
+                )],
+                vec![make_fetched_message(1, "Archived", "bob@example.com")],
+            ],
+            vec![
+                folder_info("INBOX", Some("\\Inbox")),
+                folder_info("Archive", Some("\\Archive")),
+            ],
+        );
+        let provider =
+            ImapProvider::with_session_factory(AccountId::new(), test_config(), Box::new(factory));
+        let cursor = imap_cursor_mailboxes(vec![
+            ImapMailboxCursor {
+                mailbox: "INBOX".into(),
+                uid_validity: 2,
+                uid_next: 5,
+                highest_modseq: None,
+            },
+            ImapMailboxCursor {
+                mailbox: "Archive".into(),
+                uid_validity: 1,
+                uid_next: 900,
+                highest_modseq: None,
+            },
+        ]);
+
         let batch = provider.sync_messages(&cursor).await.unwrap();
 
         assert_eq!(batch.upserted.len(), 1);
-        assert_eq!(batch.upserted[0].envelope.subject, "After reset");
-
-        assert_eq!(decoded_imap_inbox(&batch.next_cursor).uid_validity, 2);
+        assert_eq!(batch.upserted[0].envelope.provider_id, "INBOX:5");
+        assert!(batch.has_more);
+        let state = ImapCursor::decode(&batch.next_cursor)
+            .unwrap()
+            .unwrap()
+            .into_generic_backfill()
+            .expect("the changed folder is handed to the backfill");
+        assert_eq!(state.completed.len(), 1);
+        assert_eq!(state.completed[0].mailbox, "INBOX");
+        assert_eq!(state.completed[0].uid_next, 6);
+        assert_eq!(state.pending.len(), 1);
+        assert_eq!(state.pending[0].mailbox, "Archive");
     }
 
     #[tokio::test]

@@ -80,6 +80,8 @@ pub(crate) struct ImapBackfillCursor {
     pub(crate) end_uid: u32,
     #[serde(default)]
     pub(crate) gmail_all_mail: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) min_failed_uid: Option<u32>,
 }
 
 impl ImapCursor {
@@ -141,6 +143,7 @@ impl ImapCursor {
         next_uid: u32,
         end_uid: u32,
         gmail_all_mail: bool,
+        min_failed_uid: Option<u32>,
         capabilities: Option<ImapCapabilityState>,
     ) -> Self {
         Self::V1(ImapCursorV1 {
@@ -151,6 +154,7 @@ impl ImapCursor {
                 next_uid,
                 end_uid,
                 gmail_all_mail,
+                min_failed_uid,
             }),
         })
     }

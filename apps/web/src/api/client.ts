@@ -185,6 +185,7 @@ export interface RawFetchOpts {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   body?: unknown;
   signal?: AbortSignal;
+  expiresAt?: number;
 }
 
 export async function apiFetch<T>(path: string, opts: RawFetchOpts = {}): Promise<T> {
@@ -207,12 +208,18 @@ export async function apiFetch<T>(path: string, opts: RawFetchOpts = {}): Promis
     body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
     signal: opts.signal,
   };
-  let res = await sendToBridge(path, init, target, commandBinding);
+  const send = () => {
+    if (opts.expiresAt !== undefined && Date.now() >= opts.expiresAt) {
+      throw new Error("The request deadline has passed.");
+    }
+    return sendToBridge(path, init, target, commandBinding);
+  };
+  let res = await send();
   if (res.status === 401) {
     const recovered = await tryLocalHandshake();
     if (recovered) {
       headers.set("authorization", `Bearer ${recovered}`);
-      res = await sendToBridge(path, init, target, commandBinding);
+      res = await send();
     }
   }
   observeResponseOwner(res, { target, generation: startedGeneration, binding: commandBinding });

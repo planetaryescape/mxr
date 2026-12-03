@@ -49,9 +49,10 @@ export function dismissDelivery(id: string) {
   });
 }
 
-export function reopenDelivery(id: string) {
+export function reopenDelivery(id: string, expiresAt?: number) {
   return apiFetch<unknown>(`/api/v1/mail/deliveries/${encodeURIComponent(id)}/reopen`, {
     method: "POST",
+    expiresAt,
   });
 }
 

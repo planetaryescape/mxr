@@ -175,12 +175,13 @@ export async function tuneSource(line: UpdateLine, setting: UpdateSetting): Prom
     const reverse =
       prior === setting
         ? null
-        : async () => {
+        : async (expiresAt: number) => {
             try {
               await setSourceRequest({
                 accountId: line.account_id,
                 source: line.source_key,
                 setting: prior,
+                expiresAt,
               });
               toast.success("Undone");
               return true;
@@ -228,9 +229,9 @@ export async function setSourcePin(line: UpdateLine, pinned: boolean): Promise<v
     const changed = result.changed > 0;
     const reverse = !changed
       ? null
-      : async () => {
+      : async (expiresAt: number) => {
           try {
-            await pinMessages([messageId], !pinned);
+            await pinMessages([messageId], !pinned, expiresAt);
             await refreshUpdates();
             toast.success("Undone");
             return true;

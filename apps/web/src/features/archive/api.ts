@@ -148,25 +148,33 @@ export function useAnswer(query: string, fallback = false, page: AnswerListPage 
   });
 }
 
-async function change(path: string, body: unknown): Promise<RecordChange> {
-  const answer = await apiFetch<Change>(path, { method: "POST", body });
+async function change(path: string, body: unknown, expiresAt?: number): Promise<RecordChange> {
+  const answer = await apiFetch<Change>(path, { method: "POST", body, expiresAt });
   return answer.change;
 }
 
 export function setRecordField(
   id: string,
   edit: RecordEdit,
-  options: { dryRun?: boolean; applyToSender?: boolean } = {},
+  options: { dryRun?: boolean; applyToSender?: boolean; expiresAt?: number } = {},
 ) {
-  return change(`/api/v1/mail/records/${encodeURIComponent(id)}/field`, {
-    edit,
-    apply_to_sender: options.applyToSender ?? false,
-    dry_run: options.dryRun ?? false,
-  });
+  return change(
+    `/api/v1/mail/records/${encodeURIComponent(id)}/field`,
+    {
+      edit,
+      apply_to_sender: options.applyToSender ?? false,
+      dry_run: options.dryRun ?? false,
+    },
+    options.expiresAt,
+  );
 }
 
-export function dismissRecords(ids: string[], restore = false, dryRun = false) {
-  return change("/api/v1/mail/records/dismiss", { record_ids: ids, restore, dry_run: dryRun });
+export function dismissRecords(ids: string[], restore = false, dryRun = false, expiresAt?: number) {
+  return change(
+    "/api/v1/mail/records/dismiss",
+    { record_ids: ids, restore, dry_run: dryRun },
+    expiresAt,
+  );
 }
 
 export function fileRecord(messageId: string, dryRun: boolean, kind?: RecordKind) {

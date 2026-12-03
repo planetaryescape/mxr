@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const undoMutation = vi.fn<(id: string) => Promise<void>>();
+const undoMutation = vi.fn<(id: string, expiresAt: number) => Promise<void>>();
 vi.mock("@/features/mailbox/api", () => ({
-  undoMutation: (id: string) => undoMutation(id),
+  undoMutation: (id: string, expiresAt: number) => undoMutation(id, expiresAt),
   unsnoozeMessage: vi.fn<() => Promise<void>>(),
 }));
 vi.mock("./mailQueryInvalidation", () => ({
@@ -32,7 +32,8 @@ describe("a partly failed undo", () => {
         "undo: partly done: restored 3, 1 failed and can be retried with the same undo (x)",
       ),
     );
-    expect(await performUndo("m-1", undoDeadline())).toBe(false);
+    const expiresAt = undoDeadline();
+    expect(await performUndo("m-1", expiresAt)).toBe(false);
     expect(toastError).toHaveBeenCalledWith(
       "Some messages weren't restored",
       expect.objectContaining({ action: expect.objectContaining({ label: "Retry" }) }),
@@ -42,6 +43,9 @@ describe("a partly failed undo", () => {
     const retry = useUndo.getState().lastUndo;
     expect(retry).toBeTypeOf("function");
     expect(await retry?.()).toBe(true);
-    expect(undoMutation).toHaveBeenLastCalledWith("m-1");
+    expect(undoMutation.mock.calls).toEqual([
+      ["m-1", expiresAt],
+      ["m-1", expiresAt],
+    ]);
   });
 });

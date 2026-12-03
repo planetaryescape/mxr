@@ -2,7 +2,7 @@
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { useUndo } from "@/state/undoStore";
 
@@ -53,6 +53,7 @@ function show() {
       <DeliveriesRoute />
     </QueryClientProvider>,
   );
+  return client;
 }
 
 beforeEach(() => {
@@ -62,6 +63,38 @@ beforeEach(() => {
     deliveries: ["Alpha", "Bravo", "Delta"].map(parcel),
   });
   api.reopenDelivery.mockResolvedValue({});
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+test("Undo that expires during query cancellation keeps the delivery closed", async () => {
+  vi.setSystemTime(new Date());
+  api.dismissDelivery.mockResolvedValue({});
+  const client = show();
+  fireEvent.click(await screen.findByRole("button", { name: "Dismiss Bravo" }));
+  api.fetchDeliveries.mockResolvedValue({ deliveries: ["Alpha", "Delta"].map(parcel) });
+  await waitFor(() => expect(useUndo.getState().lastUndo).toBeTypeOf("function"));
+  await waitFor(() => expect(names()).toEqual(["Alpha", "Delta"]));
+  api.fetchDeliveries.mockClear();
+
+  let finishCancellation!: () => void;
+  const cancel = vi
+    .spyOn(client, "cancelQueries")
+    .mockReturnValueOnce(new Promise((resolve) => (finishCancellation = resolve)));
+  const setQueryData = vi.spyOn(client, "setQueryData");
+  vi.setSystemTime(Date.now() + 59_999);
+  const reversed = useUndo.getState().lastUndo?.();
+  await waitFor(() => expect(cancel).toHaveBeenCalledTimes(1));
+  vi.setSystemTime(Date.now() + 1);
+  finishCancellation();
+
+  await expect(reversed).resolves.toBe(false);
+  expect(setQueryData).not.toHaveBeenCalled();
+  expect(api.reopenDelivery).not.toHaveBeenCalled();
+  expect(api.fetchDeliveries).toHaveBeenCalled();
+  expect(names()).toEqual(["Alpha", "Delta"]);
 });
 
 test.each([
@@ -79,7 +112,7 @@ test.each([
     answer();
     await waitFor(() => expect(useUndo.getState().lastUndo).not.toBeNull());
     await useUndo.getState().lastUndo?.();
-    expect(api.reopenDelivery).toHaveBeenCalledWith("Bravo");
+    expect(api.reopenDelivery).toHaveBeenCalledWith("Bravo", expect.any(Number));
     await waitFor(() => expect(names()).toEqual(["Alpha", "Bravo", "Delta"]));
   },
 );

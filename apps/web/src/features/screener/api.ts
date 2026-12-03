@@ -46,9 +46,14 @@ export function fetchScreenerDecisions(accountId: string) {
   );
 }
 
-export function clearScreenerDecision(input: { accountId: string; senderEmail: string }) {
+export function clearScreenerDecision(input: {
+  accountId: string;
+  senderEmail: string;
+  expiresAt?: number;
+}) {
   return apiFetch<unknown>("/api/v1/mail/screener/decisions", {
     method: "DELETE",
+    expiresAt: input.expiresAt,
     body: {
       account_id: input.accountId,
       sender_email: input.senderEmail,

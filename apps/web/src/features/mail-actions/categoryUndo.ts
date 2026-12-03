@@ -4,9 +4,13 @@ import { toast } from "sonner";
 import { undoCategoryMembership } from "@/features/mailbox/api";
 import { plural } from "@/lib/format";
 
-export async function undoCategoryChanges(id: string, queryClient: QueryClient): Promise<boolean> {
+export async function undoCategoryChanges(
+  id: string,
+  queryClient: QueryClient,
+  expiresAt: number,
+): Promise<boolean> {
   try {
-    const result = await undoCategoryMembership(id);
+    const result = await undoCategoryMembership(id, expiresAt);
     void queryClient.invalidateQueries();
     if (result.skipped > 0) {
       toast.warning(`Restored ${plural(result.restored, "category assignment")}`, {

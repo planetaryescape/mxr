@@ -16,12 +16,12 @@ export interface SenderRef {
 export async function correctSender(
   sender: SenderRef,
   kind: SenderKind | null,
-  options: { announce?: boolean } = {},
+  options: { announce?: boolean; expiresAt?: number } = {},
 ): Promise<boolean> {
   const qc = getActiveQueryClient();
   const claim = options.announce === false ? null : claimUndo();
   try {
-    const set = await setSenderKind({ ...sender, kind });
+    const set = await setSenderKind({ ...sender, kind, expiresAt: options.expiresAt });
     if (claim) {
       const previous = set.previous ?? null;
       claim.settle(
@@ -29,8 +29,8 @@ export async function correctSender(
           "move-sender",
           correctionMessage(sender.label, kind),
           `sender-kind-${sender.accountId}-${sender.senderEmail}`,
-          async () => {
-            const undone = await correctSender(sender, previous, { announce: false });
+          async (expiresAt) => {
+            const undone = await correctSender(sender, previous, { announce: false, expiresAt });
             if (undone) toast.success(correctionMessage(sender.label, previous));
             return undone;
           },

@@ -84,10 +84,10 @@ export async function putOnLater(
         "reading-later",
         answer.copy,
         `reading-later-${itemKey}`,
-        async () => {
+        async (expiresAt) => {
           if (refuseWhileDaemonDown("undo")) return false;
           try {
-            await setLater([itemKey], false);
+            await setLater([itemKey], false, false, expiresAt);
             toast.success("Undone");
             return true;
           } catch (error) {

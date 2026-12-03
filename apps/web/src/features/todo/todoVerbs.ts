@@ -3,7 +3,7 @@ import { openMailDialog } from "@/features/mail-actions/mailDialogStore";
 import { toast } from "sonner";
 import { create } from "zustand";
 
-import { claimUndo, offerUndo } from "@/features/mail-actions/mailUndo";
+import { claimUndo, offerUndo, type UndoReverse } from "@/features/mail-actions/mailUndo";
 import { markModeDone } from "@/features/modes/modeDone";
 import { soundFor, VERB_FEEDBACK, type Verb } from "@/features/mail-actions/verbFeedback";
 import { playSound } from "@/features/sound/player";
@@ -75,7 +75,7 @@ async function withUndo(
   run: () => Promise<TodoChange>,
   options: {
     message: (change: TodoChange) => string;
-    reverse: ((change: TodoChange) => () => Promise<boolean>) | null;
+    reverse: ((change: TodoChange) => UndoReverse) | null;
     failure: string;
     ids?: readonly string[];
   },
@@ -107,11 +107,11 @@ async function withUndo(
   }
 }
 
-function undoBy(request: () => Promise<unknown>): () => Promise<boolean> {
-  return async () => {
+function undoBy(request: (expiresAt: number) => Promise<TodoChange>): UndoReverse {
+  return async (expiresAt) => {
     if (refuseWhileDaemonDown("undo")) return false;
     try {
-      await request();
+      await request(expiresAt);
       toast.success("Undone");
       return true;
     } catch (error) {
@@ -125,7 +125,8 @@ function undoBy(request: () => Promise<unknown>): () => Promise<boolean> {
 
 const idsOf = (change: TodoChange) => change.changed.map((todo) => todo.id);
 
-const reopen = (change: TodoChange) => undoBy(() => setTodoState(idsOf(change), "undo"));
+const reopen = (change: TodoChange) =>
+  undoBy((expiresAt) => setTodoState(idsOf(change), "undo", false, expiresAt));
 
 function titled(change: TodoChange, verb: string): string {
   const [first] = change.changed;
@@ -186,7 +187,8 @@ export function resolveSuggestion(todo: Todo, action: "preview" | "accept" | "di
     const verb: Verb = offer.action === "complete" ? "todo-done" : "todo-edit";
     return withUndo(verb, () => resolveTodoSuggestion(todo.id, offer.id, "accept"), {
       message: (change) => change.summary,
-      reverse: () => undoBy(() => resolveTodoSuggestion(todo.id, offer.id, "undo")),
+      reverse: () =>
+        undoBy((expiresAt) => resolveTodoSuggestion(todo.id, offer.id, "undo", false, expiresAt)),
       failure: "Couldn't apply that email update",
       ids: [todo.id],
     });
@@ -234,7 +236,7 @@ export function scheduleRow(todo: Todo, at: string, label: string) {
   const previous = todo.scheduled_for ?? null;
   return withUndo("todo-schedule", () => scheduleTodo(todo.id, at), {
     message: () => `Scheduled for ${label}: ${todo.title}`,
-    reverse: () => undoBy(() => scheduleTodo(todo.id, previous)),
+    reverse: () => undoBy((expiresAt) => scheduleTodo(todo.id, previous, expiresAt)),
     failure: "Couldn't schedule it",
   });
 }
@@ -258,7 +260,7 @@ export function correctRow(
       reverse: (change) => {
         const token = change.correction_undo;
         return token
-          ? undoBy(() => undoTodoCorrection(todo.id, token))
+          ? undoBy((expiresAt) => undoTodoCorrection(todo.id, token, expiresAt))
           : () => Promise.resolve(false);
       },
       failure: "Couldn't save that correction",
@@ -287,7 +289,8 @@ export function makeTodo(input: { messageId: string; title: string; due?: string
   if (refuseWhileDaemonDown("add a to-do")) return;
   return withUndo("todo-create", () => createTodo(input), {
     message: (change) => titled(change, VERB_FEEDBACK["todo-create"].pastTense),
-    reverse: (change) => undoBy(() => setTodoState(idsOf(change), "dismiss")),
+    reverse: (change) =>
+      undoBy((expiresAt) => setTodoState(idsOf(change), "dismiss", false, expiresAt)),
     failure: "Couldn't add the to-do",
   });
 }
@@ -310,7 +313,9 @@ export function decideCatchup(
 }
 
 function undecide(account: string | null, change: TodoChange) {
-  return undoBy(() => setCatchup(account, { decision: "undecide", todo_ids: idsOf(change) }));
+  return undoBy((expiresAt) =>
+    setCatchup(account, { decision: "undecide", todo_ids: idsOf(change) }, false, expiresAt),
+  );
 }
 
 export function previewLetGoAll(account: string | null) {

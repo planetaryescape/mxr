@@ -15,7 +15,7 @@ import type { MailAction, MailActionPayload } from "./pendingMailOps";
 import { toneFor, type Verb } from "./verbFeedback";
 
 const UNDO_WINDOW_MS = 60_000;
-type UndoReverse = (expiresAt: number) => Promise<boolean>;
+export type UndoReverse = (expiresAt: number) => Promise<boolean>;
 
 export function undoDeadline(): number {
   return Date.now() + UNDO_WINDOW_MS;
@@ -24,7 +24,7 @@ export function undoDeadline(): number {
 export async function performUndo(mutationId: string, expiresAt: number): Promise<boolean> {
   if (Date.now() >= expiresAt || refuseWhileDaemonDown("undo")) return false;
   try {
-    await undoMutation(mutationId);
+    await undoMutation(mutationId, expiresAt);
     const undo = useUndo.getState();
     if (undo.lastMutationId === mutationId) undo.recordNoUndo();
     toast.success("Undone");
@@ -116,7 +116,7 @@ export function announceSuccess(
     action,
     message,
     `mutation-${mutationId ?? ids.join(",")}`,
-    reverse ?? (action === "snooze" ? () => wakeSnoozed(ids) : null),
+    reverse ?? (action === "snooze" ? (expiresAt) => wakeSnoozed(ids, expiresAt) : null),
     claim,
     mutationId,
   );
@@ -206,7 +206,7 @@ export async function undoAll(undoIds: string[], expiresAt: number): Promise<boo
     }
     try {
       // oxlint-disable-next-line no-await-in-loop
-      await undoMutation(id);
+      await undoMutation(id, expiresAt);
     } catch (error) {
       ok = false;
       const message = error instanceof Error ? error.message : String(error);
@@ -225,8 +225,8 @@ export async function undoAll(undoIds: string[], expiresAt: number): Promise<boo
   return ok;
 }
 
-async function wakeSnoozed(ids: string[]): Promise<boolean> {
-  const results = await Promise.allSettled(ids.map((id) => unsnoozeMessage(id)));
+async function wakeSnoozed(ids: string[], expiresAt: number): Promise<boolean> {
+  const results = await Promise.allSettled(ids.map((id) => unsnoozeMessage(id, expiresAt)));
   const failed = results.filter((result) => result.status === "rejected").length;
   await invalidateMailQueries().catch(() => undefined);
   if (failed > 0) {

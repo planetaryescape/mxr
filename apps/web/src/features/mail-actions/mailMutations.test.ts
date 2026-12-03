@@ -389,7 +389,7 @@ describe("undo", () => {
     retry.onClick();
     await vi.advanceTimersByTimeAsync(0);
 
-    expect(api.undoMutation).toHaveBeenCalledExactlyOnceWith("mut-retry");
+    expect(api.undoMutation).toHaveBeenCalledExactlyOnceWith("mut-retry", expect.any(Number));
     expect(useUndo.getState().lastUndo).toBeNull();
   });
 
@@ -405,7 +405,7 @@ describe("undo", () => {
     options?.action?.onClick();
 
     await vi.waitFor(() => expect(toast.success).toHaveBeenCalledWith("Undone"));
-    expect(api.undoMutation).toHaveBeenCalledWith("mut-9");
+    expect(api.undoMutation).toHaveBeenCalledWith("mut-9", expect.any(Number));
     await vi.waitFor(() => expect(qc.getQueryState(SEARCH_KEY)?.isInvalidated).toBe(true));
     expect(useUndo.getState().lastMutationId).toBeNull();
   });
@@ -440,7 +440,9 @@ describe("undo", () => {
     expect(runLatestUndo()).toBe("mail");
 
     answer.resolve(ok(1, "mut-early"));
-    await vi.waitFor(() => expect(api.undoMutation).toHaveBeenCalledWith("mut-early"));
+    await vi.waitFor(() =>
+      expect(api.undoMutation).toHaveBeenCalledWith("mut-early", expect.any(Number)),
+    );
     serverAnswer.resolve(page([row("b")]));
     await done;
     await vi.waitFor(() => expect(toast.success).toHaveBeenCalledWith("Undone"));
@@ -471,7 +473,7 @@ describe("undo", () => {
     vi.setSystemTime(Date.now() + 59_999);
     expect(runLatestUndo()).toBe("mail");
     await vi.waitFor(() => expect(toast.success).toHaveBeenCalledWith("Undone"));
-    expect(api.undoMutation).toHaveBeenCalledExactlyOnceWith("mut-offline");
+    expect(api.undoMutation).toHaveBeenCalledExactlyOnceWith("mut-offline", expect.any(Number));
     expect(renderedInbox().map((item) => item.id)).toEqual(["a", "b"]);
     expect(useUndo.getState().lastUndo).toBeNull();
   });

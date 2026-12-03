@@ -38,9 +38,14 @@ function postSweep(
   });
 }
 
-export function pinMessages(messageIds: string[], pinned: boolean): Promise<MessagesPinned> {
+export function pinMessages(
+  messageIds: string[],
+  pinned: boolean,
+  expiresAt?: number,
+): Promise<MessagesPinned> {
   return apiFetch<MessagesPinned>("/api/v1/mail/messages/pin", {
     method: "POST",
+    expiresAt,
     body: { message_ids: messageIds, pinned },
   });
 }
@@ -49,9 +54,11 @@ export function setSenderKind(input: {
   accountId: string;
   senderEmail: string;
   kind: SenderKind | null;
+  expiresAt?: number;
 }): Promise<SenderKindSet> {
   return apiFetch<SenderKindSet>("/api/v1/mail/senders/kind", {
     method: "POST",
+    expiresAt: input.expiresAt,
     body: { account_id: input.accountId, sender_email: input.senderEmail, kind: input.kind },
   });
 }

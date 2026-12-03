@@ -181,8 +181,9 @@ function ScreenerQueue({ accountId }: { accountId: string }) {
           ? { ...page, entries: page.entries.filter((e) => e.sender_email !== entry.sender_email) }
           : page,
       );
-      const putBack = async () => {
+      const putBack = async (expiresAt?: number) => {
         await qc.cancelQueries({ queryKey: queueKey });
+        if (expiresAt !== undefined && Date.now() >= expiresAt) return;
         for (const [key, page] of before) restoreEntry(qc, key, page, entry);
         const at = rows.findIndex((row) => row.sender_email === entry.sender_email);
         if (at >= 0) setFocused(at);
@@ -196,10 +197,15 @@ function ScreenerQueue({ accountId }: { accountId: string }) {
           "screen-sender",
           `${DISPOSITION_LABELS[disposition]}: ${name}`,
           `screen-${accountId}-${entry.sender_email}`,
-          async () => {
-            await putBack();
+          async (expiresAt) => {
             try {
-              await clearScreenerDecision({ accountId, senderEmail: entry.sender_email });
+              await putBack(expiresAt);
+              if (Date.now() >= expiresAt) return false;
+              await clearScreenerDecision({
+                accountId,
+                senderEmail: entry.sender_email,
+                expiresAt,
+              });
               toast.success(`${name} waits in the Screener again`);
               return true;
             } catch (error) {

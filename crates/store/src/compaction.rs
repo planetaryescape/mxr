@@ -53,11 +53,18 @@ impl Store {
 
     /// Rewrite the file without its free pages and switch to incremental
     /// vacuum, so later frees can return to the disk without another rewrite.
-    /// It holds the single writer connection for the whole rewrite.
+    /// It holds the single writer connection for the whole rewrite. A reader
+    /// that still holds the WAL keeps it at its size until a later checkpoint.
     pub async fn compact(&self) -> Result<(), sqlx::Error> {
-        sqlx::raw_sql("PRAGMA auto_vacuum = INCREMENTAL; VACUUM; PRAGMA wal_checkpoint(TRUNCATE);")
+        sqlx::raw_sql("PRAGMA auto_vacuum = INCREMENTAL; VACUUM;")
             .execute(self.writer())
             .await?;
+        let (busy, _, _): (i64, i64, i64) = sqlx::query_as("PRAGMA wal_checkpoint(TRUNCATE)")
+            .fetch_one(self.writer())
+            .await?;
+        if busy != 0 {
+            tracing::warn!("compaction could not truncate the WAL while a reader held it");
+        }
         Ok(())
     }
 
@@ -66,7 +73,7 @@ impl Store {
     /// released.
     pub async fn release_free_pages(&self, pages: u32) -> Result<u64, sqlx::Error> {
         let before = self.space().await?;
-        if !before.incremental_vacuum || before.free_pages == 0 {
+        if pages == 0 || !before.incremental_vacuum || before.free_pages == 0 {
             return Ok(0);
         }
         sqlx::raw_sql(sqlx::AssertSqlSafe(format!(

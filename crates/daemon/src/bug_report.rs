@@ -6,7 +6,6 @@ use mxr_protocol::{Request, ResponseData};
 use regex::Regex;
 use std::path::{Path, PathBuf};
 
-const DAEMON_REQUEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
 const DEFAULT_LOG_LINES: usize = 100;
 
 const VERBOSE_LOG_LINES: usize = 500;
@@ -231,7 +230,7 @@ async fn connect_to_daemon() -> anyhow::Result<mxr_client::IpcConnection> {
     Ok(target
         .connect(mxr_protocol::ClientKind::Cli)
         .await?
-        .with_default_timeout(Some(DAEMON_REQUEST_TIMEOUT)))
+        .with_default_timeout(mxr_client::cli_request_timeout()))
 }
 
 async fn collect_account_summaries(

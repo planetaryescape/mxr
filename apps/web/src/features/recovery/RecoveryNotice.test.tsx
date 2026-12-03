@@ -165,6 +165,23 @@ describe("RecoveryNotice", () => {
     expect(capabilityCalls).toBe(1);
   });
 
+  test("asks again after a daemon without recovery support is upgraded", async () => {
+    let supported = false;
+    recoveryApi = {
+      ...recoveryApi,
+      capability: async () => ({ recovery_supported: supported }),
+    };
+    const queryClient = renderNotice();
+    await waitFor(() =>
+      expect(queryClient.getQueryState(["recovery-status"])?.status).toBe("success"),
+    );
+    expect(screen.queryByText(/"operation_id": "archive-1"/)).toBeNull();
+
+    supported = true;
+    await queryClient.refetchQueries({ queryKey: ["recovery-status"] });
+    expect(await screen.findByText(/"operation_id": "archive-1"/)).toBeVisible();
+  });
+
   test("keeps held drafts actionable after activation and confirms the exact preview owner and revision", async () => {
     renderNotice();
     expect(await screen.findByText(/"operation_id": "archive-1"/)).toBeVisible();

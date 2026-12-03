@@ -422,6 +422,9 @@ pub struct MailboxState {
     /// Startup skipped the mail lists so Now paints first; the loop queues
     /// them once the Now request is submitted.
     pub startup_mail_lists_deferred: bool,
+    /// The inbox list the deferred startup loads. Opening Now clears the
+    /// active label, so the id is kept here.
+    pub startup_inbox_label: Option<mxr_core::LabelId>,
     pub pending_subscriptions_refresh: bool,
     pub pending_owed_refresh: bool,
     pub pending_snoozed_refresh: bool,
@@ -533,6 +536,7 @@ impl MailboxState {
             pending_labels_refresh: false,
             pending_all_envelopes_refresh: false,
             startup_mail_lists_deferred: false,
+            startup_inbox_label: None,
             pending_subscriptions_refresh: false,
             pending_owed_refresh: false,
             pending_snoozed_refresh: false,

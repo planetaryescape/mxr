@@ -50,7 +50,7 @@ getrandom = "0.4"
 htmlescape = { workspace = true }
 inquire = "0.9.4"
 libc = "0.2"
-nix = { version = "0.30", features = ["signal", "process", "fs"] }
+nix = { version = "0.30", features = ["signal", "process", "fs", "user"] }
 open = { workspace = true }
 reqwest = { workspace = true }
 serde = { workspace = true }

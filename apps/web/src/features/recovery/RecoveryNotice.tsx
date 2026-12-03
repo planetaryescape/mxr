@@ -80,7 +80,12 @@ function recoverySupported(api: RecoveryApi): Promise<boolean> {
   if (known) return known;
   const pending = api.capability().then((capability) => capability.recovery_supported === true);
   recoverySupport.set(api, pending);
-  pending.catch(() => recoverySupport.delete(api));
+  pending.then(
+    (supported) => {
+      if (!supported) recoverySupport.delete(api);
+    },
+    () => recoverySupport.delete(api),
+  );
   return pending;
 }
 

@@ -35,7 +35,7 @@ pub fn start_time(pid: u32) -> Option<String> {
 
 /// The command line of `pid`, split on whitespace.
 ///
-/// Only ever used to ask structural questions ("is argv[1] `daemon`?"), never
+/// Only ever used to ask structural questions ("is `argv[1]` `daemon`?"), never
 /// to recover a value that might contain a space.
 ///
 /// `-ww` because procps truncates to the terminal width — 80 columns when

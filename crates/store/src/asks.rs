@@ -8,7 +8,7 @@ use std::collections::HashMap;
 const ASKS_FOR_MESSAGES: &str = "SELECT a.assessment_json FROM (SELECT DISTINCT value FROM json_each(?3)) requested CROSS JOIN mail_assessments a ON a.message_id = requested.value JOIN messages m ON m.id = a.message_id AND m.account_id = a.account_id JOIN assessment_effective_thread_inputs i ON i.account_id = m.account_id AND i.thread_id = m.thread_id
             WHERE a.account_id = ?1 AND a.policy_version = ?2 AND a.input_revision = i.effective_revision ORDER BY a.message_id";
 
-const ASK_FRESHNESS_FOR_MESSAGES: &str = "SELECT a.message_id, json_extract(a.assessment_json, '$.input_fingerprint'), json_extract(a.assessment_json, '$.pending_body'), COALESCE(json_extract(a.assessment_json, '$.context_token'), '') FROM (SELECT DISTINCT value FROM json_each(?3)) requested CROSS JOIN mail_assessments a ON a.message_id = requested.value JOIN messages m ON m.id = a.message_id AND m.account_id = a.account_id JOIN assessment_effective_thread_inputs i ON i.account_id = m.account_id AND i.thread_id = m.thread_id
+const ASK_FRESHNESS_FOR_MESSAGES: &str = "SELECT a.message_id, a.input_fingerprint, json_extract(a.assessment_json, '$.pending_body'), COALESCE(json_extract(a.assessment_json, '$.context_token'), '') FROM (SELECT DISTINCT value FROM json_each(?3)) requested CROSS JOIN mail_assessments a ON a.message_id = requested.value JOIN messages m ON m.id = a.message_id AND m.account_id = a.account_id JOIN assessment_effective_thread_inputs i ON i.account_id = m.account_id AND i.thread_id = m.thread_id
             WHERE a.account_id = ?1 AND a.policy_version = ?2 AND a.input_revision = i.effective_revision";
 
 /// The fields that decide whether an automatic asks to-do still stands.
@@ -233,7 +233,7 @@ impl super::Store {
         let candidates: Vec<(String, String)> = sqlx::query_as(
             "SELECT message_id, policy_version FROM mail_assessments
              WHERE (message_id, policy_version) > (?1, ?2)
-               AND policy_version LIKE 'asks-%' AND policy_version != ?3
+               AND policy_version LIKE 'asks-r2c-%' AND policy_version != ?3
              ORDER BY message_id, policy_version LIMIT ?4",
         )
         .bind(&after_message)

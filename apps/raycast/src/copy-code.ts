@@ -6,7 +6,7 @@ import { when } from "./components/time";
 
 export default async function CopyLatestCode() {
   try {
-    await showHUD("Refreshing mail…");
+    await showHUD("Looking for a code…");
     const codes = await getFreshCodes();
     const latest = codes.find((code) => code.current);
     if (!latest) {
@@ -19,7 +19,7 @@ export default async function CopyLatestCode() {
       return;
     }
     await Clipboard.copy(latest.code, { concealed: true });
-    await showHUD(`Copied ${latest.code} from ${codeSender(latest)}`);
+    await showHUD(`Copied code from ${codeSender(latest)}`);
   } catch (failure) {
     await showHUD(
       failure instanceof BridgeError && failure.status === 404

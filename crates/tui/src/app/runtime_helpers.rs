@@ -19,16 +19,13 @@ impl App {
     /// the background after the Now request.
     pub async fn load_for_now(&mut self, client: &mut Client) -> Result<(), MxrError> {
         self.mailbox.labels = client.list_labels().await?;
-        if let Some(inbox_id) = self
+        self.mailbox.startup_inbox_label = self
             .mailbox
             .labels
             .iter()
             .find(|label| label.name == "INBOX")
-            .map(|label| label.id.clone())
-        {
-            self.mailbox.active_label = Some(inbox_id);
-            self.mailbox.sidebar_selected = 0;
-        }
+            .map(|label| label.id.clone());
+        self.mailbox.sidebar_selected = 0;
         self.mailbox.startup_mail_lists_deferred = true;
         self.load_sidebar_and_status(client).await;
         Ok(())

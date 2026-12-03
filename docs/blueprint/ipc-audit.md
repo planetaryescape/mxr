@@ -123,7 +123,7 @@ Current conclusion:
 | `BugReport` | ResponseData | admin-maintenance | diagnostics handlers | admin handlers | move | Support/diagnostic output. | Fence off conceptually. |
 | `RuleHistory` | ResponseData | admin-maintenance | rules handlers | rules/admin boundary | document | Historical operational output about rule runs. | Kept where it is for now; conceptual overlap documented. |
 | `Status` | ResponseData | admin-maintenance | diagnostics handlers | admin handlers | move | Daemon/runtime health snapshot. | Not core mail API. |
-| `StoreCompaction` | ResponseData | admin-maintenance | admin handlers | admin handlers | document | Reclaimable space, disk room and the result of a compaction. | Operational utility. |
+| `StoreCompaction` | ResponseData | admin-maintenance | `handler::store_compaction` | `handler::store_compaction` | document | Reclaimable space, disk room and the result of a compaction. | Operational utility. |
 | `DaemonIdentity` | ResponseData | admin-maintenance | admin handlers | admin handlers | document | Protocol, version, build id and pid of the running daemon. | Operational utility. |
 | `Pong` | ResponseData | admin-maintenance | protocol utility | admin utility | document | Liveness probe response. | Operational utility. |
 | `Ack` | ResponseData | admin-maintenance | protocol utility | protocol utility | document | Cross-cutting generic success marker. | Transitional utility reused by multiple buckets. |

@@ -61,7 +61,7 @@ async fn fallback_handler(req: Request) -> Response {
 /// hashed asset is a 404: a browser would otherwise run HTML as a script, and
 /// an API caller would read a page as success.
 fn is_app_route(path: &str) -> bool {
-    !(path == "api" || path.starts_with("api/") || path.starts_with("assets/"))
+    !(path == "api" || path == "assets" || path.starts_with("api/") || path.starts_with("assets/"))
 }
 
 fn serve_path(path: &str) -> Option<Response> {
@@ -126,7 +126,12 @@ mod tests {
 
     #[tokio::test]
     async fn unknown_api_paths_and_missing_assets_are_not_found() {
-        for path in ["/api/v1/mail/accounts", "/api", "/assets/gone-123.js"] {
+        for path in [
+            "/api/v1/mail/accounts",
+            "/api",
+            "/assets",
+            "/assets/gone-123.js",
+        ] {
             let request = Request::builder()
                 .uri(path)
                 .body(axum::body::Body::empty())

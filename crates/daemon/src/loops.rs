@@ -2305,6 +2305,7 @@ pub async fn mutation_dedup_prune_loop(
     mut shutdown_rx: watch::Receiver<bool>,
 ) {
     let mut ticker = interval(Duration::from_secs(3600));
+    let mut at_startup = true;
     loop {
         tokio::select! {
             _ = ticker.tick() => {}
@@ -2327,8 +2328,10 @@ pub async fn mutation_dedup_prune_loop(
             Ok(n) => tracing::debug!(rows = n, "mutation undo prune deleted rows"),
             Err(e) => tracing::warn!(error = %e, "mutation undo prune failed"),
         }
-        prune_superseded_asks(&state.store, &mut shutdown_rx).await;
-        release_free_pages(&state.store, &shutdown_rx).await;
+        if !std::mem::replace(&mut at_startup, false) {
+            prune_superseded_asks(&state.store, &mut shutdown_rx).await;
+            release_free_pages(&state.store, &shutdown_rx).await;
+        }
         if let Err(e) = state.store.optimize().await {
             tracing::warn!(error = %e, "PRAGMA optimize failed");
         }

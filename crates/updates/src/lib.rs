@@ -38,7 +38,7 @@ use serde::{Deserialize, Serialize};
 
 /// Bumped when a rule changes what a message derives to, so cached facts
 /// are recomputed.
-pub const RULES_VERSION: i64 = 3;
+pub const RULES_VERSION: i64 = 4;
 
 /// How much a message asks of you, strongest last. The digest puts a
 /// source in the section of its strongest signal.

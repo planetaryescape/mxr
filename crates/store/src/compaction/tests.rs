@@ -30,6 +30,7 @@ async fn compaction_returns_free_pages_and_later_frees_release_in_steps() {
     free_some_pages(&store).await;
     let freed = store.space().await.unwrap().free_pages;
     assert!(freed > 10);
+    assert_eq!(store.release_free_pages(0).await.unwrap(), 0);
     assert_eq!(store.release_free_pages(10).await.unwrap(), 10);
     assert_eq!(store.space().await.unwrap().free_pages, freed - 10);
 }

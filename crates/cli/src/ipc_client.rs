@@ -5,39 +5,6 @@ use mxr_transport::TransportError;
 use std::path::Path;
 use tokio::time::Duration;
 
-const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
-
-/// Wall-clock cap for ordinary (short) requests: status polls, list/read
-/// calls, single mutations.
-///
-/// Long-running operations must not use this path at all — they go through
-/// [`IpcClient::request_with_events`], which has no deadline and streams
-/// progress instead — no value of `MXR_IPC_TIMEOUT_SECS` bounds those, so
-/// Ctrl-C is the only way out of a long one.
-///
-/// `MXR_IPC_TIMEOUT_SECS` is the escape hatch for a host where even a short
-/// call needs longer (or `0` to wait indefinitely); an unparseable value warns
-/// and falls back to the default rather than failing the call.
-fn request_timeout() -> Option<Duration> {
-    static TIMEOUT: std::sync::OnceLock<Option<Duration>> = std::sync::OnceLock::new();
-    *TIMEOUT.get_or_init(|| {
-        let Ok(raw) = std::env::var("MXR_IPC_TIMEOUT_SECS") else {
-            return Some(DEFAULT_REQUEST_TIMEOUT);
-        };
-        match raw.trim().parse::<u64>() {
-            Ok(0) => None,
-            Ok(secs) => Some(Duration::from_secs(secs)),
-            Err(_) => {
-                eprintln!(
-                    "Ignoring MXR_IPC_TIMEOUT_SECS={raw}: expected whole seconds (0 waits indefinitely). Using {}s.",
-                    DEFAULT_REQUEST_TIMEOUT.as_secs()
-                );
-                Some(DEFAULT_REQUEST_TIMEOUT)
-            }
-        }
-    })
-}
-
 /// CLI / daemon-internal IPC client.
 ///
 /// A thin facade over [`mxr_client::IpcConnection`] that preserves this crate's
@@ -83,7 +50,7 @@ impl IpcClient {
             .connect(ClientKind::Cli)
             .await
             .map_err(map_connect_error)?
-            .with_default_timeout(request_timeout());
+            .with_default_timeout(mxr_client::cli_request_timeout());
         if crate::local_read::enabled() {
             conn.restrict_to_local_reads()
                 .await
@@ -106,7 +73,7 @@ impl IpcClient {
                 )),
                 other => anyhow::Error::new(other),
             })?
-            .with_default_timeout(request_timeout());
+            .with_default_timeout(mxr_client::cli_request_timeout());
         Ok(Self {
             conn,
             workspace: None,
@@ -147,7 +114,12 @@ impl IpcClient {
             self.workspace.clone()
         };
         self.conn
-            .request_response_owned(req, owner.as_ref(), |_| {}, request_timeout())
+            .request_response_owned(
+                req,
+                owner.as_ref(),
+                |_| {},
+                mxr_client::cli_request_timeout(),
+            )
             .await
             .map(crate::output::sanitize_response)
             .map_err(map_request_error)

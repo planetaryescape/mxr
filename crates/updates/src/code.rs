@@ -25,7 +25,7 @@ static TRIGGER: Lazy<Regex> = Lazy::new(|| {
         | \bone(?:-|\s)?time\s+pass(?:word|code)\b
         | \b(?:otp|passcode)\b
         | \byour\s+(?:\S+\s+){0,3}?code\b
-        | \bcode\s*(?:is|:)
+        | \bcode\s*(?:is\b|:)
         | \benter\s+(?:this|the)(?:\s+following)?\s+(?:\S+\s+){0,3}?code\b
         | \buse\s+(?:this\s+)?code\b",
     )
@@ -63,7 +63,7 @@ static MARKER: Lazy<Regex> =
 /// ending, an order or reference, an amount in a currency code.
 static NAMED_BEFORE: Lazy<Regex> = Lazy::new(|| {
     Regex::new(
-        r"(?:(?i:\b(?:ending(?:\s+in)?|ends\s+in|last\s+(?:4|four)(?:\s+digits)?|card|account|acct|order|ref(?:erence)?|number|no\.?|ticket|case))\s*[:#]?|\b(?:GBP|USD|EUR|ZAR|CAD|AUD|NZD|INR|JPY|CHF|SEK|NOK|DKK))\s*$",
+        r"(?:(?i:\b(?:ending(?:\s+in)?|ends\s+in|last\s+(?:4|four)(?:\s+digits)?|card|account|acct|order|ref(?:erence)?|number|no\.?|ticket|case|device(?:\s+(?:name|id))?))\s*[:#]?|\b(?:GBP|USD|EUR|ZAR|CAD|AUD|NZD|INR|JPY|CHF|SEK|NOK|DKK))\s*$",
     )
     .expect("valid named-before regex")
 });
@@ -85,8 +85,30 @@ static GUARD: Lazy<Regex> =
     Lazy::new(|| Regex::new(r"(?i)\bguard\s+code\b").expect("valid guard regex"));
 
 static CANDIDATE: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"\b(?:[A-Z]-)?(?:\d{3}[ -]\d{3}|[A-Z0-9]{3,5}-[A-Z0-9]{3,5}|[A-Z0-9]{4,10})\b")
-        .expect("valid code candidate regex")
+    Regex::new(
+        r"\b(?:[A-Za-z]-)?(?:[0-9]{3}[ -][0-9]{3}|[A-Za-z0-9]{3,5}-[A-Za-z0-9]{3,5}|[A-Za-z0-9]{4,10})\b",
+    )
+    .expect("valid code candidate regex")
+});
+
+static CODE_ACTION: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"(?i)\b(?:enter|use|type|paste)\s+(?:(?:(?:the|this)\s+)?(?:code|passcode)\s+)?")
+        .expect("valid code action regex")
+});
+
+static CODE_BEFORE_TRIGGER: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"(?i)^\s*is(?:\s+(?:the|an?))?\s*$").expect("valid code naming regex")
+});
+
+static SIGN_IN_PURPOSE: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(
+        r#"(?ix) ^ ["'’”*)\x60\]]* \s+
+        (?: to \s+ (?: sign[-\s]in | log[-\s]in | authenticate |
+                        (?: verify | confirm ) \s+ your \s+ (?: email | account | identity | phone ) )
+          | (?P<as_code> as \s+ (?: your | the ) \s+ (?: verification | security | login | sign-in | one-time ) \s+ code ) )
+        \b"#,
+    )
+    .expect("valid sign-in purpose regex")
 });
 
 pub fn one_time_code(subject: &str, body: Option<&str>) -> Option<String> {
@@ -157,22 +179,23 @@ fn in_text(text: &str) -> Option<String> {
                 .trim_end()
                 .to_ascii_lowercase()
                 .ends_with(" is");
-        let mut markers: Vec<usize> = MARKER
-            .find_iter(&text[trigger.end()..end])
-            .map(|marker| trigger.end() + marker.end())
-            .collect();
-        if ends_marked {
-            markers.insert(0, trigger.end());
-        }
-        let marked = markers.into_iter().rev().find_map(|at| {
-            let skipped = text[at..end]
-                .find(|c: char| !c.is_whitespace() && !('\u{2500}'..='\u{257F}').contains(&c))
-                .map_or(end, |i| at + i);
-            CANDIDATE
-                .find_at(&text[..end], skipped)
-                .filter(|m| m.start() == skipped)
-                .filter(|m| looks_like_a_code(text, m.start(), m.end(), Trust::Placed))
-        });
+        let after = &text[trigger.end()..end];
+        let immediate = if ends_marked {
+            Some(trigger.end())
+        } else {
+            MARKER
+                .find(after)
+                .filter(|marker| after[..marker.start()].trim().is_empty())
+                .map(|marker| trigger.end() + marker.end())
+        };
+        let marked = immediate
+            .and_then(|at| placed_candidate(text, at, end))
+            .or_else(|| {
+                MARKER
+                    .find_iter(after)
+                    .filter_map(|marker| placed_candidate(text, trigger.end() + marker.end(), end))
+                    .last()
+            });
         let found = marked.or_else(|| candidates(text, trigger.end(), end).next());
         if let Some(code) = found {
             if !spends(text, &trigger, end.max(code.end())) {
@@ -180,8 +203,20 @@ fn in_text(text: &str) -> Option<String> {
             }
         }
         let from = ceil_char_boundary(text, trigger.start().saturating_sub(BEFORE));
-        if let Some(code) = candidates(text, from, trigger.start())
-            .filter(|code| !text[code.end()..trigger.start()].contains(['.', '!', '?', '\n']))
+        if let Some(code) = CANDIDATE
+            .find_iter(&text[..trigger.start()])
+            .filter(|code| code.end() >= from)
+            .filter(|code| {
+                let between = &text[code.end()..trigger.start()];
+                let trust = if CODE_BEFORE_TRIGGER.is_match(between) {
+                    Trust::Placed
+                } else {
+                    Trust::Nearby
+                };
+                (trust == Trust::Placed || code.start() >= from)
+                    && !between.contains(['.', '!', '?', '\n'])
+                    && looks_like_a_code(text, code.start(), code.end(), trust)
+            })
             .last()
         {
             if !spends(text, &trigger, trigger.end()) {
@@ -189,7 +224,35 @@ fn in_text(text: &str) -> Option<String> {
             }
         }
     }
-    None
+    CODE_ACTION.find_iter(text).find_map(|action| {
+        let end = action.end() + sentence_end(&text[action.end()..]);
+        let code = placed_candidate(text, action.end(), end)?;
+        let purpose = SIGN_IN_PURPOSE.captures(&text[code.end()..end])?;
+        let value = code.as_str();
+        let uses_product = action.as_str().trim().eq_ignore_ascii_case("use")
+            && ["1Password", "Win11"]
+                .iter()
+                .any(|product| value.eq_ignore_ascii_case(product));
+        if uses_product && purpose.name("as_code").is_none() {
+            return None;
+        }
+        (!spends(text, &action, end)).then(|| value.to_string())
+    })
+}
+
+fn placed_candidate(text: &str, from: usize, to: usize) -> Option<regex::Match<'_>> {
+    let value = text[from..to].trim_start_matches(code_padding);
+    let start = to - value.len();
+    CANDIDATE
+        .find_at(&text[..to], start)
+        .filter(|m| m.start() == start)
+        .filter(|m| looks_like_a_code(text, m.start(), m.end(), Trust::Placed))
+}
+
+fn code_padding(character: char) -> bool {
+    character.is_whitespace()
+        || ('\u{2500}'..='\u{257F}').contains(&character)
+        || matches!(character, '"' | '\'' | '‘' | '“' | '*' | '\x60' | '(' | '[')
 }
 
 fn candidates(text: &str, from: usize, to: usize) -> impl Iterator<Item = regex::Match<'_>> {
@@ -229,23 +292,26 @@ fn looks_like_a_code(text: &str, start: usize, end: usize, trust: Trust) -> bool
         return false;
     }
     if trust == Trust::Nearby
-        && plain.len() == 4
-        && digits == 4
-        && (plain.starts_with("19") || plain.starts_with("20"))
+        && (word.bytes().any(|byte| byte.is_ascii_lowercase())
+            || (plain.len() == 4
+                && digits == 4
+                && (plain.starts_with("19") || plain.starts_with("20"))))
     {
         return false;
     }
     let lead = ceil_char_boundary(text, start.saturating_sub(32));
-    if named_before(&text[lead..start]) {
+    if named_before(text[lead..start].trim_end_matches(code_padding)) {
         return false;
     }
     let before = text[..start].chars().next_back();
     let after = text[end..].chars().next();
     let after_next = text[end..].chars().nth(1);
     !(before.is_some_and(|c| {
-        c.is_alphanumeric() || matches!(c, '-' | '$' | '£' | '€' | '#' | '.' | ',' | '/')
-    }) || after.is_some_and(|c| c.is_alphanumeric() || matches!(c, '%' | '/' | '-'))
-        || matches!(after, Some(',' | '.')) && after_next.is_some_and(|c| c.is_ascii_digit()))
+        c.is_alphanumeric() || matches!(c, '-' | '$' | '£' | '€' | '#' | '.' | ',' | '/' | '@')
+    }) || after.is_some_and(|c| c.is_alphanumeric() || matches!(c, '%' | '/' | '-' | '@'))
+        || after == Some(',') && after_next.is_some_and(|c| c.is_ascii_digit())
+        || after == Some('.')
+            && after_next.is_some_and(|c| c.is_ascii_digit() || c.is_ascii_lowercase()))
 }
 
 /// Whether the sentence around the words says the code is to spend or a
@@ -325,7 +391,42 @@ mod tests {
         assert_eq!(code("Your promo code is SAVE20NOW", ""), None);
         assert_eq!(code("20% off: use code SPRING2026 at checkout", ""), None);
         assert_eq!(
+            code(
+                "Confirm your account",
+                "Enter aB39kd to sign in and claim your discount."
+            ),
+            None
+        );
+        assert_eq!(
             code("Your gift card code", "Redeem code 4821-9932 at checkout."),
+            None
+        );
+    }
+
+    #[test]
+    fn finds_mixed_case_codes_in_running_text() {
+        for (body, expected) in [
+            ("To finish signing in, your verification code is “aB39kd”. Enter it on the original page.", "aB39kd"),
+            ("Welcome back. Enter v7R-pQ8 to verify your email address and finish setup.", "v7R-pQ8"),
+            ("Use 562810 to sign in to your account. This code is valid for 5 minutes.", "562810"),
+            ("Use aB39kd to sign in to your account.", "aB39kd"),
+            ("Use “v7R-pQ8” to sign in to your account.", "v7R-pQ8"),
+            ("Your verification code is r7k2x and your account number is 827364.", "r7k2x"),
+            ("Your verification code for device: Pixel8 is 482913.", "482913"),
+            ("Your code is: 482913 (Request ID: AB12CD)", "482913"),
+            ("Your code is 482913.Enter it now.", "482913"),
+            ("v7RpQ8 is your sign-in code for Acme.", "v7RpQ8"),
+            ("t63R5apq89 is the sign-in code for Acme.", "t63R5apq89"),
+            ("v7RpQ8 is a verification code for Acme.", "v7RpQ8"),
+            ("s6r9D8uAx5 is an authentication code for Acme.", "s6r9D8uAx5"),
+        ] {
+            assert_eq!(code("Confirm your account", body).as_deref(), Some(expected));
+        }
+        assert_eq!(
+            code(
+                "Confirm your account",
+                "Enter iPhone15 in the device name field."
+            ),
             None
         );
     }
@@ -337,6 +438,52 @@ mod tests {
             None
         );
         assert_eq!(code("Your order", "Your order code is 55210."), None);
+    }
+
+    #[test]
+    fn a_device_label_does_not_hide_the_code_below() {
+        for device in ["Pixel8", "“Pixel8”", "123456"] {
+            let body = format!("Your verification code for device: {device} is below.\n\n482913");
+            assert_eq!(code("Your login code", &body).as_deref(), Some("482913"));
+        }
+    }
+
+    #[test]
+    fn a_product_in_sign_in_instructions_is_not_a_code() {
+        assert_eq!(
+            code(
+                "Sign in to Acme",
+                "Use 1Password to sign in to your account."
+            ),
+            None
+        );
+        assert_eq!(
+            code("Sign in to Acme", "Use Win11 to sign in to your account."),
+            None
+        );
+        assert_eq!(
+            code(
+                "Your login code",
+                "Use 1PASSWORD to sign in to your account."
+            ),
+            None
+        );
+        assert_eq!(
+            code("Sign in to Acme", "Use Win11 as your login code.").as_deref(),
+            Some("Win11")
+        );
+        assert_eq!(
+            code("Sign in to Acme", "Use this code aB39kd to sign in.").as_deref(),
+            Some("aB39kd")
+        );
+        assert_eq!(
+            code("Your login code", "Use aB39kd to sign in.").as_deref(),
+            Some("aB39kd")
+        );
+        assert_eq!(
+            code("Sign in to Acme", "Use aB39kd as your login code.").as_deref(),
+            Some("aB39kd")
+        );
     }
 
     #[test]

@@ -32,6 +32,8 @@
 pub mod daemon_process;
 pub mod process_probe;
 pub mod remote_connection;
+mod request_timeout;
+pub use request_timeout::cli_request_timeout;
 pub mod selected_daemon;
 mod selection_recovery;
 pub use selected_daemon::SelectedDaemonTarget;

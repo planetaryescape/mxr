@@ -579,6 +579,14 @@ pub(super) async fn read_owned_as(
                         sanitize_feature_health(health);
                     }
                 }
+                ResponseData::DaemonIdentity {
+                    daemon_pid,
+                    daemon_build_id,
+                    ..
+                } => {
+                    *daemon_pid = 0;
+                    daemon_build_id.clear();
+                }
                 ResponseData::SyncBatch { results } => {
                     for account in results {
                         if account.error.is_some() {

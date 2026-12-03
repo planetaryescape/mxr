@@ -264,7 +264,10 @@ pub(crate) fn release_deferred_startup_mail_lists(app: &mut App) {
     }
     app.mailbox.startup_mail_lists_deferred = false;
     app.mailbox.pending_all_envelopes_refresh = true;
-    queue_active_list_fetch(app);
+    match app.mailbox.startup_inbox_label.take() {
+        Some(inbox) => app.mailbox.pending_label_fetch = Some(inbox),
+        None => queue_active_list_fetch(app),
+    }
 }
 
 pub(crate) fn queue_active_list_fetch(app: &mut App) {
@@ -592,9 +595,10 @@ mod tests {
     fn startup_mail_lists_queue_only_after_the_now_request() {
         let mut app = App::new();
         let inbox = mxr_core::LabelId::new();
-        app.mailbox.active_label = Some(inbox.clone());
+        app.mailbox.startup_inbox_label = Some(inbox.clone());
         app.mailbox.startup_mail_lists_deferred = true;
-        app.mailbox.now_page.pending_refresh = true;
+        app.apply(crate::action::Action::OpenNow);
+        assert!(app.mailbox.now_page.pending_refresh);
 
         release_deferred_startup_mail_lists(&mut app);
         assert!(!app.mailbox.pending_all_envelopes_refresh);

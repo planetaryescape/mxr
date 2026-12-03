@@ -23,9 +23,9 @@ Paths are relative to the repository root.
 **Where**: crates/client/src/lib.rs `setup_request`; crates/client/src/lib.rs `await_declaration`; crates/web/src/remote_gateway.rs `forward_buffered`
 
 ### Version checks ask for the daemon identity, not the full status
-**Chosen**: The CLI pre-check, the TUI start check and supervised connections send `GetDaemonIdentity`, which reads no store. A daemon that drops the connection on it gets a second connection with `GetStatus`.
+**Chosen**: The CLI pre-check and supervised connections send `GetDaemonIdentity`, which reads no store. A daemon that drops the connection on it gets a second connection with `GetStatus`.
 **Rejected**: `GetStatus` for every check: it reads accounts, counts, sync state and recovery with 2 s budgets, and ran once per CLI command and twice per hosted-web request.
-**Where**: crates/client/src/lib.rs `connect_with_identity`; crates/daemon/src/server.rs `fetch_daemon_status_snapshot_from_path`
+**Where**: crates/client/src/lib.rs `connect_with_identity`; crates/cli/src/server.rs `fetch_daemon_status_snapshot_from_path`
 
 ### Reader connections keep a 32 MiB page cache and sort in memory
 **Chosen**: `cache_size=-32768` and `temp_store=MEMORY` on the six reader connections, about 192 MiB at most.

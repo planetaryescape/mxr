@@ -20,15 +20,10 @@ pub(super) async fn compact_store(state: &AppState, dry_run: bool) -> HandlerRes
         database_bytes_after: None,
         elapsed_ms: None,
     };
-    if dry_run {
+    if dry_run || (space.incremental_vacuum && space.free_pages == 0) {
         return Ok(ResponseData::StoreCompaction { report });
     }
-    if available_disk_bytes < report.required_disk_bytes {
-        return Err(HandlerError::Message(format!(
-            "Compaction needs {} bytes free on the data disk and {} are free; free some space and try again",
-            report.required_disk_bytes, available_disk_bytes
-        )));
-    }
+    check_room(report.required_disk_bytes, available_disk_bytes)?;
     let started = std::time::Instant::now();
     state.store.compact().await?;
     let after = state.store.space().await?;
@@ -43,6 +38,15 @@ pub(super) async fn compact_store(state: &AppState, dry_run: bool) -> HandlerRes
         "compacted the database file"
     );
     Ok(ResponseData::StoreCompaction { report })
+}
+
+pub(super) fn check_room(required: u64, available: u64) -> Result<(), HandlerError> {
+    if available < required {
+        return Err(HandlerError::Message(format!(
+            "Compaction needs {required} bytes free on the data disk and {available} are free; free some space and try again"
+        )));
+    }
+    Ok(())
 }
 
 /// Free bytes on the disk that holds `dir`, measured at its nearest existing

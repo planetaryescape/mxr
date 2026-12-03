@@ -249,7 +249,7 @@ impl Store {
         }
         let mut current = std::collections::HashMap::new();
         for (account, ids) in accounts {
-            current.extend(self.asks_for_messages(&account, &ids).await?);
+            current.extend(self.ask_freshness_for_messages(&account, &ids).await?);
         }
         rows.retain(|row| {
             if row.state != crate::TodoState::Open || row.user_touched() {

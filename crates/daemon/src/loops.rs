@@ -2304,7 +2304,7 @@ pub(crate) struct HistoryPruneCounts {
 
 /// Unix-seconds cutoff for `event_log.timestamp` and `sync_log.started_at`.
 /// Both columns store whole seconds, unlike activity rows (milliseconds).
-pub(crate) fn history_cutoff(now: chrono::DateTime<chrono::Utc>, retention_days: u32) -> i64 {
+pub fn history_cutoff(now: chrono::DateTime<chrono::Utc>, retention_days: u32) -> i64 {
     now.timestamp()
         .saturating_sub(i64::from(retention_days).saturating_mul(86_400))
 }
@@ -2316,7 +2316,7 @@ pub(crate) fn history_cutoff(now: chrono::DateTime<chrono::Utc>, retention_days:
 /// reading it would prune on a value the user never set.
 ///
 /// Takes the config writer's lock, so a save in progress is never half-read.
-pub(crate) fn retention_days_on_disk(config_path: &std::path::Path) -> Option<u32> {
+pub fn retention_days_on_disk(config_path: &std::path::Path) -> Option<u32> {
     let _lock = mxr_config::lock_config_file_at(config_path).ok()?;
     let contents = std::fs::read_to_string(config_path).ok()?;
     if contents.trim().is_empty() {
@@ -2369,6 +2369,7 @@ pub async fn mutation_dedup_prune_loop(
     mut shutdown_rx: watch::Receiver<bool>,
 ) {
     let mut ticker = interval(Duration::from_secs(3600));
+    let mut at_startup = true;
     loop {
         tokio::select! {
             _ = ticker.tick() => {}
@@ -2391,9 +2392,71 @@ pub async fn mutation_dedup_prune_loop(
             Ok(n) => tracing::debug!(rows = n, "mutation undo prune deleted rows"),
             Err(e) => tracing::warn!(error = %e, "mutation undo prune failed"),
         }
+        if !std::mem::replace(&mut at_startup, false) {
+            prune_superseded_asks(&state.store, &mut shutdown_rx).await;
+            release_free_pages(&state.store, &shutdown_rx).await;
+        }
         if let Err(e) = state.store.optimize().await {
             tracing::warn!(error = %e, "PRAGMA optimize failed");
         }
+    }
+}
+
+const FREE_PAGES_STEP: u32 = 1000;
+
+/// Return free pages to the disk in short steps once `mxr doctor --compact`
+/// has turned on incremental vacuum, so freed space never piles up.
+async fn release_free_pages(store: &mxr_store::Store, shutdown_rx: &watch::Receiver<bool>) {
+    let mut total = 0;
+    loop {
+        match store.release_free_pages(FREE_PAGES_STEP).await {
+            Ok(0) => break,
+            Ok(released) => total += released,
+            Err(e) => {
+                tracing::warn!(error = %e, "releasing free pages failed");
+                break;
+            }
+        }
+        if *shutdown_rx.borrow() {
+            break;
+        }
+        tokio::time::sleep(SUPERSEDED_ASKS_PAUSE).await;
+    }
+    if total > 0 {
+        tracing::info!(pages = total, "returned free database pages to the disk");
+    }
+}
+
+const SUPERSEDED_ASKS_BATCH: u32 = 500;
+const SUPERSEDED_ASKS_PAUSE: Duration = Duration::from_millis(50);
+
+/// One short write per batch, with a pause between, so interactive writes
+/// never wait behind the whole cleanup.
+async fn prune_superseded_asks(store: &mxr_store::Store, shutdown_rx: &mut watch::Receiver<bool>) {
+    let mut after = None;
+    let mut total = 0;
+    loop {
+        match store
+            .prune_superseded_asks(after.take(), SUPERSEDED_ASKS_BATCH)
+            .await
+        {
+            Ok((deleted, Some(next))) => {
+                total += deleted;
+                after = Some(next);
+            }
+            Ok((_, None)) => break,
+            Err(e) => {
+                tracing::warn!(error = %e, "superseded asks prune failed");
+                break;
+            }
+        }
+        if *shutdown_rx.borrow() {
+            break;
+        }
+        tokio::time::sleep(SUPERSEDED_ASKS_PAUSE).await;
+    }
+    if total > 0 {
+        tracing::info!(rows = total, "removed asks answers from earlier policies");
     }
 }
 

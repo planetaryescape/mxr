@@ -12,6 +12,9 @@ publish = false
 workspace = true
 
 [dependencies]
+anyhow = { workspace = true }
+toml = { workspace = true }
+tracing = { workspace = true }
 mxr-protocol = { workspace = true }
 mxr-core = { workspace = true }
 mxr-config = { workspace = true }
@@ -29,6 +32,7 @@ base16ct = { workspace = true }
 reqwest = { workspace = true }
 
 [dev-dependencies]
+async-trait = { workspace = true }
 chrono = { workspace = true }
 mxr-core = { workspace = true }
 mxr-transport = { workspace = true, features = ["test-util"] }

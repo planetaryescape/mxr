@@ -108,6 +108,7 @@ fn allowed_requests() -> Vec<Request> {
     vec![
         Request::Ping,
         Request::GetStatus,
+        Request::GetDaemonIdentity,
         Request::GetArrivals {
             account_id: None,
             mark_seen: false,

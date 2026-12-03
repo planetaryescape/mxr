@@ -46,6 +46,15 @@ pub(super) async fn get_status(state: &AppState) -> HandlerResult {
     diagnostics_impl::get_status(state).await
 }
 
+pub(super) fn daemon_identity() -> mxr_protocol::ResponseData {
+    mxr_protocol::ResponseData::DaemonIdentity {
+        protocol_version: mxr_protocol::IPC_PROTOCOL_VERSION,
+        daemon_version: crate::server::current_daemon_version().to_string(),
+        daemon_build_id: crate::server::current_build_id(),
+        daemon_pid: std::process::id(),
+    }
+}
+
 pub(super) async fn shutdown(state: &AppState) -> HandlerResult {
     state.request_shutdown();
     Ok(mxr_protocol::ResponseData::Ack)

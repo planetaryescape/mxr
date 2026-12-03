@@ -233,11 +233,23 @@ mxr/
 │   │
 │   ├── client/                   # Shared daemon IPC connection: connect + frame +
 │   │                             # correlate + read events, kinded ClientError.
-│   │                             # Generic over a transport Connector.
-│   │                             # Depends on: protocol, transport
+│   │                             # Generic over a transport Connector. Also owns the
+│   │                             # daemon's socket, pid and identity files, which
+│   │                             # the daemon writes and the CLI reads.
+│   │                             # Depends on: protocol, transport, config, core
+│   │
+│   ├── cli/                      # The `mxr` command line (mxr-cli): clap surface,
+│   │                             # commands, output, daemon autostart and restart.
+│   │                             # A daemon client; in-process needs go through
+│   │                             # the DaemonHost trait the `mxr` binary implements.
+│   │                             # Depends on: client, protocol, config, core, store,
+│   │                             #             search, tui, web, mcp, providers'
+│   │                             #             auth helpers; never the `mxr` package
 │   │
 │   ├── daemon/                   # Background process: socket server, sync loop,
 │   │                             # snooze waker, rules executor, search indexer.
+│   │                             # The root `mxr` package: its lib is the daemon,
+│   │                             # its bin links the lib and cli.
 │   │                             # Depends on: core, store, search, sync, compose,
 │   │                             #             rules, export, protocol, client,
 │   │                             #             transport, mail-parse, providers
@@ -276,7 +288,7 @@ These are strict. Violations should be caught in code review:
 1. **`core` depends on nothing internal.** It is the leaf node. All other crates depend on it.
 2. **`protocol` depends only on `core`.** It defines the IPC contract between daemon and clients.
 3. **`transport` depends on no internal mxr crate.** It is a pure byte-stream seam (`ServerTransport` / `TransportListener` / `Connector` traits, `PeerInfo` auth evidence, `TransportCapabilities`, `unix://` addressing, UDS + in-memory (`test-util`) adapters), depending only on `tokio` / `async-trait` / `thiserror` / `tracing`. A `protocol` dependency may arrive in phase 5 with the additive `Authenticate` request. `client` and `daemon` may depend on `transport`; `transport` must not depend on daemon, store, search, sync, semantic, or provider crates. The wire protocol stays frozen — transports abstract only where bytes come from.
-4. **`client` depends only on `protocol` and `transport` at runtime.** It is the one shared IPC connection (connect + frame + correlate + read events, kinded `ClientError`), generic over a transport `Connector`. Test fixtures may dev-depend on `core` (as provider crates dev-depend on `provider-fake`), but no other runtime dependency is allowed. The daemon (for its CLI/internal client), `tui`, `web`, and `mcp` may depend on `client`; `client` must not depend on daemon, store, search, sync, semantic, or provider crates.
+4. **`client` depends only on `protocol`, `transport`, `config` and `core` at runtime.** It is the one shared IPC connection (connect + frame + correlate + read events, kinded `ClientError`), generic over a transport `Connector`. Test fixtures may dev-depend on `core` (as provider crates dev-depend on `provider-fake`), but no other runtime dependency is allowed. The daemon (for its CLI/internal client), `tui`, `web`, and `mcp` may depend on `client`; `client` must not depend on daemon, store, search, sync, semantic, or provider crates.
 4. **Provider crates depend on `core` plus shared mail utility crates only.** Today that means `mail-parse` and `outbound`. Gmail, IMAP, SMTP, Outlook, and fake adapters do NOT depend on store, search, sync, daemon, TUI, or web.
 4. **`store` depends only on `core`, and `search` depends only on `core` and `reader`.** They are storage backends, not business logic. `search` takes its document text from `reader` so search matches what the reader shows.
 5. **`semantic` owns embeddings and dense retrieval.** It may depend on `core`, `config`, `reader`, and `store`. It must not depend on daemon, TUI, or provider crates.
@@ -286,6 +298,7 @@ These are strict. Violations should be caught in code review:
 8. **`safety` owns local reply/composition safety checks.** It may depend on `core`, `reader`, `relationship`, `outbound` (to check a draft as it will be rendered and sent), and `html-worker`. It must not depend on store, protocol, daemon, clients, sync, search, semantic, or provider crates.
 9. **`sync` depends on `core`, `store`, `search`.** It orchestrates data flow between providers and local state.
 10. **`daemon` is the integration point.** It depends on most crates. This is expected and acceptable — it's the application entry point.
+10a. **`cli` is a client of the daemon and never depends on the `mxr` package.** Commands reach the daemon over IPC. The few that run the daemon itself or read its store, logs and config in-process do so through the `DaemonHost` trait in `cli`, which the `mxr` binary (`crates/daemon/src/cli_host.rs`) implements over the daemon library. A daemon edit then never rebuilds the CLI. `scripts/check_architecture_boundaries.sh` enforces it.
 11. **`tui` and `web` are clients.** They may depend on `core`, `protocol`, and client-local utility crates such as `config`, `compose`, `reader`, `html-worker`, and `mail-parse`, but they must not depend on daemon, store, search, sync, semantic, or provider crates.
 11a. **`html-worker` depends on no internal crate.** Every crate that parses mail HTML (`reader`, `reading`, `safety`, `outbound`, `tui` and the daemon) defines its parses as `Job`s from it, so the parse runs in a child process under memory, CPU and time limits (chapter 7). `outbound` may depend on it although it may not depend on `reader`.
 12. **Architectural seams are Cargo seams.** Do not fake crate boundaries with `#[path]` source inclusion; use real workspace crates and normal path dependencies.

@@ -83,6 +83,36 @@ pub fn find_normalized(
     Some(first.1..last.2)
 }
 
+/// Mail-controlled text made safe for a terminal line: C0 and C1 control
+/// characters (escape sequences, carriage returns, newlines, tabs) become
+/// spaces, so a subject cannot move the cursor or retitle the terminal, and
+/// bidirectional overrides are dropped, so it cannot reorder what is shown
+/// around it. Same character classes as the TUI's `strip_control_chars`,
+/// but a one-line table cell keeps no line breaks either.
+pub fn terminal_text(input: &str) -> std::borrow::Cow<'_, str> {
+    let control = |c: char| matches!(c as u32, 0x00..=0x1F | 0x7F..=0x9F | 0x2028 | 0x2029);
+    if input.chars().any(|c| control(c) || is_bidi_control(c)) {
+        std::borrow::Cow::Owned(
+            input
+                .chars()
+                .filter(|c| !is_bidi_control(*c))
+                .map(|c| if control(c) { ' ' } else { c })
+                .collect(),
+        )
+    } else {
+        std::borrow::Cow::Borrowed(input)
+    }
+}
+
+/// Marks and overrides that change the display order of the text around
+/// them (the "Trojan Source" characters).
+fn is_bidi_control(c: char) -> bool {
+    matches!(
+        c as u32,
+        0x061C | 0x200E | 0x200F | 0x202A..=0x202E | 0x2066..=0x2069
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::truncate_to_char_boundary;

@@ -10,7 +10,7 @@
     "license": {
       "name": "MIT OR Apache-2.0"
     },
-    "version": "0.6.275"
+    "version": "0.6.276"
   },
   "paths": {
     "/api/v1/admin/diagnostics": {
@@ -28813,6 +28813,25 @@
           },
           {
             "type": "object",
+            "description": "Rewrite the database file to hand free pages back to the disk and turn\non incremental vacuum. `dry_run` only reports what it would reclaim\nand whether the disk has room. Writes wait while it runs.",
+            "required": [
+              "dry_run",
+              "cmd"
+            ],
+            "properties": {
+              "cmd": {
+                "type": "string",
+                "enum": [
+                  "CompactStore"
+                ]
+              },
+              "dry_run": {
+                "type": "boolean"
+              }
+            }
+          },
+          {
+            "type": "object",
             "required": [
               "direction",
               "cmd"
@@ -32772,6 +32791,21 @@
                 "type": "string",
                 "enum": [
                   "GetStatus"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Build identity only: protocol, version, build id and pid. Answers\nwithout touching the store, so version checks stay cheap under load.\nOlder daemons reject it; callers fall back to [`Request::GetStatus`].",
+            "required": [
+              "cmd"
+            ],
+            "properties": {
+              "cmd": {
+                "type": "string",
+                "enum": [
+                  "GetDaemonIdentity"
                 ]
               }
             }
@@ -38381,6 +38415,24 @@
           {
             "type": "object",
             "required": [
+              "report",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "StoreCompaction"
+                ]
+              },
+              "report": {
+                "$ref": "#/components/schemas/StoreCompactionReport"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
               "directions_reclassified",
               "list_ids_backfilled",
               "reply_pairs_resolved",
@@ -38873,6 +38925,40 @@
                 "enum": [
                   "Pong"
                 ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "protocol_version",
+              "daemon_version",
+              "daemon_build_id",
+              "daemon_pid",
+              "kind"
+            ],
+            "properties": {
+              "daemon_build_id": {
+                "type": "string"
+              },
+              "daemon_pid": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0
+              },
+              "daemon_version": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "DaemonIdentity"
+                ]
+              },
+              "protocol_version": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0
               }
             }
           },
@@ -43377,6 +43463,65 @@
           "sender",
           "label"
         ]
+      },
+      "StoreCompactionReport": {
+        "type": "object",
+        "description": "What compacting the database reclaims, and what it needs to run.",
+        "required": [
+          "database_bytes",
+          "reclaimable_bytes",
+          "required_disk_bytes",
+          "available_disk_bytes",
+          "incremental_vacuum",
+          "compacted"
+        ],
+        "properties": {
+          "available_disk_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "compacted": {
+            "type": "boolean"
+          },
+          "database_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "database_bytes_after": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "elapsed_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "incremental_vacuum": {
+            "type": "boolean",
+            "description": "Freed pages already return to the disk hourly."
+          },
+          "reclaimable_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Space held by free pages, which compaction hands back to the disk.",
+            "minimum": 0
+          },
+          "required_disk_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Free disk space a rewrite needs: a temporary copy plus its WAL.",
+            "minimum": 0
+          }
+        }
       },
       "SubscriptionSummary": {
         "type": "object",

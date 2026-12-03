@@ -121,10 +121,16 @@ async fn upgrade(
         )
         .await?,
     )?;
-    Ok(ws
+    let mut response = ws
         .max_message_size(LIMIT)
         .max_frame_size(LIMIT)
-        .on_upgrade(move |ws| session(ws, socket, id, secret)))
+        .on_upgrade(move |ws| session(ws, socket, id, secret))
+        .into_response();
+    response.headers_mut().insert(
+        mxr_client::DECLARATION_PIPELINING_HEADER,
+        axum::http::HeaderValue::from_static("1"),
+    );
+    Ok(response)
 }
 
 async fn session(mut ws: WebSocket, socket: PathBuf, id: String, secret: RemoteSecret) {
@@ -250,12 +256,26 @@ async fn session(mut ws: WebSocket, socket: PathBuf, id: String, secret: RemoteS
         ClientKind::Agent => "agent",
         _ => "web",
     };
+    let session = Session {
+        socket: &socket,
+        id: &id,
+        secret: &secret,
+        session_id: &session_id,
+        surface,
+        declared_kind,
+    };
     let mut heartbeat = tokio::time::interval_at(
         tokio::time::Instant::now() + std::time::Duration::from_secs(20),
         std::time::Duration::from_secs(20),
     );
 
+    let setup_forwarded = session
+        .forward_buffered(&mut ws, &mut codec, &mut connection, &mut bytes)
+        .await;
     'session: loop {
+        if !setup_forwarded {
+            break;
+        }
         tokio::select! {
             _ = heartbeat.tick() => {
                 if !touch(&socket, &id, &secret, &session_id, surface).await && !authenticated(&socket, &id, &secret).await {
@@ -283,50 +303,8 @@ async fn session(mut ws: WebSocket, socket: PathBuf, id: String, secret: RemoteS
                             if size == 0 { break 'session; }
                             bytes.extend_from_slice(&data[offset..offset + size]);
                             offset += size;
-                            loop {
-                                let frame = match codec.decode(&mut bytes) {
-                                    Ok(Some(frame)) => frame,
-                                    Ok(None) => break,
-                                    Err(_) => break 'session,
-                                };
-                                if frame.source != declared_kind
-                                    || matches!(frame.payload, IpcPayload::Request(Request::DeclareClient { .. }))
-                                {
-                                    let response = Response::error_kinded(
-                                        "request conflicts with the declared client identity",
-                                        mxr_protocol::IpcErrorKind::Policy,
-                                    );
-                                    if !send_frame(&mut ws, &mut codec, frame.id, IpcPayload::Response(response)).await {
-                                        break 'session;
-                                    }
-                                    continue;
-                                }
-                                let IpcPayload::Request(request) = frame.payload else { break 'session; };
-                                if !touch(&socket, &id, &secret, &session_id, surface).await && !authenticated(&socket, &id, &secret).await {
-                                    break 'session;
-                                }
-                                let response = match request_with_events(
-                                    &mut connection,
-                                    &mut ws,
-                                    &mut codec,
-                                    &socket,
-                                    &id,
-                                    &secret,
-                                    Request::RemoteRead {
-                                        expected_workspace: frame.expected_workspace,
-                                        client_id: id.clone(),
-                                        mail_secret: secret.clone(),
-                                        request: Box::new(request),
-                                    },
-                                ).await {
-                                    Ok(Relayed::Answered(response)) => (response, false),
-                                    Ok(Relayed::TimedOut(response)) => (response, true),
-                                    Err(()) => break 'session,
-                                };
-                                let (response, desynchronised) = response;
-                                if !send_frame(&mut ws, &mut codec, frame.id, IpcPayload::Response(response)).await || desynchronised {
-                                    break 'session;
-                                }
+                            if !session.forward_buffered(&mut ws, &mut codec, &mut connection, &mut bytes).await {
+                                break 'session;
                             }
                         }
                     }
@@ -352,6 +330,92 @@ async fn session(mut ws: WebSocket, socket: PathBuf, id: String, secret: RemoteS
     )
     .await;
     let _ = ws.close().await;
+}
+
+struct Session<'a> {
+    socket: &'a std::path::Path,
+    id: &'a str,
+    secret: &'a RemoteSecret,
+    session_id: &'a str,
+    surface: &'a str,
+    declared_kind: ClientKind,
+}
+
+impl Session<'_> {
+    /// Forward every complete frame in `bytes`. A pipelined client sends its
+    /// first request with the declaration, so frames can already be buffered
+    /// when setup ends. `false` ends the session.
+    async fn forward_buffered(
+        &self,
+        ws: &mut WebSocket,
+        codec: &mut IpcCodec,
+        connection: &mut IpcConnection,
+        bytes: &mut BytesMut,
+    ) -> bool {
+        loop {
+            let frame = match codec.decode(bytes) {
+                Ok(Some(frame)) => frame,
+                Ok(None) => return true,
+                Err(_) => return false,
+            };
+            if frame.source != self.declared_kind
+                || matches!(
+                    frame.payload,
+                    IpcPayload::Request(Request::DeclareClient { .. })
+                )
+            {
+                let response = Response::error_kinded(
+                    "request conflicts with the declared client identity",
+                    mxr_protocol::IpcErrorKind::Policy,
+                );
+                if !send_frame(ws, codec, frame.id, IpcPayload::Response(response)).await {
+                    return false;
+                }
+                continue;
+            }
+            let IpcPayload::Request(request) = frame.payload else {
+                return false;
+            };
+            if !touch(
+                self.socket,
+                self.id,
+                self.secret,
+                self.session_id,
+                self.surface,
+            )
+            .await
+                && !authenticated(self.socket, self.id, self.secret).await
+            {
+                return false;
+            }
+            let response = match request_with_events(
+                connection,
+                ws,
+                codec,
+                self.socket,
+                self.id,
+                self.secret,
+                Request::RemoteRead {
+                    expected_workspace: frame.expected_workspace,
+                    client_id: self.id.to_owned(),
+                    mail_secret: self.secret.clone(),
+                    request: Box::new(request),
+                },
+            )
+            .await
+            {
+                Ok(Relayed::Answered(response)) => (response, false),
+                Ok(Relayed::TimedOut(response)) => (response, true),
+                Err(()) => return false,
+            };
+            let (response, desynchronised) = response;
+            if !send_frame(ws, codec, frame.id, IpcPayload::Response(response)).await
+                || desynchronised
+            {
+                return false;
+            }
+        }
+    }
 }
 
 async fn touch(

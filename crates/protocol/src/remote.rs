@@ -190,6 +190,7 @@ pub fn remote_read_allowed(request: &crate::Request) -> bool {
             | crate::Request::RunSavedSearch { .. }
             | crate::Request::ListSubscriptions { .. }
             | crate::Request::GetStatus
+            | crate::Request::GetDaemonIdentity
             | crate::Request::GetSyncStatus { .. }
             | crate::Request::GetFreshness { .. }
             | crate::Request::SearchAggregation { .. }

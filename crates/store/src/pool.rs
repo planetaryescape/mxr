@@ -23,6 +23,10 @@ const BUSY_TIMEOUT: Duration = Duration::from_secs(30);
 /// Mutation Failed / Contacts refresh error" entries.
 const POOL_ACQUIRE_TIMEOUT: Duration = Duration::from_secs(90);
 
+/// 32 MiB page cache per reader, in SQLite's negative-KiB form. The default
+/// 2 MB made the todo and mode reads re-fetch pages and spill sorts to disk.
+const READER_CACHE_SIZE: &str = "-32768";
+
 /// What a pool's `after_connect` callback returns.
 type ConnectFuture<'c> =
     std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), sqlx::Error>> + Send + 'c>>;
@@ -103,6 +107,8 @@ impl Store {
             .synchronous(SqliteSynchronous::Normal)
             .busy_timeout(BUSY_TIMEOUT)
             .pragma("foreign_keys", "ON")
+            .pragma("cache_size", READER_CACHE_SIZE)
+            .pragma("temp_store", "MEMORY")
             .read_only(true);
 
         let reader = SqlitePoolOptions::new()
@@ -1349,6 +1355,7 @@ const MIGRATIONS: &[Migration] = &[
     Migration { version: 117, name: "delivery_closed_from", kind: MigrationKind::Composite(&[
         MigrationStep::AddColumn { table: "deliveries", column: "closed_from_status", sql: "ALTER TABLE deliveries ADD COLUMN closed_from_status TEXT" },
     ]) },
+    Migration { version: 118, name: "superseded_asks_quiet_delete", kind: MigrationKind::Sql(include_str!("../migrations/118_superseded_asks_quiet_delete.sql")) },
 ];
 
 /// Each account's colour slot and stored tag (blueprint 33). Both are set when
@@ -2184,7 +2191,7 @@ pub(crate) mod tests {
             assert_eq!(
                 versions.iter().map(|v| v.0).collect::<Vec<_>>(),
                 (83..=106)
-                    .chain([108, 109, 110, 111, 112, 113, 114, 115, 116, 117])
+                    .chain([108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118])
                     .collect::<Vec<_>>(),
                 "from {from}"
             );

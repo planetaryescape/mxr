@@ -11736,6 +11736,11 @@ export interface components {
                   cmd: "RecomputeLinkCounts";
               }
             | {
+                  /** @enum {string} */
+                  cmd: "CompactStore";
+                  dry_run: boolean;
+              }
+            | {
                   account_id?: components["schemas"]["AccountId"] | null;
                   /** @enum {string} */
                   cmd: "ListResponseTime";
@@ -12798,6 +12803,10 @@ export interface components {
             | {
                   /** @enum {string} */
                   cmd: "GetStatus";
+              }
+            | {
+                  /** @enum {string} */
+                  cmd: "GetDaemonIdentity";
               }
             | {
                   /** @enum {string} */
@@ -14271,6 +14280,11 @@ export interface components {
                   rows: number;
               }
             | {
+                  /** @enum {string} */
+                  kind: "StoreCompaction";
+                  report: components["schemas"]["StoreCompactionReport"];
+              }
+            | {
                   /** Format: int32 */
                   business_hours_backfilled: number;
                   /** Format: int32 */
@@ -14416,6 +14430,16 @@ export interface components {
             | {
                   /** @enum {string} */
                   kind: "Pong";
+              }
+            | {
+                  daemon_build_id: string;
+                  /** Format: int32 */
+                  daemon_pid: number;
+                  daemon_version: string;
+                  /** @enum {string} */
+                  kind: "DaemonIdentity";
+                  /** Format: int32 */
+                  protocol_version: number;
               }
             | {
                   /** @enum {string} */
@@ -15713,6 +15737,30 @@ export interface components {
         };
         /** @enum {string} */
         StorageGroupBy: "mimetype" | "sender" | "label";
+        /** @description What compacting the database reclaims, and what it needs to run. */
+        StoreCompactionReport: {
+            /** Format: int64 */
+            available_disk_bytes: number;
+            compacted: boolean;
+            /** Format: int64 */
+            database_bytes: number;
+            /** Format: int64 */
+            database_bytes_after?: number | null;
+            /** Format: int64 */
+            elapsed_ms?: number | null;
+            /** @description Freed pages already return to the disk hourly. */
+            incremental_vacuum: boolean;
+            /**
+             * Format: int64
+             * @description Space held by free pages, which compaction hands back to the disk.
+             */
+            reclaimable_bytes: number;
+            /**
+             * Format: int64
+             * @description Free disk space a rewrite needs: a temporary copy plus its WAL.
+             */
+            required_disk_bytes: number;
+        };
         SubscriptionSummary: {
             account_id: components["schemas"]["AccountId"];
             /**

@@ -16,7 +16,7 @@ pub(super) fn protocol_event_entry(entry: mxr_store::EventLogEntry) -> mxr_proto
     }
 }
 
-pub(crate) fn recent_log_lines_sync(
+pub fn recent_log_lines_sync(
     limit: usize,
     level: Option<&str>,
 ) -> Result<Vec<String>, std::io::Error> {
@@ -122,7 +122,7 @@ where
     .map_err(|error| error.to_string())?
 }
 
-pub(crate) fn dir_size_sync(path: &Path) -> u64 {
+pub fn dir_size_sync(path: &Path) -> u64 {
     match std::fs::metadata(path) {
         Ok(metadata) if metadata.is_file() => metadata.len(),
         Ok(metadata) if metadata.is_dir() => std::fs::read_dir(path)
@@ -142,7 +142,7 @@ pub(crate) fn dir_size_sync(path: &Path) -> u64 {
     }
 }
 
-pub(crate) fn file_size_sync(path: &Path) -> u64 {
+pub fn file_size_sync(path: &Path) -> u64 {
     std::fs::metadata(path).map_or(0, |meta| meta.len())
 }
 

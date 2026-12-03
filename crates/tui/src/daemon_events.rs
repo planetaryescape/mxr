@@ -256,6 +256,20 @@ pub(crate) fn refresh_after_event_gap(app: &mut App) {
     queue_active_list_fetch(app);
 }
 
+/// The task worker runs requests in order, so the startup mail lists wait
+/// until the Now request is queued ahead of them.
+pub(crate) fn release_deferred_startup_mail_lists(app: &mut App) {
+    if !app.mailbox.startup_mail_lists_deferred || app.mailbox.now_page.pending_refresh {
+        return;
+    }
+    app.mailbox.startup_mail_lists_deferred = false;
+    app.mailbox.pending_all_envelopes_refresh = true;
+    match app.mailbox.startup_inbox_label.take() {
+        Some(inbox) => app.mailbox.pending_label_fetch = Some(inbox),
+        None => queue_active_list_fetch(app),
+    }
+}
+
 pub(crate) fn queue_active_list_fetch(app: &mut App) {
     if let Some(label_id) = app.mailbox.active_label.clone() {
         app.mailbox.pending_label_fetch = Some(label_id);
@@ -576,6 +590,30 @@ mod tests {
     use super::*;
     use crate::app::App;
     use mxr_protocol::DaemonEvent;
+
+    #[test]
+    fn startup_mail_lists_queue_only_after_the_now_request() {
+        let mut app = App::new();
+        let inbox = mxr_core::LabelId::new();
+        app.mailbox.startup_inbox_label = Some(inbox.clone());
+        app.mailbox.startup_mail_lists_deferred = true;
+        app.apply(crate::action::Action::OpenNow);
+        assert!(app.mailbox.now_page.pending_refresh);
+
+        release_deferred_startup_mail_lists(&mut app);
+        assert!(!app.mailbox.pending_all_envelopes_refresh);
+        assert_eq!(app.mailbox.pending_label_fetch, None);
+
+        app.mailbox.now_page.pending_refresh = false;
+        release_deferred_startup_mail_lists(&mut app);
+        assert!(app.mailbox.pending_all_envelopes_refresh);
+        assert_eq!(app.mailbox.pending_label_fetch, Some(inbox));
+        assert!(!app.mailbox.startup_mail_lists_deferred);
+
+        app.mailbox.pending_all_envelopes_refresh = false;
+        release_deferred_startup_mail_lists(&mut app);
+        assert!(!app.mailbox.pending_all_envelopes_refresh, "releases once");
+    }
 
     #[test]
     fn unparseable_correlation_id_triggers_refresh_and_toast() {

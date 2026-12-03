@@ -1,6 +1,7 @@
 pub mod connection_state;
 mod defaults;
 mod hosting;
+pub mod logging;
 mod resolve;
 mod secret_store;
 pub mod snooze;

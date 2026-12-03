@@ -130,7 +130,7 @@ pub(crate) fn provider_data(provider: RouteProvider) -> LlmProviderData {
 /// A key as stdin delivers it: surrounding whitespace (the newline `echo`
 /// and `op read` add) is dropped; anything else odd is refused, since a key
 /// ends up in an HTTP header.
-pub(crate) fn clean_key(raw: &str) -> Result<String, String> {
+pub fn clean_key(raw: &str) -> Result<String, String> {
     let key = raw.trim();
     if key.is_empty() {
         return Err("the key is empty".to_string());

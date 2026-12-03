@@ -5,7 +5,10 @@ use futures::{SinkExt, StreamExt};
 use std::{
     io,
     pin::Pin,
-    sync::Arc,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
     task::{Context, Poll},
 };
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
@@ -33,9 +36,15 @@ pub fn https_origin(value: &str) -> Result<String> {
     Ok(url.origin().ascii_serialization())
 }
 
+/// A gateway sets this on its WebSocket upgrade when it reads a request that
+/// arrives with the client declaration. Older gateways read only the
+/// declaration from that message, so clients pipeline only when it is present.
+pub const DECLARATION_PIPELINING_HEADER: &str = "x-mxr-declaration-pipelining";
+
 pub struct WssConnector {
     origin: String,
     proof: String,
+    pipelining: AtomicBool,
     #[cfg(test)]
     test_tls: Option<TlsConnector>,
 }
@@ -45,6 +54,7 @@ impl WssConnector {
         Ok(Self {
             origin,
             proof: format!("{client_id}:{secret}"),
+            pipelining: AtomicBool::new(false),
             #[cfg(test)]
             test_tls: None,
         })
@@ -107,7 +117,7 @@ impl Connector for WssConnector {
         };
         #[cfg(not(test))]
         let tls = native_tls_connector().await.map_err(|_| error())?;
-        let (mut ws, _) = tokio_tungstenite::connect_async_tls_with_config(
+        let (mut ws, response) = tokio_tungstenite::connect_async_tls_with_config(
             request,
             Some(config),
             false,
@@ -115,6 +125,12 @@ impl Connector for WssConnector {
         )
         .await
         .map_err(|_| error())?;
+        self.pipelining.store(
+            response
+                .headers()
+                .contains_key(DECLARATION_PIPELINING_HEADER),
+            Ordering::Relaxed,
+        );
         let (client, mut bridge) = tokio::io::duplex(64 * 1024);
         let task = tokio::spawn(async move {
             let mut outgoing = vec![0; 16 * 1024];
@@ -143,6 +159,9 @@ impl Connector for WssConnector {
     }
     fn describe(&self) -> String {
         self.origin.clone()
+    }
+    fn pipelines_declaration(&self) -> bool {
+        self.pipelining.load(Ordering::Relaxed)
     }
 }
 struct OwnedStream {

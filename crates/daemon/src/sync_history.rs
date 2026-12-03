@@ -12,7 +12,7 @@ use regex::Regex;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-pub(crate) const WINDOW: u32 = 50;
+pub(crate) const WINDOW: u32 = mxr_protocol::SYNC_HISTORY_WINDOW;
 /// The trend compares the newest this-many finished syncs with the rest of the
 /// window.
 const TREND_RECENT: usize = 10;
@@ -26,7 +26,7 @@ const RECURRING_MIN_COUNT: u32 = 2;
 const RECURRING_MAX_GROUPS: usize = 5;
 const ERROR_CLIP_CHARS: usize = 160;
 
-pub(crate) async fn collect(store: &Store) -> Result<Vec<AccountSyncHistory>, sqlx::Error> {
+pub async fn collect(store: &Store) -> Result<Vec<AccountSyncHistory>, sqlx::Error> {
     let mut summaries = Vec::new();
     for account in store.list_accounts().await? {
         let rows = store.list_recent_sync_logs(&account.id, WINDOW).await?;

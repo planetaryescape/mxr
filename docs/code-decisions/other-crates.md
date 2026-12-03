@@ -186,3 +186,8 @@ Paths are relative to the repository root.
 **Chosen**: a series needs a minimum number of statements in that many different months.
 **Rejected**: grouping receipts and invoices by issuer alone (covered by the subscriptions entry above).
 **Where**: crates/records/src/group.rs, the series thresholds.
+
+### Build scripts watch only files that exist
+**Chosen**: The Gmail and Outlook build scripts watch `.env` only when it exists, and otherwise watch `build.rs`. The web build script watches `apps/web/dist` only for a `web-ui` build, the one build that embeds it. After adding `.env` to a checkout that already built, run `touch crates/provider-gmail/build.rs crates/provider-outlook/build.rs` once.
+**Rejected**: Watching the missing paths: Cargo treats a missing watched file as changed, so every build in a checkout without `.env` or a built web app rebuilt both providers, the web bridge, the CLI and the daemon, about 17 s with no edit. Watching the parent directory: Cargo scans a watched directory recursively, and the parent of `.env` is the whole repository. Release builds take the client ids from the environment, which `option_env!` already tracks.
+**Where**: crates/provider-gmail/build.rs; crates/provider-outlook/build.rs; crates/web/build.rs

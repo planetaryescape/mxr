@@ -173,7 +173,7 @@ One additive protocol request (`Request::Authenticate { token }` → `ResponseDa
 
 Mirrors the provider adapter kit (`03-providers.md`). The whole point: a community member writes, conformance-tests, and ships an out-of-tree transport crate against published `mxr-transport` docs without reading daemon source.
 
-**First question — do you need an in-tree trait impl at all?** The *recommended* community path is out-of-process: a `cmd://` connector over `mxr daemon dial-stdio` (`crates/daemon/src/cli/mod.rs`). SSH, containers, and tunnels all become one-line byte pipes with zero new daemon trust surface (Docker's `connhelper` model):
+**First question — do you need an in-tree trait impl at all?** The *recommended* community path is out-of-process: a `cmd://` connector over `mxr daemon dial-stdio` (`crates/cli/src/cli/mod.rs`). SSH, containers, and tunnels all become one-line byte pipes with zero new daemon trust surface (Docker's `connhelper` model):
 
 ```
 MXR_DAEMON_ADDR="cmd://ssh -T host mxr daemon dial-stdio"      # SSH

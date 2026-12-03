@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.276](https://github.com/planetaryescape/mxr/compare/v0.6.275...v0.6.276) (2026-12-03)
+
+
+### Features
+
+* compact the database with mxr doctor --compact and speed up startup, reads and builds ([#1101](https://github.com/planetaryescape/mxr/issues/1101)) ([54b7d08](https://github.com/planetaryescape/mxr/commit/54b7d08c6e95ead59fb29cfee917238c2d5d8139))
+
 ## [0.6.275](https://github.com/planetaryescape/mxr/compare/v0.6.274...v0.6.275) (2026-12-03)
 
 

@@ -279,7 +279,7 @@ fn plain_error(raw: &str) -> String {
     } else if raw.len() > UNKNOWN_ERROR_SHOWN_CHARS || raw.contains('{') {
         format!("The model's provider returned an error. Send your message again, or switch models in {settings}.")
     } else {
-        crate::output::terminal_text(raw).into_owned()
+        mxr_core::text::terminal_text(raw).into_owned()
     }
 }
 

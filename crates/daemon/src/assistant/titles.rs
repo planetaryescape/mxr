@@ -409,7 +409,7 @@ fn finish(title: &str) -> String {
 /// Controls, escape sequences and bidi overrides out (mail can carry them
 /// into a title through a query or a name), then one line.
 pub(super) fn one_line(text: &str) -> String {
-    crate::output::terminal_text(text)
+    mxr_core::text::terminal_text(text)
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")

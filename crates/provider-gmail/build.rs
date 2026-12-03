@@ -17,5 +17,9 @@ fn main() {
             }
         }
     }
-    println!("cargo:rerun-if-changed=../../.env");
+    if std::path::Path::new("../../.env").exists() {
+        println!("cargo:rerun-if-changed=../../.env");
+    } else {
+        println!("cargo:rerun-if-changed=build.rs");
+    }
 }

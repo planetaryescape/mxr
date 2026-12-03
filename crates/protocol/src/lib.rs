@@ -41,6 +41,7 @@
 
 mod archive;
 mod codec;
+mod limits;
 mod remote;
 mod search_degraded;
 mod selection;
@@ -48,6 +49,7 @@ mod types;
 
 pub use archive::*;
 pub use codec::IpcCodec;
+pub use limits::*;
 pub use remote::*;
 pub use search_degraded::*;
 pub use selection::*;

@@ -1,4 +1,6 @@
-use mxr::cli_error::{json_output_requested, CliError};
+mod cli_host;
+
+use mxr_cli::cli_error::{json_output_requested, CliError};
 use std::process::ExitCode;
 
 /// Worker stack for the daemon's runtime. A debug build lays out every
@@ -29,7 +31,7 @@ fn main() -> anyhow::Result<ExitCode> {
                 .enable_all()
                 .thread_stack_size(WORKER_STACK_BYTES)
                 .build()?
-                .block_on(mxr::run_cli(cli_args))
+                .block_on(mxr_cli::run_cli(cli_args, &cli_host::LibraryHost))
         })?
         .join()
         .unwrap_or_else(|panic| std::panic::resume_unwind(panic));

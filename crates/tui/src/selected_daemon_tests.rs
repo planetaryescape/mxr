@@ -477,7 +477,7 @@ fn changed_saved_selection_retires_idle_worker_and_blocks_old_mcp_target() {
                 accept_declaration(&mut framed).await;
                 while let Some(Ok(message))=framed.next().await {
                     let IpcPayload::Request(request)=message.payload else {panic!("request")};
-                    if !matches!(request,Request::GetStatus) {server_effects.fetch_add(1,Ordering::SeqCst);}
+                    if !matches!(request,Request::GetStatus|Request::GetDaemonIdentity) {server_effects.fetch_add(1,Ordering::SeqCst);}
                     let response=serde_json::from_value(serde_json::json!({"kind":"Status","uptime_secs":0,"accounts":[],"total_messages":0,"protocol_version":mxr_protocol::IPC_PROTOCOL_VERSION,"daemon_version":env!("CARGO_PKG_VERSION"),"daemon_build_id":mxr_client::current_daemon_build_id()})).unwrap();
                     framed.send(IpcMessage{id:message.id,expected_workspace:None,source:ClientKind::Daemon,payload:IpcPayload::Response(Response::Ok{data:response})}).await.unwrap();
                 }

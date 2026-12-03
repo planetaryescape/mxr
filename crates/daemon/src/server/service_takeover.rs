@@ -121,15 +121,24 @@ mod tests {
         assert!(!identity_names_daemon(&record, &daemon(42, None), true));
     }
 
-    fn sleeper(client_autostart: bool) -> Child {
+    struct Sleeper(Child);
+
+    impl Drop for Sleeper {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    fn sleeper(client_autostart: bool) -> Sleeper {
         let mut command = Command::new("sleep");
         command.arg("30").env_remove("MXR_DAEMON_CLIENT_AUTOSTART");
         if client_autostart {
             command.env("MXR_DAEMON_CLIENT_AUTOSTART", "1");
         }
-        let child = command.spawn().expect("spawn sleep");
-        wait_until_exec(child.id());
-        child
+        let sleeper = Sleeper(command.spawn().expect("spawn sleep"));
+        wait_until_exec(sleeper.0.id());
+        sleeper
     }
 
     /// `spawn` returns before the child execs, and until then its environment
@@ -150,15 +159,9 @@ mod tests {
 
     #[test]
     fn only_a_client_started_process_counts_as_client_started() {
-        let mut client = sleeper(true);
-        let mut service = sleeper(false);
-        let client_started = was_started_by_client(client.id());
-        let service_started = was_started_by_client(service.id());
-        let _ = client.kill();
-        let _ = service.kill();
-        let _ = client.wait();
-        let _ = service.wait();
-        assert!(client_started);
-        assert!(!service_started);
+        let client = sleeper(true);
+        let service = sleeper(false);
+        assert!(was_started_by_client(client.0.id()));
+        assert!(!was_started_by_client(service.0.id()));
     }
 }

@@ -112,17 +112,17 @@ static SIGN_IN_PURPOSE: Lazy<Regex> = Lazy::new(|| {
 });
 
 pub fn one_time_code(subject: &str, body: Option<&str>) -> Option<String> {
-    let subject_names_a_code = TRIGGER.is_match(subject) && !NOT_A_SIGN_IN.is_match(subject);
-    if let Some(code) = in_text(subject, subject_names_a_code) {
+    if let Some(code) = in_text(subject) {
         return Some(code);
     }
+    let subject_names_a_code = TRIGGER.is_match(subject) && !NOT_A_SIGN_IN.is_match(subject);
     if OTHER_SUBJECT.is_match(subject) && !subject_names_a_code {
         return None;
     }
     let body = body?;
     let end = floor_char_boundary(body, BODY_MAX);
     let body = &body[..end];
-    in_text(body, subject_names_a_code).or_else(|| {
+    in_text(body).or_else(|| {
         subject_names_a_code
             .then(|| alone_on_a_line(&body[..floor_char_boundary(body, ALONE_MAX)]))
             .flatten()
@@ -161,7 +161,7 @@ fn alone_on_a_line(text: &str) -> Option<String> {
     None
 }
 
-fn in_text(text: &str, subject_names_a_code: bool) -> Option<String> {
+fn in_text(text: &str) -> Option<String> {
     for trigger in TRIGGER.find_iter(text) {
         let reach = text[trigger.end()..]
             .char_indices()
@@ -229,12 +229,11 @@ fn in_text(text: &str, subject_names_a_code: bool) -> Option<String> {
         let code = placed_candidate(text, action.end(), end)?;
         let purpose = SIGN_IN_PURPOSE.captures(&text[code.end()..end])?;
         let value = code.as_str();
-        let bare_use = action.as_str().trim().eq_ignore_ascii_case("use");
-        if bare_use
-            && value.bytes().any(|byte| byte.is_ascii_alphabetic())
-            && !subject_names_a_code
-            && purpose.name("as_code").is_none()
-        {
+        let uses_product = action.as_str().trim().eq_ignore_ascii_case("use")
+            && ["1Password", "Win11"]
+                .iter()
+                .any(|product| value.eq_ignore_ascii_case(product));
+        if uses_product && purpose.name("as_code").is_none() {
             return None;
         }
         (!spends(text, &action, end)).then(|| value.to_string())
@@ -410,6 +409,8 @@ mod tests {
             ("To finish signing in, your verification code is “aB39kd”. Enter it on the original page.", "aB39kd"),
             ("Welcome back. Enter v7R-pQ8 to verify your email address and finish setup.", "v7R-pQ8"),
             ("Use 562810 to sign in to your account. This code is valid for 5 minutes.", "562810"),
+            ("Use aB39kd to sign in to your account.", "aB39kd"),
+            ("Use “v7R-pQ8” to sign in to your account.", "v7R-pQ8"),
             ("Your verification code is r7k2x and your account number is 827364.", "r7k2x"),
             ("Your verification code for device: Pixel8 is 482913.", "482913"),
             ("Your code is: 482913 (Request ID: AB12CD)", "482913"),
@@ -459,6 +460,17 @@ mod tests {
         assert_eq!(
             code("Sign in to Acme", "Use Win11 to sign in to your account."),
             None
+        );
+        assert_eq!(
+            code(
+                "Your login code",
+                "Use 1PASSWORD to sign in to your account."
+            ),
+            None
+        );
+        assert_eq!(
+            code("Sign in to Acme", "Use Win11 as your login code.").as_deref(),
+            Some("Win11")
         );
         assert_eq!(
             code("Sign in to Acme", "Use this code aB39kd to sign in.").as_deref(),

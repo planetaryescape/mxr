@@ -100,6 +100,68 @@ impl Drop for TestDaemon {
 }
 
 #[test]
+fn restart_preserves_the_running_daemon_when_its_pid_record_conflicts() {
+    let _guard = daemon_lifecycle_guard();
+    let temp = TempDir::new().expect("temp dir");
+    let instance = unique_instance_name("mxr-test-restart-conflict");
+    let data_dir = temp.path().join("data");
+    let config_dir = temp.path().join("config");
+    let socket_path = temp.path().join("mxr.sock");
+    let pid_path = data_dir.join("daemon.pid");
+    std::fs::create_dir_all(&config_dir).expect("config dir");
+    mxr_test_support::daemon::write_fake_account_config(&config_dir);
+    let mut daemon = TestDaemon::new(socket_path.clone(), pid_path.clone());
+
+    let run_cli = |args: &[&str]| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_mxr"));
+        command
+            .env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+            .env("HOME", temp.path())
+            .env("MXR_INSTANCE", &instance)
+            .env("MXR_DATA_DIR", &data_dir)
+            .env("MXR_CONFIG_DIR", &config_dir)
+            .env("MXR_SOCKET_PATH", &socket_path)
+            .args(args)
+            .output()
+            .expect("fixture CLI output")
+    };
+
+    let status = run_cli(&["status", "--format", "json"]);
+    assert!(status.status.success(), "{status:?}");
+    let status = parse_status(std::str::from_utf8(&status.stdout).expect("status stdout"));
+    let original_pid = status["daemon_pid"].as_u64().expect("started daemon PID");
+    daemon.set_pid(original_pid);
+
+    let identity_path = data_dir.join("daemon.identity");
+    let mut identity: toml::Table =
+        toml::from_str(&std::fs::read_to_string(&identity_path).expect("daemon identity"))
+            .expect("parse daemon identity");
+    identity.insert("started_at".into(), "another process generation".into());
+    std::fs::write(
+        &identity_path,
+        toml::to_string(&identity).expect("serialize identity"),
+    )
+    .expect("write contradictory identity");
+
+    let restart = run_cli(&["restart"]);
+    let current_pid = std::fs::read_to_string(&pid_path)
+        .expect("daemon PID after restart")
+        .trim()
+        .parse()
+        .expect("parse daemon PID");
+    daemon.set_pid(current_pid);
+
+    assert!(!restart.status.success(), "{restart:?}");
+    assert!(String::from_utf8_lossy(&restart.stderr).contains("service manager"));
+    assert_eq!(current_pid, original_pid);
+    let still_running = run_cli(&["--local-read", "status", "--format", "json"]);
+    assert!(still_running.status.success(), "{still_running:?}");
+    let after = parse_status(std::str::from_utf8(&still_running.stdout).expect("status stdout"));
+    assert_eq!(after["daemon_pid"].as_u64(), Some(original_pid));
+}
+
+#[test]
 fn status_autostarted_daemon_stays_resident() {
     let _guard = daemon_lifecycle_guard();
     let temp = TempDir::new().expect("temp dir");

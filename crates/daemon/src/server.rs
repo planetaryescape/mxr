@@ -1741,8 +1741,13 @@ async fn restart_daemon_process(
 ) -> anyhow::Result<()> {
     eprint!("{message}");
 
-    let old_pid = daemon_pid
-        .or_else(|| read_daemon_pid_file().filter(|&pid| pid_file_still_names_our_daemon(pid)));
+    let old_pid = daemon_pid.or_else(read_daemon_pid_file);
+    if daemon_pid.is_none() && old_pid.is_some_and(|pid| !pid_file_still_names_our_daemon(pid)) {
+        return Err(CliError::daemon_unavailable(
+            "The recorded daemon PID does not match this profile. Check the daemon and restart it through its service manager if it has one."
+                .to_string(),
+        ));
+    }
     if let Some((pid, owner)) = old_pid
         .and_then(|pid| crate::service_manager::service_owning(pid).map(|owner| (pid, owner)))
     {

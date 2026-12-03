@@ -2,6 +2,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { toast } from "sonner";
+import { setToken } from "@/lib/tokenStorage";
 import { RuleEditorRoute } from "./RuleEditorRoute";
 
 vi.mock("@tanstack/react-router", () => ({
@@ -56,6 +58,9 @@ function mount(categoryError = false, multipleCategories = false) {
             groups: [{ rows: [{ id: "message", sender: "Airline", subject: "Flight ticket" }] }],
           }),
         );
+      if (url.includes("/mutations/archive")) {
+        return Response.json({ ok: true, result: { succeeded: 1, mutation_id: "rule-mutation" } });
+      }
       if (url.includes("accounts")) return new Response(JSON.stringify({ accounts: [] }));
       return new Response(JSON.stringify({}));
     }),
@@ -86,11 +91,39 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
 describe("rule preview confirmation", () => {
+  it.each([59_999, 60_000])("uses the original rule Undo deadline at %i ms", async (elapsed) => {
+    setToken("rule-test");
+    const success = vi.spyOn(toast, "success");
+    mount();
+    const fetch = vi.mocked(globalThis.fetch);
+    fireEvent.change(screen.getByLabelText("Do"), { target: { value: "archive" } });
+    await settlePreview();
+    fireEvent.click(screen.getByRole("button", { name: "Apply to 1 message" }));
+    fireEvent.click(screen.getByRole("button", { name: "Apply now" }));
+    await act(async () => {});
+
+    const action = success.mock.calls.find(([message]) => message === "Applied to 1 message")?.[1]
+      ?.action;
+    if (!action || typeof action !== "object" || !("onClick" in action)) {
+      throw new Error("Expected the rule Undo action");
+    }
+    render(<button onClick={action.onClick}>Invoke rule Undo</button>);
+    await act(() => vi.advanceTimersByTimeAsync(elapsed));
+    await act(async () =>
+      fireEvent.click(screen.getByRole("button", { name: "Invoke rule Undo" })),
+    );
+
+    expect(
+      fetch.mock.calls.filter(([url]) => String(url).endsWith("/mutations/undo")),
+    ).toHaveLength(elapsed < 60_000 ? 1 : 0);
+  });
+
   it("lets an ordinary rule open Apply and dismiss the confirmation", async () => {
     mount();
     fireEvent.change(screen.getByLabelText("Do"), { target: { value: "archive" } });

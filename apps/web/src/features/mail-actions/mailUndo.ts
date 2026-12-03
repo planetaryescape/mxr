@@ -14,7 +14,7 @@ import { invalidateMailQueries } from "./mailQueryInvalidation";
 import type { MailAction, MailActionPayload } from "./pendingMailOps";
 import { toneFor, type Verb } from "./verbFeedback";
 
-const UNDO_WINDOW_MS = 60_000;
+export const UNDO_WINDOW_MS = 60_000;
 export type UndoReverse = (expiresAt: number) => Promise<boolean>;
 
 export function undoDeadline(): number {

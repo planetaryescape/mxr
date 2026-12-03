@@ -12,7 +12,7 @@ import {
   type ToolCallItem,
   type WireTone,
 } from "./wire";
-import { undoMutation } from "@/features/mailbox/api";
+import { undoHistoryMutation } from "@/features/mailbox/api";
 import { invalidateMailQueries } from "@/features/mail-actions/mailQueryInvalidation";
 import { cn } from "@/lib/utils";
 import { plural } from "@/lib/format";
@@ -133,7 +133,7 @@ function UndoStep({ mutationId }: { mutationId: string }) {
       disabled={state === "undoing"}
       onClick={() => {
         setState("undoing");
-        undoMutation(mutationId)
+        undoHistoryMutation(mutationId)
           .then(() => {
             setState("undone");
             void invalidateMailQueries();

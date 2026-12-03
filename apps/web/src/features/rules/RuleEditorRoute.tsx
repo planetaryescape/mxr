@@ -40,6 +40,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { UNDO_WINDOW_MS, undoDeadline } from "@/features/mail-actions/mailUndo";
 import { fetchCategories, shellKey, undoMutation } from "@/features/mailbox/api";
 import { fetchAccounts } from "@/features/accounts/api";
 import { fetchSearch } from "@/features/search/api";
@@ -239,13 +240,14 @@ function RuleEditor({ id, saved }: { id: string; saved: RuleForm | null }) {
       setApplyConfirmOpen(false);
       const count = response.result?.succeeded ?? 0;
       const mutationId = response.result?.mutation_id;
+      const expiresAt = undoDeadline();
       toast.success(`Applied to ${plural(count, "message")}`, {
-        duration: mutationId ? 60_000 : undefined,
+        duration: mutationId ? UNDO_WINDOW_MS : undefined,
         action: mutationId
           ? {
               label: "Undo",
               onClick: () => {
-                undoMutation(mutationId)
+                undoMutation(mutationId, expiresAt)
                   .then(() => {
                     toast.success("Rule application undone");
                     void qc.invalidateQueries({ queryKey: ["mailbox"] });

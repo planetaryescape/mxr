@@ -115,6 +115,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: scripts/check_architecture_boundaries.sh
+      - run: bash scripts/check_architecture_boundaries_test.sh
 
   comment-ratchet:
     name: Comment Ratchet

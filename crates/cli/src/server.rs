@@ -295,8 +295,8 @@ impl VerifiedDaemon {
             return false;
         }
         match evidence {
-            DaemonEvidence::PidFile => true,
-            DaemonEvidence::ProcessScan => runs_our_profile(),
+            DaemonEvidence::PidFile if started_at.is_some() => true,
+            DaemonEvidence::PidFile | DaemonEvidence::ProcessScan => runs_our_profile(),
         }
     }
 }
@@ -416,6 +416,7 @@ fn pid_file_still_names_our_daemon(pid: u32) -> bool {
                     && !command_names_another_instance(&words, &mxr_config::app_instance_name())
             })
         },
+        || process_runs_our_profile(pid),
     )
 }
 
@@ -430,6 +431,7 @@ fn pid_file_verdict(
     record: Option<(&DaemonIdentity, bool)>,
     observed_start_time: impl FnOnce() -> Option<String>,
     runs_daemon_argv: impl FnOnce() -> Option<bool>,
+    runs_our_profile: impl FnOnce() -> bool,
 ) -> bool {
     match record {
         Some((identity, profile_matches)) if identity.pid != pid || !profile_matches => {
@@ -443,7 +445,7 @@ fn pid_file_verdict(
         }
         Some((identity, _)) => match observed_start_time() {
             Some(started_at) => started_at == identity.started_at,
-            None => true,
+            None => runs_daemon_argv() == Some(true) && runs_our_profile(),
         },
         None => runs_daemon_argv().unwrap_or(true),
     }
@@ -1038,12 +1040,18 @@ pub(crate) async fn shutdown_daemon_for_maintenance(
     sock_path: &std::path::Path,
     wait_timeout: Duration,
 ) -> anyhow::Result<SocketState> {
+    shutdown_daemon_for_maintenance_with_pid(sock_path, wait_timeout, read_daemon_pid_file()).await
+}
+
+async fn shutdown_daemon_for_maintenance_with_pid(
+    sock_path: &std::path::Path,
+    wait_timeout: Duration,
+    pid_before_shutdown: Option<u32>,
+) -> anyhow::Result<SocketState> {
     let mut state = inspect_socket_state(sock_path).await;
     if !matches!(state, SocketState::Reachable) {
         return Ok(state);
     }
-
-    let pid_before_shutdown = read_daemon_pid_file();
 
     let _ = request_shutdown_to(sock_path).await;
 
@@ -1057,13 +1065,7 @@ pub(crate) async fn shutdown_daemon_for_maintenance(
     }
 
     if let Some(pid) = pid_before_shutdown {
-        let process_deadline = std::time::Instant::now() + Duration::from_secs(12);
-        while std::time::Instant::now() < process_deadline {
-            if !process_is_alive(pid) {
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-        }
+        wait_for_process_exit(pid, DAEMON_EXIT_DRAIN_TIMEOUT).await;
     }
 
     Ok(inspect_socket_state(sock_path).await)
@@ -1387,6 +1389,7 @@ mod tests {
             Some((&other_pid, true)),
             || panic!("a contradicted record must not be second-guessed by a start time"),
             || Some(true),
+            || true,
         ));
 
         let other_profile = identity_for(4242, "Wed Aug 20 00:11:22 2026");
@@ -1395,6 +1398,7 @@ mod tests {
             Some((&other_profile, false)),
             || panic!("a contradicted record must not be second-guessed by a start time"),
             || Some(true),
+            || true,
         ));
 
         let recycled = identity_for(4242, "Wed Aug 20 00:11:22 2026");
@@ -1403,6 +1407,50 @@ mod tests {
             Some((&recycled, true)),
             || Some("Wed Aug 20 09:00:00 2026".to_string()),
             || Some(true),
+            || true,
+        ));
+    }
+
+    #[test]
+    fn missing_start_time_requires_profile_verification() {
+        use super::pid_file_verdict;
+
+        let record = identity_for(4242, "Wed Aug 20 00:11:22 2026");
+
+        assert!(pid_file_verdict(
+            4242,
+            Some((&record, true)),
+            || Some("Wed Aug 20 00:11:22 2026".to_string()),
+            || panic!("matching start time should not probe argv"),
+            || panic!("matching start time should not probe profile"),
+        ));
+        assert!(!pid_file_verdict(
+            4242,
+            Some((&record, true)),
+            || None,
+            || Some(true),
+            || false,
+        ));
+        assert!(!pid_file_verdict(
+            4242,
+            Some((&record, true)),
+            || None,
+            || Some(false),
+            || true,
+        ));
+        assert!(!pid_file_verdict(
+            4242,
+            Some((&record, true)),
+            || None,
+            || None,
+            || true,
+        ));
+        assert!(pid_file_verdict(
+            4242,
+            Some((&record, true)),
+            || None,
+            || Some(true),
+            || true,
         ));
     }
 
@@ -1476,6 +1524,21 @@ mod tests {
             || panic!("a vanished process settles it on its own"),
             || panic!("a vanished process settles it on its own"),
         ));
+
+        assert!(!VerifiedDaemon::still_the_same_process(
+            None,
+            DaemonEvidence::PidFile,
+            None,
+            || Some(true),
+            || false,
+        ));
+        assert!(VerifiedDaemon::still_the_same_process(
+            None,
+            DaemonEvidence::PidFile,
+            None,
+            || Some(true),
+            || true,
+        ));
     }
 
     #[test]
@@ -1514,6 +1577,70 @@ mod tests {
         assert!(
             wait_for_process_exit(pid, Duration::from_secs(5)).await,
             "zombie child must count as exited"
+        );
+    }
+
+    #[tokio::test]
+    async fn shutdown_daemon_for_maintenance_does_not_wait_on_a_zombie_daemon() {
+        let sock_path = std::path::PathBuf::from(format!(
+            "/tmp/mxr-maint-zombie-{}.sock",
+            uuid::Uuid::new_v4().simple()
+        ));
+        let _ = std::fs::remove_file(&sock_path);
+        let listener = UnixListener::bind(&sock_path).expect("bind socket");
+
+        let server_sock = sock_path.clone();
+        let server = tokio::spawn(async move {
+            let (_probe, _) = listener.accept().await.expect("accept probe");
+            let (stream, _) = listener.accept().await.expect("accept shutdown");
+            let mut framed = Framed::new(stream, IpcCodec::new());
+            crate::test_fixtures::accept_client_declaration(
+                &mut framed,
+                mxr_protocol::ClientKind::Cli,
+            )
+            .await;
+            if let Some(Ok(message)) = framed.next().await {
+                let _ = framed
+                    .send(IpcMessage {
+                        expected_workspace: None,
+                        id: message.id,
+                        source: ::mxr_protocol::ClientKind::default(),
+                        payload: IpcPayload::Response(Response::Ok {
+                            data: ResponseData::Ack,
+                        }),
+                    })
+                    .await;
+            }
+            drop(framed);
+            drop(listener);
+            let _ = std::fs::remove_file(&server_sock);
+        });
+
+        let child = std::process::Command::new("true")
+            .spawn()
+            .expect("spawn child");
+        let zombie_pid = child.id();
+        std::mem::forget(child);
+
+        let started = std::time::Instant::now();
+        let state = tokio::time::timeout(
+            Duration::from_secs(4),
+            super::shutdown_daemon_for_maintenance_with_pid(
+                &sock_path,
+                Duration::from_secs(2),
+                Some(zombie_pid),
+            ),
+        )
+        .await
+        .expect("maintenance shutdown must not wait 12s on a zombie")
+        .expect("maintenance shutdown ok");
+
+        server.await.expect("server join");
+        assert_eq!(state, super::SocketState::Missing);
+        assert!(
+            started.elapsed() < Duration::from_secs(4),
+            "elapsed {:?}",
+            started.elapsed()
         );
     }
 

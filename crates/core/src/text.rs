@@ -106,7 +106,7 @@ pub fn terminal_text(input: &str) -> std::borrow::Cow<'_, str> {
 
 /// Marks and overrides that change the display order of the text around
 /// them (the "Trojan Source" characters).
-fn is_bidi_control(c: char) -> bool {
+pub fn is_bidi_control(c: char) -> bool {
     matches!(
         c as u32,
         0x061C | 0x200E | 0x200F | 0x202A..=0x202E | 0x2066..=0x2069
@@ -115,7 +115,7 @@ fn is_bidi_control(c: char) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::truncate_to_char_boundary;
+    use super::{is_bidi_control, terminal_text, truncate_to_char_boundary};
 
     #[test]
     fn backs_off_mid_codepoint_cut() {
@@ -130,5 +130,20 @@ mod tests {
             assert!(s.len() <= budget);
             assert!(base.starts_with(&s));
         }
+    }
+
+    #[test]
+    fn identifies_bidi_control_characters() {
+        for code in [
+            0x061Cu32, 0x200E, 0x200F, 0x202A, 0x202B, 0x202C, 0x202D, 0x202E, 0x2066, 0x2067,
+            0x2068, 0x2069,
+        ] {
+            let ch = char::from_u32(code).expect("valid scalar");
+            assert!(is_bidi_control(ch), "U+{code:04X} must be bidi control");
+        }
+        for ch in ['a', ' ', '\n', 'é', '🦀', '\u{200D}'] {
+            assert!(!is_bidi_control(ch), "{ch:?} must not be bidi control");
+        }
+        assert_eq!(terminal_text("pay\u{202e}xat\u{2066}!").as_ref(), "payxat!");
     }
 }

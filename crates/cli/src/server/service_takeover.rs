@@ -74,7 +74,8 @@ async fn stop_client_daemon(daemon: &VerifiedDaemon, owner: &ServiceOwner) -> an
 mod tests {
     use super::{identity_names_daemon, was_started_by_client};
     use crate::server::{DaemonEvidence, DaemonIdentity, VerifiedDaemon};
-    use std::process::{Child, Command};
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::process::{Child, Command, Stdio};
 
     fn identity(pid: u32, started_at: &str) -> DaemonIdentity {
         DaemonIdentity {
@@ -121,6 +122,20 @@ mod tests {
         assert!(!identity_names_daemon(&record, &daemon(42, None), true));
     }
 
+    const SLEEPER_ENV: &str = "MXR_TEST_SERVICE_TAKEOVER_SLEEP";
+    const SLEEPER_READY: &str = "MXR_TEST_SLEEPER_READY";
+
+    #[test]
+    fn client_started_sleeper_helper() {
+        if std::env::var_os(SLEEPER_ENV).is_none() {
+            return;
+        }
+        println!("{SLEEPER_READY}");
+        let _ = std::io::stdout().flush();
+        let mut buf = [0u8; 1];
+        let _ = std::io::stdin().read(&mut buf);
+    }
+
     struct Sleeper(Child);
 
     impl Drop for Sleeper {
@@ -131,30 +146,35 @@ mod tests {
     }
 
     fn sleeper(client_autostart: bool) -> Sleeper {
-        let mut command = Command::new("sleep");
-        command.arg("30").env_remove("MXR_DAEMON_CLIENT_AUTOSTART");
+        let exe = std::env::current_exe().expect("current test binary");
+        let mut command = Command::new(exe);
+        command
+            .args([
+                "server::service_takeover::tests::client_started_sleeper_helper",
+                "--exact",
+                "--nocapture",
+            ])
+            .env(SLEEPER_ENV, "1")
+            .env_remove("MXR_DAEMON_CLIENT_AUTOSTART")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
         if client_autostart {
             command.env("MXR_DAEMON_CLIENT_AUTOSTART", "1");
         }
-        let sleeper = Sleeper(command.spawn().expect("spawn sleep"));
-        wait_until_exec(sleeper.0.id());
-        sleeper
-    }
-
-    /// `spawn` returns before the child execs, and until then its environment
-    /// is still the parent's.
-    fn wait_until_exec(pid: u32) {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while std::time::Instant::now() < deadline {
-            let running_sleep = mxr_client::process_probe::command_words(pid)
-                .and_then(|words| words.first().cloned())
-                .is_some_and(|program| program.ends_with("sleep"));
-            if running_sleep {
-                return;
+        let mut child = command.spawn().expect("spawn test helper");
+        let stdout = child.stdout.take().expect("helper stdout");
+        let mut reader = BufReader::new(stdout);
+        let mut line = String::new();
+        loop {
+            line.clear();
+            let read = reader.read_line(&mut line).expect("read helper readiness");
+            assert!(read > 0, "helper exited before signalling readiness");
+            if line.trim() == SLEEPER_READY {
+                break;
             }
-            std::thread::sleep(std::time::Duration::from_millis(10));
         }
-        panic!("sleep pid {pid} did not exec within 5 s");
+        Sleeper(child)
     }
 
     #[test]

@@ -1,11 +1,11 @@
-//! `TokenStorage` impl that persists yup-oauth2 token caches in the OS
-//! keychain (Keychain Access on macOS, Secret Service on Linux). Falls back
-//! to the on-disk format yup-oauth2 ships with when the keychain is
-//! unavailable, so headless Linux without secret-service still functions.
+//! `TokenStorage` impl that persists yup-oauth2 token caches in a private
+//! file on disk. The OS keychain (Keychain Access on macOS, Secret Service on
+//! Linux) is read only when that file is missing, to migrate a cache an older
+//! build kept there. `MXR_KEYCHAIN=off` skips that read.
 //!
 //! Format: `[ { "scopes": [...], "token": <TokenInfo> }, ... ]` — same JSON
-//! shape as yup-oauth2's `DiskStorage` so a one-shot migration from the
-//! legacy disk path is a straight read-write-mirror.
+//! shape as yup-oauth2's `DiskStorage` so a cache migrated from the keychain
+//! or the legacy disk path is a straight read-write.
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
@@ -72,47 +72,29 @@ struct StoredToken {
 }
 
 #[derive(Clone)]
-pub(crate) struct KeychainTokenStorage {
-    keychain_service: String,
-    token_ref: String,
-    /// Private disk fallback retained alongside the keychain so noninteractive
-    /// keychain access failures cannot strand an otherwise valid token cache.
-    fallback_path: PathBuf,
+pub(crate) struct DiskTokenStorage {
+    path: PathBuf,
     cache: Arc<Mutex<Vec<StoredToken>>>,
 }
 
-impl KeychainTokenStorage {
-    pub(crate) fn new_with_service(
-        token_ref: String,
-        fallback_path: PathBuf,
-        keychain_service: String,
-    ) -> Self {
-        let cache = load_initial_with_service(&keychain_service, &token_ref, &fallback_path);
+impl DiskTokenStorage {
+    pub(crate) fn new_with_service(token_ref: &str, path: PathBuf, keychain_service: &str) -> Self {
+        let cache = load_initial(token_ref, &path, || {
+            read_keychain_token_cache(keychain_service, token_ref)
+        });
         Self {
-            keychain_service,
-            token_ref,
-            fallback_path,
+            path,
             cache: Arc::new(Mutex::new(cache)),
         }
     }
 
     fn persist(&self, json: &str) -> std::io::Result<()> {
-        match write_keychain_token_cache(&self.keychain_service, &self.token_ref, json) {
-            Ok(()) => self.persist_to_disk(json),
-            Err(error) => {
-                tracing::warn!(
-                    token_ref = %self.token_ref,
-                    error = %error,
-                    "keychain write failed; falling back to disk cache"
-                );
-                self.persist_to_disk(json)
-            }
-        }
+        token_cache_file::write(&self.path, json)
     }
+}
 
-    fn persist_to_disk(&self, json: &str) -> std::io::Result<()> {
-        token_cache_file::write(&self.fallback_path, json)
-    }
+fn keychain_disabled() -> bool {
+    std::env::var("MXR_KEYCHAIN").is_ok_and(|value| value.eq_ignore_ascii_case("off"))
 }
 
 #[cfg(target_os = "macos")]
@@ -149,6 +131,11 @@ fn read_keychain_token_cache(
     keychain_service: &str,
     token_ref: &str,
 ) -> Result<String, KeychainTokenCacheError> {
+    if keychain_disabled() {
+        return Err(KeychainTokenCacheError::not_found(
+            "keychain disabled via MXR_KEYCHAIN=off",
+        ));
+    }
     let bytes = with_disabled_keychain_ui(|| {
         security_framework::passwords::generic_password(keychain_password_options(
             keychain_service,
@@ -164,40 +151,17 @@ fn read_keychain_token_cache(
     keychain_service: &str,
     token_ref: &str,
 ) -> Result<String, KeychainTokenCacheError> {
+    if keychain_disabled() {
+        return Err(KeychainTokenCacheError::not_found(
+            "keychain disabled via MXR_KEYCHAIN=off",
+        ));
+    }
     let entry = keyring::Entry::new(keychain_service, token_ref)
         .map_err(|error| KeychainTokenCacheError::access(error.to_string()))?;
     entry.get_password().map_err(|error| match error {
         keyring::Error::NoEntry => KeychainTokenCacheError::not_found(error.to_string()),
         _ => KeychainTokenCacheError::access(error.to_string()),
     })
-}
-
-#[cfg(target_os = "macos")]
-fn write_keychain_token_cache(
-    keychain_service: &str,
-    token_ref: &str,
-    json: &str,
-) -> Result<(), KeychainTokenCacheError> {
-    with_disabled_keychain_ui(|| {
-        security_framework::passwords::set_generic_password(
-            keychain_service,
-            token_ref,
-            json.as_bytes(),
-        )
-    })
-}
-
-#[cfg(not(target_os = "macos"))]
-fn write_keychain_token_cache(
-    keychain_service: &str,
-    token_ref: &str,
-    json: &str,
-) -> Result<(), KeychainTokenCacheError> {
-    let entry = keyring::Entry::new(keychain_service, token_ref)
-        .map_err(|error| KeychainTokenCacheError::access(error.to_string()))?;
-    entry
-        .set_password(json)
-        .map_err(|error| KeychainTokenCacheError::access(error.to_string()))
 }
 
 fn log_keychain_read_error(token_ref: &str, error: &KeychainTokenCacheError) {
@@ -225,50 +189,46 @@ pub(crate) fn has_keychain_token_cache(keychain_service: &str, token_ref: &str) 
     }
 }
 
-fn load_initial_with_service(
-    keychain_service: &str,
+fn load_initial(
     token_ref: &str,
-    fallback_path: &std::path::Path,
+    path: &std::path::Path,
+    read_keychain: impl FnOnce() -> Result<String, KeychainTokenCacheError>,
 ) -> Vec<StoredToken> {
-    match read_keychain_token_cache(keychain_service, token_ref) {
-        Ok(payload) => {
-            if let Ok(parsed) = serde_json::from_str::<Vec<StoredToken>>(&payload) {
-                return parsed;
-            }
-        }
+    if let Some(cached) = read_disk_token_cache(path) {
+        return cached;
+    }
+    let payload = match read_keychain() {
+        Ok(payload) => payload,
         Err(error) => {
             log_keychain_read_error(token_ref, &error);
+            return Vec::new();
         }
+    };
+    let Ok(parsed) = serde_json::from_str::<Vec<StoredToken>>(&payload) else {
+        tracing::warn!(token_ref = %token_ref, "keychain OAuth token cache is not valid JSON; ignoring it");
+        return Vec::new();
+    };
+    match token_cache_file::write(path, &payload) {
+        Ok(()) => tracing::info!(
+            token_ref = %token_ref,
+            "copied OAuth token cache from keychain to disk"
+        ),
+        Err(error) => tracing::warn!(
+            token_ref = %token_ref,
+            error = %error,
+            "could not copy OAuth token cache from keychain to disk"
+        ),
     }
-
-    load_fallback_token_cache(token_ref, fallback_path, |json| {
-        write_keychain_token_cache(keychain_service, token_ref, json).is_ok()
-    })
-    .unwrap_or_default()
+    parsed
 }
 
-fn load_fallback_token_cache(
-    token_ref: &str,
-    fallback_path: &std::path::Path,
-    mirror_to_keychain: impl FnOnce(&str) -> bool,
-) -> Option<Vec<StoredToken>> {
-    let bytes = std::fs::read(fallback_path).ok()?;
-    let parsed = serde_json::from_slice::<Vec<StoredToken>>(&bytes).ok()?;
-    if !parsed.is_empty() {
-        if let Ok(json) = serde_json::to_string(&parsed) {
-            if mirror_to_keychain(&json) {
-                tracing::info!(
-                    token_ref = %token_ref,
-                    "mirrored OAuth token cache from disk to keychain"
-                );
-            }
-        }
-    }
-    Some(parsed)
+fn read_disk_token_cache(path: &std::path::Path) -> Option<Vec<StoredToken>> {
+    let bytes = std::fs::read(path).ok()?;
+    serde_json::from_slice::<Vec<StoredToken>>(&bytes).ok()
 }
 
 #[async_trait]
-impl TokenStorage for KeychainTokenStorage {
+impl TokenStorage for DiskTokenStorage {
     async fn set(&self, scopes: &[&str], token: TokenInfo) -> Result<(), TokenStorageError> {
         update_and_persist(&self.cache, normalize_scopes(scopes), token, |json| {
             self.persist(json)
@@ -325,11 +285,11 @@ fn normalize_scopes_owned(scopes: &[String]) -> Vec<String> {
 mod tests {
     #![expect(
         clippy::unwrap_used,
-        reason = "tests unwrap fixture setup for direct failures"
+        clippy::panic,
+        reason = "tests unwrap fixture setup and panic for direct failures"
     )]
 
     use super::*;
-    use std::time::{SystemTime, UNIX_EPOCH};
     use tempfile::tempdir;
 
     fn fake_token(value: &str) -> TokenInfo {
@@ -341,40 +301,50 @@ mod tests {
         }
     }
 
-    fn unique_ref(prefix: &str) -> String {
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        format!("{prefix}-{nanos}")
+    #[test]
+    fn disk_cache_loads_without_reading_the_keychain() {
+        let temp = tempdir().unwrap();
+        let path = temp.path().join("tokens.json");
+        std::fs::write(&path, token_cache_json("disk-access")).unwrap();
+
+        let loaded = load_initial("synthetic", &path, || {
+            panic!("the keychain must not be read when the disk cache exists")
+        });
+
+        assert_eq!(loaded[0].token.access_token.as_deref(), Some("disk-access"));
     }
 
     #[test]
-    fn keeps_legacy_disk_cache_after_successful_keychain_mirror() {
+    fn keychain_cache_is_copied_to_disk_when_the_disk_cache_is_missing() {
         let temp = tempdir().unwrap();
-        let path = temp.path().join("legacy.json");
-        let legacy = vec![StoredToken {
-            scopes: vec!["scope-a".to_string()],
-            token: fake_token("legacy-access"),
-        }];
-        std::fs::write(&path, serde_json::to_string(&legacy).unwrap()).unwrap();
+        let path = temp.path().join("tokens.json");
 
-        let mirrored = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let mirrored_for_closure = std::sync::Arc::clone(&mirrored);
-        let loaded = load_fallback_token_cache(&unique_ref("test-migrate"), &path, move |_json| {
-            mirrored_for_closure.store(true, std::sync::atomic::Ordering::SeqCst);
-            true
+        let loaded = load_initial("synthetic", &path, || {
+            Ok(token_cache_json("keychain-access"))
         });
-        let token = loaded.unwrap().into_iter().next().unwrap().token;
-        assert_eq!(token.access_token.as_deref(), Some("legacy-access"));
-        assert!(
-            mirrored.load(std::sync::atomic::Ordering::SeqCst),
-            "legacy disk cache should be mirrored to the keychain when possible"
+
+        assert_eq!(
+            loaded[0].token.access_token.as_deref(),
+            Some("keychain-access")
         );
-        assert!(
-            path.exists(),
-            "disk fallback must stay available after keychain mirroring"
+        let on_disk = read_disk_token_cache(&path).unwrap();
+        assert_eq!(
+            on_disk[0].token.access_token.as_deref(),
+            Some("keychain-access")
         );
+    }
+
+    #[test]
+    fn unreadable_keychain_without_disk_cache_loads_an_empty_cache() {
+        let temp = tempdir().unwrap();
+        let path = temp.path().join("tokens.json");
+
+        let loaded = load_initial("synthetic", &path, || {
+            Err(KeychainTokenCacheError::access("errSecAuthFailed"))
+        });
+
+        assert!(loaded.is_empty());
+        assert!(!path.exists());
     }
 
     #[cfg(unix)]
@@ -395,12 +365,11 @@ mod tests {
             });
 
         assert!(result.is_err());
-        let loaded = load_fallback_token_cache("synthetic", &path, |_| false).unwrap();
+        let loaded = read_disk_token_cache(&path).unwrap();
         assert_eq!(loaded[0].token.access_token.as_deref(), Some("old-access"));
         assert_eq!(std::fs::read_dir(temp.path()).unwrap().count(), 1);
     }
 
-    #[cfg(unix)]
     fn token_cache_json(access_token: &str) -> String {
         serde_json::to_string(&vec![StoredToken {
             scopes: vec!["synthetic-scope".to_string()],
@@ -420,10 +389,8 @@ mod tests {
     async fn get_matches_when_stored_scopes_are_in_a_different_order() {
         let temp = tempdir().unwrap();
         let path = temp.path().join("missing.json");
-        let storage = KeychainTokenStorage {
-            keychain_service: KEYCHAIN_SERVICE.to_string(),
-            token_ref: unique_ref("test-scope-order"),
-            fallback_path: path,
+        let storage = DiskTokenStorage {
+            path,
             cache: Arc::new(Mutex::new(vec![StoredToken {
                 scopes: vec![
                     "https://www.googleapis.com/auth/gmail.readonly".to_string(),

@@ -97,6 +97,11 @@ Paths are relative to the repository root.
 **Rejected**: parallel refreshes of one grant; a per-call client (loses its connection pool); equal bounds (non-deterministic error).
 **Where**: `crates/provider-gmail/src/auth_refresh.rs`; `auth.rs` `with_refresh_token_at`.
 
+### Gmail OAuth token caches live on disk; the keychain is only a migration source
+**Chosen**: `DiskTokenStorage` reads and writes the 0600 token file under the token dir. Only when that file is missing does it read the `mxr-gmail-oauth` keychain item, and on a hit it copies the cache to disk. `MXR_KEYCHAIN=off` skips that read. This extends the IMAP/SMTP secrets decision in `other-crates.md` to OAuth caches.
+**Rejected**: keychain first with a disk fallback. The Homebrew binary is ad-hoc signed, so each upgrade gives it a new identity, and macOS then refuses a non-interactive read of an item an older build created (`errSecAuthFailed`). Every daemon start logged a WARN for each Gmail account and wrote the disk copy back to an item the next build still could not read.
+**Where**: `crates/provider-gmail/src/auth_storage.rs`, `load_initial`; `auth.rs`, `load_existing`.
+
 ### Receiver verdicts need one aligned signature and the earlier of two signed clocks
 **Chosen**: a sender signature must be exactly one aligned signature, failed ones included, so adding bogus signatures cannot pick a new identity for an intact replay. Both signed clocks must be non-future and the earlier is used, so old evidence is never freshened. The pin is checked before DNS and again against the validated chain.
 **Rejected**: first-match signatures; using the later clock.

@@ -1211,10 +1211,10 @@ impl MailSyncProvider for ImapProvider {
         }
     }
 
-    /// True only for the `"v":"2"` newest-first generic backfill cursor. The
-    /// daemon uses this to skip label re-sync and defer analytics and
-    /// relationship work until the last page. Gmail-over-IMAP's v1 backfill
-    /// cursor is deliberately not reported here (out of scope for G11a).
+    /// True for the `"v":"2"` generic backfill cursor and for the v1 Gmail All
+    /// Mail backfill cursor. The engine then skips label re-sync, does not
+    /// mark the fetched mail as live arrivals, and the daemon defers analytics
+    /// and relationship work until the last page.
     fn is_backfill_cursor(&self, cursor: &SyncCursor) -> bool {
         ImapCursor::decode(cursor)
             .ok()

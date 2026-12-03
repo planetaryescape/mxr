@@ -18,7 +18,7 @@ vi.mock("sonner", () => ({
 }));
 
 import { useUndo } from "@/state/undoStore";
-import { performUndo } from "./mailUndo";
+import { performUndo, undoDeadline } from "./mailUndo";
 
 describe("a partly failed undo", () => {
   beforeEach(() => {
@@ -32,7 +32,7 @@ describe("a partly failed undo", () => {
         "undo: partly done: restored 3, 1 failed and can be retried with the same undo (x)",
       ),
     );
-    expect(await performUndo("m-1")).toBe(false);
+    expect(await performUndo("m-1", undoDeadline())).toBe(false);
     expect(toastError).toHaveBeenCalledWith(
       "Some messages weren't restored",
       expect.objectContaining({ action: expect.objectContaining({ label: "Retry" }) }),

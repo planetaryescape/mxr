@@ -15,7 +15,8 @@ import { unsubscribeAndClearSender, unsubscribeFromSender } from "@/features/mai
 import { parseAddress, plural } from "@/lib/format";
 import { useUndo } from "@/state/undoStore";
 
-import { invalidateMailQueries, performUndo } from "../mailMutations";
+import { invalidateMailQueries } from "../mailMutations";
+import { performUndo, registerUndo } from "../mailUndo";
 import type { MailTarget } from "../target";
 import { announceMovedOverlayKey, optionLetter, pressedOverlayKey } from "@/lib/keys/overlayKeys";
 import { useKeymapVersion } from "@/state/keymapStore";
@@ -66,13 +67,9 @@ export function UnsubscribeDialog({
         }
         const mutationId = outcome.mutation_id;
         const undo = mutationId
-          ? async () => {
-              useUndo.getState().retireUndo(undo!);
-              return performUndo(mutationId);
-            }
+          ? registerUndo((expiresAt) => performUndo(mutationId, expiresAt), { mutationId })
           : null;
-        if (undo) useUndo.getState().recordUndo(undo, mutationId ?? undefined);
-        else useUndo.getState().recordNoUndo();
+        if (!undo) useUndo.getState().recordNoUndo();
         toast.success(`Unsubscribed and archived ${plural(outcome.archived_count, "message")}`, {
           duration: undo ? UNDO_TOAST_DURATION_MS : undefined,
           action: undo ? { label: "Undo archive", onClick: () => void undo() } : undefined,

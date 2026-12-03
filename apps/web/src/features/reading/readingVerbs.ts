@@ -174,8 +174,8 @@ async function changeHighlight(
     const result = await change();
     const mutationId = result.mutation_id ?? null;
     const reverse = mutationId
-      ? async () => {
-          const undone = await performUndo(mutationId);
+      ? async (expiresAt: number) => {
+          const undone = await performUndo(mutationId, expiresAt);
           if (undone) await refresh();
           return undone;
         }

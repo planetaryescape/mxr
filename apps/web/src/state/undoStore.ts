@@ -29,7 +29,8 @@ export const useUndo = create<UndoState>((set, get) => ({
   pendingSendCancel: null,
   pendingSendAt: 0,
   recordUndo: (run, mutationId, expiresAt) => {
-    if (expiresAt !== undefined) undoDeadlines.set(run, expiresAt);
+    if (expiresAt === undefined) undoDeadlines.delete(run);
+    else undoDeadlines.set(run, expiresAt);
     set({ lastUndo: run, lastUndoAt: Date.now(), lastMutationId: mutationId ?? null });
   },
   recordNoUndo: () => set({ lastUndo: null, lastMutationId: null }),

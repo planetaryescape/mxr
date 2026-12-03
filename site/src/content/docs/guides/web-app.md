@@ -361,8 +361,10 @@ each.
   show at once. Undo reverses the last archive, trash, spam, read change,
   star, snooze, move or label change for about a minute. For changes the
   daemon can undo, its 60-second window starts when it applies the change.
-  A slow reply can leave less time in the browser. Unstarring a conversation
-  clears every star in it, including a starred reply in Sent.
+  The browser starts its own 60-second window when it offers Undo. If the
+  reply arrives late, the daemon's window can end while the browser still
+  offers Undo. Unstarring a conversation clears every star in it, including a
+  starred reply in Sent.
 - **Select.** Select rows one at a time, a range, everything, or all read,
   unread or starred mail. Trashing or marking several conversations as spam,
   or changing more than 20 messages, asks first and lists what will change.

@@ -4,10 +4,9 @@ import { create } from "zustand";
 import { apiFetch } from "@/api/client";
 import type { components } from "@/api/generated";
 import { invalidateMailQueries } from "@/features/mail-actions/mailQueryInvalidation";
-import { claimUndo, offerUndo, performUndo } from "@/features/mail-actions/mailUndo";
+import { claimUndo, offerUndo, performUndo, registerUndo } from "@/features/mail-actions/mailUndo";
 import { soundFor } from "@/features/mail-actions/verbFeedback";
 import { playSound } from "@/features/sound/player";
-import { useUndo } from "@/state/undoStore";
 import { refuseWhileDaemonDown } from "@/lib/daemonAvailability";
 import { plural } from "@/lib/format";
 import { foldsFor, type LeaveVia } from "@/lib/leaving";
@@ -97,22 +96,6 @@ export function doneModeRequest(
   });
 }
 
-function keepUndo(
-  reverse: (() => Promise<boolean>) | null,
-  claim: () => Promise<boolean>,
-  mutationId: string | null,
-): (() => Promise<boolean>) | null {
-  if (!reverse) return null;
-  const undo = async () => {
-    useUndo.getState().retireUndo(undo);
-    return reverse();
-  };
-  if (useUndo.getState().lastUndo === claim) {
-    useUndo.getState().recordUndo(undo, mutationId ?? undefined);
-  }
-  return undo;
-}
-
 export function doneToast(done: readonly ModeDoneOutcome[]): string {
   const [first] = done;
   if (!first) return "";
@@ -167,13 +150,17 @@ export async function markModeDone(
     const done = result.items.filter((item) => !item.error);
     const mutationId = result.mutation_id ?? null;
     const reverse = mutationId
-      ? async () => {
-          const undone = await performUndo(mutationId);
+      ? async (expiresAt: number) => {
+          const undone = await performUndo(mutationId, expiresAt);
           await refreshModes();
           if (undone) options.onUndone?.();
           return undone;
         }
       : null;
+    const partialUndo =
+      done.length === 0 && reverse
+        ? registerUndo(reverse, { claim: claim.run, mutationId: mutationId ?? undefined })
+        : null;
     if (done.length > 0) {
       const sound = soundFor("mode-done");
       if (sound) playSound(sound);
@@ -189,15 +176,12 @@ export async function markModeDone(
       );
       if (result.undo_unavailable) toast.warning("Done, but its undo couldn't be saved");
     } else {
-      claim.settle(keepUndo(reverse, claim.run, mutationId));
+      claim.settle(partialUndo);
     }
     if (failed.length > 0) {
       toast.error(`Couldn't mark ${plural(failed.length, "conversation")} done`, {
         description: failed[0]?.error ?? undefined,
-        action:
-          done.length === 0 && reverse
-            ? { label: "Undo", onClick: () => void reverse() }
-            : undefined,
+        action: partialUndo ? { label: "Undo", onClick: () => void partialUndo() } : undefined,
       });
     }
     await refreshModes();

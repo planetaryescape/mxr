@@ -15,11 +15,13 @@ import type { MailAction, MailActionPayload } from "./pendingMailOps";
 import { toneFor, type Verb } from "./verbFeedback";
 
 const UNDO_WINDOW_MS = 60_000;
+type UndoReverse = (expiresAt: number) => Promise<boolean>;
 
-export async function performUndo(
-  mutationId: string,
-  expiresAt = Date.now() + UNDO_WINDOW_MS,
-): Promise<boolean> {
+export function undoDeadline(): number {
+  return Date.now() + UNDO_WINDOW_MS;
+}
+
+export async function performUndo(mutationId: string, expiresAt: number): Promise<boolean> {
   if (Date.now() >= expiresAt || refuseWhileDaemonDown("undo")) return false;
   try {
     await undoMutation(mutationId);
@@ -109,8 +111,7 @@ export function announceSuccess(
   const count = response.result?.succeeded ?? ids.length;
   const message = successMessage(action, count, payload);
   const mutationId = response.result?.mutation_id;
-  const expiresAt = Date.now() + UNDO_WINDOW_MS;
-  const reverse = daemonReverse(response, expiresAt);
+  const reverse = daemonReverse(response);
   return offerUndo(
     action,
     message,
@@ -118,49 +119,55 @@ export function announceSuccess(
     reverse ?? (action === "snooze" ? () => wakeSnoozed(ids) : null),
     claim,
     mutationId,
-    reverse ? expiresAt : undefined,
   );
 }
 
-function daemonReverse(
-  response: MutationResponse,
-  expiresAt: number,
-): (() => Promise<boolean>) | null {
+function daemonReverse(response: MutationResponse): UndoReverse | null {
   const mutationId = response.result?.mutation_id;
   const jobUndoIds = response.result?.undo_ids ?? [];
-  if (mutationId) return () => performUndo(mutationId, expiresAt);
-  return jobUndoIds.length > 0 ? () => undoAll(jobUndoIds, expiresAt) : null;
+  if (mutationId) return (expiresAt) => performUndo(mutationId, expiresAt);
+  return jobUndoIds.length > 0 ? (expiresAt) => undoAll(jobUndoIds, expiresAt) : null;
 }
 
 export function keepPartialUndo(
   response: MutationResponse,
   claim: () => Promise<boolean>,
 ): (() => Promise<boolean>) | null {
-  const expiresAt = Date.now() + UNDO_WINDOW_MS;
-  const reverse = daemonReverse(response, expiresAt);
-  if (!reverse) return null;
-  const undo = prepareUndo(reverse, claim, expiresAt);
-  if (useUndo.getState().lastUndo === claim) {
-    useUndo.getState().recordUndo(undo, response.result?.mutation_id ?? undefined, expiresAt);
-  }
-  return undo;
+  const reverse = daemonReverse(response);
+  return reverse
+    ? registerUndo(reverse, {
+        claim,
+        mutationId: response.result?.mutation_id ?? undefined,
+        restoreSnapshot: true,
+      })
+    : null;
 }
 
-function prepareUndo(
-  reverse: () => Promise<boolean>,
-  claim: () => Promise<boolean>,
-  expiresAt = Infinity,
-  toastId?: string,
+interface UndoRegistration {
+  claim?: () => Promise<boolean>;
+  mutationId?: string;
+  toastId?: string;
+  restoreSnapshot?: boolean;
+}
+
+export function registerUndo(
+  reverse: UndoReverse,
+  { claim, mutationId, toastId, restoreSnapshot }: UndoRegistration,
 ): () => Promise<boolean> {
-  const canRestore = () => Date.now() < expiresAt;
+  const expiresAt = undoDeadline();
+  const restore = claim && restoreSnapshot ? restores.get(claim) : undefined;
+  const isOpen = () => Date.now() < expiresAt;
   const undo = async () => {
-    if (canRestore() && refuseWhileDaemonDown("undo")) return false;
+    if (isOpen() && refuseWhileDaemonDown("undo")) return false;
     useUndo.getState().retireUndo(undo);
     if (toastId !== undefined) toast.dismiss(toastId);
-    if (!canRestore()) return false;
-    await restores.get(claim)?.(canRestore);
-    return canRestore() ? reverse() : false;
+    if (!isOpen()) return false;
+    await restore?.(isOpen);
+    return isOpen() ? reverse(expiresAt) : false;
   };
+  if (!claim || useUndo.getState().lastUndo === claim) {
+    useUndo.getState().recordUndo(undo, mutationId, expiresAt);
+  }
   return undo;
 }
 
@@ -168,20 +175,17 @@ export function offerUndo(
   kind: Verb,
   message: string,
   toastId: string,
-  reverse: (() => Promise<boolean>) | null,
+  reverse: UndoReverse | null,
   claim: () => Promise<boolean>,
   mutationId?: string,
-  expiresAt?: number,
 ): (() => Promise<boolean>) | null {
-  const undo = reverse ? prepareUndo(reverse, claim, expiresAt, toastId) : null;
-  const newest = useUndo.getState().lastUndo === claim;
   const show = toast[toneFor(kind)];
-  if (!undo) {
-    if (newest) useUndo.getState().recordNoUndo();
+  if (!reverse) {
+    if (useUndo.getState().lastUndo === claim) useUndo.getState().recordNoUndo();
     show(message);
     return null;
   }
-  if (newest) useUndo.getState().recordUndo(undo, mutationId, expiresAt);
+  const undo = registerUndo(reverse, { claim, mutationId, toastId, restoreSnapshot: true });
   show(message, {
     id: toastId,
     duration: UNDO_TOAST_DURATION_MS,
@@ -190,10 +194,8 @@ export function offerUndo(
   return undo;
 }
 
-export async function undoAll(
-  undoIds: string[],
-  expiresAt = Date.now() + UNDO_WINDOW_MS,
-): Promise<boolean> {
+export async function undoAll(undoIds: string[], expiresAt: number): Promise<boolean> {
+  if (Date.now() >= expiresAt || refuseWhileDaemonDown("undo")) return false;
   let ok = true;
   const retryable: string[] = [];
   let retryMessage = "";

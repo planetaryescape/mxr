@@ -58,7 +58,7 @@ export async function deferThreadsAt(
     const failed = result.items.filter((item) => item.error);
     const mutationId = result.mutation_id;
     if (set.length > 0) {
-      const reverse = mutationId ? () => performUndo(mutationId) : null;
+      const reverse = mutationId ? (expiresAt: number) => performUndo(mutationId, expiresAt) : null;
       claim.settle(
         offerUndo(
           "reply-later-at",

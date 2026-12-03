@@ -92,8 +92,8 @@ export async function letGo(
     const result = await letGoRequest({ ...input, selectionToken, dryRun: false });
     const mutationId = result.mutation_id ?? null;
     const reverse = mutationId
-      ? async () => {
-          const undone = await performUndo(mutationId);
+      ? async (expiresAt: number) => {
+          const undone = await performUndo(mutationId, expiresAt);
           await refreshUpdates();
           return undone;
         }

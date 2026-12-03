@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import type { UnsubscribePurgeResponse } from "@/features/mailbox/api";
 import type { MessageRowView } from "@/features/mailbox/types";
-import { useUndo } from "@/state/undoStore";
+import { runLatestUndo, useUndo } from "@/state/undoStore";
 
 import { targetFromRows } from "../target";
 import { UnsubscribeDialog } from "./UnsubscribeDialog";
@@ -17,6 +17,7 @@ type PurgeInput = {
 };
 
 const api = vi.hoisted(() => ({
+  undoMutation: vi.fn<(id: string) => Promise<void>>(),
   unsubscribeAndClearSender: vi.fn<(input: PurgeInput) => Promise<UnsubscribePurgeResponse>>(),
   unsubscribeFromSender:
     vi.fn<(input: { messageId: string; archive: boolean }) => Promise<unknown>>(),
@@ -27,7 +28,10 @@ vi.mock("@/features/mailbox/api", async (importOriginal) => ({
 }));
 
 const toast = vi.hoisted(() => ({
-  success: vi.fn<(message: string, options?: { action?: { label: string } }) => void>(),
+  success:
+    vi.fn<
+      (message: string, options?: { action?: { label: string; onClick: () => void } }) => void
+    >(),
   error: vi.fn<(message: string, options?: unknown) => void>(),
 }));
 vi.mock("sonner", () => ({ toast }));
@@ -93,6 +97,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.clearAllMocks();
 });
 
@@ -121,6 +126,12 @@ describe("UnsubscribeDialog", () => {
     );
     expect(useUndo.getState().lastMutationId).toBe("mut-7");
     expect(api.unsubscribeFromSender).not.toHaveBeenCalled();
+
+    vi.setSystemTime(Date.now() + 60_000);
+    expect(runLatestUndo()).toBeNull();
+    toast.success.mock.lastCall?.[1]?.action?.onClick();
+    await Promise.resolve();
+    expect(api.undoMutation).not.toHaveBeenCalled();
   });
 
   test("u unsubscribes and keeps existing mail", async () => {

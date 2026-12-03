@@ -1608,17 +1608,21 @@ impl AppState {
         cache.insert(key, (Instant::now(), summary));
     }
 
-    /// Serve a cached `Wrapped` summary for another full TTL, its window now
-    /// ending at `window_end`. Only for a summary whose mail has not changed
-    /// since it was computed. Returns false when there is no live entry.
+    /// Serve the cached `Wrapped` summary `checked` for another full TTL, its
+    /// window now ending at `window_end`. Only for a summary whose mail has not
+    /// changed since it was computed. Returns false when `checked` is no longer
+    /// the live entry for `key`.
     pub(crate) fn wrapped_cache_renew(
         &self,
         key: &WrappedCacheKey,
+        checked: &Arc<types::WrappedSummary>,
         window_end: chrono::DateTime<chrono::Utc>,
     ) -> bool {
         let mut cache = self.wrapped_cache.lock();
         match cache.get_mut(key) {
-            Some((stored_at, summary)) if stored_at.elapsed() < WRAPPED_CACHE_TTL => {
+            Some((stored_at, summary))
+                if Arc::ptr_eq(summary, checked) && stored_at.elapsed() < WRAPPED_CACHE_TTL =>
+            {
                 let mut renewed = (**summary).clone();
                 renewed.window_end = window_end;
                 *summary = Arc::new(renewed);
@@ -3813,6 +3817,33 @@ use_tls = true
 #[cfg(test)]
 mod wrapped_cache_generation_tests {
     use super::*;
+
+    #[tokio::test]
+    async fn only_the_checked_summary_is_renewed() {
+        let state = AppState::in_memory().await.unwrap();
+        let key = WrappedCacheKey {
+            account_id: None,
+            label: "2026".into(),
+        };
+        let summary = state
+            .store
+            .wrapped_summary(None, 0, 1, "2026")
+            .await
+            .unwrap();
+        let generation = state.wrapped_cache_generation();
+        state.wrapped_cache_put(key.clone(), Arc::new(summary.clone()), generation);
+        let checked = state.wrapped_cache_get(&key).unwrap();
+        state.wrapped_cache_put(key.clone(), Arc::new(summary), generation);
+        let end = chrono::Utc::now();
+
+        assert!(
+            !state.wrapped_cache_renew(&key, &checked, end),
+            "an entry replaced since the check is not renewed"
+        );
+        let current = state.wrapped_cache_get(&key).unwrap();
+        assert!(state.wrapped_cache_renew(&key, &current, end));
+        assert_eq!(state.wrapped_cache_get(&key).unwrap().window_end, end);
+    }
 
     #[tokio::test]
     async fn a_summary_computed_before_a_clear_is_not_cached() {

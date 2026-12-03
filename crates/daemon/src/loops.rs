@@ -1935,7 +1935,8 @@ async fn warm_default_wrapped(
 
 /// Renew a cached summary whose mail has not changed, unless stored mail is
 /// dated after its window end: a future-dated message that has since come due
-/// belongs in the window without any new write.
+/// belongs in the window without any new write. A clock that moved back, or an
+/// entry replaced since the check, recomputes instead.
 async fn renew_unchanged_wrapped(
     state: &AppState,
     key: &crate::state::WrappedCacheKey,
@@ -1944,6 +1945,9 @@ async fn renew_unchanged_wrapped(
     let Some(cached) = state.wrapped_cache_get(key) else {
         return false;
     };
+    if until_unix < cached.window_end.timestamp() {
+        return false;
+    }
     let gap = state
         .store
         .wrapped_mail_dated_between(
@@ -1955,7 +1959,7 @@ async fn renew_unchanged_wrapped(
     let Some(window_end) = chrono::DateTime::from_timestamp(until_unix, 0) else {
         return false;
     };
-    matches!(gap, Ok(false)) && state.wrapped_cache_renew(key, window_end)
+    matches!(gap, Ok(false)) && state.wrapped_cache_renew(key, &cached, window_end)
 }
 
 /// One wake pass over the times users set, at `now`:

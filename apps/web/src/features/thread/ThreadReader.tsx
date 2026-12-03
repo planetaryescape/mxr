@@ -1,6 +1,6 @@
 import { ReaderModesLine } from "@/features/modes/ReaderModesLine";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { ModeFrame } from "@/components/ModeFrame";
@@ -9,7 +9,7 @@ import { openMailDialog } from "@/features/mail-actions/mailDialogStore";
 import { performMailAction } from "@/features/mail-actions/mailMutations";
 import { createMailVerbs } from "@/features/mail-actions/mailVerbs";
 import { llmPolicyKey, useLlmStatus } from "@/features/llm/useLlmStatus";
-import { useProjectedMessages } from "@/features/mail-actions/pendingMailOps";
+import { usePendingMailOps, useProjectedMessages } from "@/features/mail-actions/pendingMailOps";
 import { targetFromThread } from "@/features/mail-actions/target";
 import { fetchThread, resolveCommitment, THREAD_PAGE_SIZE } from "@/features/mailbox/api";
 import { openMoveSenderFor } from "@/features/places/placeVerbs";
@@ -142,21 +142,46 @@ export function ThreadReader({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const target = () => targetFromThread(data, messages);
+  const getThreadMessageIds = useEffectEvent(() => target().messageIds);
   const autoReadSettled = useRef(false);
   const archivePending = useRef(false);
   const routeStillShows = useRouteStillShows();
   useEffect(() => {
     if (autoReadSettled.current) return;
     const unread = messages.filter((message) => message.unread).map((message) => message.id);
-    if (unread.length === 0) return;
+    const settleAutoRead = () => {
+      autoReadSettled.current = true;
+      unsubscribe();
+    };
+    const cancelForReadStateChange = () => {
+      const { ops } = usePendingMailOps.getState();
+      const threadMessageIds = getThreadMessageIds();
+      if (
+        ops.some(
+          ({ action, messageIds }) =>
+            (action === "read" || action === "unread" || action === "read-and-archive") &&
+            threadMessageIds.some((id) => messageIds.has(id)),
+        )
+      ) {
+        settleAutoRead();
+      }
+    };
+    const unsubscribe = usePendingMailOps.subscribe(cancelForReadStateChange);
+    cancelForReadStateChange();
+    if (autoReadSettled.current || unread.length === 0) return unsubscribe;
     const handle = window.setTimeout(
       () => {
-        autoReadSettled.current = true;
+        if (autoReadSettled.current) return;
+        settleAutoRead();
         void performMailAction("read", unread, { silent: true });
       },
       readerFocused ? 600 : 2000,
     );
-    return () => window.clearTimeout(handle);
+    return () => {
+      window.clearTimeout(handle);
+      unsubscribe();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data.thread.id, readerFocused]);
 
@@ -291,7 +316,6 @@ export function ThreadReader({
   }, [view]);
   const { position, step, leave } = useThreadSiblings(data.thread.id, nav);
 
-  const target = () => targetFromThread(data, messages);
   const archiveAndAdvance = (
     direction: 1 | -1,
     run: () => ReturnType<typeof performMailAction> = () =>
@@ -340,14 +364,6 @@ export function ThreadReader({
 
   useScopeController("reader", {
     ...verbs,
-    markRead: () => {
-      autoReadSettled.current = true;
-      verbs.markRead?.();
-    },
-    markUnread: () => {
-      autoReadSettled.current = true;
-      verbs.markUnread?.();
-    },
     scrollDown: () => scrollBy(80),
     scrollUp: () => scrollBy(-80),
     pageDown: () => scrollBy(page()),

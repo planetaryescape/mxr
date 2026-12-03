@@ -3,7 +3,6 @@ use mxr_client::{ClientError, IpcConnection};
 use mxr_protocol::*;
 use mxr_transport::TransportError;
 use std::path::Path;
-use tokio::time::Duration;
 
 /// CLI / daemon-internal IPC client.
 ///
@@ -274,6 +273,7 @@ fn describe_ipc_failure(message: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tokio::time::Duration;
 
     const CHILD_TEST: &str = "ipc_client::tests::archive_request_uses_cli_connect_timeout";
     const CHILD_MODE: &str = "MXR_IPC_TIMEOUT_SUBPROCESS";

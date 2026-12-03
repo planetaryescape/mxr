@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.269](https://github.com/planetaryescape/mxr/compare/v0.6.268...v0.6.269) (2026-12-03)
+
+
+### Bug Fixes
+
+* restart a supervised daemon through its service manager, and refetch a UIDVALIDITY change page by page ([#1086](https://github.com/planetaryescape/mxr/issues/1086)) ([f99da46](https://github.com/planetaryescape/mxr/commit/f99da46ca59071d3d05b9dc20b2e1ebd8faaa947))
+
 ## [0.6.268](https://github.com/planetaryescape/mxr/compare/v0.6.267...v0.6.268) (2026-12-03)
 
 

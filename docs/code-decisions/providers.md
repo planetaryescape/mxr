@@ -27,6 +27,11 @@ Paths are relative to the repository root.
 **Rejected**: saving the missing value as 0. The next good SELECT then looks like a UIDVALIDITY change and refetches the whole folder. On a large folder that refetch can time out on every attempt, so the account never syncs.
 **Where**: `crates/provider-imap/src/types.rs`, `MailboxInfo::require_uid_validity`; its callers in `lib.rs` and `generic_backfill.rs`.
 
+### IMAP refetches a folder whose UIDVALIDITY changed through the paged backfill
+**Chosen**: when a delta sync finds a new UIDVALIDITY, that folder fetches nothing in the delta. The delta returns a generic backfill cursor with the folder pending and the other folders' fresh delta cursors completed, and `has_more`. The engine then fetches the folder newest first, 500 messages a page, and saves the cursor after each page. The refetched mail does not count as new arrivals. Gmail over IMAP, when it finds All Mail, syncs only that folder. A new UIDVALIDITY there also fetches nothing in the delta: the delta returns a Gmail All Mail backfill cursor, and the engine fetches All Mail oldest first, 500 UIDs a page. That backfill verifies ARC on each message, retries a message that failed to parse from the first delta after it, and also does not count as new arrivals.
+**Rejected**: `UID FETCH 1:*` inside the delta. A large folder cannot finish in one sync, nothing is saved until it does, so each retry starts again from the first message.
+**Where**: `crates/provider-imap/src/lib.rs`, `delta_sync`, `delta_sync_folder` and `delta_gmail_all_mail_sync`; `generic_backfill.rs`.
+
 ### IMAP connections send TCP keepalives
 **Chosen**: every IMAP socket sends keepalive probes after 60 seconds of silence. An IDLE connection is silent for up to 25 minutes, and some home routers drop a silent flow sooner. The client then learns of the loss only when it sends DONE, and new mail is not pushed until then.
 **Rejected**: a shorter re-IDLE interval (more IMAP commands for the same effect, and it still guesses the router's timeout); the OS default keepalive time (two hours on macOS).

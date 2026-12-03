@@ -308,9 +308,13 @@ Paths are relative to the repository root.
 **Where**: crates/store/src/label.rs `upsert_label`; crates/store/src/label.rs `list_labels_by_account`; crates/store/src/label.rs `find_labels_by_provider_ids`
 
 ### Contacts refresh aggregates on a reader, writes in chunks, and prunes against the messages table
-**Chosen**: Phase one aggregates on the reader pool; phase two upserts in chunks with yield_now between them; the aggregate only nominates prune candidates; the refresh trigger debounces on the trailing edge.
-**Rejected**: One giant write and sleeping inside the command handler: it starved other writers and backpressured the queue.
-**Where**: crates/store/src/contacts.rs `refresh_contacts`; crates/store/src/contacts.rs `zero_direction_counters`; crates/store/src/contacts_refresh_handle.rs `start_with_debounce`
+**Chosen**: Message and reply-pair changes queue affected addresses in the same transaction. A refresh takes the newest queue entry as its cutoff and reads those addresses on a reader connection. The unary `+` on the queued email lets SQLite use the `lower(from_email)` and `lower(counterparty_email)` expression indexes. The refresh writes results in chunks, then clears the queue through the cutoff. An edit during a refresh stays queued for the next run. Only one refresh runs at a time. Before pruning a contact, the writer checks whether any mail still names it. Sync keeps its trailing-edge debounce. An explicit rebuild queues every contact address.
+**Rejected**: Scanning all mail on each refresh took a reader connection away from interactive queries. A single large write blocked other writers.
+**Where**: `crates/store/migrations/119_contacts_dirty.sql`, `crates/store/src/contacts.rs`, `crates/store/src/contacts_refresh_handle.rs` and `crates/store/src/backup.rs`.
+
+Store callers use `refresh_contacts` for queued addresses, `rebuild_contacts` for all addresses, and `contacts_refresh_pending` to check for queued work. Both refresh methods return the number of contact aggregates they process.
+
+A backup also queues copied contacts. The first refresh after restore can then prune a contact whose last message was deleted before the backup.
 
 ### The sqlite pool uses full synchronous commits and a fixed reader count
 **Chosen**: synchronous=Full; six readers; planner statistics after migrations; a named shared-cache memory database with an anchor connection; VACUUM INTO via a scratch connection.

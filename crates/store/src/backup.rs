@@ -233,6 +233,15 @@ BEGIN
     ON CONFLICT(account_id, thread_id) DO UPDATE SET revision = revision + 1;
 END;";
 
+const PRE_CONTACTS_DIRTY: &str = "DROP TRIGGER contacts_dirty_message_insert;
+DROP TRIGGER contacts_dirty_message_update;
+DROP TRIGGER contacts_dirty_message_delete;
+DROP TRIGGER contacts_dirty_reply_pair_insert;
+DROP TRIGGER contacts_dirty_reply_pair_update;
+DROP TRIGGER contacts_dirty_reply_pair_delete;
+DROP INDEX idx_reply_pairs_contact_refresh;
+DROP TABLE contacts_dirty;";
+
 pub(crate) const PRE_ASSESSMENT_SCOPE_SCHEMA: &str =
     include_str!("backup/pre_assessment_scope.sql");
 
@@ -251,7 +260,7 @@ pub async fn inspect(bundle: &Path) -> BackupResult<BackupManifest> {
     plain_file(&bundle.join("manifest.json"))?;
     let manifest: BackupManifest =
         serde_json::from_slice(&std::fs::read(bundle.join("manifest.json"))?)?;
-    if manifest.format_version != 1 || !(81..=118).contains(&manifest.schema_version) {
+    if manifest.format_version != 1 || !(81..=119).contains(&manifest.schema_version) {
         return Err("Unsupported backup format or schema".into());
     }
     let mut names = BTreeSet::new();
@@ -319,6 +328,11 @@ pub async fn inspect(bundle: &Path) -> BackupResult<BackupManifest> {
         )
         .execute(expected.writer())
         .await?;
+    }
+    if manifest.schema_version < 119 {
+        sqlx::raw_sql(PRE_CONTACTS_DIRTY)
+            .execute(expected.writer())
+            .await?;
     }
     if manifest.schema_version < 118 {
         sqlx::raw_sql(PRE_SUPERSEDED_ASKS_QUIET_DELETE)
@@ -657,7 +671,7 @@ pub async fn populate(source: &Path, stage: &Path) -> BackupResult<BackupManifes
     let version: i64 = sqlx::query_scalar("SELECT MAX(version) FROM source.schema_migrations")
         .fetch_one(&mut *connection)
         .await?;
-    if !(80..=118).contains(&version) {
+    if !(80..=119).contains(&version) {
         return Err("Unsupported source schema; upgrade before backup".into());
     }
     for required in [
@@ -738,6 +752,14 @@ pub async fn populate(source: &Path, stage: &Path) -> BackupResult<BackupManifes
         };
         sqlx::query(AssertSqlSafe(format!("INSERT INTO main.\"{table}\" ({rowid}{columns}) SELECT {rowid}{select_columns} FROM source.\"{table}\""))).execute(&mut *connection).await.map_err(|e|format!("Copying durable table {table}: {e}"))?;
     }
+    sqlx::query(
+        "INSERT INTO main.contacts_dirty (account_id, email)
+         SELECT account_id, email FROM main.contacts
+         EXCEPT SELECT account_id, email FROM main.contacts_dirty",
+    )
+    .execute(&mut *connection)
+    .await
+    .map_err(|e| format!("Queuing copied contacts: {e}"))?;
     let receipts_in_source: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM source.sqlite_schema WHERE type='table' AND name='unsubscribe_receipts')",
     )

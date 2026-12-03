@@ -29,81 +29,65 @@ struct ContactAggregateRow {
 const EARLIEST_PLAUSIBLE_TS: i64 = 946_684_800;
 
 impl super::Store {
-    /// Full refresh of the `contacts` materialized table.
-    ///
-    /// The aggregation runs against the **reader pool** (no writer lock
-    /// held during the expensive scan over `messages` and
-    /// `reply_pairs`), then the UPSERT into `contacts` runs in
-    /// **bounded chunks** on the writer with `yield_now()` between
-    /// chunks so other writers (sync, mutations, snooze wake, activity
-    /// recorder, reply-pair reconciler) interleave instead of queueing
-    /// behind a single multi-second `INSERT OR REPLACE`.
-    ///
-    /// Tradeoff: the table is briefly half-updated between chunks.
-    /// Acceptable — this is a materialized cache, the SELECT helpers
-    /// just see a mix of fresh and stale rows for a fraction of a
-    /// second.
-    ///
-    /// A row whose aggregate did not change is left alone, so its
-    /// `refreshed_at` keeps naming the version a briefing was built from
-    /// and an idle refresh commits nothing the change feed counts.
     pub async fn refresh_contacts(&self) -> Result<u32, sqlx::Error> {
+        let _refresh = self.contacts_refresh.lock().await;
+        self.refresh_queued_contacts().await
+    }
+
+    pub async fn rebuild_contacts(&self) -> Result<u32, sqlx::Error> {
+        let _refresh = self.contacts_refresh.lock().await;
+        self.queue_every_contact().await?;
+        self.refresh_queued_contacts().await
+    }
+
+    async fn refresh_queued_contacts(&self) -> Result<u32, sqlx::Error> {
         const CHUNK_SIZE: usize = 500;
 
         let started_at = Instant::now();
         let now_unix = chrono::Utc::now().timestamp();
+        let Some(through) =
+            sqlx::query_scalar::<_, Option<i64>>("SELECT MAX(seq) FROM contacts_dirty")
+                .fetch_one(self.reader())
+                .await?
+        else {
+            return Ok(0);
+        };
 
         let aggregated: Vec<ContactAggregateRow> = sqlx::query_as(
-            r#"WITH contact_events AS (
+            r#"WITH dirty AS (
+                SELECT DISTINCT account_id, email FROM contacts_dirty WHERE seq <= ?1
+            ),
+            contact_events AS (
                 SELECT
-                    messages.account_id,
-                    messages.id AS message_id,
-                    LOWER(from_email) AS email,
-                    from_name AS display_name,
-                    date,
-                    direction,
-                    list_id
-                FROM messages
-                WHERE direction = 'inbound' AND from_email != ''
+                    m.account_id,
+                    m.id AS message_id,
+                    LOWER(m.from_email) AS email,
+                    m.from_name AS display_name,
+                    m.date,
+                    m.direction,
+                    m.list_id
+                FROM dirty d CROSS JOIN messages m
+                WHERE m.account_id = d.account_id
+                  AND LOWER(m.from_email) = +d.email
+                  AND m.direction = 'inbound' AND m.from_email != ''
 
                 UNION
 
                 SELECT
-                    messages.account_id,
-                    messages.id AS message_id,
-                    LOWER(json_extract(value, '$.email')) AS email,
+                    m.account_id,
+                    m.id AS message_id,
+                    r.email,
                     NULL AS display_name,
-                    date,
-                    direction,
-                    list_id
-                FROM messages, json_each(messages.to_addrs)
-                WHERE direction = 'outbound'
-
-                UNION
-
-                SELECT
-                    messages.account_id,
-                    messages.id AS message_id,
-                    LOWER(json_extract(value, '$.email')) AS email,
-                    NULL AS display_name,
-                    date,
-                    direction,
-                    list_id
-                FROM messages, json_each(messages.cc_addrs)
-                WHERE direction = 'outbound'
-
-                UNION
-
-                SELECT
-                    messages.account_id,
-                    messages.id AS message_id,
-                    LOWER(json_extract(value, '$.email')) AS email,
-                    NULL AS display_name,
-                    date,
-                    direction,
-                    list_id
-                FROM messages, json_each(messages.bcc_addrs)
-                WHERE direction = 'outbound'
+                    m.date,
+                    m.direction,
+                    m.list_id
+                FROM dirty d
+                CROSS JOIN outbound_recipients r
+                CROSS JOIN messages m
+                WHERE r.account_id = d.account_id
+                  AND r.email = +d.email
+                  AND m.id = r.message_id
+                  AND m.direction = 'outbound'
             ),
             contact_base AS (
                 SELECT
@@ -122,31 +106,35 @@ impl super::Store {
                 WHERE email IS NOT NULL AND email != ''
                 GROUP BY account_id, email
             ),
-            reply_stats AS (
+            dirty_replies AS (
                 SELECT
-                    account_id,
-                    LOWER(counterparty_email) AS email,
-                    COUNT(*) AS replied_count
-                FROM reply_pairs
-                WHERE direction = 'i_replied'
-                  AND counterparty_email != ''
-                GROUP BY account_id, LOWER(counterparty_email)
+                    p.account_id,
+                    LOWER(p.counterparty_email) AS email,
+                    p.latency_seconds
+                FROM dirty d CROSS JOIN reply_pairs p
+                WHERE p.account_id = d.account_id
+                  AND LOWER(p.counterparty_email) = +d.email
+                  AND p.direction = 'i_replied'
+                  AND p.counterparty_email != ''
+            ),
+            reply_stats AS (
+                SELECT account_id, email, COUNT(*) AS replied_count
+                FROM dirty_replies
+                GROUP BY account_id, email
             ),
             ranked_latencies AS (
                 SELECT
                     account_id,
-                    LOWER(counterparty_email) AS email,
+                    email,
                     latency_seconds,
                     ROW_NUMBER() OVER (
-                        PARTITION BY account_id, LOWER(counterparty_email)
+                        PARTITION BY account_id, email
                         ORDER BY latency_seconds
                     ) AS row_num,
                     COUNT(*) OVER (
-                        PARTITION BY account_id, LOWER(counterparty_email)
+                        PARTITION BY account_id, email
                     ) AS row_count
-                FROM reply_pairs
-                WHERE direction = 'i_replied'
-                  AND counterparty_email != ''
+                FROM dirty_replies
             ),
             cadence_stats AS (
                 SELECT
@@ -179,6 +167,7 @@ impl super::Store {
               ON cadence.account_id = base.account_id
              AND cadence.email = base.email"#,
         )
+        .bind(through)
         .fetch_all(self.reader())
         .await?;
 
@@ -247,10 +236,14 @@ impl super::Store {
             .iter()
             .map(|row| (row.account_id.as_str(), row.email.as_str()))
             .collect::<std::collections::HashSet<_>>();
-        let stored: Vec<(String, String)> =
-            sqlx::query_as("SELECT account_id, email FROM contacts")
-                .fetch_all(self.reader())
-                .await?;
+        let stored: Vec<(String, String)> = sqlx::query_as(
+            "SELECT c.account_id, c.email FROM contacts c
+             WHERE (c.account_id, c.email) IN (
+                 SELECT account_id, email FROM contacts_dirty WHERE seq <= ?1)",
+        )
+        .bind(through)
+        .fetch_all(self.reader())
+        .await?;
         let candidates = stored
             .into_iter()
             .filter(|(account_id, email)| {
@@ -259,8 +252,31 @@ impl super::Store {
             .collect::<Vec<_>>();
         self.prune_contacts_without_mail(&candidates).await?;
         self.zero_direction_counters(&candidates).await?;
+        sqlx::query("DELETE FROM contacts_dirty WHERE seq <= ?")
+            .bind(through)
+            .execute(self.writer())
+            .await?;
         trace_query("contacts.refresh", started_at, affected as usize);
         Ok(affected)
+    }
+
+    async fn queue_every_contact(&self) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "INSERT INTO contacts_dirty (account_id, email)
+             SELECT account_id, email FROM contacts
+             UNION SELECT account_id, lower(from_email) FROM messages
+                   WHERE direction = 'inbound' AND from_email != ''
+             UNION SELECT account_id, email FROM outbound_recipients",
+        )
+        .execute(self.writer())
+        .await?;
+        Ok(())
+    }
+
+    pub async fn contacts_refresh_pending(&self) -> Result<bool, sqlx::Error> {
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM contacts_dirty)")
+            .fetch_one(self.reader())
+            .await
     }
 
     /// Resets the counters a refresh derives from direction on each candidate

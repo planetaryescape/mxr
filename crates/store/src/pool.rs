@@ -67,6 +67,7 @@ pub struct Store {
     /// (an IMAP UID reused for a new message) is never cleaned up as the
     /// deleted one. See `lock_message_cleanup`.
     pub(crate) message_cleanup: tokio::sync::Mutex<()>,
+    pub(crate) contacts_refresh: tokio::sync::Mutex<()>,
 }
 
 impl Store {
@@ -125,6 +126,7 @@ impl Store {
             _memory_anchor: None,
             resource_dir: db_path.with_extension("draft-attachments"),
             message_cleanup: tokio::sync::Mutex::new(()),
+            contacts_refresh: tokio::sync::Mutex::new(()),
         };
         store.run_migrations().await?;
         if let Err(error) = store.optimize_all_tables().await {
@@ -181,6 +183,7 @@ impl Store {
             _memory_anchor: None,
             resource_dir: db_path.with_extension("draft-attachments"),
             message_cleanup: tokio::sync::Mutex::new(()),
+            contacts_refresh: tokio::sync::Mutex::new(()),
         };
         store.run_migrations().await?;
         Ok(store)
@@ -248,6 +251,7 @@ impl Store {
             shared_connection: true,
             _memory_anchor: Some(memory_anchor),
             message_cleanup: tokio::sync::Mutex::new(()),
+            contacts_refresh: tokio::sync::Mutex::new(()),
         };
         Ok((store, name))
     }
@@ -1356,6 +1360,7 @@ const MIGRATIONS: &[Migration] = &[
         MigrationStep::AddColumn { table: "deliveries", column: "closed_from_status", sql: "ALTER TABLE deliveries ADD COLUMN closed_from_status TEXT" },
     ]) },
     Migration { version: 118, name: "superseded_asks_quiet_delete", kind: MigrationKind::Sql(include_str!("../migrations/118_superseded_asks_quiet_delete.sql")) },
+    Migration { version: 119, name: "contacts_dirty", kind: MigrationKind::Sql(include_str!("../migrations/119_contacts_dirty.sql")) },
 ];
 
 /// Each account's colour slot and stored tag (blueprint 33). Both are set when
@@ -1644,6 +1649,7 @@ pub(crate) mod tests {
             _memory_anchor: None,
             resource_dir: db_path.with_extension("draft-attachments"),
             message_cleanup: tokio::sync::Mutex::new(()),
+            contacts_refresh: tokio::sync::Mutex::new(()),
         };
         sqlx::raw_sql(
             "CREATE TABLE schema_migrations (
@@ -2191,7 +2197,7 @@ pub(crate) mod tests {
             assert_eq!(
                 versions.iter().map(|v| v.0).collect::<Vec<_>>(),
                 (83..=106)
-                    .chain([108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118])
+                    .chain([108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119])
                     .collect::<Vec<_>>(),
                 "from {from}"
             );

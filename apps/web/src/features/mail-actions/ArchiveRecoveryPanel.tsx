@@ -53,26 +53,27 @@ export function ArchiveRecoveryPanel() {
       setBusy(null);
     }
   }
-  const error = journalError ?? requestError;
-  if (operations.length === 0 && !error) return null;
+  const errors = [...new Set([requestError, journalError])].filter((error) => error !== null);
+  if (operations.length === 0 && errors.length === 0) return null;
   return (
-    <ArchiveRecoveryDialog operations={operations} error={error} busy={busy} recover={recover} />
+    <ArchiveRecoveryDialog operations={operations} errors={errors} busy={busy} recover={recover} />
   );
 }
 
 function ArchiveRecoveryDialog({
   operations,
-  error,
+  errors,
   busy,
   recover,
 }: {
   operations: ArchiveOperation[];
-  error: string | null;
+  errors: string[];
   busy: string | null;
   recover: (operation: ArchiveOperation, submit: boolean) => Promise<void>;
 }) {
   const [open, setOpen] = useState(false);
   const { toasts } = useSonner();
+  const hasError = errors.length > 0;
   const errorLabel = "Archive recovery needs attention";
   useEffect(() => {
     if (!open) return;
@@ -90,20 +91,20 @@ function ArchiveRecoveryDialog({
           size="sm"
           variant="outline"
           className="h-8 shrink-0 gap-1 max-sm:px-1.5 max-sm:text-xs"
-          aria-label={error ? errorLabel : `Archive recovery (${operations.length})`}
+          aria-label={hasError ? errorLabel : `Archive recovery (${operations.length})`}
           data-archive-recovery
         >
           <span className="hidden sm:inline">Archive recovery</span>
           <span className="max-[359px]:hidden sm:hidden">Recovery</span>
           <ArchiveRestore className="hidden size-3.5 max-[359px]:block" aria-hidden="true" />
-          {error ? (
+          {hasError ? (
             <TriangleAlert className="size-3.5 text-destructive" aria-hidden="true" />
           ) : (
             <span>({operations.length})</span>
           )}
         </Button>
       </DialogTrigger>
-      {error && !open && (
+      {hasError && !open && (
         <span className="sr-only" role="alert">
           {errorLabel}
         </span>
@@ -114,7 +115,13 @@ function ArchiveRecoveryDialog({
           Query outcome before deciding whether to submit or retry.
         </DialogDescription>
         <div className="min-h-0 overflow-y-auto">
-          {error && <p role="alert">{error}</p>}
+          {hasError && (
+            <div role="alert">
+              {errors.map((error) => (
+                <p key={error}>{error}</p>
+              ))}
+            </div>
+          )}
           {operations.map((operation) => (
             <section
               key={operation.identity.operation_id}

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { resetWorkspaceOwnerForTest } from "@/lib/workspaceOwner";
 import {
   queryArchive,
+  retainArchive,
   retainedArchives,
   submitArchive,
   type ArchiveOperation,
@@ -204,6 +205,21 @@ test("Archive recovery signals a journal error without opening the dialog", () =
   fireEvent(window, new StorageEvent("storage", { key }));
   expect(screen.queryByRole("button", { name: /Archive recovery/ })).not.toBeInTheDocument();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
+test("Archive recovery shows a failed query beside an unreadable journal", async () => {
+  retainArchive(operation());
+  fakeBridge().disconnected = true;
+  render(createElement(ArchiveRecoveryPanel));
+
+  const key = "mxr.archive.operation.fixture";
+  localStorage.setItem(key, "{}");
+  fireEvent(window, new StorageEvent("storage", { key }));
+  fireEvent.click(screen.getByRole("button", { name: "Archive recovery needs attention" }));
+  fireEvent.click(screen.getByRole("button", { name: "Query outcome" }));
+
+  expect(await screen.findByText(/Couldn't reach mxr's daemon/)).toBeVisible();
+  expect(screen.getByText(/Archive recovery journal is malformed/)).toBeVisible();
 });
 
 describe("Archive wait limit", () => {

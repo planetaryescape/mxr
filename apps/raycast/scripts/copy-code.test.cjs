@@ -61,11 +61,12 @@ function code(code, age = 0, accountId = "work") {
 }
 
 test("a recent code copies once its own account finishes refreshing", async () => {
-  const calls = [];
+  const polled = new Set();
+  let refreshStarted = false;
   bridge((url, init) => {
-    calls.push(url.pathname);
     if (url.pathname === "/api/v1/mail/sync/all") {
       assert.equal(init.method, "POST");
+      refreshStarted = true;
       return Response.json({
         results: [
           account,
@@ -75,36 +76,51 @@ test("a recent code copies once its own account finishes refreshing", async () =
       });
     }
     if (url.pathname === "/api/v1/mail/sync/status") {
+      assert.equal(refreshStarted, true);
+      const accountId = url.searchParams.get("account_id");
+      polled.add(accountId);
       return Response.json({
-        sync: { sync_in_progress: url.searchParams.get("account_id") === "personal" },
+        sync: { sync_in_progress: accountId === "personal" },
       });
     }
     assert.equal(url.pathname, "/api/v1/mail/codes");
+    assert.deepEqual([...polled].sort(), ["personal", "work"]);
     return Response.json({ codes: [code("v7R-pQ8")] });
   });
   await copyLatestCode();
-  assert.equal(calls[0], "/api/v1/mail/sync/all");
-  assert.equal(calls.filter((path) => path === "/api/v1/mail/codes").length, 1);
   assert.deepEqual(copies, [["v7R-pQ8", { concealed: true }]]);
   assert.equal(hud.at(-1), "Copied code from Example (example.test)");
 });
 
 test("a replacement code wins over a current code from an unfinished sync", async () => {
-  let workPolls = 0;
+  const polls = { work: 0, personal: 0 };
   let lookups = 0;
+  let refreshStarted = false;
   bridge((url) => {
     if (url.pathname === "/api/v1/mail/sync/all") {
+      refreshStarted = true;
       return Response.json({
         results: [account, { ...account, account_id: "personal", result: "joined" }],
       });
     }
     if (url.pathname === "/api/v1/mail/sync/status") {
-      const running = url.searchParams.get("account_id") === "work" && ++workPolls < 2;
+      assert.equal(refreshStarted, true);
+      const accountId = url.searchParams.get("account_id");
+      assert.ok(Object.hasOwn(polls, accountId));
+      polls[accountId]++;
+      const running = accountId === "work" && polls.work === 1;
       return Response.json({ sync: { sync_in_progress: running } });
     }
     assert.equal(url.pathname, "/api/v1/mail/codes");
+    assert.equal(url.searchParams.has("account"), false);
+    assert.deepEqual(polls, { work: ++lookups, personal: 1 });
+    const pending = code("482913", 5_000);
+    const refreshed = code("aB39kd", 15_000, "personal");
     return Response.json({
-      codes: [++lookups === 1 ? code("482913", 5_000) : code("v7R-pQ8")],
+      codes: (lookups === 1 ? [pending, refreshed] : [code("v7R-pQ8"), refreshed]).slice(
+        0,
+        Number(url.searchParams.get("limit")),
+      ),
     });
   });
   await copyLatestCode();

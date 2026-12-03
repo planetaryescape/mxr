@@ -96,6 +96,10 @@ static CODE_ACTION: Lazy<Regex> = Lazy::new(|| {
         .expect("valid code action regex")
 });
 
+static CODE_BEFORE_TRIGGER: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"(?i)^\s*is(?:\s+(?:the|an?))?\s*$").expect("valid code naming regex")
+});
+
 static SIGN_IN_PURPOSE: Lazy<Regex> = Lazy::new(|| {
     Regex::new(
         r#"(?ix) ^ ["'’”*)\x60\]]* \s+
@@ -201,15 +205,16 @@ fn in_text(text: &str) -> Option<String> {
         let from = ceil_char_boundary(text, trigger.start().saturating_sub(BEFORE));
         if let Some(code) = CANDIDATE
             .find_iter(&text[..trigger.start()])
-            .filter(|code| code.start() >= from)
+            .filter(|code| code.end() >= from)
             .filter(|code| {
                 let between = &text[code.end()..trigger.start()];
-                let trust = if between.trim().eq_ignore_ascii_case("is") {
+                let trust = if CODE_BEFORE_TRIGGER.is_match(between) {
                     Trust::Placed
                 } else {
                     Trust::Nearby
                 };
-                !between.contains(['.', '!', '?', '\n'])
+                (trust == Trust::Placed || code.start() >= from)
+                    && !between.contains(['.', '!', '?', '\n'])
                     && looks_like_a_code(text, code.start(), code.end(), trust)
             })
             .last()
@@ -377,7 +382,7 @@ mod tests {
         assert_eq!(code("20% off: use code SPRING2026 at checkout", ""), None);
         assert_eq!(
             code(
-                "Your special offer",
+                "Confirm your account",
                 "Use aB39kd to sign in and claim your discount."
             ),
             None
@@ -399,6 +404,9 @@ mod tests {
             ("Your code is: 482913 (Request ID: AB12CD)", "482913"),
             ("Your code is 482913.Enter it now.", "482913"),
             ("v7RpQ8 is your sign-in code for Acme.", "v7RpQ8"),
+            ("t63R5apq89 is the sign-in code for Acme.", "t63R5apq89"),
+            ("v7RpQ8 is a verification code for Acme.", "v7RpQ8"),
+            ("s6r9D8uAx5 is an authentication code for Acme.", "s6r9D8uAx5"),
         ] {
             assert_eq!(code("Confirm your account", body).as_deref(), Some(expected));
         }

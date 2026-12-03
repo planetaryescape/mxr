@@ -114,9 +114,10 @@ open a moment; Mark as Unread (⌘⇧U) puts it back. Reply (⌘R), Reply All
 ## Copy a one-time code
 
 Give **Copy Latest Code** a hotkey in Raycast's settings. Press it, then
-paste the code into the sign-in page. Raycast shows the sender and its host,
-for example "Copied code from Google (accounts.google.com)". Raycast excludes
-the code from clipboard history.
+paste the code into the sign-in page. Raycast shows the sender and adds the
+host if it differs from the sender name. The notification can read
+"Copied code from Google (accounts.google.com)". Raycast excludes the code
+from its own clipboard history.
 
 Raycast refreshes your enabled mail accounts. If the newest current code
 is from the last 30 seconds, Raycast can copy it as soon as its account

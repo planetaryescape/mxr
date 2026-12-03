@@ -63,7 +63,7 @@ static MARKER: Lazy<Regex> =
 /// ending, an order or reference, an amount in a currency code.
 static NAMED_BEFORE: Lazy<Regex> = Lazy::new(|| {
     Regex::new(
-        r"(?:(?i:\b(?:ending(?:\s+in)?|ends\s+in|last\s+(?:4|four)(?:\s+digits)?|card|account|acct|order|ref(?:erence)?|number|no\.?|ticket|case))\s*[:#]?|\b(?:GBP|USD|EUR|ZAR|CAD|AUD|NZD|INR|JPY|CHF|SEK|NOK|DKK))\s*$",
+        r"(?:(?i:\b(?:ending(?:\s+in)?|ends\s+in|last\s+(?:4|four)(?:\s+digits)?|card|account|acct|order|ref(?:erence)?|number|no\.?|ticket|case|device(?:\s+(?:name|id))?))\s*[:#]?|\b(?:GBP|USD|EUR|ZAR|CAD|AUD|NZD|INR|JPY|CHF|SEK|NOK|DKK))\s*$",
     )
     .expect("valid named-before regex")
 });
@@ -92,7 +92,7 @@ static CANDIDATE: Lazy<Regex> = Lazy::new(|| {
 });
 
 static CODE_ACTION: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)\b(?:enter|use|type|paste)\s+(?:(?:the\s+)?(?:code|passcode)\s+)?")
+    Regex::new(r"(?i)\b(?:enter|use|type|paste)\s+(?:(?:(?:the|this)\s+)?(?:code|passcode)\s+)?")
         .expect("valid code action regex")
 });
 
@@ -105,24 +105,24 @@ static SIGN_IN_PURPOSE: Lazy<Regex> = Lazy::new(|| {
         r#"(?ix) ^ ["'’”*)\x60\]]* \s+
         (?: to \s+ (?: sign[-\s]in | log[-\s]in | authenticate |
                         (?: verify | confirm ) \s+ your \s+ (?: email | account | identity | phone ) )
-          | as \s+ (?: your | the ) \s+ (?: verification | security | login | sign-in | one-time ) \s+ code )
+          | (?P<as_code> as \s+ (?: your | the ) \s+ (?: verification | security | login | sign-in | one-time ) \s+ code ) )
         \b"#,
     )
     .expect("valid sign-in purpose regex")
 });
 
 pub fn one_time_code(subject: &str, body: Option<&str>) -> Option<String> {
-    if let Some(code) = in_text(subject) {
+    let subject_names_a_code = TRIGGER.is_match(subject) && !NOT_A_SIGN_IN.is_match(subject);
+    if let Some(code) = in_text(subject, subject_names_a_code) {
         return Some(code);
     }
-    let subject_names_a_code = TRIGGER.is_match(subject) && !NOT_A_SIGN_IN.is_match(subject);
     if OTHER_SUBJECT.is_match(subject) && !subject_names_a_code {
         return None;
     }
     let body = body?;
     let end = floor_char_boundary(body, BODY_MAX);
     let body = &body[..end];
-    in_text(body).or_else(|| {
+    in_text(body, subject_names_a_code).or_else(|| {
         subject_names_a_code
             .then(|| alone_on_a_line(&body[..floor_char_boundary(body, ALONE_MAX)]))
             .flatten()
@@ -161,7 +161,7 @@ fn alone_on_a_line(text: &str) -> Option<String> {
     None
 }
 
-fn in_text(text: &str) -> Option<String> {
+fn in_text(text: &str, subject_names_a_code: bool) -> Option<String> {
     for trigger in TRIGGER.find_iter(text) {
         let reach = text[trigger.end()..]
             .char_indices()
@@ -227,22 +227,33 @@ fn in_text(text: &str) -> Option<String> {
     CODE_ACTION.find_iter(text).find_map(|action| {
         let end = action.end() + sentence_end(&text[action.end()..]);
         let code = placed_candidate(text, action.end(), end)?;
-        (SIGN_IN_PURPOSE.is_match(&text[code.end()..end]) && !spends(text, &action, end))
-            .then(|| code.as_str().to_string())
+        let purpose = SIGN_IN_PURPOSE.captures(&text[code.end()..end])?;
+        let value = code.as_str();
+        let bare_use = action.as_str().trim().eq_ignore_ascii_case("use");
+        if bare_use
+            && value.bytes().any(|byte| byte.is_ascii_alphabetic())
+            && !subject_names_a_code
+            && purpose.name("as_code").is_none()
+        {
+            return None;
+        }
+        (!spends(text, &action, end)).then(|| value.to_string())
     })
 }
 
 fn placed_candidate(text: &str, from: usize, to: usize) -> Option<regex::Match<'_>> {
-    let value = text[from..to].trim_start_matches(|character: char| {
-        character.is_whitespace()
-            || ('\u{2500}'..='\u{257F}').contains(&character)
-            || matches!(character, '"' | '\'' | '‘' | '“' | '*' | '\x60' | '(' | '[')
-    });
+    let value = text[from..to].trim_start_matches(code_padding);
     let start = to - value.len();
     CANDIDATE
         .find_at(&text[..to], start)
         .filter(|m| m.start() == start)
         .filter(|m| looks_like_a_code(text, m.start(), m.end(), Trust::Placed))
+}
+
+fn code_padding(character: char) -> bool {
+    character.is_whitespace()
+        || ('\u{2500}'..='\u{257F}').contains(&character)
+        || matches!(character, '"' | '\'' | '‘' | '“' | '*' | '\x60' | '(' | '[')
 }
 
 fn candidates(text: &str, from: usize, to: usize) -> impl Iterator<Item = regex::Match<'_>> {
@@ -290,7 +301,7 @@ fn looks_like_a_code(text: &str, start: usize, end: usize, trust: Trust) -> bool
         return false;
     }
     let lead = ceil_char_boundary(text, start.saturating_sub(32));
-    if named_before(&text[lead..start]) {
+    if named_before(text[lead..start].trim_end_matches(code_padding)) {
         return false;
     }
     let before = text[..start].chars().next_back();
@@ -383,7 +394,7 @@ mod tests {
         assert_eq!(
             code(
                 "Confirm your account",
-                "Use aB39kd to sign in and claim your discount."
+                "Enter aB39kd to sign in and claim your discount."
             ),
             None
         );
@@ -426,6 +437,41 @@ mod tests {
             None
         );
         assert_eq!(code("Your order", "Your order code is 55210."), None);
+    }
+
+    #[test]
+    fn a_device_label_does_not_hide_the_code_below() {
+        for device in ["Pixel8", "“Pixel8”", "123456"] {
+            let body = format!("Your verification code for device: {device} is below.\n\n482913");
+            assert_eq!(code("Your login code", &body).as_deref(), Some("482913"));
+        }
+    }
+
+    #[test]
+    fn a_product_in_sign_in_instructions_is_not_a_code() {
+        assert_eq!(
+            code(
+                "Sign in to Acme",
+                "Use 1Password to sign in to your account."
+            ),
+            None
+        );
+        assert_eq!(
+            code("Sign in to Acme", "Use Win11 to sign in to your account."),
+            None
+        );
+        assert_eq!(
+            code("Sign in to Acme", "Use this code aB39kd to sign in.").as_deref(),
+            Some("aB39kd")
+        );
+        assert_eq!(
+            code("Your login code", "Use aB39kd to sign in.").as_deref(),
+            Some("aB39kd")
+        );
+        assert_eq!(
+            code("Sign in to Acme", "Use aB39kd as your login code.").as_deref(),
+            Some("aB39kd")
+        );
     }
 
     #[test]

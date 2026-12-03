@@ -142,30 +142,17 @@ export function ThreadReader({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const target = () => targetFromThread(data, messages);
   const autoReadSettled = useRef(false);
   const archivePending = useRef(false);
   const routeStillShows = useRouteStillShows();
   useEffect(() => {
     if (autoReadSettled.current) return;
     const unread = messages.filter((message) => message.unread).map((message) => message.id);
-    if (unread.length === 0) return;
-    const threadMessageIds = data.thread.message_ids?.length
-      ? data.thread.message_ids
-      : loadedMessages.map((message) => message.id);
-    const handle = window.setTimeout(
-      () => {
-        settleAutoRead();
-        void performMailAction("read", unread, { silent: true });
-      },
-      readerFocused ? 600 : 2000,
-    );
-    const clearAutoRead = () => {
-      window.clearTimeout(handle);
-      unsubscribe();
-    };
+    const threadMessageIds = target().messageIds;
     const settleAutoRead = () => {
       autoReadSettled.current = true;
-      clearAutoRead();
+      unsubscribe();
     };
     const cancelForReadStateChange = () => {
       const { ops } = usePendingMailOps.getState();
@@ -181,7 +168,19 @@ export function ThreadReader({
     };
     const unsubscribe = usePendingMailOps.subscribe(cancelForReadStateChange);
     cancelForReadStateChange();
-    return clearAutoRead;
+    if (autoReadSettled.current || unread.length === 0) return unsubscribe;
+    const handle = window.setTimeout(
+      () => {
+        if (autoReadSettled.current) return;
+        settleAutoRead();
+        void performMailAction("read", unread, { silent: true });
+      },
+      readerFocused ? 600 : 2000,
+    );
+    return () => {
+      window.clearTimeout(handle);
+      unsubscribe();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data.thread.id, readerFocused]);
 
@@ -316,7 +315,6 @@ export function ThreadReader({
   }, [view]);
   const { position, step, leave } = useThreadSiblings(data.thread.id, nav);
 
-  const target = () => targetFromThread(data, messages);
   const archiveAndAdvance = (
     direction: 1 | -1,
     run: () => ReturnType<typeof performMailAction> = () =>

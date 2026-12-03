@@ -142,6 +142,11 @@ describe("ThreadReader", () => {
 
 describe("ThreadReader auto-read", () => {
   const first = unreadThread("thread-1", "m1");
+  const readFirst: ThreadResponse = {
+    ...first,
+    thread: { ...first.thread, unread_count: 0 },
+    messages: first.messages.map((message) => ({ ...message, unread: false })),
+  };
   const next = unreadThread("thread-2", "m2");
   const success: MutationResponse = {
     ok: true,
@@ -162,13 +167,20 @@ describe("ThreadReader auto-read", () => {
     };
   }
 
-  function renderSplitPane() {
+  function renderSplitPane(initial = first) {
     const queryClient = createQueryClient();
     const groups = [
       {
         id: "today",
         label: "Today",
-        rows: [{ ...row("m1"), kind: "thread" as const, message_ids: ["m1"], unread: true }],
+        rows: [
+          {
+            ...row("m1"),
+            kind: "thread" as const,
+            message_ids: ["m1"],
+            unread: initial.thread.unread_count > 0,
+          },
+        ],
       },
     ];
     const page = (data: ThreadResponse) => (
@@ -185,19 +197,21 @@ describe("ThreadReader auto-read", () => {
         </TooltipProvider>
       </QueryClientProvider>
     );
-    const view = render(page(first));
-    return { openNext: () => view.rerender(page(next)) };
+    const view = render(page(initial));
+    return { showThread: (data: ThreadResponse) => view.rerender(page(data)) };
   }
 
   test.each([
-    { pane: "mailbox", key: "I", read: true, settleEarly: false },
-    { pane: "mailbox", key: "U", read: false, settleEarly: false },
-    { pane: "reader", key: "I", read: true, settleEarly: false },
-    { pane: "reader", key: "U", read: false, settleEarly: false },
-    { pane: "mailbox", key: "U", read: false, settleEarly: true },
+    { pane: "mailbox", key: "I", read: true, settleEarly: false, startsRead: false },
+    { pane: "mailbox", key: "U", read: false, settleEarly: false, startsRead: false },
+    { pane: "reader", key: "I", read: true, settleEarly: false, startsRead: false },
+    { pane: "reader", key: "U", read: false, settleEarly: false, startsRead: false },
+    { pane: "mailbox", key: "U", read: false, settleEarly: true, startsRead: false },
+    { pane: "mailbox", key: "U", read: false, settleEarly: true, startsRead: true },
+    { pane: "reader", key: "U", read: false, settleEarly: true, startsRead: true },
   ] as const)(
-    "runs only the explicit $key from $pane (settles before timer: $settleEarly)",
-    async ({ pane, key, read, settleEarly }) => {
+    "runs only the explicit $key from $pane (early reply: $settleEarly, starts read: $startsRead)",
+    async ({ pane, key, read, settleEarly, startsRead }) => {
       vi.useFakeTimers();
       mailbox.markReadMessages.mockReset();
       mailbox.markReadMessages.mockResolvedValue(success);
@@ -214,19 +228,25 @@ describe("ThreadReader auto-read", () => {
       });
       try {
         useMailboxPane.getState().setActivePane(pane);
-        const { openNext } = renderSplitPane();
+        const { showThread } = renderSplitPane(startsRead ? readFirst : first);
         await act(async () => {
           fireEvent.keyDown(document.activeElement ?? document.body, { key, shiftKey: true });
         });
         expect(mailbox.markReadMessages.mock.calls).toEqual([[["m1"], read]]);
 
         if (settleEarly) await act(async () => finishMutation?.());
+        if (startsRead) {
+          showThread(first);
+          act(() =>
+            useMailboxPane.getState().setActivePane(pane === "mailbox" ? "reader" : "mailbox"),
+          );
+        }
         await act(() => vi.advanceTimersByTimeAsync(2_000));
         if (!settleEarly) await act(async () => finishMutation?.());
         expect(mailbox.markReadMessages.mock.calls).toEqual([[["m1"], read]]);
 
         act(() => useMailboxPane.getState().setActivePane("mailbox"));
-        openNext();
+        showThread(next);
         await act(async () => {
           fireEvent.keyDown(document.activeElement ?? document.body, { key: "U", shiftKey: true });
         });

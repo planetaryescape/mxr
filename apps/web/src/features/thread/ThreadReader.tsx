@@ -1,6 +1,6 @@
 import { ReaderModesLine } from "@/features/modes/ReaderModesLine";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { ModeFrame } from "@/components/ModeFrame";
@@ -143,19 +143,20 @@ export function ThreadReader({
   }, []);
 
   const target = () => targetFromThread(data, messages);
+  const getThreadMessageIds = useEffectEvent(() => target().messageIds);
   const autoReadSettled = useRef(false);
   const archivePending = useRef(false);
   const routeStillShows = useRouteStillShows();
   useEffect(() => {
     if (autoReadSettled.current) return;
     const unread = messages.filter((message) => message.unread).map((message) => message.id);
-    const threadMessageIds = target().messageIds;
     const settleAutoRead = () => {
       autoReadSettled.current = true;
       unsubscribe();
     };
     const cancelForReadStateChange = () => {
       const { ops } = usePendingMailOps.getState();
+      const threadMessageIds = getThreadMessageIds();
       if (
         ops.some(
           ({ action, messageIds }) =>

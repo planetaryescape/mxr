@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { performMailAction } from "@/features/mail-actions/mailMutations";
 import { MailboxList } from "@/features/mailbox/MailboxList";
 import type { MutationResponse, ThreadResponse } from "@/features/mailbox/types";
 import { getRegistry, snapshotActionContext } from "@/lib/actions";
@@ -200,6 +201,35 @@ describe("ThreadReader auto-read", () => {
     const view = render(page(initial));
     return { showThread: (data: ThreadResponse) => view.rerender(page(data)) };
   }
+
+  test("keeps a newly arrived message unread after an explicit change and pane switch", async () => {
+    vi.useFakeTimers();
+    mailbox.markReadMessages.mockReset().mockResolvedValue(success);
+    try {
+      useMailboxPane.getState().setActivePane("mailbox");
+      const { showThread } = renderSplitPane(readFirst);
+      const arrival = { ...row("new"), thread_id: readFirst.thread.id, unread: false };
+      const updated = {
+        ...readFirst,
+        thread: { ...readFirst.thread, message_count: 2, message_ids: ["m1", arrival.id] },
+        messages: [...readFirst.messages, arrival],
+      };
+      showThread(updated);
+      await act(async () => {
+        await performMailAction("unread", [arrival.id]);
+      });
+      showThread({
+        ...updated,
+        thread: { ...updated.thread, unread_count: 1 },
+        messages: [...readFirst.messages, { ...arrival, unread: true }],
+      });
+      act(() => useMailboxPane.getState().setActivePane("reader"));
+      await act(() => vi.advanceTimersByTimeAsync(2_000));
+      expect(mailbox.markReadMessages.mock.calls).toEqual([[[arrival.id], false]]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   test.each([
     { pane: "mailbox", key: "I", read: true, settleEarly: false, startsRead: false },

@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.6.268](https://github.com/planetaryescape/mxr/compare/v0.6.267...v0.6.268) (2026-12-03)
+
+
+### Bug Fixes
+
+* require expected outcomes in the web speed gate ([#1084](https://github.com/planetaryescape/mxr/issues/1084)) ([be51d99](https://github.com/planetaryescape/mxr/commit/be51d994fafed09c6d7364638152bcb1452ad026))
+
+
+### Documentation
+
+* describe the own-host route, the paired request timeout and the exact local-read commands ([#1077](https://github.com/planetaryescape/mxr/issues/1077)) ([d276716](https://github.com/planetaryescape/mxr/commit/d27671679aa430c6909b7b0f66f6841e26944041))
+
 ## [0.6.267](https://github.com/planetaryescape/mxr/compare/v0.6.266...v0.6.267) (2026-12-02)
 
 

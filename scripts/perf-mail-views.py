@@ -66,7 +66,7 @@ CASES = {
 def matches_shape(value, shape):
     if isinstance(shape, dict):
         return isinstance(value, dict) and all(
-            key in value and matches_shape(value[key], expected) for key, expected in shape.items()
+            matches_shape(value.get(key), expected) for key, expected in shape.items()
         )
     if isinstance(shape, list):
         return isinstance(value, list) and all(matches_shape(row, shape[0]) for row in value)

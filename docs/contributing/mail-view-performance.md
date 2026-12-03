@@ -12,7 +12,9 @@ python3 scripts/perf-mail-views.py --repeat 3 --budget-ms 250
 python3 scripts/perf-mail-views.py --case all --repeat 3 --budget-ms 250
 ```
 
-The script prints one JSON object per case, with `case`, `samples_ms`, `median_ms`, `p95_ms`, `within_budget` and `failures`. It exits nonzero if a request fails, exceeds the budget or returns a reply that does not match the requested view. The script checks the required JSON fields and their types. The Messages reply must also echo the requested filter. A valid reply with zero rows passes if it meets the budget.
+The script prints one JSON object per case, with `case`, `samples_ms`, `median_ms`, `p95_ms`, `within_budget` and `failures`. It exits nonzero if a request fails, exceeds the budget or returns a reply that does not match the requested view.
+
+The script checks JSON fields, their types and expected values. Status must report `degraded: false`, and each To do row must have state `open`. The mode rail must include Now, Messages, To do, Updates, Reading, Archive and Inbox. Messages must match the requested filter. If you do not select a turn, the reply can omit `filter.turn`. A valid reply with zero rows passes if it meets the budget.
 
 Each request times out after 30 seconds. Use `--timeout` to change that limit. Use `--binary` to select another executable. Do not point a development binary at your normal mailbox.
 

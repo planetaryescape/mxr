@@ -101,9 +101,13 @@ export async function installKeyToPaintProbe(page: Page): Promise<void> {
             const frame = article?.querySelector<HTMLIFrameElement>(
               'iframe[title="HTML message body"]',
             );
-            return Boolean(
-              frame?.checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
-              frame.contentDocument?.body?.textContent?.trim(),
+            if (!frame?.checkVisibility({ opacityProperty: true, visibilityProperty: true }))
+              return false;
+            const content = frame.contentDocument;
+            if (content?.body?.textContent?.trim()) return true;
+            return Array.from(content?.images ?? []).some(
+              (image) =>
+                image.naturalWidth > 0 && image.checkVisibility({ visibilityProperty: true }),
             );
           };
         }

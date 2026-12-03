@@ -180,13 +180,14 @@ type ContactSnapshot = Vec<(
     i64,
     Option<f64>,
     i64,
+    Option<String>,
 )>;
 
 async fn contacts_snapshot(store: &crate::Store) -> ContactSnapshot {
     sqlx::query_as(
         "SELECT email, display_name, first_seen_at, last_seen_at, last_inbound_at,
                 last_outbound_at, total_inbound, total_outbound, replied_count,
-                cadence_days_p50, is_list_sender
+                cadence_days_p50, is_list_sender, list_id
          FROM contacts ORDER BY account_id, email",
     )
     .fetch_all(store.reader())
@@ -307,6 +308,19 @@ async fn incremental_refreshes_end_where_a_full_rebuild_does() {
     )
     .await;
     store.refresh_contacts().await.unwrap();
+
+    sqlx::query("UPDATE messages SET list_id = 'list.example.com' WHERE id = ?")
+        .bind(&from_alice)
+        .execute(store.writer())
+        .await
+        .unwrap();
+    store.refresh_contacts().await.unwrap();
+    let list_id: Option<String> =
+        sqlx::query_scalar("SELECT list_id FROM contacts WHERE email = 'alice@example.com'")
+            .fetch_one(store.reader())
+            .await
+            .unwrap();
+    assert_eq!(list_id.as_deref(), Some("list.example.com"));
 
     sqlx::query(
         "INSERT INTO reply_pairs (reply_message_id, parent_message_id, account_id,

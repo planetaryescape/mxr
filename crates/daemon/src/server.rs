@@ -1742,6 +1742,12 @@ async fn restart_daemon_process(
     eprint!("{message}");
 
     let old_pid = daemon_pid.or_else(read_daemon_pid_file);
+    if daemon_pid.is_none() && old_pid.is_some_and(|pid| !pid_file_still_names_our_daemon(pid)) {
+        return Err(CliError::daemon_unavailable(
+            "The recorded daemon PID does not match this profile. Check the daemon and restart it through its service manager if it has one."
+                .to_string(),
+        ));
+    }
     if let Some((pid, owner)) = old_pid
         .and_then(|pid| crate::service_manager::service_owning(pid).map(|owner| (pid, owner)))
     {
@@ -1793,6 +1799,21 @@ async fn restart_daemon_process(
     spawn_daemon_process(sock_path, "").await
 }
 
+fn managed_restart_is_verified(
+    pid: u32,
+    record: Option<(&DaemonIdentity, bool)>,
+    observed_start: Option<&str>,
+    expected_owner: &crate::service_manager::ServiceOwner,
+    observed_owner: Option<&crate::service_manager::ServiceOwner>,
+) -> bool {
+    observed_owner == Some(expected_owner)
+        && record.is_some_and(|(identity, profile_matches)| {
+            profile_matches
+                && identity.pid == pid
+                && observed_start == Some(identity.started_at.as_str())
+        })
+}
+
 async fn restart_through_service_manager(
     sock_path: &std::path::Path,
     old_pid: u32,
@@ -1800,7 +1821,20 @@ async fn restart_through_service_manager(
 ) -> anyhow::Result<()> {
     eprint!(" via {}", owner.describe());
     let restart_owner = owner.clone();
-    let restarted = tokio::task::spawn_blocking(move || restart_owner.restart()).await?;
+    let restarted = tokio::task::spawn_blocking(move || {
+        let present_owner = crate::service_manager::service_owning(old_pid);
+        let identity = read_daemon_identity_file();
+        let record = identity.as_ref().map(|identity| (identity, identity.describes_our_profile()));
+        let started_at = crate::process_probe::start_time(old_pid);
+        anyhow::ensure!(
+            managed_restart_is_verified(
+                old_pid, record, started_at.as_deref(), &restart_owner, present_owner.as_ref()
+            ),
+            "Could not verify the daemon's identity for this profile. Check the unit through its service manager."
+        );
+        restart_owner.restart()
+    })
+    .await?;
     if let Err(error) = restarted {
         eprintln!(" failed.");
         return Err(CliError::daemon_unavailable(format!(
@@ -2364,6 +2398,57 @@ mod tests {
             Some((&recycled, true)),
             || Some("Wed Aug 20 09:00:00 2026".to_string()),
             || Some(true),
+        ));
+    }
+
+    #[test]
+    fn a_managed_restart_requires_a_matching_record_and_owner() {
+        use crate::service_manager::ServiceOwner;
+
+        let recorded_start = "Wed Aug 20 00:11:22 2026";
+        let replacement_start = "Wed Aug 20 09:00:00 2026";
+        let identity = identity_for(4242, recorded_start);
+        let owner = ServiceOwner::Launchd {
+            label: "local.mxr".into(),
+        };
+        let other_owner = ServiceOwner::Launchd {
+            label: "local.other".into(),
+        };
+        let verified = |pid, record, start, observed_owner| {
+            super::managed_restart_is_verified(pid, record, start, &owner, observed_owner)
+        };
+
+        assert!(verified(
+            4242,
+            Some((&identity, true)),
+            Some(recorded_start),
+            Some(&owner)
+        ));
+        assert!(!verified(4242, None, Some(recorded_start), Some(&owner)));
+        assert!(!verified(
+            4243,
+            Some((&identity, true)),
+            Some(recorded_start),
+            Some(&owner)
+        ));
+        assert!(!verified(
+            4242,
+            Some((&identity, false)),
+            Some(recorded_start),
+            Some(&owner)
+        ));
+        assert!(!verified(
+            4242,
+            Some((&identity, true)),
+            Some(replacement_start),
+            Some(&owner)
+        ));
+        assert!(!verified(4242, Some((&identity, true)), None, Some(&owner)));
+        assert!(!verified(
+            4242,
+            Some((&identity, true)),
+            Some(recorded_start),
+            Some(&other_owner)
         ));
     }
 

@@ -331,7 +331,8 @@ Archive that includes one of its messages does not start.
 
 If the action loses its response, choose **Archive recovery** in the top bar.
 On a phone, look for **Recovery** or the Archive icon. The button shows how many
-operations mxr retained. Choose **Query outcome** for the operation. Use
+operations need recovery. If the button shows a warning icon, open the dialog
+for the error details. Choose **Query outcome** for the operation. Use
 **Submit reviewed selection** or **Resume undispatched items** to send that same
 reviewed operation again and continue its `pending` items. An
 `unknown` item may have reached the provider; query again and do not start a

@@ -191,6 +191,21 @@ describe("Archive consuming client recovery", () => {
   });
 });
 
+test("Archive recovery signals a journal error without opening the dialog", () => {
+  const key = "mxr.archive.operation.fixture";
+  localStorage.setItem(key, "{}");
+  render(createElement(ArchiveRecoveryPanel));
+
+  expect(screen.getByRole("alert")).toHaveTextContent("Archive recovery needs attention");
+  fireEvent.click(screen.getByRole("button", { name: "Archive recovery needs attention" }));
+  expect(screen.getByRole("alert")).toHaveTextContent("Archive recovery journal is malformed");
+
+  localStorage.removeItem(key);
+  fireEvent(window, new StorageEvent("storage", { key }));
+  expect(screen.queryByRole("button", { name: /Archive recovery/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
 describe("Archive wait limit", () => {
   test("a still running Archive releases the next action and keeps its identity", async () => {
     const bridge = fakeBridge();

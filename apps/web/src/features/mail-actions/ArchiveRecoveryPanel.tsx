@@ -1,4 +1,4 @@
-import { ArchiveRestore } from "lucide-react";
+import { ArchiveRestore, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast, useSonner } from "sonner";
 
@@ -22,14 +22,16 @@ import {
 
 export function ArchiveRecoveryPanel() {
   const [operations, setOperations] = useState<ArchiveOperation[]>([]);
-  const [error, setError] = useState<string | null>(null);
+  const [journalError, setJournalError] = useState<string | null>(null);
+  const [requestError, setRequestError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   useEffect(() => {
     const refresh = () => {
       try {
         setOperations(retainedArchives().filter(needsRecovery));
+        setJournalError(null);
       } catch (caught) {
-        setError(String(caught));
+        setJournalError(String(caught));
       }
     };
     refresh();
@@ -42,15 +44,16 @@ export function ArchiveRecoveryPanel() {
   }, []);
   async function recover(operation: ArchiveOperation, submit: boolean) {
     setBusy(operation.identity.operation_id);
-    setError(null);
+    setRequestError(null);
     try {
       await (submit ? submitArchive(operation) : queryArchive(operation));
     } catch (caught) {
-      setError(String(caught));
+      setRequestError(String(caught));
     } finally {
       setBusy(null);
     }
   }
+  const error = journalError ?? requestError;
   if (operations.length === 0 && !error) return null;
   return (
     <ArchiveRecoveryDialog operations={operations} error={error} busy={busy} recover={recover} />
@@ -70,6 +73,7 @@ function ArchiveRecoveryDialog({
 }) {
   const [open, setOpen] = useState(false);
   const { toasts } = useSonner();
+  const errorLabel = "Archive recovery needs attention";
   useEffect(() => {
     if (!open) return;
     const activeIds = new Set([...toast.getToasts(), ...toasts].map((item) => item.id));
@@ -86,15 +90,24 @@ function ArchiveRecoveryDialog({
           size="sm"
           variant="outline"
           className="h-8 shrink-0 gap-1 max-sm:px-1.5 max-sm:text-xs"
-          aria-label={`Archive recovery (${operations.length})`}
+          aria-label={error ? errorLabel : `Archive recovery (${operations.length})`}
           data-archive-recovery
         >
           <span className="hidden sm:inline">Archive recovery</span>
           <span className="max-[359px]:hidden sm:hidden">Recovery</span>
           <ArchiveRestore className="hidden size-3.5 max-[359px]:block" aria-hidden="true" />
-          <span>({operations.length})</span>
+          {error ? (
+            <TriangleAlert className="size-3.5 text-destructive" aria-hidden="true" />
+          ) : (
+            <span>({operations.length})</span>
+          )}
         </Button>
       </DialogTrigger>
+      {error && !open && (
+        <span className="sr-only" role="alert">
+          {errorLabel}
+        </span>
+      )}
       <DialogContent className="flex max-h-[80dvh] flex-col">
         <DialogTitle>Archive recovery</DialogTitle>
         <DialogDescription>

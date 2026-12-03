@@ -139,9 +139,9 @@ Paths are relative to the repository root.
 
 ### A web Archive stops waiting after 60 seconds and hands off to Archive recovery
 **Chosen**: One 60 second limit covers the overlap check, the review, the submission and the outcome polls. At the limit the web app aborts the open request and releases the serial mutation queue. Before the submission, the error says mxr did not submit. From the submission on, the warning says the outcome is not confirmed and names the operation, which stays in the browser journal. An Archive that includes a message of a retained operation that is still running, or has no acceptance, first queries that operation and does not start while it stays that way. An unreadable journal skips this check. Items that a finished run left `unknown` or `provider_succeeded` do not block.
-The recovery button lives in the top bar, above the area used for toasts. The dialog shows the retained operations and dismisses any warning for an operation it displays.
+The recovery button lives in the top bar, above the area used for toasts. The dialog shows the retained operations and dismisses any warning for an operation it displays. The button shows a warning icon when recovery needs attention. The dialog shows the error details.
 **Rejected**: No limit: a running Archive held every later mail action in the tab. Reporting the limit as a failure: the daemon can still finish the work. Blocking every unsettled receipt: nothing settles an `unknown` item yet, so the browser could never archive that message again. Failing every Archive on an unreadable journal: one bad record would disable Archive, and the recovery panel already shows that error.
-**Where**: `apps/web/src/features/mail-actions/archiveRecovery.ts`, `ArchiveRecoveryPanel.tsx`, `archiveUnsettled.ts`, `mutationFailure.ts`
+**Where**: `apps/web/src/features/mail-actions/archiveRecovery.ts`, `ArchiveRecoveryPanel.tsx`, `archiveUnsettled.ts`, `mutationFailure.ts`, `apps/web/src/components/Topbar.tsx`, `AppShell.tsx`
 
 ### While the daemon is down, mutations fail at once instead of queueing
 **Chosen**: React Query counts as offline when the daemon is down; mutations fail immediately with a toast saying what cannot run and what is safe. "Online" means the daemon answers, replacing the browser's online/offline events.

@@ -20,7 +20,7 @@ pub mod types;
 
 use async_trait::async_trait;
 use config::ImapConfig;
-use cursor::{ImapBackfillCursor, ImapCursor};
+use cursor::{ImapBackfillCursor, ImapCursor, ImapFolderBackfill};
 use futures::stream::{self, StreamExt, TryStreamExt};
 use mxr_core::id::AccountId;
 use mxr_core::provider::MailSyncProvider;
@@ -40,6 +40,7 @@ struct DeltaFolderSyncResult {
     mailbox: ImapMailboxCursor,
     synced: Vec<SyncedMessage>,
     deleted_provider_ids: Vec<String>,
+    uid_validity_changed: bool,
 }
 
 struct CollectSyncedMessages<'a> {
@@ -744,21 +745,38 @@ impl ImapProvider {
 
         let mut synced = Vec::new();
         let mut mailboxes = Vec::with_capacity(folder_results.len());
+        let mut refetch = Vec::new();
         let mut deleted_provider_ids = Vec::new();
         for result in folder_results {
-            mailboxes.push(result.mailbox);
+            if result.uid_validity_changed {
+                refetch.push(ImapFolderBackfill::fresh(result.mailbox.mailbox));
+            } else {
+                mailboxes.push(result.mailbox);
+            }
             synced.extend(result.synced);
             deleted_provider_ids.extend(result.deleted_provider_ids);
         }
 
         debug!("IMAP delta sync complete: {} new messages", synced.len());
 
+        let has_more = !refetch.is_empty();
+        let next_cursor = if has_more {
+            ImapCursor::new_generic_backfill(
+                mailboxes,
+                refetch,
+                Some(Self::capability_state(&capabilities)),
+            )
+            .encode()
+        } else {
+            Self::build_imap_cursor(mailboxes, &capabilities)
+        };
+
         Ok(SyncBatch {
             upserted: synced,
             deleted_provider_ids,
             label_changes: vec![],
-            next_cursor: Self::build_imap_cursor(mailboxes, &capabilities),
-            has_more: false,
+            next_cursor,
+            has_more,
             threads_changed: vec![],
             remaining_estimate: None,
         })
@@ -976,6 +994,26 @@ impl ImapProvider {
             highest_modseq: mailbox_info.highest_modseq,
         };
 
+        if let Some(old_mailbox) = old_mailbox
+            .as_ref()
+            .filter(|old| old.uid_validity != mailbox_info.uid_validity)
+        {
+            warn!(
+                mailbox = %folder.name,
+                old = old_mailbox.uid_validity,
+                new = mailbox_info.uid_validity,
+                "UIDVALIDITY changed, refetching the mailbox page by page"
+            );
+            let _ = session.logout().await;
+            return Ok(DeltaFolderSyncResult {
+                folder_index,
+                mailbox,
+                synced,
+                deleted_provider_ids: Vec::new(),
+                uid_validity_changed: true,
+            });
+        }
+
         let condstore_used =
             !qresync_used && capabilities.condstore && mailbox_info.highest_modseq.is_some();
         if condstore_used {
@@ -1044,19 +1082,6 @@ impl ImapProvider {
             (mailbox_info.exists > 0).then(|| "1:*".to_string())
         } else {
             match old_mailbox.as_ref() {
-                Some(old_mailbox) if mailbox_info.uid_validity != old_mailbox.uid_validity => {
-                    warn!(
-                        mailbox = %folder.name,
-                        old = old_mailbox.uid_validity,
-                        new = mailbox_info.uid_validity,
-                        "UIDVALIDITY changed, resyncing mailbox from scratch"
-                    );
-                    if mailbox_info.exists == 0 {
-                        None
-                    } else {
-                        Some("1:*".to_string())
-                    }
-                }
                 Some(old_mailbox) if mailbox_info.uid_next > old_mailbox.uid_next => {
                     Some(format!("{}:*", old_mailbox.uid_next))
                 }
@@ -1103,6 +1128,7 @@ impl ImapProvider {
             mailbox,
             synced,
             deleted_provider_ids,
+            uid_validity_changed: false,
         })
     }
 }
@@ -2111,30 +2137,75 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn delta_sync_uid_validity_changed_falls_back_to_initial() {
+    async fn delta_sync_hands_a_uid_validity_change_to_the_paged_backfill() {
         let msg = make_fetched_message(1, "After reset", "alice@example.com");
-
-        let factory = MockImapSessionFactory::new(
-            MailboxInfo {
-                uid_validity: 2,
-                uid_next: 2,
-                exists: 1,
-                highest_modseq: None,
-            },
-            vec![vec![msg]],
-            vec![],
-        );
-
+        let factory = MockImapSessionFactory::new(mailbox_info(2, 2, 1), vec![vec![msg]], vec![]);
         let provider =
             ImapProvider::with_session_factory(AccountId::new(), test_config(), Box::new(factory));
 
-        let cursor = imap_cursor(1, 100);
+        let handoff = provider.sync_messages(&imap_cursor(1, 100)).await.unwrap();
+
+        assert!(handoff.upserted.is_empty());
+        assert!(handoff.has_more);
+        assert!(provider.is_backfill_cursor(&handoff.next_cursor));
+
+        let page = provider.sync_messages(&handoff.next_cursor).await.unwrap();
+
+        assert_eq!(page.upserted.len(), 1);
+        assert_eq!(page.upserted[0].envelope.subject, "After reset");
+        assert!(!page.has_more);
+        assert_eq!(decoded_imap_inbox(&page.next_cursor).uid_validity, 2);
+    }
+
+    #[tokio::test]
+    async fn uid_validity_change_in_one_folder_keeps_the_delta_for_the_others() {
+        let factory = MockImapSessionFactory::new(
+            mailbox_info(2, 6, 2),
+            vec![
+                vec![make_fetched_message(
+                    5,
+                    "New inbox mail",
+                    "alice@example.com",
+                )],
+                vec![make_fetched_message(1, "Archived", "bob@example.com")],
+            ],
+            vec![
+                folder_info("INBOX", Some("\\Inbox")),
+                folder_info("Archive", Some("\\Archive")),
+            ],
+        );
+        let provider =
+            ImapProvider::with_session_factory(AccountId::new(), test_config(), Box::new(factory));
+        let cursor = imap_cursor_mailboxes(vec![
+            ImapMailboxCursor {
+                mailbox: "INBOX".into(),
+                uid_validity: 2,
+                uid_next: 5,
+                highest_modseq: None,
+            },
+            ImapMailboxCursor {
+                mailbox: "Archive".into(),
+                uid_validity: 1,
+                uid_next: 900,
+                highest_modseq: None,
+            },
+        ]);
+
         let batch = provider.sync_messages(&cursor).await.unwrap();
 
         assert_eq!(batch.upserted.len(), 1);
-        assert_eq!(batch.upserted[0].envelope.subject, "After reset");
-
-        assert_eq!(decoded_imap_inbox(&batch.next_cursor).uid_validity, 2);
+        assert_eq!(batch.upserted[0].envelope.provider_id, "INBOX:5");
+        assert!(batch.has_more);
+        let state = ImapCursor::decode(&batch.next_cursor)
+            .unwrap()
+            .unwrap()
+            .into_generic_backfill()
+            .expect("the changed folder is handed to the backfill");
+        assert_eq!(state.completed.len(), 1);
+        assert_eq!(state.completed[0].mailbox, "INBOX");
+        assert_eq!(state.completed[0].uid_next, 6);
+        assert_eq!(state.pending.len(), 1);
+        assert_eq!(state.pending[0].mailbox, "Archive");
     }
 
     #[tokio::test]

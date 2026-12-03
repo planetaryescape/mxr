@@ -1064,20 +1064,19 @@ impl super::Store {
         Ok(row.cnt as u32)
     }
 
-    /// Count label associations belonging to messages in one account.
-    pub async fn count_message_labels_by_account(
+    /// Whether any message in one account has a label association.
+    pub async fn account_has_message_labels(
         &self,
         account_id: &AccountId,
-    ) -> Result<u32, sqlx::Error> {
-        let count = sqlx::query_scalar::<_, i64>(
-            "SELECT COUNT(*) FROM message_labels ml
+    ) -> Result<bool, sqlx::Error> {
+        sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM message_labels ml
              JOIN messages m ON m.id = ml.message_id
-             WHERE m.account_id = ?",
+             WHERE m.account_id = ?)",
         )
         .bind(account_id.as_str())
         .fetch_one(self.reader())
-        .await?;
-        Ok(count as u32)
+        .await
     }
 
     /// Mark a message as trashed (update flags).

@@ -1307,6 +1307,64 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_idle_pass_recounts_labels_only_after_a_local_change() {
+        let store = Arc::new(Store::in_memory().await.unwrap());
+        let engine = SyncEngine::new(store.clone(), in_memory_search());
+        let account = AccountId::new();
+        store
+            .insert_account(&test_account(account.clone()))
+            .await
+            .unwrap();
+        let mail = make_test_envelope(&account, "counted", vec!["INBOX".into()]);
+        let message_id = mail.id.clone();
+        let mut pages = vec![(
+            b"".as_slice(),
+            label_repair_page(vec![mail], b"settled", false),
+        )];
+        pages.extend((0..3).map(|_| {
+            (
+                b"settled".as_slice(),
+                label_repair_page(vec![], b"settled", false),
+            )
+        }));
+        let provider = LabelRepairProvider {
+            account_id: account.clone(),
+            supports_labels: true,
+            labels: vec![make_test_label(&account, "Inbox", "INBOX")],
+            pages: std::sync::Mutex::new(
+                pages
+                    .into_iter()
+                    .map(|(cursor, page)| (SyncCursor::from_bytes(cursor.to_vec()), Ok(page)))
+                    .collect(),
+            ),
+        };
+        let unread =
+            || async { store.list_labels_by_account(&account).await.unwrap()[0].unread_count };
+        engine.sync_account(&provider).await.unwrap();
+        assert_eq!(unread().await, 1);
+
+        store
+            .set_read(&message_id, true, EventSource::User)
+            .await
+            .unwrap();
+        engine.sync_account(&provider).await.unwrap();
+        assert_eq!(
+            unread().await,
+            0,
+            "a local mark-read that the provider never reports is still recounted"
+        );
+
+        engine.sync_account(&provider).await.unwrap();
+        let settled = store.change_feed().seq();
+        engine.sync_account(&provider).await.unwrap();
+        assert_eq!(
+            store.change_feed().seq(),
+            settled,
+            "an idle pass after the recount settles commits nothing"
+        );
+    }
+
+    #[tokio::test]
     async fn label_repair_finishes_unresolvable_backfill_and_allows_later_retry() {
         let store = Arc::new(Store::in_memory().await.unwrap());
         let search = in_memory_search();
@@ -1380,13 +1438,7 @@ mod tests {
                     .as_bytes(),
                 b"settled"
             );
-            assert_eq!(
-                store
-                    .count_message_labels_by_account(&account)
-                    .await
-                    .unwrap(),
-                0
-            );
+            assert!(!store.account_has_message_labels(&account).await.unwrap());
             assert_eq!(store.count_messages_by_account(&account).await.unwrap(), 2);
             let page = search
                 .search_in_account(

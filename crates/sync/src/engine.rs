@@ -7,6 +7,8 @@ use mxr_store::{DeletedMessages, ScreenerDisposition, Store, SyncUpsert};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+const LABEL_COUNT_LAND_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
 pub struct SyncOutcome {
     pub synced_count: u32,
     pub upserted_message_ids: Vec<MessageId>,
@@ -82,6 +84,9 @@ pub struct SyncEngine {
     store: Arc<Store>,
     search: SearchServiceHandle,
     address_lookup: Arc<dyn AccountAddressLookup>,
+    /// Per account, the change-feed sequence its label counts were last
+    /// recounted from.
+    label_counts_from: std::sync::Mutex<HashMap<AccountId, u64>>,
 }
 
 impl SyncEngine {
@@ -101,6 +106,7 @@ impl SyncEngine {
             store,
             search,
             address_lookup,
+            label_counts_from: std::sync::Mutex::new(HashMap::new()),
         }
     }
 
@@ -123,6 +129,32 @@ impl SyncEngine {
             .address_lookup
             .is_account_address(account_id, from_email);
         MessageDirection::for_message(from_owned, flags)
+    }
+
+    /// Recount an account's labels unless no counted write has landed since
+    /// its last recount. Local flag changes, which no provider reports back,
+    /// move the change feed too.
+    async fn recount_labels_if_changed(&self, account_id: &AccountId) -> Result<(), MxrError> {
+        let changes = self.store.changes_landed(LABEL_COUNT_LAND_WAIT).await;
+        let counted_from = self
+            .label_counts_from
+            .lock()
+            .ok()
+            .and_then(|seen| seen.get(account_id).copied());
+        if changes.is_some() && changes == counted_from {
+            return Ok(());
+        }
+        self.store
+            .recalculate_label_counts(account_id)
+            .await
+            .map_err(|e| MxrError::Store(e.to_string()))?;
+        if let Ok(mut seen) = self.label_counts_from.lock() {
+            match changes {
+                Some(changes) => seen.insert(account_id.clone(), changes),
+                None => seen.remove(account_id),
+            };
+        }
+        Ok(())
     }
 
     /// Account labels keyed by provider id, read once per batch instead of
@@ -566,10 +598,7 @@ impl SyncEngine {
                 messages: synced_count,
             });
 
-            self.store
-                .recalculate_label_counts(account_id)
-                .await
-                .map_err(|e| MxrError::Store(e.to_string()))?;
+            self.recount_labels_if_changed(account_id).await?;
 
             if !provider.capabilities().sync.native_threading {
                 let rethread_touched = self.rethread_account(account_id).await?;
@@ -588,23 +617,24 @@ impl SyncEngine {
                     .map_err(|e| MxrError::Store(e.to_string()))?;
             }
 
-            let junction_count = self
-                .store
-                .count_message_labels_by_account(account_id)
-                .await
-                .map_err(|e| MxrError::Store(e.to_string()))?;
-            let message_count = self
-                .store
-                .count_messages_by_account(account_id)
-                .await
-                .map_err(|e| MxrError::Store(e.to_string()))?;
-            if provider.capabilities().mutate.labels
+            let lost_label_associations = provider.capabilities().mutate.labels
                 && !cursor.is_empty()
                 && !provider.is_backfill_cursor(&cursor)
                 && !has_more
-                && junction_count == 0
-                && message_count > 0
-            {
+                && !self
+                    .store
+                    .account_has_message_labels(account_id)
+                    .await
+                    .map_err(|e| MxrError::Store(e.to_string()))?;
+            let message_count = if lost_label_associations {
+                self.store
+                    .count_messages_by_account(account_id)
+                    .await
+                    .map_err(|e| MxrError::Store(e.to_string()))?
+            } else {
+                0
+            };
+            if message_count > 0 {
                 tracing::warn!(
                     account = %account_id,
                     message_count,

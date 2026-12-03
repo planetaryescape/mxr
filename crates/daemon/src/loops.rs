@@ -1787,8 +1787,12 @@ pub async fn reply_pair_reconciler_loop(
 /// Periodic refresh of the materialized `contacts` table. 5-minute cadence
 /// matches the plan; full-table aggregate is fine for typical mailboxes.
 /// Past ~100k messages, switch to incremental by `messages.id > last_seen_id`.
+///
+/// A tick is skipped while no counted write has landed since the last
+/// refresh began: the aggregate would produce the same rows.
 pub async fn contacts_refresher_loop(state: Arc<AppState>, mut shutdown_rx: watch::Receiver<bool>) {
     let mut ticker = interval(Duration::from_secs(300));
+    let mut refreshed_from = None;
     loop {
         tokio::select! {
             _ = ticker.tick() => {}
@@ -1800,11 +1804,28 @@ pub async fn contacts_refresher_loop(state: Arc<AppState>, mut shutdown_rx: watc
                 continue;
             }
         }
-        match crate::handler::places::refresh_contacts(&state).await {
-            Ok(n) => tracing::debug!(rows = n, "contacts refresher updated table"),
+        match refresh_contacts_if_changed(&state, &mut refreshed_from).await {
+            Ok(Some(n)) => tracing::debug!(rows = n, "contacts refresher updated table"),
+            Ok(None) => {}
             Err(e) => tracing::warn!("Contacts refresh error: {e}"),
         }
     }
+}
+
+/// Refresh contacts unless no counted write has landed since the refresh
+/// that `refreshed_from` records. Returns the rows refreshed, or `None` when
+/// skipped. A failed refresh leaves the marker unchanged.
+async fn refresh_contacts_if_changed(
+    state: &AppState,
+    refreshed_from: &mut Option<u64>,
+) -> Result<Option<u32>, crate::handler::HandlerError> {
+    let changes = state.store.changes_landed(Duration::from_secs(5)).await;
+    if changes.is_some() && changes == *refreshed_from {
+        return Ok(None);
+    }
+    let rows = crate::handler::places::refresh_contacts(state).await?;
+    *refreshed_from = changes;
+    Ok(Some(rows))
 }
 
 /// Tell connected clients when the debounced contacts rebuild commits, so an
@@ -1828,10 +1849,12 @@ pub async fn contacts_refreshed_announcer(
 ///
 /// Cadence (15m) is shorter than `WRAPPED_CACHE_TTL` (30m) so the cache
 /// never expires under steady-state — every tick re-primes the entry
-/// before it would naturally roll over. Errors are logged and the
-/// loop keeps running; warming is best-effort.
+/// before it would naturally roll over. A scope whose mail has not changed
+/// since it was last warmed keeps its entry instead of recomputing it.
+/// Errors are logged and the loop keeps running; warming is best-effort.
 pub async fn wrapped_warmer_loop(state: Arc<AppState>, mut shutdown_rx: watch::Receiver<bool>) {
-    warm_default_wrapped(&state).await;
+    let mut warmed_from = std::collections::HashMap::new();
+    warm_default_wrapped(&state, &mut warmed_from).await;
 
     let mut ticker = interval(Duration::from_secs(15 * 60));
     ticker.tick().await;
@@ -1847,11 +1870,14 @@ pub async fn wrapped_warmer_loop(state: Arc<AppState>, mut shutdown_rx: watch::R
                 continue;
             }
         }
-        warm_default_wrapped(&state).await;
+        warm_default_wrapped(&state, &mut warmed_from).await;
     }
 }
 
-async fn warm_default_wrapped(state: &Arc<AppState>) {
+async fn warm_default_wrapped(
+    state: &Arc<AppState>,
+    warmed_from: &mut std::collections::HashMap<crate::state::WrappedCacheKey, u64>,
+) {
     use chrono::{Datelike, TimeZone, Utc};
     let now = Utc::now();
     let Some(start) = Utc.with_ymd_and_hms(now.year(), 1, 1, 0, 0, 0).single() else {
@@ -1871,6 +1897,11 @@ async fn warm_default_wrapped(state: &Arc<AppState>) {
             account_id: account_id.clone(),
             label: label.clone(),
         };
+        let changes = state.store.changes_landed(Duration::from_secs(5)).await;
+        let unchanged = changes.is_some() && warmed_from.get(&cache_key) == changes.as_ref();
+        if unchanged && renew_unchanged_wrapped(state, &cache_key, until_unix).await {
+            continue;
+        }
         let started = std::time::Instant::now();
         let generation = state.wrapped_cache_generation();
         match state
@@ -1879,6 +1910,10 @@ async fn warm_default_wrapped(state: &Arc<AppState>) {
             .await
         {
             Ok(summary) => {
+                match changes {
+                    Some(changes) => warmed_from.insert(cache_key.clone(), changes),
+                    None => warmed_from.remove(&cache_key),
+                };
                 state.wrapped_cache_put(cache_key, Arc::new(summary), generation);
                 tracing::debug!(
                     label = %label,
@@ -1896,6 +1931,35 @@ async fn warm_default_wrapped(state: &Arc<AppState>) {
             }
         }
     }
+}
+
+/// Renew a cached summary whose mail has not changed, unless stored mail is
+/// dated after its window end: a future-dated message that has since come due
+/// belongs in the window without any new write. A clock that moved back, or an
+/// entry replaced since the check, recomputes instead.
+async fn renew_unchanged_wrapped(
+    state: &AppState,
+    key: &crate::state::WrappedCacheKey,
+    until_unix: i64,
+) -> bool {
+    let Some(cached) = state.wrapped_cache_get(key) else {
+        return false;
+    };
+    if until_unix < cached.window_end.timestamp() {
+        return false;
+    }
+    let gap = state
+        .store
+        .wrapped_mail_dated_between(
+            key.account_id.as_ref(),
+            cached.window_end.timestamp(),
+            until_unix,
+        )
+        .await;
+    let Some(window_end) = chrono::DateTime::from_timestamp(until_unix, 0) else {
+        return false;
+    };
+    matches!(gap, Ok(false)) && state.wrapped_cache_renew(key, &cached, window_end)
 }
 
 /// One wake pass over the times users set, at `now`:
@@ -2896,6 +2960,118 @@ mod tests {
             .unwrap();
         assert!(status.last_error.is_none(), "a success clears it");
         assert!(status.failure_class.is_none());
+    }
+
+    #[tokio::test]
+    async fn the_wrapped_warmer_recomputes_when_stored_mail_comes_due() {
+        use chrono::Datelike;
+        let state = Arc::new(AppState::in_memory().await.unwrap());
+        let account = crate::test_fixtures::test_account();
+        state.store.insert_account(&account).await.unwrap();
+        let now = chrono::Utc::now();
+        let mail = crate::test_fixtures::TestEnvelopeBuilder::new()
+            .account_id(account.id.clone())
+            .date(now - chrono::Duration::minutes(1))
+            .build();
+        state
+            .store
+            .upsert_envelope_with_direction(&mail, mxr_core::MessageDirection::Inbound)
+            .await
+            .unwrap();
+        let key = crate::state::WrappedCacheKey {
+            account_id: None,
+            label: format!("{} year-to-date", now.year()),
+        };
+        let mut warmed_from = std::collections::HashMap::new();
+        warm_default_wrapped(&state, &mut warmed_from).await;
+        let mut before_it_came_due = (*state.wrapped_cache_get(&key).unwrap()).clone();
+        before_it_came_due.volume.inbound_count = 4242;
+        before_it_came_due.window_end = now - chrono::Duration::hours(1);
+        state.wrapped_cache_put(
+            key.clone(),
+            Arc::new(before_it_came_due),
+            state.wrapped_cache_generation(),
+        );
+
+        warm_default_wrapped(&state, &mut warmed_from).await;
+        assert_ne!(
+            state.wrapped_cache_get(&key).unwrap().volume.inbound_count,
+            4242,
+            "mail dated after the cached window end is counted"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_contacts_refresher_skips_until_a_change_lands() {
+        let state = AppState::in_memory().await.unwrap();
+        let mut refreshed_from = None;
+        assert!(refresh_contacts_if_changed(&state, &mut refreshed_from)
+            .await
+            .unwrap()
+            .is_some());
+        assert!(
+            refresh_contacts_if_changed(&state, &mut refreshed_from)
+                .await
+                .unwrap()
+                .is_none(),
+            "nothing landed since the last refresh"
+        );
+        state
+            .store
+            .insert_account(&crate::test_fixtures::test_account())
+            .await
+            .unwrap();
+        assert!(
+            refresh_contacts_if_changed(&state, &mut refreshed_from)
+                .await
+                .unwrap()
+                .is_some(),
+            "a landed change refreshes"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_wrapped_warmer_recomputes_a_summary_only_after_mail_changes() {
+        use chrono::Datelike;
+        let state = Arc::new(AppState::in_memory().await.unwrap());
+        let key = crate::state::WrappedCacheKey {
+            account_id: None,
+            label: format!("{} year-to-date", chrono::Utc::now().year()),
+        };
+        let cached = || state.wrapped_cache_get(&key).expect("warmed");
+        let mut warmed_from = std::collections::HashMap::new();
+        warm_default_wrapped(&state, &mut warmed_from).await;
+        let mut marked = (*cached()).clone();
+        marked.volume.inbound_count = 4242;
+        marked.window_end = chrono::DateTime::<chrono::Utc>::UNIX_EPOCH;
+        state.wrapped_cache_put(
+            key.clone(),
+            Arc::new(marked),
+            state.wrapped_cache_generation(),
+        );
+
+        warm_default_wrapped(&state, &mut warmed_from).await;
+        assert_eq!(
+            cached().volume.inbound_count,
+            4242,
+            "unchanged mail keeps the entry"
+        );
+        assert!(
+            cached().window_end > chrono::DateTime::<chrono::Utc>::UNIX_EPOCH,
+            "a renewed entry ends now"
+        );
+
+        state
+            .store
+            .insert_account(&crate::test_fixtures::test_account())
+            .await
+            .unwrap();
+        warm_default_wrapped(&state, &mut warmed_from).await;
+        assert_eq!(
+            cached().volume.inbound_count,
+            0,
+            "a landed change recomputes"
+        );
     }
 
     /// The refresh worker's wake becomes a `ContactsRefreshed` event on the

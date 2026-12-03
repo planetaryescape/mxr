@@ -25,6 +25,25 @@ type HeaviestMessageSqlRow = (String, String, String, i64, i64);
 type TopListSqlRow = (String, i64, i64);
 
 impl super::Store {
+    /// Whether any message dated after `after_unix`, up to and including
+    /// `until_unix`, would fall in a Wrapped window extended to `until_unix`.
+    pub async fn wrapped_mail_dated_between(
+        &self,
+        account_id: Option<&AccountId>,
+        after_unix: i64,
+        until_unix: i64,
+    ) -> Result<bool, sqlx::Error> {
+        sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM messages m
+             WHERE (?1 IS NULL OR m.account_id = ?1) AND m.date > ?2 AND m.date <= ?3)",
+        )
+        .bind(account_id.map(mxr_core::AccountId::as_str))
+        .bind(after_unix)
+        .bind(until_unix)
+        .fetch_one(self.reader())
+        .await
+    }
+
     /// Compute a year-in-review summary for the given window. Powers
     /// `mxr wrapped`. Runs ~10 SQL queries against the local store; each
     /// query filters to the same window and respects the

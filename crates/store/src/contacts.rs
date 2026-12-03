@@ -43,6 +43,10 @@ impl super::Store {
     /// Acceptable — this is a materialized cache, the SELECT helpers
     /// just see a mix of fresh and stale rows for a fraction of a
     /// second.
+    ///
+    /// A row whose aggregate did not change is left alone, so its
+    /// `refreshed_at` keeps naming the version a briefing was built from
+    /// and an idle refresh commits nothing the change feed counts.
     pub async fn refresh_contacts(&self) -> Result<u32, sqlx::Error> {
         const CHUNK_SIZE: usize = 500;
 
@@ -204,7 +208,18 @@ impl super::Store {
                         cadence_days_p50 = excluded.cadence_days_p50,
                         is_list_sender = excluded.is_list_sender,
                         list_id = excluded.list_id,
-                        refreshed_at = excluded.refreshed_at"#,
+                        refreshed_at = excluded.refreshed_at
+                    WHERE contacts.display_name IS NOT excluded.display_name
+                       OR contacts.first_seen_at IS NOT excluded.first_seen_at
+                       OR contacts.last_seen_at IS NOT excluded.last_seen_at
+                       OR contacts.last_inbound_at IS NOT excluded.last_inbound_at
+                       OR contacts.last_outbound_at IS NOT excluded.last_outbound_at
+                       OR contacts.total_inbound IS NOT excluded.total_inbound
+                       OR contacts.total_outbound IS NOT excluded.total_outbound
+                       OR contacts.replied_count IS NOT excluded.replied_count
+                       OR contacts.cadence_days_p50 IS NOT excluded.cadence_days_p50
+                       OR contacts.is_list_sender IS NOT excluded.is_list_sender
+                       OR contacts.list_id IS NOT excluded.list_id"#,
                 )
                 .bind(&row.account_id)
                 .bind(&row.email)
@@ -267,6 +282,9 @@ impl super::Store {
                        last_inbound_at = NULL, last_outbound_at = NULL,
                        replied_count = 0, cadence_days_p50 = NULL
                    WHERE account_id = ?1 AND email = ?2
+                     AND (total_inbound != 0 OR total_outbound != 0
+                          OR last_inbound_at IS NOT NULL OR last_outbound_at IS NOT NULL
+                          OR replied_count != 0 OR cadence_days_p50 IS NOT NULL)
                      AND NOT EXISTS (
                          SELECT 1 FROM messages m
                          WHERE m.account_id = ?1

@@ -25,37 +25,53 @@ export async function installKeyToPaintProbe(page: Page): Promise<void> {
     (window as unknown as ProbeWindow).__keyToPaint = probe;
 
     const list = () => document.querySelector("[data-testid='mailbox-list']");
-    const activeId = () => list()?.getAttribute("aria-activedescendant") ?? null;
-    const starred = (id: string | null) =>
-      id === null
-        ? null
-        : (document.getElementById(id)?.getAttribute("aria-label") ?? "")
-            .split(", ")
-            .includes("Starred.");
-    const openThread = () => {
-      const article = document.querySelector("article[aria-label^='Conversation:']");
-      if (!article?.querySelector("[data-testid='thread-message']")) return null;
-      return article.getAttribute("aria-label");
+    const activeRow = () => {
+      const mailbox = list();
+      const id = mailbox?.getAttribute("aria-activedescendant");
+      const row = id ? document.getElementById(id) : null;
+      return row?.matches('[role="option"]') && mailbox?.contains(row) ? row : null;
+    };
+    const starred = (row: Element) =>
+      (row.getAttribute("aria-label") ?? "").split(", ").includes("Starred.");
+    const neighbors = (row: Element) => {
+      const position = Number(row.getAttribute("aria-posinset"));
+      const at = (index: number) =>
+        list()?.querySelector(`[role="option"][aria-posinset="${index}"]`)?.id;
+      return { next: at(position + 1), previous: at(position - 1) };
     };
 
     type Check = () => boolean;
-    const watch = (change: PaintedChange): Check => {
+    const watch = ({ change, key }: NonNullable<typeof probe.armed>): Check => {
       switch (change) {
         case "cursor-moves": {
-          const before = activeId();
-          return () => {
-            const now = activeId();
-            return now !== null && now !== before;
-          };
+          const row = activeRow();
+          const adjacent = row && neighbors(row);
+          const expected = key === "j" ? adjacent?.next : adjacent?.previous;
+          return () => Boolean(expected && activeRow()?.id === expected);
         }
         case "row-leaves": {
-          const before = activeId();
-          return () => before !== null && document.getElementById(before) === null;
+          const row = activeRow();
+          if (!row) return () => false;
+          const { next, previous } = neighbors(row);
+          const initialCount = Number(row.getAttribute("aria-setsize"));
+          return () => {
+            const focused = activeRow();
+            return (
+              focused !== null &&
+              focused.id === (next ?? previous) &&
+              Number(focused.getAttribute("aria-setsize")) === initialCount - 1 &&
+              !document.getElementById(row.id)
+            );
+          };
         }
         case "star-toggles": {
-          const id = activeId();
-          const before = starred(id);
-          return () => id !== null && starred(id) !== before;
+          const row = activeRow();
+          if (!row) return () => false;
+          const before = starred(row);
+          return () => {
+            const focused = activeRow();
+            return focused !== null && focused.id === row.id && starred(focused) !== before;
+          };
         }
         case "lamp-moves": {
           const litId = () =>
@@ -69,10 +85,26 @@ export async function installKeyToPaintProbe(page: Page): Promise<void> {
           };
         }
         case "thread-opens": {
-          const before = openThread();
+          const row = activeRow();
+          const prefix = "mail-row-thread-";
+          if (!row?.id.startsWith(prefix) || document.querySelector("article[data-thread-id]"))
+            return () => false;
+          const threadId = row.id.slice(prefix.length);
           return () => {
-            const now = openThread();
-            return now !== null && now !== before;
+            const article = document.querySelector(
+              `article[data-thread-id="${CSS.escape(threadId)}"]`,
+            );
+            const text = article?.querySelector("[data-testid='message-text']");
+            if (text?.checkVisibility({ visibilityProperty: true }) && text.textContent?.trim()) {
+              return true;
+            }
+            const frame = article?.querySelector<HTMLIFrameElement>(
+              'iframe[title="HTML message body"]',
+            );
+            return Boolean(
+              frame?.checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
+              frame.contentDocument?.body?.textContent?.trim(),
+            );
           };
         }
       }
@@ -84,7 +116,7 @@ export async function installKeyToPaintProbe(page: Page): Promise<void> {
         const armed = probe.armed;
         if (!armed || event.key !== armed.key || event.repeat) return;
         const start = performance.now();
-        const changed = watch(armed.change);
+        const changed = watch(armed);
         let frames = 0;
         const onFrame = () => {
           frames += 1;
@@ -114,6 +146,7 @@ export async function measureKey(
   times: number,
   { change, between }: MeasureOptions,
 ): Promise<number[]> {
+  if (!Number.isInteger(times) || times < 1) throw new Error("Expected at least one key press");
   await page.evaluate(
     ([armedKey, armedChange]) => {
       const probe = (window as unknown as ProbeWindow).__keyToPaint;
@@ -139,10 +172,19 @@ export async function measureKey(
   if (misses > 0) {
     throw new Error(`${key}: ${misses} of ${times} presses never painted "${change}"`);
   }
+  if (samples.length !== times)
+    throw new Error(`${key}: expected ${times} paints, got ${samples.length}`);
   return samples;
 }
 
 export function p95(samples: number[]): number {
   const sorted = samples.toSorted((a, b) => a - b);
-  return sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * 0.95) - 1)] ?? 0;
+  const percentile = sorted[Math.ceil(sorted.length * 0.95) - 1];
+  if (
+    percentile === undefined ||
+    samples.some((sample) => !Number.isFinite(sample) || sample <= 0)
+  ) {
+    throw new Error("Expected positive key-to-paint samples");
+  }
+  return percentile;
 }

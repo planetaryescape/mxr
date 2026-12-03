@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.6.271](https://github.com/planetaryescape/mxr/compare/v0.6.270...v0.6.271) (2026-12-03)
+
+
+### Bug Fixes
+
+* keep Gmail backfill within one UID generation ([#1093](https://github.com/planetaryescape/mxr/issues/1093)) ([4f01a8f](https://github.com/planetaryescape/mxr/commit/4f01a8f57323d7c23c8b37c246a196791c30b38c))
+* validate mail view replies in the timing sweep ([#1089](https://github.com/planetaryescape/mxr/issues/1089)) ([ebb9672](https://github.com/planetaryescape/mxr/commit/ebb9672f8b107e16d1c309cafea80138c75e60ac))
+* verify daemon identity before a managed restart ([#1092](https://github.com/planetaryescape/mxr/issues/1092)) ([4847154](https://github.com/planetaryescape/mxr/commit/4847154895ac656ae978b5b4abcce8fe17c66cbb))
+
 ## [0.6.270](https://github.com/planetaryescape/mxr/compare/v0.6.269...v0.6.270) (2026-12-03)
 
 

@@ -45,11 +45,11 @@ export async function webBase(): Promise<string> {
 
 let cachedToken: string | undefined;
 
-async function token(base: string, rejected?: string): Promise<string> {
+async function token(base: string, signal?: AbortSignal, rejected?: string): Promise<string> {
   if (cachedToken && cachedToken !== rejected) return cachedToken;
   const fromFile = await readTrimmed(join(dataDirectory(), "bridge-token"));
   if (fromFile && fromFile !== rejected) return (cachedToken = fromFile);
-  const response = await send(`${base}/api/v1/auth/local-token`, { method: "GET" });
+  const response = await send(`${base}/api/v1/auth/local-token`, { method: "GET", signal });
   if (!response.ok) {
     cachedToken = undefined;
     throw new BridgeError(
@@ -63,9 +63,14 @@ async function token(base: string, rejected?: string): Promise<string> {
 }
 
 async function send(url: string, init: RequestInit): Promise<Response> {
+  const timeout = AbortSignal.timeout(TIMEOUT_MS);
   try {
-    return await fetch(url, { ...init, signal: AbortSignal.timeout(TIMEOUT_MS) });
+    return await fetch(url, {
+      ...init,
+      signal: init.signal ? AbortSignal.any([init.signal, timeout]) : timeout,
+    });
   } catch (error) {
+    init.signal?.throwIfAborted();
     if (error instanceof Error && error.name === "TimeoutError") {
       throw new BridgeError("mxr took too long to answer. Is a sync or reindex running?");
     }
@@ -77,6 +82,7 @@ export interface RequestOptions {
   method?: "GET" | "POST" | "DELETE";
   body?: unknown;
   headers?: Record<string, string>;
+  signal?: AbortSignal;
 }
 
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
@@ -90,10 +96,11 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
         ...options.headers,
       },
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      signal: options.signal,
     });
-  const first = await token(base);
+  const first = await token(base, options.signal);
   let response = await attempt(first);
-  if (response.status === 401) response = await attempt(await token(base, first));
+  if (response.status === 401) response = await attempt(await token(base, options.signal, first));
   if (!response.ok) throw new BridgeError(await failure(response), response.status);
   return (await response.json()) as T;
 }

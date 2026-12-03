@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.275](https://github.com/planetaryescape/mxr/compare/v0.6.274...v0.6.275) (2026-12-03)
+
+
+### Bug Fixes
+
+* update calamine to 0.39 for RUSTSEC-2026-0628 ([#1104](https://github.com/planetaryescape/mxr/issues/1104)) ([8c00dc8](https://github.com/planetaryescape/mxr/commit/8c00dc8c15000e662ca92bf26ad4500588e08ba0))
+
 ## [0.6.274](https://github.com/planetaryescape/mxr/compare/v0.6.273...v0.6.274) (2026-12-03)
 
 

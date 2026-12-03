@@ -53,7 +53,7 @@ Open To do with `g x`, select the row marked **Looks resolved**, and press `,` t
 mxr web
 ```
 
-In To do, use **Source email** to inspect the cited message, then **Review** to see the proposed change. Choose **Accept and complete** or **Accept new date**, or dismiss the offer. Press `u` within 60 seconds to undo the latest acceptance. You can also use **Undo** on the accepted row while the task still matches the saved snapshot. The row action works after a reload.
+In To do, use **Source email** to inspect the cited message, then **Review** to see the proposed change. Choose **Accept and complete** or **Accept new date**, or dismiss the offer. If you have made no other changes since accepting the offer, press `u` within 60 seconds to undo it. You can also use **Undo** on the accepted row while the task still matches the saved snapshot. The row action works after a reload.
 
 ## Use the MCP tool
 

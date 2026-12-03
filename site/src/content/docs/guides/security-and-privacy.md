@@ -158,12 +158,11 @@ is being constructed. An unreadable password should fail that account's
 operation without preventing the daemon or other configured accounts from
 starting. Set `MXR_KEYCHAIN=off` to disable keychain reads and writes for
 IMAP/SMTP passwords; with that setting, `secrets.toml` is their only source.
-The setting does not affect Gmail or Outlook OAuth token storage.
 
-Gmail OAuth refresh tokens are stored in the OS keychain with a private disk
-fallback under the active token dir, so a noninteractive keychain failure does
-not strand an otherwise valid account. Outlook OAuth tokens are JSON files under
-the active token dir (`<data_dir>/tokens` by default, `MXR_TOKEN_DIR` when set).
+Gmail and Outlook OAuth tokens are private JSON files under the active token dir
+(`<data_dir>/tokens` by default, `MXR_TOKEN_DIR` when set). Older builds kept the
+Gmail token in the OS keychain. When a Gmail token file is missing, mxr reads the
+keychain once and copies the token to disk. `MXR_KEYCHAIN=off` skips that read.
 
 `secrets.toml` lives in the config dir, so `mxr reset` and `mxr reset --hard`
 preserve it — your credentials survive a runtime-state wipe. Override its

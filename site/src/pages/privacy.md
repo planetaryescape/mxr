@@ -48,7 +48,7 @@ The OS-native secret store is an optional fallback for those passwords:
 
 When a password is missing from `secrets.toml`, mxr looks in the secret store, copies what it finds back to `secrets.toml`, and reads it from disk after that. Set `MXR_KEYCHAIN=off` to keep IMAP and SMTP password handling away from the secret store entirely.
 
-Gmail OAuth refresh tokens are written to the OS-native secret store and to a private file at mode `0600` under the active token directory. mxr reads the secret store first and falls back to the file, so a keychain read that fails without a prompt does not strand a working account. Outlook OAuth tokens are JSON files at mode `0600` under the active token directory. `MXR_KEYCHAIN=off` does not change OAuth token storage.
+Gmail and Outlook OAuth tokens are JSON files at mode `0600` under the active token directory. Older builds also wrote Gmail tokens to the OS-native secret store. When a Gmail token file is missing, mxr reads that old item once and copies it to the file. Set `MXR_KEYCHAIN=off` to stop that read.
 
 `config.toml` refers to credentials by reference name. It never holds an IMAP or SMTP password.
 

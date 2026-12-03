@@ -6,7 +6,7 @@ use yup_oauth2::InstalledFlowAuthenticator;
 use yup_oauth2::InstalledFlowReturnMethod;
 
 use crate::auth_refresh::CachedTokenSource;
-use crate::auth_storage::{has_keychain_token_cache, KeychainTokenStorage};
+use crate::auth_storage::DiskTokenStorage;
 
 const GOOGLE_TOKEN_URI: &str = "https://oauth2.googleapis.com/token";
 
@@ -737,11 +737,8 @@ impl GmailAuth {
             tokio::fs::create_dir_all(parent).await?;
         }
 
-        let storage = KeychainTokenStorage::new_with_service(
-            self.token_ref.clone(),
-            token_path,
-            self.keychain_service.clone(),
-        );
+        let storage =
+            DiskTokenStorage::new_with_service(&self.token_ref, token_path, &self.keychain_service);
         self.authorize_with_storage(
             flow,
             secret,
@@ -827,16 +824,14 @@ impl GmailAuth {
 
     pub async fn load_existing(&mut self) -> Result<(), AuthError> {
         let token_path = self.token_path()?;
-        let has_keychain_entry = has_keychain_token_cache(&self.keychain_service, &self.token_ref);
-        if !has_keychain_entry && !token_path.exists() {
+        let storage = DiskTokenStorage::new_with_service(
+            &self.token_ref,
+            token_path.clone(),
+            &self.keychain_service,
+        );
+        if storage.is_empty() && !token_path.exists() {
             return Err(AuthError::TokenExpired);
         }
-
-        let storage = KeychainTokenStorage::new_with_service(
-            self.token_ref.clone(),
-            token_path,
-            self.keychain_service.clone(),
-        );
         let secret = self.make_secret();
         self.use_cached_auth(Box::new(storage), secret)
     }

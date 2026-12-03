@@ -1395,9 +1395,12 @@ pub(crate) async fn get_status_within_budget(
             }
             Ok(Err(e)) => return Err(crate::handler::HandlerError::Message(e)),
             Err(_elapsed) => {
+                let readers = state.store.reader();
                 tracing::warn!(
                     budget_ms = budget.as_millis(),
-                    "status snapshot timed out (reader pool saturated); returning degraded status"
+                    reader_pool_size = readers.size(),
+                    reader_pool_idle = readers.num_idle(),
+                    "status snapshot exceeded its budget; returning degraded status"
                 );
                 (Vec::new(), 0, Vec::new(), true)
             }

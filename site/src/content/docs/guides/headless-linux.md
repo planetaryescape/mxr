@@ -59,7 +59,8 @@ owner, restart the service through systemd. When the service runs a different
 binary, the client keeps
 the daemon if its IPC protocol matches and reports an error if it does not.
 It does not start a second daemon beside the service. When the service is
-stopped, such a client starts its own daemon.
+stopped, such a client starts its own daemon. When systemd later starts the
+service, the service daemon stops that client-started daemon and takes over.
 
 With `MXR_KEYCHAIN=off`, IMAP/SMTP passwords must be in the active config
 directory's `secrets.toml` file, protected with mode `0600`. Gmail and Outlook

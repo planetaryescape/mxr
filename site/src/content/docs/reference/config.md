@@ -46,7 +46,9 @@ replaces the file atomically, so an interrupted save leaves the old one.
 IMAP/SMTP passwords are stored in `secrets.toml` at mode `0600`, not in
 `config.toml`. The OS keychain is an optional migration fallback. Set
 `MXR_KEYCHAIN=off` when IMAP/SMTP password handling must not touch it, such as
-on a headless host. This setting does not change OAuth token storage.
+on a headless host. It also stops mxr from reading a Gmail OAuth token that an
+older build kept in the keychain; OAuth tokens themselves are files under the
+token dir.
 See [Security & Privacy](/guides/security-and-privacy/#where-credentials-live)
 for the storage model and its tradeoff.
 
@@ -374,7 +376,7 @@ type = "gmail"
 credential_source = "bundled"     # bundled | custom
 client_id = "..."                 # only when credential_source = "custom"
 client_secret = "..."             # only when credential_source = "custom"
-token_ref = "gmail:personal"      # keychain entry name; auto-set
+token_ref = "mxr/personal-gmail"  # token file name; auto-set
 ```
 
 `credential_source = "custom"` is the official Gmail v1 recommendation: use

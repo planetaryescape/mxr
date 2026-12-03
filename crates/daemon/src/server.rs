@@ -6,6 +6,8 @@
     )
 )]
 
+mod service_takeover;
+
 use crate::cli_error::CliError;
 use crate::ipc_client::IpcClient;
 use crate::loops;
@@ -130,6 +132,9 @@ pub async fn run_daemon_with_overrides(bridge_overrides: BridgeOverrides) -> any
     let sock_path = resolve_daemon_socket()?;
     if let Some(parent) = sock_path.parent() {
         std::fs::create_dir_all(parent)?;
+    }
+    if !client_autostart {
+        service_takeover::take_over_from_client_daemon().await?;
     }
     if matches!(
         inspect_socket_state(&sock_path).await,

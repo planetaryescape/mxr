@@ -46,3 +46,46 @@ fn no_sanitize_warns_on_stderr_and_keeps_stdout_clean() {
         "report missing from stdout: {stdout}"
     );
 }
+
+#[test]
+fn stdout_with_output_file_writes_status_to_stderr_and_uses_private_mode() {
+    let temp = TempDir::new().expect("temp dir");
+    let report_path = temp.path().join("report.md");
+    let output = isolated_command(temp.path())
+        .args(["bug-report", "--stdout", "--output"])
+        .arg(&report_path)
+        .output()
+        .expect("run mxr bug-report");
+
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+
+    assert!(
+        !stdout.contains("Bug report saved to"),
+        "status line leaked to stdout: {stdout}"
+    );
+    assert!(
+        stderr.contains(&format!("Bug report saved to {}", report_path.display())),
+        "status line missing from stderr: {stderr}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&report_path).expect("read saved report"),
+        stdout.as_ref()
+    );
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&report_path)
+            .expect("metadata")
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o600);
+    }
+}

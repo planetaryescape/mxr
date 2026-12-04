@@ -291,11 +291,13 @@ impl VerifiedDaemon {
             (Some(_), None) => return false,
             _ => {}
         }
-        if runs_daemon_argv() == Some(false) {
+        let daemon_argv = runs_daemon_argv();
+        if daemon_argv == Some(false) {
             return false;
         }
         match evidence {
-            DaemonEvidence::PidFile => true,
+            DaemonEvidence::PidFile if started_at.is_some() => true,
+            DaemonEvidence::PidFile => daemon_argv == Some(true) && runs_our_profile(),
             DaemonEvidence::ProcessScan => runs_our_profile(),
         }
     }
@@ -416,6 +418,7 @@ fn pid_file_still_names_our_daemon(pid: u32) -> bool {
                     && !command_names_another_instance(&words, &mxr_config::app_instance_name())
             })
         },
+        || process_runs_our_profile(pid),
     )
 }
 
@@ -430,6 +433,7 @@ fn pid_file_verdict(
     record: Option<(&DaemonIdentity, bool)>,
     observed_start_time: impl FnOnce() -> Option<String>,
     runs_daemon_argv: impl FnOnce() -> Option<bool>,
+    runs_our_profile: impl FnOnce() -> bool,
 ) -> bool {
     match record {
         Some((identity, profile_matches)) if identity.pid != pid || !profile_matches => {
@@ -443,7 +447,7 @@ fn pid_file_verdict(
         }
         Some((identity, _)) => match observed_start_time() {
             Some(started_at) => started_at == identity.started_at,
-            None => true,
+            None => runs_daemon_argv() == Some(true) && runs_our_profile(),
         },
         None => runs_daemon_argv().unwrap_or(true),
     }
@@ -1038,12 +1042,18 @@ pub(crate) async fn shutdown_daemon_for_maintenance(
     sock_path: &std::path::Path,
     wait_timeout: Duration,
 ) -> anyhow::Result<SocketState> {
+    shutdown_daemon_for_maintenance_with_pid(sock_path, wait_timeout, read_daemon_pid_file()).await
+}
+
+async fn shutdown_daemon_for_maintenance_with_pid(
+    sock_path: &std::path::Path,
+    wait_timeout: Duration,
+    pid_before_shutdown: Option<u32>,
+) -> anyhow::Result<SocketState> {
     let mut state = inspect_socket_state(sock_path).await;
     if !matches!(state, SocketState::Reachable) {
         return Ok(state);
     }
-
-    let pid_before_shutdown = read_daemon_pid_file();
 
     let _ = request_shutdown_to(sock_path).await;
 
@@ -1057,13 +1067,7 @@ pub(crate) async fn shutdown_daemon_for_maintenance(
     }
 
     if let Some(pid) = pid_before_shutdown {
-        let process_deadline = std::time::Instant::now() + Duration::from_secs(12);
-        while std::time::Instant::now() < process_deadline {
-            if !process_is_alive(pid) {
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-        }
+        wait_for_process_exit(pid, DAEMON_EXIT_DRAIN_TIMEOUT).await;
     }
 
     Ok(inspect_socket_state(sock_path).await)
@@ -1387,6 +1391,7 @@ mod tests {
             Some((&other_pid, true)),
             || panic!("a contradicted record must not be second-guessed by a start time"),
             || Some(true),
+            || true,
         ));
 
         let other_profile = identity_for(4242, "Wed Aug 20 00:11:22 2026");
@@ -1395,6 +1400,7 @@ mod tests {
             Some((&other_profile, false)),
             || panic!("a contradicted record must not be second-guessed by a start time"),
             || Some(true),
+            || true,
         ));
 
         let recycled = identity_for(4242, "Wed Aug 20 00:11:22 2026");
@@ -1403,6 +1409,50 @@ mod tests {
             Some((&recycled, true)),
             || Some("Wed Aug 20 09:00:00 2026".to_string()),
             || Some(true),
+            || true,
+        ));
+    }
+
+    #[test]
+    fn missing_start_time_requires_profile_verification() {
+        use super::pid_file_verdict;
+
+        let record = identity_for(4242, "Wed Aug 20 00:11:22 2026");
+
+        assert!(pid_file_verdict(
+            4242,
+            Some((&record, true)),
+            || Some("Wed Aug 20 00:11:22 2026".to_string()),
+            || panic!("matching start time should not probe argv"),
+            || panic!("matching start time should not probe profile"),
+        ));
+        assert!(!pid_file_verdict(
+            4242,
+            Some((&record, true)),
+            || None,
+            || Some(true),
+            || false,
+        ));
+        assert!(!pid_file_verdict(
+            4242,
+            Some((&record, true)),
+            || None,
+            || Some(false),
+            || true,
+        ));
+        assert!(!pid_file_verdict(
+            4242,
+            Some((&record, true)),
+            || None,
+            || None,
+            || true,
+        ));
+        assert!(pid_file_verdict(
+            4242,
+            Some((&record, true)),
+            || None,
+            || Some(true),
+            || true,
         ));
     }
 
@@ -1476,6 +1526,28 @@ mod tests {
             || panic!("a vanished process settles it on its own"),
             || panic!("a vanished process settles it on its own"),
         ));
+
+        assert!(!VerifiedDaemon::still_the_same_process(
+            None,
+            DaemonEvidence::PidFile,
+            None,
+            || Some(true),
+            || false,
+        ));
+        assert!(!VerifiedDaemon::still_the_same_process(
+            None,
+            DaemonEvidence::PidFile,
+            None,
+            || None,
+            || true,
+        ));
+        assert!(VerifiedDaemon::still_the_same_process(
+            None,
+            DaemonEvidence::PidFile,
+            None,
+            || Some(true),
+            || true,
+        ));
     }
 
     #[test]
@@ -1514,6 +1586,146 @@ mod tests {
         assert!(
             wait_for_process_exit(pid, Duration::from_secs(5)).await,
             "zombie child must count as exited"
+        );
+    }
+
+    const ZOMBIE_HOLDER_ENV: &str = "MXR_TEST_ZOMBIE_HOLDER";
+    const ZOMBIE_PID_PREFIX: &str = "MXR_TEST_ZOMBIE_PID=";
+
+    #[test]
+    fn zombie_holder_helper() {
+        use std::io::{Read, Write};
+
+        if std::env::var_os(ZOMBIE_HOLDER_ENV).is_none() {
+            return;
+        }
+        let child = std::process::Command::new("true")
+            .spawn()
+            .expect("spawn zombie grandchild");
+        let pid = child.id();
+        std::mem::forget(child);
+        println!("\n{ZOMBIE_PID_PREFIX}{pid}");
+        let _ = std::io::stdout().flush();
+        let mut buf = [0u8; 1];
+        let _ = std::io::stdin().read(&mut buf);
+    }
+
+    #[tokio::test]
+    async fn shutdown_daemon_for_maintenance_does_not_wait_on_a_zombie_daemon() {
+        let sock_path = std::path::PathBuf::from(format!(
+            "/tmp/mxr-maint-zombie-{}.sock",
+            uuid::Uuid::new_v4().simple()
+        ));
+        let _ = std::fs::remove_file(&sock_path);
+        let listener = UnixListener::bind(&sock_path).expect("bind socket");
+
+        let server_sock = sock_path.clone();
+        let server = tokio::spawn(async move {
+            let (_probe, _) = listener.accept().await.expect("accept probe");
+            let (stream, _) = listener.accept().await.expect("accept shutdown");
+            let mut framed = Framed::new(stream, IpcCodec::new());
+            crate::test_fixtures::accept_client_declaration(
+                &mut framed,
+                mxr_protocol::ClientKind::Cli,
+            )
+            .await;
+            if let Some(Ok(message)) = framed.next().await {
+                let _ = framed
+                    .send(IpcMessage {
+                        expected_workspace: None,
+                        id: message.id,
+                        source: ::mxr_protocol::ClientKind::default(),
+                        payload: IpcPayload::Response(Response::Ok {
+                            data: ResponseData::Ack,
+                        }),
+                    })
+                    .await;
+            }
+            drop(framed);
+            drop(listener);
+            let _ = std::fs::remove_file(&server_sock);
+        });
+
+        struct ChildGuard(std::process::Child);
+        impl Drop for ChildGuard {
+            fn drop(&mut self) {
+                let _ = self.0.kill();
+                let _ = self.0.wait();
+            }
+        }
+
+        let mut holder = ChildGuard(
+            std::process::Command::new(std::env::current_exe().expect("current test binary"))
+                .args([
+                    "server::tests::zombie_holder_helper",
+                    "--exact",
+                    "--nocapture",
+                ])
+                .env(ZOMBIE_HOLDER_ENV, "1")
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .expect("spawn zombie holder"),
+        );
+        let stdout = holder.0.stdout.take().expect("holder stdout");
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            use std::io::BufRead;
+            let mut reader = std::io::BufReader::new(stdout);
+            let mut line = String::new();
+            loop {
+                line.clear();
+                match reader.read_line(&mut line) {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {
+                        if let Some(rest) = line.trim().strip_prefix(ZOMBIE_PID_PREFIX) {
+                            if let Ok(pid) = rest.parse::<u32>() {
+                                let _ = tx.send(pid);
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        });
+        let zombie_pid = rx
+            .recv_timeout(Duration::from_secs(15))
+            .expect("zombie holder did not report grandchild pid within 15 s");
+
+        let zombie_deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while !super::process_is_zombie(zombie_pid) {
+            assert!(
+                std::time::Instant::now() < zombie_deadline,
+                "grandchild pid {zombie_pid} did not become a zombie"
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(
+            super::process_is_alive(zombie_pid),
+            "zombie must still appear alive to kill(pid, 0)"
+        );
+
+        let started = std::time::Instant::now();
+        let state = tokio::time::timeout(
+            Duration::from_secs(4),
+            super::shutdown_daemon_for_maintenance_with_pid(
+                &sock_path,
+                Duration::from_secs(2),
+                Some(zombie_pid),
+            ),
+        )
+        .await
+        .expect("maintenance shutdown must not wait 12s on a zombie")
+        .expect("maintenance shutdown ok");
+
+        server.await.expect("server join");
+        drop(holder);
+        assert_eq!(state, super::SocketState::Missing);
+        assert!(
+            started.elapsed() < Duration::from_secs(4),
+            "elapsed {:?}",
+            started.elapsed()
         );
     }
 

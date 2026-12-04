@@ -74,7 +74,8 @@ async fn stop_client_daemon(daemon: &VerifiedDaemon, owner: &ServiceOwner) -> an
 mod tests {
     use super::{identity_names_daemon, was_started_by_client};
     use crate::server::{DaemonEvidence, DaemonIdentity, VerifiedDaemon};
-    use std::process::{Child, Command};
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::process::{Child, Command, Stdio};
 
     fn identity(pid: u32, started_at: &str) -> DaemonIdentity {
         DaemonIdentity {
@@ -121,6 +122,20 @@ mod tests {
         assert!(!identity_names_daemon(&record, &daemon(42, None), true));
     }
 
+    const SLEEPER_ENV: &str = "MXR_TEST_SERVICE_TAKEOVER_SLEEP";
+    const SLEEPER_READY: &str = "MXR_TEST_SLEEPER_READY";
+
+    #[test]
+    fn client_started_sleeper_helper() {
+        if std::env::var_os(SLEEPER_ENV).is_none() {
+            return;
+        }
+        println!("\n{SLEEPER_READY}");
+        let _ = std::io::stdout().flush();
+        let mut buf = [0u8; 1];
+        let _ = std::io::stdin().read(&mut buf);
+    }
+
     struct Sleeper(Child);
 
     impl Drop for Sleeper {
@@ -131,30 +146,68 @@ mod tests {
     }
 
     fn sleeper(client_autostart: bool) -> Sleeper {
-        let mut command = Command::new("sleep");
-        command.arg("30").env_remove("MXR_DAEMON_CLIENT_AUTOSTART");
+        let exe = std::env::current_exe().expect("current test binary");
+        let mut command = Command::new(exe);
+        command
+            .args([
+                "server::service_takeover::tests::client_started_sleeper_helper",
+                "--exact",
+                "--nocapture",
+            ])
+            .env(SLEEPER_ENV, "1")
+            .env_remove("MXR_DAEMON_CLIENT_AUTOSTART")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
         if client_autostart {
             command.env("MXR_DAEMON_CLIENT_AUTOSTART", "1");
         }
-        let sleeper = Sleeper(command.spawn().expect("spawn sleep"));
-        wait_until_exec(sleeper.0.id());
-        sleeper
-    }
-
-    /// `spawn` returns before the child execs, and until then its environment
-    /// is still the parent's.
-    fn wait_until_exec(pid: u32) {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while std::time::Instant::now() < deadline {
-            let running_sleep = mxr_client::process_probe::command_words(pid)
-                .and_then(|words| words.first().cloned())
-                .is_some_and(|program| program.ends_with("sleep"));
-            if running_sleep {
-                return;
+        let mut sleeper = Sleeper(command.spawn().expect("spawn test helper"));
+        let stdout = sleeper.0.stdout.take().expect("helper stdout");
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut reader = BufReader::new(stdout);
+            let mut line = String::new();
+            let mut seen = Vec::new();
+            loop {
+                line.clear();
+                match reader.read_line(&mut line) {
+                    Ok(0) | Err(_) => {
+                        let _ = tx.send(Err(seen));
+                        break;
+                    }
+                    Ok(_) => {
+                        let trimmed = line.trim();
+                        if trimmed == SLEEPER_READY {
+                            let _ = tx.send(Ok(()));
+                            break;
+                        }
+                        seen.push(trimmed.to_string());
+                    }
+                }
             }
-            std::thread::sleep(std::time::Duration::from_millis(10));
+        });
+        match rx.recv_timeout(std::time::Duration::from_secs(15)) {
+            Ok(Ok(())) => sleeper,
+            Ok(Err(seen)) => {
+                panic!(
+                    "helper pid {} exited before signalling readiness (saw {seen:?})",
+                    sleeper.0.id()
+                );
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                panic!(
+                    "helper pid {} did not signal readiness within 15 s",
+                    sleeper.0.id()
+                );
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                panic!(
+                    "helper pid {} reader disconnected before signalling readiness",
+                    sleeper.0.id()
+                );
+            }
         }
-        panic!("sleep pid {pid} did not exec within 5 s");
     }
 
     #[test]

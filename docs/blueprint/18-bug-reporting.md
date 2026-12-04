@@ -56,7 +56,7 @@ Generating bug report...
   - Message subjects and body content removed
   - File paths anonymized to relative paths
 
-Please review before sharing: /tmp/mxr-bug-report-2026-03-18-a1b2c3.md
+Please review before sharing: /tmp/mxr-bug-report-2026-03-18-019cfe3d-f800-7b2a-9f11-2a3b4c5d6e7f.md
 
 Options:
   - Open in $EDITOR to review:  mxr bug-report --edit
@@ -190,6 +190,12 @@ mxr bug-report --full-logs        # Include ALL logs from today (can be large)
 mxr bug-report --no-sanitize      # Skip sanitization (user's choice, warned about risks)
 mxr bug-report --since "2h"       # Only include logs from the last 2 hours
 ```
+
+Shipped file and stream guarantees (verified in `crates/cli/src/commands/bug_report.rs`):
+
+- Default temp files use the full UUIDv7 (`mxr-bug-report-YYYY-MM-DD-<uuid>.md`) and open with `create_new(true)` so concurrent runs never collide or overwrite an existing file.
+- On Unix, both default temp files and explicit `--output` files are set to mode `0600` (owner read/write only).
+- When `--stdout` is combined with `--output`, `--edit`, `--clipboard`, or `--github`, the `Bug report saved to ...` status line goes to `stderr` rather than mixing with the Markdown report on `stdout` (note that `--edit` launches the configured editor, falling back to `$EDITOR` and then `vi`, with inherited stdio).
 
 ### `--github` flag
 

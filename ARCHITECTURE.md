@@ -62,7 +62,7 @@ User-initiated actions are recorded in `user_activity`, captured at the daemon's
 
 Storage: dedicated table + FTS5 mirror over `context_json`. Append-only; redaction is a tombstone, never a hard delete. Retention is tier-aware (30 / 90 / 365 days for ephemeral / standard / important by default, configurable per tier in `[activity.retention]`).
 
-Capture seam: a single `Recorder` writes through a bounded mpsc channel. Failures are observability-only and never propagate to user-facing responses. The list of capturable IPC verbs lives in `crates/daemon/src/activity/mapper.rs` — explicit per-variant mapping for the ~40 user-intent verbs; everything else returns `None` with a `tracing::debug!` for visibility. New IPC verbs default to "not captured" until someone decides what to log; this keeps the table from accumulating noise as the protocol grows.
+Capture seam: a single `Recorder` writes through a bounded mpsc channel. Failures are observability-only and never propagate to user-facing responses. `crates/daemon/src/activity/mapper.rs` uses an exhaustive `match` over every `Request` variant with no wildcard. Each new IPC verb must be explicitly mapped to an activity entry or skipped through `skip_activity!`, which logs coarse class and category metadata at `tracing::debug!` without dumping request payloads.
 
 Compaction: write-time coalescing folds rapid-fire duplicates (same `action+target_id` within 250 ms) into a single row with an incremented `count`. Applies only to `ephemeral`- and `standard`-tier rows; `important`-tier mutations are always written as-is to preserve audit fidelity.
 
@@ -106,12 +106,13 @@ Repair boundary:
 
 ## Repo reality
 
-- First-party adapters are live for Gmail, IMAP, SMTP, and Fake.
+- First-party adapters are live for Gmail, Outlook, IMAP, SMTP, and Fake.
+- `crates/cli` (`mxr-cli`) owns the command-line surface and daemon process helpers behind the `DaemonHost` trait. It never depends on the root `mxr` package.
 - `crates/web` is a current client/bridge, not future work.
 - The product/install/package surface is the repo-root package `mxr`.
 - Internal crates under `crates/` are real workspace crates and are private by default (`publish = false`).
 - The IMAP adapter depends on the published `mxr-async-imap` fork from crates.io; vendored source is not part of the workspace boundary model.
-- Architectural seams are enforced with Cargo dependencies. `#[path]` pseudo-crates are not allowed.
+- Architectural seams are enforced with Cargo dependencies and `scripts/check_architecture_boundaries.sh` (fail-closed across all `[workspace].members`). `#[path]` pseudo-crates are not allowed.
 
 ## What this means in practice
 

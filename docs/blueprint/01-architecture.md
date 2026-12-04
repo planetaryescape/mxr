@@ -190,11 +190,14 @@ mxr/
 │   │
 │   ├── compose/                  # $EDITOR workflow, frontmatter parsing, draft UX
 │   │                             # Draft management, context blocks, body regions shared by clients.
-│   │                             # Depends on: core, outbound
+│   │                             # Depends on: core, mail-parse, outbound
 │   │
 │   ├── composer/                 # The composer's check stage: graders that say whether
 │   │                             # a draft did what its case required. Pure: plain text in.
-│   │                             # Depends on: compose, humanizer
+│   │                             # Depends on: compose, humanizer, llm, protocol
+│   │
+│   ├── deliveries/               # Package-tracking and delivery extraction from mail
+│   │                             # Depends on: core, llm, reader, store
 │   │
 │   ├── html-worker/              # Runs untrusted mail HTML parsing in a resource-limited
 │   │                             # helper process (`mxr __html-worker`): supervisor,
@@ -256,12 +259,13 @@ mxr/
 │   │
 │   ├── mcp/                      # First-party MCP server; tools call the daemon
 │   │                             # over IPC (source=mcp) through client.
-│   │                             # Depends on: core, protocol, client, config
+│   │                             # Depends on: core, protocol, client, config, mail-parse
 │   │
 │   └── tui/                      # Ratatui frontend: panes, vim navigation,
 │   │                             # command palette, keybinding dispatch.
 │   │                             # Depends on: core, protocol, client, config,
-│   │                             #             compose, reader, html-worker, mail-parse
+│   │                             #             compose, reader, html-worker, keymap,
+│   │                             #             mail-parse
 │   │
 │   └── web/                      # HTTP/WebSocket bridge client over daemon IPC.
 │                                 # Depends on: core, protocol, client, config,
@@ -298,7 +302,7 @@ These are strict. Violations should be caught in code review:
 8. **`safety` owns local reply/composition safety checks.** It may depend on `core`, `reader`, `relationship`, `outbound` (to check a draft as it will be rendered and sent), and `html-worker`. It must not depend on store, protocol, daemon, clients, sync, search, semantic, or provider crates.
 9. **`sync` depends on `core`, `store`, `search`.** It orchestrates data flow between providers and local state.
 10. **`daemon` is the integration point.** It depends on most crates. This is expected and acceptable — it's the application entry point.
-10a. **`cli` is a client of the daemon and never depends on the `mxr` package.** Commands reach the daemon over IPC. The few that run the daemon itself or read its store, logs and config in-process do so through the `DaemonHost` trait in `cli`, which the `mxr` binary (`crates/daemon/src/cli_host.rs`) implements over the daemon library. A daemon edit then never rebuilds the CLI. `scripts/check_architecture_boundaries.sh` enforces it.
+10a. **`cli` is a client of the daemon and never depends on the `mxr` package.** Commands reach the daemon over IPC. The few that run the daemon itself or read its store, logs and config in-process do so through the `DaemonHost` trait in `cli`, which the `mxr` binary (`crates/daemon/src/cli_host.rs`) implements over the daemon library. A daemon library edit then never rebuilds `mxr-cli`, while a `cli` edit still recompiles the root `mxr` package because `[lib]` and `[[bin]]` share `[dependencies]`. `scripts/check_architecture_boundaries.sh` enforces the declared `[dependencies]` and `[target.*.dependencies]` workspace crate boundaries fail-closed across `[workspace].members`, resolving `package = ...` aliases while keeping non-path published forks such as `mxr-async-imap` allowed.
 11. **`tui` and `web` are clients.** They may depend on `core`, `protocol`, and client-local utility crates such as `config`, `compose`, `reader`, `html-worker`, and `mail-parse`, but they must not depend on daemon, store, search, sync, semantic, or provider crates.
 11a. **`html-worker` depends on no internal crate.** Every crate that parses mail HTML (`reader`, `reading`, `safety`, `outbound`, `tui` and the daemon) defines its parses as `Job`s from it, so the parse runs in a child process under memory, CPU and time limits (chapter 7). `outbound` may depend on it although it may not depend on `reader`.
 12. **Architectural seams are Cargo seams.** Do not fake crate boundaries with `#[path]` source inclusion; use real workspace crates and normal path dependencies.

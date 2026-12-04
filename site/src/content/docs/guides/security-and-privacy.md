@@ -125,6 +125,7 @@ effects.
 - The bridge requires bearer auth for every authority-bearing route. Only `/api/v1/health` and `/api/v1/auth/local-token` are unauthenticated bootstrap routes; a request a browser marks as cross-site is refused even with a valid token.
 - The bridge checks Host/CORS allowlists and adds frame, content-sniffing, and referrer-policy headers.
 - Saved attachments and rendered HTML assets are written `0600` on Unix.
+- `mxr bug-report` writes report files with `0600` permissions on Unix and opens default temp files (`mxr-bug-report-YYYY-MM-DD-<uuid>.md`) with `create_new` so reports never collide or overwrite existing files.
 - User-initiated attachment downloads are limited to the configured downloads directory, the current directory, or the system temp directory.
 - Remote HTML assets are capped before writing, even when the server omits `Content-Length`.
 

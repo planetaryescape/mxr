@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.6.282](https://github.com/planetaryescape/mxr/compare/v0.6.281...v0.6.282) (2026-12-04)
+
+
+### Bug Fixes
+
+* **deps:** bump Rust crates and migrate majors (supersedes [#826](https://github.com/planetaryescape/mxr/issues/826), [#1112](https://github.com/planetaryescape/mxr/issues/1112)) ([#830](https://github.com/planetaryescape/mxr/issues/830)) ([32d892f](https://github.com/planetaryescape/mxr/commit/32d892f06a79bd2cbb43e62ad81a6adebbaf20fd))
+
+
+### Documentation
+
+* align bug-report and architecture docs with v0.6.279 ([#1117](https://github.com/planetaryescape/mxr/issues/1117)) ([a6cddba](https://github.com/planetaryescape/mxr/commit/a6cddba0c8e55017f750e2d326b05c676bc88f4d))
+
 ## [0.6.281](https://github.com/planetaryescape/mxr/compare/v0.6.280...v0.6.281) (2026-12-04)
 
 

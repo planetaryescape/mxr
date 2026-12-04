@@ -254,3 +254,8 @@ The HTML iframe uses its themed background during load. The browser shows the bo
 **Chosen**: Every markdown tree the repo publishes is scanned, because the decision log carried one to main twice.
 **Rejected**: Scanning only the docs site.
 **Where**: `site/scripts/validate-docs.mjs`
+
+### Open conversations paint without waiting for or shifting on late modes and context
+**Chosen**: `ThreadPane` waits for the thread page, `useDelayedPending`'s 150 ms skeleton delay and 400 ms minimum hold when shown, plus a 60 ms `CONTEXT_GRACE_MS` grace window when the body was not already cached, then paints `ThreadReader`. `ReaderModesLine` renders inline in `PageFrame`'s `freshness` slot alongside labels. If context is not ready at mount, `ThreadReader` keeps the message column fixed and shows `ContextChip` in `ThreadHeader` (`Reply owed`, `N promises`, or `Context`) with the full `ContextDetails` and promise actions in a popover.
+**Rejected**: Blocking first paint on mode membership and context queries, or inserting `ContextBlock` above already-painted messages and shifting what the reader is looking at.
+**Where**: `apps/web/src/features/thread/ThreadPane.tsx`, `CONTEXT_GRACE_MS`; `ThreadHeader.tsx`; `ThreadReader.tsx`; `context/ContextBlock.tsx`, `ContextChip`; `apps/web/src/features/modes/ReaderModesLine.tsx`.

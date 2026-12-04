@@ -84,7 +84,7 @@ Repo reality:
 - The product/install/package surface is the repo-root package `mxr`.
 - Internal crates under `crates/` are real workspace crates and are private by default (`publish = false`).
 - The IMAP adapter depends on the published `mxr-async-imap` fork from crates.io; vendored source is not part of the workspace boundary model.
-- Provider paths are `provider-gmail`, `provider-imap`, `provider-smtp`, and `provider-fake`.
+- Provider paths are `provider-gmail`, `provider-imap`, `provider-outlook`, `provider-smtp`, and `provider-fake`.
 - `crates/web` is a current client/bridge surface.
 
 ## Required checks

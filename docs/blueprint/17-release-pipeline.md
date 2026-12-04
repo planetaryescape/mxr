@@ -459,18 +459,20 @@ class Mxr < Formula
 end
 ```
 
-### Auto-update formula on release
+### Auto-update formula and cask on release
 
-The checked-in release workflow updates the Homebrew tap only when CLI artifacts changed:
+The checked-in release workflow updates the Homebrew tap on `ubuntu-24.04` when CLI artifacts changed, then verifies the tap on `macos-15` in a separate job so a cancelled macOS runner never leaves Homebrew a release behind:
 
 ```yaml
-  update-homebrew:
-    name: Homebrew Formula
+  homebrew:
+    name: Homebrew tap update
+    runs-on: ubuntu-24.04
     needs: [plan, github-release]
     if: needs.plan.outputs.cli_changed == 'true' && needs.github-release.result == 'success'
-    runs-on: macos-15
+    outputs:
+      has_cask: ${{ steps.cask.outputs.has_cask }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           path: artifacts
@@ -479,19 +481,67 @@ The checked-in release workflow updates the Homebrew tap only when CLI artifacts
         run: |
           VERSION="${GITHUB_REF#refs/tags/v}"
           bash ./scripts/render_homebrew_formula.sh "$VERSION" artifacts Formula/mxr.rb
-      - name: Update tap formula
+      - name: Render cask
+        id: cask
+        run: |
+          VERSION="${GITHUB_REF#refs/tags/v}"
+          DMG_CHECKSUM="artifacts/mxr-desktop-${VERSION}-aarch64.dmg.sha256"
+          if [ -f "$DMG_CHECKSUM" ]; then
+            bash ./scripts/render_homebrew_cask.sh "$VERSION" artifacts Casks/mxr-desktop.rb
+            echo "HAS_CASK=true" >> "$GITHUB_ENV"
+            echo "has_cask=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning ::Desktop DMG checksum not found; skipping Homebrew cask update for this release."
+            echo "HAS_CASK=false" >> "$GITHUB_ENV"
+            echo "has_cask=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Update tap formula and cask
         env:
           COMMITTER_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
         run: |
+          if [ -z "$COMMITTER_TOKEN" ]; then
+            echo "::error ::HOMEBREW_TAP_TOKEN is required to update the Homebrew tap."
+            exit 1
+          fi
           VERSION="${GITHUB_REF#refs/tags/v}"
           git clone "https://x-access-token:${COMMITTER_TOKEN}@github.com/planetaryescape/homebrew-mxr.git" tap
+          mkdir -p tap/Formula tap/Casks
           cp Formula/mxr.rb tap/Formula/mxr.rb
           git -C tap add Formula/mxr.rb
+          if [ "${HAS_CASK:-false}" = "true" ] && [ -f Casks/mxr-desktop.rb ]; then
+            cp Casks/mxr-desktop.rb tap/Casks/mxr-desktop.rb
+            git -C tap add Casks/mxr-desktop.rb
+          fi
+          if git -C tap diff --cached --quiet; then
+            echo "No Homebrew formula or cask changes"
+            exit 0
+          fi
+          git -C tap config user.name "github-actions[bot]"
+          git -C tap config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git -C tap commit -m "mxr ${VERSION}"
           git -C tap push origin HEAD:main
+
+  homebrew-verify:
+    name: Verify Homebrew install (macOS)
+    runs-on: macos-15
+    needs: [plan, homebrew]
+    if: needs.plan.outputs.cli_changed == 'true' && needs.homebrew.result == 'success'
+    steps:
+      - name: Verify Homebrew install
+        run: |
+          brew update
+          brew install planetaryescape/mxr/mxr
+          mxr version
+      - name: Verify Homebrew cask install
+        if: needs.homebrew.outputs.has_cask == 'true'
+        run: |
+          brew install --cask planetaryescape/mxr/mxr-desktop
+          test -d /Applications/mxr.app
+          spctl --assess --type execute -vv /Applications/mxr.app || true
+          brew uninstall --cask mxr-desktop
 ```
 
-This pushes updated URLs and SHA256 checksums to the tap repo whenever a CLI-affecting release is published.
+This pushes updated URLs and SHA256 checksums for `Formula/mxr.rb` on every CLI-affecting release, and updates `Casks/mxr-desktop.rb` when the desktop DMG checksum is present.
 
 ### User installation
 
@@ -576,7 +626,14 @@ npm run build
 | `APPLE_DEVELOPER_ID` | Optional identity name passed to `codesign --sign` — typically `Developer ID Application: Your Name (TEAMID)`. When absent, signing is skipped. |
 | `APPLE_ID` | Optional Apple account email for `notarytool submit`; required only for notarization. |
 | `APPLE_TEAM_ID` | Optional 10-char alphanumeric team identifier; required only for notarization. |
-| `APPLE_APP_SPECIFIC_PASSWORD` | Optional app-specific password generated at appleid.apple.com. Required only for notarization. |
+| `APPLE_APP_SPECIFIC_PASSWORD` | Optional app-specific password generated at appleid.apple.com. Required only for CLI notarization. |
+| `APPLE_CERTIFICATE` | Optional base64-encoded Developer ID Application `.p12` certificate used by `.github/workflows/desktop-signed.yml` to sign the macOS desktop DMG. |
+| `APPLE_CERTIFICATE_PASSWORD` | Optional password for `APPLE_CERTIFICATE` in `.github/workflows/desktop-signed.yml`. |
+| `APPLE_SIGNING_IDENTITY` | Optional Developer ID signing identity name passed to Tauri in `.github/workflows/desktop-signed.yml`. |
+| `KEYCHAIN_PASSWORD` | Optional throwaway password for the temporary CI keychain in `.github/workflows/desktop-signed.yml`. |
+| `APPLE_API_ISSUER` | Optional App Store Connect API issuer UUID for desktop app and DMG notarization in `.github/workflows/desktop-signed.yml`. |
+| `APPLE_API_KEY` | Optional App Store Connect API key id for desktop app and DMG notarization in `.github/workflows/desktop-signed.yml`. |
+| `APPLE_API_PRIVATE_KEY` | Optional App Store Connect API `.p8` private key for desktop app and DMG notarization in `.github/workflows/desktop-signed.yml`. |
 | `GMAIL_CLIENT_ID` | Optional bundled Gmail OAuth client id. For v1 this is an unverified fallback; official Gmail setup advice is user-created OAuth clients. When set with `GMAIL_CLIENT_SECRET`, it is compiled into release artifacts by default. |
 | `GMAIL_CLIENT_SECRET` | Optional bundled Gmail OAuth client secret. Must be set with `GMAIL_CLIENT_ID`, or both omitted. |
 | `MXR_GMAIL_TEST_CLIENT_ID` | Optional live Gmail E2E smoke test client id for release runs. |

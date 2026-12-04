@@ -167,7 +167,6 @@ async fn forwarding_corrupt_managed_bytes_block_preview_and_send_before_transpor
 
 #[tokio::test]
 async fn forwarding_preview_saved_draft_and_test_transport_preserve_original_and_all_mime_parts() {
-    use mail_parser::MimeHeaders;
     let sender = Arc::new(MimeTransport::default());
     let (state, fake, id) = fixture(sender.clone()).await;
     let temp = tempfile::tempdir().unwrap();
@@ -337,10 +336,10 @@ async fn forwarding_preview_saved_draft_and_test_transport_preserve_original_and
         .filter(|part| part.attachment_name() == Some("report.pdf"))
         .collect();
     assert_eq!(pdfs.len(), 5);
-    assert_eq!(pdfs[0].contents(), b"fake attachment content");
+    assert_eq!(pdfs[0].decoded().as_ref(), b"fake attachment content");
     for (index, pdf) in pdfs.iter().enumerate().skip(1) {
         assert_eq!(
-            pdf.contents(),
+            pdf.decoded(),
             format!("%PDF-synthetic-{index}\n").as_bytes()
         );
     }
@@ -352,7 +351,7 @@ async fn forwarding_preview_saved_draft_and_test_transport_preserve_original_and
             })
         })
         .unwrap();
-    assert_eq!(binary_part.contents(), binary);
+    assert_eq!(binary_part.decoded(), binary);
     let inline = attachments
         .iter()
         .find(|part| part.content_id() == Some("logo@example.com"))
@@ -366,7 +365,7 @@ async fn forwarding_preview_saved_draft_and_test_transport_preserve_original_and
         .unwrap();
     assert_eq!(location_part.attachment_name(), Some("asset.dat"));
     assert!(location_part.content_disposition().unwrap().is_inline());
-    assert_eq!(location_part.contents(), b"%PDF-synthetic-7\n");
+    assert_eq!(location_part.decoded().as_ref(), b"%PDF-synthetic-7\n");
     assert!(html.contains("src=\"images/logo.gif\""));
 }
 

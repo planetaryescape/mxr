@@ -929,28 +929,35 @@ async fn sync_loop_for_account(
                     last_message_sync_at = chrono::Utc::now();
                 }
 
-                if count == 0
-                    && state.config_snapshot().search.semantic.enabled
-                    && idle_for >= chrono::Duration::minutes(30)
-                {
-                    let semantic = state.semantic.clone();
-                    tokio::spawn(async move {
-                        match semantic.backfill_active_limited(200).await {
-                            Ok(record) if record.progress_completed > 0 => {
-                                tracing::info!(
-                                    profile = record.profile.as_str(),
-                                    completed = record.progress_completed,
-                                    total = record.progress_total,
-                                    "semantic idle backfill processed missing messages"
-                                );
+                if state.config_snapshot().search.semantic.enabled {
+                    let needs_migration = state
+                        .semantic
+                        .needs_backend_migration()
+                        .await
+                        .unwrap_or(false);
+                    if needs_migration || (count == 0 && idle_for >= chrono::Duration::minutes(30))
+                    {
+                        let semantic = state.semantic.clone();
+                        tokio::spawn(async move {
+                            match semantic.backfill_active_limited(200).await {
+                                Ok(record) if record.progress_completed > 0 => {
+                                    tracing::info!(
+                                        profile = record.profile.as_str(),
+                                        completed = record.progress_completed,
+                                        total = record.progress_total,
+                                        "semantic backfill processed messages"
+                                    );
+                                }
+                                Ok(_) => {}
+                                Err(error) => {
+                                    tracing::warn!("semantic backfill failed: {error}");
+                                }
                             }
-                            Ok(_) => {}
-                            Err(error) => {
-                                tracing::warn!("semantic idle backfill failed: {error}");
-                            }
+                        });
+                        if !needs_migration {
+                            last_message_sync_at = chrono::Utc::now();
                         }
-                    });
-                    last_message_sync_at = chrono::Utc::now();
+                    }
                 }
 
                 if outcome.has_more {

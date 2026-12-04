@@ -22,14 +22,21 @@ export function modeOfPath(path: string): ModeKind | null {
   }
 }
 
-export function ReaderModesLine({ threadId }: { threadId: string }) {
+export function ReaderModesLine({
+  threadId,
+  inline = false,
+}: {
+  threadId: string;
+  inline?: boolean;
+}) {
   const path = useRouterState({ select: (state) => state.location.pathname });
   const modes = useThreadModes(threadId).data;
   return (
     <AlsoInLine
       modes={modes}
       here={modeOfPath(path)}
-      className="reader-band shrink-0 border-b border-border py-1.5"
+      inline={inline}
+      className={inline ? undefined : "reader-band shrink-0 border-b border-border py-1.5"}
     />
   );
 }

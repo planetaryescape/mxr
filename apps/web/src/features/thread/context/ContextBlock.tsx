@@ -1,8 +1,11 @@
 import { Check, RefreshCw } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 
+import { Chip } from "@/components/Chip";
 import { ModelMark } from "@/components/ModelMark";
 import { Tip } from "@/components/Tip";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { plural } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 import type { ThreadContext, ThreadGist } from "./api";
@@ -22,6 +25,11 @@ interface ContextBlockProps {
   onRevealAsk: () => void;
   onResolvePromise: (commitmentId: string) => void;
   resolving: boolean;
+}
+
+export function hasContextDetails(context?: ThreadContext): boolean {
+  if (!context) return false;
+  return contextFacts(context).length > 0 || promiseViews(context).length > 0;
 }
 
 export function ContextBlock({
@@ -49,6 +57,83 @@ export function ContextBlock({
           onRevealAsk={onRevealAsk}
         />
       ) : null}
+      <ContextDetails
+        facts={facts}
+        promises={promises}
+        onResolvePromise={onResolvePromise}
+        resolving={resolving}
+      />
+    </section>
+  );
+}
+
+export function ContextChip({
+  context,
+  onResolvePromise,
+  resolving,
+}: {
+  context: ThreadContext;
+  onResolvePromise: (commitmentId: string) => void;
+  resolving: boolean;
+}) {
+  const facts = contextFacts(context);
+  const promises = promiseViews(context);
+  if (facts.length === 0 && promises.length === 0) return null;
+
+  const label = context.owed_reply
+    ? "Reply owed"
+    : promises.length > 0
+      ? plural(promises.length, "promise")
+      : "Context";
+
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Chip
+          asChild
+          tone={context.owed_reply ? "attention" : "neutral"}
+          className="min-w-0 max-w-28 shrink @md:max-w-none"
+        >
+          <button
+            type="button"
+            data-testid="thread-context-chip"
+            className="hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+          >
+            <span className="truncate">{label}</span>
+          </button>
+        </Chip>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-96 max-w-[calc(100vw-2rem)] p-3">
+        <section
+          aria-label="Context details"
+          data-testid="thread-context-popover"
+          className="border-l border-signal/50 pl-3"
+        >
+          <ContextDetails
+            facts={facts}
+            promises={promises}
+            onResolvePromise={onResolvePromise}
+            resolving={resolving}
+          />
+        </section>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function ContextDetails({
+  facts,
+  promises,
+  onResolvePromise,
+  resolving,
+}: {
+  facts: string[];
+  promises: { id: string; text: string }[];
+  onResolvePromise: (commitmentId: string) => void;
+  resolving: boolean;
+}) {
+  return (
+    <>
       {facts.length > 0 ? (
         <p data-testid="thread-context-facts" className="type-body text-pretty text-text-2">
           {facts.map((part, index) => (
@@ -79,7 +164,7 @@ export function ContextBlock({
           ))}
         </ul>
       ) : null}
-    </section>
+    </>
   );
 }
 

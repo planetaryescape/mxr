@@ -376,10 +376,10 @@ A backup also queues copied contacts. The first refresh after restore can then p
 **Rejected**: Decoding in the store, or rewriting on every idle sync.
 **Where**: crates/store/src/sync_cursor.rs `super::Store`; crates/store/src/sync_cursor.rs `list_sync_cursors`
 
-### Wrapped aggregates run concurrently on the reader pool
-**Chosen**: Independent aggregates fan out; asymmetry is recomputed per window, not read from the all-time contacts table.
-**Rejected**: A serial chain: a large mailbox would block instead of saturating the pool.
-**Where**: crates/store/src/wrapped.rs `wrapped_volume`; crates/store/src/wrapped.rs `wrapped_time_patterns`; crates/store/src/wrapped.rs `wrapped_top_contacts`
+### Wrapped streams one date-bounded message scan instead of fanning out separate queries
+**Chosen**: `wrapped_summary` runs four sequential queries on the reader pool: `wrapped_self_addresses`, a streamed `stream_wrapped_messages` pass into `WrappedAccumulator`, a date-first `wrapped_top_mimetype` query (`messages CROSS JOIN attachments`), and one `wrapped_reply_discipline` query. Each query splits `account_id = ?` and global forms so SQLite uses `idx_messages_account_date`. Asymmetry is still recomputed per window instead of read from the all-time contacts table.
+**Rejected**: Fanning out separate concurrent SQL queries per section (`wrapped_volume`, `wrapped_time_patterns`, `wrapped_top_contacts`, and others) and buffering whole windows with `fetch_all`. On a 100k-message mailbox that scanned `messages` many times in parallel, ignored the composite date index via `(?1 IS NULL OR account_id = ?1)`, and held the reader pool for tens of seconds.
+**Where**: crates/store/src/wrapped.rs `wrapped_summary`; crates/store/src/wrapped.rs `stream_wrapped_messages`; crates/store/src/wrapped.rs `wrapped_top_mimetype`; crates/store/src/wrapped.rs `wrapped_reply_discipline`
 
 ### The desk uses one selection for preview and write, and settled homes decide ordinary lanes
 **Chosen**: Same SELECTION constant; raw response evidence only for pending mail and explicit timers; unknown-direction mail filed as sent counts as yours.

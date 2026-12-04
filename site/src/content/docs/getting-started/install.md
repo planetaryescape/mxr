@@ -27,6 +27,18 @@ brew trust planetaryescape/mxr
 
 (Or trust just this formula with `brew trust --formula planetaryescape/mxr/mxr`.)
 
+For the macOS desktop app (`mxr-desktop`), see the [Desktop app guide](/guides/desktop-app/).
+
+## Install script (macOS / Linux)
+
+Download the latest release archive, check its SHA-256 checksum, and install `mxr` and `mxr-mailmerge` into `~/.local/bin`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/planetaryescape/mxr/main/install.sh | bash
+```
+
+Pass a version tag as the first argument (`bash -s -- vX.Y.Z`) or set `MXR_INSTALL_DIR` to change the target directory.
+
 ## Pre-built binaries
 
 Download from [GitHub Releases](https://github.com/planetaryescape/mxr/releases/latest):
@@ -34,27 +46,21 @@ Download from [GitHub Releases](https://github.com/planetaryescape/mxr/releases/
 - macOS Apple Silicon (aarch64)
 - Linux x86_64
 
-Extract and place `mxr` in your `$PATH`:
+Each release archive includes `mxr` plus its companion binaries `mxr-chime-player` and `mxr-mailmerge`. Extract and place them in your `$PATH`:
 
 ```bash
 tar xzf mxr-v*.tar.gz
-cp mxr ~/.local/bin/  # or /usr/local/bin
+cp mxr mxr-chime-player mxr-mailmerge ~/.local/bin/  # or /usr/local/bin
 ```
 
 ### macOS Gatekeeper
 
-V1 release binaries may be unsigned. macOS can show "Apple could not verify
-`mxr`" on first run. That is accepted for v1 distribution; it means the binary
-is not notarized with Apple, not that mxr phones home. If you trust the GitHub
-Release you downloaded, remove the quarantine bit once:
+Release builds for macOS are signed with Developer ID and notarized by Apple. If you run an unsigned local build or an older archive and macOS blocks it, remove the quarantine attribute once:
 
 ```bash
 xattr -d com.apple.quarantine ~/.local/bin/mxr
 mxr --version
 ```
-
-Homebrew and `cargo install` avoid some of this friction because they build or
-install through a path macOS already knows.
 
 ## Cargo (from source)
 
@@ -73,7 +79,7 @@ cd mxr
 cargo install --path . --locked
 ```
 
-Building from source requires Rust 1.88+ (see `Cargo.toml` for the current MSRV).
+Building from source requires Rust 1.94+ (see `Cargo.toml` for the current MSRV).
 
 ## Verify installation
 

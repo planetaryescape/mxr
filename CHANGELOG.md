@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.280](https://github.com/planetaryescape/mxr/compare/v0.6.279...v0.6.280) (2026-12-04)
+
+
+### Bug Fixes
+
+* settle duplicate delivery filings and scan Wrapped in one pass ([#1114](https://github.com/planetaryescape/mxr/issues/1114)) ([bd6170d](https://github.com/planetaryescape/mxr/commit/bd6170d98ed3a1cfd1f3aeb47134624bbe9571e5))
+
 ## [0.6.279](https://github.com/planetaryescape/mxr/compare/v0.6.278...v0.6.279) (2026-12-04)
 
 

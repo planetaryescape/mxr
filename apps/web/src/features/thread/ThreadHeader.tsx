@@ -29,6 +29,8 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
+import type { ReactNode } from "react";
+
 import { PageFrame } from "@/components/PageFrame";
 import { Segmented } from "@/components/Segmented";
 import { shownShortcut } from "@/lib/actions/definition";
@@ -43,6 +45,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import type { MessageLabelView, ThreadResponse } from "@/features/mailbox/types";
+import { ReaderModesLine } from "@/features/modes/ReaderModesLine";
 import { runPointerCommand } from "@/lib/actions/keyHints";
 import { formatChord } from "@/lib/keys/chord";
 import { plural } from "@/lib/format";
@@ -62,6 +65,7 @@ interface ThreadHeaderProps {
   view: ReaderView;
   full: boolean;
   position: { index: number; total: number; more: boolean } | null;
+  contextChip?: ReactNode;
 }
 
 export function ThreadHeader({
@@ -73,6 +77,7 @@ export function ThreadHeader({
   view,
   full,
   position,
+  contextChip,
 }: ThreadHeaderProps) {
   useKeymapVersion();
   const people = data.thread.participants.map((person) => person.name?.trim() || person.email);
@@ -125,7 +130,8 @@ export function ThreadHeader({
           keys={shownShortcut("mail.snooze")}
           command="snooze"
         />
-        <span className="ml-auto flex items-center gap-1">
+        <span className="ml-auto flex items-center gap-1.5">
+          {contextChip}
           <ViewSwitch view={view} />
           <MoreMenu
             hasAttachments={hasAttachments}
@@ -149,13 +155,16 @@ export function ThreadHeader({
             : undefined
         }
         freshness={
-          labels.length > 0 ? (
-            <span className="flex items-center gap-1">
-              {labels.map((label) => (
-                <LabelBadge key={label.id} label={label} />
-              ))}
-            </span>
-          ) : null
+          <span className="flex items-center gap-2">
+            <ReaderModesLine threadId={data.thread.id} inline />
+            {labels.length > 0 ? (
+              <span className="flex items-center gap-1">
+                {labels.map((label) => (
+                  <LabelBadge key={label.id} label={label} />
+                ))}
+              </span>
+            ) : null}
+          </span>
         }
       />
     </header>

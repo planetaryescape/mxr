@@ -14,6 +14,7 @@ export function AlsoInLine({
   keys = true,
   links = true,
   chips = false,
+  inline = false,
 }: {
   modes: ThreadModes | null | undefined;
   here: ModeKind | null;
@@ -21,13 +22,20 @@ export function AlsoInLine({
   keys?: boolean;
   links?: boolean;
   chips?: boolean;
+  inline?: boolean;
 }) {
   const others = otherModes(modes, here);
   if (others.length === 0) return null;
+  const Container = inline ? "span" : "p";
   return (
-    <p
+    <Container
       data-testid="also-in"
-      className={cn("flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground", className)}
+      className={cn(
+        inline
+          ? "inline-flex flex-nowrap items-center gap-x-2 text-2xs text-muted-foreground"
+          : "flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground",
+        className,
+      )}
     >
       {others.map((entry) => (
         <span key={entry.mode} className="inline-flex min-w-0 items-center gap-1">
@@ -41,7 +49,10 @@ export function AlsoInLine({
             <Link
               to={RAIL_PATHS[entry.mode] ?? "/now"}
               title={entry.reason}
-              className="flex min-h-6 min-w-0 items-center truncate underline decoration-border-strong underline-offset-4 hover:text-foreground hover:decoration-foreground"
+              className={cn(
+                "flex min-w-0 items-center truncate underline decoration-border-strong hover:text-foreground hover:decoration-foreground",
+                inline ? "h-5 underline-offset-2" : "min-h-6 underline-offset-4",
+              )}
             >
               {entry.also_in}
             </Link>
@@ -53,6 +64,6 @@ export function AlsoInLine({
           {keys ? <KeyChip className="h-4 px-1">{entry.key}</KeyChip> : null}
         </span>
       ))}
-    </p>
+    </Container>
   );
 }

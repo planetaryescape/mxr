@@ -1,4 +1,3 @@
-import { ReaderModesLine } from "@/features/modes/ReaderModesLine";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -33,7 +32,7 @@ import {
 } from "./context/api";
 import { ASK_MARK_ATTRIBUTE } from "./context/askQuote";
 import { LINK_MARK_ATTRIBUTE, type LinkHighlight } from "./linkHighlight";
-import { ContextBlock } from "./context/ContextBlock";
+import { ContextBlock, ContextChip } from "./context/ContextBlock";
 import { isLongThread } from "./context/longThread";
 import { firstName } from "./context/contextFormat";
 import { HeadersDialog } from "./HeadersDialog";
@@ -232,6 +231,7 @@ export function ThreadReader({
   }, [olderPages]);
   const queryClient = useQueryClient();
   const context = useQuery(threadContextQuery(threadId));
+  const [contextReadyAtMount] = useState(() => context.data !== undefined);
   const policy = llmPolicyKey(llm.data?.status);
   const gist = useQuery({ ...threadGistQuery(threadId, policy), enabled: llm.enabled });
   const longThread = useMemo(() => isLongThread(data), [data]);
@@ -504,9 +504,17 @@ export function ThreadReader({
         view={view}
         full={readerLayout === "full"}
         position={position}
+        contextChip={
+          !contextReadyAtMount && context.data ? (
+            <ContextChip
+              context={context.data}
+              onResolvePromise={(id) => resolve.mutate(id)}
+              resolving={resolve.isPending}
+            />
+          ) : null
+        }
       />
       <OtherAccountLine accountId={data.thread.account_id} />
-      <ReaderModesLine threadId={threadId} />
       <div
         ref={scrollRef}
         tabIndex={-1}
@@ -517,7 +525,7 @@ export function ThreadReader({
       >
         <ModeFrame width="reader" className="pb-24">
           <ContextBlock
-            context={context.data}
+            context={contextReadyAtMount ? context.data : undefined}
             gist={{
               reserved: llm.enabled && longThread,
               data: gist.data,

@@ -491,8 +491,10 @@ pub(crate) async fn unfile_delivery_in_tx(
 ) -> Result<(), sqlx::Error> {
     let touched: Vec<String> = sqlx::query_scalar(
         "SELECT DISTINCT rf.record_id FROM record_fields rf
-         JOIN delivery_messages dm ON dm.message_id = rf.message_id
-         WHERE dm.delivery_id = ? AND rf.source = 'delivery'",
+         WHERE rf.source = 'delivery'
+           AND (rf.source_key = 'delivery:' || ?1
+             OR (rf.source_key = 'delivery:' || rf.message_id
+                 AND rf.message_id IN (SELECT message_id FROM delivery_messages WHERE delivery_id = ?1)))",
     )
     .bind(delivery_id.as_str())
     .fetch_all(&mut **tx)
@@ -500,7 +502,15 @@ pub(crate) async fn unfile_delivery_in_tx(
     for record_id in &touched {
         for sql in [
             "DELETE FROM record_fields WHERE record_id = ?1 AND source = 'delivery'
-             AND message_id IN (SELECT message_id FROM delivery_messages WHERE delivery_id = ?2)",
+             AND (source_key = 'delivery:' || ?2
+               OR (source_key = 'delivery:' || message_id
+                   AND message_id IN (SELECT message_id FROM delivery_messages WHERE delivery_id = ?2)
+                   AND NOT EXISTS (
+                       SELECT 1 FROM delivery_messages dm2
+                       JOIN deliveries d2 ON d2.id = dm2.delivery_id
+                       WHERE dm2.message_id = record_fields.message_id
+                         AND dm2.delivery_id <> ?2
+                         AND d2.dismissed_at IS NULL)))",
             "DELETE FROM record_messages WHERE record_id = ?1 AND filed_by = 'delivery'
              AND message_id IN (SELECT message_id FROM delivery_messages WHERE delivery_id = ?2)
              AND NOT EXISTS (SELECT 1 FROM record_fields rf
@@ -624,6 +634,30 @@ async fn file_record_in_tx(
         .execute(&mut **tx)
         .await?;
         changed |= result.rows_affected() > 0;
+    }
+    if filing.origin == "delivery" {
+        let mut cleaned_messages = std::collections::HashSet::new();
+        for value in &filing.fields {
+            if let Some(message_id) = &value.message_id {
+                if cleaned_messages.insert(message_id.as_str()) {
+                    let deleted = sqlx::query(
+                        "DELETE FROM record_fields
+                         WHERE record_id = ?1
+                           AND source = 'delivery'
+                           AND message_id = ?2
+                           AND source_key = 'delivery:' || ?2
+                           AND source_key <> ?3",
+                    )
+                    .bind(&record_id)
+                    .bind(message_id.as_str())
+                    .bind(&value.source_key)
+                    .execute(&mut **tx)
+                    .await?
+                    .rows_affected();
+                    changed |= deleted > 0;
+                }
+            }
+        }
     }
     for value in &filing.fields {
         changed |= upsert_field_in_tx(tx, &record_id, value, true).await?;
@@ -1594,7 +1628,9 @@ impl super::Store {
                    SELECT 1 FROM record_fields rf
                    JOIN delivery_messages dm ON dm.message_id = rf.message_id
                    WHERE dm.delivery_id = d.id AND rf.source = 'delivery'
-                     AND rf.field = 'delivered_at' AND rf.value_int = d.delivered_at)
+                     AND rf.field = 'delivered_at' AND rf.value_int = d.delivered_at
+                     AND (rf.source_key = 'delivery:' || d.id
+                       OR rf.source_key = 'delivery:' || dm.message_id))
              ORDER BY d.delivered_at",
         )
         .bind(account_id.as_str())

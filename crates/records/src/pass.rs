@@ -654,7 +654,7 @@ where
             Some(_) => dedup_key(store, account_id, &detection, &latest.id).await?,
             None => format!("delivery|{}", delivery.id.as_str()),
         };
-        let source_key = format!("delivery:{}", latest.id.as_str());
+        let source_key = format!("delivery:{}", delivery.id.as_str());
         let mut fields = vec![Found::text(FieldName::Issuer, Source::Delivery, issuer)];
         if let Some(number) = &delivery.order_number {
             fields.push(Found::text(

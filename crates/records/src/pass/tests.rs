@@ -318,3 +318,218 @@ async fn a_ticked_off_council_tax_bill_is_a_record_and_undo_unfiles_it() {
         .expect("file")
         .is_none());
 }
+
+#[tokio::test]
+async fn duplicate_deliveries_sharing_latest_message_settle_after_one_pass() {
+    let mut fx = Fx::new().await;
+    let delivered_msg = fx
+        .mail(
+            ("Amazon.co.uk", "order-update@amazon.co.uk"),
+            "Delivered: Aqara Camera",
+            "Your Amazon order 202-1216701-1349100 was delivered.",
+            None,
+            at(1),
+        )
+        .await;
+
+    let first_at = at(2);
+    let second_at = at(3);
+    let first = mxr_store::Delivery {
+        id: mxr_core::id::DeliveryId::new(),
+        account_id: fx.account.clone(),
+        dedup_key: "order|amazon|202-1216701-1349100|a".to_string(),
+        merchant: Some("Amazon.co.uk".to_string()),
+        carrier: None,
+        tracking_number: None,
+        tracking_url: None,
+        order_number: Some("202-1216701-1349100".to_string()),
+        status: "delivered".to_string(),
+        eta_from: None,
+        eta_until: None,
+        delivered_at: Some(first_at),
+        items: vec![mxr_store::DeliveryItem {
+            name: "Aqara Camera".to_string(),
+            quantity: Some(1),
+        }],
+        confidence: 0.9,
+        source: "llm".to_string(),
+        thread_id: None,
+        last_event_at: first_at,
+        created_at: first_at,
+        updated_at: first_at,
+        resolved_at: Some(first_at),
+        dismissed_at: None,
+    };
+    let second = mxr_store::Delivery {
+        id: mxr_core::id::DeliveryId::new(),
+        dedup_key: "order|amazon|202-1216701-1349100|b".to_string(),
+        delivered_at: Some(second_at),
+        last_event_at: second_at,
+        created_at: second_at,
+        updated_at: second_at,
+        resolved_at: Some(second_at),
+        ..first.clone()
+    };
+
+    fx.store
+        .insert_delivery(&first)
+        .await
+        .expect("insert first");
+    fx.store
+        .insert_delivery(&second)
+        .await
+        .expect("insert second");
+    fx.store
+        .link_delivery_message(&first.id, &delivered_msg, None, Some("delivered"), first_at)
+        .await
+        .expect("link first");
+    fx.store
+        .link_delivery_message(
+            &second.id,
+            &delivered_msg,
+            None,
+            Some("delivered"),
+            second_at,
+        )
+        .await
+        .expect("link second");
+
+    let changed = file_delivered(&fx.store, &cfg(), &fx.account)
+        .await
+        .expect("first pass");
+    assert_eq!(changed, 2);
+    assert!(fx
+        .store
+        .delivered_deliveries_to_file(&fx.account)
+        .await
+        .expect("pending after first pass")
+        .is_empty());
+
+    let seq_before = fx.store.change_feed().seq();
+    let second_pass = file_delivered(&fx.store, &cfg(), &fx.account)
+        .await
+        .expect("second pass");
+    assert_eq!(second_pass, 0);
+    assert_eq!(fx.store.change_feed().seq(), seq_before);
+
+    let same_ts_other_order = mxr_store::Delivery {
+        id: mxr_core::id::DeliveryId::new(),
+        dedup_key: "order|amazon|202-9999999-0000001".to_string(),
+        order_number: Some("202-9999999-0000001".to_string()),
+        delivered_at: Some(first_at),
+        last_event_at: first_at,
+        created_at: first_at,
+        updated_at: first_at,
+        resolved_at: Some(first_at),
+        ..first.clone()
+    };
+    fx.store
+        .insert_delivery(&same_ts_other_order)
+        .await
+        .expect("insert same ts other order");
+    fx.store
+        .link_delivery_message(
+            &same_ts_other_order.id,
+            &delivered_msg,
+            None,
+            Some("delivered"),
+            first_at,
+        )
+        .await
+        .expect("link same ts other order");
+    let third_pass = file_delivered(&fx.store, &cfg(), &fx.account)
+        .await
+        .expect("third pass");
+    assert_eq!(third_pass, 1);
+    assert_eq!(fx.records().await.len(), 2);
+
+    let shipped_msg = fx
+        .mail(
+            ("Amazon.co.uk", "order-update@amazon.co.uk"),
+            "Dispatched: USB Hub",
+            "Your order 202-5555555-0000002 has shipped.",
+            None,
+            at(10),
+        )
+        .await;
+    let manual_a = mxr_store::Delivery {
+        id: mxr_core::id::DeliveryId::new(),
+        dedup_key: "order|amazon|202-5555555-0000002|a".to_string(),
+        order_number: Some("202-5555555-0000002".to_string()),
+        status: "out_for_delivery".to_string(),
+        delivered_at: None,
+        resolved_at: None,
+        last_event_at: at(10),
+        created_at: at(10),
+        updated_at: at(10),
+        ..first.clone()
+    };
+    let manual_b = mxr_store::Delivery {
+        id: mxr_core::id::DeliveryId::new(),
+        dedup_key: "order|amazon|202-5555555-0000002|b".to_string(),
+        ..manual_a.clone()
+    };
+    fx.store
+        .insert_delivery(&manual_a)
+        .await
+        .expect("insert manual a");
+    fx.store
+        .insert_delivery(&manual_b)
+        .await
+        .expect("insert manual b");
+    fx.store
+        .link_delivery_message(
+            &manual_a.id,
+            &shipped_msg,
+            None,
+            Some("out_for_delivery"),
+            at(10),
+        )
+        .await
+        .expect("link manual a");
+    fx.store
+        .link_delivery_message(
+            &manual_b.id,
+            &shipped_msg,
+            None,
+            Some("out_for_delivery"),
+            at(10),
+        )
+        .await
+        .expect("link manual b");
+    fx.store
+        .resolve_delivery(&manual_a.id, at(11))
+        .await
+        .expect("resolve manual a");
+    fx.store
+        .resolve_delivery(&manual_b.id, at(12))
+        .await
+        .expect("resolve manual b");
+    assert_eq!(
+        file_delivered(&fx.store, &cfg(), &fx.account)
+            .await
+            .expect("file manual pair"),
+        2
+    );
+
+    let manual_record_id = fx
+        .records()
+        .await
+        .into_iter()
+        .find(|r| r.reference.as_deref() == Some("202-5555555-0000002"))
+        .expect("manual record")
+        .id;
+
+    assert!(fx
+        .store
+        .reopen_delivery(&manual_a.id, at(14))
+        .await
+        .expect("reopen manual a"));
+    let remaining_record = fx
+        .records()
+        .await
+        .into_iter()
+        .find(|r| r.id == manual_record_id)
+        .expect("record survives reopening one of two deliveries");
+    assert_eq!(remaining_record.delivered_at, Some(at(12)));
+}

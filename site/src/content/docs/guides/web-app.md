@@ -277,11 +277,7 @@ send someone straight to it, or reload without losing your place. Moving the
 cursor replaces the address rather than adding to the back button's history.
 A link to an email Messages doesn't hold opens it in All Mail.
 
-The reader names the other modes holding a conversation ("Also in To do:
-sign by Mon 5 Oct"). A row on Now or Messages shows a glyph per other mode
-instead, and a first-time person's row carries a `new` mark: light it,
-press `X`, then `M`, `U`, `R` or `D` (Messages, Updates, Reading, Block) to
-say where their mail belongs.
+The reader header shows the other modes holding a conversation inline beside its labels ("Also in To do: sign by Mon 5 Oct"), so mode details never push the messages down after the conversation opens. A row on Now or Messages shows a glyph per other mode instead, and a first-time person's row carries a `new` mark: light it, press `X`, then `M`, `U`, `R` or `D` (Messages, Updates, Reading, Block) to say where their mail belongs.
 
 On a phone the sidebar gives way to five tabs at the bottom: Now, Messages,
 To do, Reading and More. **More** opens a sheet with Updates, Archive, Inbox
@@ -374,7 +370,14 @@ each.
 
 ### The reader
 
-A conversation opens with its context before the messages:
+A conversation paints as soon as its messages are ready instead of waiting on
+context or mode lookups. When context arrives within the initial paint window
+it appears above the messages. If context arrives after the messages are on
+screen, the messages stay put and a chip appears in the reader toolbar
+(`Reply owed`, `1 promise` or `N promises`, or `Context`): select it to open
+the same context details and promise check marks in a popover.
+
+Context includes:
 
 - **The gist and the ask.** When a language model is configured, one
   sentence says what is currently true in the conversation, and a second line

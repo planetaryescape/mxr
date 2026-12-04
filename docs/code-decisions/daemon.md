@@ -222,6 +222,11 @@ Paths are relative to `crates/daemon/`; a path that starts with `crates/` is rel
 **Rejected**: Keeping fixed-interval full scans. On a mailbox with 121k messages, these jobs held reader connections for 1–10 s each, many times a minute, and starved status and interactive reads. Recording the marker after a run was also rejected, because a change that lands during the run would be missed. Recounting labels only when the batch changed mail was rejected too, because it leaves local flag changes uncounted.
 **Where**: `src/handler/assessments.rs`, `reconciler_loop`; `../sync/src/engine.rs`, `recount_labels_if_changed`; `src/loops.rs`, `refresh_queued_contacts`, `warm_default_wrapped`, `renew_unchanged_wrapped`; `src/state.rs`, `wrapped_cache_renew`; `../store/src/contacts.rs`, `refresh_contacts`.
 
+### Semantic backend migration runs on active sync cycles without waiting for idle
+**Chosen**: When semantic search is enabled, `sync_loop_for_account` checks `state.semantic.needs_backend_migration()` on every sync cycle and spawns `backfill_active_limited(200)` immediately when a backend upgrade is pending, without waiting for zero new messages or 30 idle minutes. During migration it leaves `last_message_sync_at` unchanged so normal idle tracking stays accurate.
+**Rejected**: Gating backend migration on the 30-minute idle window, which starves busy mailboxes and leaves semantic search falling back to lexical ranking indefinitely after a `fastembed` upgrade.
+**Where**: `crates/daemon/src/loops.rs`, `sync_loop_for_account`.
+
 ### Smaller choices worth a line
 - `request_timeout` resolves once; `mxr demo` sets its env before any request goes out. Where: `crates/cli/src/ipc_client.rs`. A clean close from the daemon stays retryable rather than claiming a version mismatch.
 - Shell hooks never fetch remote data to build a payload; a stale cache pointer or a directory is ignored. Where: `src/loops.rs`, `shell_hook_payload`.

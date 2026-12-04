@@ -92,7 +92,7 @@ export function ContextChip({
         <Chip
           asChild
           tone={context.owed_reply ? "attention" : "neutral"}
-          className="min-w-0 max-w-28 shrink overflow-hidden @md:max-w-none"
+          className="min-w-0 max-w-28 shrink @md:max-w-none"
         >
           <button
             type="button"

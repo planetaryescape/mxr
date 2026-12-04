@@ -106,8 +106,12 @@ export function PageFrame({
             : tabs
               ? "h-24 sm:h-[120px]"
               : matchTabbedList
-                ? "h-16 sm:h-[120px]"
-                : "h-16 sm:h-[88px]",
+                ? detail
+                  ? "h-[88px] sm:h-[120px]"
+                  : "h-16 sm:h-[120px]"
+                : detail
+                  ? "h-[88px]"
+                  : "h-16 sm:h-[88px]",
           className,
         )}
       >

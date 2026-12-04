@@ -130,7 +130,7 @@ export function ThreadHeader({
           keys={shownShortcut("mail.snooze")}
           command="snooze"
         />
-        <span className="ml-auto flex min-w-0 items-center gap-1.5 overflow-hidden">
+        <span className="ml-auto flex min-w-0 items-center gap-1.5">
           {contextChip}
           <ViewSwitch view={view} />
           <MoreMenu

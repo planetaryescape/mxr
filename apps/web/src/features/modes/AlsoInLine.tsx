@@ -32,16 +32,13 @@ export function AlsoInLine({
       data-testid="also-in"
       className={cn(
         inline
-          ? "inline-flex min-w-0 max-w-full flex-nowrap items-center gap-x-2 overflow-hidden text-2xs text-muted-foreground"
+          ? "inline-flex min-w-0 max-w-full flex-nowrap items-center gap-x-2 text-2xs text-muted-foreground"
           : "flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground",
         className,
       )}
     >
       {others.map((entry) => (
-        <span
-          key={entry.mode}
-          className={cn("inline-flex min-w-0 items-center gap-1", inline && "overflow-hidden")}
-        >
+        <span key={entry.mode} className="inline-flex min-w-0 items-center gap-1">
           {chips && links ? (
             <Chip asChild>
               <Link to={RAIL_PATHS[entry.mode] ?? "/now"} title={entry.reason}>
@@ -53,11 +50,11 @@ export function AlsoInLine({
               to={RAIL_PATHS[entry.mode] ?? "/now"}
               title={entry.reason}
               className={cn(
-                "flex min-w-0 items-center truncate underline decoration-border-strong hover:text-foreground hover:decoration-foreground",
+                "flex min-w-0 items-center underline decoration-border-strong hover:text-foreground hover:decoration-foreground",
                 inline ? "h-5 underline-offset-2" : "min-h-6 underline-offset-4",
               )}
             >
-              {entry.also_in}
+              <span className="min-w-0 truncate">{entry.also_in}</span>
             </Link>
           ) : (
             <span title={entry.reason} className="min-w-0 truncate">

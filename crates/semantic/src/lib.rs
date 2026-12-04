@@ -47,7 +47,7 @@ use std::time::{Duration, Instant};
 pub use service::SemanticServiceHandle;
 
 #[cfg(feature = "local")]
-const FASTEMBED_REVISION: &str = "fastembed-5.13.0";
+const FASTEMBED_REVISION: &str = "fastembed-7.8.0";
 
 /// Messages an index job processes per step. Bounds peak memory (envelopes,
 /// bodies and chunks for one page) and how long the semantic worker can go
@@ -333,6 +333,17 @@ impl SemanticEngine {
         self.test_embedder = Some(embedder);
     }
 
+    pub async fn needs_backend_migration(&self) -> Result<bool> {
+        if !self.config.enabled {
+            return Ok(false);
+        }
+        let stored = self
+            .store
+            .get_semantic_profile(self.config.active_profile)
+            .await?;
+        Ok(stored.is_some_and(|record| record.model_revision != FASTEMBED_REVISION))
+    }
+
     pub async fn status_snapshot(&self) -> Result<SemanticStatusSnapshot> {
         Ok(SemanticStatusSnapshot {
             enabled: self.config.enabled,
@@ -507,6 +518,14 @@ impl SemanticEngine {
         }
 
         let profile = self.config.active_profile;
+        if let Some(stored) = self.store.get_semantic_profile(profile).await? {
+            if stored.model_revision != FASTEMBED_REVISION {
+                return Err(anyhow!(
+                    "semantic profile {} needs a backend upgrade; run `mxr semantic reindex`",
+                    profile.as_str()
+                ));
+            }
+        }
         self.install_profile(profile).await?;
         self.settle_index_for(profile).await?;
 
@@ -596,7 +615,11 @@ impl SemanticEngine {
         let profile = self.config.active_profile;
         let limit = limit.max(1);
         let stored = self.store.get_semantic_profile(profile).await?;
+        let revision_changed = stored
+            .as_ref()
+            .is_some_and(|record| record.model_revision != FASTEMBED_REVISION);
         let mut targets = match stored.as_ref() {
+            Some(_) if revision_changed => self.all_message_ids().await?,
             Some(record) => {
                 self.store
                     .list_message_ids_missing_semantic_embeddings(&record.id, limit)
@@ -613,7 +636,7 @@ impl SemanticEngine {
                 targets.push(message_id);
             }
         }
-        if targets.is_empty() {
+        if targets.is_empty() && !revision_changed {
             let record = match stored {
                 Some(record) => record,
                 None => self.install_profile(profile).await?,
@@ -1293,6 +1316,10 @@ impl SemanticEngine {
         _profile: SemanticProfile,
     ) -> Result<SemanticProfileRecord> {
         Err(semantic_unavailable_error())
+    }
+
+    pub async fn needs_backend_migration(&self) -> Result<bool> {
+        Ok(false)
     }
 
     pub async fn reindex_active(&mut self) -> Result<SemanticProfileRecord> {
@@ -3001,5 +3028,66 @@ mod tests {
             "the swapped-in build holds the forgotten vectors, so it is rebuilt"
         );
         assert!(engine.forgotten_during_build.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_backend_upgrade_backfills_the_whole_profile_even_when_nothing_is_missing() {
+        for count in [0, 8] {
+            let store = Arc::new(Store::in_memory().await.unwrap());
+            let account = test_account();
+            store.insert_account(&account).await.unwrap();
+            seed_messages(&store, &account.id, count).await;
+            let data_dir = tempdir().unwrap();
+            let (mut engine, calls) =
+                engine_with_recording_embedder(store.clone(), data_dir.path()).await;
+            let mut legacy = engine.reindex_active().await.unwrap();
+            legacy.model_revision = "fastembed-5.13.0".into();
+            store.upsert_semantic_profile(&legacy).await.unwrap();
+            calls.lock().unwrap().clear();
+
+            assert!(engine.needs_backend_migration().await.unwrap());
+            let current = engine.backfill_active_limited(1).await.unwrap();
+            assert_eq!(current.model_revision, FASTEMBED_REVISION);
+            assert_eq!(current.progress_total, count as u32);
+            assert!(!engine.needs_backend_migration().await.unwrap());
+            let chunk_total = store.collect_record_counts().await.unwrap().semantic_chunks as usize;
+            assert!(embed_call_sizes(&calls).iter().sum::<usize>() >= chunk_total);
+            assert!(engine
+                .search("invoice", 3, &[SemanticChunkSourceKind::Body])
+                .await
+                .is_ok());
+        }
+    }
+
+    #[tokio::test]
+    async fn search_refuses_vectors_from_an_older_embedding_backend() {
+        let store = Arc::new(Store::in_memory().await.unwrap());
+        let account = test_account();
+        store.insert_account(&account).await.unwrap();
+        seed_messages(&store, &account.id, 3).await;
+        let data_dir = tempdir().unwrap();
+        let (mut engine, calls) =
+            engine_with_recording_embedder(store.clone(), data_dir.path()).await;
+        let mut legacy = engine.reindex_active().await.unwrap();
+        legacy.model_revision = "fastembed-5.13.0".into();
+        legacy.status = SemanticProfileStatus::Pending;
+        legacy.last_error = Some("previous error".into());
+        store.upsert_semantic_profile(&legacy).await.unwrap();
+        calls.lock().unwrap().clear();
+
+        let error = engine
+            .search("invoice", 3, &[SemanticChunkSourceKind::Body])
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("mxr semantic reindex"), "{error}");
+        assert!(calls.lock().unwrap().is_empty());
+        let after = store
+            .get_semantic_profile(SemanticProfile::BgeSmallEnV15)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(after.status, SemanticProfileStatus::Pending);
+        assert_eq!(after.last_error.as_deref(), Some("previous error"));
     }
 }

@@ -1409,11 +1409,11 @@ impl MailSyncProvider for ImapProvider {
             ))
         })?;
 
-        let part = parsed.parts.get(part_idx).ok_or_else(|| {
+        let part = parsed.root().parts().nth(part_idx).ok_or_else(|| {
             mxr_core::error::MxrError::Provider(format!("Attachment part {part_idx} not found"))
         })?;
 
-        Ok(part.contents().to_vec())
+        Ok(part.decoded().into_owned())
     }
 
     async fn apply_mutation(

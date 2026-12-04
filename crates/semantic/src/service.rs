@@ -30,6 +30,9 @@ enum SemanticCommand {
     StatusSnapshot {
         resp: oneshot::Sender<Result<SemanticStatusSnapshot>>,
     },
+    NeedsBackendMigration {
+        resp: oneshot::Sender<Result<bool>>,
+    },
     UseProfile {
         profile: SemanticProfile,
         resp: oneshot::Sender<Result<SemanticProfileRecord>>,
@@ -472,6 +475,15 @@ impl SemanticServiceHandle {
         resp_rx.await.map_err(|_| worker_stopped())?
     }
 
+    pub async fn needs_backend_migration(&self) -> Result<bool> {
+        let (resp_tx, resp_rx) = oneshot::channel();
+        self.tx
+            .send(SemanticCommand::NeedsBackendMigration { resp: resp_tx })
+            .await
+            .map_err(closed_error)?;
+        resp_rx.await.map_err(|_| worker_stopped())?
+    }
+
     pub async fn request_shutdown(&self) -> Result<()> {
         let (resp_tx, resp_rx) = oneshot::channel();
         self.tx
@@ -515,6 +527,14 @@ async fn handle_command(
         }
         SemanticCommand::StatusSnapshot { resp } => {
             let _ = resp.send(engine.status_snapshot().await);
+        }
+        SemanticCommand::NeedsBackendMigration { resp } => {
+            let result = if pass.is_some() {
+                Ok(false)
+            } else {
+                engine.needs_backend_migration().await
+            };
+            let _ = resp.send(result);
         }
         SemanticCommand::InstallProfile { profile, resp } => {
             let _ = resp.send(engine.install_profile(profile).await);

@@ -37,7 +37,7 @@ Download the latest release archive, check its SHA-256 checksum, and install `mx
 curl -fsSL https://raw.githubusercontent.com/planetaryescape/mxr/main/install.sh | bash
 ```
 
-Pass a version tag as the first argument (`bash -s -- vX.Y.Z`) or set `MXR_INSTALL_DIR` to change the target directory.
+Pass a version tag as the first argument (`bash -s -- vX.Y.Z`) or set `MXR_INSTALL_DIR` to change the target directory. The script currently installs `mxr` and `mxr-mailmerge` without `mxr-chime-player`. If you want notification chimes, install via Homebrew or copy `mxr-chime-player` from the release archive below.
 
 ## Pre-built binaries
 
@@ -55,7 +55,7 @@ cp mxr mxr-chime-player mxr-mailmerge ~/.local/bin/  # or /usr/local/bin
 
 ### macOS Gatekeeper
 
-Release builds for macOS are signed with Developer ID and notarized by Apple. If you run an unsigned local build or an older archive and macOS blocks it, remove the quarantine attribute once:
+Release builds for macOS are signed with Developer ID and notarized when Apple signing credentials are configured in the release workflow. If macOS blocks an unsigned, unnotarized, or local build, remove the quarantine attribute once:
 
 ```bash
 xattr -d com.apple.quarantine ~/.local/bin/mxr
@@ -79,7 +79,7 @@ cd mxr
 cargo install --path . --locked
 ```
 
-Building from source requires Rust 1.94+ (see `Cargo.toml` for the current MSRV).
+Building from source requires Rust 1.98+ (see `Cargo.toml` for the current MSRV).
 
 ## Verify installation
 

@@ -373,7 +373,6 @@ pub enum EmailBuildError {
 mod tests {
     use super::*;
     use base64::Engine as _;
-    use mail_parser::MimeHeaders as _;
 
     /// A draft with `inline_calendar_reply` must emit the
     /// `multipart/alternative(text/plain + text/calendar;method=REPLY)`
@@ -610,8 +609,7 @@ mod tests {
     /// empty one.
     fn part_index(parsed: &mail_parser::Message<'_>, ctype: &str, subtype: &str) -> usize {
         let found: Vec<usize> = parsed
-            .parts
-            .iter()
+            .parts()
             .enumerate()
             .filter(|(_, part)| part.is_content_type(ctype, subtype))
             .map(|(index, _)| index)
@@ -633,7 +631,7 @@ mod tests {
     /// does not: siblings and children read the same way.
     fn mime_tree(raw: &[u8]) -> String {
         fn walk(parsed: &mail_parser::Message<'_>, index: usize, depth: usize, out: &mut String) {
-            let part = &parsed.parts[index];
+            let part = parsed.part(index as mail_parser::PartId).unwrap();
             let ctype = part.content_type().map_or_else(
                 || "(none)".to_string(),
                 |content_type| match content_type.subtype() {
@@ -644,10 +642,8 @@ mod tests {
             out.push_str(&"  ".repeat(depth));
             out.push_str(&ctype);
             out.push('\n');
-            if let mail_parser::PartType::Multipart(children) = &part.body {
-                for child in children {
-                    walk(parsed, *child as usize, depth + 1, out);
-                }
+            for child in part.children() {
+                walk(parsed, child.id() as usize, depth + 1, out);
             }
         }
 
@@ -664,14 +660,14 @@ mod tests {
     fn html_part_bytes(raw: &[u8]) -> Vec<u8> {
         let parsed = parse(raw);
         let index = part_index(&parsed, "text", "html");
-        let part = &parsed.parts[index];
+        let part = parsed.part(index as mail_parser::PartId).unwrap();
         assert_eq!(
             part.content_transfer_encoding(),
             Some("base64"),
             "text/html must be base64: quoted-printable rewrites line endings"
         );
 
-        let body = &raw[part.offset_body as usize..part.offset_end as usize];
+        let body = &raw[part.offset_body() as usize..part.offset_end() as usize];
         let encoded: Vec<u8> = body
             .iter()
             .copied()

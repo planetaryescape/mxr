@@ -56,7 +56,7 @@ Generating bug report...
   - Message subjects and body content removed
   - File paths anonymized to relative paths
 
-Please review before sharing: /tmp/mxr-bug-report-2026-03-18-0195a8f0-7c4e-7b2a-9f11-2a3b4c5d6e7f.md
+Please review before sharing: /tmp/mxr-bug-report-2026-03-18-019cfe3d-f800-7b2a-9f11-2a3b4c5d6e7f.md
 
 Options:
   - Open in $EDITOR to review:  mxr bug-report --edit

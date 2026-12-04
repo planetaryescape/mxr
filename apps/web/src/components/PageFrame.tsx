@@ -100,7 +100,9 @@ export function PageFrame({
         className={cn(
           "flex flex-col px-5 pt-2.5",
           wrapTitle
-            ? "min-h-16 pb-2.5 sm:min-h-[88px]"
+            ? detail
+              ? "min-h-[88px] pb-2.5"
+              : "min-h-16 pb-2.5 sm:min-h-[88px]"
             : tabs
               ? "h-24 sm:h-[120px]"
               : matchTabbedList
@@ -135,12 +137,19 @@ export function PageFrame({
             </div>
           ) : null}
         </div>
-        <div className="hidden h-5 shrink-0 items-center justify-between gap-4 sm:flex">
+        <div
+          className={cn(
+            "h-5 shrink-0 items-center justify-between gap-4 overflow-hidden",
+            detail ? "flex" : "hidden sm:flex",
+          )}
+        >
           <p data-testid={purposeTestId} className="type-body min-w-0 truncate text-text-2">
             {purpose}
           </p>
           {!tabs && freshness ? (
-            <div className="type-meta shrink-0 text-text-3">{freshness}</div>
+            <div className="type-meta min-w-0 max-w-[65%] shrink-0 overflow-hidden text-text-3">
+              {freshness}
+            </div>
           ) : null}
         </div>
         {tabs ? (

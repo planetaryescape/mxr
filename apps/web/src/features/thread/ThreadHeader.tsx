@@ -130,7 +130,7 @@ export function ThreadHeader({
           keys={shownShortcut("mail.snooze")}
           command="snooze"
         />
-        <span className="ml-auto flex items-center gap-1.5">
+        <span className="ml-auto flex min-w-0 items-center gap-1.5 overflow-hidden">
           {contextChip}
           <ViewSwitch view={view} />
           <MoreMenu
@@ -155,10 +155,10 @@ export function ThreadHeader({
             : undefined
         }
         freshness={
-          <span className="flex items-center gap-2">
+          <span className="flex min-w-0 max-w-full items-center gap-2 overflow-hidden">
             <ReaderModesLine threadId={data.thread.id} inline />
             {labels.length > 0 ? (
-              <span className="flex items-center gap-1">
+              <span className="flex min-w-0 shrink items-center gap-1 overflow-hidden">
                 {labels.map((label) => (
                   <LabelBadge key={label.id} label={label} />
                 ))}

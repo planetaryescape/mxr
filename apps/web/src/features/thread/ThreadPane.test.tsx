@@ -10,7 +10,7 @@ import type { ThreadResponse } from "@/features/mailbox/types";
 import type { ThreadModes } from "@/features/modes/membership";
 import { createQueryClient } from "@/lib/queryClient";
 
-import type { ThreadContext } from "./context/api";
+import { threadContextKey, type ThreadContext } from "./context/api";
 import { CONTEXT_GRACE_MS, ThreadPane } from "./ThreadPane";
 
 vi.mock("@tanstack/react-router", async (importOriginal) => ({
@@ -172,8 +172,35 @@ describe("ThreadPane", () => {
     expect(chip.closest("header")).not.toBeNull();
 
     fireEvent.click(chip);
-    expect(screen.getByTestId("thread-context")).toHaveTextContent("you owe a reply");
+    expect(screen.getByTestId("thread-context-popover")).toHaveTextContent("you owe a reply");
     expect(within(scroll).queryByTestId("thread-context")).toBeNull();
+  });
+
+  test("routes refetched context facts to the header chip when cached context was empty at mount", async () => {
+    const replies = holdReplies();
+    const queryClient = createQueryClient();
+    queryClient.setQueryData(["thread", "thread-1", "page", ""], conversation);
+    queryClient.setQueryData(threadContextKey("thread-1"), {
+      account_id: "acct",
+      thread_id: "thread-1",
+    } satisfies ThreadContext);
+
+    renderPane(queryClient);
+
+    const scroll = screen.getByTestId("thread-scroll");
+    expect(within(scroll).queryByTestId("thread-context")).toBeNull();
+
+    await act(async () => {
+      queryClient.setQueryData(threadContextKey("thread-1"), owedContext);
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    expect(within(scroll).queryByTestId("thread-context")).toBeNull();
+    const chip = screen.getByTestId("thread-context-chip");
+    expect(chip).toHaveTextContent("Reply owed");
+    fireEvent.click(chip);
+    expect(screen.getByTestId("thread-context-popover")).toHaveTextContent("you owe a reply");
+    expect(replies.requested()).toEqual(expect.arrayContaining([MEMBERSHIP]));
   });
 
   test("paints a cached conversation immediately without waiting for uncached context", async () => {
@@ -227,7 +254,7 @@ describe("ThreadPane", () => {
     const chip = screen.getByTestId("thread-context-chip");
     expect(chip).toHaveTextContent("1 promise");
     fireEvent.click(chip);
-    expect(screen.getByTestId("thread-context")).toHaveTextContent("send the redline");
+    expect(screen.getByTestId("thread-context-popover")).toHaveTextContent("send the redline");
     expect(
       screen.getByRole("button", { name: /Mark done:.*send the redline/ }),
     ).toBeInTheDocument();

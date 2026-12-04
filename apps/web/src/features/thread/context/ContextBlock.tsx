@@ -27,6 +27,11 @@ interface ContextBlockProps {
   resolving: boolean;
 }
 
+export function hasContextDetails(context?: ThreadContext): boolean {
+  if (!context) return false;
+  return contextFacts(context).length > 0 || promiseViews(context).length > 0;
+}
+
 export function ContextBlock({
   context,
   gist,
@@ -84,20 +89,24 @@ export function ContextChip({
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <Chip asChild tone={context.owed_reply ? "attention" : "neutral"}>
+        <Chip
+          asChild
+          tone={context.owed_reply ? "attention" : "neutral"}
+          className="min-w-0 max-w-28 shrink overflow-hidden @md:max-w-none"
+        >
           <button
             type="button"
             data-testid="thread-context-chip"
             className="hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
           >
-            {label}
+            <span className="truncate">{label}</span>
           </button>
         </Chip>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-96 max-w-[calc(100vw-2rem)] p-3">
         <section
-          aria-label="Context"
-          data-testid="thread-context"
+          aria-label="Context details"
+          data-testid="thread-context-popover"
           className="border-l border-signal/50 pl-3"
         >
           <ContextDetails

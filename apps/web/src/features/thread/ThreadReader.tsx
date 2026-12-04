@@ -32,7 +32,7 @@ import {
 } from "./context/api";
 import { ASK_MARK_ATTRIBUTE } from "./context/askQuote";
 import { LINK_MARK_ATTRIBUTE, type LinkHighlight } from "./linkHighlight";
-import { ContextBlock, ContextChip } from "./context/ContextBlock";
+import { ContextBlock, ContextChip, hasContextDetails } from "./context/ContextBlock";
 import { isLongThread } from "./context/longThread";
 import { firstName } from "./context/contextFormat";
 import { HeadersDialog } from "./HeadersDialog";
@@ -231,7 +231,7 @@ export function ThreadReader({
   }, [olderPages]);
   const queryClient = useQueryClient();
   const context = useQuery(threadContextQuery(threadId));
-  const [contextReadyAtMount] = useState(() => context.data !== undefined);
+  const [inlineContextAtMount] = useState(() => hasContextDetails(context.data));
   const policy = llmPolicyKey(llm.data?.status);
   const gist = useQuery({ ...threadGistQuery(threadId, policy), enabled: llm.enabled });
   const longThread = useMemo(() => isLongThread(data), [data]);
@@ -505,7 +505,7 @@ export function ThreadReader({
         full={readerLayout === "full"}
         position={position}
         contextChip={
-          !contextReadyAtMount && context.data ? (
+          !inlineContextAtMount && context.data ? (
             <ContextChip
               context={context.data}
               onResolvePromise={(id) => resolve.mutate(id)}
@@ -525,7 +525,7 @@ export function ThreadReader({
       >
         <ModeFrame width="reader" className="pb-24">
           <ContextBlock
-            context={contextReadyAtMount ? context.data : undefined}
+            context={inlineContextAtMount ? context.data : undefined}
             gist={{
               reserved: llm.enabled && longThread,
               data: gist.data,

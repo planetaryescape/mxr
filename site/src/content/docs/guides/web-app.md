@@ -370,13 +370,14 @@ each.
 
 ### The reader
 
-A conversation allows a brief 60 ms grace window for context after its messages
-arrive rather than blocking on full context or mode lookups. When context
-arrives within that initial paint window it appears above the messages. If
-context arrives after the messages are on screen, the messages stay put and a
-chip appears in the reader toolbar (`Reply owed`, `1 promise` or `N promises`,
-or `Context`): select it to open the same context details and promise check
-marks in a popover.
+A cached conversation paints immediately; an uncached one allows a brief 60 ms
+grace window for context after its messages arrive rather than blocking on full
+context or mode lookups. When context arrives within that initial paint window
+it appears above the messages. If context arrives after the messages are on
+screen and has facts or promises to show, the messages stay put and a chip
+appears in the reader toolbar (`Reply owed`, `1 promise` or `N promises`, or
+`Context`): select it to open the same context details and promise check marks
+in a popover.
 
 Context includes:
 

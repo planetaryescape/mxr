@@ -541,7 +541,7 @@ The checked-in release workflow updates the Homebrew tap on `ubuntu-24.04` when 
           brew uninstall --cask mxr-desktop
 ```
 
-This pushes updated URLs and SHA256 checksums for `Formula/mxr.rb` and `Casks/mxr-desktop.rb` to `planetaryescape/homebrew-mxr` whenever a CLI-affecting release is published.
+This pushes updated URLs and SHA256 checksums for `Formula/mxr.rb` on every CLI-affecting release, and updates `Casks/mxr-desktop.rb` when the desktop DMG checksum is present.
 
 ### User installation
 

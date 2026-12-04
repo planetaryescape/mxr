@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.6.281](https://github.com/planetaryescape/mxr/compare/v0.6.280...v0.6.281) (2026-12-04)
+
+
+### Bug Fixes
+
+* paint open conversations without waiting for or shifting on late modes and context ([#1079](https://github.com/planetaryescape/mxr/issues/1079)) ([270f9a0](https://github.com/planetaryescape/mxr/commit/270f9a0ef71c33d6fff7f8b7f0fbf6fee8aed236))
+
+
+### Documentation
+
+* give the real cost of rerunning slow CI jobs on draft PRs ([#966](https://github.com/planetaryescape/mxr/issues/966)) ([d2cadc7](https://github.com/planetaryescape/mxr/commit/d2cadc7f0356557e1946bc4523eca5b997aaa508))
+
 ## [0.6.280](https://github.com/planetaryescape/mxr/compare/v0.6.279...v0.6.280) (2026-12-04)
 
 

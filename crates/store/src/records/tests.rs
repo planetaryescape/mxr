@@ -386,3 +386,74 @@ async fn deleting_a_source_recomputes_fields_and_the_last_source_deletes_the_rec
     assert!(fx.store.get_archive_record("r1").await.unwrap().is_none());
     assert!(fx.store.list_record_groups(None).await.unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn filing_delivery_by_delivery_id_replaces_stale_legacy_message_key() {
+    let fx = Fx::new().await;
+    let (msg_id, thread_id) = fx.message("z-msg-higher-sort-key", at(1)).await;
+
+    let legacy_filing = RecordFiling {
+        id: "r-legacy".to_string(),
+        account_id: fx.account.clone(),
+        dedup_key: "order|amazon|100".to_string(),
+        kind: "order".to_string(),
+        origin: "delivery".to_string(),
+        reason: "a delivered parcel".to_string(),
+        rules_version: 1,
+        links: vec![RecordLink {
+            message_id: msg_id.clone(),
+            thread_id: Some(thread_id),
+            stage: "delivered".to_string(),
+            message_at: at(1),
+            filed_by: "delivery".to_string(),
+        }],
+        fields: vec![RecordFieldValue {
+            field: "delivered_at".to_string(),
+            source_key: format!("delivery:{}", msg_id.as_str()),
+            message_id: Some(msg_id.clone()),
+            source: "delivery".to_string(),
+            rank: 2,
+            value_text: None,
+            value_int: Some(at(2).timestamp()),
+            checked: false,
+            evidence: Some("legacy".to_string()),
+            observed_at: at(1),
+        }],
+        now: at(2),
+    };
+    fx.store.file_record(&legacy_filing).await.unwrap();
+    assert_eq!(
+        fx.store
+            .get_archive_record("r-legacy")
+            .await
+            .unwrap()
+            .unwrap()
+            .delivered_at,
+        Some(at(2))
+    );
+
+    let updated_filing = RecordFiling {
+        fields: vec![RecordFieldValue {
+            field: "delivered_at".to_string(),
+            source_key: "delivery:0000-lower-sort-key".to_string(),
+            message_id: Some(msg_id.clone()),
+            source: "delivery".to_string(),
+            rank: 2,
+            value_text: None,
+            value_int: Some(at(5).timestamp()),
+            checked: false,
+            evidence: Some("the delivery tracker".to_string()),
+            observed_at: at(1),
+        }],
+        now: at(5),
+        ..legacy_filing
+    };
+    fx.store.file_record(&updated_filing).await.unwrap();
+    let after = fx
+        .store
+        .get_archive_record("r-legacy")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(after.delivered_at, Some(at(5)));
+}

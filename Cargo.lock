@@ -5473,6 +5473,7 @@ dependencies = [
  "caseless",
  "chrono",
  "constant_time_eq",
+ "futures",
  "getrandom 0.4.3",
  "jiff",
  "mxr-core",

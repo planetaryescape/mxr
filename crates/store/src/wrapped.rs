@@ -1,5 +1,6 @@
 use crate::{decode_id, decode_timestamp, trace_query};
 use chrono::{DateTime, Datelike, NaiveDate, Timelike};
+use futures::TryStreamExt;
 use mxr_core::id::*;
 use mxr_core::types::*;
 use serde::Deserialize;
@@ -85,7 +86,9 @@ impl super::Store {
         let floor = since_unix.max(EARLIEST_PLAUSIBLE_TS);
 
         let self_addresses = self.wrapped_self_addresses().await?;
-        let messages = self.wrapped_messages(account_id, floor, until_unix).await?;
+        let mut acc = WrappedAccumulator::default();
+        self.stream_wrapped_messages(account_id, floor, until_unix, &self_addresses, &mut acc)
+            .await?;
         let top_mimetype = self
             .wrapped_top_mimetype(account_id, floor, until_unix)
             .await?;
@@ -93,12 +96,7 @@ impl super::Store {
             .wrapped_reply_discipline(account_id, floor, until_unix, &self_addresses)
             .await?;
 
-        let aggregated = aggregate_wrapped_messages(
-            messages,
-            &self_addresses,
-            decode_timestamp(until_unix)?,
-            top_mimetype,
-        )?;
+        let aggregated = acc.finish(decode_timestamp(until_unix)?, top_mimetype)?;
 
         trace_query("wrapped.summary", started_at, 1);
         Ok(WrappedSummary {
@@ -122,15 +120,18 @@ impl super::Store {
         Ok(emails.into_iter().collect())
     }
 
-    async fn wrapped_messages(
+    async fn stream_wrapped_messages(
         &self,
         account_id: Option<&AccountId>,
         since: i64,
         until: i64,
-    ) -> Result<Vec<WrappedMessageRow>, sqlx::Error> {
+        self_addresses: &HashSet<String>,
+        acc: &mut WrappedAccumulator,
+    ) -> Result<(), sqlx::Error> {
         match account_id {
             Some(aid) => {
-                sqlx::query_as(
+                let aid_str = aid.as_str();
+                let mut stream = sqlx::query_as::<_, WrappedMessageRow>(
                     r#"SELECT id, thread_id, direction, from_email, from_name,
                               to_addrs, cc_addrs, bcc_addrs, subject, date,
                               size_bytes, flags, list_id
@@ -138,14 +139,16 @@ impl super::Store {
                        WHERE account_id = ?1
                          AND date >= ?2 AND date <= ?3"#,
                 )
-                .bind(aid.as_str())
+                .bind(aid_str)
                 .bind(since)
                 .bind(until)
-                .fetch_all(self.reader())
-                .await
+                .fetch(self.reader());
+                while let Some(row) = stream.try_next().await? {
+                    acc.push(row, self_addresses);
+                }
             }
             None => {
-                sqlx::query_as(
+                let mut stream = sqlx::query_as::<_, WrappedMessageRow>(
                     r#"SELECT id, thread_id, direction, from_email, from_name,
                               to_addrs, cc_addrs, bcc_addrs, subject, date,
                               size_bytes, flags, list_id
@@ -154,10 +157,13 @@ impl super::Store {
                 )
                 .bind(since)
                 .bind(until)
-                .fetch_all(self.reader())
-                .await
+                .fetch(self.reader());
+                while let Some(row) = stream.try_next().await? {
+                    acc.push(row, self_addresses);
+                }
             }
         }
+        Ok(())
     }
 
     async fn wrapped_top_mimetype(
@@ -324,36 +330,35 @@ struct AggregatedWrapped {
     superlatives: WrappedSuperlatives,
 }
 
-fn aggregate_wrapped_messages(
-    messages: Vec<WrappedMessageRow>,
-    self_addresses: &HashSet<String>,
-    placeholder_last_seen: chrono::DateTime<chrono::Utc>,
-    top_mimetype: Option<WrappedStorageBucket>,
-) -> Result<AggregatedWrapped, sqlx::Error> {
-    let read_flag = MessageFlags::READ.bits() as i64;
+#[derive(Default)]
+struct WrappedAccumulator {
+    total_bytes: i64,
+    heaviest: Option<(String, String, String, i64, i64)>,
+    inbound_count: u32,
+    outbound_count: u32,
+    threads: HashMap<String, (u32, String)>,
+    day_of_week_distribution: [u32; 7],
+    hour_distribution: [u32; 24],
+    by_day: HashMap<NaiveDate, (u32, i64)>,
+    inbound_contacts: HashMap<String, (Option<String>, u32)>,
+    outbound_contacts: HashMap<String, u32>,
+    window_contacts: HashMap<String, ContactCounts>,
+    lists: HashMap<String, (u32, u32)>,
+    inbound_with_list: u32,
+}
 
-    let mut total_bytes: i64 = 0;
-    let mut heaviest: Option<(String, String, String, i64, i64)> = None;
+impl WrappedAccumulator {
+    fn push(&mut self, row: WrappedMessageRow, self_addresses: &HashSet<String>) {
+        let read_flag = MessageFlags::READ.bits() as i64;
 
-    let mut inbound_count: u32 = 0;
-    let mut outbound_count: u32 = 0;
-    let mut threads: HashMap<String, (u32, String)> = HashMap::new();
-
-    let mut day_of_week_distribution = [0u32; 7];
-    let mut hour_distribution = [0u32; 24];
-    let mut by_day: HashMap<NaiveDate, (u32, i64)> = HashMap::new();
-
-    let mut inbound_contacts: HashMap<String, (Option<String>, u32)> = HashMap::new();
-    let mut outbound_contacts: HashMap<String, u32> = HashMap::new();
-    let mut window_contacts: HashMap<String, ContactCounts> = HashMap::new();
-
-    let mut lists: HashMap<String, (u32, u32)> = HashMap::new();
-    let mut inbound_with_list: u32 = 0;
-
-    for row in messages {
-        total_bytes = total_bytes.saturating_add(row.size_bytes);
-        if row.size_bytes > 0 && heaviest.as_ref().is_none_or(|cur| row.size_bytes > cur.3) {
-            heaviest = Some((
+        self.total_bytes = self.total_bytes.saturating_add(row.size_bytes);
+        if row.size_bytes > 0
+            && self
+                .heaviest
+                .as_ref()
+                .is_none_or(|cur| row.size_bytes > cur.3)
+        {
+            self.heaviest = Some((
                 row.id,
                 row.from_email.clone(),
                 row.subject.clone(),
@@ -371,8 +376,9 @@ fn aggregate_wrapped_messages(
                 if self_addresses.contains(&lower) {
                     continue;
                 }
-                *outbound_contacts.entry(lower.clone()).or_insert(0) += 1;
-                let entry = window_contacts
+                *self.outbound_contacts.entry(lower.clone()).or_insert(0) += 1;
+                let entry = self
+                    .window_contacts
                     .entry(lower)
                     .or_insert_with(|| ContactCounts {
                         name: None,
@@ -392,23 +398,24 @@ fn aggregate_wrapped_messages(
             &row.bcc_addrs,
             self_addresses,
         ) {
-            continue;
+            return;
         }
 
         if row.direction == "inbound" {
-            inbound_count += 1;
+            self.inbound_count += 1;
             if row.list_id.is_some() {
-                inbound_with_list += 1;
+                self.inbound_with_list += 1;
             }
             if !from_lower.is_empty() && !self_addresses.contains(&from_lower) {
-                let in_entry = inbound_contacts
+                let in_entry = self
+                    .inbound_contacts
                     .entry(from_lower.clone())
                     .or_insert_with(|| (None, 0));
                 in_entry.1 += 1;
                 max_opt_str(&mut in_entry.0, row.from_name.as_deref());
 
                 let win_entry =
-                    window_contacts
+                    self.window_contacts
                         .entry(from_lower)
                         .or_insert_with(|| ContactCounts {
                             name: None,
@@ -419,15 +426,15 @@ fn aggregate_wrapped_messages(
                 max_opt_str(&mut win_entry.name, row.from_name.as_deref());
             }
         } else if row.direction == "outbound" {
-            outbound_count += 1;
+            self.outbound_count += 1;
         }
 
         if let Some(dt) = DateTime::from_timestamp(row.date, 0) {
             let sqlite_dow = dt.weekday().num_days_from_sunday() as usize;
             let mon_idx = (sqlite_dow + 6) % 7;
-            day_of_week_distribution[mon_idx] += 1;
-            hour_distribution[(dt.hour() as usize).min(23)] += 1;
-            let day_entry = by_day.entry(dt.date_naive()).or_insert((0, row.date));
+            self.day_of_week_distribution[mon_idx] += 1;
+            self.hour_distribution[(dt.hour() as usize).min(23)] += 1;
+            let day_entry = self.by_day.entry(dt.date_naive()).or_insert((0, row.date));
             day_entry.0 += 1;
             if row.date < day_entry.1 {
                 day_entry.1 = row.date;
@@ -435,14 +442,14 @@ fn aggregate_wrapped_messages(
         }
 
         if let Some(list_id) = row.list_id {
-            let list_entry = lists.entry(list_id).or_insert((0, 0));
+            let list_entry = self.lists.entry(list_id).or_insert((0, 0));
             list_entry.0 += 1;
             if (row.flags & read_flag) == read_flag {
                 list_entry.1 += 1;
             }
         }
 
-        match threads.get_mut(&row.thread_id) {
+        match self.threads.get_mut(&row.thread_id) {
             Some((count, max_subject)) => {
                 *count += 1;
                 if row.subject > *max_subject {
@@ -450,194 +457,220 @@ fn aggregate_wrapped_messages(
                 }
             }
             None => {
-                threads.insert(row.thread_id, (1, row.subject));
+                self.threads.insert(row.thread_id, (1, row.subject));
             }
         }
     }
 
-    let mut busiest_dow_sqlite: Option<i64> = None;
-    let mut busiest_dow_count: u32 = 0;
-    for sqlite_dow in 0..7usize {
-        let count = day_of_week_distribution[(sqlite_dow + 6) % 7];
-        if count == 0 {
-            continue;
-        }
-        if count > busiest_dow_count || (count == busiest_dow_count && busiest_dow_sqlite.is_none())
-        {
-            busiest_dow_count = count;
-            busiest_dow_sqlite = Some(sqlite_dow as i64);
-        }
-    }
-
-    let mut busiest_hour: Option<u8> = None;
-    let mut busiest_hour_count: u32 = 0;
-    for (hr, &count) in hour_distribution.iter().enumerate() {
-        if count == 0 {
-            continue;
-        }
-        if count > busiest_hour_count || (count == busiest_hour_count && busiest_hour.is_none()) {
-            busiest_hour_count = count;
-            busiest_hour = Some(hr as u8);
-        }
-    }
-
-    let busiest_day = by_day
-        .into_values()
-        .max_by(|(a_count, a_ts), (b_count, b_ts)| a_count.cmp(b_count).then(b_ts.cmp(a_ts)));
-
-    let mut most_emailed_to_me: Vec<WrappedContactRank> = inbound_contacts
-        .into_iter()
-        .map(|(email, (display_name, count))| WrappedContactRank {
-            email,
-            display_name,
-            count,
-        })
-        .collect();
-    most_emailed_to_me.sort_by(|a, b| b.count.cmp(&a.count).then(a.email.cmp(&b.email)));
-    most_emailed_to_me.truncate(TOP_N);
-
-    let mut most_emailed_by_me: Vec<WrappedContactRank> = outbound_contacts
-        .into_iter()
-        .map(|(email, count)| WrappedContactRank {
-            email,
-            display_name: None,
-            count,
-        })
-        .collect();
-    most_emailed_by_me.sort_by(|a, b| b.count.cmp(&a.count).then(a.email.cmp(&b.email)));
-    most_emailed_by_me.truncate(TOP_N);
-
-    let mut asym_candidates: Vec<(String, Option<String>, u32, u32, f64)> = Vec::new();
-    let mut most_ghosted: Option<WrappedMostGhosted> = None;
-
-    for (email, counts) in window_contacts {
-        if counts.outbound == 0
-            && counts.inbound >= 10
-            && most_ghosted
-                .as_ref()
-                .is_none_or(|cur| counts.inbound > cur.inbound_count)
-        {
-            most_ghosted = Some(WrappedMostGhosted {
-                email: email.clone(),
-                inbound_count: counts.inbound,
-                outbound_count: 0,
-            });
-        }
-        if counts.inbound >= 5 {
-            let denom = counts.inbound.max(counts.outbound).max(1) as f64;
-            let asymmetry = (counts.inbound as f64 - counts.outbound as f64).abs() / denom;
-            asym_candidates.push((
-                email,
-                counts.name,
-                counts.inbound,
-                counts.outbound,
-                asymmetry,
-            ));
-        }
-    }
-    asym_candidates.sort_by(|a, b| {
-        b.4.total_cmp(&a.4)
-            .then((b.2 + b.3).cmp(&(a.2 + a.3)))
-            .then(a.0.cmp(&b.0))
-    });
-    asym_candidates.truncate(3);
-
-    let most_asymmetric = asym_candidates
-        .into_iter()
-        .map(
-            |(email, display_name, total_inbound, total_outbound, asymmetry)| ContactAsymmetryRow {
-                email,
-                display_name,
-                total_inbound,
-                total_outbound,
-                asymmetry,
-                last_seen_at: placeholder_last_seen,
-            },
-        )
-        .collect();
-
-    let unique_lists = lists.len() as u32;
-    let top_list = lists
-        .into_iter()
-        .max_by(|(a_id, (a_total, _)), (b_id, (b_total, _))| {
-            a_total.cmp(b_total).then(b_id.cmp(a_id))
-        })
-        .map(|(list_id, (message_count, opened_count))| WrappedTopList {
-            list_id,
-            message_count,
-            opened_count,
-        });
-    let list_share_of_inbound_pct = if inbound_count == 0 {
-        0.0
-    } else {
-        100.0 * f64::from(inbound_with_list) / f64::from(inbound_count)
-    };
-
-    let thread_count = threads.len() as u32;
-    let longest_thread = match threads
-        .into_iter()
-        .filter(|(_, (count, _))| *count > 1)
-        .max_by(|(a_id, (a_count, _)), (b_id, (b_count, _))| {
-            a_count.cmp(b_count).then(b_id.cmp(a_id))
-        }) {
-        Some((id, (message_count, subject))) => Some(WrappedLongestThread {
-            thread_id: decode_id(&id)?,
-            subject,
-            message_count,
-        }),
-        None => None,
-    };
-
-    let heaviest_message = match heaviest {
-        Some((id, from_email, subject, size_bytes, date)) => Some(LargestMessageRow {
-            message_id: decode_id(&id)?,
-            from_email,
-            subject,
-            size_bytes: size_bytes.max(0) as u64,
-            date: decode_timestamp(date)?,
-        }),
-        None => None,
-    };
-
-    Ok(AggregatedWrapped {
-        volume: WrappedVolume {
+    fn finish(
+        self,
+        placeholder_last_seen: chrono::DateTime<chrono::Utc>,
+        top_mimetype: Option<WrappedStorageBucket>,
+    ) -> Result<AggregatedWrapped, sqlx::Error> {
+        let Self {
+            total_bytes,
+            heaviest,
             inbound_count,
             outbound_count,
-            thread_count,
-        },
-        time_patterns: WrappedTimePatterns {
-            busiest_day_of_week: busiest_dow_sqlite.map(|d| dow_name(d).to_string()),
-            busiest_day_of_week_count: busiest_dow_count,
-            busiest_hour_utc: busiest_hour,
-            busiest_hour_count,
-            busiest_date: match busiest_day {
-                Some((_, first_ts)) => Some(decode_timestamp(first_ts)?),
-                None => None,
-            },
-            busiest_date_count: busiest_day.map_or(0, |(c, _)| c),
-            hour_distribution,
+            threads,
             day_of_week_distribution,
-        },
-        top_contacts: WrappedTopContacts {
-            most_emailed_to_me,
-            most_emailed_by_me,
-            most_asymmetric,
-        },
-        storage: WrappedStorage {
-            total_bytes: total_bytes.max(0) as u64,
-            top_mimetype,
-            heaviest_message,
-        },
-        newsletters: WrappedNewsletters {
-            unique_lists,
-            top_list,
-            list_share_of_inbound_pct,
-        },
-        superlatives: WrappedSuperlatives {
-            longest_thread,
-            most_ghosted,
-        },
-    })
+            hour_distribution,
+            by_day,
+            inbound_contacts,
+            outbound_contacts,
+            window_contacts,
+            lists,
+            inbound_with_list,
+        } = self;
+
+        let mut busiest_dow_sqlite: Option<i64> = None;
+        let mut busiest_dow_count: u32 = 0;
+        for sqlite_dow in 0..7usize {
+            let count = day_of_week_distribution[(sqlite_dow + 6) % 7];
+            if count == 0 {
+                continue;
+            }
+            if count > busiest_dow_count
+                || (count == busiest_dow_count && busiest_dow_sqlite.is_none())
+            {
+                busiest_dow_count = count;
+                busiest_dow_sqlite = Some(sqlite_dow as i64);
+            }
+        }
+
+        let mut busiest_hour: Option<u8> = None;
+        let mut busiest_hour_count: u32 = 0;
+        for (hr, &count) in hour_distribution.iter().enumerate() {
+            if count == 0 {
+                continue;
+            }
+            if count > busiest_hour_count || (count == busiest_hour_count && busiest_hour.is_none())
+            {
+                busiest_hour_count = count;
+                busiest_hour = Some(hr as u8);
+            }
+        }
+
+        let busiest_day = by_day
+            .into_values()
+            .max_by(|(a_count, a_ts), (b_count, b_ts)| a_count.cmp(b_count).then(b_ts.cmp(a_ts)));
+
+        let mut most_emailed_to_me: Vec<WrappedContactRank> = inbound_contacts
+            .into_iter()
+            .map(|(email, (display_name, count))| WrappedContactRank {
+                email,
+                display_name,
+                count,
+            })
+            .collect();
+        most_emailed_to_me.sort_by(|a, b| b.count.cmp(&a.count).then(a.email.cmp(&b.email)));
+        most_emailed_to_me.truncate(TOP_N);
+
+        let mut most_emailed_by_me: Vec<WrappedContactRank> = outbound_contacts
+            .into_iter()
+            .map(|(email, count)| WrappedContactRank {
+                email,
+                display_name: None,
+                count,
+            })
+            .collect();
+        most_emailed_by_me.sort_by(|a, b| b.count.cmp(&a.count).then(a.email.cmp(&b.email)));
+        most_emailed_by_me.truncate(TOP_N);
+
+        let mut asym_candidates: Vec<(String, Option<String>, u32, u32, f64)> = Vec::new();
+        let mut most_ghosted: Option<WrappedMostGhosted> = None;
+
+        for (email, counts) in window_contacts {
+            if counts.outbound == 0
+                && counts.inbound >= 10
+                && most_ghosted
+                    .as_ref()
+                    .is_none_or(|cur| counts.inbound > cur.inbound_count)
+            {
+                most_ghosted = Some(WrappedMostGhosted {
+                    email: email.clone(),
+                    inbound_count: counts.inbound,
+                    outbound_count: 0,
+                });
+            }
+            if counts.inbound >= 5 {
+                let denom = counts.inbound.max(counts.outbound).max(1) as f64;
+                let asymmetry = (counts.inbound as f64 - counts.outbound as f64).abs() / denom;
+                asym_candidates.push((
+                    email,
+                    counts.name,
+                    counts.inbound,
+                    counts.outbound,
+                    asymmetry,
+                ));
+            }
+        }
+        asym_candidates.sort_by(|a, b| {
+            b.4.total_cmp(&a.4)
+                .then((b.2 + b.3).cmp(&(a.2 + a.3)))
+                .then(a.0.cmp(&b.0))
+        });
+        asym_candidates.truncate(3);
+
+        let most_asymmetric = asym_candidates
+            .into_iter()
+            .map(
+                |(email, display_name, total_inbound, total_outbound, asymmetry)| {
+                    ContactAsymmetryRow {
+                        email,
+                        display_name,
+                        total_inbound,
+                        total_outbound,
+                        asymmetry,
+                        last_seen_at: placeholder_last_seen,
+                    }
+                },
+            )
+            .collect();
+
+        let unique_lists = lists.len() as u32;
+        let top_list = lists
+            .into_iter()
+            .max_by(|(a_id, (a_total, _)), (b_id, (b_total, _))| {
+                a_total.cmp(b_total).then(b_id.cmp(a_id))
+            })
+            .map(|(list_id, (message_count, opened_count))| WrappedTopList {
+                list_id,
+                message_count,
+                opened_count,
+            });
+        let list_share_of_inbound_pct = if inbound_count == 0 {
+            0.0
+        } else {
+            100.0 * f64::from(inbound_with_list) / f64::from(inbound_count)
+        };
+
+        let thread_count = threads.len() as u32;
+        let longest_thread = match threads
+            .into_iter()
+            .filter(|(_, (count, _))| *count > 1)
+            .max_by(|(a_id, (a_count, _)), (b_id, (b_count, _))| {
+                a_count.cmp(b_count).then(b_id.cmp(a_id))
+            }) {
+            Some((id, (message_count, subject))) => Some(WrappedLongestThread {
+                thread_id: decode_id(&id)?,
+                subject,
+                message_count,
+            }),
+            None => None,
+        };
+
+        let heaviest_message = match heaviest {
+            Some((id, from_email, subject, size_bytes, date)) => Some(LargestMessageRow {
+                message_id: decode_id(&id)?,
+                from_email,
+                subject,
+                size_bytes: size_bytes.max(0) as u64,
+                date: decode_timestamp(date)?,
+            }),
+            None => None,
+        };
+
+        Ok(AggregatedWrapped {
+            volume: WrappedVolume {
+                inbound_count,
+                outbound_count,
+                thread_count,
+            },
+            time_patterns: WrappedTimePatterns {
+                busiest_day_of_week: busiest_dow_sqlite.map(|d| dow_name(d).to_string()),
+                busiest_day_of_week_count: busiest_dow_count,
+                busiest_hour_utc: busiest_hour,
+                busiest_hour_count,
+                busiest_date: match busiest_day {
+                    Some((_, first_ts)) => Some(decode_timestamp(first_ts)?),
+                    None => None,
+                },
+                busiest_date_count: busiest_day.map_or(0, |(c, _)| c),
+                hour_distribution,
+                day_of_week_distribution,
+            },
+            top_contacts: WrappedTopContacts {
+                most_emailed_to_me,
+                most_emailed_by_me,
+                most_asymmetric,
+            },
+            storage: WrappedStorage {
+                total_bytes: total_bytes.max(0) as u64,
+                top_mimetype,
+                heaviest_message,
+            },
+            newsletters: WrappedNewsletters {
+                unique_lists,
+                top_list,
+                list_share_of_inbound_pct,
+            },
+            superlatives: WrappedSuperlatives {
+                longest_thread,
+                most_ghosted,
+            },
+        })
+    }
 }
 
 fn parse_recipients(json: &str) -> Vec<WrappedRecipient> {

@@ -635,6 +635,30 @@ async fn file_record_in_tx(
         .await?;
         changed |= result.rows_affected() > 0;
     }
+    if filing.origin == "delivery" {
+        let mut cleaned_messages = std::collections::HashSet::new();
+        for value in &filing.fields {
+            if let Some(message_id) = &value.message_id {
+                if cleaned_messages.insert(message_id.as_str()) {
+                    let deleted = sqlx::query(
+                        "DELETE FROM record_fields
+                         WHERE record_id = ?1
+                           AND source = 'delivery'
+                           AND message_id = ?2
+                           AND source_key = 'delivery:' || ?2
+                           AND source_key <> ?3",
+                    )
+                    .bind(&record_id)
+                    .bind(message_id.as_str())
+                    .bind(&value.source_key)
+                    .execute(&mut **tx)
+                    .await?
+                    .rows_affected();
+                    changed |= deleted > 0;
+                }
+            }
+        }
+    }
     for value in &filing.fields {
         changed |= upsert_field_in_tx(tx, &record_id, value, true).await?;
     }
@@ -1604,7 +1628,9 @@ impl super::Store {
                    SELECT 1 FROM record_fields rf
                    JOIN delivery_messages dm ON dm.message_id = rf.message_id
                    WHERE dm.delivery_id = d.id AND rf.source = 'delivery'
-                     AND rf.field = 'delivered_at' AND rf.value_int = d.delivered_at)
+                     AND rf.field = 'delivered_at' AND rf.value_int = d.delivered_at
+                     AND (rf.source_key = 'delivery:' || d.id
+                       OR rf.source_key = 'delivery:' || dm.message_id))
              ORDER BY d.delivered_at",
         )
         .bind(account_id.as_str())

@@ -277,11 +277,12 @@ send someone straight to it, or reload without losing your place. Moving the
 cursor replaces the address rather than adding to the back button's history.
 A link to an email Messages doesn't hold opens it in All Mail.
 
-The reader names the other modes holding a conversation ("Also in To do:
-sign by Mon 5 Oct"). A row on Now or Messages shows a glyph per other mode
-instead, and a first-time person's row carries a `new` mark: light it,
-press `X`, then `M`, `U`, `R` or `D` (Messages, Updates, Reading, Block) to
-say where their mail belongs.
+The reader shows the other modes holding a conversation ("Also in To do:
+sign by Mon 5 Oct") inline in the conversation header alongside its labels at
+every width, so late mode updates never push the messages down. A row on Now or
+Messages shows a glyph per other mode instead, and a first-time person's row
+carries a `new` mark: light it, press `X`, then `M`, `U`, `R` or `D` (Messages,
+Updates, Reading, Block) to say where their mail belongs.
 
 On a phone the sidebar gives way to five tabs at the bottom: Now, Messages,
 To do, Reading and More. **More** opens a sheet with Updates, Archive, Inbox
@@ -374,7 +375,14 @@ each.
 
 ### The reader
 
-A conversation opens with its context before the messages:
+Cached conversations open right away; uncached conversations wait at most a
+brief moment (60 ms) for context before painting the messages so slow context or
+mode queries do not hold the loading screen. When context is ready before first
+paint, it sits above the messages. If context facts or open promises arrive
+after the messages are already on screen, they appear behind a compact chip in
+the reader toolbar (**Reply owed**, **N promise(s)**, or **Context**) that
+opens the same details and promise check marks in a popover without moving the
+messages:
 
 - **The gist and the ask.** When a language model is configured, one
   sentence says what is currently true in the conversation, and a second line
@@ -407,7 +415,9 @@ one up. The same context is in the TUI and in `mxr briefing context`
 ([briefings](/guides/briefings-and-loop-in/#thread-context-mxr-briefing-context)).
 
 Older messages you have read fold to one line, so a long conversation opens
-on the newest or first unread message. You can move between messages, open
+on the newest or first unread message. Marking a conversation unread cancels
+the reader's auto-read timer so it stays unread even while open. You can move
+between messages, open
 or fold one, or open them all. Quoted history and signatures fold behind a
 control that says how much is hidden.
 
@@ -444,9 +454,9 @@ conversation as Markdown, and summarize it.
 
 The reply field sits where reading ends, after the last message. Click it, or
 use the reply, reply-all or forward key, to open the reply in place. The
-toolbar above the conversation keeps only close, previous and next, archive,
-snooze and the view switch. Everything else is in **More**, with its key, and
-in the command palette.
+toolbar above the conversation keeps close, previous and next, archive, snooze,
+the view switch, and the context chip when context arrives after paint.
+Everything else is in **More**, with its key, and in the command palette.
 
 **Draft in your voice** in the reply field (shown when a model is configured)
 opens the reply with the **Draft for me** line already open. **Draft a reply**
@@ -480,8 +490,10 @@ working on loaded views. Views you haven't opened yet wait to load.
 
 Changes don't queue. Archive, trash, labels, snooze, Done, undo, send and
 opening the composer are refused until mxr can be reached again, and nothing
-moves on screen. A reply you were writing keeps its text; the composer shows
-that it isn't saved and saves it once mxr is reachable again.
+moves on screen. Clicking **Undo** while mxr is unreachable leaves the undo
+available rather than consuming it, so you can try again once mxr reconnects
+within its 60-second window. A reply you were writing keeps its text; the
+composer shows that it isn't saved and saves it once mxr is reachable again.
 
 The banner's **Copy start command** button copies `mxr restart`. Run it on the
 computer running mxr; for a remote bridge, check the tunnel or network first.

@@ -341,12 +341,19 @@ for motion), implement the command in the view's controller, done.
   reaches them too. Starring stars the listed messages.
 - Batches of 200 or more run as daemon mutation jobs with a progress toast;
   Undo reverses every chunk. Snooze undoes by waking the messages.
-- `u` (or `z`) undoes the newest action for 60 s. The daemon records undo for
-  archive, trash, spam, read changes, stars, moves and label edits (moves and
-  label edits restore the prior label set; a star restores each message's
-  own prior star, so undoing a conversation star leaves an already-starred
-  message starred). See `undoable_kind` in
+- `u` (or `z`) undoes the newest action for 60 s. The browser enforces that
+  60 s deadline at click, shortcut, rule toast, and dispatch, and keeps the
+  Undo slot alive if a click fails while the daemon is unreachable. The daemon
+  starts its own 60 s timer when it applies the change and serializes Undo
+  behind the account's provider lock alongside sync and forward mutations.
+  Undo covers archive, trash, spam, read changes, stars, moves and label edits
+  (moves and label edits restore the prior label set; a star restores each
+  message's own prior star, so undoing a conversation star leaves an
+  already-starred message starred). See `undoable_kind` in
   `crates/daemon/src/handler/mutations.rs`.
+- Archive stops waiting after 60 s, releases the serial mutation queue, and
+  retains any submitted operation in browser storage for **Archive recovery**
+  in the top bar (above the toast layer).
 - Verbs (`mailVerbs.ts`) are written once and used by the list, the reader, the
   bulk bar and the palette. Trash or spam of several conversations, and any
   batch over 20 messages, confirm first with a list of what will change.
@@ -489,6 +496,17 @@ and layout continuity are separate checks; use
 
 ## Reading a conversation
 
+- `ThreadPane` ties `useDelayedPending` (150 ms delay, 400 ms minimum skeleton)
+  only to the thread read. Cached opens paint immediately; uncached opens wait
+  quietly up to `CONTEXT_GRACE_MS` (60 ms) for context without triggering a
+  skeleton. `ReaderModesLine` renders inline inside `PageFrame`'s fixed `h-5`
+  detail row alongside labels at every width, and context details that arrive
+  after mount (or refetch from an empty cached context) open from a compact
+  `ContextChip` in `ReaderToolbar` (`Reply owed`, `N promise(s)`, or `Context`)
+  in a portal popover so messages never shift.
+- Opening an unread conversation starts an auto-read timer (600 ms when focused,
+  2,000 ms unfocused). Any explicit `read`, `unread`, or `read-and-archive`
+  operation on the thread settles and cancels that timer.
 - Read messages collapse to one line; the newest and every unread message start
   open. `J`/`K` move between messages, `o` toggles one, `X` all.
 - Quoted history and signatures fold, in text (`textSegments.ts`) and in HTML
@@ -735,32 +753,24 @@ composer may import them, directly or through a shared dependency.
 - Vitest + Testing Library (`npm test`). Tests assert
   what the user sees or what reaches the network, using real `QueryClient`
   cache shapes; they mock modules with `vi.mock` (no MSW).
-- Playwright (`npm run e2e`) runs journeys against a real daemon with the
-  FakeProvider demo dataset (`scripts/e2e-server.mjs`). Ready PRs run
-  `npm run e2e:engine`, a core subset; web changes on main and manual runs use
-  the full Chromium suite. A green subset does not validate every permanent
-  feature spec. Run affected journeys explicitly when changing a UI contract:
+- Playwright (`npm run e2e`) runs the permanent core journeys in `apps/web/e2e/`
+  against a real daemon with the FakeProvider demo dataset
+  (`scripts/e2e-server.mjs`). Pull requests and merges to `main` run the full
+  Chromium suite (`npm run e2e:engine` is the same run as `npm run e2e`); see
+  `apps/web/e2e/README.md` for the journey inventory. Run a focused spec with:
 
   ```sh
   cd apps/web
-  npm run e2e -- e2e/draft-provenance.spec.ts e2e/teaching.spec.ts e2e/wide-layout.spec.ts
+  npm run e2e -- e2e/triage.spec.ts e2e/daemon-stopped.spec.ts
   ```
+- Production speed gate: `npm run e2e:perf` runs `e2e/speed.spec.ts` against a
+  production build (`playwright.perf.config.ts`) and verifies expected rendered
+  outcomes on each press (visible selected body on cached open while fresh
+  reads are held, and intercepted requests on optimistic mutations).
 - WebKit: the desktop shell renders with Safari's engine (WKWebView), so the
-  suite also runs on Playwright's WebKit. The project is opt-in:
-  `npm run e2e:webkit` runs the whole suite and `npm run e2e:webkit:engine`
-  the cross-engine subset (navigation, keys, compose, reader, Reading, motion,
-  one theme of the design gate, accessibility, Messages, To do, search,
-  onboarding and offline banner). `npm run e2e` stays Chromium-only. Install
-  the browser with `npx playwright install webkit`. Five tests skip on WebKit
-  because they drive the Chrome DevTools Protocol: the three `large-list`
-  budgets count V8 block coverage, and the two `delight` touch-swipe tests send
-  touches through `Input.dispatchTouchEvent`. WebKit has no clipboard
-  permissions, so `helpers/clipboard.ts` records `writeText` calls there
-  instead of reading the clipboard back, and `openApp` retries a `goto` that
-  WebKit rejects when the router redirects during load. CI runs Chromium only,
-  so WebKit is a manual run: `npm run e2e:webkit:engine` for the subset or
-  `npm run e2e:webkit` for the whole suite (554 tests at about 2 seconds each
-  on one worker).
+  suite also runs on Playwright's WebKit by hand (`npm run e2e:webkit`;
+  `npm run e2e:webkit:engine` is the same run). CI runs Chromium only. Install
+  the browser with `npx playwright install webkit`.
 - Rust: `cargo test -p mxr-web`.
 
 ## Maintaining

@@ -150,7 +150,7 @@ Foreground mode prints startup errors to your terminal. If it complains about a 
 mxr restart
 ```
 
-`mxr restart` reaps the existing daemon, removes any stale socket, and brings a fresh one up against the same binary.
+`mxr restart` verifies the recorded daemon identity (PID, start time, and profile) before signalling it, removes any stale socket, and brings a fresh one up against the same binary. If the PID record conflicts or the daemon is managed by `launchd` or `systemd`, `mxr restart` leaves the running process alone and prints the service-manager restart command instead.
 
 If it complains about a missing migration on the SQLite database, the local store schema is older than the binary. Either run `mxr doctor` (which applies pending migrations) or, as a last resort:
 

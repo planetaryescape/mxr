@@ -195,7 +195,7 @@ Shipped file and stream guarantees (verified in `crates/cli/src/commands/bug_rep
 
 - Default temp files use the full UUIDv7 (`mxr-bug-report-YYYY-MM-DD-<uuid>.md`) and open with `create_new(true)` so concurrent runs never collide or overwrite an existing file.
 - On Unix, both default temp files and explicit `--output` files are set to mode `0600` (owner read/write only).
-- When `--stdout` is combined with `--output`, `--edit`, `--clipboard`, or `--github`, the `Bug report saved to ...` status line goes to `stderr` rather than mixing with the Markdown report on `stdout` (note that `--edit` still launches `$EDITOR` with inherited stdio).
+- When `--stdout` is combined with `--output`, `--edit`, `--clipboard`, or `--github`, the `Bug report saved to ...` status line goes to `stderr` rather than mixing with the Markdown report on `stdout` (note that `--edit` launches the configured editor, falling back to `$EDITOR` and then `vi`, with inherited stdio).
 
 ### `--github` flag
 

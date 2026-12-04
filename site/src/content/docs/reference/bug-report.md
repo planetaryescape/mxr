@@ -29,7 +29,7 @@ mxr bug-report --no-sanitize
 
 `--no-sanitize` writes the report without redaction. mxr prints a warning to stderr before it generates anything, and says `(not sanitized)` on the saved-file line. stdout stays clean, so `--stdout` piping still works, and the command never prompts. Read the report before you share it: it can contain email addresses, names, message subjects and body text, and tokens.
 
-When you combine `--stdout` with `--output`, `--edit`, `--clipboard`, or `--github`, mxr writes the Markdown report to `stdout` and sends the `Bug report saved to ...` status line to `stderr` (note that `--edit` still launches `$EDITOR` with inherited stdio).
+When you combine `--stdout` with `--output`, `--edit`, `--clipboard`, or `--github`, mxr writes the Markdown report to `stdout` and sends the `Bug report saved to ...` status line to `stderr` (note that `--edit` launches the configured editor, falling back to `$EDITOR` and then `vi`, with inherited stdio).
 
 ## Included data
 

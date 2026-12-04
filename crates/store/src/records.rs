@@ -491,8 +491,10 @@ pub(crate) async fn unfile_delivery_in_tx(
 ) -> Result<(), sqlx::Error> {
     let touched: Vec<String> = sqlx::query_scalar(
         "SELECT DISTINCT rf.record_id FROM record_fields rf
-         JOIN delivery_messages dm ON dm.message_id = rf.message_id
-         WHERE dm.delivery_id = ? AND rf.source = 'delivery'",
+         WHERE rf.source = 'delivery'
+           AND (rf.source_key = 'delivery:' || ?1
+             OR (rf.source_key = 'delivery:' || rf.message_id
+                 AND rf.message_id IN (SELECT message_id FROM delivery_messages WHERE delivery_id = ?1)))",
     )
     .bind(delivery_id.as_str())
     .fetch_all(&mut **tx)
@@ -500,7 +502,15 @@ pub(crate) async fn unfile_delivery_in_tx(
     for record_id in &touched {
         for sql in [
             "DELETE FROM record_fields WHERE record_id = ?1 AND source = 'delivery'
-             AND message_id IN (SELECT message_id FROM delivery_messages WHERE delivery_id = ?2)",
+             AND (source_key = 'delivery:' || ?2
+               OR (source_key = 'delivery:' || message_id
+                   AND message_id IN (SELECT message_id FROM delivery_messages WHERE delivery_id = ?2)
+                   AND NOT EXISTS (
+                       SELECT 1 FROM delivery_messages dm2
+                       JOIN deliveries d2 ON d2.id = dm2.delivery_id
+                       WHERE dm2.message_id = record_fields.message_id
+                         AND dm2.delivery_id <> ?2
+                         AND d2.dismissed_at IS NULL)))",
             "DELETE FROM record_messages WHERE record_id = ?1 AND filed_by = 'delivery'
              AND message_id IN (SELECT message_id FROM delivery_messages WHERE delivery_id = ?2)
              AND NOT EXISTS (SELECT 1 FROM record_fields rf

@@ -318,3 +318,105 @@ async fn a_ticked_off_council_tax_bill_is_a_record_and_undo_unfiles_it() {
         .expect("file")
         .is_none());
 }
+
+#[tokio::test]
+async fn duplicate_deliveries_sharing_latest_message_settle_after_one_pass() {
+    let mut fx = Fx::new().await;
+    let delivered_msg = fx
+        .mail(
+            ("Amazon.co.uk", "order-update@amazon.co.uk"),
+            "Delivered: Aqara Camera",
+            "Your Amazon order 202-1216701-1349100 was delivered.",
+            None,
+            at(1),
+        )
+        .await;
+
+    let first_at = at(2);
+    let second_at = at(3);
+    let first = mxr_store::Delivery {
+        id: mxr_core::id::DeliveryId::new(),
+        account_id: fx.account.clone(),
+        dedup_key: "order|amazon|202-1216701-1349100|a".to_string(),
+        merchant: Some("Amazon.co.uk".to_string()),
+        carrier: None,
+        tracking_number: None,
+        tracking_url: None,
+        order_number: Some("202-1216701-1349100".to_string()),
+        status: "delivered".to_string(),
+        eta_from: None,
+        eta_until: None,
+        delivered_at: Some(first_at),
+        items: vec![mxr_store::DeliveryItem {
+            name: "Aqara Camera".to_string(),
+            quantity: Some(1),
+        }],
+        confidence: 0.9,
+        source: "llm".to_string(),
+        thread_id: None,
+        last_event_at: first_at,
+        created_at: first_at,
+        updated_at: first_at,
+        resolved_at: Some(first_at),
+        dismissed_at: None,
+    };
+    let second = mxr_store::Delivery {
+        id: mxr_core::id::DeliveryId::new(),
+        dedup_key: "order|amazon|202-1216701-1349100|b".to_string(),
+        delivered_at: Some(second_at),
+        last_event_at: second_at,
+        created_at: second_at,
+        updated_at: second_at,
+        resolved_at: Some(second_at),
+        ..first.clone()
+    };
+
+    fx.store
+        .insert_delivery(&first)
+        .await
+        .expect("insert first");
+    fx.store
+        .insert_delivery(&second)
+        .await
+        .expect("insert second");
+    fx.store
+        .link_delivery_message(&first.id, &delivered_msg, None, Some("delivered"), first_at)
+        .await
+        .expect("link first");
+    fx.store
+        .link_delivery_message(
+            &second.id,
+            &delivered_msg,
+            None,
+            Some("delivered"),
+            second_at,
+        )
+        .await
+        .expect("link second");
+
+    let changed = file_delivered(&fx.store, &cfg(), &fx.account)
+        .await
+        .expect("first pass");
+    assert_eq!(changed, 2);
+    assert!(fx
+        .store
+        .delivered_deliveries_to_file(&fx.account)
+        .await
+        .expect("pending after first pass")
+        .is_empty());
+
+    let seq_before = fx.store.change_feed().seq();
+    let second_pass = file_delivered(&fx.store, &cfg(), &fx.account)
+        .await
+        .expect("second pass");
+    assert_eq!(second_pass, 0);
+    assert_eq!(fx.store.change_feed().seq(), seq_before);
+
+    fx.store
+        .dismiss_delivery(&first.id, at(4))
+        .await
+        .expect("dismiss first");
+    let records = fx.records().await;
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].delivered_at, Some(second_at));
+}

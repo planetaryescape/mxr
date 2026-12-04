@@ -223,7 +223,7 @@ Paths are relative to `crates/daemon/`; a path that starts with `crates/` is rel
 **Where**: `src/handler/assessments.rs`, `reconciler_loop`; `../sync/src/engine.rs`, `recount_labels_if_changed`; `src/loops.rs`, `refresh_queued_contacts`, `warm_default_wrapped`, `renew_unchanged_wrapped`; `src/state.rs`, `wrapped_cache_renew`; `../store/src/contacts.rs`, `refresh_contacts`.
 
 ### Semantic backend migration runs on active sync cycles without waiting for idle
-**Chosen**: When semantic search is enabled, `sync_loop_for_account` checks `state.semantic.needs_backend_migration()` on every sync cycle and spawns `backfill_active_limited(200)` immediately when a backend upgrade is pending, without waiting for zero new messages or 30 idle minutes. During migration it leaves `last_message_sync_at` unchanged so normal idle tracking stays accurate.
+**Chosen**: When semantic search is enabled, `sync_loop_for_account` checks `state.semantic.needs_backend_migration()` after each successful sync pass and spawns `backfill_active_limited(200)` immediately when a backend upgrade is pending, without waiting for zero new messages or 30 idle minutes. During migration it leaves `last_message_sync_at` unchanged so normal idle tracking stays accurate.
 **Rejected**: Gating backend migration on the 30-minute idle window, which starves busy mailboxes and leaves semantic search falling back to lexical ranking indefinitely after a `fastembed` upgrade.
 **Where**: `crates/daemon/src/loops.rs`, `sync_loop_for_account`.
 

@@ -499,8 +499,27 @@ The checked-in release workflow updates the Homebrew tap on `ubuntu-24.04` when 
         env:
           COMMITTER_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
         run: |
-          # Clones planetaryescape/homebrew-mxr, writes Formula/mxr.rb and
-          # Casks/mxr-desktop.rb when present, and pushes to main.
+          if [ -z "$COMMITTER_TOKEN" ]; then
+            echo "::error ::HOMEBREW_TAP_TOKEN is required to update the Homebrew tap."
+            exit 1
+          fi
+          VERSION="${GITHUB_REF#refs/tags/v}"
+          git clone "https://x-access-token:${COMMITTER_TOKEN}@github.com/planetaryescape/homebrew-mxr.git" tap
+          mkdir -p tap/Formula tap/Casks
+          cp Formula/mxr.rb tap/Formula/mxr.rb
+          git -C tap add Formula/mxr.rb
+          if [ "${HAS_CASK:-false}" = "true" ] && [ -f Casks/mxr-desktop.rb ]; then
+            cp Casks/mxr-desktop.rb tap/Casks/mxr-desktop.rb
+            git -C tap add Casks/mxr-desktop.rb
+          fi
+          if git -C tap diff --cached --quiet; then
+            echo "No Homebrew formula or cask changes"
+            exit 0
+          fi
+          git -C tap config user.name "github-actions[bot]"
+          git -C tap config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C tap commit -m "mxr ${VERSION}"
+          git -C tap push origin HEAD:main
 
   homebrew-verify:
     name: Verify Homebrew install (macOS)

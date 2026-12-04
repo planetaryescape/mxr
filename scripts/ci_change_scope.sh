@@ -34,7 +34,7 @@ classify_path() {
     Cargo.toml|Cargo.lock|rust-toolchain*|build.rs|crates/*|src/*|.sqlx/*)
       rust=true
       ;;
-    deny.toml|tests/*|benches/*|examples/*|scripts/test_quality_audit.sh|scripts/test_quality_audit_test.sh|scripts/check_architecture_boundaries.sh|scripts/s08c_headless_smoke.py)
+    deny.toml|tests/*|benches/*|examples/*|scripts/test_quality_audit.sh|scripts/test_quality_audit_test.sh|scripts/check_architecture_boundaries.sh|scripts/check_architecture_boundaries_test.sh|scripts/s08c_headless_smoke.py)
       rust=true
       ;;
   esac

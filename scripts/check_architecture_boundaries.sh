@@ -21,10 +21,51 @@ import tomllib
 ROOT = Path.cwd()
 
 ALLOW = {
+    "mxr": {
+        "mxr-assistant",
+        "mxr-cli",
+        "mxr-client",
+        "mxr-compose",
+        "mxr-composer",
+        "mxr-config",
+        "mxr-core",
+        "mxr-deliveries",
+        "mxr-export",
+        "mxr-html-worker",
+        "mxr-humanizer",
+        "mxr-keychain",
+        "mxr-keymap",
+        "mxr-llm",
+        "mxr-mail-parse",
+        "mxr-mcp",
+        "mxr-outbound",
+        "mxr-protocol",
+        "mxr-provider-fake",
+        "mxr-provider-gmail",
+        "mxr-provider-imap",
+        "mxr-provider-outlook",
+        "mxr-provider-smtp",
+        "mxr-reader",
+        "mxr-reading",
+        "mxr-records",
+        "mxr-relationship",
+        "mxr-rules",
+        "mxr-safety",
+        "mxr-search",
+        "mxr-semantic",
+        "mxr-store",
+        "mxr-sync",
+        "mxr-todo",
+        "mxr-transport",
+        "mxr-tui",
+        "mxr-updates",
+        "mxr-web",
+    },
     # The in-app assistant's loop, gate and prompt. It reaches mail only
     # through the tools the daemon hands it, so it may never name a store,
     # protocol or provider crate.
     "mxr-assistant": {"mxr-llm"},
+    "mxr-client": {"mxr-config", "mxr-core", "mxr-protocol", "mxr-transport"},
     "mxr-core": set(),
     # The command line. It reaches the daemon over IPC, and its in-process
     # needs through the DaemonHost trait the `mxr` binary implements, so it
@@ -55,7 +96,9 @@ ALLOW = {
         "mxr-web",
     },
     "mxr-compose": {"mxr-core", "mxr-mail-parse", "mxr-outbound"},
+    "mxr-composer": {"mxr-compose", "mxr-humanizer", "mxr-llm", "mxr-protocol"},
     "mxr-config": {"mxr-core"},
+    "mxr-deliveries": {"mxr-core", "mxr-llm", "mxr-reader", "mxr-store"},
     "mxr-export": {"mxr-core", "mxr-reader"},
     # Runs untrusted HTML parsing in a child process. Every crate that parses
     # mail HTML defines its parses against it, so it names no other mxr crate.
@@ -72,6 +115,7 @@ ALLOW = {
     # never reach the store, credentials, or a provider. Adding any internal
     # dependency here fails CI, which is the point.
     "mxr-mailmerge": set(),
+    "mxr-mcp": {"mxr-client", "mxr-config", "mxr-core", "mxr-mail-parse", "mxr-protocol"},
     "mxr-outbound": {"mxr-core", "mxr-html-worker"},
     "mxr-protocol": {"mxr-core"},
     "mxr-reader": {"mxr-html-worker"},
@@ -99,6 +143,7 @@ ALLOW = {
     "mxr-provider-smtp": {"mxr-core", "mxr-outbound"},
     "mxr-test-support": set(),
     "mxr-todo": {"mxr-core", "mxr-reader", "mxr-store"},
+    "mxr-transport": set(),
     "mxr-updates": set(),
     "mxr-tui": {
         "mxr-client",
@@ -121,17 +166,97 @@ ALLOW = {
     },
 }
 
-errors = []
-for cargo_toml in [ROOT / "Cargo.toml", *sorted((ROOT / "crates").glob("*/Cargo.toml"))]:
-    data = tomllib.loads(cargo_toml.read_text())
-    package = data.get("package", {}).get("name")
-    if package not in ALLOW:
-        continue
-    deps = {
-        name
-        for name in data.get("dependencies", {})
-        if name == "mxr" or name.startswith("mxr-")
+
+def resolve_dep_package(name, spec, workspace_deps):
+    if isinstance(spec, dict):
+        if "package" in spec:
+            return spec["package"]
+        if spec.get("workspace") is True:
+            ws_spec = workspace_deps.get(name)
+            if isinstance(ws_spec, dict) and "package" in ws_spec:
+                return ws_spec["package"]
+    return name
+
+
+def is_internal_dep(dep_name, key, spec, workspace_deps, internal_packages):
+    if isinstance(spec, dict):
+        if "path" in spec:
+            return (
+                dep_name in internal_packages
+                or dep_name == "mxr"
+                or dep_name.startswith("mxr-")
+            )
+        if spec.get("workspace") is True:
+            ws_spec = workspace_deps.get(key)
+            if isinstance(ws_spec, dict):
+                return "path" in ws_spec and (
+                    dep_name in internal_packages
+                    or dep_name == "mxr"
+                    or dep_name.startswith("mxr-")
+                )
+            return dep_name in internal_packages
+    return False
+
+
+manifests = []
+root_manifest = ROOT / "Cargo.toml"
+root_data = {}
+if root_manifest.exists():
+    manifests.append(root_manifest)
+    root_data = tomllib.loads(root_manifest.read_text())
+
+members = root_data.get("workspace", {}).get("members", [])
+if members:
+    member_manifests = {
+        path
+        for member in members
+        for path in ROOT.glob(f"{member}/Cargo.toml")
+        if path != root_manifest
     }
+    manifests.extend(sorted(member_manifests))
+else:
+    manifests.extend(sorted((ROOT / "crates").glob("*/Cargo.toml")))
+
+loaded = [
+    (path, root_data if path == root_manifest else tomllib.loads(path.read_text()))
+    for path in manifests
+]
+workspace_deps = root_data.get("workspace", {}).get("dependencies", {})
+
+workspace_packages = {
+    data.get("package", {}).get("name")
+    for _, data in loaded
+    if data.get("package", {}).get("name")
+}
+internal_packages = set(ALLOW) | workspace_packages
+
+errors = []
+for cargo_toml, data in loaded:
+    package = data.get("package", {}).get("name")
+    if package is None:
+        if cargo_toml != root_manifest:
+            rel = cargo_toml.relative_to(ROOT)
+            errors.append(f"{rel}: missing [package].name")
+        continue
+    if package not in ALLOW:
+        rel = cargo_toml.relative_to(ROOT)
+        errors.append(f"{rel}: {package} has no entry in ALLOW")
+        continue
+
+    dep_tables = [data.get("dependencies", {})]
+    for target_cfg in data.get("target", {}).values():
+        if isinstance(target_cfg, dict):
+            dep_tables.append(target_cfg.get("dependencies", {}))
+
+    deps = set()
+    for table in dep_tables:
+        if not isinstance(table, dict):
+            continue
+        for key, spec in table.items():
+            resolved = resolve_dep_package(key, spec, workspace_deps)
+            if is_internal_dep(resolved, key, spec, workspace_deps, internal_packages):
+                deps.add(resolved)
+
     disallowed = sorted(deps - ALLOW[package])
     if disallowed:
         rel = cargo_toml.relative_to(ROOT)

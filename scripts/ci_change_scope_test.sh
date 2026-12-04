@@ -115,6 +115,11 @@ commit_all 'web crate change'
 assert_scope push "$baseline" HEAD true true false false false
 
 reset_fixture
+echo change >scripts/check_architecture_boundaries_test.sh
+commit_all 'boundary test script change'
+assert_scope pull_request "$baseline" HEAD true false false false false false
+
+reset_fixture
 echo docs >site/index.md
 commit_all 'site-only change'
 assert_scope push "$baseline" HEAD false false false true false

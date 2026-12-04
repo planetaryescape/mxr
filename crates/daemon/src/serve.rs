@@ -728,13 +728,64 @@ mod tests {
     use crate::state::AppState;
     use futures::{SinkExt, StreamExt};
     use mxr_protocol::{IpcCodec, IpcMessage, IpcPayload, Request, Response, ResponseData};
+    use std::pin::Pin;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::Arc;
+    use std::task::{Context, Poll};
     use std::time::Duration;
+    use tokio::io::{AsyncRead, AsyncWrite, DuplexStream, ReadBuf};
     use tokio::net::UnixStream;
     use tokio::sync::Semaphore;
     use tokio_util::codec::Framed;
 
-    async fn declare(client: &mut Framed<UnixStream, IpcCodec>) {
+    struct FailWritesStream {
+        inner: DuplexStream,
+        fail_writes: Arc<AtomicBool>,
+        failed_writes: Arc<AtomicUsize>,
+    }
+
+    impl AsyncRead for FailWritesStream {
+        fn poll_read(
+            mut self: Pin<&mut Self>,
+            cx: &mut Context<'_>,
+            buf: &mut ReadBuf<'_>,
+        ) -> Poll<std::io::Result<()>> {
+            Pin::new(&mut self.inner).poll_read(cx, buf)
+        }
+    }
+
+    impl AsyncWrite for FailWritesStream {
+        fn poll_write(
+            mut self: Pin<&mut Self>,
+            cx: &mut Context<'_>,
+            buf: &[u8],
+        ) -> Poll<std::io::Result<usize>> {
+            if self.fail_writes.load(Ordering::Acquire) {
+                self.failed_writes.fetch_add(1, Ordering::Relaxed);
+                Poll::Ready(Err(std::io::ErrorKind::BrokenPipe.into()))
+            } else {
+                Pin::new(&mut self.inner).poll_write(cx, buf)
+            }
+        }
+
+        fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+            if self.fail_writes.load(Ordering::Acquire) {
+                self.failed_writes.fetch_add(1, Ordering::Relaxed);
+                Poll::Ready(Err(std::io::ErrorKind::BrokenPipe.into()))
+            } else {
+                Pin::new(&mut self.inner).poll_flush(cx)
+            }
+        }
+
+        fn poll_shutdown(
+            mut self: Pin<&mut Self>,
+            cx: &mut Context<'_>,
+        ) -> Poll<std::io::Result<()>> {
+            Pin::new(&mut self.inner).poll_shutdown(cx)
+        }
+    }
+
+    async fn declare<S: AsyncRead + AsyncWrite + Unpin>(client: &mut Framed<S, IpcCodec>) {
         client
             .send(IpcMessage {
                 expected_workspace: None,
@@ -827,13 +878,23 @@ mod tests {
     /// closes at once if nothing is running.
     #[tokio::test]
     async fn a_failed_setup_reply_closes_an_idle_connection() {
-        let (server, client, state) = start_connection().await;
-        send_then_close(client, local_read_limit()).await;
+        let (server, mut client, state, fail_writes, failed_writes) =
+            start_controllable_connection().await;
+        fail_writes.store(true, Ordering::Release);
+        client
+            .send(local_read_limit())
+            .await
+            .expect("send the request");
 
         tokio::time::timeout(Duration::from_secs(2), server)
             .await
             .expect("connection task exits after the failed reply")
             .expect("connection task join");
+        assert!(
+            failed_writes.load(Ordering::Relaxed) >= 1,
+            "the setup reply write must have failed while the client stayed open"
+        );
+        drop(client);
         state.shutdown_runtime_tasks(Duration::from_secs(1)).await;
     }
 
@@ -842,16 +903,36 @@ mod tests {
     #[tokio::test]
     async fn a_failed_setup_reply_cancels_an_in_flight_read() {
         let gate = super::ipc_conformance::gate::install().await;
-        let (server, client, state) = start_gated_request(Request::GetKeymap).await;
+        let (server, mut client, state, fail_writes, failed_writes) =
+            start_controllable_connection().await;
+        client
+            .send(IpcMessage {
+                expected_workspace: None,
+                id: 12,
+                source: ::mxr_protocol::ClientKind::default(),
+                payload: IpcPayload::Request(Request::GetKeymap),
+            })
+            .await
+            .expect("send request");
         gate.wait_until_entered(1).await;
-        send_then_close(client, local_read_limit()).await;
+
+        fail_writes.store(true, Ordering::Release);
+        client
+            .send(local_read_limit())
+            .await
+            .expect("send the request");
 
         tokio::time::timeout(Duration::from_secs(2), server)
             .await
             .expect("connection task exits after the failed reply")
             .expect("connection task join");
+        assert!(
+            failed_writes.load(Ordering::Relaxed) >= 1,
+            "the setup reply write must have failed while the client stayed open"
+        );
         assert_eq!(gate.cancelled(), 1, "the in-flight read must be cancelled");
         assert_eq!(gate.completed(), 0);
+        drop(client);
         state.shutdown_runtime_tasks(Duration::from_secs(1)).await;
     }
 
@@ -864,12 +945,43 @@ mod tests {
         }
     }
 
-    /// Send `message`, then close the client, so the daemon reads the message
-    /// and its reply fails to send. Closing is the portable way: after only a
-    /// read-side shutdown, macOS accepts and discards the reply.
-    async fn send_then_close(mut client: Framed<UnixStream, IpcCodec>, message: IpcMessage) {
-        client.send(message).await.expect("send the request");
-        drop(client);
+    async fn start_controllable_connection() -> (
+        tokio::task::JoinHandle<()>,
+        Framed<DuplexStream, IpcCodec>,
+        Arc<AppState>,
+        Arc<AtomicBool>,
+        Arc<AtomicUsize>,
+    ) {
+        let state = Arc::new(AppState::in_memory().await.expect("in-memory state"));
+        let (server_io, client_io) = tokio::io::duplex(64 * 1024);
+        let fail_writes = Arc::new(AtomicBool::new(false));
+        let failed_writes = Arc::new(AtomicUsize::new(0));
+        let server_stream = FailWritesStream {
+            inner: server_io,
+            fail_writes: fail_writes.clone(),
+            failed_writes: failed_writes.clone(),
+        };
+        let request_semaphore = Arc::new(Semaphore::new(REQUEST_CONCURRENCY_LIMIT));
+        let bulk_semaphore = Arc::new(Semaphore::new(BULK_CONCURRENCY_LIMIT));
+        let event_rx = state.event_tx.subscribe();
+        let shutdown_rx = state.shutdown_receiver();
+        let server_state = state.clone();
+        let server = tokio::spawn(async move {
+            serve_client_connection(
+                server_stream,
+                server_state,
+                request_semaphore,
+                bulk_semaphore,
+                mxr_transport::PeerInfo::local(),
+                None,
+                event_rx,
+                shutdown_rx,
+            )
+            .await;
+        });
+        let mut client = Framed::new(client_io, IpcCodec::new());
+        declare(&mut client).await;
+        (server, client, state, fail_writes, failed_writes)
     }
 
     /// Serve one connection, send `request` on it and hand back the server

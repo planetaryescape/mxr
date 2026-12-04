@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.279](https://github.com/planetaryescape/mxr/compare/v0.6.278...v0.6.279) (2026-12-04)
+
+
+### Bug Fixes
+
+* resolve seven follow-up issues from PR [#1109](https://github.com/planetaryescape/mxr/issues/1109) ([#1113](https://github.com/planetaryescape/mxr/issues/1113)) ([75b04a5](https://github.com/planetaryescape/mxr/commit/75b04a540fff80bc9e735370998cbed72544c8c1))
+
 ## [0.6.278](https://github.com/planetaryescape/mxr/compare/v0.6.277...v0.6.278) (2026-12-03)
 
 

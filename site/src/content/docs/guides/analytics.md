@@ -73,9 +73,11 @@ manually. It stays as the sledgehammer for "I don't trust the local
 state, redo everything from scratch" — useful after restoring from
 backup, importing a foreign mailbox, or debugging a suspect query.
 
-After bootstrap, mxr also keeps the materialized analytics current
-via two background loops: a 60-second reply-pair reconciler and a
-5-minute contacts refresher. Both shut down cleanly with the daemon.
+After bootstrap, mxr keeps the materialized analytics current with two
+background loops: a 60-second reply-pair reconciler and a 5-minute contacts
+refresher. The contacts refresher drains the `contacts_dirty` queue filled
+by database triggers on messages and reply pairs, so idle cycles skip
+unchanged contacts. Both loops shut down cleanly with the daemon.
 
 ## Commands
 
@@ -187,7 +189,7 @@ mxr contacts --format json asymmetry | jq '.[] | select(.asymmetry > 0.7)'
 mxr contacts decay --threshold-days 30
 mxr contacts decay --threshold-days 90 --max-lookback-days 1095
 
-# Force a full materialized refresh (the daemon does this every 5 minutes).
+# Force a full materialized rebuild (the 5-minute daemon loop refreshes only changed contacts).
 mxr contacts refresh
 ```
 

@@ -2352,6 +2352,46 @@ mod tests {
         );
     }
 
+    fn all_mail_saved_at(highest_modseq: Option<u64>) -> (ImapMailboxCursor, MailboxInfo) {
+        (
+            ImapMailboxCursor {
+                mailbox: "All Mail".into(),
+                uid_validity: 1,
+                uid_next: 3,
+                highest_modseq,
+            },
+            MailboxInfo {
+                uid_validity: 1,
+                uid_next: 3,
+                exists: 2,
+                highest_modseq: Some(12),
+            },
+        )
+    }
+
+    #[test]
+    fn gmail_asks_for_no_changes_without_condstore() {
+        let (saved, now) = all_mail_saved_at(Some(10));
+        let no_condstore = ImapCapabilities::default();
+        assert_eq!(
+            ImapProvider::gmail_changed_since(&saved, &now, &no_condstore),
+            None
+        );
+    }
+
+    #[test]
+    fn gmail_asks_for_no_changes_without_a_saved_modseq() {
+        let (saved, now) = all_mail_saved_at(None);
+        let condstore = ImapCapabilities {
+            condstore: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            ImapProvider::gmail_changed_since(&saved, &now, &condstore),
+            None
+        );
+    }
+
     #[tokio::test]
     async fn generic_backfill_rejects_a_generation_change_on_reconnect() {
         assert_fetch_reconnect_stays_in_generation(false).await;

@@ -32,6 +32,11 @@ Paths are relative to the repository root.
 **Rejected**: `UID FETCH 1:*` inside the delta. A large folder cannot finish in one sync, nothing is saved until it does, so each retry starts again from the first message.
 **Where**: `crates/provider-imap/src/lib.rs`, `delta_sync`, `delta_sync_folder` and `delta_gmail_all_mail_sync`; `generic_backfill.rs`.
 
+### Gmail over IMAP refetches stored mail whose MODSEQ rose
+**Chosen**: when All Mail's HIGHESTMODSEQ has risen since the saved cursor and the server has CONDSTORE, the Gmail delta also fetches the UIDs below the saved UIDNEXT with `CHANGEDSINCE` and the full Gmail query. The store's upsert then replaces each message's flags and labels, so a read, a star or an archive done in Gmail reaches mail mxr already has. None of them gives the message a new UID. A message in that range that fails to parse is skipped and does not lower UIDNEXT.
+**Rejected**: fetching only from the saved UIDNEXT (stored mail keeps its old state, and the Inbox and unread counts drift above Gmail's); fetching only `FLAGS` and `X-GM-LABELS` as label changes (a `LabelChange` adds and removes, so the adapter would have to name every label a message lost); lowering UIDNEXT for a parse failure in that range (the next delta would refetch every newer message).
+**Where**: `crates/provider-imap/src/lib.rs`, `delta_gmail_all_mail_sync` and `gmail_changed_since`.
+
 ### IMAP connections send TCP keepalives
 **Chosen**: every IMAP socket sends keepalive probes after 60 seconds of silence. An IDLE connection is silent for up to 25 minutes, and some home routers drop a silent flow sooner. The client then learns of the loss only when it sends DONE, and new mail is not pushed until then.
 **Rejected**: a shorter re-IDLE interval (more IMAP commands for the same effect, and it still guesses the router's timeout); the OS default keepalive time (two hours on macOS).

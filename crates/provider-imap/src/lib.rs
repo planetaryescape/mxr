@@ -275,6 +275,23 @@ impl ImapProvider {
         }
     }
 
+    /// The MODSEQ to fetch Gmail's stored mail changes since. A read, a star or
+    /// a label change (an archive drops `\Inbox`) raises a message's MODSEQ
+    /// but keeps its UID, so fetching from the saved UIDNEXT never sees it.
+    fn gmail_changed_since(
+        old_mailbox: &ImapMailboxCursor,
+        mailbox_info: &MailboxInfo,
+        capabilities: &ImapCapabilities,
+    ) -> Option<u64> {
+        let old_modseq = old_mailbox.highest_modseq?;
+        (capabilities.condstore
+            && old_mailbox.uid_next > 1
+            && mailbox_info
+                .highest_modseq
+                .is_some_and(|modseq| modseq > old_modseq))
+        .then_some(old_modseq)
+    }
+
     fn fetch_query_for_changed_since(modseq: u64) -> String {
         format!("(FLAGS INTERNALDATE BODY.PEEK[] RFC822.SIZE) (CHANGEDSINCE {modseq})")
     }
@@ -885,6 +902,34 @@ impl ImapProvider {
 
         let mut synced = Vec::new();
         let mut min_failed_uid = None;
+        if let Some(changed_since) =
+            Self::gmail_changed_since(old_mailbox, &mailbox_info, &capabilities)
+        {
+            let uid_set = format!("1:{}", old_mailbox.uid_next - 1);
+            let query = format!(
+                "{} (CHANGEDSINCE {changed_since})",
+                Self::gmail_fetch_query()
+            );
+            let mut seen_uids = HashSet::new();
+            session = self
+                .collect_synced_messages(
+                    session,
+                    &capabilities,
+                    CollectSyncedMessages {
+                        mailbox: &all_mail.name,
+                        expected_uid_validity: mailbox.uid_validity,
+                        uid_set: &uid_set,
+                        query: &query,
+                        min_uid: 1,
+                        seen_uids: &mut seen_uids,
+                        account_id: &self.account_id,
+                        receiver: self.receiver,
+                        synced: &mut synced,
+                        min_failed_uid: &mut None,
+                    },
+                )
+                .await?;
+        }
         if let Some(uid_set) = query {
             let min_uid = old_mailbox.uid_next;
             let mut seen_uids = HashSet::new();
@@ -2188,6 +2233,123 @@ mod tests {
         assert!(commands.iter().any(|command| {
             command.contains("UID FETCH 501:501") && command.contains("X-GM-LABELS")
         }));
+    }
+
+    fn gmail_all_mail_cursor(uid_next: u32, highest_modseq: u64) -> SyncCursor {
+        imap_cursor_mailboxes(vec![ImapMailboxCursor {
+            mailbox: "All Mail".into(),
+            uid_validity: 1,
+            uid_next,
+            highest_modseq: Some(highest_modseq),
+        }])
+    }
+
+    fn gmail_condstore_factory(
+        uid_next: u32,
+        highest_modseq: u64,
+        fetches: Vec<Vec<FetchedMessage>>,
+    ) -> MockImapSessionFactory {
+        MockImapSessionFactory::new(
+            MailboxInfo {
+                uid_validity: 1,
+                uid_next,
+                exists: uid_next - 1,
+                highest_modseq: Some(highest_modseq),
+            },
+            vec![],
+            vec![
+                folder_info("INBOX", Some("\\Inbox")),
+                folder_info("All Mail", Some("\\All")),
+            ],
+        )
+        .with_capabilities(ImapCapabilities {
+            x_gm_ext_1: true,
+            condstore: true,
+            ..Default::default()
+        })
+        .with_mailbox_fetches("All Mail", fetches)
+    }
+
+    #[tokio::test]
+    async fn gmail_delta_refetches_stored_mail_whose_flags_or_labels_changed() {
+        let mut read_and_archived = make_fetched_message(1, "Read, archived", "alice@example.com");
+        read_and_archived.gmail_labels = vec!["Work".into()];
+        let mut back_in_inbox = make_fetched_message(2, "Back in inbox", "bob@example.com");
+        back_in_inbox.flags = vec![];
+        back_in_inbox.gmail_labels = vec!["\\Inbox".into()];
+        let mut new_mail = make_fetched_message(3, "New", "carol@example.com");
+        new_mail.gmail_labels = vec!["\\Inbox".into()];
+        let factory = gmail_condstore_factory(
+            4,
+            12,
+            vec![vec![read_and_archived, back_in_inbox], vec![new_mail]],
+        );
+        let log = factory.log.clone();
+        let provider =
+            ImapProvider::with_session_factory(AccountId::new(), test_config(), Box::new(factory));
+
+        let batch = provider
+            .sync_messages(&gmail_all_mail_cursor(3, 10))
+            .await
+            .unwrap();
+
+        let commands = log.lock().unwrap().commands.clone();
+        let query = ImapProvider::gmail_fetch_query();
+        assert!(
+            commands.contains(&format!("UID FETCH 1:2 {query} (CHANGEDSINCE 10)")),
+            "{commands:?}"
+        );
+        assert!(
+            commands.contains(&format!("UID FETCH 3:* {query}")),
+            "{commands:?}"
+        );
+        let stored: Vec<_> = batch
+            .upserted
+            .iter()
+            .map(|message| {
+                (
+                    message.envelope.provider_id.as_str(),
+                    message
+                        .envelope
+                        .flags
+                        .contains(mxr_core::MessageFlags::READ),
+                    message.envelope.label_provider_ids.clone(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            stored,
+            vec![
+                ("All Mail:1", true, vec!["Work".to_string()]),
+                ("All Mail:2", false, vec!["INBOX".to_string()]),
+                ("All Mail:3", true, vec!["INBOX".to_string()]),
+            ]
+        );
+        let mailboxes = decoded_imap_mailboxes(&batch.next_cursor);
+        assert_eq!(mailboxes[0].uid_next, 4);
+        assert_eq!(mailboxes[0].highest_modseq, Some(12));
+    }
+
+    #[tokio::test]
+    async fn gmail_delta_fetches_nothing_when_modseq_has_not_moved() {
+        let factory = gmail_condstore_factory(3, 10, vec![]);
+        let log = factory.log.clone();
+        let provider =
+            ImapProvider::with_session_factory(AccountId::new(), test_config(), Box::new(factory));
+
+        let batch = provider
+            .sync_messages(&gmail_all_mail_cursor(3, 10))
+            .await
+            .unwrap();
+
+        assert!(batch.upserted.is_empty());
+        let commands = log.lock().unwrap().commands.clone();
+        assert!(
+            !commands
+                .iter()
+                .any(|command| command.starts_with("UID FETCH")),
+            "{commands:?}"
+        );
     }
 
     #[tokio::test]

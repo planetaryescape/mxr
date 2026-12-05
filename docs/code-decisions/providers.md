@@ -132,6 +132,11 @@ Paths are relative to the repository root.
 **Rejected**: using provider-supplied ids (rows and index would disagree).
 **Where**: `crates/sync/src/engine.rs`, `sync_account_reporting`.
 
+### Sync keeps a stored message's thread when the provider has no thread ids
+**Chosen**: for a provider without native threading, the engine looks up the thread of each message in the batch that is already stored and keeps it. Such a provider gives every fetched message a new thread id, so a message fetched again after a flag or label change would otherwise leave its conversation.
+**Rejected**: letting the rethread pass repair it (it reads only the newest 10,000 messages, so an older message would stay split); keeping the stored thread for every provider (Gmail's API reports real thread moves).
+**Where**: `crates/sync/src/engine.rs`, `stored_threads`; `crates/store/src/message.rs`, `thread_ids_by_provider_id`.
+
 ### Reading and Paper trail mail keeps INBOX at screening
 **Chosen**: they are views over the inbox, so their mail keeps INBOX like allowed mail.
 **Rejected**: dropping INBOX (the sender's new mail leaves the place the user just moved them to).

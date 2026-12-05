@@ -900,6 +900,66 @@ mod tests {
         assert_eq!(tombstone.message_count, 0);
     }
 
+    /// A provider without native thread ids gives each fetched message a new
+    /// thread id. Fetching a stored message again keeps the thread the store
+    /// has: the rethread pass covers only the newest messages, so it can't
+    /// put an older one back.
+    #[tokio::test]
+    async fn refetching_a_stored_message_keeps_its_thread_without_native_thread_ids() {
+        let store = Arc::new(Store::in_memory().await.unwrap());
+        let search = in_memory_search();
+        let engine = SyncEngine::new(store.clone(), search);
+        let account_id = AccountId::new();
+        store
+            .insert_account(&test_account(account_id.clone()))
+            .await
+            .unwrap();
+        let envelope = make_test_envelope(&account_id, "All Mail:7", vec![]);
+        let first = SyncedMessage {
+            body: make_empty_body(&envelope.id),
+            envelope,
+            arrival: Default::default(),
+        };
+        engine
+            .sync_account_with_outcome(&ThreadingProvider {
+                account_id: account_id.clone(),
+                messages: vec![first.clone()],
+            })
+            .await
+            .unwrap();
+        let stored_id = store
+            .get_message_id_by_provider_id(&account_id, "All Mail:7")
+            .await
+            .unwrap()
+            .unwrap();
+        let conversation = ThreadId::new();
+        store
+            .update_message_thread_id(&stored_id, &conversation)
+            .await
+            .unwrap();
+
+        let mut refetched = first;
+        refetched.envelope.thread_id = ThreadId::new();
+        refetched.envelope.flags = MessageFlags::READ;
+        let outcome = engine
+            .sync_account_with_outcome(&ThreadingProvider {
+                account_id: account_id.clone(),
+                messages: vec![refetched],
+            })
+            .await
+            .unwrap();
+
+        let stored = store.get_envelope(&stored_id).await.unwrap().unwrap();
+        assert_eq!(stored.thread_id, conversation);
+        assert!(stored.flags.contains(MessageFlags::READ));
+        let changed: Vec<_> = outcome
+            .threads_changed
+            .iter()
+            .map(|thread| (thread.id.clone(), thread.message_ids.clone()))
+            .collect();
+        assert_eq!(changed, vec![(conversation, vec![stored_id])]);
+    }
+
     #[tokio::test]
     async fn sync_populates_store_and_search() {
         let store = Arc::new(Store::in_memory().await.unwrap());

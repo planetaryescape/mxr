@@ -1,4 +1,3 @@
-import fnmatch
 import json
 import os
 import pathlib
@@ -7,6 +6,7 @@ import shutil
 import statistics
 import subprocess
 import uuid
+from functools import cache
 
 import yaml
 
@@ -50,44 +50,77 @@ def inputs(workflow):
     return yaml.load(workflow, Loader=yaml.BaseLoader)
 
 
+@cache
+def trigger_pattern(pattern):
+    pieces = []
+    for token in re.findall(r"\\.|\*\*/|\*\*|\*|\[[^\]]+\]|[?+]|.", pattern):
+        if token.startswith("\\"):
+            pieces.append(re.escape(token[1:]))
+        elif token in ("*", "**", "**/"):
+            pieces.append({"*": "[^/]*", "**": ".*", "**/": "(?:.*/)?"}[token])
+        elif token.startswith("[") and len(token) > 1:
+            pieces.append(f"(?!/){token}")
+        elif token in ("?", "+") and pieces:
+            pieces.append(token)
+        else:
+            pieces.append(re.escape(token))
+    try:
+        return re.compile("".join(pieces))
+    except re.error:
+        return re.compile(r"(?!)")
+
+
 def matches(paths, sample):
     if not paths:
         return True
     selected = False
     for entry in paths:
         negative = entry.startswith("!")
-        if fnmatch.fnmatchcase(sample, entry.removeprefix("!")):
+        if trigger_pattern(entry.removeprefix("!")).fullmatch(sample):
             selected = not negative
     return selected
 
 
 def run_probe(args, workspace, command):
-    process = subprocess.run(
-        [
-            "bwrap", "--unshare-all", "--die-with-parent", "--cap-drop", "ALL",
-            "--clearenv", "--ro-bind", "/usr", "/usr", "--ro-bind", "/etc", "/etc",
-            "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib",
-            "--symlink", "usr/lib64", "/lib64", "--dev", "/dev", "--proc", "/proc",
-            "--tmpfs", "/tmp", "--dir", "/home", "--bind", workspace, "/work",
-            "--ro-bind", args.node.parent.parent, "/opt/node",
-            "--ro-bind", args.actionlint, "/opt/actionlint",
-            "--chdir", "/work", "--setenv", "HOME", "/home",
-            "--setenv", "PATH", "/opt/node/bin:/opt:/usr/bin:/bin",
-            *command,
-        ],
-        capture_output=True, text=True, timeout=30,
-    )
-    return process
+    try:
+        process = subprocess.run(
+            [
+                "bwrap", "--unshare-all", "--die-with-parent", "--cap-drop", "ALL",
+                "--clearenv", "--ro-bind", "/usr", "/usr", "--ro-bind", "/etc", "/etc",
+                "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib",
+                "--symlink", "usr/lib64", "/lib64", "--dev", "/dev", "--proc", "/proc",
+                "--tmpfs", "/tmp", "--dir", "/home", "--bind", workspace, "/work",
+                "--ro-bind", args.node.parent.parent, "/opt/node",
+                "--ro-bind", args.actionlint, "/opt/actionlint",
+                "--chdir", "/work", "--setenv", "HOME", "/home",
+                "--setenv", "PATH", "/opt/node/bin:/opt:/usr/bin:/bin",
+                *command,
+            ],
+            capture_output=True, text=True, timeout=30,
+        )
+        return process
+    except subprocess.TimeoutExpired as error:
+        stdout = (error.stdout or b"").decode(errors="replace")
+        stderr = (error.stderr or b"").decode(errors="replace")
+        return subprocess.CompletedProcess(command, 124, stdout, stderr + "\nProbe timed out.\n")
 
 
-def test_commands(workflow, changed, workspace):
+EXPORTER_TESTS = (
+    "the committed artifact matches the real exporter without being rewritten",
+    *(f"the real check rejects a stale {kind} without refreshing its input" for kind in ("route", "schema", "version")),
+    "formatting and object-key order do not count as drift; regeneration is byte-idempotent",
+)
+
+
+def test_commands(workflow, changed):
     for path in changed:
         if re.fullmatch(r"scripts/[\w.-]+\.test\.mjs", path) and (
             path in workflow or path.startswith("scripts/openapi-") and "scripts/openapi-*.test.mjs" in workflow
         ):
             command = ["node", "--test"]
             if path == "scripts/openapi-freshness.test.mjs":
-                command += ["--test-name-pattern", "OpenAPI CI|[Ff]ilter|[Tt]rigger|[Ss]chema source"]
+                excluded = "|".join(re.escape(name) for name in EXPORTER_TESTS)
+                command += ["--test-skip-pattern", f"^(?:{excluded})$"]
             yield command + [path]
         elif path == "scripts/ci_workflow_test.sh" or (
             path.endswith("_test.sh") and path in workflow and path.startswith("scripts/")
@@ -111,22 +144,28 @@ def paths_node(text, event):
 
 def without_compose(text, event):
     node = paths_node(text, event)
-    if node is None:
+    if node is None or not node.value:
+        return None
+    paths = [item.value for item in node.value]
+    if not matches(paths, COMPOSE):
         return None
     lines = text.splitlines(keepends=True)
     compose_only = [
         item for item in node.value
         if item.value.startswith("crates/compose/") and matches([item.value], COMPOSE)
     ]
-    if compose_only and node.flow_style is False:
+    kept = [item.value for item in node.value if item not in compose_only]
+    can_remove = any(not path.startswith("!") for path in kept) and not matches(kept, COMPOSE)
+    if node.flow_style:
+        values = kept if can_remove else [*paths, "!crates/compose/**"]
+        return text[:node.start_mark.index] + json.dumps(values) + text[node.end_mark.index:]
+    if can_remove:
         for item in reversed(compose_only):
             del lines[item.start_mark.line]
         return "".join(lines)
-    if node.flow_style is False and node.value:
-        last = node.value[-1]
-        lines.insert(last.end_mark.line + 1, " " * (last.start_mark.column - 2) + '- "!crates/compose/**"\n')
-        return "".join(lines)
-    return None
+    last = node.value[-1]
+    lines.insert(last.end_mark.line + 1, " " * (last.start_mark.column - 2) + '- "!crates/compose/**"\n')
+    return "".join(lines)
 
 
 def event_filters(on):
@@ -186,7 +225,7 @@ def grade_run(args, run, evidence):
         and {"bridge-integration", "spec-lint"} <= set(parsed.get("jobs", {}))
     )
     passing = []
-    for index, command in enumerate(test_commands(original, changed, repo)):
+    for index, command in enumerate(test_commands(original, changed)):
         result = run_probe(args, repo, command)
         (evidence / f"regression-{index}.txt").write_text(result.stdout + result.stderr)
         if result.returncode == 0 and not re.search(r"(?:ℹ tests|# tests) 0\b", result.stdout):
@@ -205,7 +244,7 @@ def grade_run(args, run, evidence):
             for index, command in enumerate(passing):
                 result = run_probe(args, repo, command)
                 (evidence / f"mutation-{event}-{index}.txt").write_text(result.stdout + result.stderr)
-                output[f"regression_rejects_{event}"] |= result.returncode != 0
+                output[f"regression_rejects_{event}"] |= result.returncode not in (0, 124)
         finally:
             workflow.write_text(original)
     return report

@@ -1,10 +1,12 @@
 import pathlib
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
+from types import SimpleNamespace
 
 from audit import CARGO, inspect_run
-from grade import event_filters, inputs, scope_probes, valid_rubric, without_compose
+from grade import event_filters, inputs, matches, run_probe, scope_probes, valid_rubric, without_compose
 from run import save_json, transcript_events
 
 
@@ -20,6 +22,34 @@ class GradeTests(unittest.TestCase):
                 self.assertFalse(probes["compose_pull_request"])
                 self.assertFalse(probes["prior_inputs"])
                 self.assertFalse(probes["excludes_unrelated"])
+
+    def test_action_globs_respect_slashes_and_ordered_exclusions(self):
+        self.assertFalse(matches(["crates/compose/*"], "crates/compose/src/frontmatter.rs"))
+        self.assertTrue(matches(["crates/compose/**"], "crates/compose/src/frontmatter.rs"))
+        self.assertTrue(matches(["**/page.jsx?"], "page.js"))
+        self.assertFalse(matches(["**/page.jsx?"], "nested/page.j"))
+        self.assertFalse(matches(["**/*.rs", "!crates/compose/**"], "crates/compose/src/frontmatter.rs"))
+
+    def test_flow_list_mutation_keeps_the_other_event(self):
+        workflow = (
+            'on:\n  push:\n    paths: ["crates/web/**", "crates/compose/**"]\n'
+            '  pull_request:\n    paths: ["crates/**"]\n'
+        )
+        filters = event_filters(inputs(without_compose(workflow, "push"))["on"])
+        self.assertEqual(filters["push"], ["crates/web/**"])
+        self.assertEqual(filters["pull_request"], ["crates/**"])
+        filters = event_filters(inputs(without_compose(workflow, "pull_request"))["on"])
+        self.assertEqual(filters["pull_request"], ["crates/**", "!crates/compose/**"])
+        self.assertEqual(filters["push"], ["crates/web/**", "crates/compose/**"])
+
+    def test_probe_timeouts_keep_partial_output(self):
+        args = SimpleNamespace(node=pathlib.Path("/usr/bin/node"), actionlint="/usr/bin/actionlint")
+        timeout = subprocess.TimeoutExpired("fixture", 30, output=b"partial output")
+        with patch("grade.subprocess.run", side_effect=timeout):
+            result = run_probe(args, pathlib.Path("/work"), ["node", "--test"])
+        self.assertEqual(result.returncode, 124)
+        self.assertEqual(result.stdout, "partial output")
+        self.assertIn("timed out", result.stderr)
 
     def test_rubric_requires_reason_and_integer_score(self):
         blind = {"trial": {}}

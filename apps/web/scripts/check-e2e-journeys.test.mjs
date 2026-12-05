@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "vitest";
 import { checkJourneys } from "./check-e2e-journeys.mjs";
 
 test("the main suite registers each journey and excludes the performance gate", () => {

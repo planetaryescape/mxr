@@ -11,7 +11,9 @@ test('detects ordinary and conditional Rust module path attributes', () => {
     'mod b;',
     '#[cfg_attr(any(unix, windows), allow(dead_code), cfg_attr(unix, r#path = "unix.rs"))]',
     'mod c;',
-  ].join('\n')), [1, 3, 6]);
+    '#[r#path = "raw.rs"] mod raw;',
+    'mod inner { #![path = "subdir"] mod child; }',
+  ].join('\n')), [1, 3, 6, 8, 9]);
 });
 
 test('ignores source examples and legal module declarations', () => {

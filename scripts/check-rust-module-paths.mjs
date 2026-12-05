@@ -36,7 +36,7 @@ export function modulePathOverrides(source) {
     }
   }
   const masked = code.join('');
-  return [...masked.matchAll(/#\s*\[\s*(?=(?:r#)?(?:path|cfg_attr)\b)/g)]
+  return [...masked.matchAll(/#\s*!?\s*\[\s*(?=(?:r#)?(?:path|cfg_attr)\b)/g)]
     .filter(({ 0: prefix, index }) => hasPathAttribute(masked, index + prefix.length))
     .map(({ index }) => source.slice(0, index).split('\n').length);
 }

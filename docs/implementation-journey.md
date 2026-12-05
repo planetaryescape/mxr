@@ -133,7 +133,7 @@ Early development used **phase documents** (0 → 4) so agents and contributors 
 2. Add semantic schema + profile lifecycle in SQLite.
 3. Prove behavior with fake/deterministic embeddings before real models.
 4. Default English profile + lazy download; heavier/multilingual profiles explicit opt-in.
-5. Attachment-derived text is format-specific; **no OCR** for semantic indexing — image-only content simply does not become dense text (product rule in `docs/blueprint/semantic-search-audit.md` and the scoped `mxr-development` skill).
+5. Attachment-derived text is format-specific; **no OCR** for semantic indexing — image-only content simply does not become dense text (product rule in `docs/blueprint/semantic-search-audit.md`).
 
 **Operator expectations:** Semantic enable/install/reindex/status must fail **open** to lexical search; rebuild-from-SQLite must remain possible after corruption or profile swap.
 
@@ -171,7 +171,7 @@ Phase docs mapped features to addenda; today, use **`docs/blueprint/16-addendum.
 - **Provider-specific behavior** lives in adapters; the CLI/daemon UX stays provider-agnostic (“re-link this account”).
 - **Document remediation** in doctor/status copy should **match** the shipped command once it exists.
 
-**Suggested implementation order:** IPC handler reuse audit → CLI subcommand (thin wrapper) → TUI action → update remediation strings and the scoped `mxr-development` checklist.
+**Suggested implementation order:** IPC handler reuse audit → CLI subcommand (thin wrapper) → TUI action → update remediation strings and test the flow.
 
 ---
 

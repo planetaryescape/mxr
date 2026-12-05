@@ -4,6 +4,28 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { rustComments } from './comment-ratchet.mjs';
 
+function hasPathAttribute(code, offset) {
+  const attribute = /\s*(?:(?:r#)?path\s*=|(?:r#)?cfg_attr\s*\()/y;
+  attribute.lastIndex = offset;
+  const match = attribute.exec(code);
+  if (!match) return false;
+  if (match[0].endsWith('=')) return true;
+
+  const delimiters = /[()[\]{},]/g;
+  delimiters.lastIndex = attribute.lastIndex;
+  let depth = 0;
+  for (let token; (token = delimiters.exec(code)); ) {
+    if ('([{'.includes(token[0])) {
+      depth++;
+    } else if (')]}'.includes(token[0])) {
+      if (depth-- === 0) break;
+    } else if (depth === 0 && hasPathAttribute(code, delimiters.lastIndex)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function modulePathOverrides(source) {
   const literals = [];
   const comments = rustComments(source, (start, end) => literals.push({ start, end }));
@@ -13,10 +35,10 @@ export function modulePathOverrides(source) {
       if (code[i] !== '\n') code[i] = ' ';
     }
   }
-  return Array.from(
-    code.join('').matchAll(/#\s*\[\s*(?:path\s*=|cfg_attr\s*\([^\]]*?\bpath\s*=)/g),
-    ({ index }) => source.slice(0, index).split('\n').length,
-  );
+  const masked = code.join('');
+  return [...masked.matchAll(/#\s*\[\s*(?=(?:r#)?(?:path|cfg_attr)\b)/g)]
+    .filter(({ 0: prefix, index }) => hasPathAttribute(masked, index + prefix.length))
+    .map(({ index }) => source.slice(0, index).split('\n').length);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

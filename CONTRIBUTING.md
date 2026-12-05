@@ -135,8 +135,10 @@ loses one without the baseline being lowered. Say it in code instead (a name, a
 type, a test). Put a code decision and its reason in `docs/code-decisions/`,
 a product or architecture decision in `docs/blueprint/15-decision-log.md`, and
 a workaround's fix in `docs/issues/`.
-Doc comments and tool directives (`// SAFETY:`, lint suppressions) are not
-counted. After deleting comments, lock the lower count in:
+Keep license headers, tool directives, and comments that explain a verified
+external constraint. Keep doc comments that define public contracts or supply
+generated CLI help or API descriptions. Doc comments and tool directives
+(`// SAFETY:`, lint suppressions) are not counted. After deleting comments, lock the lower count in:
 
 ```bash
 node scripts/comment-ratchet.mjs --update

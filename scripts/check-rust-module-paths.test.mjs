@@ -9,7 +9,9 @@ test('detects ordinary and conditional Rust module path attributes', () => {
     '# [cfg_attr(unix,',
     '    path /* configured */ = "unix.rs")]',
     'mod b;',
-  ].join('\n')), [1, 3]);
+    '#[cfg_attr(any(unix, windows), allow(dead_code), cfg_attr(unix, r#path = "unix.rs"))]',
+    'mod c;',
+  ].join('\n')), [1, 3, 6]);
 });
 
 test('ignores source examples and legal module declarations', () => {
@@ -18,6 +20,8 @@ test('ignores source examples and legal module declarations', () => {
     '/* #[path = "comment.rs"] */',
     'const EXAMPLE: &str = r#"#[path = "example.rs"]"#;',
     '#[cfg_attr(unix, allow(dead_code))]',
+    '#[cfg_attr(path = "feature", allow(dead_code))]',
+    '#[cfg_attr(any(path = "feature", unix), cfg_attr(path = "other", allow(dead_code)))]',
     'mod ordinary;',
   ].join('\n')), []);
 });

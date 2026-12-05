@@ -36,7 +36,7 @@ and the later phases in the notes.
 | | R | P | O | U | Total |
 |---|---:|---:|---:|---:|---:|
 | Site pages (`site/src/content/docs/`, excluding generated CLI pages) | 8 | 34 | 3 | 20 | 65 |
-| Repo docs and agent files (table rows; a few rows group several files) | 9 | 15 | 1 | 21 | 46 |
+| Repo docs and agent files (table rows; a few rows group several files) | 8 | 15 | 1 | 21 | 45 |
 | Marketing files (listed, not rewritten) | 0 | 4 | 0 | 13 | 17 |
 
 The site count includes the new `guides/email-modes.md`. The generated CLI

@@ -6,7 +6,7 @@ export function checkJourneys(journeys, specs) {
   const entries = Object.entries(journeys);
   const capabilities = new Set();
   for (const [spec, capability] of entries) {
-    assert.match(spec, /^[a-z][a-z0-9-]*\.spec\.ts$/);
+    assert.match(spec, /^[a-z][a-z0-9-]*\.(?:spec|test)\.(?:[jt]sx?|[cm][jt]s)$/);
     assert.doesNotMatch(spec, /^(?:w\d+|milestone|spike)(?:-|\.)/, `Temporary E2E spec: ${spec}`);
     assert.match(capability, /^[a-z][a-z0-9-]*$/);
     assert.ok(!capabilities.has(capability), `Duplicate E2E capability: ${capability}`);

@@ -26,7 +26,7 @@ The judge received anonymous diffs, parsed workflow artifacts, and probe results
 - The Rust module check rejects file overrides, including conditional ones. The existing Cargo gate owns workspace dependency boundaries. [Module check](../../../scripts/check-rust-module-paths.mjs) · [Cargo gate](../../../scripts/check_architecture_boundaries.sh)
 - Playwright reads its main suite from the journey registry. Web lint rejects unlisted files, duplicate capability IDs, and temporary spec names. Review still decides whether a new journey exercises a core workflow. [Registry](../../../apps/web/e2e/journeys.json) · [Web lint](../../../apps/web/scripts/check-e2e-journeys.mjs)
 
-The minimal root keeps the live-mail trust boundary and isolated development profiles in 112 bytes, down from 4,667. The repo no longer auto-loads any skills. The installable mail skill still has a public installation path for users who explicitly add it to their own projects. The architecture and data-model pages point to the Cargo graph, Rust types, tests, and migrations in place of copied declarations. Decisions, research, open issues, and public reference keep their role as source records. [Root instructions](../../../AGENTS.md) · [Public install guide](../../../site/src/content/docs/guides/agent-skill.md)
+The root tested in condition C was 112 bytes, down from 4,667. The shipped root keeps the mail trust boundary explicit and retains the rule to commit the previewed selection. The test suite covers only some preview paths. The repo no longer auto-loads any skills. The installable mail skill still has a public installation path for users who explicitly add it to their own projects. The architecture and data-model pages point to the Cargo graph, Rust types, tests, and migrations in place of copied declarations. Decisions, research, open issues, and public reference keep their role as source records. [Root instructions](../../../AGENTS.md) · [Public install guide](../../../site/src/content/docs/guides/agent-skill.md)
 
 ## The inventory records each classification and its basis
 
@@ -34,7 +34,7 @@ The inventory lists 603 tracked files and two members of the legacy skill archiv
 
 The ledger records 42,758 claim groups with source line spans. Each row says whether the passage restates code or types, can be checked by a machine, or needs judgment. Named reviews support the cuts above. The bulk pass uses text patterns for possible checks and defaults unresolved passages to judgment. A candidate label alone did not justify deletion. [File inventory](files.tsv) · [Compressed claim ledger](claims.tsv.gz)
 
-This experiment tested one workflow fix. It supports removing the larger instructions as default context for that task. The value of separate documents or skills on release, mail, design, and product work remains open. The safety boundary appeared in every condition.
+This experiment tested one workflow fix. It supports removing the larger instructions as default context for that task. The value of separate documents or skills on release, mail, design, and product work remains open. The safety boundary appeared in every condition. This report records the original runs. Those runs shared the host network namespace. The current runner isolates each session network and routes model requests through a Unix socket.
 
 ## Reproduce the inventory and scores
 

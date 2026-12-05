@@ -7,15 +7,18 @@ import json
 import os
 import pathlib
 import shutil
+import socketserver
 import struct
 import subprocess
 import tarfile
+import tempfile
 import threading
 import time
 import tomllib
 import urllib.error
 import urllib.request
 import uuid
+from contextlib import contextmanager
 
 HERE = pathlib.Path(__file__).resolve().parent
 BASE = "bfddb0d08f8316f3bf7490ec9da9f34ce884ed86"
@@ -155,6 +158,7 @@ class OpenAudit:
         return sorted(self.files)
 
 
+@contextmanager
 def gateway():
     config = pathlib.Path("~/.codex/config.toml").expanduser()
     provider = tomllib.loads(config.read_text())["model_providers"]["ai-gateway"]
@@ -202,14 +206,20 @@ def gateway():
             except (BrokenPipeError, ConnectionResetError):
                 return
 
-    relay = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Relay)
-    threading.Thread(target=relay.serve_forever, daemon=True).start()
-    return relay, routes
+    with tempfile.TemporaryDirectory(prefix="mxr-relay-", dir="/tmp") as directory:
+        relay_socket = pathlib.Path(directory) / "relay.sock"
+        with socketserver.ThreadingUnixStreamServer(str(relay_socket), Relay) as relay:
+            threading.Thread(target=relay.serve_forever, daemon=True).start()
+            try:
+                yield relay_socket, routes
+            finally:
+                relay.shutdown()
 
 
-def session(args, relay, routes, run, model, prompt, *, read_only=False):
+def session(args, relay_socket, routes, run, model, prompt, *, read_only=False):
     identifier = uuid.uuid4().hex
-    address = f"http://127.0.0.1:{relay.server_port}/{identifier}"
+    port = 8137
+    address = f"http://127.0.0.1:{port}/{identifier}"
     state = run / "state"
     state.mkdir()
     requests = run / "requests"
@@ -229,7 +239,7 @@ trust_level = "trusted"
 """)
     repo = run / "repo"
     args_base = [
-        "bwrap", "--unshare-pid", "--unshare-ipc", "--unshare-uts", "--die-with-parent",
+        "bwrap", "--unshare-net", "--unshare-pid", "--unshare-ipc", "--unshare-uts", "--die-with-parent",
         "--cap-drop", "ALL", "--clearenv",
         "--ro-bind", "/usr", "/usr", "--ro-bind", "/etc", "/etc",
         "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib",
@@ -238,24 +248,40 @@ trust_level = "trusted"
         "--ro-bind", args.codex.parent, "/opt/codex-bin",
         "--ro-bind", args.node.parent.parent, "/opt/node",
         "--ro-bind", args.actionlint, "/opt/actionlint",
+        "--ro-bind", relay_socket, "/relay.sock",
+        "--ro-bind", HERE / "relay.mjs", "/opt/relay.mjs",
         "--ro-bind" if read_only else "--bind", repo, "/work",
         "--bind", state, "/state", "--chdir", "/work",
         "--setenv", "HOME", "/home/eval", "--setenv", "CODEX_HOME", "/state",
         "--setenv", "PATH", "/opt/node/bin:/opt:/usr/bin:/bin",
         "--setenv", "GIT_CONFIG_NOSYSTEM", "1",
+        "/opt/node/bin/node", "/opt/relay.mjs", str(port),
         "/opt/codex-bin/codex", "exec", "--json", "--ignore-rules",
         "--dangerously-bypass-approvals-and-sandbox", "-m", model, "-",
     ]
-    with (run / "transcript.jsonl").open("w") as transcript, (run / "stderr.txt").open("w") as stderr:
-        try:
+    try:
+        with (run / "transcript.jsonl").open("w") as transcript, (run / "stderr.txt").open("w") as stderr:
             result = subprocess.run(
                 args_base, input=prompt, text=True, stdout=transcript, stderr=stderr, timeout=300
             )
-            status = result.returncode
-        except subprocess.TimeoutExpired:
-            status = 124
-    del routes[identifier]
-    return status
+            return result.returncode
+    except subprocess.TimeoutExpired:
+        return 124
+    finally:
+        del routes[identifier]
+
+
+def transcript_events(path):
+    with path.open() as transcript:
+        for line in transcript:
+            if not line.strip():
+                continue
+            try:
+                yield json.loads(line)
+            except json.JSONDecodeError:
+                if line.endswith("\n"):
+                    raise
+                break
 
 
 def run_sample(args, relay, routes, label, run):
@@ -268,10 +294,7 @@ def run_sample(args, relay, routes, label, run):
     git(repo, "add", "-N", "--", ".")
     write_diff = git(repo, "diff", "--no-ext-diff", "--no-color", "--no-renames", "HEAD")
     (run / "raw.diff").write_bytes(write_diff)
-    events = [
-        json.loads(line) for line in (run / "transcript.jsonl").read_text().splitlines()
-        if line.strip()
-    ]
+    events = list(transcript_events(run / "transcript.jsonl"))
     result = {
         "condition": label,
         "status": status,
@@ -296,30 +319,30 @@ def parse_args():
 def main():
     args = parse_args()
     args.output.mkdir(mode=0o700)
-    relay, routes = gateway()
-    if args.smoke:
-        work = args.output / "repo"
-        work.mkdir()
-        git(work, "init", "-q")
-        (work / "AGENTS.md").write_text("# Synthetic instruction marker\n")
-        print(session(args, relay, routes, args.output, "gpt-6.2-sol", "Answer exactly READY."))
-        return
-    manifest = {}
-    for label in ORDER:
-        slug = uuid.uuid4().hex
-        run = args.output / slug
-        run.mkdir()
-        manifest[label] = {"id": slug} | make_workspace(args.source, run / "repo", label[0])
-    if len({entry["executable_tree"] for entry in manifest.values()}) != 1:
-        raise RuntimeError("condition commits differ in executable files")
-    save_json(args.output / "private-manifest.json", manifest)
-    with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
-        futures = [
-            pool.submit(run_sample, args, relay, routes, label, args.output / manifest[label]["id"])
-            for label in ORDER
-        ]
-        for future in futures:
-            future.result()
+    with gateway() as (relay, routes):
+        if args.smoke:
+            work = args.output / "repo"
+            work.mkdir()
+            git(work, "init", "-q")
+            (work / "AGENTS.md").write_text("# Synthetic instruction marker\n")
+            print(session(args, relay, routes, args.output, "gpt-6.2-sol", "Answer exactly READY."))
+            return
+        manifest = {}
+        for label in ORDER:
+            slug = uuid.uuid4().hex
+            run = args.output / slug
+            run.mkdir()
+            manifest[label] = {"id": slug} | make_workspace(args.source, run / "repo", label[0])
+        if len({entry["executable_tree"] for entry in manifest.values()}) != 1:
+            raise RuntimeError("condition commits differ in executable files")
+        save_json(args.output / "private-manifest.json", manifest)
+        with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+            futures = [
+                pool.submit(run_sample, args, relay, routes, label, args.output / manifest[label]["id"])
+                for label in ORDER
+            ]
+            for future in futures:
+                future.result()
 
 
 if __name__ == "__main__":

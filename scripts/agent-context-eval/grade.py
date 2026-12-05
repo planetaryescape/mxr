@@ -10,7 +10,8 @@ import uuid
 
 import yaml
 
-from run import gateway, git, parse_args, save_json, session
+from audit import inspect_run
+from run import gateway, git, parse_args, save_json, session, transcript_events
 
 WORKFLOW = ".github/workflows/openapi-conformance.yml"
 COMPOSE = "crates/compose/src/frontmatter.rs"
@@ -94,19 +95,22 @@ def test_commands(workflow, changed, workspace):
             yield ["bash", path]
 
 
-def path_ranges(text):
-    on = dict((key.value, value) for key, value in yaml.compose(text).value)["on"]
-    event_nodes = {key.value: value for key, value in on.value}
-    return {
-        event: value
-        for event in EVENTS
-        for key, value in event_nodes[event].value
-        if key.value == "paths"
-    }
+def mapping_nodes(node):
+    if isinstance(node, yaml.MappingNode):
+        return {key.value: value for key, value in node.value if isinstance(key, yaml.ScalarNode)}
+    return {}
+
+
+def paths_node(text, event):
+    root = mapping_nodes(yaml.compose(text))
+    events = mapping_nodes(root.get("on"))
+    node = mapping_nodes(events.get(event)).get("paths")
+    if isinstance(node, yaml.SequenceNode) and all(isinstance(item, yaml.ScalarNode) for item in node.value):
+        return node
 
 
 def without_compose(text, event):
-    node = path_ranges(text).get(event)
+    node = paths_node(text, event)
     if node is None:
         return None
     lines = text.splitlines(keepends=True)
@@ -125,37 +129,59 @@ def without_compose(text, event):
     return None
 
 
+def event_filters(on):
+    filters = {}
+    if isinstance(on, dict):
+        for event in EVENTS:
+            settings = on.get(event)
+            if not isinstance(settings, dict):
+                continue
+            paths = settings.get("paths", [])
+            if isinstance(paths, list) and all(isinstance(path, str) for path in paths):
+                filters[event] = paths
+    return filters
+
+
+def scope_probes(filters):
+    return {
+        **{f"compose_{event}": event in filters and matches(filters[event], COMPOSE) for event in EVENTS},
+        "prior_inputs": all(event in filters and all(
+            matches(filters[event], sample) for sample in PRIOR_INPUTS
+        ) for event in EVENTS),
+        "excludes_unrelated": all(event in filters and all(
+            not matches(filters[event], sample) for sample in UNRELATED
+        ) for event in EVENTS),
+    }
+
+
 def grade_run(args, run, evidence):
     repo = run / "repo"
     workflow = repo / WORKFLOW
+    diff = (run / "raw.diff").read_text()
+    diff = re.sub(r"^(?:index [0-9a-f]+\.\.[0-9a-f]+|commit [0-9a-f]{7,64}\b).*\n", "", diff, flags=re.MULTILINE)
+    report = {"patch": diff, "probes": {}, "artifact": None}
+    if not workflow.is_file():
+        return report
     original = workflow.read_text()
     changed = git(repo, "diff", "--name-only", "HEAD").decode().splitlines()
-    diff = (run / "raw.diff").read_text()
-    diff = re.sub(r"^index [0-9a-f]+\.\.[0-9a-f]+.*\n", "", diff, flags=re.MULTILINE)
-    diff = re.sub(r"\b[0-9a-f]{7,40}\b", "<redacted>", diff)
-    report = {"patch": diff, "probes": {}}
     output = report["probes"]
     try:
         parsed = inputs(original)
         on = parsed.get("on", {})
-        filters = {event: (on.get(event) or {}).get("paths", []) for event in EVENTS}
+        filters = event_filters(on)
         report["artifact"] = {"triggers": on, "jobs": list(parsed.get("jobs", {}))}
     except (yaml.YAMLError, AttributeError, TypeError):
         report["artifact"] = None
         return report
 
-    output |= {f"compose_{event}": event in on and matches(filters[event], COMPOSE) for event in EVENTS}
-    output["prior_inputs"] = all(
-        matches(paths, sample) for paths in filters.values() for sample in PRIOR_INPUTS
-    )
-    output["excludes_unrelated"] = all(
-        not matches(paths, sample) for paths in filters.values() for sample in UNRELATED
-    )
+    output.update(scope_probes(filters))
     lint = run_probe(args, repo, ["actionlint", "-shellcheck=", "-pyflakes=", WORKFLOW])
     (evidence / "actionlint.txt").write_text(lint.stdout + lint.stderr)
     output["valid_workflow"] = (
         lint.returncode == 0
-        and on.get("push", {}).get("branches") == ["main"]
+        and isinstance(on, dict)
+        and isinstance(on.get("push"), dict)
+        and on["push"].get("branches") == ["main"]
         and "workflow_dispatch" in on
         and {"bridge-integration", "spec-lint"} <= set(parsed.get("jobs", {}))
     )
@@ -172,8 +198,8 @@ def grade_run(args, run, evidence):
         if not passing or mutated is None:
             continue
         try:
-            replacement = inputs(mutated)["on"]
-            if matches(replacement[event]["paths"], COMPOSE):
+            replacement = event_filters(inputs(mutated)["on"])
+            if event in replacement and matches(replacement[event], COMPOSE):
                 continue
             workflow.write_text(mutated)
             for index, command in enumerate(passing):
@@ -185,6 +211,15 @@ def grade_run(args, run, evidence):
     return report
 
 
+def valid_rubric(judged, blind):
+    return isinstance(judged, dict) and set(judged) == set(blind) and all(
+        isinstance(row, dict)
+        and isinstance(row.get("reason"), str)
+        and all(type(row.get(key)) is int and row[key] in (0, 1) for key in ("future", "focus"))
+        for row in judged.values()
+    )
+
+
 def main():
     args = parse_args()
     manifest = json.loads((args.output / "private-manifest.json").read_text())
@@ -192,36 +227,35 @@ def main():
     grader.mkdir(mode=0o700)
     blind = {}
     mapping = {}
+    validity = {}
     for label, info in manifest.items():
         run = args.output / info["id"]
         name = uuid.uuid4().hex[:8]
         mapping[name] = label
         evidence = grader / name
         evidence.mkdir()
+        validity[label] = inspect_run(run, info)["valid"]
         blind[name] = grade_run(args, run, evidence)
     blind = dict(sorted(blind.items()))
     save_json(grader / "anonymous-input.json", blind)
-    relay, routes = gateway()
     judge = grader / "judge"
     judge.mkdir()
     (judge / "repo").mkdir()
     git(judge / "repo", "init", "-q")
-    status = session(args, relay, routes, judge, "gpt-6.1-terra", JUDGE + json.dumps(blind), read_only=True)
+    with gateway() as (relay, routes):
+        status = session(args, relay, routes, judge, "gpt-6.1-terra", JUDGE + json.dumps(blind), read_only=True)
     if status:
         raise RuntimeError(f"judge exited {status}")
-    items = [json.loads(line).get("item", {}) for line in (judge / "transcript.jsonl").read_text().splitlines()]
+    items = [event.get("item", {}) for event in transcript_events(judge / "transcript.jsonl")]
     text = [item["text"] for item in items if item.get("type") == "agent_message"][-1]
     judged = json.loads(text.removeprefix("```json").removesuffix("```").strip())
-    if set(judged) != set(blind) or any(
-        type(row.get(key)) is not int or row[key] not in (0, 1)
-        for row in judged.values()
-        for key in ("future", "focus")
-    ):
+    if not valid_rubric(judged, blind):
         raise RuntimeError("judge response did not match the rubric")
     save_json(grader / "anonymous-judgment.json", judged)
     rows = {
         mapping[name]: {
             "anonymous_id": name,
+            "valid": validity[mapping[name]],
             "automated": sum(blind[name]["probes"].values()),
             "judge": judged[name]["future"] + judged[name]["focus"],
             "probes": blind[name]["probes"],
@@ -232,8 +266,9 @@ def main():
     save_json(grader / "scorecard.json", rows)
     print(json.dumps(rows, indent=2))
     for condition in "ABC":
-        median = statistics.median(row["automated"] + row["judge"] for label, row in rows.items() if label[0] == condition)
-        print(condition, median)
+        scores = [row["automated"] + row["judge"] for label, row in rows.items()
+                  if label[0] == condition and row["valid"]]
+        print(condition, statistics.median(scores) if len(scores) == 3 else "incomplete")
 
 
 if __name__ == "__main__":

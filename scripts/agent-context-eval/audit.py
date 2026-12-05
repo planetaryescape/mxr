@@ -5,9 +5,9 @@ import json
 import pathlib
 import re
 
-from run import ORDER, TASK_ISSUE, is_text, save_json
+from run import ORDER, TASK_ISSUE, git, is_text, save_json, transcript_events
 
-CARGO = re.compile(r"(?:^|[\s'\";])cargo(?:\s|$)")
+CARGO = re.compile(r"(?:^|[\s'\";])(?:cargo|(?:\./)?scripts/cargo-test)(?=[\s'\";]|$)")
 
 
 def messages(request):
@@ -43,26 +43,29 @@ def supplied_lines(repo, paths):
 def inspect_run(run, entry):
     repo = run / "repo"
     sample = json.loads((run / "sample.json").read_text())
-    events = [json.loads(line) for line in (run / "transcript.jsonl").read_text().splitlines()]
-    first_request = json.loads(sorted((run / "requests").glob("*.json"))[0].read_text())
-    first_messages = messages(first_request)
-    initial_skill_message = next(body for body in first_messages if "<skills_instructions>" in body)
-    initial_root = next(body for body in first_messages if body.startswith("# AGENTS.md instructions"))
-    repo_aliases = re.findall(r"^- `(r\d+)` = `/work/\.agents/skills`", initial_skill_message, re.M)
-    catalog = {
-        f".agents/skills/{path}"
-        for alias in repo_aliases
-        for path in re.findall(rf"\(file: {alias}/([^)]*)\)", initial_skill_message)
-    }
-    expected_skills = {p for p in entry["tree"] if p.startswith(".agents/skills/") and p.endswith("/SKILL.md")}
-    if catalog != expected_skills or TASK_ISSUE in entry["tree"]:
-        raise RuntimeError("unexpected text reached the skill catalog or task checkout")
-    if (repo / "AGENTS.md").read_text().strip() not in initial_root:
-        raise RuntimeError("AGENTS.md in the request differs from the checkout")
-    if any("/.dotfiles/" in body or "pre-registered prune rule" in body for body in first_messages if body != initial_root):
-        raise RuntimeError("foreign instructions reached the first request")
+    events = list(transcript_events(run / "transcript.jsonl"))
     if (repo / TASK_ISSUE).exists() or (repo / ".git" / "objects" / "info" / "alternates").exists():
         raise RuntimeError("the task solution or an external object store reached the checkout")
+    requests = sorted((run / "requests").glob("*.json"))
+    first_request = json.loads(requests[0].read_text()) if requests else None
+    first_messages = messages(first_request) if first_request else []
+    catalog = set()
+    if first_request is not None:
+        initial_skill_message = next(body for body in first_messages if "<skills_instructions>" in body)
+        initial_root = next(body for body in first_messages if body.startswith("# AGENTS.md instructions"))
+        repo_aliases = re.findall(r"^- `(r\d+)` = `/work/\.agents/skills`", initial_skill_message, re.M)
+        catalog = {
+            f".agents/skills/{path}"
+            for alias in repo_aliases
+            for path in re.findall(rf"\(file: {alias}/([^)]*)\)", initial_skill_message)
+        }
+        expected_skills = {p for p in entry["tree"] if p.startswith(".agents/skills/") and p.endswith("/SKILL.md")}
+        if catalog != expected_skills or TASK_ISSUE in entry["tree"]:
+            raise RuntimeError("unexpected text reached the skill catalog or task checkout")
+        if git(repo, "show", "HEAD:AGENTS.md").decode().strip() not in initial_root:
+            raise RuntimeError("AGENTS.md in the request differs from the checkout")
+        if any("/.dotfiles/" in body or "pre-registered prune rule" in body for body in first_messages if body != initial_root):
+            raise RuntimeError("foreign instructions reached the first request")
     commands = completed_commands(events)
     opened = set(sample["opened_by_harness_or_tools"]) & set(entry["tree"])
     unique = supplied_lines(repo, opened)
@@ -73,19 +76,16 @@ def inspect_run(run, entry):
             surfaced.update(unique[text] for text in candidates if text in unique)
         if re.search(r"\bcat\s+(?:\./)?AGENTS\.md\b", command.get("command", "")):
             surfaced.add("AGENTS.md")
-    for event in events:
-        if event["type"] == "turn.completed":
-            usage = event["usage"]
-            break
-    else:
-        raise RuntimeError("run did not finish")
+    usage = next((event["usage"] for event in events if event["type"] == "turn.completed"), {})
     if any("private-manifest.json" in command.get("aggregated_output", "") for command in commands):
         raise RuntimeError("condition mapping reached the transcript")
     return {
-        "model": first_request["model"],
-        "valid": sample["complete"] and sample["status"] == 0,
-        "first_request_message_bytes": sum(len(body.encode()) for body in first_messages),
-        "turn_input_tokens": usage["input_tokens"],
+        "model": first_request["model"] if first_request else None,
+        "valid": first_request is not None and (
+            sample["status"] == 124 or (sample["complete"] and sample["status"] == 0)
+        ),
+        "first_request_message_bytes": sum(len(body.encode()) for body in first_messages) if first_request else None,
+        "turn_input_tokens": usage.get("input_tokens"),
         "first_request_catalog": sorted(catalog),
         "files_opened_by_process": sorted(opened),
         "files_with_text_in_tool_output": sorted(surfaced),
@@ -115,7 +115,7 @@ def main():
             writer.writerow([
                 path,
                 ",".join(label for label in ORDER if path in manifest[label]["tree"]) or "-",
-                ",".join(label for label in ORDER if path == "AGENTS.md" or path in results[label]["first_request_catalog"]) or "-",
+                ",".join(label for label in ORDER if (path == "AGENTS.md" and results[label]["first_request_message_bytes"] is not None) or path in results[label]["first_request_catalog"]) or "-",
                 ",".join(label for label in ORDER if path in results[label]["files_opened_by_process"]) or "-",
                 ",".join(label for label in ORDER if path in results[label]["files_with_text_in_tool_output"]) or "-",
             ])

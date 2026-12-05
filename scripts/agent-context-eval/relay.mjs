@@ -5,13 +5,21 @@ const sockets = new Set();
 const listener = createServer((client) => {
   const upstream = createConnection('/relay.sock');
   sockets.add(client);
-  client.on('error', () => upstream.destroy());
-  upstream.on('error', () => client.destroy());
+  client.on('error', (error) => {
+    console.error(`Relay client error: ${error.message}`);
+    upstream.destroy();
+  });
+  upstream.on('error', (error) => {
+    console.error(`Relay socket error: ${error.message}`);
+    client.destroy();
+  });
   client.on('close', () => {
     sockets.delete(client);
     upstream.destroy();
   });
-  upstream.on('close', () => client.destroy());
+  upstream.on('close', () => {
+    if (!client.writableEnded) client.end();
+  });
   client.pipe(upstream).pipe(client);
 });
 

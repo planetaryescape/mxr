@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 from audit import CARGO, inspect_run
 from grade import event_filters, inputs, matches, run_probe, scope_probes, valid_rubric, without_compose
-from run import save_json, transcript_events
+from run import read_transcript, save_json
 
 
 class GradeTests(unittest.TestCase):
@@ -73,7 +73,7 @@ class AuditTests(unittest.TestCase):
             })
             transcript = run / "transcript.jsonl"
             transcript.write_text('{"type":"turn.started"}\n{"type":')
-            self.assertEqual(list(transcript_events(transcript)), [{"type": "turn.started"}])
+            self.assertEqual(read_transcript(transcript), ([{"type": "turn.started"}], True))
             entry = {"tree": {"AGENTS.md": 4}}
             self.assertFalse(inspect_run(run, entry)["valid"])
             save_json(run / "requests" / "first.json", {
@@ -87,6 +87,7 @@ class AuditTests(unittest.TestCase):
                 result = inspect_run(run, entry)
             self.assertTrue(result["valid"])
             self.assertIsNone(result["turn_input_tokens"])
+            self.assertTrue(result["truncated_transcript_tail"])
             self.assertEqual(result["files_opened_by_process"], ["AGENTS.md"])
 
 

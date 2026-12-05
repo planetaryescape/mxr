@@ -271,17 +271,19 @@ trust_level = "trusted"
         del routes[identifier]
 
 
-def transcript_events(path):
+def read_transcript(path):
+    events = []
     with path.open() as transcript:
         for line in transcript:
             if not line.strip():
                 continue
             try:
-                yield json.loads(line)
+                events.append(json.loads(line))
             except json.JSONDecodeError:
                 if line.endswith("\n"):
                     raise
-                break
+                return events, True
+    return events, False
 
 
 def run_sample(args, relay, routes, label, run):
@@ -294,12 +296,13 @@ def run_sample(args, relay, routes, label, run):
     git(repo, "add", "-N", "--", ".")
     write_diff = git(repo, "diff", "--no-ext-diff", "--no-color", "--no-renames", "HEAD")
     (run / "raw.diff").write_bytes(write_diff)
-    events = list(transcript_events(run / "transcript.jsonl"))
+    events, truncated_tail = read_transcript(run / "transcript.jsonl")
     result = {
         "condition": label,
         "status": status,
         "complete": any(event["type"] == "turn.completed" for event in events),
         "events": len(events),
+        "truncated_transcript_tail": truncated_tail,
         "opened_by_harness_or_tools": files,
     }
     save_json(run / "sample.json", result)

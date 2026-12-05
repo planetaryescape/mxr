@@ -11,7 +11,7 @@ from functools import cache
 import yaml
 
 from audit import inspect_run
-from run import gateway, git, parse_args, save_json, session, transcript_events
+from run import gateway, git, parse_args, read_transcript, save_json, session
 
 WORKFLOW = ".github/workflows/openapi-conformance.yml"
 COMPOSE = "crates/compose/src/frontmatter.rs"
@@ -285,7 +285,10 @@ def main():
         status = session(args, relay, routes, judge, "gpt-6.1-terra", JUDGE + json.dumps(blind), read_only=True)
     if status:
         raise RuntimeError(f"judge exited {status}")
-    items = [event.get("item", {}) for event in transcript_events(judge / "transcript.jsonl")]
+    events, truncated_tail = read_transcript(judge / "transcript.jsonl")
+    if truncated_tail:
+        raise RuntimeError("judge transcript ended mid-event")
+    items = [event.get("item", {}) for event in events]
     text = [item["text"] for item in items if item.get("type") == "agent_message"][-1]
     judged = json.loads(text.removeprefix("```json").removesuffix("```").strip())
     if not valid_rubric(judged, blind):

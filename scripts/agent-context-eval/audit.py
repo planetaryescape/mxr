@@ -5,7 +5,7 @@ import json
 import pathlib
 import re
 
-from run import ORDER, TASK_ISSUE, git, is_text, save_json, transcript_events
+from run import ORDER, TASK_ISSUE, git, is_text, read_transcript, save_json
 
 CARGO = re.compile(r"(?:^|[\s'\";])(?:cargo|(?:\./)?scripts/cargo-test)(?=[\s'\";]|$)")
 
@@ -43,7 +43,7 @@ def supplied_lines(repo, paths):
 def inspect_run(run, entry):
     repo = run / "repo"
     sample = json.loads((run / "sample.json").read_text())
-    events = list(transcript_events(run / "transcript.jsonl"))
+    events, truncated_tail = read_transcript(run / "transcript.jsonl")
     if (repo / TASK_ISSUE).exists() or (repo / ".git" / "objects" / "info" / "alternates").exists():
         raise RuntimeError("the task solution or an external object store reached the checkout")
     requests = sorted((run / "requests").glob("*.json"))
@@ -86,6 +86,7 @@ def inspect_run(run, entry):
         ),
         "first_request_message_bytes": sum(len(body.encode()) for body in first_messages) if first_request else None,
         "turn_input_tokens": usage.get("input_tokens"),
+        "truncated_transcript_tail": truncated_tail,
         "first_request_catalog": sorted(catalog),
         "files_opened_by_process": sorted(opened),
         "files_with_text_in_tool_output": sorted(surfaced),

@@ -451,6 +451,9 @@ impl ImapProvider {
                 Ok(fetched) => self.append_fetched_messages(&fetched, &mut request).await,
                 Err(error) if error.is_malformed_fetch_response() => {
                     skipped_uids.push(uid);
+                    if let Some(failed_uids) = request.failed_uids.as_mut() {
+                        failed_uids.push(uid);
+                    }
                     drop(session);
                     session = self
                         .selected_session(
@@ -938,6 +941,7 @@ impl ImapProvider {
         let mut retry_uids = retry_uids;
         let retry_later = retry_uids.split_off(retry_uids.len().min(GMAIL_CHANGES_PAGE_MESSAGES));
         if !retry_uids.is_empty() {
+            retry_uids.sort_unstable();
             let uid_set = Self::uid_set_of(&retry_uids);
             session = self
                 .collect_synced_messages(
@@ -1053,10 +1057,12 @@ impl ImapProvider {
         }
         Self::floor_uid_next_to_failed(&mut mailbox, min_failed_uid);
 
-        let mut retry_uids = retry_later;
-        retry_uids.extend(unparsed);
-        retry_uids.sort_unstable();
-        retry_uids.dedup();
+        let mut queued = HashSet::new();
+        let retry_uids: Vec<u32> = retry_later
+            .into_iter()
+            .chain(unparsed)
+            .filter(|uid| queued.insert(*uid))
+            .collect();
         let has_more = walk_left.is_some();
         let _ = session.logout().await;
         Ok(SyncBatch {
@@ -2647,6 +2653,95 @@ mod tests {
                 format!("UID FETCH 2 {query}"),
                 "UID FETCH 1:2 (UID) (CHANGEDSINCE 10)".to_string(),
                 format!("UID FETCH 1 {query}"),
+            ]
+        );
+    }
+
+    fn gmail_retry_cursor(uid_next: u32, retry_uids: Vec<u32>) -> SyncCursor {
+        ImapCursor::new_gmail_delta(
+            ImapMailboxCursor {
+                mailbox: "All Mail".into(),
+                uid_validity: 1,
+                uid_next,
+                highest_modseq: Some(10),
+            },
+            None,
+            None,
+            retry_uids,
+        )
+        .encode()
+    }
+
+    #[tokio::test]
+    async fn gmail_delta_keeps_a_retried_uid_whose_fetch_stays_malformed() {
+        let factory = gmail_condstore_factory(4, 10, vec![]).with_mailbox_fetch_results(
+            "All Mail",
+            vec![3],
+            vec![
+                Err(error::ImapProviderError::MalformedFetchResponse),
+                Err(error::ImapProviderError::MalformedFetchResponse),
+            ],
+        );
+        let provider =
+            ImapProvider::with_session_factory(AccountId::new(), test_config(), Box::new(factory));
+
+        let batch = provider
+            .sync_messages(&gmail_retry_cursor(4, vec![3]))
+            .await
+            .unwrap();
+
+        assert!(batch.upserted.is_empty());
+        assert_eq!(gmail_state(&batch.next_cursor), (Some(10), None, vec![3]));
+    }
+
+    #[tokio::test]
+    async fn gmail_delta_retries_uids_past_the_first_page_before_failures_again() {
+        let page = GMAIL_CHANGES_PAGE_MESSAGES as u32;
+        let last = page + 1;
+        let factory = gmail_condstore_factory(
+            last + 1,
+            10,
+            vec![
+                (1..=page).map(uid_only).collect(),
+                std::iter::once(make_fetched_message(last, "Parses now", "bob@example.com"))
+                    .chain((1..page).map(uid_only))
+                    .collect(),
+            ],
+        );
+        let log = factory.log.clone();
+        let provider =
+            ImapProvider::with_session_factory(AccountId::new(), test_config(), Box::new(factory));
+
+        let first = provider
+            .sync_messages(&gmail_retry_cursor(last + 1, (1..=last).collect()))
+            .await
+            .unwrap();
+        assert!(first.upserted.is_empty());
+        let queue: Vec<u32> = std::iter::once(last).chain(1..=page).collect();
+        assert_eq!(gmail_state(&first.next_cursor), (Some(10), None, queue));
+
+        let second = provider.sync_messages(&first.next_cursor).await.unwrap();
+        assert_eq!(second.upserted.len(), 1);
+        assert_eq!(
+            second.upserted[0].envelope.provider_id,
+            format!("All Mail:{last}")
+        );
+        let queue: Vec<u32> = std::iter::once(page).chain(1..page).collect();
+        assert_eq!(gmail_state(&second.next_cursor), (Some(10), None, queue));
+        let query = ImapProvider::gmail_fetch_query();
+        let fetches: Vec<_> = log
+            .lock()
+            .unwrap()
+            .commands
+            .iter()
+            .filter(|command| command.starts_with("UID FETCH"))
+            .cloned()
+            .collect();
+        assert_eq!(
+            fetches,
+            vec![
+                format!("UID FETCH 1:{page} {query}"),
+                format!("UID FETCH 1:{},{last} {query}", page - 1),
             ]
         );
     }

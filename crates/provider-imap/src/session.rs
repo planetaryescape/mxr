@@ -1151,6 +1151,7 @@ pub mod mock {
         /// UID returned by `uid_append` (simulating a UIDPLUS server's
         /// APPENDUID). `None` mimics a server that does not report the UID.
         pub(crate) append_uid: Option<u32>,
+        pub(crate) uid_search_fails: bool,
     }
 
     pub struct MockImapSession {
@@ -1293,6 +1294,9 @@ pub mod mock {
                 .selected_mailbox
                 .clone()
                 .unwrap_or_else(|| "INBOX".to_string());
+            if self.state.lock().unwrap().uid_search_fails {
+                return Err(ImapProviderError::Protocol("UID SEARCH failed".into()));
+            }
             Ok(self
                 .state
                 .lock()
@@ -1436,6 +1440,7 @@ pub mod mock {
                     fetch_queues_by_mailbox,
                     uid_search_results,
                     append_uid: None,
+                    uid_search_fails: false,
                 })),
                 idle_trigger: None,
             }
@@ -1483,6 +1488,11 @@ pub mod mock {
 
         pub fn with_append_uid(self, uid: u32) -> Self {
             self.state.lock().unwrap().append_uid = Some(uid);
+            self
+        }
+
+        pub fn with_failing_uid_search(self) -> Self {
+            self.state.lock().unwrap().uid_search_fails = true;
             self
         }
 

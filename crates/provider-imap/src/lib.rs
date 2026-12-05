@@ -20,7 +20,7 @@ pub mod types;
 
 use async_trait::async_trait;
 use config::ImapConfig;
-use cursor::{ImapBackfillCursor, ImapCursor, ImapFolderBackfill};
+use cursor::{GmailChangesCursor, ImapBackfillCursor, ImapCursor, ImapFolderBackfill};
 use futures::stream::{self, StreamExt, TryStreamExt};
 use mxr_core::id::AccountId;
 use mxr_core::provider::MailSyncProvider;
@@ -34,6 +34,7 @@ use crate::types::{FolderInfo, ImapCapabilities, MailboxInfo};
 
 const IMAP_FETCH_UID_BATCH_SIZE: usize = 100;
 const GMAIL_ALL_MAIL_SYNC_PAGE_UID_SPAN: u32 = 500;
+const GMAIL_CHANGES_PAGE_MESSAGES: usize = 500;
 
 struct DeltaFolderSyncResult {
     folder_index: usize,
@@ -57,6 +58,9 @@ struct CollectSyncedMessages<'a> {
     /// persisted `uid_next` to this so the next delta re-fetches it, instead
     /// of the cursor silently advancing past a message that never persisted.
     min_failed_uid: &'a mut Option<u32>,
+    /// Every UID in the batch that failed to parse, when the caller fetches
+    /// stored mail again and keeps a list to retry instead of a floor.
+    failed_uids: Option<&'a mut Vec<u32>>,
 }
 
 pub struct ImapProvider {
@@ -265,6 +269,27 @@ impl ImapProvider {
         (mailbox.uid_next > 1).then(|| format!("1:{}", mailbox.uid_next - 1))
     }
 
+    /// A UID set for sorted UIDs, with each run written as a range.
+    fn uid_set_of(uids: &[u32]) -> String {
+        let mut runs: Vec<(u32, u32)> = Vec::new();
+        for &uid in uids {
+            match runs.last_mut() {
+                Some((_, end)) if end.checked_add(1) == Some(uid) => *end = uid,
+                _ => runs.push((uid, uid)),
+            }
+        }
+        runs.iter()
+            .map(|&(start, end)| {
+                if start == end {
+                    start.to_string()
+                } else {
+                    format!("{start}:{end}")
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(",")
+    }
+
     /// Floor a mailbox cursor's `uid_next` to the lowest UID that failed to
     /// parse this run. Delta only fetches `uid >= uid_next`, so if the cursor
     /// advanced past a message we dropped on a parse error, that message would
@@ -341,6 +366,9 @@ impl ImapProvider {
                             .min_failed_uid
                             .map_or(msg.uid, |uid| uid.min(msg.uid)),
                     );
+                    if let Some(failed_uids) = request.failed_uids.as_mut() {
+                        failed_uids.push(msg.uid);
+                    }
                 }
             }
         }
@@ -674,6 +702,7 @@ impl ImapProvider {
                         receiver: self.receiver,
                         synced: &mut synced,
                         min_failed_uid: &mut min_failed_uid,
+                        failed_uids: None,
                     },
                 )
                 .await?;
@@ -714,6 +743,7 @@ impl ImapProvider {
     async fn delta_sync(
         &self,
         old_mailboxes: &[ImapMailboxCursor],
+        gmail: (Option<GmailChangesCursor>, Vec<u32>),
     ) -> mxr_core::provider::Result<SyncBatch> {
         debug!(
             mailbox_count = old_mailboxes.len(),
@@ -741,7 +771,7 @@ impl ImapProvider {
             if let Some(all_mail) = Self::gmail_all_mail_folder(&folders) {
                 let _ = session.logout().await;
                 return self
-                    .delta_gmail_all_mail_sync(old_mailboxes, all_mail, capabilities)
+                    .delta_gmail_all_mail_sync(old_mailboxes, all_mail, capabilities, gmail)
                     .await;
             }
             warn!("Gmail IMAP extension advertised but no All Mail folder was discovered; falling back to folder sync");
@@ -849,6 +879,7 @@ impl ImapProvider {
         old_mailboxes: &[ImapMailboxCursor],
         all_mail: FolderInfo,
         capabilities: ImapCapabilities,
+        (changes, retry_uids): (Option<GmailChangesCursor>, Vec<u32>),
     ) -> mxr_core::provider::Result<SyncBatch> {
         let Some(old_mailbox) = old_mailboxes
             .iter()
@@ -902,14 +933,11 @@ impl ImapProvider {
 
         let mut synced = Vec::new();
         let mut min_failed_uid = None;
-        if let Some(changed_since) =
-            Self::gmail_changed_since(old_mailbox, &mailbox_info, &capabilities)
-        {
-            let uid_set = format!("1:{}", old_mailbox.uid_next - 1);
-            let query = format!(
-                "{} (CHANGEDSINCE {changed_since})",
-                Self::gmail_fetch_query()
-            );
+        let mut unparsed = Vec::new();
+        let mut retry_uids = retry_uids;
+        let retry_later = retry_uids.split_off(retry_uids.len().min(GMAIL_CHANGES_PAGE_MESSAGES));
+        if !retry_uids.is_empty() {
+            let uid_set = Self::uid_set_of(&retry_uids);
             let mut seen_uids = HashSet::new();
             session = self
                 .collect_synced_messages(
@@ -919,16 +947,82 @@ impl ImapProvider {
                         mailbox: &all_mail.name,
                         expected_uid_validity: mailbox.uid_validity,
                         uid_set: &uid_set,
-                        query: &query,
+                        query: Self::gmail_fetch_query(),
                         min_uid: 1,
                         seen_uids: &mut seen_uids,
                         account_id: &self.account_id,
                         receiver: self.receiver,
                         synced: &mut synced,
                         min_failed_uid: &mut None,
+                        failed_uids: Some(&mut unparsed),
                     },
                 )
                 .await?;
+        }
+
+        let walk = changes
+            .filter(|walk| walk.next_uid <= walk.end_uid)
+            .or_else(|| {
+                Self::gmail_changed_since(old_mailbox, &mailbox_info, &capabilities).map(|since| {
+                    GmailChangesCursor {
+                        since,
+                        until: mailbox_info.highest_modseq.unwrap_or(since),
+                        next_uid: 1,
+                        end_uid: old_mailbox.uid_next - 1,
+                    }
+                })
+            });
+        let mut walk_left = None;
+        if let Some(walk) = walk {
+            let changed = session
+                .uid_fetch(
+                    &format!("{}:{}", walk.next_uid, walk.end_uid),
+                    &format!("(UID) (CHANGEDSINCE {})", walk.since),
+                )
+                .await
+                .map_err(mxr_core::error::MxrError::from)?;
+            let mut changed: Vec<u32> = changed
+                .iter()
+                .map(|message| message.uid)
+                .filter(|uid| (walk.next_uid..=walk.end_uid).contains(uid))
+                .collect();
+            changed.sort_unstable();
+            changed.dedup();
+            let page = &changed[..changed.len().min(GMAIL_CHANGES_PAGE_MESSAGES)];
+            if let Some(&last) = page.last() {
+                let uid_set = Self::uid_set_of(page);
+                let mut seen_uids = HashSet::new();
+                session = self
+                    .collect_synced_messages(
+                        session,
+                        &capabilities,
+                        CollectSyncedMessages {
+                            mailbox: &all_mail.name,
+                            expected_uid_validity: mailbox.uid_validity,
+                            uid_set: &uid_set,
+                            query: Self::gmail_fetch_query(),
+                            min_uid: 1,
+                            seen_uids: &mut seen_uids,
+                            account_id: &self.account_id,
+                            receiver: self.receiver,
+                            synced: &mut synced,
+                            min_failed_uid: &mut None,
+                            failed_uids: Some(&mut unparsed),
+                        },
+                    )
+                    .await?;
+                if changed.len() > page.len() {
+                    walk_left = Some(GmailChangesCursor {
+                        next_uid: last + 1,
+                        ..walk
+                    });
+                }
+            }
+            mailbox.highest_modseq = Some(if walk_left.is_some() {
+                walk.since
+            } else {
+                walk.until
+            });
         }
         if let Some(uid_set) = query {
             let min_uid = old_mailbox.uid_next;
@@ -948,19 +1042,31 @@ impl ImapProvider {
                         receiver: self.receiver,
                         synced: &mut synced,
                         min_failed_uid: &mut min_failed_uid,
+                        failed_uids: None,
                     },
                 )
                 .await?;
         }
         Self::floor_uid_next_to_failed(&mut mailbox, min_failed_uid);
 
+        let mut retry_uids = retry_later;
+        retry_uids.extend(unparsed);
+        retry_uids.sort_unstable();
+        retry_uids.dedup();
+        let has_more = walk_left.is_some();
         let _ = session.logout().await;
         Ok(SyncBatch {
             upserted: synced,
             deleted_provider_ids: vec![],
             label_changes: vec![],
-            next_cursor: Self::build_imap_cursor(vec![mailbox], &capabilities),
-            has_more: false,
+            next_cursor: ImapCursor::new_gmail_delta(
+                mailbox,
+                Some(Self::capability_state(&capabilities)),
+                walk_left,
+                retry_uids,
+            )
+            .encode(),
+            has_more,
             threads_changed: vec![],
             remaining_estimate: None,
         })
@@ -1038,6 +1144,7 @@ impl ImapProvider {
                                             receiver: self.receiver,
                                             synced: &mut synced,
                                             min_failed_uid: &mut min_failed_uid,
+                                            failed_uids: None,
                                         },
                                     )
                                     .await?;
@@ -1133,6 +1240,7 @@ impl ImapProvider {
                                 receiver: self.receiver,
                                 synced: &mut synced,
                                 min_failed_uid: &mut min_failed_uid,
+                                failed_uids: None,
                             },
                         )
                         .await?;
@@ -1209,6 +1317,7 @@ impl ImapProvider {
                         receiver: self.receiver,
                         synced: &mut synced,
                         min_failed_uid: &mut min_failed_uid,
+                        failed_uids: None,
                     },
                 )
                 .await?;
@@ -1366,8 +1475,9 @@ impl MailSyncProvider for ImapProvider {
                 if let Some(state) = decoded.clone().into_generic_backfill() {
                     return self.continue_generic_backfill(state).await;
                 }
+                let gmail = decoded.gmail_delta_state();
                 let mailboxes = decoded.into_mailboxes();
-                self.delta_sync(&mailboxes).await
+                self.delta_sync(&mailboxes, gmail).await
             }
         }
     }
@@ -1930,6 +2040,7 @@ mod tests {
                 receiver: provider.receiver,
                 synced: &mut synced,
                 min_failed_uid: &mut failed,
+                failed_uids: None,
             };
             provider
                 .append_fetched_messages(&[fetched], &mut request)
@@ -2282,7 +2393,11 @@ mod tests {
         let factory = gmail_condstore_factory(
             4,
             12,
-            vec![vec![read_and_archived, back_in_inbox], vec![new_mail]],
+            vec![
+                vec![uid_only(1), uid_only(2)],
+                vec![read_and_archived, back_in_inbox],
+                vec![new_mail],
+            ],
         );
         let log = factory.log.clone();
         let provider =
@@ -2295,13 +2410,18 @@ mod tests {
 
         let commands = log.lock().unwrap().commands.clone();
         let query = ImapProvider::gmail_fetch_query();
-        assert!(
-            commands.contains(&format!("UID FETCH 1:2 {query} (CHANGEDSINCE 10)")),
-            "{commands:?}"
-        );
-        assert!(
-            commands.contains(&format!("UID FETCH 3:* {query}")),
-            "{commands:?}"
+        let fetches: Vec<_> = commands
+            .iter()
+            .filter(|command| command.starts_with("UID FETCH"))
+            .cloned()
+            .collect();
+        assert_eq!(
+            fetches,
+            vec![
+                "UID FETCH 1:2 (UID) (CHANGEDSINCE 10)".to_string(),
+                format!("UID FETCH 1:2 {query}"),
+                format!("UID FETCH 3:* {query}"),
+            ]
         );
         let stored: Vec<_> = batch
             .upserted
@@ -2350,6 +2470,124 @@ mod tests {
                 .any(|command| command.starts_with("UID FETCH")),
             "{commands:?}"
         );
+    }
+
+    fn uid_only(uid: u32) -> FetchedMessage {
+        FetchedMessage {
+            uid,
+            flags: vec![],
+            envelope: None,
+            body: None,
+            header: None,
+            size: None,
+            internal_date: None,
+            gmail_labels: vec![],
+            gmail_msg_id: None,
+            gmail_thread_id: None,
+        }
+    }
+
+    fn gmail_state(cursor: &SyncCursor) -> (Option<u64>, Option<GmailChangesCursor>, Vec<u32>) {
+        let decoded = ImapCursor::decode(cursor).unwrap().unwrap();
+        let (changes, retry_uids) = decoded.gmail_delta_state();
+        let modseq = decoded.into_mailboxes()[0].highest_modseq;
+        (modseq, changes, retry_uids)
+    }
+
+    #[tokio::test]
+    async fn gmail_delta_pages_changed_mail_and_saves_the_modseq_once_done() {
+        let page = GMAIL_CHANGES_PAGE_MESSAGES as u32;
+        let last = page + 1;
+        let factory = gmail_condstore_factory(
+            last + 1,
+            12,
+            vec![
+                (1..=last).map(uid_only).collect(),
+                vec![make_fetched_message(1, "First", "alice@example.com")],
+                vec![uid_only(last)],
+                vec![make_fetched_message(last, "Last", "bob@example.com")],
+            ],
+        );
+        let log = factory.log.clone();
+        let provider =
+            ImapProvider::with_session_factory(AccountId::new(), test_config(), Box::new(factory));
+
+        let first = provider
+            .sync_messages(&gmail_all_mail_cursor(last + 1, 10))
+            .await
+            .unwrap();
+        assert!(first.has_more);
+        let walk = GmailChangesCursor {
+            since: 10,
+            until: 12,
+            next_uid: last,
+            end_uid: last,
+        };
+        assert_eq!(
+            gmail_state(&first.next_cursor),
+            (Some(10), Some(walk), vec![])
+        );
+
+        let second = provider.sync_messages(&first.next_cursor).await.unwrap();
+        assert!(!second.has_more);
+        assert_eq!(second.upserted.len(), 1);
+        assert_eq!(gmail_state(&second.next_cursor), (Some(12), None, vec![]));
+
+        let query = ImapProvider::gmail_fetch_query();
+        let fetches: Vec<_> = log
+            .lock()
+            .unwrap()
+            .commands
+            .iter()
+            .filter(|command| command.starts_with("UID FETCH"))
+            .cloned()
+            .collect();
+        assert_eq!(
+            fetches,
+            vec![
+                format!("UID FETCH 1:{last} (UID) (CHANGEDSINCE 10)"),
+                format!("UID FETCH 1:{page} {query}"),
+                format!("UID FETCH {last}:{last} (UID) (CHANGEDSINCE 10)"),
+                format!("UID FETCH {last} {query}"),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn gmail_delta_fetches_changed_mail_that_failed_to_parse_again() {
+        let factory = gmail_condstore_factory(
+            4,
+            12,
+            vec![
+                vec![uid_only(1), uid_only(3)],
+                vec![
+                    make_fetched_message(1, "Parses", "alice@example.com"),
+                    uid_only(3),
+                ],
+                vec![make_fetched_message(3, "Parses now", "bob@example.com")],
+            ],
+        );
+        let log = factory.log.clone();
+        let provider =
+            ImapProvider::with_session_factory(AccountId::new(), test_config(), Box::new(factory));
+
+        let first = provider
+            .sync_messages(&gmail_all_mail_cursor(4, 10))
+            .await
+            .unwrap();
+        assert_eq!(first.upserted.len(), 1);
+        assert_eq!(gmail_state(&first.next_cursor), (Some(12), None, vec![3]));
+
+        let second = provider.sync_messages(&first.next_cursor).await.unwrap();
+        assert_eq!(second.upserted.len(), 1);
+        assert_eq!(second.upserted[0].envelope.provider_id, "All Mail:3");
+        assert_eq!(gmail_state(&second.next_cursor), (Some(12), None, vec![]));
+        let query = ImapProvider::gmail_fetch_query();
+        assert!(log
+            .lock()
+            .unwrap()
+            .commands
+            .contains(&format!("UID FETCH 3 {query}")));
     }
 
     fn all_mail_saved_at(highest_modseq: Option<u64>) -> (ImapMailboxCursor, MailboxInfo) {

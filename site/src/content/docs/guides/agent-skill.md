@@ -18,7 +18,7 @@ The mxr skill gives an agent instructions for using the existing CLI. It is guid
 
 | Agent | Status | Install path |
 |---|---|---|
-| **Codex** | Repository skill | Copy `.agents/skills/mxr/SKILL.md` and `.agents/skills/mxr/references/commands.md` into the project's matching paths, or install the same layout under `~/.agents/skills/mxr/` for user-level discovery. |
+| **Codex** | Repository skill | Copy the files from `packaging/agent-skill/mxr/` into your project's `.agents/skills/mxr/`, or into `~/.agents/skills/mxr/` for user-level discovery. |
 | **Claude Code** | First-class | `mkdir -p ~/.claude/skills/mxr && curl … SKILL.md` (below) |
 | **Cursor** | Via custom instructions | Copy SKILL.md content into Settings → Rules for AI |
 | **Continue** | Via slash command | Add `~/.claude/skills/mxr/SKILL.md` to `~/.continue/config.json` `customCommands` |
@@ -31,9 +31,9 @@ Codex discovers repository skills under `.agents/skills/` and user skills under 
 
 ```bash
 mkdir -p ~/.claude/skills/mxr/references
-curl -fsSL https://raw.githubusercontent.com/planetaryescape/mxr/main/.agents/skills/mxr/SKILL.md \
+curl -fsSL https://raw.githubusercontent.com/planetaryescape/mxr/main/packaging/agent-skill/mxr/SKILL.md \
   -o ~/.claude/skills/mxr/SKILL.md
-curl -fsSL https://raw.githubusercontent.com/planetaryescape/mxr/main/.agents/skills/mxr/references/commands.md \
+curl -fsSL https://raw.githubusercontent.com/planetaryescape/mxr/main/packaging/agent-skill/mxr/references/commands.md \
   -o ~/.claude/skills/mxr/references/commands.md
 ```
 
@@ -155,7 +155,7 @@ mxr send DRAFT_ID --at "monday 9am" \
 mxr unsend <draft_id>                                       # Before it fires
 ```
 
-For the full skill content, see [SKILL.md on GitHub](https://github.com/planetaryescape/mxr/blob/main/.agents/skills/mxr/SKILL.md) and [references/commands.md](https://github.com/planetaryescape/mxr/blob/main/.agents/skills/mxr/references/commands.md). For the human-facing surface, see [the CLI overview](/reference/cli/) and the [automation contract](/guides/automation-contract/).
+For the full skill content, see [SKILL.md on GitHub](https://github.com/planetaryescape/mxr/blob/main/packaging/agent-skill/mxr/SKILL.md) and [references/commands.md](https://github.com/planetaryescape/mxr/blob/main/packaging/agent-skill/mxr/references/commands.md). For the human-facing surface, see [the CLI overview](/reference/cli/) and the [automation contract](/guides/automation-contract/).
 
 For saved-draft sends, retain the revision and operation ID from the preview.
 If a response is lost, query that operation; do not retry an `unknown` send.
@@ -165,7 +165,7 @@ new draft.
 
 ## Install — Cursor
 
-1. Copy the contents of [SKILL.md](https://github.com/planetaryescape/mxr/blob/main/.agents/skills/mxr/SKILL.md).
+1. Copy the contents of [SKILL.md](https://github.com/planetaryescape/mxr/blob/main/packaging/agent-skill/mxr/SKILL.md).
 2. Open Cursor → Settings → Rules for AI.
 3. Paste the SKILL.md body into the rules field.
 4. Save.
@@ -193,7 +193,7 @@ Then `/mxr archive newsletters older than 30 days` invokes the skill.
 ## Install — Aider
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/planetaryescape/mxr/main/.agents/skills/mxr/SKILL.md \
+curl -fsSL https://raw.githubusercontent.com/planetaryescape/mxr/main/packaging/agent-skill/mxr/SKILL.md \
   -o ~/.aider/mxr-skill.md
 
 aider --read-only ~/.aider/mxr-skill.md

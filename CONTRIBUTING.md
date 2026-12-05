@@ -143,8 +143,7 @@ node scripts/comment-ratchet.mjs --update
 node scripts/comment-ratchet.mjs
 ```
 
-The `/delete-comment` agent skill sweeps a diff, path or crate, and lists which
-comments may stay. `--stats` shows what is left.
+`node scripts/comment-ratchet.mjs --list <path>` lists counted comments. `--stats` shows the totals.
 
 If you touch the docs site:
 

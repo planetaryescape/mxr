@@ -164,8 +164,7 @@ where they are today.
 |---|---|---|
 | `README.md` | R | Phase 0: a paragraph on sorting by what you do with mail and the modes as the plan; model features described as off by default, local or your own key. P1 and P2: the commands shown; P6: the attachment download line; P7: "What is local" |
 | `AGENTS.md` | R | Phase 0: a product-model line pointing at 22 and the docs rule |
-| `.agents/skills/mxr/SKILL.md` | R | Phase 0: today's sorting commands, and a warning not to call unshipped mode commands. Each phase adds its commands |
-| `.agents/skills/mxr-development/SKILL.md` | R | Phase 0: a product-shape line naming the modes, the phase order and the Docs line rule |
+| `packaging/agent-skill/mxr/SKILL.md` | R | Phase 0: today's sorting commands, and a warning not to call unshipped mode commands. Each phase adds its commands |
 | `docs/README.md` | R | Phase 0: rows for 22, the research and this inventory |
 | `docs/vision.md` | R | Phase 0: a section saying the thesis moved to the modes, with what has and hasn't shipped |
 | `docs/blueprint/14-roadmap.md` | R | Phase 0: the modes checklist matches 22's phases, with phase 0 and the docs gate |

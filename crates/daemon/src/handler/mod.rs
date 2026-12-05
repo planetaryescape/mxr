@@ -43,8 +43,8 @@ mod desk;
 mod desk_done;
 mod desk_lanes;
 mod desk_timers;
-#[path = "diagnostics/mod.rs"]
-pub(crate) mod diagnostics_impl;
+pub(crate) mod diagnostics;
+pub(crate) use diagnostics as diagnostics_impl;
 mod draft_attachments;
 mod draft_compose;
 mod draft_context;

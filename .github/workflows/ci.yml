@@ -132,6 +132,8 @@ jobs:
         run: npm ci --ignore-scripts
       - run: node --test scripts/comment-ratchet.test.mjs
       - run: node scripts/comment-ratchet.mjs
+      - run: node --test scripts/check-rust-module-paths.test.mjs
+      - run: node scripts/check-rust-module-paths.mjs
 
   # examples/adapter-skeleton is excluded from the root workspace so it stays
   # copyable as a standalone template — which also means `cargo check

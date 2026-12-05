@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - "crates/web/**"
+      - "crates/compose/**"
       - "crates/protocol/**"
       - "crates/core/**"
       - "Cargo.toml"
@@ -20,6 +21,7 @@ on:
   pull_request:
     paths:
       - "crates/web/**"
+      - "crates/compose/**"
       - "crates/protocol/**"
       - "crates/core/**"
       - "Cargo.toml"

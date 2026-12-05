@@ -4,27 +4,9 @@ These specs run the web app against a real `mxr` daemon (the fake provider's dem
 
 ## The journeys
 
-| Spec | Capability it guards |
-| --- | --- |
-| `compose-send.spec.ts` | Sending: the undo window runs out, the daemon sends, the message is in Sent. |
-| `triage.spec.ts` | Archive: Archive submits exactly what the daemon reviewed, the reader advances, the conversation is in All Mail, `u` undoes it. |
-| `mutations.spec.ts` | A batch Archive where the provider rejects one message keeps Undo for the one that completed. |
-| `messages.spec.ts` | Done in Messages takes the conversation out of attention in the daemon, and `u` brings it back. |
-| `freshness.spec.ts` | A new message reaches the page live; a failing sync turns into a warning that links to its details. |
-| `daemon-stopped.spec.ts` | With the daemon stopped, loaded mail stays usable and changes are refused, then everything recovers without a reload; a reply typed during the outage saves once it is back. |
-| `updates.spec.ts` | Opening a peek persists that revision's seen state through reload; let go of all acts on exactly the previewed set, and undo restores it. |
-| `unsubscribe.spec.ts` | Unsubscribe commits the daemon's own preview token, for both choices. |
-| `sorting-rules.spec.ts` | A sorting rule's preview, its apply and a later personal correction agree in the daemon. |
-| `token-expiry.spec.ts` | An expired bridge token routes to the token page with an alert. |
-| `html-rendering.spec.ts` | HTML mail renders in a sandbox without scripts, with trackers stripped and remote images held back (only a real browser enforces the sandbox). |
+[The journey registry](journeys.json) selects the main suite. Extend the existing journey for a capability. Add one only when it exercises a new core workflow or a browser-only contract.
 
-`speed.spec.ts` is not part of this run. It is the keydown-to-paint gate against a production build: `npm run e2e:perf` (`playwright.perf.config.ts`).
-
-## What belongs here
-
-Add to a capability's journey before adding a test. A new spec needs a capability no journey above covers and an assertion that Vitest (`apps/web/src/**/*.test.tsx`) and the Rust tests can't make.
-
-Not here: layout, responsive widths and resizing, motion, copy and teaching text, keyboard and shortcut details, control inventories, axe sweeps, loading states, error pages, date parsing and reducer logic. Component state and keys run in Vitest in milliseconds; the keymap definition tests own the keys; token contrast is checked in `src/styles/tokens.contrast.test.ts`. Never check in milestone or spike specs (`w6-*.spec.ts`, `milestone-*.spec.ts`, `spike-*.spec.ts`).
+The performance gate runs separately with `npm run e2e:perf`.
 
 ## Running it
 

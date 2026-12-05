@@ -1,6 +1,6 @@
 # Start with the first complete explanation and a real synthetic result
 
-Read `AGENTS.md`, `.agents/skills/mxr-development/SKILL.md`, this blueprint's README and all numbered documents. Read the decision log before changing direction. Then read both website research notes. This is documentation/presentation work inside an existing mail runtime, not a new application.
+Read this blueprint's README and numbered documents. Read the decision log before changing direction. Then read both website research notes. This is documentation/presentation work inside an existing mail runtime, not a new application.
 
 The user-visible completion check for the first rung is that a newcomer can explain why mxr adds value over their existing Gmail connector and reproduce a useful local query in synthetic demo mail. Tests alone do not establish it. (D-WEB-002, D-WEB-021)
 

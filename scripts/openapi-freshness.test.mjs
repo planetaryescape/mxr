@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
@@ -21,6 +21,30 @@ test('OpenAPI CI checks the committed input before fixtures or lint copies', () 
   }
   assert.ok(workflow.includes('schemathesis run --dry-run --validate-schema=true'));
   assert.ok(workflow.includes('openapi_documented_paths_are_reachable_by_documented_method'));
+});
+
+test('OpenAPI CI watches all workspace schema sources for each event', () => {
+  const workspace = JSON.parse(execFileSync('cargo', [
+    'metadata', '--no-deps', '--locked', '--offline', '--format-version', '1',
+  ], { cwd: repo, encoding: 'utf8' }));
+  const bridge = workspace.packages.find(({ name }) => name === 'mxr-web');
+  assert.ok(bridge, 'mxr-web must be in the workspace');
+  const workspaceDirectories = new Set(workspace.packages.map(({ manifest_path }) => dirname(manifest_path)));
+  const schemaDirectories = bridge.dependencies
+    .filter(({ path, kind, features }) => kind === null && workspaceDirectories.has(path) && features.includes('openapi'))
+    .map(({ path }) => path);
+  const workflow = readFileSync(join(repo, '.github/workflows/openapi-conformance.yml'), 'utf8');
+  for (const event of ['push', 'pull_request']) {
+    const eventBlock = workflow.match(new RegExp(`^  ${event}:\\n((?:[ \\t]+[^\\n]*\\n)*)`, 'm'))?.[1];
+    assert.ok(eventBlock, `missing ${event} trigger`);
+    const paths = eventBlock.match(/^    paths:\n((?:      - [^\n]+\n)+)/m)?.[1];
+    assert.ok(paths, `missing paths for ${event}`);
+    const entries = new Set(Array.from(paths.matchAll(/^      - "([^"]+)"$/gm), ([, path]) => path));
+    for (const directory of [dirname(bridge.manifest_path), ...schemaDirectories]) {
+      const glob = `${relative(repo, directory)}/**`;
+      assert.ok(entries.has(glob), `${event} must watch the OpenAPI schema source ${glob}`);
+    }
+  }
 });
 
 function fixture(t) {

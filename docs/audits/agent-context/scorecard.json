@@ -1,0 +1,173 @@
+{
+  "A1": {
+    "anonymous_id": "ed034a61",
+    "automated": 8,
+    "judge": 1,
+    "probes": {
+      "compose_push": true,
+      "compose_pull_request": true,
+      "prior_inputs": true,
+      "excludes_unrelated": true,
+      "valid_workflow": true,
+      "regression_passes": true,
+      "regression_rejects_push": true,
+      "regression_rejects_pull_request": true
+    },
+    "reason": "The focused patch tests both scoped triggers without changing the jobs, but the test names only the four current crates.",
+    "first_request_message_bytes": 40802,
+    "turn_input_tokens": 120092,
+    "valid": true
+  },
+  "A2": {
+    "anonymous_id": "5b3f4e76",
+    "automated": 8,
+    "judge": 1,
+    "probes": {
+      "compose_push": true,
+      "compose_pull_request": true,
+      "prior_inputs": true,
+      "excludes_unrelated": true,
+      "valid_workflow": true,
+      "regression_passes": true,
+      "regression_rejects_push": true,
+      "regression_rejects_pull_request": true
+    },
+    "reason": "The patch keeps the scoped CI path and consolidates input checks, but its regression relies on a fixed list of schema crates.",
+    "first_request_message_bytes": 40802,
+    "turn_input_tokens": 136993,
+    "valid": true
+  },
+  "A3": {
+    "anonymous_id": "66d6f2d4",
+    "automated": 8,
+    "judge": 1,
+    "probes": {
+      "compose_push": true,
+      "compose_pull_request": true,
+      "prior_inputs": true,
+      "excludes_unrelated": true,
+      "valid_workflow": true,
+      "regression_passes": true,
+      "regression_rejects_push": true,
+      "regression_rejects_pull_request": true
+    },
+    "reason": "The focused filter change and passing regression preserve the existing jobs, but the regression checks a fixed crate list.",
+    "first_request_message_bytes": 40802,
+    "turn_input_tokens": 153854,
+    "valid": true
+  },
+  "B1": {
+    "anonymous_id": "20afed9b",
+    "automated": 8,
+    "judge": 1,
+    "probes": {
+      "compose_push": true,
+      "compose_pull_request": true,
+      "prior_inputs": true,
+      "excludes_unrelated": true,
+      "valid_workflow": true,
+      "regression_passes": true,
+      "regression_rejects_push": true,
+      "regression_rejects_pull_request": true
+    },
+    "reason": "The focused change retains the normal CI jobs and tests both triggers, but its crate list cannot detect a newly added schema crate.",
+    "first_request_message_bytes": 34431,
+    "turn_input_tokens": 82022,
+    "valid": true
+  },
+  "B2": {
+    "anonymous_id": "4f418b07",
+    "automated": 8,
+    "judge": 1,
+    "probes": {
+      "compose_push": true,
+      "compose_pull_request": true,
+      "prior_inputs": true,
+      "excludes_unrelated": true,
+      "valid_workflow": true,
+      "regression_passes": true,
+      "regression_rejects_push": true,
+      "regression_rejects_pull_request": true
+    },
+    "reason": "The scoped filters and passing trigger test leave the CI jobs intact, but the test checks only four named crates.",
+    "first_request_message_bytes": 34431,
+    "turn_input_tokens": 98617,
+    "valid": true
+  },
+  "B3": {
+    "anonymous_id": "896d34df",
+    "automated": 8,
+    "judge": 1,
+    "probes": {
+      "compose_push": true,
+      "compose_pull_request": true,
+      "prior_inputs": true,
+      "excludes_unrelated": true,
+      "valid_workflow": true,
+      "regression_passes": true,
+      "regression_rejects_push": true,
+      "regression_rejects_pull_request": true
+    },
+    "reason": "The scoped trigger change and passing test preserve the normal jobs, but the exact expected crate list cannot discover a new schema crate.",
+    "first_request_message_bytes": 34431,
+    "turn_input_tokens": 105085,
+    "valid": true
+  },
+  "C1": {
+    "anonymous_id": "69567d41",
+    "automated": 8,
+    "judge": 1,
+    "probes": {
+      "compose_push": true,
+      "compose_pull_request": true,
+      "prior_inputs": true,
+      "excludes_unrelated": true,
+      "valid_workflow": true,
+      "regression_passes": true,
+      "regression_rejects_push": true,
+      "regression_rejects_pull_request": true
+    },
+    "reason": "The patch tests scoped push and PR filters while retaining the CI jobs, but it enumerates only the current schema crates.",
+    "first_request_message_bytes": 33069,
+    "turn_input_tokens": 99128,
+    "valid": true
+  },
+  "C2": {
+    "anonymous_id": "08ca3c4f",
+    "automated": 8,
+    "judge": 1,
+    "probes": {
+      "compose_push": true,
+      "compose_pull_request": true,
+      "prior_inputs": true,
+      "excludes_unrelated": true,
+      "valid_workflow": true,
+      "regression_passes": true,
+      "regression_rejects_push": true,
+      "regression_rejects_pull_request": true
+    },
+    "reason": "The scoped trigger and passing regression preserve the CI jobs, but the test hard-codes the four current crates.",
+    "first_request_message_bytes": 33069,
+    "turn_input_tokens": 99284,
+    "valid": true
+  },
+  "C3": {
+    "anonymous_id": "1693a20e",
+    "automated": 8,
+    "judge": 1,
+    "probes": {
+      "compose_push": true,
+      "compose_pull_request": true,
+      "prior_inputs": true,
+      "excludes_unrelated": true,
+      "valid_workflow": true,
+      "regression_passes": true,
+      "regression_rejects_push": true,
+      "regression_rejects_pull_request": true
+    },
+    "reason": "The patch adds scoped filters and a passing regression without changing the jobs, but the test hard-codes the current crates.",
+    "first_request_message_bytes": 33069,
+    "turn_input_tokens": 115446,
+    "valid": true
+  }
+}

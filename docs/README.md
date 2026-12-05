@@ -32,7 +32,7 @@ and its navigation links together.
 
 ## Conventions
 
-- Root agent context: [`AGENTS.md`](../AGENTS.md). Scoped context lives in `.agents/skills/`.
+- Local development safety rules live in [`AGENTS.md`](../AGENTS.md).
 - Project README: [`README.md`](../README.md).
 - Documentation principles (how to write good mxr docs): [`guides/writing-docs.md`](./guides/writing-docs.md) — read before editing anything under `site/src/content/docs/`.
 - Generated CLI reference under `site/src/content/docs/reference/cli/` is built by `site/scripts/generate-cli-reference.mjs` — do not hand-edit.

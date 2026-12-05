@@ -1867,7 +1867,7 @@ chunking.
   `guides/agent-skill.md`, `reference/config.md`, `reference/json-output.md`,
   `reference/keybindings.md` (`t`), `reference/tui.md`, `reference/bridge.md`,
   `reference/mcp.md`, `reference/time-phrases.md`. Repo: `README.md`,
-  `.agents/skills/mxr/SKILL.md`, `docs/web-app.md`, `docs/activity-log.md`,
+  `packaging/agent-skill/mxr/SKILL.md`, `docs/web-app.md`, `docs/activity-log.md`,
   `docs/reference/ai-email.md`, `docs/security-audit-rubric.md`,
   `PRIVACY.md`, `docs/calendar-email/`, blueprint 02, 05, 09 and 12.
 - **Tests:** `todos` store tests (dedup upsert, claim guard);
@@ -1921,7 +1921,7 @@ mode filter on search.
   `index.mdx`, `reference/keybindings.md` (`g` keys, `K`, `X`, `T`, `e`),
   `reference/tui.md`, `reference/cli/concepts.md`, `reference/json-output.md`,
   `reference/config.md` (`modes.archive_on_last_done`), `reference/mcp.md`,
-  `reference/bridge.md`. Repo: `README.md`, `.agents/skills/mxr/SKILL.md`,
+  `reference/bridge.md`. Repo: `README.md`, `packaging/agent-skill/mxr/SKILL.md`,
   `docs/web-app.md`, `docs/web-app-controls.md`, `ARCHITECTURE.md`,
   blueprint 00 and 08, a superseded note on 21, and the regenerated
   `docs/reference/tui-keymap.json`.
@@ -1954,7 +1954,7 @@ person and topic prefix, plus the gist).
   `guides/glossary.md`, `guides/web-app.md`, `reference/keybindings.md`
   (`.`, `>`, `Mod+Enter`), `reference/tui.md`, `reference/json-output.md`,
   `reference/mcp.md`, `reference/bridge.md`. Repo:
-  `.agents/skills/mxr/SKILL.md`, `docs/web-app.md`.
+  `packaging/agent-skill/mxr/SKILL.md`, `docs/web-app.md`.
 - **Tests:** `conversation_shape` fixtures (CC churn keeps one group row);
   quote-matching fixtures from Gmail, Apple, Outlook and plain text;
   `relationship_strength` tests; ack dry-run equals sent text;
@@ -1985,7 +1985,7 @@ template.
   `reference/config.md` (digest cuts), `reference/keybindings.md` (`g u`
   moves from Subscriptions, `A`), `reference/tui.md`,
   `reference/json-output.md`, `reference/mcp.md`, `reference/bridge.md`.
-  Repo: `.agents/skills/mxr/SKILL.md`, `docs/web-app.md`.
+  Repo: `packaging/agent-skill/mxr/SKILL.md`, `docs/web-app.md`.
 - **Tests:** `template_key` fixtures from real automated senders (split and
   merge cases); delta tests (none across units or templates);
   `handler/tests/updates.rs` (cut boundaries, fold, preview equals commit,
@@ -2013,7 +2013,7 @@ only. Index: section-aware chunks and link items, embedded lazily.
   (`FetchArticle` contacts the article's domain), `guides/web-app.md`,
   `reference/keybindings.md` (`b`, `L`, `R`), `reference/tui.md`,
   `reference/json-output.md`, `reference/mcp.md`, `reference/bridge.md`.
-  Repo: `.agents/skills/mxr/SKILL.md`, `docs/web-app.md`.
+  Repo: `packaging/agent-skill/mxr/SKILL.md`, `docs/web-app.md`.
 - **Tests:** extractor fixtures from real newsletter HTML (low confidence
   falls back to the subject); expiry clamp tests; `e2e/reading.spec.ts`.
 - **As built:** the requests are
@@ -2071,7 +2071,7 @@ to BM25.
   it"), `guides/web-app.md`, `reference/keybindings.md` (`y`, `Y`, `E`, `,`),
   `reference/tui.md`, `reference/json-output.md`, `reference/mcp.md`,
   `reference/bridge.md`. Repo: `README.md` (the attachment line),
-  `.agents/skills/mxr/SKILL.md`, `docs/web-app.md`, `PRIVACY.md`.
+  `packaging/agent-skill/mxr/SKILL.md`, `docs/web-app.md`, `PRIVACY.md`.
 - **Tests:** detector and field fixtures per source;
   `handler/tests/records.rs` (correction wins forever, preview equals
   file); `e2e/archive.spec.ts`; per-field precision in `mxr modes eval`.
@@ -2133,7 +2133,7 @@ provenance on every model-placed item.
   `guides/recipes.md` (`mxr triage` superseded), `guides/for-agents.md`
   ("What stays local"), `reference/config.md`. Repo: `README.md` ("What is
   local"), `PRIVACY.md`, `docs/security-audit-rubric.md`,
-  `docs/reference/ai-email.md`, `.agents/skills/mxr/SKILL.md`.
+  `docs/reference/ai-email.md`, `packaging/agent-skill/mxr/SKILL.md`.
 - **Tests:** prompt tests (untrusted wrapping, quote check, dates from the
   parser); privacy tests in the style of `draft_compose`; cache
   invalidation by content hash.

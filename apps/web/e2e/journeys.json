@@ -1,0 +1,13 @@
+{
+  "compose-send.spec.ts": "send",
+  "daemon-stopped.spec.ts": "daemon-recovery",
+  "freshness.spec.ts": "sync-events",
+  "html-rendering.spec.ts": "html-sandbox",
+  "messages.spec.ts": "messages-done",
+  "mutations.spec.ts": "batch-partial-failure",
+  "sorting-rules.spec.ts": "sorting-rule-correction",
+  "token-expiry.spec.ts": "bridge-token-expiry",
+  "triage.spec.ts": "archive-preview-and-undo",
+  "unsubscribe.spec.ts": "unsubscribe-preview",
+  "updates.spec.ts": "updates-seen-and-let-go"
+}

@@ -934,11 +934,11 @@ impl ImapProvider {
         let mut synced = Vec::new();
         let mut min_failed_uid = None;
         let mut unparsed = Vec::new();
+        let mut seen_uids = HashSet::new();
         let mut retry_uids = retry_uids;
         let retry_later = retry_uids.split_off(retry_uids.len().min(GMAIL_CHANGES_PAGE_MESSAGES));
         if !retry_uids.is_empty() {
             let uid_set = Self::uid_set_of(&retry_uids);
-            let mut seen_uids = HashSet::new();
             session = self
                 .collect_synced_messages(
                     session,
@@ -989,9 +989,13 @@ impl ImapProvider {
             changed.sort_unstable();
             changed.dedup();
             let page = &changed[..changed.len().min(GMAIL_CHANGES_PAGE_MESSAGES)];
-            if let Some(&last) = page.last() {
-                let uid_set = Self::uid_set_of(page);
-                let mut seen_uids = HashSet::new();
+            let unfetched: Vec<u32> = page
+                .iter()
+                .copied()
+                .filter(|uid| !seen_uids.contains(uid))
+                .collect();
+            if !unfetched.is_empty() {
+                let uid_set = Self::uid_set_of(&unfetched);
                 session = self
                     .collect_synced_messages(
                         session,
@@ -1011,12 +1015,12 @@ impl ImapProvider {
                         },
                     )
                     .await?;
-                if changed.len() > page.len() {
-                    walk_left = Some(GmailChangesCursor {
-                        next_uid: last + 1,
-                        ..walk
-                    });
-                }
+            }
+            if changed.len() > page.len() {
+                walk_left = page.last().map(|&last| GmailChangesCursor {
+                    next_uid: last + 1,
+                    ..walk
+                });
             }
             mailbox.highest_modseq = Some(if walk_left.is_some() {
                 walk.since
@@ -2588,6 +2592,63 @@ mod tests {
             .unwrap()
             .commands
             .contains(&format!("UID FETCH 3 {query}")));
+    }
+
+    #[tokio::test]
+    async fn gmail_delta_fetches_a_retried_uid_once_when_it_changed_again() {
+        let factory = gmail_condstore_factory(
+            3,
+            12,
+            vec![
+                vec![make_fetched_message(2, "Retried", "bob@example.com")],
+                vec![uid_only(1), uid_only(2)],
+                vec![
+                    make_fetched_message(1, "Changed", "alice@example.com"),
+                    make_fetched_message(2, "Retried", "bob@example.com"),
+                ],
+            ],
+        );
+        let log = factory.log.clone();
+        let provider =
+            ImapProvider::with_session_factory(AccountId::new(), test_config(), Box::new(factory));
+        let cursor = ImapCursor::new_gmail_delta(
+            ImapMailboxCursor {
+                mailbox: "All Mail".into(),
+                uid_validity: 1,
+                uid_next: 3,
+                highest_modseq: Some(10),
+            },
+            None,
+            None,
+            vec![2],
+        )
+        .encode();
+
+        let batch = provider.sync_messages(&cursor).await.unwrap();
+
+        let stored: Vec<_> = batch
+            .upserted
+            .iter()
+            .map(|message| message.envelope.provider_id.as_str())
+            .collect();
+        assert_eq!(stored, vec!["All Mail:2", "All Mail:1"]);
+        let query = ImapProvider::gmail_fetch_query();
+        let fetches: Vec<_> = log
+            .lock()
+            .unwrap()
+            .commands
+            .iter()
+            .filter(|command| command.starts_with("UID FETCH"))
+            .cloned()
+            .collect();
+        assert_eq!(
+            fetches,
+            vec![
+                format!("UID FETCH 2 {query}"),
+                "UID FETCH 1:2 (UID) (CHANGEDSINCE 10)".to_string(),
+                format!("UID FETCH 1 {query}"),
+            ]
+        );
     }
 
     fn all_mail_saved_at(highest_modseq: Option<u64>) -> (ImapMailboxCursor, MailboxInfo) {

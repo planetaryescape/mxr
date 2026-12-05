@@ -691,16 +691,21 @@ impl super::Store {
         account_id: &AccountId,
         provider_ids: &[&str],
     ) -> Result<HashMap<String, ThreadId>, sqlx::Error> {
+        let account_id = account_id.as_str();
         let rows: Vec<(String, String)> = sqlx::query_as(
             "SELECT provider_id, thread_id FROM messages
              WHERE account_id = ? AND provider_id IN (SELECT value FROM json_each(?))",
         )
-        .bind(account_id.as_str())
+        .bind(&account_id)
         .bind(encode_json(&provider_ids)?)
         .fetch_all(self.reader())
         .await?;
         rows.into_iter()
-            .map(|(provider_id, thread_id)| Ok((provider_id, decode_id(&thread_id)?)))
+            .map(|(provider_id, thread_id)| {
+                let thread_id =
+                    decode_stored_id(&thread_id, "thread_id", &account_id, &provider_id)?;
+                Ok((provider_id, thread_id))
+            })
             .collect()
     }
 

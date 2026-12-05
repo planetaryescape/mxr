@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.6.283](https://github.com/planetaryescape/mxr/compare/v0.6.282...v0.6.283) (2026-12-05)
+
+
+### Bug Fixes
+
+* enforce repository rules and prune agent context ([#1127](https://github.com/planetaryescape/mxr/issues/1127)) ([5ddeeb2](https://github.com/planetaryescape/mxr/commit/5ddeeb264071b6c8d648a95e1b99b16451745c8f))
+
+
+### Documentation
+
+* align code decisions and docs site with v0.6.281 ([#1119](https://github.com/planetaryescape/mxr/issues/1119)) ([f97d02d](https://github.com/planetaryescape/mxr/commit/f97d02de2e2420c6d5bb13d1107afbed75153f2f))
+* align code decisions, release blueprint, and web guide with v0.6.282 ([#1121](https://github.com/planetaryescape/mxr/issues/1121)) ([bfddb0d](https://github.com/planetaryescape/mxr/commit/bfddb0d08f8316f3bf7490ec9da9f34ce884ed86))
+
 ## [0.6.282](https://github.com/planetaryescape/mxr/compare/v0.6.281...v0.6.282) (2026-12-04)
 
 

@@ -685,6 +685,30 @@ impl super::Store {
         row.map(|r| decode_id(&r.id)).transpose()
     }
 
+    /// The stored thread of each of these provider ids that is already stored.
+    pub async fn thread_ids_by_provider_id(
+        &self,
+        account_id: &AccountId,
+        provider_ids: &[&str],
+    ) -> Result<HashMap<String, ThreadId>, sqlx::Error> {
+        let account_id = account_id.as_str();
+        let rows: Vec<(String, String)> = sqlx::query_as(
+            "SELECT provider_id, thread_id FROM messages
+             WHERE account_id = ? AND provider_id IN (SELECT value FROM json_each(?))",
+        )
+        .bind(&account_id)
+        .bind(encode_json(&provider_ids)?)
+        .fetch_all(self.reader())
+        .await?;
+        rows.into_iter()
+            .map(|(provider_id, thread_id)| {
+                let thread_id =
+                    decode_stored_id(&thread_id, "thread_id", &account_id, &provider_id)?;
+                Ok((provider_id, thread_id))
+            })
+            .collect()
+    }
+
     pub async fn count_messages_by_account(
         &self,
         account_id: &AccountId,

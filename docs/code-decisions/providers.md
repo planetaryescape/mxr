@@ -32,6 +32,11 @@ Paths are relative to the repository root.
 **Rejected**: `UID FETCH 1:*` inside the delta. A large folder cannot finish in one sync, nothing is saved until it does, so each retry starts again from the first message.
 **Where**: `crates/provider-imap/src/lib.rs`, `delta_sync`, `delta_sync_folder` and `delta_gmail_all_mail_sync`; `generic_backfill.rs`.
 
+### Gmail over IMAP refetches stored mail whose MODSEQ rose, a page at a time
+**Chosen**: when All Mail's HIGHESTMODSEQ has risen since the saved cursor and the server has CONDSTORE, the Gmail delta walks the UIDs below the saved UIDNEXT. Each delta asks `UID FETCH <next>:<end> (UID) (CHANGEDSINCE <saved>)` for the changed UIDs, then fetches up to 500 of them with the full Gmail query and returns `has_more` while more are left. The cursor keeps the walk, and the mailbox keeps the saved MODSEQ until the walk ends; then it saves the HIGHESTMODSEQ seen when the walk began. The store's upsert replaces each message's flags and labels, so a read, a star or an archive done in Gmail reaches mail mxr already has. A changed message that fails to parse, or whose fetch stays malformed, goes on a retry list in the cursor, and each delta fetches up to 500 of those again until they parse or leave All Mail. The list is a queue: the ones a delta didn't reach go before the ones that failed again, so 500 that keep failing can't hold back the rest.
+**Rejected**: fetching only from the saved UIDNEXT (stored mail keeps its old state, and the Inbox and unread counts drift above Gmail's); one fetch over every stored UID (a bulk change in Gmail means thousands of bodies in one response, and a retry starts it again); fetching only `FLAGS` and `X-GM-LABELS` as label changes (a `LabelChange` adds and removes, so the adapter would have to name every label a message lost); lowering UIDNEXT for a parse failure in that range (the next delta would refetch every newer message); dropping a parse failure (the MODSEQ moves on, so the message would stay stale).
+**Where**: `crates/provider-imap/src/lib.rs`, `delta_gmail_all_mail_sync` and `gmail_changed_since`; `crates/provider-imap/src/cursor.rs`, `GmailChangesCursor`.
+
 ### IMAP connections send TCP keepalives
 **Chosen**: every IMAP socket sends keepalive probes after 60 seconds of silence. An IDLE connection is silent for up to 25 minutes, and some home routers drop a silent flow sooner. The client then learns of the loss only when it sends DONE, and new mail is not pushed until then.
 **Rejected**: a shorter re-IDLE interval (more IMAP commands for the same effect, and it still guesses the router's timeout); the OS default keepalive time (two hours on macOS).
@@ -126,6 +131,11 @@ Paths are relative to the repository root.
 **Chosen**: the store keeps the id an existing row already has, so the engine reads ids back off the page and the index, reply pairs and daemon list use those. A message that moves threads adds its old thread to the touched set, tombstoned if emptied.
 **Rejected**: using provider-supplied ids (rows and index would disagree).
 **Where**: `crates/sync/src/engine.rs`, `sync_account_reporting`.
+
+### Sync keeps a stored message's thread when the provider has no thread ids
+**Chosen**: for a provider without native threading, the engine looks up the thread of each message in the batch that is already stored and keeps it. Such a provider gives every fetched message a new thread id, so a message fetched again after a flag or label change would otherwise leave its conversation.
+**Rejected**: letting the rethread pass repair it (it reads only the newest 10,000 messages, so an older message would stay split); keeping the stored thread for every provider (Gmail's API reports real thread moves).
+**Where**: `crates/sync/src/engine.rs`, `stored_threads`; `crates/store/src/message.rs`, `thread_ids_by_provider_id`.
 
 ### Reading and Paper trail mail keeps INBOX at screening
 **Chosen**: they are views over the inbox, so their mail keeps INBOX like allowed mail.

@@ -328,6 +328,30 @@ async fn desk_due_commitments_keep_exact_boundaries_provenance_and_active_eviden
 }
 
 #[tokio::test]
+async fn stored_thread_lookup_names_the_row_whose_thread_id_is_bad() {
+    let store = Store::in_memory().await.unwrap();
+    let account = test_account();
+    store.insert_account(&account).await.unwrap();
+    let env = test_envelope(&account.id);
+    store.upsert_envelope(&env).await.unwrap();
+    sqlx::query("UPDATE messages SET thread_id = 'not-a-uuid' WHERE provider_id = ?")
+        .bind(&env.provider_id)
+        .execute(store.writer())
+        .await
+        .unwrap();
+
+    let error = store
+        .thread_ids_by_provider_id(&account.id, &[env.provider_id.as_str()])
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains(&account.id.as_str()) && error.contains(&env.provider_id),
+        "{error}"
+    );
+}
+
+#[tokio::test]
 async fn envelope_upsert_preserves_existing_provider_identity_when_generated_id_changes() {
     let store = Store::in_memory().await.unwrap();
     let account = test_account();

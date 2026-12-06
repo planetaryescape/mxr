@@ -174,6 +174,30 @@ impl SyncEngine {
             .collect())
     }
 
+    /// The thread of each message in the batch that is already stored, for a
+    /// provider without native thread ids. Such a provider gives every
+    /// fetched message a new thread id, so a stored message fetched again
+    /// after a flag or label change would leave the thread the rethread pass
+    /// put it in, and that pass covers only the newest messages.
+    async fn stored_threads(
+        &self,
+        provider: &dyn MailSyncProvider,
+        account_id: &AccountId,
+        upserted: &[SyncedMessage],
+    ) -> Result<HashMap<String, ThreadId>, MxrError> {
+        if provider.capabilities().sync.native_threading || upserted.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let provider_ids: Vec<&str> = upserted
+            .iter()
+            .map(|synced| synced.envelope.provider_id.as_str())
+            .collect();
+        self.store
+            .thread_ids_by_provider_id(account_id, &provider_ids)
+            .await
+            .map_err(|e| MxrError::Store(e.to_string()))
+    }
+
     /// Whether the screener applies to this sender. Screening follows owned
     /// addresses only: a message from an owned address is never screened,
     /// whatever its SENT flag says. Until the address lookup is loaded nothing
@@ -422,6 +446,9 @@ impl SyncEngine {
                     .initial_sync_done(account_id)
                     .await
                     .map_err(|error| MxrError::Store(error.to_string()))?;
+            let stored_threads = self
+                .stored_threads(provider, account_id, &batch.upserted)
+                .await?;
             let mut upserts = Vec::with_capacity(batch.upserted.len());
             for synced in std::mem::take(&mut batch.upserted) {
                 let mut body = synced.body;
@@ -439,6 +466,9 @@ impl SyncEngine {
                 let mut envelope = self
                     .apply_screener_decision(synced.envelope, screened)
                     .await?;
+                if let Some(thread_id) = stored_threads.get(&envelope.provider_id) {
+                    envelope.thread_id = thread_id.clone();
+                }
 
                 let link_metrics = crate::links::body_link_metrics(&body);
                 envelope.link_count = link_metrics.link_count;

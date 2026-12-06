@@ -69,13 +69,18 @@ Paths are relative to the repository root.
 
 ### IMAP skips a bare `text/calendar` part when filling `text_plain`
 **Chosen**: the calendar is captured into `metadata.calendar`; the part is not also written as body text.
-**Rejected**: mail_parser's `PartType::Text` default (raw `BEGIN:VCALENDAR` lands in `text_plain`).
+**Rejected**: mail_parser's `PartKind::Text` default (raw `BEGIN:VCALENDAR` lands in `text_plain`).
 **Where**: `crates/provider-imap/src/parse.rs`, body extraction.
 
 ### IMAP keeps keyword atoms exactly as the server wrote them
 **Chosen**: no case folding; system flags go to the bitfield and everything without a `\` prefix stays a custom keyword.
 **Rejected**: normalising (round trips back to the server would change the on-the-wire form).
 **Where**: `crates/provider-imap/src/parse.rs`, `flags_and_keywords_from_imap`.
+
+### IMAP walks `msg.root().parts()` to keep outer attachment ids stable
+**Chosen**: body extraction and attachment downloads iterate `msg.root().parts()` so nested `message/rfc822` parts stay out of the outer part sequence and never shift existing `imap:{message_id}:{idx}` attachment ids or replace the outer body.
+**Rejected**: `msg.parts()`, which flattens nested message parts into the same slice and breaks stored attachment indices on forwarded mail.
+**Where**: `crates/provider-imap/src/parse.rs`, `parse_message_body`; `crates/provider-imap/src/lib.rs`, `fetch_attachment`.
 
 ### Gmail uses its internalDate as the received time and drops out-of-range values
 **Chosen**: `internalDate` is the canonical received time. An out-of-range or ambiguous value returns `None` and is logged, and the caller falls back to the parsed `Date:` header.

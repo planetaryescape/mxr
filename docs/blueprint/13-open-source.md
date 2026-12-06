@@ -8,9 +8,9 @@ mxr is open-source-native. The repo should feel like it was built for contributi
 
 ### 1. Clear crate boundaries
 
-Contributors can reason locally. If you want to fix a search bug, you work in `crates/search/`. If you want to build an IMAP adapter, you work in `crates/providers/imap/` and only depend on `mxr-core`. You don't need to understand the whole system.
+Contributors can reason locally. If you want to fix a search bug, you work in `crates/search/`. The IMAP adapter lives in `crates/provider-imap/`.
 
-The crate dependency rules (documented in 01-architecture.md) enforce this. Provider crates depend ONLY on core. The TUI depends ONLY on core and protocol. Violations should be caught in code review.
+CI checks which workspace crates each crate can depend on. [Dependency check](../../scripts/check_architecture_boundaries.sh)
 
 ### 2. Plain, legible code
 

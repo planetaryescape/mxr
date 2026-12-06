@@ -20,7 +20,7 @@ const USAGE = `Comment ratchet: no file may gain comments, and the baseline only
 
 Doc comments (///, //!, /** */) and tool directives are not counted. --update never
 raises a count: raise one by editing scripts/comment-ratchet.baseline.json, so the
-raise shows in review. .agents/skills/delete-comment/SKILL.md says which comments stay.`;
+raise shows in review. See CONTRIBUTING.md for the decision log and issue paths.`;
 
 const TOOL_DIRECTIVE =
   /^(eslint-|@ts-|prettier-ignore|biome-ignore|istanbul |c8 |v8 ignore|@vitest-environment|@jsx|@refresh|#__PURE__|@__PURE__|webpackChunkName|@vite-ignore|<reference |SAFETY:|SPDX-License-Identifier|Copyright )/;
@@ -35,7 +35,7 @@ function endOfCharLiteralOrLifetime(src, quote) {
   return isCharLiteral ? quote + 2 + width : quote + 1;
 }
 
-export function rustComments(src) {
+export function rustComments(src, literal = () => {}) {
   const out = [];
   const n = src.length;
   const rawString = /(?:br|cr|r)(#*)"/y;
@@ -77,18 +77,23 @@ export function rustComments(src) {
       if (raw) {
         const close = '"' + raw[1];
         const j = src.indexOf(close, i + raw[0].length);
-        i = j < 0 ? n : j + close.length;
+        const end = j < 0 ? n : j + close.length;
+        literal(i, end);
+        i = end;
         continue;
       }
     }
     if (c === '"') {
       let j = i + 1;
       while (j < n && src[j] !== '"') j += src[j] === '\\' ? 2 : 1;
+      literal(i, j + 1);
       i = j + 1;
       continue;
     }
     if (c === "'") {
-      i = endOfCharLiteralOrLifetime(src, i);
+      const end = endOfCharLiteralOrLifetime(src, i);
+      literal(i, end);
+      i = end;
       continue;
     }
     i++;
@@ -237,7 +242,7 @@ function check() {
   if (over.length) {
     console.error(
       '\nComments are ratcheted down. Say it in code (names, types, a test), or follow the ' +
-        'delete-comment skill (.agents/skills/delete-comment/SKILL.md) for what may stay.',
+        'comment guidance in CONTRIBUTING.md for what may stay.',
     );
   }
   if (under.length) console.error('\nLock in the removed comments: node scripts/comment-ratchet.mjs --update');

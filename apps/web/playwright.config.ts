@@ -1,10 +1,11 @@
 import { defineConfig, devices } from "@playwright/test";
+import journeys from "./e2e/journeys.json" with { type: "json" };
 
 const appUrl = `http://127.0.0.1:${process.env.MXR_E2E_APP_PORT ?? "5173"}`;
 
 export default defineConfig({
   testDir: "./e2e",
-  testIgnore: ["**/speed.spec.ts"],
+  testMatch: Object.keys(journeys).map((spec) => `**/${spec}`),
   fullyParallel: true,
   retries: process.env.CI ? 1 : 0,
   workers: 1,

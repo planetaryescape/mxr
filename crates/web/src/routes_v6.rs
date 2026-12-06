@@ -1,7 +1,4 @@
-//! Slice 6 — routes for the `Request` variants that didn't have an HTTP
-//! surface in v0.4.x. Per the client-parity rule in
-//! `.agents/skills/mxr-development/SKILL.md`: every protocol variant gets a
-//! route so HTTP clients have full parity with the TUI/CLI.
+//! Routes for the `Request` variants that had no HTTP surface in v0.4.x.
 //!
 //! Handlers proxy the IPC `Request` to the daemon and return the matching
 //! `ResponseData` variant as JSON. They're deliberately thin: shaping

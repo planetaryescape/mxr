@@ -247,11 +247,6 @@ fn sample_path(path: &str) -> String {
     out
 }
 
-/// One assertion per IPC bucket — admin / mail / platform / events —
-/// that the daemon-hosted bridge can dispatch and return the
-/// expected ResponseData. Per the client-parity rule in
-/// `.agents/skills/mxr-development/SKILL.md`: drift in a bucket should
-/// fail this immediately.
 #[tokio::test]
 async fn one_route_per_bucket_dispatches() {
     let temp = TempDir::new().unwrap();

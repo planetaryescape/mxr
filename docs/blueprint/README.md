@@ -16,7 +16,7 @@ this product blueprint as design history.
 | # | Document | What it covers |
 |---|---|---|
 | 00 | [Overview](00-overview.md) | Project identity, pitch, core principles, differentiators, language choice, name |
-| 01 | [Architecture](01-architecture.md) | Daemon design, crate map, dependency rules, external crate choices |
+| 01 | [Architecture](01-architecture.md) | Daemon design, checked workspace boundaries, external crate choices |
 | 02 | [Data Model](02-data-model.md) | Internal types, SQLite schema, identity/capability seams, typed IDs, UnsubscribeMethod, Snooze |
 | 03 | [Providers](03-providers.md) | Split traits, Gmail, IMAP, SMTP, fake provider, adapter kit, adapter strategy |
 | 04 | [Sync](04-sync.md) | Sync lifecycle, delta sync, eager body fetch, snooze wake loop, error handling, diagnostics |

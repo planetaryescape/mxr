@@ -67,14 +67,14 @@ Keep the account allowlist, `allow_send = false` and `allow_destructive = false`
 
 ## Or use the CLI with the mxr skill
 
-For a Codex project, copy the mxr skill directory into that project:
+For a Codex project, copy `packaging/agent-skill/mxr/` from the mxr repository into your project so that it contains these files:
 
 ```text
 .agents/skills/mxr/SKILL.md
 .agents/skills/mxr/references/commands.md
 ```
 
-The files are in the mxr repository at those paths. Codex discovers repository skills under `.agents/skills`; user-level skills can live under `~/.agents/skills/mxr/`. Restart the session if the skill does not appear. The skill supplies instructions for using `mxr` commands; it does not enforce daemon permissions. Ordinary CLI requests use CLI origin, so apply the host's shell or sandbox limits as well. See [AI agent skill](/guides/agent-skill/) for other hosts.
+For all your projects, install the skill under `~/.agents/skills/mxr/`. Restart the session if the skill does not appear. The skill supplies instructions for using `mxr` commands; it does not enforce daemon permissions. Ordinary CLI requests use CLI origin, so apply the host's shell or sandbox limits as well. See [AI agent skill](/guides/agent-skill/) for other hosts.
 
 ## Ask for one draft
 

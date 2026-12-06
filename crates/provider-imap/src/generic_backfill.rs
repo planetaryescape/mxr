@@ -192,7 +192,7 @@ impl ImapProvider {
                             receiver: self.receiver,
                             synced,
                             min_failed_uid: &mut folder.min_failed_uid,
-                            failed_uids: None,
+                            retry: None,
                         },
                     )
                     .await?;

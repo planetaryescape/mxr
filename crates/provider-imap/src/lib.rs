@@ -58,9 +58,12 @@ struct CollectSyncedMessages<'a> {
     /// persisted `uid_next` to this so the next delta re-fetches it, instead
     /// of the cursor silently advancing past a message that never persisted.
     min_failed_uid: &'a mut Option<u32>,
-    /// Every UID in the batch that failed to parse, when the caller fetches
-    /// stored mail again and keeps a list to retry instead of a floor.
-    failed_uids: Option<&'a mut Vec<u32>>,
+    retry: Option<FetchRetry<'a>>,
+}
+
+struct FetchRetry<'a> {
+    requested_uids: &'a [u32],
+    failed_uids: &'a mut Vec<u32>,
 }
 
 pub struct ImapProvider {
@@ -366,8 +369,8 @@ impl ImapProvider {
                             .min_failed_uid
                             .map_or(msg.uid, |uid| uid.min(msg.uid)),
                     );
-                    if let Some(failed_uids) = request.failed_uids.as_mut() {
-                        failed_uids.push(msg.uid);
+                    if let Some(retry) = request.retry.as_mut() {
+                        retry.failed_uids.push(msg.uid);
                     }
                 }
             }
@@ -429,12 +432,17 @@ impl ImapProvider {
         let mut session = self
             .selected_session(request.mailbox, capabilities, request.expected_uid_validity)
             .await?;
-        let mut uids = session
-            .uid_search(&format!("UID {}", request.uid_set))
-            .await
-            .map_err(mxr_core::error::MxrError::from)?;
-        uids.sort_unstable();
-        uids.dedup();
+        let uids = if let Some(retry) = &request.retry {
+            retry.requested_uids.to_vec()
+        } else {
+            let mut uids = session
+                .uid_search(&format!("UID {}", request.uid_set))
+                .await
+                .map_err(mxr_core::error::MxrError::from)?;
+            uids.sort_unstable();
+            uids.dedup();
+            uids
+        };
 
         if uids.is_empty() {
             warn!(
@@ -451,8 +459,8 @@ impl ImapProvider {
                 Ok(fetched) => self.append_fetched_messages(&fetched, &mut request).await,
                 Err(error) if error.is_malformed_fetch_response() => {
                     skipped_uids.push(uid);
-                    if let Some(failed_uids) = request.failed_uids.as_mut() {
-                        failed_uids.push(uid);
+                    if let Some(retry) = request.retry.as_mut() {
+                        retry.failed_uids.push(uid);
                     }
                     drop(session);
                     session = self
@@ -705,7 +713,7 @@ impl ImapProvider {
                         receiver: self.receiver,
                         synced: &mut synced,
                         min_failed_uid: &mut min_failed_uid,
-                        failed_uids: None,
+                        retry: None,
                     },
                 )
                 .await?;
@@ -958,7 +966,10 @@ impl ImapProvider {
                         receiver: self.receiver,
                         synced: &mut synced,
                         min_failed_uid: &mut None,
-                        failed_uids: Some(&mut unparsed),
+                        retry: Some(FetchRetry {
+                            requested_uids: &retry_uids,
+                            failed_uids: &mut unparsed,
+                        }),
                     },
                 )
                 .await?;
@@ -1015,7 +1026,10 @@ impl ImapProvider {
                             receiver: self.receiver,
                             synced: &mut synced,
                             min_failed_uid: &mut None,
-                            failed_uids: Some(&mut unparsed),
+                            retry: Some(FetchRetry {
+                                requested_uids: &unfetched,
+                                failed_uids: &mut unparsed,
+                            }),
                         },
                     )
                     .await?;
@@ -1050,7 +1064,7 @@ impl ImapProvider {
                         receiver: self.receiver,
                         synced: &mut synced,
                         min_failed_uid: &mut min_failed_uid,
-                        failed_uids: None,
+                        retry: None,
                     },
                 )
                 .await?;
@@ -1154,7 +1168,7 @@ impl ImapProvider {
                                             receiver: self.receiver,
                                             synced: &mut synced,
                                             min_failed_uid: &mut min_failed_uid,
-                                            failed_uids: None,
+                                            retry: None,
                                         },
                                     )
                                     .await?;
@@ -1250,7 +1264,7 @@ impl ImapProvider {
                                 receiver: self.receiver,
                                 synced: &mut synced,
                                 min_failed_uid: &mut min_failed_uid,
-                                failed_uids: None,
+                                retry: None,
                             },
                         )
                         .await?;
@@ -1327,7 +1341,7 @@ impl ImapProvider {
                         receiver: self.receiver,
                         synced: &mut synced,
                         min_failed_uid: &mut min_failed_uid,
-                        failed_uids: None,
+                        retry: None,
                     },
                 )
                 .await?;
@@ -2050,7 +2064,7 @@ mod tests {
                 receiver: provider.receiver,
                 synced: &mut synced,
                 min_failed_uid: &mut failed,
-                failed_uids: None,
+                retry: None,
             };
             provider
                 .append_fetched_messages(&[fetched], &mut request)
@@ -2676,7 +2690,7 @@ mod tests {
     async fn gmail_delta_keeps_a_retried_uid_whose_fetch_stays_malformed() {
         let factory = gmail_condstore_factory(4, 10, vec![]).with_mailbox_fetch_results(
             "All Mail",
-            vec![3],
+            vec![],
             vec![
                 Err(error::ImapProviderError::MalformedFetchResponse),
                 Err(error::ImapProviderError::MalformedFetchResponse),

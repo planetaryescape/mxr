@@ -21,7 +21,14 @@ CREATE INDEX IF NOT EXISTS idx_message_identity_aliases_message
     ON message_identity_aliases(message_id);
 
 CREATE INDEX IF NOT EXISTS idx_messages_account_in_reply_to_norm
-    ON messages(account_id, in_reply_to_norm);
+    ON messages(account_id, in_reply_to_norm)
+    WHERE in_reply_to_norm IS NOT NULL;
+
+CREATE INDEX IF NOT EXISTS idx_messages_account_references_only
+    ON messages(account_id, id, reference_headers)
+    WHERE in_reply_to_norm IS NULL
+      AND reference_headers IS NOT NULL
+      AND reference_headers != '[]';
 
 INSERT OR IGNORE INTO message_provider_locations (
     account_id,

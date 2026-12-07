@@ -2405,4 +2405,236 @@ mod tests {
             HashSet::from([parent_id.as_str(), late_parent_id.as_str()])
         );
     }
+
+    #[tokio::test]
+    async fn legacy_imap_move_reports_preserved_thread_in_threads_changed() {
+        use async_trait::async_trait;
+        use chrono::Utc;
+        use mxr_core::Role;
+        use std::collections::BTreeSet;
+        use std::sync::Mutex;
+
+        let store = Arc::new(Store::in_memory().await.unwrap());
+        let search = in_memory_search();
+        let engine = SyncEngine::new(store.clone(), search);
+
+        let account_id = AccountId::new();
+        let mut account = test_account(account_id.clone());
+        account.sync_backend = Some(mxr_core::BackendRef {
+            provider_kind: mxr_core::ProviderKind::Imap,
+            config_key: "imap-legacy-thread".to_string(),
+        });
+        store.insert_account(&account).await.unwrap();
+
+        let inbox_label = Label {
+            id: LabelId::from_scoped_provider_id(&account_id, "imap", "INBOX"),
+            account_id: account_id.clone(),
+            name: "Inbox".to_string(),
+            kind: LabelKind::System,
+            color: None,
+            provider_id: "INBOX".to_string(),
+            unread_count: 0,
+            total_count: 0,
+            role: Some(Role::Inbox),
+        };
+        let archive_label = Label {
+            id: LabelId::from_scoped_provider_id(&account_id, "imap", "Archive"),
+            account_id: account_id.clone(),
+            name: "Archive".to_string(),
+            kind: LabelKind::Folder,
+            color: None,
+            provider_id: "Archive".to_string(),
+            unread_count: 0,
+            total_count: 0,
+            role: Some(Role::Archive),
+        };
+        store.upsert_label(&inbox_label).await.unwrap();
+        store.upsert_label(&archive_label).await.unwrap();
+
+        let legacy_id = MessageId::from_scoped_provider_id(&account_id, "imap", "INBOX:42");
+        let legacy_thread = ThreadId::from_provider_id("imap", "preserved-legacy-thread");
+        let legacy_envelope = Envelope {
+            id: legacy_id.clone(),
+            account_id: account_id.clone(),
+            provider_id: "INBOX:42".to_string(),
+            thread_id: legacy_thread.clone(),
+            message_id_header: Some("<legacy-thread-move@example.com>".to_string()),
+            in_reply_to: None,
+            references: vec![],
+            from: Address {
+                name: Some("Alice".to_string()),
+                email: "alice@example.com".to_string(),
+            },
+            to: vec![Address {
+                name: Some("Me".to_string()),
+                email: "me@example.com".to_string(),
+            }],
+            cc: vec![],
+            bcc: vec![],
+            subject: "Legacy thread move".to_string(),
+            date: Utc::now(),
+            flags: MessageFlags::empty(),
+            snippet: "legacy".to_string(),
+            has_attachments: false,
+            size_bytes: 128,
+            unsubscribe: UnsubscribeMethod::None,
+            link_count: 0,
+            body_word_count: 0,
+            label_provider_ids: vec!["INBOX".to_string()],
+            keywords: BTreeSet::new(),
+        };
+        let legacy_body = MessageBody {
+            message_id: legacy_id.clone(),
+            text_plain: Some("legacy body".to_string()),
+            text_html: None,
+            attachments: vec![],
+            fetched_at: Utc::now(),
+            metadata: MessageMetadata::default(),
+        };
+        store
+            .apply_sync_upserts(&mut [mxr_store::SyncUpsert {
+                envelope: legacy_envelope.clone(),
+                direction: MessageDirection::Inbound,
+                body: legacy_body,
+                label_ids: vec![inbox_label.id.clone()],
+                arrival: Default::default(),
+            }])
+            .await
+            .unwrap();
+
+        let fresh_thread = ThreadId::new();
+        let moved_id = MessageId::from_scoped_provider_id(
+            &account_id,
+            "imap:msgid",
+            "legacy-thread-move@example.com",
+        );
+        let moved_envelope = Envelope {
+            id: moved_id.clone(),
+            provider_id: "Archive:99".to_string(),
+            thread_id: fresh_thread.clone(),
+            label_provider_ids: vec!["Archive".to_string()],
+            ..legacy_envelope
+        };
+        let moved_body = MessageBody {
+            message_id: moved_id,
+            text_plain: Some("legacy body".to_string()),
+            text_html: None,
+            attachments: vec![],
+            fetched_at: Utc::now(),
+            metadata: MessageMetadata::default(),
+        };
+
+        struct SinglePageImapProvider {
+            account_id: AccountId,
+            labels: Vec<Label>,
+            batch: Mutex<Option<SyncBatch>>,
+        }
+
+        #[async_trait]
+        impl MailSyncProvider for SinglePageImapProvider {
+            fn name(&self) -> &str {
+                "imap"
+            }
+
+            fn account_id(&self) -> &AccountId {
+                &self.account_id
+            }
+
+            fn capabilities(&self) -> SyncCapabilities {
+                SyncCapabilities {
+                    sync: SyncCaps {
+                        native_threading: false,
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                }
+            }
+
+            async fn authenticate(&mut self) -> Result<(), MxrError> {
+                Ok(())
+            }
+
+            async fn refresh_auth(&mut self) -> Result<(), MxrError> {
+                Ok(())
+            }
+
+            async fn sync_labels(&self) -> Result<Vec<Label>, MxrError> {
+                Ok(self.labels.clone())
+            }
+
+            async fn sync_messages(&self, _cursor: &SyncCursor) -> Result<SyncBatch, MxrError> {
+                Ok(self
+                    .batch
+                    .lock()
+                    .unwrap()
+                    .take()
+                    .unwrap_or_else(|| SyncBatch {
+                        upserted: vec![],
+                        deleted_provider_ids: vec![],
+                        label_changes: vec![],
+                        next_cursor: SyncCursor::from_bytes(b"done".to_vec()),
+                        has_more: false,
+                        threads_changed: vec![],
+                        remaining_estimate: None,
+                    }))
+            }
+
+            async fn fetch_attachment(
+                &self,
+                _provider_message_id: &str,
+                _provider_attachment_id: &str,
+            ) -> Result<Vec<u8>, MxrError> {
+                Ok(vec![])
+            }
+
+            async fn apply_mutation(
+                &self,
+                _mutation_id: &str,
+                _mutation: &Mutation,
+            ) -> Result<(), MxrError> {
+                Ok(())
+            }
+        }
+
+        let provider = SinglePageImapProvider {
+            account_id: account_id.clone(),
+            labels: vec![inbox_label, archive_label],
+            batch: Mutex::new(Some(SyncBatch {
+                upserted: vec![SyncedMessage {
+                    envelope: moved_envelope,
+                    body: moved_body,
+                    arrival: Default::default(),
+                }],
+                deleted_provider_ids: vec!["INBOX:42".to_string()],
+                label_changes: vec![],
+                next_cursor: SyncCursor::from_bytes(b"moved".to_vec()),
+                has_more: false,
+                threads_changed: vec![],
+                remaining_estimate: None,
+            })),
+        };
+
+        let outcome = engine.sync_account_with_outcome(&provider).await.unwrap();
+        let stored = store
+            .get_envelope(&legacy_id)
+            .await
+            .unwrap()
+            .expect("legacy message should reconcile in place");
+        assert_eq!(stored.thread_id, legacy_thread);
+        assert_eq!(stored.provider_id, "Archive:99");
+
+        let changed_ids: HashSet<ThreadId> = outcome
+            .threads_changed
+            .iter()
+            .map(|thread| thread.id.clone())
+            .collect();
+        assert!(
+            changed_ids.contains(&legacy_thread),
+            "threads_changed must report the preserved legacy thread"
+        );
+        assert!(
+            !changed_ids.contains(&fresh_thread),
+            "threads_changed must not emit a tombstone for the discarded incoming thread id"
+        );
+    }
 }

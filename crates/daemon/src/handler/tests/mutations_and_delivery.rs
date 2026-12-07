@@ -3396,3 +3396,66 @@ async fn generic_imap_archive_preserves_message_id_and_undo_restores_from_archiv
         ]
     );
 }
+
+#[tokio::test]
+async fn snooze_on_folder_provider_drains_paginated_sync_before_reanchoring() {
+    let state = folder_copy_state_with_mode(FolderCopyReanchorMode::DeferredArchiveNextPage).await;
+    let original_id = sync_and_get_first_id(&state).await;
+
+    let snooze = IpcMessage {
+        expected_workspace: None,
+        id: 1,
+        source: ::mxr_protocol::ClientKind::default(),
+        payload: IpcPayload::Request(Request::Snooze {
+            message_id: original_id.clone(),
+            wake_at: chrono::Utc::now() + chrono::Duration::hours(4),
+        }),
+    };
+    match handle_request(&state, &snooze).await.payload {
+        IpcPayload::Response(Response::Ok {
+            data: ResponseData::Ack,
+        }) => {}
+        other => panic!("Expected Ack for paginated folder Snooze, got {other:?}"),
+    }
+
+    let snoozed = state.store.list_snoozed().await.unwrap();
+    assert_eq!(snoozed.len(), 1);
+    assert_ne!(snoozed[0].message_id, original_id);
+    let anchored = state
+        .store
+        .get_envelope(&snoozed[0].message_id)
+        .await
+        .unwrap()
+        .expect("reconciled destination envelope");
+    assert_eq!(anchored.provider_id, "Archive:1");
+}
+
+#[tokio::test]
+async fn snooze_on_folder_provider_errors_when_stale_source_never_reconciles() {
+    let state = folder_copy_state_with_mode(FolderCopyReanchorMode::StaleSourceAfterArchive).await;
+    let original_id = sync_and_get_first_id(&state).await;
+
+    let snooze = IpcMessage {
+        expected_workspace: None,
+        id: 1,
+        source: ::mxr_protocol::ClientKind::default(),
+        payload: IpcPayload::Request(Request::Snooze {
+            message_id: original_id,
+            wake_at: chrono::Utc::now() + chrono::Duration::hours(4),
+        }),
+    };
+    match handle_request(&state, &snooze).await.payload {
+        IpcPayload::Response(Response::Error { message, .. }) => {
+            assert!(
+                message.contains("Reconciled message not found"),
+                "unexpected snooze error: {message}"
+            );
+        }
+        other => panic!("Expected Error for unconfirmed stale snooze, got {other:?}"),
+    }
+
+    assert!(
+        state.store.list_snoozed().await.unwrap().is_empty(),
+        "stale source row must not receive a snooze entry"
+    );
+}

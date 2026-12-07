@@ -906,5 +906,48 @@ mod tests {
             .unwrap()
             .flags
             .contains(MessageFlags::ANSWERED));
+
+        let plan_rows: Vec<(i64, i64, i64, String)> = sqlx::query_as(
+            "EXPLAIN QUERY PLAN
+             SELECT r.id, r.reference_headers
+             FROM messages r
+             WHERE r.account_id = ?1
+               AND r.in_reply_to_norm IS NULL
+               AND r.reference_headers IS NOT NULL
+               AND r.reference_headers != '[]'
+               AND (r.direction = 'outbound' OR (r.flags & ?2) != 0)
+               AND (r.flags & ?3) = 0",
+        )
+        .bind(account.id.as_str())
+        .bind(i64::from(MessageFlags::SENT.bits()))
+        .bind(i64::from(MessageFlags::DRAFT.bits()))
+        .fetch_all(store.reader())
+        .await
+        .unwrap();
+        assert!(
+            plan_rows
+                .iter()
+                .any(|(_, _, _, detail)| detail.contains("idx_messages_account_references_only")),
+            "expected partial index lookup for references-only replies, got {plan_rows:?}"
+        );
+
+        let reply_to_plan: Vec<(i64, i64, i64, String)> = sqlx::query_as(
+            "EXPLAIN QUERY PLAN
+             SELECT 1
+             FROM messages r
+             WHERE r.account_id = ?1
+               AND r.in_reply_to_norm = ?2",
+        )
+        .bind(account.id.as_str())
+        .bind("late-parent@example.com")
+        .fetch_all(store.reader())
+        .await
+        .unwrap();
+        assert!(
+            reply_to_plan
+                .iter()
+                .any(|(_, _, _, detail)| detail.contains("idx_messages_account_in_reply_to_norm")),
+            "expected partial index lookup for in_reply_to_norm replies, got {reply_to_plan:?}"
+        );
     }
 }

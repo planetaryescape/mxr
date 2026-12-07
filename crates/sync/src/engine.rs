@@ -567,7 +567,6 @@ impl SyncEngine {
                     }
                 }
 
-                touched_threads.insert(envelope.thread_id.clone());
                 upserts.push(SyncUpsert {
                     envelope,
                     direction,
@@ -582,6 +581,11 @@ impl SyncEngine {
                 .apply_sync_upserts(&mut upserts)
                 .await
                 .map_err(|e| MxrError::Store(e.to_string()))?;
+            touched_threads.extend(
+                upserts
+                    .iter()
+                    .map(|upsert| upsert.envelope.thread_id.clone()),
+            );
             touched_threads.extend(vacated_threads);
             progress(SyncProgress::PageStored {
                 messages: synced_count,

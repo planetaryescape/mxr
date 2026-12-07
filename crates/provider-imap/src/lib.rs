@@ -63,6 +63,9 @@ struct CollectSyncedMessages<'a> {
 
 struct FetchRetry<'a> {
     requested_uids: &'a [u32],
+    /// UIDs to keep on the retry list: those that failed to parse, and those
+    /// whose own fetch stayed malformed. Both count as seen, so the
+    /// changed-mail page of the same delta doesn't fetch them again.
     failed_uids: &'a mut Vec<u32>,
 }
 
@@ -509,6 +512,7 @@ impl ImapProvider {
                     skipped_uids.push(uid);
                     if let Some(retry) = request.retry.as_mut() {
                         retry.failed_uids.push(uid);
+                        request.seen_uids.insert(uid);
                     }
                     drop(session);
                     session = self
@@ -2761,6 +2765,58 @@ mod tests {
 
         assert!(batch.upserted.is_empty());
         assert_eq!(gmail_state(&batch.next_cursor), (Some(10), None, vec![3]));
+    }
+
+    #[tokio::test]
+    async fn gmail_delta_fetches_a_malformed_retry_once_when_it_changed_again() {
+        let factory = gmail_condstore_factory(3, 12, vec![]).with_mailbox_fetch_results(
+            "All Mail",
+            vec![],
+            vec![
+                Err(error::ImapProviderError::MalformedFetchResponse),
+                Err(error::ImapProviderError::MalformedFetchResponse),
+                Ok(vec![uid_only(1), uid_only(2)]),
+                Ok(vec![make_fetched_message(
+                    1,
+                    "Changed",
+                    "alice@example.com",
+                )]),
+            ],
+        );
+        let log = factory.log.clone();
+        let provider =
+            ImapProvider::with_session_factory(AccountId::new(), test_config(), Box::new(factory));
+
+        let batch = provider
+            .sync_messages(&gmail_retry_cursor(3, vec![2]))
+            .await
+            .unwrap();
+
+        let stored: Vec<_> = batch
+            .upserted
+            .iter()
+            .map(|message| message.envelope.provider_id.as_str())
+            .collect();
+        assert_eq!(stored, vec!["All Mail:1"]);
+        assert_eq!(gmail_state(&batch.next_cursor), (Some(12), None, vec![2]));
+        let query = ImapProvider::gmail_fetch_query();
+        let fetches: Vec<_> = log
+            .lock()
+            .unwrap()
+            .commands
+            .iter()
+            .filter(|command| command.starts_with("UID FETCH"))
+            .cloned()
+            .collect();
+        assert_eq!(
+            fetches,
+            vec![
+                format!("UID FETCH 2 {query}"),
+                format!("UID FETCH 2 {query}"),
+                "UID FETCH 1:2 (UID) (CHANGEDSINCE 10)".to_string(),
+                format!("UID FETCH 1 {query}"),
+            ]
+        );
     }
 
     #[tokio::test]

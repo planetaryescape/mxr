@@ -78,6 +78,17 @@ and `deliveredto:` are indexed as whole addresses, so `from:alice` and
 `from:github.com` match nothing where Gmail would match on the local part or
 the domain. Pass the whole address (`from:alice@example.com`).
 
+`rfc822msgid:` matches exact RFC 5322 Message-IDs after trimming ASCII header
+whitespace, stripping surrounding `<` and `>`, and lowercasing ASCII characters:
+
+```bash
+mxr search 'rfc822msgid:abc123@example.com'
+```
+
+Messages whose `Date` header is more than 24 hours ahead of ingest time clamp
+their sort date to `0`, so future-dated spam sorts to the bottom instead of
+pinning to the top of newest-first lists.
+
 ## Search modes
 
 - `lexical`: exact BM25/Tantivy retrieval

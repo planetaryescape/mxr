@@ -49,15 +49,18 @@ artifacts (`has_artifacts`; `apps/desktop/**` counts as an artifact change in
 
 `.github/workflows/desktop-signed.yml` is a reusable workflow that runs on the
 self-hosted `mxr-builder` runner with `.github/actions/self-hosted-rust-home`
-so it never touches the developer's toolchain. It imports the
-Developer ID certificate into a temporary keychain, runs
-`tauri build --bundles dmg` with the version from the tag, verifies the
-signature (`codesign --verify --deep --strict`, the hardened-runtime flag,
-`spctl`), and uploads `mxr-desktop-<version>-aarch64.dmg` plus its `.sha256`
-as the `desktop-dmg` artifact. `release.yml` calls it as the `desktop` job
-after `plan`; `github-release` needs it, so the dmg is uploaded with the CLI
-archives and the release stays a draft until it is attached. `desktop.yml`
-calls it on manual dispatch, which publishes nothing, to test changes.
+so it never touches the developer's toolchain. It validates the Developer ID
+certificate in a temporary keychain, passes `APPLE_CERTIFICATE` and
+`APPLE_CERTIFICATE_PASSWORD` directly to `tauri build --bundles dmg` (so
+`tauri-macos-sign` invokes `codesign --keychain <temp>` without colliding with
+certificates in `login.keychain-db`), signs the DMG with `--keychain "$KEYCHAIN_PATH"`
+if needed, verifies the signature (`codesign --verify --deep --strict`, the
+hardened-runtime flag, `spctl`), and uploads `mxr-desktop-<version>-aarch64.dmg`
+plus its `.sha256` as the `desktop-dmg` artifact. `release.yml` calls it as the
+`desktop` job after `plan`; `github-release` needs it, so the dmg is uploaded
+with the CLI archives and the release stays a draft until it is attached.
+`desktop.yml` calls it on manual dispatch, which publishes nothing, to test
+changes.
 
 Secrets are optional and the job summary records which level was reached:
 
@@ -672,16 +675,17 @@ the tag (for example `v0.5.47`) matches `workspace.package.version` in
    GitHub Release as a draft (no manual tag, version bump or changelog step)
 6. Tag push triggers release.yml:
    a. Verify tag version matches Cargo.toml version
-   b. If CLI artifacts changed, build Linux x86_64 and macOS Apple Silicon binaries
+   b. If artifacts changed, build Linux x86_64 (`ubuntu-24.04`) and macOS Apple Silicon (`mxr-builder`) CLI binaries plus the signed macOS desktop DMG (`mxr-desktop`, `mxr-builder`)
    c. Generate SHA256 checksums
-   d. Upload binaries and checksums to the draft release, verify them,
+   d. Upload binaries, desktop DMG, and checksums to the draft release, verify them,
       then publish it as Latest with the changelog (the only moment it
       becomes visible)
-   e. If CLI artifacts changed, update Homebrew formula (after publication)
+   e. If CLI artifacts changed, update Homebrew formula and desktop cask (after publication)
 7. Done. Users can now:
    - cargo install --git https://github.com/planetaryescape/mxr --tag vX.Y.Z --locked mxr
    - brew install planetaryescape/mxr/mxr
-   - Download binary from GitHub Releases
+   - brew install --cask planetaryescape/mxr/mxr-desktop
+   - Download binary or desktop DMG from GitHub Releases
 ```
 
 Docs deploy separately to Cloudflare Pages (`mxr-mail`, serving `https://mxr.sh`

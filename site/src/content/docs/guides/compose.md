@@ -391,6 +391,13 @@ After the editor closes, mxr shows a confirmation modal:
 `Esc` goes back to the draft in your editor, the same as `e`. Only `#`
 discards it, so a stray `Esc` never loses what you wrote.
 
+If `$EDITOR` exits with a normal non-zero exit code (such as `:cq` in Vim),
+the TUI discards the temporary compose file. If `$EDITOR` terminates from a
+signal (such as `SIGKILL` or `SIGTERM`), the TUI preserves the temporary draft
+file on disk and opens an error modal with its path so you can recover what you
+typed. If launching `$EDITOR` fails while editing an existing draft, the error
+modal also shows the saved draft path.
+
 The modal also shows the [pre-send safety verdict](/guides/pre-send-safety/)
 (SAFE / WARN / BLOCKED) and any issues found. Blocker issues require a
 fix or override token before the `s` (send) key is enabled.

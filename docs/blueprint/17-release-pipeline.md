@@ -684,7 +684,7 @@ changes to `site/` or CLI help snapshots does not auto-deploy production. Build
 ```bash
 cd site
 npm run build
-wrangler pages deploy dist --project-name mxr-mail --branch main \
+npx wrangler pages deploy dist --project-name mxr-mail --branch main \
   --commit-hash "$(git rev-parse HEAD)" --commit-dirty=false
 ```
 

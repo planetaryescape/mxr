@@ -560,7 +560,7 @@ build `site/` locally and upload `site/dist` with Wrangler from inside `site/`
 ```bash
 cd site
 npm run build
-wrangler pages deploy dist --project-name mxr-mail --branch main \
+npx wrangler pages deploy dist --project-name mxr-mail --branch main \
   --commit-hash "$(git rev-parse HEAD)" --commit-dirty=false
 ```
 

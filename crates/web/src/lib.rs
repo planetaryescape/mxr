@@ -18,6 +18,7 @@ mod inline_images;
 mod insight_routes;
 mod keymap_routes;
 mod legacy;
+mod mail_views;
 mod mailbox_threads;
 mod messages_routes;
 mod middleware;
@@ -34,6 +35,7 @@ mod remote_gateway_tests;
 mod request_types;
 mod routes_v6;
 mod row_labels;
+mod selection_routes;
 #[cfg(feature = "web-ui")]
 mod spa;
 mod thread_context_routes;

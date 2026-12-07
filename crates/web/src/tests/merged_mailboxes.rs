@@ -265,3 +265,22 @@ async fn a_role_view_never_falls_back_to_the_whole_thread() {
     .await;
     assert!(rows(&json).is_empty());
 }
+
+#[tokio::test]
+async fn scoped_label_thread_cannot_target_messages_that_left_the_label() {
+    let temp = TempDir::new().unwrap();
+    let world = World::new();
+    let mut moved = envelope(&world.gmail, &ThreadId::new(), "Moved", 0);
+    moved.label_provider_ids = vec!["SENT".into()];
+    let thread = thread_of(&world.gmail, &[&moved]);
+    let (_ipc, addr) = serve_world(
+        temp.path().join("mxr.sock"),
+        &world,
+        vec![moved],
+        vec![thread],
+        Vec::new(),
+    )
+    .await;
+    let query = format!("lens_kind=inbox&view=threads&account={}", world.gmail);
+    assert!(rows(&get_json(addr, &query).await).is_empty());
+}

@@ -2901,6 +2901,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mail/selection-jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start the reviewed search mutation with its original selection, action and token */
+        post: operations["start_selection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/selection-jobs/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Freeze the matching messages and return counts, a sample and a single-use token */
+        post: operations["preview_selection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mail/send-outcomes/{operation_id}": {
         parameters: {
             query?: never;
@@ -7067,6 +7101,11 @@ export interface components {
             message_id?: components["schemas"]["MessageId"] | null;
             thread_id: components["schemas"]["ThreadId"];
         };
+        DegradedSearchView: {
+            notice: string;
+            reason: components["schemas"]["SearchDegradedReason"];
+            searched_fields: string[];
+        };
         DeleteCategoryBody: {
             category_id?: string | null;
             preview_token?: string | null;
@@ -8666,6 +8705,38 @@ export interface components {
          * @enum {string}
          */
         MailPlaceData: "reading" | "paper_trail";
+        MailboxCounts: {
+            /** Format: int64 */
+            total: number;
+            /** Format: int64 */
+            unread: number;
+        };
+        /** @enum {string} */
+        MailboxLensKind:
+            | "inbox"
+            | "all_mail"
+            | "starred"
+            | "label"
+            | "category"
+            | "saved_search"
+            | "subscription";
+        MailboxPage: {
+            counts: components["schemas"]["MailboxCounts"];
+            degraded?: components["schemas"]["DegradedSearchView"] | null;
+            groups: components["schemas"]["MessageGroupView"][];
+            has_more: boolean;
+            lensLabel: string;
+            /** Format: int32 */
+            next_offset?: number | null;
+            view: components["schemas"]["MailboxView"];
+        };
+        MailboxResponse: {
+            mailbox: components["schemas"]["MailboxPage"];
+            shell: unknown;
+            sidebar: unknown;
+        };
+        /** @enum {string} */
+        MailboxView: "threads" | "messages";
         /** @description Body of `POST /api/v1/mail/reading/marginalia`. */
         MarginaliaConnectionBody: {
             connection?:
@@ -8783,8 +8854,19 @@ export interface components {
             text_html?: string | null;
             text_plain?: string | null;
         };
+        MessageGroupView: {
+            id: string;
+            label: string;
+            rows: components["schemas"]["MessageRowView"][];
+        };
         /** Format: uuid */
         MessageId: string;
+        MessageLabelView: {
+            color?: string | null;
+            id: string;
+            kind: string;
+            name: string;
+        };
         /**
          * @description Short notes read like chat; longer ones are letters.
          * @enum {string}
@@ -8805,6 +8887,56 @@ export interface components {
             text_html_source?: components["schemas"]["BodyPartSource"] | null;
             text_plain_format?: components["schemas"]["TextPlainFormat"] | null;
             text_plain_source?: components["schemas"]["BodyPartSource"] | null;
+        };
+        MessageRowView: {
+            account_id: string;
+            attachment_filename?: string | null;
+            attachment_id?: string | null;
+            /** Format: int64 */
+            attachment_size_bytes?: number | null;
+            bcc?: components["schemas"]["Address"][];
+            cc?: components["schemas"]["Address"][];
+            /** Format: date-time */
+            date: string;
+            date_full: string;
+            date_label: string;
+            date_relative: string;
+            has_attachments: boolean;
+            id: string;
+            kind: string;
+            labels?: components["schemas"]["MessageLabelView"][];
+            /** Format: int32 */
+            message_count?: number | null;
+            /**
+             * @description Thread rows only: ids of the thread's messages in the current lens,
+             *     oldest first, so a thread-level action can target all of them.
+             */
+            message_ids?: string[] | null;
+            /** Format: int32 */
+            open_commitment_count?: number | null;
+            /**
+             * @description Thread rows only: distinct senders in the thread, capped at
+             *     `THREAD_ROW_PARTICIPANT_LIMIT`.
+             */
+            participants?: components["schemas"]["Address"][] | null;
+            provider_id: string;
+            sender: string;
+            sender_detail?: string | null;
+            snippet: string;
+            starred: boolean;
+            /**
+             * @description Thread rows only: ids of every starred message in the thread, in or
+             *     out of the lens (a starred reply in Sent). `starred` is true when any
+             *     is, so unstarring the row clears exactly these.
+             */
+            starred_message_ids?: string[] | null;
+            subject: string;
+            thread_id: string;
+            to?: components["schemas"]["Address"][];
+            triage_line?: string | null;
+            triage_reason?: string | null;
+            triage_verdict?: string | null;
+            unread: boolean;
         };
         /**
          * @description Where a conversation's displayed message text came from. This describes
@@ -9734,6 +9866,12 @@ export interface components {
             thread_id: components["schemas"]["ThreadId"];
             /** @description Shown for reference only: nothing in a place counts as unread. */
             unread: boolean;
+        };
+        PreviewSelectionBody: {
+            mutation: components["schemas"]["MutationCommand"];
+            /** Format: int32 */
+            sample_size?: number | null;
+            selection: components["schemas"]["SelectionData"];
         };
         /** @description Returned by `Request::DetectPromises`. */
         PromiseDetectionData: {
@@ -15380,6 +15518,22 @@ export interface components {
         };
         /** @enum {string} */
         SearchMode: "lexical" | "hybrid" | "semantic";
+        SearchPage: {
+            degraded?: components["schemas"]["DegradedSearchView"] | null;
+            explain?: components["schemas"]["SearchExplain"] | null;
+            groups: components["schemas"]["MessageGroupView"][];
+            has_more: boolean;
+            /** Format: int32 */
+            llm_calls?: number | null;
+            mode: components["schemas"]["SearchMode"];
+            /** Format: int32 */
+            next_offset?: number | null;
+            prompt_version?: string | null;
+            scope: string;
+            sort: string;
+            /** Format: int32 */
+            total: number;
+        };
         SearchResultItem: {
             account_id: components["schemas"]["AccountId"];
             message_id: components["schemas"]["MessageId"];
@@ -15724,6 +15878,13 @@ export interface components {
             latest_subject: string;
             thread_id: components["schemas"]["ThreadId"];
         };
+        StartSelectionBody: {
+            client_correlation_id?: string | null;
+            job_id: string;
+            mutation: components["schemas"]["MutationCommand"];
+            preview_token: string;
+            selection: components["schemas"]["SelectionData"];
+        };
         /**
          * @description Single row of `mxr storage` output: how many bytes / how many items
          *     rolled up under a particular grouping key (sender, mimetype, label).
@@ -16012,6 +16173,10 @@ export interface components {
             promises?: components["schemas"]["ThreadPromiseData"][];
             thread_id: components["schemas"]["ThreadId"];
         };
+        ThreadContextView: {
+            items: string[];
+            title: string;
+        };
         ThreadCounterpartyData: {
             /** @description Mailing-list or bulk sender; relationship stats mean little here. */
             bulk_sender: boolean;
@@ -16184,6 +16349,21 @@ export interface components {
              *     to their address. In a group thread each promise keeps its own owner.
              */
             owner: string;
+        };
+        ThreadResponse: {
+            bodies: components["schemas"]["MessageBody"][];
+            body_failures: components["schemas"]["BodyFailure"][];
+            earlier_before?: string | null;
+            has_earlier: boolean;
+            has_later: boolean;
+            later_after?: string | null;
+            messages: components["schemas"]["MessageRowView"][];
+            reader_mode: string;
+            right_rail: components["schemas"]["ThreadContextView"];
+            summary?: components["schemas"]["ThreadSummaryData"] | null;
+            thread: components["schemas"]["Thread"];
+            /** Format: int32 */
+            total_messages: number;
         };
         /**
          * @description A thread's shape, judged in the daemon.
@@ -20862,17 +21042,21 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                job_id: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description OK */
+            /** @description Job variant with progress and outcome */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ResponseData"];
+                };
             };
             /** @description Missing or invalid bridge token */
             401: {
@@ -20960,15 +21144,34 @@ export interface operations {
     };
     mail_mailbox: {
         parameters: {
-            query?: never;
+            query?: {
+                lens_kind?: components["schemas"]["MailboxLensKind"];
+                view?: components["schemas"]["MailboxView"];
+                limit?: number;
+                offset?: number;
+                label_id?: string;
+                category_id?: string;
+                saved_search?: string;
+                sender_email?: string;
+                account?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description OK */
+            /** @description Mailbox view */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailboxResponse"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -23367,15 +23570,34 @@ export interface operations {
     };
     mail_search: {
         parameters: {
-            query?: never;
+            query?: {
+                q?: string;
+                limit?: number;
+                offset?: number;
+                mode?: components["schemas"]["SearchMode"];
+                scope?: string;
+                sort?: string;
+                explain?: boolean;
+                verdict?: string;
+                account?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description OK */
+            /** @description Run a mail search */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchPage"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -23405,6 +23627,68 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Missing or invalid bridge token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    start_selection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StartSelectionBody"];
+            };
+        };
+        responses: {
+            /** @description Daemon job; poll /mail/jobs/{job_id} */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobData"];
+                };
+            };
+            /** @description Missing or invalid bridge token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    preview_selection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreviewSelectionBody"];
+            };
+        };
+        responses: {
+            /** @description Daemon selection review */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SelectionPreviewData"];
+                };
             };
             /** @description Missing or invalid bridge token */
             401: {
@@ -23996,15 +24280,31 @@ export interface operations {
     };
     mail_thread: {
         parameters: {
-            query?: never;
+            query?: {
+                limit?: number;
+                before?: string;
+                after?: string;
+                focus?: string;
+            };
             header?: never;
-            path?: never;
+            path: {
+                thread_id: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description OK */
+            /** @description Read a thread */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ThreadResponse"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };

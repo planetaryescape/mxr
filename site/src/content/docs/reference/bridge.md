@@ -149,6 +149,11 @@ curl -G -H "Authorization: Bearer $MXR_TOKEN" \
   --data-urlencode 'limit=20'
 ```
 
+To build a mailbox client, generate types from `/api/v1/openapi.json`.
+The mailbox, search and thread routes describe their query parameters and JSON responses.
+For inbox thread rows, use `thread_id` to open the reader and `message_ids` to preview an archive.
+A thread can contain replies outside the inbox. Keep the message IDs from the selected rows through confirmation.
+
 When the daemon's search index is unavailable, `/mail/search` answers plain
 words, `subject:` and `from:` from SQLite and adds
 `degraded: {reason, searched_fields, notice}`. The field is absent on a normal
@@ -182,6 +187,16 @@ clients can reconcile optimistically.
 | `POST` | `/mail/deliveries/{id}/resolve` | Mark a delivery delivered/done |
 | `POST` | `/mail/deliveries/{id}/dismiss` | Hide a false positive |
 | `POST` | `/mail/messages/{message_id}/flags` | Set message flags (bitmask in body) |
+
+### Act on every match of a search
+
+Post `selection`, `mutation` and an optional `sample_size` to `/mail/selection-jobs/preview`.
+For example, use `{"selection":{"kind":"search","query":"label:receipts"},"mutation":{"mutation":"Archive","message_ids":[]}}`.
+The daemon returns the exact count, counts per account, a sample, and a token. Show the review before asking for confirmation.
+
+After confirmation, post the same selection and mutation to `/mail/selection-jobs` with the `preview_token` and a fresh UUID in `job_id`.
+Poll `GET /mail/jobs/{job_id}` for progress. Mail that arrives after preview stays outside the job.
+Search jobs support archive, read-and-archive and label changes. They have no undo.
 
 ### Retained mailbox Archive operations
 

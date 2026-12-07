@@ -85,7 +85,7 @@ pub(crate) fn unscoped_label_role(
         .map(str::to_string)
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 pub(crate) struct MessageLabelView {
     pub(crate) id: String,
     pub(crate) name: String,
@@ -93,7 +93,7 @@ pub(crate) struct MessageLabelView {
     pub(crate) color: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 pub(crate) struct MessageRowView {
     pub(crate) id: String,
     pub(crate) kind: &'static str,
@@ -152,7 +152,7 @@ pub(crate) struct MessageRowView {
 
 pub(crate) const THREAD_ROW_PARTICIPANT_LIMIT: usize = 5;
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 pub(crate) struct MessageGroupView {
     pub(crate) id: String,
     pub(crate) label: String,

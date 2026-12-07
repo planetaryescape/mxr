@@ -56,6 +56,10 @@ pub async fn extract_commitments(
             Utc::now() - chrono::Duration::days(180),
         )
         .await?;
+    let feature_llm = llm.for_feature(LlmFeature::Commitments);
+    if !feature_llm.pin().is_configured() {
+        return Ok(0);
+    }
     let samples = store.recent_contact_messages(account_id, email, 40).await?;
     let selected = samples
         .iter()
@@ -65,7 +69,6 @@ pub async fn extract_commitments(
     if selected.is_empty() {
         return Ok(0);
     }
-    let feature_llm = llm.for_feature(LlmFeature::Commitments);
     let attempt_key = crate::summary::attempt_key(account_id, email);
     let fingerprint = samples_fingerprint(&selected);
     if !force && !feature_llm.background_attempt_due(&attempt_key, &fingerprint) {

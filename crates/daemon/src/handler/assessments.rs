@@ -165,7 +165,16 @@ pub(super) async fn materialize(
     account: &AccountId,
     requested: &[DeskMessage],
 ) -> Result<HashMap<MessageId, MailAssessment>, HandlerError> {
-    let mut threads: Vec<_> = requested.iter().map(|m| m.thread_id.clone()).collect();
+    let threads: Vec<_> = requested.iter().map(|m| m.thread_id.clone()).collect();
+    materialize_thread_ids(state, account, &threads).await
+}
+
+pub(super) async fn materialize_thread_ids(
+    state: &AppState,
+    account: &AccountId,
+    threads: &[mxr_core::ThreadId],
+) -> Result<HashMap<MessageId, MailAssessment>, HandlerError> {
+    let mut threads = threads.to_vec();
     threads.sort_by_key(mxr_core::ThreadId::as_str);
     threads.dedup();
     materialize_threads(state, account, &threads, || async {

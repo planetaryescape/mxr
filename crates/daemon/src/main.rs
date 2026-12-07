@@ -3,6 +3,10 @@ mod cli_host;
 use mxr_cli::cli_error::{json_output_requested, CliError};
 use std::process::ExitCode;
 
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+#[global_allocator]
+static GLOBAL: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
+
 /// Worker stack for the daemon's runtime. A debug build lays out every
 /// request arm's locals in one `handler::dispatch` poll frame, measured at
 /// 1.5 MB, which left an Updates let-go less than 0.5 MB of tokio's default

@@ -91,6 +91,9 @@ const INDEX_BUILD_BACKOFF: Duration = Duration::from_secs(2);
 #[cfg(feature = "local")]
 const MAX_INDEX_BUILD_BACKOFF: Duration = Duration::from_secs(60);
 
+#[cfg(feature = "local")]
+const DELETE_REBUILD_COALESCE_DELAY: Duration = Duration::from_secs(30);
+
 /// Starting capacity hint for a streamed ANN build. hnsw_rs only uses this to
 /// reserve its per-layer vectors and grows past it, and the reservation is
 /// eight bytes per point, so a fixed guess costs nothing and saves counting
@@ -299,6 +302,10 @@ pub struct SemanticEngine {
     /// per message.
     #[cfg(feature = "local")]
     dirty_indexes: HashSet<SemanticProfile>,
+    #[cfg(feature = "local")]
+    dirty_rebuild_not_before: HashMap<SemanticProfile, Instant>,
+    #[cfg(feature = "local")]
+    delete_rebuild_delay: Duration,
     /// The ANN rebuild currently running on a blocking thread, if any.
     #[cfg(feature = "local")]
     index_build: Option<IndexBuild>,
@@ -333,6 +340,8 @@ impl SemanticEngine {
             models: HashMap::new(),
             indexes: HashMap::new(),
             dirty_indexes: HashSet::new(),
+            dirty_rebuild_not_before: HashMap::new(),
+            delete_rebuild_delay: DELETE_REBUILD_COALESCE_DELAY,
             index_build: None,
             index_build_failures: HashMap::new(),
             completed_index_passes: HashMap::new(),
@@ -472,6 +481,7 @@ impl SemanticEngine {
         if !stale.is_empty() {
             self.embed_and_store(&record, &stale, now).await?;
             self.dirty_indexes.insert(profile);
+            self.dirty_rebuild_not_before.remove(&profile);
         }
 
         let mut ready_record = record;
@@ -501,8 +511,19 @@ impl SemanticEngine {
         self.dirty_indexes
             .iter()
             .filter(|profile| self.index_build_retries_left(**profile))
-            .filter_map(|profile| self.index_build_failures.get(profile))
-            .map(|failure| failure.retry_after)
+            .filter_map(|profile| {
+                let failure = self
+                    .index_build_failures
+                    .get(profile)
+                    .map(|failure| failure.retry_after);
+                let coalesce = self.dirty_rebuild_not_before.get(profile).copied();
+                match (failure, coalesce) {
+                    (Some(a), Some(b)) => Some(a.max(b)),
+                    (Some(a), None) => Some(a),
+                    (None, Some(b)) => Some(b),
+                    (None, None) => None,
+                }
+            })
             .min()
     }
 
@@ -522,14 +543,29 @@ impl SemanticEngine {
             return;
         }
         let forgotten = message_ids.iter().collect::<HashSet<_>>();
+        let mut dirtied = Vec::new();
         for (profile, index) in &mut self.indexes {
             if forget_in_index(index, &forgotten) {
-                self.dirty_indexes.insert(*profile);
+                dirtied.push(*profile);
             }
+        }
+        for profile in dirtied {
+            self.mark_dirty_after_delete(profile);
         }
         if self.index_build.is_some() {
             self.forgotten_during_build
                 .extend(message_ids.iter().cloned());
+        }
+    }
+
+    fn mark_dirty_after_delete(&mut self, profile: SemanticProfile) {
+        let already_due_immediately = self.dirty_indexes.contains(&profile)
+            && !self.dirty_rebuild_not_before.contains_key(&profile);
+        self.dirty_indexes.insert(profile);
+        if !already_due_immediately {
+            self.dirty_rebuild_not_before
+                .entry(profile)
+                .or_insert_with(|| Instant::now() + self.delete_rebuild_delay);
         }
     }
 
@@ -836,6 +872,7 @@ impl SemanticEngine {
         self.store.upsert_semantic_profile(&job.record).await?;
         *self.completed_index_passes.entry(profile).or_default() += 1;
         self.dirty_indexes.insert(profile);
+        self.dirty_rebuild_not_before.remove(&profile);
         self.index_build_failures.remove(&profile);
         if matches!(job.kind, IndexJobKind::Backfill) {
             match job.backfill_cursors {
@@ -885,10 +922,14 @@ impl SemanticEngine {
         let Some(profile) = self.dirty_indexes.iter().copied().find(|profile| {
             self.index_build_retries_left(*profile)
                 && (!respect_backoff
-                    || self
+                    || (self
                         .index_build_failures
                         .get(profile)
-                        .is_none_or(|failure| failure.retry_after <= now))
+                        .is_none_or(|failure| failure.retry_after <= now)
+                        && self
+                            .dirty_rebuild_not_before
+                            .get(profile)
+                            .is_none_or(|ready_at| *ready_at <= now)))
         }) else {
             return Ok(false);
         };
@@ -931,6 +972,7 @@ impl SemanticEngine {
         let handle = tokio::task::spawn_blocking(move || build_semantic_index(rx, pass_epoch));
         self.index_build = Some(IndexBuild { profile, handle });
         self.dirty_indexes.remove(&profile);
+        self.dirty_rebuild_not_before.remove(&profile);
         Ok(())
     }
 
@@ -950,7 +992,7 @@ impl SemanticEngine {
             Ok(mut index) => {
                 self.index_build_failures.remove(&profile);
                 if forget_in_index(&mut index, &forgotten.iter().collect()) {
-                    self.dirty_indexes.insert(profile);
+                    self.mark_dirty_after_delete(profile);
                 }
                 self.indexes.insert(profile, index);
             }
@@ -3116,6 +3158,42 @@ mod tests {
             "the swapped-in build holds the forgotten vectors, so it is rebuilt"
         );
         assert!(engine.forgotten_during_build.is_empty());
+    }
+
+    #[tokio::test]
+    async fn delete_only_rebuild_coalesces_until_quiet_window_expires() {
+        let store = Arc::new(Store::in_memory().await.unwrap());
+        let data_dir = tempdir().unwrap();
+        let (mut engine, first, second) =
+            engine_with_two_indexed_messages(&store, data_dir.path()).await;
+        assert!(engine.start_next_index_build(false).await.unwrap());
+        engine.index_build_ready().await;
+
+        store
+            .delete_messages_and_derived(
+                &first.account_id,
+                std::slice::from_ref(&first.provider_id),
+            )
+            .await
+            .unwrap();
+        engine.forget_messages(std::slice::from_ref(&first.id));
+
+        assert!(!engine.start_next_index_build(true).await.unwrap());
+        assert!(engine.next_index_build_retry().is_some());
+        let hits = engine
+            .search("deployment checklist", 5, &ALL_KINDS)
+            .await
+            .unwrap();
+        assert!(hits.iter().all(|hit| hit.message_id != first.id));
+        assert!(hits.iter().any(|hit| hit.message_id == second.id));
+
+        engine
+            .dirty_rebuild_not_before
+            .insert(SemanticProfile::BgeSmallEnV15, Instant::now());
+        assert!(engine.start_next_index_build(true).await.unwrap());
+        engine.index_build_ready().await;
+        assert!(engine.dirty_indexes.is_empty());
+        assert!(engine.next_index_build_retry().is_none());
     }
 
     #[tokio::test]

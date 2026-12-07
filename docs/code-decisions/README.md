@@ -5,7 +5,7 @@ Each entry records a choice in the code that a reader would otherwise reverse: w
 These entries replace comments in the code. When you change a choice, update its entry. When you add a choice the code can't show, add an entry here, not a comment.
 
 - [Daemon request handlers](daemon-handler.md): 55 decisions
-- [Daemon (outside the handlers)](daemon.md): 46 decisions
+- [Daemon (outside the handlers)](daemon.md): 48 decisions
 - [TUI](tui.md): 42 decisions
 - [Web, Raycast and desktop apps](apps.md): 51 decisions
 - [Store, web bridge, protocol, core and client](store-web-protocol.md): 88 decisions

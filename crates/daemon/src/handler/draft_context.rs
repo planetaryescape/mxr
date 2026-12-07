@@ -219,10 +219,10 @@ pub(crate) async fn ensure_contact_fresh(state: &AppState, account_id: &AccountI
         .flatten();
     let newest = state
         .store
-        .recent_contact_messages(account_id, email, 1)
+        .latest_contact_message_date(account_id, email)
         .await
         .ok()
-        .and_then(|samples| samples.first().map(|sample| sample.date));
+        .flatten();
     let stale = match (&style, newest) {
         (None, Some(_)) => true,
         (Some(style), Some(newest)) => summary.is_none() || style.computed_at < newest,

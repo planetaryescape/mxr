@@ -12,9 +12,13 @@ publish = false
 [lints]
 workspace = true
 
+[features]
+daemon = ["dep:assert_cmd", "dep:dirs", "dep:serde_json", "dep:tempfile"]
+tui = ["dep:ratatui"]
+
 [dependencies]
-ratatui = { workspace = true }
-assert_cmd = { workspace = true }
-dirs = { workspace = true }
-serde_json = { workspace = true }
-tempfile = { workspace = true }
+ratatui = { workspace = true, optional = true }
+assert_cmd = { workspace = true, optional = true }
+dirs = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+tempfile = { workspace = true, optional = true }

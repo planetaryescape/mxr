@@ -11,6 +11,15 @@ publish = false
 [lints]
 workspace = true
 
+[features]
+dev-runner = []
+
+[[bin]]
+name = "mxr-tui-dev"
+path = "src/bin/mxr-tui-dev.rs"
+required-features = ["dev-runner"]
+test = false
+
 [dependencies]
 anyhow = { workspace = true }
 mxr-client = { workspace = true }
@@ -53,7 +62,7 @@ nix = { version = "0.31", features = ["signal"] }
 
 [dev-dependencies]
 insta = { workspace = true }
-mxr-test-support = { workspace = true }
+mxr-test-support = { workspace = true, features = ["tui"] }
 pretty_assertions = { workspace = true }
 temp-env = "0.3"
 tempfile = { workspace = true }

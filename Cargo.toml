@@ -168,7 +168,7 @@ mxr-html-worker = { path = "crates/html-worker", version = "0.6.0" }
 mxr-humanizer = { path = "crates/humanizer", version = "0.6.0" }
 mxr-assistant = { path = "crates/assistant", version = "0.6.0" }
 mxr-llm = { path = "crates/llm", version = "0.6.0" }
-mxr-mail-parse = { path = "crates/mail-parse", version = "0.6.0" }
+mxr-mail-parse = { path = "crates/mail-parse", version = "0.6.0", default-features = false }
 mxr-mcp = { path = "crates/mcp", version = "0.6.0" }
 mail-threading = "0.1.0"
 list-unsubscribe = "0.1.3"
@@ -226,8 +226,8 @@ tantivy = "0.27"
 # TUI
 ratatui = { version = "0.30", features = ["unstable-rendered-line-info"] }
 crossterm = "0.29"
-ratatui-image = { version = "11.0.4", default-features = false, features = ["crossterm", "image-defaults", "tokio"] }
-image = { version = "0.25.6", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
+ratatui-image = { version = "11.0.4", default-features = false, features = ["crossterm", "tokio"] }
+image = { version = "0.25.6", default-features = false, features = ["bmp", "dds", "exr", "ff", "gif", "hdr", "ico", "jpeg", "png", "pnm", "qoi", "rayon", "tga", "tiff", "webp"] }
 tui-big-text = "0.8"
 
 # Types
@@ -466,7 +466,7 @@ mxr-reading = { workspace = true, features = ["test-support"] }
 assert_cmd = { workspace = true }
 criterion = "0.8"
 insta = { workspace = true }
-mxr-test-support = { workspace = true }
+mxr-test-support = { workspace = true, features = ["daemon"] }
 # Enables the in-memory MemoryTransport for the IPC conformance corpus. The
 # runtime dependency above stays feature-light; this feature is on only for
 # test/dev builds (Cargo unions dev-dependency features).

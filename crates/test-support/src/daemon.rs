@@ -1,3 +1,8 @@
+#![expect(
+    clippy::panic,
+    reason = "test support panics with captured command output to make fixture failures actionable"
+)]
+
 use assert_cmd::Command;
 use serde_json::Value;
 use std::path::{Path, PathBuf};

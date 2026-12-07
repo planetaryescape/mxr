@@ -83,6 +83,40 @@ pub struct SenderWeeklyActivity {
     pub outbound_count: u32,
 }
 
+const SENDER_STORAGE_SQL: &str = r#"WITH matched_ids AS (
+                   SELECT m.id
+                   FROM messages m
+                   WHERE m.account_id = ?1
+                     AND LOWER(m.from_email) = LOWER(?2)
+                   UNION
+                   SELECT r.message_id AS id
+                   FROM outbound_recipients r
+                   WHERE r.account_id = ?1
+                     AND r.email = LOWER(?2)
+                 ),
+                 matched AS (
+                   SELECT
+                     m.id,
+                     CASE WHEN LOWER(m.from_email) = LOWER(?2) THEN m.size_bytes ELSE 0 END
+                       AS inbound_storage_bytes,
+                     CASE
+                       WHEN m.direction = 'outbound' AND EXISTS (
+                         SELECT 1 FROM outbound_recipients r
+                         WHERE r.message_id = m.id
+                           AND r.email = LOWER(?2)
+                       )
+                       THEN m.size_bytes
+                       ELSE 0
+                     END AS outbound_storage_bytes
+                   FROM matched_ids
+                   JOIN messages m ON m.id = matched_ids.id
+                 )
+                 SELECT
+                   COALESCE((SELECT SUM(inbound_storage_bytes) FROM matched), 0),
+                   COALESCE((SELECT SUM(outbound_storage_bytes) FROM matched), 0),
+                   COALESCE((SELECT COUNT(*) FROM attachments a JOIN matched ON matched.id = a.message_id), 0),
+                   COALESCE((SELECT SUM(a.size_bytes) FROM attachments a JOIN matched ON matched.id = a.message_id), 0)"#;
+
 impl super::Store {
     /// Look up the per-sender profile for an (account, email) pair.
     /// Returns `None` if the contact is unknown.
@@ -117,24 +151,24 @@ impl super::Store {
 
         let open = sqlx::query_scalar!(
             r#"SELECT COUNT(*) as "count!: i64"
-               FROM (
-                   SELECT thread_id, MAX(date) AS latest_date
-                   FROM messages
-                   WHERE account_id = ?
-                   GROUP BY thread_id
-               ) t
-               JOIN messages m
-                 ON m.account_id = ? AND m.thread_id = t.thread_id AND m.date = t.latest_date
-               WHERE LOWER(m.from_email) = LOWER(?)
+               FROM messages m
+               WHERE m.account_id = ?
+                 AND LOWER(m.from_email) = LOWER(?)
+                 AND NOT EXISTS (
+                     SELECT 1 FROM messages later
+                     WHERE later.account_id = m.account_id
+                       AND later.thread_id = m.thread_id
+                       AND later.date > m.date
+                 )
                  AND NOT EXISTS (
                      SELECT 1 FROM messages om
-                     WHERE om.account_id = ? AND om.thread_id = m.thread_id
-                       AND om.direction = 'outbound' AND om.date >= m.date
+                     WHERE om.account_id = m.account_id
+                       AND om.thread_id = m.thread_id
+                       AND om.direction = 'outbound'
+                       AND om.date >= m.date
                  )"#,
             aid,
-            aid,
             email,
-            aid,
         )
         .fetch_one(self.reader())
         .await?;
@@ -144,63 +178,11 @@ impl super::Store {
             i64,
             i64,
             i64,
-        ) = sqlx::query_as(
-            r#"WITH matched AS (
-                   SELECT
-                     m.id,
-                     CASE WHEN LOWER(m.from_email) = LOWER(?2) THEN m.size_bytes ELSE 0 END
-                       AS inbound_storage_bytes,
-                     CASE
-                       WHEN m.direction = 'outbound' AND (
-                         EXISTS (
-                           SELECT 1 FROM json_each(m.to_addrs)
-                           WHERE LOWER(json_extract(value, '$.email')) = LOWER(?2)
-                         )
-                         OR EXISTS (
-                           SELECT 1 FROM json_each(m.cc_addrs)
-                           WHERE LOWER(json_extract(value, '$.email')) = LOWER(?2)
-                         )
-                         OR EXISTS (
-                           SELECT 1 FROM json_each(m.bcc_addrs)
-                           WHERE LOWER(json_extract(value, '$.email')) = LOWER(?2)
-                         )
-                       )
-                       THEN m.size_bytes
-                       ELSE 0
-                     END AS outbound_storage_bytes
-                   FROM messages m
-                   WHERE m.account_id = ?1
-                     AND (
-                       LOWER(m.from_email) = LOWER(?2)
-                       OR (
-                         m.direction = 'outbound'
-                         AND (
-                           EXISTS (
-                             SELECT 1 FROM json_each(m.to_addrs)
-                             WHERE LOWER(json_extract(value, '$.email')) = LOWER(?2)
-                           )
-                           OR EXISTS (
-                             SELECT 1 FROM json_each(m.cc_addrs)
-                             WHERE LOWER(json_extract(value, '$.email')) = LOWER(?2)
-                           )
-                           OR EXISTS (
-                             SELECT 1 FROM json_each(m.bcc_addrs)
-                             WHERE LOWER(json_extract(value, '$.email')) = LOWER(?2)
-                           )
-                         )
-                       )
-                     )
-                 )
-                 SELECT
-                   COALESCE((SELECT SUM(inbound_storage_bytes) FROM matched), 0),
-                   COALESCE((SELECT SUM(outbound_storage_bytes) FROM matched), 0),
-                   COALESCE((SELECT COUNT(*) FROM attachments a JOIN matched ON matched.id = a.message_id), 0),
-                   COALESCE((SELECT SUM(a.size_bytes) FROM attachments a JOIN matched ON matched.id = a.message_id), 0)"#,
-        )
-        .bind(aid)
-        .bind(email)
-        .fetch_one(self.reader())
-        .await?;
+        ) = sqlx::query_as(SENDER_STORAGE_SQL)
+            .bind(aid)
+            .bind(email)
+            .fetch_one(self.reader())
+            .await?;
 
         let unanswered_question = self
             .sender_unanswered_question(account_id, email, r.cadence_days_p50)
@@ -269,19 +251,10 @@ impl super::Store {
                  AND outbound.thread_id = ?2
                  AND outbound.direction = 'outbound'
                  AND outbound.date > ?3
-                 AND (
-                   EXISTS (
-                     SELECT 1 FROM json_each(outbound.to_addrs)
-                     WHERE LOWER(json_extract(value, '$.email')) = LOWER(?4)
-                   )
-                   OR EXISTS (
-                     SELECT 1 FROM json_each(outbound.cc_addrs)
-                     WHERE LOWER(json_extract(value, '$.email')) = LOWER(?4)
-                   )
-                   OR EXISTS (
-                     SELECT 1 FROM json_each(outbound.bcc_addrs)
-                     WHERE LOWER(json_extract(value, '$.email')) = LOWER(?4)
-                   )
+                 AND EXISTS (
+                   SELECT 1 FROM outbound_recipients r
+                   WHERE r.message_id = outbound.id
+                     AND r.email = LOWER(?4)
                  )
                LIMIT 1"#,
         )
@@ -316,11 +289,15 @@ impl super::Store {
         account_id: &AccountId,
         email: &str,
     ) -> Result<Vec<ResponseTimeBucket>, sqlx::Error> {
+        if email.is_empty() {
+            return Ok(build_sender_response_histogram(&[]));
+        }
         let rows: Vec<i64> = sqlx::query_scalar(
             r#"SELECT latency_seconds
                FROM reply_pairs
                WHERE account_id = ?1
                  AND direction = 'i_replied'
+                 AND counterparty_email != ''
                  AND LOWER(counterparty_email) = LOWER(?2)"#,
         )
         .bind(account_id.as_str())
@@ -338,30 +315,20 @@ impl super::Store {
         let current_week = week_start_unix(Utc::now().timestamp());
         let first_week = current_week - Duration::weeks(11).num_seconds();
         let rows: Vec<(String, i64)> = sqlx::query_as(
-            r#"SELECT direction, date
+            r#"SELECT 'inbound' AS direction, m.date
                FROM messages m
                WHERE m.account_id = ?1
+                 AND LOWER(m.from_email) = LOWER(?3)
                  AND m.date >= ?2
-                 AND (
-                   (m.direction = 'inbound' AND LOWER(m.from_email) = LOWER(?3))
-                   OR (
-                     m.direction = 'outbound'
-                     AND (
-                       EXISTS (
-                         SELECT 1 FROM json_each(m.to_addrs)
-                         WHERE LOWER(json_extract(value, '$.email')) = LOWER(?3)
-                       )
-                       OR EXISTS (
-                         SELECT 1 FROM json_each(m.cc_addrs)
-                         WHERE LOWER(json_extract(value, '$.email')) = LOWER(?3)
-                       )
-                       OR EXISTS (
-                         SELECT 1 FROM json_each(m.bcc_addrs)
-                         WHERE LOWER(json_extract(value, '$.email')) = LOWER(?3)
-                       )
-                     )
-                   )
-                 )"#,
+                 AND m.direction = 'inbound'
+               UNION ALL
+               SELECT 'outbound' AS direction, m.date
+               FROM outbound_recipients r
+               JOIN messages m ON m.id = r.message_id
+               WHERE r.account_id = ?1
+                 AND r.email = LOWER(?3)
+                 AND m.date >= ?2
+                 AND m.direction = 'outbound'"#,
         )
         .bind(account_id.as_str())
         .bind(first_week)
@@ -709,5 +676,156 @@ mod tests {
         assert_eq!(rows[1].message_count, 2);
         assert_eq!(rows[2].sender_email, "bob@example.com");
         assert_eq!(rows[2].message_count, 1);
+    }
+
+    #[tokio::test]
+    async fn sender_profile_queries_use_indexes_without_full_scans() {
+        let store = Store::in_memory().await.unwrap();
+        let account = test_account();
+        store.insert_account(&account).await.unwrap();
+
+        let histogram_plan: Vec<(i64, i64, i64, String)> = sqlx::query_as(
+            "EXPLAIN QUERY PLAN \
+             SELECT latency_seconds \
+             FROM reply_pairs \
+             WHERE account_id = ?1 \
+               AND direction = 'i_replied' \
+               AND counterparty_email != '' \
+               AND LOWER(counterparty_email) = LOWER(?2)",
+        )
+        .bind(account.id.as_str())
+        .bind("alice@example.com")
+        .fetch_all(store.reader())
+        .await
+        .unwrap();
+        let histogram_detail = histogram_plan
+            .iter()
+            .map(|(_, _, _, d)| d.as_str())
+            .collect::<Vec<_>>()
+            .join(" | ");
+        assert!(
+            histogram_detail.contains("idx_reply_pairs_contact_refresh"),
+            "response histogram must use idx_reply_pairs_contact_refresh, got: {histogram_detail}"
+        );
+        assert!(
+            !histogram_detail.contains("SCAN reply_pairs"),
+            "response histogram must not full-scan reply_pairs: {histogram_detail}"
+        );
+
+        let open_plan: Vec<(i64, i64, i64, String)> = sqlx::query_as(
+            "EXPLAIN QUERY PLAN \
+             SELECT COUNT(*) \
+             FROM messages m \
+             WHERE m.account_id = ?1 \
+               AND LOWER(m.from_email) = LOWER(?2) \
+               AND NOT EXISTS ( \
+                   SELECT 1 FROM messages later \
+                   WHERE later.account_id = m.account_id \
+                     AND later.thread_id = m.thread_id \
+                     AND later.date > m.date \
+               ) \
+               AND NOT EXISTS ( \
+                   SELECT 1 FROM messages om \
+                   WHERE om.account_id = m.account_id \
+                     AND om.thread_id = m.thread_id \
+                     AND om.direction = 'outbound' \
+                     AND om.date >= m.date \
+               )",
+        )
+        .bind(account.id.as_str())
+        .bind("alice@example.com")
+        .fetch_all(store.reader())
+        .await
+        .unwrap();
+        let open_detail = open_plan
+            .iter()
+            .map(|(_, _, _, d)| d.as_str())
+            .collect::<Vec<_>>()
+            .join(" | ");
+        assert!(
+            open_detail.contains("idx_messages_sender_history")
+                || open_detail.contains("idx_assessment_sender"),
+            "open thread count must use sender index, got: {open_detail}"
+        );
+        assert!(
+            !open_detail.contains("idx_messages_owed (account_id=?)"),
+            "open thread count must not scan whole account via idx_messages_owed: {open_detail}"
+        );
+        assert!(
+            !open_detail.contains("SCAN messages"),
+            "open thread count must not full-scan messages: {open_detail}"
+        );
+
+        let storage_plan: Vec<(i64, i64, i64, String)> = sqlx::query_as(sqlx::AssertSqlSafe(
+            format!("EXPLAIN QUERY PLAN {}", super::SENDER_STORAGE_SQL),
+        ))
+        .bind(account.id.as_str())
+        .bind("alice@example.com")
+        .fetch_all(store.reader())
+        .await
+        .unwrap();
+        let storage_detail = storage_plan
+            .iter()
+            .map(|(_, _, _, d)| d.as_str())
+            .collect::<Vec<_>>()
+            .join(" | ");
+        assert!(
+            storage_detail.contains("idx_outbound_recipients_address"),
+            "storage query must use idx_outbound_recipients_address, got: {storage_detail}"
+        );
+        assert!(
+            storage_detail.contains("idx_messages_sender_history")
+                || storage_detail.contains("idx_assessment_sender"),
+            "storage query must use sender index, got: {storage_detail}"
+        );
+        assert!(
+            !storage_detail.contains("SCAN messages")
+                && !storage_detail.contains("SCAN outbound_recipients")
+                && !storage_detail.contains("SCAN attachments"),
+            "storage query must not full-scan tables: {storage_detail}"
+        );
+
+        let weekly_plan: Vec<(i64, i64, i64, String)> = sqlx::query_as(
+            "EXPLAIN QUERY PLAN \
+             SELECT 'inbound' AS direction, m.date \
+             FROM messages m \
+             WHERE m.account_id = ?1 \
+               AND LOWER(m.from_email) = LOWER(?3) \
+               AND m.date >= ?2 \
+               AND m.direction = 'inbound' \
+             UNION ALL \
+             SELECT 'outbound' AS direction, m.date \
+             FROM outbound_recipients r \
+             JOIN messages m ON m.id = r.message_id \
+             WHERE r.account_id = ?1 \
+               AND r.email = LOWER(?3) \
+               AND m.date >= ?2 \
+               AND m.direction = 'outbound'",
+        )
+        .bind(account.id.as_str())
+        .bind(0i64)
+        .bind("alice@example.com")
+        .fetch_all(store.reader())
+        .await
+        .unwrap();
+        let weekly_detail = weekly_plan
+            .iter()
+            .map(|(_, _, _, d)| d.as_str())
+            .collect::<Vec<_>>()
+            .join(" | ");
+        assert!(
+            weekly_detail.contains("idx_messages_sender_history")
+                || weekly_detail.contains("idx_assessment_sender"),
+            "weekly activity must use sender index, got: {weekly_detail}"
+        );
+        assert!(
+            weekly_detail.contains("idx_outbound_recipients_address"),
+            "weekly activity must use idx_outbound_recipients_address, got: {weekly_detail}"
+        );
+        assert!(
+            !weekly_detail.contains("SCAN messages")
+                && !weekly_detail.contains("SCAN outbound_recipients"),
+            "weekly activity must not full-scan tables: {weekly_detail}"
+        );
     }
 }

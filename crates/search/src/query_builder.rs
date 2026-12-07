@@ -615,11 +615,7 @@ pub fn tokenize_text_value(value: &str) -> Vec<String> {
 }
 
 fn normalize_message_id(value: &str) -> String {
-    value
-        .trim()
-        .trim_start_matches('<')
-        .trim_end_matches('>')
-        .to_ascii_lowercase()
+    mxr_core::text::normalize_message_id_header(value)
 }
 
 /// A parsed query plus the schema needed to compile it, so callers

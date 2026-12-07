@@ -680,7 +680,9 @@ fn desk_messages_sql(active_threads: &str, evidence_mode: Evidence) -> String {
                 CASE WHEN {gate} THEN COALESCE(
                     (SELECT substr(pb.text_plain, 1, 8192) FROM messages previous JOIN bodies pb ON pb.message_id = previous.id
                         WHERE previous.account_id = m.account_id AND previous.thread_id = m.thread_id
-                        AND previous.id != m.id AND previous.message_id_header = m.in_reply_to
+                        AND previous.id != m.id
+                        AND m.in_reply_to_norm IS NOT NULL
+                        AND previous.message_id_header_norm = m.in_reply_to_norm
                         ORDER BY previous.date DESC, previous.id DESC LIMIT 1),
                     (SELECT substr(pb.text_plain, 1, 8192) FROM messages previous JOIN bodies pb ON pb.message_id = previous.id
                         WHERE previous.account_id = m.account_id AND previous.thread_id = m.thread_id

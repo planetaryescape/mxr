@@ -14,6 +14,18 @@ pub struct SemanticIndexRow {
     pub vector: Vec<u8>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SemanticBackfillCursor {
+    pub date: i64,
+    pub id: MessageId,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SemanticBackfillPage {
+    pub message_ids: Vec<MessageId>,
+    pub last_cursor: Option<SemanticBackfillCursor>,
+}
+
 impl super::Store {
     pub async fn list_semantic_profiles(&self) -> Result<Vec<SemanticProfileRecord>, sqlx::Error> {
         let rows = sqlx::query(
@@ -404,19 +416,51 @@ impl super::Store {
         &self,
         limit: u32,
     ) -> Result<Vec<MessageId>, sqlx::Error> {
-        let rows = sqlx::query_scalar::<_, String>(
-            r#"SELECT m.id
-               FROM messages m
-               WHERE NOT EXISTS (
-                   SELECT 1 FROM semantic_chunks c WHERE c.message_id = m.id
-               )
-               ORDER BY m.date DESC
-               LIMIT ?"#,
-        )
-        .bind(limit as i64)
-        .fetch_all(self.reader())
-        .await?;
-        rows.into_iter().map(|id| decode_id(&id)).collect()
+        Ok(self
+            .list_message_ids_missing_semantic_chunks_after(None, limit)
+            .await?
+            .message_ids)
+    }
+
+    pub async fn list_message_ids_missing_semantic_chunks_after(
+        &self,
+        after: Option<&SemanticBackfillCursor>,
+        limit: u32,
+    ) -> Result<SemanticBackfillPage, sqlx::Error> {
+        let rows: Vec<(String, i64)> = match after {
+            Some(cursor) => {
+                sqlx::query_as(
+                    r#"SELECT m.id, m.date
+                       FROM messages m
+                       WHERE (m.date, m.id) < (?1, ?2)
+                         AND NOT EXISTS (
+                             SELECT 1 FROM semantic_chunks c WHERE c.message_id = m.id
+                         )
+                       ORDER BY m.date DESC, m.id DESC
+                       LIMIT ?3"#,
+                )
+                .bind(cursor.date)
+                .bind(cursor.id.as_str())
+                .bind(i64::from(limit))
+                .fetch_all(self.reader())
+                .await?
+            }
+            None => {
+                sqlx::query_as(
+                    r#"SELECT m.id, m.date
+                       FROM messages m
+                       WHERE NOT EXISTS (
+                           SELECT 1 FROM semantic_chunks c WHERE c.message_id = m.id
+                       )
+                       ORDER BY m.date DESC, m.id DESC
+                       LIMIT ?1"#,
+                )
+                .bind(i64::from(limit))
+                .fetch_all(self.reader())
+                .await?
+            }
+        };
+        build_backfill_page(rows)
     }
 
     pub async fn list_message_ids_missing_semantic_embeddings(
@@ -424,23 +468,86 @@ impl super::Store {
         profile_id: &SemanticProfileId,
         limit: u32,
     ) -> Result<Vec<MessageId>, sqlx::Error> {
-        let rows = sqlx::query_scalar::<_, String>(
-            r#"SELECT DISTINCT c.message_id
-               FROM semantic_chunks c
-               WHERE NOT EXISTS (
-                   SELECT 1
-                   FROM semantic_embeddings e
-                   WHERE e.chunk_id = c.id AND e.profile_id = ?
-               )
-               ORDER BY c.updated_at DESC
-               LIMIT ?"#,
-        )
-        .bind(profile_id.as_str())
-        .bind(limit as i64)
-        .fetch_all(self.reader())
-        .await?;
-        rows.into_iter().map(|id| decode_id(&id)).collect()
+        Ok(self
+            .list_message_ids_missing_semantic_embeddings_after(profile_id, None, limit)
+            .await?
+            .message_ids)
     }
+
+    pub async fn list_message_ids_missing_semantic_embeddings_after(
+        &self,
+        profile_id: &SemanticProfileId,
+        after: Option<&SemanticBackfillCursor>,
+        limit: u32,
+    ) -> Result<SemanticBackfillPage, sqlx::Error> {
+        let rows: Vec<(String, i64)> = match after {
+            Some(cursor) => {
+                sqlx::query_as(
+                    r#"SELECT m.id, m.date
+                       FROM messages m
+                       WHERE (m.date, m.id) < (?2, ?3)
+                         AND EXISTS (
+                             SELECT 1
+                             FROM semantic_chunks c
+                             WHERE c.message_id = m.id
+                               AND NOT EXISTS (
+                                   SELECT 1
+                                   FROM semantic_embeddings e
+                                   WHERE e.chunk_id = c.id AND e.profile_id = ?1
+                               )
+                         )
+                       ORDER BY m.date DESC, m.id DESC
+                       LIMIT ?4"#,
+                )
+                .bind(profile_id.as_str())
+                .bind(cursor.date)
+                .bind(cursor.id.as_str())
+                .bind(i64::from(limit))
+                .fetch_all(self.reader())
+                .await?
+            }
+            None => {
+                sqlx::query_as(
+                    r#"SELECT m.id, m.date
+                       FROM messages m
+                       WHERE EXISTS (
+                           SELECT 1
+                           FROM semantic_chunks c
+                           WHERE c.message_id = m.id
+                             AND NOT EXISTS (
+                                 SELECT 1
+                                 FROM semantic_embeddings e
+                                 WHERE e.chunk_id = c.id AND e.profile_id = ?1
+                             )
+                       )
+                       ORDER BY m.date DESC, m.id DESC
+                       LIMIT ?2"#,
+                )
+                .bind(profile_id.as_str())
+                .bind(i64::from(limit))
+                .fetch_all(self.reader())
+                .await?
+            }
+        };
+        build_backfill_page(rows)
+    }
+}
+
+fn build_backfill_page(rows: Vec<(String, i64)>) -> Result<SemanticBackfillPage, sqlx::Error> {
+    let mut message_ids = Vec::with_capacity(rows.len());
+    let mut last_cursor = None;
+    for (id, date) in rows {
+        let message_id: MessageId = decode_id(&id)?;
+        last_cursor = Some(SemanticBackfillCursor {
+            date,
+            id: message_id.clone(),
+        });
+        message_ids.push(message_id);
+    }
+    Ok(SemanticBackfillPage {
+        message_ids,
+        last_cursor,
+    })
 }
 
 async fn count_semantic_gap(pool: &sqlx::SqlitePool, sql: &str) -> Result<u32, sqlx::Error> {
@@ -583,5 +690,128 @@ mod tests {
         let chunks = store.list_semantic_chunks(&envelope.id).await.unwrap();
         assert_eq!(chunks.len(), 1);
         assert_eq!(chunks[0].normalized, "new body");
+    }
+
+    #[tokio::test]
+    async fn backfill_keyset_cursor_pages_chunks_and_embeddings_using_date_id_index() {
+        let store = super::super::Store::in_memory().await.unwrap();
+        let account = test_account();
+        store.insert_account(&account).await.unwrap();
+
+        let base = chrono::Utc::now() - chrono::Duration::hours(10);
+        let mut expected_order = Vec::new();
+        for index in 0..5 {
+            let mut env = TestEnvelopeBuilder::new()
+                .account_id(account.id.clone())
+                .build();
+            env.provider_id = format!("sem-page-{index}");
+            env.date = base
+                + chrono::Duration::minutes(if index == 2 || index == 3 {
+                    30
+                } else {
+                    index * 10
+                });
+            store.upsert_envelope(&env).await.unwrap();
+            expected_order.push((env.date.timestamp(), env.id.as_str(), env.id));
+        }
+        expected_order.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
+        let expected_ids: Vec<MessageId> =
+            expected_order.into_iter().map(|(_, _, id)| id).collect();
+
+        let mut paged_chunks = Vec::new();
+        let mut cursor = None;
+        loop {
+            let page = store
+                .list_message_ids_missing_semantic_chunks_after(cursor.as_ref(), 2)
+                .await
+                .unwrap();
+            if page.message_ids.is_empty() {
+                break;
+            }
+            paged_chunks.extend(page.message_ids);
+            cursor = page.last_cursor;
+        }
+        assert_eq!(paged_chunks, expected_ids);
+
+        let now = chrono::Utc::now();
+        let profile = SemanticProfileRecord {
+            id: SemanticProfileId::new(),
+            profile: SemanticProfile::BgeSmallEnV15,
+            backend: "test".into(),
+            model_revision: "test".into(),
+            dimensions: 2,
+            status: SemanticProfileStatus::Pending,
+            installed_at: Some(now),
+            activated_at: Some(now),
+            last_indexed_at: None,
+            progress_completed: 0,
+            progress_total: 0,
+            last_error: None,
+        };
+        store.upsert_semantic_profile(&profile).await.unwrap();
+
+        for message_id in &expected_ids {
+            let chunk = SemanticChunkRecord {
+                id: SemanticChunkId::new(),
+                message_id: message_id.clone(),
+                source_kind: SemanticChunkSourceKind::Body,
+                ordinal: 0,
+                normalized: "body".into(),
+                content_hash: "hash".into(),
+                created_at: now,
+                updated_at: now,
+            };
+            store
+                .replace_semantic_chunks(message_id, std::slice::from_ref(&chunk))
+                .await
+                .unwrap();
+        }
+
+        let mut paged_embeddings = Vec::new();
+        let mut emb_cursor = None;
+        loop {
+            let page = store
+                .list_message_ids_missing_semantic_embeddings_after(
+                    &profile.id,
+                    emb_cursor.as_ref(),
+                    2,
+                )
+                .await
+                .unwrap();
+            if page.message_ids.is_empty() {
+                break;
+            }
+            paged_embeddings.extend(page.message_ids);
+            emb_cursor = page.last_cursor;
+        }
+        assert_eq!(paged_embeddings, expected_ids);
+
+        let plan: Vec<(i64, i64, i64, String)> = sqlx::query_as(
+            "EXPLAIN QUERY PLAN \
+             SELECT m.id, m.date \
+             FROM messages m \
+             WHERE (m.date, m.id) < (?1, ?2) \
+               AND NOT EXISTS (SELECT 1 FROM semantic_chunks c WHERE c.message_id = m.id) \
+             ORDER BY m.date DESC, m.id DESC \
+             LIMIT 10",
+        )
+        .bind(base.timestamp())
+        .bind(expected_ids[0].as_str())
+        .fetch_all(store.reader())
+        .await
+        .unwrap();
+        let detail = plan
+            .iter()
+            .map(|(_, _, _, d)| d.as_str())
+            .collect::<Vec<_>>()
+            .join(" | ");
+        assert!(
+            detail.contains("idx_messages_date_id"),
+            "semantic backfill cursor query must use idx_messages_date_id, got: {detail}"
+        );
+        assert!(
+            !detail.contains("USE TEMP B-TREE FOR ORDER BY"),
+            "semantic backfill cursor query must not sort in temp B-tree: {detail}"
+        );
     }
 }

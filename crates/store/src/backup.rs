@@ -242,6 +242,27 @@ DROP TRIGGER contacts_dirty_reply_pair_delete;
 DROP INDEX idx_reply_pairs_contact_refresh;
 DROP TABLE contacts_dirty;";
 
+const PRE_SORT_DATE_AND_MSG_ID_NORM: &str = "DROP TRIGGER messages_derived_columns_insert;
+DROP TRIGGER messages_derived_columns_update;
+DROP TRIGGER messages_au;
+CREATE TRIGGER messages_au AFTER UPDATE ON messages BEGIN
+    INSERT INTO messages_fts(messages_fts, rowid, subject, from_email, from_name, snippet)
+    VALUES ('delete', old.rowid, old.subject, old.from_email, old.from_name, old.snippet);
+    INSERT INTO messages_fts(rowid, subject, from_email, from_name, snippet)
+    VALUES (new.rowid, new.subject, new.from_email, new.from_name, new.snippet);
+END;
+DROP INDEX idx_messages_account_sort_date;
+DROP INDEX idx_messages_sort_date;
+DROP INDEX idx_messages_thread_sort_date;
+DROP INDEX idx_messages_date_id;
+DROP INDEX idx_messages_account_msgidhdr_norm;
+DROP INDEX idx_messages_sender_history;
+CREATE INDEX idx_messages_sender_history
+ON messages(account_id, lower(from_email), date DESC, id DESC);
+ALTER TABLE messages DROP COLUMN sort_date;
+ALTER TABLE messages DROP COLUMN message_id_header_norm;
+ALTER TABLE messages DROP COLUMN in_reply_to_norm;";
+
 pub(crate) const PRE_ASSESSMENT_SCOPE_SCHEMA: &str =
     include_str!("backup/pre_assessment_scope.sql");
 
@@ -260,7 +281,7 @@ pub async fn inspect(bundle: &Path) -> BackupResult<BackupManifest> {
     plain_file(&bundle.join("manifest.json"))?;
     let manifest: BackupManifest =
         serde_json::from_slice(&std::fs::read(bundle.join("manifest.json"))?)?;
-    if manifest.format_version != 1 || !(81..=119).contains(&manifest.schema_version) {
+    if manifest.format_version != 1 || !(81..=120).contains(&manifest.schema_version) {
         return Err("Unsupported backup format or schema".into());
     }
     let mut names = BTreeSet::new();
@@ -328,6 +349,11 @@ pub async fn inspect(bundle: &Path) -> BackupResult<BackupManifest> {
         )
         .execute(expected.writer())
         .await?;
+    }
+    if manifest.schema_version < 120 {
+        sqlx::raw_sql(PRE_SORT_DATE_AND_MSG_ID_NORM)
+            .execute(expected.writer())
+            .await?;
     }
     if manifest.schema_version < 119 {
         sqlx::raw_sql(PRE_CONTACTS_DIRTY)
@@ -671,7 +697,7 @@ pub async fn populate(source: &Path, stage: &Path) -> BackupResult<BackupManifes
     let version: i64 = sqlx::query_scalar("SELECT MAX(version) FROM source.schema_migrations")
         .fetch_one(&mut *connection)
         .await?;
-    if !(80..=119).contains(&version) {
+    if !(80..=120).contains(&version) {
         return Err("Unsupported source schema; upgrade before backup".into());
     }
     for required in [

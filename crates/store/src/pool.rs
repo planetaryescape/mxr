@@ -1361,6 +1361,12 @@ const MIGRATIONS: &[Migration] = &[
     ]) },
     Migration { version: 118, name: "superseded_asks_quiet_delete", kind: MigrationKind::Sql(include_str!("../migrations/118_superseded_asks_quiet_delete.sql")) },
     Migration { version: 119, name: "contacts_dirty", kind: MigrationKind::Sql(include_str!("../migrations/119_contacts_dirty.sql")) },
+    Migration { version: 120, name: "messages_sort_date_and_normalized_msg_ids", kind: MigrationKind::Composite(&[
+        MigrationStep::AddColumn { table: "messages", column: "sort_date", sql: "ALTER TABLE messages ADD COLUMN sort_date INTEGER NOT NULL DEFAULT 0" },
+        MigrationStep::AddColumn { table: "messages", column: "message_id_header_norm", sql: "ALTER TABLE messages ADD COLUMN message_id_header_norm TEXT" },
+        MigrationStep::AddColumn { table: "messages", column: "in_reply_to_norm", sql: "ALTER TABLE messages ADD COLUMN in_reply_to_norm TEXT" },
+        MigrationStep::Sql(include_str!("../migrations/120_messages_sort_date_and_normalized_msg_ids.sql")),
+    ]) },
 ];
 
 /// Each account's colour slot and stored tag (blueprint 33). Both are set when
@@ -1498,6 +1504,9 @@ const REQUIRED_COLUMNS: &[(&str, &[&str])] = &[
             "list_id",
             "body_word_count",
             "body_quoted_lines",
+            "sort_date",
+            "message_id_header_norm",
+            "in_reply_to_norm",
         ],
     ),
     ("account_addresses", &["account_id", "email", "is_primary"]),
@@ -1953,7 +1962,17 @@ pub(crate) mod tests {
                 .execute(store.writer())
                 .await
                 .unwrap();
-            store.upsert_envelope(&message).await.unwrap();
+            sqlx::query("INSERT INTO messages (id, account_id, provider_id, thread_id, from_email, to_addrs, subject, date) VALUES (?, ?, ?, ?, ?, '[]', ?, ?)")
+                .bind(message.id.as_str())
+                .bind(account.id.as_str())
+                .bind(&message.provider_id)
+                .bind(message.thread_id.as_str())
+                .bind(&message.from.email)
+                .bind(&message.subject)
+                .bind(message.date.timestamp())
+                .execute(store.writer())
+                .await
+                .unwrap();
             sqlx::query("INSERT INTO personal_categories(id,name,normalized_name,created_at,updated_at) VALUES(?,'Travel','travel',1,1)").bind(category.as_str()).execute(store.writer()).await.unwrap();
             sqlx::query("INSERT INTO message_category_memberships(message_id,category_id,assigned,revision,updated_at) VALUES(?,?,0,2,1)").bind(message.id.as_str()).bind(category.as_str()).execute(store.writer()).await.unwrap();
             let snapshot = serde_json::json!([{"message_id":message.id,"category_id":category,"prior_assigned":true,"after_revision":2}]);
@@ -2197,7 +2216,7 @@ pub(crate) mod tests {
             assert_eq!(
                 versions.iter().map(|v| v.0).collect::<Vec<_>>(),
                 (83..=106)
-                    .chain([108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119])
+                    .chain([108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120])
                     .collect::<Vec<_>>(),
                 "from {from}"
             );

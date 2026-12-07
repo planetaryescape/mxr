@@ -1520,3 +1520,260 @@ async fn dedup_lookup_uses_message_id_header_index() {
         "dedup lookup should not full-scan messages, got plan: {detail}"
     );
 }
+
+#[tokio::test]
+async fn sort_date_list_and_thread_queries_use_indexes_without_temp_btree() {
+    let store = Store::in_memory().await.unwrap();
+    let account = test_account();
+    store.insert_account(&account).await.unwrap();
+
+    let now = chrono::Utc::now();
+    let thread_id = ThreadId::new();
+    let mut older = TestEnvelopeBuilder::new()
+        .account_id(account.id.clone())
+        .build();
+    older.provider_id = "older".into();
+    older.thread_id = thread_id.clone();
+    older.date = now - chrono::Duration::hours(2);
+    store.upsert_envelope(&older).await.unwrap();
+
+    let mut newer = TestEnvelopeBuilder::new()
+        .account_id(account.id.clone())
+        .build();
+    newer.provider_id = "newer".into();
+    newer.thread_id = thread_id.clone();
+    newer.date = now - chrono::Duration::minutes(10);
+    store.upsert_envelope(&newer).await.unwrap();
+
+    let mut future = TestEnvelopeBuilder::new()
+        .account_id(account.id.clone())
+        .build();
+    future.provider_id = "future".into();
+    future.thread_id = thread_id.clone();
+    future.date = now + chrono::Duration::days(30);
+    store.upsert_envelope(&future).await.unwrap();
+
+    let listed = store
+        .list_envelopes_by_account(&account.id, 10, 0)
+        .await
+        .unwrap();
+    let listed_ids: Vec<MessageId> = listed.iter().map(|env| env.id.clone()).collect();
+    assert_eq!(
+        listed_ids,
+        vec![newer.id.clone(), older.id.clone(), future.id.clone()]
+    );
+
+    let thread_envs = store.get_thread_envelopes(&thread_id).await.unwrap();
+    let thread_env_ids: Vec<MessageId> = thread_envs.iter().map(|env| env.id.clone()).collect();
+    assert_eq!(
+        thread_env_ids,
+        vec![future.id.clone(), older.id.clone(), newer.id.clone()]
+    );
+
+    let account_plan: Vec<(i64, i64, i64, String)> = sqlx::query_as(
+        "EXPLAIN QUERY PLAN \
+         SELECT id FROM messages \
+         WHERE account_id = ? \
+         ORDER BY sort_date DESC, id DESC \
+         LIMIT 50 OFFSET 0",
+    )
+    .bind(account.id.as_str())
+    .fetch_all(store.reader())
+    .await
+    .unwrap();
+    let account_detail = account_plan
+        .iter()
+        .map(|(_, _, _, d)| d.as_str())
+        .collect::<Vec<_>>()
+        .join(" | ");
+    assert!(
+        account_detail.contains("idx_messages_account_sort_date"),
+        "expected idx_messages_account_sort_date, got: {account_detail}"
+    );
+    assert!(
+        !account_detail.contains("USE TEMP B-TREE FOR ORDER BY"),
+        "account list must not sort in temp B-tree: {account_detail}"
+    );
+
+    let all_plan: Vec<(i64, i64, i64, String)> = sqlx::query_as(
+        "EXPLAIN QUERY PLAN \
+         SELECT id FROM messages \
+         ORDER BY sort_date DESC, id DESC \
+         LIMIT 50 OFFSET 0",
+    )
+    .fetch_all(store.reader())
+    .await
+    .unwrap();
+    let all_detail = all_plan
+        .iter()
+        .map(|(_, _, _, d)| d.as_str())
+        .collect::<Vec<_>>()
+        .join(" | ");
+    assert!(
+        all_detail.contains("idx_messages_sort_date"),
+        "expected idx_messages_sort_date, got: {all_detail}"
+    );
+    assert!(
+        !all_detail.contains("USE TEMP B-TREE FOR ORDER BY"),
+        "all-envelopes list must not sort in temp B-tree: {all_detail}"
+    );
+
+    let thread_plan: Vec<(i64, i64, i64, String)> = sqlx::query_as(
+        "EXPLAIN QUERY PLAN \
+         SELECT id FROM messages \
+         WHERE thread_id = ? \
+         ORDER BY sort_date ASC, id ASC",
+    )
+    .bind(thread_id.as_str())
+    .fetch_all(store.reader())
+    .await
+    .unwrap();
+    let thread_detail = thread_plan
+        .iter()
+        .map(|(_, _, _, d)| d.as_str())
+        .collect::<Vec<_>>()
+        .join(" | ");
+    assert!(
+        thread_detail.contains("idx_messages_thread_sort_date"),
+        "expected idx_messages_thread_sort_date, got: {thread_detail}"
+    );
+    assert!(
+        !thread_detail.contains("USE TEMP B-TREE FOR ORDER BY"),
+        "thread envelopes must not sort in temp B-tree: {thread_detail}"
+    );
+}
+
+#[tokio::test]
+async fn message_id_dedup_and_reply_pairs_match_case_and_angle_brackets() {
+    let store = Store::in_memory().await.unwrap();
+    let account = test_account();
+    store.insert_account(&account).await.unwrap();
+
+    let mut parent = TestEnvelopeBuilder::new()
+        .account_id(account.id.clone())
+        .build();
+    parent.provider_id = "parent".into();
+    parent.message_id_header = Some("  <Case.Id@Example.COM>  ".into());
+    parent.from = Address {
+        name: Some("Alice".into()),
+        email: "alice@example.com".into(),
+    };
+    parent.date = chrono::Utc::now() - chrono::Duration::hours(2);
+    store
+        .upsert_envelope_with_direction(&parent, MessageDirection::Inbound)
+        .await
+        .unwrap();
+
+    for query in [
+        "case.id@example.com",
+        "<case.id@example.com>",
+        " <CASE.ID@EXAMPLE.COM> ",
+    ] {
+        let hits = store
+            .list_envelopes_by_message_id_header(&account.id, query)
+            .await
+            .unwrap();
+        assert_eq!(hits.len(), 1, "query {query:?} must match stored parent");
+        assert_eq!(hits[0].id, parent.id);
+        assert_eq!(
+            hits[0].message_id_header.as_deref(),
+            Some("  <Case.Id@Example.COM>  ")
+        );
+    }
+
+    let mut reply = TestEnvelopeBuilder::new()
+        .account_id(account.id.clone())
+        .build();
+    reply.provider_id = "reply".into();
+    reply.thread_id = parent.thread_id.clone();
+    reply.message_id_header = Some("<reply-case@example.com>".into());
+    reply.in_reply_to = Some("case.id@example.com".into());
+    reply.from = Address {
+        name: Some("Me".into()),
+        email: account.email.clone(),
+    };
+    reply.date = parent.date + chrono::Duration::minutes(30);
+    store
+        .upsert_envelope_with_direction(&reply, MessageDirection::Outbound)
+        .await
+        .unwrap();
+    assert!(store.try_create_reply_pair(&reply).await.unwrap());
+
+    let plan: Vec<(i64, i64, i64, String)> = sqlx::query_as(
+        "EXPLAIN QUERY PLAN \
+         SELECT id FROM messages \
+         WHERE account_id = ? AND message_id_header_norm = ?",
+    )
+    .bind(account.id.as_str())
+    .bind("case.id@example.com")
+    .fetch_all(store.reader())
+    .await
+    .unwrap();
+    let detail = plan
+        .iter()
+        .map(|(_, _, _, d)| d.as_str())
+        .collect::<Vec<_>>()
+        .join(" | ");
+    assert!(
+        detail.contains("idx_messages_account_msgidhdr_norm"),
+        "normalized dedup lookup must use idx_messages_account_msgidhdr_norm, got: {detail}"
+    );
+
+    let mut competing = TestEnvelopeBuilder::new()
+        .account_id(account.id.clone())
+        .build();
+    competing.provider_id = "parent-exact".into();
+    competing.thread_id = ThreadId::new();
+    competing.message_id_header = Some("<dup@example.com>".into());
+    competing.from = Address {
+        name: Some("Exact".into()),
+        email: "exact@example.com".into(),
+    };
+    competing.date = parent.date + chrono::Duration::minutes(5);
+    store
+        .upsert_envelope_with_direction(&competing, MessageDirection::Inbound)
+        .await
+        .unwrap();
+
+    let mut variant = TestEnvelopeBuilder::new()
+        .account_id(account.id.clone())
+        .build();
+    variant.provider_id = "parent-variant".into();
+    variant.thread_id = ThreadId::new();
+    variant.message_id_header = Some("<DUP@EXAMPLE.COM>".into());
+    variant.from = Address {
+        name: Some("Variant".into()),
+        email: "variant@example.com".into(),
+    };
+    variant.date = parent.date;
+    store
+        .upsert_envelope_with_direction(&variant, MessageDirection::Inbound)
+        .await
+        .unwrap();
+
+    let mut exact_reply = TestEnvelopeBuilder::new()
+        .account_id(account.id.clone())
+        .build();
+    exact_reply.provider_id = "reply-exact".into();
+    exact_reply.thread_id = competing.thread_id.clone();
+    exact_reply.message_id_header = Some("<reply-exact@example.com>".into());
+    exact_reply.in_reply_to = Some("<dup@example.com>".into());
+    exact_reply.from = Address {
+        name: Some("Me".into()),
+        email: account.email.clone(),
+    };
+    exact_reply.date = competing.date + chrono::Duration::minutes(10);
+    store
+        .upsert_envelope_with_direction(&exact_reply, MessageDirection::Outbound)
+        .await
+        .unwrap();
+    assert!(store.try_create_reply_pair(&exact_reply).await.unwrap());
+
+    let chosen_parent: String =
+        sqlx::query_scalar("SELECT parent_message_id FROM reply_pairs WHERE reply_message_id = ?")
+            .bind(exact_reply.id.as_str())
+            .fetch_one(store.reader())
+            .await
+            .unwrap();
+    assert_eq!(chosen_parent, competing.id.as_str());
+}

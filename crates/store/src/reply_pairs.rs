@@ -294,14 +294,21 @@ macro_rules! pair_from_stored_reply_sql {
         strftime('%s', 'now')
     FROM messages reply
     JOIN messages parent
-        ON parent.account_id = reply.account_id
-        AND parent.message_id_header = reply.in_reply_to
-    WHERE reply.in_reply_to IS NOT NULL
-        AND reply.in_reply_to != ''
-        AND reply.direction IN ('inbound', 'outbound')
-        AND parent.message_id_header IS NOT NULL
-        AND parent.message_id_header != ''
-        AND reply.id != parent.id",
+        ON parent.id = (
+            SELECT p.id
+            FROM messages p
+            WHERE p.account_id = reply.account_id
+              AND p.message_id_header_norm = reply.in_reply_to_norm
+              AND p.id != reply.id
+            ORDER BY
+              CASE WHEN p.message_id_header = reply.in_reply_to THEN 0 ELSE 1 END,
+              CASE WHEN p.thread_id = reply.thread_id THEN 0 ELSE 1 END,
+              p.date ASC,
+              p.id ASC
+            LIMIT 1
+        )
+    WHERE reply.in_reply_to_norm IS NOT NULL
+        AND reply.direction IN ('inbound', 'outbound')",
             $tail
         )
     };

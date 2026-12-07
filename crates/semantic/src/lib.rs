@@ -28,9 +28,9 @@ use mxr_core::types::{
 };
 #[cfg(feature = "local")]
 use mxr_reader::{clean, ReaderConfig};
-#[cfg(feature = "local")]
-use mxr_store::SemanticIndexRow;
 use mxr_store::Store;
+#[cfg(feature = "local")]
+use mxr_store::{SemanticBackfillCursor, SemanticIndexRow};
 #[cfg(feature = "local")]
 use sha2::{Digest, Sha256};
 #[cfg(feature = "local")]
@@ -241,6 +241,20 @@ enum IndexRowBatch {
 }
 
 #[cfg(feature = "local")]
+#[derive(Debug, Clone, Default)]
+struct BackfillCursors {
+    chunks: Option<SemanticBackfillCursor>,
+    embeddings: Option<SemanticBackfillCursor>,
+}
+
+#[cfg(feature = "local")]
+impl BackfillCursors {
+    fn is_empty(&self) -> bool {
+        self.chunks.is_none() && self.embeddings.is_none()
+    }
+}
+
+#[cfg(feature = "local")]
 struct IndexJobInner {
     record: SemanticProfileRecord,
     message_ids: Vec<MessageId>,
@@ -250,6 +264,7 @@ struct IndexJobInner {
     /// False when the stored embeddings cannot be trusted (model revision
     /// changed), which forces every message to be re-embedded.
     reuse_existing: bool,
+    backfill_cursors: Option<BackfillCursors>,
 }
 
 #[cfg(feature = "local")]
@@ -301,6 +316,8 @@ pub struct SemanticEngine {
     #[cfg(feature = "local")]
     forgotten_during_build: HashSet<MessageId>,
     #[cfg(feature = "local")]
+    backfill_cursors: HashMap<SemanticProfile, BackfillCursors>,
+    #[cfg(feature = "local")]
     test_embedder: Option<TestEmbedder>,
 }
 
@@ -320,12 +337,20 @@ impl SemanticEngine {
             index_build_failures: HashMap::new(),
             completed_index_passes: HashMap::new(),
             forgotten_during_build: HashSet::new(),
+            backfill_cursors: HashMap::new(),
             test_embedder: None,
         }
     }
 
     pub fn apply_config(&mut self, config: SemanticConfig) {
+        if self.config.active_profile != config.active_profile {
+            self.backfill_cursors.clear();
+        }
         self.config = config;
+    }
+
+    pub(crate) fn reset_backfill_cursors(&mut self) {
+        self.backfill_cursors.clear();
     }
 
     #[doc(hidden)]
@@ -430,6 +455,7 @@ impl SemanticEngine {
             self.runtime_metrics.last_ingest_ms = Some(ingest_started.elapsed().as_millis() as u64);
             return Ok(());
         }
+        self.backfill_cursors.clear();
 
         let now = chrono::Utc::now();
         let batches = self.prepare_message_chunks(message_ids, now).await?;
@@ -577,6 +603,7 @@ impl SemanticEngine {
     /// indexed either way, just not by this pass.
     pub(crate) async fn begin_reindex(&mut self, force: bool) -> Result<SemanticIndexJob> {
         let profile = self.config.active_profile;
+        self.backfill_cursors.remove(&profile);
         let message_ids = self.all_message_ids().await?;
         self.begin_index_job(
             profile,
@@ -584,6 +611,7 @@ impl SemanticEngine {
             ChunkSource::Message,
             IndexJobKind::Reindex,
             force,
+            None,
         )
         .await
     }
@@ -592,6 +620,7 @@ impl SemanticEngine {
         &mut self,
         profile: SemanticProfile,
     ) -> Result<SemanticIndexJob> {
+        self.backfill_cursors.remove(&profile);
         let message_ids = self.all_message_ids().await?;
         self.begin_index_job(
             profile,
@@ -599,6 +628,7 @@ impl SemanticEngine {
             ChunkSource::Stored,
             IndexJobKind::Activate,
             false,
+            None,
         )
         .await
     }
@@ -618,31 +648,73 @@ impl SemanticEngine {
         let revision_changed = stored
             .as_ref()
             .is_some_and(|record| record.model_revision != FASTEMBED_REVISION);
-        let mut targets = match stored.as_ref() {
-            Some(_) if revision_changed => self.all_message_ids().await?,
-            Some(record) => {
-                self.store
-                    .list_message_ids_missing_semantic_embeddings(&record.id, limit)
-                    .await?
-            }
-            None => self.store.list_message_ids_after(None, limit).await?,
+        let prior_cursors = if revision_changed {
+            self.backfill_cursors.remove(&profile);
+            BackfillCursors::default()
+        } else {
+            self.backfill_cursors
+                .get(&profile)
+                .cloned()
+                .unwrap_or_default()
         };
-        for message_id in self
+
+        let (mut targets, next_embeddings) = match stored.as_ref() {
+            Some(_) if revision_changed => (self.all_message_ids().await?, None),
+            Some(record) => {
+                let mut page = self
+                    .store
+                    .list_message_ids_missing_semantic_embeddings_after(
+                        &record.id,
+                        prior_cursors.embeddings.as_ref(),
+                        limit,
+                    )
+                    .await?;
+                if page.message_ids.is_empty() && prior_cursors.embeddings.is_some() {
+                    page = self
+                        .store
+                        .list_message_ids_missing_semantic_embeddings_after(&record.id, None, limit)
+                        .await?;
+                }
+                let next = (page.message_ids.len() >= limit as usize)
+                    .then_some(page.last_cursor)
+                    .flatten();
+                (page.message_ids, next)
+            }
+            None => (self.store.list_message_ids_after(None, limit).await?, None),
+        };
+
+        let mut chunk_page = self
             .store
-            .list_message_ids_missing_semantic_chunks(limit)
-            .await?
-        {
-            if !targets.contains(&message_id) {
+            .list_message_ids_missing_semantic_chunks_after(prior_cursors.chunks.as_ref(), limit)
+            .await?;
+        if chunk_page.message_ids.is_empty() && prior_cursors.chunks.is_some() {
+            chunk_page = self
+                .store
+                .list_message_ids_missing_semantic_chunks_after(None, limit)
+                .await?;
+        }
+        let next_chunks = (chunk_page.message_ids.len() >= limit as usize)
+            .then_some(chunk_page.last_cursor)
+            .flatten();
+
+        let mut seen: HashSet<MessageId> = targets.iter().cloned().collect();
+        for message_id in chunk_page.message_ids {
+            if seen.insert(message_id.clone()) {
                 targets.push(message_id);
             }
         }
         if targets.is_empty() && !revision_changed {
+            self.backfill_cursors.remove(&profile);
             let record = match stored {
                 Some(record) => record,
                 None => self.install_profile(profile).await?,
             };
             return Ok(BackfillStart::NothingToDo(record));
         }
+        let next_cursors = (!revision_changed).then_some(BackfillCursors {
+            chunks: next_chunks,
+            embeddings: next_embeddings,
+        });
         let job = self
             .begin_index_job(
                 profile,
@@ -650,6 +722,7 @@ impl SemanticEngine {
                 ChunkSource::Stored,
                 IndexJobKind::Backfill,
                 false,
+                next_cursors,
             )
             .await?;
         Ok(BackfillStart::Started(job))
@@ -679,6 +752,7 @@ impl SemanticEngine {
 
     pub(crate) async fn fail_index_job(&mut self, job: SemanticIndexJob, error: &anyhow::Error) {
         let mut record = job.inner.record;
+        self.backfill_cursors.remove(&record.profile);
         record.status = SemanticProfileStatus::Error;
         record.last_error = Some(format!("{error:#}"));
         if let Err(store_error) = self.store.upsert_semantic_profile(&record).await {
@@ -693,6 +767,7 @@ impl SemanticEngine {
         chunk_source: ChunkSource,
         kind: IndexJobKind,
         force: bool,
+        backfill_cursors: Option<BackfillCursors>,
     ) -> Result<SemanticIndexJob> {
         let stored = self.store.get_semantic_profile(profile).await?;
         let reuse_existing =
@@ -713,6 +788,7 @@ impl SemanticEngine {
                 kind,
                 cursor: 0,
                 reuse_existing,
+                backfill_cursors,
             },
         })
     }
@@ -762,6 +838,14 @@ impl SemanticEngine {
         self.dirty_indexes.insert(profile);
         self.index_build_failures.remove(&profile);
         if matches!(job.kind, IndexJobKind::Backfill) {
+            match job.backfill_cursors {
+                Some(cursors) if !cursors.is_empty() => {
+                    self.backfill_cursors.insert(profile, cursors);
+                }
+                _ => {
+                    self.backfill_cursors.remove(&profile);
+                }
+            }
             self.store
                 .insert_event(
                     "info",
@@ -775,6 +859,8 @@ impl SemanticEngine {
                     )),
                 )
                 .await?;
+        } else {
+            self.backfill_cursors.remove(&profile);
         }
         Ok(job.record)
     }
@@ -1294,6 +1380,8 @@ impl SemanticEngine {
     pub fn apply_config(&mut self, config: SemanticConfig) {
         self.config = config;
     }
+
+    pub(crate) fn reset_backfill_cursors(&mut self) {}
 
     pub async fn status_snapshot(&self) -> Result<SemanticStatusSnapshot> {
         Ok(SemanticStatusSnapshot {
@@ -3089,5 +3177,99 @@ mod tests {
             .unwrap();
         assert_eq!(after.status, SemanticProfileStatus::Pending);
         assert_eq!(after.last_error.as_deref(), Some("previous error"));
+    }
+
+    #[tokio::test]
+    async fn backfill_cursor_pages_forward_and_wraps_to_catch_new_mail() {
+        let store = Arc::new(Store::in_memory().await.unwrap());
+        let account = test_account();
+        store.insert_account(&account).await.unwrap();
+        seed_messages(&store, &account.id, 5).await;
+
+        let data_dir = tempdir().unwrap();
+        let (mut engine, _calls) =
+            engine_with_recording_embedder(store.clone(), data_dir.path()).await;
+        engine
+            .install_profile(SemanticProfile::BgeSmallEnV15)
+            .await
+            .unwrap();
+
+        let first_batch = engine.backfill_active_limited(2).await.unwrap();
+        assert_eq!(first_batch.progress_completed, 2);
+        assert!(
+            engine
+                .backfill_cursors
+                .get(&SemanticProfile::BgeSmallEnV15)
+                .and_then(|cursors| cursors.chunks.as_ref())
+                .is_some(),
+            "full page must advance the chunk backfill cursor"
+        );
+
+        let mut fresh = Envelope {
+            id: MessageId::new(),
+            account_id: account.id.clone(),
+            provider_id: "brand-new-mail".into(),
+            thread_id: ThreadId::new(),
+            message_id_header: Some("<brand-new-mail@example.com>".into()),
+            in_reply_to: None,
+            references: vec![],
+            from: Address {
+                name: Some("Alice".into()),
+                email: "alice@example.com".into(),
+            },
+            to: vec![Address {
+                name: Some("Me".into()),
+                email: "me@example.com".into(),
+            }],
+            cc: vec![],
+            bcc: vec![],
+            subject: "Newest arrival".into(),
+            date: chrono::Utc::now() + chrono::Duration::seconds(5),
+            flags: MessageFlags::empty(),
+            snippet: "Arrived above the cursor".into(),
+            has_attachments: false,
+            size_bytes: 120,
+            unsubscribe: mxr_core::types::UnsubscribeMethod::None,
+            link_count: 0,
+            body_word_count: 0,
+            label_provider_ids: vec!["INBOX".into()],
+            keywords: std::collections::BTreeSet::new(),
+        };
+        fresh.date = chrono::Utc::now();
+        store.upsert_envelope(&fresh).await.unwrap();
+        store
+            .insert_body(&test_body_with_text(
+                &fresh.id,
+                "Newest arrival body",
+                Vec::new(),
+            ))
+            .await
+            .unwrap();
+
+        let second_batch = engine.backfill_active_limited(2).await.unwrap();
+        assert_eq!(second_batch.progress_completed, 2);
+
+        let third_batch = engine.backfill_active_limited(2).await.unwrap();
+        assert_eq!(third_batch.progress_completed, 1);
+        assert!(
+            !engine
+                .backfill_cursors
+                .contains_key(&SemanticProfile::BgeSmallEnV15),
+            "partial tail page must reset the backfill cursor"
+        );
+
+        let wrap_batch = engine.backfill_active_limited(2).await.unwrap();
+        assert_eq!(wrap_batch.progress_completed, 1);
+        assert_eq!(
+            store
+                .count_messages_missing_semantic_chunks()
+                .await
+                .unwrap(),
+            0
+        );
+        assert!(matches!(
+            engine.begin_backfill(2).await.unwrap(),
+            BackfillStart::NothingToDo(_)
+        ));
     }
 }

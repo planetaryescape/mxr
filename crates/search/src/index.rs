@@ -64,11 +64,8 @@ fn sane_search_sort_timestamp(timestamp: i64) -> i64 {
 
 fn normalized_message_id_header(value: Option<&str>) -> String {
     value
-        .unwrap_or("")
-        .trim()
-        .trim_start_matches('<')
-        .trim_end_matches('>')
-        .to_ascii_lowercase()
+        .map(mxr_core::text::normalize_message_id_header)
+        .unwrap_or_default()
 }
 
 fn has_user_label(labels: &[String]) -> bool {

@@ -2038,14 +2038,26 @@ async fn restore_snapshot(
         let target_provider_id = if provider.mutates_labels_in_place() || to_remove.is_empty() {
             current.provider_id.clone()
         } else {
-            let matches_removed_folder = |pid: &str| -> bool {
+            let matches_exact_folder = |pid: &str| -> bool {
                 let Some((mailbox, _)) = pid.rsplit_once(':') else {
                     return false;
                 };
                 to_remove.iter().any(|label| {
                     if label.eq_ignore_ascii_case("INBOX") {
                         mailbox.eq_ignore_ascii_case("INBOX")
-                    } else if label.eq_ignore_ascii_case("ARCHIVE") {
+                    } else {
+                        mailbox == label
+                    }
+                })
+            };
+            let matches_archive_alias = |pid: &str| -> bool {
+                let Some((mailbox, _)) = pid.rsplit_once(':') else {
+                    return false;
+                };
+                to_remove
+                    .iter()
+                    .any(|label| label.eq_ignore_ascii_case("ARCHIVE"))
+                    && {
                         let leaf = mailbox
                             .rsplit(['/', '.'])
                             .next()
@@ -2053,21 +2065,27 @@ async fn restore_snapshot(
                             .trim()
                             .to_ascii_lowercase();
                         matches!(leaf.as_str(), "archive" | "archives")
-                    } else {
-                        mailbox == label
                     }
-                })
             };
-            if matches_removed_folder(&current.provider_id) {
+            if matches_exact_folder(&current.provider_id) {
                 current.provider_id.clone()
             } else {
-                state
+                let stored_pids = state
                     .store
                     .list_message_provider_ids(&snapshot.account_id, &snapshot.message_id)
                     .await
-                    .map_err(|e| SnapshotError::Other(e.to_string()))?
-                    .into_iter()
-                    .find(|pid| matches_removed_folder(pid))
+                    .map_err(|e| SnapshotError::Other(e.to_string()))?;
+                stored_pids
+                    .iter()
+                    .find(|pid| matches_exact_folder(pid))
+                    .or_else(|| {
+                        if matches_archive_alias(&current.provider_id) {
+                            Some(&current.provider_id)
+                        } else {
+                            stored_pids.iter().find(|pid| matches_archive_alias(pid))
+                        }
+                    })
+                    .cloned()
                     .unwrap_or_else(|| current.provider_id.clone())
             }
         };

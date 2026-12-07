@@ -272,7 +272,10 @@ impl super::Store {
             }
         }
 
-        type RefReplyIndex = HashMap<String, Vec<(String, Vec<String>)>>;
+        struct RefReplyIndex {
+            replies: Vec<(String, Vec<String>)>,
+            by_ref: HashMap<String, Vec<usize>>,
+        }
         let mut ref_reply_index: Option<RefReplyIndex> = None;
 
         for envelope in envelopes {
@@ -344,7 +347,8 @@ impl super::Store {
                             .fetch_all(&mut *tx)
                             .await?;
 
-                            let mut built: RefReplyIndex = HashMap::new();
+                            let mut replies: Vec<(String, Vec<String>)> = Vec::new();
+                            let mut by_ref: HashMap<String, Vec<usize>> = HashMap::new();
                             for (reply_id, raw_refs) in ref_candidates {
                                 let Ok(refs) = serde_json::from_str::<Vec<String>>(&raw_refs)
                                 else {
@@ -361,22 +365,22 @@ impl super::Store {
                                 if normalized.is_empty() {
                                     continue;
                                 }
+                                let reply_idx = replies.len();
                                 let mut seen_refs = HashSet::new();
                                 for ref_norm in &normalized {
                                     if seen_refs.insert(ref_norm.as_str()) {
-                                        built
-                                            .entry(ref_norm.clone())
-                                            .or_default()
-                                            .push((reply_id.clone(), normalized.clone()));
+                                        by_ref.entry(ref_norm.clone()).or_default().push(reply_idx);
                                     }
                                 }
+                                replies.push((reply_id, normalized));
                             }
-                            ref_reply_index.insert(built)
+                            ref_reply_index.insert(RefReplyIndex { replies, by_ref })
                         }
                     };
 
-                    if let Some(candidates) = index.get(norm) {
-                        'ref_replies: for (reply_id, normalized_refs) in candidates {
+                    if let Some(candidate_indices) = index.by_ref.get(norm) {
+                        'ref_replies: for &reply_idx in candidate_indices {
+                            let (reply_id, normalized_refs) = &index.replies[reply_idx];
                             if reply_id == &message_id_str {
                                 continue;
                             }

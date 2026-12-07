@@ -307,6 +307,10 @@ impl ImapProvider {
             }
         }
 
+        if let Some(folder) = folders.iter().find(|folder| folder.name == label) {
+            return Some(folder.name.clone());
+        }
+
         if let Some(folder) = folders
             .iter()
             .find(|folder| folder.name.eq_ignore_ascii_case(label))
@@ -2845,6 +2849,11 @@ impl ImapProvider {
 
         if remove_current_mailbox && planned_distinct_adds.is_empty() {
             if mailbox.eq_ignore_ascii_case("INBOX") {
+                if Self::mailbox_names_match(&predicted_archive_name, mailbox) {
+                    return Err(mxr_core::MxrError::Unsupported(format!(
+                        "Archive folder '{mailbox}' is the source mailbox; cannot remove message from it"
+                    )));
+                }
                 if !capabilities.move_ext && !capabilities.uidplus {
                     return Err(Self::unsupported_move_error());
                 }

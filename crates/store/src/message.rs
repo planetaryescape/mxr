@@ -368,6 +368,17 @@ pub(crate) async fn upsert_envelope_tx(
     let mut record_identity_alias = false;
     let mut colliding_distinct_message = false;
 
+    let is_msgid_derived = message_id_header_norm.as_deref().is_some_and(|norm| {
+        envelope.id == MessageId::from_scoped_provider_id(&envelope.account_id, "imap:msgid", norm)
+    });
+    let is_distinct_collision = |cprovider: &str, cfrom: &str, csubject: &str| -> bool {
+        is_msgid_derived
+            && cprovider != envelope.provider_id
+            && cprovider.contains(':')
+            && envelope.provider_id.contains(':')
+            && (!cfrom.eq_ignore_ascii_case(&envelope.from.email) || csubject != envelope.subject)
+    };
+
     if existing.is_none() {
         let by_id: Option<(String, String, String, String, String)> = sqlx::query_as(
             "SELECT id, thread_id, provider_id, from_email, subject
@@ -380,17 +391,7 @@ pub(crate) async fn upsert_envelope_tx(
         .await?;
 
         if let Some((cid, cthread, cprovider, cfrom, csubject)) = by_id {
-            let is_msgid_derived = message_id_header_norm.as_deref().is_some_and(|norm| {
-                envelope.id
-                    == MessageId::from_scoped_provider_id(&envelope.account_id, "imap:msgid", norm)
-            });
-            let distinct_collision = is_msgid_derived
-                && cprovider != envelope.provider_id
-                && cprovider.contains(':')
-                && envelope.provider_id.contains(':')
-                && (!cfrom.eq_ignore_ascii_case(&envelope.from.email)
-                    || csubject != envelope.subject);
-            if distinct_collision {
+            if is_distinct_collision(&cprovider, &cfrom, &csubject) {
                 colliding_distinct_message = true;
             } else {
                 existing = Some((cid, cthread, cprovider));
@@ -399,8 +400,8 @@ pub(crate) async fn upsert_envelope_tx(
     }
 
     if existing.is_none() && !colliding_distinct_message {
-        existing = sqlx::query_as(
-            "SELECT m.id, m.thread_id, m.provider_id
+        let by_alias: Option<(String, String, String, String, String)> = sqlx::query_as(
+            "SELECT m.id, m.thread_id, m.provider_id, m.from_email, m.subject
              FROM message_identity_aliases a
              JOIN messages m ON m.id = a.message_id
              WHERE a.account_id = ? AND a.alias_id = ?",
@@ -409,8 +410,13 @@ pub(crate) async fn upsert_envelope_tx(
         .bind(&id)
         .fetch_optional(&mut *conn)
         .await?;
-        if existing.is_some() {
-            matched_via_legacy_bridge = true;
+        if let Some((cid, cthread, cprovider, cfrom, csubject)) = by_alias {
+            if is_distinct_collision(&cprovider, &cfrom, &csubject) {
+                colliding_distinct_message = true;
+            } else {
+                existing = Some((cid, cthread, cprovider));
+                matched_via_legacy_bridge = true;
+            }
         }
     }
 

@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.6.289](https://github.com/planetaryescape/mxr/compare/v0.6.288...v0.6.289) (2026-12-07)
+
+
+### Bug Fixes
+
+* **imap:** paginate remaining unbounded delta fetch paths ([#1144](https://github.com/planetaryescape/mxr/issues/1144)) ([421efa1](https://github.com/planetaryescape/mxr/commit/421efa135f00a85b7f01648eafac721d4e32733c))
+
+
+### Documentation
+
+* reconcile Gmail IMAP adapter, release pipeline, and decision counts ([#1146](https://github.com/planetaryescape/mxr/issues/1146)) ([8bfa5d4](https://github.com/planetaryescape/mxr/commit/8bfa5d4d98f703efc966d67f440e25219f0d02f0))
+
 ## [0.6.288](https://github.com/planetaryescape/mxr/compare/v0.6.287...v0.6.288) (2026-12-07)
 
 

@@ -134,7 +134,7 @@ Current conclusion:
 |---|---|---|---|---|---|---|---|
 | `SyncCompleted` | DaemonEvent | core-mail | daemon loops | daemon runtime | keep | Mail runtime event shared by clients. | Stable. |
 | `SyncError` | DaemonEvent | core-mail | daemon loops | daemon runtime | keep | Mail runtime error event shared by clients. | Stable. |
-| `NewMessages` | DaemonEvent | core-mail | protocol/loops | daemon runtime | deprecate | Legitimate mail event, but currently unused in emitted paths and clients. | Keep wire compatibility for now; do not expand until needed. |
+| `NewMessages` | DaemonEvent | core-mail | protocol/loops | daemon runtime | keep | Emitted after successful sync upserts so live clients and opt-in chimes can react to new mail. | Stable. Avoid screen-specific shaping in the payload. |
 | `MessageUnsnoozed` | DaemonEvent | core-mail | daemon loops | daemon runtime | keep | Mail lifecycle event. | Stable. |
 | `LabelCountsUpdated` | DaemonEvent | core-mail | daemon loops | daemon runtime | keep | Reusable mail metadata event. | TUI uses it without daemon screen shaping. |
 
@@ -162,4 +162,4 @@ Examples kept out of daemon IPC:
 
 - `Ack` remains a cross-cutting utility response rather than being split per bucket.
 - `RuleHistory` still sits near rules semantics in code, even though it also has operational flavor.
-- `NewMessages` is kept for compatibility but should be treated as dormant until a real multi-client use appears.
+- `NewMessages` is now live. The sync loop emits it after upserted envelopes are readable and before detached post-sync fan-out work starts.

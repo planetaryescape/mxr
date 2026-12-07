@@ -286,9 +286,12 @@ Sometimes you want events as they happen — for example to wait on a sync that 
 
 ```bash
 mxr events --type sync --format jsonl
+mxr events --type message --format jsonl
 ```
 
 What you get: one JSON object per event. Pipe it into your status bar, a Slack webhook, or `jq` for filtering.
+
+Event type filters are `sync`, `message`, `snooze`, `operation`, `mutation`, `gist`, `modes`, `assistant`, and `error`.
 
 ## Activity: what *you* did
 

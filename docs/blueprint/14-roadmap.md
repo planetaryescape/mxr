@@ -227,7 +227,7 @@ These are explicitly NOT on the roadmap for v1. They may grow out of the core la
 - **Cloud embedding backends**: Optional remote providers behind the same semantic profile abstraction
 - **Richer attachment extraction**: office-doc text extraction and deeper structure-preserving parsing for semantic chunks
 - **Scripting runtime**: Embedded Lua or Rhai for in-process automation
-- **Notifications**: Desktop notifications via notify-rust, terminal bell
+- **Notifications**: Desktop notifications via notify-rust. Local audio chimes already exist behind `[notifications.chimes]`.
 - **Conditional snooze**: "Snooze until reply from X" via rules engine
 - **Contact enrichment / CRM**: Auto-enrich sender profiles
 - **Audio summaries**: TTS for newsletter content

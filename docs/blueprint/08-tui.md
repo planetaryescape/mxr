@@ -392,11 +392,20 @@ For push events, the daemon sends notifications over the socket:
 
 ```rust
 pub enum DaemonEvent {
+    ServerStopping { boot_id: String, deadline_at: i64 },
     SyncCompleted { account_id: AccountId, messages_synced: u32 },
     SyncError { account_id: AccountId, error: String },
-    NewMessage { envelope: Envelope },
+    NewMessages { envelopes: Vec<Envelope>, total: usize },
     MessageUnsnoozed { message_id: MessageId },
-    LabelCountsUpdated { labels: Vec<(LabelId, u32, u32)> },
+    ReminderTriggered { sent_message_id: MessageId },
+    LabelCountsUpdated { counts: Vec<LabelCount> },
+    OperationStarted { /* ... */ },
+    OperationProgress { /* ... */ },
+    OperationCompleted { /* ... */ },
+    OperationFailed { /* ... */ },
+    OperationCancelled { /* ... */ },
+    MutationReconciliationFailed { client_correlation_id: String, error_summary: String },
+    /* plus ReplyLaterReturned, ThreadGistReady, ModesChanged, AssistantUpdated, etc. */
 }
 ```
 

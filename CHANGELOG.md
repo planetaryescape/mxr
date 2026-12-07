@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.291](https://github.com/planetaryescape/mxr/compare/v0.6.290...v0.6.291) (2026-12-07)
+
+
+### Bug Fixes
+
+* stabilize IMAP archive/trash, move-invariant MessageId, and Gmail ANSWERED parity ([#1151](https://github.com/planetaryescape/mxr/issues/1151)) ([61bbfdc](https://github.com/planetaryescape/mxr/commit/61bbfdc5f12d098a58f5d6964923bf4884fee324))
+
 ## [0.6.290](https://github.com/planetaryescape/mxr/compare/v0.6.289...v0.6.290) (2026-12-07)
 
 

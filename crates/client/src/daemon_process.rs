@@ -156,6 +156,10 @@ pub struct DaemonIdentity {
     pub fake_only_accounts: bool,
 }
 
+fn normalize_profile_path(path: &std::path::Path) -> PathBuf {
+    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
 impl DaemonIdentity {
     pub fn of_this_process() -> Option<Self> {
         let exe = std::env::current_exe().ok()?;
@@ -167,8 +171,8 @@ impl DaemonIdentity {
                 .display()
                 .to_string(),
             instance: mxr_config::app_instance_name(),
-            config_dir: mxr_config::config_dir(),
-            data_dir: mxr_config::data_dir(),
+            config_dir: normalize_profile_path(&mxr_config::config_dir()),
+            data_dir: normalize_profile_path(&mxr_config::data_dir()),
             fake_only_accounts: false,
         })
     }
@@ -177,8 +181,10 @@ impl DaemonIdentity {
     /// process resolves.
     pub fn describes_our_profile(&self) -> bool {
         self.instance == mxr_config::app_instance_name()
-            && self.config_dir == mxr_config::config_dir()
-            && self.data_dir == mxr_config::data_dir()
+            && normalize_profile_path(&self.config_dir)
+                == normalize_profile_path(&mxr_config::config_dir())
+            && normalize_profile_path(&self.data_dir)
+                == normalize_profile_path(&mxr_config::data_dir())
     }
 }
 

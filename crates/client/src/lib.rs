@@ -716,6 +716,9 @@ impl IpcConnection {
         F: FnMut(DaemonEvent),
     {
         remote_connection::schedule_cleanup();
+        if standalone_dev_client_enabled() {
+            validate_standalone_dev_request(&request)?;
+        }
         self.verify_selection().await?;
         if self.is_paired_remote() && matches!(request, Request::GetArchiveWorkspace) {
             let workspace = self.capture_workspace_with_events(&mut on_event).await?;
@@ -1284,11 +1287,21 @@ impl IpcConnection {
                 message = self.framed.next() => return match message {
                     Some(Ok(message)) => Ok(message), Some(Err(error)) => Err(ClientError::Io(error)), None => Err(ClientError::Closed),
                 },
-                _ = tokio::time::sleep(Duration::from_secs(1)), if self.selection_generation.is_some() => (),
+                _ = tokio::time::sleep(Duration::from_secs(1)), if self.selection_generation.is_some() || standalone_dev_client_enabled() => (),
             }
         }
     }
     async fn verify_selection(&mut self) -> Result<(), ClientError> {
+        if standalone_dev_client_enabled() {
+            let identity_path = crate::daemon_process::daemon_identity_file_path();
+            let record = crate::daemon_process::read_daemon_identity_file();
+            if let Err(error) =
+                validate_standalone_dev_profile_record(record.as_ref(), &identity_path)
+            {
+                let _ = tokio::time::timeout(Duration::from_secs(1), self.framed.close()).await;
+                return Err(error);
+            }
+        }
         if let Some(generation) = self.selection_generation {
             let state = tokio::task::spawn_blocking(|| {
                 mxr_config::connection_state::read(&mxr_config::connection_state::path())
@@ -2260,6 +2273,58 @@ mod draft_revision_compatibility_tests {
             ..fake_account
         };
         assert!(validate_standalone_dev_accounts(sock, &[hybrid_smtp_account]).is_err());
+
+        assert!(validate_standalone_dev_request(&Request::Ping).is_ok());
+        let gmail_cfg = mxr_protocol::AccountConfigData {
+            key: "work".into(),
+            name: "Work".into(),
+            email: "work@example.com".into(),
+            enabled: true,
+            sync: Some(mxr_protocol::AccountSyncConfigData::Gmail {
+                credential_source: mxr_protocol::GmailCredentialSourceData::Bundled,
+                client_id: "id".into(),
+                client_secret: None,
+                token_ref: "tok".into(),
+            }),
+            send: Some(mxr_protocol::AccountSendConfigData::Gmail),
+            is_default: false,
+            color: None,
+            tag: None,
+        };
+        assert!(
+            validate_standalone_dev_request(&Request::UpsertAccountConfig {
+                account: gmail_cfg.clone(),
+            })
+            .is_err()
+        );
+        assert!(
+            validate_standalone_dev_request(&Request::AuthorizeAccountConfig {
+                account: gmail_cfg.clone(),
+                reauthorize: false,
+            })
+            .is_err()
+        );
+        assert!(validate_standalone_dev_request(&Request::StartAuthSession {
+            account: gmail_cfg,
+            reauthorize: false,
+            flow: mxr_protocol::AuthFlowData::default(),
+        })
+        .is_err());
+        let fake_cfg = mxr_protocol::AccountConfigData {
+            key: "synthetic".into(),
+            name: "Synthetic".into(),
+            email: "synthetic@example.com".into(),
+            enabled: true,
+            sync: Some(mxr_protocol::AccountSyncConfigData::Fake),
+            send: Some(mxr_protocol::AccountSendConfigData::Fake),
+            is_default: true,
+            color: None,
+            tag: None,
+        };
+        assert!(
+            validate_standalone_dev_request(&Request::UpsertAccountConfig { account: fake_cfg })
+                .is_ok()
+        );
     }
 }
 
@@ -2347,6 +2412,38 @@ fn validate_standalone_dev_identity(
                 ),
             ),
         }),
+    }
+}
+
+fn validate_standalone_dev_request(request: &Request) -> Result<(), ClientError> {
+    match request {
+        Request::AuthorizeAccountConfig { .. } | Request::StartAuthSession { .. } => {
+            Err(ClientError::DaemonIncompatible {
+                message:
+                    "standalone dev client refuses real-account authorization requests; use an isolated fake profile"
+                        .into(),
+            })
+        }
+        Request::UpsertAccountConfig { account, .. } => {
+            let sync_ok = account
+                .sync
+                .as_ref()
+                .is_none_or(|sync| matches!(sync, mxr_protocol::AccountSyncConfigData::Fake));
+            let send_ok = account
+                .send
+                .as_ref()
+                .is_none_or(|send| matches!(send, mxr_protocol::AccountSendConfigData::Fake));
+            if sync_ok && send_ok && (account.sync.is_some() || account.send.is_some()) {
+                Ok(())
+            } else {
+                Err(ClientError::DaemonIncompatible {
+                    message:
+                        "standalone dev client refuses non-fake account configuration mutations"
+                            .into(),
+                })
+            }
+        }
+        _ => Ok(()),
     }
 }
 

@@ -2495,8 +2495,49 @@ impl AppState {
                 .map_err(|error| error.to_string())?;
         }
         *self.config.write() = config;
+        if mxr_client::daemon_process::read_daemon_pid_file() == Some(std::process::id()) {
+            mxr_client::daemon_process::write_daemon_identity_file_with_fake_only(
+                self.is_fake_only_profile().await,
+            );
+        }
         crate::loops::spawn_sync_loops(self.clone());
         Ok(())
+    }
+
+    pub(crate) async fn is_fake_only_profile(&self) -> bool {
+        let config = self.config_snapshot();
+        if config.accounts.is_empty() {
+            return false;
+        }
+        let config_all_fake = config.accounts.values().all(|account| {
+            let sync_ok = account
+                .sync
+                .as_ref()
+                .is_none_or(|sync| matches!(sync, mxr_config::SyncProviderConfig::Fake));
+            let send_ok = account
+                .send
+                .as_ref()
+                .is_none_or(|send| matches!(send, mxr_config::SendProviderConfig::Fake));
+            sync_ok && send_ok && (account.sync.is_some() || account.send.is_some())
+        });
+        if !config_all_fake {
+            return false;
+        }
+        let Ok(stored_accounts) = self.store.list_all_accounts().await else {
+            return false;
+        };
+        !stored_accounts.is_empty()
+            && stored_accounts.iter().all(|account| {
+                let sync_ok = account.sync_backend.as_ref().is_none_or(|backend| {
+                    backend.provider_kind == mxr_core::types::ProviderKind::Fake
+                });
+                let send_ok = account.send_backend.as_ref().is_none_or(|backend| {
+                    backend.provider_kind == mxr_core::types::ProviderKind::Fake
+                });
+                sync_ok
+                    && send_ok
+                    && (account.sync_backend.is_some() || account.send_backend.is_some())
+            })
     }
 
     /// Stop the search index worker the way a panicking index job does: the

@@ -109,3 +109,26 @@ fn root_package_is_not_publishable_and_uses_registry_async_imap() {
         "root package should not include vendor/** now that async-imap is no longer vendored"
     );
 }
+
+#[test]
+fn rodio_belongs_to_chime_player_crate_not_root_mxr() {
+    let root = read_manifest("Cargo.toml");
+    let root_deps = root
+        .get("dependencies")
+        .and_then(toml::Value::as_table)
+        .unwrap();
+    assert!(
+        !root_deps.contains_key("rodio"),
+        "root mxr package should not depend on rodio"
+    );
+
+    let chime = read_manifest("crates/chime-player/Cargo.toml");
+    let chime_deps = chime
+        .get("dependencies")
+        .and_then(toml::Value::as_table)
+        .unwrap();
+    assert!(
+        chime_deps.contains_key("rodio"),
+        "mxr-chime-player should own the rodio audio dependency"
+    );
+}

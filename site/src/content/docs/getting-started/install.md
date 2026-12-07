@@ -77,6 +77,11 @@ cargo install --git https://github.com/planetaryescape/mxr --tag vX.Y.Z --locked
 git clone https://github.com/planetaryescape/mxr
 cd mxr
 cargo install --path . --locked
+
+# Optional: install notification chime player from source
+cargo install --git https://github.com/planetaryescape/mxr --locked mxr-chime-player
+# Or from a local clone:
+cargo install --path crates/chime-player --locked
 ```
 
 Building from source requires Rust 1.98+ (see `Cargo.toml` for the current MSRV).

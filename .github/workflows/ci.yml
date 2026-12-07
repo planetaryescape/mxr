@@ -696,6 +696,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: sudo apt-get update && sudo apt-get install -y libasound2-dev libdbus-1-dev pkg-config
       - run: cargo install --path . --locked --root "$RUNNER_TEMP/mxr-install"
+      - run: cargo install --path crates/chime-player --locked --root "$RUNNER_TEMP/mxr-install"
       - run: |
           "$RUNNER_TEMP/mxr-install/bin/mxr" version
           test -x "$RUNNER_TEMP/mxr-install/bin/mxr-chime-player"

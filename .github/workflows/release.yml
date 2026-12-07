@@ -160,13 +160,13 @@ jobs:
 
       - name: Build (cross)
         if: matrix.use_cross
-        run: cross build --release --locked --target ${{ matrix.target }} -p mxr ${{ matrix.cargo_args }}
+        run: cross build --release --locked --target ${{ matrix.target }} -p mxr -p mxr-chime-player -p mxr-mailmerge ${{ matrix.cargo_args }}
         env:
           OUTLOOK_CLIENT_ID: ${{ secrets.OUTLOOK_CLIENT_ID }}
 
       - name: Build (native)
         if: "!matrix.use_cross"
-        run: cargo build --release --locked --target ${{ matrix.target }} -p mxr -p mxr-mailmerge ${{ matrix.cargo_args }}
+        run: cargo build --release --locked --target ${{ matrix.target }} -p mxr -p mxr-chime-player -p mxr-mailmerge ${{ matrix.cargo_args }}
         env:
           OUTLOOK_CLIENT_ID: ${{ secrets.OUTLOOK_CLIENT_ID }}
 

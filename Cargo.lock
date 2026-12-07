@@ -4725,7 +4725,6 @@ dependencies = [
  "proptest",
  "regex",
  "reqwest 0.13.5",
- "rodio",
  "scraper",
  "serde",
  "serde_json",
@@ -4787,6 +4786,15 @@ dependencies = [
  "self_cell",
  "stop-token",
  "thiserror 1.0.69",
+]
+
+[[package]]
+name = "mxr-chime-player"
+version = "0.6.291"
+dependencies = [
+ "anyhow",
+ "mxr-config",
+ "rodio",
 ]
 
 [[package]]

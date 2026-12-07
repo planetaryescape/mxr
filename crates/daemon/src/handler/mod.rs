@@ -3939,6 +3939,69 @@ async fn find_reconciled_message_id(
     }
 }
 
+async fn reconcile_snoozed_message_id(
+    state: &AppState,
+    provider: &dyn mxr_core::MailSyncProvider,
+    original: &mxr_core::Envelope,
+    original_provider_ids: &std::collections::HashSet<String>,
+    message_id: &mxr_core::MessageId,
+) -> Result<mxr_core::MessageId, String> {
+    if provider.mutates_labels_in_place() {
+        reconcile_label_mutation(state, provider, message_id, &[], &["INBOX".to_string()]).await?;
+        return Ok(message_id.clone());
+    }
+
+    let was_in_inbox = original
+        .label_provider_ids
+        .iter()
+        .any(|label| label.eq_ignore_ascii_case("INBOX"));
+
+    loop {
+        let outcome = state
+            .sync_engine
+            .sync_account_with_outcome(provider)
+            .await
+            .map_err(|e| e.to_string())?;
+        let current = state
+            .store
+            .get_envelope(message_id)
+            .await
+            .map_err(|e| e.to_string())?;
+        let provider_ids = if current.is_some() {
+            state
+                .store
+                .list_message_provider_ids(&original.account_id, message_id)
+                .await
+                .map_err(|e| e.to_string())?
+        } else {
+            Vec::new()
+        };
+        let confirmed_in_place = current.as_ref().is_some_and(|env| {
+            !was_in_inbox
+                || env.provider_id != original.provider_id
+                || !env
+                    .label_provider_ids
+                    .iter()
+                    .any(|label| label.eq_ignore_ascii_case("INBOX"))
+                || provider_ids
+                    .iter()
+                    .any(|pid| !original_provider_ids.contains(pid))
+        });
+        if confirmed_in_place {
+            return Ok(message_id.clone());
+        }
+        match find_reconciled_message_id(state, original, message_id).await {
+            Ok(reconciled) => return Ok(reconciled),
+            Err(error) => {
+                if outcome.has_more {
+                    continue;
+                }
+                return Err(error);
+            }
+        }
+    }
+}
+
 pub(crate) async fn apply_snooze(
     state: &AppState,
     message_id: &mxr_core::MessageId,
@@ -3981,6 +4044,13 @@ pub(crate) async fn apply_snooze(
         .get_message_label_ids(message_id)
         .await
         .map_err(|e| e.to_string())?;
+    let original_provider_ids: std::collections::HashSet<String> = state
+        .store
+        .list_message_provider_ids(&envelope.account_id, message_id)
+        .await
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .collect();
     let provider = state.get_provider(Some(&envelope.account_id))?;
     let _provider_guard = state.acquire_provider_operation(&envelope.account_id).await;
     let snooze_mutation_id = uuid::Uuid::now_v7().to_string();
@@ -4003,19 +4073,14 @@ pub(crate) async fn apply_snooze(
     {
         tracing::warn!(%error, "snooze failed to record dedup row");
     }
-    reconcile_label_mutation(
+    let snoozed_message_id = reconcile_snoozed_message_id(
         state,
         provider.as_ref(),
+        &envelope,
+        &original_provider_ids,
         message_id,
-        &[],
-        &["INBOX".to_string()],
     )
     .await?;
-    let snoozed_message_id = if provider.mutates_labels_in_place() {
-        message_id.clone()
-    } else {
-        find_reconciled_message_id(state, &envelope, message_id).await?
-    };
     state
         .store
         .insert_snooze(&Snoozed {

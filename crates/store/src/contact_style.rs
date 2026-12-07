@@ -118,67 +118,82 @@ impl super::Store {
         &self,
         message_ids: &[MessageId],
     ) -> Result<Vec<(AccountId, String)>, sqlx::Error> {
-        let mut contacts = BTreeSet::<(String, String)>::new();
-        let mut owned_by_account: HashMap<String, HashSet<String>> = HashMap::new();
+        let mut conn = self.reader().acquire().await?;
+        relationship_contacts_for_messages_tx(&mut conn, message_ids).await
+    }
+}
 
-        for chunk in message_ids.chunks(crate::SQLITE_BIND_CHUNK) {
-            let placeholders: Vec<String> = chunk.iter().map(|_| "?".to_string()).collect();
-            let sql = format!(
-                r#"SELECT account_id, from_email, to_addrs, cc_addrs, bcc_addrs, direction
-                   FROM messages WHERE id IN ({})"#,
-                placeholders.join(", ")
-            );
-            let mut query = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()));
-            for message_id in chunk {
-                query = query.bind(message_id.as_str());
-            }
+pub(crate) async fn relationship_contacts_for_messages_tx(
+    conn: &mut sqlx::SqliteConnection,
+    message_ids: &[MessageId],
+) -> Result<Vec<(AccountId, String)>, sqlx::Error> {
+    let mut contacts = BTreeSet::<(String, String)>::new();
+    let mut owned_by_account: HashMap<String, HashSet<String>> = HashMap::new();
 
-            for row in query.fetch_all(self.reader()).await? {
-                let account_id: AccountId = decode_id(row.get::<String, _>("account_id").as_str())?;
-                let account_id_str = account_id.as_str();
-                if !owned_by_account.contains_key(&account_id_str) {
-                    let configured = self
-                        .get_account(&account_id)
-                        .await?
-                        .map(|account| account.email.to_ascii_lowercase());
-                    let owned = self
-                        .list_account_addresses(&account_id)
-                        .await?
-                        .into_iter()
-                        .map(|address| address.email.to_ascii_lowercase())
-                        .chain(configured)
-                        .collect::<HashSet<_>>();
-                    owned_by_account.insert(account_id_str.clone(), owned);
-                }
-                let owned = &owned_by_account[&account_id_str];
-                let direction =
-                    MessageDirection::from_db_str(row.get::<String, _>("direction").as_str())
-                        .unwrap_or(MessageDirection::Unknown);
-                if direction == MessageDirection::Outbound {
-                    for address in parse_addresses(&row.get::<String, _>("to_addrs"))?
-                        .into_iter()
-                        .chain(parse_addresses(&row.get::<String, _>("cc_addrs"))?)
-                        .chain(parse_addresses(&row.get::<String, _>("bcc_addrs"))?)
-                    {
-                        insert_contact(&mut contacts, &account_id_str, owned, &address.email);
-                    }
-                } else {
-                    insert_contact(
-                        &mut contacts,
-                        &account_id_str,
-                        owned,
-                        &row.get::<String, _>("from_email"),
-                    );
-                }
-            }
+    for chunk in message_ids.chunks(crate::SQLITE_BIND_CHUNK) {
+        let placeholders: Vec<String> = chunk.iter().map(|_| "?".to_string()).collect();
+        let sql = format!(
+            r#"SELECT account_id, from_email, to_addrs, cc_addrs, bcc_addrs, direction
+               FROM messages WHERE id IN ({})"#,
+            placeholders.join(", ")
+        );
+        let mut query = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()));
+        for message_id in chunk {
+            query = query.bind(message_id.as_str());
         }
 
-        contacts
-            .into_iter()
-            .map(|(account_id, email)| Ok((decode_id(&account_id)?, email)))
-            .collect()
+        for row in query.fetch_all(&mut *conn).await? {
+            let account_id: AccountId = decode_id(row.get::<String, _>("account_id").as_str())?;
+            let account_id_str = account_id.as_str();
+            if !owned_by_account.contains_key(&account_id_str) {
+                let configured: Option<String> =
+                    sqlx::query_scalar("SELECT email FROM accounts WHERE id = ?")
+                        .bind(&account_id_str)
+                        .fetch_optional(&mut *conn)
+                        .await?
+                        .map(|email: String| email.to_ascii_lowercase());
+                let addresses: Vec<String> =
+                    sqlx::query_scalar("SELECT email FROM account_addresses WHERE account_id = ?")
+                        .bind(&account_id_str)
+                        .fetch_all(&mut *conn)
+                        .await?;
+                let owned = addresses
+                    .into_iter()
+                    .map(|email| email.to_ascii_lowercase())
+                    .chain(configured)
+                    .collect::<HashSet<_>>();
+                owned_by_account.insert(account_id_str.clone(), owned);
+            }
+            let owned = &owned_by_account[&account_id_str];
+            let direction =
+                MessageDirection::from_db_str(row.get::<String, _>("direction").as_str())
+                    .unwrap_or(MessageDirection::Unknown);
+            if direction == MessageDirection::Outbound {
+                for address in parse_addresses(&row.get::<String, _>("to_addrs"))?
+                    .into_iter()
+                    .chain(parse_addresses(&row.get::<String, _>("cc_addrs"))?)
+                    .chain(parse_addresses(&row.get::<String, _>("bcc_addrs"))?)
+                {
+                    insert_contact(&mut contacts, &account_id_str, owned, &address.email);
+                }
+            } else {
+                insert_contact(
+                    &mut contacts,
+                    &account_id_str,
+                    owned,
+                    &row.get::<String, _>("from_email"),
+                );
+            }
+        }
     }
 
+    contacts
+        .into_iter()
+        .map(|(account_id, email)| Ok((decode_id(&account_id)?, email)))
+        .collect()
+}
+
+impl super::Store {
     pub async fn recent_contact_messages(
         &self,
         account_id: &AccountId,

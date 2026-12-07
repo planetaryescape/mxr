@@ -1255,6 +1255,7 @@ pub mod mock {
         /// UID returned by `uid_append` (simulating a UIDPLUS server's
         /// APPENDUID). `None` mimics a server that does not report the UID.
         pub(crate) append_uid: Option<u32>,
+        pub(crate) create_mailbox_error: Option<String>,
     }
 
     pub struct MockImapSession {
@@ -1491,6 +1492,10 @@ pub mod mock {
                 .unwrap()
                 .commands
                 .push(format!("CREATE {mailbox}"));
+            let create_error = self.state.lock().unwrap().create_mailbox_error.clone();
+            if let Some(error) = create_error {
+                return Err(ImapProviderError::protocol_detail(error));
+            }
             Ok(())
         }
 
@@ -1554,6 +1559,7 @@ pub mod mock {
                     fetch_queues_by_mailbox,
                     uid_search_results,
                     append_uid: None,
+                    create_mailbox_error: None,
                 })),
                 idle_trigger: None,
             }
@@ -1601,6 +1607,11 @@ pub mod mock {
 
         pub fn with_append_uid(self, uid: u32) -> Self {
             self.state.lock().unwrap().append_uid = Some(uid);
+            self
+        }
+
+        pub fn with_create_mailbox_error(self, message: impl Into<String>) -> Self {
+            self.state.lock().unwrap().create_mailbox_error = Some(message.into());
             self
         }
 

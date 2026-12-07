@@ -138,7 +138,6 @@
   "crates/store/src/auto_reminders.rs": 5,
   "crates/store/src/deliveries.rs": 2,
   "crates/store/src/keywords.rs": 2,
-  "crates/store/src/message_deletion.rs": 2,
   "crates/store/src/message_flags.rs": 3,
   "crates/store/src/message.rs": 9,
   "crates/store/src/pool.rs": 10,

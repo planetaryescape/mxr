@@ -10,7 +10,7 @@
 
 use crate::body::insert_body_tx;
 use crate::keywords::replace_message_keywords_tx;
-use crate::message::{replace_message_labels_tx, upsert_envelope_tx};
+use crate::message::{record_location_labels_and_replace_tx, upsert_envelope_tx};
 use mxr_core::id::{LabelId, MessageId, ThreadId};
 use mxr_core::types::{Envelope, MessageBody, MessageDirection};
 use mxr_core::ArrivalEvidence;
@@ -81,6 +81,7 @@ impl super::Store {
         for chunk in upserts.chunks_mut(UPSERT_CHUNK) {
             let mut tx = self.writer().begin_with("BEGIN IMMEDIATE").await?;
             for upsert in chunk {
+                let incoming_provider_id = upsert.envelope.provider_id.clone();
                 let stored =
                     upsert_envelope_tx(&mut tx, &upsert.envelope, upsert.direction).await?;
                 let first_inbox: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM labels WHERE account_id=? AND role='inbox' AND id IN (SELECT value FROM json_each(?)))")
@@ -92,6 +93,7 @@ impl super::Store {
                     && !upsert.envelope.flags.contains(mxr_core::MessageFlags::READ);
                 vacated_threads.extend(stored.vacated_thread_id);
                 upsert.retarget(stored.id);
+                upsert.envelope.thread_id = stored.thread_id;
                 sqlx::query("DELETE FROM pending_message_forgets WHERE message_id = ?")
                     .bind(upsert.envelope.id.as_str())
                     .execute(&mut *tx)
@@ -106,13 +108,20 @@ impl super::Store {
                     arrived_live,
                 )
                 .await?;
-                replace_message_labels_tx(
+                let (_effective_labels, location_count) = record_location_labels_and_replace_tx(
                     &mut tx,
+                    &upsert.envelope.account_id,
+                    &incoming_provider_id,
                     &upsert.envelope.id,
                     &upsert.label_ids,
                     mxr_core::EventSource::Sync,
                 )
                 .await?;
+                if location_count > 1 {
+                    upsert.envelope.label_provider_ids =
+                        crate::message::message_label_provider_ids_tx(&mut tx, &upsert.envelope.id)
+                            .await?;
+                }
                 replace_message_keywords_tx(
                     &mut tx,
                     &upsert.envelope.id,
@@ -561,5 +570,174 @@ mod tests {
             .await
             .unwrap()
             .is_empty());
+    }
+
+    #[tokio::test]
+    async fn legacy_gmail_imap_row_reconciles_on_move_and_local_label_removal_persists() {
+        let store = Store::in_memory().await.unwrap();
+        let account = test_account();
+        store.insert_account(&account).await.unwrap();
+        let inbox = label(&account, "INBOX");
+        let work = label(&account, "Work");
+        store.upsert_label(&inbox).await.unwrap();
+        store.upsert_label(&work).await.unwrap();
+
+        let legacy_id = MessageId::from_scoped_provider_id(&account.id, "imap", "INBOX:42");
+        let mut legacy_env = TestEnvelopeBuilder::new()
+            .account_id(account.id.clone())
+            .build();
+        legacy_env.id = legacy_id.clone();
+        legacy_env.provider_id = "INBOX:42".to_string();
+        legacy_env.message_id_header = Some("<gm-legacy@example.com>".to_string());
+        legacy_env.from.email = "alice@example.com".to_string();
+        legacy_env.subject = "Legacy Gmail IMAP".to_string();
+        store.upsert_envelope(&legacy_env).await.unwrap();
+        store
+            .set_message_labels(
+                &legacy_id,
+                std::slice::from_ref(&inbox.id),
+                EventSource::Sync,
+            )
+            .await
+            .unwrap();
+
+        let moved_gm_id = MessageId::from_scoped_provider_id(&account.id, "imap:gm", "987654321");
+        let mut moved_env = legacy_env.clone();
+        moved_env.id = moved_gm_id;
+        moved_env.provider_id = "Work:99".to_string();
+        let mut page = vec![SyncUpsert {
+            envelope: moved_env,
+            direction: MessageDirection::Inbound,
+            body: mxr_core::types::MessageBody {
+                message_id: legacy_id.clone(),
+                text_plain: Some("body".to_string()),
+                text_html: None,
+                attachments: vec![],
+                fetched_at: chrono::Utc::now(),
+                metadata: MessageMetadata::default(),
+            },
+            label_ids: vec![work.id.clone()],
+            arrival: ArrivalEvidence::default(),
+        }];
+        store.apply_sync_upserts(&mut page).await.unwrap();
+        assert_eq!(page[0].envelope.id, legacy_id);
+        assert_eq!(page[0].envelope.provider_id, "Work:99");
+        assert_eq!(page[0].label_ids, vec![work.id.clone()]);
+
+        store
+            .remove_message_label(&legacy_id, &inbox.id, EventSource::User)
+            .await
+            .unwrap();
+
+        store.apply_sync_upserts(&mut page).await.unwrap();
+        let labels_after_resync = store.get_message_label_ids(&legacy_id).await.unwrap();
+        assert_eq!(labels_after_resync, vec![work.id.clone()]);
+
+        let archive = label(&account, "Archive");
+        store.upsert_label(&archive).await.unwrap();
+        let mut second_move_env = legacy_env.clone();
+        second_move_env.id =
+            MessageId::from_scoped_provider_id(&account.id, "imap:gm", "987654321");
+        second_move_env.provider_id = "Archive:105".to_string();
+        second_move_env.thread_id = ThreadId::new();
+        let mut second_page = vec![SyncUpsert {
+            envelope: second_move_env,
+            direction: MessageDirection::Inbound,
+            body: mxr_core::types::MessageBody {
+                message_id: legacy_id.clone(),
+                text_plain: Some("body".to_string()),
+                text_html: None,
+                attachments: vec![],
+                fetched_at: chrono::Utc::now(),
+                metadata: MessageMetadata::default(),
+            },
+            label_ids: vec![archive.id.clone()],
+            arrival: ArrivalEvidence::default(),
+        }];
+        store.apply_sync_upserts(&mut second_page).await.unwrap();
+        assert_eq!(second_page[0].envelope.id, legacy_id);
+        assert_eq!(second_page[0].envelope.thread_id, legacy_env.thread_id);
+
+        sqlx::query("DELETE FROM labels WHERE id = ?")
+            .bind(work.id.as_str())
+            .execute(store.writer())
+            .await
+            .unwrap();
+        let deleted = store
+            .delete_messages_and_derived(&account.id, &["INBOX:42".to_string()])
+            .await
+            .unwrap();
+        assert_eq!(deleted.retained_message_ids, vec![legacy_id.clone()]);
+        assert_eq!(
+            store.get_message_label_ids(&legacy_id).await.unwrap(),
+            vec![archive.id]
+        );
+    }
+
+    #[tokio::test]
+    async fn secondary_copy_preserves_primary_flags_and_distinct_msgid_collision_stays_separate() {
+        let store = Store::in_memory().await.unwrap();
+        let account = test_account();
+        store.insert_account(&account).await.unwrap();
+        let inbox = label(&account, "INBOX");
+        let work = label(&account, "Work");
+        store.upsert_label(&inbox).await.unwrap();
+        store.upsert_label(&work).await.unwrap();
+
+        let shared_id =
+            MessageId::from_scoped_provider_id(&account.id, "imap:msgid", "dup@example.com");
+        let mut inbox_env = TestEnvelopeBuilder::new()
+            .account_id(account.id.clone())
+            .flags(MessageFlags::empty())
+            .build();
+        inbox_env.id = shared_id.clone();
+        inbox_env.provider_id = "INBOX:10".to_string();
+        inbox_env.message_id_header = Some("<dup@example.com>".to_string());
+        inbox_env.from.email = "alice@example.com".to_string();
+        inbox_env.subject = "Original".to_string();
+        store.upsert_envelope(&inbox_env).await.unwrap();
+        store
+            .set_location_message_labels(
+                &account.id,
+                "INBOX:10",
+                &shared_id,
+                std::slice::from_ref(&inbox.id),
+                EventSource::Sync,
+            )
+            .await
+            .unwrap();
+
+        let mut work_copy = inbox_env.clone();
+        work_copy.provider_id = "Work:20".to_string();
+        work_copy.flags = MessageFlags::READ;
+        store.upsert_envelope(&work_copy).await.unwrap();
+        let stored_primary = store.get_envelope(&shared_id).await.unwrap().unwrap();
+        assert_eq!(stored_primary.provider_id, "INBOX:10");
+        assert!(!stored_primary.flags.contains(MessageFlags::READ));
+
+        let mut distinct = inbox_env.clone();
+        distinct.provider_id = "INBOX:11".to_string();
+        distinct.from.email = "bob@example.com".to_string();
+        distinct.subject = "Different message".to_string();
+        let distinct_id = store.upsert_envelope(&distinct).await.unwrap();
+        assert_ne!(distinct_id, shared_id);
+        assert_eq!(
+            store
+                .get_envelope(&shared_id)
+                .await
+                .unwrap()
+                .unwrap()
+                .subject,
+            "Original"
+        );
+        assert_eq!(
+            store
+                .get_envelope(&distinct_id)
+                .await
+                .unwrap()
+                .unwrap()
+                .subject,
+            "Different message"
+        );
     }
 }

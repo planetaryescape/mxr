@@ -118,7 +118,7 @@ As in Gmail, a query leaves out Trash and Spam unless it asks for them with `in:
 | `list:` | `list:<newsletter.example.com>` | List-Id header |
 | `deliveredto:` | `deliveredto:alias@example.com` | Delivered-To header, whole address |
 | `rfc822msgid:` | `rfc822msgid:abc@example.com` | RFC 822 Message-ID header |
-| `is:` | `is:unread`, `is:starred`, `is:answered`, `is:important`, `is:muted`, `is:$forwarded` | flags, labels, and registered custom filters. IMAP keywords use `is:$keyword`. |
+| `is:` | `is:unread`, `is:starred`, `is:answered`, `is:important`, `is:muted`, `is:$forwarded` | flags, labels, and registered custom filters. `is:answered` works on both IMAP (`\Answered`) and Gmail API (derived from sent replies). IMAP keywords use `is:$keyword`. |
 | `has:` | `has:attachment`, `has:calendar`, `has:link`, `has:link-heavy`, `has:link-none`, `has:drive`, `has:document`, `has:spreadsheet`, `has:presentation`, `has:youtube`, `has:inline` | attachment/body metadata where indexed. `has:calendar` (aliases `has:invite`, `has:invites`) matches email calendar invites. `has:link` matches any external link (excludes trackers/unsubscribe URLs). `has:link-heavy` matches newsletter-shaped mail. Gmail rich-content filters search indexed body/html/attachment hints. |
 | `has:userlabels` / `has:nouserlabels` | `has:userlabels` | messages with or without non-system labels |
 | star variants | `has:yellow-star`, `has:purple-question` | normalized to starred because mxr stores a boolean star, not Gmail's per-color star variant |

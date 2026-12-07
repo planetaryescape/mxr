@@ -1367,6 +1367,7 @@ const MIGRATIONS: &[Migration] = &[
         MigrationStep::AddColumn { table: "messages", column: "in_reply_to_norm", sql: "ALTER TABLE messages ADD COLUMN in_reply_to_norm TEXT" },
         MigrationStep::Sql(include_str!("../migrations/120_messages_sort_date_and_normalized_msg_ids.sql")),
     ]) },
+    Migration { version: 121, name: "imap_stable_message_identity", kind: MigrationKind::Sql(include_str!("../migrations/121_imap_stable_message_identity.sql")) },
 ];
 
 /// Each account's colour slot and stored tag (blueprint 33). Both are set when
@@ -1508,6 +1509,20 @@ const REQUIRED_COLUMNS: &[(&str, &[&str])] = &[
             "message_id_header_norm",
             "in_reply_to_norm",
         ],
+    ),
+    (
+        "message_provider_locations",
+        &[
+            "account_id",
+            "provider_id",
+            "message_id",
+            "label_ids_json",
+            "updated_at",
+        ],
+    ),
+    (
+        "message_identity_aliases",
+        &["account_id", "alias_id", "message_id"],
     ),
     ("account_addresses", &["account_id", "email", "is_primary"]),
     (
@@ -2216,7 +2231,7 @@ pub(crate) mod tests {
             assert_eq!(
                 versions.iter().map(|v| v.0).collect::<Vec<_>>(),
                 (83..=106)
-                    .chain([108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120])
+                    .chain([108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121])
                     .collect::<Vec<_>>(),
                 "from {from}"
             );
@@ -2488,6 +2503,197 @@ pub(crate) mod tests {
             "recovery must not leave the temp table after promotion"
         );
         assert!(store.is_migration_applied(34).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn migration_121_backfills_locations_answered_flags_and_preserves_legacy_imap_ids_on_move(
+    ) {
+        let temp = tempdir().unwrap();
+        let db_path = temp.path().join("pre-121.db");
+        let pre = store_at_version(&db_path, 120).await;
+
+        let imap_account = crate::test_fixtures::test_account();
+        let gmail_account = mxr_core::Account {
+            id: mxr_core::AccountId::from_provider_id("gmail", "me@gmail.com"),
+            name: "Gmail".to_string(),
+            email: "me@gmail.com".to_string(),
+            sync_backend: Some(mxr_core::BackendRef {
+                provider_kind: mxr_core::ProviderKind::Gmail,
+                config_key: "gmail".to_string(),
+            }),
+            send_backend: None,
+            enabled: true,
+        };
+        pre.insert_account(&imap_account).await.unwrap();
+        pre.insert_account(&gmail_account).await.unwrap();
+
+        let inbox_label = mxr_core::Label {
+            id: mxr_core::LabelId::from_scoped_provider_id(&imap_account.id, "imap", "INBOX"),
+            account_id: imap_account.id.clone(),
+            name: "INBOX".to_string(),
+            kind: mxr_core::LabelKind::System,
+            color: None,
+            provider_id: "INBOX".to_string(),
+            unread_count: 0,
+            total_count: 0,
+            role: Some(mxr_core::Role::Inbox),
+        };
+        let archive_label = mxr_core::Label {
+            id: mxr_core::LabelId::from_scoped_provider_id(&imap_account.id, "imap", "ARCHIVE"),
+            account_id: imap_account.id.clone(),
+            name: "ARCHIVE".to_string(),
+            kind: mxr_core::LabelKind::System,
+            color: None,
+            provider_id: "Archive".to_string(),
+            unread_count: 0,
+            total_count: 0,
+            role: Some(mxr_core::Role::Archive),
+        };
+        pre.upsert_label(&inbox_label).await.unwrap();
+        pre.upsert_label(&archive_label).await.unwrap();
+
+        let legacy_imap_id =
+            mxr_core::MessageId::from_scoped_provider_id(&imap_account.id, "imap", "INBOX:42");
+        let legacy_thread_id = mxr_core::ThreadId::new();
+        let now = chrono::Utc::now().timestamp();
+        sqlx::query(
+            "INSERT INTO messages
+                (id, account_id, provider_id, thread_id, message_id_header, message_id_header_norm,
+                 from_email, to_addrs, subject, date, sort_date, flags, snippet, has_attachments,
+                 size_bytes, direction, stored_at)
+             VALUES (?, ?, 'INBOX:42', ?, '<legacy@example.com>', 'legacy@example.com',
+                     'alice@example.com', '[]', 'Legacy IMAP', ?, ?, 1, 'hi', 0, 100, 'inbound', ?)",
+        )
+        .bind(legacy_imap_id.as_str())
+        .bind(imap_account.id.as_str())
+        .bind(legacy_thread_id.as_str())
+        .bind(now)
+        .bind(now)
+        .bind(now)
+        .execute(pre.writer())
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO message_labels (message_id, label_id) VALUES (?, ?)")
+            .bind(legacy_imap_id.as_str())
+            .bind(inbox_label.id.as_str())
+            .execute(pre.writer())
+            .await
+            .unwrap();
+
+        let gmail_parent_id =
+            mxr_core::MessageId::from_scoped_provider_id(&gmail_account.id, "gmail", "gm-1");
+        let gmail_reply_id =
+            mxr_core::MessageId::from_scoped_provider_id(&gmail_account.id, "gmail", "gm-2");
+        let gmail_thread_id = mxr_core::ThreadId::new();
+        sqlx::query(
+            "INSERT INTO messages
+                (id, account_id, provider_id, thread_id, message_id_header, message_id_header_norm,
+                 from_email, to_addrs, subject, date, sort_date, flags, snippet, has_attachments,
+                 size_bytes, direction, stored_at)
+             VALUES (?, ?, 'gm-1', ?, '<gm-parent@example.com>', 'gm-parent@example.com',
+                     'bob@example.com', '[]', 'Ping', ?, ?, 1, 'ping', 0, 100, 'inbound', ?)",
+        )
+        .bind(gmail_parent_id.as_str())
+        .bind(gmail_account.id.as_str())
+        .bind(gmail_thread_id.as_str())
+        .bind(now)
+        .bind(now)
+        .bind(now)
+        .execute(pre.writer())
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO messages
+                (id, account_id, provider_id, thread_id, message_id_header, message_id_header_norm,
+                 in_reply_to, in_reply_to_norm, from_email, to_addrs, subject, date, sort_date,
+                 flags, snippet, has_attachments, size_bytes, direction, stored_at)
+             VALUES (?, ?, 'gm-2', ?, '<gm-reply@gmail.com>', 'gm-reply@gmail.com',
+                     '<gm-parent@example.com>', 'gm-parent@example.com',
+                     'me@gmail.com', '[]', 'Re: Ping', ?, ?, 9, 'pong', 0, 100, 'outbound', ?)",
+        )
+        .bind(gmail_reply_id.as_str())
+        .bind(gmail_account.id.as_str())
+        .bind(gmail_thread_id.as_str())
+        .bind(now + 10)
+        .bind(now + 10)
+        .bind(now + 10)
+        .execute(pre.writer())
+        .await
+        .unwrap();
+        pre.writer().close().await;
+
+        let upgraded = Store::new(&db_path).await.unwrap();
+        assert!(upgraded.is_migration_applied(121).await.unwrap());
+
+        let gmail_parent = upgraded
+            .get_envelope(&gmail_parent_id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(
+            gmail_parent
+                .flags
+                .contains(mxr_core::MessageFlags::ANSWERED),
+            "migration 121 must backfill ANSWERED for replied Gmail mail"
+        );
+        let pending_reindex = upgraded.list_search_reindex_pending(10).await.unwrap();
+        assert!(pending_reindex.contains(&gmail_parent_id));
+
+        let new_derived_id = mxr_core::MessageId::from_scoped_provider_id(
+            &imap_account.id,
+            "imap:msgid",
+            "legacy@example.com",
+        );
+        assert_ne!(new_derived_id, legacy_imap_id);
+        let mut moved_env = crate::test_fixtures::TestEnvelopeBuilder::new()
+            .account_id(imap_account.id.clone())
+            .flags(mxr_core::MessageFlags::READ)
+            .build();
+        moved_env.id = new_derived_id;
+        moved_env.provider_id = "Archive:99".to_string();
+        moved_env.thread_id = legacy_thread_id.clone();
+        moved_env.message_id_header = Some("<legacy@example.com>".to_string());
+        moved_env.from = mxr_core::Address {
+            name: None,
+            email: "alice@example.com".to_string(),
+        };
+        moved_env.subject = "Legacy IMAP".to_string();
+        moved_env.label_provider_ids = vec!["Archive".to_string()];
+
+        let mut upserts = [crate::SyncUpsert {
+            body: mxr_core::MessageBody {
+                message_id: moved_env.id.clone(),
+                text_plain: Some("hi".to_string()),
+                text_html: None,
+                attachments: vec![],
+                fetched_at: chrono::Utc::now(),
+                metadata: Default::default(),
+            },
+            envelope: moved_env,
+            direction: mxr_core::MessageDirection::Inbound,
+            label_ids: vec![archive_label.id.clone()],
+            arrival: Default::default(),
+        }];
+        upgraded.apply_sync_upserts(&mut upserts).await.unwrap();
+        assert_eq!(
+            upserts[0].envelope.id, legacy_imap_id,
+            "moving a legacy pre-121 IMAP row must preserve its existing MessageId"
+        );
+
+        let deleted = upgraded
+            .delete_messages_and_derived(&imap_account.id, &["INBOX:42".to_string()])
+            .await
+            .unwrap();
+        assert!(deleted.message_ids.is_empty());
+        assert_eq!(deleted.retained_message_ids, vec![legacy_imap_id.clone()]);
+
+        let final_env = upgraded
+            .get_envelope(&legacy_imap_id)
+            .await
+            .unwrap()
+            .expect("legacy IMAP row must remain under its original MessageId");
+        assert_eq!(final_env.provider_id, "Archive:99");
+        assert_eq!(final_env.label_provider_ids, vec!["Archive".to_string()]);
     }
 
     async fn schema_of(pool: &sqlx::SqlitePool) -> Vec<(String, String, Option<String>)> {

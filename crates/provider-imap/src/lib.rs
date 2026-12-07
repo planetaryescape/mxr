@@ -125,7 +125,9 @@ struct FetchRetry<'a> {
 pub struct ImapProvider {
     account_id: AccountId,
     config: ImapConfig,
+    archive_folder: Option<String>,
     trash_folder: String,
+    trash_folder_configured: bool,
     max_connections: usize,
     session_factory: Box<dyn ImapSessionFactory>,
     receiver: parse::ImapReceiver,
@@ -138,10 +140,16 @@ impl ImapProvider {
         let max_connections = config.max_connections;
         let session_factory = Box::new(RealImapSessionFactory::new(config.clone()));
         let receiver = parse::ImapReceiver::from_config(&config);
+        let archive_folder = config::normalize_optional_folder_name(config.archive_folder.clone());
+        let normalized_trash = config::normalize_optional_folder_name(config.trash_folder.clone());
+        let trash_folder_configured = normalized_trash.is_some();
+        let trash_folder = normalized_trash.unwrap_or_else(|| "Trash".to_string());
         Self {
             account_id,
             config,
-            trash_folder: "Trash".to_string(),
+            archive_folder,
+            trash_folder,
+            trash_folder_configured,
             max_connections,
             session_factory,
             receiver,
@@ -156,9 +164,15 @@ impl ImapProvider {
         session_factory: Box<dyn ImapSessionFactory>,
     ) -> Self {
         let receiver = parse::ImapReceiver::from_config(&config);
+        let archive_folder = config::normalize_optional_folder_name(config.archive_folder.clone());
+        let normalized_trash = config::normalize_optional_folder_name(config.trash_folder.clone());
+        let trash_folder_configured = normalized_trash.is_some();
+        let trash_folder = normalized_trash.unwrap_or_else(|| "Trash".to_string());
         Self {
             account_id,
-            trash_folder: "Trash".to_string(),
+            archive_folder,
+            trash_folder,
+            trash_folder_configured,
             max_connections: config.max_connections,
             config,
             session_factory,
@@ -174,7 +188,15 @@ impl ImapProvider {
     }
 
     pub fn with_trash_folder(mut self, folder: String) -> Self {
-        self.trash_folder = folder;
+        if let Some(normalized) = config::normalize_optional_folder_name(Some(folder)) {
+            self.trash_folder = normalized;
+            self.trash_folder_configured = true;
+        }
+        self
+    }
+
+    pub fn with_archive_folder(mut self, folder: String) -> Self {
+        self.archive_folder = config::normalize_optional_folder_name(Some(folder));
         self
     }
 
@@ -262,66 +284,179 @@ impl ImapProvider {
 
     fn resolve_folder_for_label(label: &str, folders: &[FolderInfo]) -> Option<String> {
         let label_upper = label.to_ascii_uppercase();
-        let special_use = match label_upper.as_str() {
-            "INBOX" => Some("\\Inbox"),
-            "SENT" => Some("\\Sent"),
-            "DRAFT" | "DRAFTS" => Some("\\Drafts"),
-            "TRASH" => Some("\\Trash"),
-            "SPAM" => Some("\\Junk"),
-            "ARCHIVE" => Some("\\Archive"),
-            "ALL" => Some("\\All"),
-            _ => None,
+        let special_uses: &[&str] = match label_upper.as_str() {
+            "INBOX" => &["\\Inbox"],
+            "SENT" => &["\\Sent"],
+            "DRAFT" | "DRAFTS" => &["\\Drafts"],
+            "TRASH" => &["\\Trash"],
+            "SPAM" => &["\\Junk", "\\Spam"],
+            "ARCHIVE" => &["\\Archive"],
+            "ALL" => &["\\All"],
+            _ => &[],
         };
 
-        if let Some(special_use) = special_use {
+        if !special_uses.is_empty() {
             if let Some(folder) = folders.iter().find(|folder| {
-                folder
-                    .special_use
-                    .as_deref()
-                    .is_some_and(|value: &str| value.eq_ignore_ascii_case(special_use))
-                    || (special_use == "\\Inbox" && folder.name.eq_ignore_ascii_case("INBOX"))
+                folder.special_use.as_deref().is_some_and(|value: &str| {
+                    special_uses
+                        .iter()
+                        .any(|candidate| value.eq_ignore_ascii_case(candidate))
+                }) || (label_upper == "INBOX" && folder.name.eq_ignore_ascii_case("INBOX"))
             }) {
                 return Some(folder.name.clone());
             }
         }
 
-        folders
+        if let Some(folder) = folders.iter().find(|folder| folder.name == label) {
+            return Some(folder.name.clone());
+        }
+
+        if let Some(folder) = folders
             .iter()
             .find(|folder| folder.name.eq_ignore_ascii_case(label))
-            .map(|folder| folder.name.clone())
-            .or_else(|| {
-                if label_upper == "ALL" || label_upper == "TRASH" {
-                    None
-                } else {
-                    Some(label.to_string())
-                }
-            })
+        {
+            return Some(folder.name.clone());
+        }
+
+        let alias_match: Option<fn(&str, Option<&str>) -> bool> = match label_upper.as_str() {
+            "ARCHIVE" => Some(folders::is_archive_folder_alias),
+            "TRASH" => Some(folders::is_trash_folder_alias),
+            "SENT" => Some(folders::is_sent_folder_alias),
+            "SPAM" => Some(folders::is_spam_folder_alias),
+            "DRAFT" | "DRAFTS" => Some(folders::is_draft_folder_alias),
+            _ => None,
+        };
+
+        if let Some(matches_alias) = alias_match {
+            if let Some(folder) = folders
+                .iter()
+                .find(|folder| {
+                    folders::is_top_level_folder(&folder.name, folder.delimiter.as_deref())
+                        && matches_alias(&folder.name, folder.delimiter.as_deref())
+                })
+                .or_else(|| {
+                    folders
+                        .iter()
+                        .find(|folder| matches_alias(&folder.name, folder.delimiter.as_deref()))
+                })
+            {
+                return Some(folder.name.clone());
+            }
+        }
+
+        match label_upper.as_str() {
+            "INBOX" => Some("INBOX".to_string()),
+            _ => None,
+        }
     }
 
-    /// Resolve the account's Sent folder for APPEND, returning `None` when the
-    /// server exposes no Sent folder. Unlike `resolve_folder_for_label("SENT")`,
-    /// this never falls back to a synthetic "SENT" mailbox name: an absent Sent
-    /// folder must skip the APPEND (best-effort), not target a mailbox that
-    /// doesn't exist. Prefers the RFC 6154 `\Sent` special-use, then common
-    /// Sent folder names.
-    fn resolve_sent_folder(folders: &[FolderInfo]) -> Option<String> {
-        folders
+    fn default_provisioned_folder_name(base: &str, folders: &[FolderInfo]) -> String {
+        if base.contains(['/', '.']) {
+            return base.to_string();
+        }
+        if let Some(prefix) = folders
             .iter()
-            .find(|folder| {
-                folder
-                    .special_use
-                    .as_deref()
-                    .is_some_and(|value| value.eq_ignore_ascii_case("\\Sent"))
-            })
-            .or_else(|| {
-                folders.iter().find(|folder| {
-                    matches!(
-                        folder.name.to_ascii_lowercase().as_str(),
-                        "sent" | "sent mail" | "sent messages" | "sent items"
-                    )
-                })
-            })
-            .map(|folder| folder.name.clone())
+            .filter_map(|folder| folder.namespace_prefix.as_deref())
+            .find(|prefix| !prefix.is_empty())
+        {
+            if base
+                .to_ascii_lowercase()
+                .starts_with(&prefix.to_ascii_lowercase())
+            {
+                return base.to_string();
+            }
+            return format!("{prefix}{base}");
+        }
+        let non_inbox: Vec<&str> = folders
+            .iter()
+            .map(|folder| folder.name.as_str())
+            .filter(|name| !name.eq_ignore_ascii_case("INBOX"))
+            .collect();
+        if !non_inbox.is_empty() {
+            for prefix in ["INBOX.", "INBOX/"] {
+                if non_inbox.iter().all(|name| {
+                    name.len() > prefix.len()
+                        && name
+                            .get(..prefix.len())
+                            .is_some_and(|head| head.eq_ignore_ascii_case(prefix))
+                }) {
+                    let canonical_prefix = non_inbox[0].get(..prefix.len()).unwrap_or(prefix);
+                    return format!("{canonical_prefix}{base}");
+                }
+            }
+        }
+        base.to_string()
+    }
+
+    fn mailbox_names_match(a: &str, b: &str) -> bool {
+        if a.eq_ignore_ascii_case("INBOX") || b.eq_ignore_ascii_case("INBOX") {
+            a.eq_ignore_ascii_case(b)
+        } else {
+            a == b
+        }
+    }
+
+    fn resolve_existing_system_folder(
+        configured: Option<&str>,
+        system_label: &str,
+        folders: &[FolderInfo],
+    ) -> Option<String> {
+        if let Some(configured_name) = configured {
+            return folders
+                .iter()
+                .find(|folder| Self::mailbox_names_match(&folder.name, configured_name))
+                .map(|folder| folder.name.clone());
+        }
+        Self::resolve_folder_for_label(system_label, folders)
+    }
+
+    async fn ensure_system_folder(
+        session: &mut dyn session::ImapSession,
+        system_label: &str,
+        configured: Option<&str>,
+        default_name: &str,
+        folders: &[FolderInfo],
+    ) -> mxr_core::provider::Result<String> {
+        if let Some(existing) =
+            Self::resolve_existing_system_folder(configured, system_label, folders)
+        {
+            return Ok(existing);
+        }
+
+        let target = configured.map_or_else(
+            || Self::default_provisioned_folder_name(default_name, folders),
+            str::to_string,
+        );
+        match session.create_mailbox(&target).await {
+            Ok(()) => Ok(target),
+            Err(error) => Err(mxr_core::MxrError::Unsupported(format!(
+                "{system_label} is unsupported on this IMAP mailbox: no {default_name} folder exists and creating '{target}' failed ({error})"
+            ))),
+        }
+    }
+
+    fn unsupported_move_error() -> mxr_core::MxrError {
+        mxr_core::MxrError::Unsupported(
+            "IMAP move refused: server advertises neither MOVE (RFC 6851) nor \
+             UIDPLUS (RFC 4315). A COPY without a UID-targeted expunge would \
+             duplicate the message on retry. Use a server that supports MOVE or \
+             UIDPLUS."
+                .into(),
+        )
+    }
+
+    fn unsupported_delete_error() -> mxr_core::MxrError {
+        mxr_core::MxrError::Unsupported(
+            "IMAP delete refused: server does not advertise UIDPLUS (RFC 4315). \
+             Bare EXPUNGE would delete every \\Deleted message in the mailbox. \
+             Configure a Trash folder so mxr can MOVE instead, or use a server \
+             that supports UIDPLUS."
+                .into(),
+        )
+    }
+
+    fn resolve_sent_folder(folders: &[FolderInfo]) -> Option<String> {
+        Self::resolve_folder_for_label("SENT", folders)
     }
 
     fn enableable_capabilities(capabilities: &ImapCapabilities) -> Vec<&'static str> {
@@ -1018,13 +1153,7 @@ impl ImapProvider {
         // the one we marked. Refuse to delete unless the server advertises
         // UIDPLUS (RFC 4315) so we can target a specific UID. Callers should
         if !capabilities.uidplus {
-            return Err(mxr_core::MxrError::Provider(
-                "IMAP delete refused: server does not advertise UIDPLUS (RFC 4315). \
-                 Bare EXPUNGE would delete every \\Deleted message in the mailbox. \
-                 Configure a Trash folder so mxr can MOVE instead, or use a server \
-                 that supports UIDPLUS."
-                    .into(),
-            ));
+            return Err(Self::unsupported_delete_error());
         }
 
         session
@@ -1052,13 +1181,7 @@ impl ImapProvider {
                 .map_err(mxr_core::error::MxrError::from)?;
         } else {
             if !capabilities.uidplus {
-                return Err(mxr_core::error::MxrError::Provider(
-                    "IMAP move refused: server advertises neither MOVE (RFC 6851) nor \
-                     UIDPLUS (RFC 4315). A COPY without a UID-targeted expunge would \
-                     duplicate the message on retry. Use a server that supports MOVE or \
-                     UIDPLUS."
-                        .into(),
-                ));
+                return Err(Self::unsupported_move_error());
             }
             session
                 .uid_copy(uid, target_folder)
@@ -2474,14 +2597,16 @@ impl ImapProvider {
             )
             .await?;
         } else {
-            Self::apply_modify_labels_generic(
+            self.apply_modify_labels_generic(
                 &mut *session,
-                &mailbox,
-                &uid_str,
-                add,
-                remove,
-                &folders,
-                &capabilities,
+                GenericModifyLabels {
+                    mailbox: &mailbox,
+                    uid_str: &uid_str,
+                    add,
+                    remove,
+                    folders: &folders,
+                    capabilities: &capabilities,
+                },
             )
             .await?;
         }
@@ -2621,14 +2746,18 @@ impl ImapProvider {
     }
 
     async fn apply_modify_labels_generic(
+        &self,
         session: &mut dyn session::ImapSession,
-        mailbox: &str,
-        uid_str: &str,
-        add: &[String],
-        remove: &[String],
-        folders: &[FolderInfo],
-        capabilities: &ImapCapabilities,
+        params: GenericModifyLabels<'_>,
     ) -> mxr_core::provider::Result<()> {
+        let GenericModifyLabels {
+            mailbox,
+            uid_str,
+            add,
+            remove,
+            folders,
+            capabilities,
+        } = params;
         session
             .select(mailbox)
             .await
@@ -2644,6 +2773,150 @@ impl ImapProvider {
         for flag in remove.iter().filter_map(|l| label_to_flag(l)) {
             if !add_flags.contains(&flag) && !remove_flags.contains(&flag) {
                 remove_flags.push(flag);
+            }
+        }
+
+        let mut planned_add_folders: Vec<String> = Vec::new();
+        let mut needs_ensure_archive = false;
+        let existing_archive = Self::resolve_existing_system_folder(
+            self.archive_folder.as_deref(),
+            "ARCHIVE",
+            folders,
+        );
+        for label in add.iter().filter(|l| label_to_flag(l).is_none()) {
+            if label.eq_ignore_ascii_case("ARCHIVE") {
+                if let Some(archive_folder) = existing_archive.clone() {
+                    planned_add_folders.push(archive_folder);
+                } else {
+                    needs_ensure_archive = true;
+                }
+            } else if let Some(folder) = Self::resolve_folder_for_label(label, folders) {
+                planned_add_folders.push(folder);
+            } else {
+                return Err(mxr_core::MxrError::Unsupported(format!(
+                    "Target folder for '{label}' does not exist on this IMAP server"
+                )));
+            }
+        }
+
+        let predicted_archive_name = existing_archive.clone().unwrap_or_else(|| {
+            self.archive_folder.as_deref().map_or_else(
+                || Self::default_provisioned_folder_name("Archive", folders),
+                str::to_string,
+            )
+        });
+        let keeps_current_mailbox = planned_add_folders
+            .iter()
+            .any(|folder| Self::mailbox_names_match(folder, mailbox))
+            || (needs_ensure_archive
+                && Self::mailbox_names_match(&predicted_archive_name, mailbox));
+
+        let remove_current_mailbox = !keeps_current_mailbox
+            && remove.iter().any(|label| {
+                Self::mailbox_names_match(label, mailbox)
+                    || (mailbox.eq_ignore_ascii_case("INBOX")
+                        && label.eq_ignore_ascii_case("INBOX"))
+                    || (label.eq_ignore_ascii_case("ARCHIVE")
+                        && existing_archive
+                            .as_deref()
+                            .is_some_and(|folder| Self::mailbox_names_match(folder, mailbox)))
+                    || (label_to_flag(label).is_none()
+                        && Self::resolve_folder_for_label(label, folders)
+                            .is_some_and(|folder| Self::mailbox_names_match(&folder, mailbox)))
+            });
+
+        let planned_distinct_adds = {
+            let mut distinct: Vec<String> = Vec::new();
+            for folder in &planned_add_folders {
+                if !Self::mailbox_names_match(folder, mailbox)
+                    && !distinct
+                        .iter()
+                        .any(|existing| Self::mailbox_names_match(existing, folder))
+                {
+                    distinct.push(folder.clone());
+                }
+            }
+            if needs_ensure_archive
+                && !Self::mailbox_names_match(&predicted_archive_name, mailbox)
+                && !distinct
+                    .iter()
+                    .any(|existing| Self::mailbox_names_match(existing, &predicted_archive_name))
+            {
+                distinct.push(predicted_archive_name.clone());
+            }
+            distinct
+        };
+
+        if remove_current_mailbox && planned_distinct_adds.is_empty() {
+            if mailbox.eq_ignore_ascii_case("INBOX") {
+                if Self::mailbox_names_match(&predicted_archive_name, mailbox) {
+                    return Err(mxr_core::MxrError::Unsupported(format!(
+                        "Archive folder '{mailbox}' is the source mailbox; cannot remove message from it"
+                    )));
+                }
+                if !capabilities.move_ext && !capabilities.uidplus {
+                    return Err(Self::unsupported_move_error());
+                }
+                if existing_archive.is_none() {
+                    needs_ensure_archive = true;
+                }
+            } else if existing_archive
+                .as_deref()
+                .is_some_and(|folder| !Self::mailbox_names_match(folder, mailbox))
+            {
+                if !capabilities.move_ext && !capabilities.uidplus {
+                    return Err(Self::unsupported_move_error());
+                }
+            } else {
+                return Err(mxr_core::MxrError::Unsupported(format!(
+                    "Cannot remove message from IMAP folder '{mailbox}' without a destination folder; use Trash to delete"
+                )));
+            }
+        } else if remove_current_mailbox && planned_distinct_adds.len() == 1 {
+            if !capabilities.move_ext && !capabilities.uidplus {
+                return Err(Self::unsupported_move_error());
+            }
+        } else if remove_current_mailbox && !capabilities.uidplus {
+            return Err(Self::unsupported_delete_error());
+        }
+
+        let ensured_archive = if needs_ensure_archive {
+            Some(
+                Self::ensure_system_folder(
+                    session,
+                    "ARCHIVE",
+                    self.archive_folder.as_deref(),
+                    "Archive",
+                    folders,
+                )
+                .await?,
+            )
+        } else {
+            existing_archive
+        };
+
+        let mut add_folders: Vec<String> = Vec::new();
+        for folder in planned_add_folders {
+            if !Self::mailbox_names_match(&folder, mailbox)
+                && !add_folders
+                    .iter()
+                    .any(|existing| Self::mailbox_names_match(existing, &folder))
+            {
+                add_folders.push(folder);
+            }
+        }
+        if add
+            .iter()
+            .any(|label| label_to_flag(label).is_none() && label.eq_ignore_ascii_case("ARCHIVE"))
+        {
+            if let Some(archive_folder) = ensured_archive.as_ref() {
+                if !Self::mailbox_names_match(archive_folder, mailbox)
+                    && !add_folders
+                        .iter()
+                        .any(|existing| Self::mailbox_names_match(existing, archive_folder))
+                {
+                    add_folders.push(archive_folder.clone());
+                }
             }
         }
 
@@ -2663,46 +2936,17 @@ impl ImapProvider {
                 .map_err(mxr_core::error::MxrError::from)?;
         }
 
-        let resolved_add_folders: Vec<String> = add
-            .iter()
-            .filter(|l| label_to_flag(l).is_none())
-            .filter_map(|label| Self::resolve_folder_for_label(label, folders))
-            .collect();
-
-        let keeps_current_mailbox = resolved_add_folders
-            .iter()
-            .any(|folder| folder.eq_ignore_ascii_case(mailbox));
-
-        let mut add_folders: Vec<String> = Vec::new();
-        for folder in resolved_add_folders {
-            if !folder.eq_ignore_ascii_case(mailbox)
-                && !add_folders
-                    .iter()
-                    .any(|existing| existing.eq_ignore_ascii_case(&folder))
+        if remove_current_mailbox && add_folders.is_empty() {
+            if let Some(target) = ensured_archive
+                .as_deref()
+                .filter(|folder| !Self::mailbox_names_match(folder, mailbox))
             {
-                add_folders.push(folder);
+                Self::move_selected_message(session, uid_str, target, capabilities).await?;
+            } else {
+                return Err(mxr_core::MxrError::Unsupported(format!(
+                    "Cannot remove message from IMAP folder '{mailbox}' without a destination folder; use Trash to delete"
+                )));
             }
-        }
-
-        let remove_current_mailbox = !keeps_current_mailbox
-            && remove.iter().any(|label| {
-                label.eq_ignore_ascii_case(mailbox)
-                    || (mailbox.eq_ignore_ascii_case("INBOX")
-                        && label.eq_ignore_ascii_case("INBOX"))
-                    || (label_to_flag(label).is_none()
-                        && Self::resolve_folder_for_label(label, folders)
-                            .is_some_and(|folder| folder.eq_ignore_ascii_case(mailbox)))
-            });
-
-        if remove_current_mailbox && add_folders.is_empty() && mailbox.eq_ignore_ascii_case("INBOX")
-        {
-            let archive_folder =
-                Self::resolve_folder_for_label("ARCHIVE", folders).ok_or_else(|| {
-                    mxr_core::error::MxrError::Provider(
-                        "Archive folder not found on IMAP server".to_string(),
-                    )
-                })?;
-            Self::move_selected_message(session, uid_str, &archive_folder, capabilities).await?;
         } else if remove_current_mailbox && add_folders.len() == 1 {
             Self::move_selected_message(session, uid_str, &add_folders[0], capabilities).await?;
         } else {
@@ -2920,10 +3164,35 @@ impl ImapProvider {
         );
 
         let uid_str = uid.to_string();
-        let trash_folder = Self::resolve_folder_for_label("TRASH", &folders)
-            .unwrap_or_else(|| self.trash_folder.clone());
+        let configured_trash = self
+            .trash_folder_configured
+            .then_some(self.trash_folder.as_str());
+        let existing_trash =
+            Self::resolve_existing_system_folder(configured_trash, "TRASH", &folders);
 
-        if mailbox.eq_ignore_ascii_case(&trash_folder) {
+        if existing_trash
+            .as_deref()
+            .is_some_and(|folder| Self::mailbox_names_match(&mailbox, folder))
+            || (existing_trash.is_none() && Self::mailbox_names_match(&mailbox, &self.trash_folder))
+        {
+            let _ = session.logout().await;
+            return Ok(());
+        }
+
+        if !capabilities.move_ext && !capabilities.uidplus {
+            return Err(Self::unsupported_move_error());
+        }
+
+        let trash_folder = Self::ensure_system_folder(
+            &mut *session,
+            "TRASH",
+            configured_trash,
+            &self.trash_folder,
+            &folders,
+        )
+        .await?;
+
+        if Self::mailbox_names_match(&mailbox, &trash_folder) {
             let _ = session.logout().await;
             return Ok(());
         }
@@ -3072,6 +3341,15 @@ impl ImapProvider {
 /// the `+FLAGS`/`-FLAGS` builders in `apply_modify_labels` that consume it are
 /// injection-safe. Only free-form custom keywords (`apply_set_keywords`) need
 /// the `is_valid_imap_keyword` guard.
+struct GenericModifyLabels<'a> {
+    mailbox: &'a str,
+    uid_str: &'a str,
+    add: &'a [String],
+    remove: &'a [String],
+    folders: &'a [FolderInfo],
+    capabilities: &'a ImapCapabilities,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum GmailMutationTarget {
     Flag(&'static str),
@@ -5240,5 +5518,395 @@ mod tests {
 
         let commands = log.lock().unwrap().commands.clone();
         assert!(commands.contains(&"UID STORE 42 +X-GM-LABELS.SILENT (\"Projects/All Mail\" \"Foo\\\"Bar\" \"a\\\\b\" \"\\\\Work\")".to_string()));
+    }
+
+    #[test]
+    fn resolve_folder_for_label_handles_missing_and_alias_folders() {
+        let minimal = vec![folder_info("INBOX", Some("\\Inbox"))];
+        assert_eq!(
+            ImapProvider::resolve_folder_for_label("ARCHIVE", &minimal),
+            None
+        );
+        assert_eq!(
+            ImapProvider::resolve_folder_for_label("TRASH", &minimal),
+            None
+        );
+        assert_eq!(
+            ImapProvider::resolve_folder_for_label("ALL", &minimal),
+            None
+        );
+
+        let outlook_like = vec![
+            folder_info("INBOX", None),
+            folder_info("Archives", None),
+            folder_info("Deleted Items", None),
+        ];
+        assert_eq!(
+            ImapProvider::resolve_folder_for_label("ARCHIVE", &outlook_like).as_deref(),
+            Some("Archives")
+        );
+        assert_eq!(
+            ImapProvider::resolve_folder_for_label("TRASH", &outlook_like).as_deref(),
+            Some("Deleted Items")
+        );
+
+        let apple_like = vec![
+            folder_info("INBOX", None),
+            folder_info("INBOX.Archive", None),
+            folder_info("INBOX.Deleted Messages", None),
+        ];
+        assert_eq!(
+            ImapProvider::resolve_folder_for_label("ARCHIVE", &apple_like).as_deref(),
+            Some("INBOX.Archive")
+        );
+        assert_eq!(
+            ImapProvider::resolve_folder_for_label("TRASH", &apple_like).as_deref(),
+            Some("INBOX.Deleted Messages")
+        );
+
+        let bin_like = vec![folder_info("INBOX", None), folder_info("Bin", None)];
+        assert_eq!(
+            ImapProvider::resolve_folder_for_label("TRASH", &bin_like).as_deref(),
+            Some("Bin")
+        );
+    }
+
+    #[tokio::test]
+    async fn archive_without_archive_folder_auto_provisions_or_returns_unsupported() {
+        let factory = MockImapSessionFactory::new(
+            mailbox_info(1, 50, 10),
+            vec![],
+            vec![
+                folder_info("INBOX", Some("\\Inbox")),
+                folder_info("INBOX.Sent", Some("\\Sent")),
+            ],
+        )
+        .with_capabilities(ImapCapabilities {
+            move_ext: true,
+            ..Default::default()
+        });
+        let log = factory.log.clone();
+        let provider =
+            ImapProvider::with_session_factory(AccountId::new(), test_config(), Box::new(factory));
+
+        provider
+            .apply_mutation(
+                "mut-archive-provision",
+                &mxr_core::Mutation::ModifyLabels {
+                    provider_message_id: "INBOX:42".to_string(),
+                    add: vec![],
+                    remove: vec!["INBOX".to_string()],
+                },
+            )
+            .await
+            .unwrap();
+
+        let commands = log.lock().unwrap().commands.clone();
+        assert!(commands.contains(&"CREATE INBOX.Archive".to_string()));
+        assert!(commands.contains(&"UID MOVE 42 INBOX.Archive".to_string()));
+
+        let failing_factory = MockImapSessionFactory::new(
+            mailbox_info(1, 50, 10),
+            vec![],
+            vec![folder_info("INBOX", Some("\\Inbox"))],
+        )
+        .with_capabilities(ImapCapabilities {
+            move_ext: true,
+            ..Default::default()
+        })
+        .with_create_mailbox_error("NO permission denied");
+        let failing_log = failing_factory.log.clone();
+        let failing_provider = ImapProvider::with_session_factory(
+            AccountId::new(),
+            test_config(),
+            Box::new(failing_factory),
+        );
+
+        let error = failing_provider
+            .apply_mutation(
+                "mut-archive-unsupported",
+                &mxr_core::Mutation::ModifyLabels {
+                    provider_message_id: "INBOX:42".to_string(),
+                    add: vec![],
+                    remove: vec!["INBOX".to_string()],
+                },
+            )
+            .await
+            .expect_err("archive must return Unsupported when CREATE fails");
+        assert!(matches!(error, mxr_core::MxrError::Unsupported(_)));
+        let failing_commands = failing_log.lock().unwrap().commands.clone();
+        assert!(!failing_commands.iter().any(|c| c.contains("UID MOVE")));
+        assert!(!failing_commands.iter().any(|c| c.contains("EXPUNGE")));
+    }
+
+    #[tokio::test]
+    async fn trash_uses_aliases_configured_folder_and_returns_unsupported_when_create_fails() {
+        let alias_factory = MockImapSessionFactory::new(
+            mailbox_info(1, 50, 10),
+            vec![],
+            vec![
+                folder_info("INBOX", None),
+                folder_info("Deleted Items", None),
+            ],
+        )
+        .with_capabilities(ImapCapabilities {
+            move_ext: true,
+            ..Default::default()
+        });
+        let alias_log = alias_factory.log.clone();
+        let alias_provider = ImapProvider::with_session_factory(
+            AccountId::new(),
+            test_config(),
+            Box::new(alias_factory),
+        );
+        alias_provider
+            .apply_mutation(
+                "mut-trash-alias",
+                &mxr_core::Mutation::Trash {
+                    provider_message_id: "INBOX:42".to_string(),
+                },
+            )
+            .await
+            .unwrap();
+        let alias_commands = alias_log.lock().unwrap().commands.clone();
+        assert!(alias_commands.contains(&"UID MOVE 42 Deleted Items".to_string()));
+        assert!(!alias_commands.iter().any(|c| c.starts_with("CREATE ")));
+
+        let configured_factory = MockImapSessionFactory::new(
+            mailbox_info(1, 50, 10),
+            vec![],
+            vec![
+                folder_info("INBOX", None),
+                folder_info("Trash", Some("\\Trash")),
+            ],
+        )
+        .with_capabilities(ImapCapabilities {
+            move_ext: true,
+            ..Default::default()
+        });
+        let configured_log = configured_factory.log.clone();
+        let configured_provider = ImapProvider::with_session_factory(
+            AccountId::new(),
+            test_config(),
+            Box::new(configured_factory),
+        )
+        .with_trash_folder("CustomBin".to_string());
+        configured_provider
+            .apply_mutation(
+                "mut-trash-configured",
+                &mxr_core::Mutation::Trash {
+                    provider_message_id: "INBOX:42".to_string(),
+                },
+            )
+            .await
+            .unwrap();
+        let configured_commands = configured_log.lock().unwrap().commands.clone();
+        assert!(configured_commands.contains(&"CREATE CustomBin".to_string()));
+        assert!(configured_commands.contains(&"UID MOVE 42 CustomBin".to_string()));
+
+        let failing_factory = MockImapSessionFactory::new(
+            mailbox_info(1, 50, 10),
+            vec![],
+            vec![folder_info("INBOX", Some("\\Inbox"))],
+        )
+        .with_capabilities(ImapCapabilities {
+            move_ext: true,
+            ..Default::default()
+        })
+        .with_create_mailbox_error("NO [TRYCREATE]");
+        let failing_provider = ImapProvider::with_session_factory(
+            AccountId::new(),
+            test_config(),
+            Box::new(failing_factory),
+        );
+        let error = failing_provider
+            .apply_mutation(
+                "mut-trash-unsupported",
+                &mxr_core::Mutation::Trash {
+                    provider_message_id: "INBOX:42".to_string(),
+                },
+            )
+            .await
+            .expect_err("trash must return Unsupported when CREATE fails");
+        assert!(matches!(error, mxr_core::MxrError::Unsupported(_)));
+    }
+
+    #[tokio::test]
+    async fn archive_and_unlabel_on_non_inbox_folder_never_expunge_mail() {
+        let factory = MockImapSessionFactory::new(
+            mailbox_info(1, 50, 10),
+            vec![],
+            vec![
+                folder_info("INBOX", Some("\\Inbox")),
+                folder_info("Work", None),
+            ],
+        )
+        .with_capabilities(ImapCapabilities {
+            move_ext: true,
+            uidplus: true,
+            ..Default::default()
+        });
+        let log = factory.log.clone();
+        let provider =
+            ImapProvider::with_session_factory(AccountId::new(), test_config(), Box::new(factory));
+
+        provider
+            .apply_mutation(
+                "mut-archive-non-inbox",
+                &mxr_core::Mutation::ModifyLabels {
+                    provider_message_id: "Work:42".to_string(),
+                    add: vec![],
+                    remove: vec!["INBOX".to_string()],
+                },
+            )
+            .await
+            .unwrap();
+
+        let commands = log.lock().unwrap().commands.clone();
+        assert!(!commands.iter().any(|c| c.contains("UID MOVE")));
+        assert!(!commands.iter().any(|c| c.contains("EXPUNGE")));
+        assert!(!commands.iter().any(|c| c.contains("\\Deleted")));
+
+        let unlabel_error = provider
+            .apply_mutation(
+                "mut-remove-only-folder",
+                &mxr_core::Mutation::ModifyLabels {
+                    provider_message_id: "Work:42".to_string(),
+                    add: vec![],
+                    remove: vec!["Work".to_string()],
+                },
+            )
+            .await
+            .expect_err("removing only folder without Archive must return Unsupported");
+        assert!(matches!(unlabel_error, mxr_core::MxrError::Unsupported(_)));
+
+        let commands_after = log.lock().unwrap().commands.clone();
+        assert!(!commands_after.iter().any(|c| c.contains("EXPUNGE")));
+        assert!(!commands_after.iter().any(|c| c.contains("\\Deleted")));
+    }
+
+    #[tokio::test]
+    async fn modify_labels_validates_destinations_before_flags_and_allows_copy_only_archive() {
+        let missing_factory = MockImapSessionFactory::new(
+            mailbox_info(1, 50, 10),
+            vec![],
+            vec![folder_info("INBOX", Some("\\Inbox"))],
+        )
+        .with_capabilities(ImapCapabilities {
+            move_ext: true,
+            uidplus: true,
+            ..Default::default()
+        });
+        let missing_log = missing_factory.log.clone();
+        let missing_provider = ImapProvider::with_session_factory(
+            AccountId::new(),
+            test_config(),
+            Box::new(missing_factory),
+        );
+
+        let err = missing_provider
+            .apply_mutation(
+                "mut-missing-custom",
+                &mxr_core::Mutation::ModifyLabels {
+                    provider_message_id: "INBOX:42".to_string(),
+                    add: vec!["STARRED".to_string(), "NonExistentFolder".to_string()],
+                    remove: vec![],
+                },
+            )
+            .await
+            .expect_err("unlisted custom folder must return Unsupported");
+        assert!(matches!(err, mxr_core::MxrError::Unsupported(_)));
+        assert!(
+            !missing_log
+                .lock()
+                .unwrap()
+                .commands
+                .iter()
+                .any(|c| c.contains("UID STORE")),
+            "flag changes must not run when destination validation fails"
+        );
+
+        let basic_factory = MockImapSessionFactory::new(
+            mailbox_info(1, 50, 10),
+            vec![],
+            vec![folder_info("INBOX", Some("\\Inbox"))],
+        )
+        .with_capabilities(ImapCapabilities::default());
+        let basic_log = basic_factory.log.clone();
+        let basic_provider = ImapProvider::with_session_factory(
+            AccountId::new(),
+            test_config(),
+            Box::new(basic_factory),
+        );
+
+        basic_provider
+            .apply_mutation(
+                "mut-copy-only-archive",
+                &mxr_core::Mutation::ModifyLabels {
+                    provider_message_id: "INBOX:42".to_string(),
+                    add: vec!["ARCHIVE".to_string()],
+                    remove: vec![],
+                },
+            )
+            .await
+            .unwrap();
+        let basic_commands = basic_log.lock().unwrap().commands.clone();
+        assert!(basic_commands.contains(&"CREATE Archive".to_string()));
+        assert!(basic_commands.contains(&"UID COPY 42 Archive".to_string()));
+    }
+
+    #[test]
+    fn resolve_folder_for_label_respects_delimiter_and_non_ascii_prefix_is_safe() {
+        let slash_folders = vec![
+            FolderInfo {
+                name: "INBOX".to_string(),
+                special_use: Some("\\Inbox".to_string()),
+                delimiter: Some("/".to_string()),
+                ..Default::default()
+            },
+            FolderInfo {
+                name: "Project.Archive".to_string(),
+                special_use: None,
+                delimiter: Some("/".to_string()),
+                ..Default::default()
+            },
+            FolderInfo {
+                name: "aééé".to_string(),
+                special_use: None,
+                delimiter: Some("/".to_string()),
+                ..Default::default()
+            },
+        ];
+        assert_eq!(
+            ImapProvider::resolve_folder_for_label("ARCHIVE", &slash_folders),
+            None
+        );
+        assert_eq!(
+            ImapProvider::resolve_folder_for_label("UnlistedCustom", &slash_folders),
+            None
+        );
+        assert_eq!(
+            ImapProvider::default_provisioned_folder_name("Archive", &slash_folders),
+            "Archive"
+        );
+
+        let backslash_folders = vec![
+            FolderInfo {
+                name: "INBOX".to_string(),
+                special_use: Some("\\Inbox".to_string()),
+                delimiter: Some("\\".to_string()),
+                ..Default::default()
+            },
+            FolderInfo {
+                name: "Mail\\Archive".to_string(),
+                special_use: None,
+                delimiter: Some("\\".to_string()),
+                ..Default::default()
+            },
+        ];
+        assert_eq!(
+            ImapProvider::resolve_folder_for_label("ARCHIVE", &backslash_folders).as_deref(),
+            Some("Mail\\Archive")
+        );
     }
 }

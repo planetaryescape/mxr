@@ -33,6 +33,10 @@ pub struct ImapConfig {
     /// certificate is accepted (even self-signed) and nothing else.
     #[serde(default)]
     pub tls_cert_sha256: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_optional_folder_name")]
+    pub archive_folder: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_optional_folder_name")]
+    pub trash_folder: Option<String>,
     #[serde(skip, default = "default_password_cache")]
     password_cache: Arc<OnceCell<String>>,
     #[serde(skip, default = "default_password_reader")]
@@ -49,6 +53,21 @@ fn default_max_connections() -> usize {
 
 fn default_password_cache() -> Arc<OnceCell<String>> {
     Arc::new(OnceCell::new())
+}
+
+pub(crate) fn normalize_optional_folder_name(value: Option<String>) -> Option<String> {
+    value.and_then(|folder| {
+        let trimmed = folder.trim();
+        (!trimmed.is_empty()).then(|| trimmed.to_string())
+    })
+}
+
+fn deserialize_optional_folder_name<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let raw = Option::<String>::deserialize(deserializer)?;
+    Ok(normalize_optional_folder_name(raw))
 }
 
 fn default_password_reader() -> PasswordReader {
@@ -77,6 +96,8 @@ impl ImapConfig {
             use_tls,
             max_connections: DEFAULT_MAX_CONNECTIONS,
             tls_cert_sha256: None,
+            archive_folder: None,
+            trash_folder: None,
             password_cache: default_password_cache(),
             password_reader: default_password_reader(),
         }
@@ -112,6 +133,16 @@ impl ImapConfig {
         self
     }
 
+    pub fn with_archive_folder(mut self, archive_folder: Option<String>) -> Self {
+        self.archive_folder = normalize_optional_folder_name(archive_folder);
+        self
+    }
+
+    pub fn with_trash_folder(mut self, trash_folder: Option<String>) -> Self {
+        self.trash_folder = normalize_optional_folder_name(trash_folder);
+        self
+    }
+
     pub fn with_password_reader(mut self, password_reader: PasswordReader) -> Self {
         self.password_reader = password_reader;
         self
@@ -135,6 +166,8 @@ impl std::fmt::Debug for ImapConfig {
             .field("use_tls", &self.use_tls)
             .field("max_connections", &self.max_connections)
             .field("tls_cert_sha256", &self.tls_cert_sha256)
+            .field("archive_folder", &self.archive_folder)
+            .field("trash_folder", &self.trash_folder)
             .finish_non_exhaustive()
     }
 }
@@ -143,6 +176,35 @@ impl std::fmt::Debug for ImapConfig {
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn deserialized_blank_folder_overrides_normalize_to_none() {
+        for value in ["", "   "] {
+            let config: ImapConfig = serde_json::from_value(serde_json::json!({
+                "host": "imap.example.com",
+                "port": 993,
+                "username": "test",
+                "password_ref": "test",
+                "archive_folder": value,
+                "trash_folder": value
+            }))
+            .unwrap();
+            assert_eq!(config.archive_folder, None);
+            assert_eq!(config.trash_folder, None);
+        }
+
+        let trimmed: ImapConfig = serde_json::from_value(serde_json::json!({
+            "host": "imap.example.com",
+            "port": 993,
+            "username": "test",
+            "password_ref": "test",
+            "archive_folder": "  CustomArchive  ",
+            "trash_folder": "  CustomBin  "
+        }))
+        .unwrap();
+        assert_eq!(trimmed.archive_folder.as_deref(), Some("CustomArchive"));
+        assert_eq!(trimmed.trash_folder.as_deref(), Some("CustomBin"));
+    }
 
     #[test]
     fn rejects_empty_deserialized_certificate_pins() {

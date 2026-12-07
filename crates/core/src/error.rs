@@ -27,6 +27,9 @@ pub enum MxrError {
     #[error("Not found: {0}")]
     NotFound(String),
 
+    #[error("Unsupported operation: {0}")]
+    Unsupported(String),
+
     /// Adapter's sync cursor is no longer usable (Gmail historyId past
     /// the server's retention window, IMAP UIDVALIDITY changed, JMAP
     /// `cannotCalculateChanges`). The daemon catches this, clears the

@@ -2,7 +2,7 @@ use crate::{decode_id, decode_json, decode_timestamp, encode_json, trace_lookup,
 use mxr_core::id::*;
 use mxr_core::types::*;
 use sqlx::Row;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 pub(crate) fn future_date_cutoff_timestamp() -> i64 {
     (chrono::Utc::now() + chrono::Duration::days(1)).timestamp()
@@ -105,27 +105,216 @@ pub(crate) async fn replace_message_labels_tx(
     Ok(())
 }
 
-/// What an upsert did to the row, for callers that have to keep other tables
-/// and their own caches in step with it.
+pub(crate) fn is_inbox_provider_id(provider_id: &str) -> bool {
+    provider_id
+        .rsplit_once(':')
+        .is_some_and(|(mailbox, _)| mailbox.eq_ignore_ascii_case("INBOX"))
+}
+
+pub(crate) async fn union_location_labels_tx(
+    conn: &mut sqlx::SqliteConnection,
+    message_id: &MessageId,
+) -> Result<Vec<LabelId>, sqlx::Error> {
+    let rows: Vec<String> = sqlx::query_scalar(
+        "SELECT label_ids_json
+         FROM message_provider_locations
+         WHERE message_id = ?
+         ORDER BY updated_at ASC, provider_id ASC",
+    )
+    .bind(message_id.as_str())
+    .fetch_all(&mut *conn)
+    .await?;
+
+    let mut merged = Vec::new();
+    for raw in rows {
+        let parsed: Vec<LabelId> = decode_json(&raw)?;
+        for label_id in parsed {
+            if !merged.contains(&label_id) {
+                merged.push(label_id);
+            }
+        }
+    }
+    if merged.is_empty() {
+        return Ok(merged);
+    }
+
+    let mut existing_ids = HashSet::new();
+    for chunk in merged.chunks(crate::SQLITE_BIND_CHUNK) {
+        let placeholders: Vec<&str> = chunk.iter().map(|_| "?").collect();
+        let sql = format!(
+            "SELECT id FROM labels WHERE id IN ({})",
+            placeholders.join(", ")
+        );
+        let mut query = sqlx::query_scalar::<_, String>(sqlx::AssertSqlSafe(sql));
+        for label_id in chunk {
+            query = query.bind(label_id.as_str());
+        }
+        for existing in query.fetch_all(&mut *conn).await? {
+            existing_ids.insert(existing);
+        }
+    }
+    merged.retain(|label_id| existing_ids.contains(&label_id.as_str()));
+    Ok(merged)
+}
+
+pub(crate) async fn record_location_labels_and_replace_tx(
+    conn: &mut sqlx::SqliteConnection,
+    account_id: &AccountId,
+    provider_id: &str,
+    message_id: &MessageId,
+    label_ids: &[LabelId],
+    source: EventSource,
+) -> Result<(Vec<LabelId>, usize), sqlx::Error> {
+    let encoded_labels = encode_json(&label_ids)?;
+    let now = chrono::Utc::now().timestamp();
+    sqlx::query(
+        "INSERT INTO message_provider_locations
+            (account_id, provider_id, message_id, label_ids_json, updated_at)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(account_id, provider_id) DO UPDATE SET
+            message_id = excluded.message_id,
+            label_ids_json = excluded.label_ids_json,
+            updated_at = excluded.updated_at",
+    )
+    .bind(account_id.as_str())
+    .bind(provider_id)
+    .bind(message_id.as_str())
+    .bind(&encoded_labels)
+    .bind(now)
+    .execute(&mut *conn)
+    .await?;
+
+    let location_count: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM message_provider_locations WHERE message_id = ?")
+            .bind(message_id.as_str())
+            .fetch_one(&mut *conn)
+            .await?;
+
+    let effective_label_ids = if location_count <= 1 {
+        label_ids.to_vec()
+    } else {
+        union_location_labels_tx(conn, message_id).await?
+    };
+
+    replace_message_labels_tx(conn, message_id, &effective_label_ids, source).await?;
+    Ok((effective_label_ids, location_count as usize))
+}
+
+async fn sync_location_labels_after_local_mutation_tx(
+    conn: &mut sqlx::SqliteConnection,
+    message_id: &MessageId,
+    label_ids: &[LabelId],
+) -> Result<(), sqlx::Error> {
+    let rows: Vec<(String, String)> = sqlx::query_as(
+        "SELECT provider_id, label_ids_json
+         FROM message_provider_locations
+         WHERE message_id = ?
+         ORDER BY updated_at DESC, provider_id ASC",
+    )
+    .bind(message_id.as_str())
+    .fetch_all(&mut *conn)
+    .await?;
+
+    if rows.is_empty() {
+        return Ok(());
+    }
+
+    if rows.len() == 1 {
+        let encoded = encode_json(&label_ids)?;
+        sqlx::query(
+            "UPDATE message_provider_locations SET label_ids_json = ? WHERE message_id = ?",
+        )
+        .bind(&encoded)
+        .bind(message_id.as_str())
+        .execute(&mut *conn)
+        .await?;
+        return Ok(());
+    }
+
+    let desired: HashSet<&LabelId> = label_ids.iter().collect();
+    let primary_provider_id: Option<String> =
+        sqlx::query_scalar("SELECT provider_id FROM messages WHERE id = ?")
+            .bind(message_id.as_str())
+            .fetch_optional(&mut *conn)
+            .await?;
+
+    let mut parsed_locations: Vec<(String, Vec<LabelId>)> = Vec::with_capacity(rows.len());
+    let mut covered: HashSet<LabelId> = HashSet::new();
+    for (provider_id, raw_json) in rows {
+        let mut kept = Vec::new();
+        if let Ok(ids) = serde_json::from_str::<Vec<LabelId>>(&raw_json) {
+            for id in ids {
+                if desired.contains(&id) && !kept.contains(&id) {
+                    covered.insert(id.clone());
+                    kept.push(id);
+                }
+            }
+        }
+        parsed_locations.push((provider_id, kept));
+    }
+
+    let missing: Vec<LabelId> = label_ids
+        .iter()
+        .filter(|id| !covered.contains(*id))
+        .cloned()
+        .collect();
+    if !missing.is_empty() {
+        let target_idx = primary_provider_id
+            .as_deref()
+            .and_then(|primary| {
+                parsed_locations
+                    .iter()
+                    .position(|(provider_id, _)| provider_id == primary)
+            })
+            .unwrap_or(0);
+        for id in missing {
+            if !parsed_locations[target_idx].1.contains(&id) {
+                parsed_locations[target_idx].1.push(id);
+            }
+        }
+    }
+
+    for (provider_id, loc_labels) in parsed_locations {
+        let encoded = encode_json(&loc_labels)?;
+        sqlx::query(
+            "UPDATE message_provider_locations
+             SET label_ids_json = ?
+             WHERE message_id = ? AND provider_id = ?",
+        )
+        .bind(&encoded)
+        .bind(message_id.as_str())
+        .bind(&provider_id)
+        .execute(&mut *conn)
+        .await?;
+    }
+    Ok(())
+}
+
+pub(crate) async fn message_label_provider_ids_tx(
+    conn: &mut sqlx::SqliteConnection,
+    message_id: &MessageId,
+) -> Result<Vec<String>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT labels.provider_id
+         FROM message_labels
+         JOIN labels ON labels.id = message_labels.label_id
+         WHERE message_labels.message_id = ?
+         ORDER BY labels.provider_id ASC",
+    )
+    .bind(message_id.as_str())
+    .fetch_all(&mut *conn)
+    .await
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct StoredEnvelope {
     pub(crate) existed: bool,
-    /// The id the row lives under, which is not always `envelope.id`.
     pub(crate) id: MessageId,
-    /// The thread the row was in before this upsert, when the upsert moved it
-    /// out. `None` when the message is new or stayed where it was.
+    pub(crate) provider_id: String,
+    pub(crate) thread_id: ThreadId,
     pub(crate) vacated_thread_id: Option<ThreadId>,
 }
 
-/// Envelope upsert against an open connection so a page of synced
-/// messages can share one transaction.
-///
-/// Reports the `MessageId` the row is stored under. That is `envelope.id`
-/// for an insert, but an existing row resolved by the natural key keeps its
-/// own id: `messages.id` is referenced by bodies, attachments, labels,
-/// keywords, reply pairs and the search index, so rewriting it would mean
-/// re-keying every dependent row inside the sync transaction. The stored id
-/// wins, and callers rewrite what they are about to write to match it.
 pub(crate) async fn upsert_envelope_tx(
     conn: &mut sqlx::SqliteConnection,
     envelope: &Envelope,
@@ -146,18 +335,134 @@ pub(crate) async fn upsert_envelope_tx(
     let in_reply_to_norm =
         mxr_core::text::normalize_optional_message_id_header(envelope.in_reply_to.as_deref());
     let flags = envelope.flags.bits() as i64;
+    let answered_bit = MessageFlags::ANSWERED.bits() as i64;
+    let draft_bit = MessageFlags::DRAFT.bits() as i64;
     let unsub = encode_json(&envelope.unsubscribe)?;
     let has_attachments = envelope.has_attachments;
     let size_bytes = envelope.size_bytes as i64;
     let direction_str = direction.as_db_str();
+    let now = chrono::Utc::now().timestamp();
 
-    let existing: Option<(String, String)> = sqlx::query_as(
-        "SELECT id, thread_id FROM messages WHERE account_id = ? AND provider_id = ?",
+    let mut existing: Option<(String, String, String)> = sqlx::query_as(
+        "SELECT id, thread_id, provider_id FROM messages WHERE account_id = ? AND provider_id = ?",
     )
     .bind(&account_id)
     .bind(&envelope.provider_id)
     .fetch_optional(&mut *conn)
     .await?;
+
+    if existing.is_none() {
+        existing = sqlx::query_as(
+            "SELECT m.id, m.thread_id, m.provider_id
+             FROM message_provider_locations l
+             JOIN messages m ON m.id = l.message_id
+             WHERE l.account_id = ? AND l.provider_id = ?",
+        )
+        .bind(&account_id)
+        .bind(&envelope.provider_id)
+        .fetch_optional(&mut *conn)
+        .await?;
+    }
+
+    let mut matched_via_legacy_bridge = false;
+    let mut record_identity_alias = false;
+    let mut colliding_distinct_message = false;
+
+    let is_msgid_derived = message_id_header_norm.as_deref().is_some_and(|norm| {
+        envelope.id == MessageId::from_scoped_provider_id(&envelope.account_id, "imap:msgid", norm)
+    });
+    let is_distinct_collision = |cprovider: &str, cfrom: &str, csubject: &str| -> bool {
+        is_msgid_derived
+            && cprovider != envelope.provider_id
+            && cprovider.contains(':')
+            && envelope.provider_id.contains(':')
+            && (!cfrom.eq_ignore_ascii_case(&envelope.from.email) || csubject != envelope.subject)
+    };
+
+    if existing.is_none() {
+        let by_id: Option<(String, String, String, String, String)> = sqlx::query_as(
+            "SELECT id, thread_id, provider_id, from_email, subject
+             FROM messages
+             WHERE id = ? AND account_id = ?",
+        )
+        .bind(&id)
+        .bind(&account_id)
+        .fetch_optional(&mut *conn)
+        .await?;
+
+        if let Some((cid, cthread, cprovider, cfrom, csubject)) = by_id {
+            if is_distinct_collision(&cprovider, &cfrom, &csubject) {
+                colliding_distinct_message = true;
+            } else {
+                existing = Some((cid, cthread, cprovider));
+            }
+        }
+    }
+
+    if existing.is_none() && !colliding_distinct_message {
+        let by_alias: Option<(String, String, String, String, String)> = sqlx::query_as(
+            "SELECT m.id, m.thread_id, m.provider_id, m.from_email, m.subject
+             FROM message_identity_aliases a
+             JOIN messages m ON m.id = a.message_id
+             WHERE a.account_id = ? AND a.alias_id = ?",
+        )
+        .bind(&account_id)
+        .bind(&id)
+        .fetch_optional(&mut *conn)
+        .await?;
+        if let Some((cid, cthread, cprovider, cfrom, csubject)) = by_alias {
+            if is_distinct_collision(&cprovider, &cfrom, &csubject) {
+                colliding_distinct_message = true;
+            } else {
+                existing = Some((cid, cthread, cprovider));
+                matched_via_legacy_bridge = true;
+            }
+        }
+    }
+
+    if existing.is_none() && !colliding_distinct_message && envelope.provider_id.contains(':') {
+        if let Some(norm) = message_id_header_norm.as_deref() {
+            let incoming_legacy_id = MessageId::from_scoped_provider_id(
+                &envelope.account_id,
+                "imap",
+                &envelope.provider_id,
+            );
+            if envelope.id != incoming_legacy_id {
+                let candidates: Vec<(String, String, String, String, String)> = sqlx::query_as(
+                    "SELECT id, thread_id, provider_id, from_email, subject
+                     FROM messages
+                     WHERE account_id = ?
+                       AND message_id_header_norm = ?
+                       AND instr(provider_id, ':') > 0
+                     ORDER BY id ASC",
+                )
+                .bind(&account_id)
+                .bind(norm)
+                .fetch_all(&mut *conn)
+                .await?;
+
+                let mut matched: Vec<(String, String, String)> = candidates
+                    .into_iter()
+                    .filter(|(cid, _, cprovider, from_email, subject)| {
+                        let legacy_imap_id = MessageId::from_scoped_provider_id(
+                            &envelope.account_id,
+                            "imap",
+                            cprovider,
+                        );
+                        *cid == legacy_imap_id.as_str()
+                            && from_email.eq_ignore_ascii_case(&envelope.from.email)
+                            && subject == &envelope.subject
+                    })
+                    .map(|(cid, cthread, cprovider, _, _)| (cid, cthread, cprovider))
+                    .collect();
+                if matched.len() == 1 {
+                    existing = Some(matched.remove(0));
+                    matched_via_legacy_bridge = true;
+                    record_identity_alias = true;
+                }
+            }
+        }
+    }
 
     let link_count = envelope.link_count as i64;
     let body_word_count_persist: Option<i64> = if envelope.body_word_count == 0 {
@@ -166,9 +471,43 @@ pub(crate) async fn upsert_envelope_tx(
         Some(envelope.body_word_count as i64)
     };
 
-    if let Some((existing_id, existing_thread_id)) = existing {
+    if let Some((existing_id, existing_thread_id, existing_provider_id)) = existing {
+        let next_provider_id = if existing_provider_id == envelope.provider_id {
+            existing_provider_id.clone()
+        } else if is_inbox_provider_id(&existing_provider_id)
+            && !is_inbox_provider_id(&envelope.provider_id)
+        {
+            let inbox_still_tracked: bool = sqlx::query_scalar(
+                "SELECT EXISTS(
+                    SELECT 1 FROM message_provider_locations
+                    WHERE account_id = ? AND provider_id = ? AND message_id = ?
+                 )",
+            )
+            .bind(&account_id)
+            .bind(&existing_provider_id)
+            .bind(&existing_id)
+            .fetch_one(&mut *conn)
+            .await?;
+            if inbox_still_tracked {
+                existing_provider_id.clone()
+            } else {
+                envelope.provider_id.clone()
+            }
+        } else {
+            envelope.provider_id.clone()
+        };
+
+        let updating_primary_copy = next_provider_id == envelope.provider_id;
+        let next_thread_id_str =
+            if matched_via_legacy_bridge && envelope.thread_id.as_uuid().get_version_num() == 7 {
+                existing_thread_id.as_str()
+            } else {
+                thread_id.as_str()
+            };
+
         sqlx::query(
             "UPDATE messages SET
+                provider_id = ?,
                 thread_id = ?,
                 message_id_header = ?,
                 message_id_header_norm = ?,
@@ -183,7 +522,34 @@ pub(crate) async fn upsert_envelope_tx(
                 subject = ?,
                 date = ?,
                 sort_date = ?,
-                flags = ?,
+                flags = CASE
+                    WHEN ? = 0 THEN
+                        CASE
+                            WHEN EXISTS (
+                                SELECT 1
+                                FROM reply_pairs p
+                                JOIN messages r ON r.id = p.reply_message_id
+                                WHERE p.parent_message_id = ?
+                                  AND p.direction = 'i_replied'
+                                  AND (r.flags & ?) = 0
+                            ) THEN (flags | ?)
+                            ELSE flags
+                        END
+                    WHEN (flags & ?) != 0 AND NOT EXISTS (
+                        SELECT 1 FROM accounts a
+                        WHERE a.id = messages.account_id
+                          AND LOWER(COALESCE(a.sync_provider, '')) = '\"imap\"'
+                    ) THEN (? | ?)
+                    WHEN EXISTS (
+                        SELECT 1
+                        FROM reply_pairs p
+                        JOIN messages r ON r.id = p.reply_message_id
+                        WHERE p.parent_message_id = ?
+                          AND p.direction = 'i_replied'
+                          AND (r.flags & ?) = 0
+                    ) THEN (? | ?)
+                    ELSE ?
+                END,
                 snippet = ?,
                 has_attachments = ?,
                 size_bytes = ?,
@@ -196,7 +562,8 @@ pub(crate) async fn upsert_envelope_tx(
                 END
              WHERE id = ?",
         )
-        .bind(thread_id)
+        .bind(&next_provider_id)
+        .bind(next_thread_id_str)
         .bind(&envelope.message_id_header)
         .bind(&message_id_header_norm)
         .bind(&envelope.in_reply_to)
@@ -210,6 +577,17 @@ pub(crate) async fn upsert_envelope_tx(
         .bind(&envelope.subject)
         .bind(date)
         .bind(sort_date)
+        .bind(i64::from(updating_primary_copy))
+        .bind(&existing_id)
+        .bind(draft_bit)
+        .bind(answered_bit)
+        .bind(answered_bit)
+        .bind(flags)
+        .bind(answered_bit)
+        .bind(&existing_id)
+        .bind(draft_bit)
+        .bind(flags)
+        .bind(answered_bit)
         .bind(flags)
         .bind(&envelope.snippet)
         .bind(has_attachments)
@@ -222,19 +600,74 @@ pub(crate) async fn upsert_envelope_tx(
         .bind(&existing_id)
         .execute(&mut *conn)
         .await?;
+
+        if record_identity_alias && existing_id != id {
+            sqlx::query(
+                "INSERT INTO message_identity_aliases (account_id, alias_id, message_id)
+                 VALUES (?, ?, ?)
+                 ON CONFLICT(account_id, alias_id) DO UPDATE SET
+                    message_id = excluded.message_id",
+            )
+            .bind(&account_id)
+            .bind(&id)
+            .bind(&existing_id)
+            .execute(&mut *conn)
+            .await?;
+        }
+
+        sqlx::query(
+            "INSERT INTO message_provider_locations
+                (account_id, provider_id, message_id, label_ids_json, updated_at)
+             VALUES (?, ?, ?, '[]', ?)
+             ON CONFLICT(account_id, provider_id) DO UPDATE SET
+                message_id = excluded.message_id,
+                updated_at = excluded.updated_at",
+        )
+        .bind(&account_id)
+        .bind(&envelope.provider_id)
+        .bind(&existing_id)
+        .bind(now)
+        .execute(&mut *conn)
+        .await?;
+
         let previous_thread_id: ThreadId = decode_stored_id(
             &existing_thread_id,
             "thread_id",
             &account_id,
             &envelope.provider_id,
         )?;
+        let stored_thread_id = if next_thread_id_str == existing_thread_id {
+            previous_thread_id.clone()
+        } else {
+            envelope.thread_id.clone()
+        };
         return Ok(StoredEnvelope {
             existed: true,
             id: decode_stored_id(&existing_id, "id", &account_id, &envelope.provider_id)?,
-            vacated_thread_id: (previous_thread_id != envelope.thread_id)
+            provider_id: next_provider_id,
+            thread_id: stored_thread_id.clone(),
+            vacated_thread_id: (previous_thread_id != stored_thread_id)
                 .then_some(previous_thread_id),
         });
     }
+
+    let insert_id = if colliding_distinct_message {
+        let fallback =
+            MessageId::from_scoped_provider_id(&envelope.account_id, "imap", &envelope.provider_id);
+        let fallback_occupied: bool =
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM messages WHERE id = ?)")
+                .bind(fallback.as_str())
+                .fetch_one(&mut *conn)
+                .await?;
+        if fallback_occupied {
+            MessageId::new()
+        } else {
+            fallback
+        }
+    } else {
+        envelope.id.clone()
+    };
+    let insert_id_str = insert_id.as_str();
 
     sqlx::query(
         "INSERT INTO messages
@@ -245,10 +678,10 @@ pub(crate) async fn upsert_envelope_tx(
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
                  CAST(strftime('%s', 'now') AS INTEGER))",
     )
-    .bind(id)
-    .bind(account_id)
+    .bind(&insert_id_str)
+    .bind(&account_id)
     .bind(&envelope.provider_id)
-    .bind(thread_id)
+    .bind(&thread_id)
     .bind(&envelope.message_id_header)
     .bind(&message_id_header_norm)
     .bind(&envelope.in_reply_to)
@@ -273,8 +706,25 @@ pub(crate) async fn upsert_envelope_tx(
     .execute(&mut *conn)
     .await?;
 
+    sqlx::query(
+        "INSERT INTO message_provider_locations
+            (account_id, provider_id, message_id, label_ids_json, updated_at)
+         VALUES (?, ?, ?, '[]', ?)
+         ON CONFLICT(account_id, provider_id) DO UPDATE SET
+            message_id = excluded.message_id,
+            updated_at = excluded.updated_at",
+    )
+    .bind(&account_id)
+    .bind(&envelope.provider_id)
+    .bind(&insert_id_str)
+    .bind(now)
+    .execute(&mut *conn)
+    .await?;
+
     Ok(StoredEnvelope {
-        id: envelope.id.clone(),
+        id: insert_id,
+        provider_id: envelope.provider_id.clone(),
+        thread_id: envelope.thread_id.clone(),
         vacated_thread_id: None,
         existed: false,
     })
@@ -673,8 +1123,36 @@ impl super::Store {
     ) -> Result<(), sqlx::Error> {
         let mut tx = self.writer().begin_with("BEGIN IMMEDIATE").await?;
         replace_message_labels_tx(&mut tx, message_id, label_ids, source).await?;
+        sync_location_labels_after_local_mutation_tx(&mut tx, message_id, label_ids).await?;
         tx.commit().await?;
         Ok(())
+    }
+
+    pub async fn set_location_message_labels(
+        &self,
+        account_id: &AccountId,
+        provider_id: &str,
+        message_id: &MessageId,
+        label_ids: &[LabelId],
+        source: EventSource,
+    ) -> Result<(Vec<LabelId>, Vec<String>), sqlx::Error> {
+        let mut tx = self.writer().begin_with("BEGIN IMMEDIATE").await?;
+        let (effective, location_count) = record_location_labels_and_replace_tx(
+            &mut tx,
+            account_id,
+            provider_id,
+            message_id,
+            label_ids,
+            source,
+        )
+        .await?;
+        let merged_provider_ids = if location_count > 1 {
+            message_label_provider_ids_tx(&mut tx, message_id).await?
+        } else {
+            Vec::new()
+        };
+        tx.commit().await?;
+        Ok((effective, merged_provider_ids))
     }
 
     pub async fn update_message_thread_id(
@@ -704,7 +1182,46 @@ impl super::Store {
         .fetch_optional(self.reader())
         .await?;
 
-        row.map(|r| decode_id(&r.id)).transpose()
+        if let Some(found) = row {
+            return Ok(Some(decode_id(&found.id)?));
+        }
+
+        let location_row: Option<String> = sqlx::query_scalar(
+            "SELECT message_id FROM message_provider_locations WHERE account_id = ? AND provider_id = ?",
+        )
+        .bind(&aid)
+        .bind(provider_id)
+        .fetch_optional(self.reader())
+        .await?;
+
+        location_row.map(|id| decode_id(&id)).transpose()
+    }
+
+    pub async fn thread_ids_by_message_ids(
+        &self,
+        account_id: &AccountId,
+        message_ids: &[MessageId],
+    ) -> Result<HashMap<MessageId, ThreadId>, sqlx::Error> {
+        if message_ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let account_id = account_id.as_str();
+        let id_strings: Vec<String> = message_ids.iter().map(MessageId::as_str).collect();
+        let rows: Vec<(String, String)> = sqlx::query_as(
+            "SELECT id, thread_id FROM messages
+             WHERE account_id = ? AND id IN (SELECT value FROM json_each(?))",
+        )
+        .bind(&account_id)
+        .bind(encode_json(&id_strings)?)
+        .fetch_all(self.reader())
+        .await?;
+        rows.into_iter()
+            .map(|(message_id, thread_id)| {
+                let decoded_msg: MessageId = decode_id(&message_id)?;
+                let decoded_thread: ThreadId = decode_id(&thread_id)?;
+                Ok((decoded_msg, decoded_thread))
+            })
+            .collect()
     }
 
     /// The stored thread of each of these provider ids that is already stored.
@@ -1015,6 +1532,39 @@ impl super::Store {
     /// Add a label to a message.
     ///
     /// Idempotent — duplicate adds are silent (no `Labeled` event emitted).
+    pub async fn list_message_provider_ids(
+        &self,
+        account_id: &AccountId,
+        message_id: &MessageId,
+    ) -> Result<Vec<String>, sqlx::Error> {
+        let aid = account_id.as_str();
+        let mid = message_id.as_str();
+        let mut provider_ids: Vec<String> = sqlx::query_scalar(
+            "SELECT provider_id
+             FROM message_provider_locations
+             WHERE account_id = ? AND message_id = ?
+             ORDER BY updated_at DESC, provider_id ASC",
+        )
+        .bind(&aid)
+        .bind(&mid)
+        .fetch_all(self.reader())
+        .await?;
+
+        if let Some(primary) = sqlx::query_scalar::<_, String>(
+            "SELECT provider_id FROM messages WHERE account_id = ? AND id = ?",
+        )
+        .bind(&aid)
+        .bind(&mid)
+        .fetch_optional(self.reader())
+        .await?
+        {
+            if !provider_ids.contains(&primary) {
+                provider_ids.push(primary);
+            }
+        }
+        Ok(provider_ids)
+    }
+
     pub async fn add_message_label(
         &self,
         message_id: &MessageId,
@@ -1023,17 +1573,32 @@ impl super::Store {
     ) -> Result<(), sqlx::Error> {
         let mid = message_id.as_str();
         let lid = label_id.as_str();
+        let mut tx = self.writer().begin_with("BEGIN IMMEDIATE").await?;
         let result = sqlx::query!(
             "INSERT OR IGNORE INTO message_labels (message_id, label_id) VALUES (?, ?)",
             mid,
             lid,
         )
-        .execute(self.writer())
+        .execute(&mut *tx)
         .await?;
 
         if result.rows_affected() == 0 {
+            tx.commit().await?;
             return Ok(());
         }
+
+        let current_label_ids: Vec<LabelId> = sqlx::query_scalar::<_, String>(
+            "SELECT label_id FROM message_labels WHERE message_id = ?",
+        )
+        .bind(&mid)
+        .fetch_all(&mut *tx)
+        .await?
+        .into_iter()
+        .map(|raw| crate::decode_id(&raw))
+        .collect::<Result<Vec<_>, _>>()?;
+        sync_location_labels_after_local_mutation_tx(&mut tx, message_id, &current_label_ids)
+            .await?;
+        tx.commit().await?;
 
         let account_row = sqlx::query!(
             r#"SELECT account_id as "account_id!" FROM messages WHERE id = ?"#,
@@ -1056,9 +1621,6 @@ impl super::Store {
         Ok(())
     }
 
-    /// Remove a label from a message.
-    ///
-    /// Idempotent — removing an absent label is silent (no `Unlabeled` event).
     pub async fn remove_message_label(
         &self,
         message_id: &MessageId,
@@ -1067,17 +1629,32 @@ impl super::Store {
     ) -> Result<(), sqlx::Error> {
         let mid = message_id.as_str();
         let lid = label_id.as_str();
+        let mut tx = self.writer().begin_with("BEGIN IMMEDIATE").await?;
         let result = sqlx::query!(
             "DELETE FROM message_labels WHERE message_id = ? AND label_id = ?",
             mid,
             lid,
         )
-        .execute(self.writer())
+        .execute(&mut *tx)
         .await?;
 
         if result.rows_affected() == 0 {
+            tx.commit().await?;
             return Ok(());
         }
+
+        let current_label_ids: Vec<LabelId> = sqlx::query_scalar::<_, String>(
+            "SELECT label_id FROM message_labels WHERE message_id = ?",
+        )
+        .bind(&mid)
+        .fetch_all(&mut *tx)
+        .await?
+        .into_iter()
+        .map(|raw| crate::decode_id(&raw))
+        .collect::<Result<Vec<_>, _>>()?;
+        sync_location_labels_after_local_mutation_tx(&mut tx, message_id, &current_label_ids)
+            .await?;
+        tx.commit().await?;
 
         let account_row = sqlx::query!(
             r#"SELECT account_id as "account_id!" FROM messages WHERE id = ?"#,

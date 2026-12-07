@@ -15,23 +15,27 @@ pub fn map_folder_to_label(
     special_use: Option<&str>,
     account_id: &AccountId,
 ) -> Label {
-    let (name, kind, role) = match special_use {
-        Some("\\Inbox") => ("INBOX".to_string(), LabelKind::System, Some(Role::Inbox)),
-        Some("\\Sent") => ("SENT".to_string(), LabelKind::System, Some(Role::Sent)),
-        Some("\\Drafts") => ("DRAFT".to_string(), LabelKind::System, Some(Role::Drafts)),
-        Some("\\Trash") => ("TRASH".to_string(), LabelKind::System, Some(Role::Trash)),
-        Some("\\Junk" | "\\Spam") => ("SPAM".to_string(), LabelKind::System, Some(Role::Spam)),
-        Some("\\Archive") => (
+    let special_use_lower = special_use.map(str::to_ascii_lowercase);
+    let (name, kind, role) = match special_use_lower.as_deref() {
+        Some("\\inbox") => ("INBOX".to_string(), LabelKind::System, Some(Role::Inbox)),
+        Some("\\sent") => ("SENT".to_string(), LabelKind::System, Some(Role::Sent)),
+        Some("\\drafts") => ("DRAFT".to_string(), LabelKind::System, Some(Role::Drafts)),
+        Some("\\trash") => ("TRASH".to_string(), LabelKind::System, Some(Role::Trash)),
+        Some("\\junk" | "\\spam") => ("SPAM".to_string(), LabelKind::System, Some(Role::Spam)),
+        Some("\\archive") => (
             "ARCHIVE".to_string(),
             LabelKind::System,
             Some(Role::Archive),
         ),
-        Some("\\All") => ("ALL".to_string(), LabelKind::System, Some(Role::AllMail)),
-        Some("\\Flagged") => (
+        Some("\\all") => ("ALL".to_string(), LabelKind::System, Some(Role::AllMail)),
+        Some("\\flagged") => (
             "STARRED".to_string(),
             LabelKind::System,
             Some(Role::Starred),
         ),
+        _ if folder_name.eq_ignore_ascii_case("INBOX") => {
+            ("INBOX".to_string(), LabelKind::System, Some(Role::Inbox))
+        }
         _ => (folder_name.to_string(), LabelKind::Folder, None),
     };
 
@@ -68,6 +72,56 @@ pub fn map_gmail_folder_to_label(
 /// Provider ID format for IMAP: "mailbox:uid" (e.g., "INBOX:12345")
 pub fn format_provider_id(mailbox: &str, uid: u32) -> String {
     format!("{mailbox}:{uid}")
+}
+
+pub(crate) fn is_top_level_folder(mailbox: &str, delimiter: Option<&str>) -> bool {
+    match delimiter.filter(|d| !d.is_empty()) {
+        Some(delimiter) => !mailbox.contains(delimiter),
+        None => !mailbox.contains(['/', '.']),
+    }
+}
+
+pub(crate) fn folder_leaf_lower(mailbox: &str, delimiter: Option<&str>) -> String {
+    let leaf = match delimiter.filter(|d| !d.is_empty()) {
+        Some(delimiter) => mailbox.rsplit(delimiter).next().unwrap_or(mailbox),
+        None => mailbox.rsplit(['/', '.']).next().unwrap_or(mailbox),
+    };
+    leaf.trim().to_ascii_lowercase()
+}
+
+pub(crate) fn is_archive_folder_alias(name: &str, delimiter: Option<&str>) -> bool {
+    matches!(
+        folder_leaf_lower(name, delimiter).as_str(),
+        "archive" | "archives"
+    )
+}
+
+pub(crate) fn is_trash_folder_alias(name: &str, delimiter: Option<&str>) -> bool {
+    matches!(
+        folder_leaf_lower(name, delimiter).as_str(),
+        "trash" | "deleted" | "deleted items" | "deleted messages" | "bin"
+    )
+}
+
+pub(crate) fn is_sent_folder_alias(name: &str, delimiter: Option<&str>) -> bool {
+    matches!(
+        folder_leaf_lower(name, delimiter).as_str(),
+        "sent" | "sent items" | "sent mail" | "sent messages"
+    )
+}
+
+pub(crate) fn is_spam_folder_alias(name: &str, delimiter: Option<&str>) -> bool {
+    matches!(
+        folder_leaf_lower(name, delimiter).as_str(),
+        "spam" | "junk" | "junk e-mail" | "junk email" | "bulk mail"
+    )
+}
+
+pub(crate) fn is_draft_folder_alias(name: &str, delimiter: Option<&str>) -> bool {
+    matches!(
+        folder_leaf_lower(name, delimiter).as_str(),
+        "drafts" | "draft"
+    )
 }
 
 /// Normalize Gmail's X-GM-LABELS atoms to mxr provider label IDs.

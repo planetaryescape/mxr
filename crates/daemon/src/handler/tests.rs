@@ -8,6 +8,8 @@ use std::sync::Mutex as StdMutex;
 enum FolderCopyReanchorMode {
     Normal,
     MissingAfterArchive,
+    DeferredArchiveNextPage,
+    StaleSourceAfterArchive,
 }
 
 struct FolderCopyProvider {
@@ -15,6 +17,7 @@ struct FolderCopyProvider {
     reanchor_mode: FolderCopyReanchorMode,
     folders: StdMutex<Vec<String>>,
     last_synced_provider_ids: StdMutex<Vec<String>>,
+    deferred_pages_remaining: StdMutex<usize>,
 }
 
 impl FolderCopyProvider {
@@ -27,6 +30,7 @@ impl FolderCopyProvider {
             reanchor_mode,
             folders: StdMutex::new(vec!["INBOX".to_string()]),
             last_synced_provider_ids: StdMutex::new(Vec::new()),
+            deferred_pages_remaining: StdMutex::new(0),
         }
     }
 
@@ -267,6 +271,21 @@ impl mxr_core::MailSyncProvider for FolderCopyProvider {
         &self,
         _cursor: &mxr_core::SyncCursor,
     ) -> Result<mxr_core::SyncBatch, mxr_core::MxrError> {
+        {
+            let mut deferred = self.deferred_pages_remaining.lock().unwrap();
+            if *deferred > 0 {
+                *deferred -= 1;
+                return Ok(mxr_core::SyncBatch {
+                    upserted: vec![],
+                    deleted_provider_ids: vec![],
+                    label_changes: vec![],
+                    next_cursor: mxr_core::SyncCursor::from_bytes(b"page-1".to_vec()),
+                    has_more: self.reanchor_mode == FolderCopyReanchorMode::DeferredArchiveNextPage,
+                    threads_changed: vec![],
+                    remaining_estimate: None,
+                });
+            }
+        }
         let current_provider_ids = self.current_provider_ids();
         let mut last_synced = self.last_synced_provider_ids.lock().unwrap();
         let deleted_provider_ids = last_synced
@@ -347,6 +366,14 @@ impl mxr_core::MailSyncProvider for FolderCopyProvider {
             if self.reanchor_mode == FolderCopyReanchorMode::MissingAfterArchive {
                 folders.clear();
                 return Ok(());
+            }
+
+            if matches!(
+                self.reanchor_mode,
+                FolderCopyReanchorMode::DeferredArchiveNextPage
+                    | FolderCopyReanchorMode::StaleSourceAfterArchive
+            ) {
+                *self.deferred_pages_remaining.lock().unwrap() = 1;
             }
 
             folders.retain(|folder| !folder.eq_ignore_ascii_case("INBOX"));

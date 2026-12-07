@@ -184,18 +184,29 @@ impl SyncEngine {
         provider: &dyn MailSyncProvider,
         account_id: &AccountId,
         upserted: &[SyncedMessage],
-    ) -> Result<HashMap<String, ThreadId>, MxrError> {
+    ) -> Result<(HashMap<String, ThreadId>, HashMap<MessageId, ThreadId>), MxrError> {
         if provider.capabilities().sync.native_threading || upserted.is_empty() {
-            return Ok(HashMap::new());
+            return Ok((HashMap::new(), HashMap::new()));
         }
         let provider_ids: Vec<&str> = upserted
             .iter()
             .map(|synced| synced.envelope.provider_id.as_str())
             .collect();
-        self.store
+        let message_ids: Vec<MessageId> = upserted
+            .iter()
+            .map(|synced| synced.envelope.id.clone())
+            .collect();
+        let by_provider_id = self
+            .store
             .thread_ids_by_provider_id(account_id, &provider_ids)
             .await
-            .map_err(|e| MxrError::Store(e.to_string()))
+            .map_err(|e| MxrError::Store(e.to_string()))?;
+        let by_message_id = self
+            .store
+            .thread_ids_by_message_ids(account_id, &message_ids)
+            .await
+            .map_err(|e| MxrError::Store(e.to_string()))?;
+        Ok((by_provider_id, by_message_id))
     }
 
     /// Whether the screener applies to this sender. Screening follows owned
@@ -270,6 +281,7 @@ impl SyncEngine {
             .apply_screener_decision(synced.envelope.clone(), screened)
             .await?;
 
+        let incoming_provider_id = envelope.provider_id.clone();
         let stored_id = self
             .store
             .upsert_envelope_with_direction(&envelope, direction)
@@ -294,6 +306,19 @@ impl SyncEngine {
             }
         }
 
+        let answered_ids = self
+            .store
+            .sync_answered_flags_for_batch(
+                &envelope.account_id,
+                std::slice::from_ref(&envelope),
+                false,
+            )
+            .await
+            .map_err(|e| MxrError::Store(e.to_string()))?;
+        if answered_ids.contains(&envelope.id) {
+            envelope.flags.insert(MessageFlags::ANSWERED);
+        }
+
         self.store
             .insert_body(&body)
             .await
@@ -307,21 +332,77 @@ impl SyncEngine {
                 .await
                 .map_err(|e| MxrError::Store(e.to_string()))?
         };
-        self.store
-            .set_message_labels(&envelope.id, &label_ids, EventSource::Sync)
+        let (_effective_labels, merged_label_provider_ids) = self
+            .store
+            .set_location_message_labels(
+                &envelope.account_id,
+                &incoming_provider_id,
+                &envelope.id,
+                &label_ids,
+                EventSource::Sync,
+            )
             .await
             .map_err(|e| MxrError::Store(e.to_string()))?;
+        if !merged_label_provider_ids.is_empty() {
+            envelope.label_provider_ids = merged_label_provider_ids;
+        }
+
+        let mut entries = vec![SearchIndexEntry {
+            envelope: envelope.clone(),
+            body: Some(body),
+            reply_later: false,
+        }];
+        let mut cleared_reindex = Vec::new();
+        for answered_id in answered_ids {
+            if answered_id == envelope.id {
+                cleared_reindex.push(answered_id);
+                continue;
+            }
+            if let Some(parent_env) = self
+                .store
+                .get_envelope(&answered_id)
+                .await
+                .map_err(|e| MxrError::Store(e.to_string()))?
+            {
+                let parent_body = self
+                    .store
+                    .get_body(&answered_id)
+                    .await
+                    .map_err(|e| MxrError::Store(e.to_string()))?;
+                let reply_later = self
+                    .store
+                    .is_reply_later(&answered_id)
+                    .await
+                    .map_err(|e| MxrError::Store(e.to_string()))?;
+                entries.push(SearchIndexEntry {
+                    envelope: parent_env,
+                    body: parent_body,
+                    reply_later,
+                });
+                cleared_reindex.push(answered_id);
+            }
+        }
 
         self.search
             .apply_batch(SearchUpdateBatch {
-                entries: vec![SearchIndexEntry {
-                    envelope: envelope.clone(),
-                    body: Some(body),
-                    reply_later: false,
-                }],
+                entries,
                 removed_message_ids: Vec::new(),
             })
             .await?;
+
+        if !cleared_reindex.is_empty() {
+            if let Err(error) = self
+                .store
+                .clear_search_reindex_pending(&cleared_reindex)
+                .await
+            {
+                tracing::warn!(
+                    error = %error,
+                    count = cleared_reindex.len(),
+                    "failed to clear search_reindex_pending after indexing"
+                );
+            }
+        }
 
         Ok(())
     }
@@ -446,7 +527,7 @@ impl SyncEngine {
                     .initial_sync_done(account_id)
                     .await
                     .map_err(|error| MxrError::Store(error.to_string()))?;
-            let stored_threads = self
+            let (stored_threads_by_provider, stored_threads_by_id) = self
                 .stored_threads(provider, account_id, &batch.upserted)
                 .await?;
             let mut upserts = Vec::with_capacity(batch.upserted.len());
@@ -466,7 +547,10 @@ impl SyncEngine {
                 let mut envelope = self
                     .apply_screener_decision(synced.envelope, screened)
                     .await?;
-                if let Some(thread_id) = stored_threads.get(&envelope.provider_id) {
+                if let Some(thread_id) = stored_threads_by_provider
+                    .get(&envelope.provider_id)
+                    .or_else(|| stored_threads_by_id.get(&envelope.id))
+                {
                     envelope.thread_id = thread_id.clone();
                 }
 
@@ -483,7 +567,6 @@ impl SyncEngine {
                     }
                 }
 
-                touched_threads.insert(envelope.thread_id.clone());
                 upserts.push(SyncUpsert {
                     envelope,
                     direction,
@@ -498,6 +581,11 @@ impl SyncEngine {
                 .apply_sync_upserts(&mut upserts)
                 .await
                 .map_err(|e| MxrError::Store(e.to_string()))?;
+            touched_threads.extend(
+                upserts
+                    .iter()
+                    .map(|upsert| upsert.envelope.thread_id.clone()),
+            );
             touched_threads.extend(vacated_threads);
             progress(SyncProgress::PageStored {
                 messages: synced_count,
@@ -508,6 +596,8 @@ impl SyncEngine {
                 .map(|upsert| upsert.envelope.id.clone())
                 .collect::<Vec<_>>();
 
+            let mut extra_reindex_ids: HashSet<MessageId> = HashSet::new();
+            let mut cleared_reindex_ids: Vec<MessageId> = Vec::new();
             for upsert in &upserts {
                 if upsert.envelope.in_reply_to.is_none() {
                     continue;
@@ -522,6 +612,33 @@ impl SyncEngine {
                         .enqueue_reply_pair_pending(&upsert.envelope)
                         .await
                         .map_err(|e| MxrError::Store(e.to_string()))?;
+                }
+            }
+
+            let batch_envelopes: Vec<Envelope> = upserts
+                .iter()
+                .map(|upsert| upsert.envelope.clone())
+                .collect();
+            let answered_ids = self
+                .store
+                .sync_answered_flags_for_batch(
+                    account_id,
+                    &batch_envelopes,
+                    provider.capabilities().sync.native_threading,
+                )
+                .await
+                .map_err(|e| MxrError::Store(e.to_string()))?;
+            let answered_set: HashSet<MessageId> = answered_ids.into_iter().collect();
+            let in_batch_ids: HashSet<MessageId> = upserted_message_ids.iter().cloned().collect();
+            for upsert in &mut upserts {
+                if answered_set.contains(&upsert.envelope.id) {
+                    upsert.envelope.flags.insert(MessageFlags::ANSWERED);
+                    cleared_reindex_ids.push(upsert.envelope.id.clone());
+                }
+            }
+            for answered_id in answered_set {
+                if !in_batch_ids.contains(&answered_id) {
+                    extra_reindex_ids.insert(answered_id);
                 }
             }
 
@@ -545,12 +662,49 @@ impl SyncEngine {
                     .await
                     .map_err(|e| MxrError::Store(e.to_string()))?;
                 touched_threads.extend(batch_deleted.thread_ids.iter().cloned());
+                touched_threads.extend(batch_deleted.retained_thread_ids.iter().cloned());
+                for retained_id in &batch_deleted.retained_message_ids {
+                    extra_reindex_ids.insert(retained_id.clone());
+                }
                 lexical_batch
                     .removed_message_ids
                     .extend(batch_deleted.message_ids.iter().cloned());
                 deleted.message_ids.extend(batch_deleted.message_ids);
                 deleted.thread_ids.extend(batch_deleted.thread_ids);
                 deleted.counterparties.extend(batch_deleted.counterparties);
+                deleted
+                    .retained_message_ids
+                    .extend(batch_deleted.retained_message_ids);
+                deleted
+                    .retained_thread_ids
+                    .extend(batch_deleted.retained_thread_ids);
+            }
+
+            for reindex_id in extra_reindex_ids {
+                if let Some(envelope) = self
+                    .store
+                    .get_envelope(&reindex_id)
+                    .await
+                    .map_err(|e| MxrError::Store(e.to_string()))?
+                {
+                    let body = self
+                        .store
+                        .get_body(&reindex_id)
+                        .await
+                        .map_err(|e| MxrError::Store(e.to_string()))?;
+                    let reply_later = self
+                        .store
+                        .is_reply_later(&reindex_id)
+                        .await
+                        .map_err(|e| MxrError::Store(e.to_string()))?;
+                    touched_threads.insert(envelope.thread_id.clone());
+                    lexical_batch.entries.push(SearchIndexEntry {
+                        envelope,
+                        body,
+                        reply_later,
+                    });
+                    cleared_reindex_ids.push(reindex_id);
+                }
             }
 
             for change in &batch.label_changes {
@@ -623,6 +777,20 @@ impl SyncEngine {
                     elapsed_ms = lexical_queue_started.elapsed().as_secs_f64() * 1000.0,
                     "lexical batch applied"
                 );
+            }
+            if !cleared_reindex_ids.is_empty() {
+                if let Err(error) = self
+                    .store
+                    .clear_search_reindex_pending(&cleared_reindex_ids)
+                    .await
+                {
+                    tracing::warn!(
+                        account = %account_id,
+                        error = %error,
+                        count = cleared_reindex_ids.len(),
+                        "failed to clear search_reindex_pending after indexing"
+                    );
+                }
             }
             progress(SyncProgress::PageIndexed {
                 messages: synced_count,

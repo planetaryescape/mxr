@@ -1769,4 +1769,872 @@ mod tests {
             "the move emptied it, so it comes back as a tombstone"
         );
     }
+
+    struct ScriptedSyncProvider {
+        account_id: AccountId,
+        native_threading: bool,
+        labels: Vec<Label>,
+        batches: std::sync::Mutex<std::collections::VecDeque<SyncBatch>>,
+    }
+
+    #[async_trait::async_trait]
+    impl MailSyncProvider for ScriptedSyncProvider {
+        fn name(&self) -> &str {
+            if self.native_threading {
+                "gmail"
+            } else {
+                "imap"
+            }
+        }
+        fn account_id(&self) -> &AccountId {
+            &self.account_id
+        }
+        fn capabilities(&self) -> SyncCapabilities {
+            SyncCapabilities {
+                sync: SyncCaps {
+                    delta: true,
+                    native_threading: self.native_threading,
+                },
+                mutate: MutateCaps {
+                    labels: self.native_threading,
+                    batch_operations: false,
+                    custom_keywords: !self.native_threading,
+                },
+                ..Default::default()
+            }
+        }
+        async fn authenticate(&mut self) -> Result<(), MxrError> {
+            Ok(())
+        }
+        async fn refresh_auth(&mut self) -> Result<(), MxrError> {
+            Ok(())
+        }
+        async fn sync_labels(&self) -> Result<Vec<Label>, MxrError> {
+            Ok(self.labels.clone())
+        }
+        async fn sync_messages(&self, _cursor: &SyncCursor) -> Result<SyncBatch, MxrError> {
+            Ok(self
+                .batches
+                .lock()
+                .unwrap()
+                .pop_front()
+                .expect("scripted batch"))
+        }
+        async fn fetch_attachment(&self, _mid: &str, _aid: &str) -> Result<Vec<u8>, MxrError> {
+            Err(MxrError::Provider("unused".into()))
+        }
+        async fn apply_mutation(
+            &self,
+            _mutation_id: &str,
+            _mutation: &Mutation,
+        ) -> Result<(), MxrError> {
+            Ok(())
+        }
+    }
+
+    fn scripted_label(
+        account_id: &AccountId,
+        name: &str,
+        provider_id: &str,
+        role: Option<Role>,
+    ) -> Label {
+        Label {
+            id: LabelId::from_scoped_provider_id(account_id, "imap", provider_id),
+            account_id: account_id.clone(),
+            name: name.to_string(),
+            kind: if role.is_some() {
+                LabelKind::System
+            } else {
+                LabelKind::Folder
+            },
+            color: None,
+            provider_id: provider_id.to_string(),
+            unread_count: 0,
+            total_count: 0,
+            role,
+        }
+    }
+
+    struct ScriptedMessage<'a> {
+        account_id: &'a AccountId,
+        id: MessageId,
+        provider_id: &'a str,
+        thread_id: ThreadId,
+        subject: &'a str,
+        from_email: &'a str,
+        message_id_header: Option<&'a str>,
+        in_reply_to: Option<&'a str>,
+        flags: MessageFlags,
+        label_provider_ids: &'a [&'a str],
+        date: chrono::DateTime<chrono::Utc>,
+    }
+
+    fn scripted_synced(spec: ScriptedMessage<'_>) -> SyncedMessage {
+        let ScriptedMessage {
+            account_id,
+            id,
+            provider_id,
+            thread_id,
+            subject,
+            from_email,
+            message_id_header,
+            in_reply_to,
+            flags,
+            label_provider_ids,
+            date,
+        } = spec;
+        let envelope = Envelope {
+            id: id.clone(),
+            account_id: account_id.clone(),
+            provider_id: provider_id.to_string(),
+            thread_id,
+            message_id_header: message_id_header.map(str::to_string),
+            in_reply_to: in_reply_to.map(str::to_string),
+            references: Vec::new(),
+            from: Address {
+                name: None,
+                email: from_email.to_string(),
+            },
+            to: vec![Address {
+                name: None,
+                email: "user@example.com".to_string(),
+            }],
+            cc: Vec::new(),
+            bcc: Vec::new(),
+            subject: subject.to_string(),
+            date,
+            flags,
+            snippet: format!("snippet for {subject}"),
+            has_attachments: false,
+            size_bytes: 256,
+            unsubscribe: UnsubscribeMethod::None,
+            link_count: 0,
+            body_word_count: 0,
+            label_provider_ids: label_provider_ids
+                .iter()
+                .map(|l| (*l).to_string())
+                .collect(),
+            keywords: std::collections::BTreeSet::new(),
+        };
+        let body = MessageBody {
+            message_id: id,
+            text_plain: Some(format!("body for {subject}")),
+            text_html: None,
+            attachments: Vec::new(),
+            fetched_at: date,
+            metadata: Default::default(),
+        };
+        SyncedMessage {
+            envelope,
+            body,
+            arrival: Default::default(),
+        }
+    }
+
+    #[tokio::test]
+    async fn imap_move_in_single_delta_batch_preserves_message_id_and_updates_provider_id_and_search(
+    ) {
+        let store = Arc::new(Store::in_memory().await.unwrap());
+        let search = in_memory_search();
+        let account_id = AccountId::from_provider_id("imap", "user@example.com");
+        store
+            .insert_account(&test_account(account_id.clone()))
+            .await
+            .unwrap();
+        let engine = SyncEngine::with_address_lookup(
+            store.clone(),
+            search.clone(),
+            Arc::new(LoadedAddressLookup::for_account(
+                account_id.clone(),
+                ["user@example.com"],
+            )),
+        );
+
+        let stable_id =
+            MessageId::from_scoped_provider_id(&account_id, "imap:msgid", "move-test@example.com");
+        let now = chrono::Utc::now();
+        let inbox_msg = scripted_synced(ScriptedMessage {
+            account_id: &account_id,
+            id: stable_id.clone(),
+            provider_id: "INBOX:42",
+            thread_id: ThreadId::new(),
+            subject: "Quarterly report",
+            from_email: "alice@example.com",
+            message_id_header: Some("<move-test@example.com>"),
+            in_reply_to: None,
+            flags: MessageFlags::READ,
+            label_provider_ids: &["INBOX"],
+            date: now,
+        });
+        let archive_msg = scripted_synced(ScriptedMessage {
+            account_id: &account_id,
+            id: stable_id.clone(),
+            provider_id: "Archive:99",
+            thread_id: ThreadId::new(),
+            subject: "Quarterly report",
+            from_email: "alice@example.com",
+            message_id_header: Some("<move-test@example.com>"),
+            in_reply_to: None,
+            flags: MessageFlags::READ,
+            label_provider_ids: &["Archive"],
+            date: now,
+        });
+
+        let provider = ScriptedSyncProvider {
+            account_id: account_id.clone(),
+            native_threading: false,
+            labels: vec![
+                scripted_label(&account_id, "INBOX", "INBOX", Some(Role::Inbox)),
+                scripted_label(&account_id, "ARCHIVE", "Archive", Some(Role::Archive)),
+            ],
+            batches: std::sync::Mutex::new(std::collections::VecDeque::from([
+                SyncBatch {
+                    upserted: vec![inbox_msg],
+                    deleted_provider_ids: vec![],
+                    label_changes: vec![],
+                    next_cursor: SyncCursor::from_bytes(b"c1".to_vec()),
+                    has_more: false,
+                    threads_changed: vec![],
+                    remaining_estimate: None,
+                },
+                SyncBatch {
+                    upserted: vec![archive_msg],
+                    deleted_provider_ids: vec!["INBOX:42".to_string()],
+                    label_changes: vec![],
+                    next_cursor: SyncCursor::from_bytes(b"c2".to_vec()),
+                    has_more: false,
+                    threads_changed: vec![],
+                    remaining_estimate: None,
+                },
+            ])),
+        };
+
+        engine.sync_account_with_outcome(&provider).await.unwrap();
+        let initial_env = store.get_envelope(&stable_id).await.unwrap().unwrap();
+        let initial_thread = initial_env.thread_id.clone();
+        assert_eq!(initial_env.provider_id, "INBOX:42");
+        assert_eq!(initial_env.label_provider_ids, vec!["INBOX".to_string()]);
+
+        let move_outcome = engine.sync_account_with_outcome(&provider).await.unwrap();
+        assert!(
+            move_outcome.deleted.message_ids.is_empty(),
+            "moving INBOX:42 to Archive:99 in one batch must not delete the message"
+        );
+        assert!(
+            store
+                .list_pending_message_forgets(10)
+                .await
+                .unwrap()
+                .is_empty(),
+            "move must not enqueue pending_message_forgets"
+        );
+
+        let moved_env = store.get_envelope(&stable_id).await.unwrap().unwrap();
+        assert_eq!(moved_env.id, stable_id);
+        assert_eq!(moved_env.provider_id, "Archive:99");
+        assert_eq!(moved_env.thread_id, initial_thread);
+        assert_eq!(moved_env.label_provider_ids, vec!["Archive".to_string()]);
+        assert_eq!(
+            store.count_messages_by_account(&account_id).await.unwrap(),
+            1
+        );
+
+        let archive_hits = search
+            .search_ast(
+                mxr_search::build_query("label:archive").unwrap(),
+                10,
+                0,
+                mxr_core::SortOrder::DateDesc,
+            )
+            .await
+            .unwrap()
+            .results;
+        assert_eq!(archive_hits.len(), 1);
+        assert_eq!(archive_hits[0].message_id, stable_id.as_str());
+        let inbox_hits = search
+            .search_ast(
+                mxr_search::build_query("label:inbox").unwrap(),
+                10,
+                0,
+                mxr_core::SortOrder::DateDesc,
+            )
+            .await
+            .unwrap()
+            .results;
+        assert!(inbox_hits.is_empty());
+    }
+
+    #[tokio::test]
+    async fn imap_multi_folder_copies_merge_labels_and_survive_single_folder_delete() {
+        let store = Arc::new(Store::in_memory().await.unwrap());
+        let search = in_memory_search();
+        let account_id = AccountId::from_provider_id("imap", "user@example.com");
+        store
+            .insert_account(&test_account(account_id.clone()))
+            .await
+            .unwrap();
+        let engine = SyncEngine::new(store.clone(), search.clone());
+
+        let stable_id = MessageId::from_scoped_provider_id(
+            &account_id,
+            "imap:msgid",
+            "shared-copy@example.com",
+        );
+        let now = chrono::Utc::now();
+        let inbox_copy = scripted_synced(ScriptedMessage {
+            account_id: &account_id,
+            id: stable_id.clone(),
+            provider_id: "INBOX:42",
+            thread_id: ThreadId::new(),
+            subject: "Copied mail",
+            from_email: "alice@example.com",
+            message_id_header: Some("<shared-copy@example.com>"),
+            in_reply_to: None,
+            flags: MessageFlags::READ,
+            label_provider_ids: &["INBOX"],
+            date: now,
+        });
+        let work_copy = scripted_synced(ScriptedMessage {
+            account_id: &account_id,
+            id: stable_id.clone(),
+            provider_id: "Work:17",
+            thread_id: ThreadId::new(),
+            subject: "Copied mail",
+            from_email: "alice@example.com",
+            message_id_header: Some("<shared-copy@example.com>"),
+            in_reply_to: None,
+            flags: MessageFlags::READ,
+            label_provider_ids: &["Work"],
+            date: now,
+        });
+
+        let provider = ScriptedSyncProvider {
+            account_id: account_id.clone(),
+            native_threading: false,
+            labels: vec![
+                scripted_label(&account_id, "INBOX", "INBOX", Some(Role::Inbox)),
+                scripted_label(&account_id, "Work", "Work", None),
+            ],
+            batches: std::sync::Mutex::new(std::collections::VecDeque::from([
+                SyncBatch {
+                    upserted: vec![inbox_copy, work_copy],
+                    deleted_provider_ids: vec![],
+                    label_changes: vec![],
+                    next_cursor: SyncCursor::from_bytes(b"c1".to_vec()),
+                    has_more: false,
+                    threads_changed: vec![],
+                    remaining_estimate: None,
+                },
+                SyncBatch {
+                    upserted: vec![],
+                    deleted_provider_ids: vec!["Work:17".to_string()],
+                    label_changes: vec![],
+                    next_cursor: SyncCursor::from_bytes(b"c2".to_vec()),
+                    has_more: false,
+                    threads_changed: vec![],
+                    remaining_estimate: None,
+                },
+                SyncBatch {
+                    upserted: vec![],
+                    deleted_provider_ids: vec!["INBOX:42".to_string()],
+                    label_changes: vec![],
+                    next_cursor: SyncCursor::from_bytes(b"c3".to_vec()),
+                    has_more: false,
+                    threads_changed: vec![],
+                    remaining_estimate: None,
+                },
+            ])),
+        };
+
+        engine.sync_account_with_outcome(&provider).await.unwrap();
+        let both = store.get_envelope(&stable_id).await.unwrap().unwrap();
+        assert_eq!(both.provider_id, "INBOX:42");
+        let mut both_labels = both.label_provider_ids.clone();
+        both_labels.sort();
+        assert_eq!(both_labels, vec!["INBOX".to_string(), "Work".to_string()]);
+        assert_eq!(
+            search
+                .search_ast(
+                    mxr_search::build_query("label:inbox AND label:work").unwrap(),
+                    10,
+                    0,
+                    mxr_core::SortOrder::DateDesc,
+                )
+                .await
+                .unwrap()
+                .results
+                .len(),
+            1
+        );
+
+        let drop_work = engine.sync_account_with_outcome(&provider).await.unwrap();
+        assert!(drop_work.deleted.message_ids.is_empty());
+        let after_work = store.get_envelope(&stable_id).await.unwrap().unwrap();
+        assert_eq!(after_work.provider_id, "INBOX:42");
+        assert_eq!(after_work.label_provider_ids, vec!["INBOX".to_string()]);
+        assert!(search
+            .search_ast(
+                mxr_search::build_query("label:work").unwrap(),
+                10,
+                0,
+                mxr_core::SortOrder::DateDesc,
+            )
+            .await
+            .unwrap()
+            .results
+            .is_empty());
+        assert_eq!(
+            search
+                .search_ast(
+                    mxr_search::build_query("label:inbox").unwrap(),
+                    10,
+                    0,
+                    mxr_core::SortOrder::DateDesc,
+                )
+                .await
+                .unwrap()
+                .results
+                .len(),
+            1
+        );
+
+        let drop_inbox = engine.sync_account_with_outcome(&provider).await.unwrap();
+        assert_eq!(drop_inbox.deleted.message_ids, vec![stable_id.clone()]);
+        assert!(store.get_envelope(&stable_id).await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn gmail_api_sets_and_preserves_answered_flag_across_sync_and_search() {
+        let store = Arc::new(Store::in_memory().await.unwrap());
+        let search = in_memory_search();
+        let account_id = AccountId::from_provider_id("gmail", "user@gmail.com");
+        store
+            .insert_account(&test_account(account_id.clone()))
+            .await
+            .unwrap();
+        let engine = SyncEngine::with_address_lookup(
+            store.clone(),
+            search.clone(),
+            Arc::new(LoadedAddressLookup::for_account(
+                account_id.clone(),
+                ["user@gmail.com"],
+            )),
+        );
+
+        let t1 = ThreadId::from_scoped_provider_id(&account_id, "gmail", "thread-1");
+        let t2 = ThreadId::from_scoped_provider_id(&account_id, "gmail", "thread-2");
+        let parent_id = MessageId::from_scoped_provider_id(&account_id, "gmail", "gm-parent-1");
+        let reply_id = MessageId::from_scoped_provider_id(&account_id, "gmail", "gm-reply-1");
+        let late_parent_id =
+            MessageId::from_scoped_provider_id(&account_id, "gmail", "gm-parent-2");
+        let early_reply_id = MessageId::from_scoped_provider_id(&account_id, "gmail", "gm-reply-2");
+        let base_time = chrono::Utc::now();
+
+        let parent_msg = scripted_synced(ScriptedMessage {
+            account_id: &account_id,
+            id: parent_id.clone(),
+            provider_id: "gm-parent-1",
+            thread_id: t1.clone(),
+            subject: "Question 1",
+            from_email: "alice@example.com",
+            message_id_header: Some("<q1@example.com>"),
+            in_reply_to: None,
+            flags: MessageFlags::READ,
+            label_provider_ids: &["INBOX"],
+            date: base_time,
+        });
+        let reply_msg = scripted_synced(ScriptedMessage {
+            account_id: &account_id,
+            id: reply_id.clone(),
+            provider_id: "gm-reply-1",
+            thread_id: t1.clone(),
+            subject: "Re: Question 1",
+            from_email: "user@gmail.com",
+            message_id_header: Some("<a1@gmail.com>"),
+            in_reply_to: Some("<q1@example.com>"),
+            flags: MessageFlags::READ | MessageFlags::SENT,
+            label_provider_ids: &["SENT"],
+            date: base_time + chrono::Duration::seconds(60),
+        });
+        let parent_resynced_starred = scripted_synced(ScriptedMessage {
+            account_id: &account_id,
+            id: parent_id.clone(),
+            provider_id: "gm-parent-1",
+            thread_id: t1.clone(),
+            subject: "Question 1",
+            from_email: "alice@example.com",
+            message_id_header: Some("<q1@example.com>"),
+            in_reply_to: None,
+            flags: MessageFlags::READ | MessageFlags::STARRED,
+            label_provider_ids: &["INBOX", "STARRED"],
+            date: base_time,
+        });
+        let early_reply_msg = scripted_synced(ScriptedMessage {
+            account_id: &account_id,
+            id: early_reply_id.clone(),
+            provider_id: "gm-reply-2",
+            thread_id: t2.clone(),
+            subject: "Re: Question 2",
+            from_email: "user@gmail.com",
+            message_id_header: Some("<a2@gmail.com>"),
+            in_reply_to: Some("<q2@example.com>"),
+            flags: MessageFlags::READ | MessageFlags::SENT,
+            label_provider_ids: &["SENT"],
+            date: base_time + chrono::Duration::seconds(120),
+        });
+        let late_parent_msg = scripted_synced(ScriptedMessage {
+            account_id: &account_id,
+            id: late_parent_id.clone(),
+            provider_id: "gm-parent-2",
+            thread_id: t2.clone(),
+            subject: "Question 2",
+            from_email: "bob@example.com",
+            message_id_header: Some("<q2@example.com>"),
+            in_reply_to: None,
+            flags: MessageFlags::READ,
+            label_provider_ids: &["INBOX"],
+            date: base_time + chrono::Duration::seconds(90),
+        });
+
+        let provider = ScriptedSyncProvider {
+            account_id: account_id.clone(),
+            native_threading: true,
+            labels: vec![
+                scripted_label(&account_id, "INBOX", "INBOX", Some(Role::Inbox)),
+                scripted_label(&account_id, "SENT", "SENT", Some(Role::Sent)),
+                scripted_label(&account_id, "STARRED", "STARRED", Some(Role::Starred)),
+            ],
+            batches: std::sync::Mutex::new(std::collections::VecDeque::from([
+                SyncBatch {
+                    upserted: vec![parent_msg],
+                    deleted_provider_ids: vec![],
+                    label_changes: vec![],
+                    next_cursor: SyncCursor::from_bytes(b"g1".to_vec()),
+                    has_more: false,
+                    threads_changed: vec![],
+                    remaining_estimate: None,
+                },
+                SyncBatch {
+                    upserted: vec![reply_msg, early_reply_msg],
+                    deleted_provider_ids: vec![],
+                    label_changes: vec![],
+                    next_cursor: SyncCursor::from_bytes(b"g2".to_vec()),
+                    has_more: false,
+                    threads_changed: vec![],
+                    remaining_estimate: None,
+                },
+                SyncBatch {
+                    upserted: vec![parent_resynced_starred, late_parent_msg],
+                    deleted_provider_ids: vec![],
+                    label_changes: vec![],
+                    next_cursor: SyncCursor::from_bytes(b"g3".to_vec()),
+                    has_more: false,
+                    threads_changed: vec![],
+                    remaining_estimate: None,
+                },
+            ])),
+        };
+
+        engine.sync_account_with_outcome(&provider).await.unwrap();
+        assert!(!store
+            .get_envelope(&parent_id)
+            .await
+            .unwrap()
+            .unwrap()
+            .flags
+            .contains(MessageFlags::ANSWERED));
+        assert!(search
+            .search_ast(
+                mxr_search::build_query("is:answered").unwrap(),
+                10,
+                0,
+                mxr_core::SortOrder::DateDesc,
+            )
+            .await
+            .unwrap()
+            .results
+            .is_empty());
+
+        engine.sync_account_with_outcome(&provider).await.unwrap();
+        assert!(store
+            .get_envelope(&parent_id)
+            .await
+            .unwrap()
+            .unwrap()
+            .flags
+            .contains(MessageFlags::ANSWERED));
+        let hits = search
+            .search_ast(
+                mxr_search::build_query("is:answered").unwrap(),
+                10,
+                0,
+                mxr_core::SortOrder::DateDesc,
+            )
+            .await
+            .unwrap()
+            .results;
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].message_id, parent_id.as_str());
+
+        engine.sync_account_with_outcome(&provider).await.unwrap();
+        let parent_after_resync = store.get_envelope(&parent_id).await.unwrap().unwrap();
+        assert!(parent_after_resync.flags.contains(MessageFlags::STARRED));
+        assert!(
+            parent_after_resync.flags.contains(MessageFlags::ANSWERED),
+            "re-syncing a Gmail parent without \\Answered must preserve ANSWERED"
+        );
+        let late_parent_env = store.get_envelope(&late_parent_id).await.unwrap().unwrap();
+        assert!(
+            late_parent_env.flags.contains(MessageFlags::ANSWERED),
+            "parent arriving after its sent reply must be marked ANSWERED immediately"
+        );
+
+        let hits_after = search
+            .search_ast(
+                mxr_search::build_query("is:answered").unwrap(),
+                10,
+                0,
+                mxr_core::SortOrder::DateDesc,
+            )
+            .await
+            .unwrap()
+            .results;
+        let hit_ids: HashSet<String> = hits_after.into_iter().map(|h| h.message_id).collect();
+        assert_eq!(
+            hit_ids,
+            HashSet::from([parent_id.as_str(), late_parent_id.as_str()])
+        );
+    }
+
+    #[tokio::test]
+    async fn legacy_imap_move_reports_preserved_thread_in_threads_changed() {
+        use async_trait::async_trait;
+        use chrono::Utc;
+        use mxr_core::Role;
+        use std::collections::BTreeSet;
+        use std::sync::Mutex;
+
+        let store = Arc::new(Store::in_memory().await.unwrap());
+        let search = in_memory_search();
+        let engine = SyncEngine::new(store.clone(), search);
+
+        let account_id = AccountId::new();
+        let mut account = test_account(account_id.clone());
+        account.sync_backend = Some(mxr_core::BackendRef {
+            provider_kind: mxr_core::ProviderKind::Imap,
+            config_key: "imap-legacy-thread".to_string(),
+        });
+        store.insert_account(&account).await.unwrap();
+
+        let inbox_label = Label {
+            id: LabelId::from_scoped_provider_id(&account_id, "imap", "INBOX"),
+            account_id: account_id.clone(),
+            name: "Inbox".to_string(),
+            kind: LabelKind::System,
+            color: None,
+            provider_id: "INBOX".to_string(),
+            unread_count: 0,
+            total_count: 0,
+            role: Some(Role::Inbox),
+        };
+        let archive_label = Label {
+            id: LabelId::from_scoped_provider_id(&account_id, "imap", "Archive"),
+            account_id: account_id.clone(),
+            name: "Archive".to_string(),
+            kind: LabelKind::Folder,
+            color: None,
+            provider_id: "Archive".to_string(),
+            unread_count: 0,
+            total_count: 0,
+            role: Some(Role::Archive),
+        };
+        store.upsert_label(&inbox_label).await.unwrap();
+        store.upsert_label(&archive_label).await.unwrap();
+
+        let legacy_id = MessageId::from_scoped_provider_id(&account_id, "imap", "INBOX:42");
+        let legacy_thread = ThreadId::from_provider_id("imap", "preserved-legacy-thread");
+        let legacy_envelope = Envelope {
+            id: legacy_id.clone(),
+            account_id: account_id.clone(),
+            provider_id: "INBOX:42".to_string(),
+            thread_id: legacy_thread.clone(),
+            message_id_header: Some("<legacy-thread-move@example.com>".to_string()),
+            in_reply_to: None,
+            references: vec![],
+            from: Address {
+                name: Some("Alice".to_string()),
+                email: "alice@example.com".to_string(),
+            },
+            to: vec![Address {
+                name: Some("Me".to_string()),
+                email: "me@example.com".to_string(),
+            }],
+            cc: vec![],
+            bcc: vec![],
+            subject: "Legacy thread move".to_string(),
+            date: Utc::now(),
+            flags: MessageFlags::empty(),
+            snippet: "legacy".to_string(),
+            has_attachments: false,
+            size_bytes: 128,
+            unsubscribe: UnsubscribeMethod::None,
+            link_count: 0,
+            body_word_count: 0,
+            label_provider_ids: vec!["INBOX".to_string()],
+            keywords: BTreeSet::new(),
+        };
+        let legacy_body = MessageBody {
+            message_id: legacy_id.clone(),
+            text_plain: Some("legacy body".to_string()),
+            text_html: None,
+            attachments: vec![],
+            fetched_at: Utc::now(),
+            metadata: MessageMetadata::default(),
+        };
+        store
+            .apply_sync_upserts(&mut [mxr_store::SyncUpsert {
+                envelope: legacy_envelope.clone(),
+                direction: MessageDirection::Inbound,
+                body: legacy_body,
+                label_ids: vec![inbox_label.id.clone()],
+                arrival: Default::default(),
+            }])
+            .await
+            .unwrap();
+
+        let fresh_thread = ThreadId::new();
+        let moved_id = MessageId::from_scoped_provider_id(
+            &account_id,
+            "imap:msgid",
+            "legacy-thread-move@example.com",
+        );
+        let moved_envelope = Envelope {
+            id: moved_id.clone(),
+            provider_id: "Archive:99".to_string(),
+            thread_id: fresh_thread.clone(),
+            label_provider_ids: vec!["Archive".to_string()],
+            ..legacy_envelope
+        };
+        let moved_body = MessageBody {
+            message_id: moved_id,
+            text_plain: Some("legacy body".to_string()),
+            text_html: None,
+            attachments: vec![],
+            fetched_at: Utc::now(),
+            metadata: MessageMetadata::default(),
+        };
+
+        struct SinglePageImapProvider {
+            account_id: AccountId,
+            labels: Vec<Label>,
+            batch: Mutex<Option<SyncBatch>>,
+        }
+
+        #[async_trait]
+        impl MailSyncProvider for SinglePageImapProvider {
+            fn name(&self) -> &str {
+                "imap"
+            }
+
+            fn account_id(&self) -> &AccountId {
+                &self.account_id
+            }
+
+            fn capabilities(&self) -> SyncCapabilities {
+                SyncCapabilities {
+                    sync: SyncCaps {
+                        native_threading: false,
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                }
+            }
+
+            async fn authenticate(&mut self) -> Result<(), MxrError> {
+                Ok(())
+            }
+
+            async fn refresh_auth(&mut self) -> Result<(), MxrError> {
+                Ok(())
+            }
+
+            async fn sync_labels(&self) -> Result<Vec<Label>, MxrError> {
+                Ok(self.labels.clone())
+            }
+
+            async fn sync_messages(&self, _cursor: &SyncCursor) -> Result<SyncBatch, MxrError> {
+                Ok(self
+                    .batch
+                    .lock()
+                    .unwrap()
+                    .take()
+                    .unwrap_or_else(|| SyncBatch {
+                        upserted: vec![],
+                        deleted_provider_ids: vec![],
+                        label_changes: vec![],
+                        next_cursor: SyncCursor::from_bytes(b"done".to_vec()),
+                        has_more: false,
+                        threads_changed: vec![],
+                        remaining_estimate: None,
+                    }))
+            }
+
+            async fn fetch_attachment(
+                &self,
+                _provider_message_id: &str,
+                _provider_attachment_id: &str,
+            ) -> Result<Vec<u8>, MxrError> {
+                Ok(vec![])
+            }
+
+            async fn apply_mutation(
+                &self,
+                _mutation_id: &str,
+                _mutation: &Mutation,
+            ) -> Result<(), MxrError> {
+                Ok(())
+            }
+        }
+
+        let provider = SinglePageImapProvider {
+            account_id: account_id.clone(),
+            labels: vec![inbox_label, archive_label],
+            batch: Mutex::new(Some(SyncBatch {
+                upserted: vec![SyncedMessage {
+                    envelope: moved_envelope,
+                    body: moved_body,
+                    arrival: Default::default(),
+                }],
+                deleted_provider_ids: vec!["INBOX:42".to_string()],
+                label_changes: vec![],
+                next_cursor: SyncCursor::from_bytes(b"moved".to_vec()),
+                has_more: false,
+                threads_changed: vec![],
+                remaining_estimate: None,
+            })),
+        };
+
+        let outcome = engine.sync_account_with_outcome(&provider).await.unwrap();
+        let stored = store
+            .get_envelope(&legacy_id)
+            .await
+            .unwrap()
+            .expect("legacy message should reconcile in place");
+        assert_eq!(stored.thread_id, legacy_thread);
+        assert_eq!(stored.provider_id, "Archive:99");
+
+        let changed_ids: HashSet<ThreadId> = outcome
+            .threads_changed
+            .iter()
+            .map(|thread| thread.id.clone())
+            .collect();
+        assert!(
+            changed_ids.contains(&legacy_thread),
+            "threads_changed must report the preserved legacy thread"
+        );
+        assert!(
+            !changed_ids.contains(&fresh_thread),
+            "threads_changed must not emit a tombstone for the discarded incoming thread id"
+        );
+    }
 }

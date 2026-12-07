@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.6.285](https://github.com/planetaryescape/mxr/compare/v0.6.284...v0.6.285) (2026-12-07)
+
+
+### Features
+
+* **rules:** support cc: conditions in rules ([#1136](https://github.com/planetaryescape/mxr/issues/1136)) ([0b841ac](https://github.com/planetaryescape/mxr/commit/0b841ac86d8b11ff586dbed042567cefb8e4aa9a))
+
+
+### Documentation
+
+* align release pipeline, docs deploy flow, and Gmail IMAP guides with v0.6.284 ([#1134](https://github.com/planetaryescape/mxr/issues/1134)) ([ef8d7ce](https://github.com/planetaryescape/mxr/commit/ef8d7cead2774fbc5783e629b50844c002f20477))
+
 ## [0.6.284](https://github.com/planetaryescape/mxr/compare/v0.6.283...v0.6.284) (2026-12-06)
 
 

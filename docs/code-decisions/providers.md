@@ -3,9 +3,9 @@
 Paths are relative to the repository root.
 
 ### IMAP network waits are bounded per response, with a slow bound for STATUS and QRESYNC
-**Chosen**: every IMAP command has a deadline. Streaming commands (`UID FETCH 1:*`) use an inactivity bound that each arriving response resets, so large healthy transfers are not cut off. `STATUS` and `SELECT (QRESYNC)` get a slower bound. IDLE init and DONE are bounded too.
-**Rejected**: one total deadline per command (breaks large initial syncs); no bound on the raw IDLE session (a half-open connection wedges the account's idle task with no event, no error, no reconnect); an aggressive STATUS deadline (a total sync outage is worse than a slow listing).
-**Where**: `crates/provider-imap/src/session.rs`, `collect_bounded`, `list_folders`, the IDLE watcher init/DONE.
+**Chosen**: every IMAP command has a deadline. Streaming commands (`UID FETCH 1:*`) use an inactivity bound that each arriving response resets, so large healthy transfers are not cut off. `UID SEARCH` has one deadline from the command to its tagged reply, and fails without a tagged OK. `STATUS` and `SELECT (QRESYNC)` get a slower bound. IDLE init and DONE are bounded too.
+**Rejected**: one total deadline on a streaming command (breaks large initial syncs); a per-response bound on `UID SEARCH` (an untagged keepalive is not progress, so a server that never finishes holds the account's provider lock); async-imap's own `uid_search` (on a NO, a BAD or a closed connection it returns the UIDs read so far, and the deletion diff takes the rest for removed); no bound on the raw IDLE session (a half-open connection wedges the account's idle task with no event, no error, no reconnect); an aggressive STATUS deadline (a total sync outage is worse than a slow listing).
+**Where**: `crates/provider-imap/src/session.rs`, `collect_bounded`, `uid_search_within`, `list_folders`, the IDLE watcher init/DONE.
 
 ### An IMAP timeout fails the sync; only a tagged NO/BAD falls back to plain SELECT
 **Chosen**: a QRESYNC timeout aborts that sync and the next tick retries on a fresh session. A tagged NO/BAD leaves the connection consistent, so a plain SELECT on the same session is safe. A STATUS failure on one folder yields that folder with unknown counts; a STATUS timeout aborts the whole listing.

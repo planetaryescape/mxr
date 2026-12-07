@@ -619,6 +619,56 @@ struct RealImapSession {
     session: async_imap::Session<ImapTlsStream>,
 }
 
+impl RealImapSession {
+    async fn uid_search_within(
+        &mut self,
+        query: &str,
+        limit: std::time::Duration,
+    ) -> Result<Vec<u32>> {
+        bounded("UID SEARCH", limit, self.uid_search_to_tagged_ok(query)).await
+    }
+
+    async fn uid_search_to_tagged_ok(&mut self, query: &str) -> Result<Vec<u32>> {
+        let id = self
+            .session
+            .run_command(format!("UID SEARCH {query}"))
+            .await
+            .map_err(|e| ImapProviderError::protocol_detail(e.to_string()))?;
+
+        let mut uids = Vec::new();
+        while let Some(response) = self.session.read_response().await {
+            let response =
+                response.map_err(|e| ImapProviderError::protocol_detail(e.to_string()))?;
+            match response.parsed() {
+                async_imap::imap_proto::Response::Done {
+                    tag,
+                    status,
+                    information,
+                    ..
+                } if tag == &id => {
+                    if !matches!(status, async_imap::imap_proto::Status::Ok) {
+                        return Err(ImapProviderError::protocol_detail(format!(
+                            "UID SEARCH failed: {status:?} {}",
+                            information.as_deref().unwrap_or_default()
+                        )));
+                    }
+                    uids.sort_unstable();
+                    uids.dedup();
+                    return Ok(uids);
+                }
+                async_imap::imap_proto::Response::MailboxData(
+                    async_imap::imap_proto::MailboxDatum::Search(found),
+                ) => uids.extend_from_slice(found),
+                _ => {}
+            }
+        }
+
+        Err(ImapProviderError::protocol_detail(
+            "UID SEARCH ended before tagged OK".to_string(),
+        ))
+    }
+}
+
 fn is_noselect_attribute(attr: &async_imap::types::NameAttribute<'_>) -> bool {
     matches!(attr, async_imap::types::NameAttribute::NoSelect)
 }
@@ -1015,14 +1065,7 @@ impl ImapSession for RealImapSession {
     }
 
     async fn uid_search(&mut self, query: &str) -> Result<Vec<u32>> {
-        let uids = bounded("UID SEARCH", COMMAND_TIMEOUT, async {
-            self.session
-                .uid_search(query)
-                .await
-                .map_err(|e| ImapProviderError::protocol_detail(e.to_string()))
-        })
-        .await?;
-        Ok(uids.into_iter().collect())
+        self.uid_search_within(query, COMMAND_TIMEOUT).await
     }
 
     async fn uid_store(&mut self, uid_set: &str, flags: &str) -> Result<()> {
@@ -1878,6 +1921,78 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(err.contains("timed out"), "unexpected error: {err}");
+    }
+
+    /// Answers each command line with a tagged OK, except `UID SEARCH`: that
+    /// gets `* OK still searching` every 20 ms, for up to 30 seconds, and never
+    /// a tagged reply. Reads whole lines, as the client can send one in more
+    /// than one write.
+    fn spawn_server_that_never_finishes_a_search() -> u16 {
+        use std::io::{BufRead, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            let Ok((mut tcp, _)) = listener.accept() else {
+                return;
+            };
+            let mut lines = std::io::BufReader::new(tcp.try_clone().unwrap());
+            if tcp.write_all(b"* OK ready\r\n").is_err() {
+                return;
+            }
+            let mut line = String::new();
+            while matches!(lines.read_line(&mut line), Ok(n) if n > 0) {
+                if line.contains("UID SEARCH") {
+                    for _ in 0..1_500 {
+                        if tcp.write_all(b"* OK still searching\r\n").is_err() {
+                            return;
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(20));
+                    }
+                    return;
+                }
+                let tag = line.split_whitespace().next().unwrap_or("a").to_string();
+                if tcp
+                    .write_all(format!("{tag} OK done\r\n").as_bytes())
+                    .is_err()
+                {
+                    return;
+                }
+                line.clear();
+            }
+        });
+        port
+    }
+
+    #[tokio::test]
+    async fn uid_search_times_out_while_the_server_only_sends_untagged_lines() {
+        let config = ImapConfig::new(
+            "127.0.0.1".into(),
+            spawn_server_that_never_finishes_a_search(),
+            "user".into(),
+            "mxr/test".into(),
+            true,
+            false,
+        )
+        .with_password("secret".into());
+        let mut session = RealImapSession {
+            session: RealImapSessionFactory::new(config)
+                .open_authenticated_session()
+                .await
+                .unwrap(),
+        };
+
+        let result = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            session.uid_search_within("ALL", std::time::Duration::from_millis(200)),
+        )
+        .await
+        .expect("the untagged lines kept the search going past its limit");
+
+        let err = result.unwrap_err().to_string();
+        assert!(
+            err.contains("UID SEARCH timed out"),
+            "unexpected error: {err}"
+        );
     }
 
     #[test]

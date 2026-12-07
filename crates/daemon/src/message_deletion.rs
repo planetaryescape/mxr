@@ -18,7 +18,6 @@ use tokio::sync::watch;
 
 const DRAIN_BATCH: u32 = 1_000;
 const DIRECT_PROBE_THRESHOLD: usize = 64;
-const CLEANUP_LOCK_CHUNK: usize = 64;
 
 const SEMANTIC_FORGET_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -202,27 +201,24 @@ async fn forget_deleted_messages(
 ) -> Option<HashSet<MessageId>> {
     let mut dirs = find_message_dirs(&state.attachment_dir(), message_ids).await?;
     let mut failed = HashSet::new();
-    let with_dirs: Vec<MessageId> = message_ids
-        .iter()
-        .filter(|id| dirs.contains_key(*id))
-        .cloned()
-        .collect();
-    for chunk in with_dirs.chunks(CLEANUP_LOCK_CHUNK) {
-        let _cleanup = state.store.lock_message_cleanup().await;
-        let live = match state.store.existing_message_ids(chunk).await {
-            Ok(live) => live,
-            Err(error) => {
-                tracing::warn!(%error, "could not check deleted messages before their cleanup");
-                failed.extend(chunk.iter().cloned());
-                continue;
-            }
+    for message_id in message_ids {
+        let Some(paths) = dirs.remove(message_id) else {
+            continue;
         };
-        for message_id in chunk {
-            if live.contains(message_id) {
-                continue;
+        let _cleanup = state.store.lock_message_cleanup().await;
+        match state
+            .store
+            .existing_message_ids(std::slice::from_ref(message_id))
+            .await
+        {
+            Ok(live) if live.is_empty() => {
+                if !remove_dirs(paths).await {
+                    failed.insert(message_id.clone());
+                }
             }
-            let paths = dirs.remove(message_id).unwrap_or_default();
-            if !remove_dirs(paths).await {
+            Ok(_) => {}
+            Err(error) => {
+                tracing::warn!(%error, "could not check a deleted message before its cleanup");
                 failed.insert(message_id.clone());
             }
         }
@@ -233,6 +229,7 @@ async fn forget_deleted_messages(
         Ok(live) => live,
         Err(error) => {
             tracing::warn!(%error, "could not check deleted messages before forgetting them");
+            failed.extend(message_ids.iter().cloned());
             return Some(failed);
         }
     };

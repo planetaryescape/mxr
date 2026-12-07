@@ -130,3 +130,82 @@ impl super::Store {
         Ok(samples)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{MAX_VOICE_TEXT_HTML_CHARS, MAX_VOICE_TEXT_PLAIN_CHARS};
+    use crate::test_fixtures::{test_account, TestEnvelopeBuilder};
+    use crate::Store;
+    use chrono::{Duration, Utc};
+    use mxr_core::types::{MessageBody, MessageDirection, MessageMetadata};
+
+    #[tokio::test]
+    async fn recent_user_voice_messages_caps_body_sizes_and_falls_back_to_html_or_snippet() {
+        let store = Store::in_memory().await.unwrap();
+        let account = test_account();
+        store.insert_account(&account).await.unwrap();
+        let base = Utc::now();
+
+        let mut plain_msg = TestEnvelopeBuilder::new()
+            .account_id(account.id.clone())
+            .build();
+        plain_msg.provider_id = "voice-plain".into();
+        plain_msg.date = base + Duration::minutes(1);
+
+        let mut html_msg = TestEnvelopeBuilder::new()
+            .account_id(account.id.clone())
+            .build();
+        html_msg.provider_id = "voice-html".into();
+        html_msg.date = base + Duration::minutes(2);
+
+        let mut snippet_msg = TestEnvelopeBuilder::new()
+            .account_id(account.id.clone())
+            .build();
+        snippet_msg.provider_id = "voice-snippet".into();
+        snippet_msg.snippet = "fallback snippet text".into();
+        snippet_msg.date = base + Duration::minutes(3);
+
+        for msg in [&plain_msg, &html_msg, &snippet_msg] {
+            store
+                .upsert_envelope_with_direction(msg, MessageDirection::Outbound)
+                .await
+                .unwrap();
+        }
+        store
+            .insert_body(&MessageBody {
+                message_id: plain_msg.id.clone(),
+                text_plain: Some("p".repeat(MAX_VOICE_TEXT_PLAIN_CHARS as usize + 5_000)),
+                text_html: Some("h".repeat(MAX_VOICE_TEXT_HTML_CHARS as usize + 5_000)),
+                attachments: Vec::new(),
+                fetched_at: base,
+                metadata: MessageMetadata::default(),
+            })
+            .await
+            .unwrap();
+        store
+            .insert_body(&MessageBody {
+                message_id: html_msg.id.clone(),
+                text_plain: None,
+                text_html: Some("x".repeat(MAX_VOICE_TEXT_HTML_CHARS as usize + 5_000)),
+                attachments: Vec::new(),
+                fetched_at: base,
+                metadata: MessageMetadata::default(),
+            })
+            .await
+            .unwrap();
+
+        let samples = store
+            .recent_user_voice_messages(&account.id, 10)
+            .await
+            .unwrap();
+        assert_eq!(samples.len(), 3);
+        assert_eq!(samples[0].message_id, snippet_msg.id);
+        assert_eq!(samples[0].body, "fallback snippet text");
+        assert_eq!(samples[1].message_id, html_msg.id);
+        assert_eq!(samples[1].body.len(), MAX_VOICE_TEXT_HTML_CHARS as usize);
+        assert!(samples[1].body.bytes().all(|byte| byte == b'x'));
+        assert_eq!(samples[2].message_id, plain_msg.id);
+        assert_eq!(samples[2].body.len(), MAX_VOICE_TEXT_PLAIN_CHARS as usize);
+        assert!(samples[2].body.bytes().all(|byte| byte == b'p'));
+    }
+}

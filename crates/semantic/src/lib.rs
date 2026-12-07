@@ -564,7 +564,8 @@ impl SemanticEngine {
         self.dirty_indexes.insert(profile);
         if !already_due_immediately {
             self.dirty_rebuild_not_before
-                .insert(profile, Instant::now() + self.delete_rebuild_delay);
+                .entry(profile)
+                .or_insert_with(|| Instant::now() + self.delete_rebuild_delay);
         }
     }
 

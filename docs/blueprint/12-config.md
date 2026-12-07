@@ -112,8 +112,11 @@ Config keeps a colour or tag as written, even when it is not valid. The daemon i
 
 ## IMAP connection limit
 
-Each IMAP account accepts `max_connections` in its sync block. The default is
-`4`. Lower it for servers with a small per-user session limit:
+Each IMAP account accepts `max_connections` (default `4`), `archive_folder`, and
+`trash_folder` in its sync block. Lower `max_connections` for servers with a small
+per-user session limit, and set `archive_folder` or `trash_folder` to an exact
+IMAP mailbox name when a server uses non-standard folders without RFC 6154
+special-use flags:
 
 ```toml
 [accounts.legacy.sync]
@@ -124,9 +127,14 @@ username = "user@example.com"
 password_ref = "mxr/legacy-imap"
 use_tls = true
 max_connections = 1
+# archive_folder = "Filing/Done"
+# trash_folder = "Deleted Mail"
 ```
 
-This caps the folder sessions opened in parallel during initial and delta sync.
+`max_connections` caps the folder sessions opened in parallel during initial and
+delta sync. `archive_folder` and `trash_folder` take precedence over special-use
+and alias resolution; blank values normalize to unset, and IPC account saves
+preserve configured values.
 
 Raw `async_imap` TRACE events are always suppressed. The dependency includes
 LOGIN commands and complete server response buffers in those events, which can

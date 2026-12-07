@@ -52,7 +52,10 @@ mxr search "is:unread" --account work
 
 The `is:` filter has the usual suspects (`unread`, `read`, `starred`,
 `draft`, `sent`, `trash`, `spam`, `answered`, `inbox`, `archived`,
-`reply-later`) and one computed lens worth knowing about:
+`reply-later`) and one computed lens worth knowing about. `is:answered`
+works across both IMAP (from `\Answered`) and Gmail API (derived from
+non-draft sent replies by `In-Reply-To`, then `References`, then thread
+order when reply headers are absent):
 
 - **`is:owed-reply`** (alias `is:owed`) — threads where the latest
   message is inbound, no later outbound exists, the sender isn't a

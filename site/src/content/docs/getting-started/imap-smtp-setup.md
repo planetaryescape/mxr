@@ -91,6 +91,31 @@ migrated to disk on first read — but `secrets.toml` is the authoritative store
 
 The `mxr accounts add` flow above is the supported path; the manual TOML shape is documented for advanced users only.
 
+### Override Archive and Trash folders
+
+When a generic IMAP server uses non-standard mailbox names that neither advertise RFC 6154 special-use flags (`\Archive`, `\Trash`) nor match common aliases (`Archive`, `Archives`, `Trash`, `Deleted Items`, `Deleted Messages`, `Deleted`, `Bin`), set `archive_folder` or `trash_folder` under `[accounts.<name>.sync]` in `config.toml`:
+
+```toml
+[accounts.work.sync]
+type = "imap"
+host = "imap.example.com"
+port = 993
+username = "you@example.com"
+password_ref = "mxr-work-imap"
+use_tls = true
+archive_folder = "Filing/Done"
+trash_folder = "Deleted Mail"
+```
+
+Then restart or test the account so the daemon picks up the override:
+
+```bash
+mxr restart
+mxr accounts test work
+```
+
+Use the exact mailbox name the server returns from `LIST` (matching is case-sensitive except for `INBOX`). Moves require server support for `MOVE` or `UIDPLUS`, and multi-copy deletes require `UIDPLUS`. When a server lacks the needed capability or refuses `CREATE` for a missing destination folder, mxr returns a typed `unsupported` error instead of dropping or expunging the message. See the [IMAP reference](/reference/config/#imap-sync-provider) for all sync options.
+
 ## Common provider settings
 
 | Provider | IMAP Host | IMAP Port | SMTP Host | SMTP Port |

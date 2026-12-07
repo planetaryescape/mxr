@@ -2,7 +2,7 @@ use crate::decode_id;
 use chrono::{Datelike, NaiveTime, TimeZone, Utc, Weekday};
 use mxr_core::id::{AccountId, MessageId};
 use mxr_core::types::*;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 impl super::Store {
     /// Build the reply's pair from the reply's direction as stored when this
@@ -272,6 +272,9 @@ impl super::Store {
             }
         }
 
+        type RefReplyIndex = HashMap<String, Vec<(String, Vec<String>)>>;
+        let mut ref_reply_index: Option<RefReplyIndex> = None;
+
         for envelope in envelopes {
             if envelope.flags.contains(MessageFlags::ANSWERED) {
                 continue;
@@ -322,57 +325,82 @@ impl super::Store {
 
             if !has_header_reply {
                 if let Some(norm) = message_id_norm.as_deref() {
-                    let ref_candidates: Vec<(String, String)> = sqlx::query_as(
-                        "SELECT r.id, r.reference_headers
-                         FROM messages r
-                         WHERE r.account_id = ?1
-                           AND r.id != ?2
-                           AND r.in_reply_to_norm IS NULL
-                           AND r.reference_headers IS NOT NULL
-                           AND r.reference_headers != '[]'
-                           AND instr(LOWER(r.reference_headers), ?3) > 0
-                           AND (r.direction = 'outbound' OR (r.flags & ?4) != 0)
-                           AND (r.flags & ?5) = 0",
-                    )
-                    .bind(&account)
-                    .bind(&message_id_str)
-                    .bind(norm)
-                    .bind(sent_bit)
-                    .bind(draft_bit)
-                    .fetch_all(&mut *tx)
-                    .await?;
-
-                    'ref_replies: for (reply_id, raw_refs) in ref_candidates {
-                        let Ok(refs) = serde_json::from_str::<Vec<String>>(&raw_refs) else {
-                            continue;
-                        };
-                        for reference in refs.iter().rev() {
-                            let Some(ref_norm) =
-                                mxr_core::text::normalize_optional_message_id_header(Some(
-                                    reference,
-                                ))
-                            else {
-                                continue;
-                            };
-                            if ref_norm == norm {
-                                has_header_reply = true;
-                                break 'ref_replies;
-                            }
-                            let later_parent_exists: bool = sqlx::query_scalar(
-                                "SELECT EXISTS(
-                                    SELECT 1 FROM messages p
-                                    WHERE p.account_id = ?1
-                                      AND p.message_id_header_norm = ?2
-                                      AND p.id != ?3
-                                 )",
+                    let index = match ref_reply_index.as_ref() {
+                        Some(index) => index,
+                        None => {
+                            let ref_candidates: Vec<(String, String)> = sqlx::query_as(
+                                "SELECT r.id, r.reference_headers
+                                 FROM messages r
+                                 WHERE r.account_id = ?1
+                                   AND r.in_reply_to_norm IS NULL
+                                   AND r.reference_headers IS NOT NULL
+                                   AND r.reference_headers != '[]'
+                                   AND (r.direction = 'outbound' OR (r.flags & ?2) != 0)
+                                   AND (r.flags & ?3) = 0",
                             )
                             .bind(&account)
-                            .bind(&ref_norm)
-                            .bind(&reply_id)
-                            .fetch_one(&mut *tx)
+                            .bind(sent_bit)
+                            .bind(draft_bit)
+                            .fetch_all(&mut *tx)
                             .await?;
-                            if later_parent_exists {
-                                break;
+
+                            let mut built: RefReplyIndex = HashMap::new();
+                            for (reply_id, raw_refs) in ref_candidates {
+                                let Ok(refs) = serde_json::from_str::<Vec<String>>(&raw_refs)
+                                else {
+                                    continue;
+                                };
+                                let normalized: Vec<String> = refs
+                                    .iter()
+                                    .filter_map(|reference| {
+                                        mxr_core::text::normalize_optional_message_id_header(Some(
+                                            reference,
+                                        ))
+                                    })
+                                    .collect();
+                                if normalized.is_empty() {
+                                    continue;
+                                }
+                                let mut seen_refs = HashSet::new();
+                                for ref_norm in &normalized {
+                                    if seen_refs.insert(ref_norm.as_str()) {
+                                        built
+                                            .entry(ref_norm.clone())
+                                            .or_default()
+                                            .push((reply_id.clone(), normalized.clone()));
+                                    }
+                                }
+                            }
+                            ref_reply_index.insert(built)
+                        }
+                    };
+
+                    if let Some(candidates) = index.get(norm) {
+                        'ref_replies: for (reply_id, normalized_refs) in candidates {
+                            if reply_id == &message_id_str {
+                                continue;
+                            }
+                            for ref_norm in normalized_refs.iter().rev() {
+                                if ref_norm == norm {
+                                    has_header_reply = true;
+                                    break 'ref_replies;
+                                }
+                                let later_parent_exists: bool = sqlx::query_scalar(
+                                    "SELECT EXISTS(
+                                        SELECT 1 FROM messages p
+                                        WHERE p.account_id = ?1
+                                          AND p.message_id_header_norm = ?2
+                                          AND p.id != ?3
+                                     )",
+                                )
+                                .bind(&account)
+                                .bind(ref_norm)
+                                .bind(reply_id)
+                                .fetch_one(&mut *tx)
+                                .await?;
+                                if later_parent_exists {
+                                    break;
+                                }
                             }
                         }
                     }

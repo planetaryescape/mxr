@@ -9,5 +9,5 @@ These entries replace comments in the code. When you change a choice, update its
 - [TUI](tui.md): 43 decisions
 - [Web, Raycast and desktop apps](apps.md): 51 decisions
 - [Store, web bridge, protocol, core and client](store-web-protocol.md): 92 decisions
-- [Providers, sync and transport](providers.md): 41 decisions
+- [Providers, sync and transport](providers.md): 42 decisions
 - [Other crates](other-crates.md): 40 decisions

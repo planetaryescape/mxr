@@ -79,7 +79,7 @@ cd mxr
 cargo install --path . --locked
 ```
 
-Building from source requires Rust 1.98+ (see `Cargo.toml` for the current MSRV).
+Building from source requires Rust 1.98+ (see `Cargo.toml` for the current MSRV). On Linux glibc, you also need a C compiler and `make` (for jemalloc) plus `pkg-config`, `libdbus-1-dev`, and `libasound2-dev`.
 
 ## Verify installation
 

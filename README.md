@@ -221,11 +221,13 @@ cargo install --git https://github.com/planetaryescape/mxr \
   --tag vX.Y.Z --locked mxr
 ```
 
-Linux source builds need the ALSA, D-Bus, and pkg-config development packages:
+Linux source builds of `mxr` need the D-Bus and pkg-config development packages:
 
 ```bash
-sudo apt-get install -y libasound2-dev libdbus-1-dev pkg-config
+sudo apt-get install -y libdbus-1-dev pkg-config
 ```
+
+If you also build `mxr-chime-player` or the full workspace on Linux, install the ALSA headers too (`libasound2-dev`).
 
 See the [installation guide](https://mxr.sh/getting-started/install/) for
 Gatekeeper notes, release checksums, and other platforms.

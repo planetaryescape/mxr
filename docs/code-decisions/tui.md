@@ -201,3 +201,13 @@ Paths are relative to the repository root.
 **Chosen**: `handle_compose_editor_status` and `handle_draft_edit_status` treat `Ok(status)` with `status.code().is_some()` (such as `:cq`) as an intentional cancel and delete or schedule cleanup of the temporary draft. When `status.code().is_none()` (signal termination such as `SIGKILL`, `SIGTERM`, `SIGHUP`, or OOM), the draft file stays on disk with no cleanup scheduled and an error modal exposes its path, matching editor launch failure.
 **Rejected**: Deleting the draft on any non-success `ExitStatus`, which destroyed unsaved drafts when the terminal closed or the editor crashed.
 **Where**: crates/tui/src/compose_flow.rs `handle_compose_editor_status`; crates/tui/src/compose_flow.rs `handle_draft_edit_status`
+
+### Standalone TUI development runner stays behind dev-runner and standalone-dev features
+**Chosen**: `mxr-tui-dev` (`crates/tui/src/bin/mxr-tui-dev.rs`) is gated behind `mxr-tui`'s `dev-runner` feature (which enables `mxr-client/standalone-dev`) and connects to an existing isolated fake daemon instead of compiling the daemon, store, search, sync, and provider crates. It shares `mxr_html_worker::install_for_current_executable` for `__html-worker` rendering and cuts median single-line TUI rebuilds from 96 seconds to 23.76 seconds.
+**Rejected**: Building `mxr-tui-dev` by default or enabling standalone relaxation in production `mxr`, which would ship dev-only IPC bypasses in user binaries.
+**Where**: `crates/tui/Cargo.toml`; `crates/tui/src/bin/mxr-tui-dev.rs`; `crates/html-worker/src/lib.rs` `install_for_current_executable`; `CONTRIBUTING.md`.
+
+### ratatui-image disables image-defaults to keep AVIF encoding out of default builds
+**Chosen**: `crates/tui/Cargo.toml` disables `ratatui-image/image-defaults` and enables `image`'s explicit decoder set (`png`, `jpeg`, `gif`, `webp`, `bmp`, `ico`, `tiff`, `rayon`) without `ravif`/`rav1e`.
+**Rejected**: Keeping `ratatui-image`'s default `image-defaults` feature, which pulled the `ravif`/`rav1e` AVIF encoder into every default `mxr` and `mxr-tui-dev` build even though the TUI only decodes inline images.
+**Where**: `crates/tui/Cargo.toml`.

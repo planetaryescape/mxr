@@ -66,7 +66,11 @@ mxr chimes test archived        # hear it
 
 The web app, TUI and CLI share this one setting, so turning it on in one
 place turns it on everywhere. The events and sounds are listed in the
-[config reference](/reference/config/).
+[config reference](/reference/config/). Daemon-played TUI and CLI chimes run
+through the `mxr-chime-player` companion binary, which ships in Homebrew and
+release archives; if you install from source with Cargo, add it separately
+(`cargo install --git https://github.com/planetaryescape/mxr --locked mxr-chime-player`).
+See the [installation guide](/getting-started/install/) for Linux build headers.
 
 | Event | Web app | TUI and CLI (played by the daemon) |
 |---|---|---|

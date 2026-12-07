@@ -663,14 +663,16 @@ without an active inbox.
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| `GET` | `/platform/rules` | List |
-| `GET` | `/platform/rules/detail?id=...` | Full detail |
-| `GET` | `/platform/rules/form?id=...` | Editor-friendly form payload |
-| `GET` | `/platform/rules/history?id=...` | Change history |
-| `GET` | `/platform/rules/dry-run?id=...&since=...` | Preview matches |
-| `POST` | `/platform/rules/upsert` | Create / update |
-| `POST` | `/platform/rules/upsert-form` | From the form payload |
-| `POST` | `/platform/rules/delete` | `{id}` |
+| `GET` | `/platform/rules` | List rules |
+| `GET` | `/platform/rules/detail?rule=...` | Full rule detail |
+| `GET` | `/platform/rules/form?rule=...` | Editor-friendly form payload |
+| `GET` | `/platform/rules/history?rule=...` | Execution history (latest 20 entries) |
+| `GET` | `/platform/rules/dry-run?rule=...` | Preview matches |
+| `POST` | `/platform/rules/upsert` | Create or update rule from JSON |
+| `POST` | `/platform/rules/upsert-form` | Create or update rule from form payload |
+| `POST` | `/platform/rules/treatment` | Preview or apply account-scoped sorting |
+| `POST` | `/platform/rules/categories` | Preview or apply category-rule reconciliation |
+| `POST` | `/platform/rules/delete` | Delete rule (`{rule}`) |
 
 ### Saved searches
 

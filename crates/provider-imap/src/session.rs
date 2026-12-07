@@ -26,9 +26,28 @@ pub enum GmailLabelStoreOp {
     Remove,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GmailSystemLabel {
+    Inbox,
+    Sent,
+    Junk,
+    Important,
+}
+
+impl GmailSystemLabel {
+    pub const fn wire_atom(self) -> &'static str {
+        match self {
+            Self::Inbox => "\\Inbox",
+            Self::Sent => "\\Sent",
+            Self::Junk => "\\Junk",
+            Self::Important => "\\Important",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GmailLabelToken {
-    System(&'static str),
+    System(GmailSystemLabel),
     User(String),
 }
 
@@ -61,7 +80,7 @@ pub(crate) fn format_uid_store_gmail_labels_command(
     for token in labels {
         validate_gmail_label_token(token)?;
         match token {
-            GmailLabelToken::System(atom) => formatted.push((*atom).to_string()),
+            GmailLabelToken::System(system) => formatted.push(system.wire_atom().to_string()),
             GmailLabelToken::User(name) => {
                 let escaped = name.replace('\\', "\\\\").replace('"', "\\\"");
                 formatted.push(format!("\"{escaped}\""));
@@ -1887,7 +1906,7 @@ mod tests {
             "42",
             GmailLabelStoreOp::Add,
             &[
-                GmailLabelToken::System("\\Inbox"),
+                GmailLabelToken::System(GmailSystemLabel::Inbox),
                 GmailLabelToken::User("Work".to_string()),
                 GmailLabelToken::User("Muy Importante".to_string()),
             ],
@@ -1902,8 +1921,8 @@ mod tests {
             "42",
             GmailLabelStoreOp::Remove,
             &[
-                GmailLabelToken::System("\\Inbox"),
-                GmailLabelToken::System("\\Junk"),
+                GmailLabelToken::System(GmailSystemLabel::Inbox),
+                GmailLabelToken::System(GmailSystemLabel::Junk),
                 GmailLabelToken::User("Foo\"Bar".to_string()),
                 GmailLabelToken::User("a\\b".to_string()),
                 GmailLabelToken::User("x) (\\Deleted".to_string()),

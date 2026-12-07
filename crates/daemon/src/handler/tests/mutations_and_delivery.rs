@@ -2678,7 +2678,9 @@ impl mxr_provider_imap::session::ImapSession for GmailImapTestSession {
         let rendered: Vec<String> = labels
             .iter()
             .map(|token| match token {
-                mxr_provider_imap::session::GmailLabelToken::System(atom) => (*atom).to_string(),
+                mxr_provider_imap::session::GmailLabelToken::System(system) => {
+                    system.wire_atom().to_string()
+                }
                 mxr_provider_imap::session::GmailLabelToken::User(name) => format!("\"{name}\""),
             })
             .collect();

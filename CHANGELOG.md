@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.6.293](https://github.com/planetaryescape/mxr/compare/v0.6.292...v0.6.293) (2026-12-07)
+
+
+### Features
+
+* automatically sync drafts to IMAP/iCloud and Gmail ([#1154](https://github.com/planetaryescape/mxr/issues/1154)) ([38d0e9c](https://github.com/planetaryescape/mxr/commit/38d0e9cd845a05c0360e01576461569b855ebf34))
+
+
+### Documentation
+
+* reconcile chime-player build deps, release pipeline, and build-loop decisions ([#1160](https://github.com/planetaryescape/mxr/issues/1160)) ([a83c83b](https://github.com/planetaryescape/mxr/commit/a83c83bb25b859a7f9aa5fb019c68e87152f40a6))
+* reconcile DaemonEvent, event filters, chimes roadmap, and companion CLI notes ([#1161](https://github.com/planetaryescape/mxr/issues/1161)) ([c35f929](https://github.com/planetaryescape/mxr/commit/c35f929ec9c333590d32b1c2e5f25c7881e48da4))
+
 ## [0.6.292](https://github.com/planetaryescape/mxr/compare/v0.6.291...v0.6.292) (2026-12-07)
 
 

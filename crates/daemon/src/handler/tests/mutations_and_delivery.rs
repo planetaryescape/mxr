@@ -2747,6 +2747,11 @@ impl mxr_provider_imap::session::ImapSession for GmailImapTestSession {
                 ..Default::default()
             },
             mxr_provider_imap::types::FolderInfo {
+                name: "[Gmail]/Starred".to_string(),
+                special_use: Some("\\Flagged".to_string()),
+                ..Default::default()
+            },
+            mxr_provider_imap::types::FolderInfo {
                 name: "Work".to_string(),
                 special_use: None,
                 ..Default::default()
@@ -2913,7 +2918,7 @@ async fn gmail_imap_mutations_reconcile_local_labels_without_modseq_bump() {
         source: ::mxr_protocol::ClientKind::default(),
         payload: IpcPayload::Request(Request::mutation(MutationCommand::Move {
             message_ids: vec![message_id.clone()],
-            target_label: "INBOX".to_string(),
+            target_label: "inbox".to_string(),
         })),
     };
     match handle_request(&state, &move_inbox).await.payload {
@@ -2941,7 +2946,7 @@ async fn gmail_imap_mutations_reconcile_local_labels_without_modseq_bump() {
         source: ::mxr_protocol::ClientKind::default(),
         payload: IpcPayload::Request(Request::mutation(MutationCommand::ModifyLabels {
             message_ids: vec![message_id.clone()],
-            add: vec!["Work".to_string()],
+            add: vec!["Work".to_string(), "STARRED".to_string()],
             remove: vec![],
         })),
     };
@@ -2962,6 +2967,18 @@ async fn gmail_imap_mutations_reconcile_local_labels_without_modseq_bump() {
             .unwrap()
             .contains(&work_label),
         "local Work label must be added after Gmail IMAP label mutation"
+    );
+    let starred_envelope = state
+        .store
+        .get_envelope(&message_id)
+        .await
+        .unwrap()
+        .expect("envelope should exist");
+    assert!(
+        starred_envelope
+            .flags
+            .contains(mxr_core::MessageFlags::STARRED),
+        "local STARRED flag must be set after Gmail IMAP ModifyLabels with STARRED"
     );
 
     let snooze = IpcMessage {
@@ -2992,6 +3009,7 @@ async fn gmail_imap_mutations_reconcile_local_labels_without_modseq_bump() {
         vec![
             "UID STORE 42 -X-GM-LABELS.SILENT (\\Inbox)".to_string(),
             "UID STORE 42 +X-GM-LABELS.SILENT (\\Inbox)".to_string(),
+            "UID STORE 42 +FLAGS (\\Flagged)".to_string(),
             "UID STORE 42 +X-GM-LABELS.SILENT (\"Work\")".to_string(),
             "UID STORE 42 -X-GM-LABELS.SILENT (\\Inbox)".to_string(),
         ]

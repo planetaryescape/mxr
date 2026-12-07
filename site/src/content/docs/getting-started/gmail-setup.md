@@ -96,7 +96,7 @@ The Gmail API path syncs Gmail labels directly. If you connect Gmail through the
 
 When Gmail advertises `CONDSTORE`, delta syncs also check already-synced messages with `CHANGEDSINCE` (500 messages per page) so reads, stars, and archives made in Gmail update local state without splitting existing threads. Moving a message to Trash or Spam in Gmail removes it from All Mail, and mxr does not delete local copies based on absence from All Mail while Trash and Spam are not synced over IMAP.
 
-When Gmail advertises `X-GM-EXT-1`, archive, label, unlabel, move, and spam mutations update labels directly with `X-GM-LABELS` instead of copying or expunging messages in `[Gmail]/All Mail`. Local label membership updates immediately without waiting for a `HIGHESTMODSEQ` bump.
+When Gmail advertises `X-GM-EXT-1` and exposes All Mail, archive, label, unlabel, move, and spam mutations update labels directly with `X-GM-LABELS` instead of copying or expunging messages in `[Gmail]/All Mail`. Local label membership updates immediately without waiting for a `HIGHESTMODSEQ` bump. Moving a message to `TRASH` through label or move mutations is rejected before any label store. Use `mxr trash` instead.
 
 If the server does not advertise Gmail All Mail, mxr falls back to normal folder sync: folders are not Gmail labels, and archive and move operations map to provider folder operations.
 

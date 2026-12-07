@@ -3680,12 +3680,75 @@ enum LabelRefs {
 }
 
 impl LabelRefs {
-    fn matches(self, label: &mxr_core::types::Label, reference: &str) -> bool {
-        match self {
-            Self::IdsOrNames => label.provider_id == reference || label.name == reference,
-            Self::ProviderIds => label.provider_id == reference,
+    fn find<'a>(
+        self,
+        labels: &'a [mxr_core::types::Label],
+        reference: &str,
+    ) -> Option<&'a mxr_core::types::Label> {
+        labels
+            .iter()
+            .find(|label| match self {
+                Self::IdsOrNames => label.provider_id == reference || label.name == reference,
+                Self::ProviderIds => label.provider_id == reference,
+            })
+            .or_else(|| match self {
+                Self::IdsOrNames => labels.iter().find(|label| {
+                    label.role.is_some()
+                        && (label.provider_id.eq_ignore_ascii_case(reference)
+                            || label.name.eq_ignore_ascii_case(reference))
+                }),
+                Self::ProviderIds => None,
+            })
+    }
+}
+
+fn is_flag_only_label_ref(reference: &str) -> bool {
+    matches!(
+        reference.to_ascii_uppercase().as_str(),
+        "READ" | "SEEN" | "UNREAD" | "ANSWERED"
+    )
+}
+
+async fn apply_local_system_flag_effects(
+    state: &AppState,
+    message_id: &mxr_core::MessageId,
+    add: &[String],
+    remove: &[String],
+) -> Result<(), sqlx::Error> {
+    let mut read_override: Option<bool> = None;
+    let mut starred_override: Option<bool> = None;
+
+    for reference in remove {
+        match reference.to_ascii_uppercase().as_str() {
+            "READ" | "SEEN" => read_override = Some(false),
+            "UNREAD" => read_override = Some(true),
+            "STARRED" | "FLAGGED" => starred_override = Some(false),
+            _ => {}
         }
     }
+
+    for reference in add {
+        match reference.to_ascii_uppercase().as_str() {
+            "READ" | "SEEN" => read_override = Some(true),
+            "UNREAD" => read_override = Some(false),
+            "STARRED" | "FLAGGED" => starred_override = Some(true),
+            _ => {}
+        }
+    }
+
+    if let Some(read) = read_override {
+        state
+            .store
+            .set_read(message_id, read, mxr_core::EventSource::User)
+            .await?;
+    }
+    if let Some(starred) = starred_override {
+        state
+            .store
+            .set_starred(message_id, starred, mxr_core::EventSource::User)
+            .await?;
+    }
+    Ok(())
 }
 
 async fn persist_label_changes_matching(
@@ -3708,25 +3771,19 @@ async fn persist_label_changes_matching(
     let mut all_matched = true;
 
     for label_ref in remove {
-        if let Some(label) = labels
-            .iter()
-            .find(|candidate| refs.matches(candidate, label_ref))
-        {
+        if let Some(label) = refs.find(&labels, label_ref) {
             label_ids.retain(|id| id != &label.id);
-        } else {
+        } else if !is_flag_only_label_ref(label_ref) {
             all_matched = false;
         }
     }
 
     for label_ref in add {
-        if let Some(label) = labels
-            .iter()
-            .find(|candidate| refs.matches(candidate, label_ref))
-        {
+        if let Some(label) = refs.find(&labels, label_ref) {
             if !label_ids.iter().any(|id| id == &label.id) {
                 label_ids.push(label.id.clone());
             }
-        } else {
+        } else if !is_flag_only_label_ref(label_ref) {
             all_matched = false;
         }
     }
@@ -3735,6 +3792,7 @@ async fn persist_label_changes_matching(
         .store
         .set_message_labels(message_id, &label_ids, mxr_core::EventSource::User)
         .await?;
+    apply_local_system_flag_effects(state, message_id, add, remove).await?;
     Ok((envelope.account_id, all_matched))
 }
 

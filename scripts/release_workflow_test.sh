@@ -99,7 +99,23 @@ if ! grep -Fq 'needs: [plan, homebrew]' <<<"$verify_job" || ! grep -Fq "needs.ho
     exit 1
 fi
 
-desktop_notary_block="$(sed -n '/name: Notarise and staple the dmg/,/name: Verify the signature/p' .github/workflows/desktop-signed.yml)"
+desktop_workflow=".github/workflows/desktop-signed.yml"
+if ! grep -Fq 'runs-on: [self-hosted, macOS, ARM64, mxr-builder]' "$desktop_workflow"; then
+    echo "Desktop signed workflow must run on the self-hosted mxr-builder runner." >&2
+    exit 1
+fi
+rust_home_line="$(grep -nF './.github/actions/self-hosted-rust-home' "$desktop_workflow" | head -n1 | cut -d: -f1)"
+toolchain_line="$(grep -nF 'dtolnay/rust-toolchain' "$desktop_workflow" | head -n1 | cut -d: -f1)"
+if [[ -z "$rust_home_line" ]] || [[ -z "$toolchain_line" ]] || (( rust_home_line >= toolchain_line )); then
+    echo "Desktop signed workflow must run ./.github/actions/self-hosted-rust-home before dtolnay/rust-toolchain." >&2
+    exit 1
+fi
+if grep -Fq 'Swatinem/rust-cache' "$desktop_workflow"; then
+    echo "Desktop signed workflow must not run Swatinem/rust-cache on the self-hosted runner." >&2
+    exit 1
+fi
+
+desktop_notary_block="$(sed -n '/name: Notarise and staple the dmg/,/name: Verify the signature/p' "$desktop_workflow")"
 if [[ "$(grep -Fc 'xcrun notarytool submit "$DMG"' <<<"$desktop_notary_block")" -ne 1 ]] \
     || ! grep -Fq "if: env.NOTARIZED == 'true'" <<<"$desktop_notary_block" \
     || ! grep -Fq -- '--key "$NOTARIZE_KEY_PATH" --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER"' <<<"$desktop_notary_block" \

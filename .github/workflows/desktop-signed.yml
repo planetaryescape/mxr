@@ -37,8 +37,7 @@ env:
 jobs:
   build:
     name: Build signed dmg
-    # Same runner image release.yml uses for its macOS aarch64 build.
-    runs-on: macos-15
+    runs-on: [self-hosted, macOS, ARM64, mxr-builder]
     timeout-minutes: 60
     outputs:
       signed: ${{ steps.result.outputs.signed }}
@@ -60,10 +59,8 @@ jobs:
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "DMG_NAME=mxr-desktop-${VERSION}-aarch64.dmg" >> "$GITHUB_ENV"
 
+      - uses: ./.github/actions/self-hosted-rust-home
       - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: apps/desktop/src-tauri
       - uses: actions/setup-node@v7
         with:
           node-version: 24

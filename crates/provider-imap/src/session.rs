@@ -1014,15 +1014,53 @@ impl ImapSession for RealImapSession {
         Ok(messages)
     }
 
+    /// Reads the answer itself, as `uid_fetch` does, and needs the tagged OK:
+    /// async-imap's `uid_search` hands back the UIDs it has read when the
+    /// server answers NO or BAD, or the connection ends, with no error.
     async fn uid_search(&mut self, query: &str) -> Result<Vec<u32>> {
-        let uids = bounded("UID SEARCH", COMMAND_TIMEOUT, async {
+        let id = bounded("UID SEARCH dispatch", COMMAND_TIMEOUT, async {
             self.session
-                .uid_search(query)
+                .run_command(format!("UID SEARCH {query}"))
                 .await
                 .map_err(|e| ImapProviderError::protocol_detail(e.to_string()))
         })
         .await?;
-        Ok(uids.into_iter().collect())
+
+        let mut uids = Vec::new();
+        while let Some(response) =
+            tokio::time::timeout(COMMAND_TIMEOUT, self.session.read_response())
+                .await
+                .map_err(|_| command_timeout_error("UID SEARCH read", COMMAND_TIMEOUT))?
+        {
+            let response =
+                response.map_err(|e| ImapProviderError::protocol_detail(e.to_string()))?;
+            match response.parsed() {
+                async_imap::imap_proto::Response::Done {
+                    tag,
+                    status,
+                    information,
+                    ..
+                } if tag == &id => {
+                    if !matches!(status, async_imap::imap_proto::Status::Ok) {
+                        return Err(ImapProviderError::protocol_detail(format!(
+                            "UID SEARCH failed: {status:?} {}",
+                            information.as_deref().unwrap_or_default()
+                        )));
+                    }
+                    uids.sort_unstable();
+                    uids.dedup();
+                    return Ok(uids);
+                }
+                async_imap::imap_proto::Response::MailboxData(
+                    async_imap::imap_proto::MailboxDatum::Search(found),
+                ) => uids.extend_from_slice(found),
+                _ => {}
+            }
+        }
+
+        Err(ImapProviderError::protocol_detail(
+            "UID SEARCH ended before tagged OK".to_string(),
+        ))
     }
 
     async fn uid_store(&mut self, uid_set: &str, flags: &str) -> Result<()> {

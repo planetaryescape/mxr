@@ -16,7 +16,8 @@ use crate::state::AppState;
 use anyhow::Context;
 pub(crate) use mxr_client::daemon_process::resolve_daemon_socket;
 use mxr_client::daemon_process::{
-    clear_daemon_pid_file_if_owned, inspect_socket_state, write_daemon_pid_file, SocketState,
+    clear_daemon_pid_file_if_owned, inspect_socket_state, write_daemon_pid_file_with_fake_only,
+    SocketState,
 };
 pub(crate) use mxr_protocol::classify_health;
 use mxr_transport::{
@@ -195,7 +196,8 @@ pub async fn run_daemon_with_overrides(bridge_overrides: BridgeOverrides) -> any
 
     let mut connections = JoinSet::new();
     let serve_result: anyhow::Result<()> = async {
-        write_daemon_pid_file()?;
+        let fake_only_accounts = is_fake_only_profile(&state).await;
+        write_daemon_pid_file_with_fake_only(fake_only_accounts)?;
         let request_semaphore = Arc::new(Semaphore::new(REQUEST_CONCURRENCY_LIMIT));
         let bulk_semaphore = Arc::new(Semaphore::new(BULK_CONCURRENCY_LIMIT));
 
@@ -774,6 +776,42 @@ async fn run_startup_maintenance(state: Arc<AppState>) -> anyhow::Result<()> {
     Ok(())
 }
 
+async fn is_fake_only_profile(state: &AppState) -> bool {
+    let config = state.config_snapshot();
+    if config.accounts.is_empty() {
+        return false;
+    }
+    let config_all_fake = config.accounts.values().all(|account| {
+        let sync_ok = account
+            .sync
+            .as_ref()
+            .is_none_or(|sync| matches!(sync, mxr_config::SyncProviderConfig::Fake));
+        let send_ok = account
+            .send
+            .as_ref()
+            .is_none_or(|send| matches!(send, mxr_config::SendProviderConfig::Fake));
+        sync_ok && send_ok && (account.sync.is_some() || account.send.is_some())
+    });
+    if !config_all_fake {
+        return false;
+    }
+    let Ok(stored_accounts) = state.store.list_accounts().await else {
+        return false;
+    };
+    !stored_accounts.is_empty()
+        && stored_accounts.iter().all(|account| {
+            let sync_ok = account
+                .sync_backend
+                .as_ref()
+                .is_none_or(|backend| backend.provider_kind == mxr_core::types::ProviderKind::Fake);
+            let send_ok = account
+                .send_backend
+                .as_ref()
+                .is_none_or(|backend| backend.provider_kind == mxr_core::types::ProviderKind::Fake);
+            sync_ok && send_ok && (account.sync_backend.is_some() || account.send_backend.is_some())
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::{classify_health, run_startup_maintenance, spawn_startup_maintenance};
@@ -958,5 +996,47 @@ mod tests {
             state.search.availability(),
             mxr_search::IndexAvailability::Ready { .. }
         ));
+    }
+
+    #[tokio::test]
+    async fn fake_only_profile_rejects_cached_non_fake_account_in_store() {
+        let mut config = mxr_config::MxrConfig::default();
+        config.accounts.insert(
+            "synthetic".into(),
+            mxr_config::AccountConfig {
+                name: "Synthetic".into(),
+                email: "synthetic@example.com".into(),
+                enabled: true,
+                sync: Some(mxr_config::SyncProviderConfig::Fake),
+                send: Some(mxr_config::SendProviderConfig::Fake),
+                color: None,
+                tag: None,
+            },
+        );
+        let (state, _) = AppState::in_memory_with_fake_config(config)
+            .await
+            .expect("state");
+        assert!(super::is_fake_only_profile(&state).await);
+
+        let cached_real = mxr_core::Account {
+            id: mxr_core::AccountId::from_provider_id("gmail", "real@example.com"),
+            name: "Real".into(),
+            email: "real@example.com".into(),
+            sync_backend: Some(mxr_core::types::BackendRef {
+                provider_kind: mxr_core::types::ProviderKind::Gmail,
+                config_key: "real".into(),
+            }),
+            send_backend: Some(mxr_core::types::BackendRef {
+                provider_kind: mxr_core::types::ProviderKind::Gmail,
+                config_key: "real".into(),
+            }),
+            enabled: true,
+        };
+        state
+            .store
+            .insert_account(&cached_real)
+            .await
+            .expect("insert cached real account");
+        assert!(!super::is_fake_only_profile(&state).await);
     }
 }

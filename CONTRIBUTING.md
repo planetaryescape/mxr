@@ -147,7 +147,12 @@ cargo build --locked --bin mxr
 target_dir=$(cargo metadata --format-version 1 --no-deps | python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])')
 "$target_dir/debug/mxr" daemon --foreground --no-bridge >"$profile/daemon.log" 2>&1 &
 daemon_pid=$!
-while [ ! -S "$MXR_SOCKET_PATH" ]; do sleep 0.1; done
+for _ in $(seq 1 100); do
+  [ -S "$MXR_SOCKET_PATH" ] && break
+  kill -0 "$daemon_pid" 2>/dev/null || { cat "$profile/daemon.log"; exit 1; }
+  sleep 0.1
+done
+[ -S "$MXR_SOCKET_PATH" ] || { echo "daemon did not bind $MXR_SOCKET_PATH"; cat "$profile/daemon.log"; exit 1; }
 "$target_dir/debug/mxr" sync --wait
 ```
 
@@ -158,10 +163,11 @@ cargo build --locked -p mxr-tui --features dev-runner --bin mxr-tui-dev
 "$target_dir/debug/mxr-tui-dev"
 ```
 
-The standalone client connects only to an isolated daemon whose PID matches
-`$MXR_DATA_DIR/daemon.pid` and whose accounts all use the `fake` provider. If
-the daemon is unavailable or rejected, check `$profile/daemon.log`. To stop the
-daemon, run `kill -INT "$daemon_pid"`.
+The standalone client connects only to an isolated daemon whose
+`$MXR_DATA_DIR/daemon.identity` matches the client's `MXR_INSTANCE`,
+`MXR_CONFIG_DIR`, `MXR_DATA_DIR`, and PID, and whose stored and configured
+accounts all use the `fake` provider. If the daemon is unavailable or rejected,
+check `$profile/daemon.log`. To stop the daemon, run `kill -INT "$daemon_pid"`.
 
 For test-quality and web-facing changes, also run:
 

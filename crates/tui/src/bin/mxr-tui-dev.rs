@@ -18,6 +18,8 @@ fn main() -> anyhow::Result<ExitCode> {
     mxr_client::enable_standalone_dev_client();
     std::env::set_var("MXR_DAEMON_ADDR", format!("unix://{socket}"));
     std::env::set_var("MXR_DAEMON_AUTOSTART", "off");
+    mxr_client::verify_standalone_dev_profile()
+        .with_context(|| format!("TUI session on development socket {socket}"))?;
     mxr_html_worker::install_for_current_executable();
     tokio::runtime::Runtime::new()?
         .block_on(mxr_tui::run())

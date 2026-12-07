@@ -98,12 +98,16 @@ pub fn clear_daemon_pid_file_if_owned() {
 }
 
 pub fn write_daemon_pid_file() -> anyhow::Result<()> {
+    write_daemon_pid_file_with_fake_only(false)
+}
+
+pub fn write_daemon_pid_file_with_fake_only(fake_only_accounts: bool) -> anyhow::Result<()> {
     let pid_path = daemon_pid_file_path();
     if let Some(parent) = pid_path.parent() {
         std::fs::create_dir_all(parent)?;
     }
     std::fs::write(pid_path, std::process::id().to_string())?;
-    write_daemon_identity_file();
+    write_daemon_identity_file_with_fake_only(fake_only_accounts);
     Ok(())
 }
 
@@ -148,6 +152,8 @@ pub struct DaemonIdentity {
     pub instance: String,
     pub config_dir: PathBuf,
     pub data_dir: PathBuf,
+    #[serde(default)]
+    pub fake_only_accounts: bool,
 }
 
 impl DaemonIdentity {
@@ -163,6 +169,7 @@ impl DaemonIdentity {
             instance: mxr_config::app_instance_name(),
             config_dir: mxr_config::config_dir(),
             data_dir: mxr_config::data_dir(),
+            fake_only_accounts: false,
         })
     }
 
@@ -176,10 +183,15 @@ impl DaemonIdentity {
 }
 
 pub fn write_daemon_identity_file() {
-    let Some(identity) = DaemonIdentity::of_this_process() else {
+    write_daemon_identity_file_with_fake_only(false);
+}
+
+pub fn write_daemon_identity_file_with_fake_only(fake_only_accounts: bool) {
+    let Some(mut identity) = DaemonIdentity::of_this_process() else {
         tracing::info!(target: "mxr::server", "could not record daemon identity; pid-file adoption falls back to argv");
         return;
     };
+    identity.fake_only_accounts = fake_only_accounts;
     write_identity_record(&identity);
 }
 

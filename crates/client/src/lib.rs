@@ -66,6 +66,13 @@ pub fn enable_standalone_dev_client() {
     STANDALONE_DEV_CLIENT.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
+#[cfg(feature = "standalone-dev")]
+pub fn verify_standalone_dev_profile() -> Result<(), ClientError> {
+    let identity_path = crate::daemon_process::daemon_identity_file_path();
+    let record = crate::daemon_process::read_daemon_identity_file();
+    validate_standalone_dev_profile_record(record.as_ref(), &identity_path)
+}
+
 fn standalone_dev_client_enabled() -> bool {
     #[cfg(feature = "standalone-dev")]
     {
@@ -431,11 +438,14 @@ impl IpcConnection {
         };
 
         if standalone_dev_client_enabled() {
+            let record = crate::daemon_process::read_daemon_identity_file();
             validate_standalone_dev_identity(
                 path,
                 &identity,
                 crate::daemon_process::read_daemon_pid_file(),
                 &crate::daemon_process::daemon_pid_file_path(),
+                record.as_ref(),
+                &crate::daemon_process::daemon_identity_file_path(),
             )?;
             let accounts_reply = tokio::time::timeout(
                 Duration::from_secs(5),
@@ -2120,25 +2130,100 @@ mod draft_revision_compatibility_tests {
 
         let sock = std::path::Path::new("/tmp/dev.sock");
         let pid_file = std::path::Path::new("/tmp/dev/daemon.pid");
-        assert!(validate_standalone_dev_identity(sock, &matching, Some(42), pid_file).is_ok());
+        let id_file = std::path::Path::new("/tmp/dev/daemon.identity");
+        let matching_record = crate::daemon_process::DaemonIdentity {
+            pid: 42,
+            started_at: "1".into(),
+            exe: "/tmp/mxr".into(),
+            instance: mxr_config::app_instance_name(),
+            config_dir: mxr_config::config_dir(),
+            data_dir: mxr_config::data_dir(),
+            fake_only_accounts: true,
+        };
+        assert!(validate_standalone_dev_identity(
+            sock,
+            &matching,
+            Some(42),
+            pid_file,
+            Some(&matching_record),
+            id_file
+        )
+        .is_ok());
 
-        let version_err =
-            validate_standalone_dev_identity(sock, &wrong_version, Some(42), pid_file)
-                .expect_err("version mismatch must fail")
-                .to_string();
+        let version_err = validate_standalone_dev_identity(
+            sock,
+            &wrong_version,
+            Some(42),
+            pid_file,
+            Some(&matching_record),
+            id_file,
+        )
+        .expect_err("version mismatch must fail")
+        .to_string();
         assert!(version_err.contains("0.0.0-mismatch"));
         assert!(version_err.contains(env!("CARGO_PKG_VERSION")));
 
-        let inherited_socket_err =
-            validate_standalone_dev_identity(sock, &matching, None, pid_file)
-                .expect_err("missing isolated pid file must fail")
-                .to_string();
+        let inherited_socket_err = validate_standalone_dev_identity(
+            sock,
+            &matching,
+            None,
+            pid_file,
+            Some(&matching_record),
+            id_file,
+        )
+        .expect_err("missing isolated pid file must fail")
+        .to_string();
         assert!(inherited_socket_err.contains("daemon.pid"));
 
-        let wrong_pid_err = validate_standalone_dev_identity(sock, &matching, Some(99), pid_file)
-            .expect_err("mismatched daemon pid must fail")
-            .to_string();
+        let wrong_pid_err = validate_standalone_dev_identity(
+            sock,
+            &matching,
+            Some(99),
+            pid_file,
+            Some(&matching_record),
+            id_file,
+        )
+        .expect_err("mismatched daemon pid must fail")
+        .to_string();
         assert!(wrong_pid_err.contains("42"));
+
+        let missing_identity_err =
+            validate_standalone_dev_identity(sock, &matching, Some(42), pid_file, None, id_file)
+                .expect_err("missing daemon identity record must fail")
+                .to_string();
+        assert!(missing_identity_err.contains("daemon.identity"));
+
+        let foreign_config_record = crate::daemon_process::DaemonIdentity {
+            config_dir: std::path::PathBuf::from("/some/other/production/config"),
+            ..matching_record.clone()
+        };
+        let foreign_config_err = validate_standalone_dev_identity(
+            sock,
+            &matching,
+            Some(42),
+            pid_file,
+            Some(&foreign_config_record),
+            id_file,
+        )
+        .expect_err("mismatched MXR_CONFIG_DIR must fail")
+        .to_string();
+        assert!(foreign_config_err.contains("MXR_CONFIG_DIR"));
+
+        let cached_real_record = crate::daemon_process::DaemonIdentity {
+            fake_only_accounts: false,
+            ..matching_record
+        };
+        let cached_real_err = validate_standalone_dev_identity(
+            sock,
+            &matching,
+            Some(42),
+            pid_file,
+            Some(&cached_real_record),
+            id_file,
+        )
+        .expect_err("non-fake-only profile must fail")
+        .to_string();
+        assert!(cached_real_err.contains("fake-only"));
 
         let fake_account = mxr_protocol::AccountSummaryData {
             account_id: mxr_core::AccountId::from_provider_id("fake", "synthetic@example.com"),
@@ -2178,11 +2263,47 @@ mod draft_revision_compatibility_tests {
     }
 }
 
+fn validate_standalone_dev_profile_record(
+    record: Option<&crate::daemon_process::DaemonIdentity>,
+    identity_file: &Path,
+) -> Result<(), ClientError> {
+    let Some(record) = record else {
+        return Err(ClientError::DaemonIncompatible {
+            message: format!(
+                "refusing to start standalone dev client: no development daemon identity record found at {}",
+                identity_file.display()
+            ),
+        });
+    };
+    if !record.describes_our_profile() {
+        return Err(ClientError::DaemonIncompatible {
+            message: format!(
+                "refusing to start standalone dev client: daemon identity at {} belongs to instance {:?}, config {}, data {}; check MXR_INSTANCE, MXR_CONFIG_DIR, and MXR_DATA_DIR",
+                identity_file.display(),
+                record.instance,
+                record.config_dir.display(),
+                record.data_dir.display()
+            ),
+        });
+    }
+    if !record.fake_only_accounts {
+        return Err(ClientError::DaemonIncompatible {
+            message: format!(
+                "refusing to start standalone dev client: daemon identity at {} is not marked fake-only (cached or configured non-fake accounts exist)",
+                identity_file.display()
+            ),
+        });
+    }
+    Ok(())
+}
+
 fn validate_standalone_dev_identity(
     path: &Path,
     identity: &DaemonIdentity,
     expected_pid: Option<u32>,
     pid_file: &Path,
+    record: Option<&crate::daemon_process::DaemonIdentity>,
+    identity_file: &Path,
 ) -> Result<(), ClientError> {
     if identity.protocol_version != mxr_protocol::IPC_PROTOCOL_VERSION {
         return Err(ClientError::DaemonIncompatible {
@@ -2208,14 +2329,21 @@ fn validate_standalone_dev_identity(
             ),
         });
     }
-    match (identity.daemon_pid, expected_pid) {
-        (Some(actual_pid), Some(expected)) if actual_pid == expected => Ok(()),
-        (actual_pid, expected) => Err(ClientError::DaemonIncompatible {
+    validate_standalone_dev_profile_record(record, identity_file)?;
+    let record_pid = record.map(|record| record.pid);
+    match (identity.daemon_pid, expected_pid, record_pid) {
+        (Some(actual_pid), Some(expected), Some(recorded))
+            if actual_pid == expected && actual_pid == recorded =>
+        {
+            Ok(())
+        }
+        (actual_pid, expected, recorded) => Err(ClientError::DaemonIncompatible {
             message: supervised_message(
                 path,
                 &format!(
-                    "refusing to connect standalone dev client: daemon pid {actual_pid:?} does not match isolated profile pid {expected:?} in {}",
-                    pid_file.display()
+                    "refusing to connect standalone dev client: daemon pid {actual_pid:?} does not match isolated profile pid {expected:?} in {} and identity pid {recorded:?} in {}",
+                    pid_file.display(),
+                    identity_file.display()
                 ),
             ),
         }),

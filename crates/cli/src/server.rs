@@ -382,6 +382,7 @@ fn adopt_daemon_identity_file(adopted: &VerifiedDaemon) {
         instance: mxr_config::app_instance_name(),
         config_dir: mxr_config::config_dir(),
         data_dir: mxr_config::data_dir(),
+        fake_only_accounts: false,
     };
     write_identity_record(&identity);
 }
@@ -1378,6 +1379,7 @@ mod tests {
             instance: "mxr".to_string(),
             config_dir: "/Users/bk/.config/mxr".into(),
             data_dir: "/Users/bk/.local/share/mxr".into(),
+            fake_only_accounts: false,
         }
     }
 

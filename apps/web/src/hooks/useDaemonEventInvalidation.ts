@@ -70,6 +70,10 @@ export function useDaemonEventInvalidation(): void {
           case "LabelCountsUpdated":
             void qc.invalidateQueries({ queryKey: shellKey });
             break;
+          case "DraftSyncUpdated":
+            void qc.invalidateQueries({ queryKey: ["drafts"] });
+            void qc.invalidateQueries({ queryKey: ["draft-sync-status", event.draft_id] });
+            break;
           case "OperationStarted":
           case "OperationProgress":
             if (isSyncOperationEvent(event)) {

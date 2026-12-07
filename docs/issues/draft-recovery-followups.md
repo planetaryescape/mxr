@@ -17,19 +17,9 @@ retaining newer typing as unsaved. It must handle queued private autosaves and
 attachment ownership before switching paths. Prove that the latest text is
 saved once, with no false Saved indicator or loss of the previous recovery.
 
-## Provider-linked autosave cannot update canonical storage offline
+## Provider-linked autosave cannot update canonical storage offline (Resolved)
 
-`crates/web/src/lib.rs:2714` submits existing drafts through `UpdateDraft`.
-For a linked provider draft, `crates/daemon/src/handler/mutations.rs:2519-2563`
-updates the provider before writing local canonical content. If that call fails,
-the browser retains private recovery and reports that state. The new text does
-not become the canonical stored draft until an explicit retry succeeds.
-
-Local-first editing would improve if canonical saves did not require that
-provider round trip. Track unsynced local content and define its reconciliation
-with provider changes before removing the provider call; otherwise a provider
-pull could overwrite the newly saved local content. Cover offline edits,
-reconnect, changed provider revision and separate explicit provider save.
+Resolved in #1122 (`crates/daemon/src/handler/draft_sync.rs`, `crates/daemon/src/handler/mutations.rs`, migration `122_draft_auto_sync.sql`). `SaveDraft`, `UpdateDraft`, `SetReplyDraftAudience`, and `DeleteDraft` now commit to local SQLite first without blocking on network I/O, track explicit sync state (`local_only`, `syncing`, `synced`, `failed`, `conflicted`), synced local revision, and content hash, and sync asynchronously via `draft_sync_loop`. Offline edits stay canonical locally and retry on reconnect or manual retry. Concurrent local and remote edits mark the draft `conflicted` instead of overwriting local text.
 
 ## Discard should tolerate a draft already removed elsewhere
 

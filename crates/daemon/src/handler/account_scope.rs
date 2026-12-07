@@ -424,6 +424,9 @@ fn request_scope(req: &Request) -> RequestScope<'_> {
         | Request::DeleteDraft { draft_id, .. }
         | Request::SetReplyDraftAudience { draft_id, .. }
         | Request::GetDraft { draft_id }
+        | Request::GetDraftSyncStatus { draft_id }
+        | Request::RetryDraftSync { draft_id }
+        | Request::ResolveDraftConflict { draft_id, .. }
         | Request::ResetOrphanedDraft { draft_id } => Targets(vec![T::Draft(draft_id)]),
 
         Request::SyncMicrosoftTodos { todo_id, account_id, .. } => {
@@ -528,6 +531,7 @@ fn request_scope(req: &Request) -> RequestScope<'_> {
         | Request::SetSnippet { .. }
         | Request::DeleteSnippet { .. }
         | Request::ListDrafts
+        | Request::ListDraftSyncStatuses { account_id: None }
         | Request::ListOrphanedDrafts
         | Request::Shutdown
         | Request::ListActivity { .. }
@@ -546,6 +550,9 @@ fn request_scope(req: &Request) -> RequestScope<'_> {
         Request::GetFreshness {
             account_id: Some(account_id),
             ..
+        }
+        | Request::ListDraftSyncStatuses {
+            account_id: Some(account_id),
         } => account(account_id),
         Request::GetFreshness {
             account_id: None, ..
@@ -1565,7 +1572,8 @@ pub(crate) async fn scope_event(
             };
             keep_if(allowed, event)
         }
-        DaemonEvent::AccountAddressesChanged { ref account_id } => {
+        DaemonEvent::AccountAddressesChanged { ref account_id }
+        | DaemonEvent::DraftSyncUpdated { ref account_id, .. } => {
             let allowed = account_id_allowed(state, profile, account_id).await?;
             keep_if(allowed, event)
         }

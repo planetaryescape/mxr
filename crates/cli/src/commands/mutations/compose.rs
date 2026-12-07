@@ -736,17 +736,42 @@ pub async fn drafts(account: Option<String>, format: Option<OutputFormat>) -> an
             data: ResponseData::Drafts { drafts },
         } => {
             let drafts = filter_drafts_by_account(drafts, account_id.as_ref());
+            let sync_by_id: std::collections::HashMap<DraftId, mxr_core::DraftSyncInfo> =
+                match client
+                    .request(Request::ListDraftSyncStatuses {
+                        account_id: account_id.clone(),
+                    })
+                    .await
+                {
+                    Ok(Response::Ok {
+                        data: ResponseData::DraftSyncStatuses { statuses },
+                    }) => statuses
+                        .into_iter()
+                        .map(|status| (status.draft_id.clone(), status))
+                        .collect(),
+                    _ => std::collections::HashMap::new(),
+                };
             match resolve_format(format) {
                 OutputFormat::Json => println!("{}", serde_json::to_string_pretty(&drafts)?),
                 OutputFormat::Jsonl => println!("{}", jsonl(&drafts)?),
                 OutputFormat::Csv => {
                     let mut writer = csv::Writer::from_writer(Vec::new());
-                    writer.write_record(["draft_id", "account_id", "subject", "updated_at"])?;
+                    writer.write_record([
+                        "draft_id",
+                        "account_id",
+                        "subject",
+                        "sync_state",
+                        "updated_at",
+                    ])?;
                     for draft in &drafts {
+                        let state = sync_by_id
+                            .get(&draft.id)
+                            .map_or("local_only", |info| info.state.as_db_str());
                         writer.write_record(vec![
                             draft.id.as_str(),
                             draft.account_id.as_str(),
                             draft.subject.clone(),
+                            state.to_string(),
                             draft.updated_at.to_rfc3339(),
                         ])?;
                     }
@@ -762,7 +787,11 @@ pub async fn drafts(account: Option<String>, format: Option<OutputFormat>) -> an
                         println!("No drafts");
                     } else {
                         for d in &drafts {
-                            println!("  {} — {}", d.id, d.subject);
+                            let badge = sync_by_id
+                                .get(&d.id)
+                                .map(|info| format!(" [{}]", info.state.as_db_str()))
+                                .unwrap_or_default();
+                            println!("  {}{} — {}", d.id, badge, d.subject);
                         }
                     }
                 }
@@ -1180,6 +1209,259 @@ pub async fn drafts_push(
             .await?,
     )?;
     print_draft_push_result(&draft, &provider, false, format)
+}
+
+pub async fn drafts_sync_status(
+    draft_id: Option<String>,
+    account: Option<String>,
+    format: Option<OutputFormat>,
+) -> anyhow::Result<()> {
+    let mut client = IpcClient::connect().await?;
+    let account_id = resolve_optional_account(&mut client, account.as_deref()).await?;
+    let statuses = if let Some(draft_id) = draft_id {
+        let parsed = DraftId::from_uuid(uuid::Uuid::parse_str(&draft_id)?);
+        let status = crate::commands::expect_response(
+            client
+                .request(Request::GetDraftSyncStatus { draft_id: parsed })
+                .await?,
+            |response| match response {
+                Response::Ok {
+                    data: ResponseData::DraftSyncStatus { status },
+                } => Some(status),
+                _ => None,
+            },
+        )?;
+        if account_id.is_some_and(|aid| status.account_id != aid) {
+            anyhow::bail!("Draft belongs to a different account");
+        }
+        vec![status]
+    } else {
+        crate::commands::expect_response(
+            client
+                .request(Request::ListDraftSyncStatuses { account_id })
+                .await?,
+            |response| match response {
+                Response::Ok {
+                    data: ResponseData::DraftSyncStatuses { statuses },
+                } => Some(statuses),
+                _ => None,
+            },
+        )?
+    };
+    match resolve_format(format) {
+        OutputFormat::Json => println!("{}", serde_json::to_string_pretty(&statuses)?),
+        OutputFormat::Jsonl => println!("{}", jsonl(&statuses)?),
+        OutputFormat::Ids => {
+            for status in &statuses {
+                println!("{}", status.draft_id);
+            }
+        }
+        OutputFormat::Csv => {
+            let mut writer = csv::Writer::from_writer(Vec::new());
+            writer.write_record([
+                "draft_id",
+                "account_id",
+                "state",
+                "provider_draft_id",
+                "sync_error",
+            ])?;
+            for status in &statuses {
+                writer.write_record(vec![
+                    status.draft_id.as_str(),
+                    status.account_id.as_str(),
+                    status.state.as_db_str().to_string(),
+                    status.provider_draft_id.clone().unwrap_or_default(),
+                    status.sync_error.clone().unwrap_or_default(),
+                ])?;
+            }
+            println!("{}", String::from_utf8(writer.into_inner()?)?.trim_end());
+        }
+        OutputFormat::Table => {
+            if statuses.is_empty() {
+                println!("No drafts");
+            } else {
+                for status in &statuses {
+                    let detail = if let Some(error) = status.sync_error.as_deref() {
+                        format!(" — {error}")
+                    } else if let Some(conflict) = status.conflict.as_ref() {
+                        if conflict.remote_sent {
+                            " — conflict: remote copy was sent".to_string()
+                        } else if conflict.remote_deleted {
+                            " — conflict: remote copy was deleted".to_string()
+                        } else {
+                            " — conflict: both local and remote edited".to_string()
+                        }
+                    } else {
+                        String::new()
+                    };
+                    println!(
+                        "  {} [{}]{detail}",
+                        status.draft_id,
+                        status.state.as_db_str()
+                    );
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+pub async fn drafts_retry(
+    draft_id: String,
+    account: Option<String>,
+    format: Option<OutputFormat>,
+) -> anyhow::Result<()> {
+    let parsed = DraftId::from_uuid(uuid::Uuid::parse_str(&draft_id)?);
+    let mut client = IpcClient::connect().await?;
+    let selected_account_id = resolve_optional_account(&mut client, account.as_deref()).await?;
+    let _ = get_draft_for_account(&mut client, &parsed, selected_account_id.as_ref()).await?;
+    let status = crate::commands::expect_response(
+        client
+            .request(Request::RetryDraftSync { draft_id: parsed })
+            .await?,
+        |response| match response {
+            Response::Ok {
+                data: ResponseData::DraftSyncStatus { status },
+            } => Some(status),
+            _ => None,
+        },
+    )?;
+    match resolve_format(format) {
+        OutputFormat::Json => println!("{}", serde_json::to_string_pretty(&status)?),
+        OutputFormat::Jsonl => println!("{}", serde_json::to_string(&status)?),
+        OutputFormat::Ids => println!("{}", status.draft_id),
+        OutputFormat::Csv => {
+            let mut writer = csv::Writer::from_writer(Vec::new());
+            writer.write_record(["draft_id", "state", "provider_draft_id"])?;
+            writer.write_record(vec![
+                status.draft_id.as_str(),
+                status.state.as_db_str().to_string(),
+                status.provider_draft_id.clone().unwrap_or_default(),
+            ])?;
+            println!("{}", String::from_utf8(writer.into_inner()?)?.trim_end());
+        }
+        OutputFormat::Table => {
+            println!(
+                "Draft {} is now {}",
+                status.draft_id,
+                status.state.as_db_str()
+            );
+        }
+    }
+    Ok(())
+}
+
+pub async fn drafts_resolve(
+    draft_id: String,
+    keep_local: bool,
+    expected_revision: Option<i64>,
+    dry_run: bool,
+    account: Option<String>,
+    format: Option<OutputFormat>,
+) -> anyhow::Result<()> {
+    let parsed = DraftId::from_uuid(uuid::Uuid::parse_str(&draft_id)?);
+    let mut client = IpcClient::connect().await?;
+    let selected_account_id = resolve_optional_account(&mut client, account.as_deref()).await?;
+    let draft = get_draft_for_account(&mut client, &parsed, selected_account_id.as_ref()).await?;
+    let resolution = if keep_local {
+        mxr_core::DraftConflictResolution::KeepLocal
+    } else {
+        mxr_core::DraftConflictResolution::KeepRemote
+    };
+    let expected = expected_revision.or(draft.revision);
+    if dry_run {
+        let status = crate::commands::expect_response(
+            client
+                .request(Request::GetDraftSyncStatus {
+                    draft_id: parsed.clone(),
+                })
+                .await?,
+            |response| match response {
+                Response::Ok {
+                    data: ResponseData::DraftSyncStatus { status },
+                } => Some(status),
+                _ => None,
+            },
+        )?;
+        let payload = serde_json::json!({
+            "action": "resolve_draft_conflict",
+            "dry_run": true,
+            "draft_id": draft.id,
+            "revision": expected,
+            "resolution": resolution,
+            "sync_status": status,
+        });
+        match resolve_format(format) {
+            OutputFormat::Json => println!("{}", serde_json::to_string_pretty(&payload)?),
+            OutputFormat::Jsonl => println!("{}", serde_json::to_string(&payload)?),
+            OutputFormat::Ids => println!("{}", draft.id),
+            OutputFormat::Csv => println!(
+                "action,dry_run,draft_id\nresolve_draft_conflict,true,{}",
+                draft.id
+            ),
+            OutputFormat::Table => println!(
+                "Would resolve conflict on draft {} with {}",
+                draft.id,
+                if keep_local {
+                    "keep-local"
+                } else {
+                    "keep-remote"
+                }
+            ),
+        }
+        return Ok(());
+    }
+    let resp = client
+        .request(Request::ResolveDraftConflict {
+            draft_id: parsed.clone(),
+            resolution,
+            expected_revision: expected,
+        })
+        .await?;
+    match resp {
+        Response::Ok {
+            data: ResponseData::Draft { draft },
+        } => {
+            match resolve_format(format) {
+                OutputFormat::Json => println!("{}", serde_json::to_string_pretty(&draft)?),
+                OutputFormat::Jsonl => println!("{}", serde_json::to_string(&draft)?),
+                OutputFormat::Ids => println!("{}", draft.id),
+                OutputFormat::Csv => println!(
+                    "draft_id,revision\n{},{}",
+                    draft.id,
+                    draft.revision.unwrap_or_default()
+                ),
+                OutputFormat::Table => println!("Resolved conflict on draft {}", draft.id),
+            }
+            Ok(())
+        }
+        Response::Ok {
+            data: ResponseData::Ack,
+        } => {
+            match resolve_format(format) {
+                OutputFormat::Json => println!(
+                    "{}",
+                    serde_json::to_string_pretty(
+                        &serde_json::json!({"resolved": true, "deleted": true, "draft_id": parsed})
+                    )?
+                ),
+                OutputFormat::Jsonl => println!(
+                    "{}",
+                    serde_json::to_string(
+                        &serde_json::json!({"resolved": true, "deleted": true, "draft_id": parsed})
+                    )?
+                ),
+                OutputFormat::Ids => println!("{parsed}"),
+                OutputFormat::Csv => println!("draft_id,deleted\n{parsed},true"),
+                OutputFormat::Table => {
+                    println!("Resolved conflict on draft {parsed} (accepted remote deletion)");
+                }
+            }
+            Ok(())
+        }
+        Response::Error { message, kind, .. } => Err(daemon_response_error(message, kind)),
+        _ => anyhow::bail!("Unexpected response resolving draft conflict"),
+    }
 }
 
 async fn server_draft_provider(

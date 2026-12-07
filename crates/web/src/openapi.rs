@@ -84,6 +84,8 @@ use utoipa::{
         analytics_refresh_contacts, analytics_rebuild,
         mail_message_body, mail_message_html_images, mail_message_inline_image, mail_message_raw_headers,
         mail_message_set_flags, mail_export_search, mail_drafts_orphaned_list,
+        mail_drafts_sync_status_list, mail_draft_sync_status, mail_draft_retry_sync,
+        mail_draft_resolve_conflict,
         mail_drafts_save_local, mail_drafts_reset_orphan, mail_drafts_send_stored, mail_send_outcome, mail_recover_send_outcome,
         mail_drafts_delete_stored, mail_signatures_list, mail_signatures_upsert,
         mail_signature_defaults_list, mail_signature_default_set,
@@ -173,6 +175,11 @@ use utoipa::{
         crate::updates_routes::UpdatesLetGoBody,
         crate::updates_routes::UpdateSourceBody,
         crate::routes_v6::SetAccountIdentityBody,
+        crate::routes_v6::ResolveDraftConflictBody,
+        mxr_core::DraftSyncState,
+        mxr_core::DraftConflictSnapshot,
+        mxr_core::DraftConflictResolution,
+        mxr_core::DraftSyncInfo,
         crate::arrival_routes::ArrivalModesBody,
         crate::arrival_routes::MoveBody,
     )),
@@ -2085,6 +2092,12 @@ endpoint!(get mail_message_raw_headers "/api/v1/mail/messages/{message_id}/heade
 endpoint!(post mail_message_set_flags "/api/v1/mail/messages/{message_id}/flags", "Set message flags bitmask");
 endpoint!(post mail_export_search "/api/v1/mail/export-search", "Export all threads matching a search");
 endpoint!(get mail_drafts_orphaned_list "/api/v1/mail/drafts/orphaned", "List orphaned mid-send drafts");
+endpoint!(get mail_drafts_sync_status_list "/api/v1/mail/drafts/sync-status", "List provider sync status for saved drafts");
+endpoint!(get mail_draft_sync_status "/api/v1/mail/drafts/{draft_id}/sync-status", "Get provider sync status for one saved draft");
+endpoint!(post mail_draft_retry_sync "/api/v1/mail/drafts/{draft_id}/retry-sync", "Retry syncing one saved draft to its mail provider");
+#[utoipa::path(post, path = "/api/v1/mail/drafts/{draft_id}/resolve-conflict", params(("draft_id" = String, Path)), request_body = crate::routes_v6::ResolveDraftConflictBody, responses((status = 200, description = "Resolved draft or deletion acknowledgement", body = ResponseData), (status = 409, description = "Stale revision", body = DraftConflictResponse)))]
+#[allow(dead_code)]
+fn mail_draft_resolve_conflict() {}
 #[utoipa::path(post, path = "/api/v1/mail/drafts/save-local", request_body = mxr_core::Draft, responses((status = 200, description = "Canonical saved draft", body = ResponseData), (status = 409, description = "Stale revision", body = DraftConflictResponse), (status = 422, description = "Invalid draft or legacy daemon", body = DraftConflictResponse)))]
 #[allow(dead_code)]
 fn mail_drafts_save_local() {}

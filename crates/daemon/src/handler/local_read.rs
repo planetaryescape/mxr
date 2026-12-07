@@ -82,6 +82,8 @@ fn allows_direct(req: &Request) -> bool {
             | Request::ListOwedReplies { .. }
             | Request::GetUpdatesDigest { .. }
             | Request::ListDrafts
+            | Request::ListDraftSyncStatuses { .. }
+            | Request::GetDraftSyncStatus { .. }
             | Request::ListSnoozed
             | Request::ListSavedSearches
             | Request::GetSemanticStatus

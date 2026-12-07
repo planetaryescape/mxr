@@ -150,6 +150,7 @@ pub(crate) fn event_for_daemon_event(event: &DaemonEvent) -> Option<ChimeEvent> 
         DaemonEvent::ServerStopping { .. }
         | DaemonEvent::SyncCompleted { .. }
         | DaemonEvent::LabelCountsUpdated { .. }
+        | DaemonEvent::DraftSyncUpdated { .. }
         | DaemonEvent::OperationStarted { .. }
         | DaemonEvent::OperationProgress { .. }
         | DaemonEvent::OperationCompleted { .. }

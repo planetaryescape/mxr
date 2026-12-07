@@ -57,8 +57,11 @@ pub(super) async fn list_runtime_accounts(
             .unwrap_or_default();
         capabilities.supports_send = send_kind.is_some();
         capabilities.supports_server_drafts = state
-            .send_provider_for_account(&account.id)
-            .is_ok_and(|provider| provider.supports_server_drafts());
+            .get_provider(Some(&account.id))
+            .is_ok_and(|provider| provider.supports_mailbox_drafts())
+            || state
+                .send_provider_for_account(&account.id)
+                .is_ok_and(|provider| provider.supports_server_drafts());
         let map_key = key.clone().unwrap_or_else(|| account.id.to_string());
 
         accounts.insert(
@@ -127,16 +130,23 @@ pub(super) async fn list_runtime_accounts(
         );
         summary.capabilities.supports_send = summary.send_kind.is_some();
         summary.capabilities.supports_server_drafts = state
-            .send_provider_for_account(&summary.account_id)
-            .map_or_else(
-                |_| {
-                    account
-                        .send
-                        .as_ref()
-                        .is_some_and(config_send_supports_server_drafts)
-                },
-                |provider| provider.supports_server_drafts(),
-            );
+            .get_provider(Some(&summary.account_id))
+            .is_ok_and(|provider| provider.supports_mailbox_drafts())
+            || state
+                .send_provider_for_account(&summary.account_id)
+                .map_or_else(
+                    |_| {
+                        account
+                            .sync
+                            .as_ref()
+                            .is_some_and(config_sync_supports_server_drafts)
+                            || account
+                                .send
+                                .as_ref()
+                                .is_some_and(config_send_supports_server_drafts)
+                    },
+                    |provider| provider.supports_server_drafts(),
+                );
     }
 
     let mut accounts = accounts.into_values().collect::<Vec<_>>();
@@ -1528,10 +1538,23 @@ fn config_account_capabilities(account: &mxr_config::AccountConfig) -> AccountCa
         .unwrap_or_default();
     capabilities.supports_send = account.send.is_some();
     capabilities.supports_server_drafts = account
-        .send
+        .sync
         .as_ref()
-        .is_some_and(config_send_supports_server_drafts);
+        .is_some_and(config_sync_supports_server_drafts)
+        || account
+            .send
+            .as_ref()
+            .is_some_and(config_send_supports_server_drafts);
     capabilities
+}
+
+fn config_sync_supports_server_drafts(sync: &mxr_config::SyncProviderConfig) -> bool {
+    matches!(
+        sync,
+        mxr_config::SyncProviderConfig::Gmail { .. }
+            | mxr_config::SyncProviderConfig::Imap { .. }
+            | mxr_config::SyncProviderConfig::Fake
+    )
 }
 
 fn config_send_supports_server_drafts(send: &mxr_config::SendProviderConfig) -> bool {

@@ -10,6 +10,7 @@ pub mod config;
 mod cursor;
 #[cfg(test)]
 mod delta_pagination_tests;
+pub mod drafts;
 pub mod error;
 pub mod folders;
 mod generic_backfill;
@@ -2551,6 +2552,55 @@ impl MailSyncProvider for ImapProvider {
         let _ = session.logout().await;
 
         Ok(uid.map(|uid| folders::format_provider_id(&sent_mailbox, uid)))
+    }
+
+    fn supports_mailbox_drafts(&self) -> bool {
+        true
+    }
+
+    async fn save_mailbox_draft(
+        &self,
+        payload: &mxr_core::MailboxDraftPayload<'_>,
+    ) -> mxr_core::provider::Result<Option<mxr_core::ServerDraftLink>> {
+        self.save_imap_draft(payload).await.map(Some)
+    }
+
+    async fn update_mailbox_draft(
+        &self,
+        provider_draft_id: &str,
+        previous_revision: Option<&str>,
+        payload: &mxr_core::MailboxDraftPayload<'_>,
+    ) -> mxr_core::provider::Result<mxr_core::ServerDraftLink> {
+        self.update_imap_draft(provider_draft_id, previous_revision, payload)
+            .await
+    }
+
+    async fn fetch_mailbox_draft_revision(
+        &self,
+        provider_draft_id: &str,
+    ) -> mxr_core::provider::Result<Option<String>> {
+        self.fetch_imap_draft_revision(provider_draft_id).await
+    }
+
+    async fn fetch_mailbox_draft(
+        &self,
+        provider_draft_id: &str,
+    ) -> mxr_core::provider::Result<Option<mxr_core::ServerDraftSnapshot>> {
+        self.fetch_imap_draft(provider_draft_id).await
+    }
+
+    async fn delete_mailbox_draft(
+        &self,
+        provider_draft_id: &str,
+    ) -> mxr_core::provider::Result<()> {
+        self.delete_imap_draft(provider_draft_id).await
+    }
+
+    async fn has_sent_message_id(
+        &self,
+        message_id_header: &str,
+    ) -> mxr_core::provider::Result<bool> {
+        self.has_imap_sent_message_id(message_id_header).await
     }
 }
 

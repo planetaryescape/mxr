@@ -2060,6 +2060,22 @@ pub enum Request {
         draft: Draft,
     },
     ListDrafts,
+    ListDraftSyncStatuses {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        account_id: Option<AccountId>,
+    },
+    GetDraftSyncStatus {
+        draft_id: DraftId,
+    },
+    RetryDraftSync {
+        draft_id: DraftId,
+    },
+    ResolveDraftConflict {
+        draft_id: DraftId,
+        resolution: DraftConflictResolution,
+        #[serde(default)]
+        expected_revision: Option<i64>,
+    },
     /// List drafts that look orphaned mid-send: status `'sending'` with
     /// a stale `last_heartbeat_at` (or `status_updated_at` fallback)
     /// older than 1h. Query their send outcome before taking any action;
@@ -3144,6 +3160,9 @@ impl Request {
                 | Self::EnsureReplyDraft { .. }
                 | Self::SetReplyDraftAudience { .. }
                 | Self::SaveDraftToServer { .. }
+                | Self::RetryDraftSync { .. }
+                | Self::ResolveDraftConflict { .. }
+                | Self::GetDraftSyncStatus { .. }
                 | Self::DeleteDraft { .. }
                 | Self::GetDraft { .. }
                 | Self::GetSendOutcome { .. }
@@ -3423,6 +3442,10 @@ impl Request {
             | Self::UpdateDraft { .. }
             | Self::SaveDraftToServer { .. }
             | Self::ListDrafts
+            | Self::ListDraftSyncStatuses { .. }
+            | Self::GetDraftSyncStatus { .. }
+            | Self::RetryDraftSync { .. }
+            | Self::ResolveDraftConflict { .. }
             | Self::ListOrphanedDrafts
             | Self::ResetOrphanedDraft { .. }
             | Self::ExportThread { .. }
@@ -4123,6 +4146,12 @@ pub enum ResponseData {
     /// A single locally-stored draft, returned by `Request::GetDraft`.
     Draft {
         draft: Draft,
+    },
+    DraftSyncStatuses {
+        statuses: Vec<DraftSyncInfo>,
+    },
+    DraftSyncStatus {
+        status: DraftSyncInfo,
     },
     SnoozedMessages {
         snoozed: Vec<Snoozed>,
@@ -5104,6 +5133,8 @@ impl ResponseData {
             | Self::ForwardContext { .. }
             | Self::Drafts { .. }
             | Self::Draft { .. }
+            | Self::DraftSyncStatuses { .. }
+            | Self::DraftSyncStatus { .. }
             | Self::SnoozedMessages { .. }
             | Self::ReplyQueue { .. }
             | Self::Snippets { .. }
@@ -6478,6 +6509,11 @@ pub enum DaemonEvent {
     LabelCountsUpdated {
         counts: Vec<LabelCount>,
     },
+    DraftSyncUpdated {
+        account_id: AccountId,
+        draft_id: DraftId,
+        state: DraftSyncState,
+    },
     OperationStarted {
         operation_id: String,
         operation: String,
@@ -6580,7 +6616,8 @@ impl DaemonEvent {
             | Self::NewMessages { .. }
             | Self::MessageUnsnoozed { .. }
             | Self::ReminderTriggered { .. }
-            | Self::LabelCountsUpdated { .. } => IpcCategory::CoreMail,
+            | Self::LabelCountsUpdated { .. }
+            | Self::DraftSyncUpdated { .. } => IpcCategory::CoreMail,
             Self::ServerStopping { .. }
             | Self::OperationStarted { .. }
             | Self::OperationProgress { .. }

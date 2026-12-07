@@ -1,5 +1,35 @@
 import { apiFetch } from "@/api/client";
 
+export type DraftSyncState = "local_only" | "syncing" | "synced" | "failed" | "conflicted";
+
+export type DraftConflictResolution = "keep_local" | "keep_remote";
+
+export interface DraftConflictSnapshot {
+  remote_revision?: string | null;
+  remote_deleted?: boolean;
+  remote_sent?: boolean;
+  detected_at: string;
+  subject?: string | null;
+  to?: { name: string | null; email: string }[];
+  cc?: { name: string | null; email: string }[];
+  bcc?: { name: string | null; email: string }[];
+  body_text?: string | null;
+  body_html?: string | null;
+  attachment_names?: string[];
+}
+
+export interface DraftSyncInfo {
+  draft_id: string;
+  account_id: string;
+  state: DraftSyncState;
+  provider_draft_id?: string | null;
+  provider_draft_revision?: string | null;
+  synced_local_revision?: number | null;
+  last_synced_at?: string | null;
+  sync_error?: string | null;
+  conflict?: DraftConflictSnapshot | null;
+}
+
 export interface DraftSummary {
   id: string;
   revision?: number | null;
@@ -14,10 +44,43 @@ export interface DraftSummary {
   content_kind: "markdown" | "html" | string;
   inline_asset_count: number;
   send_at?: string | null;
+  sync_state?: DraftSyncState;
+  provider_draft_id?: string | null;
+  last_synced_at?: string | null;
+  sync_error?: string | null;
+  conflict?: DraftConflictSnapshot | null;
 }
 
 export function fetchDrafts(): Promise<{ drafts: DraftSummary[] }> {
   return apiFetch<{ drafts: DraftSummary[] }>("/api/v1/mail/drafts");
+}
+
+export async function fetchDraftSyncStatus(draftId: string): Promise<DraftSyncInfo | null> {
+  const response = await apiFetch<{ status?: DraftSyncInfo }>(
+    `/api/v1/mail/drafts/${encodeURIComponent(draftId)}/sync-status`,
+  );
+  return response.status ?? null;
+}
+
+export function retryDraftSync(draftId: string): Promise<{ status?: DraftSyncInfo }> {
+  return apiFetch<{ status?: DraftSyncInfo }>(
+    `/api/v1/mail/drafts/${encodeURIComponent(draftId)}/retry-sync`,
+    { method: "POST" },
+  );
+}
+
+export function resolveDraftConflict(
+  draftId: string,
+  resolution: DraftConflictResolution,
+  expectedRevision?: number | null,
+): Promise<unknown> {
+  return apiFetch<unknown>(`/api/v1/mail/drafts/${encodeURIComponent(draftId)}/resolve-conflict`, {
+    method: "POST",
+    body: JSON.stringify({
+      resolution,
+      expected_revision: expectedRevision ?? null,
+    }),
+  });
 }
 
 export function deleteDraft(draft: DraftSummary): Promise<{ ok: boolean }> {

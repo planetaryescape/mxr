@@ -17,6 +17,12 @@ const api = vi.hoisted(() => ({
   sendStoredDraft: vi.fn<(draftId: string) => Promise<unknown>>(),
   fetchScheduledSends: vi.fn<(account: string | null) => Promise<unknown[]>>(),
   cancelScheduledSend: vi.fn<(draftId: string) => Promise<unknown>>(),
+  retryDraftSync: vi.fn<(draftId: string) => Promise<unknown>>(),
+  resolveDraftConflict:
+    vi.fn<
+      (draftId: string, resolution: string, expectedRevision?: number | null) => Promise<unknown>
+    >(),
+  fetchDraftSyncStatus: vi.fn<(draftId: string) => Promise<unknown>>(),
 }));
 
 vi.mock("./api", () => api);
@@ -75,6 +81,12 @@ describe("DraftsRoute", () => {
     api.fetchScheduledSends.mockResolvedValue([]);
     api.cancelScheduledSend.mockReset();
     api.cancelScheduledSend.mockResolvedValue({ ok: true });
+    api.retryDraftSync.mockReset();
+    api.retryDraftSync.mockResolvedValue({ status: { state: "synced" } });
+    api.resolveDraftConflict.mockReset();
+    api.resolveDraftConflict.mockResolvedValue({ ok: true });
+    api.fetchDraftSyncStatus.mockReset();
+    api.fetchDraftSyncStatus.mockResolvedValue(null);
   });
 
   test("lists scheduled sends at the top and cancels one", async () => {
@@ -129,6 +141,63 @@ describe("DraftsRoute", () => {
 
     await waitFor(() =>
       expect(api.deleteDraft.mock.calls[0]?.[0]).toMatchObject({ id: "draft-1", revision: 1 }),
+    );
+  });
+
+  test("shows sync states and triggers retry and conflict resolution actions", async () => {
+    api.fetchDrafts.mockResolvedValue({
+      drafts: [
+        {
+          id: "draft-failed",
+          revision: 2,
+          account_id: "account-1",
+          subject: "Offline note",
+          recipients: "ada@example.com",
+          updated_at: "2026-08-05T09:00:00Z",
+          updated_at_label: "Today",
+          updated_at_full: "5 Aug 2026, 10:00",
+          updated_at_relative: "edited 2m ago",
+          attachment_count: 0,
+          content_kind: "markdown",
+          inline_asset_count: 0,
+          sync_state: "failed",
+          sync_error: "network offline",
+        },
+        {
+          id: "draft-conflict",
+          revision: 3,
+          account_id: "account-1",
+          subject: "Edited both sides",
+          recipients: "ada@example.com",
+          updated_at: "2026-08-05T09:01:00Z",
+          updated_at_label: "Today",
+          updated_at_full: "5 Aug 2026, 10:01",
+          updated_at_relative: "edited 1m ago",
+          attachment_count: 0,
+          content_kind: "markdown",
+          inline_asset_count: 0,
+          sync_state: "conflicted",
+          conflict: {
+            remote_revision: "100:42:Drafts",
+            remote_deleted: false,
+            remote_sent: false,
+            detected_at: "2026-08-05T09:01:00Z",
+            subject: "Apple Mail subject",
+          },
+        },
+      ],
+    });
+    renderWithClient(<DraftsRoute />);
+
+    expect(await screen.findByText("sync failed")).toBeVisible();
+    expect(screen.getByText("conflict")).toBeVisible();
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry sync" }));
+    await waitFor(() => expect(api.retryDraftSync).toHaveBeenCalledWith("draft-failed"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Keep local" }));
+    await waitFor(() =>
+      expect(api.resolveDraftConflict).toHaveBeenCalledWith("draft-conflict", "keep_local", 3),
     );
   });
 

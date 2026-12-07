@@ -866,6 +866,89 @@ impl MailSyncProvider for GmailProvider {
 
         Ok(ids)
     }
+
+    fn supports_mailbox_drafts(&self) -> bool {
+        true
+    }
+
+    async fn resolve_mailbox_reply_thread_id(
+        &self,
+        draft: &Draft,
+    ) -> mxr_core::provider::Result<Option<String>> {
+        Ok(self.reply_thread_id(draft).await)
+    }
+
+    async fn save_mailbox_draft(
+        &self,
+        payload: &mxr_core::MailboxDraftPayload<'_>,
+    ) -> mxr_core::provider::Result<Option<mxr_core::ServerDraftLink>> {
+        let encoded = send::encode_for_gmail(payload.rfc822);
+        let link = self
+            .client
+            .create_draft_link(&encoded, payload.thread_id)
+            .await
+            .map_err(MxrError::from)?;
+        Ok(Some(link))
+    }
+
+    async fn update_mailbox_draft(
+        &self,
+        provider_draft_id: &str,
+        _previous_revision: Option<&str>,
+        payload: &mxr_core::MailboxDraftPayload<'_>,
+    ) -> mxr_core::provider::Result<mxr_core::ServerDraftLink> {
+        let encoded = send::encode_for_gmail(payload.rfc822);
+        self.client
+            .update_draft_link(provider_draft_id, &encoded, payload.thread_id)
+            .await
+            .map_err(MxrError::from)
+    }
+
+    async fn fetch_mailbox_draft_revision(
+        &self,
+        provider_draft_id: &str,
+    ) -> mxr_core::provider::Result<Option<String>> {
+        self.client
+            .fetch_draft_revision(provider_draft_id)
+            .await
+            .map_err(MxrError::from)
+    }
+
+    async fn fetch_mailbox_draft(
+        &self,
+        provider_draft_id: &str,
+    ) -> mxr_core::provider::Result<Option<mxr_core::ServerDraftSnapshot>> {
+        self.client
+            .fetch_draft(provider_draft_id)
+            .await
+            .map_err(MxrError::from)
+    }
+
+    async fn delete_mailbox_draft(
+        &self,
+        provider_draft_id: &str,
+    ) -> mxr_core::provider::Result<()> {
+        self.client
+            .delete_draft(provider_draft_id)
+            .await
+            .map_err(MxrError::from)
+    }
+
+    async fn has_sent_message_id(
+        &self,
+        message_id_header: &str,
+    ) -> mxr_core::provider::Result<bool> {
+        let expected = send::normalize_message_id(message_id_header);
+        if expected.is_empty() || expected.chars().any(char::is_whitespace) {
+            return Ok(false);
+        }
+        let found = self
+            .client
+            .list_messages(Some(&format!("in:sent rfc822msgid:{expected}")), None, 1)
+            .await
+            .map_err(MxrError::from)?;
+        Ok(found.messages.is_some_and(|messages| !messages.is_empty()))
+    }
 }
 
 impl GmailProvider {

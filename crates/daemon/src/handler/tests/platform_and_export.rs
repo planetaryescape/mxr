@@ -1100,6 +1100,12 @@ async fn dispatch_save_draft_to_server_updates_linked_provider_draft_in_place() 
         })
     ));
     assert_eq!(
+        crate::handler::process_pending_draft_sync(&state, false)
+            .await
+            .unwrap(),
+        1
+    );
+    assert_eq!(
         state.store.get_provider_draft_id(&draft.id).await.unwrap(),
         Some(provider_draft_id.clone())
     );
@@ -1180,6 +1186,9 @@ async fn dispatch_save_draft_to_server_updates_linked_provider_draft_in_place() 
         .await
         .unwrap()
         .is_none());
+    crate::handler::process_pending_draft_sync(&state, false)
+        .await
+        .unwrap();
     assert!(!fake
         .server_drafts()
         .contains_key(&locally_deleted_provider_id));

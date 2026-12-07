@@ -2030,7 +2030,7 @@ impl MxrMcpServer {
 
     #[tool(
         name = "mxr_sync_draft_to_provider",
-        description = "Preview or link one local mxr draft to a supported provider mailbox (currently Gmail Drafts). Confirmed calls require expected_revision from the preview. The first confirmed call creates the provider draft; later calls and local edits update it in place. Provider edits and deletions reconcile locally on sync."
+        description = "Preview or sync one local mxr draft to a supported provider mailbox (Gmail Drafts or IMAP/iCloud Drafts). Confirmed calls require expected_revision from the preview. Saved drafts auto-sync in the background; this tool triggers an immediate link or update. Provider edits and deletions reconcile locally on sync."
     )]
     pub async fn sync_draft_to_provider(
         &self,
@@ -2067,6 +2067,115 @@ impl MxrMcpServer {
         draft.revision = Some(expected);
         self.daemon_json_owned(Request::SaveDraftToServer { draft }, owner)
             .await
+    }
+
+    #[tool(
+        name = "mxr_get_draft_sync_status",
+        description = "Read provider sync state (local_only, syncing, synced, failed, conflicted), last error, and conflict metadata for one draft or all drafts."
+    )]
+    pub async fn get_draft_sync_status(
+        &self,
+        Parameters(input): Parameters<DraftSyncStatusInput>,
+    ) -> Result<McpJson<Value>, ErrorData> {
+        if let Some(draft_id) = input.draft_id {
+            let parsed = parse_id::<DraftId>(&draft_id)?;
+            self.daemon_json(Request::GetDraftSyncStatus { draft_id: parsed })
+                .await
+        } else {
+            let account_id = match input.account_id {
+                Some(raw) => Some(parse_id::<AccountId>(&raw)?),
+                None => None,
+            };
+            self.daemon_json(Request::ListDraftSyncStatuses { account_id })
+                .await
+        }
+    }
+
+    #[tool(
+        name = "mxr_retry_draft_sync",
+        description = "Retry syncing a failed or pending draft to its mail provider without requiring send permission."
+    )]
+    pub async fn retry_draft_sync(
+        &self,
+        Parameters(input): Parameters<DraftActionInput>,
+    ) -> Result<McpJson<Value>, ErrorData> {
+        let owner = if input.confirm.unwrap_or(false) {
+            retained_owner(input.expected_workspace, &Value::Null)?
+        } else {
+            self.selected_workspace().await?
+        };
+        let draft_id = parse_id::<DraftId>(&input.draft_id)?;
+        let draft = self
+            .stored_draft_owned(draft_id.clone(), owner.clone())
+            .await?;
+        if !input.confirm.unwrap_or(false) {
+            let status = self
+                .daemon_json_owned(
+                    Request::GetDraftSyncStatus {
+                        draft_id: draft_id.clone(),
+                    },
+                    owner.clone(),
+                )
+                .await?;
+            return Ok(McpJson(json!({
+                "action": "retry_draft_sync",
+                "dry_run": true,
+                "expected_workspace": owner,
+                "draft": draft,
+                "sync_status": status.0,
+            })));
+        }
+        self.daemon_json_owned(Request::RetryDraftSync { draft_id }, owner)
+            .await
+    }
+
+    #[tool(
+        name = "mxr_resolve_draft_conflict",
+        description = "Preview or resolve a conflicted draft by keeping either the local version (keep_local) or the remote version (keep_remote). Confirmed calls require expected_revision from the preview."
+    )]
+    pub async fn resolve_draft_conflict(
+        &self,
+        Parameters(input): Parameters<ResolveDraftConflictInput>,
+    ) -> Result<McpJson<Value>, ErrorData> {
+        let owner = if input.confirm.unwrap_or(false) {
+            retained_owner(input.expected_workspace, &Value::Null)?
+        } else {
+            self.selected_workspace().await?
+        };
+        let draft_id = parse_id::<DraftId>(&input.draft_id)?;
+        let draft = self
+            .stored_draft_owned(draft_id.clone(), owner.clone())
+            .await?;
+        if !input.confirm.unwrap_or(false) {
+            let status = self
+                .daemon_json_owned(
+                    Request::GetDraftSyncStatus {
+                        draft_id: draft_id.clone(),
+                    },
+                    owner.clone(),
+                )
+                .await?;
+            return Ok(McpJson(json!({
+                "action": "resolve_draft_conflict",
+                "dry_run": true,
+                "resolution": input.resolution,
+                "expected_workspace": owner,
+                "draft": draft,
+                "sync_status": status.0,
+            })));
+        }
+        let expected = input.expected_revision.ok_or_else(|| {
+            ErrorData::invalid_params("expected_revision from the preview is required", None)
+        })?;
+        self.daemon_json_owned(
+            Request::ResolveDraftConflict {
+                draft_id,
+                resolution: input.resolution.into(),
+                expected_revision: Some(expected),
+            },
+            owner,
+        )
+        .await
     }
 
     #[tool(
@@ -2873,6 +2982,37 @@ pub struct DraftActionInput {
     /// Revision from the returned draft preview; required for confirmed deletion or provider sync.
     pub expected_revision: Option<i64>,
     pub draft_id: String,
+    pub confirm: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct DraftSyncStatusInput {
+    pub draft_id: Option<String>,
+    pub account_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum McpDraftConflictResolution {
+    KeepLocal,
+    KeepRemote,
+}
+
+impl From<McpDraftConflictResolution> for mxr_core::DraftConflictResolution {
+    fn from(value: McpDraftConflictResolution) -> Self {
+        match value {
+            McpDraftConflictResolution::KeepLocal => Self::KeepLocal,
+            McpDraftConflictResolution::KeepRemote => Self::KeepRemote,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct ResolveDraftConflictInput {
+    pub expected_workspace: Option<Value>,
+    pub expected_revision: Option<i64>,
+    pub draft_id: String,
+    pub resolution: McpDraftConflictResolution,
     pub confirm: Option<bool>,
 }
 

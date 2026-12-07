@@ -1,0 +1,135 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { AlertTriangle, CloudOff, RefreshCw } from "lucide-react";
+import { toast } from "sonner";
+
+import { Button } from "@/components/ui/button";
+import {
+  fetchDraftSyncStatus,
+  resolveDraftConflict,
+  retryDraftSync,
+  type DraftConflictResolution,
+} from "@/features/drafts/api";
+
+export function DraftSyncBanner({
+  draftId,
+  revision,
+  onResolvedRemote,
+}: {
+  draftId: string;
+  revision?: number | null;
+  onResolvedRemote: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const statusQuery = useQuery({
+    queryKey: ["draft-sync-status", draftId],
+    queryFn: () => fetchDraftSyncStatus(draftId),
+    retry: false,
+  });
+
+  const retry = useMutation({
+    mutationFn: () => retryDraftSync(draftId),
+    onSuccess: () => {
+      toast.success("Draft synced");
+      void queryClient.invalidateQueries({ queryKey: ["draft-sync-status", draftId] });
+      void queryClient.invalidateQueries({ queryKey: ["drafts"] });
+    },
+    onError: (error) => {
+      toast.error("Draft sync failed", { description: error.message });
+      void queryClient.invalidateQueries({ queryKey: ["draft-sync-status", draftId] });
+    },
+  });
+
+  const resolve = useMutation({
+    mutationFn: (resolution: DraftConflictResolution) =>
+      resolveDraftConflict(draftId, resolution, revision),
+    onSuccess: (_data, resolution) => {
+      toast.success("Draft conflict resolved");
+      void queryClient.invalidateQueries({ queryKey: ["draft-sync-status", draftId] });
+      void queryClient.invalidateQueries({ queryKey: ["drafts"] });
+      if (resolution === "keep_remote") {
+        onResolvedRemote();
+      }
+    },
+    onError: (error) => {
+      toast.error("Could not resolve conflict", { description: error.message });
+    },
+  });
+
+  const info = statusQuery.data;
+  if (!info) return null;
+
+  if (info.state === "failed") {
+    return (
+      <div
+        role="status"
+        className="shrink-0 border-b border-destructive/30 bg-destructive/5 px-5 py-2 text-xs"
+      >
+        <div className="mx-auto flex max-w-[860px] flex-wrap items-center justify-between gap-2">
+          <span className="flex min-w-0 items-center gap-2 text-destructive">
+            <CloudOff className="size-3.5 shrink-0" aria-hidden="true" />
+            <span className="truncate">
+              Saved locally. Provider sync failed{info.sync_error ? `: ${info.sync_error}` : "."}
+            </span>
+          </span>
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            disabled={retry.isPending}
+            onClick={() => retry.mutate()}
+            className="gap-1"
+          >
+            <RefreshCw className="size-3" aria-hidden="true" />
+            Retry sync
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  if (info.state === "conflicted") {
+    const conflict = info.conflict;
+    const message = conflict?.remote_sent
+      ? "This draft was already sent from another mail client while you edited it locally."
+      : conflict?.remote_deleted
+        ? "This draft was deleted on the mail server while you edited it locally."
+        : `Both mxr and another mail client edited this draft${
+            conflict?.subject ? ` (remote subject: "${conflict.subject}")` : ""
+          }.`;
+    return (
+      <div
+        role="alert"
+        className="shrink-0 border-b border-warning/40 bg-warning/10 px-5 py-2 text-xs"
+      >
+        <div className="mx-auto flex max-w-[860px] flex-wrap items-center justify-between gap-2">
+          <span className="flex min-w-0 items-center gap-2 text-foreground">
+            <AlertTriangle className="size-3.5 shrink-0 text-warning" aria-hidden="true" />
+            <span>{message}</span>
+          </span>
+          <div className="flex shrink-0 items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              disabled={resolve.isPending}
+              onClick={() => resolve.mutate("keep_local")}
+            >
+              {conflict?.remote_sent ? "Save as new draft" : "Keep local"}
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              disabled={resolve.isPending}
+              onClick={() => resolve.mutate("keep_remote")}
+            >
+              {conflict?.remote_deleted ? "Discard local" : "Keep remote"}
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return null;
+}

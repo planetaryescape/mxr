@@ -1872,6 +1872,110 @@ pub struct ServerDraftSnapshot {
     pub raw_rfc822: Vec<u8>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ServerDraftLink {
+    pub provider_draft_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct MailboxDraftPayload<'a> {
+    pub local_draft_id: &'a DraftId,
+    pub rfc822: &'a [u8],
+    pub message_id_header: &'a str,
+    pub revision_token: &'a str,
+    pub thread_id: Option<&'a str>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum DraftSyncState {
+    #[default]
+    LocalOnly,
+    Syncing,
+    Synced,
+    Failed,
+    Conflicted,
+}
+
+impl DraftSyncState {
+    pub fn as_db_str(self) -> &'static str {
+        match self {
+            Self::LocalOnly => "local_only",
+            Self::Syncing => "syncing",
+            Self::Synced => "synced",
+            Self::Failed => "failed",
+            Self::Conflicted => "conflicted",
+        }
+    }
+
+    pub fn from_db_str(raw: &str) -> Self {
+        match raw {
+            "syncing" => Self::Syncing,
+            "synced" => Self::Synced,
+            "failed" => Self::Failed,
+            "conflicted" => Self::Conflicted,
+            _ => Self::LocalOnly,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct DraftConflictSnapshot {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote_revision: Option<String>,
+    #[serde(default)]
+    pub remote_deleted: bool,
+    #[serde(default)]
+    pub remote_sent: bool,
+    pub detected_at: DateTime<Utc>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subject: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub to: Vec<Address>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cc: Vec<Address>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bcc: Vec<Address>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body_text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body_html: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attachment_names: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum DraftConflictResolution {
+    KeepLocal,
+    KeepRemote,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct DraftSyncInfo {
+    pub draft_id: DraftId,
+    pub account_id: AccountId,
+    pub state: DraftSyncState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider_draft_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider_draft_revision: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub synced_local_revision: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_synced_at: Option<DateTime<Utc>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sync_error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conflict: Option<DraftConflictSnapshot>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct InlineCalendarReply {

@@ -1130,7 +1130,11 @@ pub fn map_request(
                 "relationship workflow requests are not in the activity catalog"
             );
         }
-        Request::SaveDraftToServer { .. } => {
+        Request::SaveDraftToServer { .. }
+        | Request::ListDraftSyncStatuses { .. }
+        | Request::GetDraftSyncStatus { .. }
+        | Request::RetryDraftSync { .. }
+        | Request::ResolveDraftConflict { .. } => {
             skip_activity!(
                 "server_draft_persistence",
                 "server draft persistence is not in the activity catalog"

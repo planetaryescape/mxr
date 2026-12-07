@@ -354,7 +354,13 @@ impl super::Store {
         revision: Option<&str>,
     ) -> Result<bool, sqlx::Error> {
         let result = sqlx::query(
-            "UPDATE drafts SET provider_draft_id = ?, provider_draft_revision = ? WHERE id = ?",
+            "UPDATE drafts
+                SET provider_draft_id = ?,
+                    provider_draft_revision = ?,
+                    sync_state = 'synced',
+                    synced_local_revision = revision,
+                    sync_error = NULL
+              WHERE id = ?",
         )
         .bind(provider_draft_id)
         .bind(revision)

@@ -5110,6 +5110,7 @@ dependencies = [
  "futures",
  "html2text",
  "lettre",
+ "mail-builder",
  "mail-parser 1.0.1",
  "mxr-core",
  "mxr-html-worker",

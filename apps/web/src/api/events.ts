@@ -14,6 +14,13 @@ export type DaemonEvent =
   | { type: "ReminderTriggered"; event?: "ReminderTriggered"; sent_message_id: string }
   | { type: "ReplyLaterReturned"; event?: "ReplyLaterReturned"; message_id: string }
   | { type: "LabelCountsUpdated"; event?: "LabelCountsUpdated"; counts: unknown[] }
+  | {
+      type: "DraftSyncUpdated";
+      event?: "DraftSyncUpdated";
+      account_id: string;
+      draft_id: string;
+      state: "local_only" | "syncing" | "synced" | "failed" | "conflicted";
+    }
   | { type: "ModesChanged"; event?: "ModesChanged"; account_id?: string | null }
   | { type: "AccountAddressesChanged"; event?: "AccountAddressesChanged"; account_id: string }
   | { type: "ContactsRefreshed"; event?: "ContactsRefreshed" }

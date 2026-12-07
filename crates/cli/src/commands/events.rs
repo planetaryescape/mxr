@@ -81,6 +81,11 @@ pub fn render_event(event: &DaemonEvent, format: OutputFormat) -> anyhow::Result
             DaemonEvent::LabelCountsUpdated { counts } => {
                 format!("sync label_counts_updated={}", counts.len())
             }
+            DaemonEvent::DraftSyncUpdated {
+                draft_id, state, ..
+            } => {
+                format!("draft sync_updated draft_id={draft_id} state={}", state.as_db_str())
+            }
             DaemonEvent::OperationStarted {
                 operation_id,
                 operation,

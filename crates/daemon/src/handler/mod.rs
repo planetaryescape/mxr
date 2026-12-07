@@ -54,6 +54,7 @@ mod draft_preview;
 mod draft_prompt;
 mod draft_provenance;
 mod draft_refine;
+pub(crate) mod draft_sync;
 mod draft_voice;
 mod error;
 mod expert;
@@ -153,6 +154,7 @@ pub(crate) const HTML_ASSETS_DIR: &str = "_html_assets";
 
 pub(crate) use account_config::config_account_id;
 pub use account_config::{list_account_configs, repair_account_config};
+pub(crate) use draft_sync::process_pending_draft_sync;
 pub(crate) use helpers::should_fallback_to_tantivy;
 pub use helpers::{dir_size_sync, file_size_sync, recent_log_lines_sync};
 pub(crate) use mutations::{
@@ -2240,6 +2242,21 @@ async fn dispatch(
             classify_eval::classify_eval(state, account_id.as_ref(), *set).await
         }
         Request::ListDrafts => mutations::list_drafts(state).await,
+        Request::ListDraftSyncStatuses { account_id } => {
+            draft_sync::list_draft_sync_statuses(state, account_id.as_ref()).await
+        }
+        Request::GetDraftSyncStatus { draft_id } => {
+            draft_sync::get_draft_sync_status(state, draft_id).await
+        }
+        Request::RetryDraftSync { draft_id } => draft_sync::retry_draft_sync(state, draft_id).await,
+        Request::ResolveDraftConflict {
+            draft_id,
+            resolution,
+            expected_revision,
+        } => {
+            draft_sync::resolve_draft_conflict(state, draft_id, *resolution, *expected_revision)
+                .await
+        }
         Request::ListOrphanedDrafts => mutations::list_orphaned_drafts(state).await,
         Request::ResetOrphanedDraft { draft_id } => {
             mutations::reset_orphaned_draft(state, draft_id).await
@@ -2748,6 +2765,8 @@ fn classify_request(req: &Request) -> RequestClass {
         | Request::ListCadenceWatch { .. }
         | Request::ListCadenceDrift { .. }
         | Request::ListDrafts
+        | Request::ListDraftSyncStatuses { .. }
+        | Request::GetDraftSyncStatus { .. }
         | Request::ListScheduledSends { .. }
         | Request::ListOrphanedDrafts
         | Request::GetSendOutcome { .. }
@@ -2779,6 +2798,8 @@ fn classify_request(req: &Request) -> RequestClass {
         | Request::SetReplyDraftAudience { dry_run: false, .. }
         | Request::ApplyComposeProposal { .. }
         | Request::DeleteDraft { .. }
+        | Request::RetryDraftSync { .. }
+        | Request::ResolveDraftConflict { .. }
         | Request::BeginDraftAttachment { .. }
         | Request::WriteDraftAttachmentChunk { .. }
         | Request::FinalizeDraftAttachment { .. } => DraftOnly,
@@ -3312,6 +3333,10 @@ fn request_kind(req: &Request) -> &'static str {
         Request::UpdateDraft { .. } => "update_draft",
         Request::SaveDraftToServer { .. } => "save_draft_to_server",
         Request::ListDrafts => "list_drafts",
+        Request::ListDraftSyncStatuses { .. } => "list_draft_sync_statuses",
+        Request::GetDraftSyncStatus { .. } => "get_draft_sync_status",
+        Request::RetryDraftSync { .. } => "retry_draft_sync",
+        Request::ResolveDraftConflict { .. } => "resolve_draft_conflict",
         Request::ListOrphanedDrafts => "list_orphaned_drafts",
         Request::ResetOrphanedDraft { .. } => "reset_orphaned_draft",
         Request::ExportThread { .. } => "export_thread",
@@ -3468,7 +3493,12 @@ fn request_account_id(req: &Request) -> Option<&mxr_core::AccountId> {
             source: PromiseSourceData::Draft { draft },
             ..
         } => Some(&draft.account_id),
-        Request::SendStoredDraft { .. } | Request::DeleteDraft { .. } => None,
+        Request::SendStoredDraft { .. }
+        | Request::DeleteDraft { .. }
+        | Request::GetDraftSyncStatus { .. }
+        | Request::RetryDraftSync { .. }
+        | Request::ResolveDraftConflict { .. } => None,
+        Request::ListDraftSyncStatuses { account_id } => account_id.as_ref(),
         Request::ArchiveAsk { filters, .. } => filters.account_id.as_ref(),
         _ => None,
     }

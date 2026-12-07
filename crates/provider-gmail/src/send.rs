@@ -7,8 +7,7 @@
 )]
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
-use mail_builder::MessageBuilder;
-use mxr_core::types::{Address, Draft, DraftContent};
+use mxr_core::types::{Address, Draft};
 use mxr_outbound::attachments::{
     load_attachment_paths_async, load_attachment_paths_sync, load_inline_assets_async,
     load_inline_assets_sync, LoadedAttachment, LoadedInlineAsset,
@@ -17,7 +16,6 @@ use mxr_outbound::email::{
     build_message, build_message_with_id_and_parts, build_message_with_parts,
     format_message_for_gmail,
 };
-use mxr_outbound::render::render_markdown;
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -86,104 +84,23 @@ fn build_draft_rfc2822_with_attachments(
     inline_assets: &[LoadedInlineAsset],
 ) -> Result<Vec<u8>, GmailSendError> {
     let started_at = Instant::now();
-    let (plain, html) = match &draft.content {
-        DraftContent::Markdown { source } => {
-            let rendered = render_markdown(source);
-            (rendered.plain, rendered.html)
-        }
-        DraftContent::Html { html, text } => (
-            text.clone()
-                .unwrap_or_else(|| mxr_outbound::html::generate_text_alternative(html)),
-            html.clone(),
-        ),
-    };
-    let mut builder = address_with_name(MessageBuilder::new(), HeaderAddressKind::From, from)
-        .subject(draft.subject.clone())
-        .text_body(plain)
-        .html_body(html);
-
-    for address in &draft.to {
-        builder = address_with_name(builder, HeaderAddressKind::To, address);
-    }
-    for address in &draft.cc {
-        builder = address_with_name(builder, HeaderAddressKind::Cc, address);
-    }
-    for address in &draft.bcc {
-        builder = address_with_name(builder, HeaderAddressKind::Bcc, address);
-    }
-
-    if let Some(reply_headers) = &draft.reply_headers {
-        builder = builder.in_reply_to(normalize_message_id(&reply_headers.in_reply_to));
-
-        let mut references: Vec<String> = reply_headers
-            .references
-            .iter()
-            .map(|reference| normalize_message_id(reference))
-            .collect();
-        let in_reply_to = normalize_message_id(&reply_headers.in_reply_to);
-        if !references.iter().any(|reference| reference == &in_reply_to) {
-            references.push(in_reply_to);
-        }
-        if !references.is_empty() {
-            builder = builder.references(references);
-        }
-    }
-
-    for attachment in attachments {
-        builder = builder.attachment(
-            attachment.mime_type.clone(),
-            attachment.filename.clone(),
-            attachment.bytes.clone(),
+    let message_id = mxr_outbound::email::generate_message_id(from);
+    mxr_outbound::email::build_draft_rfc2822_with_parts(
+        draft,
+        from,
+        &message_id,
+        None,
+        attachments,
+        inline_assets,
+    )
+    .map_err(|err| GmailSendError::Build(err.to_string()))
+    .inspect(|_| {
+        tracing::trace!(
+            attachment_count = attachments.len(),
+            elapsed_ms = started_at.elapsed().as_secs_f64() * 1000.0,
+            "gmail draft build completed"
         );
-    }
-
-    for asset in inline_assets {
-        builder = builder.inline(
-            asset.mime_type.clone(),
-            asset.cid.clone(),
-            asset.bytes.clone(),
-        );
-    }
-
-    builder
-        .write_to_vec()
-        .map_err(|err| GmailSendError::Build(err.to_string()))
-        .inspect(|_| {
-            tracing::trace!(
-                attachment_count = attachments.len(),
-                elapsed_ms = started_at.elapsed().as_secs_f64() * 1000.0,
-                "gmail draft build completed"
-            );
-        })
-}
-
-#[derive(Debug, Clone, Copy)]
-enum HeaderAddressKind {
-    From,
-    To,
-    Cc,
-    Bcc,
-}
-
-fn address_with_name<'x>(
-    builder: MessageBuilder<'x>,
-    kind: HeaderAddressKind,
-    address: &'x Address,
-) -> MessageBuilder<'x> {
-    match address.name.as_deref().filter(|name| !name.is_empty()) {
-        Some(name) => match kind {
-            HeaderAddressKind::From => builder.from((name, address.email.as_str())),
-            HeaderAddressKind::To => builder.to((name, address.email.as_str())),
-            HeaderAddressKind::Cc => builder.cc((name, address.email.as_str())),
-            HeaderAddressKind::Bcc => builder.bcc((name, address.email.as_str())),
-        },
-        None => match kind {
-            HeaderAddressKind::From => builder.from(address.email.as_str()),
-            HeaderAddressKind::To => builder.to(address.email.as_str()),
-            HeaderAddressKind::Cc => builder.cc(address.email.as_str()),
-            HeaderAddressKind::Bcc => builder.bcc(address.email.as_str()),
-        },
-    }
+    })
 }
 
 pub(crate) fn normalize_message_id(value: &str) -> String {

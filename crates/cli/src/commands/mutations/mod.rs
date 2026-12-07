@@ -13,9 +13,10 @@ mod unsubscribe_address;
 pub use attachments::{attachments_download, attachments_list, attachments_open};
 pub use compose::{
     cancel_scheduled_send, check_send, compose, compose_check, drafts, drafts_audience,
-    drafts_discard, drafts_edit, drafts_push, drafts_recover, drafts_reply, drafts_resume,
-    drafts_scheduled, forward, recover_send_outcome, reply, reply_all, schedule_send, send_draft,
-    send_outcome, ComposeOptions, ForwardCommand, ReplyCommand, SavedSendReview,
+    drafts_discard, drafts_edit, drafts_push, drafts_recover, drafts_reply, drafts_resolve,
+    drafts_resume, drafts_retry, drafts_scheduled, drafts_sync_status, forward,
+    recover_send_outcome, reply, reply_all, schedule_send, send_draft, send_outcome,
+    ComposeOptions, ForwardCommand, ReplyCommand, SavedSendReview,
 };
 
 /// CLI surface for `mxr undo <mutation_id>`.

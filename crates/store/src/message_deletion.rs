@@ -10,8 +10,11 @@
 //! schema test fails for a new table that has neither.
 
 use crate::decode_id;
+use crate::message::{is_inbox_provider_id, replace_message_labels_tx, union_location_labels_tx};
 use mxr_core::id::{AccountId, MessageId, ThreadId};
+use mxr_core::types::EventSource;
 use sqlx::Row;
+use std::collections::HashSet;
 
 /// How a table that refers to messages without a cascading foreign key
 /// follows a message delete. Only the schema test reads it; the variants and
@@ -138,25 +141,16 @@ pub(crate) const MESSAGE_DELETION_RULES: &[(&str, MessageDeletionRule)] = &[
 /// Failed cleanups of a deleted message's files before it is left alone.
 pub const MAX_FORGET_ATTEMPTS: u32 = 10;
 
-/// What a delete removed, for the caller to clear outside SQLite.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct DeletedMessages {
     pub message_ids: Vec<MessageId>,
     pub thread_ids: Vec<ThreadId>,
-    /// The people the deleted mail was with. Their relationship data was
-    /// built partly from it and is worth recomputing.
     pub counterparties: Vec<(AccountId, String)>,
+    pub retained_message_ids: Vec<MessageId>,
+    pub retained_thread_ids: Vec<ThreadId>,
 }
 
 impl super::Store {
-    /// Deletes the account's messages with these provider ids and every row
-    /// derived from them, in one transaction.
-    ///
-    /// Per thread or contact caches that may quote the deleted mail (thread
-    /// gists and summaries, recipient briefings) are dropped and regenerate
-    /// on demand. Extracted facts are dropped when no source message is
-    /// left: a commitment's single evidence message, a decision's whole
-    /// evidence list, a delivery's whole provenance.
     pub async fn delete_messages_and_derived(
         &self,
         account_id: &AccountId,
@@ -165,25 +159,56 @@ impl super::Store {
         if provider_ids.is_empty() {
             return Ok(DeletedMessages::default());
         }
-        let mut preview = Vec::new();
+        let mut preview_set = HashSet::new();
         for chunk in provider_ids.chunks(crate::SQLITE_BIND_CHUNK) {
-            preview.extend(
-                provider_id_query("SELECT id FROM messages", account_id, chunk)
-                    .fetch_all(self.reader())
-                    .await?
-                    .iter()
-                    .map(|row| decode_id::<MessageId>(&row.get::<String, _>("id")))
-                    .collect::<Result<Vec<_>, _>>()?,
-            );
+            for row in provider_id_query("SELECT id FROM messages", account_id, chunk)
+                .fetch_all(self.reader())
+                .await?
+            {
+                preview_set.insert(decode_id::<MessageId>(&row.get::<String, _>("id"))?);
+            }
+            for row in provider_id_query(
+                "SELECT message_id AS id FROM message_provider_locations",
+                account_id,
+                chunk,
+            )
+            .fetch_all(self.reader())
+            .await?
+            {
+                preview_set.insert(decode_id::<MessageId>(&row.get::<String, _>("id"))?);
+            }
         }
-        if preview.is_empty() {
+        if preview_set.is_empty() {
             return Ok(DeletedMessages::default());
         }
-        let counterparties = self.relationship_contacts_for_messages(&preview).await?;
+        let deleting_set: HashSet<&str> = provider_ids.iter().map(String::as_str).collect();
+        let mut deleting_preview = Vec::new();
+        for message_id in &preview_set {
+            let locations: Vec<String> = sqlx::query_scalar(
+                "SELECT provider_id FROM message_provider_locations WHERE account_id = ? AND message_id = ?",
+            )
+            .bind(account_id.as_str())
+            .bind(message_id.as_str())
+            .fetch_all(self.reader())
+            .await?;
+            let has_surviving = locations
+                .iter()
+                .any(|provider_id| !deleting_set.contains(provider_id.as_str()));
+            if !has_surviving {
+                deleting_preview.push(message_id.clone());
+            }
+        }
+        let counterparties = if deleting_preview.is_empty() {
+            Vec::new()
+        } else {
+            self.relationship_contacts_for_messages(&deleting_preview)
+                .await?
+        };
 
         let account = account_id.as_str();
-        let mut tx = self.writer().begin().await?;
+        let mut tx = self.writer().begin_with("BEGIN IMMEDIATE").await?;
         for statement in [
+            "CREATE TEMP TABLE mxr_affected_messages (id TEXT PRIMARY KEY)",
             "CREATE TEMP TABLE mxr_deleting (id TEXT PRIMARY KEY, thread_id TEXT NOT NULL)",
             "CREATE TEMP TABLE mxr_deleting_people (email TEXT PRIMARY KEY)",
         ] {
@@ -191,21 +216,83 @@ impl super::Store {
         }
         for chunk in provider_ids.chunks(crate::SQLITE_BIND_CHUNK) {
             provider_id_query(
-                "INSERT OR IGNORE INTO temp.mxr_deleting (id, thread_id) SELECT id, thread_id FROM messages",
+                "INSERT OR IGNORE INTO temp.mxr_affected_messages (id) SELECT id FROM messages",
                 account_id,
                 chunk,
             )
             .execute(&mut *tx)
             .await?;
-        }
-        for (_, email) in &counterparties {
-            // Lowercased as recipient briefings key it; SQL `lower()` folds
-            // ASCII only.
-            sqlx::query("INSERT OR IGNORE INTO temp.mxr_deleting_people (email) VALUES (?)")
-                .bind(email.to_lowercase())
+            provider_id_query(
+                "INSERT OR IGNORE INTO temp.mxr_affected_messages (id) SELECT message_id FROM message_provider_locations",
+                account_id,
+                chunk,
+            )
+            .execute(&mut *tx)
+            .await?;
+            provider_id_query("DELETE FROM message_provider_locations", account_id, chunk)
                 .execute(&mut *tx)
                 .await?;
         }
+
+        let retained_rows: Vec<(String, String)> = sqlx::query_as(
+            "SELECT m.id, m.thread_id
+             FROM messages m
+             JOIN temp.mxr_affected_messages a ON a.id = m.id
+             WHERE EXISTS (
+                 SELECT 1 FROM message_provider_locations l
+                 WHERE l.message_id = m.id
+             )",
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+
+        let mut retained_message_ids = Vec::with_capacity(retained_rows.len());
+        let mut retained_thread_ids = Vec::new();
+        for (mid_str, tid_str) in retained_rows {
+            let remaining: Vec<String> = sqlx::query_scalar(
+                "SELECT provider_id
+                 FROM message_provider_locations
+                 WHERE message_id = ?
+                 ORDER BY updated_at DESC, provider_id ASC",
+            )
+            .bind(&mid_str)
+            .fetch_all(&mut *tx)
+            .await?;
+            if let Some(primary_provider_id) = remaining
+                .iter()
+                .find(|provider_id| is_inbox_provider_id(provider_id))
+                .or_else(|| remaining.first())
+            {
+                sqlx::query("UPDATE messages SET provider_id = ? WHERE id = ?")
+                    .bind(primary_provider_id)
+                    .bind(&mid_str)
+                    .execute(&mut *tx)
+                    .await?;
+            }
+            let retained_id: MessageId = decode_id(&mid_str)?;
+            let merged_labels = union_location_labels_tx(&mut tx, &retained_id).await?;
+            replace_message_labels_tx(&mut tx, &retained_id, &merged_labels, EventSource::Sync)
+                .await?;
+            retained_message_ids.push(retained_id);
+            let thread_id: ThreadId = decode_id(&tid_str)?;
+            if !retained_thread_ids.contains(&thread_id) {
+                retained_thread_ids.push(thread_id);
+            }
+        }
+
+        sqlx::query(
+            "INSERT OR IGNORE INTO temp.mxr_deleting (id, thread_id)
+             SELECT m.id, m.thread_id
+             FROM messages m
+             JOIN temp.mxr_affected_messages a ON a.id = m.id
+             WHERE NOT EXISTS (
+                 SELECT 1 FROM message_provider_locations l
+                 WHERE l.message_id = m.id
+             )",
+        )
+        .execute(&mut *tx)
+        .await?;
+
         let message_ids = sqlx::query_scalar::<_, String>("SELECT id FROM temp.mxr_deleting")
             .fetch_all(&mut *tx)
             .await?
@@ -220,99 +307,116 @@ impl super::Store {
                 .map(|id| decode_id::<ThreadId>(id))
                 .collect::<Result<Vec<_>, _>>()?;
 
+        let counterparties = if message_ids.is_empty() {
+            Vec::new()
+        } else {
+            for (_, email) in &counterparties {
+                sqlx::query("INSERT OR IGNORE INTO temp.mxr_deleting_people (email) VALUES (?)")
+                    .bind(email.to_lowercase())
+                    .execute(&mut *tx)
+                    .await?;
+            }
+            for statement in [
+                "DELETE FROM context_briefings WHERE account_id = ?1 AND kind = 'thread'
+                   AND (subject_key IN (SELECT thread_id FROM temp.mxr_deleting)
+                        OR subject_key IN (SELECT 'gist:' || thread_id FROM temp.mxr_deleting))",
+                "DELETE FROM context_briefings WHERE account_id = ?1 AND kind = 'recipient'
+                   AND subject_key IN (SELECT email FROM temp.mxr_deleting_people)",
+                "DELETE FROM contact_relationship_summary WHERE account_id = ?1
+                   AND email IN (SELECT email FROM temp.mxr_deleting_people)",
+                "UPDATE contacts SET refreshed_at = refreshed_at - 1
+                   WHERE account_id = ?1
+                     AND (email IN (SELECT email FROM temp.mxr_deleting_people)
+                          OR LOWER(email) IN (SELECT email FROM temp.mxr_deleting_people))",
+                "DELETE FROM thread_summaries WHERE account_id = ?1
+                   AND thread_id IN (SELECT thread_id FROM temp.mxr_deleting)",
+                "DELETE FROM contact_commitments WHERE account_id = ?1
+                   AND evidence_msg_id IN (SELECT id FROM temp.mxr_deleting)",
+                "DELETE FROM event_log WHERE message_id IN (SELECT id FROM temp.mxr_deleting)",
+                "DELETE FROM unsubscribe_receipts WHERE message_id IN (SELECT id FROM temp.mxr_deleting)",
+                concat!(
+                    "DELETE FROM todos WHERE account_id = ?1
+                       AND source_message_id IN (SELECT id FROM temp.mxr_deleting)
+                       AND scheduled_for IS NULL AND ",
+                    todo_untouched_sql!("")
+                ),
+                "UPDATE todos SET due_words = NULL, action_url = NULL,
+                        looks_done_reason = NULL, reason = 'Its email was deleted.',
+                        field_sources = COALESCE(
+                            (SELECT json_group_object(key, json_remove(value, '$.evidence'))
+                             FROM json_each(todos.field_sources)), '{}')
+                   WHERE account_id = ?1
+                     AND source_message_id IN (SELECT id FROM temp.mxr_deleting)",
+                "UPDATE todos SET looks_done_reason = NULL
+                   WHERE account_id = ?1
+                     AND looks_done_message_id IN (SELECT id FROM temp.mxr_deleting)",
+                "CREATE TEMP TABLE mxr_deleting_deliveries AS
+                   SELECT DISTINCT delivery_id AS id FROM delivery_messages
+                   WHERE message_id IN (SELECT id FROM temp.mxr_deleting)",
+                "CREATE TEMP TABLE mxr_deleting_records AS
+                   SELECT DISTINCT record_id AS id FROM record_messages
+                   WHERE message_id IN (SELECT id FROM temp.mxr_deleting)
+                   UNION
+                   SELECT DISTINCT record_id FROM record_fields
+                   WHERE message_id IN (SELECT id FROM temp.mxr_deleting)",
+                "CREATE TEMP TABLE mxr_deleting_decisions AS
+                   SELECT DISTINCT decision_id AS id FROM decision_evidence
+                   WHERE message_id IN (SELECT id FROM temp.mxr_deleting)",
+                "INSERT OR IGNORE INTO pending_message_forgets (message_id, account_id, deleted_at)
+                   SELECT id, ?1, unixepoch() FROM temp.mxr_deleting",
+                "DELETE FROM messages WHERE id IN (SELECT id FROM temp.mxr_deleting)",
+                "DELETE FROM deliveries
+                   WHERE id IN (SELECT id FROM temp.mxr_deleting_deliveries)
+                     AND NOT EXISTS (
+                         SELECT 1 FROM delivery_messages
+                         WHERE delivery_messages.delivery_id = deliveries.id)",
+                "DELETE FROM records
+                   WHERE id IN (SELECT id FROM temp.mxr_deleting_records)
+                     AND NOT EXISTS (
+                         SELECT 1 FROM record_messages
+                         WHERE record_messages.record_id = records.id)",
+                "CREATE TEMP TABLE IF NOT EXISTS mxr_records (id TEXT PRIMARY KEY)",
+                "INSERT OR IGNORE INTO temp.mxr_records (id)
+                   SELECT id FROM records WHERE id IN (SELECT id FROM temp.mxr_deleting_records)",
+                crate::records::RECOMPUTE_SQL,
+                "DELETE FROM temp.mxr_records",
+                "DELETE FROM record_groups
+                   WHERE NOT EXISTS (
+                       SELECT 1 FROM records WHERE records.group_id = record_groups.id)",
+                "DELETE FROM decision_log
+                   WHERE id IN (SELECT id FROM temp.mxr_deleting_decisions)
+                     AND NOT EXISTS (
+                         SELECT 1 FROM decision_evidence
+                         WHERE decision_evidence.decision_id = decision_log.id)",
+                "DELETE FROM desk_dismissals WHERE account_id = ?1
+                   AND thread_id IN (SELECT thread_id FROM temp.mxr_deleting)
+                   AND NOT EXISTS (
+                       SELECT 1 FROM messages WHERE messages.thread_id = desk_dismissals.thread_id)",
+                "DELETE FROM mode_done WHERE account_id = ?1
+                   AND thread_id IN (SELECT thread_id FROM temp.mxr_deleting)
+                   AND NOT EXISTS (
+                       SELECT 1 FROM messages WHERE messages.thread_id = mode_done.thread_id)",
+                "DROP TABLE temp.mxr_deleting_deliveries",
+                "DROP TABLE temp.mxr_deleting_decisions",
+                "DROP TABLE temp.mxr_deleting_records",
+            ] {
+                let query = sqlx::query(statement);
+                let query = if statement.contains("?1") {
+                    query.bind(&account)
+                } else {
+                    query
+                };
+                query.execute(&mut *tx).await?;
+            }
+            counterparties
+        };
+
         for statement in [
-            "DELETE FROM context_briefings WHERE account_id = ?1 AND kind = 'thread'
-               AND (subject_key IN (SELECT thread_id FROM temp.mxr_deleting)
-                    OR subject_key IN (SELECT 'gist:' || thread_id FROM temp.mxr_deleting))",
-            "DELETE FROM context_briefings WHERE account_id = ?1 AND kind = 'recipient'
-               AND subject_key IN (SELECT email FROM temp.mxr_deleting_people)",
-            "DELETE FROM contact_relationship_summary WHERE account_id = ?1
-               AND email IN (SELECT email FROM temp.mxr_deleting_people)",
-            "UPDATE contacts SET refreshed_at = refreshed_at - 1
-               WHERE account_id = ?1
-                 AND (email IN (SELECT email FROM temp.mxr_deleting_people)
-                      OR LOWER(email) IN (SELECT email FROM temp.mxr_deleting_people))",
-            "DELETE FROM thread_summaries WHERE account_id = ?1
-               AND thread_id IN (SELECT thread_id FROM temp.mxr_deleting)",
-            "DELETE FROM contact_commitments WHERE account_id = ?1
-               AND evidence_msg_id IN (SELECT id FROM temp.mxr_deleting)",
-            "DELETE FROM event_log WHERE message_id IN (SELECT id FROM temp.mxr_deleting)",
-            "DELETE FROM unsubscribe_receipts WHERE message_id IN (SELECT id FROM temp.mxr_deleting)",
-            concat!(
-                "DELETE FROM todos WHERE account_id = ?1
-                   AND source_message_id IN (SELECT id FROM temp.mxr_deleting)
-                   AND scheduled_for IS NULL AND ",
-                todo_untouched_sql!("")
-            ),
-            "UPDATE todos SET due_words = NULL, action_url = NULL,
-                    looks_done_reason = NULL, reason = 'Its email was deleted.',
-                    field_sources = COALESCE(
-                        (SELECT json_group_object(key, json_remove(value, '$.evidence'))
-                         FROM json_each(todos.field_sources)), '{}')
-               WHERE account_id = ?1
-                 AND source_message_id IN (SELECT id FROM temp.mxr_deleting)",
-            "UPDATE todos SET looks_done_reason = NULL
-               WHERE account_id = ?1
-                 AND looks_done_message_id IN (SELECT id FROM temp.mxr_deleting)",
-            "CREATE TEMP TABLE mxr_deleting_deliveries AS
-               SELECT DISTINCT delivery_id AS id FROM delivery_messages
-               WHERE message_id IN (SELECT id FROM temp.mxr_deleting)",
-            "CREATE TEMP TABLE mxr_deleting_records AS
-               SELECT DISTINCT record_id AS id FROM record_messages
-               WHERE message_id IN (SELECT id FROM temp.mxr_deleting)
-               UNION
-               SELECT DISTINCT record_id FROM record_fields
-               WHERE message_id IN (SELECT id FROM temp.mxr_deleting)",
-            "CREATE TEMP TABLE mxr_deleting_decisions AS
-               SELECT DISTINCT decision_id AS id FROM decision_evidence
-               WHERE message_id IN (SELECT id FROM temp.mxr_deleting)",
-            "INSERT OR IGNORE INTO pending_message_forgets (message_id, account_id, deleted_at)
-               SELECT id, ?1, unixepoch() FROM temp.mxr_deleting",
-            "DELETE FROM messages WHERE id IN (SELECT id FROM temp.mxr_deleting)",
-            "DELETE FROM deliveries
-               WHERE id IN (SELECT id FROM temp.mxr_deleting_deliveries)
-                 AND NOT EXISTS (
-                     SELECT 1 FROM delivery_messages
-                     WHERE delivery_messages.delivery_id = deliveries.id)",
-            "DELETE FROM records
-               WHERE id IN (SELECT id FROM temp.mxr_deleting_records)
-                 AND NOT EXISTS (
-                     SELECT 1 FROM record_messages
-                     WHERE record_messages.record_id = records.id)",
-            "CREATE TEMP TABLE IF NOT EXISTS mxr_records (id TEXT PRIMARY KEY)",
-            "INSERT OR IGNORE INTO temp.mxr_records (id)
-               SELECT id FROM records WHERE id IN (SELECT id FROM temp.mxr_deleting_records)",
-            crate::records::RECOMPUTE_SQL,
-            "DELETE FROM temp.mxr_records",
-            "DELETE FROM record_groups
-               WHERE NOT EXISTS (
-                   SELECT 1 FROM records WHERE records.group_id = record_groups.id)",
-            "DELETE FROM decision_log
-               WHERE id IN (SELECT id FROM temp.mxr_deleting_decisions)
-                 AND NOT EXISTS (
-                     SELECT 1 FROM decision_evidence
-                     WHERE decision_evidence.decision_id = decision_log.id)",
-            "DELETE FROM desk_dismissals WHERE account_id = ?1
-               AND thread_id IN (SELECT thread_id FROM temp.mxr_deleting)
-               AND NOT EXISTS (
-                   SELECT 1 FROM messages WHERE messages.thread_id = desk_dismissals.thread_id)",
-            "DELETE FROM mode_done WHERE account_id = ?1
-               AND thread_id IN (SELECT thread_id FROM temp.mxr_deleting)
-               AND NOT EXISTS (
-                   SELECT 1 FROM messages WHERE messages.thread_id = mode_done.thread_id)",
+            "DROP TABLE temp.mxr_affected_messages",
             "DROP TABLE temp.mxr_deleting",
             "DROP TABLE temp.mxr_deleting_people",
-            "DROP TABLE temp.mxr_deleting_deliveries",
-            "DROP TABLE temp.mxr_deleting_decisions",
-            "DROP TABLE temp.mxr_deleting_records",
         ] {
-            let query = sqlx::query(statement);
-            let query = if statement.contains("?1") {
-                query.bind(&account)
-            } else {
-                query
-            };
-            query.execute(&mut *tx).await?;
+            sqlx::query(statement).execute(&mut *tx).await?;
         }
         tx.commit().await?;
 
@@ -320,6 +424,8 @@ impl super::Store {
             message_ids,
             thread_ids,
             counterparties,
+            retained_message_ids,
+            retained_thread_ids,
         })
     }
 }

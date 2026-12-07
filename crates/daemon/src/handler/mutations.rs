@@ -1992,6 +1992,7 @@ async fn restore_snapshot(
             provider,
             &undo_mutation_id,
             snapshot,
+            &current.provider_id,
             current.flags,
             mxr_core::MessageFlags::STARRED,
         )
@@ -2038,7 +2039,7 @@ async fn restore_snapshot(
             .apply_mutation(
                 &undo_mutation_id,
                 &mxr_core::Mutation::ModifyLabels {
-                    provider_message_id: snapshot.provider_id.clone(),
+                    provider_message_id: current.provider_id.clone(),
                     add: to_add.clone(),
                     remove: to_remove.clone(),
                 },
@@ -2050,7 +2051,7 @@ async fn restore_snapshot(
             .store
             .record_mutation_applied(
                 &undo_mutation_id,
-                &snapshot.provider_id,
+                &current.provider_id,
                 &snapshot.account_id,
                 now,
             )
@@ -2070,12 +2071,22 @@ async fn restore_snapshot(
             | UndoableMutationKind::DeskDone
             | UndoableMutationKind::ModeDone
     ) {
+        let refreshed = state
+            .store
+            .get_envelope(&snapshot.message_id)
+            .await
+            .map_err(|e| SnapshotError::Other(e.to_string()))?;
+        let (flag_provider_id, flag_current_flags) = match refreshed {
+            Some(env) => (env.provider_id, env.flags),
+            None => (current.provider_id.clone(), current.flags),
+        };
         restore_flag(
             state,
             provider,
             &undo_mutation_id,
             snapshot,
-            current.flags,
+            &flag_provider_id,
+            flag_current_flags,
             mxr_core::MessageFlags::READ,
         )
         .await?;
@@ -2089,6 +2100,7 @@ async fn restore_flag(
     provider: &dyn mxr_core::MailSyncProvider,
     undo_mutation_id: &str,
     snapshot: &UndoEntrySnapshot,
+    current_provider_id: &str,
     current: MessageFlags,
     flag: MessageFlags,
 ) -> Result<(), SnapshotError> {
@@ -2096,7 +2108,7 @@ async fn restore_flag(
     if prior == current.contains(flag) && !snapshot.uncertain {
         return Ok(());
     }
-    let provider_message_id = snapshot.provider_id.clone();
+    let provider_message_id = current_provider_id.to_string();
     let starred = flag == MessageFlags::STARRED;
     let (mutation, dedup_suffix) = if starred {
         (
@@ -2124,7 +2136,7 @@ async fn restore_flag(
         .store
         .record_mutation_applied(
             undo_mutation_id,
-            &format!("{}#{dedup_suffix}", snapshot.provider_id),
+            &format!("{current_provider_id}#{dedup_suffix}"),
             &snapshot.account_id,
             now,
         )
@@ -4789,11 +4801,20 @@ async fn ingest_sent_message(
             }
         }
     };
-    let derived_id = mxr_core::MessageId::from_scoped_provider_id(
-        &draft.account_id,
-        provider_namespace,
-        &provider_id_value,
-    );
+    let derived_id = if provider_namespace == "imap" {
+        mxr_provider_imap::parse::derive_imap_message_id(
+            &draft.account_id,
+            &provider_id_value,
+            None,
+            Some(&receipt.rfc2822_message_id),
+        )
+    } else {
+        mxr_core::MessageId::from_scoped_provider_id(
+            &draft.account_id,
+            provider_namespace,
+            &provider_id_value,
+        )
+    };
 
     let (sent_text, sent_html) = sent_body_parts(&draft.content);
 
@@ -4878,14 +4899,49 @@ async fn ingest_sent_message(
             .await;
     }
 
+    let mut search_entries = vec![mxr_search::SearchIndexEntry {
+        envelope: envelope.clone(),
+        body: Some(body),
+        reply_later: false,
+    }];
+    if let Ok(answered_ids) = state
+        .store
+        .sync_answered_flags_for_batch(
+            &draft.account_id,
+            std::slice::from_ref(&envelope),
+            receipt.provider_message_id.is_some(),
+        )
+        .await
+    {
+        let mut cleared = Vec::new();
+        for answered_id in answered_ids {
+            if answered_id == stored_id {
+                continue;
+            }
+            if let Ok(Some(parent_env)) = state.store.get_envelope(&answered_id).await {
+                let parent_body = state.store.get_body(&answered_id).await.ok().flatten();
+                let reply_later = state
+                    .store
+                    .is_reply_later(&answered_id)
+                    .await
+                    .unwrap_or(false);
+                search_entries.push(mxr_search::SearchIndexEntry {
+                    envelope: parent_env,
+                    body: parent_body,
+                    reply_later,
+                });
+                cleared.push(answered_id);
+            }
+        }
+        if !cleared.is_empty() {
+            let _ = state.store.clear_search_reindex_pending(&cleared).await;
+        }
+    }
+
     state
         .search
         .apply_batch(mxr_search::SearchUpdateBatch {
-            entries: vec![mxr_search::SearchIndexEntry {
-                envelope,
-                body: Some(body),
-                reply_later: false,
-            }],
+            entries: search_entries,
             removed_message_ids: Vec::new(),
         })
         .await
@@ -6308,7 +6364,12 @@ mod sent_append_tests {
 
         assert_eq!(
             message_id,
-            MessageId::from_scoped_provider_id(&account_id, "imap", "Sent:42"),
+            mxr_provider_imap::parse::derive_imap_message_id(
+                &account_id,
+                "Sent:42",
+                None,
+                Some("<append-ok@example.com>"),
+            ),
         );
         let envelope = state
             .store

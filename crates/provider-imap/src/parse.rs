@@ -121,6 +121,23 @@ impl ImapReceiver {
     }
 }
 
+pub fn derive_imap_message_id(
+    account_id: &AccountId,
+    provider_id: &str,
+    gmail_msg_id: Option<u64>,
+    message_id_header: Option<&str>,
+) -> MessageId {
+    if let Some(gm_id) = gmail_msg_id {
+        return MessageId::from_scoped_provider_id(account_id, "imap:gm", &gm_id.to_string());
+    }
+    if let Some(normalized) =
+        mxr_core::text::normalize_optional_message_id_header(message_id_header)
+    {
+        return MessageId::from_scoped_provider_id(account_id, "imap:msgid", &normalized);
+    }
+    MessageId::from_scoped_provider_id(account_id, "imap", provider_id)
+}
+
 pub(crate) fn imap_fetch_from_receiver(
     msg: &FetchedMessage,
     mailbox: &str,
@@ -133,7 +150,6 @@ pub(crate) fn imap_fetch_from_receiver(
         .ok_or_else(|| ImapProviderError::Parse("Missing body data in FETCH response".into()))?;
 
     let provider_id = format_provider_id(mailbox, msg.uid);
-    let message_id = MessageId::from_scoped_provider_id(account_id, "imap", &provider_id);
 
     let parsed = mail_parser::MessageParser::default().parse(raw);
 
@@ -147,6 +163,13 @@ pub(crate) fn imap_fetch_from_receiver(
         .ok_or_else(|| ImapProviderError::Parse("Missing RFC822 header block".into()))?;
     let parsed_headers = parse_headers_from_raw(&raw_headers, msg.internal_date)
         .map_err(|err| ImapProviderError::Parse(err.to_string()))?;
+
+    let message_id = derive_imap_message_id(
+        account_id,
+        &provider_id,
+        msg.gmail_msg_id,
+        parsed_headers.message_id_header.as_deref(),
+    );
 
     let has_attachments = parsed_msg.attachments().next().is_some();
     let body = parse_message_body(raw, &message_id);
@@ -360,27 +383,14 @@ pub fn parse_message_body(raw: &[u8], message_id: &MessageId) -> MessageBody {
 /// while a curated leaf match still catches the real "Sent Items" /
 /// "Deleted Items" that the exact special-use block misses.
 fn mailbox_leaf_flags(mailbox: &str) -> MessageFlags {
-    let lower = mailbox.to_lowercase();
-    let leaf = lower
-        .rsplit(['/', '.'])
-        .next()
-        .unwrap_or(lower.as_str())
-        .trim();
-
     let mut flags = MessageFlags::empty();
-    if matches!(leaf, "sent" | "sent items" | "sent mail" | "sent messages") {
+    if crate::folders::is_sent_folder_alias(mailbox) {
         flags |= MessageFlags::SENT;
     }
-    if matches!(
-        leaf,
-        "trash" | "deleted" | "deleted items" | "deleted messages" | "bin"
-    ) {
+    if crate::folders::is_trash_folder_alias(mailbox) {
         flags |= MessageFlags::TRASH;
     }
-    if matches!(
-        leaf,
-        "spam" | "junk" | "junk e-mail" | "junk email" | "bulk mail"
-    ) {
+    if crate::folders::is_spam_folder_alias(mailbox) {
         flags |= MessageFlags::SPAM;
     }
     flags
@@ -848,6 +858,110 @@ mod tests {
             mxr_core::SenderCheck::Unverified {
                 reason: UnverifiedReason::ImapGivesNoVerdict,
             }
+        );
+    }
+
+    #[test]
+    fn imap_message_id_stays_stable_across_folder_moves() {
+        let account_id = AccountId::from_provider_id("imap", "user@example.com");
+        let raw_inbox = b"From: alice@example.com\r\nTo: user@example.com\r\nSubject: Hello\r\nMessage-ID: <Stable.Id@Example.COM>\r\n\r\nBody";
+        let raw_archive = b"From: alice@example.com\r\nTo: user@example.com\r\nSubject: Hello\r\nMessage-ID:   <stable.id@example.com> \r\n\r\nBody";
+
+        let inbox_msg = FetchedMessage {
+            uid: 42,
+            flags: vec!["\\Seen".into()],
+            envelope: None,
+            body: Some(raw_inbox.to_vec()),
+            header: None,
+            size: Some(raw_inbox.len() as u32),
+            internal_date: None,
+            gmail_labels: vec![],
+            gmail_msg_id: None,
+            gmail_thread_id: None,
+        };
+        let archive_msg = FetchedMessage {
+            uid: 99,
+            flags: vec!["\\Seen".into()],
+            envelope: None,
+            body: Some(raw_archive.to_vec()),
+            header: None,
+            size: Some(raw_archive.len() as u32),
+            internal_date: None,
+            gmail_labels: vec![],
+            gmail_msg_id: None,
+            gmail_thread_id: None,
+        };
+
+        let in_inbox = imap_fetch_to_synced_message(&inbox_msg, "INBOX", &account_id).unwrap();
+        let in_archive =
+            imap_fetch_to_synced_message(&archive_msg, "Archive", &account_id).unwrap();
+
+        assert_eq!(in_inbox.envelope.provider_id, "INBOX:42");
+        assert_eq!(in_archive.envelope.provider_id, "Archive:99");
+        assert_eq!(in_inbox.envelope.id, in_archive.envelope.id);
+        assert_eq!(in_inbox.body.message_id, in_archive.body.message_id);
+    }
+
+    #[test]
+    fn imap_message_id_prefers_x_gm_msgid_and_falls_back_to_mailbox_uid() {
+        let account_id = AccountId::from_provider_id("imap", "user@gmail.com");
+        let raw_with_msgid = b"From: a@example.com\r\nTo: b@example.com\r\nSubject: GM\r\nMessage-ID: <one@example.com>\r\n\r\nHi";
+        let raw_other_msgid = b"From: a@example.com\r\nTo: b@example.com\r\nSubject: GM\r\nMessage-ID: <two@example.com>\r\n\r\nHi";
+        let gm_all_mail = FetchedMessage {
+            uid: 10,
+            flags: vec![],
+            envelope: None,
+            body: Some(raw_with_msgid.to_vec()),
+            header: None,
+            size: None,
+            internal_date: None,
+            gmail_labels: vec!["\\Inbox".into()],
+            gmail_msg_id: Some(987654321),
+            gmail_thread_id: Some(111),
+        };
+        let gm_trash = FetchedMessage {
+            uid: 77,
+            flags: vec![],
+            envelope: None,
+            body: Some(raw_other_msgid.to_vec()),
+            header: None,
+            size: None,
+            internal_date: None,
+            gmail_labels: vec!["\\Trash".into()],
+            gmail_msg_id: Some(987654321),
+            gmail_thread_id: Some(111),
+        };
+
+        let first =
+            imap_fetch_to_synced_message(&gm_all_mail, "[Gmail]/All Mail", &account_id).unwrap();
+        let second = imap_fetch_to_synced_message(&gm_trash, "[Gmail]/Trash", &account_id).unwrap();
+        assert_eq!(first.envelope.id, second.envelope.id);
+        assert_ne!(first.envelope.provider_id, second.envelope.provider_id);
+
+        let raw_no_msgid =
+            b"From: a@example.com\r\nTo: b@example.com\r\nSubject: NoMsgId\r\n\r\nHi";
+        let fallback_a = FetchedMessage {
+            uid: 1,
+            flags: vec![],
+            envelope: None,
+            body: Some(raw_no_msgid.to_vec()),
+            header: None,
+            size: None,
+            internal_date: None,
+            gmail_labels: vec![],
+            gmail_msg_id: None,
+            gmail_thread_id: None,
+        };
+        let fallback_b = FetchedMessage {
+            uid: 2,
+            ..fallback_a.clone()
+        };
+        let fa = imap_fetch_to_synced_message(&fallback_a, "INBOX", &account_id).unwrap();
+        let fb = imap_fetch_to_synced_message(&fallback_b, "Archive", &account_id).unwrap();
+        assert_ne!(fa.envelope.id, fb.envelope.id);
+        assert_eq!(
+            fa.envelope.id,
+            MessageId::from_scoped_provider_id(&account_id, "imap", "INBOX:1")
         );
     }
 }

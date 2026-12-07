@@ -1,5 +1,8 @@
+use crate::decode_id;
 use chrono::{Datelike, NaiveTime, TimeZone, Utc, Weekday};
+use mxr_core::id::{AccountId, MessageId};
 use mxr_core::types::*;
+use std::collections::HashSet;
 
 impl super::Store {
     /// Build the reply's pair from the reply's direction as stored when this
@@ -28,10 +31,315 @@ impl super::Store {
     /// `INSERT OR IGNORE`; called by `mxr doctor --rebuild-analytics`.
     /// Returns the number of new pairs.
     pub async fn backfill_reply_pairs_from_messages(&self) -> Result<u32, sqlx::Error> {
-        let result = sqlx::query(PAIR_BACKFILL_SQL)
-            .execute(self.writer())
-            .await?;
+        let mut tx = self.writer().begin_with("BEGIN IMMEDIATE").await?;
+        let result = sqlx::query(PAIR_BACKFILL_SQL).execute(&mut *tx).await?;
+        Self::mark_all_replied_parents_answered_tx(&mut tx).await?;
+        tx.commit().await?;
         Ok(result.rows_affected() as u32)
+    }
+
+    async fn mark_replied_parent_answered_tx(
+        tx: &mut sqlx::SqliteConnection,
+        reply_id: &str,
+    ) -> Result<(), sqlx::Error> {
+        let answered_bit = MessageFlags::ANSWERED.bits() as i64;
+        sqlx::query(
+            "INSERT OR IGNORE INTO search_reindex_pending (message_id, marked_at)
+             SELECT m.id, CAST(strftime('%s', 'now') AS INTEGER)
+             FROM reply_pairs p
+             JOIN messages m ON m.id = p.parent_message_id
+             WHERE p.reply_message_id = ?1
+               AND p.direction = 'i_replied'
+               AND (m.flags & ?2) = 0",
+        )
+        .bind(reply_id)
+        .bind(answered_bit)
+        .execute(&mut *tx)
+        .await?;
+
+        sqlx::query(
+            "UPDATE messages
+             SET flags = flags | ?2
+             WHERE id IN (
+                 SELECT parent_message_id
+                 FROM reply_pairs
+                 WHERE reply_message_id = ?1
+                   AND direction = 'i_replied'
+             )
+               AND (flags & ?2) = 0",
+        )
+        .bind(reply_id)
+        .bind(answered_bit)
+        .execute(&mut *tx)
+        .await?;
+        Ok(())
+    }
+
+    async fn mark_all_replied_parents_answered_tx(
+        tx: &mut sqlx::SqliteConnection,
+    ) -> Result<(), sqlx::Error> {
+        let answered_bit = MessageFlags::ANSWERED.bits() as i64;
+        sqlx::query(
+            "INSERT OR IGNORE INTO search_reindex_pending (message_id, marked_at)
+             SELECT m.id, CAST(strftime('%s', 'now') AS INTEGER)
+             FROM reply_pairs p
+             JOIN messages m ON m.id = p.parent_message_id
+             WHERE p.direction = 'i_replied'
+               AND (m.flags & ?1) = 0",
+        )
+        .bind(answered_bit)
+        .execute(&mut *tx)
+        .await?;
+
+        sqlx::query(
+            "UPDATE messages
+             SET flags = flags | ?1
+             WHERE id IN (
+                 SELECT parent_message_id
+                 FROM reply_pairs
+                 WHERE direction = 'i_replied'
+             )
+               AND (flags & ?1) = 0",
+        )
+        .bind(answered_bit)
+        .execute(&mut *tx)
+        .await?;
+        Ok(())
+    }
+
+    pub async fn sync_answered_flags_for_batch(
+        &self,
+        account_id: &AccountId,
+        envelopes: &[Envelope],
+        native_threading: bool,
+    ) -> Result<Vec<MessageId>, sqlx::Error> {
+        if envelopes.is_empty() {
+            return Ok(Vec::new());
+        }
+        let answered_bit = MessageFlags::ANSWERED.bits() as i64;
+        let sent_bit = MessageFlags::SENT.bits() as i64;
+        let draft_bit = MessageFlags::DRAFT.bits() as i64;
+        let account = account_id.as_str();
+
+        let mut tx = self.writer().begin_with("BEGIN IMMEDIATE").await?;
+        let mut answered_ids = Vec::new();
+        let mut seen = HashSet::new();
+
+        for envelope in envelopes {
+            if envelope.flags.contains(MessageFlags::DRAFT) {
+                continue;
+            }
+            let is_outbound = if envelope.flags.contains(MessageFlags::SENT) {
+                true
+            } else {
+                let direction: Option<String> =
+                    sqlx::query_scalar("SELECT direction FROM messages WHERE id = ?")
+                        .bind(envelope.id.as_str())
+                        .fetch_optional(&mut *tx)
+                        .await?;
+                direction.as_deref() == Some("outbound")
+            };
+            if !is_outbound {
+                continue;
+            }
+
+            let reply_id = envelope.id.as_str();
+            let mut matched_parent_id: Option<String> = None;
+
+            if let Some(in_reply_to_norm) = mxr_core::text::normalize_optional_message_id_header(
+                envelope.in_reply_to.as_deref(),
+            ) {
+                matched_parent_id = sqlx::query_scalar(
+                    "SELECT p.id
+                     FROM messages p
+                     WHERE p.account_id = ?1
+                       AND p.message_id_header_norm = ?2
+                       AND p.id != ?3
+                     ORDER BY
+                       CASE WHEN p.thread_id = ?4 THEN 0 ELSE 1 END,
+                       p.date ASC,
+                       p.id ASC
+                     LIMIT 1",
+                )
+                .bind(&account)
+                .bind(&in_reply_to_norm)
+                .bind(&reply_id)
+                .bind(envelope.thread_id.as_str())
+                .fetch_optional(&mut *tx)
+                .await?;
+            }
+
+            if matched_parent_id.is_none() {
+                for reference in envelope.references.iter().rev() {
+                    let Some(ref_norm) =
+                        mxr_core::text::normalize_optional_message_id_header(Some(reference))
+                    else {
+                        continue;
+                    };
+                    if let Some(parent_id) = sqlx::query_scalar::<_, String>(
+                        "SELECT p.id
+                         FROM messages p
+                         WHERE p.account_id = ?1
+                           AND p.message_id_header_norm = ?2
+                           AND p.id != ?3
+                         ORDER BY
+                           CASE WHEN p.thread_id = ?4 THEN 0 ELSE 1 END,
+                           p.date ASC,
+                           p.id ASC
+                         LIMIT 1",
+                    )
+                    .bind(&account)
+                    .bind(&ref_norm)
+                    .bind(&reply_id)
+                    .bind(envelope.thread_id.as_str())
+                    .fetch_optional(&mut *tx)
+                    .await?
+                    {
+                        matched_parent_id = Some(parent_id);
+                        break;
+                    }
+                }
+            }
+
+            if matched_parent_id.is_none() && native_threading {
+                matched_parent_id = sqlx::query_scalar(
+                    "SELECT p.id
+                     FROM messages p
+                     WHERE p.account_id = ?1
+                       AND p.thread_id = ?2
+                       AND p.id != ?3
+                       AND p.date <= ?4
+                       AND (p.flags & ?5) = 0
+                       AND (p.flags & ?6) = 0
+                       AND p.direction != 'outbound'
+                     ORDER BY p.date DESC, p.id DESC
+                     LIMIT 1",
+                )
+                .bind(&account)
+                .bind(envelope.thread_id.as_str())
+                .bind(&reply_id)
+                .bind(envelope.date.timestamp())
+                .bind(sent_bit)
+                .bind(draft_bit)
+                .fetch_optional(&mut *tx)
+                .await?;
+            }
+
+            if let Some(parent_id_str) = matched_parent_id {
+                let updated = sqlx::query(
+                    "UPDATE messages SET flags = flags | ?1 WHERE id = ?2 AND (flags & ?1) = 0",
+                )
+                .bind(answered_bit)
+                .bind(&parent_id_str)
+                .execute(&mut *tx)
+                .await?;
+                let needs_reindex = if updated.rows_affected() > 0 {
+                    true
+                } else {
+                    sqlx::query_scalar(
+                        "SELECT EXISTS(SELECT 1 FROM search_reindex_pending WHERE message_id = ?1)",
+                    )
+                    .bind(&parent_id_str)
+                    .fetch_one(&mut *tx)
+                    .await?
+                };
+                if needs_reindex {
+                    let parent_id: MessageId = decode_id(&parent_id_str)?;
+                    if seen.insert(parent_id.clone()) {
+                        answered_ids.push(parent_id);
+                    }
+                }
+            }
+        }
+
+        for envelope in envelopes {
+            if envelope.flags.contains(MessageFlags::ANSWERED) {
+                continue;
+            }
+            let message_id_str = envelope.id.as_str();
+            let message_id_norm = mxr_core::text::normalize_optional_message_id_header(
+                envelope.message_id_header.as_deref(),
+            );
+
+            let has_reply_pair: bool = sqlx::query_scalar(
+                "SELECT EXISTS(
+                    SELECT 1 FROM reply_pairs
+                    WHERE parent_message_id = ?1 AND direction = 'i_replied'
+                 )",
+            )
+            .bind(&message_id_str)
+            .fetch_one(&mut *tx)
+            .await?;
+
+            let has_header_reply = if has_reply_pair {
+                true
+            } else if let Some(norm) = message_id_norm.as_deref() {
+                sqlx::query_scalar(
+                    "SELECT EXISTS(
+                        SELECT 1 FROM messages r
+                        WHERE r.account_id = ?1
+                          AND r.in_reply_to_norm = ?2
+                          AND r.id != ?3
+                          AND (r.direction = 'outbound' OR (r.flags & ?4) != 0)
+                          AND (r.flags & ?5) = 0
+                     )",
+                )
+                .bind(&account)
+                .bind(norm)
+                .bind(&message_id_str)
+                .bind(sent_bit)
+                .bind(draft_bit)
+                .fetch_one(&mut *tx)
+                .await?
+            } else {
+                false
+            };
+
+            let has_thread_reply = if has_header_reply
+                || !native_threading
+                || envelope.flags.contains(MessageFlags::SENT)
+                || envelope.flags.contains(MessageFlags::DRAFT)
+            {
+                false
+            } else {
+                sqlx::query_scalar(
+                    "SELECT EXISTS(
+                        SELECT 1 FROM messages r
+                        WHERE r.account_id = ?1
+                          AND r.thread_id = ?2
+                          AND r.id != ?3
+                          AND r.date >= ?4
+                          AND r.in_reply_to_norm IS NULL
+                          AND (r.direction = 'outbound' OR (r.flags & ?5) != 0)
+                          AND (r.flags & ?6) = 0
+                     )",
+                )
+                .bind(&account)
+                .bind(envelope.thread_id.as_str())
+                .bind(&message_id_str)
+                .bind(envelope.date.timestamp())
+                .bind(sent_bit)
+                .bind(draft_bit)
+                .fetch_one(&mut *tx)
+                .await?
+            };
+
+            if has_reply_pair || has_header_reply || has_thread_reply {
+                sqlx::query(
+                    "UPDATE messages SET flags = flags | ?1 WHERE id = ?2 AND (flags & ?1) = 0",
+                )
+                .bind(answered_bit)
+                .bind(&message_id_str)
+                .execute(&mut *tx)
+                .await?;
+                if seen.insert(envelope.id.clone()) {
+                    answered_ids.push(envelope.id.clone());
+                }
+            }
+        }
+
+        tx.commit().await?;
+        Ok(answered_ids)
     }
 
     /// Rebuild one stored reply's pair from its current direction, inside the
@@ -49,6 +357,7 @@ impl super::Store {
             .bind(reply_id)
             .execute(&mut *tx)
             .await?;
+        Self::mark_replied_parent_answered_tx(tx, reply_id).await?;
         let window: Option<(i64, i64)> = sqlx::query_as(
             "SELECT parent_received_at, replied_at FROM reply_pairs WHERE reply_message_id = ?",
         )

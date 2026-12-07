@@ -3015,3 +3015,349 @@ async fn gmail_imap_mutations_reconcile_local_labels_without_modseq_bump() {
         ]
     );
 }
+
+#[tokio::test]
+async fn generic_imap_archive_preserves_message_id_and_undo_restores_from_archive_uid() {
+    use async_trait::async_trait;
+    use mxr_provider_imap::session::{
+        GmailLabelStoreOp, GmailLabelToken, ImapSession, ImapSessionFactory,
+    };
+    use mxr_provider_imap::types::{
+        FetchedMessage, FolderInfo, ImapCapabilities, MailboxInfo, NamespaceInfo, QresyncInfo,
+    };
+    use std::sync::Mutex;
+
+    struct GenericImapMoveState {
+        commands: Vec<String>,
+        inbox_uid_next: u32,
+        archive_uid_next: u32,
+        inbox_messages: Vec<FetchedMessage>,
+        archive_messages: Vec<FetchedMessage>,
+    }
+
+    struct GenericImapMoveSession {
+        state: Arc<Mutex<GenericImapMoveState>>,
+        selected: Option<String>,
+    }
+
+    #[async_trait]
+    impl ImapSession for GenericImapMoveSession {
+        async fn capabilities(&mut self) -> mxr_provider_imap::session::Result<ImapCapabilities> {
+            Ok(ImapCapabilities {
+                move_ext: true,
+                uidplus: true,
+                ..Default::default()
+            })
+        }
+        async fn enable(
+            &mut self,
+            _capabilities: &[&str],
+        ) -> mxr_provider_imap::session::Result<()> {
+            Ok(())
+        }
+        async fn namespace(&mut self) -> mxr_provider_imap::session::Result<Option<NamespaceInfo>> {
+            Ok(None)
+        }
+        async fn select(
+            &mut self,
+            mailbox: &str,
+        ) -> mxr_provider_imap::session::Result<MailboxInfo> {
+            self.selected = Some(mailbox.to_string());
+            let state = self.state.lock().unwrap();
+            let (exists, uid_next) = if mailbox.eq_ignore_ascii_case("INBOX") {
+                (state.inbox_messages.len() as u32, state.inbox_uid_next)
+            } else {
+                (state.archive_messages.len() as u32, state.archive_uid_next)
+            };
+            Ok(MailboxInfo {
+                uid_validity: 1,
+                uid_next,
+                exists,
+                highest_modseq: None,
+            })
+        }
+        async fn select_qresync(
+            &mut self,
+            mailbox: &str,
+            _uid_validity: u32,
+            _highest_modseq: u64,
+            _known_uids: &str,
+        ) -> mxr_provider_imap::session::Result<QresyncInfo> {
+            let mailbox_info = self.select(mailbox).await?;
+            Ok(QresyncInfo {
+                mailbox: mailbox_info,
+                vanished: vec![],
+                changed: vec![],
+            })
+        }
+        async fn uid_fetch(
+            &mut self,
+            _uid_set: &str,
+            _query: &str,
+        ) -> mxr_provider_imap::session::Result<Vec<FetchedMessage>> {
+            let state = self.state.lock().unwrap();
+            let mailbox = self.selected.as_deref().unwrap_or("INBOX");
+            if mailbox.eq_ignore_ascii_case("INBOX") {
+                Ok(state.inbox_messages.clone())
+            } else {
+                Ok(state.archive_messages.clone())
+            }
+        }
+        async fn uid_search(
+            &mut self,
+            _query: &str,
+        ) -> mxr_provider_imap::session::Result<Vec<u32>> {
+            let state = self.state.lock().unwrap();
+            let mailbox = self.selected.as_deref().unwrap_or("INBOX");
+            let list = if mailbox.eq_ignore_ascii_case("INBOX") {
+                &state.inbox_messages
+            } else {
+                &state.archive_messages
+            };
+            Ok(list.iter().map(|m| m.uid).collect())
+        }
+        async fn uid_store(
+            &mut self,
+            uid_set: &str,
+            flags: &str,
+        ) -> mxr_provider_imap::session::Result<()> {
+            self.state
+                .lock()
+                .unwrap()
+                .commands
+                .push(format!("UID STORE {uid_set} {flags}"));
+            Ok(())
+        }
+        async fn uid_store_gmail_labels(
+            &mut self,
+            _uid_set: &str,
+            _op: GmailLabelStoreOp,
+            _labels: &[GmailLabelToken],
+        ) -> mxr_provider_imap::session::Result<()> {
+            Ok(())
+        }
+        async fn uid_copy(
+            &mut self,
+            _uid_set: &str,
+            _mailbox: &str,
+        ) -> mxr_provider_imap::session::Result<()> {
+            Ok(())
+        }
+        async fn uid_move(
+            &mut self,
+            uid_set: &str,
+            target: &str,
+        ) -> mxr_provider_imap::session::Result<()> {
+            let mut state = self.state.lock().unwrap();
+            let source = self.selected.as_deref().unwrap_or("INBOX");
+            state
+                .commands
+                .push(format!("UID MOVE {source}:{uid_set} {target}"));
+            let uid: u32 = uid_set.parse().unwrap();
+            if source.eq_ignore_ascii_case("INBOX") && target.eq_ignore_ascii_case("Archive") {
+                if let Some(pos) = state.inbox_messages.iter().position(|m| m.uid == uid) {
+                    let mut msg = state.inbox_messages.remove(pos);
+                    msg.uid = state.archive_uid_next;
+                    state.archive_uid_next += 1;
+                    state.archive_messages.push(msg);
+                }
+            } else if source.eq_ignore_ascii_case("Archive") && target.eq_ignore_ascii_case("INBOX")
+            {
+                if let Some(pos) = state.archive_messages.iter().position(|m| m.uid == uid) {
+                    let mut msg = state.archive_messages.remove(pos);
+                    msg.uid = state.inbox_uid_next;
+                    state.inbox_uid_next += 1;
+                    state.inbox_messages.push(msg);
+                }
+            }
+            Ok(())
+        }
+        async fn uid_append(
+            &mut self,
+            _mailbox: &str,
+            _flags: &[&str],
+            _body: &[u8],
+        ) -> mxr_provider_imap::session::Result<Option<u32>> {
+            Ok(None)
+        }
+        async fn uid_expunge(&mut self, _uid_set: &str) -> mxr_provider_imap::session::Result<()> {
+            Ok(())
+        }
+        async fn expunge(&mut self) -> mxr_provider_imap::session::Result<()> {
+            Ok(())
+        }
+        async fn list_folders(&mut self) -> mxr_provider_imap::session::Result<Vec<FolderInfo>> {
+            Ok(vec![
+                FolderInfo {
+                    name: "INBOX".to_string(),
+                    special_use: Some("\\Inbox".to_string()),
+                    ..Default::default()
+                },
+                FolderInfo {
+                    name: "Archive".to_string(),
+                    special_use: Some("\\Archive".to_string()),
+                    ..Default::default()
+                },
+            ])
+        }
+        async fn create_mailbox(
+            &mut self,
+            _mailbox: &str,
+        ) -> mxr_provider_imap::session::Result<()> {
+            Ok(())
+        }
+        async fn rename_mailbox(
+            &mut self,
+            _old: &str,
+            _new: &str,
+        ) -> mxr_provider_imap::session::Result<()> {
+            Ok(())
+        }
+        async fn delete_mailbox(
+            &mut self,
+            _mailbox: &str,
+        ) -> mxr_provider_imap::session::Result<()> {
+            Ok(())
+        }
+        async fn logout(&mut self) -> mxr_provider_imap::session::Result<()> {
+            Ok(())
+        }
+    }
+
+    struct GenericImapMoveFactory {
+        state: Arc<Mutex<GenericImapMoveState>>,
+    }
+
+    #[async_trait]
+    impl ImapSessionFactory for GenericImapMoveFactory {
+        async fn create_session(&self) -> mxr_provider_imap::session::Result<Box<dyn ImapSession>> {
+            Ok(Box::new(GenericImapMoveSession {
+                state: self.state.clone(),
+                selected: None,
+            }))
+        }
+    }
+
+    let account_id = mxr_core::AccountId::from_provider_id("imap", "dovecot@example.com");
+    let account = mxr_core::Account {
+        id: account_id.clone(),
+        name: "Dovecot IMAP".to_string(),
+        email: "dovecot@example.com".to_string(),
+        sync_backend: Some(mxr_core::BackendRef {
+            provider_kind: mxr_core::ProviderKind::Imap,
+            config_key: "dovecot".to_string(),
+        }),
+        send_backend: None,
+        enabled: true,
+    };
+    let raw = b"From: Alice <alice@example.com>\r\nTo: dovecot@example.com\r\nSubject: Stable Move\r\nDate: Mon, 1 Jan 2024 12:00:00 +0000\r\nMessage-ID: <stable-undo@example.com>\r\n\r\nBody";
+    let move_state = Arc::new(Mutex::new(GenericImapMoveState {
+        commands: Vec::new(),
+        inbox_uid_next: 43,
+        archive_uid_next: 99,
+        inbox_messages: vec![FetchedMessage {
+            uid: 42,
+            flags: vec!["\\Seen".to_string()],
+            envelope: None,
+            body: Some(raw.to_vec()),
+            header: None,
+            size: Some(raw.len() as u32),
+            internal_date: None,
+            gmail_labels: vec![],
+            gmail_msg_id: None,
+            gmail_thread_id: None,
+        }],
+        archive_messages: Vec::new(),
+    }));
+    let config = mxr_provider_imap::config::ImapConfig::new(
+        "imap.example.com".to_string(),
+        993,
+        "dovecot@example.com".to_string(),
+        "unused".to_string(),
+        true,
+        true,
+    );
+    let provider: Arc<dyn mxr_core::MailSyncProvider> =
+        Arc::new(mxr_provider_imap::ImapProvider::with_session_factory(
+            account_id.clone(),
+            config,
+            Box::new(GenericImapMoveFactory {
+                state: move_state.clone(),
+            }),
+        ));
+    let state = Arc::new(
+        AppState::in_memory_with_sync_provider(account, provider, None)
+            .await
+            .unwrap(),
+    );
+
+    let message_id = sync_and_get_first_id(&state).await;
+    let initial = state
+        .store
+        .get_envelope(&message_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(initial.provider_id, "INBOX:42");
+
+    let archive_req = IpcMessage {
+        expected_workspace: None,
+        id: 1,
+        source: ::mxr_protocol::ClientKind::default(),
+        payload: IpcPayload::Request(Request::mutation(MutationCommand::Archive {
+            message_ids: vec![message_id.clone()],
+        })),
+    };
+    let mutation_id = match handle_request(&state, &archive_req).await.payload {
+        IpcPayload::Response(Response::Ok {
+            data: ResponseData::MutationResult { result },
+        }) => {
+            assert_eq!(result.succeeded, 1);
+            assert_eq!(result.failed, 0);
+            result
+                .mutation_id
+                .expect("archive must return undo mutation_id")
+        }
+        other => panic!("Expected MutationResult for IMAP Archive, got {other:?}"),
+    };
+
+    let archived = state
+        .store
+        .get_envelope(&message_id)
+        .await
+        .unwrap()
+        .expect("MessageId must remain valid after IMAP archive");
+    assert_eq!(archived.provider_id, "Archive:99");
+    assert_eq!(archived.label_provider_ids, vec!["Archive".to_string()]);
+
+    let undo_req = IpcMessage {
+        expected_workspace: None,
+        id: 2,
+        source: ::mxr_protocol::ClientKind::default(),
+        payload: IpcPayload::Request(Request::UndoMutation { mutation_id }),
+    };
+    match handle_request(&state, &undo_req).await.payload {
+        IpcPayload::Response(Response::Ok {
+            data: ResponseData::Ack,
+        }) => {}
+        other => panic!("Expected Ack for IMAP Archive undo, got {other:?}"),
+    }
+
+    let restored = state
+        .store
+        .get_envelope(&message_id)
+        .await
+        .unwrap()
+        .expect("MessageId must remain valid after undo back to INBOX");
+    assert_eq!(restored.provider_id, "INBOX:43");
+    assert_eq!(restored.label_provider_ids, vec!["INBOX".to_string()]);
+
+    let commands = move_state.lock().unwrap().commands.clone();
+    assert_eq!(
+        commands,
+        vec![
+            "UID MOVE INBOX:42 Archive".to_string(),
+            "UID MOVE Archive:99 INBOX".to_string(),
+        ]
+    );
+}

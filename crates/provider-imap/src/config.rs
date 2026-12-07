@@ -33,6 +33,10 @@ pub struct ImapConfig {
     /// certificate is accepted (even self-signed) and nothing else.
     #[serde(default)]
     pub tls_cert_sha256: Option<String>,
+    #[serde(default)]
+    pub archive_folder: Option<String>,
+    #[serde(default)]
+    pub trash_folder: Option<String>,
     #[serde(skip, default = "default_password_cache")]
     password_cache: Arc<OnceCell<String>>,
     #[serde(skip, default = "default_password_reader")]
@@ -77,6 +81,8 @@ impl ImapConfig {
             use_tls,
             max_connections: DEFAULT_MAX_CONNECTIONS,
             tls_cert_sha256: None,
+            archive_folder: None,
+            trash_folder: None,
             password_cache: default_password_cache(),
             password_reader: default_password_reader(),
         }
@@ -112,6 +118,16 @@ impl ImapConfig {
         self
     }
 
+    pub fn with_archive_folder(mut self, archive_folder: Option<String>) -> Self {
+        self.archive_folder = archive_folder.filter(|folder| !folder.trim().is_empty());
+        self
+    }
+
+    pub fn with_trash_folder(mut self, trash_folder: Option<String>) -> Self {
+        self.trash_folder = trash_folder.filter(|folder| !folder.trim().is_empty());
+        self
+    }
+
     pub fn with_password_reader(mut self, password_reader: PasswordReader) -> Self {
         self.password_reader = password_reader;
         self
@@ -135,6 +151,8 @@ impl std::fmt::Debug for ImapConfig {
             .field("use_tls", &self.use_tls)
             .field("max_connections", &self.max_connections)
             .field("tls_cert_sha256", &self.tls_cert_sha256)
+            .field("archive_folder", &self.archive_folder)
+            .field("trash_folder", &self.trash_folder)
             .finish_non_exhaustive()
     }
 }

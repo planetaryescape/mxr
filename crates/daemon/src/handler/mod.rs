@@ -4011,7 +4011,14 @@ pub(crate) async fn apply_snooze(
         &["INBOX".to_string()],
     )
     .await?;
-    let snoozed_message_id = if provider.mutates_labels_in_place() {
+    let snoozed_message_id = if provider.mutates_labels_in_place()
+        || state
+            .store
+            .get_envelope(message_id)
+            .await
+            .map_err(|e| e.to_string())?
+            .is_some()
+    {
         message_id.clone()
     } else {
         find_reconciled_message_id(state, &envelope, message_id).await?

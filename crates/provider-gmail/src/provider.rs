@@ -19,8 +19,8 @@ use crate::client::{GmailApi, GmailClient, MessageFormat};
 use crate::cursor::GmailCursor;
 use crate::error::GmailError;
 use crate::parse::{
-    calendar_metadata_from_attachment_bytes, extract_message_body_for_account, gmail_arrival,
-    gmail_message_to_envelope,
+    apply_answered_flags_in_batch, calendar_metadata_from_attachment_bytes,
+    extract_message_body_for_account, gmail_arrival, gmail_message_to_envelope,
 };
 use crate::send;
 use mxr_core::types::SyncedMessage;
@@ -733,16 +733,18 @@ impl MailSyncProvider for GmailProvider {
     }
 
     async fn sync_messages(&self, cursor: &SyncCursor) -> mxr_core::provider::Result<SyncBatch> {
-        match GmailCursor::decode(cursor)? {
-            None => self.initial_sync().await,
+        let mut batch = match GmailCursor::decode(cursor)? {
+            None => self.initial_sync().await?,
             Some(decoded) => {
                 let GmailCursor::V1(v) = decoded;
                 match v.page_token {
-                    Some(token) => self.backfill_sync(v.history_id, &token).await,
-                    None => self.delta_sync(v.history_id).await,
+                    Some(token) => self.backfill_sync(v.history_id, &token).await?,
+                    None => self.delta_sync(v.history_id).await?,
                 }
             }
-        }
+        };
+        apply_answered_flags_in_batch(&mut batch.upserted);
+        Ok(batch)
     }
 
     async fn fetch_message(

@@ -12,13 +12,14 @@ use base64::Engine;
 use chrono::{TimeZone, Utc};
 use mxr_core::{
     AccountId, Address, AttachmentDisposition, AttachmentId, AttachmentMeta, BodyPartSource,
-    CalendarMetadata, Envelope, MessageBody, MessageFlags, MessageId, TextPlainFormat, ThreadId,
-    UnsubscribeMethod,
+    CalendarMetadata, Envelope, MessageBody, MessageFlags, MessageId, SyncedMessage,
+    TextPlainFormat, ThreadId, UnsubscribeMethod,
 };
 use mxr_mail_parse::{
     body_unsubscribe_from_html, calendar_metadata_from_text,
     parse_address_list as parse_rfc_address_list, parse_headers_from_pairs,
 };
+use std::collections::HashMap;
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -154,6 +155,97 @@ pub fn labels_to_flags(label_ids: &[String]) -> MessageFlags {
     }
 
     flags
+}
+
+pub fn apply_answered_flags_in_batch(messages: &mut [SyncedMessage]) {
+    let mut by_msg_id: HashMap<String, Vec<usize>> = HashMap::new();
+    let mut non_sent_by_thread: HashMap<ThreadId, Vec<(chrono::DateTime<Utc>, usize)>> =
+        HashMap::new();
+
+    for (index, message) in messages.iter().enumerate() {
+        if let Some(norm) = mxr_core::text::normalize_optional_message_id_header(
+            message.envelope.message_id_header.as_deref(),
+        ) {
+            by_msg_id.entry(norm).or_default().push(index);
+        }
+        if !message.envelope.flags.contains(MessageFlags::SENT)
+            && !message.envelope.flags.contains(MessageFlags::DRAFT)
+        {
+            non_sent_by_thread
+                .entry(message.envelope.thread_id.clone())
+                .or_default()
+                .push((message.envelope.date, index));
+        }
+    }
+
+    let mut answered_indices = Vec::new();
+    for (reply_idx, message) in messages.iter().enumerate() {
+        let flags = message.envelope.flags;
+        if !flags.contains(MessageFlags::SENT) || flags.contains(MessageFlags::DRAFT) {
+            continue;
+        }
+
+        let mut matched: Option<usize> = None;
+        if let Some(in_reply_to_norm) = mxr_core::text::normalize_optional_message_id_header(
+            message.envelope.in_reply_to.as_deref(),
+        ) {
+            if let Some(candidates) = by_msg_id.get(&in_reply_to_norm) {
+                matched = candidates
+                    .iter()
+                    .copied()
+                    .find(|&idx| {
+                        idx != reply_idx
+                            && messages[idx].envelope.thread_id == message.envelope.thread_id
+                    })
+                    .or_else(|| candidates.iter().copied().find(|&idx| idx != reply_idx));
+            }
+        }
+
+        if matched.is_none() {
+            for reference in message.envelope.references.iter().rev() {
+                let Some(ref_norm) =
+                    mxr_core::text::normalize_optional_message_id_header(Some(reference))
+                else {
+                    continue;
+                };
+                if let Some(candidates) = by_msg_id.get(&ref_norm) {
+                    if let Some(found) = candidates
+                        .iter()
+                        .copied()
+                        .find(|&idx| {
+                            idx != reply_idx
+                                && messages[idx].envelope.thread_id == message.envelope.thread_id
+                        })
+                        .or_else(|| candidates.iter().copied().find(|&idx| idx != reply_idx))
+                    {
+                        matched = Some(found);
+                        break;
+                    }
+                }
+            }
+        }
+
+        if matched.is_none() {
+            if let Some(thread_candidates) = non_sent_by_thread.get(&message.envelope.thread_id) {
+                matched = thread_candidates
+                    .iter()
+                    .filter(|&&(date, idx)| idx != reply_idx && date <= message.envelope.date)
+                    .max_by_key(|&&(date, idx)| (date, idx))
+                    .map(|&(_, idx)| idx);
+            }
+        }
+
+        if let Some(parent_idx) = matched {
+            answered_indices.push(parent_idx);
+        }
+    }
+
+    for parent_idx in answered_indices {
+        messages[parent_idx]
+            .envelope
+            .flags
+            .insert(MessageFlags::ANSWERED);
+    }
 }
 
 pub fn parse_list_unsubscribe(headers: &[GmailHeader]) -> UnsubscribeMethod {
@@ -981,5 +1073,124 @@ mod tests {
                 assert!(!evidence.is_live);
             }
         }
+    }
+
+    #[test]
+    fn apply_answered_flags_in_batch_marks_replied_gmail_parents_and_ignores_drafts() {
+        let account_id = AccountId::from_provider_id("gmail", "me@gmail.com");
+        let make_synced = |id: &str,
+                           thread_id: &str,
+                           date_ms: &str,
+                           labels: &[&str],
+                           headers: &[(&str, &str)]| {
+            let msg = GmailMessage {
+                id: id.to_string(),
+                thread_id: thread_id.to_string(),
+                label_ids: Some(labels.iter().map(|l| (*l).to_string()).collect()),
+                snippet: Some("snippet".to_string()),
+                history_id: None,
+                internal_date: Some(date_ms.to_string()),
+                size_estimate: Some(100),
+                raw: None,
+                payload: Some(GmailPayload {
+                    mime_type: Some("text/plain".to_string()),
+                    filename: None,
+                    headers: Some(
+                        headers
+                            .iter()
+                            .map(|(name, value)| GmailHeader {
+                                name: (*name).to_string(),
+                                value: (*value).to_string(),
+                            })
+                            .collect(),
+                    ),
+                    body: None,
+                    parts: None,
+                }),
+            };
+            let envelope = gmail_message_to_envelope(&msg, &account_id).unwrap();
+            let body = MessageBody {
+                message_id: envelope.id.clone(),
+                text_plain: Some("body".to_string()),
+                text_html: None,
+                attachments: vec![],
+                fetched_at: Utc::now(),
+                metadata: Default::default(),
+            };
+            SyncedMessage {
+                envelope,
+                body,
+                arrival: Default::default(),
+            }
+        };
+
+        let mut messages = vec![
+            make_synced(
+                "m1",
+                "t1",
+                "1700000001000",
+                &["INBOX"],
+                &[
+                    ("From", "alice@example.com"),
+                    ("To", "me@gmail.com"),
+                    ("Message-ID", "<Parent-1@Example.COM>"),
+                ],
+            ),
+            make_synced(
+                "m2",
+                "t1",
+                "1700000002000",
+                &["SENT"],
+                &[
+                    ("From", "me@gmail.com"),
+                    ("To", "alice@example.com"),
+                    ("Message-ID", "<reply-1@gmail.com>"),
+                    ("In-Reply-To", " <parent-1@example.com> "),
+                ],
+            ),
+            make_synced(
+                "m3",
+                "t2",
+                "1700000003000",
+                &["INBOX"],
+                &[
+                    ("From", "bob@example.com"),
+                    ("To", "me@gmail.com"),
+                    ("Message-ID", "<parent-2@example.com>"),
+                ],
+            ),
+            make_synced(
+                "m4",
+                "t2",
+                "1700000004000",
+                &["DRAFT"],
+                &[
+                    ("From", "me@gmail.com"),
+                    ("To", "bob@example.com"),
+                    ("In-Reply-To", "<parent-2@example.com>"),
+                ],
+            ),
+            make_synced(
+                "m5",
+                "t3",
+                "1700000005000",
+                &["INBOX"],
+                &[("From", "carol@example.com"), ("To", "me@gmail.com")],
+            ),
+            make_synced(
+                "m6",
+                "t3",
+                "1700000006000",
+                &["SENT"],
+                &[("From", "me@gmail.com"), ("To", "carol@example.com")],
+            ),
+        ];
+
+        apply_answered_flags_in_batch(&mut messages);
+
+        assert!(messages[0].envelope.flags.contains(MessageFlags::ANSWERED));
+        assert!(!messages[1].envelope.flags.contains(MessageFlags::ANSWERED));
+        assert!(!messages[2].envelope.flags.contains(MessageFlags::ANSWERED));
+        assert!(messages[4].envelope.flags.contains(MessageFlags::ANSWERED));
     }
 }

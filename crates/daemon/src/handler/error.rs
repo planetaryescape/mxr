@@ -114,6 +114,9 @@ impl HandlerError {
             Self::Core(error @ MxrError::ProviderAuth(_)) => {
                 Response::error_kinded(error.to_string(), IpcErrorKind::Auth)
             }
+            Self::Core(error @ MxrError::Unsupported(_)) => {
+                Response::error_kinded(error.to_string(), IpcErrorKind::Unsupported)
+            }
             other => Response::error(other),
         }
     }
@@ -150,6 +153,20 @@ mod tests {
             &response,
             Response::Error { message, kind: IpcErrorKind::Auth, code, retryable: false, .. }
                 if message == "Provider error: oauth token revoked" && code == "auth"
+        ));
+    }
+
+    #[test]
+    fn unsupported_core_error_reaches_the_wire_as_unsupported() {
+        let response = HandlerError::Core(MxrError::Unsupported(
+            "Archive is unsupported on this IMAP mailbox".to_string(),
+        ))
+        .into_response();
+        assert!(matches!(
+            &response,
+            Response::Error { message, kind: IpcErrorKind::Unsupported, code, retryable: false, .. }
+                if message == "Unsupported operation: Archive is unsupported on this IMAP mailbox"
+                    && code == "unsupported"
         ));
     }
 }

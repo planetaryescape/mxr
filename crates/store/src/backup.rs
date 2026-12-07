@@ -49,6 +49,7 @@ const TABLES: &[&str] = &[
     "messages",
     "unsubscribe_receipts",
     "message_labels",
+    "message_provider_locations",
     "bodies",
     "message_arrivals",
     "alert_todo_claims",
@@ -242,6 +243,10 @@ DROP TRIGGER contacts_dirty_reply_pair_delete;
 DROP INDEX idx_reply_pairs_contact_refresh;
 DROP TABLE contacts_dirty;";
 
+const PRE_IMAP_STABLE_MESSAGE_IDENTITY: &str = "DROP INDEX idx_messages_account_in_reply_to_norm;
+DROP INDEX idx_message_provider_locations_message;
+DROP TABLE message_provider_locations;";
+
 const PRE_SORT_DATE_AND_MSG_ID_NORM: &str = "DROP TRIGGER messages_derived_columns_insert;
 DROP TRIGGER messages_derived_columns_update;
 DROP TRIGGER messages_au;
@@ -281,7 +286,7 @@ pub async fn inspect(bundle: &Path) -> BackupResult<BackupManifest> {
     plain_file(&bundle.join("manifest.json"))?;
     let manifest: BackupManifest =
         serde_json::from_slice(&std::fs::read(bundle.join("manifest.json"))?)?;
-    if manifest.format_version != 1 || !(81..=120).contains(&manifest.schema_version) {
+    if manifest.format_version != 1 || !(81..=121).contains(&manifest.schema_version) {
         return Err("Unsupported backup format or schema".into());
     }
     let mut names = BTreeSet::new();
@@ -349,6 +354,11 @@ pub async fn inspect(bundle: &Path) -> BackupResult<BackupManifest> {
         )
         .execute(expected.writer())
         .await?;
+    }
+    if manifest.schema_version < 121 {
+        sqlx::raw_sql(PRE_IMAP_STABLE_MESSAGE_IDENTITY)
+            .execute(expected.writer())
+            .await?;
     }
     if manifest.schema_version < 120 {
         sqlx::raw_sql(PRE_SORT_DATE_AND_MSG_ID_NORM)
@@ -697,7 +707,7 @@ pub async fn populate(source: &Path, stage: &Path) -> BackupResult<BackupManifes
     let version: i64 = sqlx::query_scalar("SELECT MAX(version) FROM source.schema_migrations")
         .fetch_one(&mut *connection)
         .await?;
-    if !(80..=120).contains(&version) {
+    if !(80..=121).contains(&version) {
         return Err("Unsupported source schema; upgrade before backup".into());
     }
     for required in [
@@ -816,6 +826,13 @@ pub async fn populate(source: &Path, stage: &Path) -> BackupResult<BackupManifes
     if version < 115 {
         sqlx::raw_sql(include_str!(
             "../migrations/115_message_arrivals_arrived_live.sql"
+        ))
+        .execute(&mut *connection)
+        .await?;
+    }
+    if version < 121 {
+        sqlx::raw_sql(include_str!(
+            "../migrations/121_imap_stable_message_identity.sql"
         ))
         .execute(&mut *connection)
         .await?;

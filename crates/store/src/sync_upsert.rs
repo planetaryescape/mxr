@@ -10,7 +10,7 @@
 
 use crate::body::insert_body_tx;
 use crate::keywords::replace_message_keywords_tx;
-use crate::message::{replace_message_labels_tx, upsert_envelope_tx};
+use crate::message::{record_location_labels_and_replace_tx, upsert_envelope_tx};
 use mxr_core::id::{LabelId, MessageId, ThreadId};
 use mxr_core::types::{Envelope, MessageBody, MessageDirection};
 use mxr_core::ArrivalEvidence;
@@ -81,6 +81,7 @@ impl super::Store {
         for chunk in upserts.chunks_mut(UPSERT_CHUNK) {
             let mut tx = self.writer().begin_with("BEGIN IMMEDIATE").await?;
             for upsert in chunk {
+                let incoming_provider_id = upsert.envelope.provider_id.clone();
                 let stored =
                     upsert_envelope_tx(&mut tx, &upsert.envelope, upsert.direction).await?;
                 let first_inbox: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM labels WHERE account_id=? AND role='inbox' AND id IN (SELECT value FROM json_each(?)))")
@@ -92,6 +93,7 @@ impl super::Store {
                     && !upsert.envelope.flags.contains(mxr_core::MessageFlags::READ);
                 vacated_threads.extend(stored.vacated_thread_id);
                 upsert.retarget(stored.id);
+                upsert.envelope.provider_id = stored.provider_id;
                 sqlx::query("DELETE FROM pending_message_forgets WHERE message_id = ?")
                     .bind(upsert.envelope.id.as_str())
                     .execute(&mut *tx)
@@ -106,13 +108,29 @@ impl super::Store {
                     arrived_live,
                 )
                 .await?;
-                replace_message_labels_tx(
+                let (effective_labels, location_count) = record_location_labels_and_replace_tx(
                     &mut tx,
+                    &upsert.envelope.account_id,
+                    &incoming_provider_id,
                     &upsert.envelope.id,
                     &upsert.label_ids,
                     mxr_core::EventSource::Sync,
                 )
                 .await?;
+                if location_count > 1 {
+                    upsert.label_ids = effective_labels;
+                    let merged_provider_ids: Vec<String> = sqlx::query_scalar(
+                        "SELECT labels.provider_id
+                         FROM message_labels
+                         JOIN labels ON labels.id = message_labels.label_id
+                         WHERE message_labels.message_id = ?
+                         ORDER BY labels.provider_id ASC",
+                    )
+                    .bind(upsert.envelope.id.as_str())
+                    .fetch_all(&mut *tx)
+                    .await?;
+                    upsert.envelope.label_provider_ids = merged_provider_ids;
+                }
                 replace_message_keywords_tx(
                     &mut tx,
                     &upsert.envelope.id,

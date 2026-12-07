@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.6.288](https://github.com/planetaryescape/mxr/compare/v0.6.287...v0.6.288) (2026-12-07)
+
+
+### Bug Fixes
+
+* bound Linux daemon memory retention, warm-up bursts, and delete fan-out ([#1137](https://github.com/planetaryescape/mxr/issues/1137)) ([adfd12d](https://github.com/planetaryescape/mxr/commit/adfd12d5b8f7b4b020b652a0ce2bf9f056384454))
+
+
+### Documentation
+
+* **rules:** align rules guide, bridge reference, and blueprint with v0.6.285 ([#1142](https://github.com/planetaryescape/mxr/issues/1142)) ([4b3ae74](https://github.com/planetaryescape/mxr/commit/4b3ae746b6f2dbc7276834b0db0df23280d55f60))
+
 ## [0.6.287](https://github.com/planetaryescape/mxr/compare/v0.6.286...v0.6.287) (2026-12-07)
 
 

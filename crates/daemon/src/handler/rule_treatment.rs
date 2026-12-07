@@ -60,7 +60,9 @@ fn validate_conditions(c: &mxr_rules::Conditions) -> Result<(), HandlerError> {
             }
         }
         C::Not { condition } => validate_conditions(condition)?,
-        C::Field(F::From { pattern } | F::To { pattern } | F::Subject { pattern }) => {
+        C::Field(
+            F::From { pattern } | F::To { pattern } | F::Cc { pattern } | F::Subject { pattern },
+        ) => {
             if let StringMatch::Regex(pattern) = pattern {
                 regex::Regex::new(pattern).map_err(|e| e.to_string())?;
             }

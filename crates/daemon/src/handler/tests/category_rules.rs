@@ -202,3 +202,53 @@ async fn category_sync_reads_after_gate_and_rejects_stale_transaction_eligibilit
         .is_empty());
     assert!(!assigned(&fx, &message, &category.id).await);
 }
+
+async fn mail_with_cc(fx: &Fixture, cc: &[&str]) -> Envelope {
+    let mut envelope = mail(fx, "updates@example.com").await;
+    envelope.cc = cc
+        .iter()
+        .map(|email| mxr_core::Address {
+            name: None,
+            email: (*email).to_string(),
+        })
+        .collect();
+    fx.store_envelope(&envelope, mxr_core::MessageDirection::Inbound)
+        .await;
+    envelope
+}
+
+#[tokio::test]
+async fn category_rule_cc_condition_matches_preview_apply_and_sync() {
+    let fx = Fixture::new().await;
+    let category = fx
+        .state
+        .store
+        .create_personal_category("Ops")
+        .await
+        .unwrap();
+    let multi_match = mail_with_cc(&fx, &["team@example.com", "ops-cc@example.com"]).await;
+    let non_matching = mail_with_cc(&fx, &["team@example.com"]).await;
+    let missing_cc = mail_with_cc(&fx, &[]).await;
+
+    let mut rule = form(&fx, &category.id, "Ops CC", true, 10);
+    rule.condition = "cc:ops-cc@example.com".into();
+    let applied = save(&fx, &mut rule).await;
+    assert_eq!(applied.matches.len(), 1);
+    assert_eq!(applied.matches[0].message_id, multi_match.id);
+    assert!(assigned(&fx, &multi_match, &category.id).await);
+    assert!(!assigned(&fx, &non_matching, &category.id).await);
+    assert!(!assigned(&fx, &missing_cc, &category.id).await);
+
+    let synced_match = mail_with_cc(&fx, &["ops-cc@example.com"]).await;
+    let synced_miss = mail_with_cc(&fx, &[]).await;
+    crate::loops::apply_rules_to_messages(
+        &fx.state,
+        &fx.account,
+        fx.fake.as_ref(),
+        &[synced_match.id.clone(), synced_miss.id.clone()],
+    )
+    .await
+    .unwrap();
+    assert!(assigned(&fx, &synced_match, &category.id).await);
+    assert!(!assigned(&fx, &synced_miss, &category.id).await);
+}

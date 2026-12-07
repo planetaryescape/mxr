@@ -53,9 +53,11 @@ pub(crate) mod tests {
     use crate::condition::MessageView;
     use chrono::{DateTime, Utc};
 
+    #[derive(Clone)]
     pub(crate) struct TestMessage {
         pub from: String,
         pub to: Vec<String>,
+        pub cc: Vec<String>,
         pub subject: String,
         pub labels: Vec<String>,
         pub has_attachment: bool,
@@ -67,12 +69,23 @@ pub(crate) mod tests {
         pub body: Option<String>,
     }
 
+    impl TestMessage {
+        pub(crate) fn clone_with_cc(&self, cc: Vec<&str>) -> Self {
+            let mut copy = self.clone();
+            copy.cc = cc.into_iter().map(str::to_string).collect();
+            copy
+        }
+    }
+
     impl MessageView for TestMessage {
         fn sender_email(&self) -> &str {
             &self.from
         }
         fn to_emails(&self) -> &[String] {
             &self.to
+        }
+        fn cc_emails(&self) -> &[String] {
+            &self.cc
         }
         fn subject(&self) -> &str {
             &self.subject
@@ -107,6 +120,7 @@ pub(crate) mod tests {
         TestMessage {
             from: "newsletter@substack.com".into(),
             to: vec!["user@example.com".into()],
+            cc: vec![],
             subject: "This Week in Rust #580".into(),
             labels: vec!["INBOX".into(), "newsletters".into()],
             has_attachment: false,
@@ -123,6 +137,7 @@ pub(crate) mod tests {
         TestMessage {
             from: "boss@company.com".into(),
             to: vec!["user@example.com".into()],
+            cc: vec![],
             subject: "Q1 Review".into(),
             labels: vec!["INBOX".into(), "work".into()],
             has_attachment: true,

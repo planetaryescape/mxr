@@ -1649,6 +1649,7 @@ pub(crate) struct RuleMessage {
     pub(crate) envelope: mxr_core::Envelope,
     body: Option<mxr_core::MessageBody>,
     to: Vec<String>,
+    cc: Vec<String>,
     labels: Vec<String>,
     /// The parts rules match, built on first use. `None` when the body is
     /// absent or has no text part, so body rules report unknown.
@@ -1664,6 +1665,7 @@ impl RuleMessage {
         Self {
             id: envelope.id.to_string(),
             to: envelope.to.iter().map(|addr| addr.email.clone()).collect(),
+            cc: envelope.cc.iter().map(|addr| addr.email.clone()).collect(),
             envelope,
             body,
             labels,
@@ -1716,6 +1718,9 @@ impl mxr_rules::MessageView for RuleMessage {
     }
     fn to_emails(&self) -> &[String] {
         &self.to
+    }
+    fn cc_emails(&self) -> &[String] {
+        &self.cc
     }
     fn subject(&self) -> &str {
         &self.envelope.subject
@@ -3953,6 +3958,42 @@ mod rule_message_text_tests {
         assert_eq!(not_empty.evaluate_known(&empty), Some(false));
         let with_html = message(Some(""), Some("<p>words</p>"));
         assert_eq!(not_empty.evaluate_known(&with_html), Some(false));
+    }
+
+    #[test]
+    fn rule_message_exposes_cc_addresses_for_missing_single_and_multiple_recipients() {
+        use mxr_core::Address;
+        use mxr_rules::MessageView;
+
+        let empty_env = TestEnvelopeBuilder::new().build();
+        let empty_view = RuleMessage::from_parts(empty_env, None, Vec::new());
+        assert_eq!(empty_view.cc_emails(), Vec::<String>::new());
+
+        let cc_cond = Conditions::Field(FieldCondition::Cc {
+            pattern: StringMatch::Contains("mention@noreply.github.com".to_string()),
+        });
+        assert_eq!(cc_cond.evaluate_known(&empty_view), Some(false));
+
+        let mut multi_env = TestEnvelopeBuilder::new().build();
+        multi_env.cc = vec![
+            Address {
+                name: Some("Subscribed".to_string()),
+                email: "subscribed@noreply.github.com".to_string(),
+            },
+            Address {
+                name: Some("Mention".to_string()),
+                email: "mention@noreply.github.com".to_string(),
+            },
+        ];
+        let multi_view = RuleMessage::from_parts(multi_env, None, Vec::new());
+        assert_eq!(
+            multi_view.cc_emails(),
+            &[
+                "subscribed@noreply.github.com".to_string(),
+                "mention@noreply.github.com".to_string()
+            ]
+        );
+        assert_eq!(cc_cond.evaluate_known(&multi_view), Some(true));
     }
 }
 

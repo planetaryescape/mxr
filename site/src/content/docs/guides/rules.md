@@ -24,6 +24,25 @@ mxr rules dry-run --all
 mxr rules history
 ```
 
+## Supported conditions
+
+Rule conditions use the search query syntax and compose with `AND`, `OR`, `NOT` (or `-`), and parentheses.
+
+- `from:VALUE`, `to:VALUE`, `cc:VALUE`, `subject:VALUE`, and `body:VALUE` match text in those fields without case sensitivity.
+- `cc:VALUE` matches when any CC recipient address matches `VALUE`. A message with no CC recipients does not match `cc:VALUE`.
+- `label:NAME` matches a provider label ID.
+- `is:unread`, `is:read`, `is:starred`, and `has:attachment` match message flags and attachments.
+- `has:link`, `has:link-heavy`, and `has:link-none` match body link density.
+- `after:YYYY-MM-DD`, `before:YYYY-MM-DD`, `larger:SIZE`, and `smaller:SIZE` match date and size bounds.
+
+For example, you can archive routine GitHub notifications while keeping direct mentions and assignments:
+
+```bash
+mxr rules add "Routine GitHub" \
+  --when "from:notifications@github.com NOT (cc:mention@noreply.github.com OR cc:assign@noreply.github.com)" \
+  --then "add-label:GitHub,archive"
+```
+
 ## Word matching
 
 A plain word in a condition matches anywhere in the message body, ignoring
@@ -89,8 +108,8 @@ reason. `complete: false` means older mail was excluded. Apply requires the
 unchanged token; if mail, rules or personal choices changed, preview again.
 Tokens remain valid for up to ten minutes and can be used once.
 
-Sorting accepts header conditions such as sender, recipient, subject, labels,
-date and flags. Body and link-density conditions are rejected. The preview
+Sorting accepts header conditions such as `from:`, `to:`, `cc:`, `subject:`,
+labels, date, and flags. Body and link-density conditions are rejected. The preview
 includes inbound inbox mail; archived, trashed and outbound mail is excluded.
 Lower numeric priority wins. Equal priorities use rule ID order, so the winner
 stays stable. Personal sender preferences and message corrections keep their

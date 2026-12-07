@@ -45,6 +45,7 @@ pub enum Conditions {
 pub enum FieldCondition {
     From { pattern: StringMatch },
     To { pattern: StringMatch },
+    Cc { pattern: StringMatch },
     Subject { pattern: StringMatch },
     HasLabel { label: String },
     HasAttachment,

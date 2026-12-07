@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.284](https://github.com/planetaryescape/mxr/compare/v0.6.283...v0.6.284) (2026-12-06)
+
+
+### Bug Fixes
+
+* build the Linux x86_64 release on ubuntu-24.04 so it runs without glibc 2.43 ([#1124](https://github.com/planetaryescape/mxr/issues/1124)) ([1187376](https://github.com/planetaryescape/mxr/commit/11873760dabc30e1d417289f0fffb49fbebf6123)), closes [#1056](https://github.com/planetaryescape/mxr/issues/1056)
+* **imap:** apply Gmail reads, stars and archives to mail already synced ([#1126](https://github.com/planetaryescape/mxr/issues/1126)) ([bb3c524](https://github.com/planetaryescape/mxr/commit/bb3c5248c6173db0fa5e200951742f848b383275))
+
 ## [0.6.283](https://github.com/planetaryescape/mxr/compare/v0.6.282...v0.6.283) (2026-12-05)
 
 

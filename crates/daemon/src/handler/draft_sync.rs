@@ -514,13 +514,15 @@ async fn draft_was_sent_remotely_checked(
             }
         }
     }
-    if let Ok(provider) = state.get_provider(Some(account_id)) {
-        return provider
+    match state.get_provider(Some(account_id)) {
+        Ok(provider) => provider
             .has_sent_message_id(message_id_header)
             .await
-            .map_err(|error| error.to_string());
+            .map_err(|error| error.to_string()),
+        Err(error) => Err(format!(
+            "sync provider unavailable to confirm native send status: {error}"
+        )),
     }
-    Ok(false)
 }
 
 async fn draft_was_sent_remotely(

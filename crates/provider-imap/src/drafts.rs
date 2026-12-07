@@ -558,7 +558,9 @@ impl ImapProvider {
             .map_err(mxr_core::MxrError::from)?;
         let Some(sent_mailbox) = Self::resolve_sent_folder(&folders) else {
             let _ = session.logout().await;
-            return Ok(false);
+            return Err(mxr_core::MxrError::Provider(
+                "IMAP server has no discoverable Sent folder to check for sent drafts".to_string(),
+            ));
         };
         let _ = session
             .select(&sent_mailbox)

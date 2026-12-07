@@ -197,6 +197,10 @@ impl FakeImapFactory {
             .messages
             .clear();
     }
+
+    fn remove_sent_mailbox(&self) {
+        self.state.lock().unwrap().mailboxes.remove("Sent Messages");
+    }
 }
 
 struct FakeImapSession {
@@ -1593,4 +1597,93 @@ async fn waiting_retried_send_blocks_when_linked_draft_was_sent_natively() {
         .unwrap();
     assert_eq!(sync_info.state, DraftSyncState::Conflicted);
     assert!(sync_info.conflict.as_ref().unwrap().remote_sent);
+}
+
+#[tokio::test]
+async fn linked_send_fails_closed_when_imap_sent_folder_or_sync_provider_is_unavailable() {
+    let account_id = AccountId::new();
+    let fake_send = Arc::new(mxr_provider_fake::FakeProvider::new(account_id.clone()));
+    let (state, imap, account_id) =
+        setup_imap_state_with_account(account_id, Some(fake_send.clone())).await;
+
+    let saved = expect_draft(
+        call(
+            &state,
+            Request::SaveDraft {
+                draft: make_draft(account_id.clone(), "No sent folder", "Keep safe"),
+            },
+        )
+        .await,
+    );
+    assert_eq!(process_pending_draft_sync(&state, false).await.unwrap(), 1);
+
+    imap.remove_sent_mailbox();
+    let no_sent_folder_send = call(
+        &state,
+        Request::SendStoredDraft {
+            draft_id: saved.id.clone(),
+            send_identity: Some(mxr_core::SendIdentity::for_draft(&saved)),
+            override_safety_token: None,
+            managed_attachments_reviewed: true,
+        },
+    )
+    .await;
+    assert!(matches!(no_sent_folder_send, Response::Error { .. }));
+    assert!(fake_send.sent_drafts().is_empty());
+    assert!(state.store.get_draft(&saved.id).await.unwrap().is_some());
+
+    let send_only_account_id = AccountId::new();
+    let send_only_account =
+        crate::test_fixtures::test_account_with_id(send_only_account_id.clone());
+    let send_only_fake = Arc::new(mxr_provider_fake::FakeProvider::new(
+        send_only_account_id.clone(),
+    ));
+    let send_only_state = Arc::new(
+        AppState::in_memory_with_sync_provider(
+            send_only_account,
+            send_only_fake.clone(),
+            Some(send_only_fake.clone()),
+        )
+        .await
+        .unwrap(),
+    );
+    let pushed = expect_draft(
+        call(
+            &send_only_state,
+            Request::SaveDraftToServer {
+                draft: make_draft(
+                    send_only_account_id.clone(),
+                    "Send-only linked",
+                    "Sync provider absent",
+                ),
+            },
+        )
+        .await,
+    );
+    assert!(send_only_state
+        .store
+        .get_provider_draft_id(&pushed.id)
+        .await
+        .unwrap()
+        .is_some());
+    send_only_state.remove_sync_provider_for_test(&send_only_account_id);
+
+    let sync_unavailable_send = call(
+        &send_only_state,
+        Request::SendStoredDraft {
+            draft_id: pushed.id.clone(),
+            send_identity: Some(mxr_core::SendIdentity::for_draft(&pushed)),
+            override_safety_token: None,
+            managed_attachments_reviewed: true,
+        },
+    )
+    .await;
+    assert!(matches!(sync_unavailable_send, Response::Error { .. }));
+    assert!(send_only_fake.sent_drafts().is_empty());
+    assert!(send_only_state
+        .store
+        .get_draft(&pushed.id)
+        .await
+        .unwrap()
+        .is_some());
 }

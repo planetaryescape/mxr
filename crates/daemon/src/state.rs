@@ -2438,6 +2438,11 @@ impl AppState {
             .insert(provider.account_id().clone(), provider);
     }
 
+    #[cfg(test)]
+    pub fn remove_sync_provider_for_test(&self, account_id: &AccountId) {
+        self.runtime.write().providers.remove(account_id);
+    }
+
     pub fn mark_sync_loop_spawned(&self, account_id: &AccountId) -> bool {
         self.sync_loop_accounts.lock().insert(account_id.clone())
     }

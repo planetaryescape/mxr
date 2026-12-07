@@ -3798,7 +3798,11 @@ pub(crate) async fn reconcile_label_mutation(
 
 fn same_remote_message(candidate: &mxr_core::Envelope, original: &mxr_core::Envelope) -> bool {
     candidate.account_id == original.account_id
-        && candidate.message_id_header == original.message_id_header
+        && mxr_core::text::normalize_optional_message_id_header(
+            candidate.message_id_header.as_deref(),
+        ) == mxr_core::text::normalize_optional_message_id_header(
+            original.message_id_header.as_deref(),
+        )
         && candidate.subject == original.subject
         && candidate.from.email == original.from.email
         && candidate.date == original.date
@@ -3810,10 +3814,12 @@ async fn find_reconciled_message_id(
     original: &mxr_core::Envelope,
     previous_message_id: &mxr_core::MessageId,
 ) -> Result<mxr_core::MessageId, String> {
-    let mut candidates = if let Some(header) = original.message_id_header.as_deref() {
+    let mut candidates = if let Some(header) =
+        mxr_core::text::normalize_optional_message_id_header(original.message_id_header.as_deref())
+    {
         state
             .store
-            .list_envelopes_by_message_id_header(&original.account_id, header)
+            .list_envelopes_by_message_id_header(&original.account_id, &header)
             .await
             .map_err(|e| e.to_string())?
     } else {

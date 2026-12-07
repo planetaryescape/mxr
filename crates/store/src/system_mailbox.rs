@@ -8,7 +8,7 @@
 //! falls back to its name through `Role::system_label_names`. They are
 //! unchecked queries so they need no `.sqlx` cache entry.
 
-use crate::message::{future_date_cutoff_timestamp, sqlite_row_to_envelope};
+use crate::message::sqlite_row_to_envelope;
 use crate::{decode_id, decode_timestamp, trace_query};
 use mxr_core::id::{AccountId, MessageId, ThreadId};
 use mxr_core::types::{Address, Envelope, Role, SortOrder, Thread};
@@ -145,14 +145,13 @@ impl super::Store {
         }
         let threads_json = json_array(thread_ids.iter().map(ThreadId::as_str))?;
         let accounts_json = account_ids_json(account_ids)?;
-        let cutoff = future_date_cutoff_timestamp();
 
         let aggregates = sqlx::query(
             "SELECT thread_id, account_id,
                     MIN(subject) AS subject,
                     COUNT(*) AS message_count,
                     SUM(CASE WHEN (flags & 1) = 0 THEN 1 ELSE 0 END) AS unread_count,
-                    MAX(CASE WHEN date > ?3 THEN 0 ELSE date END) AS latest_date,
+                    MAX(sort_date) AS latest_date,
                     snippet
              FROM messages
              WHERE thread_id IN (SELECT value FROM json_each(?1))
@@ -161,7 +160,6 @@ impl super::Store {
         )
         .bind(&threads_json)
         .bind(&accounts_json)
-        .bind(cutoff)
         .fetch_all(self.reader())
         .await?;
 
@@ -192,12 +190,11 @@ impl super::Store {
              WHERE thread_id IN (SELECT value FROM json_each(?1))
                AND account_id IN (SELECT value FROM json_each(?2))
              ORDER BY thread_id ASC,
-                      CASE WHEN date > ?3 THEN 0 ELSE date END ASC,
+                      sort_date ASC,
                       id ASC",
         )
         .bind(&threads_json)
         .bind(&accounts_json)
-        .bind(cutoff)
         .fetch_all(self.reader())
         .await?;
         let mut message_ids_by_thread: std::collections::HashMap<String, Vec<MessageId>> =
@@ -371,13 +368,12 @@ impl super::Store {
                AND ",
             role_filter!(),
             "
-             ORDER BY CASE WHEN m.date > ?4 THEN 0 ELSE m.date END DESC, m.id DESC
-             LIMIT ?5 OFFSET ?6"
+             ORDER BY m.sort_date DESC, m.id DESC
+             LIMIT ?4 OFFSET ?5"
         ))
         .bind(account_ids_json(account_ids)?)
         .bind(role_keys_json(role)?)
         .bind(role_mode(role))
-        .bind(future_date_cutoff_timestamp())
         .bind(i64::from(limit))
         .bind(i64::from(offset))
         .fetch_all(self.reader())

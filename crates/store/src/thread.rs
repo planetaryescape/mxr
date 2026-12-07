@@ -3,7 +3,7 @@ use mxr_core::id::*;
 use mxr_core::types::*;
 use std::collections::HashMap;
 
-use crate::message::{envelope_record, future_date_cutoff_timestamp, record_to_envelope};
+use crate::message::{envelope_record, record_to_envelope};
 
 impl super::Store {
     pub async fn get_thread(&self, thread_id: &ThreadId) -> Result<Option<Thread>, sqlx::Error> {
@@ -70,7 +70,6 @@ impl super::Store {
         if thread_ids.is_empty() {
             return Ok(vec![]);
         }
-        let cutoff = future_date_cutoff_timestamp();
         let ids_json = serde_json::to_string(
             &thread_ids
                 .iter()
@@ -87,12 +86,11 @@ impl super::Store {
                 MIN(subject) as "subject!: String",
                 COUNT(*) as "message_count!: i64",
                 SUM(CASE WHEN (flags & 1) = 0 THEN 1 ELSE 0 END) as "unread_count!: i64",
-                MAX(CASE WHEN date > ? THEN 0 ELSE date END) as "latest_date!: i64",
+                MAX(sort_date) as "latest_date!: i64",
                 snippet as "snippet!"
              FROM messages
              WHERE thread_id IN (SELECT value FROM json_each(?))
              GROUP BY thread_id"#,
-            cutoff,
             ids_json,
         )
         .fetch_all(self.reader())
@@ -140,10 +138,9 @@ impl super::Store {
              FROM messages
              WHERE thread_id IN (SELECT value FROM json_each(?))
              ORDER BY thread_id ASC,
-                      CASE WHEN date > ? THEN 0 ELSE date END ASC,
+                      sort_date ASC,
                       id ASC"#,
             ids_json,
-            cutoff,
         )
         .fetch_all(self.reader())
         .await?;
@@ -197,7 +194,6 @@ impl super::Store {
         offset: u32,
         sort: SortOrder,
     ) -> Result<Vec<Thread>, sqlx::Error> {
-        let cutoff = future_date_cutoff_timestamp();
         let account_filter = account_id.map(|a| a.as_str().clone());
         let label_filter = label_id.map(|l| l.as_str().clone());
         let limit_i = limit as i64;
@@ -215,11 +211,10 @@ impl super::Store {
                              WHERE l.id = ?2
                          ))
                        GROUP BY thread_id
-                       ORDER BY MAX(CASE WHEN date > ?3 THEN 0 ELSE date END) ASC
-                       LIMIT ?4 OFFSET ?5"#,
+                       ORDER BY MAX(sort_date) ASC
+                       LIMIT ?3 OFFSET ?4"#,
                 account_filter,
                 label_filter,
-                cutoff,
                 limit_i,
                 offset_i,
             )
@@ -238,11 +233,10 @@ impl super::Store {
                          WHERE l.id = ?2
                      ))
                    GROUP BY thread_id
-                   ORDER BY MAX(CASE WHEN date > ?3 THEN 0 ELSE date END) DESC
-                   LIMIT ?4 OFFSET ?5"#,
+                   ORDER BY MAX(sort_date) DESC
+                   LIMIT ?3 OFFSET ?4"#,
                 account_filter,
                 label_filter,
-                cutoff,
                 limit_i,
                 offset_i,
             )
@@ -292,7 +286,6 @@ impl super::Store {
         thread_id: &ThreadId,
     ) -> Result<Vec<Envelope>, sqlx::Error> {
         let tid = thread_id.as_str();
-        let cutoff = future_date_cutoff_timestamp();
         let started_at = std::time::Instant::now();
         let rows = sqlx::query!(
             r#"SELECT
@@ -311,9 +304,8 @@ impl super::Store {
                 ), '') as "label_provider_ids!: String"
              FROM messages
              WHERE thread_id = ?
-             ORDER BY CASE WHEN date > ? THEN 0 ELSE date END ASC, id ASC"#,
+             ORDER BY sort_date ASC, id ASC"#,
             tid,
-            cutoff,
         )
         .fetch_all(self.reader())
         .await?;

@@ -8,6 +8,14 @@ pub(crate) fn future_date_cutoff_timestamp() -> i64 {
     (chrono::Utc::now() + chrono::Duration::days(1)).timestamp()
 }
 
+pub(crate) fn clamp_sort_date(date: i64) -> i64 {
+    if date > future_date_cutoff_timestamp() {
+        0
+    } else {
+        date
+    }
+}
+
 impl super::Store {
     /// Upsert an envelope without a direction hint. The `direction` column
     /// stays at its current value on conflict, or defaults to 'unknown' on
@@ -132,6 +140,11 @@ pub(crate) async fn upsert_envelope_tx(
     let bcc_addrs = encode_json(&envelope.bcc)?;
     let refs = encode_json(&envelope.references)?;
     let date = envelope.date.timestamp();
+    let sort_date = clamp_sort_date(date);
+    let message_id_header_norm =
+        mxr_core::text::normalize_optional_message_id_header(envelope.message_id_header.as_deref());
+    let in_reply_to_norm =
+        mxr_core::text::normalize_optional_message_id_header(envelope.in_reply_to.as_deref());
     let flags = envelope.flags.bits() as i64;
     let unsub = encode_json(&envelope.unsubscribe)?;
     let has_attachments = envelope.has_attachments;
@@ -158,7 +171,9 @@ pub(crate) async fn upsert_envelope_tx(
             "UPDATE messages SET
                 thread_id = ?,
                 message_id_header = ?,
+                message_id_header_norm = ?,
                 in_reply_to = ?,
+                in_reply_to_norm = ?,
                 reference_headers = ?,
                 from_name = ?,
                 from_email = ?,
@@ -167,6 +182,7 @@ pub(crate) async fn upsert_envelope_tx(
                 bcc_addrs = ?,
                 subject = ?,
                 date = ?,
+                sort_date = ?,
                 flags = ?,
                 snippet = ?,
                 has_attachments = ?,
@@ -182,7 +198,9 @@ pub(crate) async fn upsert_envelope_tx(
         )
         .bind(thread_id)
         .bind(&envelope.message_id_header)
+        .bind(&message_id_header_norm)
         .bind(&envelope.in_reply_to)
+        .bind(&in_reply_to_norm)
         .bind(&refs)
         .bind(from_name)
         .bind(&envelope.from.email)
@@ -191,6 +209,7 @@ pub(crate) async fn upsert_envelope_tx(
         .bind(&bcc_addrs)
         .bind(&envelope.subject)
         .bind(date)
+        .bind(sort_date)
         .bind(flags)
         .bind(&envelope.snippet)
         .bind(has_attachments)
@@ -219,11 +238,11 @@ pub(crate) async fn upsert_envelope_tx(
 
     sqlx::query(
         "INSERT INTO messages
-         (id, account_id, provider_id, thread_id, message_id_header, in_reply_to,
-          reference_headers, from_name, from_email, to_addrs, cc_addrs, bcc_addrs,
-          subject, date, flags, snippet, has_attachments, size_bytes,
-          unsubscribe_method, link_count, body_word_count, direction, stored_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+         (id, account_id, provider_id, thread_id, message_id_header, message_id_header_norm,
+          in_reply_to, in_reply_to_norm, reference_headers, from_name, from_email, to_addrs,
+          cc_addrs, bcc_addrs, subject, date, sort_date, flags, snippet, has_attachments,
+          size_bytes, unsubscribe_method, link_count, body_word_count, direction, stored_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
                  CAST(strftime('%s', 'now') AS INTEGER))",
     )
     .bind(id)
@@ -231,7 +250,9 @@ pub(crate) async fn upsert_envelope_tx(
     .bind(&envelope.provider_id)
     .bind(thread_id)
     .bind(&envelope.message_id_header)
+    .bind(&message_id_header_norm)
     .bind(&envelope.in_reply_to)
+    .bind(&in_reply_to_norm)
     .bind(&refs)
     .bind(from_name)
     .bind(&envelope.from.email)
@@ -240,6 +261,7 @@ pub(crate) async fn upsert_envelope_tx(
     .bind(&bcc_addrs)
     .bind(&envelope.subject)
     .bind(date)
+    .bind(sort_date)
     .bind(flags)
     .bind(&envelope.snippet)
     .bind(has_attachments)
@@ -328,7 +350,6 @@ impl super::Store {
         offset: u32,
     ) -> Result<Vec<Envelope>, sqlx::Error> {
         let lid = label_id.as_str();
-        let cutoff = future_date_cutoff_timestamp();
         let lim = limit as i64;
         let off = offset as i64;
         let started_at = std::time::Instant::now();
@@ -350,10 +371,9 @@ impl super::Store {
              FROM messages m
              JOIN message_labels ml ON m.id = ml.message_id
              WHERE ml.label_id = ?
-             ORDER BY CASE WHEN m.date > ? THEN 0 ELSE m.date END DESC, m.id DESC
+             ORDER BY m.sort_date DESC, m.id DESC
              LIMIT ? OFFSET ?"#,
             lid,
-            cutoff,
             lim,
             off,
         )
@@ -377,7 +397,6 @@ impl super::Store {
         offset: u32,
     ) -> Result<Vec<Envelope>, sqlx::Error> {
         let aid = account_id.as_str();
-        let cutoff = future_date_cutoff_timestamp();
         let lim = limit as i64;
         let off = offset as i64;
         let started_at = std::time::Instant::now();
@@ -398,10 +417,9 @@ impl super::Store {
                 ), '') as "label_provider_ids!: String"
              FROM messages
              WHERE account_id = ?
-             ORDER BY CASE WHEN date > ? THEN 0 ELSE date END DESC, id DESC
+             ORDER BY sort_date DESC, id DESC
              LIMIT ? OFFSET ?"#,
             aid,
-            cutoff,
             lim,
             off,
         )
@@ -467,6 +485,10 @@ impl super::Store {
         account_id: &AccountId,
         message_id_header: &str,
     ) -> Result<Vec<Envelope>, sqlx::Error> {
+        let normalized = mxr_core::text::normalize_message_id_header(message_id_header);
+        if normalized.is_empty() {
+            return Ok(Vec::new());
+        }
         let aid = account_id.as_str();
         let started_at = std::time::Instant::now();
         let rows = sqlx::query(
@@ -481,11 +503,11 @@ impl super::Store {
                     WHERE message_labels.message_id = messages.id
                 ), '') as label_provider_ids
              FROM messages
-             WHERE account_id = ? AND message_id_header = ?
-             ORDER BY date DESC, id DESC"#,
+             WHERE account_id = ? AND message_id_header_norm = ?
+             ORDER BY sort_date DESC, id DESC"#,
         )
         .bind(aid)
-        .bind(message_id_header)
+        .bind(normalized)
         .fetch_all(self.reader())
         .await?;
         trace_query(
@@ -522,7 +544,7 @@ impl super::Store {
                 ), '') as label_provider_ids
              FROM messages
              WHERE account_id = ?
-               AND message_id_header IS NULL
+               AND message_id_header_norm IS NULL
                AND subject = ?
                AND from_email = ?
                AND date = ?
@@ -752,7 +774,6 @@ impl super::Store {
         limit: u32,
         offset: u32,
     ) -> Result<Vec<Envelope>, sqlx::Error> {
-        let cutoff = future_date_cutoff_timestamp();
         let lim = limit as i64;
         let off = offset as i64;
         let rows = sqlx::query!(
@@ -771,9 +792,8 @@ impl super::Store {
                     WHERE message_labels.message_id = messages.id
                 ), '') as "label_provider_ids!: String"
              FROM messages
-             ORDER BY CASE WHEN date > ? THEN 0 ELSE date END DESC, id DESC
+             ORDER BY sort_date DESC, id DESC
              LIMIT ? OFFSET ?"#,
-            cutoff,
             lim,
             off,
         )
@@ -1174,7 +1194,6 @@ impl super::Store {
         let spam_flag = MessageFlags::SPAM.bits() as i64;
         let read_flag = MessageFlags::READ.bits() as i64;
         let archived_flag = MessageFlags::ARCHIVED.bits() as i64;
-        let cutoff = future_date_cutoff_timestamp();
         let lim = limit as i64;
         let account_id_str = account_id.map(std::string::ToString::to_string);
 
@@ -1190,6 +1209,7 @@ impl super::Store {
                     subject,
                     snippet,
                     date,
+                    sort_date,
                     flags,
                     has_attachments,
                     size_bytes,
@@ -1208,7 +1228,7 @@ impl super::Store {
                     ) AS archived_unread_count,
                     ROW_NUMBER() OVER (
                         PARTITION BY account_id, LOWER(from_email)
-                        ORDER BY CASE WHEN date > ? THEN 0 ELSE date END DESC, id DESC
+                        ORDER BY sort_date DESC, id DESC
                     ) AS rn
                 FROM messages
                 WHERE from_email != ''
@@ -1237,7 +1257,7 @@ impl super::Store {
                 archived_unread_count
             FROM ranked
             WHERE rn = 1
-            ORDER BY CASE WHEN date > ? THEN 0 ELSE date END DESC, id DESC
+            ORDER BY sort_date DESC, id DESC
             LIMIT ?"#,
         )
         .bind(read_flag)
@@ -1245,13 +1265,11 @@ impl super::Store {
         .bind(archived_flag)
         .bind(archived_flag)
         .bind(read_flag)
-        .bind(cutoff)
         .bind(none_unsubscribe)
         .bind(trash_flag)
         .bind(spam_flag)
         .bind(&account_id_str)
         .bind(&account_id_str)
-        .bind(cutoff)
         .bind(lim)
         .fetch_all(self.reader())
         .await?;

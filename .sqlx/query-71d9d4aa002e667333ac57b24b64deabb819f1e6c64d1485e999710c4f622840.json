@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT COUNT(*) as \"count!: i64\"\n               FROM messages m\n               WHERE m.account_id = ?\n                 AND LOWER(m.from_email) = LOWER(?)\n                 AND NOT EXISTS (\n                     SELECT 1 FROM messages later\n                     WHERE later.account_id = m.account_id\n                       AND later.thread_id = m.thread_id\n                       AND later.date > m.date\n                 )\n                 AND NOT EXISTS (\n                     SELECT 1 FROM messages om\n                     WHERE om.account_id = m.account_id\n                       AND om.thread_id = m.thread_id\n                       AND om.direction = 'outbound'\n                       AND om.date >= m.date\n                 )",
+  "describe": {
+    "columns": [
+      {
+        "name": "count!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "71d9d4aa002e667333ac57b24b64deabb819f1e6c64d1485e999710c4f622840"
+}

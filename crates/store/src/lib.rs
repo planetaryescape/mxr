@@ -228,7 +228,7 @@ pub use screener::{ScreenerDecision, ScreenerDisposition, ScreenerQueueEntry};
 pub use search_fts_fallback::{
     AddressOrWords, FtsClause, FtsColumns, FtsFallbackHit, FtsFallbackPage, FtsFallbackQuery,
 };
-pub use semantic::SemanticIndexRow;
+pub use semantic::{SemanticBackfillCursor, SemanticBackfillPage, SemanticIndexRow};
 pub use send_time::{SendTimeBucket, SendTimeConfidence, SendTimeRecommendation};
 pub use sender_history::{SenderHistory, SENDER_HISTORY_SUBJECTS};
 pub use sender_profile::{

@@ -8,7 +8,7 @@
 //! match on the whole sender address, as in the index, never a word match. Unchecked queries, like the other internal queries, so the table
 //! needs no `.sqlx` cache entry.
 
-use crate::{decode_id, message::future_date_cutoff_timestamp, trace_query};
+use crate::{decode_id, trace_query};
 use mxr_core::id::{AccountId, MessageId, ThreadId};
 use mxr_core::types::{system_labels, MessageFlags};
 use sqlx::{QueryBuilder, Row, Sqlite};
@@ -215,14 +215,12 @@ impl super::Store {
             expression.as_deref(),
             &visible_accounts_json,
         );
-        page.push(" ORDER BY CASE WHEN m.date > ")
-            .push_bind(future_date_cutoff_timestamp())
-            .push(format!(
-                " THEN 0 ELSE m.date END {direction}, m.id {direction} LIMIT "
-            ))
-            .push_bind(i64::try_from(limit.saturating_add(1)).unwrap_or(i64::MAX))
-            .push(" OFFSET ")
-            .push_bind(i64::try_from(offset).unwrap_or(i64::MAX));
+        page.push(format!(
+            " ORDER BY m.sort_date {direction}, m.id {direction} LIMIT "
+        ))
+        .push_bind(i64::try_from(limit.saturating_add(1)).unwrap_or(i64::MAX))
+        .push(" OFFSET ")
+        .push_bind(i64::try_from(offset).unwrap_or(i64::MAX));
         let rows = page.build().fetch_all(self.reader()).await?;
         trace_query("search.search_fts_fallback", started_at, rows.len());
 

@@ -295,12 +295,10 @@ macro_rules! pair_from_stored_reply_sql {
     FROM messages reply
     JOIN messages parent
         ON parent.account_id = reply.account_id
-        AND parent.message_id_header = reply.in_reply_to
-    WHERE reply.in_reply_to IS NOT NULL
-        AND reply.in_reply_to != ''
+        AND parent.message_id_header_norm = reply.in_reply_to_norm
+    WHERE reply.in_reply_to_norm IS NOT NULL
         AND reply.direction IN ('inbound', 'outbound')
-        AND parent.message_id_header IS NOT NULL
-        AND parent.message_id_header != ''
+        AND parent.message_id_header_norm IS NOT NULL
         AND reply.id != parent.id",
             $tail
         )

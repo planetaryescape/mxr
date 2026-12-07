@@ -198,6 +198,10 @@ async fn a_pre_105_source_with_duplicate_tags_and_no_label_roles_backs_up_both_r
     };
     store.insert_account(&older).await.unwrap();
     store.insert_account(&newer).await.unwrap();
+    sqlx::raw_sql(PRE_SORT_DATE_AND_MSG_ID_NORM)
+        .execute(store.writer())
+        .await
+        .unwrap();
     sqlx::raw_sql(PRE_CONTACTS_DIRTY)
         .execute(store.writer())
         .await
@@ -232,7 +236,7 @@ async fn a_pre_105_source_with_duplicate_tags_and_no_label_roles_backs_up_both_r
         stage.path(),
         populate(source.path(), stage.path()).await.unwrap(),
     );
-    assert_eq!(manifest.schema_version, 119);
+    assert_eq!(manifest.schema_version, 120);
     inspect(stage.path()).await.unwrap();
     std::fs::copy(stage.path().join("mxr.db"), restored.path().join("mxr.db")).unwrap();
     retire_restored(&restored.path().join("mxr.db"))
@@ -276,6 +280,10 @@ async fn a_backup_from_before_95_marks_dated_draft_candidates_as_unverified() {
     )
     .await
     .unwrap();
+    sqlx::raw_sql(PRE_SORT_DATE_AND_MSG_ID_NORM)
+        .execute(&mut db)
+        .await
+        .unwrap();
     sqlx::raw_sql(PRE_CONTACTS_DIRTY)
         .execute(&mut db)
         .await
@@ -307,7 +315,7 @@ async fn a_backup_from_before_95_marks_dated_draft_candidates_as_unverified() {
 
     let manifest = populate(source.path(), stage.path()).await.unwrap();
 
-    assert_eq!(manifest.schema_version, 119);
+    assert_eq!(manifest.schema_version, 120);
     let restored = Store::new(&stage.path().join("mxr.db")).await.unwrap();
     let rows = restored
         .list_draft_commitment_candidates(&draft)
@@ -334,7 +342,7 @@ async fn exact_schema_86_backup_without_paragraph_is_inspectable_and_87_is_not_r
         stage.path(),
         populate(source.path(), stage.path()).await.unwrap(),
     );
-    assert_eq!(manifest.schema_version, 119);
+    assert_eq!(manifest.schema_version, 120);
 
     let mut db = SqliteConnection::connect_with(
         &SqliteConnectOptions::new().filename(stage.path().join("mxr.db")),
@@ -347,6 +355,10 @@ async fn exact_schema_86_backup_without_paragraph_is_inspectable_and_87_is_not_r
         .await
         .unwrap();
     sqlx::raw_sql(crate::backup::LEGACY_ACTIVITY_SCHEMA)
+        .execute(&mut db)
+        .await
+        .unwrap();
+    sqlx::raw_sql(PRE_SORT_DATE_AND_MSG_ID_NORM)
         .execute(&mut db)
         .await
         .unwrap();
@@ -397,7 +409,7 @@ async fn exact_schema_85_backup_without_marginalia_is_inspectable_and_86_is_not_
         stage.path(),
         populate(source.path(), stage.path()).await.unwrap(),
     );
-    assert_eq!(manifest.schema_version, 119);
+    assert_eq!(manifest.schema_version, 120);
     inspect(stage.path()).await.unwrap();
 
     let mut db = SqliteConnection::connect_with(
@@ -411,6 +423,10 @@ async fn exact_schema_85_backup_without_marginalia_is_inspectable_and_86_is_not_
         .await
         .unwrap();
     sqlx::raw_sql(crate::backup::LEGACY_ACTIVITY_SCHEMA)
+        .execute(&mut db)
+        .await
+        .unwrap();
+    sqlx::raw_sql(PRE_SORT_DATE_AND_MSG_ID_NORM)
         .execute(&mut db)
         .await
         .unwrap();
@@ -480,6 +496,10 @@ async fn exact_schema_93_backup_without_commitment_date_source_remains_inspectab
         .execute(&mut db)
         .await
         .unwrap();
+    sqlx::raw_sql(PRE_SORT_DATE_AND_MSG_ID_NORM)
+        .execute(&mut db)
+        .await
+        .unwrap();
     sqlx::raw_sql(PRE_CONTACTS_DIRTY)
         .execute(&mut db)
         .await
@@ -524,6 +544,10 @@ async fn exact_schema_94_backup_without_draft_candidate_date_source_remains_insp
     .unwrap();
     remove_remote_workflow_schema(&mut db).await;
     sqlx::raw_sql(PRE_ASSESSMENT_SCHEMA)
+        .execute(&mut db)
+        .await
+        .unwrap();
+    sqlx::raw_sql(PRE_SORT_DATE_AND_MSG_ID_NORM)
         .execute(&mut db)
         .await
         .unwrap();
@@ -574,6 +598,10 @@ async fn exact_schema_92_backup_without_unsubscribe_receipts_remains_inspectable
         .execute(&mut db)
         .await
         .unwrap();
+    sqlx::raw_sql(PRE_SORT_DATE_AND_MSG_ID_NORM)
+        .execute(&mut db)
+        .await
+        .unwrap();
     sqlx::raw_sql(PRE_CONTACTS_DIRTY)
         .execute(&mut db)
         .await
@@ -621,6 +649,10 @@ async fn exact_schema_91_backup_without_the_thread_index_remains_inspectable() {
         .execute(&mut db)
         .await
         .unwrap();
+    sqlx::raw_sql(PRE_SORT_DATE_AND_MSG_ID_NORM)
+        .execute(&mut db)
+        .await
+        .unwrap();
     sqlx::raw_sql(PRE_CONTACTS_DIRTY)
         .execute(&mut db)
         .await
@@ -665,6 +697,10 @@ async fn exact_schema_90_backup_without_microsoft_links_remains_inspectable() {
     .unwrap();
     remove_remote_workflow_schema(&mut db).await;
     sqlx::raw_sql(PRE_ASSESSMENT_SCHEMA)
+        .execute(&mut db)
+        .await
+        .unwrap();
+    sqlx::raw_sql(PRE_SORT_DATE_AND_MSG_ID_NORM)
         .execute(&mut db)
         .await
         .unwrap();
@@ -732,7 +768,7 @@ async fn microsoft_link_baselines_and_uncertain_receipts_survive_backup_and_rest
         stage.path(),
         populate(source.path(), stage.path()).await.unwrap(),
     );
-    assert_eq!(manifest.schema_version, 119);
+    assert_eq!(manifest.schema_version, 120);
     inspect(stage.path()).await.unwrap();
     retire_restored(&stage.path().join("mxr.db")).await.unwrap();
     let restored = Store::new(&stage.path().join("mxr.db")).await.unwrap();
@@ -833,7 +869,7 @@ async fn unsubscribe_receipts_round_trip_through_backup_and_restore() {
         .await
         .unwrap();
 
-    assert_eq!(manifest.schema_version, 119);
+    assert_eq!(manifest.schema_version, 120);
     let restored_store = Store::new(&restored.path().join("mxr.db")).await.unwrap();
     assert!(
         restored_store
@@ -1010,7 +1046,7 @@ async fn resolution_queue_round_trips_through_backup_and_restore() {
         stage.path(),
         populate(source.path(), stage.path()).await.unwrap(),
     );
-    assert_eq!(manifest.schema_version, 119);
+    assert_eq!(manifest.schema_version, 120);
     inspect(stage.path()).await.unwrap();
     std::fs::copy(stage.path().join("mxr.db"), restored.path().join("mxr.db")).unwrap();
     retire_restored(&restored.path().join("mxr.db"))
@@ -1058,6 +1094,10 @@ async fn inspect_accepts_exact_schema_81_and_rejects_schemas_outside_the_support
         .execute(&mut db)
         .await
         .unwrap();
+    sqlx::raw_sql(PRE_SORT_DATE_AND_MSG_ID_NORM)
+        .execute(&mut db)
+        .await
+        .unwrap();
     sqlx::raw_sql(PRE_CONTACTS_DIRTY)
         .execute(&mut db)
         .await
@@ -1083,7 +1123,7 @@ async fn inspect_accepts_exact_schema_81_and_rejects_schemas_outside_the_support
     .unwrap();
     inspect(stage.path()).await.unwrap();
 
-    for unsupported in [80, 120] {
+    for unsupported in [80, 121] {
         manifest.schema_version = unsupported;
         std::fs::write(
             stage.path().join("manifest.json"),
@@ -1330,6 +1370,10 @@ async fn exact_schema_82_backup_remains_restorable() {
         .execute(&mut db)
         .await
         .unwrap();
+    sqlx::raw_sql(PRE_SORT_DATE_AND_MSG_ID_NORM)
+        .execute(&mut db)
+        .await
+        .unwrap();
     sqlx::raw_sql(PRE_CONTACTS_DIRTY)
         .execute(&mut db)
         .await
@@ -1403,6 +1447,10 @@ async fn exact_schema_83_and_84_backups_remain_restorable_before_migrations() {
             .await
             .unwrap();
         }
+        sqlx::raw_sql(PRE_SORT_DATE_AND_MSG_ID_NORM)
+            .execute(&mut db)
+            .await
+            .unwrap();
         sqlx::raw_sql(PRE_CONTACTS_DIRTY)
             .execute(&mut db)
             .await
@@ -1510,6 +1558,10 @@ async fn a_backup_from_before_94_backfills_where_each_commitment_date_came_from(
     )
     .await
     .unwrap();
+    sqlx::raw_sql(PRE_SORT_DATE_AND_MSG_ID_NORM)
+        .execute(&mut db)
+        .await
+        .unwrap();
     sqlx::raw_sql(PRE_CONTACTS_DIRTY)
         .execute(&mut db)
         .await
@@ -1547,7 +1599,7 @@ async fn a_backup_from_before_94_backfills_where_each_commitment_date_came_from(
 
     let manifest = populate(source.path(), stage.path()).await.unwrap();
 
-    assert_eq!(manifest.schema_version, 119);
+    assert_eq!(manifest.schema_version, 120);
     let restored = Store::new(&stage.path().join("mxr.db")).await.unwrap();
     let mut sources: Vec<(String, Option<ByWhenSource>)> = restored
         .list_contact_commitments(&account.id, None, None)
@@ -1639,7 +1691,7 @@ async fn stored_assessment_policy_history_survives_schema_97_backup_and_restore(
         stage.path(),
         populate(source.path(), stage.path()).await.unwrap(),
     );
-    assert_eq!(manifest.schema_version, 119);
+    assert_eq!(manifest.schema_version, 120);
     inspect(stage.path()).await.unwrap();
     retire_restored(&stage.path().join("mxr.db")).await.unwrap();
     let restored = Store::new(&stage.path().join("mxr.db")).await.unwrap();
@@ -1687,6 +1739,10 @@ async fn a_pre_108_source_with_duplicate_identity_tags_backs_up_and_restores_dis
         .execute(store.writer())
         .await
         .unwrap();
+    sqlx::raw_sql(PRE_SORT_DATE_AND_MSG_ID_NORM)
+        .execute(store.writer())
+        .await
+        .unwrap();
     sqlx::raw_sql(PRE_CONTACTS_DIRTY)
         .execute(store.writer())
         .await
@@ -1701,7 +1757,7 @@ async fn a_pre_108_source_with_duplicate_identity_tags_backs_up_and_restores_dis
         stage.path(),
         populate(source.path(), stage.path()).await.unwrap(),
     );
-    assert_eq!(manifest.schema_version, 119);
+    assert_eq!(manifest.schema_version, 120);
     inspect(stage.path()).await.unwrap();
     std::fs::copy(stage.path().join("mxr.db"), restored.path().join("mxr.db")).unwrap();
     retire_restored(&restored.path().join("mxr.db"))

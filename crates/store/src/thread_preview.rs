@@ -1,7 +1,6 @@
 //! A thread's headline facts without its bodies: the small read behind
 //! hover cards and `mxr thread-preview`.
 
-use crate::message::future_date_cutoff_timestamp;
 use crate::{decode_id, decode_timestamp, trace_query};
 use chrono::{DateTime, Utc};
 use mxr_core::id::{AccountId, ThreadId};
@@ -41,10 +40,10 @@ impl super::Store {
         let rows = sqlx::query(
             "WITH ranked AS (
                 SELECT thread_id, account_id, subject, from_name, from_email, snippet,
-                       CASE WHEN date > ?1 THEN 0 ELSE date END AS dated,
+                       sort_date AS dated,
                        ROW_NUMBER() OVER (
                            PARTITION BY thread_id
-                           ORDER BY CASE WHEN date > ?1 THEN 0 ELSE date END DESC, id DESC
+                           ORDER BY sort_date DESC, id DESC
                        ) AS recency,
                        COUNT(*) OVER (PARTITION BY thread_id) AS message_count,
                        SUM(CASE WHEN (flags & 1) = 0 THEN 1 ELSE 0 END)
@@ -52,13 +51,12 @@ impl super::Store {
                        MAX(has_attachments) OVER (PARTITION BY thread_id) AS any_attachment,
                        MIN(subject) OVER (PARTITION BY thread_id) AS thread_subject
                 FROM messages
-                WHERE thread_id IN (SELECT value FROM json_each(?2))
+                WHERE thread_id IN (SELECT value FROM json_each(?1))
              )
              SELECT thread_id, account_id, thread_subject, from_name, from_email, snippet,
                     dated, message_count, unread_count, any_attachment
              FROM ranked WHERE recency = 1",
         )
-        .bind(future_date_cutoff_timestamp())
         .bind(wanted)
         .fetch_all(self.reader())
         .await?;

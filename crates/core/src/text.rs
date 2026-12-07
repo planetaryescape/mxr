@@ -113,9 +113,26 @@ pub fn is_bidi_control(c: char) -> bool {
     )
 }
 
+pub fn normalize_message_id_header(value: &str) -> String {
+    value
+        .trim()
+        .trim_start_matches('<')
+        .trim_end_matches('>')
+        .trim()
+        .to_ascii_lowercase()
+}
+
+pub fn normalize_optional_message_id_header(value: Option<&str>) -> Option<String> {
+    let normalized = normalize_message_id_header(value?);
+    (!normalized.is_empty()).then_some(normalized)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{is_bidi_control, terminal_text, truncate_to_char_boundary};
+    use super::{
+        is_bidi_control, normalize_message_id_header, normalize_optional_message_id_header,
+        terminal_text, truncate_to_char_boundary,
+    };
 
     #[test]
     fn backs_off_mid_codepoint_cut() {
@@ -145,5 +162,24 @@ mod tests {
             assert!(!is_bidi_control(ch), "{ch:?} must not be bidi control");
         }
         assert_eq!(terminal_text("pay\u{202e}xat\u{2066}!").as_ref(), "payxat!");
+    }
+
+    #[test]
+    fn normalizes_message_id_headers_consistently() {
+        assert_eq!(
+            normalize_message_id_header("  <Foo.Bar@Example.COM> \r\n"),
+            "foo.bar@example.com"
+        );
+        assert_eq!(
+            normalize_message_id_header("<< Nested@Host.Example >>"),
+            "nested@host.example"
+        );
+        assert_eq!(normalize_message_id_header("   <>  "), "");
+        assert_eq!(normalize_optional_message_id_header(None), None);
+        assert_eq!(normalize_optional_message_id_header(Some("  <>  ")), None);
+        assert_eq!(
+            normalize_optional_message_id_header(Some(" <Msg-1@Example.ORG> ")),
+            Some("msg-1@example.org".to_string())
+        );
     }
 }

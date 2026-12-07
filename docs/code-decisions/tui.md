@@ -196,3 +196,8 @@ Paths are relative to the repository root.
 **Chosen**: `visual_anchor` and the cursor are row indices into the thread-collapsed list; a row range expands to its member message ids, mirroring `mutation_target_ids`. The row-to-envelope source slice must be the list the rows were built from.
 **Rejected**: slicing the flat envelope list, which silently mis-targets messages in Threads mode.
 **Where**: crates/tui/src/app/mutation_helpers.rs, visual selection update.
+
+### Compose only discards a draft on a normal non-zero editor exit code
+**Chosen**: `handle_compose_editor_status` and `handle_draft_edit_status` treat `Ok(status)` with `status.code().is_some()` (such as `:cq`) as an intentional cancel and delete or schedule cleanup of the temporary draft. When `status.code().is_none()` (signal termination such as `SIGKILL`, `SIGTERM`, `SIGHUP`, or OOM), the draft file stays on disk with no cleanup scheduled and an error modal exposes its path, matching editor launch failure.
+**Rejected**: Deleting the draft on any non-success `ExitStatus`, which destroyed unsaved drafts when the terminal closed or the editor crashed.
+**Where**: crates/tui/src/compose_flow.rs `handle_compose_editor_status`; crates/tui/src/compose_flow.rs `handle_draft_edit_status`

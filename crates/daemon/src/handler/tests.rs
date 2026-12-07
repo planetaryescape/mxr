@@ -817,6 +817,68 @@ async fn dispatch_future_stays_well_inside_a_worker_stack() {
     drop(future);
 }
 
+#[tokio::test]
+async fn reconciled_message_matches_case_and_angle_bracket_variants() {
+    let state = Arc::new(AppState::in_memory().await.unwrap());
+    let account = mxr_core::Account {
+        id: mxr_core::AccountId::new(),
+        name: "Test".into(),
+        email: "me@example.com".into(),
+        sync_backend: Some(mxr_core::BackendRef {
+            provider_kind: mxr_core::ProviderKind::Imap,
+            config_key: "test".to_string(),
+        }),
+        send_backend: None,
+        enabled: true,
+    };
+    state.store.insert_account(&account).await.unwrap();
+
+    let date = chrono::Utc.timestamp_opt(1_700_000_000, 0).unwrap();
+    let original = mxr_core::Envelope {
+        id: mxr_core::MessageId::new(),
+        account_id: account.id.clone(),
+        provider_id: "INBOX:1".into(),
+        thread_id: mxr_core::ThreadId::new(),
+        message_id_header: Some(" <Reconcile.Msg@Example.COM> ".into()),
+        in_reply_to: None,
+        references: vec![],
+        from: mxr_core::Address {
+            name: Some("Alice".into()),
+            email: "alice@example.com".into(),
+        },
+        to: vec![mxr_core::Address {
+            name: None,
+            email: account.email.clone(),
+        }],
+        cc: vec![],
+        bcc: vec![],
+        subject: "Reconcile me".into(),
+        date,
+        flags: mxr_core::MessageFlags::READ,
+        snippet: "body".into(),
+        has_attachments: false,
+        size_bytes: 256,
+        unsubscribe: mxr_core::UnsubscribeMethod::None,
+        link_count: 0,
+        body_word_count: 0,
+        label_provider_ids: vec!["INBOX".into()],
+        keywords: std::collections::BTreeSet::new(),
+    };
+    state.store.upsert_envelope(&original).await.unwrap();
+
+    let mut moved = original.clone();
+    moved.id = mxr_core::MessageId::new();
+    moved.provider_id = "Archive:9".into();
+    moved.message_id_header = Some("reconcile.msg@example.com".into());
+    moved.label_provider_ids = vec!["Archive".into()];
+    state.store.upsert_envelope(&moved).await.unwrap();
+
+    let reconciled = find_reconciled_message_id(&state, &original, &original.id)
+        .await
+        .unwrap();
+    assert_eq!(reconciled, moved.id);
+}
+
 mod rule_treatment;
 mod rule_trust;
 

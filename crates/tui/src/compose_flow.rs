@@ -481,9 +481,19 @@ pub(crate) async fn handle_draft_edit_status(
                 }
             }
         }
-        Ok(_) => {
+        Ok(s) if s.code().is_some() => {
             app.status_message = Some("Edit cancelled".into());
             app.schedule_draft_cleanup(data.path.clone());
+        }
+        Ok(s) => {
+            app.report_error(
+                "Edit Draft Failed",
+                format!(
+                    "{}\n\nYour edits are still at {}",
+                    format_abnormal_editor_exit(s),
+                    data.path.display()
+                ),
+            );
         }
         Err(error) => {
             app.report_error(
@@ -734,9 +744,19 @@ pub(crate) async fn handle_compose_editor_status(
                 app.report_error(error.modal_title(), error.modal_detail());
             }
         },
-        Ok(_) => {
+        Ok(s) if s.code().is_some() => {
             app.status_message = Some("Draft discarded".into());
             let _ = mxr_compose::delete_draft_file_async(&data.draft_path).await;
+        }
+        Ok(s) => {
+            app.report_error(
+                "Compose Failed",
+                format!(
+                    "{}\n\nYour draft is still at {}",
+                    format_abnormal_editor_exit(s),
+                    data.draft_path.display()
+                ),
+            );
         }
         Err(error) => {
             app.report_error(
@@ -748,6 +768,17 @@ pub(crate) async fn handle_compose_editor_status(
             );
         }
     }
+}
+
+fn format_abnormal_editor_exit(status: std::process::ExitStatus) -> String {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        if let Some(signal) = status.signal() {
+            return format!("Editor terminated by signal {signal}");
+        }
+    }
+    format!("Editor terminated abnormally ({status})")
 }
 
 /// Resolve (and ownership-validate) the effective From for a pending send via
@@ -1277,5 +1308,80 @@ mod tests {
         assert_eq!(saved.revision, Some(4));
         assert!(pending.suggested_collaborators.is_empty());
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn signal_killed_compose_editor_preserves_draft_while_normal_nonzero_discards() {
+        use crate::app::App;
+        use crate::async_result::ComposeReadyData;
+        use std::os::unix::process::ExitStatusExt;
+
+        let signal_path =
+            std::env::temp_dir().join(format!("mxr-compose-signal-test-{}.md", std::process::id()));
+        std::fs::write(&signal_path, "---\nsubject: Unsaved\n---\n\nKeep me\n").unwrap();
+
+        let signal_data = ComposeReadyData {
+            draft_revision: None,
+            account_id: mxr_core::AccountId::new(),
+            intent: mxr_core::DraftIntent::New,
+            draft_path: signal_path.clone(),
+            cursor_line: 1,
+            initial_content: String::new(),
+            invite_reply: None,
+        };
+        let mut app = App::new();
+        let (bg, _bg_rx) = mpsc::unbounded_channel::<IpcRequest>();
+
+        super::handle_compose_editor_status(
+            &mut app,
+            &signal_data,
+            Ok(std::process::ExitStatus::from_raw(9)),
+            &bg,
+        )
+        .await;
+
+        assert!(signal_path.is_file());
+        assert!(app.take_pending_draft_cleanup().is_empty());
+        let modal = app
+            .modals
+            .error
+            .as_ref()
+            .expect("error modal on signal exit");
+        assert!(modal.detail.contains(&signal_path.display().to_string()));
+        assert!(modal.detail.contains("signal 9"));
+        let _ = std::fs::remove_file(&signal_path);
+
+        let discard_path = std::env::temp_dir().join(format!(
+            "mxr-compose-discard-test-{}.md",
+            std::process::id()
+        ));
+        std::fs::write(&discard_path, "---\nsubject: Discard\n---\n\nDrop me\n").unwrap();
+
+        let discard_data = ComposeReadyData {
+            draft_revision: None,
+            account_id: mxr_core::AccountId::new(),
+            intent: mxr_core::DraftIntent::New,
+            draft_path: discard_path.clone(),
+            cursor_line: 1,
+            initial_content: String::new(),
+            invite_reply: None,
+        };
+        let mut discard_app = App::new();
+
+        super::handle_compose_editor_status(
+            &mut discard_app,
+            &discard_data,
+            Ok(std::process::ExitStatus::from_raw(1 << 8)),
+            &bg,
+        )
+        .await;
+
+        assert!(!discard_path.exists());
+        assert_eq!(
+            discard_app.status_message.as_deref(),
+            Some("Draft discarded")
+        );
+        assert!(discard_app.modals.error.is_none());
     }
 }

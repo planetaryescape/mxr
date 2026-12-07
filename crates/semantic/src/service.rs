@@ -571,6 +571,9 @@ async fn handle_command(
             let _ = resp.send(result);
         }
         SemanticCommand::EnqueueIngest { message_ids, resp } => {
+            if !message_ids.is_empty() {
+                engine.reset_backfill_cursors();
+            }
             let enqueued_at = Instant::now();
             for message_id in message_ids {
                 if pending_ids.insert(message_id.clone()) {

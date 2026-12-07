@@ -10,7 +10,7 @@ mxr keeps provider-specific logic in adapters. The rest of the app works against
 | Adapter | Sync | Send | Labels / folders | Mutations | Notes |
 |---|---|---|---|---|---|
 | Gmail | yes | yes | labels | yes | direct Gmail adapter |
-| IMAP | yes | no | folders | yes | usually paired with SMTP |
+| IMAP | yes | no | folders (Gmail: `X-GM-LABELS`) | yes | usually paired with SMTP; mutates Gmail labels in place when `X-GM-EXT-1` and All Mail are exposed |
 | SMTP | no | yes | no | no | send-only adapter |
 | Outlook Personal | yes | yes | folders/categories | yes | Microsoft consumer accounts |
 | Outlook Work | yes | yes | folders/categories | yes | Microsoft 365 work/school accounts |

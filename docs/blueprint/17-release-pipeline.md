@@ -3,7 +3,7 @@
 > This document covers the full CI/CD pipeline: PR checks, release automation, scoped binary builds, Homebrew, changelog generation, and docs build checks.
 
 > **Current state note (v1 launch)**
-> The live release flow is: pushes to `main` run `release-please`, merged release PRs create the `vX.Y.Z` tag and a draft GitHub Release, and tag pushes run [.github/workflows/release.yml](../../.github/workflows/release.yml). Artifact builds are scoped by [scripts/release_change_scope.sh](../../scripts/release_change_scope.sh): CLI-affecting tags build macOS Apple Silicon and Linux x86_64 archives, upload them to that draft, publish it as Latest, and update the `planetaryescape/homebrew-mxr` tap; docs-only or version-only tags publish the GitHub Release/changelog (not marked Latest) but skip binary artifacts and Homebrew. Supported Cargo installs are `cargo install --git ...` and `cargo install --path .`; crates.io publication is no longer part of the current release model. The web app is embedded into the CLI release binary. The docs site is built in CI and deployed by Vercel on pushes to `main`, not by the release workflow. macOS signing and notarization are optional for v1; when Apple secrets are absent, the workflow ships unsigned macOS binaries and users may see Gatekeeper friction. Read the checked-in workflows as the source of truth; the sections below include historical design context and earlier release-shape examples.
+> The live release flow is: pushes to `main` run `release-please`, merged release PRs create the `vX.Y.Z` tag and a draft GitHub Release, and tag pushes run [.github/workflows/release.yml](../../.github/workflows/release.yml). Artifact builds are scoped by [scripts/release_change_scope.sh](../../scripts/release_change_scope.sh): CLI-affecting tags build macOS Apple Silicon and Linux x86_64 archives, upload them to that draft, publish it as Latest, and update the `planetaryescape/homebrew-mxr` tap; docs-only or version-only tags publish the GitHub Release/changelog (not marked Latest) but skip binary artifacts and Homebrew. Supported Cargo installs are `cargo install --git ...` and `cargo install --path .`; crates.io publication is no longer part of the current release model. The web app is embedded into the CLI release binary. The docs site is built in CI on `site/` changes and deployed separately via Cloudflare Pages Direct Upload (`mxr-mail`, `npx wrangler pages deploy`), not by Vercel or the release workflow. macOS signing and notarization are optional for v1; when Apple secrets are absent, the workflow ships unsigned macOS binaries and users may see Gatekeeper friction. Read the checked-in workflows as the source of truth; the sections below include historical design context and earlier release-shape examples.
 
 ---
 
@@ -599,17 +599,23 @@ No extra work needed if the GitHub Release assets follow the naming pattern `{na
 ## Docs site deployment
 
 The release workflow does not deploy the docs site. The docs site lives in
-`site/`, builds with Astro/Starlight, and deploys through Vercel for
-`https://mxr.sh` when `main` changes. The old Vercel hostname redirects to the
-canonical domain.
+`site/`, builds with Astro/Starlight, and deploys to Cloudflare Pages
+(`mxr-mail`, serving `https://mxr.sh` and `https://www.mxr.sh`) as a Direct
+Upload project on branch `main`. Merging changes under `site/` to `main` runs
+the CI build check but does not auto-deploy production.
 
-Local proof:
+Local proof and manual deploy:
 
 ```bash
 cd site
 npm ci
 npm run build
+npx wrangler pages deploy dist --project-name mxr-mail --branch main \
+  --commit-hash "$(git rev-parse HEAD)" --commit-dirty=false
 ```
+
+Set `CLOUDFLARE_ACCOUNT_ID` when Wrangler sees more than one Cloudflare account.
+See [19-addendum-docs-site.md](19-addendum-docs-site.md) for deployment notes.
 
 ---
 

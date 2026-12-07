@@ -37,8 +37,7 @@ env:
 jobs:
   build:
     name: Build signed dmg
-    # Same runner image release.yml uses for its macOS aarch64 build.
-    runs-on: macos-15
+    runs-on: [self-hosted, macOS, ARM64, mxr-builder]
     timeout-minutes: 60
     outputs:
       signed: ${{ steps.result.outputs.signed }}
@@ -60,10 +59,8 @@ jobs:
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "DMG_NAME=mxr-desktop-${VERSION}-aarch64.dmg" >> "$GITHUB_ENV"
 
+      - uses: ./.github/actions/self-hosted-rust-home
       - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: apps/desktop/src-tauri
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -98,7 +95,6 @@ jobs:
           security import "$RUNNER_TEMP/desktop-cert.p12" -P "$APPLE_CERTIFICATE_PASSWORD" \
             -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
           rm -f "$RUNNER_TEMP/desktop-cert.p12"
-          security list-keychain -d user -s "$KEYCHAIN_PATH" $(security list-keychains -d user | tr -d '"')
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s \
             -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH" > /dev/null
           security find-identity -v -p codesigning "$KEYCHAIN_PATH"
@@ -107,7 +103,9 @@ jobs:
             exit 1
           fi
           echo "SIGNED=true" >> "$GITHUB_ENV"
-          # Tauri reads these two; nothing else is exported to the build.
+          # Build the dmg also passes APPLE_CERTIFICATE and APPLE_CERTIFICATE_PASSWORD
+          # directly to Tauri so tauri-macos-sign invokes codesign with --keychain
+          # instead of colliding with identities in login.keychain-db on mxr-builder.
           echo "APPLE_SIGNING_IDENTITY=$APPLE_SIGNING_IDENTITY" >> "$GITHUB_ENV"
 
       # App Store Connect API route from Tauri's notarisation docs. Tauri
@@ -147,7 +145,13 @@ jobs:
       # app, its Info.plist and the dmg name agree with the release.
       - name: Build the dmg
         working-directory: apps/desktop
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
         run: |
+          if [ "$SIGNED" != "true" ]; then
+            unset APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD
+          fi
           npx tauri build --bundles dmg \
             --config "{\"version\":\"${VERSION}\"}" -- --locked
           BUNDLE=src-tauri/target/release/bundle
@@ -162,7 +166,7 @@ jobs:
         run: |
           DMG="out/$DMG_NAME"
           if ! codesign --verify --verbose=2 "$DMG" 2>/dev/null; then
-            codesign --force --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$DMG"
+            codesign --force --timestamp --keychain "$KEYCHAIN_PATH" --sign "$APPLE_SIGNING_IDENTITY" "$DMG"
           fi
           codesign --verify --verbose=2 "$DMG"
 

@@ -47,7 +47,9 @@ The macOS app in `apps/desktop/` ships with every release that ships CLI
 artifacts (`has_artifacts`; `apps/desktop/**` counts as an artifact change in
 `scripts/release_change_scope.sh`).
 
-`.github/workflows/desktop-signed.yml` is a reusable workflow. It imports the
+`.github/workflows/desktop-signed.yml` is a reusable workflow that runs on the
+self-hosted `mxr-builder` runner with `.github/actions/self-hosted-rust-home`
+so it never touches the developer's toolchain. It imports the
 Developer ID certificate into a temporary keychain, runs
 `tauri build --bundles dmg` with the version from the tag, verifies the
 signature (`codesign --verify --deep --strict`, the hardened-runtime flag,
@@ -329,7 +331,7 @@ Each archive contains:
 1. `plan` (Plan Release) checks that the tag matches the Cargo version and builds the target matrix.
 2. `release-smoke` (Release CLI Smoke) runs the release-blocking CLI tests and the fake-provider launch proof, plus the live Gmail smoke when the CLI changed and its test credentials are set.
 3. `build-binaries` (Build `<target>`) builds `cargo build --release --locked --target <target> -p mxr -p mxr-mailmerge --features semantic-local,web-ui` with the web SPA embedded. Linux x86_64 builds on `ubuntu-24.04` (pinned so binaries keep a glibc 2.39 floor instead of requiring glibc 2.43 from Ubuntu 26.04). macOS Apple Silicon builds on the self-hosted `mxr-builder` runner, where `.github/actions/self-hosted-rust-home` gives the job its own `CARGO_HOME`, `RUSTUP_HOME` and sccache port so it never touches the developer's toolchain. The macOS binary is signed and notarized, then archived with its SHA256.
-4. `desktop` calls `desktop-signed.yml` to build the signed desktop app.
+4. `desktop` calls `desktop-signed.yml` to build the signed desktop app on the self-hosted `mxr-builder` runner.
 5. `github-release` verifies the archive checksums, uploads the assets to the draft release release-please created, and only then publishes it.
 6. `homebrew` (Homebrew tap update, Linux) renders the formula and cask, then pushes them to the tap. It runs after `github-release`, because the formula points at download URLs that are only public once the release is published.
 7. `homebrew-verify` (Verify Homebrew install, macOS) runs `brew install` for the formula and the cask. It pushes nothing. A macOS runner that is cancelled before it starts leaves the tap updated and only this check missing.

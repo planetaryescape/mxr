@@ -10,7 +10,7 @@
     "license": {
       "name": "MIT OR Apache-2.0"
     },
-    "version": "0.6.283"
+    "version": "0.6.284"
   },
   "paths": {
     "/api/v1/admin/diagnostics": {

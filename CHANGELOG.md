@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.287](https://github.com/planetaryescape/mxr/compare/v0.6.286...v0.6.287) (2026-12-07)
+
+
+### Bug Fixes
+
+* resolve audit follow-ups for sort_date, semantic backfill, sender profiles, TUI exit, and message-id dedup ([#1139](https://github.com/planetaryescape/mxr/issues/1139)) ([e5a9f79](https://github.com/planetaryescape/mxr/commit/e5a9f79d05b899a0d2fa255630d93f50731e5415))
+
 ## [0.6.286](https://github.com/planetaryescape/mxr/compare/v0.6.285...v0.6.286) (2026-12-07)
 
 

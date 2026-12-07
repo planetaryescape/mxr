@@ -725,6 +725,7 @@ pub struct AppState {
     /// the ids a reindex skipped and could not mark in the store either, for
     /// the next reindex to retry.
     pub(crate) search_reindex: TokioMutex<HashSet<mxr_core::MessageId>>,
+    pub(crate) forget_drain: crate::message_deletion::ForgetDrainGate,
     sync_loop_accounts: ParkingMutex<HashSet<AccountId>>,
     /// Phase 3.1: tracks which accounts already have an IDLE watcher
     /// loop spawned. Mirrors `sync_loop_accounts` so a config reload
@@ -1096,6 +1097,7 @@ impl AppState {
             archive_runners: ParkingMutex::new(HashSet::new()),
             provider_operation_locks: ParkingMutex::new(HashMap::new()),
             search_reindex: TokioMutex::new(HashSet::new()),
+            forget_drain: crate::message_deletion::ForgetDrainGate::default(),
             sync_loop_accounts: ParkingMutex::new(HashSet::new()),
             idle_loop_accounts: ParkingMutex::new(HashSet::new()),
             idle_notifies: ParkingMutex::new(HashMap::new()),
@@ -2608,6 +2610,7 @@ impl AppState {
             archive_runners: ParkingMutex::new(HashSet::new()),
             provider_operation_locks: ParkingMutex::new(HashMap::new()),
             search_reindex: TokioMutex::new(HashSet::new()),
+            forget_drain: crate::message_deletion::ForgetDrainGate::default(),
             sync_loop_accounts: ParkingMutex::new(HashSet::new()),
             idle_loop_accounts: ParkingMutex::new(HashSet::new()),
             idle_notifies: ParkingMutex::new(HashMap::new()),
@@ -2713,6 +2716,7 @@ impl AppState {
             archive_runners: ParkingMutex::new(HashSet::new()),
             provider_operation_locks: ParkingMutex::new(HashMap::new()),
             search_reindex: TokioMutex::new(HashSet::new()),
+            forget_drain: crate::message_deletion::ForgetDrainGate::default(),
             sync_loop_accounts: ParkingMutex::new(HashSet::new()),
             idle_loop_accounts: ParkingMutex::new(HashSet::new()),
             idle_notifies: ParkingMutex::new(HashMap::new()),
@@ -2866,6 +2870,7 @@ impl AppState {
                 archive_runners: ParkingMutex::new(HashSet::new()),
                 provider_operation_locks: ParkingMutex::new(HashMap::new()),
                 search_reindex: TokioMutex::new(HashSet::new()),
+                forget_drain: crate::message_deletion::ForgetDrainGate::default(),
                 sync_loop_accounts: ParkingMutex::new(HashSet::new()),
                 idle_loop_accounts: ParkingMutex::new(HashSet::new()),
                 idle_notifies: ParkingMutex::new(HashMap::new()),

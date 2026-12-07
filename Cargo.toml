@@ -458,6 +458,9 @@ image = { workspace = true }
 nix = { version = "0.31", features = ["signal", "process", "user", "fs"] }
 inquire = "0.9.4"
 
+[target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
+tikv-jemallocator = { version = "0.8", features = ["background_threads"] }
+
 [dev-dependencies]
 mxr-provider-gmail = { workspace = true, features = ["test-util"] }
 # Lets the remote-image fetch test point the guarded fetcher at a loopback

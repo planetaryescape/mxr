@@ -1,8 +1,12 @@
 use crate::{decode_id, decode_json, decode_timestamp, encode_json};
 use chrono::{DateTime, Utc};
+use futures::TryStreamExt;
 use mxr_core::id::{AccountId, MessageId};
 use serde::{Deserialize, Serialize};
 use sqlx::Row;
+
+const MAX_VOICE_TEXT_PLAIN_CHARS: i64 = 32_768;
+const MAX_VOICE_TEXT_HTML_CHARS: i64 = 65_536;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct UserVoiceRegisterMode {
@@ -95,8 +99,13 @@ impl super::Store {
         account_id: &AccountId,
         limit: u32,
     ) -> Result<Vec<UserVoiceMessageSample>, sqlx::Error> {
-        let rows = sqlx::query(
-            r#"SELECT m.id, m.snippet, m.date, b.text_plain, b.text_html
+        let mut rows = sqlx::query(
+            r#"SELECT m.id, m.date,
+                      COALESCE(
+                        substr(b.text_plain, 1, ?),
+                        substr(b.text_html, 1, ?),
+                        m.snippet
+                      ) AS body
                FROM messages m
                LEFT JOIN bodies b ON b.message_id = m.id
                WHERE m.account_id = ?
@@ -105,21 +114,19 @@ impl super::Store {
                ORDER BY m.date DESC
                LIMIT ?"#,
         )
+        .bind(MAX_VOICE_TEXT_PLAIN_CHARS)
+        .bind(MAX_VOICE_TEXT_HTML_CHARS)
         .bind(account_id.as_str())
         .bind(limit as i64)
-        .fetch_all(self.reader())
-        .await?;
-        rows.into_iter()
-            .map(|row| {
-                Ok(UserVoiceMessageSample {
-                    message_id: decode_id(row.get::<String, _>("id").as_str())?,
-                    body: row
-                        .get::<Option<String>, _>("text_plain")
-                        .or_else(|| row.get::<Option<String>, _>("text_html"))
-                        .unwrap_or_else(|| row.get::<String, _>("snippet")),
-                    date: decode_timestamp(row.get("date"))?,
-                })
-            })
-            .collect()
+        .fetch(self.reader());
+        let mut samples = Vec::new();
+        while let Some(row) = rows.try_next().await? {
+            samples.push(UserVoiceMessageSample {
+                message_id: decode_id(row.get::<String, _>("id").as_str())?,
+                body: row.get("body"),
+                date: decode_timestamp(row.get("date"))?,
+            });
+        }
+        Ok(samples)
     }
 }

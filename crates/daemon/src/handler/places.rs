@@ -68,15 +68,22 @@ impl AccountKinds {
         pending.sort_by_key(mxr_core::ThreadId::as_str);
         pending.dedup();
         if !pending.is_empty() {
-            let mut messages = Vec::new();
             for chunk in pending.chunks(super::modes::MEMBERSHIP_MAX_THREADS) {
-                messages.extend(store.desk_messages_in_threads(account_id, chunk).await?);
+                super::assessments::materialize_thread_ids(state, account_id, chunk).await?;
             }
-            super::assessments::materialize(state, account_id, &messages).await?;
-            assessments = store
-                .assessment_facets_for_messages(account_id, &ids)
-                .await?
-                .0;
+            let pending_threads: HashSet<&mxr_core::ThreadId> = pending.iter().collect();
+            let pending_ids: Vec<_> = candidates
+                .iter()
+                .filter(|m| pending_threads.contains(&m.thread_id))
+                .map(|m| m.id.clone())
+                .collect();
+            let (refreshed, _) = store
+                .assessment_facets_for_messages(account_id, &pending_ids)
+                .await?;
+            for id in &pending_ids {
+                assessments.remove(id);
+            }
+            assessments.extend(refreshed);
         }
         let senders: Vec<String> = candidates
             .iter()

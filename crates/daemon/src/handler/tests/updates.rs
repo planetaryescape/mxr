@@ -419,3 +419,75 @@ async fn undo_puts_a_let_go_digest_back_line_for_line() {
         .collect();
     assert_eq!(after_lines, before_lines);
 }
+
+#[tokio::test]
+async fn warm_persists_facts_across_body_batches_and_refreshes_arrived_bodies() {
+    let fx = Fixture::new().await;
+    let (cut, _now) = clock();
+    let total = 75usize;
+    let mut ids = Vec::with_capacity(total);
+    for idx in 0..total {
+        let msg = update(
+            &fx,
+            &ThreadId::new(),
+            "notifications@github.com",
+            &format!("[acme/api] Run succeeded: CI - main ({idx:07x})"),
+            cut - Duration::minutes(i64::try_from(idx + 1).unwrap()),
+        )
+        .await;
+        if idx == 0 {
+            sqlx::query("DELETE FROM bodies WHERE message_id = ?")
+                .bind(msg.id.as_str())
+                .execute(fx.state.store.writer())
+                .await
+                .unwrap();
+        } else {
+            fx.state
+                .store
+                .insert_body(&mxr_core::types::MessageBody {
+                    message_id: msg.id.clone(),
+                    text_plain: Some(format!("Build #{idx} completed cleanly.")),
+                    text_html: Some("<p>ignored html payload</p>".into()),
+                    attachments: Vec::new(),
+                    fetched_at: cut,
+                    metadata: mxr_core::types::MessageMetadata::default(),
+                })
+                .await
+                .unwrap();
+        }
+        ids.push(msg.id);
+    }
+
+    assert!(updates::warm(&fx.state).await);
+    let cached = fx.state.store.update_facts_for(&ids).await.unwrap();
+    assert_eq!(cached.len(), total);
+    let first_fact: mxr_updates::Fact = serde_json::from_str(&cached[&ids[0]].fact_json).unwrap();
+    assert!(!first_fact.body_read);
+    let last_fact: mxr_updates::Fact =
+        serde_json::from_str(&cached[&ids[total - 1]].fact_json).unwrap();
+    assert!(last_fact.body_read);
+
+    fx.state
+        .store
+        .insert_body(&mxr_core::types::MessageBody {
+            message_id: ids[0].clone(),
+            text_plain: Some("Arrived body line".into()),
+            text_html: None,
+            attachments: Vec::new(),
+            fetched_at: cut,
+            metadata: mxr_core::types::MessageMetadata::default(),
+        })
+        .await
+        .unwrap();
+
+    assert!(updates::warm(&fx.state).await);
+    let refreshed = fx
+        .state
+        .store
+        .update_facts_for(std::slice::from_ref(&ids[0]))
+        .await
+        .unwrap();
+    let refreshed_fact: mxr_updates::Fact =
+        serde_json::from_str(&refreshed[&ids[0]].fact_json).unwrap();
+    assert!(refreshed_fact.body_read);
+}

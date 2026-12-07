@@ -10,20 +10,132 @@
 
 use crate::state::AppState;
 use mxr_core::id::MessageId;
+use parking_lot::Mutex;
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
+use tokio::sync::watch;
 
 const DRAIN_BATCH: u32 = 1_000;
+const DIRECT_PROBE_THRESHOLD: usize = 64;
+const CLEANUP_LOCK_CHUNK: usize = 64;
 
 const SEMANTIC_FORGET_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub(crate) const DRAIN_INTERVAL: Duration = Duration::from_secs(10 * 60);
 
-/// Clears every deleted message whose cleanup is due. A message whose files
-/// could not be removed stays recorded and is retried after a backoff (the
-/// store caps the attempts).
+struct ForgetDrainState {
+    running: bool,
+    recheck: bool,
+    target_gen: u64,
+    done_gen: u64,
+}
+
+pub(crate) struct ForgetDrainGate {
+    state: Mutex<ForgetDrainState>,
+    done_tx: watch::Sender<u64>,
+}
+
+impl Default for ForgetDrainGate {
+    fn default() -> Self {
+        let (done_tx, _) = watch::channel(0u64);
+        Self {
+            state: Mutex::new(ForgetDrainState {
+                running: false,
+                recheck: false,
+                target_gen: 0,
+                done_gen: 0,
+            }),
+            done_tx,
+        }
+    }
+}
+
+struct DrainRunnerGuard<'a> {
+    gate: &'a ForgetDrainGate,
+    active: bool,
+}
+
+impl Drop for DrainRunnerGuard<'_> {
+    fn drop(&mut self) {
+        if !self.active {
+            return;
+        }
+        let mut guard = self.gate.state.lock();
+        guard.running = false;
+        self.gate.done_tx.send_modify(|value| *value += 1);
+    }
+}
+
 pub(crate) async fn drain_pending_forgets(state: &AppState) {
+    drain_pending_forgets_mode(state, true).await;
+}
+
+pub(crate) async fn drain_pending_forgets_coalesced(state: &AppState) {
+    drain_pending_forgets_mode(state, false).await;
+}
+
+async fn drain_pending_forgets_mode(state: &AppState, wait_if_busy: bool) {
+    let gate = &state.forget_drain;
+    let mut wait_for = None;
+    let mut pass_gen = loop {
+        let step = {
+            let mut guard = gate.state.lock();
+            if let Some(target) = wait_for {
+                if guard.done_gen >= target {
+                    return;
+                }
+            }
+            if !guard.running {
+                guard.running = true;
+                guard.recheck = false;
+                if wait_for.is_none() {
+                    guard.target_gen += 1;
+                }
+                Ok(guard.target_gen)
+            } else {
+                guard.recheck = true;
+                let target = match wait_for {
+                    Some(existing) => existing,
+                    None => {
+                        guard.target_gen += 1;
+                        guard.target_gen
+                    }
+                };
+                if !wait_if_busy {
+                    return;
+                }
+                wait_for = Some(target);
+                Err(gate.done_tx.subscribe())
+            }
+        };
+        match step {
+            Ok(gen_id) => break gen_id,
+            Err(mut rx) => {
+                if rx.changed().await.is_err() {
+                    return;
+                }
+            }
+        }
+    };
+
+    let mut runner = DrainRunnerGuard { gate, active: true };
+    loop {
+        drain_pending_forgets_once(state).await;
+        let mut guard = gate.state.lock();
+        guard.done_gen = guard.done_gen.max(pass_gen);
+        gate.done_tx.send_modify(|value| *value += 1);
+        if !guard.recheck {
+            guard.running = false;
+            runner.active = false;
+            return;
+        }
+        guard.recheck = false;
+        pass_gen = guard.target_gen;
+    }
+}
+
+async fn drain_pending_forgets_once(state: &AppState) {
     loop {
         let message_ids = match state.store.list_pending_message_forgets(DRAIN_BATCH).await {
             Ok(ids) => ids,
@@ -35,7 +147,7 @@ pub(crate) async fn drain_pending_forgets(state: &AppState) {
         if message_ids.is_empty() {
             return;
         }
-        let Some(failed) = forget_deleted_messages(state, &message_ids, |_| async {}).await else {
+        let Some(failed) = forget_deleted_messages(state, &message_ids).await else {
             return;
         };
         let cleared = message_ids
@@ -68,11 +180,11 @@ pub(crate) async fn drain_pending_forgets(state: &AppState) {
     }
 }
 
-/// Runs [`drain_pending_forgets`] every [`DRAIN_INTERVAL`] until shutdown.
+/// Runs [`drain_pending_forgets_coalesced`] every [`DRAIN_INTERVAL`] until shutdown.
 pub(crate) async fn drain_pending_forgets_periodically(state: std::sync::Arc<AppState>) {
     let mut shutdown = state.shutdown_receiver();
     loop {
-        drain_pending_forgets(&state).await;
+        drain_pending_forgets_coalesced(&state).await;
         tokio::select! {
             () = tokio::time::sleep(DRAIN_INTERVAL) => {}
             changed = shutdown.changed() => {
@@ -84,56 +196,36 @@ pub(crate) async fn drain_pending_forgets_periodically(state: std::sync::Arc<App
     }
 }
 
-/// Drops deleted messages from the semantic index and removes their
-/// attachment files. Returns the messages whose files could not be removed,
-/// or `None` when the attachment dir could not be listed and nothing was
-/// done.
-///
-/// An id that names a stored message again (an IMAP UID reused for a new
-/// message) is skipped and counts as done: its files and index entries are
-/// the new message's.
-///
-/// Sync takes the same store lock to store messages, so the lock is held
-/// only for short steps: the attachment dirs are listed without it, then
-/// each message's folders are removed under its own hold (check the id is
-/// still absent, remove, release), and the semantic forget runs once under
-/// a final hold that re-checks the ids and is bounded by a timeout. A
-/// semantic failure is logged and not retried: the index is rebuilt from
-/// the store, which no longer holds the messages, on the next rebuild or
-/// restart. `after_each` runs after every message's hold is released.
-async fn forget_deleted_messages<F, Fut>(
+async fn forget_deleted_messages(
     state: &AppState,
     message_ids: &[MessageId],
-    mut after_each: F,
-) -> Option<HashSet<MessageId>>
-where
-    F: FnMut(&MessageId) -> Fut,
-    Fut: std::future::Future<Output = ()>,
-{
+) -> Option<HashSet<MessageId>> {
     let mut dirs = find_message_dirs(&state.attachment_dir(), message_ids).await?;
     let mut failed = HashSet::new();
-    for message_id in message_ids {
-        {
-            let _cleanup = state.store.lock_message_cleanup().await;
-            match state
-                .store
-                .existing_message_ids(std::slice::from_ref(message_id))
-                .await
-            {
-                Ok(live) if live.is_empty() => {
-                    let paths = dirs.remove(message_id).unwrap_or_default();
-                    if !remove_dirs(paths).await {
-                        failed.insert(message_id.clone());
-                    }
-                }
-                Ok(_) => {}
-                Err(error) => {
-                    tracing::warn!(%error, "could not check a deleted message before its cleanup");
-                    failed.insert(message_id.clone());
-                }
+    let with_dirs: Vec<MessageId> = message_ids
+        .iter()
+        .filter(|id| dirs.contains_key(*id))
+        .cloned()
+        .collect();
+    for chunk in with_dirs.chunks(CLEANUP_LOCK_CHUNK) {
+        let _cleanup = state.store.lock_message_cleanup().await;
+        let live = match state.store.existing_message_ids(chunk).await {
+            Ok(live) => live,
+            Err(error) => {
+                tracing::warn!(%error, "could not check deleted messages before their cleanup");
+                failed.extend(chunk.iter().cloned());
+                continue;
+            }
+        };
+        for message_id in chunk {
+            if live.contains(message_id) {
+                continue;
+            }
+            let paths = dirs.remove(message_id).unwrap_or_default();
+            if !remove_dirs(paths).await {
+                failed.insert(message_id.clone());
             }
         }
-        after_each(message_id).await;
     }
 
     let _cleanup = state.store.lock_message_cleanup().await;
@@ -172,26 +264,56 @@ where
     Some(failed)
 }
 
-/// The per-message directories the daemon writes under the attachment dir,
-/// for each of these messages: downloaded attachments (`<id>/`) and inline
-/// HTML images (`_html_assets/<id>/`). `None` when a root that exists could
-/// not be listed, so nothing can be removed safely this round.
-///
-/// Lists each root once, so an account purge of 100k messages costs one
-/// listing, not 200k probes. Only directories named exactly as one of the
-/// message ids are returned.
 async fn find_message_dirs(
     attachment_dir: &Path,
     message_ids: &[MessageId],
 ) -> Option<HashMap<MessageId, Vec<PathBuf>>> {
-    let by_name: HashMap<String, MessageId> = message_ids
-        .iter()
-        .map(|id| (id.as_str(), id.clone()))
-        .collect();
     let roots = [
         attachment_dir.to_path_buf(),
         attachment_dir.join(crate::handler::HTML_ASSETS_DIR),
     ];
+    if message_ids.len() <= DIRECT_PROBE_THRESHOLD {
+        let ids: Vec<MessageId> = message_ids.to_vec();
+        let result = tokio::task::spawn_blocking(move || {
+            let mut found: HashMap<MessageId, Vec<PathBuf>> = HashMap::new();
+            for message_id in ids {
+                let name = message_id.as_str();
+                let mut components = Path::new(&name).components();
+                if !matches!(components.next(), Some(Component::Normal(_)))
+                    || components.next().is_some()
+                {
+                    continue;
+                }
+                for root in &roots {
+                    let path = root.join(&name);
+                    match std::fs::symlink_metadata(&path) {
+                        Ok(_) => {
+                            found.entry(message_id.clone()).or_default().push(path);
+                        }
+                        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                        Err(error) => {
+                            tracing::warn!(path = %path.display(), %error, "could not stat attachment directory");
+                            return None;
+                        }
+                    }
+                }
+            }
+            Some(found)
+        })
+        .await;
+        return match result {
+            Ok(found) => found,
+            Err(error) => {
+                tracing::warn!(%error, "attachment probe task failed");
+                None
+            }
+        };
+    }
+
+    let by_name: HashMap<String, MessageId> = message_ids
+        .iter()
+        .map(|id| (id.as_str(), id.clone()))
+        .collect();
     let result = tokio::task::spawn_blocking(move || {
         let mut found: HashMap<MessageId, Vec<PathBuf>> = HashMap::new();
         for root in roots {
@@ -372,5 +494,98 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(attempts, vec![1], "the owed cleanup was dropped");
+    }
+
+    #[tokio::test]
+    async fn coalesced_drains_single_flight_and_recheck_new_deletes() {
+        let state = std::sync::Arc::new(AppState::in_memory().await.unwrap());
+        let attachments = tempfile::tempdir().unwrap();
+        state.set_attachment_dir_for_tests(attachments.path().to_path_buf());
+        let account_id = state.store.list_accounts().await.unwrap()[0].id.clone();
+
+        let first = crate::test_fixtures::TestEnvelopeBuilder::new()
+            .account_id(account_id.clone())
+            .provider_id("move-1")
+            .build();
+        let second = crate::test_fixtures::TestEnvelopeBuilder::new()
+            .account_id(account_id.clone())
+            .provider_id("move-2")
+            .build();
+        for msg in [&first, &second] {
+            state.store.upsert_envelope(msg).await.unwrap();
+            let dir = attachments.path().join(msg.id.as_str());
+            std::fs::create_dir_all(&dir).unwrap();
+            let asset_dir = attachments
+                .path()
+                .join(crate::handler::HTML_ASSETS_DIR)
+                .join(msg.id.as_str());
+            std::fs::create_dir_all(&asset_dir).unwrap();
+        }
+        state
+            .store
+            .delete_messages_and_derived(&account_id, &["move-1".to_string()])
+            .await
+            .unwrap();
+
+        let hold = state.store.lock_message_cleanup().await;
+        let active_state = state.clone();
+        let active = tokio::spawn(async move {
+            drain_pending_forgets_coalesced(&active_state).await;
+        });
+        tokio::task::yield_now().await;
+
+        state
+            .store
+            .delete_messages_and_derived(&account_id, &["move-2".to_string()])
+            .await
+            .unwrap();
+        drain_pending_forgets_coalesced(&state).await;
+
+        drop(hold);
+        active.await.unwrap();
+
+        assert!(!attachments.path().join(first.id.as_str()).exists());
+        assert!(!attachments.path().join(second.id.as_str()).exists());
+        assert!(!attachments
+            .path()
+            .join(crate::handler::HTML_ASSETS_DIR)
+            .join(second.id.as_str())
+            .exists());
+        assert!(state
+            .store
+            .list_pending_message_forgets(10)
+            .await
+            .unwrap()
+            .is_empty());
+    }
+
+    #[tokio::test]
+    async fn find_message_dirs_works_for_both_direct_probe_and_bulk_scan() {
+        let attachments = tempfile::tempdir().unwrap();
+        let small = vec![MessageId::new(), MessageId::new()];
+        let kept = attachments.path().join(small[0].as_str());
+        let html_kept = attachments
+            .path()
+            .join(crate::handler::HTML_ASSETS_DIR)
+            .join(small[0].as_str());
+        std::fs::create_dir_all(&kept).unwrap();
+        std::fs::create_dir_all(&html_kept).unwrap();
+
+        let probed = find_message_dirs(attachments.path(), &small)
+            .await
+            .expect("direct probe result");
+        assert_eq!(probed.len(), 1);
+        assert_eq!(probed[&small[0]].len(), 2);
+
+        let mut bulk = Vec::with_capacity(DIRECT_PROBE_THRESHOLD + 5);
+        bulk.extend(small.iter().cloned());
+        for _ in 0..(DIRECT_PROBE_THRESHOLD + 3) {
+            bulk.push(MessageId::new());
+        }
+        let scanned = find_message_dirs(attachments.path(), &bulk)
+            .await
+            .expect("bulk scan result");
+        assert_eq!(scanned.len(), 1);
+        assert_eq!(scanned[&small[0]].len(), 2);
     }
 }

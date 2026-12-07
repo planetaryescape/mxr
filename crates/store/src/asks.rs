@@ -1,6 +1,7 @@
 //! Asks use the assessment storage envelope with their own policy and shape.
 //! Home rows stay inbound-only. No migration or replacement of old rows is needed.
 use crate::{decode_json, encode_json, trace_query};
+use futures::TryStreamExt;
 use mxr_core::asks::{AskAssessment, ASKS_POLICY_VERSION};
 use mxr_core::{AccountId, MessageId, ThreadId};
 use std::collections::HashMap;
@@ -159,27 +160,33 @@ impl super::Store {
         sqlx::Error,
     > {
         let started_at = std::time::Instant::now();
+        if ids.is_empty() {
+            return Ok((HashMap::new(), HashMap::new()));
+        }
         let context = asks_context_token().map_err(sqlx::Error::Io)?;
-        let rows: Vec<(String, String)> = sqlx::query_as(FACETS_FOR_MESSAGES)
-            .bind(account.as_str())
-            .bind(mxr_core::assessment::CLASSIFIER_POLICY_VERSION)
-            .bind(ASKS_POLICY_VERSION)
-            .bind(encode_json(&ids)?)
-            .fetch_all(self.reader())
-            .await?;
         let mut homes = HashMap::new();
         let mut asks = HashMap::new();
-        for (policy, json) in rows {
-            if policy == ASKS_POLICY_VERSION {
-                let answer: AskSummary = decode_json(&json)?;
-                if answer.context_token == context {
-                    asks.insert(answer.message_id.clone(), answer);
+        let mut tx = self.reader().begin().await?;
+        for chunk in ids.chunks(crate::SQLITE_BIND_CHUNK) {
+            let mut rows = sqlx::query_as::<_, (String, String)>(FACETS_FOR_MESSAGES)
+                .bind(account.as_str())
+                .bind(mxr_core::assessment::CLASSIFIER_POLICY_VERSION)
+                .bind(ASKS_POLICY_VERSION)
+                .bind(encode_json(&chunk)?)
+                .fetch(&mut *tx);
+            while let Some((policy, json)) = rows.try_next().await? {
+                if policy == ASKS_POLICY_VERSION {
+                    let answer: AskSummary = decode_json(&json)?;
+                    if answer.context_token == context {
+                        asks.insert(answer.message_id.clone(), answer);
+                    }
+                } else {
+                    let answer: mxr_core::assessment::MailAssessment = decode_json(&json)?;
+                    homes.insert(answer.message_id.clone(), answer);
                 }
-            } else {
-                let answer: mxr_core::assessment::MailAssessment = decode_json(&json)?;
-                homes.insert(answer.message_id.clone(), answer);
             }
         }
+        tx.commit().await?;
         homes.retain(|id, _| asks.get(id).is_some_and(|a| !a.owner_authored));
         trace_query(
             "assessment.facets_for_messages",
@@ -196,27 +203,39 @@ impl super::Store {
         account: &AccountId,
         ids: &[MessageId],
     ) -> Result<HashMap<MessageId, AskFreshness>, sqlx::Error> {
-        let rows: Vec<(String, Option<String>, Option<bool>, String)> =
-            sqlx::query_as(ASK_FRESHNESS_FOR_MESSAGES)
-                .bind(account.as_str())
-                .bind(ASKS_POLICY_VERSION)
-                .bind(encode_json(&ids)?)
-                .fetch_all(self.reader())
-                .await?;
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
         let context = asks_context_token().map_err(sqlx::Error::Io)?;
-        Ok(rows
-            .into_iter()
-            .filter(|(_, _, _, token)| *token == context)
-            .filter_map(|(id, fingerprint, pending_body, _)| {
-                Some((
-                    id.parse::<MessageId>().ok()?,
-                    AskFreshness {
-                        input_fingerprint: fingerprint?,
-                        pending_body: pending_body?,
-                    },
-                ))
-            })
-            .collect())
+        let mut out = HashMap::new();
+        let mut tx = self.reader().begin().await?;
+        for chunk in ids.chunks(crate::SQLITE_BIND_CHUNK) {
+            let mut rows = sqlx::query_as::<_, (String, Option<String>, Option<bool>, String)>(
+                ASK_FRESHNESS_FOR_MESSAGES,
+            )
+            .bind(account.as_str())
+            .bind(ASKS_POLICY_VERSION)
+            .bind(encode_json(&chunk)?)
+            .fetch(&mut *tx);
+            while let Some((id, fingerprint, pending_body, token)) = rows.try_next().await? {
+                if token != context {
+                    continue;
+                }
+                if let (Ok(message_id), Some(input_fingerprint), Some(pending_body)) =
+                    (id.parse::<MessageId>(), fingerprint, pending_body)
+                {
+                    out.insert(
+                        message_id,
+                        AskFreshness {
+                            input_fingerprint,
+                            pending_body,
+                        },
+                    );
+                }
+            }
+        }
+        tx.commit().await?;
+        Ok(out)
     }
 
     /// Delete up to `limit` asks answers from earlier policies, walking keys
@@ -271,23 +290,27 @@ impl super::Store {
         account: &AccountId,
         ids: &[MessageId],
     ) -> Result<HashMap<MessageId, AskAssessment>, sqlx::Error> {
-        let rows: Vec<String> = sqlx::query_scalar(ASKS_FOR_MESSAGES)
-            .bind(account.as_str())
-            .bind(ASKS_POLICY_VERSION)
-            .bind(encode_json(&ids)?)
-            .fetch_all(self.reader())
-            .await?;
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
         let context = asks_context_token().map_err(sqlx::Error::Io)?;
-        rows.iter()
-            .map(|json| {
-                let answer: AskAssessment = decode_json(json)?;
-                Ok((answer.message_id.clone(), answer))
-            })
-            .collect::<Result<HashMap<_, _>, _>>()
-            .map(|mut answers| {
-                answers.retain(|_, a| a.context_token == context);
-                answers
-            })
+        let mut answers = HashMap::new();
+        let mut tx = self.reader().begin().await?;
+        for chunk in ids.chunks(crate::SQLITE_BIND_CHUNK) {
+            let mut rows = sqlx::query_scalar::<_, String>(ASKS_FOR_MESSAGES)
+                .bind(account.as_str())
+                .bind(ASKS_POLICY_VERSION)
+                .bind(encode_json(&chunk)?)
+                .fetch(&mut *tx);
+            while let Some(json) = rows.try_next().await? {
+                let answer: AskAssessment = decode_json(&json)?;
+                if answer.context_token == context {
+                    answers.insert(answer.message_id.clone(), answer);
+                }
+            }
+        }
+        tx.commit().await?;
+        Ok(answers)
     }
 }
 

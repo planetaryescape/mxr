@@ -94,3 +94,54 @@ async fn requested_ids_keep_batch_set_semantics_and_account_policy_boundaries() 
     assert_eq!(summaries.len(), 1);
     assert!(summaries.contains_key(&second.id));
 }
+
+#[tokio::test]
+async fn assessment_facets_for_messages_returns_all_rows_across_sqlite_bind_chunks() {
+    let store = Store::in_memory().await.unwrap();
+    let account = test_account();
+    store.insert_account(&account).await.unwrap();
+    let total = crate::SQLITE_BIND_CHUNK + 45;
+    let mut messages = Vec::with_capacity(total);
+    let mut threads = Vec::with_capacity(total);
+    for idx in 0..total {
+        let mut message = TestEnvelopeBuilder::new()
+            .account_id(account.id.clone())
+            .build();
+        message.provider_id = format!("chunked-{idx}");
+        store.upsert_envelope(&message).await.unwrap();
+        threads.push(message.thread_id.clone());
+        messages.push(message);
+    }
+    let revisions = store
+        .assessment_thread_revisions(&account.id, &threads)
+        .await
+        .unwrap();
+    let answers: Vec<_> = messages.iter().map(|m| answer(&account.id, m)).collect();
+    assert!(store
+        .save_asks_batch(&account.id, &revisions, &answers)
+        .await
+        .unwrap());
+    let ids: Vec<_> = messages.iter().map(|m| m.id.clone()).collect();
+
+    let (homes, summaries) = store
+        .assessment_facets_for_messages(&account.id, &ids)
+        .await
+        .unwrap();
+
+    assert!(homes.is_empty());
+    assert_eq!(summaries.len(), total);
+    assert_eq!(
+        summaries[&messages[0].id].input_fingerprint,
+        answers[0].input_fingerprint
+    );
+    assert_eq!(
+        summaries[&messages[total - 1].id].input_fingerprint,
+        answers[total - 1].input_fingerprint
+    );
+    let (empty_homes, empty_summaries) = store
+        .assessment_facets_for_messages(&account.id, &[])
+        .await
+        .unwrap();
+    assert!(empty_homes.is_empty());
+    assert!(empty_summaries.is_empty());
+}

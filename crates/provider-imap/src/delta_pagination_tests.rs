@@ -19,7 +19,7 @@ use crate::session::{GmailLabelStoreOp, GmailLabelToken, ImapSession, ImapSessio
 use crate::types::{
     FetchedMessage, FolderInfo, ImapCapabilities, MailboxInfo, NamespaceInfo, QresyncInfo,
 };
-use crate::{ImapProvider, IMAP_FETCH_UID_BATCH_SIZE};
+use crate::{ImapProvider, CHANGED_DISCOVERY_WINDOW_MAX, IMAP_FETCH_UID_BATCH_SIZE};
 
 #[derive(Clone)]
 struct FakeMailbox {
@@ -881,4 +881,65 @@ async fn multi_folder_burst_respects_shared_batch_cap_and_preserves_delta_across
     assert_eq!(mailbox_cursor(&final_cursor, "Work").uid_next, 701);
     assert_eq!(mailbox_cursor(&final_cursor, "Archive").uid_next, 201);
     assert_all_body_fetches_bounded(&world);
+}
+
+#[tokio::test]
+async fn wide_uid_spans_window_discovery_for_gmail_changes_and_new_mail_bursts() {
+    let mut all_mail = FakeMailbox::new((1..=600).chain(80_001..=80_050), Some(10));
+    all_mail.uid_next = 100_000;
+    all_mail.mark_changed((1..=600).chain(80_001..=80_050), 20);
+    all_mail.deliver_range(100_000, 100_599, Some(30));
+    all_mail.deliver_range(190_000, 190_049, Some(30));
+    let world = Arc::new(Mutex::new(World {
+        capabilities: ImapCapabilities {
+            x_gm_ext_1: true,
+            condstore: true,
+            ..Default::default()
+        },
+        folders: vec![
+            folder_info("INBOX", Some("\\Inbox")),
+            folder_info("All Mail", Some("\\All")),
+        ],
+        mailboxes: HashMap::from([("All Mail".to_string(), all_mail)]),
+        ..Default::default()
+    }));
+    let provider = provider_for(&world);
+    let cursor = ImapCursor::new(
+        vec![ImapMailboxCursor {
+            mailbox: "All Mail".to_string(),
+            uid_validity: 1,
+            uid_next: 100_000,
+            highest_modseq: Some(10),
+        }],
+        None,
+    )
+    .encode();
+
+    let (pages, final_cursor) = drain_pages(&provider, cursor).await;
+    let total_upserted: usize = pages.iter().map(|b| b.upserted.len()).sum();
+    assert_eq!(total_upserted, 1300);
+    let final_mailbox = mailbox_cursor(&final_cursor, "All Mail");
+    assert_eq!(final_mailbox.uid_next, 190_050);
+    assert_eq!(final_mailbox.highest_modseq, Some(30));
+
+    assert_all_body_fetches_bounded(&world);
+    let max_window = CHANGED_DISCOVERY_WINDOW_MAX as usize;
+    for (mailbox, uid_set, query) in &world.lock().unwrap().fetches {
+        if query.contains("CHANGEDSINCE") {
+            let span = count_uid_set_span(uid_set);
+            assert!(
+                span <= max_window,
+                "CHANGEDSINCE discovery `{uid_set}` on {mailbox} exceeded window cap ({span} > {max_window})"
+            );
+        }
+    }
+    for (mailbox, query) in &world.lock().unwrap().searches {
+        if let Some(uid_set) = query.strip_prefix("UID ") {
+            let span = count_uid_set_span(uid_set);
+            assert!(
+                span <= max_window,
+                "UID SEARCH `{query}` on {mailbox} exceeded window cap ({span} > {max_window})"
+            );
+        }
+    }
 }

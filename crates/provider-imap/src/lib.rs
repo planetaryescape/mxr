@@ -76,7 +76,7 @@ enum NewMailPage {
     },
     Discovered {
         uids: Vec<u32>,
-        more_remain: bool,
+        next_uid_if_more: Option<u32>,
         effective_uid_next: u32,
     },
 }
@@ -538,11 +538,15 @@ impl ImapProvider {
                 .copied()
                 .map_or(min_uid, |max| max.saturating_add(1).max(old_uid_next));
             let mut uids: Vec<u32> = all_uids.into_iter().filter(|&uid| uid >= min_uid).collect();
-            let more_remain = uids.len() > available;
-            uids.truncate(available);
+            let next_uid_if_more = if uids.len() > available {
+                uids.truncate(available);
+                uids.last().copied().map(|last| last.saturating_add(1))
+            } else {
+                None
+            };
             return Ok(NewMailPage::Discovered {
                 uids,
-                more_remain,
+                next_uid_if_more,
                 effective_uid_next,
             });
         }
@@ -555,11 +559,15 @@ impl ImapProvider {
                 .copied()
                 .filter(|&uid| (min_uid..=end_uid).contains(&uid))
                 .collect();
-            let more_remain = uids.len() > available;
-            uids.truncate(available);
+            let next_uid_if_more = if uids.len() > available {
+                uids.truncate(available);
+                uids.last().copied().map(|last| last.saturating_add(1))
+            } else {
+                None
+            };
             return Ok(NewMailPage::Discovered {
                 uids,
-                more_remain,
+                next_uid_if_more,
                 effective_uid_next,
             });
         }
@@ -573,18 +581,42 @@ impl ImapProvider {
             });
         }
 
-        let mut uids = session
-            .uid_search(&format!("UID {min_uid}:{end_uid}"))
-            .await
-            .map_err(mxr_core::error::MxrError::from)?;
-        uids.retain(|uid| (min_uid..=end_uid).contains(uid));
-        uids.sort_unstable();
-        uids.dedup();
-        let more_remain = uids.len() > available;
-        uids.truncate(available);
+        let mut found: Vec<u32> = Vec::new();
+        let mut window_start = min_uid;
+        let mut window = CHANGED_DISCOVERY_WINDOW_START;
+        let next_uid_if_more = loop {
+            let window_end = window_start.saturating_add(window - 1).min(end_uid);
+            let mut uids = session
+                .uid_search(&format!("UID {window_start}:{window_end}"))
+                .await
+                .map_err(mxr_core::error::MxrError::from)?;
+            uids.retain(|uid| (window_start..=window_end).contains(uid));
+            uids.sort_unstable();
+            uids.dedup();
+            found.extend(uids);
+
+            if found.len() > available {
+                found.truncate(available);
+                break found
+                    .last()
+                    .copied()
+                    .and_then(|last| last.checked_add(1))
+                    .filter(|&next| next <= end_uid);
+            }
+            if window_end >= end_uid {
+                break None;
+            }
+            if found.len() == available {
+                break window_end.checked_add(1).filter(|&next| next <= end_uid);
+            }
+            window_start = window_end + 1;
+            window = window
+                .saturating_mul(CHANGED_DISCOVERY_WINDOW_GROWTH)
+                .min(CHANGED_DISCOVERY_WINDOW_MAX);
+        };
         Ok(NewMailPage::Discovered {
-            uids,
-            more_remain,
+            uids: found,
+            next_uid_if_more,
             effective_uid_next,
         })
     }
@@ -726,10 +758,10 @@ impl ImapProvider {
             }
             NewMailPage::Discovered {
                 mut uids,
-                mut more_remain,
+                mut next_uid_if_more,
                 effective_uid_next,
             } => {
-                if uids.is_empty() {
+                if uids.is_empty() && next_uid_if_more.is_none() {
                     return Ok((
                         session,
                         NewMailFetchOutcome {
@@ -754,8 +786,9 @@ impl ImapProvider {
                 }
                 if take < uids.len() {
                     uids.truncate(take);
-                    more_remain = true;
+                    next_uid_if_more = uids.last().copied().map(|last| last.saturating_add(1));
                 }
+                let more_remain = next_uid_if_more.is_some();
                 let to_fetch: Vec<u32> = uids
                     .iter()
                     .copied()
@@ -787,12 +820,11 @@ impl ImapProvider {
                         )
                         .await?;
                 }
-                if more_remain {
-                    let max_fetched = uids.last().copied().unwrap_or(min_uid);
+                if let Some(next_uid) = next_uid_if_more {
                     Ok((
                         session,
                         NewMailFetchOutcome {
-                            uid_next: max_fetched.saturating_add(1),
+                            uid_next: next_uid,
                             highest_modseq: request.old_mailbox.highest_modseq,
                             burst_left: Some(NewMailBurstCursor {
                                 target_modseq: request.target_modseq,
@@ -1489,26 +1521,20 @@ impl ImapProvider {
             if !retry_uids.is_empty() {
                 retry_uids.sort_unstable();
                 let _ = Self::reserve_budget(&budget, retry_uids.len());
-                let uid_set = Self::uid_set_of(&retry_uids);
                 session = self
-                    .collect_synced_messages(
+                    .fetch_uids_in_chunks(
                         session,
                         &capabilities,
-                        CollectSyncedMessages {
+                        FetchUidChunks {
                             mailbox: &all_mail.name,
                             expected_uid_validity: mailbox.uid_validity,
-                            uid_set: &uid_set,
+                            uids: &retry_uids,
                             query: Self::gmail_fetch_query(),
                             min_uid: 1,
                             seen_uids: &mut seen_uids,
-                            account_id: &self.account_id,
-                            receiver: self.receiver,
                             synced: &mut synced,
                             min_failed_uid: &mut None,
-                            retry: Some(FetchRetry {
-                                requested_uids: &retry_uids,
-                                failed_uids: &mut unparsed,
-                            }),
+                            retry_failed: Some(&mut unparsed),
                         },
                     )
                     .await?;
@@ -1539,57 +1565,31 @@ impl ImapProvider {
             if room == 0 {
                 walk_left = Some(walk);
             } else {
-                let changed = session
-                    .uid_fetch(
-                        &format!("{}:{}", walk.next_uid, walk.end_uid),
-                        &format!("(UID) (CHANGEDSINCE {})", walk.since),
-                    )
-                    .await
-                    .map_err(mxr_core::error::MxrError::from)?;
-                let mut changed: Vec<u32> = changed
-                    .iter()
-                    .map(|message| message.uid)
-                    .filter(|uid| (walk.next_uid..=walk.end_uid).contains(uid))
-                    .collect();
-                changed.sort_unstable();
-                changed.dedup();
-                let page = &changed[..changed.len().min(room)];
-                let unfetched: Vec<u32> = page
-                    .iter()
-                    .copied()
-                    .filter(|uid| !seen_uids.contains(uid))
-                    .collect();
-                if !unfetched.is_empty() {
-                    let _ = Self::reserve_budget(&budget, unfetched.len());
-                    let uid_set = Self::uid_set_of(&unfetched);
+                let (mut found, remaining) =
+                    Self::discover_changed_uids(&mut *session, walk, room).await?;
+                found.retain(|uid| !seen_uids.contains(uid));
+                if !found.is_empty() {
+                    let _ = Self::reserve_budget(&budget, found.len());
                     session = self
-                        .collect_synced_messages(
+                        .fetch_uids_in_chunks(
                             session,
                             &capabilities,
-                            CollectSyncedMessages {
+                            FetchUidChunks {
                                 mailbox: &all_mail.name,
                                 expected_uid_validity: mailbox.uid_validity,
-                                uid_set: &uid_set,
+                                uids: &found,
                                 query: Self::gmail_fetch_query(),
                                 min_uid: 1,
                                 seen_uids: &mut seen_uids,
-                                account_id: &self.account_id,
-                                receiver: self.receiver,
                                 synced: &mut synced,
                                 min_failed_uid: &mut None,
-                                retry: Some(FetchRetry {
-                                    requested_uids: &unfetched,
-                                    failed_uids: &mut unparsed,
-                                }),
+                                retry_failed: Some(&mut unparsed),
                             },
                         )
                         .await?;
                 }
-                if changed.len() > page.len() {
-                    walk_left = page.last().map(|&last| GmailChangesCursor {
-                        next_uid: last + 1,
-                        ..walk
-                    });
+                if remaining.is_some() {
+                    walk_left = remaining;
                 } else {
                     finished_walk_until = Some(walk.until);
                 }
@@ -3614,6 +3614,10 @@ mod tests {
             vec![
                 (1..=last).map(uid_only).collect(),
                 vec![make_fetched_message(1, "First", "alice@example.com")],
+                vec![],
+                vec![],
+                vec![],
+                vec![],
                 vec![uid_only(last)],
                 vec![make_fetched_message(last, "Last", "bob@example.com")],
             ],
@@ -3656,7 +3660,11 @@ mod tests {
             fetches,
             vec![
                 format!("UID FETCH 1:{last} (UID) (CHANGEDSINCE 10)"),
-                format!("UID FETCH 1:{page} {query}"),
+                format!("UID FETCH 1:100 {query}"),
+                format!("UID FETCH 101:200 {query}"),
+                format!("UID FETCH 201:300 {query}"),
+                format!("UID FETCH 301:400 {query}"),
+                format!("UID FETCH 401:{page} {query}"),
                 format!("UID FETCH {last}:{last} (UID) (CHANGEDSINCE 10)"),
                 format!("UID FETCH {last} {query}"),
             ]
@@ -3798,15 +3806,32 @@ mod tests {
     async fn gmail_delta_retries_uids_past_the_first_page_before_failures_again() {
         let page = GMAIL_CHANGES_PAGE_MESSAGES as u32;
         let last = page + 1;
+        let first_chunks: Vec<Vec<FetchedMessage>> = (1..=page)
+            .collect::<Vec<_>>()
+            .chunks(IMAP_FETCH_UID_BATCH_SIZE)
+            .map(|chunk| chunk.iter().copied().map(uid_only).collect())
+            .collect();
+        let second_uids: Vec<u32> = (1..page).chain(std::iter::once(last)).collect();
+        let second_chunks: Vec<Vec<FetchedMessage>> = second_uids
+            .chunks(IMAP_FETCH_UID_BATCH_SIZE)
+            .map(|chunk| {
+                chunk
+                    .iter()
+                    .copied()
+                    .map(|uid| {
+                        if uid == last {
+                            make_fetched_message(last, "Parses now", "bob@example.com")
+                        } else {
+                            uid_only(uid)
+                        }
+                    })
+                    .collect()
+            })
+            .collect();
         let factory = gmail_condstore_factory(
             last + 1,
             10,
-            vec![
-                (1..=page).map(uid_only).collect(),
-                std::iter::once(make_fetched_message(last, "Parses now", "bob@example.com"))
-                    .chain((1..page).map(uid_only))
-                    .collect(),
-            ],
+            first_chunks.into_iter().chain(second_chunks).collect(),
         );
         let log = factory.log.clone();
         let provider =
@@ -3840,8 +3865,16 @@ mod tests {
         assert_eq!(
             fetches,
             vec![
-                format!("UID FETCH 1:{page} {query}"),
-                format!("UID FETCH 1:{},{last} {query}", page - 1),
+                format!("UID FETCH 1:100 {query}"),
+                format!("UID FETCH 101:200 {query}"),
+                format!("UID FETCH 201:300 {query}"),
+                format!("UID FETCH 301:400 {query}"),
+                format!("UID FETCH 401:{page} {query}"),
+                format!("UID FETCH 1:100 {query}"),
+                format!("UID FETCH 101:200 {query}"),
+                format!("UID FETCH 201:300 {query}"),
+                format!("UID FETCH 301:400 {query}"),
+                format!("UID FETCH 401:{},{last} {query}", page - 1),
             ]
         );
     }

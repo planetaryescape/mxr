@@ -11,6 +11,10 @@ pub trait MailSyncProvider: Send + Sync {
     fn account_id(&self) -> &AccountId;
     fn capabilities(&self) -> SyncCapabilities;
 
+    fn mutates_labels_in_place(&self) -> bool {
+        self.capabilities().mutate.labels
+    }
+
     /// Render an opaque cursor as a one-line human-readable string for
     /// daemon logs, `mxr doctor` output, and the status surface clients
     /// see. Adapters that own a structured private cursor (Gmail

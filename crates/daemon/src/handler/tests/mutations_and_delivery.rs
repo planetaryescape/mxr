@@ -2584,3 +2584,414 @@ fn an_env_default_override_is_not_written_by_an_untouched_toggle() {
         })
     });
 }
+
+struct GmailImapTestSession {
+    commands: Arc<std::sync::Mutex<Vec<String>>>,
+    messages: Vec<mxr_provider_imap::types::FetchedMessage>,
+}
+
+#[async_trait::async_trait]
+impl mxr_provider_imap::session::ImapSession for GmailImapTestSession {
+    async fn capabilities(
+        &mut self,
+    ) -> mxr_provider_imap::session::Result<mxr_provider_imap::types::ImapCapabilities> {
+        Ok(mxr_provider_imap::types::ImapCapabilities {
+            x_gm_ext_1: true,
+            condstore: true,
+            uidplus: true,
+            move_ext: true,
+            utf8_accept: true,
+            ..Default::default()
+        })
+    }
+
+    async fn enable(&mut self, _capabilities: &[&str]) -> mxr_provider_imap::session::Result<()> {
+        Ok(())
+    }
+
+    async fn namespace(
+        &mut self,
+    ) -> mxr_provider_imap::session::Result<Option<mxr_provider_imap::types::NamespaceInfo>> {
+        Ok(None)
+    }
+
+    async fn select(
+        &mut self,
+        _mailbox: &str,
+    ) -> mxr_provider_imap::session::Result<mxr_provider_imap::types::MailboxInfo> {
+        Ok(mxr_provider_imap::types::MailboxInfo {
+            uid_validity: 1,
+            uid_next: 43,
+            exists: 1,
+            highest_modseq: None,
+        })
+    }
+
+    async fn select_qresync(
+        &mut self,
+        mailbox: &str,
+        _uid_validity: u32,
+        _highest_modseq: u64,
+        _known_uids: &str,
+    ) -> mxr_provider_imap::session::Result<mxr_provider_imap::types::QresyncInfo> {
+        Ok(mxr_provider_imap::types::QresyncInfo {
+            mailbox: self.select(mailbox).await?,
+            vanished: vec![],
+            changed: vec![],
+        })
+    }
+
+    async fn uid_fetch(
+        &mut self,
+        _uid_set: &str,
+        _query: &str,
+    ) -> mxr_provider_imap::session::Result<Vec<mxr_provider_imap::types::FetchedMessage>> {
+        Ok(self.messages.clone())
+    }
+
+    async fn uid_search(&mut self, _query: &str) -> mxr_provider_imap::session::Result<Vec<u32>> {
+        Ok(vec![42])
+    }
+
+    async fn uid_store(
+        &mut self,
+        uid_set: &str,
+        flags: &str,
+    ) -> mxr_provider_imap::session::Result<()> {
+        self.commands
+            .lock()
+            .unwrap()
+            .push(format!("UID STORE {uid_set} {flags}"));
+        Ok(())
+    }
+
+    async fn uid_store_gmail_labels(
+        &mut self,
+        uid_set: &str,
+        op: mxr_provider_imap::session::GmailLabelStoreOp,
+        labels: &[mxr_provider_imap::session::GmailLabelToken],
+    ) -> mxr_provider_imap::session::Result<()> {
+        let prefix = match op {
+            mxr_provider_imap::session::GmailLabelStoreOp::Add => "+X-GM-LABELS.SILENT",
+            mxr_provider_imap::session::GmailLabelStoreOp::Remove => "-X-GM-LABELS.SILENT",
+        };
+        let rendered: Vec<String> = labels
+            .iter()
+            .map(|token| match token {
+                mxr_provider_imap::session::GmailLabelToken::System(atom) => (*atom).to_string(),
+                mxr_provider_imap::session::GmailLabelToken::User(name) => format!("\"{name}\""),
+            })
+            .collect();
+        self.commands.lock().unwrap().push(format!(
+            "UID STORE {uid_set} {prefix} ({})",
+            rendered.join(" ")
+        ));
+        Ok(())
+    }
+
+    async fn uid_copy(
+        &mut self,
+        uid_set: &str,
+        mailbox: &str,
+    ) -> mxr_provider_imap::session::Result<()> {
+        self.commands
+            .lock()
+            .unwrap()
+            .push(format!("UID COPY {uid_set} {mailbox}"));
+        Ok(())
+    }
+
+    async fn uid_move(
+        &mut self,
+        uid_set: &str,
+        mailbox: &str,
+    ) -> mxr_provider_imap::session::Result<()> {
+        self.commands
+            .lock()
+            .unwrap()
+            .push(format!("UID MOVE {uid_set} {mailbox}"));
+        Ok(())
+    }
+
+    async fn uid_append(
+        &mut self,
+        _mailbox: &str,
+        _flags: &[&str],
+        _body: &[u8],
+    ) -> mxr_provider_imap::session::Result<Option<u32>> {
+        Ok(None)
+    }
+
+    async fn uid_expunge(&mut self, _uid_set: &str) -> mxr_provider_imap::session::Result<()> {
+        Ok(())
+    }
+
+    async fn expunge(&mut self) -> mxr_provider_imap::session::Result<()> {
+        Ok(())
+    }
+
+    async fn list_folders(
+        &mut self,
+    ) -> mxr_provider_imap::session::Result<Vec<mxr_provider_imap::types::FolderInfo>> {
+        Ok(vec![
+            mxr_provider_imap::types::FolderInfo {
+                name: "INBOX".to_string(),
+                special_use: Some("\\Inbox".to_string()),
+                ..Default::default()
+            },
+            mxr_provider_imap::types::FolderInfo {
+                name: "[Gmail]/All Mail".to_string(),
+                special_use: Some("\\All".to_string()),
+                ..Default::default()
+            },
+            mxr_provider_imap::types::FolderInfo {
+                name: "Work".to_string(),
+                special_use: None,
+                ..Default::default()
+            },
+        ])
+    }
+
+    async fn create_mailbox(&mut self, _mailbox: &str) -> mxr_provider_imap::session::Result<()> {
+        Ok(())
+    }
+
+    async fn rename_mailbox(
+        &mut self,
+        _old_mailbox: &str,
+        _new_mailbox: &str,
+    ) -> mxr_provider_imap::session::Result<()> {
+        Ok(())
+    }
+
+    async fn delete_mailbox(&mut self, _mailbox: &str) -> mxr_provider_imap::session::Result<()> {
+        Ok(())
+    }
+
+    async fn logout(&mut self) -> mxr_provider_imap::session::Result<()> {
+        Ok(())
+    }
+}
+
+struct GmailImapTestSessionFactory {
+    commands: Arc<std::sync::Mutex<Vec<String>>>,
+    messages: Vec<mxr_provider_imap::types::FetchedMessage>,
+}
+
+#[async_trait::async_trait]
+impl mxr_provider_imap::session::ImapSessionFactory for GmailImapTestSessionFactory {
+    async fn create_session(
+        &self,
+    ) -> mxr_provider_imap::session::Result<Box<dyn mxr_provider_imap::session::ImapSession>> {
+        Ok(Box::new(GmailImapTestSession {
+            commands: self.commands.clone(),
+            messages: self.messages.clone(),
+        }))
+    }
+}
+
+#[tokio::test]
+async fn gmail_imap_mutations_reconcile_local_labels_without_modseq_bump() {
+    let account_id = mxr_core::AccountId::from_provider_id("imap", "gmail-imap@example.com");
+    let account = mxr_core::Account {
+        id: account_id.clone(),
+        name: "Gmail IMAP".to_string(),
+        email: "gmail-imap@example.com".to_string(),
+        sync_backend: Some(mxr_core::BackendRef {
+            provider_kind: mxr_core::ProviderKind::Imap,
+            config_key: "gmail-imap".to_string(),
+        }),
+        send_backend: None,
+        enabled: true,
+    };
+    let commands = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let raw = concat!(
+        "From: alice@example.com\r\n",
+        "To: gmail-imap@example.com\r\n",
+        "Subject: Gmail IMAP mutation test\r\n",
+        "Date: Mon, 07 Dec 2026 10:00:00 +0000\r\n",
+        "Message-ID: <gmail-imap-42@example.com>\r\n",
+        "\r\n",
+        "Body text.\r\n"
+    );
+    let fetched = mxr_provider_imap::types::FetchedMessage {
+        uid: 42,
+        flags: vec![],
+        envelope: None,
+        body: Some(raw.as_bytes().to_vec()),
+        header: None,
+        size: Some(raw.len() as u32),
+        internal_date: None,
+        gmail_labels: vec!["\\Inbox".to_string()],
+        gmail_msg_id: Some(1001),
+        gmail_thread_id: Some(2002),
+    };
+    let factory = GmailImapTestSessionFactory {
+        commands: commands.clone(),
+        messages: vec![fetched],
+    };
+    let config = mxr_provider_imap::config::ImapConfig::new(
+        "imap.gmail.com".to_string(),
+        993,
+        "gmail-imap@example.com".to_string(),
+        "unused".to_string(),
+        true,
+        true,
+    );
+    let provider: Arc<dyn mxr_core::MailSyncProvider> =
+        Arc::new(mxr_provider_imap::ImapProvider::with_session_factory(
+            account_id.clone(),
+            config,
+            Box::new(factory),
+        ));
+    let state = Arc::new(
+        AppState::in_memory_with_sync_provider(account, provider, None)
+            .await
+            .unwrap(),
+    );
+
+    let message_id = sync_and_get_first_id(&state).await;
+    let labels = state
+        .store
+        .list_labels_by_account(&account_id)
+        .await
+        .unwrap();
+    let inbox_label = labels
+        .iter()
+        .find(|label| label.provider_id == "INBOX")
+        .expect("INBOX label should exist")
+        .id
+        .clone();
+    let work_label = labels
+        .iter()
+        .find(|label| label.provider_id == "Work")
+        .expect("Work label should exist")
+        .id
+        .clone();
+    assert!(
+        state
+            .store
+            .get_message_label_ids(&message_id)
+            .await
+            .unwrap()
+            .contains(&inbox_label),
+        "initial sync must populate INBOX membership"
+    );
+
+    let archive = IpcMessage {
+        expected_workspace: None,
+        id: 1,
+        source: ::mxr_protocol::ClientKind::default(),
+        payload: IpcPayload::Request(Request::mutation(MutationCommand::Archive {
+            message_ids: vec![message_id.clone()],
+        })),
+    };
+    match handle_request(&state, &archive).await.payload {
+        IpcPayload::Response(Response::Ok {
+            data: ResponseData::MutationResult { result },
+        }) => {
+            assert_eq!(result.succeeded, 1);
+            assert_eq!(result.failed, 0);
+        }
+        other => panic!("Expected MutationResult for Archive, got {other:?}"),
+    }
+    assert!(
+        !state
+            .store
+            .get_message_label_ids(&message_id)
+            .await
+            .unwrap()
+            .contains(&inbox_label),
+        "local INBOX label must be removed after Gmail IMAP archive without a MODSEQ bump"
+    );
+
+    let move_inbox = IpcMessage {
+        expected_workspace: None,
+        id: 2,
+        source: ::mxr_protocol::ClientKind::default(),
+        payload: IpcPayload::Request(Request::mutation(MutationCommand::Move {
+            message_ids: vec![message_id.clone()],
+            target_label: "INBOX".to_string(),
+        })),
+    };
+    match handle_request(&state, &move_inbox).await.payload {
+        IpcPayload::Response(Response::Ok {
+            data: ResponseData::MutationResult { result },
+        }) => {
+            assert_eq!(result.succeeded, 1);
+            assert_eq!(result.failed, 0);
+        }
+        other => panic!("Expected MutationResult for Move INBOX, got {other:?}"),
+    }
+    assert!(
+        state
+            .store
+            .get_message_label_ids(&message_id)
+            .await
+            .unwrap()
+            .contains(&inbox_label),
+        "local INBOX label must be restored after Gmail IMAP move INBOX"
+    );
+
+    let add_work = IpcMessage {
+        expected_workspace: None,
+        id: 3,
+        source: ::mxr_protocol::ClientKind::default(),
+        payload: IpcPayload::Request(Request::mutation(MutationCommand::ModifyLabels {
+            message_ids: vec![message_id.clone()],
+            add: vec!["Work".to_string()],
+            remove: vec![],
+        })),
+    };
+    match handle_request(&state, &add_work).await.payload {
+        IpcPayload::Response(Response::Ok {
+            data: ResponseData::MutationResult { result },
+        }) => {
+            assert_eq!(result.succeeded, 1);
+            assert_eq!(result.failed, 0);
+        }
+        other => panic!("Expected MutationResult for ModifyLabels, got {other:?}"),
+    }
+    assert!(
+        state
+            .store
+            .get_message_label_ids(&message_id)
+            .await
+            .unwrap()
+            .contains(&work_label),
+        "local Work label must be added after Gmail IMAP label mutation"
+    );
+
+    let snooze = IpcMessage {
+        expected_workspace: None,
+        id: 4,
+        source: ::mxr_protocol::ClientKind::default(),
+        payload: IpcPayload::Request(Request::Snooze {
+            message_id: message_id.clone(),
+            wake_at: chrono::Utc::now() + chrono::Duration::hours(4),
+        }),
+    };
+    match handle_request(&state, &snooze).await.payload {
+        IpcPayload::Response(Response::Ok {
+            data: ResponseData::Ack,
+        }) => {}
+        other => panic!("Expected Ack for Gmail IMAP Snooze, got {other:?}"),
+    }
+    let snoozed = state.store.list_snoozed().await.unwrap();
+    assert_eq!(snoozed.len(), 1);
+    assert_eq!(
+        snoozed[0].message_id, message_id,
+        "Gmail IMAP snooze must keep the stable All Mail message id"
+    );
+
+    let recorded = commands.lock().unwrap().clone();
+    assert_eq!(
+        recorded,
+        vec![
+            "UID STORE 42 -X-GM-LABELS.SILENT (\\Inbox)".to_string(),
+            "UID STORE 42 +X-GM-LABELS.SILENT (\\Inbox)".to_string(),
+            "UID STORE 42 +X-GM-LABELS.SILENT (\"Work\")".to_string(),
+            "UID STORE 42 -X-GM-LABELS.SILENT (\\Inbox)".to_string(),
+        ]
+    );
+}

@@ -338,6 +338,15 @@ impl ImapSession for BenchImapSession {
         Ok(())
     }
 
+    async fn uid_store_gmail_labels(
+        &mut self,
+        _uid_set: &str,
+        _op: mxr_provider_imap::session::GmailLabelStoreOp,
+        _labels: &[mxr_provider_imap::session::GmailLabelToken],
+    ) -> mxr_provider_imap::session::Result<()> {
+        Ok(())
+    }
+
     async fn uid_copy(
         &mut self,
         _uid_set: &str,

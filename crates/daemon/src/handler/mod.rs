@@ -3738,7 +3738,7 @@ pub(crate) async fn reconcile_label_mutation_deferred(
     add: &[String],
     remove: &[String],
 ) -> Result<(), String> {
-    if provider.capabilities().mutate.labels {
+    if provider.mutates_labels_in_place() {
         persist_local_label_changes_deferred(state, message_id, add, remove)
             .await
             .map(|_| ())
@@ -3760,7 +3760,7 @@ pub(crate) async fn reconcile_label_ids_deferred(
     add: &[String],
     remove: &[String],
 ) -> Result<(), String> {
-    if provider.capabilities().mutate.labels {
+    if provider.mutates_labels_in_place() {
         persist_label_changes_matching(state, message_id, add, remove, LabelRefs::ProviderIds)
             .await
             .map(|_| ())
@@ -3782,7 +3782,7 @@ pub(crate) async fn reconcile_label_mutation(
     add: &[String],
     remove: &[String],
 ) -> Result<(), String> {
-    if provider.capabilities().mutate.labels {
+    if provider.mutates_labels_in_place() {
         persist_local_label_changes(state, message_id, add, remove)
             .await
             .map_err(|e| e.to_string())
@@ -3917,7 +3917,7 @@ pub(crate) async fn apply_snooze(
         &["INBOX".to_string()],
     )
     .await?;
-    let snoozed_message_id = if provider.capabilities().mutate.labels {
+    let snoozed_message_id = if provider.mutates_labels_in_place() {
         message_id.clone()
     } else {
         find_reconciled_message_id(state, &envelope, message_id).await?

@@ -28,6 +28,7 @@ use mxr_core::types::*;
 pub use session::XOAuth2ImapSessionFactory;
 use session::{ImapSessionFactory, RealImapSessionFactory};
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
 use tracing::{debug, warn};
 
 use crate::types::{FolderInfo, ImapCapabilities, MailboxInfo};
@@ -74,6 +75,7 @@ pub struct ImapProvider {
     session_factory: Box<dyn ImapSessionFactory>,
     receiver: parse::ImapReceiver,
     receiver_verifier: mxr_mail_parse::receiver_arc::ReceiverVerifier,
+    gmail_extensions_detected: AtomicBool,
 }
 
 impl ImapProvider {
@@ -89,6 +91,7 @@ impl ImapProvider {
             session_factory,
             receiver,
             receiver_verifier: Default::default(),
+            gmail_extensions_detected: AtomicBool::new(false),
         }
     }
 
@@ -106,7 +109,13 @@ impl ImapProvider {
             session_factory,
             receiver,
             receiver_verifier: Default::default(),
+            gmail_extensions_detected: AtomicBool::new(false),
         }
+    }
+
+    fn record_capabilities(&self, capabilities: &ImapCapabilities) {
+        self.gmail_extensions_detected
+            .store(capabilities.x_gm_ext_1, Ordering::Relaxed);
     }
 
     pub fn with_trash_folder(mut self, folder: String) -> Self {
@@ -139,19 +148,36 @@ impl ImapProvider {
         }
     }
 
+    fn is_gmail_all_mail_name(name: &str) -> bool {
+        let name = name.to_ascii_lowercase();
+        name.ends_with("/all mail")
+            || name.ends_with("/all mails")
+            || name == "all mail"
+            || name == "[gmail]/all mail"
+            || name == "[google mail]/all mail"
+    }
+
+    fn is_gmail_trash_name(name: &str) -> bool {
+        let name = name.to_ascii_lowercase();
+        name == "[gmail]/trash"
+            || name == "[google mail]/trash"
+            || name == "[gmail]/bin"
+            || name == "[google mail]/bin"
+    }
+
+    fn is_gmail_important_name(name: &str) -> bool {
+        let name = name.to_ascii_lowercase();
+        name == "[gmail]/important" || name == "[google mail]/important"
+    }
+
     fn gmail_all_mail_folder(folders: &[FolderInfo]) -> Option<FolderInfo> {
         folders
             .iter()
             .find(|folder| folder.special_use.as_deref() == Some("\\All"))
             .or_else(|| {
-                folders.iter().find(|folder| {
-                    let name = folder.name.to_ascii_lowercase();
-                    name.ends_with("/all mail")
-                        || name.ends_with("/all mails")
-                        || name == "all mail"
-                        || name == "[gmail]/all mail"
-                        || name == "[google mail]/all mail"
-                })
+                folders
+                    .iter()
+                    .find(|folder| Self::is_gmail_all_mail_name(&folder.name))
             })
             .cloned()
     }
@@ -589,6 +615,7 @@ impl ImapProvider {
             .capabilities()
             .await
             .map_err(mxr_core::error::MxrError::from)?;
+        self.record_capabilities(&capabilities);
         debug!(?capabilities, "IMAP server capabilities");
         Self::enable_session(&mut *session, &capabilities).await?;
 
@@ -641,6 +668,7 @@ impl ImapProvider {
             .capabilities()
             .await
             .map_err(mxr_core::error::MxrError::from)?;
+        self.record_capabilities(&capabilities);
         self.gmail_all_mail_page(
             session,
             capabilities,
@@ -771,6 +799,7 @@ impl ImapProvider {
             .capabilities()
             .await
             .map_err(mxr_core::error::MxrError::from)?;
+        self.record_capabilities(&capabilities);
         debug!(?capabilities, "IMAP server capabilities");
         Self::enable_session(&mut *session, &capabilities).await?;
 
@@ -1391,6 +1420,10 @@ impl MailSyncProvider for ImapProvider {
         }
     }
 
+    fn mutates_labels_in_place(&self) -> bool {
+        self.gmail_extensions_detected.load(Ordering::Relaxed)
+    }
+
     fn describe_cursor(&self, cursor: &SyncCursor) -> String {
         match ImapCursor::decode(cursor) {
             Ok(None) => "initial".to_string(),
@@ -1455,6 +1488,7 @@ impl MailSyncProvider for ImapProvider {
             .capabilities()
             .await
             .map_err(mxr_core::error::MxrError::from)?;
+        self.record_capabilities(&capabilities);
         let folder_list = session
             .list_folders()
             .await
@@ -1519,13 +1553,26 @@ impl MailSyncProvider for ImapProvider {
             .await
             .map_err(mxr_core::error::MxrError::from)?;
 
+        let capabilities = session
+            .capabilities()
+            .await
+            .map_err(mxr_core::error::MxrError::from)?;
+        self.record_capabilities(&capabilities);
+        Self::enable_session(&mut *session, &capabilities).await?;
+
         session
             .select(&mailbox)
             .await
             .map_err(mxr_core::error::MxrError::from)?;
 
+        let query = if capabilities.x_gm_ext_1 {
+            Self::gmail_fetch_query()
+        } else {
+            Self::imap_fetch_query()
+        };
+
         let fetched = session
-            .uid_fetch(&uid.to_string(), Self::imap_fetch_query())
+            .uid_fetch(&uid.to_string(), query)
             .await
             .map_err(mxr_core::error::MxrError::from)?;
 
@@ -1742,14 +1789,12 @@ impl ImapProvider {
             .await
             .map_err(mxr_core::error::MxrError::from)?;
 
-        session
-            .select(&mailbox)
-            .await
-            .map_err(mxr_core::error::MxrError::from)?;
         let capabilities = session
             .capabilities()
             .await
             .map_err(mxr_core::error::MxrError::from)?;
+        self.record_capabilities(&capabilities);
+        Self::enable_session(&mut *session, &capabilities).await?;
         let folders = session
             .list_folders()
             .await
@@ -1757,13 +1802,96 @@ impl ImapProvider {
 
         let uid_str = uid.to_string();
 
-        let add_flags: Vec<&str> = add.iter().filter_map(|l| label_to_flag(l)).collect();
-        let remove_flags: Vec<&str> = remove.iter().filter_map(|l| label_to_flag(l)).collect();
+        if capabilities.x_gm_ext_1 {
+            Self::apply_modify_labels_gmail(
+                &mut *session,
+                &mailbox,
+                &uid_str,
+                add,
+                remove,
+                &folders,
+            )
+            .await?;
+        } else {
+            Self::apply_modify_labels_generic(
+                &mut *session,
+                &mailbox,
+                &uid_str,
+                add,
+                remove,
+                &folders,
+                &capabilities,
+            )
+            .await?;
+        }
+
+        let _ = session.logout().await;
+        Ok(())
+    }
+
+    async fn apply_modify_labels_gmail(
+        session: &mut dyn session::ImapSession,
+        mailbox: &str,
+        uid_str: &str,
+        add: &[String],
+        remove: &[String],
+        folders: &[FolderInfo],
+    ) -> mxr_core::provider::Result<()> {
+        let mut add_flags: Vec<&'static str> = Vec::new();
+        let mut remove_flags: Vec<&'static str> = Vec::new();
+        let mut add_labels: Vec<session::GmailLabelToken> = Vec::new();
+        let mut remove_labels: Vec<session::GmailLabelToken> = Vec::new();
+
+        for label in add {
+            match Self::classify_gmail_label(label, folders)? {
+                GmailMutationTarget::Flag(flag) => {
+                    if !add_flags.contains(&flag) {
+                        add_flags.push(flag);
+                    }
+                }
+                GmailMutationTarget::Label(token) => {
+                    session::validate_gmail_label_token(&token)
+                        .map_err(mxr_core::error::MxrError::from)?;
+                    if !add_labels.contains(&token) {
+                        add_labels.push(token);
+                    }
+                }
+                GmailMutationTarget::AllMail => {}
+            }
+        }
+
+        for label in remove {
+            match Self::classify_gmail_label(label, folders)? {
+                GmailMutationTarget::Flag(flag) => {
+                    if !add_flags.contains(&flag) && !remove_flags.contains(&flag) {
+                        remove_flags.push(flag);
+                    }
+                }
+                GmailMutationTarget::Label(token) => {
+                    session::validate_gmail_label_token(&token)
+                        .map_err(mxr_core::error::MxrError::from)?;
+                    if !add_labels.contains(&token) && !remove_labels.contains(&token) {
+                        remove_labels.push(token);
+                    }
+                }
+                GmailMutationTarget::AllMail => {
+                    return Err(mxr_core::error::MxrError::Provider(
+                        "Refusing to remove All Mail via ModifyLabels on Gmail IMAP; use the Trash mutation instead"
+                            .to_string(),
+                    ));
+                }
+            }
+        }
+
+        session
+            .select(mailbox)
+            .await
+            .map_err(mxr_core::error::MxrError::from)?;
 
         if !add_flags.is_empty() {
             let flag_str = format!("+FLAGS ({})", add_flags.join(" "));
             session
-                .uid_store(&uid_str, &flag_str)
+                .uid_store(uid_str, &flag_str)
                 .await
                 .map_err(mxr_core::error::MxrError::from)?;
         }
@@ -1771,51 +1899,263 @@ impl ImapProvider {
         if !remove_flags.is_empty() {
             let flag_str = format!("-FLAGS ({})", remove_flags.join(" "));
             session
-                .uid_store(&uid_str, &flag_str)
+                .uid_store(uid_str, &flag_str)
                 .await
                 .map_err(mxr_core::error::MxrError::from)?;
         }
 
-        let add_folders: Vec<String> = add
+        if !add_labels.is_empty() {
+            session
+                .uid_store_gmail_labels(uid_str, session::GmailLabelStoreOp::Add, &add_labels)
+                .await
+                .map_err(mxr_core::error::MxrError::from)?;
+        }
+
+        if !remove_labels.is_empty() {
+            session
+                .uid_store_gmail_labels(uid_str, session::GmailLabelStoreOp::Remove, &remove_labels)
+                .await
+                .map_err(mxr_core::error::MxrError::from)?;
+        }
+
+        Ok(())
+    }
+
+    async fn apply_modify_labels_generic(
+        session: &mut dyn session::ImapSession,
+        mailbox: &str,
+        uid_str: &str,
+        add: &[String],
+        remove: &[String],
+        folders: &[FolderInfo],
+        capabilities: &ImapCapabilities,
+    ) -> mxr_core::provider::Result<()> {
+        session
+            .select(mailbox)
+            .await
+            .map_err(mxr_core::error::MxrError::from)?;
+
+        let mut add_flags: Vec<&'static str> = Vec::new();
+        for flag in add.iter().filter_map(|l| label_to_flag(l)) {
+            if !add_flags.contains(&flag) {
+                add_flags.push(flag);
+            }
+        }
+        let mut remove_flags: Vec<&'static str> = Vec::new();
+        for flag in remove.iter().filter_map(|l| label_to_flag(l)) {
+            if !add_flags.contains(&flag) && !remove_flags.contains(&flag) {
+                remove_flags.push(flag);
+            }
+        }
+
+        if !add_flags.is_empty() {
+            let flag_str = format!("+FLAGS ({})", add_flags.join(" "));
+            session
+                .uid_store(uid_str, &flag_str)
+                .await
+                .map_err(mxr_core::error::MxrError::from)?;
+        }
+
+        if !remove_flags.is_empty() {
+            let flag_str = format!("-FLAGS ({})", remove_flags.join(" "));
+            session
+                .uid_store(uid_str, &flag_str)
+                .await
+                .map_err(mxr_core::error::MxrError::from)?;
+        }
+
+        let resolved_add_folders: Vec<String> = add
             .iter()
             .filter(|l| label_to_flag(l).is_none())
-            .filter_map(|label| Self::resolve_folder_for_label(label, &folders))
-            .filter(|folder| !folder.eq_ignore_ascii_case(&mailbox))
+            .filter_map(|label| Self::resolve_folder_for_label(label, folders))
             .collect();
 
-        let remove_current_mailbox = remove.iter().any(|label| {
-            label.eq_ignore_ascii_case(&mailbox)
-                || (mailbox.eq_ignore_ascii_case("INBOX") && label.eq_ignore_ascii_case("INBOX"))
-        });
+        let keeps_current_mailbox = resolved_add_folders
+            .iter()
+            .any(|folder| folder.eq_ignore_ascii_case(mailbox));
+
+        let mut add_folders: Vec<String> = Vec::new();
+        for folder in resolved_add_folders {
+            if !folder.eq_ignore_ascii_case(mailbox)
+                && !add_folders
+                    .iter()
+                    .any(|existing| existing.eq_ignore_ascii_case(&folder))
+            {
+                add_folders.push(folder);
+            }
+        }
+
+        let remove_current_mailbox = !keeps_current_mailbox
+            && remove.iter().any(|label| {
+                label.eq_ignore_ascii_case(mailbox)
+                    || (mailbox.eq_ignore_ascii_case("INBOX")
+                        && label.eq_ignore_ascii_case("INBOX"))
+                    || (label_to_flag(label).is_none()
+                        && Self::resolve_folder_for_label(label, folders)
+                            .is_some_and(|folder| folder.eq_ignore_ascii_case(mailbox)))
+            });
 
         if remove_current_mailbox && add_folders.is_empty() && mailbox.eq_ignore_ascii_case("INBOX")
         {
             let archive_folder =
-                Self::resolve_folder_for_label("ARCHIVE", &folders).ok_or_else(|| {
+                Self::resolve_folder_for_label("ARCHIVE", folders).ok_or_else(|| {
                     mxr_core::error::MxrError::Provider(
                         "Archive folder not found on IMAP server".to_string(),
                     )
                 })?;
-            Self::move_selected_message(&mut *session, &uid_str, &archive_folder, &capabilities)
-                .await?;
+            Self::move_selected_message(session, uid_str, &archive_folder, capabilities).await?;
         } else if remove_current_mailbox && add_folders.len() == 1 {
-            Self::move_selected_message(&mut *session, &uid_str, &add_folders[0], &capabilities)
-                .await?;
+            Self::move_selected_message(session, uid_str, &add_folders[0], capabilities).await?;
         } else {
             for folder in &add_folders {
                 session
-                    .uid_copy(&uid_str, folder)
+                    .uid_copy(uid_str, folder)
                     .await
                     .map_err(mxr_core::error::MxrError::from)?;
             }
 
             if remove_current_mailbox {
-                Self::delete_selected_message(&mut *session, &uid_str, &capabilities).await?;
+                Self::delete_selected_message(session, uid_str, capabilities).await?;
             }
         }
 
-        let _ = session.logout().await;
         Ok(())
+    }
+
+    fn gmail_trash_refused_error() -> mxr_core::error::MxrError {
+        mxr_core::error::MxrError::Provider(
+            "Refusing TRASH/DELETED in ModifyLabels on Gmail IMAP; use the Trash mutation instead"
+                .to_string(),
+        )
+    }
+
+    fn classify_gmail_special_use(
+        special_use: &str,
+        folder_name: &str,
+    ) -> mxr_core::provider::Result<GmailMutationTarget> {
+        match special_use.to_ascii_lowercase().as_str() {
+            "\\inbox" => Ok(GmailMutationTarget::Label(
+                session::GmailLabelToken::System("\\Inbox"),
+            )),
+            "\\sent" => Ok(GmailMutationTarget::Label(
+                session::GmailLabelToken::System("\\Sent"),
+            )),
+            "\\junk" | "\\spam" => Ok(GmailMutationTarget::Label(
+                session::GmailLabelToken::System("\\Junk"),
+            )),
+            "\\important" => Ok(GmailMutationTarget::Label(
+                session::GmailLabelToken::System("\\Important"),
+            )),
+            "\\flagged" | "\\starred" => Ok(GmailMutationTarget::Flag("\\Flagged")),
+            "\\draft" | "\\drafts" => Ok(GmailMutationTarget::Flag("\\Draft")),
+            "\\all" | "\\allmail" => Ok(GmailMutationTarget::AllMail),
+            "\\trash" => Err(Self::gmail_trash_refused_error()),
+            _ => Ok(GmailMutationTarget::Label(session::GmailLabelToken::User(
+                folder_name.to_string(),
+            ))),
+        }
+    }
+
+    fn classify_gmail_label(
+        label: &str,
+        folders: &[FolderInfo],
+    ) -> mxr_core::provider::Result<GmailMutationTarget> {
+        if label.eq_ignore_ascii_case("TRASH")
+            || label.eq_ignore_ascii_case("DELETED")
+            || label.eq_ignore_ascii_case("\\Trash")
+            || Self::is_gmail_trash_name(label)
+        {
+            return Err(Self::gmail_trash_refused_error());
+        }
+
+        if let Some(folder) = folders.iter().find(|folder| folder.name == label) {
+            if let Some(special_use) = folder.special_use.as_deref() {
+                return Self::classify_gmail_special_use(special_use, &folder.name);
+            }
+            if Self::is_gmail_all_mail_name(&folder.name) {
+                return Ok(GmailMutationTarget::AllMail);
+            }
+            if Self::is_gmail_trash_name(&folder.name) {
+                return Err(Self::gmail_trash_refused_error());
+            }
+            if Self::is_gmail_important_name(&folder.name) {
+                return Ok(GmailMutationTarget::Label(
+                    session::GmailLabelToken::System("\\Important"),
+                ));
+            }
+            if folder.name.eq_ignore_ascii_case("INBOX") {
+                return Ok(GmailMutationTarget::Label(
+                    session::GmailLabelToken::System("\\Inbox"),
+                ));
+            }
+            return Ok(GmailMutationTarget::Label(session::GmailLabelToken::User(
+                folder.name.clone(),
+            )));
+        }
+
+        if Self::is_gmail_all_mail_name(label) {
+            return Ok(GmailMutationTarget::AllMail);
+        }
+        if Self::is_gmail_important_name(label) {
+            return Ok(GmailMutationTarget::Label(
+                session::GmailLabelToken::System("\\Important"),
+            ));
+        }
+
+        if let Some(folder) = folders
+            .iter()
+            .find(|folder| folder.special_use.is_some() && folder.name.eq_ignore_ascii_case(label))
+        {
+            if let Some(special_use) = folder.special_use.as_deref() {
+                return Self::classify_gmail_special_use(special_use, &folder.name);
+            }
+        }
+
+        match label.to_ascii_lowercase().as_str() {
+            "\\inbox" | "inbox" => Ok(GmailMutationTarget::Label(
+                session::GmailLabelToken::System("\\Inbox"),
+            )),
+            "\\sent" | "sent" => Ok(GmailMutationTarget::Label(
+                session::GmailLabelToken::System("\\Sent"),
+            )),
+            "\\junk" | "\\spam" | "spam" => Ok(GmailMutationTarget::Label(
+                session::GmailLabelToken::System("\\Junk"),
+            )),
+            "\\important" | "important" => Ok(GmailMutationTarget::Label(
+                session::GmailLabelToken::System("\\Important"),
+            )),
+            "\\all" | "\\allmail" | "all" => Ok(GmailMutationTarget::AllMail),
+            "\\starred" | "\\flagged" | "starred" | "flagged" => {
+                Ok(GmailMutationTarget::Flag("\\Flagged"))
+            }
+            "\\draft" | "\\drafts" | "draft" | "drafts" => Ok(GmailMutationTarget::Flag("\\Draft")),
+            "read" | "seen" => Ok(GmailMutationTarget::Flag("\\Seen")),
+            "answered" => Ok(GmailMutationTarget::Flag("\\Answered")),
+            _ => {
+                if let Some(folder) = folders
+                    .iter()
+                    .find(|folder| folder.name.eq_ignore_ascii_case(label))
+                {
+                    if Self::is_gmail_all_mail_name(&folder.name) {
+                        return Ok(GmailMutationTarget::AllMail);
+                    }
+                    if Self::is_gmail_trash_name(&folder.name) {
+                        return Err(Self::gmail_trash_refused_error());
+                    }
+                    if Self::is_gmail_important_name(&folder.name) {
+                        return Ok(GmailMutationTarget::Label(
+                            session::GmailLabelToken::System("\\Important"),
+                        ));
+                    }
+                    return Ok(GmailMutationTarget::Label(session::GmailLabelToken::User(
+                        folder.name.clone(),
+                    )));
+                }
+                Ok(GmailMutationTarget::Label(session::GmailLabelToken::User(
+                    label.to_string(),
+                )))
+            }
+        }
     }
 
     async fn apply_trash(&self, provider_message_id: &str) -> mxr_core::provider::Result<()> {
@@ -1836,6 +2176,7 @@ impl ImapProvider {
             .capabilities()
             .await
             .map_err(mxr_core::error::MxrError::from)?;
+        self.record_capabilities(&capabilities);
         let folders = session
             .list_folders()
             .await
@@ -1994,6 +2335,13 @@ impl ImapProvider {
 /// the `+FLAGS`/`-FLAGS` builders in `apply_modify_labels` that consume it are
 /// injection-safe. Only free-form custom keywords (`apply_set_keywords`) need
 /// the `is_valid_imap_keyword` guard.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum GmailMutationTarget {
+    Flag(&'static str),
+    Label(session::GmailLabelToken),
+    AllMail,
+}
+
 fn label_to_flag(label: &str) -> Option<&'static str> {
     match label.to_uppercase().as_str() {
         "READ" | "SEEN" => Some("\\Seen"),
@@ -3681,5 +4029,334 @@ mod tests {
         assert!(commands.contains(&"UID MOVE 42 Trash".to_string()));
         assert!(!commands.contains(&"UID COPY 42 Trash".to_string()));
         assert!(!commands.contains(&"EXPUNGE".to_string()));
+    }
+
+    fn gmail_folders() -> Vec<FolderInfo> {
+        vec![
+            folder_info("INBOX", Some("\\Inbox")),
+            folder_info("[Gmail]/All Mail", Some("\\All")),
+            folder_info("[Gmail]/Sent Mail", Some("\\Sent")),
+            folder_info("[Gmail]/Spam", Some("\\Junk")),
+            folder_info("[Gmail]/Trash", Some("\\Trash")),
+            folder_info("[Gmail]/Important", None),
+            folder_info("Work", None),
+            folder_info("My Label", None),
+        ]
+    }
+
+    fn gmail_capabilities() -> ImapCapabilities {
+        ImapCapabilities {
+            x_gm_ext_1: true,
+            condstore: true,
+            uidplus: true,
+            move_ext: true,
+            utf8_accept: true,
+            ..Default::default()
+        }
+    }
+
+    #[tokio::test]
+    async fn gmail_archive_removes_inbox_via_x_gm_labels_without_deleted_or_expunge() {
+        let factory = MockImapSessionFactory::new(mailbox_info(1, 50, 10), vec![], gmail_folders())
+            .with_capabilities(gmail_capabilities());
+        let log = factory.log.clone();
+        let provider =
+            ImapProvider::with_session_factory(AccountId::new(), test_config(), Box::new(factory));
+
+        provider
+            .apply_mutation(
+                "mut-gmail-archive",
+                &mxr_core::Mutation::ModifyLabels {
+                    provider_message_id: "[Gmail]/All Mail:42".to_string(),
+                    add: vec![],
+                    remove: vec!["INBOX".to_string()],
+                },
+            )
+            .await
+            .unwrap();
+
+        let commands = log.lock().unwrap().commands.clone();
+        assert!(commands.contains(&"SELECT [Gmail]/All Mail".to_string()));
+        assert!(commands.contains(&"UID STORE 42 -X-GM-LABELS.SILENT (\\Inbox)".to_string()));
+        assert!(!commands.iter().any(|c| c.contains("\\Deleted")));
+        assert!(!commands.iter().any(|c| c.contains("EXPUNGE")));
+        assert!(!commands.iter().any(|c| c.contains("UID MOVE")));
+        assert!(!commands.iter().any(|c| c.contains("UID COPY")));
+        assert!(provider.mutates_labels_in_place());
+    }
+
+    #[tokio::test]
+    async fn gmail_label_and_unlabel_use_x_gm_labels_instead_of_uid_copy() {
+        let factory = MockImapSessionFactory::new(mailbox_info(1, 50, 10), vec![], gmail_folders())
+            .with_capabilities(gmail_capabilities());
+        let log = factory.log.clone();
+        let provider =
+            ImapProvider::with_session_factory(AccountId::new(), test_config(), Box::new(factory));
+
+        provider
+            .apply_mutation(
+                "mut-gmail-labels",
+                &mxr_core::Mutation::ModifyLabels {
+                    provider_message_id: "[Gmail]/All Mail:42".to_string(),
+                    add: vec!["INBOX".to_string(), "My Label".to_string()],
+                    remove: vec!["Work".to_string()],
+                },
+            )
+            .await
+            .unwrap();
+
+        let commands = log.lock().unwrap().commands.clone();
+        let add_pos = commands
+            .iter()
+            .position(|c| c == "UID STORE 42 +X-GM-LABELS.SILENT (\\Inbox \"My Label\")")
+            .expect("expected +X-GM-LABELS.SILENT command");
+        let remove_pos = commands
+            .iter()
+            .position(|c| c == "UID STORE 42 -X-GM-LABELS.SILENT (\"Work\")")
+            .expect("expected -X-GM-LABELS.SILENT command");
+        assert!(add_pos < remove_pos);
+        assert!(!commands.iter().any(|c| c.contains("UID COPY")));
+        assert!(!commands.iter().any(|c| c.contains("UID MOVE")));
+    }
+
+    #[tokio::test]
+    async fn gmail_move_inbox_adds_inbox_without_removing_it() {
+        let factory = MockImapSessionFactory::new(mailbox_info(1, 50, 10), vec![], gmail_folders())
+            .with_capabilities(gmail_capabilities());
+        let log = factory.log.clone();
+        let provider =
+            ImapProvider::with_session_factory(AccountId::new(), test_config(), Box::new(factory));
+
+        provider
+            .apply_mutation(
+                "mut-gmail-move-inbox",
+                &mxr_core::Mutation::ModifyLabels {
+                    provider_message_id: "[Gmail]/All Mail:42".to_string(),
+                    add: vec!["INBOX".to_string()],
+                    remove: vec!["INBOX".to_string()],
+                },
+            )
+            .await
+            .unwrap();
+
+        let commands = log.lock().unwrap().commands.clone();
+        assert!(commands.contains(&"UID STORE 42 +X-GM-LABELS.SILENT (\\Inbox)".to_string()));
+        assert!(!commands.iter().any(|c| c.contains("-X-GM-LABELS")));
+        assert!(!commands.iter().any(|c| c.contains("UID COPY")));
+    }
+
+    #[tokio::test]
+    async fn gmail_move_user_label_and_spam_update_x_gm_labels() {
+        let factory = MockImapSessionFactory::new(mailbox_info(1, 50, 10), vec![], gmail_folders())
+            .with_capabilities(gmail_capabilities());
+        let log = factory.log.clone();
+        let provider =
+            ImapProvider::with_session_factory(AccountId::new(), test_config(), Box::new(factory));
+
+        provider
+            .apply_mutation(
+                "mut-gmail-move-work",
+                &mxr_core::Mutation::ModifyLabels {
+                    provider_message_id: "[Gmail]/All Mail:42".to_string(),
+                    add: vec!["Work".to_string()],
+                    remove: vec!["INBOX".to_string()],
+                },
+            )
+            .await
+            .unwrap();
+
+        provider
+            .apply_mutation(
+                "mut-gmail-spam",
+                &mxr_core::Mutation::ModifyLabels {
+                    provider_message_id: "[Gmail]/All Mail:43".to_string(),
+                    add: vec!["SPAM".to_string()],
+                    remove: vec!["INBOX".to_string()],
+                },
+            )
+            .await
+            .unwrap();
+
+        let commands = log.lock().unwrap().commands.clone();
+        assert!(commands.contains(&"UID STORE 42 +X-GM-LABELS.SILENT (\"Work\")".to_string()));
+        assert!(commands.contains(&"UID STORE 42 -X-GM-LABELS.SILENT (\\Inbox)".to_string()));
+        assert!(commands.contains(&"UID STORE 43 +X-GM-LABELS.SILENT (\\Junk)".to_string()));
+        assert!(commands.contains(&"UID STORE 43 -X-GM-LABELS.SILENT (\\Inbox)".to_string()));
+    }
+
+    #[tokio::test]
+    async fn gmail_modify_labels_refuses_removing_all_mail_or_passing_trash_or_unsafe_labels() {
+        let cases = [
+            (vec![], vec!["[Gmail]/All Mail"]),
+            (vec![], vec!["ALL"]),
+            (vec!["TRASH"], vec![]),
+            (vec![], vec!["TRASH"]),
+            (vec!["[Gmail]/Trash"], vec![]),
+            (vec!["DELETED"], vec![]),
+            (vec!["INBOX"], vec!["bad\r\nlabel"]),
+        ];
+
+        for (add, remove) in cases {
+            let factory =
+                MockImapSessionFactory::new(mailbox_info(1, 50, 10), vec![], gmail_folders())
+                    .with_capabilities(gmail_capabilities());
+            let log = factory.log.clone();
+            let provider = ImapProvider::with_session_factory(
+                AccountId::new(),
+                test_config(),
+                Box::new(factory),
+            );
+
+            let err = provider
+                .apply_mutation(
+                    "mut-guard",
+                    &mxr_core::Mutation::ModifyLabels {
+                        provider_message_id: "[Gmail]/All Mail:42".to_string(),
+                        add: add.iter().map(|s| (*s).to_string()).collect(),
+                        remove: remove.iter().map(|s| (*s).to_string()).collect(),
+                    },
+                )
+                .await
+                .expect_err("dangerous or invalid Gmail label mutation must be rejected");
+            assert!(
+                err.to_string().contains("Refusing"),
+                "unexpected error for add={add:?} remove={remove:?}: {err}"
+            );
+
+            let commands = log.lock().unwrap().commands.clone();
+            assert!(
+                !commands.iter().any(|c| c.contains("UID STORE")),
+                "no UID STORE may run for rejected add={add:?} remove={remove:?}; commands={commands:?}"
+            );
+            assert!(
+                !commands.iter().any(|c| c.contains("EXPUNGE")),
+                "no EXPUNGE may run for rejected add={add:?} remove={remove:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn gmail_user_labels_named_all_or_junk_keep_user_label_semantics() {
+        let mut folders = gmail_folders();
+        folders.push(folder_info("All", None));
+        folders.push(folder_info("Junk", None));
+
+        let factory = MockImapSessionFactory::new(mailbox_info(1, 50, 10), vec![], folders)
+            .with_capabilities(gmail_capabilities());
+        let log = factory.log.clone();
+        let provider =
+            ImapProvider::with_session_factory(AccountId::new(), test_config(), Box::new(factory));
+
+        provider
+            .apply_mutation(
+                "mut-gmail-user-collision",
+                &mxr_core::Mutation::ModifyLabels {
+                    provider_message_id: "[Gmail]/All Mail:42".to_string(),
+                    add: vec!["Junk".to_string()],
+                    remove: vec!["All".to_string()],
+                },
+            )
+            .await
+            .unwrap();
+
+        let commands = log.lock().unwrap().commands.clone();
+        assert!(commands.contains(&"UID STORE 42 +X-GM-LABELS.SILENT (\"Junk\")".to_string()));
+        assert!(commands.contains(&"UID STORE 42 -X-GM-LABELS.SILENT (\"All\")".to_string()));
+    }
+
+    #[tokio::test]
+    async fn gmail_fetch_message_uses_gmail_query_and_preserves_labels() {
+        let mut message = make_fetched_message(42, "Inbox note", "alice@example.com");
+        message.gmail_labels = vec!["\\Inbox".to_string(), "Work".to_string()];
+
+        let factory = MockImapSessionFactory::new(mailbox_info(1, 50, 10), vec![], gmail_folders())
+            .with_capabilities(gmail_capabilities())
+            .with_mailbox_fetches("[Gmail]/All Mail", vec![vec![message]]);
+        let log = factory.log.clone();
+        let provider =
+            ImapProvider::with_session_factory(AccountId::new(), test_config(), Box::new(factory));
+
+        let synced = provider
+            .fetch_message("[Gmail]/All Mail:42")
+            .await
+            .unwrap()
+            .expect("message should be returned");
+
+        assert_eq!(
+            synced.envelope.label_provider_ids,
+            vec!["INBOX".to_string(), "Work".to_string()]
+        );
+        let commands = log.lock().unwrap().commands.clone();
+        assert!(commands.iter().any(|c| {
+            c == "UID FETCH 42 (FLAGS INTERNALDATE X-GM-LABELS X-GM-MSGID X-GM-THRID BODY.PEEK[] RFC822.SIZE)"
+        }));
+    }
+
+    #[tokio::test]
+    async fn generic_imap_fetch_message_uses_standard_query() {
+        let message = make_fetched_message(42, "Standard IMAP", "alice@example.com");
+        let factory = MockImapSessionFactory::new(
+            mailbox_info(1, 50, 10),
+            vec![],
+            vec![folder_info("INBOX", Some("\\Inbox"))],
+        )
+        .with_mailbox_fetches("INBOX", vec![vec![message]]);
+        let log = factory.log.clone();
+        let provider =
+            ImapProvider::with_session_factory(AccountId::new(), test_config(), Box::new(factory));
+
+        let synced = provider
+            .fetch_message("INBOX:42")
+            .await
+            .unwrap()
+            .expect("message should be returned");
+
+        assert_eq!(
+            synced.envelope.label_provider_ids,
+            vec!["INBOX".to_string()]
+        );
+        let commands = log.lock().unwrap().commands.clone();
+        assert!(commands
+            .iter()
+            .any(|c| { c == "UID FETCH 42 (FLAGS INTERNALDATE BODY.PEEK[] RFC822.SIZE)" }));
+    }
+
+    #[tokio::test]
+    async fn generic_imap_move_inbox_on_inbox_message_is_noop_and_does_not_archive() {
+        let factory = MockImapSessionFactory::new(
+            mailbox_info(1, 50, 10),
+            vec![],
+            vec![
+                folder_info("INBOX", Some("\\Inbox")),
+                folder_info("Archive", Some("\\Archive")),
+            ],
+        )
+        .with_capabilities(ImapCapabilities {
+            move_ext: true,
+            uidplus: true,
+            ..Default::default()
+        });
+        let log = factory.log.clone();
+        let provider =
+            ImapProvider::with_session_factory(AccountId::new(), test_config(), Box::new(factory));
+
+        provider
+            .apply_mutation(
+                "mut-generic-move-inbox",
+                &mxr_core::Mutation::ModifyLabels {
+                    provider_message_id: "INBOX:42".to_string(),
+                    add: vec!["INBOX".to_string()],
+                    remove: vec!["INBOX".to_string()],
+                },
+            )
+            .await
+            .unwrap();
+
+        let commands = log.lock().unwrap().commands.clone();
+        assert!(!commands.iter().any(|c| c.contains("UID MOVE")));
+        assert!(!commands.iter().any(|c| c.contains("UID COPY")));
+        assert!(!commands.iter().any(|c| c.contains("\\Deleted")));
+        assert!(!commands.iter().any(|c| c.contains("EXPUNGE")));
+        assert!(!provider.mutates_labels_in_place());
     }
 }

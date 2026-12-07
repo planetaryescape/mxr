@@ -201,3 +201,18 @@ Paths are relative to the repository root.
 **Chosen**: `SemanticEngine::search` reads the stored profile and compares `model_revision` against `FASTEMBED_REVISION` before calling `install_profile`. On a mismatch it returns an error pointing to `mxr semantic reindex`, leaving stored `status` and `last_error` untouched and letting search fall back to lexical ranking. `backfill_active_limited` detects the same mismatch and rebuilds every message in the profile even when no embeddings are missing or the mailbox has zero messages.
 **Rejected**: Calling `install_profile` before checking `model_revision` (it overwrites stored status and clears `last_error` on a read path); querying vectors built by an older embedder backend; backfilling only missing message ids after a backend upgrade.
 **Where**: `crates/semantic/src/lib.rs`, `FASTEMBED_REVISION`, `search`, `needs_backend_migration`, `backfill_active_limited`.
+
+### mxr-chime-player lives in its own workspace crate so root mxr drops rodio and ALSA
+**Chosen**: `mxr-chime-player` moved from a `[[bin]]` on root `Cargo.toml` into `crates/chime-player` (`mxr-chime-player` depending only on `anyhow`, `mxr-config`, and `rodio`). Release builds compile `-p mxr -p mxr-chime-player -p mxr-mailmerge` and `tests/workspace_boundaries.rs` checks every dependency table in root `Cargo.toml` to keep `rodio` out of `mxr`.
+**Rejected**: Keeping `mxr-chime-player` inside the root `mxr` package, which isolated audio crashes at runtime while still forcing `mxr` builds to compile `rodio` and link `libasound.so.2` on Linux.
+**Where**: `crates/chime-player/Cargo.toml`; `crates/chime-player/src/main.rs`; `Cargo.toml`; `.github/workflows/release.yml`; `tests/workspace_boundaries.rs` `rodio_belongs_to_chime_player_crate_not_root_mxr`.
+
+### mxr-mail-parse gates ARC verification behind receiver-arc and workspace lettre defaults to MIME builder
+**Chosen**: `mxr-mail-parse` enables `mail-auth` only under its `receiver-arc` feature (consumed by `mxr-provider-gmail` and `mxr-provider-imap`), and workspace `lettre` enables only `["builder", "hostname"]` by default (with `tokio1-rustls-tls`, `pool`, and `smtp-transport` enabled only in `mxr-provider-smtp` and `mxr-provider-outlook`).
+**Rejected**: Enabling `mail-auth` and SMTP transport features globally in workspace defaults, which pulled DNS/crypto and transport graphs into client and parsing crates that never verify ARC or open SMTP sockets.
+**Where**: `Cargo.toml`; `crates/mail-parse/Cargo.toml`; `crates/provider-gmail/Cargo.toml`; `crates/provider-imap/Cargo.toml`; `crates/provider-smtp/Cargo.toml`; `crates/provider-outlook/Cargo.toml`.
+
+### TUI and LLM integration tests consolidate into shared suite binaries where env isolation allows
+**Chosen**: `crates/tui/tests/behavior/main.rs` combines 6 sibling TUI integration files into 1 test binary and `crates/llm/tests/routing_suite/main.rs` combines 3 LLM routing integration files into 1 binary, while keeping `crates/llm/tests/loopback_ignores_proxy.rs` (process-wide proxy env vars) and `crates/llm/tests/trace_spans.rs` (targeted by CI `--test trace_spans`) as separate binaries.
+**Rejected**: Linking a separate integration binary for every test file, which multiplied link time on crate edits, or merging tests that mutate process-global environment variables into a shared process.
+**Where**: `crates/tui/tests/behavior/main.rs`; `crates/llm/tests/routing_suite/main.rs`; `crates/llm/tests/loopback_ignores_proxy.rs`; `crates/llm/tests/trace_spans.rs`.

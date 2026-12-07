@@ -131,7 +131,7 @@ export MXR_INSTANCE=mxr-ui-dev MXR_CONFIG_DIR="$profile/config"
 export MXR_DATA_DIR="$profile/data" MXR_SOCKET_PATH="$profile/mxr.sock"
 export MXR_FAKE_DATASET=small MXR_FAKE_SPOOL_DIR="$profile/spool"
 export MXR_DAEMON_ADDR="unix://$MXR_SOCKET_PATH" MXR_KEYCHAIN=off MXR_ACTIVITY=off
-mkdir -p "$MXR_CONFIG_DIR"
+mkdir -p "$MXR_CONFIG_DIR" "$MXR_DATA_DIR" "$MXR_FAKE_SPOOL_DIR"
 cat > "$MXR_CONFIG_DIR/config.toml" <<'TOML'
 [llm]
 enabled = false

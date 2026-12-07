@@ -2423,6 +2423,9 @@ impl AppState {
             config.search.semantic.enabled = false;
             config.search.semantic.auto_download_models = false;
         }
+        if mxr_client::daemon_process::read_daemon_pid_file() == Some(std::process::id()) {
+            mxr_client::daemon_process::write_daemon_identity_file_with_fake_only(false);
+        }
         let before = owned_sets_by_account(&self.store)
             .await
             .map_err(|e| e.to_string())?;
@@ -2506,21 +2509,7 @@ impl AppState {
 
     pub(crate) async fn is_fake_only_profile(&self) -> bool {
         let config = self.config_snapshot();
-        if config.accounts.is_empty() {
-            return false;
-        }
-        let config_all_fake = config.accounts.values().all(|account| {
-            let sync_ok = account
-                .sync
-                .as_ref()
-                .is_none_or(|sync| matches!(sync, mxr_config::SyncProviderConfig::Fake));
-            let send_ok = account
-                .send
-                .as_ref()
-                .is_none_or(|send| matches!(send, mxr_config::SendProviderConfig::Fake));
-            sync_ok && send_ok && (account.sync.is_some() || account.send.is_some())
-        });
-        if !config_all_fake {
+        if !config_is_fake_only(&config) {
             return false;
         }
         let Ok(stored_accounts) = self.store.list_all_accounts().await else {
@@ -2539,7 +2528,24 @@ impl AppState {
                     && (account.sync_backend.is_some() || account.send_backend.is_some())
             })
     }
+}
 
+pub(crate) fn config_is_fake_only(config: &mxr_config::MxrConfig) -> bool {
+    !config.accounts.is_empty()
+        && config.accounts.values().all(|account| {
+            let sync_ok = account
+                .sync
+                .as_ref()
+                .is_none_or(|sync| matches!(sync, mxr_config::SyncProviderConfig::Fake));
+            let send_ok = account
+                .send
+                .as_ref()
+                .is_none_or(|send| matches!(send, mxr_config::SendProviderConfig::Fake));
+            sync_ok && send_ok && (account.sync.is_some() || account.send.is_some())
+        })
+}
+
+impl AppState {
     /// Stop the search index worker the way a panicking index job does: the
     /// task ends and every later request finds a closed channel. Lets tests
     /// reach the "search is dead for the rest of the process" state without a

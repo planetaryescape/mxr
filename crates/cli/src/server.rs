@@ -368,6 +368,12 @@ fn adopt_daemon_identity_file(adopted: &VerifiedDaemon) {
         let _ = std::fs::remove_file(daemon_identity_file_path());
         return;
     };
+    let preserve_fake_only = read_daemon_identity_file().is_some_and(|existing| {
+        existing.pid == adopted.pid
+            && existing.started_at == started_at
+            && existing.describes_our_profile()
+            && existing.fake_only_accounts
+    });
     let identity = DaemonIdentity {
         pid: adopted.pid,
         started_at,
@@ -382,7 +388,7 @@ fn adopt_daemon_identity_file(adopted: &VerifiedDaemon) {
         instance: mxr_config::app_instance_name(),
         config_dir: mxr_config::config_dir(),
         data_dir: mxr_config::data_dir(),
-        fake_only_accounts: false,
+        fake_only_accounts: preserve_fake_only,
     };
     write_identity_record(&identity);
 }

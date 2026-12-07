@@ -1009,5 +1009,21 @@ mod tests {
             .await
             .expect("enable cached real account");
         assert!(!state.is_fake_only_profile().await);
+
+        let mut real_cfg = mxr_config::MxrConfig::default();
+        assert!(!crate::state::config_is_fake_only(&real_cfg));
+        real_cfg.accounts.insert(
+            "work".into(),
+            mxr_config::AccountConfig {
+                name: "Work".into(),
+                email: "work@example.com".into(),
+                enabled: true,
+                sync: Some(mxr_config::SyncProviderConfig::Fake),
+                send: Some(mxr_config::SendProviderConfig::Gmail),
+                color: None,
+                tag: None,
+            },
+        );
+        assert!(!crate::state::config_is_fake_only(&real_cfg));
     }
 }

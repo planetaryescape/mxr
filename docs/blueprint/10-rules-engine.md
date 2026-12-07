@@ -20,12 +20,11 @@ guarantees. In particular, a shell hook is not an exactly-once interface.
 ```rust
 pub struct Rule {
     pub id: RuleId,
-    pub account_id: Option<AccountId>,
     pub name: String,
     pub enabled: bool,
     pub priority: i32,         // Lower number = runs first
     pub conditions: Conditions,
-    pub actions: Vec<RuleAction>,
+    pub actions: Vec<Action>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -58,7 +57,6 @@ pub enum FieldCondition {
     IsStarred,
     HasUnsubscribe,
     BodyContains { pattern: StringMatch },  // Requires body to be fetched
-    LinkDensity { match_kind: LinkDensityMatch },
 }
 
 pub enum StringMatch {
@@ -75,11 +73,8 @@ Actions are the mutations a rule can perform:
 
 ```rust
 pub enum RuleAction {
-    AddCategory { category_id: CategoryId },
-    RemoveCategory { category_id: CategoryId },
     AddLabel { label: String },
     RemoveLabel { label: String },
-    SetTreatment { treatment: Treatment },
     Archive,
     Trash,
     Star,
@@ -92,9 +87,9 @@ pub enum RuleAction {
 }
 
 pub enum SnoozeDuration {
-    Hours { count: u32 },
-    Days { count: u32 },
-    Until { date: DateTime<Utc> },
+    Hours(u32),
+    Days(u32),
+    Until(DateTime<Utc>),
 }
 ```
 
@@ -118,9 +113,8 @@ including persisted link/word counts and labels resolved to provider IDs.
 They also share the action-dependent missing-data policy: ordinary rules treat
 a missing body predicate as false (including true under negation); rules with
 `SetTreatment` keep it unknown under `And`/`Or`/`Not` and require a known-true
-condition. Empty text is known data. Body matching checks both stored plain
-text and stored HTML converted to plain text (without tags, styles, or scripts);
-neither path fetches body data. Independent rule previews
+condition. Empty text is known data. Body matching prefers plain text, falling
+back to stored HTML; neither path fetches body data. Independent rule previews
 do not simulate preceding actions. Equal-priority ordinary rules retain storage
 order; sorting winner tie-breaking remains rule-ID based.
 

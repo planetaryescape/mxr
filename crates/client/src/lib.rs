@@ -57,11 +57,32 @@ use tokio_util::codec::Framed;
 
 pub use mxr_transport::{TransportAddr, DECLARATION_PIPELINING_HEADER};
 
+#[cfg(feature = "standalone-dev")]
+static STANDALONE_DEV_CLIENT: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+#[cfg(feature = "standalone-dev")]
+pub fn enable_standalone_dev_client() {
+    STANDALONE_DEV_CLIENT.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn standalone_dev_client_enabled() -> bool {
+    #[cfg(feature = "standalone-dev")]
+    {
+        STANDALONE_DEV_CLIENT.load(std::sync::atomic::Ordering::Relaxed)
+    }
+    #[cfg(not(feature = "standalone-dev"))]
+    {
+        false
+    }
+}
+
 /// Whether a client may start a local daemon when its selected Unix socket is
 /// unavailable. Supervised installations set this to `off` so only their
 /// service manager owns daemon creation and replacement.
 pub fn daemon_autostart_enabled() -> bool {
-    daemon_autostart_enabled_for(std::env::var("MXR_DAEMON_AUTOSTART").ok().as_deref())
+    !standalone_dev_client_enabled()
+        && daemon_autostart_enabled_for(std::env::var("MXR_DAEMON_AUTOSTART").ok().as_deref())
         && matches!(mxr_config::hosting_daemon_desired_stopped(), Ok(false))
 }
 
@@ -160,6 +181,11 @@ impl DaemonIdentity {
             self.daemon_version.as_deref(),
             self.daemon_build_id.as_deref(),
         )
+    }
+
+    pub fn matches_protocol_and_version(&self) -> bool {
+        self.protocol_version == mxr_protocol::IPC_PROTOCOL_VERSION
+            && self.daemon_version.as_deref() == Some(env!("CARGO_PKG_VERSION"))
     }
 }
 
@@ -398,7 +424,13 @@ impl IpcConnection {
                 })?;
 
         match identity {
-            Some(identity) if identity.matches_current_binary() => Ok(connection),
+            Some(identity)
+                if identity.matches_current_binary()
+                    || (standalone_dev_client_enabled()
+                        && identity.matches_protocol_and_version()) =>
+            {
+                Ok(connection)
+            }
             Some(DaemonIdentity {
                 protocol_version, ..
             }) if protocol_version != mxr_protocol::IPC_PROTOCOL_VERSION => {
@@ -2035,6 +2067,30 @@ mod draft_revision_compatibility_tests {
             ClientError::Daemon { ref code, .. } if code == "workspace_owner_unsupported"
         ));
         server.await.expect("send compatibility fixture");
+    }
+
+    #[test]
+    fn protocol_and_version_match_accepts_separate_binary_and_rejects_drift() {
+        let matching = DaemonIdentity {
+            protocol_version: mxr_protocol::IPC_PROTOCOL_VERSION,
+            daemon_version: Some(env!("CARGO_PKG_VERSION").to_string()),
+            daemon_build_id: Some("other-binary".to_string()),
+            daemon_pid: Some(42),
+        };
+        assert!(matching.matches_protocol_and_version());
+        assert!(!matching.matches_current_binary());
+
+        let wrong_protocol = DaemonIdentity {
+            protocol_version: mxr_protocol::IPC_PROTOCOL_VERSION.saturating_add(1),
+            ..matching.clone()
+        };
+        assert!(!wrong_protocol.matches_protocol_and_version());
+
+        let wrong_version = DaemonIdentity {
+            daemon_version: Some("0.0.0-mismatch".to_string()),
+            ..matching
+        };
+        assert!(!wrong_version.matches_protocol_and_version());
     }
 }
 

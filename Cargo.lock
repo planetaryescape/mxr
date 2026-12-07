@@ -4652,37 +4652,26 @@ version = "0.6.286"
 dependencies = [
  "anyhow",
  "assert_cmd",
- "async-native-tls",
  "async-trait",
- "axum",
  "base16ct",
  "base64 0.23.1",
- "bitflags 2.13.2",
  "bytes",
  "chrono",
  "chrono-tz",
  "clap",
- "clap_complete",
- "comrak",
  "constant_time_eq",
  "criterion",
- "crossterm",
  "csv",
  "data-url",
  "dirs 7.0.0",
  "futures",
- "getrandom 0.4.3",
- "glob-match",
- "html2text",
  "htmlescape",
  "image",
- "inquire",
  "insta",
  "keyring",
  "lettre",
  "libc",
  "mail-parser 1.0.1",
- "mime_guess",
  "mxr-assistant",
  "mxr-async-imap",
  "mxr-cli",
@@ -4724,7 +4713,6 @@ dependencies = [
  "mxr-updates",
  "mxr-web",
  "nix 0.31.3",
- "nucleo",
  "once_cell",
  "open",
  "opentelemetry",
@@ -4735,16 +4723,12 @@ dependencies = [
  "predicates",
  "pretty_assertions",
  "proptest",
- "ratatui",
- "ratatui-image",
  "regex",
  "reqwest 0.13.5",
  "rodio",
  "scraper",
  "serde",
- "serde_bytes",
  "serde_json",
- "serde_yaml",
  "sha2 0.11.1",
  "shell-words",
  "sqlx",
@@ -4752,18 +4736,13 @@ dependencies = [
  "temp-env",
  "tempfile",
  "thiserror 2.0.21",
- "throbber-widgets-tui",
  "tokio",
  "tokio-tungstenite",
  "tokio-util",
  "toml",
- "tower",
- "tower-http 0.7.1",
  "tracing",
  "tracing-subscriber",
- "tui-textarea-2",
  "unicode-normalization",
- "unicode-width",
  "url",
  "uuid",
  "which",
@@ -4784,7 +4763,6 @@ dependencies = [
  "serde_json",
  "tokio",
  "tokio-util",
- "tracing",
 ]
 
 [[package]]
@@ -4852,7 +4830,7 @@ dependencies = [
  "mxr-tui",
  "mxr-updates",
  "mxr-web",
- "nix 0.30.1",
+ "nix 0.31.3",
  "open",
  "reqwest 0.13.5",
  "serde",
@@ -4904,14 +4882,10 @@ version = "0.6.286"
 dependencies = [
  "chrono",
  "comrak",
- "dirs 7.0.0",
- "lettre",
- "mime_guess",
  "mxr-core",
  "mxr-mail-parse",
  "mxr-outbound",
  "proptest",
- "regex",
  "serde",
  "serde_yaml",
  "shell-words",
@@ -4919,7 +4893,6 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
- "url",
  "utoipa",
  "uuid",
 ]
@@ -5014,7 +4987,7 @@ dependencies = [
 name = "mxr-html-worker"
 version = "0.6.286"
 dependencies = [
- "nix 0.30.1",
+ "nix 0.31.3",
  "serde",
  "serde_json",
  "tokio",
@@ -5122,7 +5095,6 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
- "tokio-util",
  "tracing",
 ]
 
@@ -5284,7 +5256,6 @@ dependencies = [
 name = "mxr-reader"
 version = "0.6.286"
 dependencies = [
- "data-url",
  "ego-tree",
  "html2text",
  "mxr-html-worker",
@@ -5293,7 +5264,6 @@ dependencies = [
  "scraper",
  "serde",
  "tracing",
- "url",
  "which",
 ]
 
@@ -5375,7 +5345,6 @@ dependencies = [
  "tokio",
  "tracing",
  "uuid",
- "which",
 ]
 
 [[package]]
@@ -5406,10 +5375,8 @@ dependencies = [
  "mail-query",
  "mxr-core",
  "mxr-reader",
- "serde",
  "tantivy",
  "tempfile",
- "thiserror 2.0.21",
  "tokio",
  "tracing",
 ]
@@ -5585,7 +5552,6 @@ dependencies = [
  "psl",
  "regex",
  "serde",
- "serde_json",
 ]
 
 [[package]]
@@ -5618,7 +5584,6 @@ dependencies = [
  "tracing",
  "url",
  "utoipa",
- "utoipa-axum",
  "utoipa-swagger-ui",
  "uuid",
 ]
@@ -9876,19 +9841,6 @@ dependencies = [
  "serde",
  "serde_json",
  "utoipa-gen",
-]
-
-[[package]]
-name = "utoipa-axum"
-version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "865319162dc3d0032e1e40ed11bd49d5b78e8ef576740589fd6823e2e9977423"
-dependencies = [
- "axum",
- "pastey 0.2.3",
- "tower-layer",
- "tower-service",
- "utoipa",
 ]
 
 [[package]]

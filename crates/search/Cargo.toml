@@ -17,9 +17,7 @@ mxr-core = { workspace = true }
 mxr-reader = { workspace = true }
 chrono = { workspace = true }
 mail-query = { workspace = true }
-serde = { workspace = true }
 tantivy = { workspace = true }
-thiserror = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
 

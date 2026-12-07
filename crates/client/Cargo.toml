@@ -11,6 +11,9 @@ publish = false
 [lints]
 workspace = true
 
+[features]
+standalone-dev = []
+
 [dependencies]
 anyhow = { workspace = true }
 toml = { workspace = true }

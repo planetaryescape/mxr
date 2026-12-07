@@ -329,8 +329,11 @@ rodio = { version = "0.23.0", default-features = false, features = ["playback"] 
 serde_yaml = "0.9"
 comrak = { version = "1.2", default-features = false, features = ["shortcodes"] }
 
-# SMTP
-lettre = { version = "0.11", default-features = false, features = ["tokio1-rustls-tls", "builder", "hostname", "pool", "smtp-transport"] }
+# SMTP (MIME builder by default; SMTP transport/TLS enabled only by SMTP providers)
+lettre = { version = "0.11", default-features = false, features = ["builder", "hostname"] }
+
+# Unix wrappers shared across daemon, CLI, TUI, and HTML worker
+nix = { version = "0.31", default-features = false }
 
 # Testing
 tempfile = "3"
@@ -343,12 +346,10 @@ proptest = "1"
 
 # OpenAPI / HTTP bridge
 utoipa = { version = "6", features = ["chrono", "uuid"] }
-utoipa-axum = "0.3"
 utoipa-swagger-ui = { version = "10", features = ["axum", "vendored"] }
 
 [dependencies]
 libc = "0.2"
-getrandom = "0.4"
 mxr-cli = { workspace = true }
 mxr-client = { workspace = true }
 mxr-compose = { workspace = true }
@@ -389,76 +390,56 @@ mxr-tui = { workspace = true }
 mxr-web = { workspace = true }
 
 anyhow = { workspace = true }
-async-imap = { workspace = true }
-async-native-tls = { workspace = true }
 async-trait = { workspace = true }
-axum = { workspace = true }
 base64 = { workspace = true }
-bitflags = { workspace = true }
 bytes = { workspace = true }
 chrono = { workspace = true }
 chrono-tz = { workspace = true }
-clap = { workspace = true }
-clap_complete = { workspace = true }
 constant_time_eq = { workspace = true }
-comrak = { workspace = true, default-features = false, features = ["shortcodes"] }
-crossterm = { workspace = true, features = ["event-stream"] }
 csv = { workspace = true }
 dirs = { workspace = true }
 futures = { workspace = true }
-glob-match = { workspace = true }
-html2text = { workspace = true }
 htmlescape = { workspace = true }
 keyring = { workspace = true }
 lettre = { workspace = true }
 mail-parser = { workspace = true }
-nucleo = { workspace = true }
 once_cell = { workspace = true }
 opentelemetry = { workspace = true, optional = true }
 opentelemetry_sdk = { workspace = true, optional = true }
 opentelemetry-otlp = { workspace = true, optional = true }
-ratatui = { workspace = true }
-ratatui-image = { workspace = true }
 regex = { workspace = true }
 reqwest = { workspace = true }
 rodio = { workspace = true }
 serde = { workspace = true }
-serde_bytes = { workspace = true }
 serde_json = { workspace = true }
 tempfile = { workspace = true }
-serde_yaml = { workspace = true }
 sha2 = { workspace = true }
 shell-words = { workspace = true }
 base16ct = { workspace = true }
 sqlx = { workspace = true }
 tantivy = { workspace = true }
 thiserror = { workspace = true }
-throbber-widgets-tui = "0.11.0"
 tokio = { workspace = true }
 tokio-util = { workspace = true }
 toml = { workspace = true }
-tower = { workspace = true }
-tower-http = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
-tui-textarea = { package = "tui-textarea-2", version = "0.10.2" }
 unicode-normalization = "0.1"
-unicode-width = { workspace = true }
 url = { workspace = true }
 percent-encoding = { workspace = true }
 open = { workspace = true }
 uuid = { workspace = true }
 scraper = { workspace = true }
 data-url = { workspace = true }
-mime_guess = { workspace = true }
 which = { workspace = true }
 yup-oauth2 = { workspace = true }
 parking_lot = { workspace = true }
 image = { workspace = true }
-nix = { version = "0.31", features = ["signal", "process", "user", "fs"] }
-inquire = "0.9.4"
+nix = { workspace = true, features = ["signal", "process", "user", "fs"] }
 
 [dev-dependencies]
+async-imap = { workspace = true }
+clap = { workspace = true }
 mxr-provider-gmail = { workspace = true, features = ["test-util"] }
 # Lets the remote-image fetch test point the guarded fetcher at a loopback
 # mock origin; the feature is absent from release builds.

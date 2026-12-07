@@ -12,7 +12,7 @@ publish = false
 workspace = true
 
 [features]
-dev-runner = []
+dev-runner = ["mxr-client/standalone-dev"]
 
 [[bin]]
 name = "mxr-tui-dev"
@@ -58,7 +58,7 @@ unicode-width = { workspace = true }
 # Ctrl-z raises SIGTSTP through nix's safe wrapper; the workspace denies
 # unsafe code, and the mxr binary already depends on this nix.
 [target.'cfg(unix)'.dependencies]
-nix = { version = "0.31", features = ["signal"] }
+nix = { workspace = true, features = ["signal"] }
 
 [dev-dependencies]
 insta = { workspace = true }

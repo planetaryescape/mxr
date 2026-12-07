@@ -15,6 +15,7 @@ fn main() -> anyhow::Result<ExitCode> {
         );
     }
     let socket = std::env::var("MXR_SOCKET_PATH")?;
+    mxr_client::enable_standalone_dev_client();
     std::env::set_var("MXR_DAEMON_ADDR", format!("unix://{socket}"));
     std::env::set_var("MXR_DAEMON_AUTOSTART", "off");
     mxr_html_worker::install_for_current_executable();

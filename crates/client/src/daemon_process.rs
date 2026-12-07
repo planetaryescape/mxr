@@ -156,7 +156,7 @@ pub struct DaemonIdentity {
     pub fake_only_accounts: bool,
 }
 
-fn normalize_profile_path(path: &std::path::Path) -> PathBuf {
+pub fn normalize_profile_path(path: &std::path::Path) -> PathBuf {
     if let Ok(canonical) = std::fs::canonicalize(path) {
         return canonical;
     }
@@ -236,6 +236,24 @@ pub fn write_identity_record(identity: &DaemonIdentity) {
             "could not render the daemon identity record"
         ),
     }
+}
+
+pub fn clear_fake_only_identity_record() -> std::io::Result<()> {
+    let path = daemon_identity_file_path();
+    if !path.exists() {
+        return Ok(());
+    }
+    if let Some(mut existing) = read_daemon_identity_file() {
+        if !existing.fake_only_accounts {
+            return Ok(());
+        }
+        existing.fake_only_accounts = false;
+        let rendered =
+            toml::to_string(&existing).map_err(|error| std::io::Error::other(error.to_string()))?;
+        std::fs::write(&path, rendered)?;
+        return Ok(());
+    }
+    std::fs::remove_file(&path)
 }
 
 pub fn read_daemon_identity_file() -> Option<DaemonIdentity> {

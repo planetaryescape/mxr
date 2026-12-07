@@ -1046,6 +1046,16 @@ impl IpcConnection {
             },
             None => request,
         };
+        if standalone_dev_client_enabled() {
+            let identity_path = crate::daemon_process::daemon_identity_file_path();
+            let record = crate::daemon_process::read_daemon_identity_file();
+            if let Err(error) =
+                validate_standalone_dev_profile_record(record.as_ref(), &identity_path)
+            {
+                let _ = tokio::time::timeout(Duration::from_secs(1), self.framed.close()).await;
+                return Err(error);
+            }
+        }
         let mut message = self.envelope(id, request);
         message.expected_workspace = expected_workspace.cloned();
         self.framed.send(message).await?;
@@ -1303,7 +1313,16 @@ impl IpcConnection {
             remote_connection::schedule_cleanup();
             tokio::select! {
                 message = self.framed.next() => {
-                    self.verify_selection().await?;
+                    if standalone_dev_client_enabled() {
+                        let identity_path = crate::daemon_process::daemon_identity_file_path();
+                        let record = crate::daemon_process::read_daemon_identity_file();
+                        if let Err(error) =
+                            validate_standalone_dev_profile_record(record.as_ref(), &identity_path)
+                        {
+                            let _ = tokio::time::timeout(Duration::from_secs(1), self.framed.close()).await;
+                            return Err(error);
+                        }
+                    }
                     return match message {
                         Some(Ok(message)) => Ok(message),
                         Some(Err(error)) => Err(ClientError::Io(error)),
@@ -2386,11 +2405,31 @@ mod draft_revision_compatibility_tests {
             validate_standalone_dev_request(&Request::UpsertAccountConfig {
                 account: fake_cfg.clone(),
             })
-            .is_ok()
+            .is_err()
         );
         assert!(
             validate_standalone_dev_request(&Request::TestAccountConfig { account: fake_cfg })
-                .is_ok()
+                .is_err()
+        );
+        assert!(
+            validate_standalone_dev_request(&Request::SetDefaultAccount {
+                key: "synthetic".into(),
+            })
+            .is_err()
+        );
+        assert!(
+            validate_standalone_dev_request(&Request::DisableAccountConfig {
+                key: "synthetic".into(),
+            })
+            .is_err()
+        );
+        assert!(
+            validate_standalone_dev_request(&Request::RemoveAccountConfig {
+                key: "synthetic".into(),
+                purge_local_data: false,
+                dry_run: true,
+            })
+            .is_err()
         );
     }
 }
@@ -2493,42 +2532,23 @@ fn validate_standalone_dev_identity(
     }
 }
 
-fn account_config_is_fake_only(account: &mxr_protocol::AccountConfigData) -> bool {
-    let sync_ok = account
-        .sync
-        .as_ref()
-        .is_none_or(|sync| matches!(sync, mxr_protocol::AccountSyncConfigData::Fake));
-    let send_ok = account
-        .send
-        .as_ref()
-        .is_none_or(|send| matches!(send, mxr_protocol::AccountSendConfigData::Fake));
-    sync_ok && send_ok && (account.sync.is_some() || account.send.is_some())
-}
-
 fn validate_standalone_dev_request(request: &Request) -> Result<(), ClientError> {
     match request {
         Request::AuthorizeAccountConfig { .. }
         | Request::StartAuthSession { .. }
         | Request::GetAuthSession { .. }
         | Request::CancelAuthSession { .. }
-        | Request::CompleteAuthSession { .. } => Err(ClientError::DaemonIncompatible {
+        | Request::CompleteAuthSession { .. }
+        | Request::UpsertAccountConfig { .. }
+        | Request::TestAccountConfig { .. }
+        | Request::RepairAccountConfig { .. }
+        | Request::SetDefaultAccount { .. }
+        | Request::DisableAccountConfig { .. }
+        | Request::RemoveAccountConfig { .. } => Err(ClientError::DaemonIncompatible {
             message:
-                "standalone dev client refuses real-account authorization requests; use an isolated fake profile"
+                "standalone dev client refuses account configuration mutations; manage accounts with the mxr binary"
                     .into(),
         }),
-        Request::UpsertAccountConfig { account }
-        | Request::TestAccountConfig { account }
-        | Request::RepairAccountConfig { account } => {
-            if account_config_is_fake_only(account) {
-                Ok(())
-            } else {
-                Err(ClientError::DaemonIncompatible {
-                    message:
-                        "standalone dev client refuses non-fake account configuration requests"
-                            .into(),
-                })
-            }
-        }
         _ => Ok(()),
     }
 }

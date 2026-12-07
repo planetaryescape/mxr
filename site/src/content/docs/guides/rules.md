@@ -12,7 +12,7 @@ Rules are data first. mxr lets you inspect, dry-run, enable, disable, and audit 
 ```bash
 mxr rules
 mxr rules show RULE_ID
-mxr rules
+mxr rules form RULE_ID
 mxr rules add "Archive newsletters" --when "label:newsletters unread" --then archive
 mxr rules edit RULE_ID --then mark-read --disable
 mxr rules validate --when "from:billing@example.com" --then "add-label:finance"
@@ -22,19 +22,22 @@ mxr rules delete RULE_ID
 mxr rules dry-run RULE_ID
 mxr rules dry-run --all
 mxr rules history
+mxr rules category-preview --form category-rule.json
+mxr rules category-apply --form category-rule.json --preview-token PREVIEW_TOKEN
 ```
 
 ## Supported conditions
 
 Rule conditions use the search query syntax and compose with `AND`, `OR`, `NOT` (or `-`), and parentheses.
 
-- `from:VALUE`, `to:VALUE`, `cc:VALUE`, `subject:VALUE`, and `body:VALUE` match text in those fields without case sensitivity.
+- `from:VALUE`, `to:VALUE`, `cc:VALUE`, `subject:VALUE`, and `body:VALUE` match case-insensitive substrings in those fields. Unlike `mxr search`, where `from:`, `to:`, and `cc:` require a whole email address, rules match substrings such as `from:github.com` or `cc:noreply.github.com`.
 - `cc:VALUE` matches when any CC recipient address matches `VALUE`. A message with no CC recipients does not match `cc:VALUE`.
 - `label:NAME` matches a provider label ID.
 - `is:unread`, `is:read`, `is:starred`, and `has:attachment` match message flags and attachments.
 - `is:draft`, `is:sent`, `is:trash`, `is:spam`, and `is:inbox` match provider mailbox labels (`DRAFT`, `SENT`, `TRASH`, `SPAM`, `INBOX`). `is:archived` matches only an explicit `ARCHIVE` provider label, not providers such as Gmail that represent archived mail by removing `INBOX`.
 - `has:link`, `has:link-heavy`, and `has:link-none` match body link density.
-- `after:YYYY-MM-DD`, `before:YYYY-MM-DD`, `larger:SIZE`, and `smaller:SIZE` match date and size bounds.
+- `after:YYYY-MM-DD`, `before:YYYY-MM-DD`, and `date:YYYY-MM-DD` match specific dates. Relative dates such as `older_than:` and `newer_than:` are not supported in rule conditions.
+- `larger:SIZE`, `smaller:SIZE`, and `size:SIZE` match message byte size when created through `mxr rules add` or `UpsertRuleForm`. Rules using size conditions cannot currently be reopened in the TUI or web rule form editor.
 
 For example, you can archive routine GitHub notifications while keeping direct mentions and assignments:
 
@@ -144,13 +147,14 @@ The response contains `token`, `applied`, `rule_id` and `result`, with the same
 selection and explanations as the CLI and TUI.
 
 Prefer a forward fix if sorting needs repair. Before downgrading to a binary
-without sorting support, remove or migrate every account-scoped rule and
-remove all `set_treatment` actions using the current binary. Disabling rules
-is insufficient: older binaries deserialize every stored rule before filtering
-by enabled state, and cannot read the new action. They also ignore account
-scope, so remaining label, archive or shell actions could run across accounts.
-The additive storage migration can remain; historical sorting is displayed
-only by binaries supporting it.
+without sorting or `cc:` rule support, remove or migrate every account-scoped
+rule, every rule with a `cc:` condition, and every `set_treatment` action using
+the current binary. Disabling rules is insufficient because older binaries
+deserialize every stored rule before filtering by enabled state and fail on
+unknown condition or action variants. Older binaries also ignore account scope,
+so remaining label, archive, or shell actions could run across accounts.
+The additive storage migration can remain. Historical sorting appears only in
+binaries that support it.
 
 ## Supported actions
 
@@ -161,6 +165,7 @@ only by binaries supporting it.
 - `mark-unread`
 - `add-label:NAME`
 - `remove-label:NAME`
+- `add-category:ID` and `remove-category:ID` (see [Personal categories](/guides/personal-categories/))
 - `shell:COMMAND`
 - `treatment:messages`, `treatment:updates`, `treatment:reading`
 

@@ -1251,3 +1251,41 @@ async fn dry_run_and_send_permission_separation_hold_for_draft_sync() {
     assert!(imap_account.capabilities.supports_server_drafts);
     assert!(!imap_account.capabilities.supports_send);
 }
+
+#[tokio::test]
+async fn ephemeral_send_only_fake_provider_does_not_auto_link_unpushed_drafts() {
+    let state = Arc::new(AppState::in_memory().await.unwrap());
+    let account_id = state.default_provider().account_id().clone();
+    let draft = make_draft(account_id.clone(), "Demo reply", "Written before restart");
+    let saved = expect_draft(call(&state, Request::SaveDraft { draft }).await);
+
+    assert_eq!(process_pending_draft_sync(&state, false).await.unwrap(), 0);
+    let status = expect_sync_status(
+        call(
+            &state,
+            Request::GetDraftSyncStatus {
+                draft_id: saved.id.clone(),
+            },
+        )
+        .await,
+    );
+    assert_eq!(status.state, DraftSyncState::LocalOnly);
+    assert!(status.provider_draft_id.is_none());
+
+    assert_eq!(
+        reconcile_provider_drafts(&state, &account_id)
+            .await
+            .unwrap(),
+        0
+    );
+    let still_present = expect_draft(
+        call(
+            &state,
+            Request::GetDraft {
+                draft_id: saved.id.clone(),
+            },
+        )
+        .await,
+    );
+    assert_eq!(still_present.id, saved.id);
+}

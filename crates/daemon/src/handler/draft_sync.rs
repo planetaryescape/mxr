@@ -197,10 +197,6 @@ pub(crate) fn resolve_draft_sync_backend(
     None
 }
 
-pub(crate) fn account_supports_draft_sync(state: &AppState, account_id: &AccountId) -> bool {
-    resolve_draft_sync_backend(state, account_id).is_some()
-}
-
 fn provider_writes_allowed(state: &AppState) -> bool {
     !state.is_restore_pending()
         && state.config_snapshot().general.safety_policy != SafetyPolicy::ReadOnly
@@ -355,8 +351,20 @@ pub(crate) async fn queue_draft_for_auto_sync(state: &AppState, draft: &Draft) {
     {
         return;
     }
-    if !account_supports_draft_sync(state, &draft.account_id) {
+    let Some(backend) = resolve_draft_sync_backend(state, &draft.account_id) else {
         return;
+    };
+    if matches!(backend, DraftSyncBackend::Send(_)) {
+        let already_linked = state
+            .store
+            .get_provider_draft_id(&draft.id)
+            .await
+            .ok()
+            .flatten()
+            .is_some();
+        if !already_linked {
+            return;
+        }
     }
     if let Ok(from) = resolve_from_address(state, &draft.account_id, draft.from.as_ref()).await {
         let _ = ensure_draft_message_id_header(state, draft, &from).await;

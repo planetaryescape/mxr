@@ -76,6 +76,10 @@ Current conclusion:
 | `SendDraft` | Request | core-mail | `handler::mutations` | `handler::mutations` | keep | Core send workflow. | Stable. |
 | `SaveDraftToServer` | Request | core-mail | `handler::mutations` | `handler::mutations` | keep | Core draft workflow. | Stable. |
 | `ListDrafts` | Request | core-mail | `handler::mutations` | `handler::mutations` | keep | Core draft listing. | Stable. |
+| `ListDraftSyncStatuses` | Request | core-mail | `handler::mutations` | `handler::mutations` | keep | List provider sync state and conflict metadata for drafts. | Stable. |
+| `GetDraftSyncStatus` | Request | core-mail | `handler::mutations` | `handler::mutations` | keep | Read provider sync state and conflict metadata for one draft. | Stable. |
+| `RetryDraftSync` | Request | core-mail | `handler::mutations` | `handler::mutations` | keep | Retry syncing a pending or failed draft to its provider. | Stable. |
+| `ResolveDraftConflict` | Request | core-mail | `handler::mutations` | `handler::mutations` | keep | Resolve a conflicted draft (`keep_local` or `keep_remote`) with revision check. | Stable. |
 | `ExportThread` | Request | core-mail | `handler::diagnostics` | `handler::runtime` | move | Export is reusable mail data workflow. | Not admin. |
 | `ExportSearch` | Request | core-mail | `handler::diagnostics` | `handler::runtime` | move | Export is reusable mail data workflow. | Not admin. |
 | `GetStatus` | Request | admin-maintenance | `handler::diagnostics` | `handler::admin` | move | Daemon status is operational inspection, not mail domain. | Kept in IPC, fenced off. |
@@ -137,6 +141,7 @@ Current conclusion:
 | `NewMessages` | DaemonEvent | core-mail | protocol/loops | daemon runtime | keep | Emitted after successful sync upserts so live clients and opt-in chimes can react to new mail. | Stable. Avoid screen-specific shaping in the payload. |
 | `MessageUnsnoozed` | DaemonEvent | core-mail | daemon loops | daemon runtime | keep | Mail lifecycle event. | Stable. |
 | `LabelCountsUpdated` | DaemonEvent | core-mail | daemon loops | daemon runtime | keep | Reusable mail metadata event. | TUI uses it without daemon screen shaping. |
+| `DraftSyncUpdated` | DaemonEvent | core-mail | daemon loops | daemon runtime | keep | Emitted when a draft's provider sync state changes (`local_only`, `syncing`, `synced`, `failed`, `conflicted`). | Stable. |
 
 ## Client-specific boundary
 

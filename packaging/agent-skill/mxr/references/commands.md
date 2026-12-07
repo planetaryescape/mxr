@@ -286,18 +286,25 @@ mxr drafts scheduled      # Pending scheduled sends, soonest first (--format jso
 mxr drafts recover        # List Sending drafts whose outcome needs checking
 mxr drafts resume <id>    # Cannot clear an unknown send outcome; query it first
 mxr drafts edit <id>      # Edit a markdown draft in $EDITOR
+mxr drafts sync-status [id] # Inspect provider sync state, errors, and conflicts
+mxr drafts retry <id>     # Retry syncing a failed or pending draft
+mxr drafts resolve <id> --keep-local|--keep-remote [--dry-run] [--expected-revision <N>]
 mxr drafts delete <id> --dry-run
 mxr drafts delete <id>    # Permanently delete (`discard` is an alias)
 mxr drafts push <id> --dry-run
-mxr drafts push <id>      # Link to Gmail/provider Drafts; repeated pushes update it
+mxr drafts push <id>      # Explicitly push/update provider draft on Gmail or IMAP
 ```
 
-mxr's local store is canonical. `push` records one provider link. Editing a
-linked local draft updates that provider draft in place; normal `mxr sync`
-pulls provider edits and removes the local row after provider-side deletion.
-Deleting a linked local draft deletes both copies. Provider errors preserve
-the local row. Accounts without provider-draft support are refused and the
-local draft is unchanged. CLI, TUI, web, and MCP share this lifecycle.
+mxr's local store is canonical. Saving or editing a draft commits to SQLite
+immediately and queues automatic background sync on Gmail and IMAP (including
+iCloud `\Drafts`). Normal `mxr sync` pulls clean remote edits and removes a
+clean local row after a remote discard or send; concurrent edits mark the draft
+`conflicted`, preserve both copies, and block sending until resolved with
+`mxr drafts resolve`. Local deletion removes the local row immediately and
+queues remote deletion so offline discards clean up the server copy on
+reconnect. Accounts without server-draft support stay `local_only` (explicit
+`push` refuses without changing the local draft). CLI, TUI, web, and MCP share
+this lifecycle.
 
 ### `mxr send <DRAFT_ID> [OPTIONS]`
 ```

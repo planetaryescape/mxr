@@ -100,7 +100,7 @@ When Gmail advertises `X-GM-EXT-1` and exposes All Mail, archive, label, unlabel
 
 If the server does not advertise Gmail All Mail, mxr falls back to normal folder sync: folders are not Gmail labels, and archive and move operations map to provider folder operations.
 
-For Gmail API accounts, mxr derives the `answered` flag (`is:answered`) from your sent replies using `In-Reply-To`, `References`, and thread reply matching so `is:answered` behaves the same way across Gmail API and IMAP accounts.
+For Gmail API accounts, mxr derives the `answered` flag (`is:answered`) from your sent replies using `In-Reply-To`, `References`, and thread reply matching so `is:answered` behaves the same way across Gmail API and IMAP accounts. Drafts saved on Gmail accounts also sync automatically in the background with Gmail Drafts; see [Sync drafts with Gmail and Apple Mail](/guides/linked-drafts/).
 
 ## Working over SSH or in a container
 

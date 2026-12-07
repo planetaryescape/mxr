@@ -630,9 +630,12 @@ later, send and archive, and send with a reminder if nobody replies.
 Scheduled messages appear at the top of **Drafts** with a **Cancel send**
 button.
 
-The sidebar's **Drafts** entry is backed by mxr's local draft store. For
-accounts with provider drafts (currently Gmail), **Save to server draft**
-keeps one linked provider draft in step with the local one.
+The sidebar's **Drafts** entry is backed by mxr's local draft store. On Gmail
+and IMAP accounts (including iCloud Mail), saved drafts sync automatically in
+the background, show their sync state (`syncing`, `synced`, `failed`, or
+`conflicted`), and offer one-click retry or conflict resolution (`keep_local`
+or `keep_remote`) from the list and compose editor banner. **Save to server
+draft** remains available for an immediate push.
 
 ## Search
 

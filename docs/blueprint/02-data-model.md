@@ -108,7 +108,7 @@ Legacy Gmail thread ids from before v0.4.52 were derived from the provider's thr
 
 ### Draft (compose state)
 
-Drafts are local-first. They exist in SQLite before they're sent. The compose flow creates a draft, opens `$EDITOR`, and updates the draft on save. `reply_headers` is the canonical threading surface for replies. A draft may carry a store-level `provider_draft_id` and `provider_draft_revision`; these link the local `DraftId` to one optional server draft without putting provider identity into the core `Draft` type. Sync uses the opaque revision to detect remote edits and deletion. Unlinked drafts remain local-only.
+Drafts are local-first. They exist in SQLite before they're sent. The compose flow creates a draft, opens `$EDITOR`, and updates the draft on save without blocking on provider I/O. `reply_headers` is the canonical threading surface for replies. A draft carries store-level `provider_draft_id`, `provider_draft_revision`, `sync_state` (`local_only`, `syncing`, `synced`, `failed`, `conflicted`), `synced_local_revision`, `synced_content_hash`, `sync_error`, and conflict snapshot metadata (migration 122), keeping provider identity out of the core `Draft` type. Accounts with mailbox draft support (Gmail and IMAP, including iCloud) queue background sync automatically; `pending_provider_draft_deletions` records queued server deletions so offline discards and sends clean up remote copies on reconnect. Accounts without server-draft support stay `local_only`.
 
 ### SavedSearch
 

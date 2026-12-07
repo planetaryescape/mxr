@@ -87,54 +87,64 @@ mxr drafts audience DRAFT_ID --all --expected-revision REVISION --format json
 Use the returned revision for the next change. A stale revision is rejected;
 none of these commands sends the reply.
 
-## Local and linked provider drafts
+## Local and synced provider drafts
 
 mxr's local draft store is canonical. The CLI, TUI, web app, and MCP all read
-the same rows. List or edit them with:
+the same rows. Saving or editing a draft commits to SQLite immediately and
+queues automatic background sync on Gmail and IMAP accounts (including iCloud
+Mail for Apple Mail). List, inspect sync state, or edit drafts with:
 
 ```bash
 mxr drafts --format json
+mxr drafts sync-status --format json
 mxr drafts edit DRAFT_ID
+mxr drafts retry DRAFT_ID
 ```
 
-Delete uses the same draft selection for preview and commit. For a linked
-draft, commit deletes the provider draft first and then the local row;
-provider failures preserve the local row. `discard` remains an alias for older
-scripts:
+Delete uses the same draft selection for preview and commit. Commit removes the
+local row immediately and queues remote deletion so offline discards clean up
+the server copy on reconnect. `discard` remains an alias for older scripts:
 
 ```bash
 mxr drafts --format json delete DRAFT_ID --dry-run
 mxr drafts delete DRAFT_ID
 ```
 
-Gmail accounts can link a local draft to Gmail Drafts:
+Explicit push remains available when you want an immediate synchronous push:
 
 ```bash
 mxr drafts --format json push DRAFT_ID --dry-run
 mxr drafts push DRAFT_ID
 ```
 
-The first push creates one Gmail draft and records its stable draft id.
-Repeating `push`, or editing the linked draft from any mxr client, updates that
-same Gmail draft in place. Normal `mxr sync` checks Gmail's changing message id
-before downloading draft contents: Gmail-side edits replace the same local
-draft, unchanged bodies and attachments are not downloaded again, and
-Gmail-side deletion removes it locally. No MIME diff is required. Unsupported
-providers are refused without changing the local draft.
+Normal `mxr sync` compares remote revisions against your last synced revision.
+Clean remote edits update the same local draft, clean remote discards or sends
+remove it locally, and concurrent local and remote edits mark the draft
+`conflicted` so nothing is overwritten silently. Resolve conflicts with:
 
-In `mxr web`, **Drafts** in the sidebar opens this same local list. Open a row
-to edit it, use the confirmed trash action to delete both linked copies, or
-choose **Save to server draft** to create/update the provider link.
+```bash
+mxr drafts resolve DRAFT_ID --keep-local --dry-run
+mxr drafts resolve DRAFT_ID --keep-local --expected-revision REVISION
+```
+
+Accounts without server-draft support keep drafts `local_only`; explicit `push`
+refuses without changing the local draft.
+
+In `mxr web`, **Drafts** in the sidebar opens this same local list with sync
+state badges, retry actions for failed syncs, and a conflict resolution banner
+in the compose editor. Open a row to edit it, use the confirmed trash action to
+delete locally and queue remote cleanup, or choose **Save to server draft** to
+push immediately.
 
 In the TUI, open the command palette (`:`) and choose **Drafts**.
-The draft browser uses `Enter` to edit, `#` to preview and confirm linked deletion,
-and `p` to preview and confirm provider sync. Unsupported accounts are
-refused without changing the local draft. A draft scheduled to send later
+The draft browser uses `Enter` to edit, `#` to preview and confirm deletion,
+and `p` to preview and confirm an explicit provider push. Unsupported accounts
+are refused without changing the local draft. A draft scheduled to send later
 shows when it sends; `c` previews and cancels the scheduled send and keeps
 the draft.
 
-[Follow the linked Gmail draft workflow](/guides/linked-drafts/) for CLI and
-MCP examples, sync behavior, and failure handling.
+[Follow the draft sync guide](/guides/linked-drafts/) for Gmail and Apple Mail
+setup, sync states, conflict resolution, and MCP calls.
 
 ## Save as a draft (don't send)
 

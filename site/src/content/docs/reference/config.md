@@ -396,6 +396,8 @@ auth_required = true              # set to false for relays that pre-authenticat
 use_tls = true
 password_ref = "imap:work"
 # tls_cert_sha256 = "<64 hex digits>"   # optional, see below
+# archive_folder = "Archive"            # optional override for non-standard Archive folders
+# trash_folder = "Deleted Messages"     # optional override for non-standard Trash folders
 ```
 
 How IMAP is secured depends on `use_tls` and `port`:
@@ -425,6 +427,13 @@ before configuring trust.
 
 An implicit TLS connection to a server that answers in plaintext fails with an error that
 names the mismatch and the fix, instead of a bare "record overflow".
+
+`archive_folder` and `trash_folder` are optional overrides for non-Gmail IMAP servers whose
+Archive or Trash folder uses a non-standard name and lacks RFC 6154 `\Archive` or `\Trash`
+special-use flags. When unset, mxr checks RFC 6154 flags first, then common aliases (`Archive`,
+`Archives`, `Trash`, `Deleted Items`, `Deleted Messages`, `Bin`), creates the folder if the
+server allows it, and returns a typed unsupported error instead of expunging the message when
+no destination exists.
 
 ### SMTP send provider
 

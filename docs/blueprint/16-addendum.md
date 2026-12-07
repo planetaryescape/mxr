@@ -262,7 +262,10 @@ mxr drafts                           # List all drafts
 mxr drafts show DRAFT_ID
 mxr drafts edit DRAFT_ID
 mxr drafts delete DRAFT_ID
-mxr drafts push DRAFT_ID              # Link/update provider draft
+mxr drafts push DRAFT_ID              # Explicitly push/update provider draft
+mxr drafts sync-status [DRAFT_ID]     # Inspect provider sync state and conflicts
+mxr drafts retry DRAFT_ID             # Retry a failed or pending draft sync
+mxr drafts resolve DRAFT_ID --keep-local|--keep-remote [--dry-run] [--expected-revision N]
 mxr send DRAFT_ID [--yes]
 ```
 
@@ -849,6 +852,13 @@ the nested message id identifies its current revision.
 - **D094**: A linked local/provider draft is one logical resource. Provider
   revision replacement and deletion reconcile through normal sync; local
   mutation is provider-first when losing the local row would be destructive.
+  *Superseded in part by migration 122 (v0.6.293, PR 1154)*: draft sync is now
+  automatic in the background across Gmail and IMAP (including iCloud `\Drafts`),
+  local edits and deletes commit immediately to SQLite with a durable
+  `pending_provider_draft_deletions` queue, provider draft CRUD runs on
+  `MailSyncProvider` separately from send permission, and concurrent local and
+  remote edits pause in `conflicted` state for explicit `keep_local` or
+  `keep_remote` resolution instead of overwriting.
 
 ---
 

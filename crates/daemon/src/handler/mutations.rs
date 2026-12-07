@@ -3090,9 +3090,32 @@ async fn create_draft_locked(state: &AppState, draft: &Draft) -> HandlerResult {
                 current: stored.revision,
             });
         }
+        if state
+            .store
+            .get_draft_sync_info(&draft.id)
+            .await?
+            .is_some_and(|info| info.state == mxr_core::DraftSyncState::Syncing)
+        {
+            super::draft_sync::notify_draft_queued_for_auto_sync(
+                state,
+                &draft.account_id,
+                &draft.id,
+            );
+        }
     } else {
-        state.store.insert_draft(&draft).await?;
-        super::draft_sync::queue_draft_for_auto_sync(state, &draft).await;
+        let (queue_sync, message_id_header) =
+            super::draft_sync::auto_sync_intent_for_save(state, &draft, true).await;
+        state
+            .store
+            .insert_draft_with_sync(&draft, queue_sync, message_id_header.as_deref())
+            .await?;
+        if queue_sync {
+            super::draft_sync::notify_draft_queued_for_auto_sync(
+                state,
+                &draft.account_id,
+                &draft.id,
+            );
+        }
     }
     get_draft(state, &draft.id).await
 }
@@ -3132,8 +3155,20 @@ pub(super) async fn update_draft(state: &AppState, draft: &Draft) -> HandlerResu
         ));
     }
 
-    if state.store.update_draft(draft).await? {
-        super::draft_sync::queue_draft_for_auto_sync(state, draft).await;
+    let (queue_sync, message_id_header) =
+        super::draft_sync::auto_sync_intent_for_save(state, draft, false).await;
+    if let Some(sync_state) = state
+        .store
+        .update_draft_with_sync(draft, queue_sync, message_id_header.as_deref())
+        .await?
+    {
+        if queue_sync && sync_state == mxr_core::DraftSyncState::Syncing {
+            super::draft_sync::notify_draft_queued_for_auto_sync(
+                state,
+                &draft.account_id,
+                &draft.id,
+            );
+        }
         return get_draft(state, &draft.id).await;
     }
     match state.store.get_draft_status(&draft.id).await? {
@@ -3746,8 +3781,20 @@ pub(super) async fn set_reply_draft_audience(
         return Ok(ResponseData::Draft { draft });
     }
     draft.updated_at = chrono::Utc::now();
-    if state.store.update_draft(&draft).await? {
-        super::draft_sync::queue_draft_for_auto_sync(state, &draft).await;
+    let (queue_sync, message_id_header) =
+        super::draft_sync::auto_sync_intent_for_save(state, &draft, false).await;
+    if let Some(sync_state) = state
+        .store
+        .update_draft_with_sync(&draft, queue_sync, message_id_header.as_deref())
+        .await?
+    {
+        if queue_sync && sync_state == mxr_core::DraftSyncState::Syncing {
+            super::draft_sync::notify_draft_queued_for_auto_sync(
+                state,
+                &draft.account_id,
+                &draft.id,
+            );
+        }
         get_draft(state, draft_id).await
     } else {
         Err(HandlerError::DraftConflict {
@@ -4422,6 +4469,20 @@ async fn send_stored_draft_locked(
             generated
         }
     };
+
+    match super::draft_sync::verify_linked_draft_safe_to_send(
+        state,
+        &draft,
+        Some(&rfc2822_message_id),
+    )
+    .await?
+    {
+        super::draft_sync::LinkedDraftSendCheck::Safe => {}
+        super::draft_sync::LinkedDraftSendCheck::BlockedConflict(message)
+        | super::draft_sync::LinkedDraftSendCheck::Indeterminate(message) => {
+            return Err(message.into());
+        }
+    }
 
     let approval = super::send_recovery::prepare(
         state,

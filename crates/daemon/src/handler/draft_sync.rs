@@ -339,22 +339,30 @@ async fn ensure_draft_message_id_header(
     Ok(generated)
 }
 
-pub(crate) async fn queue_draft_for_auto_sync(state: &AppState, draft: &Draft) {
+pub(crate) async fn auto_sync_intent_for_save(
+    state: &AppState,
+    draft: &Draft,
+    is_new: bool,
+) -> (bool, Option<String>) {
     if !provider_writes_allowed(state) {
-        return;
+        return (false, None);
     }
-    if state
-        .store
-        .is_restored_draft(&draft.id)
-        .await
-        .unwrap_or(true)
+    if !is_new
+        && state
+            .store
+            .is_restored_draft(&draft.id)
+            .await
+            .unwrap_or(true)
     {
-        return;
+        return (false, None);
     }
     let Some(backend) = resolve_draft_sync_backend(state, &draft.account_id) else {
-        return;
+        return (false, None);
     };
     if matches!(backend, DraftSyncBackend::Send(_)) {
+        if is_new {
+            return (false, None);
+        }
         let already_linked = state
             .store
             .get_provider_draft_id(&draft.id)
@@ -363,22 +371,38 @@ pub(crate) async fn queue_draft_for_auto_sync(state: &AppState, draft: &Draft) {
             .flatten()
             .is_some();
         if !already_linked {
-            return;
+            return (false, None);
         }
     }
-    if let Ok(from) = resolve_from_address(state, &draft.account_id, draft.from.as_ref()).await {
-        let _ = ensure_draft_message_id_header(state, draft, &from).await;
-    }
-    match state.store.mark_draft_syncing(&draft.id).await {
-        Ok(true) => {
-            emit_draft_sync_event(state, &draft.account_id, &draft.id, DraftSyncState::Syncing);
-            state.notify_draft_sync();
+    let message_id_header = if is_new
+        || state
+            .store
+            .get_draft_message_id_header(&draft.id)
+            .await
+            .ok()
+            .flatten()
+            .is_none()
+    {
+        match resolve_from_address(state, &draft.account_id, draft.from.as_ref()).await {
+            Ok(from) => Some(mxr_outbound::email::generate_message_id(&from)),
+            Err(_) => resolve_from_address(state, &draft.account_id, None)
+                .await
+                .ok()
+                .map(|from| mxr_outbound::email::generate_message_id(&from)),
         }
-        Ok(false) => {}
-        Err(error) => {
-            tracing::warn!(draft_id = %draft.id, %error, "failed to queue draft for auto-sync");
-        }
-    }
+    } else {
+        None
+    };
+    (true, message_id_header)
+}
+
+pub(crate) fn notify_draft_queued_for_auto_sync(
+    state: &AppState,
+    account_id: &AccountId,
+    draft_id: &DraftId,
+) {
+    emit_draft_sync_event(state, account_id, draft_id, DraftSyncState::Syncing);
+    state.notify_draft_sync();
 }
 
 fn conflict_eml_path(state: &AppState, draft_id: &DraftId) -> PathBuf {
@@ -452,13 +476,13 @@ fn conflict_snapshot_from_raw(
     })
 }
 
-async fn draft_was_sent_remotely(
+async fn draft_was_sent_remotely_checked(
     state: &AppState,
     account_id: &AccountId,
     message_id_header: Option<&str>,
-) -> bool {
+) -> Result<bool, String> {
     let Some(message_id_header) = message_id_header.filter(|value| !value.trim().is_empty()) else {
-        return false;
+        return Ok(false);
     };
     if let Ok(envelopes) = state
         .store
@@ -484,18 +508,258 @@ async fn draft_was_sent_remotely(
                         .iter()
                         .any(|label_id| sent_label_ids.contains(label_id))
                     {
-                        return true;
+                        return Ok(true);
                     }
                 }
             }
         }
     }
     if let Ok(provider) = state.get_provider(Some(account_id)) {
-        if let Ok(true) = provider.has_sent_message_id(message_id_header).await {
-            return true;
+        return provider
+            .has_sent_message_id(message_id_header)
+            .await
+            .map_err(|error| error.to_string());
+    }
+    Ok(false)
+}
+
+async fn draft_was_sent_remotely(
+    state: &AppState,
+    account_id: &AccountId,
+    message_id_header: Option<&str>,
+) -> bool {
+    draft_was_sent_remotely_checked(state, account_id, message_id_header)
+        .await
+        .unwrap_or(false)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum LinkedDraftSendCheck {
+    Safe,
+    BlockedConflict(String),
+    Indeterminate(String),
+}
+
+fn conflict_send_block_message(conflict: Option<&DraftConflictSnapshot>) -> String {
+    if conflict.is_some_and(|c| c.remote_sent) {
+        "This draft was already sent from another client; resolve the conflict before sending"
+            .to_string()
+    } else if conflict.is_some_and(|c| c.remote_deleted) {
+        "This linked draft was deleted or sent on another client; resolve the conflict before sending"
+            .to_string()
+    } else {
+        "This draft has an unresolved sync conflict with a remote edit; resolve the conflict before sending"
+            .to_string()
+    }
+}
+
+pub(crate) async fn verify_linked_draft_safe_to_send(
+    state: &AppState,
+    draft: &Draft,
+    rfc2822_message_id: Option<&str>,
+) -> Result<LinkedDraftSendCheck, HandlerError> {
+    let Some(record) = state.store.get_draft_sync_record(&draft.id).await? else {
+        return Ok(LinkedDraftSendCheck::Safe);
+    };
+    if record.info.state == DraftSyncState::Conflicted {
+        return Ok(LinkedDraftSendCheck::BlockedConflict(
+            conflict_send_block_message(record.info.conflict.as_ref()),
+        ));
+    }
+    let Some(provider_draft_id) = record.info.provider_draft_id.clone() else {
+        return Ok(LinkedDraftSendCheck::Safe);
+    };
+    let Some(backend) = resolve_draft_sync_backend(state, &draft.account_id) else {
+        return Ok(LinkedDraftSendCheck::Indeterminate(
+            "Cannot verify linked provider draft before sending because the draft sync provider is unavailable; draft preserved locally".to_string(),
+        ));
+    };
+
+    let message_id_header = record.message_id_header.as_deref().or(rfc2822_message_id);
+
+    let _provider_guard = state.acquire_provider_operation(&draft.account_id).await;
+
+    match draft_was_sent_remotely_checked(state, &draft.account_id, message_id_header).await {
+        Ok(true) => {
+            let conflict = DraftConflictSnapshot {
+                remote_revision: record.info.provider_draft_revision.clone(),
+                remote_deleted: true,
+                remote_sent: true,
+                detected_at: Utc::now(),
+                subject: None,
+                to: Vec::new(),
+                cc: Vec::new(),
+                bcc: Vec::new(),
+                body_text: None,
+                body_html: None,
+                attachment_names: Vec::new(),
+            };
+            let _ = state
+                .store
+                .mark_draft_conflicted(&draft.id, None, &conflict)
+                .await;
+            emit_draft_sync_event(
+                state,
+                &draft.account_id,
+                &draft.id,
+                DraftSyncState::Conflicted,
+            );
+            return Ok(LinkedDraftSendCheck::BlockedConflict(
+                conflict_send_block_message(Some(&conflict)),
+            ));
+        }
+        Ok(false) => {}
+        Err(error) => {
+            return Ok(LinkedDraftSendCheck::Indeterminate(format!(
+                "Cannot verify whether linked draft was already sent on another client: {error}; draft preserved locally"
+            )));
         }
     }
-    false
+
+    let remote_revision = match backend.fetch_draft_revision(&provider_draft_id).await {
+        Ok(revision) => revision,
+        Err(error) => {
+            return Ok(LinkedDraftSendCheck::Indeterminate(format!(
+                "Cannot verify linked provider draft {provider_draft_id} before sending: {error}; draft preserved locally"
+            )));
+        }
+    };
+
+    let Some(remote_revision) = remote_revision else {
+        let remote_sent =
+            draft_was_sent_remotely(state, &draft.account_id, message_id_header).await;
+        let conflict = DraftConflictSnapshot {
+            remote_revision: None,
+            remote_deleted: true,
+            remote_sent,
+            detected_at: Utc::now(),
+            subject: None,
+            to: Vec::new(),
+            cc: Vec::new(),
+            bcc: Vec::new(),
+            body_text: None,
+            body_html: None,
+            attachment_names: Vec::new(),
+        };
+        let _ = state
+            .store
+            .mark_draft_conflicted(&draft.id, None, &conflict)
+            .await;
+        emit_draft_sync_event(
+            state,
+            &draft.account_id,
+            &draft.id,
+            DraftSyncState::Conflicted,
+        );
+        return Ok(LinkedDraftSendCheck::BlockedConflict(
+            conflict_send_block_message(Some(&conflict)),
+        ));
+    };
+
+    if record.info.provider_draft_revision.as_deref() == Some(remote_revision.as_str()) {
+        return Ok(LinkedDraftSendCheck::Safe);
+    }
+
+    let snapshot = match backend.fetch_draft(&provider_draft_id).await {
+        Ok(Some(snapshot)) => snapshot,
+        Ok(None) => {
+            let remote_sent =
+                draft_was_sent_remotely(state, &draft.account_id, message_id_header).await;
+            let conflict = DraftConflictSnapshot {
+                remote_revision: None,
+                remote_deleted: true,
+                remote_sent,
+                detected_at: Utc::now(),
+                subject: None,
+                to: Vec::new(),
+                cc: Vec::new(),
+                bcc: Vec::new(),
+                body_text: None,
+                body_html: None,
+                attachment_names: Vec::new(),
+            };
+            let _ = state
+                .store
+                .mark_draft_conflicted(&draft.id, None, &conflict)
+                .await;
+            emit_draft_sync_event(
+                state,
+                &draft.account_id,
+                &draft.id,
+                DraftSyncState::Conflicted,
+            );
+            return Ok(LinkedDraftSendCheck::BlockedConflict(
+                conflict_send_block_message(Some(&conflict)),
+            ));
+        }
+        Err(error) => {
+            return Ok(LinkedDraftSendCheck::Indeterminate(format!(
+                "Cannot fetch updated provider draft {provider_draft_id} before sending: {error}; draft preserved locally"
+            )));
+        }
+    };
+
+    let default_from = resolve_from_address(state, &draft.account_id, None)
+        .await
+        .ok();
+    let local_hash = match draft_content_fingerprint(draft, default_from.as_ref()).await {
+        Ok(hash) => hash,
+        Err(error) => {
+            return Ok(LinkedDraftSendCheck::Indeterminate(format!(
+                "Cannot verify linked draft content before sending: {error}; draft preserved locally"
+            )));
+        }
+    };
+    let parsed_remote = match draft_from_server_snapshot(state, draft, &snapshot).await {
+        Ok(parsed) => parsed,
+        Err(error) => {
+            return Ok(LinkedDraftSendCheck::Indeterminate(format!(
+                "Cannot parse remote provider draft before sending: {error}; draft preserved locally"
+            )));
+        }
+    };
+    let remote_hash = match draft_content_fingerprint(&parsed_remote, default_from.as_ref()).await {
+        Ok(hash) => hash,
+        Err(error) => {
+            return Ok(LinkedDraftSendCheck::Indeterminate(format!(
+                "Cannot fingerprint remote provider draft before sending: {error}; draft preserved locally"
+            )));
+        }
+    };
+    prune_provider_draft_cache(state, &draft.id, draft).await;
+
+    if remote_hash == local_hash
+        || record.synced_content_hash.as_deref() == Some(remote_hash.as_str())
+    {
+        return Ok(LinkedDraftSendCheck::Safe);
+    }
+
+    if let Err(error) = write_conflict_eml(state, &draft.id, &snapshot.raw_rfc822).await {
+        return Ok(LinkedDraftSendCheck::Indeterminate(format!(
+            "Cannot preserve conflicting remote draft before blocking send: {error}; draft preserved locally"
+        )));
+    }
+    let conflict = match conflict_snapshot_from_raw(&snapshot) {
+        Ok(conflict) => conflict,
+        Err(error) => {
+            return Ok(LinkedDraftSendCheck::Indeterminate(format!(
+                "Cannot inspect conflicting remote draft before blocking send: {error}; draft preserved locally"
+            )));
+        }
+    };
+    let _ = state
+        .store
+        .mark_draft_conflicted(&draft.id, Some(snapshot.revision.as_str()), &conflict)
+        .await;
+    emit_draft_sync_event(
+        state,
+        &draft.account_id,
+        &draft.id,
+        DraftSyncState::Conflicted,
+    );
+    Ok(LinkedDraftSendCheck::BlockedConflict(
+        conflict_send_block_message(Some(&conflict)),
+    ))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -1,13 +1,25 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, CloudOff, RefreshCw } from "lucide-react";
+import { useState } from "react";
 import { toast } from "sonner";
 
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import {
   fetchDraftSyncStatus,
   resolveDraftConflict,
   retryDraftSync,
   type DraftConflictResolution,
+  type DraftConflictSnapshot,
 } from "@/features/drafts/api";
 
 export function DraftSyncBanner({
@@ -20,6 +32,10 @@ export function DraftSyncBanner({
   onResolvedRemote: (outcome: { deleted: boolean }) => void;
 }) {
   const queryClient = useQueryClient();
+  const [reviewedKeepRemote, setReviewedKeepRemote] = useState<{
+    revision: number | null | undefined;
+    conflict: DraftConflictSnapshot | null | undefined;
+  } | null>(null);
   const statusQuery = useQuery({
     queryKey: ["draft-sync-status", draftId],
     queryFn: () => fetchDraftSyncStatus(draftId),
@@ -40,15 +56,20 @@ export function DraftSyncBanner({
   });
 
   const resolve = useMutation({
-    mutationFn: (resolution: DraftConflictResolution) =>
-      resolveDraftConflict(draftId, resolution, revision),
-    onSuccess: (_data, resolution) => {
-      const deleted =
-        resolution === "keep_remote" && Boolean(statusQuery.data?.conflict?.remote_deleted);
+    mutationFn: ({
+      resolution,
+      expectedRevision,
+    }: {
+      resolution: DraftConflictResolution;
+      expectedRevision?: number | null;
+      remoteDeleted?: boolean;
+    }) => resolveDraftConflict(draftId, resolution, expectedRevision),
+    onSuccess: (_data, variables) => {
+      const deleted = variables.resolution === "keep_remote" && Boolean(variables.remoteDeleted);
       toast.success(deleted ? "Local draft discarded" : "Draft conflict resolved");
       void queryClient.invalidateQueries({ queryKey: ["draft-sync-status", draftId] });
       void queryClient.invalidateQueries({ queryKey: ["drafts"] });
-      if (resolution === "keep_remote") {
+      if (variables.resolution === "keep_remote") {
         onResolvedRemote({ deleted });
       }
     },
@@ -115,7 +136,9 @@ export function DraftSyncBanner({
               variant="outline"
               size="xs"
               disabled={resolve.isPending}
-              onClick={() => resolve.mutate("keep_local")}
+              onClick={() =>
+                resolve.mutate({ resolution: "keep_local", expectedRevision: revision })
+              }
             >
               {conflict?.remote_sent ? "Save as new draft" : "Keep local"}
             </Button>
@@ -124,10 +147,57 @@ export function DraftSyncBanner({
               variant="ghost"
               size="xs"
               disabled={resolve.isPending}
-              onClick={() => resolve.mutate("keep_remote")}
+              onClick={() => setReviewedKeepRemote({ revision, conflict })}
             >
               {conflict?.remote_deleted ? "Discard local" : "Keep remote"}
             </Button>
+            <AlertDialog
+              open={reviewedKeepRemote !== null}
+              onOpenChange={(open) => {
+                if (!open) setReviewedKeepRemote(null);
+              }}
+            >
+              <AlertDialogContent yesNo>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>
+                    {reviewedKeepRemote?.conflict?.remote_deleted
+                      ? "Discard local draft?"
+                      : "Replace local draft with remote version?"}
+                  </AlertDialogTitle>
+                  <AlertDialogDescription>
+                    {reviewedKeepRemote?.conflict?.remote_sent
+                      ? `This draft (revision ${reviewedKeepRemote.revision ?? 0}) was sent from another mail client. Discarding removes this local draft revision permanently.`
+                      : reviewedKeepRemote?.conflict?.remote_deleted
+                        ? `This draft (revision ${reviewedKeepRemote.revision ?? 0}) was deleted on the mail server. Discarding removes this local draft revision permanently.`
+                        : `Local edits in revision ${reviewedKeepRemote?.revision ?? 0} will be replaced with the remote draft${
+                            reviewedKeepRemote?.conflict?.subject?.trim()
+                              ? ` (“${reviewedKeepRemote.conflict.subject.trim()}”)`
+                              : ""
+                          }.`}
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Cancel</AlertDialogCancel>
+                  <AlertDialogAction
+                    variant="destructive"
+                    onClick={() => {
+                      if (!reviewedKeepRemote) return;
+                      const target = reviewedKeepRemote;
+                      setReviewedKeepRemote(null);
+                      resolve.mutate({
+                        resolution: "keep_remote",
+                        expectedRevision: target.revision,
+                        remoteDeleted: Boolean(target.conflict?.remote_deleted),
+                      });
+                    }}
+                  >
+                    {reviewedKeepRemote?.conflict?.remote_deleted
+                      ? "Discard local draft"
+                      : "Replace with remote"}
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
           </div>
         </div>
       </div>

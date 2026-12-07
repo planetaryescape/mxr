@@ -6,13 +6,14 @@ import {
   Cloud,
   CloudOff,
   FileText,
+  HardDrive,
   Loader2,
   Paperclip,
   Plus,
   RefreshCw,
   Trash2,
 } from "lucide-react";
-import type { MouseEvent } from "react";
+import { useState, type MouseEvent } from "react";
 import { toast } from "sonner";
 
 import {
@@ -131,7 +132,9 @@ export function DraftsRoute() {
                 syncBusy={retrySync.isPending || resolveConflict.isPending}
                 onDelete={() => remove.mutate(draft)}
                 onRetrySync={() => retrySync.mutate(draft.id)}
-                onResolveConflict={(resolution) => resolveConflict.mutate({ draft, resolution })}
+                onResolveConflict={(targetDraft, resolution) =>
+                  resolveConflict.mutate({ draft: targetDraft, resolution })
+                }
                 rowProps={rowProps(draft.id)}
               />
             ))}
@@ -156,10 +159,16 @@ function DraftRow({
   syncBusy: boolean;
   onDelete: () => void;
   onRetrySync: () => void;
-  onResolveConflict: (resolution: DraftConflictResolution) => void;
+  onResolveConflict: (draft: DraftSummary, resolution: DraftConflictResolution) => void;
   rowProps: LitRowProps;
 }) {
+  const [reviewedKeepRemote, setReviewedKeepRemote] = useState<DraftSummary | null>(null);
   const subject = draft.subject.trim() || "(no subject)";
+  const reviewedSubject = reviewedKeepRemote?.subject.trim() || "(no subject)";
+  const reviewedRecipients = reviewedKeepRemote?.recipients || "No recipients";
+  const reviewedRemoteDeleted = Boolean(reviewedKeepRemote?.conflict?.remote_deleted);
+  const reviewedRemoteSent = Boolean(reviewedKeepRemote?.conflict?.remote_sent);
+  const reviewedRemoteSubject = reviewedKeepRemote?.conflict?.subject?.trim();
   return (
     <Row
       accountId={draft.account_id}
@@ -221,7 +230,7 @@ function DraftRow({
               <button
                 type="button"
                 disabled={syncBusy}
-                onClick={() => onResolveConflict("keep_local")}
+                onClick={() => onResolveConflict(draft, "keep_local")}
                 className="inline-flex h-7 items-center gap-1 px-1.5 text-signal hover:underline disabled:opacity-50"
               >
                 <span>{draft.conflict?.remote_sent ? "Save as new draft" : "Keep local"}</span>
@@ -229,11 +238,50 @@ function DraftRow({
               <button
                 type="button"
                 disabled={syncBusy}
-                onClick={() => onResolveConflict("keep_remote")}
+                onClick={() => setReviewedKeepRemote(draft)}
                 className="inline-flex h-7 items-center gap-1 px-1.5 text-text-2 hover:underline disabled:opacity-50"
               >
                 <span>{draft.conflict?.remote_deleted ? "Discard local" : "Keep remote"}</span>
               </button>
+              <AlertDialog
+                open={reviewedKeepRemote !== null}
+                onOpenChange={(open) => {
+                  if (!open) setReviewedKeepRemote(null);
+                }}
+              >
+                <AlertDialogContent yesNo>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>
+                      {reviewedRemoteDeleted
+                        ? "Discard local draft?"
+                        : "Replace local draft with remote version?"}
+                    </AlertDialogTitle>
+                    <AlertDialogDescription>
+                      {reviewedRemoteSent
+                        ? `“${reviewedSubject}” (to ${reviewedRecipients}, revision ${reviewedKeepRemote?.revision ?? 0}) was sent from another mail client. Discarding removes this local draft revision permanently.`
+                        : reviewedRemoteDeleted
+                          ? `“${reviewedSubject}” (to ${reviewedRecipients}, revision ${reviewedKeepRemote?.revision ?? 0}) was deleted on the mail server. Discarding removes this local draft revision permanently.`
+                          : `“${reviewedSubject}” (to ${reviewedRecipients}, revision ${reviewedKeepRemote?.revision ?? 0}) will be replaced with the remote draft${
+                              reviewedRemoteSubject ? ` (“${reviewedRemoteSubject}”)` : ""
+                            }. Local edits in this revision will be overwritten.`}
+                    </AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel>Cancel</AlertDialogCancel>
+                    <AlertDialogAction
+                      variant="destructive"
+                      onClick={() => {
+                        if (!reviewedKeepRemote) return;
+                        const target = reviewedKeepRemote;
+                        setReviewedKeepRemote(null);
+                        onResolveConflict(target, "keep_remote");
+                      }}
+                    >
+                      {reviewedRemoteDeleted ? "Discard local draft" : "Replace with remote"}
+                    </AlertDialogAction>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
             </>
           ) : null}
           <AlertDialog>
@@ -316,6 +364,16 @@ function DraftSyncBadge({ draft }: { draft: DraftSummary }) {
         >
           <AlertTriangle className="size-3.5" aria-hidden="true" />
           conflict
+        </span>
+      );
+    case "local_only":
+      return (
+        <span
+          className="inline-flex items-center gap-1 text-text-3"
+          title="Saved only on this machine"
+        >
+          <HardDrive className="size-3.5" aria-hidden="true" />
+          local only
         </span>
       );
     default:

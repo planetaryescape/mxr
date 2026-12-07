@@ -451,7 +451,13 @@ impl ImapSessionFactory for FakeImapFactory {
 async fn setup_imap_state(
     send_provider: Option<Arc<dyn mxr_core::MailSendProvider>>,
 ) -> (Arc<AppState>, Arc<FakeImapFactory>, AccountId) {
-    let account_id = AccountId::new();
+    setup_imap_state_with_account(AccountId::new(), send_provider).await
+}
+
+async fn setup_imap_state_with_account(
+    account_id: AccountId,
+    send_provider: Option<Arc<dyn mxr_core::MailSendProvider>>,
+) -> (Arc<AppState>, Arc<FakeImapFactory>, AccountId) {
     let mut account = crate::test_fixtures::test_account_with_id(account_id.clone());
     account.email = "bk@icloud.com".to_string();
     let factory = Arc::new(FakeImapFactory::new());
@@ -1288,4 +1294,303 @@ async fn ephemeral_send_only_fake_provider_does_not_auto_link_unpushed_drafts() 
         .await,
     );
     assert_eq!(still_present.id, saved.id);
+}
+
+#[tokio::test]
+async fn save_and_edit_persist_sync_intent_atomically_and_preserve_conflicted() {
+    let (state, imap, account_id) = setup_imap_state(None).await;
+    let draft = make_draft(account_id.clone(), "Atomic save", "Body v1");
+    let saved = expect_draft(
+        call(
+            &state,
+            Request::SaveDraft {
+                draft: draft.clone(),
+            },
+        )
+        .await,
+    );
+
+    let record = state
+        .store
+        .get_draft_sync_record(&saved.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(record.info.state, DraftSyncState::Syncing);
+    assert!(record.message_id_header.is_some());
+
+    let replayed = expect_draft(call(&state, Request::SaveDraft { draft }).await);
+    assert_eq!(replayed.id, saved.id);
+    assert_eq!(
+        state
+            .store
+            .get_draft_sync_info(&saved.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .state,
+        DraftSyncState::Syncing
+    );
+
+    assert_eq!(process_pending_draft_sync(&state, false).await.unwrap(), 1);
+    assert_eq!(
+        state
+            .store
+            .get_draft_sync_info(&saved.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .state,
+        DraftSyncState::Synced
+    );
+
+    let mut edited = saved.clone();
+    edited.content = DraftContent::markdown("Body v2");
+    let updated = expect_draft(call(&state, Request::UpdateDraft { draft: edited }).await);
+    assert_eq!(
+        state
+            .store
+            .get_draft_sync_info(&updated.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .state,
+        DraftSyncState::Syncing
+    );
+
+    let msg_id = state
+        .store
+        .get_draft_message_id_header(&updated.id)
+        .await
+        .unwrap()
+        .unwrap();
+    imap.apple_mail_edit_draft(
+        format!(
+            "From: bk@icloud.com\r\nTo: alice@example.com\r\nSubject: Remote edit\r\nMessage-ID: {msg_id}\r\n\r\nEdited remotely\r\n"
+        )
+        .into_bytes(),
+    );
+    assert_eq!(
+        reconcile_provider_drafts(&state, &account_id)
+            .await
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        state
+            .store
+            .get_draft_sync_info(&updated.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .state,
+        DraftSyncState::Conflicted
+    );
+
+    let mut edited_while_conflicted = updated.clone();
+    edited_while_conflicted.content = DraftContent::markdown("Body v3");
+    let _ = expect_draft(
+        call(
+            &state,
+            Request::UpdateDraft {
+                draft: edited_while_conflicted,
+            },
+        )
+        .await,
+    );
+    assert_eq!(
+        state
+            .store
+            .get_draft_sync_info(&updated.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .state,
+        DraftSyncState::Conflicted
+    );
+}
+
+#[tokio::test]
+async fn native_send_or_offline_provider_blocks_immediate_and_scheduled_dispatch_without_reconcile()
+{
+    let account_id = AccountId::new();
+    let fake_send = Arc::new(mxr_provider_fake::FakeProvider::new(account_id.clone()));
+    let (state, imap, account_id) =
+        setup_imap_state_with_account(account_id, Some(fake_send.clone())).await;
+
+    let draft = make_draft(account_id.clone(), "Launch email", "Ready to ship");
+    let saved = expect_draft(call(&state, Request::SaveDraft { draft }).await);
+    assert_eq!(process_pending_draft_sync(&state, false).await.unwrap(), 1);
+    let (_, _, raw) = imap.drafts().pop().unwrap();
+
+    imap.set_offline(true);
+    let offline_send = call(
+        &state,
+        Request::SendStoredDraft {
+            draft_id: saved.id.clone(),
+            send_identity: Some(mxr_core::SendIdentity::for_draft(&saved)),
+            override_safety_token: None,
+            managed_attachments_reviewed: true,
+        },
+    )
+    .await;
+    assert!(matches!(offline_send, Response::Error { .. }));
+    assert!(fake_send.sent_drafts().is_empty());
+    assert!(state.store.get_draft(&saved.id).await.unwrap().is_some());
+    assert_eq!(
+        state
+            .store
+            .get_draft_sync_info(&saved.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .state,
+        DraftSyncState::Synced
+    );
+
+    imap.set_offline(false);
+    imap.apple_mail_send_draft(raw);
+    let immediate_send = call(
+        &state,
+        Request::SendStoredDraft {
+            draft_id: saved.id.clone(),
+            send_identity: Some(mxr_core::SendIdentity::for_draft(&saved)),
+            override_safety_token: None,
+            managed_attachments_reviewed: true,
+        },
+    )
+    .await;
+    assert!(matches!(immediate_send, Response::Error { .. }));
+    assert!(fake_send.sent_drafts().is_empty());
+    let immediate_status = state
+        .store
+        .get_draft_sync_info(&saved.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(immediate_status.state, DraftSyncState::Conflicted);
+    assert!(immediate_status.conflict.as_ref().unwrap().remote_sent);
+
+    let scheduled = expect_draft(
+        call(
+            &state,
+            Request::SaveDraft {
+                draft: make_draft(account_id.clone(), "Scheduled note", "Send later"),
+            },
+        )
+        .await,
+    );
+    assert_eq!(process_pending_draft_sync(&state, false).await.unwrap(), 1);
+    let (_, _, scheduled_raw) = imap.drafts().pop().unwrap();
+    let past = chrono::Utc::now() - chrono::Duration::seconds(60);
+    state
+        .store
+        .schedule_send(&scheduled.id, past)
+        .await
+        .unwrap();
+
+    imap.apple_mail_send_draft(scheduled_raw);
+    let fired = crate::loops::process_due_scheduled_sends(&state, chrono::Utc::now())
+        .await
+        .unwrap();
+    assert_eq!(fired, 1);
+    assert!(fake_send.sent_drafts().is_empty());
+    let scheduled_status = state
+        .store
+        .get_draft_sync_info(&scheduled.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(scheduled_status.state, DraftSyncState::Conflicted);
+    assert!(scheduled_status.conflict.as_ref().unwrap().remote_sent);
+}
+
+#[tokio::test]
+async fn waiting_retried_send_blocks_when_linked_draft_was_sent_natively() {
+    let account_id = AccountId::new();
+    let fake_send = Arc::new(mxr_provider_fake::FakeProvider::new(account_id.clone()));
+    let (state, imap, account_id) =
+        setup_imap_state_with_account(account_id, Some(fake_send.clone())).await;
+
+    let saved = expect_draft(
+        call(
+            &state,
+            Request::SaveDraft {
+                draft: make_draft(account_id.clone(), "Retry note", "Queued for retry"),
+            },
+        )
+        .await,
+    );
+    assert_eq!(process_pending_draft_sync(&state, false).await.unwrap(), 1);
+    let (_, _, raw) = imap.drafts().pop().unwrap();
+
+    let message_id = state
+        .store
+        .get_draft_message_id_header(&saved.id)
+        .await
+        .unwrap()
+        .unwrap();
+    let identity = mxr_core::SendIdentity::for_draft(&saved);
+    let from =
+        crate::handler::mutations::resolve_from_address(&state, &account_id, saved.from.as_ref())
+            .await
+            .unwrap();
+    let command_hash = crate::handler::mutations::send_command_hash(&saved).unwrap();
+    let approval = crate::handler::send_recovery::prepare(
+        &state,
+        &identity,
+        &saved,
+        &from,
+        saved.revision.unwrap(),
+        command_hash,
+    )
+    .await
+    .unwrap();
+    assert!(state
+        .store
+        .claim_approved_send(&identity, &approval, &message_id)
+        .await
+        .unwrap());
+    let now = chrono::Utc::now();
+    let _ = crate::handler::send_recovery::failure(
+        &state,
+        &identity,
+        mxr_core::SendFailure::NotSubmitted {
+            phase: mxr_core::SendSubmissionPhase::Dispatch,
+            retry_after_secs: Some(60),
+            error: mxr_core::MxrError::Provider("temporary timeout".into()),
+        },
+        false,
+        now - chrono::Duration::seconds(600),
+    )
+    .await;
+
+    imap.apple_mail_send_draft(raw);
+    let processed = crate::handler::send_recovery::process_due(&state, now)
+        .await
+        .unwrap();
+    assert_eq!(processed, 0);
+    assert!(fake_send.sent_drafts().is_empty());
+    let (outcome, _) = state
+        .store
+        .get_send_outcome(&identity.operation_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(outcome.state, mxr_core::SendOutcomeState::NotAccepted);
+    assert_eq!(
+        outcome
+            .recovery
+            .as_ref()
+            .and_then(|status| status.reason.as_deref()),
+        Some("draft_sync_conflict")
+    );
+    let sync_info = state
+        .store
+        .get_draft_sync_info(&saved.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(sync_info.state, DraftSyncState::Conflicted);
+    assert!(sync_info.conflict.as_ref().unwrap().remote_sent);
 }

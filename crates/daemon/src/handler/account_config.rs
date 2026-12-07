@@ -134,19 +134,7 @@ pub(super) async fn list_runtime_accounts(
             .is_ok_and(|provider| provider.supports_mailbox_drafts())
             || state
                 .send_provider_for_account(&summary.account_id)
-                .map_or_else(
-                    |_| {
-                        account
-                            .sync
-                            .as_ref()
-                            .is_some_and(config_sync_supports_server_drafts)
-                            || account
-                                .send
-                                .as_ref()
-                                .is_some_and(config_send_supports_server_drafts)
-                    },
-                    |provider| provider.supports_server_drafts(),
-                );
+                .is_ok_and(|provider| provider.supports_server_drafts());
     }
 
     let mut accounts = accounts.into_values().collect::<Vec<_>>();
@@ -1543,29 +1531,8 @@ fn config_account_capabilities(account: &mxr_config::AccountConfig) -> AccountCa
         .map(config_sync_capabilities)
         .unwrap_or_default();
     capabilities.supports_send = account.send.is_some();
-    capabilities.supports_server_drafts = account
-        .sync
-        .as_ref()
-        .is_some_and(config_sync_supports_server_drafts)
-        || account
-            .send
-            .as_ref()
-            .is_some_and(config_send_supports_server_drafts);
+    capabilities.supports_server_drafts = false;
     capabilities
-}
-
-fn config_sync_supports_server_drafts(sync: &mxr_config::SyncProviderConfig) -> bool {
-    matches!(
-        sync,
-        mxr_config::SyncProviderConfig::Gmail { .. } | mxr_config::SyncProviderConfig::Imap { .. }
-    )
-}
-
-fn config_send_supports_server_drafts(send: &mxr_config::SendProviderConfig) -> bool {
-    matches!(
-        send,
-        mxr_config::SendProviderConfig::Gmail | mxr_config::SendProviderConfig::Fake
-    )
 }
 
 fn config_sync_capabilities(sync: &mxr_config::SyncProviderConfig) -> AccountCapabilitiesData {

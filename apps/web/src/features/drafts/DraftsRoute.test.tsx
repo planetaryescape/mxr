@@ -148,6 +148,21 @@ describe("DraftsRoute", () => {
     api.fetchDrafts.mockResolvedValue({
       drafts: [
         {
+          id: "draft-local",
+          revision: 1,
+          account_id: "account-1",
+          subject: "SMTP only note",
+          recipients: "ada@example.com",
+          updated_at: "2026-08-05T08:59:00Z",
+          updated_at_label: "Today",
+          updated_at_full: "5 Aug 2026, 09:59",
+          updated_at_relative: "edited 3m ago",
+          attachment_count: 0,
+          content_kind: "markdown",
+          inline_asset_count: 0,
+          sync_state: "local_only",
+        },
+        {
           id: "draft-failed",
           revision: 2,
           account_id: "account-1",
@@ -189,7 +204,8 @@ describe("DraftsRoute", () => {
     });
     renderWithClient(<DraftsRoute />);
 
-    expect(await screen.findByText("sync failed")).toBeVisible();
+    expect(await screen.findByText("local only")).toBeVisible();
+    expect(screen.getByText("sync failed")).toBeVisible();
     expect(screen.getByText("conflict")).toBeVisible();
 
     fireEvent.click(screen.getByRole("button", { name: "Retry sync" }));
@@ -200,9 +216,18 @@ describe("DraftsRoute", () => {
       expect(api.resolveDraftConflict).toHaveBeenCalledWith("draft-conflict", "keep_local", 3),
     );
 
+    const resolveCallsBeforeKeepRemote = api.resolveDraftConflict.mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "Keep remote" }));
+    expect(api.resolveDraftConflict).toHaveBeenCalledTimes(resolveCallsBeforeKeepRemote);
+    expect(screen.getByText(/Replace local draft with remote version\?/i)).toBeVisible();
+    expect(screen.getByText(/Edited both sides.*revision 3.*Apple Mail subject/i)).toBeVisible();
+
     api.resolveDraftConflict.mockRejectedValueOnce(new Error("stale revision"));
     const fetchCallsBeforeError = api.fetchDrafts.mock.calls.length;
-    fireEvent.click(screen.getByRole("button", { name: "Keep remote" }));
+    fireEvent.click(screen.getByRole("button", { name: "Replace with remote" }));
+    await waitFor(() =>
+      expect(api.resolveDraftConflict).toHaveBeenCalledWith("draft-conflict", "keep_remote", 3),
+    );
     await waitFor(() =>
       expect(api.fetchDrafts.mock.calls.length).toBeGreaterThan(fetchCallsBeforeError),
     );

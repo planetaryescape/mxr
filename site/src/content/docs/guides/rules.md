@@ -32,7 +32,7 @@ Rule conditions use the search query syntax and compose with `AND`, `OR`, `NOT` 
 - `cc:VALUE` matches when any CC recipient address matches `VALUE`. A message with no CC recipients does not match `cc:VALUE`.
 - `label:NAME` matches a provider label ID.
 - `is:unread`, `is:read`, `is:starred`, and `has:attachment` match message flags and attachments.
-- `is:draft`, `is:sent`, `is:trash`, `is:spam`, `is:inbox`, and `is:archived` match provider mailbox labels.
+- `is:draft`, `is:sent`, `is:trash`, `is:spam`, and `is:inbox` match provider mailbox labels (`DRAFT`, `SENT`, `TRASH`, `SPAM`, `INBOX`). `is:archived` matches only an explicit `ARCHIVE` provider label, not providers such as Gmail that represent archived mail by removing `INBOX`.
 - `has:link`, `has:link-heavy`, and `has:link-none` match body link density.
 - `after:YYYY-MM-DD`, `before:YYYY-MM-DD`, `larger:SIZE`, and `smaller:SIZE` match date and size bounds.
 

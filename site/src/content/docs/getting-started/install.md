@@ -84,7 +84,7 @@ cargo install --git https://github.com/planetaryescape/mxr --locked mxr-chime-pl
 cargo install --path crates/chime-player --locked
 ```
 
-Building from source requires Rust 1.98+ (see `Cargo.toml` for the current MSRV).
+Building from source requires Rust 1.98+ (see `Cargo.toml` for the current MSRV). On Linux, building `mxr` requires `libdbus-1-dev` and `pkg-config`, and building `mxr-chime-player` also requires ALSA headers (`libasound2-dev`).
 
 ## Verify installation
 

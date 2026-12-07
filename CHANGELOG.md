@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.290](https://github.com/planetaryescape/mxr/compare/v0.6.289...v0.6.290) (2026-12-07)
+
+
+### Performance
+
+* add standalone TUI dev runner and trim workspace dependency graphs ([#1143](https://github.com/planetaryescape/mxr/issues/1143)) ([bc117ff](https://github.com/planetaryescape/mxr/commit/bc117ff839f60c2f5ecba43e01a70fe3745be8cc))
+
 ## [0.6.289](https://github.com/planetaryescape/mxr/compare/v0.6.288...v0.6.289) (2026-12-07)
 
 

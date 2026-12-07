@@ -21,6 +21,8 @@
 //! `mailboxes` is empty, preserving the existing migration behaviour
 //! that previously lived in the `sync_messages` dispatch.
 
+use std::collections::BTreeMap;
+
 use mxr_core::types::{ImapCapabilityState, ImapMailboxCursor};
 use mxr_core::{MxrError, SyncCursor};
 use serde::{Deserialize, Serialize};
@@ -47,6 +49,8 @@ pub(crate) struct ImapCursorV2 {
     pub(crate) completed: Vec<ImapMailboxCursor>,
     /// Folders still to fetch. The first entry is the one in progress.
     pub(crate) pending: Vec<ImapFolderBackfill>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) folder_delta: BTreeMap<String, FolderDeltaCursor>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -80,6 +84,36 @@ pub(crate) struct ImapCursorV1 {
     /// delta fetches them again until they parse or leave All Mail.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) gmail_retry_uids: Vec<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) gmail_new_mail: Option<NewMailBurstCursor>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) folder_delta: BTreeMap<String, FolderDeltaCursor>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct NewMailBurstCursor {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) target_modseq: Option<u64>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct FolderDeltaCursor {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) changes: Option<GmailChangesCursor>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) retry_uids: Vec<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) new_mail: Option<NewMailBurstCursor>,
+}
+
+impl FolderDeltaCursor {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.changes.is_none() && self.retry_uids.is_empty() && self.new_mail.is_none()
+    }
+
+    pub(crate) fn has_more(&self) -> bool {
+        self.changes.is_some() || self.new_mail.is_some()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -116,6 +150,8 @@ impl ImapCursor {
             backfill: None,
             gmail_changes: None,
             gmail_retry_uids: Vec::new(),
+            gmail_new_mail: None,
+            folder_delta: BTreeMap::new(),
         })
     }
 
@@ -131,7 +167,27 @@ impl ImapCursor {
             backfill: None,
             gmail_changes,
             gmail_retry_uids,
+            gmail_new_mail: None,
+            folder_delta: BTreeMap::new(),
         })
+    }
+
+    pub(crate) fn with_gmail_new_mail(mut self, burst: Option<NewMailBurstCursor>) -> Self {
+        if let Self::V1(v) = &mut self {
+            v.gmail_new_mail = burst;
+        }
+        self
+    }
+
+    pub(crate) fn with_folder_delta(
+        mut self,
+        folder_delta: BTreeMap<String, FolderDeltaCursor>,
+    ) -> Self {
+        match &mut self {
+            Self::V1(v) => v.folder_delta = folder_delta,
+            Self::V2(v) => v.folder_delta = folder_delta,
+        }
+        self
     }
 
     pub(crate) fn encode(&self) -> SyncCursor {
@@ -196,6 +252,8 @@ impl ImapCursor {
             }),
             gmail_changes: None,
             gmail_retry_uids: Vec::new(),
+            gmail_new_mail: None,
+            folder_delta: BTreeMap::new(),
         })
     }
 
@@ -208,6 +266,7 @@ impl ImapCursor {
             capabilities,
             completed,
             pending,
+            folder_delta: BTreeMap::new(),
         })
     }
 
@@ -230,6 +289,20 @@ impl ImapCursor {
         match self {
             Self::V1(v) => (v.gmail_changes, v.gmail_retry_uids.clone()),
             Self::V2(_) => (None, Vec::new()),
+        }
+    }
+
+    pub(crate) fn gmail_new_mail(&self) -> Option<NewMailBurstCursor> {
+        match self {
+            Self::V1(v) => v.gmail_new_mail,
+            Self::V2(_) => None,
+        }
+    }
+
+    pub(crate) fn folder_delta(&self) -> BTreeMap<String, FolderDeltaCursor> {
+        match self {
+            Self::V1(v) => v.folder_delta.clone(),
+            Self::V2(v) => v.folder_delta.clone(),
         }
     }
 
@@ -401,5 +474,44 @@ mod tests {
         let backfill = decoded.backfill().expect("gmail backfill kept");
         assert!(backfill.gmail_all_mail);
         assert_eq!(backfill.next_uid, 501);
+    }
+
+    #[test]
+    fn v1_delta_pagination_state_round_trips_and_stays_safe_for_older_decoders() {
+        let mut folder_delta = BTreeMap::new();
+        folder_delta.insert(
+            "INBOX".to_string(),
+            FolderDeltaCursor {
+                changes: Some(GmailChangesCursor {
+                    since: 42,
+                    until: 99,
+                    next_uid: 501,
+                    end_uid: 900,
+                }),
+                retry_uids: vec![17],
+                new_mail: Some(NewMailBurstCursor {
+                    target_modseq: Some(99),
+                }),
+            },
+        );
+        let cursor = ImapCursor::new(vec![sample_mailbox()], None)
+            .with_folder_delta(folder_delta.clone())
+            .with_gmail_new_mail(Some(NewMailBurstCursor {
+                target_modseq: Some(77),
+            }));
+        let encoded = cursor.encode();
+
+        assert_eq!(previous_release_decode(encoded.as_bytes()), Some(1));
+        let decoded = ImapCursor::decode(&encoded).unwrap().unwrap();
+        assert_eq!(decoded.folder_delta(), folder_delta);
+        assert_eq!(
+            decoded.gmail_new_mail(),
+            Some(NewMailBurstCursor {
+                target_modseq: Some(77),
+            })
+        );
+        let mailboxes = decoded.into_mailboxes();
+        assert_eq!(mailboxes[0].uid_next, 100);
+        assert_eq!(mailboxes[0].highest_modseq, Some(42));
     }
 }

@@ -120,7 +120,7 @@
   "crates/provider-gmail/src/parse.rs": 3,
   "crates/provider-gmail/src/provider.rs": 7,
   "crates/provider-imap/src/folders.rs": 2,
-  "crates/provider-imap/src/lib.rs": 20,
+  "crates/provider-imap/src/lib.rs": 11,
   "crates/provider-imap/src/parse.rs": 5,
   "crates/provider-imap/src/session.rs": 18,
   "crates/provider-imap/src/transport.rs": 3,

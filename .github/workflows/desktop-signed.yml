@@ -95,7 +95,6 @@ jobs:
           security import "$RUNNER_TEMP/desktop-cert.p12" -P "$APPLE_CERTIFICATE_PASSWORD" \
             -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
           rm -f "$RUNNER_TEMP/desktop-cert.p12"
-          security list-keychain -d user -s "$KEYCHAIN_PATH" $(security list-keychains -d user | tr -d '"')
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s \
             -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH" > /dev/null
           security find-identity -v -p codesigning "$KEYCHAIN_PATH"
@@ -144,7 +143,13 @@ jobs:
       # app, its Info.plist and the dmg name agree with the release.
       - name: Build the dmg
         working-directory: apps/desktop
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
         run: |
+          if [ "$SIGNED" != "true" ]; then
+            unset APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD
+          fi
           npx tauri build --bundles dmg \
             --config "{\"version\":\"${VERSION}\"}" -- --locked
           BUNDLE=src-tauri/target/release/bundle
@@ -159,7 +164,7 @@ jobs:
         run: |
           DMG="out/$DMG_NAME"
           if ! codesign --verify --verbose=2 "$DMG" 2>/dev/null; then
-            codesign --force --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$DMG"
+            codesign --force --timestamp --keychain "$KEYCHAIN_PATH" --sign "$APPLE_SIGNING_IDENTITY" "$DMG"
           fi
           codesign --verify --verbose=2 "$DMG"
 

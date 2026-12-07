@@ -104,8 +104,8 @@ if ! grep -Fq 'runs-on: [self-hosted, macOS, ARM64, mxr-builder]' "$desktop_work
     echo "Desktop signed workflow must run on the self-hosted mxr-builder runner." >&2
     exit 1
 fi
-rust_home_line="$(grep -nF './.github/actions/self-hosted-rust-home' "$desktop_workflow" | head -n1 | cut -d: -f1)"
-toolchain_line="$(grep -nF 'dtolnay/rust-toolchain' "$desktop_workflow" | head -n1 | cut -d: -f1)"
+rust_home_line="$(grep -nF './.github/actions/self-hosted-rust-home' "$desktop_workflow" | head -n1 | cut -d: -f1 || true)"
+toolchain_line="$(grep -nF 'dtolnay/rust-toolchain' "$desktop_workflow" | head -n1 | cut -d: -f1 || true)"
 if [[ -z "$rust_home_line" ]] || [[ -z "$toolchain_line" ]] || (( rust_home_line >= toolchain_line )); then
     echo "Desktop signed workflow must run ./.github/actions/self-hosted-rust-home before dtolnay/rust-toolchain." >&2
     exit 1

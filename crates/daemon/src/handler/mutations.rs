@@ -11,7 +11,7 @@ use mxr_core::types::{
     MessageDirection, MessageFlags, MessageMetadata, ReplyHeaders, SendReceipt,
     ServerDraftSnapshot, UnsubscribeMethod,
 };
-use mxr_core::{AttachmentId, MailSendProvider, MxrError};
+use mxr_core::{AttachmentId, MxrError};
 use mxr_protocol::{
     AccountMutationResultData, DaemonEvent, DraftSafetyContextData, DraftSafetyModeData,
     ForwardContext, IpcErrorKind, JobData, JobFailureData, JobProgressData, JobStatusData,
@@ -19,7 +19,6 @@ use mxr_protocol::{
     UnsubscribePurgeResultData, UnsubscribePurgeStatusData,
 };
 use mxr_store::{Claim, EventLogRefs, UndoEntry, UndoEntrySnapshot, UndoableMutationKind};
-use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
@@ -3053,7 +3052,7 @@ pub(super) fn materialize_text_alternative(draft: &Draft) -> std::borrow::Cow<'_
     std::borrow::Cow::Owned(owned)
 }
 
-async fn checked_draft(
+pub(super) async fn checked_draft(
     state: &AppState,
     id: &mxr_core::DraftId,
     expected: Option<i64>,
@@ -3091,8 +3090,32 @@ async fn create_draft_locked(state: &AppState, draft: &Draft) -> HandlerResult {
                 current: stored.revision,
             });
         }
+        if state
+            .store
+            .get_draft_sync_info(&draft.id)
+            .await?
+            .is_some_and(|info| info.state == mxr_core::DraftSyncState::Syncing)
+        {
+            super::draft_sync::notify_draft_queued_for_auto_sync(
+                state,
+                &draft.account_id,
+                &draft.id,
+            );
+        }
     } else {
-        state.store.insert_draft(&draft).await?;
+        let (queue_sync, message_id_header) =
+            super::draft_sync::auto_sync_intent_for_save(state, &draft, true).await;
+        state
+            .store
+            .insert_draft_with_sync(&draft, queue_sync, message_id_header.as_deref())
+            .await?;
+        if queue_sync {
+            super::draft_sync::notify_draft_queued_for_auto_sync(
+                state,
+                &draft.account_id,
+                &draft.id,
+            );
+        }
     }
     get_draft(state, &draft.id).await
 }
@@ -3132,67 +3155,19 @@ pub(super) async fn update_draft(state: &AppState, draft: &Draft) -> HandlerResu
         ));
     }
 
-    let mut draft = Cow::Borrowed(draft);
-    let mut updated_provider_revision = None;
-    if !state.store.is_restored_draft(&draft.id).await? {
-        if let Some((provider_draft_id, _)) = state.store.get_provider_draft_link(&draft.id).await?
-        {
-            let sender = state.send_provider_for_account(&draft.account_id)?;
-            let from = resolve_from_address(state, &draft.account_id, draft.from.as_ref()).await?;
-            let _provider_guard = state.acquire_provider_operation(&draft.account_id).await;
-            if let Some(threaded) = resolved_reply_thread(sender.as_ref(), &draft).await {
-                draft = Cow::Owned(threaded);
-            }
-            match sender
-                .update_draft(
-                    &provider_draft_id,
-                    &super::draft_attachments::resolve(state, &draft).await?,
-                    &from,
-                )
-                .await
-            {
-                Ok(()) => {
-                    updated_provider_revision = sender
-                        .fetch_draft(&provider_draft_id)
-                        .await
-                        .ok()
-                        .flatten()
-                        .map(|snapshot| snapshot.revision);
-                }
-                Err(MxrError::NotFound(_)) => {
-                    let replacement_id = sender
-                        .save_draft(
-                            &super::draft_attachments::resolve(state, &draft).await?,
-                            &from,
-                        )
-                        .await?
-                        .ok_or_else(|| "Provider did not recreate the linked draft".to_string())?;
-                    state
-                        .store
-                        .set_provider_draft_link(&draft.id, &replacement_id, None)
-                        .await?;
-                    updated_provider_revision = sender
-                        .fetch_draft(&replacement_id)
-                        .await
-                        .ok()
-                        .flatten()
-                        .map(|snapshot| snapshot.revision);
-                }
-                Err(error) => {
-                    return Err(format!(
-                        "Failed to update linked provider draft; local draft preserved: {error}"
-                    )
-                    .into())
-                }
-            }
-        }
-    }
-    if state.store.update_draft(&draft).await? {
-        if let Some(revision) = updated_provider_revision {
-            state
-                .store
-                .set_provider_draft_revision(&draft.id, &revision)
-                .await?;
+    let (queue_sync, message_id_header) =
+        super::draft_sync::auto_sync_intent_for_save(state, draft, false).await;
+    if let Some(sync_state) = state
+        .store
+        .update_draft_with_sync(draft, queue_sync, message_id_header.as_deref())
+        .await?
+    {
+        if queue_sync && sync_state == mxr_core::DraftSyncState::Syncing {
+            super::draft_sync::notify_draft_queued_for_auto_sync(
+                state,
+                &draft.account_id,
+                &draft.id,
+            );
         }
         return get_draft(state, &draft.id).await;
     }
@@ -3220,24 +3195,11 @@ pub(super) async fn delete_draft(
 ) -> HandlerResult {
     let _draft_guard = state.acquire_draft_operation(draft_id).await;
     let draft = checked_draft(state, draft_id, expected_revision).await?;
-    if let Some(provider_draft_id) = state.store.get_provider_draft_id(draft_id).await? {
-        let sender = state.send_provider_for_account(&draft.account_id)?;
-        let _provider_guard = state.acquire_provider_operation(&draft.account_id).await;
-        match sender.delete_draft(&provider_draft_id).await {
-            Ok(()) | Err(MxrError::NotFound(_)) => {}
-            Err(error) => {
-                return Err(format!(
-                    "Failed to delete linked provider draft; local draft preserved: {error}"
-                )
-                .into())
-            }
-        }
-    }
-    if !state
+    let (deleted, queued_deletion) = state
         .store
-        .delete_draft_at_revision(draft_id, draft.revision.unwrap_or(0))
-        .await?
-    {
+        .delete_draft_and_queue_provider_deletion(draft_id, draft.revision.unwrap_or(0), "deleted")
+        .await?;
+    if !deleted {
         return Err(crate::handler::HandlerError::DraftConflict {
             expected: expected_revision,
             current: state
@@ -3248,6 +3210,9 @@ pub(super) async fn delete_draft(
         });
     }
     remove_provider_draft_cache(state, draft_id).await;
+    if queued_deletion.is_some() {
+        state.notify_draft_sync();
+    }
     Ok(ResponseData::Ack)
 }
 
@@ -3255,137 +3220,10 @@ pub(crate) async fn reconcile_provider_drafts(
     state: &AppState,
     account_id: &mxr_core::AccountId,
 ) -> Result<u32, String> {
-    let links = state
-        .store
-        .list_provider_draft_links(account_id)
-        .await
-        .map_err(|error| error.to_string())?;
-    if links.is_empty() {
-        return Ok(0);
-    }
-
-    let sender = state.send_provider_for_account(account_id)?;
-    let mut removed = 0;
-    for (local_draft_id, _, _) in links {
-        if state
-            .store
-            .is_restored_draft(&local_draft_id)
-            .await
-            .map_err(|e| e.to_string())?
-        {
-            continue;
-        }
-        let _draft_guard = state.acquire_draft_operation(&local_draft_id).await;
-        let Some(local) = state
-            .store
-            .get_draft(&local_draft_id)
-            .await
-            .map_err(|error| error.to_string())?
-        else {
-            continue;
-        };
-        if state
-            .store
-            .get_draft_status(&local_draft_id)
-            .await
-            .map_err(|error| error.to_string())?
-            != Some(DraftStatus::Draft)
-        {
-            continue;
-        }
-        let Some((provider_draft_id, stored_revision)) = state
-            .store
-            .get_provider_draft_link(&local_draft_id)
-            .await
-            .map_err(|error| error.to_string())?
-        else {
-            continue;
-        };
-        let _provider_guard = state.acquire_provider_operation(account_id).await;
-        let remote_revision = sender
-            .fetch_draft_revision(&provider_draft_id)
-            .await
-            .map_err(|error| {
-                format!("failed to verify provider draft {provider_draft_id}: {error}")
-            })?;
-        let snapshot = if let Some(revision) = remote_revision {
-            if stored_revision.as_deref() == Some(revision.as_str()) {
-                continue;
-            }
-            if stored_revision.is_none() {
-                state
-                    .store
-                    .set_provider_draft_revision(&local_draft_id, &revision)
-                    .await
-                    .map_err(|error| error.to_string())?;
-                continue;
-            }
-            sender.fetch_draft(&provider_draft_id).await
-        } else {
-            Ok(None)
-        };
-        match snapshot {
-            Ok(Some(snapshot))
-                if stored_revision.as_deref() == Some(snapshot.revision.as_str()) => {}
-            Ok(Some(snapshot)) => {
-                let local = state
-                    .store
-                    .get_draft(&local_draft_id)
-                    .await
-                    .map_err(|error| error.to_string())?
-                    .ok_or_else(|| format!("linked local draft {local_draft_id} disappeared"))?;
-                let updated = draft_from_server_snapshot(state, &local, &snapshot).await?;
-                if !state
-                    .store
-                    .update_draft(&updated)
-                    .await
-                    .map_err(|error| error.to_string())?
-                {
-                    return Err(format!(
-                        "linked local draft {local_draft_id} is not editable"
-                    ));
-                }
-                state
-                    .store
-                    .set_provider_draft_revision(&local_draft_id, &snapshot.revision)
-                    .await
-                    .map_err(|error| error.to_string())?;
-                prune_provider_draft_cache(state, &local_draft_id, &updated).await;
-                tracing::info!(
-                    %local_draft_id,
-                    provider_draft_id,
-                    revision = snapshot.revision,
-                    "Pulled provider-side draft edit into local draft"
-                );
-            }
-            Ok(None) => {
-                let deleted = state
-                    .store
-                    .delete_draft_at_revision(&local_draft_id, local.revision.unwrap_or(0))
-                    .await
-                    .map_err(|error| error.to_string())?;
-                if !deleted {
-                    continue;
-                }
-                removed += 1;
-                tracing::info!(
-                    %local_draft_id,
-                    provider_draft_id,
-                    "Removed local draft after provider-side deletion"
-                );
-                remove_provider_draft_cache(state, &local_draft_id).await;
-            }
-            Err(error) => {
-                return Err(format!(
-                    "failed to verify provider draft {provider_draft_id}: {error}"
-                ))
-            }
-        }
-    }
-    Ok(removed)
+    super::draft_sync::reconcile_provider_drafts(state, account_id).await
 }
 
-async fn draft_from_server_snapshot(
+pub(super) async fn draft_from_server_snapshot(
     state: &AppState,
     existing: &Draft,
     snapshot: &ServerDraftSnapshot,
@@ -3505,7 +3343,9 @@ async fn draft_from_server_snapshot(
     })
 }
 
-fn remote_attachment_disposition(headers: &mail_parser::MessagePart<'_>) -> AttachmentDisposition {
+pub(super) fn remote_attachment_disposition(
+    headers: &mail_parser::MessagePart<'_>,
+) -> AttachmentDisposition {
     match headers.content_disposition() {
         Some(disposition) if disposition.is_attachment() => AttachmentDisposition::Attachment,
         Some(disposition) if disposition.is_inline() => AttachmentDisposition::Inline,
@@ -3513,7 +3353,7 @@ fn remote_attachment_disposition(headers: &mail_parser::MessagePart<'_>) -> Atta
     }
 }
 
-fn is_remote_attachment_part(
+pub(super) fn is_remote_attachment_part(
     part: &mail_parser::MessagePart<'_>,
     disposition: AttachmentDisposition,
 ) -> bool {
@@ -3532,7 +3372,7 @@ fn normalize_remote_content_id(value: &str) -> Option<String> {
     (!value.is_empty()).then(|| value.to_string())
 }
 
-async fn remove_provider_draft_cache(state: &AppState, draft_id: &mxr_core::DraftId) {
+pub(super) async fn remove_provider_draft_cache(state: &AppState, draft_id: &mxr_core::DraftId) {
     let path = state
         .attachment_dir()
         .join("provider-drafts")
@@ -3544,7 +3384,11 @@ async fn remove_provider_draft_cache(state: &AppState, draft_id: &mxr_core::Draf
     }
 }
 
-async fn prune_provider_draft_cache(state: &AppState, draft_id: &mxr_core::DraftId, draft: &Draft) {
+pub(super) async fn prune_provider_draft_cache(
+    state: &AppState,
+    draft_id: &mxr_core::DraftId,
+    draft: &Draft,
+) {
     let root = state
         .attachment_dir()
         .join("provider-drafts")
@@ -3574,7 +3418,9 @@ async fn prune_provider_draft_cache(state: &AppState, draft_id: &mxr_core::Draft
 }
 
 #[cfg(unix)]
-async fn set_private_directory_permissions(path: &std::path::Path) -> std::io::Result<()> {
+pub(super) async fn set_private_directory_permissions(
+    path: &std::path::Path,
+) -> std::io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
     tokio::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700)).await
 }
@@ -3935,7 +3781,20 @@ pub(super) async fn set_reply_draft_audience(
         return Ok(ResponseData::Draft { draft });
     }
     draft.updated_at = chrono::Utc::now();
-    if state.store.update_draft(&draft).await? {
+    let (queue_sync, message_id_header) =
+        super::draft_sync::auto_sync_intent_for_save(state, &draft, false).await;
+    if let Some(sync_state) = state
+        .store
+        .update_draft_with_sync(&draft, queue_sync, message_id_header.as_deref())
+        .await?
+    {
+        if queue_sync && sync_state == mxr_core::DraftSyncState::Syncing {
+            super::draft_sync::notify_draft_queued_for_auto_sync(
+                state,
+                &draft.account_id,
+                &draft.id,
+            );
+        }
         get_draft(state, draft_id).await
     } else {
         Err(HandlerError::DraftConflict {
@@ -4553,6 +4412,20 @@ async fn send_stored_draft_locked(
     if portable {
         super::draft_preview::require_portable(&draft)?;
     }
+    if let Some(sync_info) = state.store.get_draft_sync_info(draft_id).await? {
+        if sync_info.state == mxr_core::DraftSyncState::Conflicted {
+            if sync_info.conflict.as_ref().is_some_and(|c| c.remote_sent) {
+                return Err(
+                    "This draft was already sent from another client; resolve the conflict before sending"
+                        .into(),
+                );
+            }
+            return Err(
+                "This draft has an unresolved sync conflict with a remote edit; resolve the conflict before sending"
+                    .into(),
+            );
+        }
+    }
     let stored_revision = draft.revision.ok_or("Saved draft has no revision")?;
     if identity.expected_revision != stored_revision && identity.expected_revision != 0 {
         return Err(
@@ -4596,6 +4469,20 @@ async fn send_stored_draft_locked(
             generated
         }
     };
+
+    match super::draft_sync::verify_linked_draft_safe_to_send(
+        state,
+        &draft,
+        Some(&rfc2822_message_id),
+    )
+    .await?
+    {
+        super::draft_sync::LinkedDraftSendCheck::Safe => {}
+        super::draft_sync::LinkedDraftSendCheck::BlockedConflict(message)
+        | super::draft_sync::LinkedDraftSendCheck::Indeterminate(message) => {
+            return Err(message.into());
+        }
+    }
 
     let approval = super::send_recovery::prepare(
         state,
@@ -4729,9 +4616,23 @@ pub(super) async fn finish_accepted_send(
         .await
         .unwrap_or_else(|error| tracing::warn!(%error, "legacy send receipt persistence failed; durable outcome retained"));
     log_non_fatal(
-        "send: failed to delete draft after a successful send (it may linger in the drafts list)",
-        state.store.delete_draft(draft_id).await,
+        "send: failed to delete draft and queue provider cleanup after a successful send (it may linger in the drafts list)",
+        state
+            .store
+            .delete_sent_draft_and_queue_provider_deletion(
+                draft_id,
+                Some(&receipt.rfc2822_message_id),
+                "sent",
+            )
+            .await,
     );
+    remove_provider_draft_cache(state, draft_id).await;
+    if let Err(error) =
+        super::draft_sync::drain_pending_provider_draft_deletions(state, Some(&draft.account_id))
+            .await
+    {
+        tracing::warn!(%error, "post-send linked provider draft cleanup deferred for retry");
+    }
     Ok(ResponseData::SendReceipt {
         local_message_id,
         provider_message_id: receipt.provider_message_id.clone(),
@@ -5087,28 +4988,7 @@ async fn ingest_sent_message(
     Ok(stored_id)
 }
 
-async fn resolved_reply_thread(sender: &dyn MailSendProvider, draft: &Draft) -> Option<Draft> {
-    let headers = draft.reply_headers.as_ref()?;
-    if headers.thread_id.is_some() {
-        return None;
-    }
-    let thread_id = match sender.resolve_reply_thread_id(draft).await {
-        Ok(thread_id) => thread_id?,
-        Err(error) => {
-            tracing::warn!(draft_id = %draft.id, %error, "could not resolve provider thread for reply draft");
-            return None;
-        }
-    };
-    Some(Draft {
-        reply_headers: Some(ReplyHeaders {
-            thread_id: Some(thread_id),
-            ..headers.clone()
-        }),
-        ..draft.clone()
-    })
-}
-
-async fn persist_reply_thread_id(state: &AppState, draft: &Draft) {
+pub(super) async fn persist_reply_thread_id(state: &AppState, draft: &Draft) {
     let Some(headers) = draft.reply_headers.as_ref() else {
         return;
     };
@@ -5146,70 +5026,13 @@ pub(super) async fn save_draft_to_server(state: &AppState, draft: &Draft) -> Han
         .await?
         .ok_or_else(|| "Draft disappeared".to_string())?;
     super::draft_attachments::require_visible_set(draft, &canonical)?;
-    let draft = &canonical;
-    let sender = match state.send_provider_for_account(&draft.account_id) {
-        Ok(sender) => sender,
-        Err(error) => {
-            tracing::info!(error, "No server draft provider; saving local draft");
-            return get_draft(state, &draft.id).await;
+    match super::draft_sync::sync_single_draft_locked(state, &canonical.id, true).await {
+        Ok(super::draft_sync::SyncSingleOutcome::Unsupported) => {
+            tracing::info!("No server draft provider; keeping local draft");
+            get_draft(state, &canonical.id).await
         }
-    };
-    let from = resolve_from_address(state, &draft.account_id, draft.from.as_ref()).await?;
-    let _provider_guard = state.acquire_provider_operation(&draft.account_id).await;
-    let threaded = resolved_reply_thread(sender.as_ref(), draft).await;
-    let draft = threaded.as_ref().unwrap_or(draft);
-    let provider_draft = super::draft_attachments::resolve(state, draft).await?;
-    if let Some(provider_draft_id) = state.store.get_provider_draft_id(&draft.id).await? {
-        match sender
-            .update_draft(&provider_draft_id, &provider_draft, &from)
-            .await
-        {
-            Ok(()) => {
-                if threaded.is_some() {
-                    persist_reply_thread_id(state, draft).await;
-                }
-                if let Ok(Some(snapshot)) = sender.fetch_draft(&provider_draft_id).await {
-                    state
-                        .store
-                        .set_provider_draft_revision(&draft.id, &snapshot.revision)
-                        .await?;
-                }
-                tracing::info!(provider_draft_id, "Draft updated on server");
-                return get_draft(state, &draft.id).await;
-            }
-            Err(MxrError::NotFound(_)) => {
-                state.store.clear_provider_draft_id(&draft.id).await?;
-                tracing::info!(provider_draft_id, "Linked server draft no longer exists");
-            }
-            Err(error) => return Err(format!("Failed to update draft: {error}").into()),
-        }
-    }
-
-    match sender.save_draft(&provider_draft, &from).await {
-        Ok(Some(draft_id)) => {
-            if threaded.is_some() {
-                persist_reply_thread_id(state, draft).await;
-            }
-            let revision = match sender.fetch_draft(&draft_id).await {
-                Ok(Some(snapshot)) => Some(snapshot.revision),
-                Ok(None) => None,
-                Err(error) => {
-                    tracing::warn!(draft_id, %error, "could not read server draft revision after save");
-                    None
-                }
-            };
-            let linked = state
-                .store
-                .set_provider_draft_link(&draft.id, &draft_id, revision.as_deref())
-                .await?;
-            tracing::info!(draft_id, linked, "Draft saved to server");
-            get_draft(state, &draft.id).await
-        }
-        Ok(None) => {
-            tracing::info!("Provider does not support server-side drafts; saving local draft");
-            get_draft(state, &draft.id).await
-        }
-        Err(error) => Err(format!("Failed to save draft: {error}").into()),
+        Ok(_) => get_draft(state, &canonical.id).await,
+        Err(error) => Err(error.into()),
     }
 }
 

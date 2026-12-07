@@ -244,6 +244,16 @@ DROP TRIGGER contacts_dirty_reply_pair_delete;
 DROP INDEX idx_reply_pairs_contact_refresh;
 DROP TABLE contacts_dirty;";
 
+const PRE_DRAFT_AUTO_SYNC: &str = "DROP INDEX idx_pending_provider_draft_deletions_account;
+DROP TABLE pending_provider_draft_deletions;
+ALTER TABLE drafts DROP COLUMN sync_state;
+ALTER TABLE drafts DROP COLUMN synced_local_revision;
+ALTER TABLE drafts DROP COLUMN synced_content_hash;
+ALTER TABLE drafts DROP COLUMN sync_error;
+ALTER TABLE drafts DROP COLUMN last_synced_at;
+ALTER TABLE drafts DROP COLUMN conflict_remote_revision;
+ALTER TABLE drafts DROP COLUMN conflict_remote_draft_json;";
+
 const PRE_IMAP_STABLE_MESSAGE_IDENTITY: &str = "DROP INDEX idx_messages_account_references_only;
 DROP INDEX idx_messages_account_in_reply_to_norm;
 DROP INDEX idx_message_identity_aliases_message;
@@ -290,7 +300,7 @@ pub async fn inspect(bundle: &Path) -> BackupResult<BackupManifest> {
     plain_file(&bundle.join("manifest.json"))?;
     let manifest: BackupManifest =
         serde_json::from_slice(&std::fs::read(bundle.join("manifest.json"))?)?;
-    if manifest.format_version != 1 || !(81..=121).contains(&manifest.schema_version) {
+    if manifest.format_version != 1 || !(81..=122).contains(&manifest.schema_version) {
         return Err("Unsupported backup format or schema".into());
     }
     let mut names = BTreeSet::new();
@@ -358,6 +368,11 @@ pub async fn inspect(bundle: &Path) -> BackupResult<BackupManifest> {
         )
         .execute(expected.writer())
         .await?;
+    }
+    if manifest.schema_version < 122 {
+        sqlx::raw_sql(PRE_DRAFT_AUTO_SYNC)
+            .execute(expected.writer())
+            .await?;
     }
     if manifest.schema_version < 121 {
         sqlx::raw_sql(PRE_IMAP_STABLE_MESSAGE_IDENTITY)
@@ -711,7 +726,7 @@ pub async fn populate(source: &Path, stage: &Path) -> BackupResult<BackupManifes
     let version: i64 = sqlx::query_scalar("SELECT MAX(version) FROM source.schema_migrations")
         .fetch_one(&mut *connection)
         .await?;
-    if !(80..=121).contains(&version) {
+    if !(80..=122).contains(&version) {
         return Err("Unsupported source schema; upgrade before backup".into());
     }
     for required in [
@@ -840,6 +855,11 @@ pub async fn populate(source: &Path, stage: &Path) -> BackupResult<BackupManifes
         ))
         .execute(&mut *connection)
         .await?;
+    }
+    if version < 122 {
+        sqlx::raw_sql(include_str!("../migrations/122_draft_auto_sync.sql"))
+            .execute(&mut *connection)
+            .await?;
     }
     sqlx::query("PRAGMA foreign_keys=ON")
         .execute(&mut *connection)
@@ -1017,7 +1037,27 @@ pub async fn retire_restored(db_path: &Path) -> BackupResult<()> {
         }
     }
     sqlx::query("INSERT OR IGNORE INTO restored_intentions SELECT draft_id,'previous-preparation',account_id,'retired',prepared_draft_id,json_object('prepared_draft_id',prepared_draft_id) FROM restored_draft_holds WHERE prepared_draft_id IS NOT NULL").execute(&mut *tx).await?;
-    sqlx::raw_sql("UPDATE restored_draft_holds SET prepared_draft_id=NULL; UPDATE drafts SET send_at=NULL,scheduled_send_revision=NULL,provider_draft_id=NULL,provider_draft_revision=NULL,status='draft'; UPDATE rules SET enabled=0; UPDATE message_flags SET reply_later_due_at=NULL; DELETE FROM snoozed; UPDATE auto_reminders SET cancelled_at=unixepoch() WHERE triggered_at IS NULL AND cancelled_at IS NULL; DELETE FROM mutation_jobs; UPDATE accounts SET enabled=0;").execute(&mut *tx).await?;
+    let has_pending_deletions: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='pending_provider_draft_deletions')",
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    if has_pending_deletions {
+        sqlx::query("DELETE FROM pending_provider_draft_deletions")
+            .execute(&mut *tx)
+            .await?;
+    }
+    let has_sync_state: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('drafts') WHERE name='sync_state')",
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    let retire_sql = if has_sync_state {
+        "UPDATE restored_draft_holds SET prepared_draft_id=NULL; UPDATE drafts SET send_at=NULL,scheduled_send_revision=NULL,provider_draft_id=NULL,provider_draft_revision=NULL,sync_state='local_only',synced_local_revision=NULL,synced_content_hash=NULL,sync_error=NULL,last_synced_at=NULL,conflict_remote_revision=NULL,conflict_remote_draft_json=NULL,status='draft'; UPDATE rules SET enabled=0; UPDATE message_flags SET reply_later_due_at=NULL; DELETE FROM snoozed; UPDATE auto_reminders SET cancelled_at=unixepoch() WHERE triggered_at IS NULL AND cancelled_at IS NULL; DELETE FROM mutation_jobs; UPDATE accounts SET enabled=0;"
+    } else {
+        "UPDATE restored_draft_holds SET prepared_draft_id=NULL; UPDATE drafts SET send_at=NULL,scheduled_send_revision=NULL,provider_draft_id=NULL,provider_draft_revision=NULL,status='draft'; UPDATE rules SET enabled=0; UPDATE message_flags SET reply_later_due_at=NULL; DELETE FROM snoozed; UPDATE auto_reminders SET cancelled_at=unixepoch() WHERE triggered_at IS NULL AND cancelled_at IS NULL; DELETE FROM mutation_jobs; UPDATE accounts SET enabled=0;"
+    };
+    sqlx::raw_sql(retire_sql).execute(&mut *tx).await?;
     tx.commit().await?;
     validate(&mut db).await?;
     db.close().await?;

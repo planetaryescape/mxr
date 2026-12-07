@@ -64,6 +64,7 @@ struct RuntimeTasks {
     microsoft_todo_loop: ParkingMutex<Option<JoinHandle<()>>>,
     records_loop: ParkingMutex<Option<JoinHandle<()>>>,
     scheduled_sends_loop: ParkingMutex<Option<JoinHandle<()>>>,
+    draft_sync_loop: ParkingMutex<Option<JoinHandle<()>>>,
     reply_pair_reconciler: ParkingMutex<Option<JoinHandle<()>>>,
     contacts_refresher: ParkingMutex<Option<JoinHandle<()>>>,
     wrapped_warmer: ParkingMutex<Option<JoinHandle<()>>>,
@@ -128,6 +129,10 @@ impl RuntimeTasks {
         *self.scheduled_sends_loop.lock() = Some(handle);
     }
 
+    fn set_draft_sync_loop(&self, handle: JoinHandle<()>) {
+        *self.draft_sync_loop.lock() = Some(handle);
+    }
+
     fn set_reply_pair_reconciler(&self, handle: JoinHandle<()>) {
         *self.reply_pair_reconciler.lock() = Some(handle);
     }
@@ -188,6 +193,7 @@ impl RuntimeTasks {
             &self.scheduled_sends_loop,
             "scheduled_sends_loop",
         ));
+        handles.extend(Self::take_named(&self.draft_sync_loop, "draft_sync_loop"));
         handles.extend(Self::take_named(
             &self.reply_pair_reconciler,
             "reply_pair_reconciler",
@@ -784,6 +790,7 @@ pub struct AppState {
     /// so a rotated credential takes effect without a daemon restart.
     reload_tx: watch::Sender<u64>,
     runtime_tasks: RuntimeTasks,
+    draft_sync_notify: Arc<Notify>,
     admin_blocking: Arc<Semaphore>,
     /// Held from snapshot to install by everything that rewrites the
     /// in-memory config, so one writer's stale snapshot can never replace
@@ -1117,6 +1124,7 @@ impl AppState {
             shutdown_tx,
             reload_tx,
             runtime_tasks,
+            draft_sync_notify: Arc::new(Notify::new()),
             admin_blocking,
             config_write: Default::default(),
             auth_sessions: ParkingMutex::new(HashMap::new()),
@@ -2111,6 +2119,18 @@ impl AppState {
         self.runtime_tasks.set_scheduled_sends_loop(handle);
     }
 
+    pub fn register_draft_sync_loop(&self, handle: JoinHandle<()>) {
+        self.runtime_tasks.set_draft_sync_loop(handle);
+    }
+
+    pub fn draft_sync_notify(&self) -> Arc<Notify> {
+        self.draft_sync_notify.clone()
+    }
+
+    pub fn notify_draft_sync(&self) {
+        self.draft_sync_notify.notify_one();
+    }
+
     pub fn register_startup_maintenance(&self, handle: JoinHandle<()>) {
         self.runtime_tasks.set_startup_maintenance(handle);
     }
@@ -2418,6 +2438,11 @@ impl AppState {
             .insert(provider.account_id().clone(), provider);
     }
 
+    #[cfg(test)]
+    pub fn remove_sync_provider_for_test(&self, account_id: &AccountId) {
+        self.runtime.write().providers.remove(account_id);
+    }
+
     pub fn mark_sync_loop_spawned(&self, account_id: &AccountId) -> bool {
         self.sync_loop_accounts.lock().insert(account_id.clone())
     }
@@ -2683,6 +2708,7 @@ impl AppState {
             shutdown_tx,
             reload_tx,
             runtime_tasks,
+            draft_sync_notify: Arc::new(Notify::new()),
             admin_blocking,
             config_write: Default::default(),
             auth_sessions: ParkingMutex::new(HashMap::new()),
@@ -2789,6 +2815,7 @@ impl AppState {
             shutdown_tx,
             reload_tx,
             runtime_tasks,
+            draft_sync_notify: Arc::new(Notify::new()),
             admin_blocking,
             config_write: Default::default(),
             auth_sessions: ParkingMutex::new(HashMap::new()),
@@ -2943,6 +2970,7 @@ impl AppState {
                 shutdown_tx,
                 reload_tx,
                 runtime_tasks,
+                draft_sync_notify: Arc::new(Notify::new()),
                 admin_blocking,
                 config_write: Default::default(),
                 auth_sessions: ParkingMutex::new(HashMap::new()),

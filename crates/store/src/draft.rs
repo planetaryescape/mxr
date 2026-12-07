@@ -61,10 +61,12 @@ fn decode_content(row: &sqlx::sqlite::SqliteRow) -> DraftContent {
     }
 }
 
-fn draft_insert(
-    draft: &Draft,
+fn draft_insert<'a>(
+    draft: &'a Draft,
     ignore: bool,
-) -> Result<sqlx::query::Query<'_, sqlx::Sqlite, sqlx::sqlite::SqliteArguments>, sqlx::Error> {
+    sync_state: DraftSyncState,
+    message_id_header: Option<&'a str>,
+) -> Result<sqlx::query::Query<'a, sqlx::Sqlite, sqlx::sqlite::SqliteArguments>, sqlx::Error> {
     let id = draft.id.as_str();
     let account_id = draft.account_id.as_str();
     let to_addrs = encode_json(&draft.to)?;
@@ -86,9 +88,9 @@ fn draft_insert(
     let updated_at = draft.updated_at.timestamp();
 
     Ok(sqlx::query(
-            if ignore { "INSERT OR IGNORE INTO drafts (id, account_id, from_addr, in_reply_to, intent, to_addrs, cc_addrs, bcc_addrs, subject, body_markdown, body_html, body_text, content_kind, attachments, managed_attachments, inline_assets, inline_calendar_reply_json, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)" } else { "INSERT INTO drafts (id, account_id, from_addr, in_reply_to, intent, to_addrs, cc_addrs, bcc_addrs, subject, body_markdown, body_html, body_text, content_kind, attachments, managed_attachments, inline_assets, inline_calendar_reply_json, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)" },
+            if ignore { "INSERT OR IGNORE INTO drafts (id, account_id, from_addr, in_reply_to, intent, to_addrs, cc_addrs, bcc_addrs, subject, body_markdown, body_html, body_text, content_kind, attachments, managed_attachments, inline_assets, inline_calendar_reply_json, created_at, updated_at, sync_state, message_id_header)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)" } else { "INSERT INTO drafts (id, account_id, from_addr, in_reply_to, intent, to_addrs, cc_addrs, bcc_addrs, subject, body_markdown, body_html, body_text, content_kind, attachments, managed_attachments, inline_assets, inline_calendar_reply_json, created_at, updated_at, sync_state, message_id_header)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)" },
         )
         .bind(id)
         .bind(account_id)
@@ -108,16 +110,40 @@ fn draft_insert(
         .bind(inline_assets)
         .bind(inline_calendar_reply_json)
         .bind(created_at)
-        .bind(updated_at))
+        .bind(updated_at)
+        .bind(sync_state.as_db_str())
+        .bind(message_id_header))
 }
 
 impl super::Store {
     pub async fn insert_draft(&self, draft: &Draft) -> Result<(), sqlx::Error> {
-        draft_insert(draft, false)?.execute(self.writer()).await?;
+        draft_insert(draft, false, DraftSyncState::LocalOnly, None)?
+            .execute(self.writer())
+            .await?;
         Ok(())
     }
+
+    pub async fn insert_draft_with_sync(
+        &self,
+        draft: &Draft,
+        queue_sync: bool,
+        message_id_header: Option<&str>,
+    ) -> Result<(), sqlx::Error> {
+        let sync_state = if queue_sync {
+            DraftSyncState::Syncing
+        } else {
+            DraftSyncState::LocalOnly
+        };
+        draft_insert(draft, false, sync_state, message_id_header)?
+            .execute(self.writer())
+            .await?;
+        Ok(())
+    }
+
     pub async fn insert_draft_if_absent(&self, draft: &Draft) -> Result<(), sqlx::Error> {
-        draft_insert(draft, true)?.execute(self.writer()).await?;
+        draft_insert(draft, true, DraftSyncState::LocalOnly, None)?
+            .execute(self.writer())
+            .await?;
         Ok(())
     }
 
@@ -128,7 +154,9 @@ impl super::Store {
         draft: &Draft,
     ) -> Result<Draft, sqlx::Error> {
         let mut tx = self.writer().begin().await?;
-        draft_insert(draft, false)?.execute(&mut *tx).await?;
+        draft_insert(draft, false, DraftSyncState::LocalOnly, None)?
+            .execute(&mut *tx)
+            .await?;
         let linked = sqlx::query("UPDATE restored_draft_holds SET prepared_draft_id=? WHERE draft_id=? AND prepared_draft_id IS NULL")
             .bind(draft.id.as_str()).bind(original.as_str()).execute(&mut *tx).await?;
         if linked.rows_affected() != 1 {
@@ -196,6 +224,18 @@ impl super::Store {
     /// updated, `false` when no editable draft with this id exists (caller
     /// distinguishes "not found" from "not editable" via `get_draft`).
     pub async fn update_draft(&self, draft: &Draft) -> Result<bool, sqlx::Error> {
+        Ok(self
+            .update_draft_with_sync(draft, false, None)
+            .await?
+            .is_some())
+    }
+
+    pub async fn update_draft_with_sync(
+        &self,
+        draft: &Draft,
+        queue_sync: bool,
+        message_id_header: Option<&str>,
+    ) -> Result<Option<DraftSyncState>, sqlx::Error> {
         let id = draft.id.as_str();
         let account_id = draft.account_id.as_str();
         let to_addrs = encode_json(&draft.to)?;
@@ -214,15 +254,20 @@ impl super::Store {
             .map(encode_json)
             .transpose()?;
         let updated_at = draft.updated_at.timestamp();
+        let queue_flag = i32::from(queue_sync);
 
-        let result = sqlx::query(
+        let row: Option<(String,)> = sqlx::query_as(
             "UPDATE drafts
                 SET account_id = ?, from_addr = ?, in_reply_to = ?, intent = ?,
                     to_addrs = ?, cc_addrs = ?, bcc_addrs = ?, subject = ?,
                     body_markdown = ?, body_html = ?, body_text = ?, content_kind = ?,
                     attachments = ?, managed_attachments = ?, inline_assets = ?, inline_calendar_reply_json = ?,
-                    updated_at = ?, revision = revision + 1
-              WHERE id = ? AND status = 'draft' AND revision = ?",
+                    updated_at = ?, revision = revision + 1,
+                    sync_state = CASE WHEN ? = 1 AND sync_state != 'conflicted' THEN 'syncing' ELSE sync_state END,
+                    sync_error = CASE WHEN ? = 1 AND sync_state != 'conflicted' THEN NULL ELSE sync_error END,
+                    message_id_header = COALESCE(message_id_header, ?)
+              WHERE id = ? AND status = 'draft' AND revision = ?
+              RETURNING sync_state",
         )
         .bind(account_id)
         .bind(from_addr)
@@ -241,12 +286,15 @@ impl super::Store {
         .bind(inline_assets)
         .bind(inline_calendar_reply_json)
         .bind(updated_at)
+        .bind(queue_flag)
+        .bind(queue_flag)
+        .bind(message_id_header)
         .bind(id)
         .bind(draft.revision)
-        .execute(self.writer())
+        .fetch_optional(self.writer())
         .await?;
 
-        Ok(result.rows_affected() > 0)
+        Ok(row.map(|(sync_state,)| DraftSyncState::from_db_str(&sync_state)))
     }
 
     pub async fn list_drafts(&self, account_id: &AccountId) -> Result<Vec<Draft>, sqlx::Error> {
@@ -354,7 +402,13 @@ impl super::Store {
         revision: Option<&str>,
     ) -> Result<bool, sqlx::Error> {
         let result = sqlx::query(
-            "UPDATE drafts SET provider_draft_id = ?, provider_draft_revision = ? WHERE id = ?",
+            "UPDATE drafts
+                SET provider_draft_id = ?,
+                    provider_draft_revision = ?,
+                    sync_state = 'synced',
+                    synced_local_revision = revision,
+                    sync_error = NULL
+              WHERE id = ?",
         )
         .bind(provider_draft_id)
         .bind(revision)

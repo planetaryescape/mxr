@@ -27,6 +27,7 @@ futures = { workspace = true }
 html2text = { workspace = true }
 regex = { workspace = true }
 lettre = { workspace = true }
+mail-builder = { workspace = true }
 # Parses supplied HTML for validation only. The document is never rewritten.
 scraper = { workspace = true }
 tokio = { workspace = true }

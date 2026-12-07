@@ -105,6 +105,7 @@ export interface ComposeController extends DraftAssistController {
   checkingSafety: boolean;
   requestDiscard: () => void;
   discardDraft: () => Promise<void>;
+  closeDeletedDraft: () => Promise<void>;
   requestClose: () => Promise<void>;
   retrySave: () => void;
   addFiles: (files: FileList | File[]) => Promise<void>;

@@ -27,6 +27,9 @@ pub enum MxrError {
     #[error("Not found: {0}")]
     NotFound(String),
 
+    #[error("Conflict: {0}")]
+    Conflict(String),
+
     #[error("Unsupported operation: {0}")]
     Unsupported(String),
 

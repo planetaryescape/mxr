@@ -261,6 +261,13 @@ pub async fn run_daemon_with_overrides(bridge_overrides: BridgeOverrides) -> any
         });
         state.register_scheduled_sends_loop(sends_handle);
 
+        let draft_sync_state = state.clone();
+        let draft_sync_handle = tokio::spawn(async move {
+            let shutdown_rx = draft_sync_state.shutdown_receiver();
+            loops::draft_sync_loop(draft_sync_state, shutdown_rx).await;
+        });
+        state.register_draft_sync_loop(draft_sync_handle);
+
         let reconciler_state = state.clone();
         let reconciler_handle = tokio::spawn(async move {
             let shutdown_rx = reconciler_state.shutdown_receiver();

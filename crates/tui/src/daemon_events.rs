@@ -92,6 +92,11 @@ pub(super) fn handle_daemon_event(app: &mut App, event: DaemonEvent) {
             }
             app.restore_sidebar_selection(selected_sidebar);
         }
+        DaemonEvent::DraftSyncUpdated { .. } => {
+            if app.modals.drafts.visible {
+                app.pending_drafts_refresh = true;
+            }
+        }
         DaemonEvent::SyncError { .. } => {
             app.diagnostics.pending_status_refresh = true;
         }

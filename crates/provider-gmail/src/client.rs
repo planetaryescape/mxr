@@ -104,12 +104,42 @@ pub trait GmailApi: Send + Sync {
         raw_base64url: &str,
         thread_id: Option<&str>,
     ) -> Result<String, GmailError>;
+    async fn create_draft_link(
+        &self,
+        raw_base64url: &str,
+        thread_id: Option<&str>,
+    ) -> Result<mxr_core::ServerDraftLink, GmailError> {
+        let provider_draft_id = self.create_draft(raw_base64url, thread_id).await?;
+        let revision = self
+            .fetch_draft_revision(&provider_draft_id)
+            .await
+            .ok()
+            .flatten();
+        Ok(mxr_core::ServerDraftLink {
+            provider_draft_id,
+            revision,
+        })
+    }
     async fn update_draft(
         &self,
         draft_id: &str,
         raw_base64url: &str,
         thread_id: Option<&str>,
     ) -> Result<(), GmailError>;
+    async fn update_draft_link(
+        &self,
+        draft_id: &str,
+        raw_base64url: &str,
+        thread_id: Option<&str>,
+    ) -> Result<mxr_core::ServerDraftLink, GmailError> {
+        self.update_draft(draft_id, raw_base64url, thread_id)
+            .await?;
+        let revision = self.fetch_draft_revision(draft_id).await.ok().flatten();
+        Ok(mxr_core::ServerDraftLink {
+            provider_draft_id: draft_id.to_string(),
+            revision,
+        })
+    }
     async fn fetch_draft(&self, draft_id: &str) -> Result<Option<ServerDraftSnapshot>, GmailError>;
     async fn fetch_draft_revision(&self, draft_id: &str) -> Result<Option<String>, GmailError> {
         Ok(self
@@ -476,6 +506,17 @@ impl GmailClient {
         raw_base64url: &str,
         thread_id: Option<&str>,
     ) -> Result<String, GmailError> {
+        Ok(self
+            .create_draft_link(raw_base64url, thread_id)
+            .await?
+            .provider_draft_id)
+    }
+
+    pub async fn create_draft_link(
+        &self,
+        raw_base64url: &str,
+        thread_id: Option<&str>,
+    ) -> Result<mxr_core::ServerDraftLink, GmailError> {
         let url = format!("{}/drafts", self.base_url);
 
         let body = draft_body(raw_base64url, thread_id);
@@ -489,8 +530,15 @@ impl GmailClient {
         }
 
         let json: serde_json::Value = resp.json().await?;
-        let draft_id = json["id"].as_str().unwrap_or("unknown").to_string();
-        Ok(draft_id)
+        let provider_draft_id = json["id"].as_str().unwrap_or("unknown").to_string();
+        let revision = json["message"]["id"]
+            .as_str()
+            .filter(|value| !value.is_empty())
+            .map(str::to_string);
+        Ok(mxr_core::ServerDraftLink {
+            provider_draft_id,
+            revision,
+        })
     }
 
     pub async fn update_draft(
@@ -499,6 +547,18 @@ impl GmailClient {
         raw_base64url: &str,
         thread_id: Option<&str>,
     ) -> Result<(), GmailError> {
+        let _ = self
+            .update_draft_link(draft_id, raw_base64url, thread_id)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn update_draft_link(
+        &self,
+        draft_id: &str,
+        raw_base64url: &str,
+        thread_id: Option<&str>,
+    ) -> Result<mxr_core::ServerDraftLink, GmailError> {
         let url = format!("{}/drafts/{draft_id}", self.base_url);
         let body = draft_body(raw_base64url, thread_id);
 
@@ -510,7 +570,20 @@ impl GmailClient {
             return Err(self.handle_error("drafts.update", resp).await);
         }
 
-        Ok(())
+        let json: serde_json::Value = resp.json().await.unwrap_or(serde_json::Value::Null);
+        let provider_draft_id = json["id"]
+            .as_str()
+            .filter(|value| !value.is_empty())
+            .unwrap_or(draft_id)
+            .to_string();
+        let revision = json["message"]["id"]
+            .as_str()
+            .filter(|value| !value.is_empty())
+            .map(str::to_string);
+        Ok(mxr_core::ServerDraftLink {
+            provider_draft_id,
+            revision,
+        })
     }
 
     /// Gmail replaces the nested message id on every draft edit. Request only
@@ -772,6 +845,14 @@ impl GmailApi for GmailClient {
         Self::create_draft(self, raw_base64url, thread_id).await
     }
 
+    async fn create_draft_link(
+        &self,
+        raw_base64url: &str,
+        thread_id: Option<&str>,
+    ) -> Result<mxr_core::ServerDraftLink, GmailError> {
+        Self::create_draft_link(self, raw_base64url, thread_id).await
+    }
+
     async fn update_draft(
         &self,
         draft_id: &str,
@@ -779,6 +860,15 @@ impl GmailApi for GmailClient {
         thread_id: Option<&str>,
     ) -> Result<(), GmailError> {
         Self::update_draft(self, draft_id, raw_base64url, thread_id).await
+    }
+
+    async fn update_draft_link(
+        &self,
+        draft_id: &str,
+        raw_base64url: &str,
+        thread_id: Option<&str>,
+    ) -> Result<mxr_core::ServerDraftLink, GmailError> {
+        Self::update_draft_link(self, draft_id, raw_base64url, thread_id).await
     }
 
     async fn fetch_draft(&self, draft_id: &str) -> Result<Option<ServerDraftSnapshot>, GmailError> {

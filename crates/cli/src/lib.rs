@@ -1448,6 +1448,30 @@ async fn run_parsed_cli(mut cli: Cli, host: &dyn DaemonHost) -> anyhow::Result<(
                 Some(crate::cli::DraftsAction::Push { draft_id, dry_run }) => {
                     commands::mutations::drafts_push(draft_id, account, dry_run, format).await?;
                 }
+                Some(crate::cli::DraftsAction::SyncStatus { draft_id }) => {
+                    commands::mutations::drafts_sync_status(draft_id, account, format).await?;
+                }
+                Some(crate::cli::DraftsAction::Retry { draft_id }) => {
+                    commands::mutations::drafts_retry(draft_id, account, format).await?;
+                }
+                Some(crate::cli::DraftsAction::Resolve {
+                    draft_id,
+                    keep_local,
+                    keep_remote,
+                    expected_revision,
+                    dry_run,
+                }) => {
+                    let _ = keep_remote;
+                    commands::mutations::drafts_resolve(
+                        draft_id,
+                        keep_local,
+                        expected_revision,
+                        dry_run,
+                        account,
+                        format,
+                    )
+                    .await?;
+                }
                 Some(crate::cli::DraftsAction::Attach {
                     draft_id,
                     files,

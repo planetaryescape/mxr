@@ -3046,6 +3046,37 @@
         }
       }
     },
+    "/api/v1/mail/drafts/sync-status": {
+      "get": {
+        "tags": [],
+        "operationId": "mail_drafts_sync_status_list",
+        "parameters": [
+          {
+            "name": "account",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "List provider sync status for saved drafts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResponseData"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid bridge token"
+          }
+        }
+      }
+    },
     "/api/v1/mail/drafts/{draft_id}/reset-orphan": {
       "post": {
         "tags": [],
@@ -3054,6 +3085,85 @@
         "responses": {
           "200": {
             "description": "OK"
+          },
+          "401": {
+            "description": "Missing or invalid bridge token"
+          }
+        }
+      }
+    },
+    "/api/v1/mail/drafts/{draft_id}/resolve-conflict": {
+      "post": {
+        "tags": [],
+        "operationId": "mail_draft_resolve_conflict",
+        "parameters": [
+          {
+            "name": "draft_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolveDraftConflictBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Resolved draft or deletion acknowledgement",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResponseData"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Stale revision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftConflictResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mail/drafts/{draft_id}/retry-sync": {
+      "post": {
+        "tags": [],
+        "operationId": "mail_draft_retry_sync",
+        "parameters": [
+          {
+            "name": "draft_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Retry syncing one saved draft to its mail provider",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResponseData"
+                }
+              }
+            }
           },
           "401": {
             "description": "Missing or invalid bridge token"
@@ -3174,6 +3284,37 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/v1/mail/drafts/{draft_id}/sync-status": {
+      "get": {
+        "tags": [],
+        "operationId": "mail_draft_sync_status",
+        "parameters": [
+          {
+            "name": "draft_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Get provider sync status for one saved draft",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResponseData"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid bridge token"
           }
         }
       }
@@ -15142,6 +15283,32 @@
           {
             "type": "object",
             "required": [
+              "account_id",
+              "draft_id",
+              "state",
+              "event"
+            ],
+            "properties": {
+              "account_id": {
+                "$ref": "#/components/schemas/AccountId"
+              },
+              "draft_id": {
+                "$ref": "#/components/schemas/DraftId"
+              },
+              "event": {
+                "type": "string",
+                "enum": [
+                  "DraftSyncUpdated"
+                ]
+              },
+              "state": {
+                "$ref": "#/components/schemas/DraftSyncState"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
               "operation_id",
               "operation",
               "message",
@@ -16978,6 +17145,13 @@
           }
         }
       },
+      "DraftConflictResolution": {
+        "type": "string",
+        "enum": [
+          "keep_local",
+          "keep_remote"
+        ]
+      },
       "DraftConflictResponse": {
         "type": "object",
         "required": [
@@ -17020,6 +17194,72 @@
                 "type": "null"
               }
             ]
+          }
+        }
+      },
+      "DraftConflictSnapshot": {
+        "type": "object",
+        "required": [
+          "detected_at"
+        ],
+        "properties": {
+          "attachment_names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "bcc": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Address"
+            }
+          },
+          "body_html": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "body_text": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cc": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Address"
+            }
+          },
+          "detected_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "remote_deleted": {
+            "type": "boolean"
+          },
+          "remote_revision": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "remote_sent": {
+            "type": "boolean"
+          },
+          "subject": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "to": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Address"
+            }
           }
         }
       },
@@ -17666,6 +17906,77 @@
             "$ref": "#/components/schemas/ThreadId"
           }
         }
+      },
+      "DraftSyncInfo": {
+        "type": "object",
+        "required": [
+          "draft_id",
+          "account_id",
+          "state"
+        ],
+        "properties": {
+          "account_id": {
+            "$ref": "#/components/schemas/AccountId"
+          },
+          "conflict": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DraftConflictSnapshot"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "draft_id": {
+            "$ref": "#/components/schemas/DraftId"
+          },
+          "last_synced_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "provider_draft_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "provider_draft_revision": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/DraftSyncState"
+          },
+          "sync_error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "synced_local_revision": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "DraftSyncState": {
+        "type": "string",
+        "enum": [
+          "local_only",
+          "syncing",
+          "synced",
+          "failed",
+          "conflicted"
+        ]
       },
       "DraftTargetData": {
         "oneOf": [
@@ -33345,6 +33656,95 @@
           },
           {
             "type": "object",
+            "required": [
+              "cmd"
+            ],
+            "properties": {
+              "account_id": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/AccountId"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "cmd": {
+                "type": "string",
+                "enum": [
+                  "ListDraftSyncStatuses"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "draft_id",
+              "cmd"
+            ],
+            "properties": {
+              "cmd": {
+                "type": "string",
+                "enum": [
+                  "GetDraftSyncStatus"
+                ]
+              },
+              "draft_id": {
+                "$ref": "#/components/schemas/DraftId"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "draft_id",
+              "cmd"
+            ],
+            "properties": {
+              "cmd": {
+                "type": "string",
+                "enum": [
+                  "RetryDraftSync"
+                ]
+              },
+              "draft_id": {
+                "$ref": "#/components/schemas/DraftId"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "draft_id",
+              "resolution",
+              "cmd"
+            ],
+            "properties": {
+              "cmd": {
+                "type": "string",
+                "enum": [
+                  "ResolveDraftConflict"
+                ]
+              },
+              "draft_id": {
+                "$ref": "#/components/schemas/DraftId"
+              },
+              "expected_revision": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64"
+              },
+              "resolution": {
+                "$ref": "#/components/schemas/DraftConflictResolution"
+              }
+            }
+          },
+          {
+            "type": "object",
             "description": "List drafts that look orphaned mid-send: status `'sending'` with\na stale `last_heartbeat_at` (or `status_updated_at` fallback)\nolder than 1h. Query their send outcome before taking any action;\nstartup preserves uncertain submissions.",
             "required": [
               "cmd"
@@ -36546,6 +36946,24 @@
         ],
         "description": "Every command a client can ask the daemon to perform.\n\nTagged `cmd` on the wire. One flat enum is the whole client-facing\nsurface: the CLI, TUI, web bridge, and MCP server all speak these same\nrequests, which is what keeps daemon capabilities client-agnostic (see\n[`IpcCategory`] for the conceptual grouping). Mutations are expressed as\nexplicit commands with dry-run/preview options rather than free-form\nstate writes."
       },
+      "ResolveDraftConflictBody": {
+        "type": "object",
+        "required": [
+          "resolution"
+        ],
+        "properties": {
+          "expected_revision": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "resolution": {
+            "$ref": "#/components/schemas/DraftConflictResolution"
+          }
+        }
+      },
       "Response": {
         "oneOf": [
           {
@@ -37659,6 +38077,45 @@
                 "enum": [
                   "Draft"
                 ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "statuses",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "DraftSyncStatuses"
+                ]
+              },
+              "statuses": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/DraftSyncInfo"
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "status",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "DraftSyncStatus"
+                ]
+              },
+              "status": {
+                "$ref": "#/components/schemas/DraftSyncInfo"
               }
             }
           },

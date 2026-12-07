@@ -407,6 +407,22 @@ pub fn map_request(
             Some(draft_id.as_str().clone()),
             None,
         ),
+        Request::RetryDraftSync { draft_id } => (
+            "draft.retry_sync",
+            Some("draft"),
+            Some(draft_id.as_str().clone()),
+            None,
+        ),
+        Request::ResolveDraftConflict {
+            draft_id,
+            resolution,
+            ..
+        } => (
+            "draft.resolve_conflict",
+            Some("draft"),
+            Some(draft_id.as_str().clone()),
+            Some(serde_json::json!({ "resolution": resolution })),
+        ),
         Request::PrepareReply { message_id, .. } => (
             "mail.reply",
             Some("message"),
@@ -1130,7 +1146,9 @@ pub fn map_request(
                 "relationship workflow requests are not in the activity catalog"
             );
         }
-        Request::SaveDraftToServer { .. } => {
+        Request::SaveDraftToServer { .. }
+        | Request::ListDraftSyncStatuses { .. }
+        | Request::GetDraftSyncStatus { .. } => {
             skip_activity!(
                 "server_draft_persistence",
                 "server draft persistence is not in the activity catalog"

@@ -1,6 +1,6 @@
 use crate::attachments::{
-    load_attachment_paths_sync, load_inline_assets_sync, AttachmentLoadError, LoadedAttachment,
-    LoadedInlineAsset,
+    load_attachment_paths_async, load_attachment_paths_sync, load_inline_assets_async,
+    load_inline_assets_sync, AttachmentLoadError, LoadedAttachment, LoadedInlineAsset,
 };
 use crate::render::{render_markdown, RenderedMessage};
 use lettre::message::{
@@ -347,6 +347,207 @@ pub fn build_calendar_reply_message_with_id(
 
 pub fn format_message_for_gmail(message: &Message) -> Vec<u8> {
     message.formatted()
+}
+
+pub fn normalize_message_id_bare(value: &str) -> String {
+    value
+        .trim()
+        .trim_start_matches('<')
+        .trim_end_matches('>')
+        .to_string()
+}
+
+pub async fn build_draft_rfc2822_async(
+    draft: &Draft,
+    from: &Address,
+    message_id: &str,
+    revision_token: Option<&str>,
+) -> Result<Vec<u8>, EmailBuildError> {
+    let attachments = load_attachment_paths_async(&draft.attachments).await?;
+    let inline_assets = load_inline_assets_async(&draft.inline_assets).await?;
+    build_draft_rfc2822_with_parts(
+        draft,
+        from,
+        message_id,
+        revision_token,
+        &attachments,
+        &inline_assets,
+    )
+}
+
+fn to_mb_address<'a>(addr: &'a Address) -> mail_builder::headers::address::Address<'a> {
+    let name = addr.name.as_deref().filter(|n| !n.is_empty());
+    mail_builder::headers::address::Address::new_address(name, addr.email.as_str())
+}
+
+fn to_mb_list<'a>(addrs: &'a [Address]) -> mail_builder::headers::address::Address<'a> {
+    mail_builder::headers::address::Address::new_list(addrs.iter().map(to_mb_address).collect())
+}
+
+pub fn build_draft_rfc2822_with_parts(
+    draft: &Draft,
+    from: &Address,
+    message_id: &str,
+    revision_token: Option<&str>,
+    attachments: &[LoadedAttachment],
+    inline_assets: &[LoadedInlineAsset],
+) -> Result<Vec<u8>, EmailBuildError> {
+    use mail_builder::headers::content_type::ContentType as MbContentType;
+    use mail_builder::headers::text::Text as MbText;
+    use mail_builder::mime::MimePart;
+    use mail_builder::MessageBuilder;
+
+    let forwarded = if draft.intent == mxr_core::DraftIntent::Forward {
+        draft.managed_attachments.as_deref().unwrap_or_default()
+    } else {
+        &[]
+    };
+    let managed: Vec<_> = forwarded
+        .iter()
+        .filter(|part| part.content_id.is_none())
+        .collect();
+    let managed_inline: Vec<_> = forwarded
+        .iter()
+        .filter(|part| part.content_id.is_some())
+        .collect();
+    let managed_start = attachments
+        .len()
+        .checked_sub(managed.len())
+        .ok_or_else(|| {
+            EmailBuildError::Message("Managed forward attachments were not resolved".into())
+        })?;
+    let inline_start = inline_assets
+        .len()
+        .checked_sub(managed_inline.len())
+        .ok_or_else(|| {
+            EmailBuildError::Message("Managed forward inline assets were not resolved".into())
+        })?;
+
+    let rendered = render_body(&draft.content);
+    let bare_message_id = normalize_message_id_bare(message_id);
+    let mut builder = MessageBuilder::new()
+        .from(to_mb_address(from))
+        .subject(draft.subject.as_str())
+        .date(draft.updated_at.timestamp())
+        .message_id(bare_message_id)
+        .header("X-Mxr-Draft-Id", MbText::new(draft.id.as_str()));
+
+    if let Some(token) = revision_token.filter(|token| !token.is_empty()) {
+        builder = builder.header("X-Mxr-Draft-Rev", MbText::new(token));
+    }
+
+    if !draft.to.is_empty() {
+        builder = builder.to(to_mb_list(&draft.to));
+    }
+    if !draft.cc.is_empty() {
+        builder = builder.cc(to_mb_list(&draft.cc));
+    }
+    if !draft.bcc.is_empty() {
+        builder = builder.bcc(to_mb_list(&draft.bcc));
+    }
+
+    if let Some(reply_headers) = &draft.reply_headers {
+        let in_reply_to = normalize_message_id_bare(&reply_headers.in_reply_to);
+        if !in_reply_to.is_empty() {
+            builder = builder.in_reply_to(in_reply_to.clone());
+        }
+        let mut references: Vec<String> = reply_headers
+            .references
+            .iter()
+            .map(|reference| normalize_message_id_bare(reference))
+            .filter(|reference| !reference.is_empty())
+            .collect();
+        if !in_reply_to.is_empty() && !references.iter().any(|reference| reference == &in_reply_to)
+        {
+            references.push(in_reply_to);
+        }
+        if !references.is_empty() {
+            builder = builder.references(references);
+        }
+    }
+
+    let plain_part = MimePart::new("text/plain", rendered.plain);
+    let alternative = if let Some(inline_reply) = draft.inline_calendar_reply.as_ref() {
+        let cal_type = MbContentType::new("text/calendar")
+            .attribute("method", "REPLY")
+            .attribute("charset", "utf-8")
+            .attribute("component", "vevent");
+        MimePart::new(
+            "multipart/alternative",
+            vec![
+                plain_part,
+                MimePart::new(cal_type, inline_reply.ics_body.as_str()),
+            ],
+        )
+    } else {
+        let html_part = if draft.content.is_html() {
+            MimePart::new(
+                MbContentType::new("text/html").attribute("charset", "utf-8"),
+                rendered.html.into_bytes(),
+            )
+        } else {
+            MimePart::new("text/html", rendered.html)
+        };
+        MimePart::new("multipart/alternative", vec![plain_part, html_part])
+    };
+
+    let related = if inline_assets.is_empty() {
+        alternative
+    } else {
+        let mut parts = Vec::with_capacity(1 + inline_assets.len());
+        parts.push(alternative);
+        for (index, asset) in inline_assets.iter().enumerate() {
+            let metadata = index
+                .checked_sub(inline_start)
+                .and_then(|i| managed_inline.get(i));
+            let mime_type =
+                metadata.map_or(asset.mime_type.as_str(), |part| part.mime_type.as_str());
+            let filename = metadata.map_or(asset.filename.as_str(), |part| part.filename.as_str());
+            let mut part = MimePart::new(mime_type, asset.bytes.as_slice()).cid(asset.cid.as_str());
+            if metadata.is_some() {
+                part = part.header(
+                    "Content-Disposition",
+                    MbContentType::new("inline").attribute("filename", filename),
+                );
+            } else {
+                part = part.inline();
+            }
+            if let Some(location) = metadata.and_then(|m| m.content_location.as_deref()) {
+                part = part.location(location);
+            }
+            parts.push(part);
+        }
+        MimePart::new("multipart/related", parts)
+    };
+
+    let root_body = if attachments.is_empty() {
+        related
+    } else {
+        let mut parts = Vec::with_capacity(1 + attachments.len());
+        parts.push(related);
+        for (index, attachment) in attachments.iter().enumerate() {
+            let metadata = index
+                .checked_sub(managed_start)
+                .and_then(|i| managed.get(i));
+            let mime_type = metadata.map_or(attachment.mime_type.as_str(), |part| {
+                part.mime_type.as_str()
+            });
+            let filename =
+                metadata.map_or(attachment.filename.as_str(), |part| part.filename.as_str());
+            let mut part =
+                MimePart::new(mime_type, attachment.bytes.as_slice()).attachment(filename);
+            if let Some(location) = metadata.and_then(|m| m.content_location.as_deref()) {
+                part = part.location(location);
+            }
+            parts.push(part);
+        }
+        MimePart::new("multipart/mixed", parts)
+    };
+
+    builder
+        .body(root_body)
+        .write_to_vec()
+        .map_err(|err| EmailBuildError::Message(err.to_string()))
 }
 
 fn to_mailbox(addr: &Address) -> Result<Mailbox, EmailBuildError> {
@@ -709,5 +910,200 @@ mod tests {
                 "  application/pdf\n",
             )
         );
+    }
+
+    #[test]
+    fn build_draft_rfc2822_preserves_multi_recipients_reply_headers_html_and_attachments() {
+        let mut draft = html_draft("<p>Hello <b>Apple Mail</b></p>", Some("Hello Apple Mail"));
+        draft.to = vec![
+            Address {
+                name: Some("Alice".into()),
+                email: "alice@example.com".into(),
+            },
+            Address {
+                name: None,
+                email: "bob@example.com".into(),
+            },
+        ];
+        draft.cc = vec![
+            Address {
+                name: Some("Carol".into()),
+                email: "carol@example.com".into(),
+            },
+            Address {
+                name: None,
+                email: "dan@example.com".into(),
+            },
+        ];
+        draft.bcc = vec![Address {
+            name: Some("Secret".into()),
+            email: "secret@example.com".into(),
+        }];
+        draft.reply_headers = Some(mxr_core::types::ReplyHeaders {
+            in_reply_to: "<parent@example.com>".into(),
+            references: vec!["<root@example.com>".into()],
+            thread_id: Some("thread-1".into()),
+        });
+        let from = Address {
+            name: Some("Sender".into()),
+            email: "sender@icloud.com".into(),
+        };
+        let raw = build_draft_rfc2822_with_parts(
+            &draft,
+            &from,
+            "<draft-123@icloud.com>",
+            Some("rev-token-1"),
+            &[pdf_attachment()],
+            &[inline_logo()],
+        )
+        .unwrap();
+        let parsed = parse(&raw);
+        assert_eq!(parsed.message_id(), Some("draft-123@icloud.com"));
+        assert_eq!(parsed.subject(), Some("Product Digest"));
+        assert_eq!(
+            parsed
+                .to()
+                .unwrap()
+                .mailboxes()
+                .filter_map(|a| a.address())
+                .collect::<Vec<_>>(),
+            vec!["alice@example.com", "bob@example.com"]
+        );
+        assert_eq!(
+            parsed
+                .cc()
+                .unwrap()
+                .mailboxes()
+                .filter_map(|a| a.address())
+                .collect::<Vec<_>>(),
+            vec!["carol@example.com", "dan@example.com"]
+        );
+        assert_eq!(
+            parsed
+                .bcc()
+                .unwrap()
+                .mailboxes()
+                .filter_map(|a| a.address())
+                .collect::<Vec<_>>(),
+            vec!["secret@example.com"]
+        );
+        let raw_text = String::from_utf8_lossy(&raw);
+        assert_eq!(
+            raw_text
+                .lines()
+                .filter(|line| line.to_ascii_lowercase().starts_with("to:"))
+                .count(),
+            1
+        );
+        assert!(raw_text.contains("X-Mxr-Draft-Id:"));
+        assert!(raw_text.contains("X-Mxr-Draft-Rev: rev-token-1"));
+        assert!(parsed.body_html(0).unwrap().contains("Apple Mail"));
+        assert!(parsed.body_text(0).unwrap().contains("Hello Apple Mail"));
+        assert_eq!(parsed.attachments().count(), 2);
+        assert!(raw_text.contains("notto-logo"));
+        assert!(raw_text.contains("report.pdf"));
+        assert_eq!(
+            mime_tree(&raw),
+            "\
+multipart/mixed
+  multipart/related
+    multipart/alternative
+      text/plain
+      text/html
+    image/png
+  application/pdf
+"
+        );
+
+        let mut calendar_draft = plain_draft("Re: Planning", "Count me in");
+        calendar_draft.inline_calendar_reply = Some(mxr_core::types::InlineCalendarReply {
+            source_message_id: mxr_core::id::MessageId::new(),
+            attendee_email: "sender@icloud.com".into(),
+            partstat: mxr_core::types::CalendarPartstat::Accepted,
+            ics_body: "BEGIN:VCALENDAR\r\nMETHOD:REPLY\r\nEND:VCALENDAR\r\n".into(),
+        });
+        let cal_raw = build_draft_rfc2822_with_parts(
+            &calendar_draft,
+            &from,
+            "<cal-123@icloud.com>",
+            None,
+            &[],
+            &[],
+        )
+        .unwrap();
+        let cal_text = String::from_utf8_lossy(&cal_raw);
+        assert!(cal_text.contains("text/calendar"));
+        assert!(cal_text.contains("method=REPLY") || cal_text.contains("method=\"REPLY\""));
+        assert_eq!(
+            mime_tree(&cal_raw),
+            "\
+multipart/alternative
+  text/plain
+  text/calendar
+"
+        );
+
+        let mut forward_draft = html_draft("<p>Fwd</p>", Some("Fwd"));
+        forward_draft.intent = mxr_core::DraftIntent::Forward;
+        forward_draft.managed_attachments = Some(vec![
+            mxr_core::types::DraftAttachment {
+                id: mxr_core::id::DraftAttachmentId::new(),
+                draft_id: forward_draft.id.clone(),
+                account_id: forward_draft.account_id.clone(),
+                filename: "brand.png".into(),
+                mime_type: "image/png".into(),
+                content_id: Some("notto-logo".into()),
+                length_bytes: 8,
+                content_location: Some("https://cdn.example.com/brand.png".into()),
+                sha256: "00".into(),
+            },
+            mxr_core::types::DraftAttachment {
+                id: mxr_core::id::DraftAttachmentId::new(),
+                draft_id: forward_draft.id.clone(),
+                account_id: forward_draft.account_id.clone(),
+                filename: "spec.pdf".into(),
+                mime_type: "application/pdf".into(),
+                content_id: None,
+                length_bytes: 8,
+                content_location: Some("https://cdn.example.com/spec.pdf".into()),
+                sha256: "11".into(),
+            },
+        ]);
+        assert!(build_draft_rfc2822_with_parts(
+            &forward_draft,
+            &from,
+            "<fwd-err@icloud.com>",
+            None,
+            &[],
+            &[],
+        )
+        .is_err());
+        let fwd_raw = build_draft_rfc2822_with_parts(
+            &forward_draft,
+            &from,
+            "<fwd-ok@icloud.com>",
+            None,
+            &[pdf_attachment()],
+            &[inline_logo()],
+        )
+        .unwrap();
+        let fwd_text = String::from_utf8_lossy(&fwd_raw);
+        assert!(fwd_text.contains("Content-Location: https://cdn.example.com/brand.png"));
+        assert!(fwd_text.contains("Content-Location: https://cdn.example.com/spec.pdf"));
+        assert!(fwd_text.contains("brand.png"));
+        assert!(fwd_text.contains("spec.pdf"));
+
+        let mut empty_recipient_draft = plain_draft("No recipients yet", "Notes");
+        empty_recipient_draft.to.clear();
+        let empty_raw = build_draft_rfc2822_with_parts(
+            &empty_recipient_draft,
+            &from,
+            "<empty-123@icloud.com>",
+            None,
+            &[],
+            &[],
+        )
+        .unwrap();
+        assert_eq!(parse(&empty_raw).subject(), Some("No recipients yet"));
     }
 }

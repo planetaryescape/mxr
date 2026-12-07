@@ -130,6 +130,7 @@ pub struct FakeProvider {
     attachment_witnesses: Mutex<Vec<serde_json::Value>>,
     server_drafts: Mutex<HashMap<String, Draft>>,
     server_draft_revisions: Mutex<HashMap<String, u64>>,
+    remote_sent_message_ids: Mutex<Vec<String>>,
     /// The resolved From `Address` handed to each `send`, in order — lets
     /// tests assert the daemon selected and forwarded the right sender
     /// (primary vs a per-message alias override).
@@ -325,6 +326,7 @@ impl FakeProvider {
             attachment_witnesses: Mutex::new(Vec::new()),
             server_drafts: Mutex::new(HashMap::new()),
             server_draft_revisions: Mutex::new(HashMap::new()),
+            remote_sent_message_ids: Mutex::new(Vec::new()),
             sent_from: Mutex::new(Vec::new()),
             mutations: Mutex::new(Vec::new()),
             attachment_fetch_count: AtomicUsize::new(0),
@@ -396,6 +398,25 @@ impl FakeProvider {
     /// Make every subsequent server-draft write fail.
     pub fn fail_server_drafts(&self) {
         self.server_drafts_fail.store(true, Ordering::SeqCst);
+    }
+
+    pub fn set_fail_server_drafts(&self, fail: bool) {
+        self.server_drafts_fail.store(fail, Ordering::SeqCst);
+    }
+
+    pub fn record_remote_sent_message_id(&self, message_id: &str) {
+        let normalized = message_id
+            .trim()
+            .trim_start_matches('<')
+            .trim_end_matches('>')
+            .to_ascii_lowercase();
+        if normalized.is_empty() {
+            return;
+        }
+        self.remote_sent_message_ids
+            .lock()
+            .expect("fake provider remote_sent_message_ids mutex should not be poisoned")
+            .push(normalized);
     }
 
     /// Enable IDLE watching. Returns the Notify handle test code uses
@@ -775,6 +796,23 @@ impl MailSyncProvider for FakeProvider {
         };
         Ok(Some(Box::new(FakeIdleWatcher { trigger })))
     }
+
+    async fn has_sent_message_id(&self, message_id_header: &str) -> Result<bool, MxrError> {
+        let normalized = message_id_header
+            .trim()
+            .trim_start_matches('<')
+            .trim_end_matches('>')
+            .to_ascii_lowercase();
+        if normalized.is_empty() {
+            return Ok(false);
+        }
+        Ok(self
+            .remote_sent_message_ids
+            .lock()
+            .expect("fake provider remote_sent_message_ids mutex should not be poisoned")
+            .iter()
+            .any(|id| id == &normalized))
+    }
 }
 
 struct FakeIdleWatcher {
@@ -954,6 +992,7 @@ impl MailSendProvider for FakeProvider {
     }
 
     async fn delete_draft(&self, provider_draft_id: &str) -> Result<(), MxrError> {
+        self.fail_if_requested()?;
         let removed = self
             .server_drafts
             .lock()

@@ -2187,6 +2187,28 @@ pub async fn scheduled_sends_loop(state: Arc<AppState>, mut shutdown_rx: watch::
     }
 }
 
+pub async fn draft_sync_loop(state: Arc<AppState>, mut shutdown_rx: watch::Receiver<bool>) {
+    let notify = state.draft_sync_notify();
+    let mut ticker = interval(Duration::from_secs(30));
+    loop {
+        let include_failed = tokio::select! {
+            _ = notify.notified() => false,
+            _ = ticker.tick() => true,
+            changed = shutdown_rx.changed() => {
+                if changed.is_ok() && *shutdown_rx.borrow_and_update() {
+                    tracing::info!("Draft-sync loop exiting: shutdown requested");
+                    break;
+                }
+                continue;
+            }
+        };
+        if let Err(error) = crate::handler::process_pending_draft_sync(&state, include_failed).await
+        {
+            tracing::warn!(%error, "Draft-sync loop pass failed");
+        }
+    }
+}
+
 /// Background loop: scan auto-reminders on a 60-second cadence and
 /// fire any whose window has elapsed.
 /// Daily sweep that hard-deletes activity rows older than the per-tier

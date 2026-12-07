@@ -133,6 +133,61 @@ pub trait MailSyncProvider: Send + Sync {
     ) -> Result<Option<String>> {
         Ok(None)
     }
+
+    fn supports_mailbox_drafts(&self) -> bool {
+        false
+    }
+
+    async fn resolve_mailbox_reply_thread_id(&self, _draft: &Draft) -> Result<Option<String>> {
+        Ok(None)
+    }
+
+    async fn save_mailbox_draft(
+        &self,
+        _payload: &MailboxDraftPayload<'_>,
+    ) -> Result<Option<ServerDraftLink>> {
+        Ok(None)
+    }
+
+    async fn update_mailbox_draft(
+        &self,
+        _provider_draft_id: &str,
+        _previous_revision: Option<&str>,
+        _payload: &MailboxDraftPayload<'_>,
+    ) -> Result<ServerDraftLink> {
+        Err(MxrError::Provider(
+            "Mailbox draft updates not supported by this provider".to_string(),
+        ))
+    }
+
+    async fn fetch_mailbox_draft_revision(
+        &self,
+        provider_draft_id: &str,
+    ) -> Result<Option<String>> {
+        Ok(self
+            .fetch_mailbox_draft(provider_draft_id)
+            .await?
+            .map(|snapshot| snapshot.revision))
+    }
+
+    async fn fetch_mailbox_draft(
+        &self,
+        _provider_draft_id: &str,
+    ) -> Result<Option<ServerDraftSnapshot>> {
+        Err(MxrError::Provider(
+            "Mailbox draft retrieval not supported by this provider".to_string(),
+        ))
+    }
+
+    async fn delete_mailbox_draft(&self, _provider_draft_id: &str) -> Result<()> {
+        Err(MxrError::Provider(
+            "Mailbox draft deletion not supported by this provider".to_string(),
+        ))
+    }
+
+    async fn has_sent_message_id(&self, _message_id_header: &str) -> Result<bool> {
+        Ok(false)
+    }
 }
 
 /// Phase 3.1: a long-lived watcher returned by

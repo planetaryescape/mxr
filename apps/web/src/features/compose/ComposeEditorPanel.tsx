@@ -34,6 +34,7 @@ import { ComposeIssueSummary } from "./ComposeIssueSummary";
 import { ComposeTopBar, FromControl } from "./ComposeTopBar";
 import { DraftHelpLine } from "./DraftHelpLine";
 import { DraftProof } from "./DraftProof";
+import { DraftSyncBanner } from "./DraftSyncBanner";
 import { proofRuns } from "./assist/proof";
 import { RecipientField } from "./RecipientField";
 import { SendConfirmDialog } from "./SendConfirmDialog";
@@ -187,6 +188,19 @@ export function ComposeEditorPanel({
             {replyAudienceControl}
           </div>
         </div>
+      ) : null}
+      {draft.draftId && !draft.recoverySourcePath ? (
+        <DraftSyncBanner
+          draftId={draft.draftId}
+          revision={draft.revision}
+          onResolvedRemote={({ deleted }) => {
+            if (deleted) {
+              void controller.closeDeletedDraft();
+            } else {
+              controller.handleRefreshClick();
+            }
+          }}
+        />
       ) : null}
       {folded ? null : (
         <>

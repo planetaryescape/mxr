@@ -87,6 +87,12 @@ pub(crate) const MESSAGE_DELETION_RULES: &[(&str, MessageDeletionRule)] = &[
         MessageDeletionRule::KeptNoText("ids and dedup keys only; prevent replay after deletion"),
     ),
     (
+        "pending_provider_draft_deletions",
+        MessageDeletionRule::KeptNoText(
+            "provider draft ids and RFC 5322 Message-IDs only for retrying remote draft deletion; account deletion cascades",
+        ),
+    ),
+    (
         "pending_message_forgets",
         MessageDeletionRule::KeptNoText(
             "ids of deleted messages awaiting cleanup outside SQLite; the daemon drains it",

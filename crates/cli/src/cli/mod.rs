@@ -2477,6 +2477,24 @@ pub enum DraftsAction {
         /// Draft ID to edit.
         draft_id: String,
     },
+    SyncStatus {
+        draft_id: Option<String>,
+    },
+    Retry {
+        draft_id: String,
+    },
+    #[command(group = clap::ArgGroup::new("resolution").required(true).args(["keep_local", "keep_remote"]))]
+    Resolve {
+        draft_id: String,
+        #[arg(long, conflicts_with = "keep_remote")]
+        keep_local: bool,
+        #[arg(long, conflicts_with = "keep_local")]
+        keep_remote: bool,
+        #[arg(long, required_unless_present = "dry_run")]
+        expected_revision: Option<i64>,
+        #[arg(long)]
+        dry_run: bool,
+    },
 }
 
 #[derive(Debug, Clone, Subcommand)]

@@ -522,6 +522,7 @@ fn notify(state: &AppState, outcome: &DraftSendOutcome) {
             account_id,
             error: match outcome.recovery.as_ref().and_then(|status| status.reason.as_deref()) {
                 Some("approval_invalidated") => "Approved draft, workspace, sender or attachment changed; review the current draft before sending",
+                Some("draft_sync_conflict") => "Linked provider draft was sent or edited on another client; resolve the conflict before sending",
                 Some("retry_limit_reached") => "Automatic send retries exhausted; check the account/provider, then review before a new send",
                 Some("account_unavailable") => "Sending account unavailable; restore its configuration and review the draft before sending",
                 _ if outcome.recovery.as_ref().is_some_and(|status| status.phase == SendSubmissionPhase::Authentication) => "Sending authentication failed; reconnect the account and review before a new send",
@@ -879,6 +880,39 @@ async fn process_operation(
         .rfc2822_message_id
         .as_deref()
         .ok_or("Approved send has no Message-ID")?;
+    match super::draft_sync::verify_linked_draft_safe_to_send(
+        state,
+        &approval.draft,
+        Some(message_id),
+    )
+    .await?
+    {
+        super::draft_sync::LinkedDraftSendCheck::Safe => {}
+        super::draft_sync::LinkedDraftSendCheck::BlockedConflict(_) => {
+            state
+                .store
+                .cancel_waiting_send(&outcome.identity, "draft_sync_conflict")
+                .await?;
+            notify_current(state, &outcome.identity).await;
+            return Ok(0);
+        }
+        super::draft_sync::LinkedDraftSendCheck::Indeterminate(reason) => {
+            tracing::warn!(
+                operation_id = %outcome.identity.operation_id,
+                draft_id = %outcome.draft_id,
+                %reason,
+                "Deferring waiting send because linked provider draft could not be verified"
+            );
+            state
+                .store
+                .postpone_send_recovery(
+                    &outcome.identity.operation_id,
+                    now + chrono::Duration::seconds(300),
+                )
+                .await?;
+            return Ok(0);
+        }
+    }
     if !state
         .store
         .claim_waiting_send(&outcome.identity, &approval, now)

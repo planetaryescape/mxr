@@ -1368,6 +1368,16 @@ const MIGRATIONS: &[Migration] = &[
         MigrationStep::Sql(include_str!("../migrations/120_messages_sort_date_and_normalized_msg_ids.sql")),
     ]) },
     Migration { version: 121, name: "imap_stable_message_identity", kind: MigrationKind::Sql(include_str!("../migrations/121_imap_stable_message_identity.sql")) },
+    Migration { version: 122, name: "draft_auto_sync", kind: MigrationKind::Composite(&[
+        MigrationStep::AddColumn { table: "drafts", column: "sync_state", sql: "ALTER TABLE drafts ADD COLUMN sync_state TEXT NOT NULL DEFAULT 'local_only'" },
+        MigrationStep::AddColumn { table: "drafts", column: "synced_local_revision", sql: "ALTER TABLE drafts ADD COLUMN synced_local_revision INTEGER" },
+        MigrationStep::AddColumn { table: "drafts", column: "synced_content_hash", sql: "ALTER TABLE drafts ADD COLUMN synced_content_hash TEXT" },
+        MigrationStep::AddColumn { table: "drafts", column: "sync_error", sql: "ALTER TABLE drafts ADD COLUMN sync_error TEXT" },
+        MigrationStep::AddColumn { table: "drafts", column: "last_synced_at", sql: "ALTER TABLE drafts ADD COLUMN last_synced_at INTEGER" },
+        MigrationStep::AddColumn { table: "drafts", column: "conflict_remote_revision", sql: "ALTER TABLE drafts ADD COLUMN conflict_remote_revision TEXT" },
+        MigrationStep::AddColumn { table: "drafts", column: "conflict_remote_draft_json", sql: "ALTER TABLE drafts ADD COLUMN conflict_remote_draft_json TEXT" },
+        MigrationStep::Sql(include_str!("../migrations/122_draft_auto_sync.sql")),
+    ]) },
 ];
 
 /// Each account's colour slot and stored tag (blueprint 33). Both are set when
@@ -2231,7 +2241,9 @@ pub(crate) mod tests {
             assert_eq!(
                 versions.iter().map(|v| v.0).collect::<Vec<_>>(),
                 (83..=106)
-                    .chain([108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121])
+                    .chain([
+                        108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122
+                    ])
                     .collect::<Vec<_>>(),
                 "from {from}"
             );

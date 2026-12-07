@@ -3600,7 +3600,11 @@ fn format_addresses(addresses: &[mxr_core::Address]) -> String {
         .join(", ")
 }
 
-fn draft_summary_view(draft: Draft, send_at: Option<chrono::DateTime<Utc>>) -> serde_json::Value {
+fn draft_summary_view(
+    draft: Draft,
+    send_at: Option<chrono::DateTime<Utc>>,
+    sync: Option<&mxr_core::DraftSyncInfo>,
+) -> serde_json::Value {
     json!({
         "id": draft.id,
         "account_id": draft.account_id,
@@ -3615,6 +3619,11 @@ fn draft_summary_view(draft: Draft, send_at: Option<chrono::DateTime<Utc>>) -> s
         "inline_asset_count": draft.inline_assets.len(),
         "revision": draft.revision,
         "send_at": send_at,
+        "sync_state": sync.map_or(mxr_core::DraftSyncState::LocalOnly, |info| info.state),
+        "provider_draft_id": sync.and_then(|info| info.provider_draft_id.as_deref()),
+        "last_synced_at": sync.and_then(|info| info.last_synced_at),
+        "sync_error": sync.and_then(|info| info.sync_error.as_deref()),
+        "conflict": sync.and_then(|info| info.conflict.as_ref()),
     })
 }
 
@@ -4718,12 +4727,25 @@ async fn list_drafts(
             .collect::<std::collections::HashMap<_, _>>(),
         _ => return Err(BridgeError::UnexpectedResponse),
     };
+    let sync_by_draft = match ipc_request(
+        &state.config.socket_path,
+        Request::ListDraftSyncStatuses { account_id: None },
+    )
+    .await?
+    {
+        ResponseData::DraftSyncStatuses { statuses } => statuses
+            .into_iter()
+            .map(|status| (status.draft_id.clone(), status))
+            .collect::<std::collections::HashMap<_, _>>(),
+        _ => return Err(BridgeError::UnexpectedResponse),
+    };
     Ok(Json(json!({
         "drafts": drafts
             .into_iter()
             .map(|draft| {
                 let send_at = send_at_by_draft.get(&draft.id).copied();
-                draft_summary_view(draft, send_at)
+                let sync = sync_by_draft.get(&draft.id);
+                draft_summary_view(draft, send_at, sync)
             })
             .collect::<Vec<_>>()
     })))

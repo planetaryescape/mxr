@@ -2366,6 +2366,95 @@ async fn list_orphaned_drafts(
     passthrough(response)
 }
 
+#[derive(Debug, Deserialize)]
+struct DraftSyncListQuery {
+    token: Option<String>,
+    #[serde(alias = "account_id")]
+    account: Option<String>,
+}
+
+async fn list_draft_sync_statuses(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<DraftSyncListQuery>,
+) -> Result<Json<Value>, BridgeError> {
+    let account_id = query.account.as_deref().map(parse_account_id).transpose()?;
+    let response = dispatch(
+        &state,
+        &headers,
+        query.token.as_deref(),
+        Request::ListDraftSyncStatuses { account_id },
+    )
+    .await?;
+    passthrough(response)
+}
+
+async fn get_draft_sync_status(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(draft_id): Path<String>,
+    Query(auth): Query<AuthQuery>,
+) -> Result<Json<Value>, BridgeError> {
+    let id = DraftId::from_str(&draft_id)
+        .map_err(|err| BridgeError::BadRequest(format!("invalid draft_id: {err}")))?;
+    let response = dispatch(
+        &state,
+        &headers,
+        auth.token.as_deref(),
+        Request::GetDraftSyncStatus { draft_id: id },
+    )
+    .await?;
+    passthrough(response)
+}
+
+async fn retry_draft_sync(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(draft_id): Path<String>,
+    Query(auth): Query<AuthQuery>,
+) -> Result<Json<Value>, BridgeError> {
+    let id = DraftId::from_str(&draft_id)
+        .map_err(|err| BridgeError::BadRequest(format!("invalid draft_id: {err}")))?;
+    let response = dispatch(
+        &state,
+        &headers,
+        auth.token.as_deref(),
+        Request::RetryDraftSync { draft_id: id },
+    )
+    .await?;
+    passthrough(response)
+}
+
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub(crate) struct ResolveDraftConflictBody {
+    pub resolution: mxr_core::DraftConflictResolution,
+    #[serde(default)]
+    pub expected_revision: Option<i64>,
+}
+
+async fn resolve_draft_conflict(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(draft_id): Path<String>,
+    Query(auth): Query<AuthQuery>,
+    Json(body): Json<ResolveDraftConflictBody>,
+) -> Result<Json<Value>, BridgeError> {
+    let id = DraftId::from_str(&draft_id)
+        .map_err(|err| BridgeError::BadRequest(format!("invalid draft_id: {err}")))?;
+    let response = dispatch(
+        &state,
+        &headers,
+        auth.token.as_deref(),
+        Request::ResolveDraftConflict {
+            draft_id: id,
+            resolution: body.resolution,
+            expected_revision: body.expected_revision,
+        },
+    )
+    .await?;
+    passthrough(response)
+}
+
 async fn reset_orphaned_draft(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -3266,6 +3355,13 @@ pub fn extend_mail(router: Router<AppState>) -> Router<AppState> {
         .route("/messages/{message_id}/flags", post(set_message_flags))
         .route("/export-search", post(export_search))
         .route("/drafts/orphaned", get(list_orphaned_drafts))
+        .route("/drafts/sync-status", get(list_draft_sync_statuses))
+        .route("/drafts/{draft_id}/sync-status", get(get_draft_sync_status))
+        .route("/drafts/{draft_id}/retry-sync", post(retry_draft_sync))
+        .route(
+            "/drafts/{draft_id}/resolve-conflict",
+            post(resolve_draft_conflict),
+        )
         .route("/drafts/save-local", post(save_draft_local))
         .route(
             "/drafts/{draft_id}/reset-orphan",

@@ -670,8 +670,8 @@ without an active inbox.
 | `GET` | `/platform/rules/dry-run?rule=...` | Preview matches |
 | `POST` | `/platform/rules/upsert` | Create or update rule from JSON |
 | `POST` | `/platform/rules/upsert-form` | Create or update rule from form payload |
-| `POST` | `/platform/rules/treatment` | Preview or apply account-scoped sorting |
-| `POST` | `/platform/rules/categories` | Preview or apply category-rule reconciliation |
+| `POST` | `/platform/rules/treatment` | Preview or apply account-scoped sorting (`{form, preview_token?}`) |
+| `POST` | `/platform/rules/categories` | Preview or apply category-rule reconciliation (`{form, preview_token?, delete?}`) |
 | `POST` | `/platform/rules/delete` | Delete rule (`{rule}`) |
 
 ### Saved searches

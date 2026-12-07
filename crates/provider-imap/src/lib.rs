@@ -1856,10 +1856,24 @@ impl ImapProvider {
         let mut seen_override_from_add: Option<bool> = None;
         let mut seen_override_from_remove: Option<bool> = None;
 
+        let set_seen_override =
+            |slot: &mut Option<bool>, value: bool| -> mxr_core::provider::Result<()> {
+                if let Some(existing) = *slot {
+                    if existing != value {
+                        return Err(mxr_core::error::MxrError::Provider(
+                        "Refusing conflicting READ and UNREAD labels in the same ModifyLabels list"
+                            .to_string(),
+                    ));
+                    }
+                }
+                *slot = Some(value);
+                Ok(())
+            };
+
         for label in add {
             match Self::classify_gmail_label(label, folders)? {
                 GmailMutationTarget::Flag("\\Seen") => {
-                    seen_override_from_add = Some(true);
+                    set_seen_override(&mut seen_override_from_add, true)?;
                 }
                 GmailMutationTarget::Flag(flag) => {
                     if !add_flags.contains(&flag) {
@@ -1867,7 +1881,7 @@ impl ImapProvider {
                     }
                 }
                 GmailMutationTarget::UnreadFlag => {
-                    seen_override_from_add = Some(false);
+                    set_seen_override(&mut seen_override_from_add, false)?;
                 }
                 GmailMutationTarget::Label(token) => {
                     session::validate_gmail_label_token(&token)
@@ -1887,7 +1901,7 @@ impl ImapProvider {
         for label in remove {
             match Self::classify_gmail_label(label, folders)? {
                 GmailMutationTarget::Flag("\\Seen") => {
-                    seen_override_from_remove = Some(false);
+                    set_seen_override(&mut seen_override_from_remove, false)?;
                 }
                 GmailMutationTarget::Flag(flag) => {
                     if !add_flags.contains(&flag) && !remove_flags.contains(&flag) {
@@ -1895,7 +1909,7 @@ impl ImapProvider {
                     }
                 }
                 GmailMutationTarget::UnreadFlag => {
-                    seen_override_from_remove = Some(true);
+                    set_seen_override(&mut seen_override_from_remove, true)?;
                 }
                 GmailMutationTarget::Label(token) => {
                     session::validate_gmail_label_token(&token)
@@ -4272,6 +4286,8 @@ mod tests {
             (vec!["DELETED"], vec![]),
             (vec!["INBOX"], vec!["bad\r\nlabel"]),
             (vec!["NonExistentLabel"], vec![]),
+            (vec!["READ", "UNREAD"], vec![]),
+            (vec![], vec!["READ", "UNREAD"]),
         ];
 
         for (add, remove) in cases {

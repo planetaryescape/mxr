@@ -1907,6 +1907,8 @@ mod tests {
             GmailLabelStoreOp::Add,
             &[
                 GmailLabelToken::System(GmailSystemLabel::Inbox),
+                GmailLabelToken::System(GmailSystemLabel::Sent),
+                GmailLabelToken::System(GmailSystemLabel::Important),
                 GmailLabelToken::User("Work".to_string()),
                 GmailLabelToken::User("Muy Importante".to_string()),
             ],
@@ -1914,7 +1916,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             add,
-            "UID STORE 42 +X-GM-LABELS.SILENT (\\Inbox \"Work\" \"Muy Importante\")"
+            "UID STORE 42 +X-GM-LABELS.SILENT (\\Inbox \\Sent \\Important \"Work\" \"Muy Importante\")"
         );
 
         let remove = format_uid_store_gmail_labels_command(

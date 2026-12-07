@@ -1,80 +1,99 @@
 use crate::chrome::{MessageGroupView, MessageRowView};
 use mxr_core::{MessageBody, SearchMode, Thread};
 use mxr_protocol::{BodyFailure, SearchDegradedReason, SearchExplain, ThreadSummaryData};
+use serde::Serialize;
 use utoipa::ToSchema;
 
-#[derive(ToSchema)]
-#[allow(dead_code)]
+#[derive(Serialize, ToSchema)]
 pub(crate) struct MailboxResponse {
-    shell: serde_json::Value,
-    sidebar: serde_json::Value,
-    mailbox: MailboxPage,
+    pub(super) shell: serde_json::Value,
+    pub(super) sidebar: serde_json::Value,
+    pub(super) mailbox: MailboxPage,
 }
 
-#[derive(ToSchema)]
-#[allow(dead_code)]
-struct MailboxPage {
-    #[schema(rename = "lensLabel")]
-    lens_label: String,
-    view: crate::request_types::MailboxView,
-    counts: MailboxCounts,
-    has_more: bool,
-    next_offset: Option<u32>,
-    groups: Vec<MessageGroupView>,
-    degraded: Option<DegradedSearchView>,
+#[derive(Serialize, ToSchema)]
+pub(super) struct MailboxPage {
+    #[serde(rename = "lensLabel")]
+    pub(super) lens_label: String,
+    pub(super) view: crate::request_types::MailboxView,
+    pub(super) counts: MailboxCounts,
+    pub(super) has_more: bool,
+    pub(super) next_offset: Option<u32>,
+    pub(super) groups: Vec<MessageGroupView>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) degraded: Option<DegradedSearchView>,
 }
 
-#[derive(ToSchema)]
-#[allow(dead_code)]
-struct MailboxCounts {
-    unread: u64,
-    total: u64,
+#[derive(Serialize, ToSchema)]
+pub(super) struct MailboxCounts {
+    pub(super) unread: u64,
+    pub(super) total: u64,
 }
 
-#[derive(ToSchema)]
-#[allow(dead_code)]
-struct DegradedSearchView {
-    reason: SearchDegradedReason,
-    searched_fields: Vec<String>,
-    notice: String,
+#[derive(Serialize, ToSchema)]
+pub(super) struct DegradedSearchView {
+    pub(super) reason: SearchDegradedReason,
+    pub(super) searched_fields: Vec<String>,
+    pub(super) notice: String,
 }
 
-#[derive(ToSchema)]
-#[allow(dead_code)]
+#[derive(Serialize, ToSchema)]
 pub(crate) struct SearchPage {
-    scope: String,
-    sort: String,
-    mode: SearchMode,
-    total: u32,
-    has_more: bool,
-    next_offset: Option<u32>,
-    groups: Vec<MessageGroupView>,
-    explain: Option<SearchExplain>,
-    degraded: Option<DegradedSearchView>,
-    llm_calls: Option<u32>,
-    prompt_version: Option<String>,
+    pub(super) scope: String,
+    pub(super) sort: String,
+    pub(super) mode: SearchMode,
+    pub(super) total: u32,
+    pub(super) has_more: bool,
+    pub(super) next_offset: Option<u32>,
+    pub(super) groups: Vec<MessageGroupView>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<SearchExplain>)]
+    pub(super) explain: Option<Option<SearchExplain>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) degraded: Option<DegradedSearchView>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) llm_calls: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) prompt_version: Option<String>,
 }
 
-#[derive(ToSchema)]
-#[allow(dead_code)]
+#[derive(Serialize, ToSchema)]
 pub(crate) struct ThreadResponse {
-    thread: Thread,
-    messages: Vec<MessageRowView>,
-    bodies: Vec<MessageBody>,
-    body_failures: Vec<BodyFailure>,
-    summary: Option<ThreadSummaryData>,
-    reader_mode: String,
-    right_rail: ThreadContextView,
-    total_messages: u32,
-    has_earlier: bool,
-    earlier_before: Option<String>,
-    has_later: bool,
-    later_after: Option<String>,
+    pub(super) thread: Thread,
+    pub(super) messages: Vec<MessageRowView>,
+    pub(super) bodies: Vec<MessageBody>,
+    pub(super) body_failures: Vec<BodyFailure>,
+    pub(super) summary: Option<ThreadSummaryData>,
+    pub(super) reader_mode: String,
+    pub(super) right_rail: ThreadContextView,
+    pub(super) total_messages: u32,
+    pub(super) has_earlier: bool,
+    pub(super) earlier_before: Option<String>,
+    pub(super) has_later: bool,
+    pub(super) later_after: Option<String>,
 }
 
-#[derive(ToSchema)]
-#[allow(dead_code)]
-struct ThreadContextView {
-    title: String,
-    items: Vec<String>,
+#[derive(Serialize, ToSchema)]
+pub(super) struct ThreadContextView {
+    pub(super) title: String,
+    pub(super) items: Vec<String>,
+}
+
+impl From<(u32, u32)> for MailboxCounts {
+    fn from((unread, total): (u32, u32)) -> Self {
+        Self {
+            unread: unread.into(),
+            total: total.into(),
+        }
+    }
+}
+
+impl From<mxr_protocol::SearchDegraded> for DegradedSearchView {
+    fn from(degraded: mxr_protocol::SearchDegraded) -> Self {
+        Self {
+            notice: degraded.notice(),
+            reason: degraded.reason,
+            searched_fields: degraded.searched_fields,
+        }
+    }
 }

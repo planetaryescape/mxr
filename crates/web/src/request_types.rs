@@ -28,21 +28,12 @@ pub(super) struct MailboxQuery {
     pub(super) token: Option<String>,
 }
 
-#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq, utoipa::ToSchema)]
+#[derive(Debug, Clone, Default, Deserialize, serde::Serialize, PartialEq, Eq, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub(super) enum MailboxView {
     #[default]
     Threads,
     Messages,
-}
-
-impl MailboxView {
-    pub(super) fn as_str(&self) -> &'static str {
-        match self {
-            Self::Threads => "threads",
-            Self::Messages => "messages",
-        }
-    }
 }
 
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq, utoipa::ToSchema)]

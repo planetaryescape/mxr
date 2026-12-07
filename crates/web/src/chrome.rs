@@ -161,7 +161,7 @@ pub(crate) struct MessageGroupView {
 
 pub(crate) struct MailboxSelection {
     pub(crate) lens_label: String,
-    pub(crate) counts: serde_json::Value,
+    pub(crate) counts: MailboxCounts,
     pub(crate) envelopes: Vec<Envelope>,
     /// Set when the daemon answered a search-backed lens from SQLite because
     /// its index was down; the page shows the notice.
@@ -390,12 +390,9 @@ fn inbox_label_id(labels: &[Label], scope_labels: &[Label]) -> Option<mxr_core::
         .map(|label| label.id.clone())
 }
 
-pub(crate) fn mailbox_counts(chrome: &BridgeChrome, envelopes: &[Envelope]) -> serde_json::Value {
+pub(crate) fn mailbox_counts(chrome: &BridgeChrome, envelopes: &[Envelope]) -> MailboxCounts {
     if let Some((unread, total)) = chrome.role_counts(Role::Inbox) {
-        json!({
-            "unread": unread,
-            "total": total,
-        })
+        (unread, total).into()
     } else {
         derived_counts(envelopes)
     }
@@ -405,11 +402,11 @@ pub(crate) fn mailbox_counts(chrome: &BridgeChrome, envelopes: &[Envelope]) -> s
 /// Never the page size. Without them (an older daemon), the account's All
 /// Mail label if it has one, else all messages across accounts when no
 /// account is chosen.
-fn all_mail_counts(chrome: &BridgeChrome) -> serde_json::Value {
+fn all_mail_counts(chrome: &BridgeChrome) -> MailboxCounts {
     let (unread, total) = chrome
         .role_counts(Role::AllMail)
         .unwrap_or_else(|| (0, chrome.all_accounts_total.unwrap_or(0)));
-    json!({ "unread": unread, "total": total })
+    (unread, total).into()
 }
 
 /// A system label shows under its mailbox's title (`DRAFT` reads "Drafts");
@@ -421,14 +418,14 @@ pub(crate) fn lens_label_name(label: &Label) -> String {
         .map_or_else(|| label.name.clone(), str::to_string)
 }
 
-pub(crate) fn derived_counts(envelopes: &[Envelope]) -> serde_json::Value {
-    json!({
-        "unread": envelopes
+pub(crate) fn derived_counts(envelopes: &[Envelope]) -> MailboxCounts {
+    MailboxCounts {
+        unread: envelopes
             .iter()
             .filter(|envelope| !envelope.flags.contains(MessageFlags::READ))
-            .count(),
-        "total": envelopes.len(),
-    })
+            .count() as u64,
+        total: envelopes.len() as u64,
+    }
 }
 
 #[allow(
@@ -694,10 +691,9 @@ pub(crate) async fn load_mailbox_selection(
                 Role::Starred.system_mailbox_wire_name().map(str::to_string),
             )
             .await?;
-            let counts = chrome.role_counts(Role::Starred).map_or_else(
-                || derived_counts(&envelopes),
-                |(unread, total)| json!({ "unread": unread, "total": total }),
-            );
+            let counts = chrome
+                .role_counts(Role::Starred)
+                .map_or_else(|| derived_counts(&envelopes), MailboxCounts::from);
             Ok(MailboxSelection {
                 lens_label: "Starred".to_string(),
                 counts,
@@ -725,13 +721,7 @@ pub(crate) async fn load_mailbox_selection(
                 lens_label: label.map_or_else(|| "Label".to_string(), lens_label_name),
                 counts: label.map_or_else(
                     || derived_counts(&envelopes),
-                    |label| {
-                        let (unread, total) = chrome.label_counts(label);
-                        json!({
-                            "unread": unread,
-                            "total": total,
-                        })
-                    },
+                    |label| chrome.label_counts(label).into(),
                 ),
                 envelopes,
                 degraded: None,
@@ -769,7 +759,7 @@ pub(crate) async fn load_mailbox_selection(
                 })?;
             Ok(MailboxSelection {
                 lens_label: category.name.clone(),
-                counts: json!({ "unread": category.unread_count, "total": total }),
+                counts: (category.unread_count, total).into(),
                 envelopes,
                 degraded: None,
             })
@@ -817,14 +807,16 @@ pub(crate) async fn load_mailbox_selection(
             let envelopes = list_envelopes_by_message_ids(socket_path, &message_ids).await?;
             Ok(MailboxSelection {
                 lens_label: "Subscriptions".to_string(),
-                counts: json!({
-                    "unread": chrome
+                counts: MailboxCounts {
+                    unread: chrome
                         .subscriptions
                         .iter()
-                        .filter(|subscription| !subscription.latest_flags.contains(MessageFlags::READ))
-                        .count(),
-                    "total": chrome.subscriptions.len(),
-                }),
+                        .filter(|subscription| {
+                            !subscription.latest_flags.contains(MessageFlags::READ)
+                        })
+                        .count() as u64,
+                    total: chrome.subscriptions.len() as u64,
+                },
                 envelopes,
                 degraded: None,
             })

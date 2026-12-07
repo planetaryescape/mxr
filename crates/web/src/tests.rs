@@ -761,6 +761,49 @@ async fn legacy_paths_return_permanent_redirect_to_v1() {
     }
 }
 
+#[tokio::test]
+async fn search_and_triage_preserve_absent_and_null_fields() {
+    let temp = TempDir::new().unwrap();
+    let socket = temp.path().join("mxr.sock");
+    let _server = spawn_fake_ipc_server(
+        &socket,
+        |request| Some(Response::error(format!("unexpected: {request:?}"))),
+        None,
+    )
+    .await;
+    let addr = bind_and_serve(
+        std::net::Ipv4Addr::LOCALHOST.into(),
+        0,
+        WebServerConfig::new(socket, TEST_AUTH_TOKEN.into()),
+    )
+    .await
+    .unwrap();
+    let client = test_http_client();
+    for route in ["search", "triage"] {
+        let page: serde_json::Value = client
+            .get(format!("http://{addr}/api/v1/mail/{route}"))
+            .bearer_auth(TEST_AUTH_TOKEN)
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(page.get("next_offset"), Some(&serde_json::Value::Null));
+        assert!(page.get("degraded").is_none());
+        assert!(page.get("prompt_version").is_none());
+        if route == "search" {
+            assert_eq!(page.get("explain"), Some(&serde_json::Value::Null));
+            assert!(page.get("llm_calls").is_none());
+        } else {
+            assert!(page.get("explain").is_none());
+            assert_eq!(page["llm_calls"], 0);
+        }
+    }
+}
+
 /// Slice 2 — capture the served spec via insta snapshot so any future
 /// schema/route drift forces an explicit review (`cargo insta review`).
 #[tokio::test]

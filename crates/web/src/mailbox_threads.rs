@@ -20,7 +20,7 @@ const ENVELOPE_BATCH: usize = 500;
 
 pub(crate) struct ThreadPage {
     pub(crate) lens_label: String,
-    pub(crate) counts: serde_json::Value,
+    pub(crate) counts: MailboxCounts,
     pub(crate) rows: Vec<(DateTime<Utc>, MessageRowView)>,
     /// Envelope behind each row, for per-row annotations.
     pub(crate) row_envelopes: Vec<Envelope>,
@@ -216,10 +216,9 @@ pub(crate) async fn load_thread_page(
     let catalog = LabelCatalog::load(socket_path, &page_envelopes, &chrome.labels).await;
     annotate_row_labels(&mut rows, &page_envelopes, &catalog);
 
-    let counts = thread_lens.counts.map_or_else(
-        || derived_counts(&page_envelopes),
-        |(unread, total)| json!({ "unread": unread, "total": total }),
-    );
+    let counts = thread_lens
+        .counts
+        .map_or_else(|| derived_counts(&page_envelopes), MailboxCounts::from);
 
     Ok(Some(ThreadPage {
         lens_label: thread_lens.lens_label,

@@ -325,7 +325,7 @@ If you need stronger OS sandboxing, run the agent in a separate user/session and
 - [JSON output schemas](/reference/json-output/) — field names for `jq`
 - [Unsubscribe](/guides/unsubscribe/) — header methods, body-link fallback, and safe cleanup flow
 - [Recipes](/guides/recipes/) — pipelines for common tasks
-- [Agent skill](/guides/agent-skill/) — install the mxr skill into Claude Code, Cursor, Continue, Aider
+- [Agent skill](/guides/agent-skill/) — install the mxr skill into Codex, Claude Code, Cursor, Continue, and Aider
 - [MCP server](/reference/mcp/) — first-party stdio MCP tools and profile gates
 - [HTTP bridge](/reference/bridge/) — same surface over HTTP
 - [API route inventory](/reference/api-explorer/) — the daemon HTTP routes in the generated OpenAPI document

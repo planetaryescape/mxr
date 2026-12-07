@@ -328,7 +328,7 @@ Each archive contains:
 
 1. `plan` (Plan Release) checks that the tag matches the Cargo version and builds the target matrix.
 2. `release-smoke` (Release CLI Smoke) runs the release-blocking CLI tests and the fake-provider launch proof, plus the live Gmail smoke when the CLI changed and its test credentials are set.
-3. `build-binaries` (Build `<target>`) builds `cargo build --release --locked --target <target> -p mxr -p mxr-mailmerge --features semantic-local,web-ui` with the web SPA embedded. Linux x86_64 builds on `ubuntu-latest`. macOS Apple Silicon builds on the self-hosted `mxr-builder` runner, where `.github/actions/self-hosted-rust-home` gives the job its own `CARGO_HOME`, `RUSTUP_HOME` and sccache port so it never touches the developer's toolchain. The macOS binary is signed and notarized, then archived with its SHA256.
+3. `build-binaries` (Build `<target>`) builds `cargo build --release --locked --target <target> -p mxr -p mxr-mailmerge --features semantic-local,web-ui` with the web SPA embedded. Linux x86_64 builds on `ubuntu-24.04` (pinned so binaries keep a glibc 2.39 floor instead of requiring glibc 2.43 from Ubuntu 26.04). macOS Apple Silicon builds on the self-hosted `mxr-builder` runner, where `.github/actions/self-hosted-rust-home` gives the job its own `CARGO_HOME`, `RUSTUP_HOME` and sccache port so it never touches the developer's toolchain. The macOS binary is signed and notarized, then archived with its SHA256.
 4. `desktop` calls `desktop-signed.yml` to build the signed desktop app.
 5. `github-release` verifies the archive checksums, uploads the assets to the draft release release-please created, and only then publishes it.
 6. `homebrew` (Homebrew tap update, Linux) renders the formula and cask, then pushes them to the tap. It runs after `github-release`, because the formula points at download URLs that are only public once the release is published.
@@ -676,10 +676,20 @@ the tag (for example `v0.5.47`) matches `workspace.package.version` in
    - Download binary from GitHub Releases
 ```
 
-Docs deploy separately through Vercel on pushes that change `site/` or the CLI
-help snapshots the reference pages are generated from. Other pushes still
-reach Vercel, but `site/vercel.json`'s `ignoreCommand` skips the build before
-it spends a deployment.
+Docs deploy separately to Cloudflare Pages (`mxr-mail`, serving `https://mxr.sh`
+and `https://www.mxr.sh`) as a Direct Upload project on branch `main`. Merging
+changes to `site/` or CLI help snapshots does not auto-deploy production. Build
+`site/` locally and upload `site/dist` from inside `site/` with:
+
+```bash
+cd site
+npm run build
+wrangler pages deploy dist --project-name mxr-mail --branch main \
+  --commit-hash "$(git rev-parse HEAD)" --commit-dirty=false
+```
+
+`site/vercel.json` remains in the repository from the earlier Vercel setup;
+production traffic no longer deploys through Vercel.
 
 ---
 

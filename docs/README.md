@@ -9,6 +9,7 @@ Contributor- and agent-facing docs. User-facing docs live in [`site/src/content/
 | Research | [research/](./research/) | Evidence behind the modes ([email-modes/](./research/email-modes/)) and the model-fit review ([model-fit.md](./research/model-fit.md)). |
 | Local view performance | [mail-view-performance-2026-10-26.md](./research/mail-view-performance-2026-10-26.md) | Real-mailbox latency findings and a read-only benchmark. |
 | Docs inventory | [site-modes-inventory.md](./site-modes-inventory.md) | Every site page and repo doc sorted by when the modes change it. |
+| Agent context audit | [audits/agent-context/report.md](./audits/agent-context/report.md) | Blinded ablation results, file inventory, and CI rule conversions for repo instructions and skills. |
 | Calendar email | [calendar-email/README.md](./calendar-email/README.md) | Current code-truth, synthesis notes, and historical implementation plan for email calendar invites. |
 | Implementation journey | [implementation-journey.md](./implementation-journey.md) | Historical phased delivery, superseded plans, bridge/semantic context, future reauth + distro packaging. |
 | Web app | [web-app.md](./web-app.md) | Maintainer notes and implemented behavior for `apps/web/`. |

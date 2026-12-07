@@ -96,30 +96,31 @@ site/
 
 ## Deployment
 
-**Host**: Vercel
+**Host**: Cloudflare Pages (`mxr-mail` Direct Upload project, `source: null`,
+production branch `main`). The site originally launched on Vercel; `site/vercel.json`
+remains in the repo as historical config, and production now deploys from local
+builds to Cloudflare Pages.
 
-**Why Vercel**:
-
-- Free tier covers open source projects.
-- Automatic preview deployments on PRs.
-- Edge CDN. Fast globally.
-- Zero config for Astro — first-class adapter support.
-
-**Build**:
+**Build and deploy**:
 
 ```bash
-cd site && npm run build
+cd site
+npm run build
+wrangler pages deploy dist --project-name mxr-mail --branch main \
+  --commit-hash "$(git rev-parse HEAD)" --commit-dirty=false
 ```
 
-**Deploy trigger**: A push builds when the diff since the last deployment
-touches `site/` or the CLI help snapshots the reference pages are generated
-from (`crates/daemon/tests/integration/snapshots`). `site/vercel.json`'s
-`ignoreCommand` skips the build otherwise, so a web-only or blueprint-only
-push never spends a deployment. A missing previous deployment SHA builds,
-never skips.
+Run `wrangler pages deploy` from inside `site/` (where `site/package.json` lives)
+so Wrangler does not walk up to a parent `package.json` and create `~/.wrangler/tmp`.
+Cloudflare's `cf` CLI (v1.0.0-rc.5) rejects legacy Pages directory uploads and
+directs operators to `wrangler pages deploy`.
 
-**Public URL**: `https://mxr.sh` (configured in `site/astro.config.mjs`). The
-old `mxr-mail.vercel.app` hostname redirects to the canonical domain.
+**Deploy trigger**: Manual Direct Upload after merging `site/` or CLI help
+snapshot (`crates/daemon/tests/integration/snapshots`) changes to `main`. Verify
+changed pages and download links live on `https://mxr.sh` after each deploy.
+
+**Public URL**: `https://mxr.sh` (configured in `site/astro.config.mjs`), also
+serving `https://www.mxr.sh` and `https://mxr-mail.pages.dev`.
 
 Local checks:
 

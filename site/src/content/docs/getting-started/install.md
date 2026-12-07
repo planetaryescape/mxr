@@ -44,7 +44,7 @@ Pass a version tag as the first argument (`bash -s -- vX.Y.Z`) or set `MXR_INSTA
 Download from [GitHub Releases](https://github.com/planetaryescape/mxr/releases/latest):
 
 - macOS Apple Silicon (aarch64)
-- Linux x86_64
+- Linux x86_64 (glibc 2.39+, built on Ubuntu 24.04)
 
 Each release archive includes `mxr` plus its companion binaries `mxr-chime-player` and `mxr-mailmerge`. Extract and place them in your `$PATH`:
 

@@ -35,10 +35,6 @@ path = "crates/daemon/src/lib.rs"
 name = "mxr"
 path = "crates/daemon/src/main.rs"
 
-[[bin]]
-name = "mxr-chime-player"
-path = "crates/daemon/src/bin/chime_player.rs"
-
 # One test program for crates/daemon/tests: as separate targets, each of the
 # 23 files linked the whole mxr library again (4-9 s apiece per build).
 [[test]]
@@ -69,6 +65,7 @@ resolver = "2"
 members = [
     ".",
     "crates/assistant",
+    "crates/chime-player",
     "crates/cli",
     "crates/client",
     "crates/compose",
@@ -409,7 +406,6 @@ opentelemetry_sdk = { workspace = true, optional = true }
 opentelemetry-otlp = { workspace = true, optional = true }
 regex = { workspace = true }
 reqwest = { workspace = true }
-rodio = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tempfile = { workspace = true }

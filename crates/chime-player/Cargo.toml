@@ -1,0 +1,21 @@
+[package]
+name = "mxr-chime-player"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Companion: notification chime player spawned by the mxr daemon"
+publish = false
+
+[[bin]]
+name = "mxr-chime-player"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = { workspace = true }
+mxr-config = { workspace = true }
+rodio = { workspace = true }

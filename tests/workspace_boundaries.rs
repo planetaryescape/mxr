@@ -109,3 +109,47 @@ fn root_package_is_not_publishable_and_uses_registry_async_imap() {
         "root package should not include vendor/** now that async-imap is no longer vendored"
     );
 }
+
+fn manifest_declares_dependency(manifest: &toml::Value, dep_name: &str) -> bool {
+    let section_names = ["dependencies", "dev-dependencies", "build-dependencies"];
+    if section_names.iter().any(|section| {
+        manifest
+            .get(section)
+            .and_then(toml::Value::as_table)
+            .is_some_and(|table| table.contains_key(dep_name))
+    }) {
+        return true;
+    }
+    manifest
+        .get("target")
+        .and_then(toml::Value::as_table)
+        .is_some_and(|targets| {
+            targets.values().any(|target| {
+                section_names.iter().any(|section| {
+                    target
+                        .get(section)
+                        .and_then(toml::Value::as_table)
+                        .is_some_and(|table| table.contains_key(dep_name))
+                })
+            })
+        })
+}
+
+#[test]
+fn rodio_belongs_to_chime_player_crate_not_root_mxr() {
+    let root = read_manifest("Cargo.toml");
+    assert!(
+        !manifest_declares_dependency(&root, "rodio"),
+        "root mxr package should not depend on rodio"
+    );
+
+    let chime = read_manifest("crates/chime-player/Cargo.toml");
+    let chime_deps = chime
+        .get("dependencies")
+        .and_then(toml::Value::as_table)
+        .unwrap();
+    assert!(
+        chime_deps.contains_key("rodio"),
+        "mxr-chime-player should own the rodio audio dependency"
+    );
+}

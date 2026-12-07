@@ -65,6 +65,7 @@ ALLOW = {
     # through the tools the daemon hands it, so it may never name a store,
     # protocol or provider crate.
     "mxr-assistant": {"mxr-llm"},
+    "mxr-chime-player": {"mxr-config"},
     "mxr-client": {"mxr-config", "mxr-core", "mxr-protocol", "mxr-transport"},
     "mxr-core": set(),
     # The command line. It reaches the daemon over IPC, and its in-process

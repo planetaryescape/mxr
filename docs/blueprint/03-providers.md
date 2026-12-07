@@ -35,7 +35,7 @@ The [provider traits](../../crates/core/src/provider.rs) define `MailSyncProvide
 
 `mutate.labels == false` does not mean "no folders." It means callers must not assume Gmail-style stable multi-assign label semantics. Folder-backed providers may map the same `Mutation::ModifyLabels` request to move or copy behavior instead.
 
-`mutates_labels_in_place(&self) -> bool` defaults to `capabilities().mutate.labels`. An adapter with `mutate.labels == false` overrides it to return `true` when `ModifyLabels` updates labels in place without changing message IDs (for example, `ImapProvider` on Gmail when `X-GM-EXT-1` is advertised and All Mail is exposed). That lets daemon label reconciliation and snooze update local label and flag state immediately without coupling `mutate.labels` sync-health checks or folder-based `Trash` moves.
+`mutates_labels_in_place(&self) -> bool` defaults to `capabilities().mutate.labels`. An adapter with `mutate.labels == false` overrides it to return `true` when `ModifyLabels` updates labels in place without changing message IDs (for example, `ImapProvider` on Gmail when `X-GM-EXT-1` is advertised and All Mail is exposed). Daemon label reconciliation and snooze then update local label and flag state immediately without enabling empty-label full-resync checks or removing `sync_account` on folder-based `Trash` moves, and reconciliation still falls back to `sync_account` when a non-flag label ref has no local match and `mutate.labels` is false.
 
 `search.server_side` is provider truth, not a promise that the app always routes search there.
 

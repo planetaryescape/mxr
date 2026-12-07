@@ -21,16 +21,11 @@ mxr-mail-parse = { workspace = true }
 mxr-outbound = { workspace = true }
 chrono = { workspace = true }
 comrak = { workspace = true }
-dirs = { workspace = true }
-lettre = { workspace = true }
-mime_guess = { workspace = true }
-regex = { workspace = true }
 serde = { workspace = true }
 shell-words = { workspace = true }
 serde_yaml = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
-url = { workspace = true }
 utoipa = { workspace = true, optional = true }
 uuid = { workspace = true }
 

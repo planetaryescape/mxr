@@ -85,6 +85,7 @@ mod tests {
             instance: "mxr".into(),
             config_dir: "/config".into(),
             data_dir: "/data".into(),
+            fake_only_accounts: false,
         }
     }
 

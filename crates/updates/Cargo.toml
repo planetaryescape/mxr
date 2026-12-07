@@ -17,4 +17,3 @@ once_cell = { workspace = true }
 psl = { workspace = true }
 regex = { workspace = true }
 serde = { workspace = true }
-serde_json = { workspace = true }

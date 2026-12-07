@@ -14,7 +14,6 @@ workspace = true
 [dependencies]
 mxr-core = { workspace = true }
 mxr-llm = { workspace = true }
-mxr-reader = { workspace = true }
 mxr-store = { workspace = true }
 tracking-numbers = { workspace = true }
 anyhow = { workspace = true }

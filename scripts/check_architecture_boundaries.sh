@@ -98,12 +98,12 @@ ALLOW = {
     "mxr-compose": {"mxr-core", "mxr-mail-parse", "mxr-outbound"},
     "mxr-composer": {"mxr-compose", "mxr-humanizer", "mxr-llm", "mxr-protocol"},
     "mxr-config": {"mxr-core"},
-    "mxr-deliveries": {"mxr-core", "mxr-llm", "mxr-reader", "mxr-store"},
+    "mxr-deliveries": {"mxr-core", "mxr-llm", "mxr-store"},
     "mxr-export": {"mxr-core", "mxr-reader"},
     # Runs untrusted HTML parsing in a child process. Every crate that parses
     # mail HTML defines its parses against it, so it names no other mxr crate.
     "mxr-html-worker": set(),
-    "mxr-humanizer": {"mxr-core"},
+    "mxr-humanizer": set(),
     "mxr-keychain": set(),
     # Every shortcut in every client (chapter 35). Plain data, read by the
     # daemon and the clients, so it may name no other mxr crate.

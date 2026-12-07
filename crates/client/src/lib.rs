@@ -57,11 +57,39 @@ use tokio_util::codec::Framed;
 
 pub use mxr_transport::{TransportAddr, DECLARATION_PIPELINING_HEADER};
 
+#[cfg(feature = "standalone-dev")]
+static STANDALONE_DEV_CLIENT: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+#[cfg(feature = "standalone-dev")]
+pub fn enable_standalone_dev_client() {
+    STANDALONE_DEV_CLIENT.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+#[cfg(feature = "standalone-dev")]
+pub fn verify_standalone_dev_profile() -> Result<(), ClientError> {
+    let identity_path = crate::daemon_process::daemon_identity_file_path();
+    let record = crate::daemon_process::read_daemon_identity_file();
+    validate_standalone_dev_profile_record(record.as_ref(), &identity_path).map(|_| ())
+}
+
+fn standalone_dev_client_enabled() -> bool {
+    #[cfg(feature = "standalone-dev")]
+    {
+        STANDALONE_DEV_CLIENT.load(std::sync::atomic::Ordering::Relaxed)
+    }
+    #[cfg(not(feature = "standalone-dev"))]
+    {
+        false
+    }
+}
+
 /// Whether a client may start a local daemon when its selected Unix socket is
 /// unavailable. Supervised installations set this to `off` so only their
 /// service manager owns daemon creation and replacement.
 pub fn daemon_autostart_enabled() -> bool {
-    daemon_autostart_enabled_for(std::env::var("MXR_DAEMON_AUTOSTART").ok().as_deref())
+    !standalone_dev_client_enabled()
+        && daemon_autostart_enabled_for(std::env::var("MXR_DAEMON_AUTOSTART").ok().as_deref())
         && matches!(mxr_config::hosting_daemon_desired_stopped(), Ok(false))
 }
 
@@ -160,6 +188,11 @@ impl DaemonIdentity {
             self.daemon_version.as_deref(),
             self.daemon_build_id.as_deref(),
         )
+    }
+
+    pub fn matches_protocol_and_version(&self) -> bool {
+        self.protocol_version == mxr_protocol::IPC_PROTOCOL_VERSION
+            && self.daemon_version.as_deref() == Some(env!("CARGO_PKG_VERSION"))
     }
 }
 
@@ -280,6 +313,8 @@ pub struct IpcConnection {
     remote_admission: Option<(String, mxr_core::RemoteSecret)>,
     pub(crate) remote_shutdown_notice: Option<DaemonEvent>,
     declaration_pending: bool,
+    #[cfg(test)]
+    standalone_dev_check: Option<Box<dyn Fn() -> Result<(), ClientError> + Send + Sync>>,
 }
 
 impl IpcConnection {
@@ -386,7 +421,7 @@ impl IpcConnection {
     /// supervised process.
     pub async fn connect_supervised(path: &Path, source: ClientKind) -> Result<Self, ClientError> {
         let connection = Self::connect(path, source).await?;
-        let (connection, identity) =
+        let (mut connection, identity) =
             tokio::time::timeout(Duration::from_secs(5), connection.identify(path, source))
                 .await
                 .map_err(|_| supervised_connection_error(path, "daemon status request timed out"))?
@@ -397,11 +432,68 @@ impl IpcConnection {
                     )
                 })?;
 
+        let Some(identity) = identity else {
+            return Err(supervised_connection_error(
+                path,
+                "the daemon returned an unexpected response to its status request",
+            ));
+        };
+
+        if standalone_dev_client_enabled() {
+            let daemon_pid = identity.daemon_pid;
+            let (record, expected_pid, pid_file, identity_file, actual_started_at) =
+                tokio::task::spawn_blocking(move || {
+                    (
+                        crate::daemon_process::read_daemon_identity_file(),
+                        crate::daemon_process::read_daemon_pid_file(),
+                        crate::daemon_process::daemon_pid_file_path(),
+                        crate::daemon_process::daemon_identity_file_path(),
+                        daemon_pid.and_then(crate::process_probe::start_time),
+                    )
+                })
+                .await
+                .map_err(|error| {
+                    supervised_connection_error(
+                        path,
+                        &format!("standalone dev identity probe failed: {error}"),
+                    )
+                })?;
+            validate_standalone_dev_identity(
+                path,
+                &identity,
+                expected_pid,
+                &pid_file,
+                record.as_ref(),
+                &identity_file,
+                actual_started_at.as_deref(),
+            )?;
+            let accounts_reply = tokio::time::timeout(
+                Duration::from_secs(5),
+                connection.request(Request::ListAccounts),
+            )
+            .await
+            .map_err(|_| supervised_connection_error(path, "daemon accounts request timed out"))?
+            .map_err(|error| {
+                supervised_connection_error(
+                    path,
+                    &format!("daemon accounts request failed: {error}"),
+                )
+            })?;
+            let ResponseData::Accounts { accounts } = accounts_reply else {
+                return Err(supervised_connection_error(
+                    path,
+                    "the daemon returned an unexpected response to its accounts request",
+                ));
+            };
+            validate_standalone_dev_accounts(path, &accounts)?;
+            return Ok(connection);
+        }
+
         match identity {
-            Some(identity) if identity.matches_current_binary() => Ok(connection),
-            Some(DaemonIdentity {
+            identity if identity.matches_current_binary() => Ok(connection),
+            DaemonIdentity {
                 protocol_version, ..
-            }) if protocol_version != mxr_protocol::IPC_PROTOCOL_VERSION => {
+            } if protocol_version != mxr_protocol::IPC_PROTOCOL_VERSION => {
                 Err(ClientError::DaemonIncompatible {
                     message: supervised_message(
                         path,
@@ -412,16 +504,12 @@ impl IpcConnection {
                     ),
                 })
             }
-            Some(_) => Err(ClientError::DaemonIncompatible {
+            _ => Err(ClientError::DaemonIncompatible {
                 message: supervised_message(
                     path,
                     "the running daemon is incompatible with this mxr binary",
                 ),
             }),
-            None => Err(supervised_connection_error(
-                path,
-                "the daemon returned an unexpected response to its status request",
-            )),
         }
     }
 
@@ -489,6 +577,8 @@ impl IpcConnection {
                 remote_admission: None,
                 remote_shutdown_notice: None,
                 declaration_pending: false,
+                #[cfg(test)]
+                standalone_dev_check: None,
             };
             if let Some(token) = connector.auth_token() {
                 let response = conn
@@ -648,6 +738,9 @@ impl IpcConnection {
         F: FnMut(DaemonEvent),
     {
         remote_connection::schedule_cleanup();
+        if standalone_dev_client_enabled() {
+            validate_standalone_dev_request(&request)?;
+        }
         self.verify_selection().await?;
         if self.is_paired_remote() && matches!(request, Request::GetArchiveWorkspace) {
             let workspace = self.capture_workspace_with_events(&mut on_event).await?;
@@ -915,15 +1008,21 @@ impl IpcConnection {
             expected_workspace.or(self.remote_workspace.as_ref()),
         );
         let response = self
-            .request_response_unchecked_owned(
+            .request_response_unchecked_owned_with_recovery(
                 request,
                 on_event,
                 request_timeout,
                 expected_workspace,
+                Some(&recovery),
             )
             .await?;
-        if self.verify_selection().await.is_err() {
-            return Err(selection_recovery::interrupted(recovery, &response));
+        if let Err(error) = self.verify_selection().await {
+            return Err(match error {
+                ClientError::DaemonIncompatible { message } => {
+                    selection_recovery::standalone_dev_revoked(recovery, Some(&response), message)
+                }
+                _ => selection_recovery::interrupted(recovery, &response),
+            });
         }
         if safety_preview {
             if let Response::Ok {
@@ -947,16 +1046,43 @@ impl IpcConnection {
     where
         F: FnMut(DaemonEvent),
     {
-        self.request_response_unchecked_owned(request, on_event, request_timeout, None)
-            .await
+        self.request_response_unchecked_owned_with_recovery(
+            request,
+            on_event,
+            request_timeout,
+            None,
+            None,
+        )
+        .await
     }
 
     async fn request_response_unchecked_owned<F>(
         &mut self,
         request: Request,
+        on_event: F,
+        request_timeout: Option<Duration>,
+        expected_workspace: Option<&mxr_protocol::ArchiveWorkspaceData>,
+    ) -> Result<Response, ClientError>
+    where
+        F: FnMut(DaemonEvent),
+    {
+        self.request_response_unchecked_owned_with_recovery(
+            request,
+            on_event,
+            request_timeout,
+            expected_workspace,
+            None,
+        )
+        .await
+    }
+
+    async fn request_response_unchecked_owned_with_recovery<F>(
+        &mut self,
+        request: Request,
         mut on_event: F,
         request_timeout: Option<Duration>,
         expected_workspace: Option<&mxr_protocol::ArchiveWorkspaceData>,
+        recovery: Option<&serde_json::Value>,
     ) -> Result<Response, ClientError>
     where
         F: FnMut(DaemonEvent),
@@ -971,6 +1097,10 @@ impl IpcConnection {
             },
             None => request,
         };
+        if let Err(error) = self.verify_standalone_dev_profile() {
+            let _ = tokio::time::timeout(Duration::from_secs(1), self.framed.close()).await;
+            return Err(error);
+        }
         let mut message = self.envelope(id, request);
         message.expected_workspace = expected_workspace.cloned();
         self.framed.send(message).await?;
@@ -981,7 +1111,27 @@ impl IpcConnection {
                 match self.framed.next().await {
                     Some(Ok(frame)) => match frame.payload {
                         IpcPayload::Response(response) if frame.id == id => return Ok(response),
-                        IpcPayload::Event(event) => on_event(event),
+                        IpcPayload::Event(event) => {
+                            if let Err(error) = self.verify_standalone_dev_profile() {
+                                let _ = tokio::time::timeout(
+                                    Duration::from_secs(1),
+                                    self.framed.close(),
+                                )
+                                .await;
+                                return Err(match (recovery, error) {
+                                    (
+                                        Some(recovery),
+                                        ClientError::DaemonIncompatible { message },
+                                    ) => selection_recovery::standalone_dev_revoked(
+                                        recovery.clone(),
+                                        None,
+                                        message,
+                                    ),
+                                    (_, error) => error,
+                                });
+                            }
+                            on_event(event);
+                        }
                         IpcPayload::Response(_) => {
                             return Err(ClientError::UnexpectedFrame {
                                 frame_id: frame.id,
@@ -1171,6 +1321,9 @@ impl IpcConnection {
 
     /// Fire-and-forget: send `request` without awaiting a response.
     pub async fn notify(&mut self, request: Request) -> Result<(), ClientError> {
+        if standalone_dev_client_enabled() {
+            validate_standalone_dev_request(&request)?;
+        }
         self.verify_selection().await?;
         if self.remote_admission.is_some() {
             return self.request(request).await.map(|_| ());
@@ -1213,14 +1366,38 @@ impl IpcConnection {
             self.verify_selection().await?;
             remote_connection::schedule_cleanup();
             tokio::select! {
-                message = self.framed.next() => return match message {
-                    Some(Ok(message)) => Ok(message), Some(Err(error)) => Err(ClientError::Io(error)), None => Err(ClientError::Closed),
-                },
-                _ = tokio::time::sleep(Duration::from_secs(1)), if self.selection_generation.is_some() => (),
+                message = self.framed.next() => {
+                    if let Err(error) = self.verify_standalone_dev_profile() {
+                        let _ = tokio::time::timeout(Duration::from_secs(1), self.framed.close()).await;
+                        return Err(error);
+                    }
+                    return match message {
+                        Some(Ok(message)) => Ok(message),
+                        Some(Err(error)) => Err(ClientError::Io(error)),
+                        None => Err(ClientError::Closed),
+                    };
+                }
+                _ = tokio::time::sleep(Duration::from_secs(1)), if self.selection_generation.is_some() || standalone_dev_client_enabled() => (),
             }
         }
     }
+    fn verify_standalone_dev_profile(&self) -> Result<(), ClientError> {
+        #[cfg(test)]
+        if let Some(check) = &self.standalone_dev_check {
+            return check();
+        }
+        if standalone_dev_client_enabled() {
+            let identity_path = crate::daemon_process::daemon_identity_file_path();
+            let record = crate::daemon_process::read_daemon_identity_file();
+            validate_standalone_dev_profile_record(record.as_ref(), &identity_path)?;
+        }
+        Ok(())
+    }
     async fn verify_selection(&mut self) -> Result<(), ClientError> {
+        if let Err(error) = self.verify_standalone_dev_profile() {
+            let _ = tokio::time::timeout(Duration::from_secs(1), self.framed.close()).await;
+            return Err(error);
+        }
         if let Some(generation) = self.selection_generation {
             let state = tokio::task::spawn_blocking(|| {
                 mxr_config::connection_state::read(&mxr_config::connection_state::path())
@@ -1905,6 +2082,76 @@ mod tests {
         assert!(matches!(data, ResponseData::Pong));
         assert_eq!(count.load(Ordering::Relaxed), 2, "both events forwarded");
     }
+
+    #[tokio::test]
+    async fn in_flight_event_revocation_retains_recovery_identity_and_suppresses_event() {
+        let dir = tempfile::tempdir().unwrap();
+        let sock = dir.path().join("mxr.sock");
+        let _server =
+            spawn_fake_daemon(
+                &sock,
+                vec![event_frame(sync_completed())],
+                |message| match &message.payload {
+                    IpcPayload::Request(Request::GetJob { .. }) => Some(Response::Ok {
+                        data: ResponseData::Ack,
+                    }),
+                    _ => None,
+                },
+            )
+            .await;
+
+        let mut conn = IpcConnection::connect(&sock, ClientKind::Tui)
+            .await
+            .unwrap();
+        let checks = Arc::new(AtomicU64::new(0));
+        let checks_ref = checks.clone();
+        conn.standalone_dev_check = Some(Box::new(move || {
+            if checks_ref.fetch_add(1, Ordering::SeqCst) < 2 {
+                Ok(())
+            } else {
+                Err(ClientError::DaemonIncompatible {
+                    message: "refusing to start standalone dev client: daemon identity is not marked fake-only"
+                        .into(),
+                })
+            }
+        }));
+        let forwarded = Arc::new(AtomicU64::new(0));
+        let sink = forwarded.clone();
+        let error = conn
+            .request_with_events(
+                Request::GetJob {
+                    job_id: "job-in-flight".into(),
+                },
+                move |_event| {
+                    sink.fetch_add(1, Ordering::Relaxed);
+                },
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(
+            forwarded.load(Ordering::Relaxed),
+            0,
+            "revoked session must not forward in-flight event"
+        );
+        match error {
+            ClientError::Daemon {
+                message,
+                code,
+                retryable,
+                details: Some(details),
+                ..
+            } => {
+                assert_eq!(code, "standalone_dev_profile_revoked");
+                assert!(!retryable);
+                assert!(message.starts_with("Standalone dev session revoked:"));
+                assert!(message.contains("not marked fake-only"));
+                assert!(!message.contains("refusing to start"));
+                assert_eq!(details["job_id"], "job-in-flight");
+                assert_eq!(details["response_received"], false);
+            }
+            other => panic!("expected standalone_dev_profile_revoked error, got {other:?}"),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -2036,6 +2283,431 @@ mod draft_revision_compatibility_tests {
         ));
         server.await.expect("send compatibility fixture");
     }
+
+    #[test]
+    fn protocol_and_version_match_accepts_separate_binary_and_rejects_drift() {
+        let matching = DaemonIdentity {
+            protocol_version: mxr_protocol::IPC_PROTOCOL_VERSION,
+            daemon_version: Some(env!("CARGO_PKG_VERSION").to_string()),
+            daemon_build_id: Some("other-binary".to_string()),
+            daemon_pid: Some(42),
+        };
+        assert!(matching.matches_protocol_and_version());
+        assert!(!matching.matches_current_binary());
+
+        let wrong_protocol = DaemonIdentity {
+            protocol_version: mxr_protocol::IPC_PROTOCOL_VERSION.saturating_add(1),
+            ..matching.clone()
+        };
+        assert!(!wrong_protocol.matches_protocol_and_version());
+
+        let wrong_version = DaemonIdentity {
+            daemon_version: Some("0.0.0-mismatch".to_string()),
+            ..matching.clone()
+        };
+        assert!(!wrong_version.matches_protocol_and_version());
+
+        let sock = std::path::Path::new("/tmp/dev.sock");
+        let pid_file = std::path::Path::new("/tmp/dev/daemon.pid");
+        let id_file = std::path::Path::new("/tmp/dev/daemon.identity");
+        let matching_record = crate::daemon_process::DaemonIdentity {
+            pid: 42,
+            started_at: "1".into(),
+            exe: "/tmp/mxr".into(),
+            instance: mxr_config::app_instance_name(),
+            config_dir: mxr_config::config_dir(),
+            data_dir: mxr_config::data_dir(),
+            fake_only_accounts: true,
+        };
+        assert!(validate_standalone_dev_identity(
+            sock,
+            &matching,
+            Some(42),
+            pid_file,
+            Some(&matching_record),
+            id_file,
+            Some("1"),
+        )
+        .is_ok());
+
+        let reused_pid_err = validate_standalone_dev_identity(
+            sock,
+            &matching,
+            Some(42),
+            pid_file,
+            Some(&matching_record),
+            id_file,
+            Some("999"),
+        )
+        .expect_err("reused pid with different start time must fail")
+        .to_string();
+        assert!(reused_pid_err.contains("start time"));
+
+        let version_err = validate_standalone_dev_identity(
+            sock,
+            &wrong_version,
+            Some(42),
+            pid_file,
+            Some(&matching_record),
+            id_file,
+            Some("1"),
+        )
+        .expect_err("version mismatch must fail")
+        .to_string();
+        assert!(version_err.contains("0.0.0-mismatch"));
+        assert!(version_err.contains(env!("CARGO_PKG_VERSION")));
+
+        let inherited_socket_err = validate_standalone_dev_identity(
+            sock,
+            &matching,
+            None,
+            pid_file,
+            Some(&matching_record),
+            id_file,
+            Some("1"),
+        )
+        .expect_err("missing isolated pid file must fail")
+        .to_string();
+        assert!(inherited_socket_err.contains("daemon.pid"));
+
+        let wrong_pid_err = validate_standalone_dev_identity(
+            sock,
+            &matching,
+            Some(99),
+            pid_file,
+            Some(&matching_record),
+            id_file,
+            Some("1"),
+        )
+        .expect_err("mismatched daemon pid must fail")
+        .to_string();
+        assert!(wrong_pid_err.contains("42"));
+
+        let missing_identity_err = validate_standalone_dev_identity(
+            sock,
+            &matching,
+            Some(42),
+            pid_file,
+            None,
+            id_file,
+            Some("1"),
+        )
+        .expect_err("missing daemon identity record must fail")
+        .to_string();
+        assert!(missing_identity_err.contains("daemon.identity"));
+
+        let foreign_config_record = crate::daemon_process::DaemonIdentity {
+            config_dir: std::path::PathBuf::from("/some/other/production/config"),
+            ..matching_record.clone()
+        };
+        let foreign_config_err = validate_standalone_dev_identity(
+            sock,
+            &matching,
+            Some(42),
+            pid_file,
+            Some(&foreign_config_record),
+            id_file,
+            Some("1"),
+        )
+        .expect_err("mismatched MXR_CONFIG_DIR must fail")
+        .to_string();
+        assert!(foreign_config_err.contains("MXR_CONFIG_DIR"));
+
+        let cached_real_record = crate::daemon_process::DaemonIdentity {
+            fake_only_accounts: false,
+            ..matching_record
+        };
+        let cached_real_err = validate_standalone_dev_identity(
+            sock,
+            &matching,
+            Some(42),
+            pid_file,
+            Some(&cached_real_record),
+            id_file,
+            Some("1"),
+        )
+        .expect_err("non-fake-only profile must fail")
+        .to_string();
+        assert!(cached_real_err.contains("fake-only"));
+
+        let fake_account = mxr_protocol::AccountSummaryData {
+            account_id: mxr_core::AccountId::from_provider_id("fake", "synthetic@example.com"),
+            key: Some("synthetic".into()),
+            name: "Synthetic".into(),
+            email: "synthetic@example.com".into(),
+            provider_kind: "fake".into(),
+            sync_kind: Some("fake".into()),
+            send_kind: Some("fake".into()),
+            enabled: true,
+            is_default: true,
+            source: mxr_protocol::AccountSourceData::Runtime,
+            editable: mxr_protocol::AccountEditModeData::RuntimeOnly,
+            sync: None,
+            send: None,
+            capabilities: mxr_protocol::AccountCapabilitiesData::default(),
+            identity: None,
+        };
+        assert!(
+            validate_standalone_dev_accounts(sock, std::slice::from_ref(&fake_account)).is_ok()
+        );
+        assert!(validate_standalone_dev_accounts(sock, &[]).is_err());
+
+        let real_account = mxr_protocol::AccountSummaryData {
+            provider_kind: "gmail".into(),
+            sync_kind: Some("gmail".into()),
+            send_kind: Some("gmail".into()),
+            ..fake_account.clone()
+        };
+        assert!(validate_standalone_dev_accounts(sock, &[real_account]).is_err());
+
+        let hybrid_smtp_account = mxr_protocol::AccountSummaryData {
+            send_kind: Some("smtp".into()),
+            ..fake_account
+        };
+        assert!(validate_standalone_dev_accounts(sock, &[hybrid_smtp_account]).is_err());
+
+        assert!(validate_standalone_dev_request(&Request::Ping).is_ok());
+        let gmail_cfg = mxr_protocol::AccountConfigData {
+            key: "work".into(),
+            name: "Work".into(),
+            email: "work@example.com".into(),
+            enabled: true,
+            sync: Some(mxr_protocol::AccountSyncConfigData::Gmail {
+                credential_source: mxr_protocol::GmailCredentialSourceData::Bundled,
+                client_id: "id".into(),
+                client_secret: None,
+                token_ref: "tok".into(),
+            }),
+            send: Some(mxr_protocol::AccountSendConfigData::Gmail),
+            is_default: false,
+            color: None,
+            tag: None,
+        };
+        assert!(
+            validate_standalone_dev_request(&Request::UpsertAccountConfig {
+                account: gmail_cfg.clone(),
+            })
+            .is_err()
+        );
+        assert!(
+            validate_standalone_dev_request(&Request::AuthorizeAccountConfig {
+                account: gmail_cfg.clone(),
+                reauthorize: false,
+            })
+            .is_err()
+        );
+        assert!(
+            validate_standalone_dev_request(&Request::TestAccountConfig {
+                account: gmail_cfg.clone(),
+            })
+            .is_err()
+        );
+        assert!(
+            validate_standalone_dev_request(&Request::RepairAccountConfig {
+                account: gmail_cfg.clone(),
+            })
+            .is_err()
+        );
+        assert!(validate_standalone_dev_request(&Request::StartAuthSession {
+            account: gmail_cfg,
+            reauthorize: false,
+            flow: mxr_protocol::AuthFlowData::default(),
+        })
+        .is_err());
+        let fake_cfg = mxr_protocol::AccountConfigData {
+            key: "synthetic".into(),
+            name: "Synthetic".into(),
+            email: "synthetic@example.com".into(),
+            enabled: true,
+            sync: Some(mxr_protocol::AccountSyncConfigData::Fake),
+            send: Some(mxr_protocol::AccountSendConfigData::Fake),
+            is_default: true,
+            color: None,
+            tag: None,
+        };
+        assert!(
+            validate_standalone_dev_request(&Request::UpsertAccountConfig {
+                account: fake_cfg.clone(),
+            })
+            .is_err()
+        );
+        assert!(
+            validate_standalone_dev_request(&Request::TestAccountConfig { account: fake_cfg })
+                .is_err()
+        );
+        assert!(
+            validate_standalone_dev_request(&Request::SetAccountIdentity {
+                key: "synthetic".into(),
+                color: Some(mxr_core::AccountColor::Amber),
+                tag: Some("dev".into()),
+                dry_run: false,
+            })
+            .is_err()
+        );
+        assert!(
+            validate_standalone_dev_request(&Request::SetDefaultAccount {
+                key: "synthetic".into(),
+            })
+            .is_err()
+        );
+        assert!(
+            validate_standalone_dev_request(&Request::DisableAccountConfig {
+                key: "synthetic".into(),
+            })
+            .is_err()
+        );
+        assert!(
+            validate_standalone_dev_request(&Request::RemoveAccountConfig {
+                key: "synthetic".into(),
+                purge_local_data: false,
+                dry_run: true,
+            })
+            .is_err()
+        );
+    }
+}
+
+fn validate_standalone_dev_profile_record<'a>(
+    record: Option<&'a crate::daemon_process::DaemonIdentity>,
+    identity_file: &Path,
+) -> Result<&'a crate::daemon_process::DaemonIdentity, ClientError> {
+    let Some(record) = record else {
+        return Err(ClientError::DaemonIncompatible {
+            message: format!(
+                "refusing to start standalone dev client: no development daemon identity record found at {}",
+                identity_file.display()
+            ),
+        });
+    };
+    if !record.describes_our_profile() {
+        return Err(ClientError::DaemonIncompatible {
+            message: format!(
+                "refusing to start standalone dev client: daemon identity at {} belongs to instance {:?}, config {}, data {}; check MXR_INSTANCE, MXR_CONFIG_DIR, and MXR_DATA_DIR",
+                identity_file.display(),
+                record.instance,
+                record.config_dir.display(),
+                record.data_dir.display()
+            ),
+        });
+    }
+    if !record.fake_only_accounts {
+        return Err(ClientError::DaemonIncompatible {
+            message: format!(
+                "refusing to start standalone dev client: daemon identity at {} is not marked fake-only (cached or configured non-fake accounts exist)",
+                identity_file.display()
+            ),
+        });
+    }
+    Ok(record)
+}
+
+fn validate_standalone_dev_identity(
+    path: &Path,
+    identity: &DaemonIdentity,
+    expected_pid: Option<u32>,
+    pid_file: &Path,
+    record: Option<&crate::daemon_process::DaemonIdentity>,
+    identity_file: &Path,
+    actual_started_at: Option<&str>,
+) -> Result<(), ClientError> {
+    if identity.protocol_version != mxr_protocol::IPC_PROTOCOL_VERSION {
+        return Err(ClientError::DaemonIncompatible {
+            message: supervised_message(
+                path,
+                &format!(
+                    "the running development daemon is incompatible: this client requires IPC protocol {}; daemon uses {}. Rebuild and restart the development daemon",
+                    mxr_protocol::IPC_PROTOCOL_VERSION,
+                    identity.protocol_version
+                ),
+            ),
+        });
+    }
+    let expected_version = env!("CARGO_PKG_VERSION");
+    if identity.daemon_version.as_deref() != Some(expected_version) {
+        let actual = identity.daemon_version.as_deref().unwrap_or("unknown");
+        return Err(ClientError::DaemonIncompatible {
+            message: supervised_message(
+                path,
+                &format!(
+                    "the running development daemon is version {actual}, expected {expected_version}. Rebuild and restart the development daemon"
+                ),
+            ),
+        });
+    }
+    let record = validate_standalone_dev_profile_record(record, identity_file)?;
+    match (identity.daemon_pid, expected_pid) {
+        (Some(actual_pid), Some(expected)) if actual_pid == expected && actual_pid == record.pid => {
+            if actual_started_at != Some(record.started_at.as_str()) {
+                return Err(ClientError::DaemonIncompatible {
+                    message: supervised_message(
+                        path,
+                        &format!(
+                            "refusing to connect standalone dev client: daemon pid {actual_pid} start time {actual_started_at:?} does not match identity record {:?} in {}",
+                            record.started_at,
+                            identity_file.display()
+                        ),
+                    ),
+                });
+            }
+            Ok(())
+        }
+        (actual_pid, expected) => Err(ClientError::DaemonIncompatible {
+            message: supervised_message(
+                path,
+                &format!(
+                    "refusing to connect standalone dev client: daemon pid {actual_pid:?} does not match isolated profile pid {expected:?} in {} and identity pid {:?} in {}",
+                    pid_file.display(),
+                    Some(record.pid),
+                    identity_file.display()
+                ),
+            ),
+        }),
+    }
+}
+
+fn validate_standalone_dev_request(request: &Request) -> Result<(), ClientError> {
+    if selected_daemon::requires_local_account_setup(request) {
+        return Err(ClientError::DaemonIncompatible {
+            message:
+                "standalone dev client refuses account configuration mutations; manage accounts with the mxr binary"
+                    .into(),
+        });
+    }
+    Ok(())
+}
+
+fn validate_standalone_dev_accounts(
+    path: &Path,
+    accounts: &[mxr_protocol::AccountSummaryData],
+) -> Result<(), ClientError> {
+    if accounts.is_empty() {
+        return Err(ClientError::DaemonIncompatible {
+            message: supervised_message(
+                path,
+                "refusing to connect standalone dev client: development daemon has no fake accounts configured",
+            ),
+        });
+    }
+    let has_non_fake = accounts.iter().any(|account| {
+        account.provider_kind != "fake"
+            || account
+                .sync_kind
+                .as_deref()
+                .is_some_and(|kind| kind != "fake")
+            || account
+                .send_kind
+                .as_deref()
+                .is_some_and(|kind| kind != "fake")
+    });
+    if has_non_fake {
+        return Err(ClientError::DaemonIncompatible {
+            message: supervised_message(
+                path,
+                "refusing to connect standalone dev client: daemon serves non-fake accounts; use an isolated fake profile",
+            ),
+        });
+    }
+    Ok(())
 }
 
 fn workspace_error(code: &str, message: &str) -> ClientError {

@@ -98,12 +98,16 @@ pub fn clear_daemon_pid_file_if_owned() {
 }
 
 pub fn write_daemon_pid_file() -> anyhow::Result<()> {
+    write_daemon_pid_file_with_fake_only(false)
+}
+
+pub fn write_daemon_pid_file_with_fake_only(fake_only_accounts: bool) -> anyhow::Result<()> {
     let pid_path = daemon_pid_file_path();
     if let Some(parent) = pid_path.parent() {
         std::fs::create_dir_all(parent)?;
     }
     std::fs::write(pid_path, std::process::id().to_string())?;
-    write_daemon_identity_file();
+    write_daemon_identity_file_with_fake_only(fake_only_accounts);
     Ok(())
 }
 
@@ -148,6 +152,20 @@ pub struct DaemonIdentity {
     pub instance: String,
     pub config_dir: PathBuf,
     pub data_dir: PathBuf,
+    #[serde(default)]
+    pub fake_only_accounts: bool,
+}
+
+pub fn normalize_profile_path(path: &std::path::Path) -> PathBuf {
+    if let Ok(canonical) = std::fs::canonicalize(path) {
+        return canonical;
+    }
+    if path.is_relative() {
+        if let Ok(cwd) = std::env::current_dir() {
+            return cwd.join(path);
+        }
+    }
+    path.to_path_buf()
 }
 
 impl DaemonIdentity {
@@ -161,8 +179,9 @@ impl DaemonIdentity {
                 .display()
                 .to_string(),
             instance: mxr_config::app_instance_name(),
-            config_dir: mxr_config::config_dir(),
-            data_dir: mxr_config::data_dir(),
+            config_dir: normalize_profile_path(&mxr_config::config_dir()),
+            data_dir: normalize_profile_path(&mxr_config::data_dir()),
+            fake_only_accounts: false,
         })
     }
 
@@ -170,16 +189,23 @@ impl DaemonIdentity {
     /// process resolves.
     pub fn describes_our_profile(&self) -> bool {
         self.instance == mxr_config::app_instance_name()
-            && self.config_dir == mxr_config::config_dir()
-            && self.data_dir == mxr_config::data_dir()
+            && normalize_profile_path(&self.config_dir)
+                == normalize_profile_path(&mxr_config::config_dir())
+            && normalize_profile_path(&self.data_dir)
+                == normalize_profile_path(&mxr_config::data_dir())
     }
 }
 
 pub fn write_daemon_identity_file() {
-    let Some(identity) = DaemonIdentity::of_this_process() else {
+    write_daemon_identity_file_with_fake_only(false);
+}
+
+pub fn write_daemon_identity_file_with_fake_only(fake_only_accounts: bool) {
+    let Some(mut identity) = DaemonIdentity::of_this_process() else {
         tracing::info!(target: "mxr::server", "could not record daemon identity; pid-file adoption falls back to argv");
         return;
     };
+    identity.fake_only_accounts = fake_only_accounts;
     write_identity_record(&identity);
 }
 
@@ -209,6 +235,28 @@ pub fn write_identity_record(identity: &DaemonIdentity) {
             path = %path.display(),
             "could not render the daemon identity record"
         ),
+    }
+}
+
+pub fn clear_fake_only_identity_record() -> std::io::Result<()> {
+    let path = daemon_identity_file_path();
+    if !path.try_exists()? {
+        return Ok(());
+    }
+    if let Some(mut existing) = read_daemon_identity_file() {
+        if !existing.fake_only_accounts {
+            return Ok(());
+        }
+        existing.fake_only_accounts = false;
+        let rendered =
+            toml::to_string(&existing).map_err(|error| std::io::Error::other(error.to_string()))?;
+        std::fs::write(&path, rendered)?;
+        return Ok(());
+    }
+    match std::fs::remove_file(&path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error),
     }
 }
 

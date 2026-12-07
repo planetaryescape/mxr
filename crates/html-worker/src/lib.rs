@@ -29,3 +29,34 @@ pub use supervisor::{
     install, stats, with_supervisor, Config, FallbackReason, Outcome, Stats, Supervisor,
 };
 pub use worker::run_helper;
+
+use std::ffi::OsString;
+use std::path::PathBuf;
+
+/// The first argument that puts the executable in helper mode. It is checked
+/// before argument parsing, a runtime or logging, and is not a documented
+/// command.
+pub const HELPER_ARG: &str = "__html-worker";
+
+/// Makes this process parse mail HTML in a helper. Nothing starts until the
+/// first parse. A helper that cannot be started gives every parse its
+/// fallback; parsing never moves back into this process.
+pub fn install_for_current_executable() {
+    install(Config::new(
+        helper_program(),
+        vec![OsString::from(HELPER_ARG)],
+    ));
+}
+
+fn helper_program() -> PathBuf {
+    #[cfg(target_os = "linux")]
+    if std::path::Path::new("/proc/self/exe").exists() {
+        return PathBuf::from("/proc/self/exe");
+    }
+    std::env::current_exe().unwrap_or_else(|error| {
+        tracing::warn!(%error, "could not find this executable; starting the HTML helper by name");
+        std::env::args_os()
+            .next()
+            .map_or_else(|| PathBuf::from("mxr"), PathBuf::from)
+    })
+}

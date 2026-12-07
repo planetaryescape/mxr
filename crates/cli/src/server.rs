@@ -11,7 +11,7 @@ mod service_takeover;
 use crate::cli_error::CliError;
 use crate::ipc_client::IpcClient;
 use mxr_client::daemon_process::{
-    clear_daemon_pid_file, daemon_identity_file_path, daemon_pid_file_path,
+    clear_daemon_pid_file, daemon_identity_file_path, daemon_pid_file_path, normalize_profile_path,
     read_daemon_identity_file, read_daemon_pid_file, write_identity_record, DaemonIdentity,
 };
 pub(crate) use mxr_client::daemon_process::{
@@ -380,8 +380,9 @@ fn adopt_daemon_identity_file(adopted: &VerifiedDaemon) {
             })
             .unwrap_or_default(),
         instance: mxr_config::app_instance_name(),
-        config_dir: mxr_config::config_dir(),
-        data_dir: mxr_config::data_dir(),
+        config_dir: normalize_profile_path(&mxr_config::config_dir()),
+        data_dir: normalize_profile_path(&mxr_config::data_dir()),
+        fake_only_accounts: false,
     };
     write_identity_record(&identity);
 }
@@ -1378,6 +1379,7 @@ mod tests {
             instance: "mxr".to_string(),
             config_dir: "/Users/bk/.config/mxr".into(),
             data_dir: "/Users/bk/.local/share/mxr".into(),
+            fake_only_accounts: false,
         }
     }
 

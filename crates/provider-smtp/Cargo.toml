@@ -17,7 +17,7 @@ mxr-core = { workspace = true }
 mxr-outbound = { workspace = true }
 async-trait = { workspace = true }
 chrono = { workspace = true }
-lettre = { workspace = true }
+lettre = { workspace = true, features = ["tokio1-rustls-tls", "pool", "smtp-transport"] }
 once_cell = { workspace = true }
 serde = { workspace = true }
 thiserror = { workspace = true }

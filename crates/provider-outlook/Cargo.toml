@@ -18,7 +18,7 @@ async-trait = { workspace = true }
 chrono = { workspace = true }
 dirs = { workspace = true }
 futures = { workspace = true }
-lettre = { workspace = true }
+lettre = { workspace = true, features = ["tokio1-rustls-tls", "pool", "smtp-transport"] }
 reqwest = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

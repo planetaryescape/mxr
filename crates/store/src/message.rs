@@ -646,7 +646,18 @@ pub(crate) async fn upsert_envelope_tx(
     }
 
     let insert_id = if colliding_distinct_message {
-        MessageId::from_scoped_provider_id(&envelope.account_id, "imap", &envelope.provider_id)
+        let fallback =
+            MessageId::from_scoped_provider_id(&envelope.account_id, "imap", &envelope.provider_id);
+        let fallback_occupied: bool =
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM messages WHERE id = ?)")
+                .bind(fallback.as_str())
+                .fetch_one(&mut *conn)
+                .await?;
+        if fallback_occupied {
+            MessageId::new()
+        } else {
+            fallback
+        }
     } else {
         envelope.id.clone()
     };

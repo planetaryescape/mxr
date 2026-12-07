@@ -2065,7 +2065,7 @@ async fn restore_snapshot(
                     .store
                     .list_message_provider_ids(&snapshot.account_id, &snapshot.message_id)
                     .await
-                    .unwrap_or_default()
+                    .map_err(|e| SnapshotError::Other(e.to_string()))?
                     .into_iter()
                     .find(|pid| matches_removed_folder(pid))
                     .unwrap_or_else(|| current.provider_id.clone())

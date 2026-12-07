@@ -2803,39 +2803,40 @@ impl ImapProvider {
         });
         let keeps_current_mailbox = planned_add_folders
             .iter()
-            .any(|folder| folder.eq_ignore_ascii_case(mailbox))
-            || (needs_ensure_archive && predicted_archive_name.eq_ignore_ascii_case(mailbox));
+            .any(|folder| Self::mailbox_names_match(folder, mailbox))
+            || (needs_ensure_archive
+                && Self::mailbox_names_match(&predicted_archive_name, mailbox));
 
         let remove_current_mailbox = !keeps_current_mailbox
             && remove.iter().any(|label| {
-                label.eq_ignore_ascii_case(mailbox)
+                Self::mailbox_names_match(label, mailbox)
                     || (mailbox.eq_ignore_ascii_case("INBOX")
                         && label.eq_ignore_ascii_case("INBOX"))
                     || (label.eq_ignore_ascii_case("ARCHIVE")
                         && existing_archive
                             .as_deref()
-                            .is_some_and(|folder| folder.eq_ignore_ascii_case(mailbox)))
+                            .is_some_and(|folder| Self::mailbox_names_match(folder, mailbox)))
                     || (label_to_flag(label).is_none()
                         && Self::resolve_folder_for_label(label, folders)
-                            .is_some_and(|folder| folder.eq_ignore_ascii_case(mailbox)))
+                            .is_some_and(|folder| Self::mailbox_names_match(&folder, mailbox)))
             });
 
         let planned_distinct_adds = {
             let mut distinct: Vec<String> = Vec::new();
             for folder in &planned_add_folders {
-                if !folder.eq_ignore_ascii_case(mailbox)
+                if !Self::mailbox_names_match(folder, mailbox)
                     && !distinct
                         .iter()
-                        .any(|existing| existing.eq_ignore_ascii_case(folder))
+                        .any(|existing| Self::mailbox_names_match(existing, folder))
                 {
                     distinct.push(folder.clone());
                 }
             }
             if needs_ensure_archive
-                && !predicted_archive_name.eq_ignore_ascii_case(mailbox)
+                && !Self::mailbox_names_match(&predicted_archive_name, mailbox)
                 && !distinct
                     .iter()
-                    .any(|existing| existing.eq_ignore_ascii_case(&predicted_archive_name))
+                    .any(|existing| Self::mailbox_names_match(existing, &predicted_archive_name))
             {
                 distinct.push(predicted_archive_name.clone());
             }
@@ -2852,7 +2853,7 @@ impl ImapProvider {
                 }
             } else if existing_archive
                 .as_deref()
-                .is_some_and(|folder| !folder.eq_ignore_ascii_case(mailbox))
+                .is_some_and(|folder| !Self::mailbox_names_match(folder, mailbox))
             {
                 if !capabilities.move_ext && !capabilities.uidplus {
                     return Err(Self::unsupported_move_error());
@@ -2887,10 +2888,10 @@ impl ImapProvider {
 
         let mut add_folders: Vec<String> = Vec::new();
         for folder in planned_add_folders {
-            if !folder.eq_ignore_ascii_case(mailbox)
+            if !Self::mailbox_names_match(&folder, mailbox)
                 && !add_folders
                     .iter()
-                    .any(|existing| existing.eq_ignore_ascii_case(&folder))
+                    .any(|existing| Self::mailbox_names_match(existing, &folder))
             {
                 add_folders.push(folder);
             }
@@ -2900,10 +2901,10 @@ impl ImapProvider {
             .any(|label| label_to_flag(label).is_none() && label.eq_ignore_ascii_case("ARCHIVE"))
         {
             if let Some(archive_folder) = ensured_archive.as_ref() {
-                if !archive_folder.eq_ignore_ascii_case(mailbox)
+                if !Self::mailbox_names_match(archive_folder, mailbox)
                     && !add_folders
                         .iter()
-                        .any(|existing| existing.eq_ignore_ascii_case(archive_folder))
+                        .any(|existing| Self::mailbox_names_match(existing, archive_folder))
                 {
                     add_folders.push(archive_folder.clone());
                 }
@@ -2929,7 +2930,7 @@ impl ImapProvider {
         if remove_current_mailbox && add_folders.is_empty() {
             if let Some(target) = ensured_archive
                 .as_deref()
-                .filter(|folder| !folder.eq_ignore_ascii_case(mailbox))
+                .filter(|folder| !Self::mailbox_names_match(folder, mailbox))
             {
                 Self::move_selected_message(session, uid_str, target, capabilities).await?;
             } else {

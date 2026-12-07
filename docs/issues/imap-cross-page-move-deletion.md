@@ -8,7 +8,7 @@ When a generic IMAP server without QRESYNC moves a message between folders (`INB
 
 ## Scope
 
-Single-batch moves are already protected in PR #1151 because `SyncEngine` applies upserts before `deleted_provider_ids` within each page.
+Single-batch moves are already protected in GitHub issue #124 (PR #1151) because `SyncEngine` applies upserts before `deleted_provider_ids` within each page.
 
 Fixing cross-page moves requires coordinating `FolderDeltaCursor` and `SyncEngine` so deletions detected on a non-QRESYNC delta walk are deferred or staged until all folders' pending new-mail pages for that pass have completed, while staying crash-safe if sync stops mid-pass.
 

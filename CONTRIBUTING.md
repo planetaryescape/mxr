@@ -130,19 +130,25 @@ profile=$(mktemp -d)
 export MXR_INSTANCE=mxr-ui-dev MXR_CONFIG_DIR="$profile/config"
 export MXR_DATA_DIR="$profile/data" MXR_SOCKET_PATH="$profile/mxr.sock"
 export MXR_FAKE_DATASET=small MXR_FAKE_SPOOL_DIR="$profile/spool"
-export MXR_DAEMON_ADDR="unix://$MXR_SOCKET_PATH" MXR_KEYCHAIN=off
+export MXR_DAEMON_ADDR="unix://$MXR_SOCKET_PATH" MXR_KEYCHAIN=off MXR_ACTIVITY=off
 mkdir -p "$MXR_CONFIG_DIR"
 cat > "$MXR_CONFIG_DIR/config.toml" <<'TOML'
+[llm]
+enabled = false
 [accounts.synthetic]
 name = "Synthetic"
 email = "synthetic@example.com"
 [accounts.synthetic.sync]
+type = "fake"
+[accounts.synthetic.send]
 type = "fake"
 TOML
 cargo build --locked --bin mxr
 target_dir=$(cargo metadata --format-version 1 --no-deps | python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])')
 "$target_dir/debug/mxr" daemon --foreground --no-bridge >"$profile/daemon.log" 2>&1 &
 daemon_pid=$!
+while [ ! -S "$MXR_SOCKET_PATH" ]; do sleep 0.1; done
+"$target_dir/debug/mxr" sync --wait
 ```
 
 Once the daemon is ready, use the same shell for each UI edit:
@@ -152,9 +158,10 @@ cargo build --locked -p mxr-tui --features dev-runner --bin mxr-tui-dev
 "$target_dir/debug/mxr-tui-dev"
 ```
 
-The client connects to the explicit development socket. If the daemon is
-unavailable, check `$profile/daemon.log`. To stop the daemon, run
-`kill -INT "$daemon_pid"`.
+The standalone client connects only to an isolated daemon whose PID matches
+`$MXR_DATA_DIR/daemon.pid` and whose accounts all use the `fake` provider. If
+the daemon is unavailable or rejected, check `$profile/daemon.log`. To stop the
+daemon, run `kill -INT "$daemon_pid"`.
 
 For test-quality and web-facing changes, also run:
 

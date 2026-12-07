@@ -92,9 +92,11 @@ Use this for small-scale testing only. To switch later, re-run `mxr accounts add
 
 ## Archived mail and Gmail over IMAP
 
-The Gmail API path syncs Gmail labels directly. If you connect Gmail through the generic IMAP adapter instead, mxr now detects Gmail's IMAP extension and syncs canonical `[Gmail]/All Mail` / `\\All` when available. That matters for archived mail: Gmail archives messages by removing `INBOX`, so a folder-by-folder IMAP sync that skipped All Mail could miss archived-only messages. With the All Mail path, archived messages stay visible in mxr search and All Mail views.
+The Gmail API path syncs Gmail labels directly. If you connect Gmail through the generic IMAP adapter instead, mxr detects Gmail's IMAP extension and syncs canonical `[Gmail]/All Mail` / `\\All` when available. Gmail archives messages by removing `INBOX`, so syncing All Mail keeps archived messages visible in mxr search and All Mail views.
 
-If the server does not advertise Gmail All Mail, mxr falls back to normal folder sync and documents IMAP folder semantics honestly: folders are not Gmail labels, and archive/move operations map to provider folder operations.
+When Gmail advertises `CONDSTORE`, delta syncs also check already-synced messages with `CHANGEDSINCE` (500 messages per page) so reads, stars, and archives made in Gmail update local state without splitting existing threads. Moving a message to Trash or Spam in Gmail removes it from All Mail, and mxr does not delete local copies based on absence from All Mail while Trash and Spam are not synced over IMAP.
+
+If the server does not advertise Gmail All Mail, mxr falls back to normal folder sync: folders are not Gmail labels, and archive and move operations map to provider folder operations.
 
 ## Working over SSH or in a container
 

@@ -147,6 +147,8 @@ node scripts/comment-ratchet.mjs
 
 `node scripts/comment-ratchet.mjs --list <path>` lists counted comments. `--stats` shows the totals.
 
+The same CI job runs `node scripts/check-rust-module-paths.mjs` (and its test `scripts/check-rust-module-paths.test.mjs`) to reject `#[path]` overrides in Rust code. Web lint runs `apps/web/scripts/check-e2e-journeys.mjs` so Playwright specs stay registered in `apps/web/e2e/journeys.json`. OpenAPI CI runs `node --test scripts/openapi-freshness.test.mjs` to verify that `.github/workflows/openapi-conformance.yml` watches every direct workspace schema dependency from Cargo metadata.
+
 If you touch the docs site:
 
 ```bash
@@ -548,8 +550,24 @@ sender display names.
 
 Add user guides to `site/astro.config.mjs` and check their rendered links and
 anchors. `npm run validate` checks known content errors and schema invariants;
-it is not a general broken-link checker. After merging, verify the changed
-pages on mxr.sh. A docs-only change deploys the site without a binary release.
+it is not a general broken-link checker.
+
+Production `mxr.sh` runs as a Direct Upload Cloudflare Pages project (`mxr-mail`)
+and does not auto-deploy on git push. After merging a docs change to `main`,
+build `site/` locally and upload `site/dist` with Wrangler from inside `site/`
+(running inside `site/` keeps Wrangler's temporary directory out of `$HOME/.wrangler`):
+
+```bash
+cd site
+npm run build
+npx wrangler pages deploy dist --project-name mxr-mail --branch main \
+  --commit-hash "$(git rev-parse HEAD)" --commit-dirty=false
+```
+
+Cloudflare's `cf` CLI (v1.0.0-rc.5) does not support static directory uploads
+for legacy Pages projects, so `wrangler pages deploy` handles the upload. After
+deploying, verify the changed pages and any updated external links live on
+`https://mxr.sh`. A docs-only deploy ships the site without a binary release.
 
 ## Architecture pointer
 

@@ -5,7 +5,7 @@ use mxr_llm::{
     LlmRuntime, UNTRUSTED_MAIL_BEGIN, UNTRUSTED_MAIL_END, UNTRUSTED_MAIL_GUARD,
 };
 use mxr_reader::{clean, ReaderConfig};
-use mxr_store::{ContactRelationshipSummaryRecord, RelationshipMessageSample, Store};
+use mxr_store::{ContactRelationshipSummaryRecord, Store};
 use serde::Deserialize;
 use std::sync::Arc;
 
@@ -55,22 +55,25 @@ pub async fn generate_relationship_summary(
     force: bool,
 ) -> Result<SummaryRun> {
     let not_sent = SummaryRun::default();
+    let feature_llm = llm.for_feature(LlmFeature::RelationshipSummary);
+    if !feature_llm.pin().is_configured() {
+        return Ok(not_sent);
+    }
     let Some(style) = store.get_contact_style(account_id, email).await? else {
         return Ok(not_sent);
     };
-    let feature_llm = llm.for_feature(LlmFeature::RelationshipSummary);
     let attempt_key = attempt_key(account_id, email);
     if !force && !feature_llm.background_attempt_due(&attempt_key, &style.source_hash) {
         return Ok(not_sent);
     }
-    let samples = store.recent_contact_messages(account_id, email, 40).await?;
-    if !summary_due(store, account_id, email, &style.source_hash, &samples).await? {
+    if !summary_due(store, account_id, email, &style.source_hash).await? {
         return Ok(not_sent);
     }
     if !force && !store.contact_has_live_arrival(account_id, email).await? {
         llm.record_backfill_hold(BackfillHeldJob::RelationshipSummary, &attempt_key);
         return Ok(not_sent);
     }
+    let samples = store.recent_contact_messages(account_id, email, 40).await?;
 
     let reader_config = ReaderConfig::default();
     let overhead = UNTRUSTED_MAIL_GUARD.len()
@@ -178,14 +181,11 @@ pub async fn generate_relationship_summary(
     })
 }
 
-/// Whether a contact's summary is stale enough to regenerate: it has none,
-/// or its style changed and at least three messages came after it.
 async fn summary_due(
     store: &Store,
     account_id: &AccountId,
     email: &str,
     source_hash: &str,
-    samples: &[RelationshipMessageSample],
 ) -> Result<bool> {
     let Some(existing) = store
         .get_contact_relationship_summary(account_id, email)
@@ -196,10 +196,9 @@ async fn summary_due(
     if existing.source_hash == source_hash {
         return Ok(false);
     }
-    let unsummarized = samples
-        .iter()
-        .filter(|sample| !sample.is_list_sender && sample.date > existing.computed_at)
-        .count();
+    let unsummarized = store
+        .count_recent_contact_messages_since(account_id, email, existing.computed_at, 40)
+        .await?;
     Ok(unsummarized >= 3)
 }
 
@@ -218,8 +217,7 @@ pub async fn rebuild_would_send(
             None => return Ok(false),
         },
     };
-    let samples = store.recent_contact_messages(account_id, email, 40).await?;
-    summary_due(store, account_id, email, &source_hash, &samples).await
+    summary_due(store, account_id, email, &source_hash).await
 }
 
 fn parse_summary_response(content: &str) -> Result<SummaryResponse> {
@@ -417,6 +415,125 @@ mod tests {
             begin < body && body < end,
             "mail excerpts must sit between the untrusted-content markers"
         );
+    }
+
+    #[tokio::test]
+    async fn summary_short_circuits_without_loading_message_bodies() {
+        use mxr_llm::{CompletionRequest, CompletionResponse, LlmCapabilities, LlmProvider};
+
+        struct UnreachableModel(std::sync::atomic::AtomicUsize);
+        #[async_trait::async_trait]
+        impl LlmProvider for UnreachableModel {
+            async fn complete(
+                &self,
+                _req: CompletionRequest,
+            ) -> std::result::Result<CompletionResponse, mxr_llm::LlmError> {
+                self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                Err(mxr_llm::LlmError::Other(
+                    "model must not be called when gated".into(),
+                ))
+            }
+            fn capabilities(&self) -> LlmCapabilities {
+                LlmCapabilities {
+                    context_window: 8192,
+                    supports_streaming: false,
+                }
+            }
+            fn model_name(&self) -> &str {
+                "stub"
+            }
+        }
+
+        let store = Store::in_memory().await.expect("store");
+        let account = test_account();
+        store.insert_account(&account).await.expect("account");
+        let now = Utc::now();
+        store
+            .upsert_contact_style(&ContactStyleRecord {
+                account_id: account.id.clone(),
+                email: "alice@example.com".to_string(),
+                formality_score: 0.4,
+                formality_score_theirs: 0.5,
+                avg_sentence_len: 8.0,
+                avg_sentence_len_theirs: 10.0,
+                msg_count_used: 5,
+                msg_count_used_theirs: 2,
+                metrics_json: "{}".to_string(),
+                metrics_json_theirs: "{}".to_string(),
+                computed_at: now,
+                source_hash: "style-v2".to_string(),
+                drift_detected: false,
+                drift_reason: None,
+                drift_detected_at: None,
+            })
+            .await
+            .expect("style");
+        let msg = insert_message(&store, &account, "m1", now + chrono::Duration::minutes(1)).await;
+        record_arrival(&store, &account, &msg, false).await;
+
+        sqlx::query("DROP TABLE bodies")
+            .execute(store.writer())
+            .await
+            .expect("drop bodies");
+
+        let disabled_llm = std::sync::Arc::new(LlmRuntime::new(std::sync::Arc::new(NoopProvider)));
+        let run = generate_relationship_summary(
+            &store,
+            &disabled_llm,
+            &account.id,
+            "alice@example.com",
+            false,
+        )
+        .await
+        .expect("disabled short-circuit");
+        assert_eq!(run, SummaryRun::default());
+        assert!(disabled_llm
+            .backfill_holds()
+            .contains(&(BackfillHeldJob::RelationshipSummary, 0)));
+
+        let model = std::sync::Arc::new(UnreachableModel(std::sync::atomic::AtomicUsize::new(0)));
+        let enabled_llm = std::sync::Arc::new(LlmRuntime::new(
+            model.clone() as std::sync::Arc<dyn LlmProvider>
+        ));
+        let held = generate_relationship_summary(
+            &store,
+            &enabled_llm,
+            &account.id,
+            "alice@example.com",
+            false,
+        )
+        .await
+        .expect("backfill hold short-circuit");
+        assert_eq!(held, SummaryRun::default());
+        assert!(enabled_llm
+            .backfill_holds()
+            .contains(&(BackfillHeldJob::RelationshipSummary, 1)));
+
+        record_arrival(&store, &account, &msg, true).await;
+        store
+            .upsert_contact_relationship_summary(&ContactRelationshipSummaryRecord {
+                account_id: account.id.clone(),
+                email: "alice@example.com".to_string(),
+                text: "Existing summary".to_string(),
+                model: "test".to_string(),
+                known_topics: Vec::new(),
+                computed_at: now,
+                source_hash: "style-v1".to_string(),
+                last_error: None,
+            })
+            .await
+            .expect("summary");
+        let not_due = generate_relationship_summary(
+            &store,
+            &enabled_llm,
+            &account.id,
+            "alice@example.com",
+            false,
+        )
+        .await
+        .expect("summary_due short-circuit");
+        assert_eq!(not_due, SummaryRun::default());
+        assert_eq!(model.0.load(std::sync::atomic::Ordering::SeqCst), 0);
     }
 
     fn test_account() -> Account {

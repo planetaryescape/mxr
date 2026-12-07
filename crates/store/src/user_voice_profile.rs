@@ -1,8 +1,12 @@
 use crate::{decode_id, decode_json, decode_timestamp, encode_json};
 use chrono::{DateTime, Utc};
+use futures::TryStreamExt;
 use mxr_core::id::{AccountId, MessageId};
 use serde::{Deserialize, Serialize};
 use sqlx::Row;
+
+const MAX_VOICE_TEXT_PLAIN_CHARS: i64 = 32_768;
+const MAX_VOICE_TEXT_HTML_CHARS: i64 = 65_536;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct UserVoiceRegisterMode {
@@ -95,8 +99,13 @@ impl super::Store {
         account_id: &AccountId,
         limit: u32,
     ) -> Result<Vec<UserVoiceMessageSample>, sqlx::Error> {
-        let rows = sqlx::query(
-            r#"SELECT m.id, m.snippet, m.date, b.text_plain, b.text_html
+        let mut rows = sqlx::query(
+            r#"SELECT m.id, m.date,
+                      COALESCE(
+                        substr(b.text_plain, 1, ?),
+                        substr(b.text_html, 1, ?),
+                        m.snippet
+                      ) AS body
                FROM messages m
                LEFT JOIN bodies b ON b.message_id = m.id
                WHERE m.account_id = ?
@@ -105,21 +114,98 @@ impl super::Store {
                ORDER BY m.date DESC
                LIMIT ?"#,
         )
+        .bind(MAX_VOICE_TEXT_PLAIN_CHARS)
+        .bind(MAX_VOICE_TEXT_HTML_CHARS)
         .bind(account_id.as_str())
         .bind(limit as i64)
-        .fetch_all(self.reader())
-        .await?;
-        rows.into_iter()
-            .map(|row| {
-                Ok(UserVoiceMessageSample {
-                    message_id: decode_id(row.get::<String, _>("id").as_str())?,
-                    body: row
-                        .get::<Option<String>, _>("text_plain")
-                        .or_else(|| row.get::<Option<String>, _>("text_html"))
-                        .unwrap_or_else(|| row.get::<String, _>("snippet")),
-                    date: decode_timestamp(row.get("date"))?,
-                })
+        .fetch(self.reader());
+        let mut samples = Vec::new();
+        while let Some(row) = rows.try_next().await? {
+            samples.push(UserVoiceMessageSample {
+                message_id: decode_id(row.get::<String, _>("id").as_str())?,
+                body: row.get("body"),
+                date: decode_timestamp(row.get("date"))?,
+            });
+        }
+        Ok(samples)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MAX_VOICE_TEXT_HTML_CHARS, MAX_VOICE_TEXT_PLAIN_CHARS};
+    use crate::test_fixtures::{test_account, TestEnvelopeBuilder};
+    use crate::Store;
+    use chrono::{Duration, Utc};
+    use mxr_core::types::{MessageBody, MessageDirection, MessageMetadata};
+
+    #[tokio::test]
+    async fn recent_user_voice_messages_caps_body_sizes_and_falls_back_to_html_or_snippet() {
+        let store = Store::in_memory().await.unwrap();
+        let account = test_account();
+        store.insert_account(&account).await.unwrap();
+        let base = Utc::now();
+
+        let mut plain_msg = TestEnvelopeBuilder::new()
+            .account_id(account.id.clone())
+            .build();
+        plain_msg.provider_id = "voice-plain".into();
+        plain_msg.date = base + Duration::minutes(1);
+
+        let mut html_msg = TestEnvelopeBuilder::new()
+            .account_id(account.id.clone())
+            .build();
+        html_msg.provider_id = "voice-html".into();
+        html_msg.date = base + Duration::minutes(2);
+
+        let mut snippet_msg = TestEnvelopeBuilder::new()
+            .account_id(account.id.clone())
+            .build();
+        snippet_msg.provider_id = "voice-snippet".into();
+        snippet_msg.snippet = "fallback snippet text".into();
+        snippet_msg.date = base + Duration::minutes(3);
+
+        for msg in [&plain_msg, &html_msg, &snippet_msg] {
+            store
+                .upsert_envelope_with_direction(msg, MessageDirection::Outbound)
+                .await
+                .unwrap();
+        }
+        store
+            .insert_body(&MessageBody {
+                message_id: plain_msg.id.clone(),
+                text_plain: Some("p".repeat(MAX_VOICE_TEXT_PLAIN_CHARS as usize + 5_000)),
+                text_html: Some("h".repeat(MAX_VOICE_TEXT_HTML_CHARS as usize + 5_000)),
+                attachments: Vec::new(),
+                fetched_at: base,
+                metadata: MessageMetadata::default(),
             })
-            .collect()
+            .await
+            .unwrap();
+        store
+            .insert_body(&MessageBody {
+                message_id: html_msg.id.clone(),
+                text_plain: None,
+                text_html: Some("x".repeat(MAX_VOICE_TEXT_HTML_CHARS as usize + 5_000)),
+                attachments: Vec::new(),
+                fetched_at: base,
+                metadata: MessageMetadata::default(),
+            })
+            .await
+            .unwrap();
+
+        let samples = store
+            .recent_user_voice_messages(&account.id, 10)
+            .await
+            .unwrap();
+        assert_eq!(samples.len(), 3);
+        assert_eq!(samples[0].message_id, snippet_msg.id);
+        assert_eq!(samples[0].body, "fallback snippet text");
+        assert_eq!(samples[1].message_id, html_msg.id);
+        assert_eq!(samples[1].body.len(), MAX_VOICE_TEXT_HTML_CHARS as usize);
+        assert!(samples[1].body.bytes().all(|byte| byte == b'x'));
+        assert_eq!(samples[2].message_id, plain_msg.id);
+        assert_eq!(samples[2].body.len(), MAX_VOICE_TEXT_PLAIN_CHARS as usize);
+        assert!(samples[2].body.bytes().all(|byte| byte == b'p'));
     }
 }

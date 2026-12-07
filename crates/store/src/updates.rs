@@ -3,9 +3,10 @@
 //! keeps the columns it is looked up by.
 
 use chrono::{DateTime, Utc};
+use futures::TryStreamExt;
 use mxr_core::id::{AccountId, MessageId};
 use sqlx::Row;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::{decode_id, decode_timestamp, encode_json};
 
@@ -144,9 +145,26 @@ impl super::Store {
         tx.commit().await
     }
 
-    /// The stored plain text and HTML of these messages' bodies, for the
-    /// rules that read the first line. Messages without a stored body are
-    /// absent.
+    pub async fn update_body_message_ids(
+        &self,
+        message_ids: &[MessageId],
+    ) -> Result<HashSet<MessageId>, sqlx::Error> {
+        let mut out = HashSet::new();
+        for chunk in message_ids.chunks(crate::SQLITE_BIND_CHUNK) {
+            let wanted = encode_json(&chunk.iter().map(MessageId::as_str).collect::<Vec<_>>())?;
+            let mut rows = sqlx::query_scalar::<_, String>(
+                "SELECT message_id FROM bodies
+                 WHERE message_id IN (SELECT value FROM json_each(?1))",
+            )
+            .bind(wanted)
+            .fetch(self.reader());
+            while let Some(id) = rows.try_next().await? {
+                out.insert(decode_id(&id)?);
+            }
+        }
+        Ok(out)
+    }
+
     pub async fn update_body_texts(
         &self,
         message_ids: &[MessageId],
@@ -154,14 +172,15 @@ impl super::Store {
         let mut out = HashMap::with_capacity(message_ids.len());
         for chunk in message_ids.chunks(crate::SQLITE_BIND_CHUNK) {
             let wanted = encode_json(&chunk.iter().map(MessageId::as_str).collect::<Vec<_>>())?;
-            let rows = sqlx::query(
-                "SELECT message_id, text_plain, text_html FROM bodies
+            let mut rows = sqlx::query(
+                "SELECT message_id, text_plain,
+                        CASE WHEN text_plain IS NULL THEN text_html ELSE NULL END AS text_html
+                 FROM bodies
                  WHERE message_id IN (SELECT value FROM json_each(?1))",
             )
             .bind(wanted)
-            .fetch_all(self.reader())
-            .await?;
-            for row in &rows {
+            .fetch(self.reader());
+            while let Some(row) = rows.try_next().await? {
                 out.insert(
                     decode_id(row.try_get::<&str, _>("message_id")?)?,
                     (row.try_get("text_plain")?, row.try_get("text_html")?),
@@ -355,5 +374,71 @@ mod tests {
             .await
             .unwrap()
             .is_empty());
+    }
+
+    #[tokio::test]
+    async fn update_body_queries_check_presence_and_skip_html_when_plain_exists() {
+        let store = Store::in_memory().await.unwrap();
+        let account = crate::test_fixtures::test_account();
+        store.insert_account(&account).await.unwrap();
+        let mut plain_msg = TestEnvelopeBuilder::new()
+            .account_id(account.id.clone())
+            .build();
+        plain_msg.provider_id = "plain".into();
+        let mut html_only_msg = TestEnvelopeBuilder::new()
+            .account_id(account.id.clone())
+            .build();
+        html_only_msg.provider_id = "html-only".into();
+        let mut bodiless_msg = TestEnvelopeBuilder::new()
+            .account_id(account.id.clone())
+            .build();
+        bodiless_msg.provider_id = "bodiless".into();
+        for msg in [&plain_msg, &html_only_msg, &bodiless_msg] {
+            store.upsert_envelope(msg).await.unwrap();
+        }
+        store
+            .insert_body(&mxr_core::types::MessageBody {
+                message_id: plain_msg.id.clone(),
+                text_plain: Some("plain body".into()),
+                text_html: Some("<p>large html ignored</p>".into()),
+                attachments: Vec::new(),
+                fetched_at: Utc::now(),
+                metadata: mxr_core::types::MessageMetadata::default(),
+            })
+            .await
+            .unwrap();
+        store
+            .insert_body(&mxr_core::types::MessageBody {
+                message_id: html_only_msg.id.clone(),
+                text_plain: None,
+                text_html: Some("<p>html fallback</p>".into()),
+                attachments: Vec::new(),
+                fetched_at: Utc::now(),
+                metadata: mxr_core::types::MessageMetadata::default(),
+            })
+            .await
+            .unwrap();
+
+        let all_ids = [
+            plain_msg.id.clone(),
+            html_only_msg.id.clone(),
+            bodiless_msg.id.clone(),
+        ];
+        let present = store.update_body_message_ids(&all_ids).await.unwrap();
+        assert_eq!(present.len(), 2);
+        assert!(present.contains(&plain_msg.id));
+        assert!(present.contains(&html_only_msg.id));
+        assert!(!present.contains(&bodiless_msg.id));
+
+        let texts = store.update_body_texts(&all_ids).await.unwrap();
+        assert_eq!(
+            texts.get(&plain_msg.id),
+            Some(&(Some("plain body".to_string()), None))
+        );
+        assert_eq!(
+            texts.get(&html_only_msg.id),
+            Some(&(None, Some("<p>html fallback</p>".to_string())))
+        );
+        assert!(!texts.contains_key(&bodiless_msg.id));
     }
 }

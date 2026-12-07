@@ -437,6 +437,9 @@ parking_lot = { workspace = true }
 image = { workspace = true }
 nix = { workspace = true, features = ["signal", "process", "user", "fs"] }
 
+[target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
+tikv-jemallocator = { version = "0.8", features = ["background_threads"] }
+
 [dev-dependencies]
 async-imap = { workspace = true }
 clap = { workspace = true }

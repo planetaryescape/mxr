@@ -10,6 +10,7 @@
 
 use crate::{decode_id, decode_json, decode_timestamp, encode_json, trace_query};
 use chrono::{DateTime, Utc};
+use futures::TryStreamExt;
 use mxr_core::id::{AccountId, MessageId, ThreadId};
 use mxr_core::types::{Address, MessageFlags, UnsubscribeMethod};
 use sqlx::Row;
@@ -75,15 +76,15 @@ impl super::Store {
         account_id: &AccountId,
     ) -> Result<Vec<PlaceMessage>, sqlx::Error> {
         let started_at = Instant::now();
-        let rows = sqlx::query(sqlx::AssertSqlSafe(place_candidates_sql()))
+        let sql = place_candidates_sql();
+        let mut rows = sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(account_id.as_str())
             .bind(hidden_flags())
-            .fetch_all(self.reader())
-            .await?;
-        let messages = rows
-            .iter()
-            .map(decode_place_message)
-            .collect::<Result<Vec<_>, _>>()?;
+            .fetch(self.reader());
+        let mut messages = Vec::new();
+        while let Some(row) = rows.try_next().await? {
+            messages.push(decode_place_message(&row)?);
+        }
         trace_query("places.candidates", started_at, messages.len());
         Ok(messages)
     }
@@ -96,14 +97,15 @@ impl super::Store {
         account_id: &AccountId,
     ) -> Result<Vec<PlaceMessage>, sqlx::Error> {
         let started_at = Instant::now();
-        let messages = sqlx::query(sqlx::AssertSqlSafe(mode_candidates_sql()))
+        let sql = mode_candidates_sql();
+        let mut rows = sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(account_id.as_str())
             .bind(hidden_flags())
-            .fetch_all(self.reader())
-            .await?
-            .iter()
-            .map(decode_place_message)
-            .collect::<Result<Vec<_>, _>>()?;
+            .fetch(self.reader());
+        let mut messages = Vec::new();
+        while let Some(row) = rows.try_next().await? {
+            messages.push(decode_place_message(&row)?);
+        }
         trace_query("places.mode_candidates", started_at, messages.len());
         Ok(messages)
     }
@@ -186,18 +188,17 @@ impl super::Store {
                 .collect::<Vec<_>>(),
         )?;
         let sql = recent_from_senders_sql();
-        let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
+        let mut rows = sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(account_id.as_str())
             .bind(hidden_flags())
             .bind(since.timestamp())
             .bind(wanted)
             .bind(i64::from(per_sender))
-            .fetch_all(self.reader())
-            .await?;
-        let messages = rows
-            .iter()
-            .map(decode_place_message)
-            .collect::<Result<Vec<_>, _>>()?;
+            .fetch(self.reader());
+        let mut messages = Vec::new();
+        while let Some(row) = rows.try_next().await? {
+            messages.push(decode_place_message(&row)?);
+        }
         trace_query("places.recent_from_senders", started_at, messages.len());
         Ok(messages)
     }

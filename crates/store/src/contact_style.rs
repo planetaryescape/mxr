@@ -1,9 +1,13 @@
 use crate::{decode_id, decode_timestamp, trace_lookup, trace_query};
 use chrono::{DateTime, Utc};
+use futures::TryStreamExt;
 use mxr_core::id::{AccountId, MessageId, ThreadId};
 use mxr_core::types::{Address, MessageDirection};
 use sqlx::Row;
 use std::collections::{BTreeSet, HashMap, HashSet};
+
+const MAX_CONTACT_TEXT_PLAIN_CHARS: i64 = 32_768;
+const MAX_CONTACT_TEXT_HTML_CHARS: i64 = 65_536;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ContactStyleRecord {
@@ -185,7 +189,12 @@ impl super::Store {
         let sql = format!(
             r#"SELECT m.id, m.account_id, m.thread_id, m.direction, m.from_email,
                       CASE WHEN m.list_id IS NOT NULL THEN 1 ELSE 0 END AS is_list_sender,
-                      m.snippet, m.date, b.text_plain, b.text_html
+                      COALESCE(
+                        substr(b.text_plain, 1, ?),
+                        substr(b.text_html, 1, ?),
+                        m.snippet
+                      ) AS body,
+                      m.date
                FROM messages m
                LEFT JOIN bodies b ON b.message_id = m.id
                WHERE m.account_id = ?
@@ -200,17 +209,94 @@ impl super::Store {
                LIMIT ?"#,
             live = crate::places::live_mail_sql("m")
         );
-        let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
+        let mut rows = sqlx::query(sqlx::AssertSqlSafe(sql))
+            .bind(MAX_CONTACT_TEXT_PLAIN_CHARS)
+            .bind(MAX_CONTACT_TEXT_HTML_CHARS)
             .bind(account_id.as_str())
             .bind(email)
             .bind(email)
             .bind(email)
             .bind(email)
             .bind(limit as i64)
-            .fetch_all(self.reader())
+            .fetch(self.reader());
+        let mut samples = Vec::new();
+        while let Some(row) = rows.try_next().await? {
+            samples.push(row_to_message_sample(row)?);
+        }
+        trace_query("contact_style.recent_messages", started_at, samples.len());
+        Ok(samples)
+    }
+
+    pub async fn count_recent_contact_messages_since(
+        &self,
+        account_id: &AccountId,
+        email: &str,
+        since: DateTime<Utc>,
+        recent_limit: u32,
+    ) -> Result<usize, sqlx::Error> {
+        let started_at = std::time::Instant::now();
+        let sql = format!(
+            r#"SELECT COUNT(*) FROM (
+                 SELECT m.date, m.list_id
+                 FROM messages m
+                 WHERE m.account_id = ?
+                   AND (
+                     LOWER(m.from_email) = LOWER(?)
+                     OR EXISTS (SELECT 1 FROM json_each(m.to_addrs) WHERE LOWER(json_extract(value, '$.email')) = LOWER(?))
+                     OR EXISTS (SELECT 1 FROM json_each(m.cc_addrs) WHERE LOWER(json_extract(value, '$.email')) = LOWER(?))
+                     OR EXISTS (SELECT 1 FROM json_each(m.bcc_addrs) WHERE LOWER(json_extract(value, '$.email')) = LOWER(?))
+                   )
+                   AND {live}
+                 ORDER BY m.date DESC
+                 LIMIT ?
+               ) recent
+               WHERE recent.list_id IS NULL AND recent.date > ?"#,
+            live = crate::places::live_mail_sql("m")
+        );
+        let count: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+            .bind(account_id.as_str())
+            .bind(email)
+            .bind(email)
+            .bind(email)
+            .bind(email)
+            .bind(recent_limit as i64)
+            .bind(since.timestamp())
+            .fetch_one(self.reader())
             .await?;
-        trace_query("contact_style.recent_messages", started_at, rows.len());
-        rows.into_iter().map(row_to_message_sample).collect()
+        let count = usize::try_from(count).unwrap_or(0);
+        trace_query("contact_style.count_recent_since", started_at, count);
+        Ok(count)
+    }
+
+    pub async fn latest_contact_message_date(
+        &self,
+        account_id: &AccountId,
+        email: &str,
+    ) -> Result<Option<DateTime<Utc>>, sqlx::Error> {
+        let sql = format!(
+            r#"SELECT m.date
+               FROM messages m
+               WHERE m.account_id = ?
+                 AND (
+                   LOWER(m.from_email) = LOWER(?)
+                   OR EXISTS (SELECT 1 FROM json_each(m.to_addrs) WHERE LOWER(json_extract(value, '$.email')) = LOWER(?))
+                   OR EXISTS (SELECT 1 FROM json_each(m.cc_addrs) WHERE LOWER(json_extract(value, '$.email')) = LOWER(?))
+                   OR EXISTS (SELECT 1 FROM json_each(m.bcc_addrs) WHERE LOWER(json_extract(value, '$.email')) = LOWER(?))
+                 )
+                 AND {live}
+               ORDER BY m.date DESC
+               LIMIT 1"#,
+            live = crate::places::live_mail_sql("m")
+        );
+        let date: Option<i64> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+            .bind(account_id.as_str())
+            .bind(email)
+            .bind(email)
+            .bind(email)
+            .bind(email)
+            .fetch_optional(self.reader())
+            .await?;
+        date.map(decode_timestamp).transpose()
     }
 }
 
@@ -237,10 +323,6 @@ fn row_to_contact_style(row: sqlx::sqlite::SqliteRow) -> Result<ContactStyleReco
 fn row_to_message_sample(
     row: sqlx::sqlite::SqliteRow,
 ) -> Result<RelationshipMessageSample, sqlx::Error> {
-    let body = row
-        .get::<Option<String>, _>("text_plain")
-        .or_else(|| row.get::<Option<String>, _>("text_html"))
-        .unwrap_or_else(|| row.get::<String, _>("snippet"));
     Ok(RelationshipMessageSample {
         message_id: decode_id(row.get::<String, _>("id").as_str())?,
         account_id: decode_id(row.get::<String, _>("account_id").as_str())?,
@@ -249,7 +331,7 @@ fn row_to_message_sample(
             .unwrap_or(MessageDirection::Unknown),
         from_email: row.get("from_email"),
         is_list_sender: row.get::<i64, _>("is_list_sender") != 0,
-        body,
+        body: row.get("body"),
         date: decode_timestamp(row.get("date"))?,
     })
 }
@@ -269,4 +351,113 @@ fn insert_contact(
         return;
     }
     contacts.insert((account_id.to_string(), email));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MAX_CONTACT_TEXT_HTML_CHARS, MAX_CONTACT_TEXT_PLAIN_CHARS};
+    use crate::test_fixtures::{test_account, TestEnvelopeBuilder};
+    use crate::Store;
+    use chrono::{Duration, Utc};
+    use mxr_core::types::{MessageBody, MessageDirection, MessageMetadata};
+
+    #[tokio::test]
+    async fn recent_contact_messages_caps_body_sizes_and_counts_without_bodies() {
+        let store = Store::in_memory().await.unwrap();
+        let account = test_account();
+        store.insert_account(&account).await.unwrap();
+        let base = Utc::now();
+
+        let mut big_plain = TestEnvelopeBuilder::new()
+            .account_id(account.id.clone())
+            .build();
+        big_plain.provider_id = "big-plain".into();
+        big_plain.date = base + Duration::minutes(1);
+        let mut big_html = TestEnvelopeBuilder::new()
+            .account_id(account.id.clone())
+            .build();
+        big_html.provider_id = "big-html".into();
+        big_html.date = base + Duration::minutes(2);
+        let mut list_msg = TestEnvelopeBuilder::new()
+            .account_id(account.id.clone())
+            .build();
+        list_msg.provider_id = "list-msg".into();
+        list_msg.date = base + Duration::minutes(3);
+
+        for msg in [&big_plain, &big_html, &list_msg] {
+            store
+                .upsert_envelope_with_direction(msg, MessageDirection::Inbound)
+                .await
+                .unwrap();
+        }
+        sqlx::query("UPDATE messages SET list_id = 'news.example.com' WHERE id = ?")
+            .bind(list_msg.id.as_str())
+            .execute(store.writer())
+            .await
+            .unwrap();
+        store
+            .insert_body(&MessageBody {
+                message_id: big_plain.id.clone(),
+                text_plain: Some("p".repeat(MAX_CONTACT_TEXT_PLAIN_CHARS as usize + 5_000)),
+                text_html: Some("h".repeat(MAX_CONTACT_TEXT_HTML_CHARS as usize + 5_000)),
+                attachments: Vec::new(),
+                fetched_at: base,
+                metadata: MessageMetadata::default(),
+            })
+            .await
+            .unwrap();
+        store
+            .insert_body(&MessageBody {
+                message_id: big_html.id.clone(),
+                text_plain: None,
+                text_html: Some("x".repeat(MAX_CONTACT_TEXT_HTML_CHARS as usize + 5_000)),
+                attachments: Vec::new(),
+                fetched_at: base,
+                metadata: MessageMetadata::default(),
+            })
+            .await
+            .unwrap();
+
+        let samples = store
+            .recent_contact_messages(&account.id, "alice@example.com", 10)
+            .await
+            .unwrap();
+        assert_eq!(samples.len(), 3);
+        let plain_sample = samples
+            .iter()
+            .find(|sample| sample.message_id == big_plain.id)
+            .expect("plain sample");
+        assert_eq!(
+            plain_sample.body.len(),
+            MAX_CONTACT_TEXT_PLAIN_CHARS as usize
+        );
+        assert!(plain_sample.body.bytes().all(|byte| byte == b'p'));
+        let html_sample = samples
+            .iter()
+            .find(|sample| sample.message_id == big_html.id)
+            .expect("html sample");
+        assert_eq!(html_sample.body.len(), MAX_CONTACT_TEXT_HTML_CHARS as usize);
+        assert!(html_sample.body.bytes().all(|byte| byte == b'x'));
+
+        let count = store
+            .count_recent_contact_messages_since(&account.id, "alice@example.com", base, 10)
+            .await
+            .unwrap();
+        assert_eq!(count, 2);
+        let latest = store
+            .latest_contact_message_date(&account.id, "alice@example.com")
+            .await
+            .unwrap();
+        assert_eq!(
+            latest.map(|dt| dt.timestamp()),
+            Some(list_msg.date.timestamp())
+        );
+        assert_eq!(
+            store
+                .latest_contact_message_date(&account.id, "missing@example.com")
+                .await
+                .unwrap(),
+            None
+        );
+    }
 }

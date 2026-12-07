@@ -83,6 +83,40 @@ pub struct SenderWeeklyActivity {
     pub outbound_count: u32,
 }
 
+const SENDER_STORAGE_SQL: &str = r#"WITH matched_ids AS (
+                   SELECT m.id
+                   FROM messages m
+                   WHERE m.account_id = ?1
+                     AND LOWER(m.from_email) = LOWER(?2)
+                   UNION
+                   SELECT r.message_id AS id
+                   FROM outbound_recipients r
+                   WHERE r.account_id = ?1
+                     AND r.email = LOWER(?2)
+                 ),
+                 matched AS (
+                   SELECT
+                     m.id,
+                     CASE WHEN LOWER(m.from_email) = LOWER(?2) THEN m.size_bytes ELSE 0 END
+                       AS inbound_storage_bytes,
+                     CASE
+                       WHEN m.direction = 'outbound' AND EXISTS (
+                         SELECT 1 FROM outbound_recipients r
+                         WHERE r.message_id = m.id
+                           AND r.email = LOWER(?2)
+                       )
+                       THEN m.size_bytes
+                       ELSE 0
+                     END AS outbound_storage_bytes
+                   FROM matched_ids
+                   JOIN messages m ON m.id = matched_ids.id
+                 )
+                 SELECT
+                   COALESCE((SELECT SUM(inbound_storage_bytes) FROM matched), 0),
+                   COALESCE((SELECT SUM(outbound_storage_bytes) FROM matched), 0),
+                   COALESCE((SELECT COUNT(*) FROM attachments a JOIN matched ON matched.id = a.message_id), 0),
+                   COALESCE((SELECT SUM(a.size_bytes) FROM attachments a JOIN matched ON matched.id = a.message_id), 0)"#;
+
 impl super::Store {
     /// Look up the per-sender profile for an (account, email) pair.
     /// Returns `None` if the contact is unknown.
@@ -144,45 +178,11 @@ impl super::Store {
             i64,
             i64,
             i64,
-        ) = sqlx::query_as(
-            r#"WITH matched_ids AS (
-                   SELECT m.id
-                   FROM messages m
-                   WHERE m.account_id = ?1
-                     AND LOWER(m.from_email) = LOWER(?2)
-                   UNION
-                   SELECT r.message_id AS id
-                   FROM outbound_recipients r
-                   WHERE r.account_id = ?1
-                     AND r.email = LOWER(?2)
-                 ),
-                 matched AS (
-                   SELECT
-                     m.id,
-                     CASE WHEN LOWER(m.from_email) = LOWER(?2) THEN m.size_bytes ELSE 0 END
-                       AS inbound_storage_bytes,
-                     CASE
-                       WHEN m.direction = 'outbound' AND EXISTS (
-                         SELECT 1 FROM outbound_recipients r
-                         WHERE r.message_id = m.id
-                           AND r.email = LOWER(?2)
-                       )
-                       THEN m.size_bytes
-                       ELSE 0
-                     END AS outbound_storage_bytes
-                   FROM matched_ids
-                   JOIN messages m ON m.id = matched_ids.id
-                 )
-                 SELECT
-                   COALESCE((SELECT SUM(inbound_storage_bytes) FROM matched), 0),
-                   COALESCE((SELECT SUM(outbound_storage_bytes) FROM matched), 0),
-                   COALESCE((SELECT COUNT(*) FROM attachments a JOIN matched ON matched.id = a.message_id), 0),
-                   COALESCE((SELECT SUM(a.size_bytes) FROM attachments a JOIN matched ON matched.id = a.message_id), 0)"#,
-        )
-        .bind(aid)
-        .bind(email)
-        .fetch_one(self.reader())
-        .await?;
+        ) = sqlx::query_as(SENDER_STORAGE_SQL)
+            .bind(aid)
+            .bind(email)
+            .fetch_one(self.reader())
+            .await?;
 
         let unanswered_question = self
             .sender_unanswered_question(account_id, email, r.cadence_days_p50)
@@ -756,21 +756,9 @@ mod tests {
             "open thread count must not full-scan messages: {open_detail}"
         );
 
-        let storage_plan: Vec<(i64, i64, i64, String)> = sqlx::query_as(
-            "EXPLAIN QUERY PLAN \
-             WITH matched_ids AS ( \
-                 SELECT m.id \
-                 FROM messages m \
-                 WHERE m.account_id = ?1 \
-                   AND LOWER(m.from_email) = LOWER(?2) \
-                 UNION \
-                 SELECT r.message_id AS id \
-                 FROM outbound_recipients r \
-                 WHERE r.account_id = ?1 \
-                   AND r.email = LOWER(?2) \
-             ) \
-             SELECT COUNT(*) FROM matched_ids",
-        )
+        let storage_plan: Vec<(i64, i64, i64, String)> = sqlx::query_as(sqlx::AssertSqlSafe(
+            format!("EXPLAIN QUERY PLAN {}", super::SENDER_STORAGE_SQL),
+        ))
         .bind(account.id.as_str())
         .bind("alice@example.com")
         .fetch_all(store.reader())
@@ -792,7 +780,8 @@ mod tests {
         );
         assert!(
             !storage_detail.contains("SCAN messages")
-                && !storage_detail.contains("SCAN outbound_recipients"),
+                && !storage_detail.contains("SCAN outbound_recipients")
+                && !storage_detail.contains("SCAN attachments"),
             "storage query must not full-scan tables: {storage_detail}"
         );
 

@@ -498,7 +498,10 @@ pub(crate) async fn handle_draft_edit_status(
         Err(error) => {
             app.report_error(
                 "Edit Draft Failed",
-                format!("Failed to launch editor: {error}"),
+                format!(
+                    "Failed to launch editor: {error}\n\nYour edits are still at {}",
+                    data.path.display()
+                ),
             );
         }
     }

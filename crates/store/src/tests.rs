@@ -1718,4 +1718,62 @@ async fn message_id_dedup_and_reply_pairs_match_case_and_angle_brackets() {
         detail.contains("idx_messages_account_msgidhdr_norm"),
         "normalized dedup lookup must use idx_messages_account_msgidhdr_norm, got: {detail}"
     );
+
+    let mut competing = TestEnvelopeBuilder::new()
+        .account_id(account.id.clone())
+        .build();
+    competing.provider_id = "parent-exact".into();
+    competing.thread_id = ThreadId::new();
+    competing.message_id_header = Some("<dup@example.com>".into());
+    competing.from = Address {
+        name: Some("Exact".into()),
+        email: "exact@example.com".into(),
+    };
+    competing.date = parent.date + chrono::Duration::minutes(5);
+    store
+        .upsert_envelope_with_direction(&competing, MessageDirection::Inbound)
+        .await
+        .unwrap();
+
+    let mut variant = TestEnvelopeBuilder::new()
+        .account_id(account.id.clone())
+        .build();
+    variant.provider_id = "parent-variant".into();
+    variant.thread_id = ThreadId::new();
+    variant.message_id_header = Some("<DUP@EXAMPLE.COM>".into());
+    variant.from = Address {
+        name: Some("Variant".into()),
+        email: "variant@example.com".into(),
+    };
+    variant.date = parent.date;
+    store
+        .upsert_envelope_with_direction(&variant, MessageDirection::Inbound)
+        .await
+        .unwrap();
+
+    let mut exact_reply = TestEnvelopeBuilder::new()
+        .account_id(account.id.clone())
+        .build();
+    exact_reply.provider_id = "reply-exact".into();
+    exact_reply.thread_id = competing.thread_id.clone();
+    exact_reply.message_id_header = Some("<reply-exact@example.com>".into());
+    exact_reply.in_reply_to = Some("<dup@example.com>".into());
+    exact_reply.from = Address {
+        name: Some("Me".into()),
+        email: account.email.clone(),
+    };
+    exact_reply.date = competing.date + chrono::Duration::minutes(10);
+    store
+        .upsert_envelope_with_direction(&exact_reply, MessageDirection::Outbound)
+        .await
+        .unwrap();
+    assert!(store.try_create_reply_pair(&exact_reply).await.unwrap());
+
+    let chosen_parent: String =
+        sqlx::query_scalar("SELECT parent_message_id FROM reply_pairs WHERE reply_message_id = ?")
+            .bind(exact_reply.id.as_str())
+            .fetch_one(store.reader())
+            .await
+            .unwrap();
+    assert_eq!(chosen_parent, competing.id.as_str());
 }

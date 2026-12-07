@@ -350,19 +350,19 @@ async fn exact_schema_86_backup_without_paragraph_is_inspectable_and_87_is_not_r
     .await
     .unwrap();
     remove_remote_workflow_schema(&mut db).await;
-    sqlx::raw_sql(PRE_ASSESSMENT_SCHEMA)
-        .execute(&mut db)
-        .await
-        .unwrap();
-    sqlx::raw_sql(crate::backup::LEGACY_ACTIVITY_SCHEMA)
-        .execute(&mut db)
-        .await
-        .unwrap();
     sqlx::raw_sql(PRE_SORT_DATE_AND_MSG_ID_NORM)
         .execute(&mut db)
         .await
         .unwrap();
     sqlx::raw_sql(PRE_CONTACTS_DIRTY)
+        .execute(&mut db)
+        .await
+        .unwrap();
+    sqlx::raw_sql(PRE_ASSESSMENT_SCHEMA)
+        .execute(&mut db)
+        .await
+        .unwrap();
+    sqlx::raw_sql(crate::backup::LEGACY_ACTIVITY_SCHEMA)
         .execute(&mut db)
         .await
         .unwrap();
@@ -418,19 +418,19 @@ async fn exact_schema_85_backup_without_marginalia_is_inspectable_and_86_is_not_
     .await
     .unwrap();
     remove_remote_workflow_schema(&mut db).await;
-    sqlx::raw_sql(PRE_ASSESSMENT_SCHEMA)
-        .execute(&mut db)
-        .await
-        .unwrap();
-    sqlx::raw_sql(crate::backup::LEGACY_ACTIVITY_SCHEMA)
-        .execute(&mut db)
-        .await
-        .unwrap();
     sqlx::raw_sql(PRE_SORT_DATE_AND_MSG_ID_NORM)
         .execute(&mut db)
         .await
         .unwrap();
     sqlx::raw_sql(PRE_CONTACTS_DIRTY)
+        .execute(&mut db)
+        .await
+        .unwrap();
+    sqlx::raw_sql(PRE_ASSESSMENT_SCHEMA)
+        .execute(&mut db)
+        .await
+        .unwrap();
+    sqlx::raw_sql(crate::backup::LEGACY_ACTIVITY_SCHEMA)
         .execute(&mut db)
         .await
         .unwrap();
@@ -492,15 +492,15 @@ async fn exact_schema_93_backup_without_commitment_date_source_remains_inspectab
     .await
     .unwrap();
     remove_remote_workflow_schema(&mut db).await;
-    sqlx::raw_sql(PRE_ASSESSMENT_SCHEMA)
-        .execute(&mut db)
-        .await
-        .unwrap();
     sqlx::raw_sql(PRE_SORT_DATE_AND_MSG_ID_NORM)
         .execute(&mut db)
         .await
         .unwrap();
     sqlx::raw_sql(PRE_CONTACTS_DIRTY)
+        .execute(&mut db)
+        .await
+        .unwrap();
+    sqlx::raw_sql(PRE_ASSESSMENT_SCHEMA)
         .execute(&mut db)
         .await
         .unwrap();
@@ -543,15 +543,15 @@ async fn exact_schema_94_backup_without_draft_candidate_date_source_remains_insp
     .await
     .unwrap();
     remove_remote_workflow_schema(&mut db).await;
-    sqlx::raw_sql(PRE_ASSESSMENT_SCHEMA)
-        .execute(&mut db)
-        .await
-        .unwrap();
     sqlx::raw_sql(PRE_SORT_DATE_AND_MSG_ID_NORM)
         .execute(&mut db)
         .await
         .unwrap();
     sqlx::raw_sql(PRE_CONTACTS_DIRTY)
+        .execute(&mut db)
+        .await
+        .unwrap();
+    sqlx::raw_sql(PRE_ASSESSMENT_SCHEMA)
         .execute(&mut db)
         .await
         .unwrap();
@@ -594,15 +594,15 @@ async fn exact_schema_92_backup_without_unsubscribe_receipts_remains_inspectable
     .await
     .unwrap();
     remove_remote_workflow_schema(&mut db).await;
-    sqlx::raw_sql(PRE_ASSESSMENT_SCHEMA)
-        .execute(&mut db)
-        .await
-        .unwrap();
     sqlx::raw_sql(PRE_SORT_DATE_AND_MSG_ID_NORM)
         .execute(&mut db)
         .await
         .unwrap();
     sqlx::raw_sql(PRE_CONTACTS_DIRTY)
+        .execute(&mut db)
+        .await
+        .unwrap();
+    sqlx::raw_sql(PRE_ASSESSMENT_SCHEMA)
         .execute(&mut db)
         .await
         .unwrap();
@@ -645,15 +645,15 @@ async fn exact_schema_91_backup_without_the_thread_index_remains_inspectable() {
     .await
     .unwrap();
     remove_remote_workflow_schema(&mut db).await;
-    sqlx::raw_sql(PRE_ASSESSMENT_SCHEMA)
-        .execute(&mut db)
-        .await
-        .unwrap();
     sqlx::raw_sql(PRE_SORT_DATE_AND_MSG_ID_NORM)
         .execute(&mut db)
         .await
         .unwrap();
     sqlx::raw_sql(PRE_CONTACTS_DIRTY)
+        .execute(&mut db)
+        .await
+        .unwrap();
+    sqlx::raw_sql(PRE_ASSESSMENT_SCHEMA)
         .execute(&mut db)
         .await
         .unwrap();
@@ -696,15 +696,15 @@ async fn exact_schema_90_backup_without_microsoft_links_remains_inspectable() {
     .await
     .unwrap();
     remove_remote_workflow_schema(&mut db).await;
-    sqlx::raw_sql(PRE_ASSESSMENT_SCHEMA)
-        .execute(&mut db)
-        .await
-        .unwrap();
     sqlx::raw_sql(PRE_SORT_DATE_AND_MSG_ID_NORM)
         .execute(&mut db)
         .await
         .unwrap();
     sqlx::raw_sql(PRE_CONTACTS_DIRTY)
+        .execute(&mut db)
+        .await
+        .unwrap();
+    sqlx::raw_sql(PRE_ASSESSMENT_SCHEMA)
         .execute(&mut db)
         .await
         .unwrap();
@@ -1086,19 +1086,19 @@ async fn inspect_accepts_exact_schema_81_and_rejects_schemas_outside_the_support
     .await
     .unwrap();
     remove_remote_workflow_schema(&mut db).await;
-    sqlx::raw_sql(PRE_ASSESSMENT_SCHEMA)
-        .execute(&mut db)
-        .await
-        .unwrap();
-    sqlx::raw_sql(crate::backup::LEGACY_ACTIVITY_SCHEMA)
-        .execute(&mut db)
-        .await
-        .unwrap();
     sqlx::raw_sql(PRE_SORT_DATE_AND_MSG_ID_NORM)
         .execute(&mut db)
         .await
         .unwrap();
     sqlx::raw_sql(PRE_CONTACTS_DIRTY)
+        .execute(&mut db)
+        .await
+        .unwrap();
+    sqlx::raw_sql(PRE_ASSESSMENT_SCHEMA)
+        .execute(&mut db)
+        .await
+        .unwrap();
+    sqlx::raw_sql(crate::backup::LEGACY_ACTIVITY_SCHEMA)
         .execute(&mut db)
         .await
         .unwrap();
@@ -1362,19 +1362,19 @@ async fn exact_schema_82_backup_remains_restorable() {
     .await
     .unwrap();
     remove_remote_workflow_schema(&mut db).await;
-    sqlx::raw_sql(PRE_ASSESSMENT_SCHEMA)
-        .execute(&mut db)
-        .await
-        .unwrap();
-    sqlx::raw_sql(crate::backup::LEGACY_ACTIVITY_SCHEMA)
-        .execute(&mut db)
-        .await
-        .unwrap();
     sqlx::raw_sql(PRE_SORT_DATE_AND_MSG_ID_NORM)
         .execute(&mut db)
         .await
         .unwrap();
     sqlx::raw_sql(PRE_CONTACTS_DIRTY)
+        .execute(&mut db)
+        .await
+        .unwrap();
+    sqlx::raw_sql(PRE_ASSESSMENT_SCHEMA)
+        .execute(&mut db)
+        .await
+        .unwrap();
+    sqlx::raw_sql(crate::backup::LEGACY_ACTIVITY_SCHEMA)
         .execute(&mut db)
         .await
         .unwrap();
@@ -1425,6 +1425,14 @@ async fn exact_schema_83_and_84_backups_remain_restorable_before_migrations() {
         .await
         .unwrap();
         remove_remote_workflow_schema(&mut db).await;
+        sqlx::raw_sql(PRE_SORT_DATE_AND_MSG_ID_NORM)
+            .execute(&mut db)
+            .await
+            .unwrap();
+        sqlx::raw_sql(PRE_CONTACTS_DIRTY)
+            .execute(&mut db)
+            .await
+            .unwrap();
         sqlx::raw_sql(PRE_ASSESSMENT_SCHEMA)
             .execute(&mut db)
             .await
@@ -1447,14 +1455,6 @@ async fn exact_schema_83_and_84_backups_remain_restorable_before_migrations() {
             .await
             .unwrap();
         }
-        sqlx::raw_sql(PRE_SORT_DATE_AND_MSG_ID_NORM)
-            .execute(&mut db)
-            .await
-            .unwrap();
-        sqlx::raw_sql(PRE_CONTACTS_DIRTY)
-            .execute(&mut db)
-            .await
-            .unwrap();
         sqlx::raw_sql("DROP TABLE message_arrivals; DROP TABLE alert_todo_claims; ALTER TABLE deliveries DROP COLUMN closed_from_status; DROP TABLE mode_row_seen; DROP TRIGGER IF EXISTS thread_role_pages_message_insert; DROP TRIGGER IF EXISTS thread_role_pages_message_update; DROP TRIGGER IF EXISTS thread_role_pages_message_delete; DROP TRIGGER IF EXISTS thread_role_pages_label_insert; DROP TRIGGER IF EXISTS thread_role_pages_label_delete; DROP TRIGGER IF EXISTS thread_role_pages_message_flags; DROP TRIGGER IF EXISTS thread_role_pages_label_role_update; DROP TABLE thread_role_pages; ALTER TABLE labels DROP COLUMN role; DROP INDEX IF EXISTS idx_accounts_identity_tag; ALTER TABLE accounts DROP COLUMN identity_color; ALTER TABLE accounts DROP COLUMN identity_tag;")
             .execute(&mut db)
             .await

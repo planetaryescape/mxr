@@ -111,6 +111,14 @@ async fn exact_schema_97_through_103_backups_upgrade_without_rewriting_closed_hi
         .await
         .unwrap();
         remove_remote_workflow_schema(&mut db).await;
+        sqlx::raw_sql(PRE_SORT_DATE_AND_MSG_ID_NORM)
+            .execute(&mut db)
+            .await
+            .unwrap();
+        sqlx::raw_sql(PRE_CONTACTS_DIRTY)
+            .execute(&mut db)
+            .await
+            .unwrap();
         sqlx::raw_sql(include_str!("../pre_conversation_summaries.sql"))
             .execute(&mut db)
             .await
@@ -140,14 +148,6 @@ async fn exact_schema_97_through_103_backups_upgrade_without_rewriting_closed_hi
                 .unwrap();
         }
         sqlx::raw_sql(PRE_ASSESSMENT_SCOPE_SCHEMA)
-            .execute(&mut db)
-            .await
-            .unwrap();
-        sqlx::raw_sql(PRE_SORT_DATE_AND_MSG_ID_NORM)
-            .execute(&mut db)
-            .await
-            .unwrap();
-        sqlx::raw_sql(PRE_CONTACTS_DIRTY)
             .execute(&mut db)
             .await
             .unwrap();

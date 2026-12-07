@@ -114,11 +114,12 @@ pub fn is_bidi_control(c: char) -> bool {
 }
 
 pub fn normalize_message_id_header(value: &str) -> String {
+    const HEADER_WHITESPACE: [char; 4] = [' ', '\t', '\r', '\n'];
     value
-        .trim()
+        .trim_matches(HEADER_WHITESPACE)
         .trim_start_matches('<')
         .trim_end_matches('>')
-        .trim()
+        .trim_matches(HEADER_WHITESPACE)
         .to_ascii_lowercase()
 }
 

@@ -103,7 +103,9 @@ jobs:
             exit 1
           fi
           echo "SIGNED=true" >> "$GITHUB_ENV"
-          # Tauri reads these two; nothing else is exported to the build.
+          # Build the dmg also passes APPLE_CERTIFICATE and APPLE_CERTIFICATE_PASSWORD
+          # directly to Tauri so tauri-macos-sign invokes codesign with --keychain
+          # instead of colliding with identities in login.keychain-db on mxr-builder.
           echo "APPLE_SIGNING_IDENTITY=$APPLE_SIGNING_IDENTITY" >> "$GITHUB_ENV"
 
       # App Store Connect API route from Tauri's notarisation docs. Tauri

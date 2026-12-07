@@ -7,6 +7,7 @@
 )]
 
 pub mod arrival;
+#[cfg(feature = "receiver-arc")]
 pub mod receiver_arc;
 pub mod subject;
 

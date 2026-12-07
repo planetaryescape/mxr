@@ -12,5 +12,4 @@ publish = false
 workspace = true
 
 [dependencies]
-mxr-core = { workspace = true }
 serde = { workspace = true }

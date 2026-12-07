@@ -116,6 +116,46 @@ On a shared agent workstation, queue heavy commands with
 Cargo wrapper already queues Cargo; do not nest another queue around it.
 Use a separate target directory for each worktree.
 
+### Run the TUI against a development daemon
+
+For UI-only edits, build the standalone client. It uses the same Ratatui
+entry point and HTML worker as the shipped TUI. The daemon stays running
+between edits. Rebuild the daemon when you change its implementation or
+the protocol.
+
+Start a fake mailbox once in a shell at the workspace root:
+
+```bash
+profile=$(mktemp -d)
+export MXR_INSTANCE=mxr-ui-dev MXR_CONFIG_DIR="$profile/config"
+export MXR_DATA_DIR="$profile/data" MXR_SOCKET_PATH="$profile/mxr.sock"
+export MXR_FAKE_DATASET=small MXR_FAKE_SPOOL_DIR="$profile/spool"
+export MXR_DAEMON_ADDR="unix://$MXR_SOCKET_PATH" MXR_KEYCHAIN=off
+mkdir -p "$MXR_CONFIG_DIR"
+cat > "$MXR_CONFIG_DIR/config.toml" <<'TOML'
+[accounts.synthetic]
+name = "Synthetic"
+email = "synthetic@example.com"
+[accounts.synthetic.sync]
+type = "fake"
+TOML
+cargo build --locked --bin mxr
+target_dir=$(cargo metadata --format-version 1 --no-deps | python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])')
+"$target_dir/debug/mxr" daemon --foreground --no-bridge >"$profile/daemon.log" 2>&1 &
+daemon_pid=$!
+```
+
+Once the daemon is ready, use the same shell for each UI edit:
+
+```bash
+cargo build --locked -p mxr-tui --features dev-runner --bin mxr-tui-dev
+"$target_dir/debug/mxr-tui-dev"
+```
+
+The client connects to the explicit development socket. If the daemon is
+unavailable, check `$profile/daemon.log`. To stop the daemon, run
+`kill -INT "$daemon_pid"`.
+
 For test-quality and web-facing changes, also run:
 
 ```bash

@@ -6,16 +6,11 @@
 //! if it times out or dies. See `mxr_html_worker` for the mechanics and
 //! blueprint chapter 7 for why.
 
-use std::ffi::OsString;
-use std::path::PathBuf;
 use std::process::ExitCode;
 
-use mxr_html_worker::{AnyJob, Config};
+use mxr_html_worker::AnyJob;
 
-/// The first argument that puts the executable in helper mode. It is checked
-/// before argument parsing, a runtime or logging, and is not a documented
-/// command.
-pub const HELPER_ARG: &str = "__html-worker";
+pub use mxr_html_worker::{install_for_current_executable as install, HELPER_ARG};
 
 pub fn jobs() -> Vec<&'static dyn AnyJob> {
     let mut jobs = mxr_reader::html_jobs();
@@ -29,29 +24,6 @@ pub fn jobs() -> Vec<&'static dyn AnyJob> {
 
 pub fn run_helper() -> ExitCode {
     mxr_html_worker::run_helper(&jobs())
-}
-
-/// Makes this process parse mail HTML in a helper. Nothing starts until the
-/// first parse. A helper that cannot be started gives every parse its
-/// fallback; parsing never moves back into this process.
-pub fn install() {
-    mxr_html_worker::install(Config::new(
-        helper_program(),
-        vec![OsString::from(HELPER_ARG)],
-    ));
-}
-
-fn helper_program() -> PathBuf {
-    #[cfg(target_os = "linux")]
-    if std::path::Path::new("/proc/self/exe").exists() {
-        return PathBuf::from("/proc/self/exe");
-    }
-    std::env::current_exe().unwrap_or_else(|error| {
-        tracing::warn!(%error, "could not find this executable; starting the HTML helper by name");
-        std::env::args_os()
-            .next()
-            .map_or_else(|| PathBuf::from("mxr"), PathBuf::from)
-    })
 }
 
 pub fn stats() -> mxr_protocol::HtmlHelperStats {

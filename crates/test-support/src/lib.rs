@@ -1,12 +1,6 @@
-#![expect(
-    clippy::panic,
-    reason = "test support panics with captured command output to make fixture failures actionable"
-)]
-
+#[cfg(feature = "daemon")]
 pub mod daemon;
 
-use ratatui::backend::TestBackend;
-use ratatui::Terminal;
 use std::path::{Path, PathBuf};
 
 pub const STANDARDS_FIXTURES: &[&str] = &[
@@ -49,12 +43,13 @@ pub fn standards_fixture_string(name: &str) -> String {
         .expect("test fixture string should exist and be readable")
 }
 
+#[cfg(feature = "tui")]
 pub fn render_to_string<F>(width: u16, height: u16, draw: F) -> String
 where
     F: FnOnce(&mut ratatui::Frame<'_>),
 {
-    let backend = TestBackend::new(width, height);
-    let mut terminal = Terminal::new(backend).expect("test terminal should initialize");
+    let backend = ratatui::backend::TestBackend::new(width, height);
+    let mut terminal = ratatui::Terminal::new(backend).expect("test terminal should initialize");
     terminal.draw(draw).expect("test draw should succeed");
     format!("{}", terminal.backend())
 }

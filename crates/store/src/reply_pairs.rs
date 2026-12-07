@@ -296,7 +296,7 @@ impl super::Store {
             .fetch_one(&mut *tx)
             .await?;
 
-            let has_header_reply = if has_reply_pair {
+            let mut has_header_reply = if has_reply_pair {
                 true
             } else if let Some(norm) = message_id_norm.as_deref() {
                 sqlx::query_scalar(
@@ -319,6 +319,65 @@ impl super::Store {
             } else {
                 false
             };
+
+            if !has_header_reply {
+                if let Some(norm) = message_id_norm.as_deref() {
+                    let ref_candidates: Vec<(String, String)> = sqlx::query_as(
+                        "SELECT r.id, r.reference_headers
+                         FROM messages r
+                         WHERE r.account_id = ?1
+                           AND r.id != ?2
+                           AND r.in_reply_to_norm IS NULL
+                           AND r.reference_headers IS NOT NULL
+                           AND r.reference_headers != '[]'
+                           AND instr(LOWER(r.reference_headers), ?3) > 0
+                           AND (r.direction = 'outbound' OR (r.flags & ?4) != 0)
+                           AND (r.flags & ?5) = 0",
+                    )
+                    .bind(&account)
+                    .bind(&message_id_str)
+                    .bind(norm)
+                    .bind(sent_bit)
+                    .bind(draft_bit)
+                    .fetch_all(&mut *tx)
+                    .await?;
+
+                    'ref_replies: for (reply_id, raw_refs) in ref_candidates {
+                        let Ok(refs) = serde_json::from_str::<Vec<String>>(&raw_refs) else {
+                            continue;
+                        };
+                        for reference in refs.iter().rev() {
+                            let Some(ref_norm) =
+                                mxr_core::text::normalize_optional_message_id_header(Some(
+                                    reference,
+                                ))
+                            else {
+                                continue;
+                            };
+                            if ref_norm == norm {
+                                has_header_reply = true;
+                                break 'ref_replies;
+                            }
+                            let later_parent_exists: bool = sqlx::query_scalar(
+                                "SELECT EXISTS(
+                                    SELECT 1 FROM messages p
+                                    WHERE p.account_id = ?1
+                                      AND p.message_id_header_norm = ?2
+                                      AND p.id != ?3
+                                 )",
+                            )
+                            .bind(&account)
+                            .bind(&ref_norm)
+                            .bind(&reply_id)
+                            .fetch_one(&mut *tx)
+                            .await?;
+                            if later_parent_exists {
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
 
             let has_thread_reply = if has_header_reply
                 || !native_threading
@@ -779,5 +838,45 @@ mod tests {
                 .await
                 .unwrap();
         assert_eq!(pending_count, 1);
+
+        let mut ref_only_reply = TestEnvelopeBuilder::new()
+            .account_id(account.id.clone())
+            .flags(MessageFlags::SENT)
+            .build();
+        ref_only_reply.provider_id = "gmail-ref-only-reply".to_string();
+        ref_only_reply.thread_id = ThreadId::new();
+        ref_only_reply.message_id_header = Some("<ref-only-reply@example.com>".to_string());
+        ref_only_reply.in_reply_to = None;
+        ref_only_reply.references = vec!["<late-parent@example.com>".to_string()];
+        ref_only_reply.date = chrono::Utc.timestamp_opt(1_700_000_500, 0).unwrap();
+        store
+            .upsert_envelope_with_direction(&ref_only_reply, MessageDirection::Outbound)
+            .await
+            .unwrap();
+
+        let mut late_parent = TestEnvelopeBuilder::new()
+            .account_id(account.id.clone())
+            .build();
+        late_parent.provider_id = "gmail-late-parent".to_string();
+        late_parent.thread_id = ref_only_reply.thread_id.clone();
+        late_parent.message_id_header = Some("<late-parent@example.com>".to_string());
+        late_parent.date = chrono::Utc.timestamp_opt(1_700_000_400, 0).unwrap();
+        store
+            .upsert_envelope_with_direction(&late_parent, MessageDirection::Inbound)
+            .await
+            .unwrap();
+
+        let late_answered = store
+            .sync_answered_flags_for_batch(&account.id, std::slice::from_ref(&late_parent), true)
+            .await
+            .unwrap();
+        assert_eq!(late_answered, vec![late_parent.id.clone()]);
+        assert!(store
+            .get_envelope(&late_parent.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .flags
+            .contains(MessageFlags::ANSWERED));
     }
 }

@@ -80,13 +80,22 @@ pub(super) fn interrupted(mut recovery: Value, response: &Response) -> ClientErr
 
 pub(super) fn standalone_dev_revoked(
     mut recovery: Value,
-    response: &Response,
+    response: Option<&Response>,
     reason: String,
 ) -> ClientError {
-    attach_response_recovery(&mut recovery, response);
+    match response {
+        Some(response) => attach_response_recovery(&mut recovery, response),
+        None => {
+            recovery["response_received"] = json!(false);
+        }
+    }
+    let detail = reason
+        .strip_prefix("refusing to start standalone dev client: ")
+        .or_else(|| reason.strip_prefix("refusing to connect standalone dev client: "))
+        .unwrap_or(&reason);
     ClientError::Daemon {
         message: format!(
-            "{reason} The request already reached the daemon and may have applied. Keep its original workspace and operation identity and verify the outcome before retrying."
+            "Standalone dev session revoked: {detail}. The request already reached the daemon and may have applied. Keep its original workspace and operation identity and verify the outcome before retrying."
         ),
         kind: IpcErrorKind::InvalidRequest,
         code: "standalone_dev_profile_revoked".into(),
@@ -159,9 +168,9 @@ mod tests {
         };
         let error = standalone_dev_revoked(
             identity(&request, Some(&owner)),
-            &Response::Ok {
+            Some(&Response::Ok {
                 data: ResponseData::Ack,
-            },
+            }),
             "refusing to start standalone dev client: daemon identity is not a fake-only profile"
                 .into(),
         );
@@ -177,7 +186,9 @@ mod tests {
         };
         assert_eq!(code, "standalone_dev_profile_revoked");
         assert!(!retryable);
+        assert!(message.starts_with("Standalone dev session revoked:"));
         assert!(message.contains("not a fake-only profile"));
+        assert!(!message.contains("refusing to start"));
         assert!(!message.contains("Saved connection changed"));
         assert_eq!(
             details["original_workspace"]["workspace_id"],

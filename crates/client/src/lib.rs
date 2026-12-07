@@ -313,6 +313,8 @@ pub struct IpcConnection {
     remote_admission: Option<(String, mxr_core::RemoteSecret)>,
     pub(crate) remote_shutdown_notice: Option<DaemonEvent>,
     declaration_pending: bool,
+    #[cfg(test)]
+    standalone_dev_check: Option<Box<dyn Fn() -> Result<(), ClientError> + Send + Sync>>,
 }
 
 impl IpcConnection {
@@ -575,6 +577,8 @@ impl IpcConnection {
                 remote_admission: None,
                 remote_shutdown_notice: None,
                 declaration_pending: false,
+                #[cfg(test)]
+                standalone_dev_check: None,
             };
             if let Some(token) = connector.auth_token() {
                 let response = conn
@@ -1004,17 +1008,18 @@ impl IpcConnection {
             expected_workspace.or(self.remote_workspace.as_ref()),
         );
         let response = self
-            .request_response_unchecked_owned(
+            .request_response_unchecked_owned_with_recovery(
                 request,
                 on_event,
                 request_timeout,
                 expected_workspace,
+                Some(&recovery),
             )
             .await?;
         if let Err(error) = self.verify_selection().await {
             return Err(match error {
                 ClientError::DaemonIncompatible { message } => {
-                    selection_recovery::standalone_dev_revoked(recovery, &response, message)
+                    selection_recovery::standalone_dev_revoked(recovery, Some(&response), message)
                 }
                 _ => selection_recovery::interrupted(recovery, &response),
             });
@@ -1041,16 +1046,43 @@ impl IpcConnection {
     where
         F: FnMut(DaemonEvent),
     {
-        self.request_response_unchecked_owned(request, on_event, request_timeout, None)
-            .await
+        self.request_response_unchecked_owned_with_recovery(
+            request,
+            on_event,
+            request_timeout,
+            None,
+            None,
+        )
+        .await
     }
 
     async fn request_response_unchecked_owned<F>(
         &mut self,
         request: Request,
+        on_event: F,
+        request_timeout: Option<Duration>,
+        expected_workspace: Option<&mxr_protocol::ArchiveWorkspaceData>,
+    ) -> Result<Response, ClientError>
+    where
+        F: FnMut(DaemonEvent),
+    {
+        self.request_response_unchecked_owned_with_recovery(
+            request,
+            on_event,
+            request_timeout,
+            expected_workspace,
+            None,
+        )
+        .await
+    }
+
+    async fn request_response_unchecked_owned_with_recovery<F>(
+        &mut self,
+        request: Request,
         mut on_event: F,
         request_timeout: Option<Duration>,
         expected_workspace: Option<&mxr_protocol::ArchiveWorkspaceData>,
+        recovery: Option<&serde_json::Value>,
     ) -> Result<Response, ClientError>
     where
         F: FnMut(DaemonEvent),
@@ -1065,15 +1097,9 @@ impl IpcConnection {
             },
             None => request,
         };
-        if standalone_dev_client_enabled() {
-            let identity_path = crate::daemon_process::daemon_identity_file_path();
-            let record = crate::daemon_process::read_daemon_identity_file();
-            if let Err(error) =
-                validate_standalone_dev_profile_record(record.as_ref(), &identity_path)
-            {
-                let _ = tokio::time::timeout(Duration::from_secs(1), self.framed.close()).await;
-                return Err(error);
-            }
+        if let Err(error) = self.verify_standalone_dev_profile() {
+            let _ = tokio::time::timeout(Duration::from_secs(1), self.framed.close()).await;
+            return Err(error);
         }
         let mut message = self.envelope(id, request);
         message.expected_workspace = expected_workspace.cloned();
@@ -1086,14 +1112,23 @@ impl IpcConnection {
                     Some(Ok(frame)) => match frame.payload {
                         IpcPayload::Response(response) if frame.id == id => return Ok(response),
                         IpcPayload::Event(event) => {
-                            if standalone_dev_client_enabled() {
-                                let identity_path =
-                                    crate::daemon_process::daemon_identity_file_path();
-                                let record = crate::daemon_process::read_daemon_identity_file();
-                                validate_standalone_dev_profile_record(
-                                    record.as_ref(),
-                                    &identity_path,
-                                )?;
+                            if let Err(error) = self.verify_standalone_dev_profile() {
+                                let _ = tokio::time::timeout(
+                                    Duration::from_secs(1),
+                                    self.framed.close(),
+                                )
+                                .await;
+                                return Err(match (recovery, error) {
+                                    (
+                                        Some(recovery),
+                                        ClientError::DaemonIncompatible { message },
+                                    ) => selection_recovery::standalone_dev_revoked(
+                                        recovery.clone(),
+                                        None,
+                                        message,
+                                    ),
+                                    (_, error) => error,
+                                });
                             }
                             on_event(event);
                         }
@@ -1332,15 +1367,9 @@ impl IpcConnection {
             remote_connection::schedule_cleanup();
             tokio::select! {
                 message = self.framed.next() => {
-                    if standalone_dev_client_enabled() {
-                        let identity_path = crate::daemon_process::daemon_identity_file_path();
-                        let record = crate::daemon_process::read_daemon_identity_file();
-                        if let Err(error) =
-                            validate_standalone_dev_profile_record(record.as_ref(), &identity_path)
-                        {
-                            let _ = tokio::time::timeout(Duration::from_secs(1), self.framed.close()).await;
-                            return Err(error);
-                        }
+                    if let Err(error) = self.verify_standalone_dev_profile() {
+                        let _ = tokio::time::timeout(Duration::from_secs(1), self.framed.close()).await;
+                        return Err(error);
                     }
                     return match message {
                         Some(Ok(message)) => Ok(message),
@@ -1352,16 +1381,22 @@ impl IpcConnection {
             }
         }
     }
-    async fn verify_selection(&mut self) -> Result<(), ClientError> {
+    fn verify_standalone_dev_profile(&self) -> Result<(), ClientError> {
+        #[cfg(test)]
+        if let Some(check) = &self.standalone_dev_check {
+            return check();
+        }
         if standalone_dev_client_enabled() {
             let identity_path = crate::daemon_process::daemon_identity_file_path();
             let record = crate::daemon_process::read_daemon_identity_file();
-            if let Err(error) =
-                validate_standalone_dev_profile_record(record.as_ref(), &identity_path)
-            {
-                let _ = tokio::time::timeout(Duration::from_secs(1), self.framed.close()).await;
-                return Err(error);
-            }
+            validate_standalone_dev_profile_record(record.as_ref(), &identity_path)?;
+        }
+        Ok(())
+    }
+    async fn verify_selection(&mut self) -> Result<(), ClientError> {
+        if let Err(error) = self.verify_standalone_dev_profile() {
+            let _ = tokio::time::timeout(Duration::from_secs(1), self.framed.close()).await;
+            return Err(error);
         }
         if let Some(generation) = self.selection_generation {
             let state = tokio::task::spawn_blocking(|| {
@@ -2046,6 +2081,76 @@ mod tests {
             .unwrap();
         assert!(matches!(data, ResponseData::Pong));
         assert_eq!(count.load(Ordering::Relaxed), 2, "both events forwarded");
+    }
+
+    #[tokio::test]
+    async fn in_flight_event_revocation_retains_recovery_identity_and_suppresses_event() {
+        let dir = tempfile::tempdir().unwrap();
+        let sock = dir.path().join("mxr.sock");
+        let _server =
+            spawn_fake_daemon(
+                &sock,
+                vec![event_frame(sync_completed())],
+                |message| match &message.payload {
+                    IpcPayload::Request(Request::GetJob { .. }) => Some(Response::Ok {
+                        data: ResponseData::Ack,
+                    }),
+                    _ => None,
+                },
+            )
+            .await;
+
+        let mut conn = IpcConnection::connect(&sock, ClientKind::Tui)
+            .await
+            .unwrap();
+        let checks = Arc::new(AtomicU64::new(0));
+        let checks_ref = checks.clone();
+        conn.standalone_dev_check = Some(Box::new(move || {
+            if checks_ref.fetch_add(1, Ordering::SeqCst) < 2 {
+                Ok(())
+            } else {
+                Err(ClientError::DaemonIncompatible {
+                    message: "refusing to start standalone dev client: daemon identity is not marked fake-only"
+                        .into(),
+                })
+            }
+        }));
+        let forwarded = Arc::new(AtomicU64::new(0));
+        let sink = forwarded.clone();
+        let error = conn
+            .request_with_events(
+                Request::GetJob {
+                    job_id: "job-in-flight".into(),
+                },
+                move |_event| {
+                    sink.fetch_add(1, Ordering::Relaxed);
+                },
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(
+            forwarded.load(Ordering::Relaxed),
+            0,
+            "revoked session must not forward in-flight event"
+        );
+        match error {
+            ClientError::Daemon {
+                message,
+                code,
+                retryable,
+                details: Some(details),
+                ..
+            } => {
+                assert_eq!(code, "standalone_dev_profile_revoked");
+                assert!(!retryable);
+                assert!(message.starts_with("Standalone dev session revoked:"));
+                assert!(message.contains("not marked fake-only"));
+                assert!(!message.contains("refusing to start"));
+                assert_eq!(details["job_id"], "job-in-flight");
+                assert_eq!(details["response_received"], false);
+            }
+            other => panic!("expected standalone_dev_profile_revoked error, got {other:?}"),
+        }
     }
 }
 

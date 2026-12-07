@@ -438,17 +438,31 @@ impl IpcConnection {
         };
 
         if standalone_dev_client_enabled() {
-            let record = crate::daemon_process::read_daemon_identity_file();
-            let actual_started_at = identity
-                .daemon_pid
-                .and_then(crate::process_probe::start_time);
+            let daemon_pid = identity.daemon_pid;
+            let (record, expected_pid, pid_file, identity_file, actual_started_at) =
+                tokio::task::spawn_blocking(move || {
+                    (
+                        crate::daemon_process::read_daemon_identity_file(),
+                        crate::daemon_process::read_daemon_pid_file(),
+                        crate::daemon_process::daemon_pid_file_path(),
+                        crate::daemon_process::daemon_identity_file_path(),
+                        daemon_pid.and_then(crate::process_probe::start_time),
+                    )
+                })
+                .await
+                .map_err(|error| {
+                    supervised_connection_error(
+                        path,
+                        &format!("standalone dev identity probe failed: {error}"),
+                    )
+                })?;
             validate_standalone_dev_identity(
                 path,
                 &identity,
-                crate::daemon_process::read_daemon_pid_file(),
-                &crate::daemon_process::daemon_pid_file_path(),
+                expected_pid,
+                &pid_file,
                 record.as_ref(),
-                &crate::daemon_process::daemon_identity_file_path(),
+                &identity_file,
                 actual_started_at.as_deref(),
             )?;
             let accounts_reply = tokio::time::timeout(
@@ -997,8 +1011,13 @@ impl IpcConnection {
                 expected_workspace,
             )
             .await?;
-        if self.verify_selection().await.is_err() {
-            return Err(selection_recovery::interrupted(recovery, &response));
+        if let Err(error) = self.verify_selection().await {
+            return Err(match error {
+                ClientError::DaemonIncompatible { message } => {
+                    selection_recovery::standalone_dev_revoked(recovery, &response, message)
+                }
+                _ => selection_recovery::interrupted(recovery, &response),
+            });
         }
         if safety_preview {
             if let Response::Ok {
@@ -2412,6 +2431,15 @@ mod draft_revision_compatibility_tests {
                 .is_err()
         );
         assert!(
+            validate_standalone_dev_request(&Request::SetAccountIdentity {
+                key: "synthetic".into(),
+                color: Some(mxr_core::AccountColor::Amber),
+                tag: Some("dev".into()),
+                dry_run: false,
+            })
+            .is_err()
+        );
+        assert!(
             validate_standalone_dev_request(&Request::SetDefaultAccount {
                 key: "synthetic".into(),
             })
@@ -2533,24 +2561,14 @@ fn validate_standalone_dev_identity(
 }
 
 fn validate_standalone_dev_request(request: &Request) -> Result<(), ClientError> {
-    match request {
-        Request::AuthorizeAccountConfig { .. }
-        | Request::StartAuthSession { .. }
-        | Request::GetAuthSession { .. }
-        | Request::CancelAuthSession { .. }
-        | Request::CompleteAuthSession { .. }
-        | Request::UpsertAccountConfig { .. }
-        | Request::TestAccountConfig { .. }
-        | Request::RepairAccountConfig { .. }
-        | Request::SetDefaultAccount { .. }
-        | Request::DisableAccountConfig { .. }
-        | Request::RemoveAccountConfig { .. } => Err(ClientError::DaemonIncompatible {
+    if selected_daemon::requires_local_account_setup(request) {
+        return Err(ClientError::DaemonIncompatible {
             message:
                 "standalone dev client refuses account configuration mutations; manage accounts with the mxr binary"
                     .into(),
-        }),
-        _ => Ok(()),
+        });
     }
+    Ok(())
 }
 
 fn validate_standalone_dev_accounts(

@@ -240,7 +240,7 @@ pub fn write_identity_record(identity: &DaemonIdentity) {
 
 pub fn clear_fake_only_identity_record() -> std::io::Result<()> {
     let path = daemon_identity_file_path();
-    if !path.exists() {
+    if !path.try_exists()? {
         return Ok(());
     }
     if let Some(mut existing) = read_daemon_identity_file() {
@@ -253,7 +253,11 @@ pub fn clear_fake_only_identity_record() -> std::io::Result<()> {
         std::fs::write(&path, rendered)?;
         return Ok(());
     }
-    std::fs::remove_file(&path)
+    match std::fs::remove_file(&path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error),
+    }
 }
 
 pub fn read_daemon_identity_file() -> Option<DaemonIdentity> {

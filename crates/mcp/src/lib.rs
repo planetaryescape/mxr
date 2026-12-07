@@ -2077,16 +2077,20 @@ impl MxrMcpServer {
         &self,
         Parameters(input): Parameters<DraftSyncStatusInput>,
     ) -> Result<McpJson<Value>, ErrorData> {
+        let owner = match input.expected_workspace {
+            Some(value) => retained_owner(Some(value), &Value::Null)?,
+            None => self.selected_workspace().await?,
+        };
         if let Some(draft_id) = input.draft_id {
             let parsed = parse_id::<DraftId>(&draft_id)?;
-            self.daemon_json(Request::GetDraftSyncStatus { draft_id: parsed })
+            self.daemon_json_owned(Request::GetDraftSyncStatus { draft_id: parsed }, owner)
                 .await
         } else {
             let account_id = match input.account_id {
                 Some(raw) => Some(parse_id::<AccountId>(&raw)?),
                 None => None,
             };
-            self.daemon_json(Request::ListDraftSyncStatuses { account_id })
+            self.daemon_json_owned(Request::ListDraftSyncStatuses { account_id }, owner)
                 .await
         }
     }
@@ -2987,6 +2991,7 @@ pub struct DraftActionInput {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct DraftSyncStatusInput {
+    pub expected_workspace: Option<Value>,
     pub draft_id: Option<String>,
     pub account_id: Option<String>,
 }

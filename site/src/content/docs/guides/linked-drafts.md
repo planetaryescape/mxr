@@ -52,7 +52,7 @@ mxr drafts push DRAFT_ID
 
 Dry-run previews never create a local or remote draft.
 
-To retry a `failed` or `local_only` draft immediately:
+To retry a `failed` draft immediately:
 
 ```bash
 mxr drafts retry DRAFT_ID
@@ -71,13 +71,13 @@ Resolve a conflict by choosing which copy to keep:
 
 ```bash
 mxr drafts resolve DRAFT_ID --keep-local --dry-run
-mxr drafts resolve DRAFT_ID --keep-local
+mxr drafts resolve DRAFT_ID --keep-local --expected-revision 2
 ```
 
 Or accept the server version:
 
 ```bash
-mxr drafts resolve DRAFT_ID --keep-remote
+mxr drafts resolve DRAFT_ID --keep-remote --expected-revision 2
 ```
 
 You can also retry sync and resolve conflicts from the web app Drafts list and compose editor banner.

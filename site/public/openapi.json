@@ -3049,11 +3049,27 @@
     "/api/v1/mail/drafts/sync-status": {
       "get": {
         "tags": [],
-        "summary": "List provider sync status for saved drafts",
         "operationId": "mail_drafts_sync_status_list",
+        "parameters": [
+          {
+            "name": "account",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "List provider sync status for saved drafts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResponseData"
+                }
+              }
+            }
           },
           "401": {
             "description": "Missing or invalid bridge token"
@@ -3127,11 +3143,27 @@
     "/api/v1/mail/drafts/{draft_id}/retry-sync": {
       "post": {
         "tags": [],
-        "summary": "Retry syncing one saved draft to its mail provider",
         "operationId": "mail_draft_retry_sync",
+        "parameters": [
+          {
+            "name": "draft_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "Retry syncing one saved draft to its mail provider",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResponseData"
+                }
+              }
+            }
           },
           "401": {
             "description": "Missing or invalid bridge token"
@@ -3259,11 +3291,27 @@
     "/api/v1/mail/drafts/{draft_id}/sync-status": {
       "get": {
         "tags": [],
-        "summary": "Get provider sync status for one saved draft",
         "operationId": "mail_draft_sync_status",
+        "parameters": [
+          {
+            "name": "draft_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "Get provider sync status for one saved draft",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResponseData"
+                }
+              }
+            }
           },
           "401": {
             "description": "Missing or invalid bridge token"

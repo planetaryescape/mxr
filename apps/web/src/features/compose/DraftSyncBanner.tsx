@@ -17,7 +17,7 @@ export function DraftSyncBanner({
 }: {
   draftId: string;
   revision?: number | null;
-  onResolvedRemote: () => void;
+  onResolvedRemote: (outcome: { deleted: boolean }) => void;
 }) {
   const queryClient = useQueryClient();
   const statusQuery = useQuery({
@@ -43,15 +43,18 @@ export function DraftSyncBanner({
     mutationFn: (resolution: DraftConflictResolution) =>
       resolveDraftConflict(draftId, resolution, revision),
     onSuccess: (_data, resolution) => {
-      toast.success("Draft conflict resolved");
+      const deleted =
+        resolution === "keep_remote" && Boolean(statusQuery.data?.conflict?.remote_deleted);
+      toast.success(deleted ? "Local draft discarded" : "Draft conflict resolved");
       void queryClient.invalidateQueries({ queryKey: ["draft-sync-status", draftId] });
       void queryClient.invalidateQueries({ queryKey: ["drafts"] });
       if (resolution === "keep_remote") {
-        onResolvedRemote();
+        onResolvedRemote({ deleted });
       }
     },
     onError: (error) => {
       toast.error("Could not resolve conflict", { description: error.message });
+      void queryClient.invalidateQueries({ queryKey: ["draft-sync-status", draftId] });
     },
   });
 

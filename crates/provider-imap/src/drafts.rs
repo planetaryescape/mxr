@@ -125,66 +125,72 @@ async fn locate_appended_uid(
 
     if !payload.revision_token.is_empty() {
         let rev_query = header_search_query("X-Mxr-Draft-Rev", payload.revision_token)?;
-        if let Ok(uids) = session.uid_search(&rev_query).await {
-            if let Some(uid) = uids.into_iter().max() {
-                return Ok(Some(uid));
-            }
-        }
-    }
-
-    let msg_id_query = header_search_query("Message-ID", bare_msg_id)?;
-    if let Ok(uids) = session.uid_search(&msg_id_query).await {
-        if let Some(uid) = uids
-            .iter()
-            .copied()
-            .filter(|uid| !superseded_uids.contains(uid))
-            .max()
-            .or_else(|| uids.into_iter().max())
-        {
+        let uids = session
+            .uid_search(&rev_query)
+            .await
+            .map_err(mxr_core::MxrError::from)?;
+        if let Some(uid) = uids.into_iter().max() {
             return Ok(Some(uid));
         }
     }
 
+    let msg_id_query = header_search_query("Message-ID", bare_msg_id)?;
+    let uids = session
+        .uid_search(&msg_id_query)
+        .await
+        .map_err(mxr_core::MxrError::from)?;
+    if let Some(uid) = uids
+        .iter()
+        .copied()
+        .filter(|uid| !superseded_uids.contains(uid))
+        .max()
+        .or_else(|| uids.into_iter().max())
+    {
+        return Ok(Some(uid));
+    }
+
     if before_uid_next > 0 {
         let range_query = format!("UID {before_uid_next}:* NOT DELETED");
-        if let Ok(candidates) = session.uid_search(&range_query).await {
-            let candidates: Vec<u32> = candidates
-                .into_iter()
-                .filter(|uid| !superseded_uids.contains(uid))
-                .collect();
-            if !candidates.is_empty() {
-                let uid_set = ImapProvider::uid_set_of(&candidates);
-                let fetched = session
-                    .uid_fetch(
-                        &uid_set,
-                        "(UID FLAGS BODY.PEEK[HEADER.FIELDS (MESSAGE-ID X-MXR-DRAFT-ID X-MXR-DRAFT-REV)])",
+        let candidates = session
+            .uid_search(&range_query)
+            .await
+            .map_err(mxr_core::MxrError::from)?;
+        let candidates: Vec<u32> = candidates
+            .into_iter()
+            .filter(|uid| !superseded_uids.contains(uid))
+            .collect();
+        if !candidates.is_empty() {
+            let uid_set = ImapProvider::uid_set_of(&candidates);
+            let fetched = session
+                .uid_fetch(
+                    &uid_set,
+                    "(UID FLAGS BODY.PEEK[HEADER.FIELDS (MESSAGE-ID X-MXR-DRAFT-ID X-MXR-DRAFT-REV)])",
+                )
+                .await
+                .map_err(mxr_core::MxrError::from)?;
+            let mut best: Option<u32> = None;
+            for msg in fetched {
+                if msg
+                    .flags
+                    .iter()
+                    .any(|flag| flag.eq_ignore_ascii_case("\\Deleted"))
+                {
+                    continue;
+                }
+                let raw = msg.header.as_deref().or(msg.body.as_deref());
+                if raw.is_some_and(|bytes| {
+                    header_block_matches(
+                        bytes,
+                        payload.revision_token,
+                        bare_msg_id,
+                        &payload.local_draft_id.as_str(),
                     )
-                    .await
-                    .unwrap_or_default();
-                let mut best: Option<u32> = None;
-                for msg in fetched {
-                    if msg
-                        .flags
-                        .iter()
-                        .any(|flag| flag.eq_ignore_ascii_case("\\Deleted"))
-                    {
-                        continue;
-                    }
-                    let raw = msg.header.as_deref().or(msg.body.as_deref());
-                    if raw.is_some_and(|bytes| {
-                        header_block_matches(
-                            bytes,
-                            payload.revision_token,
-                            bare_msg_id,
-                            &payload.local_draft_id.as_str(),
-                        )
-                    }) {
-                        best = Some(best.map_or(msg.uid, |current| current.max(msg.uid)));
-                    }
+                }) {
+                    best = Some(best.map_or(msg.uid, |current| current.max(msg.uid)));
                 }
-                if best.is_some() {
-                    return Ok(best);
-                }
+            }
+            if best.is_some() {
+                return Ok(best);
             }
         }
     }
@@ -202,16 +208,34 @@ async fn delete_draft_uids(
     }
     let sorted: Vec<u32> = uids.iter().copied().collect();
     let uid_set = ImapProvider::uid_set_of(&sorted);
-    session
-        .uid_store(&uid_set, "+FLAGS.SILENT (\\Deleted)")
-        .await
-        .map_err(mxr_core::MxrError::from)?;
     if capabilities.uidplus {
+        session
+            .uid_store(&uid_set, "+FLAGS.SILENT (\\Deleted)")
+            .await
+            .map_err(mxr_core::MxrError::from)?;
         session
             .uid_expunge(&uid_set)
             .await
             .map_err(mxr_core::MxrError::from)?;
-    } else {
+        return Ok(());
+    }
+    let pre_deleted = session
+        .uid_search("DELETED")
+        .await
+        .map_err(mxr_core::MxrError::from)?;
+    let has_unrelated_deleted = pre_deleted.iter().any(|uid| !uids.contains(uid));
+    session
+        .uid_store(&uid_set, "+FLAGS.SILENT (\\Deleted)")
+        .await
+        .map_err(mxr_core::MxrError::from)?;
+    if has_unrelated_deleted {
+        return Ok(());
+    }
+    let post_deleted = session
+        .uid_search("DELETED")
+        .await
+        .map_err(mxr_core::MxrError::from)?;
+    if post_deleted.iter().all(|uid| uids.contains(uid)) {
         session.expunge().await.map_err(mxr_core::MxrError::from)?;
     }
     Ok(())
@@ -273,14 +297,29 @@ impl ImapProvider {
             .await
             .map_err(mxr_core::MxrError::from)?;
 
-        let mut superseded_uids =
+        let pre_append_uids =
             find_matching_draft_uids(&mut *session, &local_id, &bare_msg_id, true).await?;
+        let mut superseded_uids = pre_append_uids.clone();
         if let Some((prev_validity, prev_uid, prev_mailbox)) =
             previous_revision.and_then(parse_imap_draft_revision)
         {
             if Self::mailbox_names_match(&prev_mailbox, &drafts_mailbox)
                 && prev_validity == before.uid_validity
             {
+                if pre_append_uids.is_empty() {
+                    let _ = session.logout().await;
+                    return Err(mxr_core::MxrError::NotFound(format!(
+                        "IMAP draft {provider_draft_id} not found"
+                    )));
+                }
+                if !pre_append_uids.contains(&prev_uid)
+                    || pre_append_uids.iter().any(|uid| *uid != prev_uid)
+                {
+                    let _ = session.logout().await;
+                    return Err(mxr_core::MxrError::Conflict(format!(
+                        "IMAP draft {provider_draft_id} changed remotely before update"
+                    )));
+                }
                 superseded_uids.insert(prev_uid);
             }
         }
@@ -300,7 +339,7 @@ impl ImapProvider {
             before.uid_validity
         };
 
-        let new_uid = locate_appended_uid(
+        let Some(new_uid) = locate_appended_uid(
             &mut *session,
             append_uid,
             before.uid_next,
@@ -308,33 +347,69 @@ impl ImapProvider {
             payload,
             &bare_msg_id,
         )
-        .await?;
+        .await?
+        else {
+            let _ = session.logout().await;
+            return Err(mxr_core::MxrError::Provider(format!(
+                "IMAP draft APPEND to {drafts_mailbox} succeeded but appended UID could not be verified"
+            )));
+        };
 
-        if let Some(uid) = new_uid {
-            if after.uid_validity == before.uid_validity {
-                superseded_uids.remove(&uid);
-            } else {
-                superseded_uids =
-                    find_matching_draft_uids(&mut *session, &local_id, &bare_msg_id, true).await?;
-                superseded_uids.remove(&uid);
+        let post_append_uids =
+            find_matching_draft_uids(&mut *session, &local_id, &bare_msg_id, true).await?;
+        if after.uid_validity == before.uid_validity {
+            let concurrent_uids: BTreeSet<u32> = post_append_uids
+                .iter()
+                .copied()
+                .filter(|uid| *uid != new_uid && !pre_append_uids.contains(uid))
+                .collect();
+            if !concurrent_uids.is_empty() {
+                let rollback = BTreeSet::from([new_uid]);
+                let _ = delete_draft_uids(&mut *session, &capabilities, &rollback).await;
+                let _ = session.logout().await;
+                return Err(mxr_core::MxrError::Conflict(format!(
+                    "IMAP draft {provider_draft_id} changed concurrently during update"
+                )));
             }
-            if !superseded_uids.is_empty() {
-                if let Err(error) =
-                    delete_draft_uids(&mut *session, &capabilities, &superseded_uids).await
-                {
-                    warn!(
-                        mailbox = %drafts_mailbox,
-                        %error,
-                        "failed to remove superseded IMAP draft revisions after APPEND"
-                    );
-                }
+            superseded_uids.remove(&new_uid);
+        } else if previous_revision.is_some() {
+            let other_uids: BTreeSet<u32> = post_append_uids
+                .into_iter()
+                .filter(|uid| *uid != new_uid)
+                .collect();
+            if !other_uids.is_empty() {
+                let rollback = BTreeSet::from([new_uid]);
+                let _ = delete_draft_uids(&mut *session, &capabilities, &rollback).await;
+                let _ = session.logout().await;
+                return Err(mxr_core::MxrError::Conflict(format!(
+                    "IMAP draft {provider_draft_id} mailbox UIDVALIDITY reset during update"
+                )));
+            }
+            superseded_uids.clear();
+        } else {
+            superseded_uids = post_append_uids;
+            superseded_uids.remove(&new_uid);
+        }
+
+        if !superseded_uids.is_empty() {
+            if let Err(error) =
+                delete_draft_uids(&mut *session, &capabilities, &superseded_uids).await
+            {
+                warn!(
+                    mailbox = %drafts_mailbox,
+                    %error,
+                    "failed to remove superseded IMAP draft revisions after APPEND"
+                );
             }
         }
 
         let _ = session.logout().await;
 
-        let revision =
-            new_uid.map(|uid| format_imap_draft_revision(&drafts_mailbox, uid_validity, uid));
+        let revision = Some(format_imap_draft_revision(
+            &drafts_mailbox,
+            uid_validity,
+            new_uid,
+        ));
         Ok(ServerDraftLink {
             provider_draft_id: provider_draft_id.to_string(),
             revision,
@@ -763,6 +838,18 @@ mod tests {
             let mut state = self.state.lock().unwrap();
             state.commands.push(format!("UID SEARCH {query}"));
             let mb = state.mailboxes.get(&mailbox).unwrap();
+            if query.trim().eq_ignore_ascii_case("DELETED") {
+                return Ok(mb
+                    .messages
+                    .values()
+                    .filter(|msg| {
+                        msg.flags
+                            .iter()
+                            .any(|f| f.eq_ignore_ascii_case("\\Deleted"))
+                    })
+                    .map(|msg| msg.uid)
+                    .collect());
+            }
             let require_not_deleted = query.contains("NOT DELETED");
             if let Some(rest) = query.split("HEADER ").nth(1) {
                 let (header_name, value_part) = rest.split_once(' ').unwrap();
@@ -1086,5 +1173,105 @@ mod tests {
                 .await
                 .unwrap();
         }
+    }
+
+    #[tokio::test]
+    async fn non_uidplus_cleanup_never_expunges_unrelated_deleted_messages_and_detects_conflicts() {
+        let factory = Arc::new(StatefulImapFactory::new(false, false, "Drafts"));
+        {
+            let mut state = factory.state.lock().unwrap();
+            let drafts = state.mailboxes.get_mut("Drafts").unwrap();
+            let uid = drafts.next_uid;
+            drafts.next_uid += 1;
+            drafts.messages.insert(
+                uid,
+                StoredImapMessage {
+                    uid,
+                    flags: vec!["\\Draft".to_string(), "\\Deleted".to_string()],
+                    body: b"From: other@icloud.com\r\nSubject: Unrelated\r\nMessage-ID: <unrelated@icloud.com>\r\n\r\nKeep me".to_vec(),
+                },
+            );
+        }
+        let provider = make_provider(factory.clone());
+        let draft_id = DraftId::new();
+        let message_id = "<safe-draft@icloud.com>";
+        let v1 = raw_draft(&draft_id, message_id, "rev-1", "V1", "Body 1");
+        let link1 = provider
+            .save_mailbox_draft(&MailboxDraftPayload {
+                local_draft_id: &draft_id,
+                message_id_header: message_id,
+                revision_token: "rev-1",
+                rfc822: &v1,
+                thread_id: None,
+            })
+            .await
+            .unwrap()
+            .unwrap();
+
+        let v2 = raw_draft(&draft_id, message_id, "rev-2", "V2", "Body 2");
+        let link2 = provider
+            .update_mailbox_draft(
+                &link1.provider_draft_id,
+                link1.revision.as_deref(),
+                &MailboxDraftPayload {
+                    local_draft_id: &draft_id,
+                    message_id_header: message_id,
+                    revision_token: "rev-2",
+                    rfc822: &v2,
+                    thread_id: None,
+                },
+            )
+            .await
+            .unwrap();
+
+        assert!(
+            factory
+                .messages_in("Drafts")
+                .iter()
+                .any(|m| String::from_utf8_lossy(&m.2).contains("unrelated@icloud.com")),
+            "unrelated \\Deleted message must never be expunged on non-UIDPLUS server"
+        );
+        assert!(
+            !factory
+                .state
+                .lock()
+                .unwrap()
+                .commands
+                .iter()
+                .any(|c| c == "EXPUNGE"),
+            "bare EXPUNGE must not run when unrelated \\Deleted messages exist"
+        );
+
+        let apple_mail_edit = format!(
+            "From: sender@icloud.com\r\nTo: alice@example.com\r\nSubject: Remote edit\r\nMessage-ID: {message_id}\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nRemote body"
+        )
+        .into_bytes();
+        let remote_uid = factory.simulate_remote_replace("Drafts", apple_mail_edit);
+
+        let v3 = raw_draft(&draft_id, message_id, "rev-3", "V3", "Local body");
+        let conflict = provider
+            .update_mailbox_draft(
+                &link2.provider_draft_id,
+                link2.revision.as_deref(),
+                &MailboxDraftPayload {
+                    local_draft_id: &draft_id,
+                    message_id_header: message_id,
+                    revision_token: "rev-3",
+                    rfc822: &v3,
+                    thread_id: None,
+                },
+            )
+            .await;
+        assert!(
+            matches!(conflict, Err(mxr_core::MxrError::Conflict(_))),
+            "expected Conflict error, got {conflict:?}"
+        );
+        let fetched = provider
+            .fetch_mailbox_draft(&link2.provider_draft_id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(fetched.revision, format!("100:{remote_uid}:Drafts"));
+        assert!(String::from_utf8_lossy(&fetched.raw_rfc822).contains("Remote body"));
     }
 }

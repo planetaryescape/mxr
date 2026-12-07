@@ -162,9 +162,12 @@ pub trait MailSyncProvider: Send + Sync {
 
     async fn fetch_mailbox_draft_revision(
         &self,
-        _provider_draft_id: &str,
+        provider_draft_id: &str,
     ) -> Result<Option<String>> {
-        Ok(None)
+        Ok(self
+            .fetch_mailbox_draft(provider_draft_id)
+            .await?
+            .map(|snapshot| snapshot.revision))
     }
 
     async fn fetch_mailbox_draft(

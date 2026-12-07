@@ -19,7 +19,9 @@ pub fn event_matches_type(event: &DaemonEvent, event_type: Option<&str>) -> bool
     match event_type {
         "sync" => matches!(
             event,
-            DaemonEvent::SyncCompleted { .. } | DaemonEvent::SyncError { .. }
+            DaemonEvent::SyncCompleted { .. }
+                | DaemonEvent::SyncError { .. }
+                | DaemonEvent::DraftSyncUpdated { .. }
         ),
         "message" => matches!(event, DaemonEvent::NewMessages { .. }),
         "snooze" => matches!(event, DaemonEvent::MessageUnsnoozed { .. }),
@@ -220,5 +222,16 @@ mod tests {
 
         let rendered = render_event(&legacy, OutputFormat::Table).unwrap();
         assert_eq!(rendered, "message new_messages=3 shown=3");
+    }
+
+    #[test]
+    fn draft_sync_updated_matches_sync_filter() {
+        let event = DaemonEvent::DraftSyncUpdated {
+            account_id: mxr_core::AccountId::new(),
+            draft_id: mxr_core::DraftId::new(),
+            state: mxr_core::DraftSyncState::Synced,
+        };
+        assert!(event_matches_type(&event, Some("sync")));
+        assert!(!event_matches_type(&event, Some("message")));
     }
 }

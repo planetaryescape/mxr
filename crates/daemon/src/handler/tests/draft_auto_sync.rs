@@ -631,7 +631,9 @@ async fn gmail_auto_sync_links_and_updates_without_manual_push_and_preserves_exp
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
             "message": { "id": "gmail-rev-1" }
         })))
-        .expect(1)
+        .up_to_n_times(2)
+        .with_priority(1)
+        .expect(2)
         .mount(&server)
         .await;
     Mock::given(method("PUT"))
@@ -639,6 +641,26 @@ async fn gmail_auto_sync_links_and_updates_without_manual_push_and_preserves_exp
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
             "id": "gmail-draft-1",
             "message": { "id": "gmail-rev-2" }
+        })))
+        .up_to_n_times(1)
+        .with_priority(1)
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/drafts/gmail-draft-1"))
+        .and(query_param("format", "minimal"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "message": { "id": "gmail-rev-2" }
+        })))
+        .expect(2)
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/drafts/gmail-draft-1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "id": "gmail-draft-1",
+            "message": { "id": "gmail-rev-3" }
         })))
         .expect(1)
         .mount(&server)
@@ -683,16 +705,36 @@ async fn gmail_auto_sync_links_and_updates_without_manual_push_and_preserves_exp
     edited.subject = "Gmail auto draft v2".into();
     edited.updated_at = chrono::Utc::now();
     let edited = expect_draft(call(&state, Request::UpdateDraft { draft: edited }).await);
-    let pushed = expect_draft(
+    assert_eq!(process_pending_draft_sync(&state, false).await.unwrap(), 1);
+    let after_auto_update = expect_sync_status(
         call(
             &state,
-            Request::SaveDraftToServer {
-                draft: edited.clone(),
+            Request::GetDraftSyncStatus {
+                draft_id: edited.id.clone(),
             },
         )
         .await,
     );
-    assert_eq!(pushed.id, edited.id);
+    assert_eq!(after_auto_update.state, DraftSyncState::Synced);
+    assert_eq!(
+        after_auto_update.provider_draft_revision.as_deref(),
+        Some("gmail-rev-2")
+    );
+
+    let mut edited_v3 = edited;
+    edited_v3.subject = "Gmail explicit push v3".into();
+    edited_v3.updated_at = chrono::Utc::now();
+    let edited_v3 = expect_draft(call(&state, Request::UpdateDraft { draft: edited_v3 }).await);
+    let pushed = expect_draft(
+        call(
+            &state,
+            Request::SaveDraftToServer {
+                draft: edited_v3.clone(),
+            },
+        )
+        .await,
+    );
+    assert_eq!(pushed.id, edited_v3.id);
     let after_push = expect_sync_status(
         call(
             &state,
@@ -705,7 +747,7 @@ async fn gmail_auto_sync_links_and_updates_without_manual_push_and_preserves_exp
     assert_eq!(after_push.state, DraftSyncState::Synced);
     assert_eq!(
         after_push.provider_draft_revision.as_deref(),
-        Some("gmail-rev-2")
+        Some("gmail-rev-3")
     );
     server.verify().await;
 }

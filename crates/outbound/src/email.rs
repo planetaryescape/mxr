@@ -392,8 +392,36 @@ pub fn build_draft_rfc2822_with_parts(
     attachments: &[LoadedAttachment],
     inline_assets: &[LoadedInlineAsset],
 ) -> Result<Vec<u8>, EmailBuildError> {
+    use mail_builder::headers::content_type::ContentType as MbContentType;
     use mail_builder::headers::text::Text as MbText;
+    use mail_builder::mime::MimePart;
     use mail_builder::MessageBuilder;
+
+    let forwarded = if draft.intent == mxr_core::DraftIntent::Forward {
+        draft.managed_attachments.as_deref().unwrap_or_default()
+    } else {
+        &[]
+    };
+    let managed: Vec<_> = forwarded
+        .iter()
+        .filter(|part| part.content_id.is_none())
+        .collect();
+    let managed_inline: Vec<_> = forwarded
+        .iter()
+        .filter(|part| part.content_id.is_some())
+        .collect();
+    let managed_start = attachments
+        .len()
+        .checked_sub(managed.len())
+        .ok_or_else(|| {
+            EmailBuildError::Message("Managed forward attachments were not resolved".into())
+        })?;
+    let inline_start = inline_assets
+        .len()
+        .checked_sub(managed_inline.len())
+        .ok_or_else(|| {
+            EmailBuildError::Message("Managed forward inline assets were not resolved".into())
+        })?;
 
     let rendered = render_body(&draft.content);
     let bare_message_id = normalize_message_id_bare(message_id);
@@ -438,44 +466,86 @@ pub fn build_draft_rfc2822_with_parts(
         }
     }
 
-    builder = builder.text_body(rendered.plain).html_body(rendered.html);
-
-    let forwarded = if draft.intent == mxr_core::DraftIntent::Forward {
-        draft.managed_attachments.as_deref().unwrap_or_default()
+    let plain_part = MimePart::new("text/plain", rendered.plain);
+    let alternative = if let Some(inline_reply) = draft.inline_calendar_reply.as_ref() {
+        let cal_type = MbContentType::new("text/calendar")
+            .attribute("method", "REPLY")
+            .attribute("charset", "utf-8")
+            .attribute("component", "vevent");
+        MimePart::new(
+            "multipart/alternative",
+            vec![
+                plain_part,
+                MimePart::new(cal_type, inline_reply.ics_body.as_str()),
+            ],
+        )
     } else {
-        &[]
+        let html_part = if draft.content.is_html() {
+            MimePart::new(
+                MbContentType::new("text/html").attribute("charset", "utf-8"),
+                rendered.html.into_bytes(),
+            )
+        } else {
+            MimePart::new("text/html", rendered.html)
+        };
+        MimePart::new("multipart/alternative", vec![plain_part, html_part])
     };
-    let managed: Vec<_> = forwarded
-        .iter()
-        .filter(|part| part.content_id.is_none())
-        .collect();
-    let managed_inline: Vec<_> = forwarded
-        .iter()
-        .filter(|part| part.content_id.is_some())
-        .collect();
-    let managed_start = attachments.len().saturating_sub(managed.len());
-    let inline_start = inline_assets.len().saturating_sub(managed_inline.len());
 
-    for (index, attachment) in attachments.iter().enumerate() {
-        let metadata = index
-            .checked_sub(managed_start)
-            .and_then(|i| managed.get(i));
-        let mime_type = metadata.map_or(attachment.mime_type.as_str(), |part| {
-            part.mime_type.as_str()
-        });
-        let filename = metadata.map_or(attachment.filename.as_str(), |part| part.filename.as_str());
-        builder = builder.attachment(mime_type, filename, attachment.bytes.as_slice());
-    }
+    let related = if inline_assets.is_empty() {
+        alternative
+    } else {
+        let mut parts = Vec::with_capacity(1 + inline_assets.len());
+        parts.push(alternative);
+        for (index, asset) in inline_assets.iter().enumerate() {
+            let metadata = index
+                .checked_sub(inline_start)
+                .and_then(|i| managed_inline.get(i));
+            let mime_type =
+                metadata.map_or(asset.mime_type.as_str(), |part| part.mime_type.as_str());
+            let filename = metadata.map_or(asset.filename.as_str(), |part| part.filename.as_str());
+            let mut part = MimePart::new(mime_type, asset.bytes.as_slice()).cid(asset.cid.as_str());
+            if metadata.is_some() {
+                part = part.header(
+                    "Content-Disposition",
+                    MbContentType::new("inline").attribute("filename", filename),
+                );
+            } else {
+                part = part.inline();
+            }
+            if let Some(location) = metadata.and_then(|m| m.content_location.as_deref()) {
+                part = part.location(location);
+            }
+            parts.push(part);
+        }
+        MimePart::new("multipart/related", parts)
+    };
 
-    for (index, asset) in inline_assets.iter().enumerate() {
-        let metadata = index
-            .checked_sub(inline_start)
-            .and_then(|i| managed_inline.get(i));
-        let mime_type = metadata.map_or(asset.mime_type.as_str(), |part| part.mime_type.as_str());
-        builder = builder.inline(mime_type, asset.cid.as_str(), asset.bytes.as_slice());
-    }
+    let root_body = if attachments.is_empty() {
+        related
+    } else {
+        let mut parts = Vec::with_capacity(1 + attachments.len());
+        parts.push(related);
+        for (index, attachment) in attachments.iter().enumerate() {
+            let metadata = index
+                .checked_sub(managed_start)
+                .and_then(|i| managed.get(i));
+            let mime_type = metadata.map_or(attachment.mime_type.as_str(), |part| {
+                part.mime_type.as_str()
+            });
+            let filename =
+                metadata.map_or(attachment.filename.as_str(), |part| part.filename.as_str());
+            let mut part =
+                MimePart::new(mime_type, attachment.bytes.as_slice()).attachment(filename);
+            if let Some(location) = metadata.and_then(|m| m.content_location.as_deref()) {
+                part = part.location(location);
+            }
+            parts.push(part);
+        }
+        MimePart::new("multipart/mixed", parts)
+    };
 
     builder
+        .body(root_body)
         .write_to_vec()
         .map_err(|err| EmailBuildError::Message(err.to_string()))
 }
@@ -929,9 +999,99 @@ mod tests {
         assert!(raw_text.contains("X-Mxr-Draft-Rev: rev-token-1"));
         assert!(parsed.body_html(0).unwrap().contains("Apple Mail"));
         assert!(parsed.body_text(0).unwrap().contains("Hello Apple Mail"));
-        assert_eq!(parsed.attachments().count(), 1);
+        assert_eq!(parsed.attachments().count(), 2);
         assert!(raw_text.contains("notto-logo"));
         assert!(raw_text.contains("report.pdf"));
+        assert_eq!(
+            mime_tree(&raw),
+            "\
+multipart/mixed
+  multipart/related
+    multipart/alternative
+      text/plain
+      text/html
+    image/png
+  application/pdf
+"
+        );
+
+        let mut calendar_draft = plain_draft("Re: Planning", "Count me in");
+        calendar_draft.inline_calendar_reply = Some(mxr_core::types::InlineCalendarReply {
+            source_message_id: mxr_core::id::MessageId::new(),
+            attendee_email: "sender@icloud.com".into(),
+            partstat: mxr_core::types::CalendarPartstat::Accepted,
+            ics_body: "BEGIN:VCALENDAR\r\nMETHOD:REPLY\r\nEND:VCALENDAR\r\n".into(),
+        });
+        let cal_raw = build_draft_rfc2822_with_parts(
+            &calendar_draft,
+            &from,
+            "<cal-123@icloud.com>",
+            None,
+            &[],
+            &[],
+        )
+        .unwrap();
+        let cal_text = String::from_utf8_lossy(&cal_raw);
+        assert!(cal_text.contains("text/calendar"));
+        assert!(cal_text.contains("method=REPLY") || cal_text.contains("method=\"REPLY\""));
+        assert_eq!(
+            mime_tree(&cal_raw),
+            "\
+multipart/alternative
+  text/plain
+  text/calendar
+"
+        );
+
+        let mut forward_draft = html_draft("<p>Fwd</p>", Some("Fwd"));
+        forward_draft.intent = mxr_core::DraftIntent::Forward;
+        forward_draft.managed_attachments = Some(vec![
+            mxr_core::types::DraftAttachment {
+                id: mxr_core::id::DraftAttachmentId::new(),
+                draft_id: forward_draft.id.clone(),
+                account_id: forward_draft.account_id.clone(),
+                filename: "brand.png".into(),
+                mime_type: "image/png".into(),
+                content_id: Some("notto-logo".into()),
+                length_bytes: 8,
+                content_location: Some("https://cdn.example.com/brand.png".into()),
+                sha256: "00".into(),
+            },
+            mxr_core::types::DraftAttachment {
+                id: mxr_core::id::DraftAttachmentId::new(),
+                draft_id: forward_draft.id.clone(),
+                account_id: forward_draft.account_id.clone(),
+                filename: "spec.pdf".into(),
+                mime_type: "application/pdf".into(),
+                content_id: None,
+                length_bytes: 8,
+                content_location: Some("https://cdn.example.com/spec.pdf".into()),
+                sha256: "11".into(),
+            },
+        ]);
+        assert!(build_draft_rfc2822_with_parts(
+            &forward_draft,
+            &from,
+            "<fwd-err@icloud.com>",
+            None,
+            &[],
+            &[],
+        )
+        .is_err());
+        let fwd_raw = build_draft_rfc2822_with_parts(
+            &forward_draft,
+            &from,
+            "<fwd-ok@icloud.com>",
+            None,
+            &[pdf_attachment()],
+            &[inline_logo()],
+        )
+        .unwrap();
+        let fwd_text = String::from_utf8_lossy(&fwd_raw);
+        assert!(fwd_text.contains("Content-Location: https://cdn.example.com/brand.png"));
+        assert!(fwd_text.contains("Content-Location: https://cdn.example.com/spec.pdf"));
+        assert!(fwd_text.contains("brand.png"));
+        assert!(fwd_text.contains("spec.pdf"));
 
         let mut empty_recipient_draft = plain_draft("No recipients yet", "Notes");
         empty_recipient_draft.to.clear();

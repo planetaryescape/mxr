@@ -251,7 +251,10 @@ async fn hash_file_bytes(path: &std::path::Path) -> Result<String, String> {
     Ok(digest)
 }
 
-pub(crate) async fn draft_content_fingerprint(resolved_draft: &Draft) -> Result<String, String> {
+pub(crate) async fn draft_content_fingerprint(
+    resolved_draft: &Draft,
+    default_from: Option<&Address>,
+) -> Result<String, String> {
     let mut attachments = Vec::new();
     for path in &resolved_draft.attachments {
         let filename = path
@@ -295,6 +298,11 @@ pub(crate) async fn draft_content_fingerprint(resolved_draft: &Draft) -> Result<
     });
 
     let canonical = serde_json::json!({
+        "from": resolved_draft
+            .from
+            .as_ref()
+            .or(default_from)
+            .map(normalize_address),
         "to": resolved_draft.to.iter().map(normalize_address).collect::<Vec<_>>(),
         "cc": resolved_draft.cc.iter().map(normalize_address).collect::<Vec<_>>(),
         "bcc": resolved_draft.bcc.iter().map(normalize_address).collect::<Vec<_>>(),
@@ -492,15 +500,15 @@ pub(crate) enum SyncSingleOutcome {
     Conflicted,
 }
 
-async fn apply_reply_thread_if_missing(
-    state: &AppState,
-    backend: &DraftSyncBackend,
-    draft: &Draft,
-) -> (Draft, bool) {
+async fn apply_reply_thread_if_missing(backend: &DraftSyncBackend, draft: &Draft) -> (Draft, bool) {
     let Some(headers) = draft.reply_headers.as_ref() else {
         return (draft.clone(), false);
     };
-    if headers.thread_id.is_some() {
+    if headers
+        .thread_id
+        .as_deref()
+        .is_some_and(|id| !id.is_empty())
+    {
         return (draft.clone(), false);
     }
     let Some(thread_id) = backend.resolve_reply_thread_id(draft).await else {
@@ -513,7 +521,6 @@ async fn apply_reply_thread_if_missing(
         }),
         ..draft.clone()
     };
-    persist_reply_thread_id(state, &updated).await;
     (updated, true)
 }
 
@@ -654,7 +661,7 @@ pub(crate) async fn sync_single_draft_locked(
     let resolved_local = super::draft_attachments::resolve(state, &local)
         .await
         .map_err(|error| error.to_string())?;
-    let local_hash = draft_content_fingerprint(&resolved_local).await?;
+    let local_hash = draft_content_fingerprint(&resolved_local, Some(&from)).await?;
     let local_revision = local.revision.unwrap_or(1);
 
     let local_dirty = if record.info.provider_draft_id.is_none() {
@@ -682,14 +689,17 @@ pub(crate) async fn sync_single_draft_locked(
         if !local_dirty {
             return Ok(SyncSingleOutcome::Skipped);
         }
-        let (threaded_draft, _) =
-            apply_reply_thread_if_missing(state, &backend, &resolved_local).await;
+        let (threaded_draft, thread_resolved) =
+            apply_reply_thread_if_missing(&backend, &resolved_local).await;
         let revision_token = uuid::Uuid::now_v7().to_string();
         match backend
             .save_draft(&threaded_draft, &from, &message_id_header, &revision_token)
             .await
         {
             Ok(Some(link)) => {
+                if thread_resolved {
+                    persist_reply_thread_id(state, &threaded_draft).await;
+                }
                 return finalize_upload(
                     state,
                     &backend,
@@ -759,7 +769,7 @@ pub(crate) async fn sync_single_draft_locked(
                 state,
                 &backend,
                 draft_id,
-                &local.account_id,
+                &local,
                 &provider_draft_id,
                 stored_provider_revision.as_deref(),
                 &resolved_local,
@@ -767,6 +777,7 @@ pub(crate) async fn sync_single_draft_locked(
                 local_revision,
                 &local_hash,
                 &message_id_header,
+                explicit_push,
             )
             .await
         }
@@ -829,7 +840,7 @@ pub(crate) async fn sync_single_draft_locked(
                     state,
                     &backend,
                     draft_id,
-                    &local.account_id,
+                    &local,
                     &provider_draft_id,
                     stored_provider_revision.as_deref(),
                     &resolved_local,
@@ -837,12 +848,13 @@ pub(crate) async fn sync_single_draft_locked(
                     local_revision,
                     &local_hash,
                     &message_id_header,
+                    explicit_push,
                 )
                 .await;
             }
 
             let parsed_remote = draft_from_server_snapshot(state, &local, &snapshot).await?;
-            let remote_hash = draft_content_fingerprint(&parsed_remote).await?;
+            let remote_hash = draft_content_fingerprint(&parsed_remote, Some(&from)).await?;
 
             if record.synced_content_hash.as_deref() == Some(remote_hash.as_str()) {
                 prune_provider_draft_cache(state, draft_id, &local).await;
@@ -851,7 +863,7 @@ pub(crate) async fn sync_single_draft_locked(
                         state,
                         &backend,
                         draft_id,
-                        &local.account_id,
+                        &local,
                         &provider_draft_id,
                         Some(snapshot.revision.as_str()),
                         &resolved_local,
@@ -859,6 +871,7 @@ pub(crate) async fn sync_single_draft_locked(
                         local_revision,
                         &local_hash,
                         &message_id_header,
+                        explicit_push,
                     )
                     .await;
                 }
@@ -981,7 +994,7 @@ async fn push_update_over_linked(
     state: &AppState,
     backend: &DraftSyncBackend,
     draft_id: &DraftId,
-    account_id: &AccountId,
+    local: &Draft,
     provider_draft_id: &str,
     previous_revision: Option<&str>,
     resolved_local: &Draft,
@@ -989,8 +1002,11 @@ async fn push_update_over_linked(
     local_revision: i64,
     local_hash: &str,
     message_id_header: &str,
+    explicit_push: bool,
 ) -> Result<SyncSingleOutcome, String> {
-    let (threaded_draft, _) = apply_reply_thread_if_missing(state, backend, resolved_local).await;
+    let account_id = &local.account_id;
+    let (threaded_draft, thread_resolved) =
+        apply_reply_thread_if_missing(backend, resolved_local).await;
     let revision_token = uuid::Uuid::now_v7().to_string();
     match backend
         .update_draft(
@@ -1004,6 +1020,9 @@ async fn push_update_over_linked(
         .await
     {
         Ok(link) => {
+            if thread_resolved {
+                persist_reply_thread_id(state, &threaded_draft).await;
+            }
             finalize_upload(
                 state,
                 backend,
@@ -1016,56 +1035,62 @@ async fn push_update_over_linked(
             )
             .await
         }
-        Err(MxrError::NotFound(_)) => {
-            let remote_sent =
-                draft_was_sent_remotely(state, account_id, Some(message_id_header)).await;
-            if remote_sent {
-                let conflict = DraftConflictSnapshot {
-                    remote_revision: None,
-                    remote_deleted: true,
-                    remote_sent: true,
-                    detected_at: Utc::now(),
-                    subject: None,
-                    to: Vec::new(),
-                    cc: Vec::new(),
-                    bcc: Vec::new(),
-                    body_text: None,
-                    body_html: None,
-                    attachment_names: Vec::new(),
-                };
+        Err(MxrError::Conflict(_)) => match backend.fetch_draft(provider_draft_id).await {
+            Ok(Some(snapshot)) => {
+                write_conflict_eml(state, draft_id, &snapshot.raw_rfc822).await?;
+                let conflict = conflict_snapshot_from_raw(&snapshot)?;
                 state
                     .store
-                    .mark_draft_conflicted(draft_id, None, &conflict)
+                    .mark_draft_conflicted(draft_id, Some(snapshot.revision.as_str()), &conflict)
                     .await
                     .map_err(|error| error.to_string())?;
                 emit_draft_sync_event(state, account_id, draft_id, DraftSyncState::Conflicted);
-                return Ok(SyncSingleOutcome::Conflicted);
+                if explicit_push {
+                    return Err(
+                        "Draft changed remotely during update; resolve the conflict before pushing"
+                            .to_string(),
+                    );
+                }
+                Ok(SyncSingleOutcome::Conflicted)
             }
-            match backend
-                .save_draft(&threaded_draft, from, message_id_header, &revision_token)
+            Ok(None) => {
+                handle_remote_vanished(
+                    state,
+                    backend,
+                    draft_id,
+                    local,
+                    resolved_local,
+                    from,
+                    local_revision,
+                    local_hash,
+                    message_id_header,
+                    true,
+                    explicit_push,
+                )
                 .await
-            {
-                Ok(Some(link)) => {
-                    finalize_upload(
-                        state,
-                        backend,
-                        draft_id,
-                        account_id,
-                        local_revision,
-                        local_hash,
-                        message_id_header,
-                        link,
-                    )
-                    .await
-                }
-                Ok(None) => Ok(SyncSingleOutcome::Unsupported),
-                Err(error) => {
-                    let msg = format!("Failed to recreate linked provider draft: {error}");
-                    let _ = state.store.mark_draft_sync_failed(draft_id, &msg).await;
-                    emit_draft_sync_event(state, account_id, draft_id, DraftSyncState::Failed);
-                    Err(msg)
-                }
             }
+            Err(error) => {
+                let msg = format!("Failed to fetch conflicting remote draft: {error}");
+                let _ = state.store.mark_draft_sync_failed(draft_id, &msg).await;
+                emit_draft_sync_event(state, account_id, draft_id, DraftSyncState::Failed);
+                Err(msg)
+            }
+        },
+        Err(MxrError::NotFound(_)) => {
+            handle_remote_vanished(
+                state,
+                backend,
+                draft_id,
+                local,
+                resolved_local,
+                from,
+                local_revision,
+                local_hash,
+                message_id_header,
+                true,
+                explicit_push,
+            )
+            .await
         }
         Err(error) => {
             let msg = format!("Failed to update linked provider draft: {error}");
@@ -1079,13 +1104,13 @@ async fn push_update_over_linked(
 #[allow(clippy::too_many_arguments)]
 async fn handle_remote_vanished(
     state: &AppState,
-    backend: &DraftSyncBackend,
+    _backend: &DraftSyncBackend,
     draft_id: &DraftId,
     local: &Draft,
-    resolved_local: &Draft,
-    from: &Address,
+    _resolved_local: &Draft,
+    _from: &Address,
     local_revision: i64,
-    local_hash: &str,
+    _local_hash: &str,
     message_id_header: &str,
     local_dirty: bool,
     explicit_push: bool,
@@ -1117,42 +1142,6 @@ async fn handle_remote_vanished(
         return Ok(SyncSingleOutcome::RemovedLocally);
     }
 
-    if explicit_push && !remote_sent {
-        state
-            .store
-            .clear_provider_draft_id(draft_id)
-            .await
-            .map_err(|error| error.to_string())?;
-        let (threaded_draft, _) =
-            apply_reply_thread_if_missing(state, backend, resolved_local).await;
-        let revision_token = uuid::Uuid::now_v7().to_string();
-        return match backend
-            .save_draft(&threaded_draft, from, message_id_header, &revision_token)
-            .await
-        {
-            Ok(Some(link)) => {
-                finalize_upload(
-                    state,
-                    backend,
-                    draft_id,
-                    &local.account_id,
-                    local_revision,
-                    local_hash,
-                    message_id_header,
-                    link,
-                )
-                .await
-            }
-            Ok(None) => Ok(SyncSingleOutcome::Unsupported),
-            Err(error) => {
-                let msg = format!("Failed to save draft to provider: {error}");
-                let _ = state.store.mark_draft_sync_failed(draft_id, &msg).await;
-                emit_draft_sync_event(state, &local.account_id, draft_id, DraftSyncState::Failed);
-                Err(msg)
-            }
-        };
-    }
-
     let conflict = DraftConflictSnapshot {
         remote_revision: None,
         remote_deleted: true,
@@ -1179,7 +1168,7 @@ async fn handle_remote_vanished(
     );
     if explicit_push {
         return Err(
-            "Linked provider draft was already sent on another client; resolve the conflict first"
+            "Linked provider draft was deleted or sent on another client; resolve the conflict first"
                 .to_string(),
         );
     }
@@ -1201,10 +1190,30 @@ pub(crate) async fn drain_pending_provider_draft_deletions(
     let mut deleted = 0;
     for item in pending {
         let Some(backend) = resolve_draft_sync_backend(state, &item.account_id) else {
-            let _ = state
-                .store
-                .remove_pending_provider_draft_deletion(&item.id)
-                .await;
+            match state.store.get_account(&item.account_id).await {
+                Ok(None) => {
+                    let _ = state
+                        .store
+                        .remove_pending_provider_draft_deletion(&item.id)
+                        .await;
+                }
+                Ok(Some(_)) => {
+                    let _ = state
+                        .store
+                        .record_pending_provider_draft_deletion_error(
+                            &item.id,
+                            "provider draft backend currently unavailable",
+                        )
+                        .await;
+                }
+                Err(error) => {
+                    tracing::warn!(
+                        deletion_id = %item.id,
+                        %error,
+                        "failed to verify account for pending draft deletion"
+                    );
+                }
+            }
             continue;
         };
         let _provider_guard = state.acquire_provider_operation(&item.account_id).await;
@@ -1342,6 +1351,29 @@ pub(super) async fn retry_draft_sync(state: &AppState, draft_id: &DraftId) -> Ha
     state.store.mark_draft_syncing(draft_id).await?;
     match sync_single_draft_locked(state, draft_id, true).await {
         Ok(SyncSingleOutcome::Unsupported) => {
+            if record.info.provider_draft_id.is_some() {
+                state
+                    .store
+                    .mark_draft_sync_failed(
+                        draft_id,
+                        "Account does not support provider draft sync",
+                    )
+                    .await?;
+                emit_draft_sync_event(
+                    state,
+                    &record.info.account_id,
+                    draft_id,
+                    DraftSyncState::Failed,
+                );
+            } else {
+                state.store.mark_draft_local_only(draft_id).await?;
+                emit_draft_sync_event(
+                    state,
+                    &record.info.account_id,
+                    draft_id,
+                    DraftSyncState::LocalOnly,
+                );
+            }
             Err("Account does not support provider draft sync".into())
         }
         Ok(_) => get_draft_sync_status(state, draft_id).await,
@@ -1373,7 +1405,7 @@ pub(super) async fn resolve_draft_conflict(
 
     match resolution {
         DraftConflictResolution::KeepLocal => {
-            if conflict.remote_sent {
+            if conflict.remote_deleted || conflict.remote_sent {
                 let from =
                     resolve_from_address(state, &local.account_id, local.from.as_ref()).await?;
                 let fresh_msg_id = mxr_outbound::email::generate_message_id(&from);
@@ -1448,7 +1480,10 @@ pub(super) async fn resolve_draft_conflict(
                 .await
                 .map_err(HandlerError::Message)?;
             let adopted = materialize_text_alternative(&adopted).into_owned();
-            let adopted_hash = draft_content_fingerprint(&adopted)
+            let default_from = resolve_from_address(state, &local.account_id, None)
+                .await
+                .ok();
+            let adopted_hash = draft_content_fingerprint(&adopted, default_from.as_ref())
                 .await
                 .map_err(HandlerError::Message)?;
             if !state.store.update_draft(&adopted).await? {

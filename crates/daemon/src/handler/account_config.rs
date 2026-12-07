@@ -560,6 +560,12 @@ pub(super) async fn remove_account_config(
         );
     }
 
+    if let Err(error) =
+        super::draft_sync::drain_pending_provider_draft_deletions(state, Some(&account_id)).await
+    {
+        tracing::warn!(account = %account_id, %error, "best-effort provider draft deletion drain failed before account removal");
+    }
+
     let local_result = if purge_local_data {
         match state
             .search
@@ -1551,9 +1557,7 @@ fn config_account_capabilities(account: &mxr_config::AccountConfig) -> AccountCa
 fn config_sync_supports_server_drafts(sync: &mxr_config::SyncProviderConfig) -> bool {
     matches!(
         sync,
-        mxr_config::SyncProviderConfig::Gmail { .. }
-            | mxr_config::SyncProviderConfig::Imap { .. }
-            | mxr_config::SyncProviderConfig::Fake
+        mxr_config::SyncProviderConfig::Gmail { .. } | mxr_config::SyncProviderConfig::Imap { .. }
     )
 }
 

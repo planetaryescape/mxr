@@ -894,9 +894,29 @@ impl MailSyncProvider for GmailProvider {
     async fn update_mailbox_draft(
         &self,
         provider_draft_id: &str,
-        _previous_revision: Option<&str>,
+        previous_revision: Option<&str>,
         payload: &mxr_core::MailboxDraftPayload<'_>,
     ) -> mxr_core::provider::Result<mxr_core::ServerDraftLink> {
+        if let Some(expected_revision) = previous_revision {
+            match self
+                .client
+                .fetch_draft_revision(provider_draft_id)
+                .await
+                .map_err(MxrError::from)?
+            {
+                None => {
+                    return Err(MxrError::NotFound(format!(
+                        "Gmail draft {provider_draft_id} not found"
+                    )));
+                }
+                Some(actual_revision) if actual_revision != expected_revision => {
+                    return Err(MxrError::Conflict(format!(
+                        "Gmail draft {provider_draft_id} changed remotely from {expected_revision} to {actual_revision}"
+                    )));
+                }
+                Some(_) => {}
+            }
+        }
         let encoded = send::encode_for_gmail(payload.rfc822);
         self.client
             .update_draft_link(provider_draft_id, &encoded, payload.thread_id)
@@ -938,7 +958,7 @@ impl MailSyncProvider for GmailProvider {
         &self,
         message_id_header: &str,
     ) -> mxr_core::provider::Result<bool> {
-        let expected = send::normalize_message_id(message_id_header);
+        let expected = mxr_core::text::normalize_message_id_header(message_id_header);
         if expected.is_empty() || expected.chars().any(char::is_whitespace) {
             return Ok(false);
         }

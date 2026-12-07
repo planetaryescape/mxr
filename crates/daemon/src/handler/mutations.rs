@@ -4554,26 +4554,16 @@ pub(super) async fn finish_accepted_send(
         )
         .await
         .unwrap_or_else(|error| tracing::warn!(%error, "legacy send receipt persistence failed; durable outcome retained"));
-    let linked_provider_draft_id = state
-        .store
-        .get_provider_draft_id(draft_id)
-        .await
-        .ok()
-        .flatten();
-    if let Some(provider_draft_id) = linked_provider_draft_id {
-        let _ = state
+    log_non_fatal(
+        "send: failed to delete draft and queue provider cleanup after a successful send (it may linger in the drafts list)",
+        state
             .store
-            .enqueue_provider_draft_deletion(
-                &draft.account_id,
-                &provider_draft_id,
+            .delete_sent_draft_and_queue_provider_deletion(
+                draft_id,
                 Some(&receipt.rfc2822_message_id),
                 "sent",
             )
-            .await;
-    }
-    log_non_fatal(
-        "send: failed to delete draft after a successful send (it may linger in the drafts list)",
-        state.store.delete_draft(draft_id).await,
+            .await,
     );
     remove_provider_draft_cache(state, draft_id).await;
     if let Err(error) =

@@ -189,6 +189,19 @@ export function ComposeEditorPanel({
           </div>
         </div>
       ) : null}
+      {draft.draftId && !draft.recoverySourcePath ? (
+        <DraftSyncBanner
+          draftId={draft.draftId}
+          revision={draft.revision}
+          onResolvedRemote={({ deleted }) => {
+            if (deleted) {
+              void controller.closeDeletedDraft();
+            } else {
+              controller.handleRefreshClick();
+            }
+          }}
+        />
+      ) : null}
       {folded ? null : (
         <>
           <ComposeTopBar
@@ -209,13 +222,6 @@ export function ComposeEditorPanel({
             fromAddress={draft.frontmatter.from}
             onFromChange={(email) => controller.updateFrontmatter("from", email)}
           />
-          {draft.draftId && !draft.recoverySourcePath ? (
-            <DraftSyncBanner
-              draftId={draft.draftId}
-              revision={draft.revision}
-              onResolvedRemote={controller.handleRefreshClick}
-            />
-          ) : null}
 
           <div className="shrink-0 border-b border-border">
             <div id={headersId} className="mx-auto w-full max-w-[860px] px-4 py-1.5">

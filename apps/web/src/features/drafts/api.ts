@@ -76,10 +76,10 @@ export function resolveDraftConflict(
 ): Promise<unknown> {
   return apiFetch<unknown>(`/api/v1/mail/drafts/${encodeURIComponent(draftId)}/resolve-conflict`, {
     method: "POST",
-    body: JSON.stringify({
+    body: {
       resolution,
       expected_revision: expectedRevision ?? null,
-    }),
+    },
   });
 }
 

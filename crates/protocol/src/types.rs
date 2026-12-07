@@ -3162,6 +3162,7 @@ impl Request {
                 | Self::SaveDraftToServer { .. }
                 | Self::RetryDraftSync { .. }
                 | Self::ResolveDraftConflict { .. }
+                | Self::ListDraftSyncStatuses { .. }
                 | Self::GetDraftSyncStatus { .. }
                 | Self::DeleteDraft { .. }
                 | Self::GetDraft { .. }

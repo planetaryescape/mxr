@@ -2369,6 +2369,7 @@ async fn list_orphaned_drafts(
 #[derive(Debug, Deserialize)]
 struct DraftSyncListQuery {
     token: Option<String>,
+    #[serde(alias = "account_id")]
     account: Option<String>,
 }
 

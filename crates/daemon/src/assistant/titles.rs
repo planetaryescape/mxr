@@ -1014,6 +1014,21 @@ fn phrases(tool: &str, arguments: &Value, context: Context<'_>) -> Option<Phrase
                 v("Checking", "Checked", "check", "a draft's provider copy")
             }
         }
+        "mxr_get_draft_sync_status" => v("Checking", "Checked", "check", "draft sync status"),
+        "mxr_retry_draft_sync" => {
+            if run {
+                v("Retrying", "Retried", "retry", "syncing a draft")
+            } else {
+                v("Checking", "Checked", "check", "the draft to retry syncing")
+            }
+        }
+        "mxr_resolve_draft_conflict" => {
+            if run {
+                v("Resolving", "Resolved", "resolve", "a draft sync conflict")
+            } else {
+                v("Checking", "Checked", "check", "the draft sync conflict")
+            }
+        }
         "mxr_draft_attachment_begin" => {
             if run {
                 v("Starting", "Started", "start", "an attachment upload")

@@ -80,7 +80,10 @@ export function DraftsRoute() {
       toast.success("Draft conflict resolved");
       void queryClient.invalidateQueries({ queryKey: ["drafts"] });
     },
-    onError: (error) => toast.error("Could not resolve conflict", { description: error.message }),
+    onError: (error) => {
+      toast.error("Could not resolve conflict", { description: error.message });
+      void queryClient.invalidateQueries({ queryKey: ["drafts"] });
+    },
   });
 
   const rows = drafts.data?.drafts ?? [];

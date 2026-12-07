@@ -384,6 +384,61 @@ impl super::Store {
         Ok((true, queued_id))
     }
 
+    pub async fn delete_sent_draft_and_queue_provider_deletion(
+        &self,
+        id: &DraftId,
+        fallback_message_id_header: Option<&str>,
+        reason: &str,
+    ) -> Result<Option<String>, sqlx::Error> {
+        let mut tx = self.writer().begin().await?;
+        let existing = sqlx::query(
+            "SELECT account_id, provider_draft_id, message_id_header
+               FROM drafts
+              WHERE id = ?",
+        )
+        .bind(id.as_str())
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some(row) = existing else {
+            return Ok(None);
+        };
+        let account_id: String = row.try_get("account_id")?;
+        let provider_draft_id: Option<String> = row.try_get("provider_draft_id")?;
+        let message_id_header: Option<String> = row
+            .try_get::<Option<String>, _>("message_id_header")?
+            .or_else(|| fallback_message_id_header.map(str::to_string));
+
+        let queued_id = if let Some(provider_draft_id) = provider_draft_id {
+            let deletion_id = uuid::Uuid::now_v7().to_string();
+            let now = Utc::now().timestamp();
+            sqlx::query(
+                "INSERT INTO pending_provider_draft_deletions
+                    (id, account_id, provider_draft_id, message_id_header, reason, attempts, created_at, updated_at)
+                 VALUES (?, ?, ?, ?, ?, 0, ?, ?)",
+            )
+            .bind(&deletion_id)
+            .bind(&account_id)
+            .bind(&provider_draft_id)
+            .bind(&message_id_header)
+            .bind(reason)
+            .bind(now)
+            .bind(now)
+            .execute(&mut *tx)
+            .await?;
+            Some(deletion_id)
+        } else {
+            None
+        };
+
+        sqlx::query("DELETE FROM drafts WHERE id = ?")
+            .bind(id.as_str())
+            .execute(&mut *tx)
+            .await?;
+
+        tx.commit().await?;
+        Ok(queued_id)
+    }
+
     pub async fn enqueue_provider_draft_deletion(
         &self,
         account_id: &AccountId,

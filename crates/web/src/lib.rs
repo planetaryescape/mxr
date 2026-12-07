@@ -4731,13 +4731,13 @@ async fn list_drafts(
         &state.config.socket_path,
         Request::ListDraftSyncStatuses { account_id: None },
     )
-    .await
+    .await?
     {
-        Ok(ResponseData::DraftSyncStatuses { statuses }) => statuses
+        ResponseData::DraftSyncStatuses { statuses } => statuses
             .into_iter()
             .map(|status| (status.draft_id.clone(), status))
             .collect::<std::collections::HashMap<_, _>>(),
-        _ => std::collections::HashMap::new(),
+        _ => return Err(BridgeError::UnexpectedResponse),
     };
     Ok(Json(json!({
         "drafts": drafts

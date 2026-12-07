@@ -199,6 +199,13 @@ describe("DraftsRoute", () => {
     await waitFor(() =>
       expect(api.resolveDraftConflict).toHaveBeenCalledWith("draft-conflict", "keep_local", 3),
     );
+
+    api.resolveDraftConflict.mockRejectedValueOnce(new Error("stale revision"));
+    const fetchCallsBeforeError = api.fetchDrafts.mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "Keep remote" }));
+    await waitFor(() =>
+      expect(api.fetchDrafts.mock.calls.length).toBeGreaterThan(fetchCallsBeforeError),
+    );
   });
 
   describe("drafts stuck mid-send", () => {

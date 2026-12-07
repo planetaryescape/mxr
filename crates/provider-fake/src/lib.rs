@@ -410,6 +410,9 @@ impl FakeProvider {
             .trim_start_matches('<')
             .trim_end_matches('>')
             .to_ascii_lowercase();
+        if normalized.is_empty() {
+            return;
+        }
         self.remote_sent_message_ids
             .lock()
             .expect("fake provider remote_sent_message_ids mutex should not be poisoned")
@@ -800,6 +803,9 @@ impl MailSyncProvider for FakeProvider {
             .trim_start_matches('<')
             .trim_end_matches('>')
             .to_ascii_lowercase();
+        if normalized.is_empty() {
+            return Ok(false);
+        }
         Ok(self
             .remote_sent_message_ids
             .lock()

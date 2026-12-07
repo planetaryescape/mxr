@@ -749,7 +749,11 @@ pub async fn drafts(account: Option<String>, format: Option<OutputFormat>) -> an
                         .into_iter()
                         .map(|status| (status.draft_id.clone(), status))
                         .collect(),
-                    _ => std::collections::HashMap::new(),
+                    Ok(Response::Error { message, kind, .. }) => {
+                        return Err(crate::commands::daemon_response_error(message, kind));
+                    }
+                    Ok(_) => anyhow::bail!("Unexpected response listing draft sync statuses"),
+                    Err(error) => return Err(error),
                 };
             match resolve_format(format) {
                 OutputFormat::Json => println!("{}", serde_json::to_string_pretty(&drafts)?),
@@ -1368,7 +1372,15 @@ pub async fn drafts_resolve(
     } else {
         mxr_core::DraftConflictResolution::KeepRemote
     };
-    let expected = expected_revision.or(draft.revision);
+    let expected = if dry_run {
+        expected_revision.or(draft.revision)
+    } else {
+        Some(expected_revision.ok_or_else(|| {
+            anyhow::anyhow!(
+                "--expected-revision is required to confirm conflict resolution; run with --dry-run first"
+            )
+        })?)
+    };
     if dry_run {
         let status = crate::commands::expect_response(
             client

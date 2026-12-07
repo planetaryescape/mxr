@@ -2490,7 +2490,7 @@ pub enum DraftsAction {
         keep_local: bool,
         #[arg(long, conflicts_with = "keep_local")]
         keep_remote: bool,
-        #[arg(long)]
+        #[arg(long, required_unless_present = "dry_run")]
         expected_revision: Option<i64>,
         #[arg(long)]
         dry_run: bool,

@@ -547,6 +547,22 @@ export function useComposeSession(
     }
   }
 
+  async function closeDeletedDraft() {
+    const current = draftRef.current;
+    autosave.markSessionFinished();
+    if (current) {
+      forgetActiveDraft(intent.key, current.binding);
+    }
+    setDiscardConfirmOpen(false);
+    if (options.onDiscarded) {
+      options.onDiscarded();
+    } else if (options.onClose) {
+      options.onClose();
+    } else {
+      await navigate({ to: "/m/$mailbox", params: { mailbox: "inbox" } });
+    }
+  }
+
   async function requestClose() {
     try {
       await saveCurrentDraft();
@@ -667,6 +683,7 @@ export function useComposeSession(
     checkingSafety: send.checkingSafety,
     requestDiscard,
     discardDraft,
+    closeDeletedDraft,
     requestClose,
     retrySave,
     addFiles: attachments.addFiles,

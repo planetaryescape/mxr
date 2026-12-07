@@ -2092,9 +2092,15 @@ endpoint!(get mail_message_raw_headers "/api/v1/mail/messages/{message_id}/heade
 endpoint!(post mail_message_set_flags "/api/v1/mail/messages/{message_id}/flags", "Set message flags bitmask");
 endpoint!(post mail_export_search "/api/v1/mail/export-search", "Export all threads matching a search");
 endpoint!(get mail_drafts_orphaned_list "/api/v1/mail/drafts/orphaned", "List orphaned mid-send drafts");
-endpoint!(get mail_drafts_sync_status_list "/api/v1/mail/drafts/sync-status", "List provider sync status for saved drafts");
-endpoint!(get mail_draft_sync_status "/api/v1/mail/drafts/{draft_id}/sync-status", "Get provider sync status for one saved draft");
-endpoint!(post mail_draft_retry_sync "/api/v1/mail/drafts/{draft_id}/retry-sync", "Retry syncing one saved draft to its mail provider");
+#[utoipa::path(get, path = "/api/v1/mail/drafts/sync-status", params(("account" = Option<String>, Query)), responses((status = 200, description = "List provider sync status for saved drafts", body = ResponseData), (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_drafts_sync_status_list() {}
+#[utoipa::path(get, path = "/api/v1/mail/drafts/{draft_id}/sync-status", params(("draft_id" = String, Path)), responses((status = 200, description = "Get provider sync status for one saved draft", body = ResponseData), (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_draft_sync_status() {}
+#[utoipa::path(post, path = "/api/v1/mail/drafts/{draft_id}/retry-sync", params(("draft_id" = String, Path)), responses((status = 200, description = "Retry syncing one saved draft to its mail provider", body = ResponseData), (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_draft_retry_sync() {}
 #[utoipa::path(post, path = "/api/v1/mail/drafts/{draft_id}/resolve-conflict", params(("draft_id" = String, Path)), request_body = crate::routes_v6::ResolveDraftConflictBody, responses((status = 200, description = "Resolved draft or deletion acknowledgement", body = ResponseData), (status = 409, description = "Stale revision", body = DraftConflictResponse)))]
 #[allow(dead_code)]
 fn mail_draft_resolve_conflict() {}

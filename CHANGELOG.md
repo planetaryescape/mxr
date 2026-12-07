@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.6.292](https://github.com/planetaryescape/mxr/compare/v0.6.291...v0.6.292) (2026-12-07)
+
+
+### Refactoring
+
+* extract mxr-chime-player into its own workspace crate ([#1158](https://github.com/planetaryescape/mxr/issues/1158)) ([efaa94c](https://github.com/planetaryescape/mxr/commit/efaa94cb739c297744a0e41d5d9b70fc4b63af81))
+
+
+### Documentation
+
+* **imap:** reconcile delta pagination decisions and setup guides ([#1155](https://github.com/planetaryescape/mxr/issues/1155)) ([3831b77](https://github.com/planetaryescape/mxr/commit/3831b77dc9e3d9051174c1099f2be64c9b5954f6))
+
 ## [0.6.291](https://github.com/planetaryescape/mxr/compare/v0.6.290...v0.6.291) (2026-12-07)
 
 

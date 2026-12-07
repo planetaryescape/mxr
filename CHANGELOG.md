@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.286](https://github.com/planetaryescape/mxr/compare/v0.6.285...v0.6.286) (2026-12-07)
+
+
+### Bug Fixes
+
+* **imap:** mutate Gmail labels via X-GM-LABELS and reconcile locally ([#1135](https://github.com/planetaryescape/mxr/issues/1135)) ([7fb7254](https://github.com/planetaryescape/mxr/commit/7fb7254052faaab97872993f365ecda1ba4d7301))
+
 ## [0.6.285](https://github.com/planetaryescape/mxr/compare/v0.6.284...v0.6.285) (2026-12-07)
 
 

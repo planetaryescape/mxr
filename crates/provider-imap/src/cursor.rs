@@ -80,6 +80,11 @@ pub(crate) struct ImapCursorV1 {
     /// delta fetches them again until they parse or leave All Mail.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) gmail_retry_uids: Vec<u32>,
+    /// What the last Gmail All Mail search listed below the saved UIDNEXT,
+    /// so the next delta can tell whether any of that mail has left since.
+    /// Without it, as from an older release, a delta lists every gap.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) gmail_listed: Option<GmailListedCursor>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -92,6 +97,24 @@ pub(crate) struct GmailChangesCursor {
     pub(crate) next_uid: u32,
     /// Highest stored UID when the walk began.
     pub(crate) end_uid: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct GmailListedCursor {
+    /// Lowest UID the search listed.
+    pub(crate) lowest: u32,
+    /// The saved UIDNEXT that delta looked for removed mail below.
+    pub(crate) below: u32,
+    /// How many UIDs from `lowest` up to `below` the search listed.
+    pub(crate) count: u32,
+}
+
+/// What a Gmail delta carries over from the one before.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct GmailDeltaState {
+    pub(crate) changes: Option<GmailChangesCursor>,
+    pub(crate) retry_uids: Vec<u32>,
+    pub(crate) listed: Option<GmailListedCursor>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -116,6 +139,7 @@ impl ImapCursor {
             backfill: None,
             gmail_changes: None,
             gmail_retry_uids: Vec::new(),
+            gmail_listed: None,
         })
     }
 
@@ -124,6 +148,7 @@ impl ImapCursor {
         capabilities: Option<ImapCapabilityState>,
         gmail_changes: Option<GmailChangesCursor>,
         gmail_retry_uids: Vec<u32>,
+        gmail_listed: Option<GmailListedCursor>,
     ) -> Self {
         Self::V1(ImapCursorV1 {
             mailboxes: vec![mailbox],
@@ -131,6 +156,7 @@ impl ImapCursor {
             backfill: None,
             gmail_changes,
             gmail_retry_uids,
+            gmail_listed,
         })
     }
 
@@ -196,6 +222,7 @@ impl ImapCursor {
             }),
             gmail_changes: None,
             gmail_retry_uids: Vec::new(),
+            gmail_listed: None,
         })
     }
 
@@ -225,11 +252,16 @@ impl ImapCursor {
         }
     }
 
-    /// The Gmail walk in progress, if any, and the UIDs to fetch again.
-    pub(crate) fn gmail_delta_state(&self) -> (Option<GmailChangesCursor>, Vec<u32>) {
+    /// The Gmail walk in progress, if any, the UIDs to fetch again, and what
+    /// the last All Mail search listed.
+    pub(crate) fn gmail_delta_state(&self) -> GmailDeltaState {
         match self {
-            Self::V1(v) => (v.gmail_changes, v.gmail_retry_uids.clone()),
-            Self::V2(_) => (None, Vec::new()),
+            Self::V1(v) => GmailDeltaState {
+                changes: v.gmail_changes,
+                retry_uids: v.gmail_retry_uids.clone(),
+                listed: v.gmail_listed,
+            },
+            Self::V2(_) => GmailDeltaState::default(),
         }
     }
 

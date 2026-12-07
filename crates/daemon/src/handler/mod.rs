@@ -3657,9 +3657,11 @@ async fn persist_local_label_changes(
     message_id: &mxr_core::MessageId,
     add: &[String],
     remove: &[String],
-) -> Result<(), sqlx::Error> {
-    let account_id = persist_local_label_changes_deferred(state, message_id, add, remove).await?;
-    state.store.recalculate_label_counts(&account_id).await
+) -> Result<bool, sqlx::Error> {
+    let (account_id, all_matched) =
+        persist_local_label_changes_deferred(state, message_id, add, remove).await?;
+    state.store.recalculate_label_counts(&account_id).await?;
+    Ok(all_matched)
 }
 
 async fn persist_local_label_changes_deferred(
@@ -3667,7 +3669,7 @@ async fn persist_local_label_changes_deferred(
     message_id: &mxr_core::MessageId,
     add: &[String],
     remove: &[String],
-) -> Result<mxr_core::AccountId, sqlx::Error> {
+) -> Result<(mxr_core::AccountId, bool), sqlx::Error> {
     persist_label_changes_matching(state, message_id, add, remove, LabelRefs::IdsOrNames).await
 }
 
@@ -3678,12 +3680,75 @@ enum LabelRefs {
 }
 
 impl LabelRefs {
-    fn matches(self, label: &mxr_core::types::Label, reference: &str) -> bool {
-        match self {
-            Self::IdsOrNames => label.provider_id == reference || label.name == reference,
-            Self::ProviderIds => label.provider_id == reference,
+    fn find<'a>(
+        self,
+        labels: &'a [mxr_core::types::Label],
+        reference: &str,
+    ) -> Option<&'a mxr_core::types::Label> {
+        labels
+            .iter()
+            .find(|label| match self {
+                Self::IdsOrNames => label.provider_id == reference || label.name == reference,
+                Self::ProviderIds => label.provider_id == reference,
+            })
+            .or_else(|| match self {
+                Self::IdsOrNames => labels.iter().find(|label| {
+                    label.role.is_some()
+                        && (label.provider_id.eq_ignore_ascii_case(reference)
+                            || label.name.eq_ignore_ascii_case(reference))
+                }),
+                Self::ProviderIds => None,
+            })
+    }
+}
+
+fn is_flag_only_label_ref(reference: &str) -> bool {
+    matches!(
+        reference.to_ascii_uppercase().as_str(),
+        "READ" | "SEEN" | "UNREAD" | "ANSWERED"
+    )
+}
+
+async fn apply_local_system_flag_effects(
+    state: &AppState,
+    message_id: &mxr_core::MessageId,
+    add: &[String],
+    remove: &[String],
+) -> Result<(), sqlx::Error> {
+    let mut read_override: Option<bool> = None;
+    let mut starred_override: Option<bool> = None;
+
+    for reference in remove {
+        match reference.to_ascii_uppercase().as_str() {
+            "READ" | "SEEN" => read_override = Some(false),
+            "UNREAD" => read_override = Some(true),
+            "STARRED" | "FLAGGED" => starred_override = Some(false),
+            _ => {}
         }
     }
+
+    for reference in add {
+        match reference.to_ascii_uppercase().as_str() {
+            "READ" | "SEEN" => read_override = Some(true),
+            "UNREAD" => read_override = Some(false),
+            "STARRED" | "FLAGGED" => starred_override = Some(true),
+            _ => {}
+        }
+    }
+
+    if let Some(read) = read_override {
+        state
+            .store
+            .set_read(message_id, read, mxr_core::EventSource::User)
+            .await?;
+    }
+    if let Some(starred) = starred_override {
+        state
+            .store
+            .set_starred(message_id, starred, mxr_core::EventSource::User)
+            .await?;
+    }
+    Ok(())
 }
 
 async fn persist_label_changes_matching(
@@ -3692,7 +3757,7 @@ async fn persist_label_changes_matching(
     add: &[String],
     remove: &[String],
     refs: LabelRefs,
-) -> Result<mxr_core::AccountId, sqlx::Error> {
+) -> Result<(mxr_core::AccountId, bool), sqlx::Error> {
     let envelope = state
         .store
         .get_envelope(message_id)
@@ -3703,24 +3768,23 @@ async fn persist_label_changes_matching(
         .list_labels_by_account(&envelope.account_id)
         .await?;
     let mut label_ids = state.store.get_message_label_ids(message_id).await?;
+    let mut all_matched = true;
 
     for label_ref in remove {
-        if let Some(label) = labels
-            .iter()
-            .find(|candidate| refs.matches(candidate, label_ref))
-        {
+        if let Some(label) = refs.find(&labels, label_ref) {
             label_ids.retain(|id| id != &label.id);
+        } else if !is_flag_only_label_ref(label_ref) {
+            all_matched = false;
         }
     }
 
     for label_ref in add {
-        if let Some(label) = labels
-            .iter()
-            .find(|candidate| refs.matches(candidate, label_ref))
-        {
+        if let Some(label) = refs.find(&labels, label_ref) {
             if !label_ids.iter().any(|id| id == &label.id) {
                 label_ids.push(label.id.clone());
             }
+        } else if !is_flag_only_label_ref(label_ref) {
+            all_matched = false;
         }
     }
 
@@ -3728,7 +3792,8 @@ async fn persist_label_changes_matching(
         .store
         .set_message_labels(message_id, &label_ids, mxr_core::EventSource::User)
         .await?;
-    Ok(envelope.account_id)
+    apply_local_system_flag_effects(state, message_id, add, remove).await?;
+    Ok((envelope.account_id, all_matched))
 }
 
 pub(crate) async fn reconcile_label_mutation_deferred(
@@ -3738,11 +3803,18 @@ pub(crate) async fn reconcile_label_mutation_deferred(
     add: &[String],
     remove: &[String],
 ) -> Result<(), String> {
-    if provider.capabilities().mutate.labels {
-        persist_local_label_changes_deferred(state, message_id, add, remove)
+    if provider.mutates_labels_in_place() {
+        let (_, all_matched) = persist_local_label_changes_deferred(state, message_id, add, remove)
             .await
-            .map(|_| ())
-            .map_err(|e| e.to_string())
+            .map_err(|e| e.to_string())?;
+        if !all_matched && !provider.capabilities().mutate.labels {
+            state
+                .sync_engine
+                .sync_account(provider)
+                .await
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(())
     } else {
         state
             .sync_engine
@@ -3760,11 +3832,19 @@ pub(crate) async fn reconcile_label_ids_deferred(
     add: &[String],
     remove: &[String],
 ) -> Result<(), String> {
-    if provider.capabilities().mutate.labels {
-        persist_label_changes_matching(state, message_id, add, remove, LabelRefs::ProviderIds)
-            .await
-            .map(|_| ())
-            .map_err(|e| e.to_string())
+    if provider.mutates_labels_in_place() {
+        let (_, all_matched) =
+            persist_label_changes_matching(state, message_id, add, remove, LabelRefs::ProviderIds)
+                .await
+                .map_err(|e| e.to_string())?;
+        if !all_matched && !provider.capabilities().mutate.labels {
+            state
+                .sync_engine
+                .sync_account(provider)
+                .await
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(())
     } else {
         state
             .sync_engine
@@ -3782,10 +3862,18 @@ pub(crate) async fn reconcile_label_mutation(
     add: &[String],
     remove: &[String],
 ) -> Result<(), String> {
-    if provider.capabilities().mutate.labels {
-        persist_local_label_changes(state, message_id, add, remove)
+    if provider.mutates_labels_in_place() {
+        let all_matched = persist_local_label_changes(state, message_id, add, remove)
             .await
-            .map_err(|e| e.to_string())
+            .map_err(|e| e.to_string())?;
+        if !all_matched && !provider.capabilities().mutate.labels {
+            state
+                .sync_engine
+                .sync_account(provider)
+                .await
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(())
     } else {
         state
             .sync_engine
@@ -3917,7 +4005,7 @@ pub(crate) async fn apply_snooze(
         &["INBOX".to_string()],
     )
     .await?;
-    let snoozed_message_id = if provider.capabilities().mutate.labels {
+    let snoozed_message_id = if provider.mutates_labels_in_place() {
         message_id.clone()
     } else {
         find_reconciled_message_id(state, &envelope, message_id).await?

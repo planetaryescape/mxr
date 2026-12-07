@@ -2381,14 +2381,22 @@ async fn apply_mutation_under_guard(
             )
             .await?;
             // Trash is provider-specific: Gmail relabels, IMAP moves and expunges.
-            reconcile_label_mutation_deferred(
-                state,
-                provider,
-                message_id,
-                &["TRASH".to_string()],
-                &["INBOX".to_string()],
-            )
-            .await?;
+            if provider.capabilities().mutate.labels {
+                reconcile_label_mutation_deferred(
+                    state,
+                    provider,
+                    message_id,
+                    &["TRASH".to_string()],
+                    &["INBOX".to_string()],
+                )
+                .await?;
+            } else {
+                state
+                    .sync_engine
+                    .sync_account(provider)
+                    .await
+                    .map_err(|e| e.to_string())?;
+            }
         }
         MutationCommand::Spam { .. } => {
             apply_one_mutation(

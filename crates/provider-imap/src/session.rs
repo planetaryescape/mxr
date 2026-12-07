@@ -20,6 +20,85 @@ use crate::types::{
 
 pub type Result<T> = std::result::Result<T, ImapProviderError>;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GmailLabelStoreOp {
+    Add,
+    Remove,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GmailSystemLabel {
+    Inbox,
+    Sent,
+    Junk,
+    Important,
+}
+
+impl GmailSystemLabel {
+    pub const fn wire_atom(self) -> &'static str {
+        match self {
+            Self::Inbox => "\\Inbox",
+            Self::Sent => "\\Sent",
+            Self::Junk => "\\Junk",
+            Self::Important => "\\Important",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GmailLabelToken {
+    System(GmailSystemLabel),
+    User(String),
+}
+
+pub(crate) fn validate_gmail_label_token(token: &GmailLabelToken) -> Result<()> {
+    match token {
+        GmailLabelToken::System(_) => Ok(()),
+        GmailLabelToken::User(name) => {
+            if name.is_empty() || name.chars().any(char::is_control) {
+                return Err(ImapProviderError::protocol_detail(format!(
+                    "Refusing unsafe Gmail IMAP label {name:?}: labels must be non-empty and must not contain control characters"
+                )));
+            }
+            Ok(())
+        }
+    }
+}
+
+pub(crate) fn format_uid_store_gmail_labels_command(
+    uid_set: &str,
+    op: GmailLabelStoreOp,
+    labels: &[GmailLabelToken],
+) -> Result<String> {
+    if labels.is_empty() {
+        return Err(ImapProviderError::protocol_detail(
+            "X-GM-LABELS store requires at least one label".to_string(),
+        ));
+    }
+
+    let mut formatted = Vec::with_capacity(labels.len());
+    for token in labels {
+        validate_gmail_label_token(token)?;
+        match token {
+            GmailLabelToken::System(system) => formatted.push(system.wire_atom().to_string()),
+            GmailLabelToken::User(name) => {
+                let escaped = name.replace('\\', "\\\\").replace('"', "\\\"");
+                formatted.push(format!("\"{escaped}\""));
+            }
+        }
+    }
+
+    let op_str = match op {
+        GmailLabelStoreOp::Add => "+X-GM-LABELS.SILENT",
+        GmailLabelStoreOp::Remove => "-X-GM-LABELS.SILENT",
+    };
+
+    Ok(format!(
+        "UID STORE {uid_set} {op_str} ({})",
+        formatted.join(" ")
+    ))
+}
+
 #[async_trait]
 pub trait ImapSession: Send {
     async fn capabilities(&mut self) -> Result<ImapCapabilities>;
@@ -38,6 +117,12 @@ pub trait ImapSession: Send {
     /// delta path so we can detect server-side deletions by diffing UIDs.
     async fn uid_search(&mut self, query: &str) -> Result<Vec<u32>>;
     async fn uid_store(&mut self, uid_set: &str, flags: &str) -> Result<()>;
+    async fn uid_store_gmail_labels(
+        &mut self,
+        uid_set: &str,
+        op: GmailLabelStoreOp,
+        labels: &[GmailLabelToken],
+    ) -> Result<()>;
     async fn uid_copy(&mut self, uid_set: &str, mailbox: &str) -> Result<()>;
     async fn uid_move(&mut self, uid_set: &str, mailbox: &str) -> Result<()>;
     /// `APPEND <mailbox> (<flags>) {len}` — file a rendered RFC822 message into
@@ -952,6 +1037,25 @@ impl ImapSession for RealImapSession {
         Ok(())
     }
 
+    async fn uid_store_gmail_labels(
+        &mut self,
+        uid_set: &str,
+        op: GmailLabelStoreOp,
+        labels: &[GmailLabelToken],
+    ) -> Result<()> {
+        if labels.is_empty() {
+            return Ok(());
+        }
+        let command = format_uid_store_gmail_labels_command(uid_set, op, labels)?;
+        bounded("UID STORE X-GM-LABELS", COMMAND_TIMEOUT, async {
+            self.session
+                .run_command_and_check_ok(&command)
+                .await
+                .map_err(|e| ImapProviderError::protocol_detail(e.to_string()))
+        })
+        .await
+    }
+
     async fn uid_copy(&mut self, uid_set: &str, mailbox: &str) -> Result<()> {
         bounded("UID COPY", COMMAND_TIMEOUT, async {
             self.session
@@ -1309,6 +1413,20 @@ pub mod mock {
                 .unwrap()
                 .commands
                 .push(format!("UID STORE {uid_set} {flags}"));
+            Ok(())
+        }
+
+        async fn uid_store_gmail_labels(
+            &mut self,
+            uid_set: &str,
+            op: GmailLabelStoreOp,
+            labels: &[GmailLabelToken],
+        ) -> Result<()> {
+            if labels.is_empty() {
+                return Ok(());
+            }
+            let command = format_uid_store_gmail_labels_command(uid_set, op, labels)?;
+            self.log.lock().unwrap().commands.push(command);
             Ok(())
         }
 
@@ -1780,5 +1898,64 @@ mod tests {
         assert_eq!(info.total_count, Some(12));
         assert_eq!(info.unread_count, Some(3));
         assert_eq!(info.uid_next, Some(20));
+    }
+
+    #[test]
+    fn uid_store_gmail_labels_formats_system_and_quoted_user_labels() {
+        let add = format_uid_store_gmail_labels_command(
+            "42",
+            GmailLabelStoreOp::Add,
+            &[
+                GmailLabelToken::System(GmailSystemLabel::Inbox),
+                GmailLabelToken::System(GmailSystemLabel::Sent),
+                GmailLabelToken::System(GmailSystemLabel::Important),
+                GmailLabelToken::User("Work".to_string()),
+                GmailLabelToken::User("Muy Importante".to_string()),
+            ],
+        )
+        .unwrap();
+        assert_eq!(
+            add,
+            "UID STORE 42 +X-GM-LABELS.SILENT (\\Inbox \\Sent \\Important \"Work\" \"Muy Importante\")"
+        );
+
+        let remove = format_uid_store_gmail_labels_command(
+            "42",
+            GmailLabelStoreOp::Remove,
+            &[
+                GmailLabelToken::System(GmailSystemLabel::Inbox),
+                GmailLabelToken::System(GmailSystemLabel::Junk),
+                GmailLabelToken::User("Foo\"Bar".to_string()),
+                GmailLabelToken::User("a\\b".to_string()),
+                GmailLabelToken::User("x) (\\Deleted".to_string()),
+            ],
+        )
+        .unwrap();
+        assert_eq!(
+            remove,
+            "UID STORE 42 -X-GM-LABELS.SILENT (\\Inbox \\Junk \"Foo\\\"Bar\" \"a\\\\b\" \"x) (\\\\Deleted\")"
+        );
+    }
+
+    #[test]
+    fn uid_store_gmail_labels_rejects_empty_and_control_character_labels() {
+        let empty_err = format_uid_store_gmail_labels_command("42", GmailLabelStoreOp::Add, &[])
+            .unwrap_err()
+            .to_string();
+        assert!(empty_err.contains("at least one label"), "got: {empty_err}");
+
+        for bad in ["", "line\r\ninject", "null\0byte", "tab\tlabel"] {
+            let err = format_uid_store_gmail_labels_command(
+                "42",
+                GmailLabelStoreOp::Add,
+                &[GmailLabelToken::User(bad.to_string())],
+            )
+            .unwrap_err()
+            .to_string();
+            assert!(
+                err.contains("unsafe Gmail IMAP label"),
+                "expected rejection for {bad:?}, got: {err}"
+            );
+        }
     }
 }

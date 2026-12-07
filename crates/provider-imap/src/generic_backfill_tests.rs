@@ -161,6 +161,14 @@ impl ImapSession for FakeSession {
     async fn uid_store(&mut self, _s: &str, _f: &str) -> crate::session::Result<()> {
         Ok(())
     }
+    async fn uid_store_gmail_labels(
+        &mut self,
+        _s: &str,
+        _op: crate::session::GmailLabelStoreOp,
+        _labels: &[crate::session::GmailLabelToken],
+    ) -> crate::session::Result<()> {
+        Ok(())
+    }
     async fn uid_copy(&mut self, _s: &str, _m: &str) -> crate::session::Result<()> {
         Ok(())
     }

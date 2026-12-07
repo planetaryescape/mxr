@@ -19,13 +19,13 @@
 //! `uid_next` = frozen horizon, so mail that arrived during the backfill is
 //! fetched by the first delta sync.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use mxr_core::provider::Result;
 use mxr_core::types::{ImapMailboxCursor, SyncBatch, SyncedMessage};
 use tracing::{debug, warn};
 
-use crate::cursor::{ImapCursor, ImapCursorV2, ImapFolderBackfill};
+use crate::cursor::{FolderDeltaCursor, ImapCursor, ImapCursorV2, ImapFolderBackfill};
 use crate::session::ImapSession;
 use crate::types::{FolderInfo, ImapCapabilities};
 use crate::{CollectSyncedMessages, ImapProvider, IMAP_FETCH_UID_BATCH_SIZE};
@@ -70,7 +70,7 @@ impl ImapProvider {
         sync_folders: Vec<FolderInfo>,
         state: Option<ImapCursorV2>,
     ) -> Result<SyncBatch> {
-        let (mut completed, mut pending) = reconcile(state, &sync_folders);
+        let (mut completed, mut pending, folder_delta) = reconcile(state, &sync_folders);
         let mut synced: Vec<SyncedMessage> = Vec::new();
 
         while synced.len() < GENERIC_BACKFILL_PAGE_MESSAGES && !pending.is_empty() {
@@ -88,12 +88,18 @@ impl ImapProvider {
         }
         let _ = session.logout().await;
 
-        let has_more = !pending.is_empty();
+        let has_more_backfill = !pending.is_empty();
+        let has_more_delta = folder_delta.values().any(FolderDeltaCursor::has_more);
+        let has_more = has_more_backfill || has_more_delta;
         let capability_state = Some(Self::capability_state(&capabilities));
-        let next_cursor = if has_more {
-            ImapCursor::new_generic_backfill(completed, pending, capability_state).encode()
+        let next_cursor = if has_more_backfill {
+            ImapCursor::new_generic_backfill(completed, pending, capability_state)
+                .with_folder_delta(folder_delta)
+                .encode()
         } else {
-            Self::build_imap_cursor(completed, &capabilities)
+            ImapCursor::new(completed, capability_state)
+                .with_folder_delta(folder_delta)
+                .encode()
         };
         debug!(
             fetched = synced.len(),
@@ -269,19 +275,26 @@ impl ImapFolderBackfill {
 fn reconcile(
     state: Option<ImapCursorV2>,
     sync_folders: &[FolderInfo],
-) -> (Vec<ImapMailboxCursor>, Vec<ImapFolderBackfill>) {
+) -> (
+    Vec<ImapMailboxCursor>,
+    Vec<ImapFolderBackfill>,
+    BTreeMap<String, FolderDeltaCursor>,
+) {
     let Some(state) = state else {
         let pending = inbox_first(sync_folders)
             .into_iter()
             .map(ImapFolderBackfill::fresh)
             .collect();
-        return (Vec::new(), pending);
+        return (Vec::new(), pending, BTreeMap::new());
     };
     let live: HashSet<&str> = sync_folders.iter().map(|f| f.name.as_str()).collect();
     let mut completed = state.completed;
     completed.retain(|m| live.contains(m.mailbox.as_str()));
     let mut pending = state.pending;
     pending.retain(|f| live.contains(f.mailbox.as_str()));
+    let completed_names: HashSet<&str> = completed.iter().map(|m| m.mailbox.as_str()).collect();
+    let mut folder_delta = state.folder_delta;
+    folder_delta.retain(|name, delta| completed_names.contains(name.as_str()) && !delta.is_empty());
     let known: HashSet<String> = completed
         .iter()
         .map(|m| m.mailbox.clone())
@@ -292,7 +305,7 @@ fn reconcile(
             pending.push(ImapFolderBackfill::fresh(name));
         }
     }
-    (completed, pending)
+    (completed, pending, folder_delta)
 }
 
 fn inbox_first(sync_folders: &[FolderInfo]) -> Vec<String> {

@@ -485,10 +485,12 @@ async fn parse_failures_floor_uid_next_to_the_lowest_failure_across_pages() {
         .unwrap()
         .unparseable
         .clear();
-    let delta = h.provider.sync_messages(&cursor).await.unwrap();
-    let delta_ids = ids(&delta);
+    let (delta_batches, final_cursor) = run_all_pages_from(&h.provider, cursor).await;
+    assert_eq!(delta_batches.len(), 2);
+    let delta_ids: Vec<String> = delta_batches.iter().flat_map(ids).collect();
     assert!(delta_ids.contains(&"INBOX:5".to_string()));
     assert!(delta_ids.contains(&"INBOX:650".to_string()));
+    assert_eq!(completed_mailbox(&final_cursor, "INBOX").uid_next, 701);
 }
 
 #[tokio::test]

@@ -45,6 +45,7 @@ use utoipa::{
         admin_logs, admin_ping, admin_shutdown,
         mail_mailbox, mail_search, mail_search_groups, mail_thread, mail_thread_export,
         archive_workspace, archive_preview, archive_submit, archive_query,
+        crate::selection_routes::preview_selection, crate::selection_routes::start_selection,
         recovery_status, recovery_activate, recovery_prepare,
         mail_drafts, mail_snoozed, mail_count, mail_jobs, mail_job_detail, mail_sync_status, mail_sync, mail_sync_all, mail_sync_preview,
         mutation_archive, mutation_trash, mutation_spam, mutation_star,
@@ -118,6 +119,7 @@ use utoipa::{
         mail_move_undo, mail_corrections
     ),
     components(schemas(
+        crate::request_types::MailboxLensKind,
         crate::request_types::AcceptedComposeDraft,
         crate::request_types::RecoveredComposeSession,
         crate::routes_v6::ContactSuggestion,
@@ -223,17 +225,63 @@ endpoint!(get admin_logs "/api/v1/admin/logs", "Recent daemon logs");
 endpoint!(post admin_ping "/api/v1/admin/ping", "Bridge round-trip ping");
 endpoint!(post admin_shutdown "/api/v1/admin/shutdown", "Request daemon shutdown");
 
-endpoint!(get mail_mailbox "/api/v1/mail/mailbox", "Mailbox view");
-endpoint!(get mail_search "/api/v1/mail/search", "Run a mail search");
+#[utoipa::path(get, path = "/api/v1/mail/mailbox", summary = "Mailbox view",
+    params(
+        ("lens_kind" = Option<crate::request_types::MailboxLensKind>, Query),
+        ("view" = Option<crate::request_types::MailboxView>, Query),
+        ("limit" = Option<u32>, Query),
+        ("offset" = Option<u32>, Query),
+        ("label_id" = Option<String>, Query),
+        ("category_id" = Option<String>, Query),
+        ("saved_search" = Option<String>, Query),
+        ("sender_email" = Option<String>, Query),
+        ("account" = Option<String>, Query)
+    ),
+    responses((status = 200, description = "Mailbox view", body = crate::mail_views::MailboxResponse),
+              (status = 400, description = "Invalid request"), (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_mailbox() {}
+#[utoipa::path(get, path = "/api/v1/mail/search", summary = "Run a mail search",
+    params(
+        ("q" = Option<String>, Query),
+        ("limit" = Option<u32>, Query),
+        ("offset" = Option<u32>, Query),
+        ("mode" = Option<mxr_core::SearchMode>, Query),
+        ("scope" = Option<String>, Query),
+        ("sort" = Option<String>, Query),
+        ("explain" = Option<bool>, Query),
+        ("verdict" = Option<String>, Query),
+        ("account" = Option<String>, Query)
+    ),
+    responses((status = 200, description = "Run a mail search", body = crate::mail_views::SearchPage),
+              (status = 400, description = "Invalid request"), (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_search() {}
 endpoint!(get mail_search_groups "/api/v1/mail/search/groups", "Group a mail search result set");
-endpoint!(get mail_thread "/api/v1/mail/threads/{thread_id}", "Read a thread");
+#[utoipa::path(get, path = "/api/v1/mail/threads/{thread_id}", summary = "Read a thread",
+    params(
+        ("thread_id" = String, Path),
+        ("limit" = Option<u32>, Query),
+        ("before" = Option<String>, Query),
+        ("after" = Option<String>, Query),
+        ("focus" = Option<String>, Query)
+    ),
+    responses((status = 200, description = "Read a thread", body = crate::mail_views::ThreadResponse),
+              (status = 400, description = "Invalid request"), (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_thread() {}
 endpoint!(get mail_thread_export "/api/v1/mail/threads/{thread_id}/export", "Export a thread");
 endpoint!(get mail_drafts "/api/v1/mail/drafts", "List drafts");
 endpoint!(get mail_snoozed "/api/v1/mail/snoozed", "List snoozed messages");
 endpoint!(get mail_count "/api/v1/mail/count", "Count matching messages");
 endpoint!(post mail_mutation_jobs "/api/v1/mail/mutation-jobs", "Start a mutation as a background job");
 endpoint!(get mail_jobs "/api/v1/mail/jobs", "List background jobs");
-endpoint!(get mail_job_detail "/api/v1/mail/jobs/{job_id}", "Inspect a background job");
+#[utoipa::path(get, path = "/api/v1/mail/jobs/{job_id}", summary = "Inspect a background job",
+    params(("job_id" = String, Path)),
+    responses((status = 200, description = "Job variant with progress and outcome", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_job_detail() {}
 endpoint!(get mail_sync_status "/api/v1/mail/sync/status", "Sync status");
 endpoint!(post mail_sync "/api/v1/mail/sync", "Trigger default-account sync");
 endpoint!(post mail_sync_all "/api/v1/mail/sync/all", "Trigger global sync");

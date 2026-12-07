@@ -16,6 +16,7 @@ import subprocess
 import time
 import uuid
 from urllib.error import HTTPError
+from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 p = argparse.ArgumentParser()
@@ -57,9 +58,10 @@ type = "fake"
 [accounts.synthetic.send]
 type = "fake"
 ''')
-for n in range(16):
+for n in range(20):
+    sender = "selection@example.com" if n >= 18 else "fixture@example.com"
     (r / f'spool/probe-{n:02}.msg').write_text(
-        f'From: fixture@example.com\nTo: synthetic@example.com\nSubject: Archive fixture {n}\n\nSynthetic content.\n')
+        f'From: {sender}\nTo: synthetic@example.com\nSubject: Archive fixture {n}\n\nSynthetic content.\n')
 env = {k: v for k, v in os.environ.items() if not k.startswith('MXR_') and k not in {
     'HOME', 'TMPDIR', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME'}}
 env.update(HOME=str(r / 'home'), TMPDIR=str(r / 'tmp') + '/',
@@ -192,8 +194,8 @@ def data(response):
     return response['data']
 
 
-def http(path, body=None):
-    request = Request(f'http://127.0.0.1:{a.port}/api/v1/mail/archive-operations/{path}',
+def mail_http(path, body=None):
+    request = Request(f'http://127.0.0.1:{a.port}/api/v1/mail/{path}',
                       data=None if body is None else json.dumps(body).encode(),
                       headers={'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json'})
     try:
@@ -203,6 +205,76 @@ def http(path, body=None):
         result = (error.code, json.loads(error.read()))
     records.append({'http': path, 'body': body, 'status': result[0], 'response': result[1]})
     return result
+
+
+def http(path, body=None):
+    return mail_http('archive-operations/' + path, body)
+
+
+def verify_standalone_client(workspace):
+    def inbox():
+        status, page = mail_http('mailbox?lens_kind=inbox&view=threads&limit=200')
+        assert status == 200, page
+        return {row['subject']: row for group in page['mailbox']['groups'] for row in group['rows']}
+
+    before = inbox()
+    selected = [before[f'Archive fixture {index}'] for index in (16, 17)]
+    reviewed_ids = [message for row in selected for message in row['message_ids']]
+    assert len(set(reviewed_ids)) == 2
+    status, thread = mail_http('threads/' + selected[0]['thread_id'])
+    assert status == 200 and thread['bodies'][0]['message_id'] in reviewed_ids
+    identity = {'caller_id': str(uuid.uuid4()), 'operation_id': str(uuid.uuid4()), 'workspace': workspace}
+    mutation = {'mutation': 'Archive', 'message_ids': reviewed_ids}
+    status, review = http('preview', {'identity': identity, 'mutation': mutation})
+    assert status == 200, review
+    operation = review['operation']
+    assert not operation['accepted'] and {x['message_id'] for x in operation['items']} == set(reviewed_ids)
+    assert_count(operation, 0, 0)
+    submission = {'identity': identity, 'mutation': mutation, 'review_id': operation['review_id']}
+    extra = before['Archive fixture 13']['message_ids']
+    status, refusal = http('submit', submission | {'mutation': mutation | {'message_ids': reviewed_ids + extra}})
+    assert status == 409, refusal
+    assert_count(operation, 0, 0)
+    status, result = http('submit', submission)
+    assert status == 200, result
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        status, result = http('query', {'identity': identity})
+        assert status == 200, result
+        if all(item['state'] == 'completed' for item in result['operation']['items']):
+            break
+        time.sleep(.05)
+    else:
+        raise RuntimeError('HTTP archive did not complete')
+    after = inbox()
+    assert all(row['subject'] not in after for row in selected)
+    assert after['Archive fixture 13']['message_ids'] == extra
+    mark('standalone_http_client_reads_threads_and_archives_only_reviewed_messages')
+
+    query = 'from:selection@example.com'
+    status, results = mail_http('search?' + urlencode({'q': query, 'scope': 'messages'}))
+    assert status == 200 and results['total'] == 2, results
+    payload = {'selection': {'kind': 'search', 'query': query},
+               'mutation': {'mutation': 'Archive', 'message_ids': []}}
+    status, preview = mail_http('selection-jobs/preview', payload | {'sample_size': 2})
+    assert status == 200 and preview['count'] == 2, preview
+    sampled = {row['message_id'] for row in preview['sample']}
+    assert sampled == {row['id'] for group in results['groups'] for row in group['rows']}
+    job_id = str(uuid.uuid4())
+    status, job = mail_http('selection-jobs', payload | {'job_id': job_id, 'preview_token': preview['preview_token']})
+    assert status == 200 and job['job_id'] == job_id, job
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        status, result = mail_http('jobs/' + job_id)
+        assert status == 200, result
+        if result['job']['status'] in ('succeeded', 'failed'):
+            break
+        time.sleep(.05)
+    assert result['job']['status'] == 'succeeded' and result['job']['progress']['succeeded'] == 2, result
+    after = inbox()
+    assert all(f'Archive fixture {index}' not in after for index in (18, 19))
+    assert after['Archive fixture 13']['message_ids'] == extra
+    mark('standalone_http_client_previews_and_starts_search_job')
 
 
 def preview(ids):
@@ -267,7 +339,7 @@ try:
     start()
     data(ipc({'cmd': 'SyncNow', 'account_id': None, 'background': False}))
     rows = sql("SELECT id, provider_id FROM messages WHERE provider_id LIKE 'spool-probe-%' ORDER BY provider_id")
-    assert len(rows) == 16, rows
+    assert len(rows) == 20, rows
     ids = [row[0] for row in rows]
     workspace = http('workspace')
     assert workspace[0] == 200
@@ -497,6 +569,8 @@ try:
     finally:
         (r / 'spool/mutation-uncertain').unlink()
     mark('synchronous_unknown_fails_but_read_only_query_succeeds')
+
+    verify_standalone_client(workspace[1]['workspace'])
 
     receipts = [json.loads(row[0]) for row in sql("SELECT data_json FROM mutation_jobs WHERE kind='recoverable_archive'")]
     mark('retained_operation_count', count=len(receipts))

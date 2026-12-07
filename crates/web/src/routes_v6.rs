@@ -3293,6 +3293,7 @@ pub fn extend_mail(router: Router<AppState>) -> Router<AppState> {
         .route("/signatures/{name}", delete(delete_signature))
         .route("/mutations/undo", post(undo_mutation))
         .route("/mutation-jobs", post(start_mutation_job))
+        .merge(crate::selection_routes::router())
         .route("/jobs", get(list_jobs))
         .route("/jobs/{job_id}", get(get_job))
         .route("/count", get(count_messages))

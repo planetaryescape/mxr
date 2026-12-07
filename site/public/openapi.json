@@ -3365,9 +3365,26 @@
         "tags": [],
         "summary": "Inspect a background job",
         "operationId": "mail_job_detail",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "Job variant with progress and outcome",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResponseData"
+                }
+              }
+            }
           },
           "401": {
             "description": "Missing or invalid bridge token"
@@ -3425,9 +3442,97 @@
         "tags": [],
         "summary": "Mailbox view",
         "operationId": "mail_mailbox",
+        "parameters": [
+          {
+            "name": "lens_kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/MailboxLensKind"
+            }
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/MailboxView"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "label_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "category_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "saved_search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sender_email",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "account",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "Mailbox view",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailboxResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
           },
           "401": {
             "description": "Missing or invalid bridge token"
@@ -5865,9 +5970,97 @@
         "tags": [],
         "summary": "Run a mail search",
         "operationId": "mail_search",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "mode",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/SearchMode"
+            }
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "explain",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "verdict",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "account",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "Run a mail search",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
           },
           "401": {
             "description": "Missing or invalid bridge token"
@@ -5883,6 +6076,74 @@
         "responses": {
           "200": {
             "description": "OK"
+          },
+          "401": {
+            "description": "Missing or invalid bridge token"
+          }
+        }
+      }
+    },
+    "/api/v1/mail/selection-jobs": {
+      "post": {
+        "tags": [
+          "crate::selection_routes"
+        ],
+        "summary": "Start the reviewed search mutation with its original selection, action and token",
+        "operationId": "start_selection",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartSelectionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Daemon job; poll /mail/jobs/{job_id}",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobData"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid bridge token"
+          }
+        }
+      }
+    },
+    "/api/v1/mail/selection-jobs/preview": {
+      "post": {
+        "tags": [
+          "crate::selection_routes"
+        ],
+        "summary": "Freeze the matching messages and return counts, a sample and a single-use token",
+        "operationId": "preview_selection",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewSelectionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Daemon selection review",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SelectionPreviewData"
+                }
+              }
+            }
           },
           "401": {
             "description": "Missing or invalid bridge token"
@@ -6314,9 +6575,63 @@
         "tags": [],
         "summary": "Read a thread",
         "operationId": "mail_thread",
+        "parameters": [
+          {
+            "name": "thread_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "focus",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "Read a thread",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThreadResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
           },
           "401": {
             "description": "Missing or invalid bridge token"
@@ -15335,6 +15650,28 @@
           }
         }
       },
+      "DegradedSearchView": {
+        "type": "object",
+        "required": [
+          "reason",
+          "searched_fields",
+          "notice"
+        ],
+        "properties": {
+          "notice": {
+            "type": "string"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/SearchDegradedReason"
+          },
+          "searched_fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "DeleteCategoryBody": {
         "type": "object",
         "properties": {
@@ -19629,6 +19966,107 @@
           "paper_trail"
         ]
       },
+      "MailboxCounts": {
+        "type": "object",
+        "required": [
+          "unread",
+          "total"
+        ],
+        "properties": {
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "unread": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "MailboxLensKind": {
+        "type": "string",
+        "enum": [
+          "inbox",
+          "all_mail",
+          "starred",
+          "label",
+          "category",
+          "saved_search",
+          "subscription"
+        ]
+      },
+      "MailboxPage": {
+        "type": "object",
+        "required": [
+          "lensLabel",
+          "view",
+          "counts",
+          "has_more",
+          "groups"
+        ],
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/MailboxCounts"
+          },
+          "degraded": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DegradedSearchView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MessageGroupView"
+            }
+          },
+          "has_more": {
+            "type": "boolean"
+          },
+          "lensLabel": {
+            "type": "string"
+          },
+          "next_offset": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "view": {
+            "$ref": "#/components/schemas/MailboxView"
+          }
+        }
+      },
+      "MailboxResponse": {
+        "type": "object",
+        "required": [
+          "shell",
+          "sidebar",
+          "mailbox"
+        ],
+        "properties": {
+          "mailbox": {
+            "$ref": "#/components/schemas/MailboxPage"
+          },
+          "shell": {},
+          "sidebar": {}
+        }
+      },
+      "MailboxView": {
+        "type": "string",
+        "enum": [
+          "threads",
+          "messages"
+        ]
+      },
       "MarginaliaConnectionBody": {
         "type": "object",
         "description": "Body of `POST /api/v1/mail/reading/marginalia`.",
@@ -19934,9 +20372,56 @@
           }
         }
       },
+      "MessageGroupView": {
+        "type": "object",
+        "required": [
+          "id",
+          "label",
+          "rows"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MessageRowView"
+            }
+          }
+        }
+      },
       "MessageId": {
         "type": "string",
         "format": "uuid"
+      },
+      "MessageLabelView": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "kind"
+        ],
+        "properties": {
+          "color": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
       },
       "MessageLayoutData": {
         "type": "string",
@@ -20019,6 +20504,188 @@
                 "type": "null"
               }
             ]
+          }
+        }
+      },
+      "MessageRowView": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "account_id",
+          "thread_id",
+          "provider_id",
+          "sender",
+          "subject",
+          "snippet",
+          "date",
+          "date_label",
+          "date_full",
+          "date_relative",
+          "unread",
+          "starred",
+          "has_attachments"
+        ],
+        "properties": {
+          "account_id": {
+            "type": "string"
+          },
+          "attachment_filename": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "attachment_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "attachment_size_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "bcc": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Address"
+            }
+          },
+          "cc": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Address"
+            }
+          },
+          "date": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "date_full": {
+            "type": "string"
+          },
+          "date_label": {
+            "type": "string"
+          },
+          "date_relative": {
+            "type": "string"
+          },
+          "has_attachments": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "labels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MessageLabelView"
+            }
+          },
+          "message_count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "message_ids": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Thread rows only: ids of the thread's messages in the current lens,\noldest first, so a thread-level action can target all of them."
+          },
+          "open_commitment_count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "participants": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/Address"
+            },
+            "description": "Thread rows only: distinct senders in the thread, capped at\n`THREAD_ROW_PARTICIPANT_LIMIT`."
+          },
+          "provider_id": {
+            "type": "string"
+          },
+          "sender": {
+            "type": "string"
+          },
+          "sender_detail": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "snippet": {
+            "type": "string"
+          },
+          "starred": {
+            "type": "boolean"
+          },
+          "starred_message_ids": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Thread rows only: ids of every starred message in the thread, in or\nout of the lens (a starred reply in Sent). `starred` is true when any\nis, so unstarring the row clears exactly these."
+          },
+          "subject": {
+            "type": "string"
+          },
+          "thread_id": {
+            "type": "string"
+          },
+          "to": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Address"
+            }
+          },
+          "triage_line": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "triage_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "triage_verdict": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "unread": {
+            "type": "boolean"
           }
         }
       },
@@ -22529,6 +23196,29 @@
           "unread": {
             "type": "boolean",
             "description": "Shown for reference only: nothing in a place counts as unread."
+          }
+        }
+      },
+      "PreviewSelectionBody": {
+        "type": "object",
+        "required": [
+          "selection",
+          "mutation"
+        ],
+        "properties": {
+          "mutation": {
+            "$ref": "#/components/schemas/MutationCommand"
+          },
+          "sample_size": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "selection": {
+            "$ref": "#/components/schemas/SelectionData"
           }
         }
       },
@@ -42370,6 +43060,84 @@
           "semantic"
         ]
       },
+      "SearchPage": {
+        "type": "object",
+        "required": [
+          "scope",
+          "sort",
+          "mode",
+          "total",
+          "has_more",
+          "groups"
+        ],
+        "properties": {
+          "degraded": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DegradedSearchView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "explain": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SearchExplain"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MessageGroupView"
+            }
+          },
+          "has_more": {
+            "type": "boolean"
+          },
+          "llm_calls": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "mode": {
+            "$ref": "#/components/schemas/SearchMode"
+          },
+          "next_offset": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "prompt_version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "scope": {
+            "type": "string"
+          },
+          "sort": {
+            "type": "string"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
       "SearchResultItem": {
         "type": "object",
         "required": [
@@ -43432,6 +44200,35 @@
           }
         }
       },
+      "StartSelectionBody": {
+        "type": "object",
+        "required": [
+          "job_id",
+          "preview_token",
+          "selection",
+          "mutation"
+        ],
+        "properties": {
+          "client_correlation_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "job_id": {
+            "type": "string"
+          },
+          "mutation": {
+            "$ref": "#/components/schemas/MutationCommand"
+          },
+          "preview_token": {
+            "type": "string"
+          },
+          "selection": {
+            "$ref": "#/components/schemas/SelectionData"
+          }
+        }
+      },
       "StorageBucket": {
         "type": "object",
         "description": "Single row of `mxr storage` output: how many bytes / how many items\nrolled up under a particular grouping key (sender, mimetype, label).",
@@ -44157,6 +44954,24 @@
           }
         }
       },
+      "ThreadContextView": {
+        "type": "object",
+        "required": [
+          "title",
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
       "ThreadCounterpartyData": {
         "type": "object",
         "required": [
@@ -44584,6 +45399,82 @@
           "owner": {
             "type": "string",
             "description": "Who owes it, as the thread knows them: \"you\" for your own promises,\nelse the owner's display name from the thread's messages, falling back\nto their address. In a group thread each promise keeps its own owner."
+          }
+        }
+      },
+      "ThreadResponse": {
+        "type": "object",
+        "required": [
+          "thread",
+          "messages",
+          "bodies",
+          "body_failures",
+          "reader_mode",
+          "right_rail",
+          "total_messages",
+          "has_earlier",
+          "has_later"
+        ],
+        "properties": {
+          "bodies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MessageBody"
+            }
+          },
+          "body_failures": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BodyFailure"
+            }
+          },
+          "earlier_before": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "has_earlier": {
+            "type": "boolean"
+          },
+          "has_later": {
+            "type": "boolean"
+          },
+          "later_after": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "messages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MessageRowView"
+            }
+          },
+          "reader_mode": {
+            "type": "string"
+          },
+          "right_rail": {
+            "$ref": "#/components/schemas/ThreadContextView"
+          },
+          "summary": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ThreadSummaryData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "thread": {
+            "$ref": "#/components/schemas/Thread"
+          },
+          "total_messages": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
           }
         }
       },

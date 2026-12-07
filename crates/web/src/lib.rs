@@ -18,6 +18,7 @@ mod inline_images;
 mod insight_routes;
 mod keymap_routes;
 mod legacy;
+mod mail_views;
 mod mailbox_threads;
 mod messages_routes;
 mod middleware;
@@ -34,6 +35,7 @@ mod remote_gateway_tests;
 mod request_types;
 mod routes_v6;
 mod row_labels;
+mod selection_routes;
 #[cfg(feature = "web-ui")]
 mod spa;
 mod thread_context_routes;
@@ -62,6 +64,9 @@ use envelope_list::{
     format_relative_label, group_envelopes, group_row_views, list_bodies_by_message_ids,
     list_envelopes_by_message_ids, mailbox_message_rows, mailbox_thread_rows,
     message_row_view_with_labels, reorder_envelopes, thread_reader_mode,
+};
+use mail_views::{
+    MailboxCounts, MailboxPage, MailboxResponse, SearchPage, ThreadContextView, ThreadResponse,
 };
 use mxr_client::ClientError;
 use mxr_compose::{
@@ -200,7 +205,7 @@ async fn mailbox(
     State(state): State<AppState>,
     headers: HeaderMap,
     Query(query): Query<MailboxQuery>,
-) -> Result<Json<serde_json::Value>, BridgeError> {
+) -> Result<Json<MailboxResponse>, BridgeError> {
     ensure_authorized(&headers, query.token.as_deref(), &state.config.auth_token)?;
     let lens = query.lens();
     let account_id = query.account.as_deref().map(parse_account_id).transpose()?;
@@ -274,22 +279,19 @@ async fn mailbox(
         && lens.sender_email.is_some());
     let has_more = supports_pagination && page_size == query.limit;
     let next_offset = has_more.then(|| query.offset.saturating_add(query.limit));
-    let mut response = json!({
-        "shell": chrome.shell,
-        "sidebar": chrome.sidebar,
-        "mailbox": {
-            "lensLabel": lens_label,
-            "view": view.as_str(),
-            "counts": counts,
-            "has_more": has_more,
-            "next_offset": next_offset,
-            "groups": groups,
-        }
-    });
-    if let Some(degraded) = degraded {
-        response["mailbox"]["degraded"] = degraded_json(&degraded);
-    }
-    Ok(Json(response))
+    Ok(Json(MailboxResponse {
+        shell: chrome.shell,
+        sidebar: chrome.sidebar,
+        mailbox: MailboxPage {
+            lens_label,
+            view,
+            counts,
+            has_more,
+            next_offset,
+            groups,
+            degraded: degraded.map(Into::into),
+        },
+    }))
 }
 
 async fn open_commitment_counts(
@@ -369,7 +371,7 @@ async fn thread(
     headers: HeaderMap,
     Query(query): Query<ThreadQuery>,
     AxumPath(thread_id): AxumPath<String>,
-) -> Result<Json<serde_json::Value>, BridgeError> {
+) -> Result<Json<ThreadResponse>, BridgeError> {
     ensure_authorized(&headers, query.token.as_deref(), &state.config.auth_token)?;
     let thread_id = parse_thread_id(&thread_id)?;
     let window = query
@@ -445,34 +447,32 @@ async fn thread(
                 .last()
                 .is_some_and(|message| thread.message_ids.last() != Some(&message.id));
             let earlier_before = if has_earlier {
-                messages.first().map(|message| message.id.clone())
+                messages.first().map(|message| message.id.to_string())
             } else {
                 None
             };
             let later_after = if has_later {
-                messages.last().map(|message| message.id.clone())
+                messages.last().map(|message| message.id.to_string())
             } else {
                 None
             };
 
-            Ok(Json(json!({
-                "thread": thread,
-                "total_messages": total_messages,
-                "has_earlier": has_earlier,
-                "earlier_before": earlier_before,
-                "has_later": has_later,
-                "later_after": later_after,
-                "messages": messages
+            Ok(Json(ThreadResponse {
+                total_messages,
+                has_earlier,
+                earlier_before,
+                has_later,
+                later_after,
+                messages: messages
                     .iter()
                     .map(|message| message_row_view_with_labels(message, &labels))
-                    .collect::<Vec<_>>(),
-                "bodies": bodies,
-                "body_failures": body_failures,
-                "summary": summary,
-                "reader_mode": thread_reader_mode(&bodies),
-                "right_rail": {
-                    "title": "Thread context",
-                    "items": [
+                    .collect(),
+                body_failures,
+                summary,
+                reader_mode: thread_reader_mode(&bodies).into(),
+                right_rail: ThreadContextView {
+                    title: "Thread context".into(),
+                    items: vec![
                         format!("{} messages", thread.message_count),
                         format!("{} unread", thread.unread_count),
                         format!("{} participants", thread.participants.len()),
@@ -487,10 +487,12 @@ async fn thread(
                             "1 calendar invite".to_string()
                         } else {
                             format!("{invite_count} calendar invites")
-                        }
+                        },
                     ],
-                }
-            })))
+                },
+                thread,
+                bodies,
+            }))
         }
         _ => Err(BridgeError::UnexpectedResponse),
     }
@@ -517,33 +519,26 @@ async fn export_thread(
     }
 }
 
-/// A limited-search label as the bridge sends it: the wire fields plus the
-/// daemon's own sentence, so every page says the same thing.
-fn degraded_json(degraded: &mxr_protocol::SearchDegraded) -> serde_json::Value {
-    json!({
-        "reason": degraded.reason,
-        "searched_fields": degraded.searched_fields,
-        "notice": degraded.notice(),
-    })
-}
-
 async fn search(
     State(state): State<AppState>,
     headers: HeaderMap,
     Query(query): Query<SearchQuery>,
-) -> Result<Json<serde_json::Value>, BridgeError> {
+) -> Result<Json<SearchPage>, BridgeError> {
     ensure_authorized(&headers, query.token.as_deref(), &state.config.auth_token)?;
     if query.q.trim().is_empty() {
-        return Ok(Json(json!({
-            "scope": query.scope.unwrap_or_else(|| "threads".to_string()),
-            "sort": query.sort.unwrap_or_else(|| "recent".to_string()),
-            "mode": query.mode.unwrap_or_default(),
-            "total": 0,
-            "has_more": false,
-            "next_offset": serde_json::Value::Null,
-            "groups": [],
-            "explain": serde_json::Value::Null,
-        })));
+        return Ok(Json(SearchPage {
+            scope: query.scope.unwrap_or_else(|| "threads".to_string()),
+            sort: query.sort.unwrap_or_else(|| "recent".to_string()),
+            mode: query.mode.unwrap_or_default(),
+            total: 0,
+            has_more: false,
+            next_offset: None,
+            groups: vec![],
+            explain: Some(None),
+            degraded: None,
+            llm_calls: None,
+            prompt_version: None,
+        }));
     }
 
     let sort = match query.sort.as_deref() {
@@ -631,20 +626,19 @@ async fn search(
                 group_envelopes(envelopes, &catalog)
             };
 
-            let mut response = json!({
-                "scope": query.scope.unwrap_or_else(|| "threads".to_string()),
-                "sort": query.sort.unwrap_or_else(|| "default".to_string()),
-                "mode": query.mode.unwrap_or_default(),
-                "total": response_total,
-                "has_more": has_more,
-                "next_offset": next_offset,
-                "groups": groups,
-                "explain": explain,
-            });
-            if let Some(degraded) = degraded {
-                response["degraded"] = degraded_json(&degraded);
-            }
-            Ok(Json(response))
+            Ok(Json(SearchPage {
+                scope: query.scope.unwrap_or_else(|| "threads".to_string()),
+                sort: query.sort.unwrap_or_else(|| "default".to_string()),
+                mode: query.mode.unwrap_or_default(),
+                total: response_total,
+                has_more,
+                next_offset,
+                groups,
+                explain: Some(explain),
+                degraded: degraded.map(Into::into),
+                llm_calls: None,
+                prompt_version: None,
+            }))
         }
         _ => Err(BridgeError::UnexpectedResponse),
     }
@@ -654,7 +648,7 @@ async fn triage(
     State(state): State<AppState>,
     headers: HeaderMap,
     Query(query): Query<SearchQuery>,
-) -> Result<Json<serde_json::Value>, BridgeError> {
+) -> Result<Json<SearchPage>, BridgeError> {
     ensure_authorized(&headers, query.token.as_deref(), &state.config.auth_token)?;
     triage_response(state, query).await
 }
@@ -662,18 +656,21 @@ async fn triage(
 async fn triage_response(
     state: AppState,
     query: SearchQuery,
-) -> Result<Json<serde_json::Value>, BridgeError> {
+) -> Result<Json<SearchPage>, BridgeError> {
     if query.q.trim().is_empty() {
-        return Ok(Json(json!({
-            "scope": "triage",
-            "sort": query.sort.unwrap_or_else(|| "recent".to_string()),
-            "mode": query.mode.unwrap_or_default(),
-            "total": 0,
-            "has_more": false,
-            "next_offset": serde_json::Value::Null,
-            "groups": [],
-            "llm_calls": 0,
-        })));
+        return Ok(Json(SearchPage {
+            scope: "triage".into(),
+            sort: query.sort.unwrap_or_else(|| "recent".to_string()),
+            mode: query.mode.unwrap_or_default(),
+            total: 0,
+            has_more: false,
+            next_offset: None,
+            groups: vec![],
+            llm_calls: Some(0),
+            explain: None,
+            degraded: None,
+            prompt_version: None,
+        }));
     }
 
     let mode = query.mode;
@@ -748,17 +745,19 @@ async fn triage_response(
         .collect::<Vec<_>>();
     row_labels::annotate_row_labels(&mut rows, &envelopes, &catalog);
 
-    Ok(Json(json!({
-        "scope": "triage",
-        "sort": query.sort.unwrap_or_else(|| "recent".to_string()),
-        "mode": mode.unwrap_or_default(),
-        "total": total,
-        "has_more": has_more,
-        "next_offset": next_offset,
-        "groups": group_row_views(rows),
-        "llm_calls": llm_calls,
-        "prompt_version": prompt_version,
-    })))
+    Ok(Json(SearchPage {
+        scope: "triage".into(),
+        sort: query.sort.unwrap_or_else(|| "recent".to_string()),
+        mode: mode.unwrap_or_default(),
+        total,
+        has_more,
+        next_offset,
+        groups: group_row_views(rows),
+        llm_calls: Some(llm_calls),
+        explain: None,
+        degraded: None,
+        prompt_version: Some(prompt_version),
+    }))
 }
 
 async fn search_groups(

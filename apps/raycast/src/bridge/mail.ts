@@ -5,25 +5,11 @@ import type { Reply, Schemas } from "./types";
 export type Account = Schemas["AccountSummaryData"];
 export type OneTimeCode = Schemas["OneTimeCodeData"];
 
-export interface Address {
-  name?: string | null;
-  email: string;
-}
-
-export interface MailRow {
-  id: string;
-  account_id?: string;
-  thread_id: string;
-  sender: string;
-  sender_detail?: string | null;
-  subject: string;
-  snippet: string;
-  date: string;
-  unread: boolean;
-  starred: boolean;
-  has_attachments: boolean;
-  message_count?: number | null;
-}
+export type Address = Schemas["Address"];
+export type MailRow = Schemas["MessageRowView"];
+export type MessageBody = Schemas["MessageBody"];
+export type ThreadLabel = Schemas["MessageLabelView"];
+export type Thread = Schemas["ThreadResponse"];
 
 export interface MailPage {
   rows: MailRow[];
@@ -31,31 +17,7 @@ export interface MailPage {
   nextOffset?: number;
 }
 
-interface Groups {
-  groups: { rows: MailRow[] }[];
-  has_more?: boolean;
-  next_offset?: number | null;
-}
-
-export interface MessageBody {
-  message_id: string;
-  text_plain?: string | null;
-  text_html?: string | null;
-  attachments?: { id: string; filename: string; size_bytes: number; content_id?: string | null }[];
-}
-
-export interface ThreadLabel {
-  id: string;
-  name: string;
-  kind: "system" | "folder" | "user";
-  color?: string | null;
-}
-
-export interface Thread {
-  thread: { id: string; account_id: string; subject: string; message_count: number };
-  messages: (MailRow & { to?: Address[]; cc?: Address[]; labels?: ThreadLabel[] })[];
-  bodies: MessageBody[];
-}
+type Groups = Pick<Schemas["SearchPage"], "groups" | "has_more" | "next_offset">;
 
 export const PAGE_SIZE = 50;
 
@@ -80,9 +42,7 @@ export async function getInbox(account: string | undefined, offset: number): Pro
     offset: String(offset),
   });
   if (account) query.set("account", account);
-  const { mailbox } = await request<{ mailbox: Groups & { counts?: { total?: number } } }>(
-    `/api/v1/mail/mailbox?${query}`,
-  );
+  const { mailbox } = await request<Schemas["MailboxResponse"]>(`/api/v1/mail/mailbox?${query}`);
   return page(mailbox, mailbox.counts?.total);
 }
 
@@ -100,7 +60,7 @@ export async function searchMail(
     offset: String(offset),
   });
   if (account) query.set("account", account);
-  const result = await request<Groups & { total: number }>(`/api/v1/mail/search?${query}`);
+  const result = await request<Schemas["SearchPage"]>(`/api/v1/mail/search?${query}`);
   return page(result, result.total);
 }
 

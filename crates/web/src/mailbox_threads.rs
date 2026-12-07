@@ -20,7 +20,7 @@ const ENVELOPE_BATCH: usize = 500;
 
 pub(crate) struct ThreadPage {
     pub(crate) lens_label: String,
-    pub(crate) counts: serde_json::Value,
+    pub(crate) counts: MailboxCounts,
     pub(crate) rows: Vec<(DateTime<Utc>, MessageRowView)>,
     /// Envelope behind each row, for per-row annotations.
     pub(crate) row_envelopes: Vec<Envelope>,
@@ -31,9 +31,6 @@ pub(crate) struct ThreadPage {
 /// Which of a thread's messages sit in the lens, for choosing a row's
 /// mutation targets.
 pub(crate) enum Membership<'a> {
-    /// One label (an account-scoped Inbox, or a label lens). When no
-    /// envelope carries it (label ids out of step with the store) the whole
-    /// thread is used rather than an empty row.
     Label(Option<&'a Label>),
     /// Every message belongs (All Mail).
     Everything,
@@ -43,14 +40,19 @@ pub(crate) enum Membership<'a> {
     /// A message no such label matches is not in the lens, and a thread with
     /// none is not a row: a thread-level action must never reach a message
     /// that is not in the mailbox the user is looking at.
-    Role { role: Role, labels: &'a [Label] },
+    Role {
+        role: Role,
+        labels: &'a [Label],
+    },
 }
 
 impl Membership<'_> {
     fn contains(&self, envelope: &Envelope) -> bool {
         match self {
-            Membership::Label(Some(label)) => envelope_has_label(envelope, label),
-            Membership::Label(None) | Membership::Everything => true,
+            Membership::Label(label) => label.is_some_and(|label| {
+                label.account_id == envelope.account_id && envelope_has_label(envelope, label)
+            }),
+            Membership::Everything => true,
             Membership::Role { role, labels } => {
                 if *role == Role::Starred {
                     return envelope.flags.contains(MessageFlags::STARRED);
@@ -214,10 +216,9 @@ pub(crate) async fn load_thread_page(
     let catalog = LabelCatalog::load(socket_path, &page_envelopes, &chrome.labels).await;
     annotate_row_labels(&mut rows, &page_envelopes, &catalog);
 
-    let counts = thread_lens.counts.map_or_else(
-        || derived_counts(&page_envelopes),
-        |(unread, total)| json!({ "unread": unread, "total": total }),
-    );
+    let counts = thread_lens
+        .counts
+        .map_or_else(|| derived_counts(&page_envelopes), MailboxCounts::from);
 
     Ok(Some(ThreadPage {
         lens_label: thread_lens.lens_label,
@@ -279,22 +280,17 @@ fn envelope_has_label(envelope: &Envelope, label: &Label) -> bool {
 /// in the lens, so a thread-level action touches exactly what the row
 /// represents. The row's id, sender, subject, snippet and date come from the
 /// newest in-lens message, which is also what the daemon sorted the page by.
-/// `None` when a role view finds no in-lens message (see `Membership::Role`).
+/// `None` when the thread has no message in the lens.
 fn thread_row<'a>(
     thread: &Thread,
     envelopes: &[&'a Envelope],
     membership: &Membership<'_>,
 ) -> Option<(DateTime<Utc>, MessageRowView, &'a Envelope)> {
-    let members = envelopes
+    let in_lens = envelopes
         .iter()
         .copied()
         .filter(|envelope| membership.contains(envelope))
         .collect::<Vec<_>>();
-    let in_lens = if members.is_empty() && matches!(membership, Membership::Label(_)) {
-        envelopes.to_vec()
-    } else {
-        members
-    };
     let latest = *in_lens.iter().max_by_key(|envelope| envelope.date)?;
 
     let mut row = message_row_view(latest);

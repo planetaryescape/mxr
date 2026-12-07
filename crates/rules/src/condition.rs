@@ -20,6 +20,9 @@ pub enum FieldCondition {
     To {
         pattern: StringMatch,
     },
+    Cc {
+        pattern: StringMatch,
+    },
     Subject {
         pattern: StringMatch,
     },
@@ -127,6 +130,7 @@ fn compiled_regex(pattern: &str) -> Option<Arc<regex::Regex>> {
 pub trait MessageView {
     fn sender_email(&self) -> &str;
     fn to_emails(&self) -> &[String];
+    fn cc_emails(&self) -> &[String];
     fn subject(&self) -> &str;
     fn labels(&self) -> &[String];
     fn has_attachment(&self) -> bool;
@@ -230,6 +234,7 @@ impl FieldCondition {
         match self {
             Self::From { pattern } => pattern.matches(msg.sender_email()),
             Self::To { pattern } => msg.to_emails().iter().any(|e| pattern.matches(e)),
+            Self::Cc { pattern } => msg.cc_emails().iter().any(|e| pattern.matches(e)),
             Self::Subject { pattern } => pattern.matches(msg.subject()),
             Self::HasLabel { label } => msg.labels().iter().any(|l| l == label),
             Self::HasAttachment => msg.has_attachment(),
@@ -306,5 +311,131 @@ mod tests {
             ],
         };
         assert!(cond.evaluate(&newsletter_msg()));
+    }
+
+    #[test]
+    fn cc_condition_matches_any_cc_recipient_and_rejects_missing_or_non_matching() {
+        let mut missing_cc = newsletter_msg();
+        missing_cc.cc = vec![];
+
+        let mut single_match = newsletter_msg();
+        single_match.cc = vec!["mention@noreply.github.com".into()];
+
+        let mut multi_match = newsletter_msg();
+        multi_match.cc = vec![
+            "subscribed@noreply.github.com".into(),
+            "Review_Requested@noreply.github.com".into(),
+        ];
+
+        let mut non_matching = newsletter_msg();
+        non_matching.cc = vec![
+            "subscribed@noreply.github.com".into(),
+            "ci_activity@noreply.github.com".into(),
+        ];
+
+        let contains = Conditions::Field(FieldCondition::Cc {
+            pattern: StringMatch::Contains("review_requested@noreply.github.com".into()),
+        });
+        assert!(!contains.evaluate(&missing_cc));
+        assert_eq!(contains.evaluate_known(&missing_cc), Some(false));
+        assert!(!contains.evaluate(&single_match));
+        assert!(contains.evaluate(&multi_match));
+        assert_eq!(contains.evaluate_known(&multi_match), Some(true));
+        assert!(!contains.evaluate(&non_matching));
+
+        let exact = Conditions::Field(FieldCondition::Cc {
+            pattern: StringMatch::Exact("mention@noreply.github.com".into()),
+        });
+        assert!(exact.evaluate(&single_match));
+        assert!(!exact.evaluate(&missing_cc));
+        assert!(!exact.evaluate(&non_matching));
+
+        let glob = Conditions::Field(FieldCondition::Cc {
+            pattern: StringMatch::Glob("*@noreply.github.com".into()),
+        });
+        assert!(glob.evaluate(&single_match));
+        assert!(glob.evaluate(&multi_match));
+        assert!(!glob.evaluate(&missing_cc));
+
+        let regex = Conditions::Field(FieldCondition::Cc {
+            pattern: StringMatch::Regex(r"^mention@noreply\.github\.com$".into()),
+        });
+        assert!(regex.evaluate(&single_match));
+        assert!(!regex.evaluate(&multi_match));
+        assert!(!regex.evaluate(&missing_cc));
+    }
+
+    #[test]
+    fn cc_condition_supports_boolean_and_or_not_combinations() {
+        let routine_github = Conditions::And {
+            conditions: vec![
+                Conditions::Field(FieldCondition::From {
+                    pattern: StringMatch::Contains("notifications@github.com".into()),
+                }),
+                Conditions::Not {
+                    condition: Box::new(Conditions::Or {
+                        conditions: vec![
+                            Conditions::Field(FieldCondition::Cc {
+                                pattern: StringMatch::Contains("mention@noreply.github.com".into()),
+                            }),
+                            Conditions::Field(FieldCondition::Cc {
+                                pattern: StringMatch::Contains("assign@noreply.github.com".into()),
+                            }),
+                            Conditions::Field(FieldCondition::Cc {
+                                pattern: StringMatch::Contains(
+                                    "review_requested@noreply.github.com".into(),
+                                ),
+                            }),
+                        ],
+                    }),
+                },
+            ],
+        };
+
+        let mut no_cc = newsletter_msg();
+        no_cc.from = "notifications@github.com".into();
+        no_cc.cc = vec![];
+        assert!(routine_github.evaluate(&no_cc));
+        assert_eq!(routine_github.evaluate_known(&no_cc), Some(true));
+
+        let mut ci_only = no_cc.clone_with_cc(vec!["ci_activity@noreply.github.com"]);
+        assert!(routine_github.evaluate(&ci_only));
+        assert_eq!(routine_github.evaluate_known(&ci_only), Some(true));
+
+        ci_only.cc.push("mention@noreply.github.com".into());
+        assert!(!routine_github.evaluate(&ci_only));
+        assert_eq!(routine_github.evaluate_known(&ci_only), Some(false));
+
+        let assigned = no_cc.clone_with_cc(vec!["assign@noreply.github.com"]);
+        assert!(!routine_github.evaluate(&assigned));
+
+        let mut other_sender = no_cc.clone_with_cc(vec![]);
+        other_sender.from = "billing@github.com".into();
+        assert!(!routine_github.evaluate(&other_sender));
+    }
+
+    #[test]
+    fn cc_condition_serializes_and_deserializes_roundtrip() {
+        let cond = Conditions::Field(FieldCondition::Cc {
+            pattern: StringMatch::Contains("mention@noreply.github.com".into()),
+        });
+        let value = serde_json::to_value(&cond).expect("serialize cc condition");
+        assert_eq!(
+            value,
+            serde_json::json!({
+                "type": "field",
+                "field": "cc",
+                "pattern": {
+                    "type": "contains",
+                    "value": "mention@noreply.github.com"
+                }
+            })
+        );
+
+        let restored: Conditions = serde_json::from_value(value).expect("deserialize cc condition");
+        let mut msg = newsletter_msg();
+        assert!(!restored.evaluate(&msg));
+        msg.cc = vec!["mention@noreply.github.com".into()];
+        assert!(restored.evaluate(&msg));
     }
 }

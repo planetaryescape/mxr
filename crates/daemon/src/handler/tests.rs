@@ -700,6 +700,40 @@ fn rules_form_maps_link_filters_to_link_density() {
     );
 }
 
+#[test]
+fn rules_form_cc_condition_roundtrip_and_boolean_combinations() {
+    let parsed = parse_rule_condition_string("cc:mention@noreply.github.com").unwrap();
+    let Conditions::Field(FieldCondition::Cc { ref pattern }) = parsed else {
+        panic!("expected a Cc condition, got {parsed:?}");
+    };
+    assert!(pattern.matches("mention@noreply.github.com"));
+    assert!(!pattern.matches("assign@noreply.github.com"));
+    assert_eq!(
+        conditions_to_query(&parsed).unwrap(),
+        "cc:mention@noreply.github.com"
+    );
+
+    let compound = parse_rule_condition_string(
+        "from:notifications@github.com NOT (cc:mention@noreply.github.com OR cc:assign@noreply.github.com)",
+    )
+    .unwrap();
+    let rendered = conditions_to_query(&compound).unwrap();
+    assert_eq!(
+        rendered,
+        "(from:notifications@github.com) AND (NOT ((cc:mention@noreply.github.com) OR (cc:assign@noreply.github.com)))"
+    );
+    let reparsed = parse_rule_condition_string(&rendered).unwrap();
+    assert_eq!(
+        serde_json::to_value(&reparsed).unwrap(),
+        serde_json::to_value(&compound).unwrap()
+    );
+
+    assert!(
+        parse_rule_condition_string("bcc:hidden@example.com").is_err(),
+        "bcc: must remain rejected in rules form"
+    );
+}
+
 mod account_scope;
 mod alert_todos;
 mod approved_send_recovery;

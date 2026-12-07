@@ -288,3 +288,147 @@ async fn live_hook_receives_stored_mail_and_preview_never_executes_it() {
     );
     assert_eq!(fx.fake.attachment_fetch_count(), 0);
 }
+
+#[tokio::test]
+async fn cc_rule_form_roundtrip_preview_and_live_sync_match_identically() {
+    use mxr_core::Address;
+
+    let fx = Fixture::new().await;
+    let fixtures: [(&str, Vec<&str>); 4] = [
+        ("notifications@github.com", vec![]),
+        (
+            "notifications@github.com",
+            vec!["subscribed@noreply.github.com"],
+        ),
+        (
+            "notifications@github.com",
+            vec![
+                "subscribed@noreply.github.com",
+                "mention@noreply.github.com",
+            ],
+        ),
+        ("team@example.com", vec!["mention@noreply.github.com"]),
+    ];
+    let mut messages = Vec::new();
+    for (from, cc) in fixtures {
+        let mut envelope = fx
+            .message(&ThreadId::new(), from, ME, Duration::minutes(1), None)
+            .await;
+        envelope.cc = cc
+            .into_iter()
+            .map(|email| Address {
+                name: None,
+                email: email.to_string(),
+            })
+            .collect();
+        fx.store_envelope(&envelope, MessageDirection::Inbound)
+            .await;
+        messages.push(envelope);
+    }
+
+    let routine_id = match request(
+        &fx,
+        Request::UpsertRuleForm {
+            account_id: Some(fx.account.clone()),
+            existing_rule: None,
+            name: "Routine GitHub".into(),
+            condition: "from:notifications@github.com NOT (cc:mention@noreply.github.com OR cc:assign@noreply.github.com)".into(),
+            action: "add-label:GitHub".into(),
+            priority: 10,
+            enabled: true,
+        },
+    )
+    .await
+    {
+        ResponseData::RuleData { rule } => rule["id"].as_str().unwrap().to_string(),
+        other => panic!("unexpected {other:?}"),
+    };
+    let reloaded = match request(
+        &fx,
+        Request::GetRuleForm {
+            rule: routine_id.clone(),
+        },
+    )
+    .await
+    {
+        ResponseData::RuleFormData { form } => form,
+        other => panic!("unexpected {other:?}"),
+    };
+    assert_eq!(
+        reloaded.condition,
+        "(from:notifications@github.com) AND (NOT ((cc:mention@noreply.github.com) OR (cc:assign@noreply.github.com)))"
+    );
+    let listed = match request(&fx, Request::ListRules).await {
+        ResponseData::Rules { rules } => rules,
+        other => panic!("unexpected {other:?}"),
+    };
+    assert_eq!(listed[0]["condition"], reloaded.condition);
+
+    let mention_id = match request(
+        &fx,
+        Request::UpsertRuleForm {
+            account_id: Some(fx.account.clone()),
+            existing_rule: None,
+            name: "Direct mention".into(),
+            condition: "cc:mention@noreply.github.com".into(),
+            action: "add-label:Mentioned".into(),
+            priority: 20,
+            enabled: true,
+        },
+    )
+    .await
+    {
+        ResponseData::RuleData { rule } => rule["id"].as_str().unwrap().to_string(),
+        other => panic!("unexpected {other:?}"),
+    };
+
+    for (rule_id, expected) in [
+        (&routine_id, vec![0usize, 1]),
+        (&mention_id, vec![2usize, 3]),
+    ] {
+        let result = preview(&fx, Some(rule_id), None).await;
+        let mut ids: Vec<_> = result[0]["matches"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| m["message_id"].as_str().unwrap().to_string())
+            .collect();
+        ids.sort();
+        let mut expected_ids: Vec<_> = expected
+            .iter()
+            .map(|&i| messages[i].id.to_string())
+            .collect();
+        expected_ids.sort();
+        assert_eq!(ids, expected_ids, "preview {rule_id}");
+    }
+    assert!(fx.fake.mutations().is_empty());
+
+    crate::loops::apply_rules_to_messages(
+        &fx.state,
+        &fx.account,
+        fx.fake.as_ref(),
+        &messages.iter().map(|m| m.id.clone()).collect::<Vec<_>>(),
+    )
+    .await
+    .unwrap();
+
+    for (index, message) in messages.iter().enumerate() {
+        let expected = match index {
+            0 | 1 => vec![routine_id.clone()],
+            _ => vec![mention_id.clone()],
+        };
+        let mut logged: Vec<_> = fx
+            .state
+            .store
+            .list_rule_logs(None, 100)
+            .await
+            .unwrap()
+            .iter()
+            .map(mxr_store::row_to_rule_log_json)
+            .filter(|log| log["message_id"] == message.id.to_string())
+            .map(|log| log["rule_id"].as_str().unwrap().to_string())
+            .collect();
+        logged.sort();
+        assert_eq!(logged, expected, "live message {index}");
+    }
+}

@@ -4098,14 +4098,16 @@ fn query_ast_to_conditions(node: mxr_search::ast::QueryNode) -> Result<Condition
             QueryField::To => FieldCondition::To {
                 pattern: StringMatch::Contains(value),
             },
+            QueryField::Cc => FieldCondition::Cc {
+                pattern: StringMatch::Contains(value),
+            },
             QueryField::Subject => FieldCondition::Subject {
                 pattern: StringMatch::Contains(value),
             },
             QueryField::Body => FieldCondition::BodyContains {
                 pattern: StringMatch::Contains(value),
             },
-            QueryField::Cc
-            | QueryField::Bcc
+            QueryField::Bcc
             | QueryField::Filename
             | QueryField::List
             | QueryField::DeliveredTo
@@ -4405,6 +4407,7 @@ fn field_condition_to_query(field: &FieldCondition) -> Result<String, String> {
     match field {
         FieldCondition::From { pattern } => string_match_to_query("from", pattern),
         FieldCondition::To { pattern } => string_match_to_query("to", pattern),
+        FieldCondition::Cc { pattern } => string_match_to_query("cc", pattern),
         FieldCondition::Subject { pattern } => string_match_to_query("subject", pattern),
         FieldCondition::HasLabel { label } => Ok(format!("label:{label}")),
         FieldCondition::HasAttachment => Ok("has:attachment".to_string()),

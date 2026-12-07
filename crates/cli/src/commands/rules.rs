@@ -133,14 +133,16 @@ fn query_to_conditions(node: QueryNode) -> anyhow::Result<Conditions> {
             QueryField::To => FieldCondition::To {
                 pattern: StringMatch::Contains(value),
             },
+            QueryField::Cc => FieldCondition::Cc {
+                pattern: StringMatch::Contains(value),
+            },
             QueryField::Subject => FieldCondition::Subject {
                 pattern: StringMatch::Contains(value),
             },
             QueryField::Body => FieldCondition::BodyContains {
                 pattern: StringMatch::Contains(value),
             },
-            QueryField::Cc
-            | QueryField::Bcc
+            QueryField::Bcc
             | QueryField::Filename
             | QueryField::List
             | QueryField::DeliveredTo
@@ -700,5 +702,48 @@ mod tests {
             actions[2],
             RuleAction::AddLabel { ref label } if label == "Follow Up"
         ));
+    }
+
+    #[test]
+    fn query_to_conditions_supports_cc_and_boolean_combinations() {
+        let single_ast = parse_query("cc:mention@noreply.github.com").unwrap();
+        let single = query_to_conditions(single_ast).unwrap();
+        assert_eq!(
+            serde_json::to_value(&single).unwrap(),
+            serde_json::json!({
+                "type": "field",
+                "field": "cc",
+                "pattern": {
+                    "type": "contains",
+                    "value": "mention@noreply.github.com"
+                }
+            })
+        );
+        if let Conditions::Field(FieldCondition::Cc { pattern }) = single {
+            assert!(pattern.matches("mention@noreply.github.com"));
+            assert!(!pattern.matches("subscribed@noreply.github.com"));
+        }
+
+        let compound_ast = parse_query(
+            "from:notifications@github.com NOT (cc:mention@noreply.github.com OR cc:assign@noreply.github.com)",
+        )
+        .unwrap();
+        let compound = query_to_conditions(compound_ast).unwrap();
+        let json = serde_json::to_value(&compound).unwrap();
+        assert_eq!(json["type"], "and");
+        assert_eq!(json["conditions"][0]["field"], "from");
+        assert_eq!(json["conditions"][1]["type"], "not");
+        assert_eq!(json["conditions"][1]["condition"]["type"], "or");
+        assert_eq!(
+            json["conditions"][1]["condition"]["conditions"][0]["field"],
+            "cc"
+        );
+        assert_eq!(
+            json["conditions"][1]["condition"]["conditions"][1]["field"],
+            "cc"
+        );
+
+        let rejected_ast = parse_query("bcc:hidden@example.com").unwrap();
+        assert!(query_to_conditions(rejected_ast).is_err());
     }
 }

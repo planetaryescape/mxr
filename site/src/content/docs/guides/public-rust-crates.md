@@ -3,7 +3,7 @@ title: Public Rust crates
 description: Use the standalone email crates that mxr consumes.
 ---
 
-mxr is shipped as one binary. Most workspace crates stay private on purpose.
+mxr ships one user-facing CLI alongside companion binaries (`mxr-chime-player` and `mxr-mailmerge`). Most workspace crates stay private on purpose.
 
 Four smaller email contracts are public Rust crates because they are useful outside mxr and have their own conformance story.
 

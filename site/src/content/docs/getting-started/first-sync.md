@@ -63,8 +63,9 @@ Current runtime behavior:
 
 1. envelopes + bodies are already in SQLite
 2. lexical search is already fresh for that sync batch
-3. semantic chunks are persisted for the changed messages
-4. embeddings are generated only if semantic search is enabled
+3. a `NewMessages` daemon event is emitted for live clients and opt-in chimes
+4. post-sync fan-out persists semantic chunks, refreshes contacts and relationship profiles, runs rules, and scans deliveries
+5. embeddings are generated only if semantic search is enabled
 
 Useful checks:
 

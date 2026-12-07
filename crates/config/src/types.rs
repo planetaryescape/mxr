@@ -759,6 +759,10 @@ pub enum SyncProviderConfig {
         max_connections: usize,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tls_cert_sha256: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        archive_folder: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        trash_folder: Option<String>,
     },
     OutlookPersonal {
         client_id: Option<String>,

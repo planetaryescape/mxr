@@ -186,10 +186,20 @@ pub fn apply_answered_flags_in_batch(messages: &mut [SyncedMessage]) {
         }
 
         let mut matched: Option<usize> = None;
-        if let Some(in_reply_to_norm) = mxr_core::text::normalize_optional_message_id_header(
+        let in_reply_to_norm = mxr_core::text::normalize_optional_message_id_header(
             message.envelope.in_reply_to.as_deref(),
-        ) {
-            if let Some(candidates) = by_msg_id.get(&in_reply_to_norm) {
+        );
+        let normalized_refs: Vec<String> = message
+            .envelope
+            .references
+            .iter()
+            .filter_map(|reference| {
+                mxr_core::text::normalize_optional_message_id_header(Some(reference))
+            })
+            .collect();
+
+        if let Some(in_reply_to_norm) = in_reply_to_norm.as_deref() {
+            if let Some(candidates) = by_msg_id.get(in_reply_to_norm) {
                 matched = candidates
                     .iter()
                     .copied()
@@ -199,16 +209,9 @@ pub fn apply_answered_flags_in_batch(messages: &mut [SyncedMessage]) {
                     })
                     .or_else(|| candidates.iter().copied().find(|&idx| idx != reply_idx));
             }
-        }
-
-        if matched.is_none() {
-            for reference in message.envelope.references.iter().rev() {
-                let Some(ref_norm) =
-                    mxr_core::text::normalize_optional_message_id_header(Some(reference))
-                else {
-                    continue;
-                };
-                if let Some(candidates) = by_msg_id.get(&ref_norm) {
+        } else if !normalized_refs.is_empty() {
+            for ref_norm in normalized_refs.iter().rev() {
+                if let Some(candidates) = by_msg_id.get(ref_norm) {
                     if let Some(found) = candidates
                         .iter()
                         .copied()
@@ -223,16 +226,13 @@ pub fn apply_answered_flags_in_batch(messages: &mut [SyncedMessage]) {
                     }
                 }
             }
-        }
-
-        if matched.is_none() {
-            if let Some(thread_candidates) = non_sent_by_thread.get(&message.envelope.thread_id) {
-                matched = thread_candidates
-                    .iter()
-                    .filter(|&&(date, idx)| idx != reply_idx && date <= message.envelope.date)
-                    .max_by_key(|&&(date, idx)| (date, idx))
-                    .map(|&(_, idx)| idx);
-            }
+        } else if let Some(thread_candidates) = non_sent_by_thread.get(&message.envelope.thread_id)
+        {
+            matched = thread_candidates
+                .iter()
+                .filter(|&&(date, idx)| idx != reply_idx && date <= message.envelope.date)
+                .max_by_key(|&&(date, idx)| (date, idx))
+                .map(|&(_, idx)| idx);
         }
 
         if let Some(parent_idx) = matched {

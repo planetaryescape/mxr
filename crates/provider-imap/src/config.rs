@@ -33,9 +33,9 @@ pub struct ImapConfig {
     /// certificate is accepted (even self-signed) and nothing else.
     #[serde(default)]
     pub tls_cert_sha256: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_optional_folder_name")]
     pub archive_folder: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_optional_folder_name")]
     pub trash_folder: Option<String>,
     #[serde(skip, default = "default_password_cache")]
     password_cache: Arc<OnceCell<String>>,
@@ -53,6 +53,21 @@ fn default_max_connections() -> usize {
 
 fn default_password_cache() -> Arc<OnceCell<String>> {
     Arc::new(OnceCell::new())
+}
+
+pub(crate) fn normalize_optional_folder_name(value: Option<String>) -> Option<String> {
+    value.and_then(|folder| {
+        let trimmed = folder.trim();
+        (!trimmed.is_empty()).then(|| trimmed.to_string())
+    })
+}
+
+fn deserialize_optional_folder_name<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let raw = Option::<String>::deserialize(deserializer)?;
+    Ok(normalize_optional_folder_name(raw))
 }
 
 fn default_password_reader() -> PasswordReader {
@@ -119,12 +134,12 @@ impl ImapConfig {
     }
 
     pub fn with_archive_folder(mut self, archive_folder: Option<String>) -> Self {
-        self.archive_folder = archive_folder.filter(|folder| !folder.trim().is_empty());
+        self.archive_folder = normalize_optional_folder_name(archive_folder);
         self
     }
 
     pub fn with_trash_folder(mut self, trash_folder: Option<String>) -> Self {
-        self.trash_folder = trash_folder.filter(|folder| !folder.trim().is_empty());
+        self.trash_folder = normalize_optional_folder_name(trash_folder);
         self
     }
 
@@ -161,6 +176,35 @@ impl std::fmt::Debug for ImapConfig {
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn deserialized_blank_folder_overrides_normalize_to_none() {
+        for value in ["", "   "] {
+            let config: ImapConfig = serde_json::from_value(serde_json::json!({
+                "host": "imap.example.com",
+                "port": 993,
+                "username": "test",
+                "password_ref": "test",
+                "archive_folder": value,
+                "trash_folder": value
+            }))
+            .unwrap();
+            assert_eq!(config.archive_folder, None);
+            assert_eq!(config.trash_folder, None);
+        }
+
+        let trimmed: ImapConfig = serde_json::from_value(serde_json::json!({
+            "host": "imap.example.com",
+            "port": 993,
+            "username": "test",
+            "password_ref": "test",
+            "archive_folder": "  CustomArchive  ",
+            "trash_folder": "  CustomBin  "
+        }))
+        .unwrap();
+        assert_eq!(trimmed.archive_folder.as_deref(), Some("CustomArchive"));
+        assert_eq!(trimmed.trash_folder.as_deref(), Some("CustomBin"));
+    }
 
     #[test]
     fn rejects_empty_deserialized_certificate_pins() {

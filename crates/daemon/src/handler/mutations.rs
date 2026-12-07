@@ -4904,37 +4904,86 @@ async fn ingest_sent_message(
         body: Some(body),
         reply_later: false,
     }];
-    if let Ok(answered_ids) = state
+    let native_threading = state
+        .sync_provider_for_account(&draft.account_id)
+        .is_some_and(|provider| provider.capabilities().sync.native_threading);
+    let mut cleared_reindex = Vec::new();
+    match state
         .store
         .sync_answered_flags_for_batch(
             &draft.account_id,
             std::slice::from_ref(&envelope),
-            receipt.provider_message_id.is_some(),
+            native_threading,
         )
         .await
     {
-        let mut cleared = Vec::new();
-        for answered_id in answered_ids {
-            if answered_id == stored_id {
-                continue;
-            }
-            if let Ok(Some(parent_env)) = state.store.get_envelope(&answered_id).await {
-                let parent_body = state.store.get_body(&answered_id).await.ok().flatten();
-                let reply_later = state
-                    .store
-                    .is_reply_later(&answered_id)
-                    .await
-                    .unwrap_or(false);
+        Ok(answered_ids) => {
+            for answered_id in answered_ids {
+                if answered_id == stored_id {
+                    match state.store.get_envelope(&stored_id).await {
+                        Ok(Some(refreshed)) => {
+                            search_entries[0].envelope = refreshed;
+                            cleared_reindex.push(stored_id.clone());
+                        }
+                        Ok(None) => {}
+                        Err(error) => {
+                            tracing::warn!(
+                                message_id = %stored_id,
+                                error = %error,
+                                "failed to reload sent envelope after ANSWERED sync"
+                            );
+                        }
+                    }
+                    continue;
+                }
+                let parent_env = match state.store.get_envelope(&answered_id).await {
+                    Ok(Some(parent_env)) => parent_env,
+                    Ok(None) => continue,
+                    Err(error) => {
+                        tracing::warn!(
+                            message_id = %answered_id,
+                            error = %error,
+                            "failed to reload answered parent envelope for search reindex"
+                        );
+                        continue;
+                    }
+                };
+                let parent_body = match state.store.get_body(&answered_id).await {
+                    Ok(parent_body) => parent_body,
+                    Err(error) => {
+                        tracing::warn!(
+                            message_id = %answered_id,
+                            error = %error,
+                            "failed to reload answered parent body for search reindex; leaving pending"
+                        );
+                        continue;
+                    }
+                };
+                let reply_later = match state.store.is_reply_later(&answered_id).await {
+                    Ok(reply_later) => reply_later,
+                    Err(error) => {
+                        tracing::warn!(
+                            message_id = %answered_id,
+                            error = %error,
+                            "failed to load reply_later flag for answered parent; leaving pending"
+                        );
+                        continue;
+                    }
+                };
                 search_entries.push(mxr_search::SearchIndexEntry {
                     envelope: parent_env,
                     body: parent_body,
                     reply_later,
                 });
-                cleared.push(answered_id);
+                cleared_reindex.push(answered_id);
             }
         }
-        if !cleared.is_empty() {
-            let _ = state.store.clear_search_reindex_pending(&cleared).await;
+        Err(error) => {
+            tracing::warn!(
+                message_id = %stored_id,
+                error = %error,
+                "failed to sync ANSWERED flags after sent message ingest"
+            );
         }
     }
 
@@ -4946,6 +4995,20 @@ async fn ingest_sent_message(
         })
         .await
         .map_err(|e| e.to_string())?;
+
+    if !cleared_reindex.is_empty() {
+        if let Err(error) = state
+            .store
+            .clear_search_reindex_pending(&cleared_reindex)
+            .await
+        {
+            tracing::warn!(
+                error = %error,
+                count = cleared_reindex.len(),
+                "failed to clear search_reindex_pending after sent message ingest"
+            );
+        }
+    }
 
     if state.config_snapshot().llm.enabled {
         let summary_store = state.store.clone();

@@ -13,8 +13,6 @@ use crate::decode_id;
 use crate::message::{is_inbox_provider_id, replace_message_labels_tx, union_location_labels_tx};
 use mxr_core::id::{AccountId, MessageId, ThreadId};
 use mxr_core::types::EventSource;
-use sqlx::Row;
-use std::collections::HashSet;
 
 /// How a table that refers to messages without a cascading foreign key
 /// follows a message delete. Only the schema test reads it; the variants and
@@ -159,51 +157,6 @@ impl super::Store {
         if provider_ids.is_empty() {
             return Ok(DeletedMessages::default());
         }
-        let mut preview_set = HashSet::new();
-        for chunk in provider_ids.chunks(crate::SQLITE_BIND_CHUNK) {
-            for row in provider_id_query("SELECT id FROM messages", account_id, chunk)
-                .fetch_all(self.reader())
-                .await?
-            {
-                preview_set.insert(decode_id::<MessageId>(&row.get::<String, _>("id"))?);
-            }
-            for row in provider_id_query(
-                "SELECT message_id AS id FROM message_provider_locations",
-                account_id,
-                chunk,
-            )
-            .fetch_all(self.reader())
-            .await?
-            {
-                preview_set.insert(decode_id::<MessageId>(&row.get::<String, _>("id"))?);
-            }
-        }
-        if preview_set.is_empty() {
-            return Ok(DeletedMessages::default());
-        }
-        let deleting_set: HashSet<&str> = provider_ids.iter().map(String::as_str).collect();
-        let mut deleting_preview = Vec::new();
-        for message_id in &preview_set {
-            let locations: Vec<String> = sqlx::query_scalar(
-                "SELECT provider_id FROM message_provider_locations WHERE account_id = ? AND message_id = ?",
-            )
-            .bind(account_id.as_str())
-            .bind(message_id.as_str())
-            .fetch_all(self.reader())
-            .await?;
-            let has_surviving = locations
-                .iter()
-                .any(|provider_id| !deleting_set.contains(provider_id.as_str()));
-            if !has_surviving {
-                deleting_preview.push(message_id.clone());
-            }
-        }
-        let counterparties = if deleting_preview.is_empty() {
-            Vec::new()
-        } else {
-            self.relationship_contacts_for_messages(&deleting_preview)
-                .await?
-        };
 
         let account = account_id.as_str();
         let mut tx = self.writer().begin_with("BEGIN IMMEDIATE").await?;
@@ -310,6 +263,9 @@ impl super::Store {
         let counterparties = if message_ids.is_empty() {
             Vec::new()
         } else {
+            let counterparties =
+                crate::contact_style::relationship_contacts_for_messages_tx(&mut tx, &message_ids)
+                    .await?;
             for (_, email) in &counterparties {
                 sqlx::query("INSERT OR IGNORE INTO temp.mxr_deleting_people (email) VALUES (?)")
                     .bind(email.to_lowercase())

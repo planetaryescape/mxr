@@ -384,13 +384,13 @@ pub fn parse_message_body(raw: &[u8], message_id: &MessageId) -> MessageBody {
 /// "Deleted Items" that the exact special-use block misses.
 fn mailbox_leaf_flags(mailbox: &str) -> MessageFlags {
     let mut flags = MessageFlags::empty();
-    if crate::folders::is_sent_folder_alias(mailbox) {
+    if crate::folders::is_sent_folder_alias(mailbox, None) {
         flags |= MessageFlags::SENT;
     }
-    if crate::folders::is_trash_folder_alias(mailbox) {
+    if crate::folders::is_trash_folder_alias(mailbox, None) {
         flags |= MessageFlags::TRASH;
     }
-    if crate::folders::is_spam_folder_alias(mailbox) {
+    if crate::folders::is_spam_folder_alias(mailbox, None) {
         flags |= MessageFlags::SPAM;
     }
     flags

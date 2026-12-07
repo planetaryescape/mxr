@@ -1328,6 +1328,8 @@ impl AppState {
                     use_tls,
                     max_connections,
                     tls_cert_sha256,
+                    archive_folder,
+                    trash_folder,
                 }) => {
                     match crate::provider_credentials::imap_config_with_credentials(
                         host.clone(),
@@ -1338,8 +1340,12 @@ impl AppState {
                         *use_tls,
                         *max_connections,
                     )
-                    .and_then(|config| Ok(config.with_tls_cert_sha256(tls_cert_sha256.clone())?))
-                    {
+                    .and_then(|config| {
+                        Ok(config
+                            .with_tls_cert_sha256(tls_cert_sha256.clone())?
+                            .with_archive_folder(archive_folder.clone())
+                            .with_trash_folder(trash_folder.clone()))
+                    }) {
                         Ok(config) => Some(Arc::new(mxr_provider_imap::ImapProvider::new(
                             account_id.clone(),
                             config,

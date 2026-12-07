@@ -74,43 +74,54 @@ pub fn format_provider_id(mailbox: &str, uid: u32) -> String {
     format!("{mailbox}:{uid}")
 }
 
-pub(crate) fn folder_leaf_lower(mailbox: &str) -> String {
-    let lower = mailbox.to_ascii_lowercase();
-    lower
-        .rsplit(['/', '.'])
-        .next()
-        .unwrap_or(lower.as_str())
-        .trim()
-        .to_string()
+pub(crate) fn is_top_level_folder(mailbox: &str, delimiter: Option<&str>) -> bool {
+    match delimiter.filter(|d| !d.is_empty()) {
+        Some(delimiter) => !mailbox.contains(delimiter),
+        None => !mailbox.contains(['/', '.']),
+    }
 }
 
-pub(crate) fn is_archive_folder_alias(name: &str) -> bool {
-    matches!(folder_leaf_lower(name).as_str(), "archive" | "archives")
+pub(crate) fn folder_leaf_lower(mailbox: &str, delimiter: Option<&str>) -> String {
+    let leaf = match delimiter.filter(|d| !d.is_empty()) {
+        Some(delimiter) => mailbox.rsplit(delimiter).next().unwrap_or(mailbox),
+        None => mailbox.rsplit(['/', '.']).next().unwrap_or(mailbox),
+    };
+    leaf.trim().to_ascii_lowercase()
 }
 
-pub(crate) fn is_trash_folder_alias(name: &str) -> bool {
+pub(crate) fn is_archive_folder_alias(name: &str, delimiter: Option<&str>) -> bool {
     matches!(
-        folder_leaf_lower(name).as_str(),
+        folder_leaf_lower(name, delimiter).as_str(),
+        "archive" | "archives"
+    )
+}
+
+pub(crate) fn is_trash_folder_alias(name: &str, delimiter: Option<&str>) -> bool {
+    matches!(
+        folder_leaf_lower(name, delimiter).as_str(),
         "trash" | "deleted" | "deleted items" | "deleted messages" | "bin"
     )
 }
 
-pub(crate) fn is_sent_folder_alias(name: &str) -> bool {
+pub(crate) fn is_sent_folder_alias(name: &str, delimiter: Option<&str>) -> bool {
     matches!(
-        folder_leaf_lower(name).as_str(),
+        folder_leaf_lower(name, delimiter).as_str(),
         "sent" | "sent items" | "sent mail" | "sent messages"
     )
 }
 
-pub(crate) fn is_spam_folder_alias(name: &str) -> bool {
+pub(crate) fn is_spam_folder_alias(name: &str, delimiter: Option<&str>) -> bool {
     matches!(
-        folder_leaf_lower(name).as_str(),
+        folder_leaf_lower(name, delimiter).as_str(),
         "spam" | "junk" | "junk e-mail" | "junk email" | "bulk mail"
     )
 }
 
-pub(crate) fn is_draft_folder_alias(name: &str) -> bool {
-    matches!(folder_leaf_lower(name).as_str(), "drafts" | "draft")
+pub(crate) fn is_draft_folder_alias(name: &str, delimiter: Option<&str>) -> bool {
+    matches!(
+        folder_leaf_lower(name, delimiter).as_str(),
+        "drafts" | "draft"
+    )
 }
 
 /// Normalize Gmail's X-GM-LABELS atoms to mxr provider label IDs.

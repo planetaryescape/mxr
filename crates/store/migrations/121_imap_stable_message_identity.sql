@@ -41,8 +41,10 @@ WHERE (m.flags & 128) = 0
       EXISTS (
           SELECT 1
           FROM reply_pairs p
+          JOIN messages r ON r.id = p.reply_message_id
           WHERE p.parent_message_id = m.id
             AND p.direction = 'i_replied'
+            AND (r.flags & 4) = 0
       )
       OR (
           m.message_id_header_norm IS NOT NULL
@@ -56,6 +58,29 @@ WHERE (m.flags & 128) = 0
                 AND (r.flags & 4) = 0
           )
       )
+      OR (
+          (m.flags & 8) = 0
+          AND (m.flags & 4) = 0
+          AND m.direction != 'outbound'
+          AND EXISTS (
+              SELECT 1
+              FROM accounts a
+              WHERE a.id = m.account_id
+                AND LOWER(COALESCE(a.sync_provider, '')) IN ('"gmail"', '"outlookpersonal"', '"outlookwork"')
+          )
+          AND EXISTS (
+              SELECT 1
+              FROM messages r
+              WHERE r.account_id = m.account_id
+                AND r.thread_id = m.thread_id
+                AND r.id != m.id
+                AND r.date >= m.date
+                AND r.in_reply_to_norm IS NULL
+                AND (r.reference_headers IS NULL OR r.reference_headers = '[]')
+                AND (r.direction = 'outbound' OR (r.flags & 8) != 0)
+                AND (r.flags & 4) = 0
+          )
+      )
   );
 
 UPDATE messages
@@ -65,8 +90,10 @@ WHERE (flags & 128) = 0
       EXISTS (
           SELECT 1
           FROM reply_pairs p
+          JOIN messages r ON r.id = p.reply_message_id
           WHERE p.parent_message_id = messages.id
             AND p.direction = 'i_replied'
+            AND (r.flags & 4) = 0
       )
       OR (
           messages.message_id_header_norm IS NOT NULL
@@ -76,6 +103,29 @@ WHERE (flags & 128) = 0
               WHERE r.account_id = messages.account_id
                 AND r.in_reply_to_norm = messages.message_id_header_norm
                 AND r.id != messages.id
+                AND (r.direction = 'outbound' OR (r.flags & 8) != 0)
+                AND (r.flags & 4) = 0
+          )
+      )
+      OR (
+          (messages.flags & 8) = 0
+          AND (messages.flags & 4) = 0
+          AND messages.direction != 'outbound'
+          AND EXISTS (
+              SELECT 1
+              FROM accounts a
+              WHERE a.id = messages.account_id
+                AND LOWER(COALESCE(a.sync_provider, '')) IN ('"gmail"', '"outlookpersonal"', '"outlookwork"')
+          )
+          AND EXISTS (
+              SELECT 1
+              FROM messages r
+              WHERE r.account_id = messages.account_id
+                AND r.thread_id = messages.thread_id
+                AND r.id != messages.id
+                AND r.date >= messages.date
+                AND r.in_reply_to_norm IS NULL
+                AND (r.reference_headers IS NULL OR r.reference_headers = '[]')
                 AND (r.direction = 'outbound' OR (r.flags & 8) != 0)
                 AND (r.flags & 4) = 0
           )

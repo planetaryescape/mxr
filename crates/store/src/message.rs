@@ -2,7 +2,7 @@ use crate::{decode_id, decode_json, decode_timestamp, encode_json, trace_lookup,
 use mxr_core::id::*;
 use mxr_core::types::*;
 use sqlx::Row;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 pub(crate) fn future_date_cutoff_timestamp() -> i64 {
     (chrono::Utc::now() + chrono::Duration::days(1)).timestamp()
@@ -180,17 +180,26 @@ pub(crate) async fn record_location_labels_and_replace_tx(
     Ok((effective_label_ids, location_count as usize))
 }
 
-async fn sync_single_location_labels_tx(
+async fn sync_location_labels_after_local_mutation_tx(
     conn: &mut sqlx::SqliteConnection,
     message_id: &MessageId,
     label_ids: &[LabelId],
 ) -> Result<(), sqlx::Error> {
-    let location_count: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM message_provider_locations WHERE message_id = ?")
-            .bind(message_id.as_str())
-            .fetch_one(&mut *conn)
-            .await?;
-    if location_count == 1 {
+    let rows: Vec<(String, String)> = sqlx::query_as(
+        "SELECT provider_id, label_ids_json
+         FROM message_provider_locations
+         WHERE message_id = ?
+         ORDER BY updated_at DESC, provider_id ASC",
+    )
+    .bind(message_id.as_str())
+    .fetch_all(&mut *conn)
+    .await?;
+
+    if rows.is_empty() {
+        return Ok(());
+    }
+
+    if rows.len() == 1 {
         let encoded = encode_json(&label_ids)?;
         sqlx::query(
             "UPDATE message_provider_locations SET label_ids_json = ? WHERE message_id = ?",
@@ -199,8 +208,82 @@ async fn sync_single_location_labels_tx(
         .bind(message_id.as_str())
         .execute(&mut *conn)
         .await?;
+        return Ok(());
+    }
+
+    let desired: HashSet<&LabelId> = label_ids.iter().collect();
+    let primary_provider_id: Option<String> =
+        sqlx::query_scalar("SELECT provider_id FROM messages WHERE id = ?")
+            .bind(message_id.as_str())
+            .fetch_optional(&mut *conn)
+            .await?;
+
+    let mut parsed_locations: Vec<(String, Vec<LabelId>)> = Vec::with_capacity(rows.len());
+    let mut covered: HashSet<LabelId> = HashSet::new();
+    for (provider_id, raw_json) in rows {
+        let mut kept = Vec::new();
+        if let Ok(ids) = serde_json::from_str::<Vec<LabelId>>(&raw_json) {
+            for id in ids {
+                if desired.contains(&id) && !kept.contains(&id) {
+                    covered.insert(id.clone());
+                    kept.push(id);
+                }
+            }
+        }
+        parsed_locations.push((provider_id, kept));
+    }
+
+    let missing: Vec<LabelId> = label_ids
+        .iter()
+        .filter(|id| !covered.contains(*id))
+        .cloned()
+        .collect();
+    if !missing.is_empty() {
+        let target_idx = primary_provider_id
+            .as_deref()
+            .and_then(|primary| {
+                parsed_locations
+                    .iter()
+                    .position(|(provider_id, _)| provider_id == primary)
+            })
+            .unwrap_or(0);
+        for id in missing {
+            if !parsed_locations[target_idx].1.contains(&id) {
+                parsed_locations[target_idx].1.push(id);
+            }
+        }
+    }
+
+    for (provider_id, loc_labels) in parsed_locations {
+        let encoded = encode_json(&loc_labels)?;
+        sqlx::query(
+            "UPDATE message_provider_locations
+             SET label_ids_json = ?
+             WHERE message_id = ? AND provider_id = ?",
+        )
+        .bind(&encoded)
+        .bind(message_id.as_str())
+        .bind(&provider_id)
+        .execute(&mut *conn)
+        .await?;
     }
     Ok(())
+}
+
+pub(crate) async fn message_label_provider_ids_tx(
+    conn: &mut sqlx::SqliteConnection,
+    message_id: &MessageId,
+) -> Result<Vec<String>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT labels.provider_id
+         FROM message_labels
+         JOIN labels ON labels.id = message_labels.label_id
+         WHERE message_labels.message_id = ?
+         ORDER BY labels.provider_id ASC",
+    )
+    .bind(message_id.as_str())
+    .fetch_all(&mut *conn)
+    .await
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -232,6 +315,7 @@ pub(crate) async fn upsert_envelope_tx(
         mxr_core::text::normalize_optional_message_id_header(envelope.in_reply_to.as_deref());
     let flags = envelope.flags.bits() as i64;
     let answered_bit = MessageFlags::ANSWERED.bits() as i64;
+    let draft_bit = MessageFlags::DRAFT.bits() as i64;
     let unsub = encode_json(&envelope.unsubscribe)?;
     let has_attachments = envelope.has_attachments;
     let size_bytes = envelope.size_bytes as i64;
@@ -271,9 +355,12 @@ pub(crate) async fn upsert_envelope_tx(
 
     if existing.is_none() && envelope.provider_id.contains(':') {
         if let Some(norm) = message_id_header_norm.as_deref() {
-            let expected_msgid_id =
-                MessageId::from_scoped_provider_id(&envelope.account_id, "imap:msgid", norm);
-            if envelope.id == expected_msgid_id {
+            let incoming_legacy_id = MessageId::from_scoped_provider_id(
+                &envelope.account_id,
+                "imap",
+                &envelope.provider_id,
+            );
+            if envelope.id != incoming_legacy_id {
                 let candidates: Vec<(String, String, String, String, String)> = sqlx::query_as(
                     "SELECT id, thread_id, provider_id, from_email, subject
                      FROM messages
@@ -359,9 +446,18 @@ pub(crate) async fn upsert_envelope_tx(
                 date = ?,
                 sort_date = ?,
                 flags = CASE
+                    WHEN (flags & ?) != 0 AND NOT EXISTS (
+                        SELECT 1 FROM accounts a
+                        WHERE a.id = messages.account_id
+                          AND LOWER(COALESCE(a.sync_provider, '')) = '\"imap\"'
+                    ) THEN (? | ?)
                     WHEN EXISTS (
-                        SELECT 1 FROM reply_pairs
-                        WHERE parent_message_id = ? AND direction = 'i_replied'
+                        SELECT 1
+                        FROM reply_pairs p
+                        JOIN messages r ON r.id = p.reply_message_id
+                        WHERE p.parent_message_id = ?
+                          AND p.direction = 'i_replied'
+                          AND (r.flags & ?) = 0
                     ) THEN (? | ?)
                     ELSE ?
                 END,
@@ -392,7 +488,11 @@ pub(crate) async fn upsert_envelope_tx(
         .bind(&envelope.subject)
         .bind(date)
         .bind(sort_date)
+        .bind(answered_bit)
+        .bind(flags)
+        .bind(answered_bit)
         .bind(&existing_id)
+        .bind(draft_bit)
         .bind(flags)
         .bind(answered_bit)
         .bind(flags)
@@ -891,7 +991,7 @@ impl super::Store {
     ) -> Result<(), sqlx::Error> {
         let mut tx = self.writer().begin_with("BEGIN IMMEDIATE").await?;
         replace_message_labels_tx(&mut tx, message_id, label_ids, source).await?;
-        sync_single_location_labels_tx(&mut tx, message_id, label_ids).await?;
+        sync_location_labels_after_local_mutation_tx(&mut tx, message_id, label_ids).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -903,9 +1003,9 @@ impl super::Store {
         message_id: &MessageId,
         label_ids: &[LabelId],
         source: EventSource,
-    ) -> Result<Vec<LabelId>, sqlx::Error> {
+    ) -> Result<(Vec<LabelId>, Vec<String>), sqlx::Error> {
         let mut tx = self.writer().begin_with("BEGIN IMMEDIATE").await?;
-        let (effective, _) = record_location_labels_and_replace_tx(
+        let (effective, location_count) = record_location_labels_and_replace_tx(
             &mut tx,
             account_id,
             provider_id,
@@ -914,8 +1014,13 @@ impl super::Store {
             source,
         )
         .await?;
+        let merged_provider_ids = if location_count > 1 {
+            message_label_provider_ids_tx(&mut tx, message_id).await?
+        } else {
+            Vec::new()
+        };
         tx.commit().await?;
-        Ok(effective)
+        Ok((effective, merged_provider_ids))
     }
 
     pub async fn update_message_thread_id(
@@ -1317,7 +1422,8 @@ impl super::Store {
 
         let current_label_ids = self.get_message_label_ids(message_id).await?;
         let mut conn = self.writer().acquire().await?;
-        sync_single_location_labels_tx(&mut conn, message_id, &current_label_ids).await?;
+        sync_location_labels_after_local_mutation_tx(&mut conn, message_id, &current_label_ids)
+            .await?;
         drop(conn);
 
         let account_row = sqlx::query!(
@@ -1363,7 +1469,8 @@ impl super::Store {
 
         let current_label_ids = self.get_message_label_ids(message_id).await?;
         let mut conn = self.writer().acquire().await?;
-        sync_single_location_labels_tx(&mut conn, message_id, &current_label_ids).await?;
+        sync_location_labels_after_local_mutation_tx(&mut conn, message_id, &current_label_ids)
+            .await?;
         drop(conn);
 
         let account_row = sqlx::query!(

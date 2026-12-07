@@ -318,7 +318,16 @@ async fn save_account_config(
                 name: account.name.clone(),
                 email: account.email.clone(),
                 enabled: account.enabled,
-                sync: account.sync.clone().map(sync_data_to_config).transpose()?,
+                sync: account
+                    .sync
+                    .clone()
+                    .map(|sync| {
+                        sync_data_to_config(
+                            sync,
+                            existing.as_ref().and_then(|acct| acct.sync.as_ref()),
+                        )
+                    })
+                    .transpose()?,
                 send: account.send.clone().map(send_data_to_config).transpose()?,
                 color,
                 tag,
@@ -1439,6 +1448,7 @@ fn sync_config_to_data(sync: mxr_config::SyncProviderConfig) -> AccountSyncConfi
             use_tls,
             max_connections,
             tls_cert_sha256,
+            ..
         } => AccountSyncConfigData::Imap {
             host,
             port,
@@ -1607,6 +1617,7 @@ fn send_config_to_data(send: mxr_config::SendProviderConfig) -> AccountSendConfi
 
 fn sync_data_to_config(
     data: AccountSyncConfigData,
+    existing: Option<&mxr_config::SyncProviderConfig>,
 ) -> Result<mxr_config::SyncProviderConfig, String> {
     match data {
         AccountSyncConfigData::Gmail {
@@ -1633,16 +1644,28 @@ fn sync_data_to_config(
             max_connections,
             tls_cert_sha256,
             ..
-        } => Ok(mxr_config::SyncProviderConfig::Imap {
-            host,
-            port,
-            username,
-            password_ref,
-            auth_required,
-            use_tls,
-            max_connections,
-            tls_cert_sha256,
-        }),
+        } => {
+            let (archive_folder, trash_folder) = match existing {
+                Some(mxr_config::SyncProviderConfig::Imap {
+                    archive_folder,
+                    trash_folder,
+                    ..
+                }) => (archive_folder.clone(), trash_folder.clone()),
+                _ => (None, None),
+            };
+            Ok(mxr_config::SyncProviderConfig::Imap {
+                host,
+                port,
+                username,
+                password_ref,
+                auth_required,
+                use_tls,
+                max_connections,
+                tls_cert_sha256,
+                archive_folder,
+                trash_folder,
+            })
+        }
         AccountSyncConfigData::OutlookPersonal {
             client_id,
             token_ref,

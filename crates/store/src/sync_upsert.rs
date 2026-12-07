@@ -93,7 +93,6 @@ impl super::Store {
                     && !upsert.envelope.flags.contains(mxr_core::MessageFlags::READ);
                 vacated_threads.extend(stored.vacated_thread_id);
                 upsert.retarget(stored.id);
-                upsert.envelope.provider_id = stored.provider_id;
                 sqlx::query("DELETE FROM pending_message_forgets WHERE message_id = ?")
                     .bind(upsert.envelope.id.as_str())
                     .execute(&mut *tx)
@@ -108,7 +107,7 @@ impl super::Store {
                     arrived_live,
                 )
                 .await?;
-                let (effective_labels, location_count) = record_location_labels_and_replace_tx(
+                let (_effective_labels, location_count) = record_location_labels_and_replace_tx(
                     &mut tx,
                     &upsert.envelope.account_id,
                     &incoming_provider_id,
@@ -118,18 +117,9 @@ impl super::Store {
                 )
                 .await?;
                 if location_count > 1 {
-                    upsert.label_ids = effective_labels;
-                    let merged_provider_ids: Vec<String> = sqlx::query_scalar(
-                        "SELECT labels.provider_id
-                         FROM message_labels
-                         JOIN labels ON labels.id = message_labels.label_id
-                         WHERE message_labels.message_id = ?
-                         ORDER BY labels.provider_id ASC",
-                    )
-                    .bind(upsert.envelope.id.as_str())
-                    .fetch_all(&mut *tx)
-                    .await?;
-                    upsert.envelope.label_provider_ids = merged_provider_ids;
+                    upsert.envelope.label_provider_ids =
+                        crate::message::message_label_provider_ids_tx(&mut tx, &upsert.envelope.id)
+                            .await?;
                 }
                 replace_message_keywords_tx(
                     &mut tx,
@@ -579,5 +569,67 @@ mod tests {
             .await
             .unwrap()
             .is_empty());
+    }
+
+    #[tokio::test]
+    async fn legacy_gmail_imap_row_reconciles_on_move_and_local_label_removal_persists() {
+        let store = Store::in_memory().await.unwrap();
+        let account = test_account();
+        store.insert_account(&account).await.unwrap();
+        let inbox = label(&account, "INBOX");
+        let work = label(&account, "Work");
+        store.upsert_label(&inbox).await.unwrap();
+        store.upsert_label(&work).await.unwrap();
+
+        let legacy_id = MessageId::from_scoped_provider_id(&account.id, "imap", "INBOX:42");
+        let mut legacy_env = TestEnvelopeBuilder::new()
+            .account_id(account.id.clone())
+            .build();
+        legacy_env.id = legacy_id.clone();
+        legacy_env.provider_id = "INBOX:42".to_string();
+        legacy_env.message_id_header = Some("<gm-legacy@example.com>".to_string());
+        legacy_env.from.email = "alice@example.com".to_string();
+        legacy_env.subject = "Legacy Gmail IMAP".to_string();
+        store.upsert_envelope(&legacy_env).await.unwrap();
+        store
+            .set_message_labels(
+                &legacy_id,
+                std::slice::from_ref(&inbox.id),
+                EventSource::Sync,
+            )
+            .await
+            .unwrap();
+
+        let moved_gm_id = MessageId::from_scoped_provider_id(&account.id, "imap:gm", "987654321");
+        let mut moved_env = legacy_env.clone();
+        moved_env.id = moved_gm_id;
+        moved_env.provider_id = "Work:99".to_string();
+        let mut page = vec![SyncUpsert {
+            envelope: moved_env,
+            direction: MessageDirection::Inbound,
+            body: mxr_core::types::MessageBody {
+                message_id: legacy_id.clone(),
+                text_plain: Some("body".to_string()),
+                text_html: None,
+                attachments: vec![],
+                fetched_at: chrono::Utc::now(),
+                metadata: MessageMetadata::default(),
+            },
+            label_ids: vec![work.id.clone()],
+            arrival: ArrivalEvidence::default(),
+        }];
+        store.apply_sync_upserts(&mut page).await.unwrap();
+        assert_eq!(page[0].envelope.id, legacy_id);
+        assert_eq!(page[0].envelope.provider_id, "Work:99");
+        assert_eq!(page[0].label_ids, vec![work.id.clone()]);
+
+        store
+            .remove_message_label(&legacy_id, &inbox.id, EventSource::User)
+            .await
+            .unwrap();
+
+        store.apply_sync_upserts(&mut page).await.unwrap();
+        let labels_after_resync = store.get_message_label_ids(&legacy_id).await.unwrap();
+        assert_eq!(labels_after_resync, vec![work.id]);
     }
 }

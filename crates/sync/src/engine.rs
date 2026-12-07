@@ -332,7 +332,8 @@ impl SyncEngine {
                 .await
                 .map_err(|e| MxrError::Store(e.to_string()))?
         };
-        self.store
+        let (_effective_labels, merged_label_provider_ids) = self
+            .store
             .set_location_message_labels(
                 &envelope.account_id,
                 &incoming_provider_id,
@@ -342,6 +343,9 @@ impl SyncEngine {
             )
             .await
             .map_err(|e| MxrError::Store(e.to_string()))?;
+        if !merged_label_provider_ids.is_empty() {
+            envelope.label_provider_ids = merged_label_provider_ids;
+        }
 
         let mut entries = vec![SearchIndexEntry {
             envelope: envelope.clone(),
@@ -351,6 +355,7 @@ impl SyncEngine {
         let mut cleared_reindex = Vec::new();
         for answered_id in answered_ids {
             if answered_id == envelope.id {
+                cleared_reindex.push(answered_id);
                 continue;
             }
             if let Some(parent_env) = self
@@ -377,12 +382,6 @@ impl SyncEngine {
                 cleared_reindex.push(answered_id);
             }
         }
-        if !cleared_reindex.is_empty() {
-            let _ = self
-                .store
-                .clear_search_reindex_pending(&cleared_reindex)
-                .await;
-        }
 
         self.search
             .apply_batch(SearchUpdateBatch {
@@ -390,6 +389,20 @@ impl SyncEngine {
                 removed_message_ids: Vec::new(),
             })
             .await?;
+
+        if !cleared_reindex.is_empty() {
+            if let Err(error) = self
+                .store
+                .clear_search_reindex_pending(&cleared_reindex)
+                .await
+            {
+                tracing::warn!(
+                    error = %error,
+                    count = cleared_reindex.len(),
+                    "failed to clear search_reindex_pending after indexing"
+                );
+            }
+        }
 
         Ok(())
     }
@@ -689,12 +702,6 @@ impl SyncEngine {
                     cleared_reindex_ids.push(reindex_id);
                 }
             }
-            if !cleared_reindex_ids.is_empty() {
-                let _ = self
-                    .store
-                    .clear_search_reindex_pending(&cleared_reindex_ids)
-                    .await;
-            }
 
             for change in &batch.label_changes {
                 if let Some(message_id) = self
@@ -766,6 +773,20 @@ impl SyncEngine {
                     elapsed_ms = lexical_queue_started.elapsed().as_secs_f64() * 1000.0,
                     "lexical batch applied"
                 );
+            }
+            if !cleared_reindex_ids.is_empty() {
+                if let Err(error) = self
+                    .store
+                    .clear_search_reindex_pending(&cleared_reindex_ids)
+                    .await
+                {
+                    tracing::warn!(
+                        account = %account_id,
+                        error = %error,
+                        count = cleared_reindex_ids.len(),
+                        "failed to clear search_reindex_pending after indexing"
+                    );
+                }
             }
             progress(SyncProgress::PageIndexed {
                 messages: synced_count,

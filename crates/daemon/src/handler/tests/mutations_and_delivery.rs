@@ -3092,20 +3092,41 @@ async fn generic_imap_archive_preserves_message_id_and_undo_restores_from_archiv
         }
         async fn uid_fetch(
             &mut self,
-            _uid_set: &str,
+            uid_set: &str,
             _query: &str,
         ) -> mxr_provider_imap::session::Result<Vec<FetchedMessage>> {
             let state = self.state.lock().unwrap();
             let mailbox = self.selected.as_deref().unwrap_or("INBOX");
-            if mailbox.eq_ignore_ascii_case("INBOX") {
-                Ok(state.inbox_messages.clone())
+            let list = if mailbox.eq_ignore_ascii_case("INBOX") {
+                &state.inbox_messages
             } else {
-                Ok(state.archive_messages.clone())
-            }
+                &state.archive_messages
+            };
+            let matches_uid = |uid: u32| -> bool {
+                uid_set.split(',').any(|part| {
+                    let part = part.trim();
+                    if let Some((start, end)) = part.split_once(':') {
+                        let start_uid: u32 = start.parse().unwrap_or(0);
+                        let end_uid = if end == "*" {
+                            u32::MAX
+                        } else {
+                            end.parse().unwrap_or(0)
+                        };
+                        uid >= start_uid && uid <= end_uid
+                    } else {
+                        part.parse::<u32>().is_ok_and(|target| target == uid)
+                    }
+                })
+            };
+            Ok(list
+                .iter()
+                .filter(|msg| matches_uid(msg.uid))
+                .cloned()
+                .collect())
         }
         async fn uid_search(
             &mut self,
-            _query: &str,
+            query: &str,
         ) -> mxr_provider_imap::session::Result<Vec<u32>> {
             let state = self.state.lock().unwrap();
             let mailbox = self.selected.as_deref().unwrap_or("INBOX");
@@ -3114,6 +3135,20 @@ async fn generic_imap_archive_preserves_message_id_and_undo_restores_from_archiv
             } else {
                 &state.archive_messages
             };
+            if let Some(needle) = query.split('"').nth(1) {
+                let needle_lower = needle.to_ascii_lowercase();
+                return Ok(list
+                    .iter()
+                    .filter(|msg| {
+                        msg.body.as_ref().is_some_and(|raw| {
+                            String::from_utf8_lossy(raw)
+                                .to_ascii_lowercase()
+                                .contains(&needle_lower)
+                        })
+                    })
+                    .map(|msg| msg.uid)
+                    .collect());
+            }
             Ok(list.iter().map(|m| m.uid).collect())
         }
         async fn uid_store(

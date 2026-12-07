@@ -43,17 +43,21 @@ impl super::Store {
         reply_id: &str,
     ) -> Result<(), sqlx::Error> {
         let answered_bit = MessageFlags::ANSWERED.bits() as i64;
+        let draft_bit = MessageFlags::DRAFT.bits() as i64;
         sqlx::query(
             "INSERT OR IGNORE INTO search_reindex_pending (message_id, marked_at)
              SELECT m.id, CAST(strftime('%s', 'now') AS INTEGER)
              FROM reply_pairs p
              JOIN messages m ON m.id = p.parent_message_id
+             JOIN messages r ON r.id = p.reply_message_id
              WHERE p.reply_message_id = ?1
                AND p.direction = 'i_replied'
+               AND (r.flags & ?3) = 0
                AND (m.flags & ?2) = 0",
         )
         .bind(reply_id)
         .bind(answered_bit)
+        .bind(draft_bit)
         .execute(&mut *tx)
         .await?;
 
@@ -61,15 +65,18 @@ impl super::Store {
             "UPDATE messages
              SET flags = flags | ?2
              WHERE id IN (
-                 SELECT parent_message_id
-                 FROM reply_pairs
-                 WHERE reply_message_id = ?1
-                   AND direction = 'i_replied'
+                 SELECT p.parent_message_id
+                 FROM reply_pairs p
+                 JOIN messages r ON r.id = p.reply_message_id
+                 WHERE p.reply_message_id = ?1
+                   AND p.direction = 'i_replied'
+                   AND (r.flags & ?3) = 0
              )
                AND (flags & ?2) = 0",
         )
         .bind(reply_id)
         .bind(answered_bit)
+        .bind(draft_bit)
         .execute(&mut *tx)
         .await?;
         Ok(())
@@ -79,15 +86,19 @@ impl super::Store {
         tx: &mut sqlx::SqliteConnection,
     ) -> Result<(), sqlx::Error> {
         let answered_bit = MessageFlags::ANSWERED.bits() as i64;
+        let draft_bit = MessageFlags::DRAFT.bits() as i64;
         sqlx::query(
             "INSERT OR IGNORE INTO search_reindex_pending (message_id, marked_at)
              SELECT m.id, CAST(strftime('%s', 'now') AS INTEGER)
              FROM reply_pairs p
              JOIN messages m ON m.id = p.parent_message_id
+             JOIN messages r ON r.id = p.reply_message_id
              WHERE p.direction = 'i_replied'
+               AND (r.flags & ?2) = 0
                AND (m.flags & ?1) = 0",
         )
         .bind(answered_bit)
+        .bind(draft_bit)
         .execute(&mut *tx)
         .await?;
 
@@ -95,13 +106,16 @@ impl super::Store {
             "UPDATE messages
              SET flags = flags | ?1
              WHERE id IN (
-                 SELECT parent_message_id
-                 FROM reply_pairs
-                 WHERE direction = 'i_replied'
+                 SELECT p.parent_message_id
+                 FROM reply_pairs p
+                 JOIN messages r ON r.id = p.reply_message_id
+                 WHERE p.direction = 'i_replied'
+                   AND (r.flags & ?2) = 0
              )
                AND (flags & ?1) = 0",
         )
         .bind(answered_bit)
+        .bind(draft_bit)
         .execute(&mut *tx)
         .await?;
         Ok(())
@@ -145,10 +159,18 @@ impl super::Store {
 
             let reply_id = envelope.id.as_str();
             let mut matched_parent_id: Option<String> = None;
-
-            if let Some(in_reply_to_norm) = mxr_core::text::normalize_optional_message_id_header(
+            let in_reply_to_norm = mxr_core::text::normalize_optional_message_id_header(
                 envelope.in_reply_to.as_deref(),
-            ) {
+            );
+            let normalized_refs: Vec<String> = envelope
+                .references
+                .iter()
+                .filter_map(|reference| {
+                    mxr_core::text::normalize_optional_message_id_header(Some(reference))
+                })
+                .collect();
+
+            if let Some(in_reply_to_norm) = in_reply_to_norm.as_deref() {
                 matched_parent_id = sqlx::query_scalar(
                     "SELECT p.id
                      FROM messages p
@@ -162,20 +184,13 @@ impl super::Store {
                      LIMIT 1",
                 )
                 .bind(&account)
-                .bind(&in_reply_to_norm)
+                .bind(in_reply_to_norm)
                 .bind(&reply_id)
                 .bind(envelope.thread_id.as_str())
                 .fetch_optional(&mut *tx)
                 .await?;
-            }
-
-            if matched_parent_id.is_none() {
-                for reference in envelope.references.iter().rev() {
-                    let Some(ref_norm) =
-                        mxr_core::text::normalize_optional_message_id_header(Some(reference))
-                    else {
-                        continue;
-                    };
+            } else if !normalized_refs.is_empty() {
+                for ref_norm in normalized_refs.iter().rev() {
                     if let Some(parent_id) = sqlx::query_scalar::<_, String>(
                         "SELECT p.id
                          FROM messages p
@@ -189,7 +204,7 @@ impl super::Store {
                          LIMIT 1",
                     )
                     .bind(&account)
-                    .bind(&ref_norm)
+                    .bind(ref_norm)
                     .bind(&reply_id)
                     .bind(envelope.thread_id.as_str())
                     .fetch_optional(&mut *tx)
@@ -199,9 +214,7 @@ impl super::Store {
                         break;
                     }
                 }
-            }
-
-            if matched_parent_id.is_none() && native_threading {
+            } else if native_threading {
                 matched_parent_id = sqlx::query_scalar(
                     "SELECT p.id
                      FROM messages p
@@ -234,6 +247,13 @@ impl super::Store {
                 .execute(&mut *tx)
                 .await?;
                 let needs_reindex = if updated.rows_affected() > 0 {
+                    sqlx::query(
+                        "INSERT OR IGNORE INTO search_reindex_pending (message_id, marked_at)
+                         VALUES (?1, CAST(strftime('%s', 'now') AS INTEGER))",
+                    )
+                    .bind(&parent_id_str)
+                    .execute(&mut *tx)
+                    .await?;
                     true
                 } else {
                     sqlx::query_scalar(
@@ -263,11 +283,16 @@ impl super::Store {
 
             let has_reply_pair: bool = sqlx::query_scalar(
                 "SELECT EXISTS(
-                    SELECT 1 FROM reply_pairs
-                    WHERE parent_message_id = ?1 AND direction = 'i_replied'
+                    SELECT 1
+                    FROM reply_pairs p
+                    JOIN messages r ON r.id = p.reply_message_id
+                    WHERE p.parent_message_id = ?1
+                      AND p.direction = 'i_replied'
+                      AND (r.flags & ?2) = 0
                  )",
             )
             .bind(&message_id_str)
+            .bind(draft_bit)
             .fetch_one(&mut *tx)
             .await?;
 
@@ -310,6 +335,7 @@ impl super::Store {
                           AND r.id != ?3
                           AND r.date >= ?4
                           AND r.in_reply_to_norm IS NULL
+                          AND (r.reference_headers IS NULL OR r.reference_headers = '[]')
                           AND (r.direction = 'outbound' OR (r.flags & ?5) != 0)
                           AND (r.flags & ?6) = 0
                      )",
@@ -325,13 +351,22 @@ impl super::Store {
             };
 
             if has_reply_pair || has_header_reply || has_thread_reply {
-                sqlx::query(
+                let updated = sqlx::query(
                     "UPDATE messages SET flags = flags | ?1 WHERE id = ?2 AND (flags & ?1) = 0",
                 )
                 .bind(answered_bit)
                 .bind(&message_id_str)
                 .execute(&mut *tx)
                 .await?;
+                if updated.rows_affected() > 0 {
+                    sqlx::query(
+                        "INSERT OR IGNORE INTO search_reindex_pending (message_id, marked_at)
+                         VALUES (?1, CAST(strftime('%s', 'now') AS INTEGER))",
+                    )
+                    .bind(&message_id_str)
+                    .execute(&mut *tx)
+                    .await?;
+                }
                 if seen.insert(envelope.id.clone()) {
                     answered_ids.push(envelope.id.clone());
                 }
@@ -625,3 +660,124 @@ macro_rules! pair_from_stored_reply_sql {
 
 const PAIR_BACKFILL_SQL: &str = pair_from_stored_reply_sql!("");
 pub(crate) const PAIR_FOR_REPLY_SQL: &str = pair_from_stored_reply_sql!(" AND reply.id = ?1");
+
+#[cfg(test)]
+mod tests {
+    #![expect(
+        clippy::unwrap_used,
+        reason = "tests unwrap fixture setup for direct failures"
+    )]
+
+    use crate::test_fixtures::{test_account, TestEnvelopeBuilder};
+    use crate::Store;
+    use chrono::TimeZone;
+    use mxr_core::{MessageDirection, MessageFlags, ThreadId};
+
+    #[tokio::test]
+    async fn answered_sync_respects_explicit_in_reply_to_skips_drafts_and_enqueues_reindex() {
+        let store = Store::in_memory().await.unwrap();
+        let account = test_account();
+        store.insert_account(&account).await.unwrap();
+        let thread_id = ThreadId::new();
+
+        let mut ancestor = TestEnvelopeBuilder::new()
+            .account_id(account.id.clone())
+            .build();
+        ancestor.provider_id = "gmail-ancestor".to_string();
+        ancestor.thread_id = thread_id.clone();
+        ancestor.message_id_header = Some("<ancestor@example.com>".to_string());
+        ancestor.date = chrono::Utc.timestamp_opt(1_700_000_100, 0).unwrap();
+        store
+            .upsert_envelope_with_direction(&ancestor, MessageDirection::Inbound)
+            .await
+            .unwrap();
+
+        let mut reply_to_missing = TestEnvelopeBuilder::new()
+            .account_id(account.id.clone())
+            .flags(MessageFlags::SENT)
+            .build();
+        reply_to_missing.provider_id = "gmail-reply-missing".to_string();
+        reply_to_missing.thread_id = thread_id.clone();
+        reply_to_missing.message_id_header = Some("<reply-missing@example.com>".to_string());
+        reply_to_missing.in_reply_to = Some("<not-synced-yet@example.com>".to_string());
+        reply_to_missing.date = chrono::Utc.timestamp_opt(1_700_000_200, 0).unwrap();
+        reply_to_missing.references = vec!["<ancestor@example.com>".to_string()];
+        store
+            .upsert_envelope_with_direction(&reply_to_missing, MessageDirection::Outbound)
+            .await
+            .unwrap();
+
+        let answered = store
+            .sync_answered_flags_for_batch(
+                &account.id,
+                std::slice::from_ref(&reply_to_missing),
+                true,
+            )
+            .await
+            .unwrap();
+        assert!(answered.is_empty());
+        assert!(!store
+            .get_envelope(&ancestor.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .flags
+            .contains(MessageFlags::ANSWERED));
+
+        let mut draft_reply = TestEnvelopeBuilder::new()
+            .account_id(account.id.clone())
+            .flags(MessageFlags::DRAFT | MessageFlags::SENT)
+            .build();
+        draft_reply.provider_id = "gmail-draft".to_string();
+        draft_reply.thread_id = thread_id.clone();
+        draft_reply.message_id_header = Some("<draft-reply@example.com>".to_string());
+        draft_reply.in_reply_to = Some("<ancestor@example.com>".to_string());
+        draft_reply.date = chrono::Utc.timestamp_opt(1_700_000_250, 0).unwrap();
+        store
+            .upsert_envelope_with_direction(&draft_reply, MessageDirection::Outbound)
+            .await
+            .unwrap();
+        let _ = store.try_create_reply_pair(&draft_reply).await.unwrap();
+        assert!(!store
+            .get_envelope(&ancestor.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .flags
+            .contains(MessageFlags::ANSWERED));
+
+        let mut real_reply = TestEnvelopeBuilder::new()
+            .account_id(account.id.clone())
+            .flags(MessageFlags::SENT)
+            .build();
+        real_reply.provider_id = "gmail-real-reply".to_string();
+        real_reply.thread_id = thread_id;
+        real_reply.message_id_header = Some("<real-reply@example.com>".to_string());
+        real_reply.in_reply_to = Some("<ancestor@example.com>".to_string());
+        real_reply.date = chrono::Utc.timestamp_opt(1_700_000_300, 0).unwrap();
+        store
+            .upsert_envelope_with_direction(&real_reply, MessageDirection::Outbound)
+            .await
+            .unwrap();
+
+        let answered_real = store
+            .sync_answered_flags_for_batch(&account.id, std::slice::from_ref(&real_reply), true)
+            .await
+            .unwrap();
+        assert_eq!(answered_real, vec![ancestor.id.clone()]);
+        assert!(store
+            .get_envelope(&ancestor.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .flags
+            .contains(MessageFlags::ANSWERED));
+        let pending_count: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM search_reindex_pending WHERE message_id = ?")
+                .bind(ancestor.id.as_str())
+                .fetch_one(store.reader())
+                .await
+                .unwrap();
+        assert_eq!(pending_count, 1);
+    }
+}

@@ -2035,11 +2035,47 @@ async fn restore_snapshot(
     }
 
     if !to_add.is_empty() || !to_remove.is_empty() {
+        let target_provider_id = if provider.mutates_labels_in_place() || to_remove.is_empty() {
+            current.provider_id.clone()
+        } else {
+            let matches_removed_folder = |pid: &str| -> bool {
+                let Some((mailbox, _)) = pid.rsplit_once(':') else {
+                    return false;
+                };
+                to_remove.iter().any(|label| {
+                    if label.eq_ignore_ascii_case("INBOX") {
+                        mailbox.eq_ignore_ascii_case("INBOX")
+                    } else if label.eq_ignore_ascii_case("ARCHIVE") {
+                        let leaf = mailbox
+                            .rsplit(['/', '.'])
+                            .next()
+                            .unwrap_or(mailbox)
+                            .trim()
+                            .to_ascii_lowercase();
+                        matches!(leaf.as_str(), "archive" | "archives")
+                    } else {
+                        mailbox == label
+                    }
+                })
+            };
+            if matches_removed_folder(&current.provider_id) {
+                current.provider_id.clone()
+            } else {
+                state
+                    .store
+                    .list_message_provider_ids(&snapshot.account_id, &snapshot.message_id)
+                    .await
+                    .unwrap_or_default()
+                    .into_iter()
+                    .find(|pid| matches_removed_folder(pid))
+                    .unwrap_or_else(|| current.provider_id.clone())
+            }
+        };
         provider
             .apply_mutation(
                 &undo_mutation_id,
                 &mxr_core::Mutation::ModifyLabels {
-                    provider_message_id: current.provider_id.clone(),
+                    provider_message_id: target_provider_id.clone(),
                     add: to_add.clone(),
                     remove: to_remove.clone(),
                 },
@@ -2051,7 +2087,7 @@ async fn restore_snapshot(
             .store
             .record_mutation_applied(
                 &undo_mutation_id,
-                &current.provider_id,
+                &target_provider_id,
                 &snapshot.account_id,
                 now,
             )

@@ -1520,6 +1520,10 @@ const REQUIRED_COLUMNS: &[(&str, &[&str])] = &[
             "updated_at",
         ],
     ),
+    (
+        "message_identity_aliases",
+        &["account_id", "alias_id", "message_id"],
+    ),
     ("account_addresses", &["account_id", "email", "is_primary"]),
     (
         "signatures",

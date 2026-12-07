@@ -384,6 +384,14 @@ impl ImapProvider {
         base.to_string()
     }
 
+    fn mailbox_names_match(a: &str, b: &str) -> bool {
+        if a.eq_ignore_ascii_case("INBOX") || b.eq_ignore_ascii_case("INBOX") {
+            a.eq_ignore_ascii_case(b)
+        } else {
+            a == b
+        }
+    }
+
     fn resolve_existing_system_folder(
         configured: Option<&str>,
         system_label: &str,
@@ -392,7 +400,7 @@ impl ImapProvider {
         if let Some(configured_name) = configured {
             return folders
                 .iter()
-                .find(|folder| folder.name.eq_ignore_ascii_case(configured_name))
+                .find(|folder| Self::mailbox_names_match(&folder.name, configured_name))
                 .map(|folder| folder.name.clone());
         }
         Self::resolve_folder_for_label(system_label, folders)
@@ -3154,8 +3162,8 @@ impl ImapProvider {
 
         if existing_trash
             .as_deref()
-            .is_some_and(|folder| mailbox.eq_ignore_ascii_case(folder))
-            || (existing_trash.is_none() && mailbox.eq_ignore_ascii_case(&self.trash_folder))
+            .is_some_and(|folder| Self::mailbox_names_match(&mailbox, folder))
+            || (existing_trash.is_none() && Self::mailbox_names_match(&mailbox, &self.trash_folder))
         {
             let _ = session.logout().await;
             return Ok(());
@@ -3174,7 +3182,7 @@ impl ImapProvider {
         )
         .await?;
 
-        if mailbox.eq_ignore_ascii_case(&trash_folder) {
+        if Self::mailbox_names_match(&mailbox, &trash_folder) {
             let _ = session.logout().await;
             return Ok(());
         }

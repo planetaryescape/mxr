@@ -50,6 +50,7 @@ const TABLES: &[&str] = &[
     "unsubscribe_receipts",
     "message_labels",
     "message_provider_locations",
+    "message_identity_aliases",
     "bodies",
     "message_arrivals",
     "alert_todo_claims",
@@ -244,6 +245,8 @@ DROP INDEX idx_reply_pairs_contact_refresh;
 DROP TABLE contacts_dirty;";
 
 const PRE_IMAP_STABLE_MESSAGE_IDENTITY: &str = "DROP INDEX idx_messages_account_in_reply_to_norm;
+DROP INDEX idx_message_identity_aliases_message;
+DROP TABLE message_identity_aliases;
 DROP INDEX idx_message_provider_locations_message;
 DROP TABLE message_provider_locations;";
 

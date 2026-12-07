@@ -10,6 +10,16 @@ CREATE TABLE IF NOT EXISTS message_provider_locations (
 CREATE INDEX IF NOT EXISTS idx_message_provider_locations_message
     ON message_provider_locations(message_id);
 
+CREATE TABLE IF NOT EXISTS message_identity_aliases (
+    account_id  TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    alias_id    TEXT NOT NULL,
+    message_id  TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+    PRIMARY KEY (account_id, alias_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_message_identity_aliases_message
+    ON message_identity_aliases(message_id);
+
 CREATE INDEX IF NOT EXISTS idx_messages_account_in_reply_to_norm
     ON messages(account_id, in_reply_to_norm);
 

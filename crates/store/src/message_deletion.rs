@@ -226,6 +226,13 @@ impl super::Store {
             let merged_labels = union_location_labels_tx(&mut tx, &retained_id).await?;
             replace_message_labels_tx(&mut tx, &retained_id, &merged_labels, EventSource::Sync)
                 .await?;
+            sqlx::query(
+                "INSERT OR IGNORE INTO search_reindex_pending (message_id, marked_at)
+                 VALUES (?1, CAST(strftime('%s', 'now') AS INTEGER))",
+            )
+            .bind(&mid_str)
+            .execute(&mut *tx)
+            .await?;
             retained_message_ids.push(retained_id);
             let thread_id: ThreadId = decode_id(&tid_str)?;
             if !retained_thread_ids.contains(&thread_id) {

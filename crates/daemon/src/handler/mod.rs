@@ -4011,17 +4011,30 @@ pub(crate) async fn apply_snooze(
         &["INBOX".to_string()],
     )
     .await?;
-    let snoozed_message_id = if provider.mutates_labels_in_place()
-        || state
+    let snoozed_message_id = if provider.mutates_labels_in_place() {
+        message_id.clone()
+    } else {
+        let current = state
             .store
             .get_envelope(message_id)
             .await
-            .map_err(|e| e.to_string())?
-            .is_some()
-    {
-        message_id.clone()
-    } else {
-        find_reconciled_message_id(state, &envelope, message_id).await?
+            .map_err(|e| e.to_string())?;
+        let confirmed_moved_in_place = current.as_ref().is_some_and(|env| {
+            env.provider_id != envelope.provider_id
+                || !env
+                    .label_provider_ids
+                    .iter()
+                    .any(|label| label.eq_ignore_ascii_case("INBOX"))
+        });
+        if confirmed_moved_in_place {
+            message_id.clone()
+        } else {
+            match find_reconciled_message_id(state, &envelope, message_id).await {
+                Ok(reconciled) => reconciled,
+                Err(_) if current.is_some() => message_id.clone(),
+                Err(error) => return Err(error),
+            }
+        }
     };
     state
         .store

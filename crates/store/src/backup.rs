@@ -244,7 +244,8 @@ DROP TRIGGER contacts_dirty_reply_pair_delete;
 DROP INDEX idx_reply_pairs_contact_refresh;
 DROP TABLE contacts_dirty;";
 
-const PRE_IMAP_STABLE_MESSAGE_IDENTITY: &str = "DROP INDEX idx_messages_account_in_reply_to_norm;
+const PRE_IMAP_STABLE_MESSAGE_IDENTITY: &str = "DROP INDEX idx_messages_account_references_only;
+DROP INDEX idx_messages_account_in_reply_to_norm;
 DROP INDEX idx_message_identity_aliases_message;
 DROP TABLE message_identity_aliases;
 DROP INDEX idx_message_provider_locations_message;

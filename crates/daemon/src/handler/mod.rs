@@ -3951,13 +3951,12 @@ async fn reconcile_snoozed_message_id(
         return Ok(message_id.clone());
     }
 
-    const MAX_RECONCILE_PAGES: usize = 16;
     let was_in_inbox = original
         .label_provider_ids
         .iter()
         .any(|label| label.eq_ignore_ascii_case("INBOX"));
 
-    for page in 0..MAX_RECONCILE_PAGES {
+    loop {
         let outcome = state
             .sync_engine
             .sync_account_with_outcome(provider)
@@ -3994,17 +3993,13 @@ async fn reconcile_snoozed_message_id(
         match find_reconciled_message_id(state, original, message_id).await {
             Ok(reconciled) => return Ok(reconciled),
             Err(error) => {
-                if outcome.has_more && page + 1 < MAX_RECONCILE_PAGES {
+                if outcome.has_more {
                     continue;
                 }
                 return Err(error);
             }
         }
     }
-
-    Err(format!(
-        "Reconciled message not found after folder mutation for {message_id}"
-    ))
 }
 
 pub(crate) async fn apply_snooze(

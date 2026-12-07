@@ -103,7 +103,8 @@ pub(crate) struct GmailChangesCursor {
 pub(crate) struct GmailListedCursor {
     /// Lowest UID the search listed.
     pub(crate) lowest: u32,
-    /// The saved UIDNEXT that delta looked for removed mail below.
+    /// The UID that delta diffed below: the saved UIDNEXT, or, when it listed
+    /// as many removed UIDs as a delta may, the UID after the last one.
     pub(crate) below: u32,
     /// How many UIDs from `lowest` up to `below` the search listed.
     pub(crate) count: u32,

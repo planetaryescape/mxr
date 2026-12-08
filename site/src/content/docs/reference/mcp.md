@@ -124,6 +124,9 @@ The server exposes stable mxr tools for common agent workflows:
 - `mxr_list_drafts`
 - `mxr_list_scheduled_sends`
 - `mxr_delete_draft`
+- `mxr_get_draft_sync_status`: read draft sync state (`local_only`, `syncing`, `synced`, `failed`, `conflicted`), last error, and conflict metadata for one draft or all drafts
+- `mxr_retry_draft_sync`: retry syncing a failed or pending draft without requiring send permission; previews unless `confirm=true`
+- `mxr_resolve_draft_conflict`: preview or resolve a conflicted draft with `resolution: "keep_local"` or `"keep_remote"`; confirmed calls require `expected_revision` from the preview
 - `mxr_sync_draft_to_provider`
 - `mxr_copy_draft_to_provider`
 - `mxr_mutation_preview`
@@ -392,9 +395,17 @@ The update keeps the same local UUID. If the draft is linked to Gmail, mxr
 updates that Gmail draft before committing the local change. A provider error
 leaves the local draft unchanged.
 
-## Link a draft to Gmail
+## Sync drafts with Gmail and IMAP
 
-Call `mxr_sync_draft_to_provider` without confirmation first:
+Saving or updating a draft on a Gmail or IMAP account queues background draft
+sync automatically. Inspect sync states with `mxr_get_draft_sync_status`:
+
+```json
+{"draft_id":"DRAFT_ID"}
+```
+
+To push a draft explicitly, call `mxr_sync_draft_to_provider` without
+confirmation first:
 
 ```json
 {"draft_id":"DRAFT_ID","confirm":false}
@@ -407,23 +418,23 @@ and `"sync_mode": "create_or_update"`. Review it, then repeat with confirmation:
 {"draft_id":"DRAFT_ID","confirm":true}
 ```
 
-The first confirmed call creates one Gmail draft and stores its provider ID.
-Later calls and `mxr_update_draft` update that same Gmail draft. Normal
-`mxr sync` pulls Gmail edits into the existing local row.
-
 `mxr_copy_draft_to_provider` is a compatibility alias with the same linked
-behavior.
+behavior. To retry a `failed` draft, preview and confirm `mxr_retry_draft_sync`.
+To resolve a `conflicted` draft, preview `mxr_resolve_draft_conflict` with
+`"confirm": false`, then submit the returned `"expected_revision"` with
+`"confirm": true`.
 
 ## Delete a draft
 
 Call `mxr_delete_draft` with `confirm` omitted or false. It returns the exact
 stored draft and does not mutate. After review, repeat with `confirm = true`.
-For a linked draft, mxr deletes the Gmail copy first and the local row second.
-A provider failure preserves the local row. If Gmail has already deleted the
-draft, normal sync removes the linked local row.
+For a linked draft, mxr removes the local row and queues provider deletion in
+one SQLite transaction, so offline discards succeed locally and delete the
+server copy on reconnect. If another client deletes or sends a clean draft,
+normal sync removes the linked local row.
 
-See [Edit Gmail drafts in place](/guides/linked-drafts/) for the matching CLI,
-TUI, and web workflows.
+See [Sync drafts with Gmail and Apple Mail](/guides/linked-drafts/) for the
+matching CLI, TUI, and web workflows.
 
 ## Activity and audit
 

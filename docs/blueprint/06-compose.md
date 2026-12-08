@@ -198,12 +198,7 @@ Drafts persist in SQLite. If the user starts composing and quits $EDITOR without
 - `mxr drafts` — list all drafts
 - Command palette: "Resume draft" → select from list → opens $EDITOR with the draft file
 
-Drafts remain local-first. Provider linking is explicit: `mxr drafts push
-DRAFT_ID` creates one provider draft and stores its provider id and revision.
-Later local edits update that resource in place. Normal sync compares provider
-revisions, pulls remote edits into the same local `DraftId`, and removes the
-local row after an explicit provider-side deletion. Deleting locally removes a
-linked provider draft first; provider failures preserve the local row.
+Drafts remain local-first. For Gmail and IMAP accounts (including iCloud Mail), saving or editing a draft commits `sync_state = 'syncing'` and its `Message-ID` atomically with the local SQLite write, then wakes the background draft sync worker. Explicit `mxr drafts push DRAFT_ID` remains supported. Normal sync compares provider revisions, pulls remote-only edits into the same local `DraftId`, marks concurrent local and remote edits `conflicted` without silent overwrites, and removes clean local rows after a provider-side deletion or send. Deleting locally removes the local row and inserts a `pending_provider_draft_deletions` outbox row in one SQLite transaction so offline discards succeed and clean up the provider copy on reconnect. Before dispatching a linked draft (immediate, scheduled, or retried), mxr verifies current state with the provider and fails closed when verification is indeterminate.
 
 Every stored draft has a durable local `revision`, separate from the provider
 revision. `mxr drafts --format json` exposes it; saving and updating return the
@@ -241,7 +236,11 @@ CLI editors, checks the rejected editor's scratch text and previews deletion.
 It uses fake providers and sends no mail.
 
 Gmail supports this through its stable draft resource id and changing nested
-message id. Providers without server-draft support keep drafts local-only.
+message id. IMAP supports this through RFC 6154 `\Drafts` discovery, append-then-delete
+replacement with `Message-ID` and `(UIDVALIDITY, UID)` revision tracking, and
+non-UIDPLUS safe expunge. Ephemeral send-only providers (such as `FakeProvider`)
+do not auto-link unpushed drafts. Providers without server-draft support keep
+drafts `local_only`.
 
 ## Editor integration details
 

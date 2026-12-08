@@ -97,6 +97,7 @@ The `mxr accounts add` flow above is the supported path; the manual TOML shape i
 
 | Provider | IMAP Host | IMAP Port | SMTP Host | SMTP Port |
 |---|---|---|---|---|
+| iCloud Mail | imap.mail.me.com | 993 | smtp.mail.me.com | 587 |
 | Fastmail | imap.fastmail.com | 993 | smtp.fastmail.com | 587 |
 | Migadu | imap.migadu.com | 993 | smtp.migadu.com | 587 |
 | Outlook / Office 365 | outlook.office365.com | 993 | smtp.office365.com | 587 |
@@ -105,6 +106,8 @@ The `mxr accounts add` flow above is the supported path; the manual TOML shape i
 | Self-hosted (Dovecot) | your-server.com | 993 | your-server.com | 587 |
 
 Port 993 is IMAP over TLS. Port 587 is SMTP with STARTTLS. Choose the IMAP TLS mode your local bridge supports, as described below.
+
+IMAP accounts automatically sync local mxr drafts to the RFC 6154 `\Drafts` mailbox (including iCloud Mail for Apple Mail). See [Sync drafts with Gmail and Apple Mail](/guides/linked-drafts/) for conflict resolution and offline retry details.
 
 ## Local bridges and STARTTLS
 
@@ -189,6 +192,7 @@ IMAP/SMTP accounts are fully config-backed and editable through the Accounts pag
 
 Some providers require app-specific passwords instead of your regular password when IMAP access is enabled:
 
+- **iCloud Mail**: appleid.apple.com > Sign-In and Security > App-Specific Passwords
 - **Fastmail**: Settings > Privacy & Security > App Passwords
 - **Yahoo**: Account Security > Generate app password
 - **Outlook with 2FA**: Security > App passwords

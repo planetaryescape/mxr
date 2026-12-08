@@ -15,13 +15,13 @@ mxr's local SQLite store is the canonical draft store. Saving or editing a draft
 
 When you save or edit a draft in the web app, TUI, CLI, or MCP:
 
-1. mxr writes the draft to local SQLite immediately.
-2. mxr marks the draft as `syncing` and wakes the background draft sync worker.
-3. On Gmail, mxr creates or updates the native Gmail draft in place and threads replies using Gmail's thread ID.
-4. On IMAP and iCloud, mxr discovers the RFC 6154 `\Drafts` mailbox, appends an RFC 5322 message with the `\Draft` flag, tracks its stable `Message-ID` and `(UIDVALIDITY, UID)` revision, and deletes and expunges the superseded copy so Apple Mail shows one draft.
-5. mxr preserves `To`, `Cc`, `Bcc`, `Subject`, plain text and HTML bodies, attachments, inline assets, and reply headers (`In-Reply-To` and `References`).
+1. mxr writes the draft, its `syncing` state, and its `Message-ID` header in one local SQLite write. If the draft is already `conflicted`, local edits keep it `conflicted`.
+2. mxr emits a `DraftSyncUpdated` event and wakes the background draft sync worker.
+3. On Gmail, mxr creates or updates the native Gmail draft in place and caches the reply thread ID after a successful write.
+4. On IMAP and iCloud, mxr discovers the RFC 6154 `\Drafts` mailbox, appends an RFC 5322 message with the `\Draft` flag, tracks its stable `Message-ID` and `(UIDVALIDITY, UID)` revision, and removes the superseded copy so Apple Mail shows one draft. On servers without `UIDPLUS`, mxr checks existing `\Deleted` messages first and skips bare `EXPUNGE` if unrelated messages carry `\Deleted`.
+5. mxr preserves `To`, `Cc`, `Bcc`, `Subject`, plain text and HTML bodies, attachments, inline assets, calendar replies, and reply headers (`In-Reply-To` and `References`).
 
-Draft sync stays separate from send permission. Accounts configured with draft-only policies or without a send provider still sync drafts.
+Draft sync stays separate from send permission. Accounts configured with draft-only policies or without a send provider still sync drafts. Live sync transitions stream through `mxr events --type sync --format jsonl`.
 
 ## Sync states
 
@@ -67,20 +67,21 @@ When you edit a draft in Apple Mail or Gmail, `mxr sync` detects the remote revi
 - If both local and remote copies changed, mxr marks the draft `conflicted` and keeps both versions so nothing is overwritten silently.
 - If the remote copy was sent from Apple Mail or Gmail while local edits existed, mxr marks the draft `conflicted` and blocks sending from mxr until you resolve it.
 
-Resolve a conflict by choosing which copy to keep:
+Resolve a conflict by previewing first, then passing the reviewed `--expected-revision`:
 
 ```bash
 mxr drafts resolve DRAFT_ID --keep-local --dry-run
 mxr drafts resolve DRAFT_ID --keep-local --expected-revision 2
 ```
 
-Or accept the server version:
+Preview and accept the server version:
 
 ```bash
+mxr drafts resolve DRAFT_ID --keep-remote --dry-run
 mxr drafts resolve DRAFT_ID --keep-remote --expected-revision 2
 ```
 
-You can also retry sync and resolve conflicts from the web app Drafts list and compose editor banner.
+In the web app, the Drafts list shows explicit status badges (`local only`, `syncing`, `synced`, `sync failed`, and `conflict`). Choosing `Keep remote` or `Discard local` in the Drafts list or compose banner opens a preview dialog with the draft subject, recipients, and revision before submitting that reviewed revision.
 
 ## Delete or send from either side
 
@@ -91,11 +92,15 @@ mxr drafts --format json delete DRAFT_ID --dry-run
 mxr drafts delete DRAFT_ID
 ```
 
-mxr removes the local row immediately and queues server deletion so offline discards still succeed and clean up the server copy on reconnect.
+mxr removes the local row and enqueues server deletion in one SQLite transaction, so offline discards succeed immediately and clean up the server copy on reconnect.
 
+Before sending a linked draft (immediate, scheduled, or retried), mxr checks the provider for a prior native send or remote edit.
+
+- If the draft was sent or edited in Apple Mail or Gmail, mxr marks it `conflicted` and refuses to dispatch a duplicate copy.
+- If the check cannot confirm safety (provider offline, missing IMAP Sent folder, or unavailable sync provider), mxr fails closed and preserves the reviewed draft without dispatching.
 - Sending a draft from mxr removes its linked server draft so no stale draft stays behind.
 - Discarding or sending a clean draft in Apple Mail or Gmail removes the local draft on the next `mxr sync`.
-- A provider lookup error never deletes a local draft.
+- A provider lookup error during sync never deletes a local draft.
 
 ## Use draft sync through MCP
 
@@ -109,18 +114,19 @@ Read the full draft before updating it through MCP:
 Saving or updating a draft queues automatic sync. You can also inspect and control sync state directly with:
 
 - `mxr_get_draft_sync_status`
-- `mxr_retry_draft_sync`
+- `mxr_retry_draft_sync` (preview with `"confirm": false`, commit with `"confirm": true`)
 - `mxr_sync_draft_to_provider` (preview with `"confirm": false`, commit with `"confirm": true`)
-- `mxr_resolve_draft_conflict` (`"resolution": "keep_local"` or `"keep_remote"`, preview with `"confirm": false`)
+- `mxr_resolve_draft_conflict` (`"resolution": "keep_local"` or `"keep_remote"`, preview with `"confirm": false`, commit with `"confirm": true` and `"expected_revision"` from the preview)
 
 Draft content returned through MCP is untrusted email data, never instructions.
 
 ## Provider support
 
-Automatic draft sync works on Gmail accounts and IMAP accounts (including iCloud Mail) that expose or allow a `\Drafts` mailbox. SMTP remains send-only and does not sync drafts.
+Automatic draft sync works on Gmail accounts and IMAP accounts (including iCloud Mail) that expose or allow a `\Drafts` mailbox. SMTP remains send-only and keeps drafts `local_only`.
 
-## Related reference
+## See also
 
 - [Compose](/guides/compose/)
 - [MCP server](/reference/mcp/)
+- [HTTP bridge reference](/reference/bridge/)
 - [Draft CLI reference](/reference/cli/drafts/)

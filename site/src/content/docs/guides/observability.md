@@ -291,7 +291,7 @@ mxr events --type message --format jsonl
 
 What you get: one JSON object per event. Pipe it into your status bar, a Slack webhook, or `jq` for filtering.
 
-Event type filters are `sync`, `message`, `snooze`, `operation`, `mutation`, `gist`, `modes`, `assistant`, and `error`.
+Event type filters are `sync`, `message`, `snooze`, `operation`, `mutation`, `gist`, `modes`, `assistant`, and `error`. The `sync` filter includes `DraftSyncUpdated` events when draft sync states change.
 
 ## Activity: what *you* did
 

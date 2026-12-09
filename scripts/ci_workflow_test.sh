@@ -138,8 +138,8 @@ if ! grep -Fq 'name: Test (fast / no semantic)' <<<"$test_block" || ! grep -Fq '
   echo "Test (fast / no semantic) must keep its required-check name and test only mxr and mxr-semantic without the feature." >&2
   exit 1
 fi
-if grep -Fq 'cargo build -p mxr' <<<"$test_block"; then
-  echo "Test (fast / no semantic) must reuse target-cli/debug/mxr built by nextest instead of recompiling with cargo build -p mxr." >&2
+if grep -v '^[[:space:]]*#' <<<"$test_block" | grep -Eq '(^|[[:space:]])cargo[[:space:]]+build([[:space:]]|$)'; then
+  echo "Test (fast / no semantic) must reuse target-cli/debug/mxr built by nextest instead of running cargo build." >&2
   exit 1
 fi
 if ! grep -Fq 'run: cargo nextest run --workspace --features semantic-local' <<<"$semantic_block"; then
@@ -202,13 +202,18 @@ for path in sorted(glob.glob(".github/workflows/*.yml") + glob.glob(".github/wor
             if not uses.startswith("Swatinem/rust-cache"):
                 continue
             with_cfg = step.get("with") or {}
-            workspaces = str(with_cfg.get("workspaces") or "").strip()
-            if not workspaces:
+            raw_workspaces = str(with_cfg.get("workspaces") or "").strip()
+            entries = [line.strip() for line in raw_workspaces.splitlines() if line.strip()]
+            if not entries:
                 sys.stderr.write(f"{path} ({job_id}): Swatinem/rust-cache must set with.workspaces\n")
                 sys.exit(1)
-            if not workspaces.startswith(("examples/", "apps/")):
-                if "-> target-cli" not in workspaces:
-                    sys.stderr.write(f"{path} ({job_id}): root rust-cache must target target-cli, got {workspaces!r}\n")
+            for entry in entries:
+                parts = [p.strip() for p in entry.split("->")]
+                ws = parts[0]
+                if ws.startswith(("examples/", "apps/")):
+                    continue
+                if len(parts) != 2 or ws != "." or not (parts[1] == "target-cli" or parts[1].startswith("target-cli/")):
+                    sys.stderr.write(f"{path} ({job_id}): root rust-cache must target target-cli or target-cli/..., got {entry!r}\n")
                     sys.exit(1)
                 save_if = str(with_cfg.get("save-if") or "").strip()
                 if save_if != "${{ github.ref == 'refs/heads/main' }}":
@@ -226,10 +231,16 @@ else
           uses = step["uses"].to_s
           next unless uses.start_with?("Swatinem/rust-cache")
           with_cfg = step["with"] || {}
-          workspaces = with_cfg["workspaces"].to_s.strip
-          abort "#{path} (#{job_id}): Swatinem/rust-cache must set with.workspaces" if workspaces.empty?
-          unless workspaces.start_with?("examples/", "apps/")
-            abort "#{path} (#{job_id}): root rust-cache must target target-cli, got #{workspaces.inspect}" unless workspaces.include?("-> target-cli")
+          entries = with_cfg["workspaces"].to_s.lines.map(&:strip).reject(&:empty?)
+          abort "#{path} (#{job_id}): Swatinem/rust-cache must set with.workspaces" if entries.empty?
+          entries.each do |entry|
+            parts = entry.split("->").map(&:strip)
+            ws = parts[0]
+            next if ws.start_with?("examples/", "apps/")
+            dst = parts[1].to_s
+            unless parts.length == 2 && ws == "." && (dst == "target-cli" || dst.start_with?("target-cli/"))
+              abort "#{path} (#{job_id}): root rust-cache must target target-cli or target-cli/..., got #{entry.inspect}"
+            end
             save_if = with_cfg["save-if"].to_s.strip
             abort "#{path} (#{job_id}): root rust-cache must restrict save-if to main, got #{save_if.inspect}" unless save_if == "${{ github.ref == '\''refs/heads/main'\'' }}"
           end

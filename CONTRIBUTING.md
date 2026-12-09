@@ -105,6 +105,20 @@ and dependency policy. CI runs the workspace checks, tests, SQLx offline check,
 Rustdoc and builds when the changed paths require them. Use `--full` only to
 reproduce a CI failure that cannot be narrowed to one crate.
 
+When you edit `.github/workflows/`, run the workflow contract tests before pushing:
+
+```bash
+bash scripts/ci_workflow_test.sh
+bash scripts/release_workflow_test.sh
+```
+
+`.cargo/config.toml` sets `target-dir = "target-cli"`, so every root-workspace
+`Swatinem/rust-cache@v2` step must set `workspaces: ". -> target-cli"` (or
+`". -> target-cli/llvm-cov-target"` for `coverage`) and restrict writes with
+`save-if: ${{ github.ref == 'refs/heads/main' }}`. `release.yml` and
+`desktop-signed.yml` must not use `Swatinem/rust-cache`, and `Test (fast / no semantic)`
+reuses `target-cli/debug/mxr` from `cargo nextest` instead of running `cargo build`.
+
 When adding an MCP tool, register its authority in
 `crates/assistant/src/gate.rs` and its step wording in
 `crates/daemon/src/assistant/titles.rs`. Run

@@ -21,9 +21,15 @@ Always-on checks:
 Rust-affecting changes run `cargo deny`, architecture-boundary checks,
 `cargo fmt`, clippy (which is also the workspace type check), the whole
 workspace's nextest run with `semantic-local`, a nextest run of `mxr` and
-`mxr-semantic` without it, SQLx offline checks, and MSRV checks when the
-expensive lane is enabled. The full-set classifier eval runs only when the code
-that decides a graded answer changes (`scripts/ci_change_scope.sh`).
+`mxr-semantic` without it (reusing `target-cli/debug/mxr` for
+`scripts/s08c_headless_smoke.py` without a second `cargo build`), SQLx offline
+checks, and MSRV checks when the expensive lane is enabled. The full-set
+classifier eval runs only when the code that decides a graded answer changes
+(`scripts/ci_change_scope.sh`). Because `.cargo/config.toml` sets
+`target-dir = "target-cli"`, every root-workspace `Swatinem/rust-cache@v2` step
+sets `workspaces: ". -> target-cli"` (`". -> target-cli/llvm-cov-target"` for
+Coverage) and `save-if: ${{ github.ref == 'refs/heads/main' }}`, enforced by
+`scripts/ci_workflow_test.sh`.
 
 Web-affecting changes run npm audit, typecheck, lint, unit tests, and a focused
 Playwright smoke against a real mxr daemon.
@@ -33,7 +39,7 @@ Docs-affecting changes run the docs site build:
 ```bash
 cd site
 npm ci
-npm audit --audit-level=moderate
+node ../scripts/check-npm-audit.mjs audit-allowlist.json
 npm run build
 ```
 
@@ -713,7 +719,7 @@ production traffic no longer deploys through Vercel.
 
 **Chosen**: Build Linux x86_64 natively on Linux runners and macOS Apple Silicon natively on macOS runners. Keep `cross` available only if future Linux ARM64 or musl targets return.
 
-**Why**: This matches `.github/workflows/release.yml`: the current matrix is `x86_64-unknown-linux-gnu` and `aarch64-apple-darwin`, both with `semantic-local,web-ui` enabled and never `langfuse`, the developer-only feature that traces model calls (D150); CI's Clippy job fails if `opentelemetry` enters that feature set's dependency tree. The macOS build runs on a self-hosted runner (`mxr-builder`) on a developer's Mac, as that user. It gets a `CARGO_HOME`, `RUSTUP_HOME` and sccache server port of its own under the runner's tool cache, set by the local action `.github/actions/self-hosted-rust-home`: on the user's own, rust-cache's save step deleted `~/.cargo/bin/rustup` and every unpacked crate after each release, which broke the user's builds mid-compile, and the first run killed the user's sccache server. The build job has no rust-cache step: releases run on new tags and caches are scoped to the ref, so it never restored a cache. The older musl/cross plan was useful launch thinking, but it is not the present release contract.
+**Why**: This matches `.github/workflows/release.yml`: the current matrix is `x86_64-unknown-linux-gnu` and `aarch64-apple-darwin`, both with `semantic-local,web-ui` enabled and never `langfuse`, the developer-only feature that traces model calls (D150); CI's Clippy job fails if `opentelemetry` enters that feature set's dependency tree. The macOS build runs on a self-hosted runner (`mxr-builder`) on a developer's Mac, as that user. It gets a `CARGO_HOME`, `RUSTUP_HOME` and sccache server port of its own under the runner's tool cache, set by the local action `.github/actions/self-hosted-rust-home`: on the user's own, rust-cache's save step deleted `~/.cargo/bin/rustup` and every unpacked crate after each release, which broke the user's builds mid-compile, and the first run killed the user's sccache server. Neither `release-smoke` nor the build job uses `Swatinem/rust-cache`: releases run on new tags and caches are scoped to the ref, so a tag cache cannot be restored by later releases (enforced by `scripts/release_workflow_test.sh`); `sccache` handles compile reuse. The older musl/cross plan was useful launch thinking, but it is not the present release contract.
 
 **D068: Workspace publish via cargo-workspaces**
 

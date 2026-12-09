@@ -60,15 +60,25 @@ const IMAP_PRESETS: Partial<Record<Provider, ImapPreset>> = {
     smtpHost: "smtp.fastmail.com",
     smtpPort: 587,
     label: "Fastmail",
-    helpUrl: "https://app.fastmail.com/settings/security/apps",
-    helpLinkText: "Open Fastmail app passwords",
+    helpUrl: "https://www.fastmail.help/hc/en-us/articles/360058752854-App-passwords",
+    helpLinkText: "Open Fastmail app-password guide",
     instructions: [
-      "Open Fastmail Settings, then Privacy & Security, then Integrations.",
-      "Create a new app password with IMAP and SMTP access.",
+      "Open Fastmail Settings, then Privacy & Security, then Connected apps & API tokens.",
+      "Select Manage app passwords and access, then create an app password with IMAP and SMTP access.",
       "Paste that app password below instead of your regular Fastmail password.",
     ],
   },
 };
+
+function defaultImapUsername(provider: Provider, address: string): string {
+  if (provider !== "icloud") return address;
+  const lower = address.toLowerCase();
+  if (lower.endsWith("@icloud.com") || lower.endsWith("@me.com") || lower.endsWith("@mac.com")) {
+    const at = address.indexOf("@");
+    return at > 0 ? address.slice(0, at) : address;
+  }
+  return address;
+}
 
 function isOauthProvider(provider: Provider): boolean {
   return provider === "gmail" || provider === "outlook_work" || provider === "outlook_personal";
@@ -93,7 +103,10 @@ export function OnboardingRoute() {
     smtpHost: "",
     smtpPort: 587,
     username: "",
+    imapUsername: "",
+    smtpUsername: "",
     password: "",
+    smtpPassword: "",
   });
 
   const authSession = useQuery({
@@ -108,7 +121,8 @@ export function OnboardingRoute() {
     },
   });
   const startAuth = useMutation({
-    mutationFn: (account: AccountConfig) => startAuthSession(account),
+    mutationFn: ({ account, reauthorize }: { account: AccountConfig; reauthorize?: boolean }) =>
+      startAuthSession(account, reauthorize),
     onSuccess: (result) => {
       setSessionId(result.session.session_id);
       setStep(3);
@@ -124,7 +138,13 @@ export function OnboardingRoute() {
     onError: (error) => toast.error("Cancel failed", { description: error.message }),
   });
   const completeAuth = useMutation({
-    mutationFn: () => completeAuthSession(sessionId ?? ""),
+    mutationFn: async () => {
+      const response = await completeAuthSession(sessionId ?? "");
+      if (response.session.state !== "authorized") {
+        throw new Error(response.session.error || "Could not save the account");
+      }
+      return response;
+    },
     onSuccess: () => {
       toast.success("Account connected");
       void qc.invalidateQueries({ queryKey: ["accounts"] });
@@ -136,9 +156,14 @@ export function OnboardingRoute() {
     mutationFn: async () => {
       const config = imapAccountConfig(imap);
       const test = await testAccount(config);
-      if (!test.result.ok)
+      if (!test.result.ok) {
         throw new Error(test.result.summary || "Could not connect to mail server");
-      return upsertAccount(config);
+      }
+      const saved = await upsertAccount(config);
+      if (!saved.result.ok) {
+        throw new Error(saved.result.summary || "Could not save the account");
+      }
+      return saved;
     },
     onSuccess: () => {
       toast.success("Account connected");
@@ -160,22 +185,24 @@ export function OnboardingRoute() {
     const trimmedEmail = email.trim();
     if (!trimmedEmail) return;
     if (provider === "gmail") {
-      startAuth.mutate(
-        gmailAccountConfig(
+      const hasCustom = gmailClientId.trim().length > 0 && gmailClientSecret.trim().length > 0;
+      startAuth.mutate({
+        account: gmailAccountConfig(
           trimmedEmail,
-          gmailClientId.trim() && gmailClientSecret.trim()
+          hasCustom
             ? { clientId: gmailClientId.trim(), clientSecret: gmailClientSecret.trim() }
             : undefined,
         ),
-      );
+        reauthorize: hasCustom,
+      });
       return;
     }
     if (provider === "outlook_work") {
-      startAuth.mutate(outlookWorkAccountConfig(trimmedEmail));
+      startAuth.mutate({ account: outlookWorkAccountConfig(trimmedEmail) });
       return;
     }
     if (provider === "outlook_personal") {
-      startAuth.mutate(outlookAccountConfig(trimmedEmail));
+      startAuth.mutate({ account: outlookAccountConfig(trimmedEmail) });
       return;
     }
     const chosenPreset = IMAP_PRESETS[provider];
@@ -188,7 +215,10 @@ export function OnboardingRoute() {
       smtpHost: chosenPreset?.smtpHost ?? "",
       smtpPort: chosenPreset?.smtpPort ?? 587,
       username: trimmedEmail,
+      imapUsername: defaultImapUsername(provider, trimmedEmail),
+      smtpUsername: trimmedEmail,
       password: "",
+      smtpPassword: "",
     });
     setStep(3);
   }
@@ -220,6 +250,7 @@ export function OnboardingRoute() {
                 type="button"
                 role="radio"
                 aria-checked={provider === tile.id}
+                disabled={startAuth.isPending}
                 tabIndex={provider === tile.id ? 0 : -1}
                 className={cn(
                   "rounded-md border p-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring",
@@ -435,7 +466,14 @@ export function OnboardingRoute() {
                   autoComplete="email"
                   value={imap.email}
                   onChange={(nextEmail) =>
-                    setImap({ ...imap, email: nextEmail, username: nextEmail, name: nextEmail })
+                    setImap({
+                      ...imap,
+                      email: nextEmail,
+                      username: nextEmail,
+                      imapUsername: defaultImapUsername(provider, nextEmail),
+                      smtpUsername: nextEmail,
+                      name: nextEmail,
+                    })
                   }
                 />
                 <Text
@@ -462,6 +500,12 @@ export function OnboardingRoute() {
                     onChange={(imapPort) => setImap({ ...imap, imapPort })}
                   />
                   <Text
+                    label="IMAP username"
+                    autoComplete="username"
+                    value={imap.imapUsername}
+                    onChange={(imapUsername) => setImap({ ...imap, imapUsername })}
+                  />
+                  <Text
                     label="SMTP host"
                     value={imap.smtpHost}
                     onChange={(smtpHost) => setImap({ ...imap, smtpHost })}
@@ -472,10 +516,10 @@ export function OnboardingRoute() {
                     onChange={(smtpPort) => setImap({ ...imap, smtpPort })}
                   />
                   <Text
-                    label="Username"
+                    label="SMTP username"
                     autoComplete="username"
-                    value={imap.username}
-                    onChange={(username) => setImap({ ...imap, username })}
+                    value={imap.smtpUsername}
+                    onChange={(smtpUsername) => setImap({ ...imap, smtpUsername })}
                   />
                   <NumberField
                     label="IMAP max connections"
@@ -540,7 +584,14 @@ export function OnboardingRoute() {
                   label="Username"
                   autoComplete="username"
                   value={imap.username}
-                  onChange={(username) => setImap({ ...imap, username })}
+                  onChange={(username) =>
+                    setImap({
+                      ...imap,
+                      username,
+                      imapUsername: username,
+                      smtpUsername: username,
+                    })
+                  }
                 />
                 <Text
                   label="Password"
@@ -550,11 +601,27 @@ export function OnboardingRoute() {
                   onChange={(password) => setImap({ ...imap, password })}
                 />
               </fieldset>
-              <details className="mt-4 max-w-xs rounded-md border border-border px-3 py-2 text-xs">
+              <details className="mt-4 max-w-md rounded-md border border-border px-3 py-2 text-xs">
                 <summary className="cursor-pointer text-muted-foreground">
                   Advanced settings
                 </summary>
-                <div className="mt-3">
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  <Text
+                    label="IMAP username (if different)"
+                    value={imap.imapUsername}
+                    onChange={(imapUsername) => setImap({ ...imap, imapUsername })}
+                  />
+                  <Text
+                    label="SMTP username (if different)"
+                    value={imap.smtpUsername}
+                    onChange={(smtpUsername) => setImap({ ...imap, smtpUsername })}
+                  />
+                  <Text
+                    label="SMTP password (if different)"
+                    type="password"
+                    value={imap.smtpPassword}
+                    onChange={(smtpPassword) => setImap({ ...imap, smtpPassword })}
+                  />
                   <NumberField
                     label="IMAP max connections"
                     value={imap.imapMaxConnections}
@@ -579,7 +646,12 @@ export function OnboardingRoute() {
             >
               {saveImap.isPending ? "Connecting…" : "Test and save"}
             </Button>
-            <Button variant="ghost" size="sm" onClick={() => setStep(2)}>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={saveImap.isPending}
+              onClick={() => setStep(2)}
+            >
               Back
             </Button>
           </div>

@@ -4,8 +4,6 @@ use tauri::Url;
 
 pub const LATEST_RELEASE_API: &str =
     "https://api.github.com/repos/planetaryescape/mxr/releases/latest";
-pub const DOWNLOAD_DMG_URL: &str =
-    "https://github.com/planetaryescape/mxr/releases/latest/download/mxr-desktop-aarch64.dmg";
 pub const RELEASES_PAGE_URL: &str = "https://github.com/planetaryescape/mxr/releases/latest";
 const ALLOWED_DOWNLOAD_PREFIX: &str = "https://github.com/planetaryescape/mxr/";
 
@@ -97,17 +95,19 @@ pub fn parse_release_response(current_version: &str, body: &str) -> UpdateCheck 
     if !is_newer(current_version, &latest_version) {
         return UpdateCheck::UpToDate(current_version.trim_start_matches('v').to_string());
     }
-    let download_url = payload
+    let Some(download_url) = payload
         .assets
         .iter()
         .find(|asset| asset.name == "mxr-desktop-aarch64.dmg")
         .or_else(|| {
             payload.assets.iter().find(|asset| {
-                asset.name.starts_with("mxr-desktop-") && asset.name.ends_with(".dmg")
+                asset.name.starts_with("mxr-desktop-") && asset.name.ends_with("-aarch64.dmg")
             })
         })
         .and_then(|asset| valid_download_url(&asset.browser_download_url))
-        .unwrap_or_else(|| DOWNLOAD_DMG_URL.to_string());
+    else {
+        return UpdateCheck::Unavailable;
+    };
     UpdateCheck::Available(UpdateInfo {
         latest_version,
         download_url,
@@ -242,8 +242,8 @@ mod tests {
     }
 
     #[test]
-    fn rejects_untrusted_download_urls_and_falls_back_to_canonical_dmg() {
-        let payload = r#"{
+    fn rejects_untrusted_or_missing_dmg_assets() {
+        let untrusted = r#"{
             "tag_name": "v0.6.295",
             "assets": [
                 {
@@ -253,14 +253,16 @@ mod tests {
             ]
         }"#;
         assert_eq!(
-            parse_release_response("0.6.294", payload),
-            UpdateCheck::Available(UpdateInfo {
-                latest_version: "0.6.295".into(),
-                download_url: DOWNLOAD_DMG_URL.into(),
-            })
+            parse_release_response("0.6.294", untrusted),
+            UpdateCheck::Unavailable
+        );
+        let no_dmg = r#"{"tag_name": "v0.6.295", "assets": []}"#;
+        assert_eq!(
+            parse_release_response("0.6.294", no_dmg),
+            UpdateCheck::Unavailable
         );
         assert!(banner_script(
-            "http://mxr.localhost:42829",
+            "http://127.0.0.1:42829",
             "Update",
             Some("Download"),
             Some("https://evil.example/mxr.dmg"),

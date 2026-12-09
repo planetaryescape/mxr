@@ -42,10 +42,18 @@ vi.mock("@/features/accounts/api", () => ({
     key: `outlook-work-${email}`,
     sync: { type: "outlook_work" },
   }),
-  imapAccountConfig: (input: { email: string; imapHost: string; smtpHost: string }) => ({
+  imapAccountConfig: (input: {
+    email: string;
+    imapHost: string;
+    smtpHost: string;
+    imapUsername?: string;
+    smtpUsername?: string;
+  }) => ({
     key: `imap-${input.email}`,
     imapHost: input.imapHost,
     smtpHost: input.smtpHost,
+    imapUsername: input.imapUsername,
+    smtpUsername: input.smtpUsername,
   }),
 }));
 
@@ -139,12 +147,26 @@ describe("OnboardingRoute auth step", () => {
 
     expect(api.startAuthSession).toHaveBeenCalledWith(
       expect.objectContaining({ sync: { type: "outlook_work" } }),
+      undefined,
     );
     expect(await screen.findByText("ABCD-1234")).toBeVisible();
     expect(screen.getByRole("button", { name: /copy code/i })).toBeVisible();
   });
 
-  test("iCloud preset prefills Apple IMAP/SMTP servers and saves with an app password", async () => {
+  test("failed completion or failed IMAP save stays on sign-in instead of advancing", async () => {
+    api.completeAuthSession.mockResolvedValue({
+      session: session({ state: "failed", error: "config write failed" }),
+    });
+    await reachAuthStep(
+      "gmail",
+      session({ state: "authorized", auth_url: "https://accounts.google.com/o/oauth2/v2/auth" }),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: /^complete$/i }));
+    await waitFor(() => expect(api.completeAuthSession).toHaveBeenCalledWith("sess-1"));
+    expect(screen.queryByRole("button", { name: /open now/i })).toBeNull();
+  });
+
+  test("iCloud preset prefills Apple IMAP/SMTP servers, short IMAP username, and saves with an app password", async () => {
     api.testAccount.mockResolvedValue({ result: { ok: true, summary: "ok" } });
     api.upsertAccount.mockResolvedValue({ result: { ok: true, summary: "ok" } });
     renderOnboarding(<OnboardingRoute />);
@@ -165,6 +187,8 @@ describe("OnboardingRoute auth step", () => {
         expect.objectContaining({
           imapHost: "imap.mail.me.com",
           smtpHost: "smtp.mail.me.com",
+          imapUsername: "jane",
+          smtpUsername: "jane@icloud.com",
         }),
       ),
     );

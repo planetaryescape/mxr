@@ -25,6 +25,11 @@ on:
         type: string
         required: false
         default: ""
+      require_signed_notarized:
+        description: "When true, fail the build unless the app and DMG are Developer ID signed, notarised, stapled, and accepted by Gatekeeper."
+        type: boolean
+        required: false
+        default: false
     outputs:
       signed:
         description: "true when the dmg was signed with the Developer ID certificate"
@@ -268,6 +273,14 @@ jobs:
             # Notarisation requires the hardened runtime.
             codesign -dv --verbose=4 "$APP" 2>&1 | grep -E 'flags=.*runtime' > /dev/null \
               || { echo "::error ::The app is signed without the hardened runtime."; exit 1; }
+          fi
+          if [ "${{ inputs.require_signed_notarized }}" = "true" ]; then
+            if [ "$SIGNED" != "true" ] || [ "$NOTARIZED" != "true" ]; then
+              echo "::error ::Public release DMGs must be Developer ID signed and notarised (signed=$SIGNED notarized=$NOTARIZED)."
+              exit 1
+            fi
+            spctl --assess --type execute -vv "$APP"
+            spctl --assess --type open --context context:primary-signature -vv "$DMG"
           fi
 
       - name: Checksum

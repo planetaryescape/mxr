@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 
 import {
   gmailAccountConfig,
+  imapAccountConfig,
   outlookAccountConfig,
   outlookWorkAccountConfig,
   startAuthSession,
@@ -32,14 +33,46 @@ describe("startAuthSession flow selection", () => {
     expect(startBody().flow).toBe("auto");
   });
 
-  test("Outlook personal and Microsoft 365 work accounts keep the device-code flow", async () => {
+  test("Outlook personal and Microsoft 365 work accounts keep separate token refs and device-code flow", async () => {
     api.fetch.mockResolvedValue({ session: { session_id: "s2", state: "starting" } });
 
-    await startAuthSession(outlookAccountConfig("user@outlook.com"));
+    const personal = outlookAccountConfig("user@firm.co.uk");
+    await startAuthSession(personal);
     expect(startBody().flow).toBe("device");
 
-    await startAuthSession(outlookWorkAccountConfig("user@firm.co.uk"));
+    const work = outlookWorkAccountConfig("user@firm.co.uk");
+    await startAuthSession(work);
     expect(startBody().flow).toBe("device");
-    expect((startBody().account as { sync?: { type?: string } }).sync?.type).toBe("outlook_work");
+    expect((work.sync as { type?: string; token_ref?: string }).type).toBe("outlook_work");
+    expect((work.sync as { token_ref?: string }).token_ref).not.toBe(
+      (personal.sync as { token_ref?: string }).token_ref,
+    );
+  });
+
+  test("Custom Gmail OAuth client uses a distinct token_ref and separate IMAP/SMTP credentials pass through", () => {
+    const bundled = gmailAccountConfig("user@gmail.com");
+    const custom = gmailAccountConfig("user@gmail.com", {
+      clientId: "12345.apps.googleusercontent.com",
+      clientSecret: "secret-val",
+    });
+    expect((custom.sync as { token_ref?: string }).token_ref).not.toBe(
+      (bundled.sync as { token_ref?: string }).token_ref,
+    );
+
+    const icloud = imapAccountConfig({
+      name: "jane@icloud.com",
+      email: "jane@icloud.com",
+      imapHost: "imap.mail.me.com",
+      imapPort: 993,
+      imapMaxConnections: 4,
+      smtpHost: "smtp.mail.me.com",
+      smtpPort: 587,
+      username: "jane@icloud.com",
+      imapUsername: "jane",
+      smtpUsername: "jane@icloud.com",
+      password: "app-password",
+    });
+    expect((icloud.sync as { username?: string }).username).toBe("jane");
+    expect((icloud.send as { username?: string }).username).toBe("jane@icloud.com");
   });
 });

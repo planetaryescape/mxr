@@ -155,6 +155,15 @@ jobs:
           GMAIL_CLIENT_SECRET: ${{ secrets.GMAIL_CLIENT_SECRET }}
         run: bash ./scripts/release_gmail_oauth_gate.sh
 
+      - name: Gate bundled Outlook OAuth client ID
+        env:
+          OUTLOOK_CLIENT_ID: ${{ secrets.OUTLOOK_CLIENT_ID }}
+        run: |
+          if [ -z "${OUTLOOK_CLIENT_ID:-}" ]; then
+            echo "::error ::OUTLOOK_CLIENT_ID secret must be set for public release builds."
+            exit 1
+          fi
+
       - name: Build web SPA
         working-directory: apps/web
         run: npm ci && npm run build
@@ -349,6 +358,7 @@ jobs:
     with:
       version: ${{ github.ref_name }}
       cli_artifact: aarch64-apple-darwin-cli
+      require_signed_notarized: true
     secrets: inherit
 
   github-release:
@@ -479,16 +489,18 @@ jobs:
     needs: [plan, homebrew]
     if: needs.plan.outputs.cli_changed == 'true' && needs.homebrew.result == 'success'
     steps:
+      - name: Verify Homebrew cask install (standalone)
+        if: needs.homebrew.outputs.has_cask == 'true'
+        run: |
+          brew update
+          brew install --cask planetaryescape/mxr/mxr-desktop
+          test -d /Applications/mxr.app
+          test -x /Applications/mxr.app/Contents/MacOS/mxr-engine
+          /Applications/mxr.app/Contents/MacOS/mxr-engine version
+          spctl --assess --type execute -vv /Applications/mxr.app
+          brew uninstall --cask mxr-desktop
       - name: Verify Homebrew install
         run: |
           brew update
           brew install planetaryescape/mxr/mxr
           mxr version
-      - name: Verify Homebrew cask install
-        if: needs.homebrew.outputs.has_cask == 'true'
-        run: |
-          brew install --cask planetaryescape/mxr/mxr-desktop
-          test -d /Applications/mxr.app
-          # Recorded, not asserted: shows whether Gatekeeper accepts the app.
-          spctl --assess --type execute -vv /Applications/mxr.app || true
-          brew uninstall --cask mxr-desktop

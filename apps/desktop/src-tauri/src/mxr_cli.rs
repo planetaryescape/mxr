@@ -111,7 +111,7 @@ pub fn parse_launch_target(stdout: &str) -> Option<LaunchTarget> {
         .map(str::trim)
         .find(|line| !line.is_empty())?;
     let response: LaunchResponse = serde_json::from_str(line).ok()?;
-    let url = Url::parse(&response.url).ok()?;
+    let mut url = Url::parse(&response.url).ok()?;
     if !url.username().is_empty()
         || url.password().is_some()
         || url.path() != "/"
@@ -121,16 +121,21 @@ pub fn parse_launch_target(stdout: &str) -> Option<LaunchTarget> {
         return None;
     }
     let host = url.host_str()?;
-    let loopback = host == "localhost"
-        || host.ends_with(".localhost")
-        || host == "127.0.0.1"
-        || host == "[::1]";
+    let is_localhost_alias = host == "mxr.localhost" || host.ends_with(".localhost");
+    let loopback =
+        host == "localhost" || is_localhost_alias || host == "127.0.0.1" || host == "[::1]";
     let valid = match (url.scheme(), response.browser_code.as_deref()) {
         ("http", None) => loopback,
         ("https", Some(code)) => valid_browser_code(code),
         _ => false,
     };
-    valid.then_some(LaunchTarget {
+    if !valid {
+        return None;
+    }
+    if url.scheme() == "http" && is_localhost_alias {
+        url.set_host(Some("127.0.0.1")).ok()?;
+    }
+    Some(LaunchTarget {
         url,
         browser_code: response.browser_code,
     })
@@ -212,7 +217,7 @@ mod tests {
     fn parses_the_default_bridge_url() {
         let target = parse_launch_target(r#"{"url":"http://mxr.localhost:42829"}"#).unwrap();
         let url = target.url;
-        assert_eq!(url.host_str(), Some("mxr.localhost"));
+        assert_eq!(url.host_str(), Some("127.0.0.1"));
         assert_eq!(url.port(), Some(42829));
     }
 

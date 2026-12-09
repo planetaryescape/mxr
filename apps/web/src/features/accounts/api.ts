@@ -149,6 +149,7 @@ export function gmailAccountConfig(email: string, custom?: GmailCustomCredential
   const clientId = custom?.clientId.trim() ?? "";
   const clientSecret = custom?.clientSecret.trim() ?? "";
   const useCustom = clientId.length > 0 && clientSecret.length > 0;
+  const clientTag = clientId.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 32);
   return {
     key: `gmail-${safe}`,
     name: safe,
@@ -160,7 +161,7 @@ export function gmailAccountConfig(email: string, custom?: GmailCustomCredential
       credential_source: useCustom ? "custom" : "bundled",
       client_id: useCustom ? clientId : "",
       client_secret: useCustom ? clientSecret : null,
-      token_ref: `gmail:${safe}`,
+      token_ref: useCustom ? `gmail-custom:${safe}:${clientTag}` : `gmail:${safe}`,
     },
     send: { type: "gmail" },
   };
@@ -187,8 +188,8 @@ export function outlookWorkAccountConfig(email: string): AccountConfig {
     email: safe,
     enabled: true,
     is_default: true,
-    sync: { type: "outlook_work", client_id: null, token_ref: `outlook:${safe}` },
-    send: { type: "outlook_work", client_id: null, token_ref: `outlook:${safe}` },
+    sync: { type: "outlook_work", client_id: null, token_ref: `outlook-work:${safe}` },
+    send: { type: "outlook_work", client_id: null, token_ref: `outlook-work:${safe}` },
   };
 }
 
@@ -201,9 +202,19 @@ export function imapAccountConfig(input: {
   smtpHost: string;
   smtpPort: number;
   username: string;
+  imapUsername?: string;
+  smtpUsername?: string;
   password: string;
+  smtpPassword?: string;
 }): AccountConfig {
-  const passwordRef = `imap:${input.email}`;
+  const imapUsername = input.imapUsername?.trim() || input.username;
+  const smtpUsername = input.smtpUsername?.trim() || input.username;
+  const separateSmtpPassword = Boolean(input.smtpPassword && input.smtpPassword.length > 0);
+  const imapPasswordRef = `imap:${input.email}`;
+  const smtpPasswordRef = separateSmtpPassword ? `smtp:${input.email}` : imapPasswordRef;
+  const smtpPassword = separateSmtpPassword
+    ? (input.smtpPassword ?? input.password)
+    : input.password;
   return {
     key: `imap-${input.email}`,
     name: input.name || input.email,
@@ -214,8 +225,8 @@ export function imapAccountConfig(input: {
       type: "imap",
       host: input.imapHost,
       port: input.imapPort,
-      username: input.username,
-      password_ref: passwordRef,
+      username: imapUsername,
+      password_ref: imapPasswordRef,
       password: input.password,
       auth_required: true,
       use_tls: true,
@@ -225,9 +236,9 @@ export function imapAccountConfig(input: {
       type: "smtp",
       host: input.smtpHost,
       port: input.smtpPort,
-      username: input.username,
-      password_ref: passwordRef,
-      password: input.password,
+      username: smtpUsername,
+      password_ref: smtpPasswordRef,
+      password: smtpPassword,
       auth_required: true,
       use_tls: true,
     },

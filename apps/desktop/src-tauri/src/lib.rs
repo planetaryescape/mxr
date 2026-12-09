@@ -30,6 +30,7 @@ struct Shell {
     browser_code: Mutex<Option<String>>,
     launching: AtomicBool,
     checking_updates: AtomicBool,
+    manual_update_requested: AtomicBool,
     pending_update: Mutex<Option<UpdateInfo>>,
 }
 
@@ -114,17 +115,20 @@ fn check_for_updates(app: &AppHandle, user_initiated: bool) {
         return;
     }
     let shell = app.state::<Arc<Shell>>();
-    if shell.checking_updates.swap(true, Ordering::SeqCst) {
-        return;
-    }
     if user_initiated {
+        shell.manual_update_requested.store(true, Ordering::SeqCst);
         let _ = show_main(app);
         show_update_banner(app, "Checking for updates…", None, None, None);
+    }
+    if shell.checking_updates.swap(true, Ordering::SeqCst) {
+        return;
     }
     let app = app.clone();
     std::thread::spawn(move || {
         let result = updates::check_latest_release(&current);
         let shell = app.state::<Arc<Shell>>();
+        let show_feedback =
+            user_initiated || shell.manual_update_requested.swap(false, Ordering::SeqCst);
         shell.checking_updates.store(false, Ordering::SeqCst);
         match result {
             UpdateCheck::Available(info) => {
@@ -142,11 +146,11 @@ fn check_for_updates(app: &AppHandle, user_initiated: bool) {
                     None,
                 );
             }
-            UpdateCheck::UpToDate(version) if user_initiated => {
+            UpdateCheck::UpToDate(version) if show_feedback => {
                 let message = format!("You have the latest version of mxr ({version}).");
                 show_update_banner(&app, &message, None, None, Some(5000));
             }
-            UpdateCheck::Unavailable if user_initiated => {
+            UpdateCheck::Unavailable if show_feedback => {
                 show_update_banner(
                     &app,
                     "Could not check for updates right now.",
@@ -201,7 +205,12 @@ fn start_web(app: &AppHandle) {
         };
         shell.launching.store(false, Ordering::SeqCst);
         if let Some(window) = app.get_webview_window(MAIN) {
-            let _ = window.navigate(target);
+            if window.navigate(target).is_err() {
+                if let Ok(mut bridge) = shell.bridge.lock() {
+                    *bridge = None;
+                }
+                let _ = window.navigate(down_url(LaunchError::Failed.reason()));
+            }
         }
     });
 }

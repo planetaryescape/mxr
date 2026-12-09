@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.6.295](https://github.com/planetaryescape/mxr/compare/v0.6.294...v0.6.295) (2026-12-09)
+
+
+### Features
+
+* make Mac app self-contained and simplify first-run setup ([#1168](https://github.com/planetaryescape/mxr/issues/1168)) ([c3715b1](https://github.com/planetaryescape/mxr/commit/c3715b1c45641852dd5fe574eba020283d46ae4a))
+
+
+### Documentation
+
+* reconcile CI cache, nextest reuse, and docs audit in contributor and pipeline docs ([#1167](https://github.com/planetaryescape/mxr/issues/1167)) ([d3fc184](https://github.com/planetaryescape/mxr/commit/d3fc184d9e2220adaf16789d5c99cc09a5169822))
+
 ## [0.6.294](https://github.com/planetaryescape/mxr/compare/v0.6.293...v0.6.294) (2026-12-09)
 
 

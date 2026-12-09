@@ -155,6 +155,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: examples/adapter-skeleton
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
 
@@ -177,6 +178,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: examples/transport-skeleton
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
 
@@ -221,6 +223,9 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target-cli"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: sudo apt-get update && sudo apt-get install -y libasound2-dev libdbus-1-dev pkg-config
       # Also the workspace type check: clippy compiles every target, so a
       # separate `cargo check --workspace --all-targets` job only repeated it.
@@ -252,6 +257,9 @@ jobs:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target-cli"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@nextest
       - run: sudo apt-get update && sudo apt-get install -y libasound2-dev libdbus-1-dev pkg-config
       # `Test (semantic-local)` runs the whole workspace with the feature
@@ -262,7 +270,7 @@ jobs:
       - run: cargo nextest run -p mxr -p mxr-semantic
       - name: Verify supervised Linux ownership and optional model diagnostics
         run: |
-          cargo build -p mxr
+          test -x target-cli/debug/mxr
           python3 scripts/s08c_headless_smoke.py target-cli/debug/mxr
 
   test-semantic:
@@ -275,6 +283,9 @@ jobs:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target-cli"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@nextest
       - run: sudo apt-get update && sudo apt-get install -y libasound2-dev libdbus-1-dev pkg-config
       - run: cargo nextest run --workspace --features semantic-local
@@ -294,6 +305,9 @@ jobs:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target-cli"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo test -p mxr-keymap
       - name: Warn about expired key moves
         run: cargo run --quiet -p mxr-keymap --example expired_key_moves
@@ -320,6 +334,9 @@ jobs:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target-cli"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: sudo apt-get update && sudo apt-get install -y libasound2-dev libdbus-1-dev pkg-config
       - name: Grade the full set
         env:
@@ -393,6 +410,9 @@ jobs:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target-cli"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: sudo apt-get update && sudo apt-get install -y libasound2-dev libdbus-1-dev pkg-config
       - name: Build mxr for the Playwright daemon
         run: cargo build -p mxr
@@ -551,6 +571,9 @@ jobs:
           components: llvm-tools-preview
       - uses: taiki-e/install-action@cargo-llvm-cov
       - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target-cli/llvm-cov-target"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: sudo apt-get update && sudo apt-get install -y libasound2-dev libdbus-1-dev pkg-config
       # Restore the library report from before package consolidation (b83b9e6).
       # The crates returned in 09fba614, but the old 90/75 thresholds were left
@@ -609,6 +632,9 @@ jobs:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target-cli"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: sudo apt-get update && sudo apt-get install -y libasound2-dev libdbus-1-dev pkg-config
       - run: cargo install sqlx-cli --version 0.9.1 --locked --no-default-features --features sqlite,rustls
       - run: |
@@ -629,6 +655,9 @@ jobs:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target-cli"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -650,6 +679,9 @@ jobs:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target-cli"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev libdbus-1-dev pkg-config
       - run: cargo build --workspace --release
@@ -668,6 +700,9 @@ jobs:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target-cli"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: sudo apt-get update && sudo apt-get install -y libasound2-dev libdbus-1-dev pkg-config
       - run: cargo doc --workspace --no-deps
 
@@ -682,6 +717,9 @@ jobs:
         with:
           toolchain: ${{ needs.changes.outputs.rust_version }}
       - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target-cli"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: sudo apt-get update && sudo apt-get install -y libasound2-dev libdbus-1-dev pkg-config
       - run: cargo check --workspace --locked
 
@@ -694,6 +732,9 @@ jobs:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target-cli"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: sudo apt-get update && sudo apt-get install -y libasound2-dev libdbus-1-dev pkg-config
       - run: cargo install --path . --locked --root "$RUNNER_TEMP/mxr-install"
       - run: cargo install --path crates/chime-player --locked --root "$RUNNER_TEMP/mxr-install"

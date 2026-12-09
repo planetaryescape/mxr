@@ -110,6 +110,10 @@ if [[ -z "$rust_home_line" ]] || [[ -z "$toolchain_line" ]] || (( rust_home_line
     echo "Desktop signed workflow must run ./.github/actions/self-hosted-rust-home before dtolnay/rust-toolchain." >&2
     exit 1
 fi
+if grep -Fq 'Swatinem/rust-cache' "$workflow"; then
+    echo "Release workflow runs on new tags and must not save tag-scoped Swatinem/rust-cache entries." >&2
+    exit 1
+fi
 if grep -Fq 'Swatinem/rust-cache' "$desktop_workflow"; then
     echo "Desktop signed workflow must not run Swatinem/rust-cache on the self-hosted runner." >&2
     exit 1

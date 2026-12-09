@@ -69,7 +69,8 @@ jobs:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: mozilla-actions/sccache-action@v0.0.11
-      - uses: Swatinem/rust-cache@v2
+      # No rust-cache: release runs on a new tag, so a tag-scoped cache (~1 GB)
+      # is never restored by future releases; sccache handles compile reuse.
       - uses: taiki-e/install-action@nextest
       - run: sudo apt-get update && sudo apt-get install -y libasound2-dev libdbus-1-dev pkg-config
       - name: Run release-blocking CLI tests

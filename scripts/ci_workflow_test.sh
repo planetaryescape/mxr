@@ -138,6 +138,10 @@ if ! grep -Fq 'name: Test (fast / no semantic)' <<<"$test_block" || ! grep -Fq '
   echo "Test (fast / no semantic) must keep its required-check name and test only mxr and mxr-semantic without the feature." >&2
   exit 1
 fi
+if grep -Fq 'cargo build -p mxr' <<<"$test_block"; then
+  echo "Test (fast / no semantic) must reuse target-cli/debug/mxr built by nextest instead of recompiling with cargo build -p mxr." >&2
+  exit 1
+fi
 if ! grep -Fq 'run: cargo nextest run --workspace --features semantic-local' <<<"$semantic_block"; then
   echo "Test (semantic-local) must run the whole workspace with semantic-local." >&2
   exit 1
@@ -177,6 +181,62 @@ done
 if ! grep -Fq 'gitleaks git . --redact=20 --verbose --log-opts="HEAD"' .github/workflows/ci.yml; then
   echo "Secret Scan's history step must scan only HEAD's history, not every fetched branch." >&2
   exit 1
+fi
+
+# .cargo/config.toml sets target-dir = "target-cli", so every root-workspace
+# Swatinem/rust-cache step must point at target-cli and save only on main.
+if python3 -c 'import yaml' 2>/dev/null; then
+  python3 - <<'PY'
+import glob, sys, yaml
+
+for path in sorted(glob.glob(".github/workflows/*.yml") + glob.glob(".github/workflows/*.yaml")):
+    with open(path, "r", encoding="utf-8") as fh:
+        doc = yaml.safe_load(fh) or {}
+    for job_id, job in (doc.get("jobs") or {}).items():
+        if not isinstance(job, dict):
+            continue
+        for step in job.get("steps") or []:
+            if not isinstance(step, dict):
+                continue
+            uses = str(step.get("uses") or "")
+            if not uses.startswith("Swatinem/rust-cache"):
+                continue
+            with_cfg = step.get("with") or {}
+            workspaces = str(with_cfg.get("workspaces") or "").strip()
+            if not workspaces:
+                sys.stderr.write(f"{path} ({job_id}): Swatinem/rust-cache must set with.workspaces\n")
+                sys.exit(1)
+            if not workspaces.startswith(("examples/", "apps/")):
+                if "-> target-cli" not in workspaces:
+                    sys.stderr.write(f"{path} ({job_id}): root rust-cache must target target-cli, got {workspaces!r}\n")
+                    sys.exit(1)
+                save_if = str(with_cfg.get("save-if") or "").strip()
+                if save_if != "${{ github.ref == 'refs/heads/main' }}":
+                    sys.stderr.write(f"{path} ({job_id}): root rust-cache must restrict save-if to main, got {save_if!r}\n")
+                    sys.exit(1)
+PY
+else
+  ruby -ryaml -e '
+    Dir.glob(".github/workflows/*.{yml,yaml}").sort.each do |path|
+      doc = YAML.load_file(path) || {}
+      (doc["jobs"] || {}).each do |job_id, job|
+        next unless job.is_a?(Hash)
+        (job["steps"] || []).each do |step|
+          next unless step.is_a?(Hash)
+          uses = step["uses"].to_s
+          next unless uses.start_with?("Swatinem/rust-cache")
+          with_cfg = step["with"] || {}
+          workspaces = with_cfg["workspaces"].to_s.strip
+          abort "#{path} (#{job_id}): Swatinem/rust-cache must set with.workspaces" if workspaces.empty?
+          unless workspaces.start_with?("examples/", "apps/")
+            abort "#{path} (#{job_id}): root rust-cache must target target-cli, got #{workspaces.inspect}" unless workspaces.include?("-> target-cli")
+            save_if = with_cfg["save-if"].to_s.strip
+            abort "#{path} (#{job_id}): root rust-cache must restrict save-if to main, got #{save_if.inspect}" unless save_if == "${{ github.ref == '\''refs/heads/main'\'' }}"
+          end
+        end
+      end
+    end
+  '
 fi
 
 echo "ci_workflow_test: ok"

@@ -216,3 +216,8 @@ Paths are relative to the repository root.
 **Chosen**: `crates/tui/tests/behavior/main.rs` combines 6 sibling TUI integration files into 1 test binary and `crates/llm/tests/routing_suite/main.rs` combines 3 LLM routing integration files into 1 binary, while keeping `crates/llm/tests/loopback_ignores_proxy.rs` (process-wide proxy env vars) and `crates/llm/tests/trace_spans.rs` (targeted by CI `--test trace_spans`) as separate binaries.
 **Rejected**: Linking a separate integration binary for every test file, which multiplied link time on crate edits, or merging tests that mutate process-global environment variables into a shared process.
 **Where**: `crates/tui/tests/behavior/main.rs`; `crates/llm/tests/routing_suite/main.rs`; `crates/llm/tests/loopback_ignores_proxy.rs`; `crates/llm/tests/trace_spans.rs`.
+
+### Unify bundled C builds for libsqlite3-sys and aws-lc-sys across host and target graphs
+**Chosen**: `crates/store/Cargo.toml` lists `libsqlite3-sys = { version = "0.39", default-features = false, features = ["unlock_notify"] }` under `[build-dependencies]` so `sqlx-macros` (host) unifies its feature set with `sqlx-sqlite` (target) and compiles bundled `sqlite3.c` once. Root `Cargo.toml` pins `mail-auth = { version = "=0.17.1", features = ["arc"] }` so `mail-auth` and `aws-lc-rs` share `aws-lc-sys 0.47` instead of building both `0.46` and `0.47`.
+**Rejected**: Leaving `sqlx-macros` without `unlock_notify` (which compiled bundled SQLite twice per workspace build) or keeping `mail-auth = "=0.15.1"` alongside `aws-lc-rs 1.19` (which compiled two versions of `aws-lc-sys`).
+**Where**: `crates/store/Cargo.toml` `[build-dependencies]`; `Cargo.toml` `mail-auth`.

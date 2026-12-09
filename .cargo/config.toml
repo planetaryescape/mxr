@@ -18,6 +18,7 @@ RAYON_NUM_THREADS = "4"
 NEXTEST_TEST_THREADS = "4"
 RUST_TEST_THREADS = "4"
 SQLX_OFFLINE = "true"
+PCRE2_SYS_STATIC = "1"
 # clap-derive parses generate large stack frames in debug builds; the
 # CLI surface has 60+ subcommand variants and the default 2MB test
 # thread stack overflows on `Command::parse` paths. Bump to 16MB. This

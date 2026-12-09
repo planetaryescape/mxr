@@ -136,4 +136,38 @@ if ! grep -Fq 'timeout-minutes: 20' <<<"$spec_lint_block" \
 fi
 bash scripts/staple_dmg_test.sh
 
+if ! grep -Fq 'PCRE2_SYS_STATIC: "1"' "$workflow"; then
+    echo "Release workflow must force static pcre2 linking via PCRE2_SYS_STATIC=1." >&2
+    exit 1
+fi
+if ! grep -Fq 'scripts/verify_macos_dylibs.sh' "$workflow"; then
+    echo "Release workflow must verify macOS dynamic libraries with scripts/verify_macos_dylibs.sh." >&2
+    exit 1
+fi
+if ! grep -Fq 'scripts/verify_macos_dylibs.sh' "$desktop_workflow"; then
+    echo "Desktop signed workflow must verify macOS dynamic libraries with scripts/verify_macos_dylibs.sh." >&2
+    exit 1
+fi
+
+dylib_tmp="$(mktemp -d)"
+trap 'rm -rf "$dylib_tmp"' EXIT
+touch "$dylib_tmp/good-bin" "$dylib_tmp/bad-bin"
+cat > "$dylib_tmp/mock-otool" <<'EOF'
+#!/usr/bin/env bash
+case "$2" in
+  *good-bin)
+    printf '%s:\n\t/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1351.0.0)\n\t/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation (compatibility version 300.0.0, current version 3000.0.0)\n' "$2"
+    ;;
+  *bad-bin)
+    printf '%s:\n\t/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1351.0.0)\n\t/opt/homebrew/opt/pcre2/lib/libpcre2-8.0.dylib (compatibility version 17.0.0, current version 17.1.0)\n' "$2"
+    ;;
+esac
+EOF
+chmod +x "$dylib_tmp/mock-otool"
+OTOOL_BIN="$dylib_tmp/mock-otool" bash scripts/verify_macos_dylibs.sh "$dylib_tmp/good-bin" >/dev/null
+if OTOOL_BIN="$dylib_tmp/mock-otool" bash scripts/verify_macos_dylibs.sh "$dylib_tmp/bad-bin" >/dev/null 2>&1; then
+    echo "verify_macos_dylibs.sh must reject binaries linked to /opt/homebrew dylibs." >&2
+    exit 1
+fi
+
 echo "release_workflow_test: ok"

@@ -24,13 +24,18 @@ const DESK: tauri::window::Color = tauri::window::Color(0x0d, 0x16, 0x1f, 0xff);
 const SHORTCUT_ENV: &str = "MXR_DESKTOP_SHORTCUT";
 
 #[derive(Default)]
+struct UpdateCheckState {
+    in_flight: bool,
+    manual_requested: bool,
+}
+
+#[derive(Default)]
 struct Shell {
     bridge: Mutex<Option<Url>>,
     bridge_loaded: AtomicBool,
     browser_code: Mutex<Option<String>>,
     launching: AtomicBool,
-    checking_updates: AtomicBool,
-    manual_update_requested: AtomicBool,
+    update_check: Mutex<UpdateCheckState>,
     pending_update: Mutex<Option<UpdateInfo>>,
 }
 
@@ -116,20 +121,39 @@ fn check_for_updates(app: &AppHandle, user_initiated: bool) {
     }
     let shell = app.state::<Arc<Shell>>();
     if user_initiated {
-        shell.manual_update_requested.store(true, Ordering::SeqCst);
         let _ = show_main(app);
         show_update_banner(app, "Checking for updates…", None, None, None);
     }
-    if shell.checking_updates.swap(true, Ordering::SeqCst) {
+    let should_spawn = {
+        let Ok(mut state) = shell.update_check.lock() else {
+            return;
+        };
+        if user_initiated {
+            state.manual_requested = true;
+        }
+        if state.in_flight {
+            false
+        } else {
+            state.in_flight = true;
+            true
+        }
+    };
+    if !should_spawn {
         return;
     }
     let app = app.clone();
     std::thread::spawn(move || {
         let result = updates::check_latest_release(&current);
         let shell = app.state::<Arc<Shell>>();
-        let show_feedback =
-            user_initiated || shell.manual_update_requested.swap(false, Ordering::SeqCst);
-        shell.checking_updates.store(false, Ordering::SeqCst);
+        let show_feedback = match shell.update_check.lock() {
+            Ok(mut state) => {
+                let manual = state.manual_requested;
+                state.manual_requested = false;
+                state.in_flight = false;
+                user_initiated || manual
+            }
+            Err(_) => user_initiated,
+        };
         match result {
             UpdateCheck::Available(info) => {
                 let message = format!("mxr {} is available.", info.latest_version);

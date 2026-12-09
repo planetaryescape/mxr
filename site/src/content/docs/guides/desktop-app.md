@@ -11,7 +11,7 @@ It is the same app `mxr web` opens in a browser. Release builds of `mxr.app` bun
 
 ## What you need
 
-- macOS 12 or later on Apple silicon (M1 or newer). Windows and Intel Macs are not supported yet.
+- macOS 12.3 or later on Apple silicon (M1 or newer). Windows and Intel Macs are not supported yet.
 
 Download and install the app directly:
 

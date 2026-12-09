@@ -55,9 +55,11 @@ describe("startAuthSession flow selection", () => {
       clientId: "12345.apps.googleusercontent.com",
       clientSecret: "secret-val",
     });
-    expect((custom.sync as { token_ref?: string }).token_ref).not.toBe(
-      (bundled.sync as { token_ref?: string }).token_ref,
-    );
+    const bundledRef = (bundled.sync as { token_ref?: string }).token_ref ?? "";
+    const customRef = (custom.sync as { token_ref?: string }).token_ref ?? "";
+    expect(customRef).not.toBe(bundledRef);
+    expect(bundledRef).not.toMatch(/[\\:*?"<>|/]/);
+    expect(customRef).not.toMatch(/[\\:*?"<>|/]/);
 
     const icloud = imapAccountConfig({
       name: "jane@icloud.com",

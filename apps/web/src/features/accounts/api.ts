@@ -144,12 +144,18 @@ export interface GmailCustomCredentials {
   clientSecret: string;
 }
 
+function tokenRefSegment(raw: string): string {
+  const cleaned = raw.replace(/[^a-zA-Z0-9._@-]/g, "_").replace(/\.{2,}/g, "_");
+  return cleaned.length > 0 && cleaned !== "." ? cleaned : "account";
+}
+
 export function gmailAccountConfig(email: string, custom?: GmailCustomCredentials): AccountConfig {
   const safe = email || "gmail";
+  const safeRef = tokenRefSegment(safe);
   const clientId = custom?.clientId.trim() ?? "";
   const clientSecret = custom?.clientSecret.trim() ?? "";
   const useCustom = clientId.length > 0 && clientSecret.length > 0;
-  const clientTag = clientId.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 32);
+  const clientTag = tokenRefSegment(clientId).slice(0, 32);
   return {
     key: `gmail-${safe}`,
     name: safe,
@@ -161,7 +167,7 @@ export function gmailAccountConfig(email: string, custom?: GmailCustomCredential
       credential_source: useCustom ? "custom" : "bundled",
       client_id: useCustom ? clientId : "",
       client_secret: useCustom ? clientSecret : null,
-      token_ref: useCustom ? `gmail-custom:${safe}:${clientTag}` : `gmail:${safe}`,
+      token_ref: useCustom ? `gmail-custom-${safeRef}-${clientTag}` : `gmail-${safeRef}`,
     },
     send: { type: "gmail" },
   };
@@ -169,27 +175,29 @@ export function gmailAccountConfig(email: string, custom?: GmailCustomCredential
 
 export function outlookAccountConfig(email: string): AccountConfig {
   const safe = email || "outlook";
+  const safeRef = tokenRefSegment(safe);
   return {
     key: `outlook-${safe}`,
     name: safe,
     email: safe,
     enabled: true,
     is_default: true,
-    sync: { type: "outlook_personal", client_id: null, token_ref: `outlook:${safe}` },
-    send: { type: "outlook_personal", client_id: null, token_ref: `outlook:${safe}` },
+    sync: { type: "outlook_personal", client_id: null, token_ref: `outlook-${safeRef}` },
+    send: { type: "outlook_personal", client_id: null, token_ref: `outlook-${safeRef}` },
   };
 }
 
 export function outlookWorkAccountConfig(email: string): AccountConfig {
   const safe = email || "outlook-work";
+  const safeRef = tokenRefSegment(safe);
   return {
     key: `outlook-work-${safe}`,
     name: safe,
     email: safe,
     enabled: true,
     is_default: true,
-    sync: { type: "outlook_work", client_id: null, token_ref: `outlook-work:${safe}` },
-    send: { type: "outlook_work", client_id: null, token_ref: `outlook-work:${safe}` },
+    sync: { type: "outlook_work", client_id: null, token_ref: `outlook-work-${safeRef}` },
+    send: { type: "outlook_work", client_id: null, token_ref: `outlook-work-${safeRef}` },
   };
 }
 

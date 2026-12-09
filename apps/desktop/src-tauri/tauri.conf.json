@@ -26,7 +26,7 @@
       "icons/icon.png"
     ],
     "macOS": {
-      "minimumSystemVersion": "12.3"
+      "minimumSystemVersion": "13.0"
     }
   }
 }

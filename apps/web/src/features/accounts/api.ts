@@ -145,8 +145,8 @@ export interface GmailCustomCredentials {
 }
 
 function tokenRefSegment(raw: string): string {
-  const cleaned = raw.replace(/[^a-zA-Z0-9._@-]/g, "_").replace(/\.{2,}/g, "_");
-  return cleaned.length > 0 && cleaned !== "." ? cleaned : "account";
+  const encoded = encodeURIComponent(raw).replace(/\*/g, "%2A").replace(/\./g, "%2E");
+  return encoded.length > 0 ? encoded : "account";
 }
 
 export function gmailAccountConfig(email: string, custom?: GmailCustomCredentials): AccountConfig {

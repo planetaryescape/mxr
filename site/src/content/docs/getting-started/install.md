@@ -5,7 +5,7 @@ description: Install the mxr Mac app without Terminal, or install the CLI on mac
 
 ## Supported computers
 
-- Mac with Apple silicon (M1, M2, M3, M4 or newer), macOS 12.3 or later.
+- Mac with Apple silicon (M1, M2, M3, M4 or newer), macOS 13 (Ventura) or later.
 - Linux x86_64 (command line and browser app).
 
 Windows and older Intel Macs are not supported yet.

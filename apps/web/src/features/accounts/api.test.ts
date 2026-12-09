@@ -60,6 +60,11 @@ describe("startAuthSession flow selection", () => {
     expect(customRef).not.toBe(bundledRef);
     expect(bundledRef).not.toMatch(/[\\:*?"<>|/]/);
     expect(customRef).not.toMatch(/[\\:*?"<>|/]/);
+    expect(
+      (outlookWorkAccountConfig("o'neil@example.com").sync as { token_ref?: string }).token_ref,
+    ).not.toBe(
+      (outlookWorkAccountConfig("o_neil@example.com").sync as { token_ref?: string }).token_ref,
+    );
 
     const icloud = imapAccountConfig({
       name: "jane@icloud.com",

@@ -16,7 +16,7 @@ for bin in "$@"; do
     continue
   fi
 
-  libs="$("$OTOOL_CMD" -L "$bin" | tail -n +2 | sed -E 's/^[[:space:]]+//; s/ \(compatibility version.*$//')"
+  libs="$("$OTOOL_CMD" -L "$bin" | awk '/^[[:space:]]+/ { sub(/^[[:space:]]+/, ""); sub(/ \(compatibility version.*$/, ""); print }')"
   if [[ -z "$libs" ]]; then
     echo "FAIL: otool -L returned no libraries for $bin" >&2
     failed=1

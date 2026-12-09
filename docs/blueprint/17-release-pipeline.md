@@ -55,15 +55,29 @@ artifacts (`has_artifacts`; `apps/desktop/**` counts as an artifact change in
 
 `.github/workflows/desktop-signed.yml` is a reusable workflow that runs on the
 self-hosted `mxr-builder` runner with `.github/actions/self-hosted-rust-home`
-so it never touches the developer's toolchain. It imports the
-Developer ID certificate into a temporary keychain, runs
-`tauri build --bundles dmg` with the version from the tag, verifies the
-signature (`codesign --verify --deep --strict`, the hardened-runtime flag,
-`spctl`), and uploads `mxr-desktop-<version>-aarch64.dmg` plus its `.sha256`
-as the `desktop-dmg` artifact. `release.yml` calls it as the `desktop` job
-after `plan`; `github-release` needs it, so the dmg is uploaded with the CLI
-archives and the release stays a draft until it is attached. `desktop.yml`
-calls it on manual dispatch, which publishes nothing, to test changes.
+so it never touches the developer's toolchain. When `release.yml` calls it as
+the `desktop` job after `build-binaries`, it passes `cli_artifact: aarch64-apple-darwin-cli`,
+which downloads the macOS CLI archive and stages `mxr` (as `mxr-engine`) and
+`mxr-chime-player` as Tauri `externalBin` sidecars inside `mxr.app/Contents/MacOS/`
+so the DMG is completely self-contained. It imports the Developer ID certificate
+into a temporary keychain, signs the sidecars, runs `tauri build --bundles dmg`
+with the version from the tag, verifies the signature (`codesign --verify --deep --strict`,
+the hardened-runtime flag, `spctl`), and uploads both
+`mxr-desktop-<version>-aarch64.dmg` and the stable-named `mxr-desktop-aarch64.dmg`
+(plus their `.sha256` checksums) as the `desktop-dmg` artifact. `github-release`
+needs `desktop`, so the DMGs are uploaded with the CLI archives and the release
+stays a draft until they are attached. `desktop.yml` calls it on manual dispatch
+without `cli_artifact`, which publishes nothing, to test shell changes.
+
+The macOS CLI signing and notarisation steps in `release.yml` read the same
+`APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `KEYCHAIN_PASSWORD`,
+`APPLE_SIGNING_IDENTITY`, `APPLE_API_ISSUER`, `APPLE_API_KEY`, and
+`APPLE_API_PRIVATE_KEY` secrets (with fallback to the legacy certificate secrets
+`APPLE_CERT_P12_BASE64`, `APPLE_CERT_PASSWORD`, `APPLE_KEYCHAIN_PASSWORD`, and
+`APPLE_DEVELOPER_ID`, and the legacy Apple ID notarisation secrets `APPLE_ID`,
+`APPLE_TEAM_ID`, and `APPLE_APP_SPECIFIC_PASSWORD`). Public releases pass
+`require_signed_notarized: true` to `desktop-signed.yml`, failing before upload
+unless the app and DMG pass signing, notarisation, stapling, and `spctl`.
 
 Secrets are optional and the job summary records which level was reached:
 

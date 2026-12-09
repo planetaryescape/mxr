@@ -34,7 +34,9 @@ Write `mxr`, say “Mixer”.
 
 ## Try it
 
-Install the macOS or Linux binary with Homebrew:
+On a Mac with Apple silicon running macOS 13 (Ventura) or later, [download the Mac app (.dmg)](https://github.com/planetaryescape/mxr/releases/latest/download/mxr-desktop-aarch64.dmg), drag `mxr` to Applications, and open it. No Terminal or Homebrew is needed.
+
+Or install the macOS or Linux CLI with Homebrew:
 
 ```bash
 brew install planetaryescape/mxr/mxr

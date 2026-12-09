@@ -155,6 +155,15 @@ jobs:
           GMAIL_CLIENT_SECRET: ${{ secrets.GMAIL_CLIENT_SECRET }}
         run: bash ./scripts/release_gmail_oauth_gate.sh
 
+      - name: Gate bundled Outlook OAuth client ID
+        env:
+          OUTLOOK_CLIENT_ID: ${{ secrets.OUTLOOK_CLIENT_ID }}
+        run: |
+          if [ -z "${OUTLOOK_CLIENT_ID:-}" ]; then
+            echo "::error ::OUTLOOK_CLIENT_ID secret must be set for public release builds."
+            exit 1
+          fi
+
       - name: Build web SPA
         working-directory: apps/web
         run: npm ci && npm run build
@@ -201,36 +210,42 @@ jobs:
       - name: Import Apple Developer ID certificate
         if: matrix.platform_family == 'macos'
         env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
           APPLE_CERT_P12_BASE64: ${{ secrets.APPLE_CERT_P12_BASE64 }}
           APPLE_CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
           APPLE_KEYCHAIN_PASSWORD: ${{ secrets.APPLE_KEYCHAIN_PASSWORD }}
         run: |
-          if [ -z "$APPLE_CERT_P12_BASE64" ] \
-            || [ -z "$APPLE_CERT_PASSWORD" ] \
-            || [ -z "$APPLE_KEYCHAIN_PASSWORD" ]; then
+          CERT_B64="${APPLE_CERTIFICATE:-${APPLE_CERT_P12_BASE64:-}}"
+          CERT_PW="${APPLE_CERTIFICATE_PASSWORD:-${APPLE_CERT_PASSWORD:-}}"
+          KC_PW="${KEYCHAIN_PASSWORD:-${APPLE_KEYCHAIN_PASSWORD:-}}"
+          if [ -z "$CERT_B64" ] || [ -z "$CERT_PW" ] || [ -z "$KC_PW" ]; then
             echo "::warning ::Apple signing certificate secrets not set; macOS binary will be unsigned (Gatekeeper will warn end users)."
             echo "APPLE_SIGN_AVAILABLE=false" >> "$GITHUB_ENV"
             echo "APPLE_CODESIGNED=false" >> "$GITHUB_ENV"
             exit 0
           fi
           KEYCHAIN_PATH="$RUNNER_TEMP/codesign.keychain-db"
-          echo "$APPLE_CERT_P12_BASE64" | base64 --decode > "$RUNNER_TEMP/cert.p12"
-          security create-keychain -p "$APPLE_KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          echo "CLI_KEYCHAIN_PATH=$KEYCHAIN_PATH" >> "$GITHUB_ENV"
+          echo "$CERT_B64" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$KC_PW" "$KEYCHAIN_PATH"
           security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
-          security unlock-keychain -p "$APPLE_KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
-          security import "$RUNNER_TEMP/cert.p12" -P "$APPLE_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
-          security list-keychain -d user -s "$KEYCHAIN_PATH" $(security list-keychains -d user | tr -d '"')
-          security set-key-partition-list -S apple-tool:,apple: -k "$APPLE_KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
-          rm "$RUNNER_TEMP/cert.p12"
+          security unlock-keychain -p "$KC_PW" "$KEYCHAIN_PATH"
+          security import "$RUNNER_TEMP/cert.p12" -P "$CERT_PW" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KC_PW" "$KEYCHAIN_PATH" > /dev/null
+          rm -f "$RUNNER_TEMP/cert.p12"
           echo "APPLE_SIGN_AVAILABLE=true" >> "$GITHUB_ENV"
 
       - name: Sign CLI binaries (macOS)
         if: matrix.platform_family == 'macos' && env.APPLE_SIGN_AVAILABLE == 'true'
         env:
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
           APPLE_DEVELOPER_ID: ${{ secrets.APPLE_DEVELOPER_ID }}
           MATRIX_TARGET: ${{ matrix.target }}
         run: |
-          if [ -z "$APPLE_DEVELOPER_ID" ]; then
+          IDENTITY="${APPLE_SIGNING_IDENTITY:-${APPLE_DEVELOPER_ID:-}}"
+          if [ -z "$IDENTITY" ]; then
             echo "::warning ::APPLE_DEVELOPER_ID secret not set; cannot sign without an identity name."
             echo "APPLE_CODESIGNED=false" >> "$GITHUB_ENV"
             exit 0
@@ -241,7 +256,7 @@ jobs:
             "target/${MATRIX_TARGET}/release/mxr-mailmerge"
           do
             codesign --force --options runtime --timestamp \
-              --sign "$APPLE_DEVELOPER_ID" "$BINARY"
+              --keychain "$CLI_KEYCHAIN_PATH" --sign "$IDENTITY" "$BINARY"
             codesign --verify --strict --verbose=2 "$BINARY"
           done
           echo "APPLE_CODESIGNED=true" >> "$GITHUB_ENV"
@@ -269,12 +284,23 @@ jobs:
       - name: Notarize macOS binary
         if: matrix.platform_family == 'macos' && env.APPLE_CODESIGNED == 'true'
         env:
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_PRIVATE_KEY: ${{ secrets.APPLE_API_PRIVATE_KEY }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           MATRIX_TARGET: ${{ matrix.target }}
         run: |
-          if [ -z "$APPLE_ID" ] || [ -z "$APPLE_TEAM_ID" ] || [ -z "$APPLE_APP_SPECIFIC_PASSWORD" ]; then
+          HAS_API=false
+          if [ -n "$APPLE_API_ISSUER" ] && [ -n "$APPLE_API_KEY" ] && [ -n "$APPLE_API_PRIVATE_KEY" ]; then
+            HAS_API=true
+          fi
+          HAS_APPLE_ID=false
+          if [ -n "$APPLE_ID" ] && [ -n "$APPLE_TEAM_ID" ] && [ -n "$APPLE_APP_SPECIFIC_PASSWORD" ]; then
+            HAS_APPLE_ID=true
+          fi
+          if [ "$HAS_API" != "true" ] && [ "$HAS_APPLE_ID" != "true" ]; then
             echo "::warning ::Notarization secrets not set; binary is signed but not notarized. End users may see a Gatekeeper warning on first run."
             exit 0
           fi
@@ -285,11 +311,23 @@ jobs:
           cp "target/${MATRIX_TARGET}/release/mxr-chime-player" "$NOTARIZE_DIR/"
           cp "target/${MATRIX_TARGET}/release/mxr-mailmerge" "$NOTARIZE_DIR/"
           ditto -c -k "$NOTARIZE_DIR" "$NOTARIZE_ZIP"
-          xcrun notarytool submit "$NOTARIZE_ZIP" \
-            --apple-id "$APPLE_ID" \
-            --team-id "$APPLE_TEAM_ID" \
-            --password "$APPLE_APP_SPECIFIC_PASSWORD" \
-            --wait
+          if [ "$HAS_API" = "true" ]; then
+            KEY_PATH="$RUNNER_TEMP/AuthKey_${APPLE_API_KEY}.p8"
+            printf '%s\n' "$APPLE_API_PRIVATE_KEY" > "$KEY_PATH"
+            chmod 600 "$KEY_PATH"
+            xcrun notarytool submit "$NOTARIZE_ZIP" \
+              --key "$KEY_PATH" \
+              --key-id "$APPLE_API_KEY" \
+              --issuer "$APPLE_API_ISSUER" \
+              --wait
+            rm -f "$KEY_PATH"
+          else
+            xcrun notarytool submit "$NOTARIZE_ZIP" \
+              --apple-id "$APPLE_ID" \
+              --team-id "$APPLE_TEAM_ID" \
+              --password "$APPLE_APP_SPECIFIC_PASSWORD" \
+              --wait
+          fi
           rm -rf "$NOTARIZE_DIR" "$NOTARIZE_ZIP"
 
       - name: Generate CLI SHA256 checksum
@@ -304,15 +342,23 @@ jobs:
             ${{ env.ARCHIVE }}
             ${{ env.ARCHIVE }}.sha256
 
-  # The signed desktop dmg joins the CLI archives in the same draft release.
-  # It is required: the release stays a draft until it is built and attached.
+      - name: Remove temporary signing keychain (macOS)
+        if: always() && matrix.platform_family == 'macos'
+        run: |
+          if [ -n "${CLI_KEYCHAIN_PATH:-}" ]; then security delete-keychain "$CLI_KEYCHAIN_PATH" || true; fi
+
+  # The signed desktop dmg bundles the signed macOS CLI binaries and joins the
+  # CLI archives in the same draft release. It is required: the release stays a
+  # draft until it is built and attached.
   desktop:
     name: Desktop app
-    needs: [plan]
+    needs: [plan, build-binaries]
     if: needs.plan.outputs.has_artifacts == 'true'
     uses: ./.github/workflows/desktop-signed.yml
     with:
       version: ${{ github.ref_name }}
+      cli_artifact: aarch64-apple-darwin-cli
+      require_signed_notarized: true
     secrets: inherit
 
   github-release:
@@ -443,16 +489,18 @@ jobs:
     needs: [plan, homebrew]
     if: needs.plan.outputs.cli_changed == 'true' && needs.homebrew.result == 'success'
     steps:
+      - name: Verify Homebrew cask install (standalone)
+        if: needs.homebrew.outputs.has_cask == 'true'
+        run: |
+          brew update
+          brew install --cask planetaryescape/mxr/mxr-desktop
+          test -d /Applications/mxr.app
+          test -x /Applications/mxr.app/Contents/MacOS/mxr-engine
+          /Applications/mxr.app/Contents/MacOS/mxr-engine version
+          spctl --assess --type execute -vv /Applications/mxr.app
+          brew uninstall --cask mxr-desktop
       - name: Verify Homebrew install
         run: |
           brew update
           brew install planetaryescape/mxr/mxr
           mxr version
-      - name: Verify Homebrew cask install
-        if: needs.homebrew.outputs.has_cask == 'true'
-        run: |
-          brew install --cask planetaryescape/mxr/mxr-desktop
-          test -d /Applications/mxr.app
-          # Recorded, not asserted: shows whether Gatekeeper accepts the app.
-          spctl --assess --type execute -vv /Applications/mxr.app || true
-          brew uninstall --cask mxr-desktop

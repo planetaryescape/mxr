@@ -7,6 +7,8 @@ use std::time::{Duration, Instant};
 use tauri::Url;
 
 pub const LAUNCH_TIMEOUT: Duration = Duration::from_secs(15);
+pub const BUNDLED_BINARY_NAME: &str = "mxr-engine";
+pub const MXR_BIN_ENV: &str = "MXR_BIN";
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum LaunchError {
@@ -45,6 +47,34 @@ pub fn find_mxr(dirs: &[PathBuf]) -> Option<PathBuf> {
         .find(|path| is_executable_file(path))
 }
 
+pub fn find_bundled_mxr(current_exe: Option<&Path>) -> Option<PathBuf> {
+    let dir = current_exe?.parent()?;
+    if !dir.is_absolute() {
+        return None;
+    }
+    let candidate = dir.join(BUNDLED_BINARY_NAME);
+    is_executable_file(&candidate).then_some(candidate)
+}
+
+pub fn resolve_mxr(
+    mxr_bin_env: Option<OsString>,
+    current_exe: Option<&Path>,
+    path_env: Option<OsString>,
+    home: Option<&Path>,
+) -> Option<PathBuf> {
+    if let Some(explicit) = mxr_bin_env.filter(|value| !value.is_empty()) {
+        let candidate = PathBuf::from(explicit);
+        if candidate.is_absolute() && is_executable_file(&candidate) {
+            return Some(candidate);
+        }
+    }
+    if let Some(bundled) = find_bundled_mxr(current_exe) {
+        return Some(bundled);
+    }
+    let dirs = candidate_dirs(path_env, home);
+    find_mxr(&dirs)
+}
+
 fn is_executable_file(path: &Path) -> bool {
     use std::os::unix::fs::PermissionsExt;
     path.metadata()
@@ -81,7 +111,7 @@ pub fn parse_launch_target(stdout: &str) -> Option<LaunchTarget> {
         .map(str::trim)
         .find(|line| !line.is_empty())?;
     let response: LaunchResponse = serde_json::from_str(line).ok()?;
-    let url = Url::parse(&response.url).ok()?;
+    let mut url = Url::parse(&response.url).ok()?;
     if !url.username().is_empty()
         || url.password().is_some()
         || url.path() != "/"
@@ -91,16 +121,21 @@ pub fn parse_launch_target(stdout: &str) -> Option<LaunchTarget> {
         return None;
     }
     let host = url.host_str()?;
-    let loopback = host == "localhost"
-        || host.ends_with(".localhost")
-        || host == "127.0.0.1"
-        || host == "[::1]";
+    let is_localhost_alias = host == "mxr.localhost" || host.ends_with(".localhost");
+    let loopback =
+        host == "localhost" || is_localhost_alias || host == "127.0.0.1" || host == "[::1]";
     let valid = match (url.scheme(), response.browser_code.as_deref()) {
         ("http", None) => loopback,
         ("https", Some(code)) => valid_browser_code(code),
         _ => false,
     };
-    valid.then_some(LaunchTarget {
+    if !valid {
+        return None;
+    }
+    if url.scheme() == "http" && is_localhost_alias {
+        url.set_host(Some("127.0.0.1")).ok()?;
+    }
+    Some(LaunchTarget {
         url,
         browser_code: response.browser_code,
     })
@@ -115,8 +150,14 @@ pub(super) fn valid_browser_code(code: &str) -> bool {
 
 pub fn launch(timeout: Duration) -> Result<LaunchTarget, LaunchError> {
     let home = std::env::var_os("HOME").map(PathBuf::from);
-    let dirs = candidate_dirs(std::env::var_os("PATH"), home.as_deref());
-    let mxr = find_mxr(&dirs).ok_or(LaunchError::Missing)?;
+    let current_exe = std::env::current_exe().ok();
+    let mxr = resolve_mxr(
+        std::env::var_os(MXR_BIN_ENV),
+        current_exe.as_deref(),
+        std::env::var_os("PATH"),
+        home.as_deref(),
+    )
+    .ok_or(LaunchError::Missing)?;
     run_web(&mxr, timeout)
 }
 
@@ -176,7 +217,7 @@ mod tests {
     fn parses_the_default_bridge_url() {
         let target = parse_launch_target(r#"{"url":"http://mxr.localhost:42829"}"#).unwrap();
         let url = target.url;
-        assert_eq!(url.host_str(), Some("mxr.localhost"));
+        assert_eq!(url.host_str(), Some("127.0.0.1"));
         assert_eq!(url.port(), Some(42829));
     }
 
@@ -350,6 +391,52 @@ mod tests {
             Err(LaunchError::TimedOut)
         );
         assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn resolve_mxr_prefers_env_then_bundled_sidecar_then_path() {
+        let tmp = tempdir("resolve");
+        let app_dir = tmp.join("MacOS");
+        let path_dir = tmp.join("bin");
+        let env_dir = tmp.join("custom");
+        std::fs::create_dir_all(&app_dir).unwrap();
+        std::fs::create_dir_all(&path_dir).unwrap();
+        std::fs::create_dir_all(&env_dir).unwrap();
+
+        let current_exe = script(&app_dir, "mxr", "", 0o755);
+        let path_mxr = script(&path_dir, "mxr", "", 0o755);
+        let env_mxr = script(&env_dir, "mxr-dev", "", 0o755);
+
+        assert_eq!(
+            resolve_mxr(
+                None,
+                Some(&current_exe),
+                Some(path_dir.as_os_str().to_os_string()),
+                None
+            ),
+            Some(path_mxr.clone())
+        );
+
+        let bundled = script(&app_dir, BUNDLED_BINARY_NAME, "", 0o755);
+        assert_eq!(
+            resolve_mxr(
+                None,
+                Some(&current_exe),
+                Some(path_dir.as_os_str().to_os_string()),
+                None
+            ),
+            Some(bundled)
+        );
+
+        assert_eq!(
+            resolve_mxr(
+                Some(env_mxr.as_os_str().to_os_string()),
+                Some(&current_exe),
+                Some(path_dir.as_os_str().to_os_string()),
+                None
+            ),
+            Some(env_mxr)
+        );
     }
 
     fn tempdir(tag: &str) -> PathBuf {

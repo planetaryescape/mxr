@@ -77,18 +77,9 @@ export function removeAccount(key: string, purgeLocalData = false) {
   );
 }
 
-/**
- * Pick the OAuth flow for an account's provider.
- *
- * Gmail uses a Desktop-app OAuth client, which Google rejects at the
- * device-code endpoint ("invalid_client: Invalid client type"); it must
- * use the loopback (Installed) flow, which the daemon resolves from
- * "auto". Outlook's adapter implements only the device-code flow, so it
- * stays on "device". (IMAP/SMTP never starts an OAuth session.)
- */
 function authFlowForAccount(account: AccountConfig): "auto" | "device" {
   const syncType = (account.sync as { type?: string } | undefined)?.type;
-  return syncType === "outlook_personal" ? "device" : "auto";
+  return syncType === "outlook_personal" || syncType === "outlook_work" ? "device" : "auto";
 }
 
 export function startAuthSession(account: AccountConfig, reauthorize = false) {
@@ -148,8 +139,23 @@ export function setPrimaryAccountAddress(accountId: string, email: string) {
   });
 }
 
-export function gmailAccountConfig(email: string): AccountConfig {
+export interface GmailCustomCredentials {
+  clientId: string;
+  clientSecret: string;
+}
+
+function tokenRefSegment(raw: string): string {
+  const encoded = encodeURIComponent(raw).replace(/\*/g, "%2A").replace(/\./g, "%2E");
+  return encoded.length > 0 ? encoded : "account";
+}
+
+export function gmailAccountConfig(email: string, custom?: GmailCustomCredentials): AccountConfig {
   const safe = email || "gmail";
+  const safeRef = tokenRefSegment(safe);
+  const clientId = custom?.clientId.trim() ?? "";
+  const clientSecret = custom?.clientSecret.trim() ?? "";
+  const useCustom = clientId.length > 0 && clientSecret.length > 0;
+  const clientTag = tokenRefSegment(clientId).slice(0, 32);
   return {
     key: `gmail-${safe}`,
     name: safe,
@@ -158,10 +164,10 @@ export function gmailAccountConfig(email: string): AccountConfig {
     is_default: true,
     sync: {
       type: "gmail",
-      credential_source: "bundled",
-      client_id: "",
-      client_secret: null,
-      token_ref: `gmail:${safe}`,
+      credential_source: useCustom ? "custom" : "bundled",
+      client_id: useCustom ? clientId : "",
+      client_secret: useCustom ? clientSecret : null,
+      token_ref: useCustom ? `gmail-custom-${safeRef}-${clientTag}` : `gmail-${safeRef}`,
     },
     send: { type: "gmail" },
   };
@@ -169,14 +175,29 @@ export function gmailAccountConfig(email: string): AccountConfig {
 
 export function outlookAccountConfig(email: string): AccountConfig {
   const safe = email || "outlook";
+  const safeRef = tokenRefSegment(safe);
   return {
     key: `outlook-${safe}`,
     name: safe,
     email: safe,
     enabled: true,
     is_default: true,
-    sync: { type: "outlook_personal", client_id: null, token_ref: `outlook:${safe}` },
-    send: { type: "outlook_personal", client_id: null, token_ref: `outlook:${safe}` },
+    sync: { type: "outlook_personal", client_id: null, token_ref: `outlook-${safeRef}` },
+    send: { type: "outlook_personal", client_id: null, token_ref: `outlook-${safeRef}` },
+  };
+}
+
+export function outlookWorkAccountConfig(email: string): AccountConfig {
+  const safe = email || "outlook-work";
+  const safeRef = tokenRefSegment(safe);
+  return {
+    key: `outlook-work-${safe}`,
+    name: safe,
+    email: safe,
+    enabled: true,
+    is_default: true,
+    sync: { type: "outlook_work", client_id: null, token_ref: `outlook-work-${safeRef}` },
+    send: { type: "outlook_work", client_id: null, token_ref: `outlook-work-${safeRef}` },
   };
 }
 
@@ -189,9 +210,19 @@ export function imapAccountConfig(input: {
   smtpHost: string;
   smtpPort: number;
   username: string;
+  imapUsername?: string;
+  smtpUsername?: string;
   password: string;
+  smtpPassword?: string;
 }): AccountConfig {
-  const passwordRef = `imap:${input.email}`;
+  const imapUsername = input.imapUsername?.trim() || input.username;
+  const smtpUsername = input.smtpUsername?.trim() || input.username;
+  const separateSmtpPassword = Boolean(input.smtpPassword && input.smtpPassword.length > 0);
+  const imapPasswordRef = `imap:${input.email}`;
+  const smtpPasswordRef = separateSmtpPassword ? `smtp:${input.email}` : imapPasswordRef;
+  const smtpPassword = separateSmtpPassword
+    ? (input.smtpPassword ?? input.password)
+    : input.password;
   return {
     key: `imap-${input.email}`,
     name: input.name || input.email,
@@ -202,8 +233,8 @@ export function imapAccountConfig(input: {
       type: "imap",
       host: input.imapHost,
       port: input.imapPort,
-      username: input.username,
-      password_ref: passwordRef,
+      username: imapUsername,
+      password_ref: imapPasswordRef,
       password: input.password,
       auth_required: true,
       use_tls: true,
@@ -213,9 +244,9 @@ export function imapAccountConfig(input: {
       type: "smtp",
       host: input.smtpHost,
       port: input.smtpPort,
-      username: input.username,
-      password_ref: passwordRef,
-      password: input.password,
+      username: smtpUsername,
+      password_ref: smtpPasswordRef,
+      password: smtpPassword,
       auth_required: true,
       use_tls: true,
     },

@@ -10,22 +10,22 @@ hero:
     html: '<p class="hero-category">A local mail runtime for you and your agents</p>'
   tagline: "mxr keeps a synced mailbox on your computer. Search your history, analyse it with a script, or let your agent work with it. You, your tools and mxr's own clients all use the same local mailbox."
   actions:
+    - text: Download for Mac
+      link: https://github.com/planetaryescape/mxr/releases/latest/download/mxr-desktop-aarch64.dmg
+      variant: primary
     - text: Try it with demo mail
       link: /getting-started/quick-start/#1-try-the-demo-inbox
-      variant: primary
+      variant: secondary
     - text: Use it with your agent
       link: /getting-started/agent-quick-start/
-      variant: secondary
-    - text: See how people use mxr
-      link: /guides/your-day/
       variant: minimal
 ---
 
-<div class="hero-install" aria-label="Install one-liner">
+<div class="hero-install" aria-label="Install options">
   <span class="hero-install-prompt">$</span>
   <code class="hero-install-cmd" id="install-cmd" tabindex="0">brew install planetaryescape/mxr/mxr</code>
   <button class="hero-install-copy" type="button" data-copy-target="install-cmd" aria-label="Copy install command">copy</button>
-  <span class="hero-install-alt">Other install methods <a href="/getting-started/install/">available</a></span>
+  <span class="hero-install-alt">Apple silicon Mac app needs no terminal. Windows and Intel Macs are not supported yet. <a href="/getting-started/install/">All install options</a></span>
 </div>
 
 <div class="hero-providers" aria-label="Mail provider support">
@@ -384,10 +384,18 @@ would archive 142 messages.`}</code></pre>
 
 <div class="install-masthead">
   <h2>install</h2>
-  <span>three methods</span>
+  <span>Mac app or command line</span>
 </div>
 
 <div class="install-flow">
+  <div class="install-method">
+    <h3>Mac app</h3>
+
+<p>Self-contained app for Apple silicon Macs (M1 or newer, macOS 13 Ventura or later). Drag mxr to Applications, open it, and sign in. No Terminal needed.</p>
+
+[Download for Mac (.dmg) →](https://github.com/planetaryescape/mxr/releases/latest/download/mxr-desktop-aarch64.dmg)
+
+  </div>
   <div class="install-method">
     <h3>Homebrew</h3>
 
@@ -395,23 +403,15 @@ would archive 142 messages.`}</code></pre>
 brew install planetaryescape/mxr/mxr
 ```
 
-  </div>
-  <div class="install-method">
-    <h3>Cargo</h3>
-
-```bash wrap
-cargo install --git \
-  https://github.com/planetaryescape/mxr \
-  --locked mxr
-```
+<p>Or install the Mac app with <code>{`brew install --cask planetaryescape/mxr/mxr-desktop`}</code>.</p>
 
   </div>
   <div class="install-method">
-    <h3>Binaries</h3>
+    <h3>Linux, Cargo &amp; binaries</h3>
 
-<p>macOS Apple Silicon · Linux x86_64</p>
+<p>macOS Apple silicon · Linux x86_64. Windows and Intel Macs are not supported yet.</p>
 
-[Download a release asset →](https://github.com/planetaryescape/mxr/releases/latest)
+[Install guide and release assets →](/getting-started/install/)
 
   </div>
 </div>

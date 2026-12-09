@@ -20,6 +20,16 @@ on:
         description: "Release version, with or without a leading v. Becomes the app and dmg version."
         type: string
         required: true
+      cli_artifact:
+        description: "Optional artifact name holding the macOS CLI archive to bundle inside mxr.app."
+        type: string
+        required: false
+        default: ""
+      require_signed_notarized:
+        description: "When true, fail the build unless the app and DMG are Developer ID signed, notarised, stapled, and accepted by Gatekeeper."
+        type: boolean
+        required: false
+        default: false
     outputs:
       signed:
         description: "true when the dmg was signed with the Developer ID certificate"
@@ -58,6 +68,7 @@ jobs:
           fi
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "DMG_NAME=mxr-desktop-${VERSION}-aarch64.dmg" >> "$GITHUB_ENV"
+          echo "STABLE_DMG_NAME=mxr-desktop-aarch64.dmg" >> "$GITHUB_ENV"
 
       - uses: ./.github/actions/self-hosted-rust-home
       - uses: dtolnay/rust-toolchain@stable
@@ -141,6 +152,42 @@ jobs:
             echo "APPLE_API_KEY_PATH=$KEY_PATH"
           } >> "$GITHUB_ENV"
 
+      - name: Download macOS CLI archive for bundling
+        if: inputs.cli_artifact != ''
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ inputs.cli_artifact }}
+          path: ${{ runner.temp }}/cli-artifact
+
+      - name: Stage bundled engine binaries
+        env:
+          CLI_ARTIFACT: ${{ inputs.cli_artifact }}
+        run: |
+          if [ -z "$CLI_ARTIFACT" ]; then
+            echo "BUNDLED_ENGINE=false" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          ARCHIVE="$(find "$RUNNER_TEMP/cli-artifact" -maxdepth 1 -name 'mxr-v*-macos-aarch64.tar.gz' | head -n1)"
+          test -n "$ARCHIVE"
+          STAGE="$RUNNER_TEMP/cli-extract"
+          mkdir -p "$STAGE" apps/desktop/src-tauri/binaries
+          tar -xzf "$ARCHIVE" -C "$STAGE"
+          test -x "$STAGE/mxr"
+          test -x "$STAGE/mxr-chime-player"
+          install -m 755 "$STAGE/mxr" apps/desktop/src-tauri/binaries/mxr-engine-aarch64-apple-darwin
+          install -m 755 "$STAGE/mxr-chime-player" apps/desktop/src-tauri/binaries/mxr-chime-player-aarch64-apple-darwin
+          if [ "$SIGNED" = "true" ]; then
+            for BIN in \
+              apps/desktop/src-tauri/binaries/mxr-engine-aarch64-apple-darwin \
+              apps/desktop/src-tauri/binaries/mxr-chime-player-aarch64-apple-darwin
+            do
+              codesign --force --options runtime --timestamp \
+                --keychain "$KEYCHAIN_PATH" --sign "$APPLE_SIGNING_IDENTITY" "$BIN"
+              codesign --verify --strict --verbose=2 "$BIN"
+            done
+          fi
+          echo "BUNDLED_ENGINE=true" >> "$GITHUB_ENV"
+
       # The version comes from the release tag, not the committed 0.0.0, so the
       # app, its Info.plist and the dmg name agree with the release.
       - name: Build the dmg
@@ -152,8 +199,13 @@ jobs:
           if [ "$SIGNED" != "true" ]; then
             unset APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD
           fi
+          if [ "${BUNDLED_ENGINE:-false}" = "true" ]; then
+            TAURI_CONFIG="{\"version\":\"${VERSION}\",\"bundle\":{\"externalBin\":[\"binaries/mxr-engine\",\"binaries/mxr-chime-player\"]}}"
+          else
+            TAURI_CONFIG="{\"version\":\"${VERSION}\"}"
+          fi
           npx tauri build --bundles dmg \
-            --config "{\"version\":\"${VERSION}\"}" -- --locked
+            --config "${TAURI_CONFIG}" -- --locked
           BUNDLE=src-tauri/target/release/bundle
           ls -la "$BUNDLE/macos" "$BUNDLE/dmg"
           DMG="$(find "$BUNDLE/dmg" -name '*.dmg' -maxdepth 1 | head -n1)"
@@ -193,6 +245,10 @@ jobs:
           trap 'hdiutil detach "$MOUNT" -quiet || true' EXIT
           APP="$MOUNT/mxr.app"
           test -d "$APP"
+          if [ "${BUNDLED_ENGINE:-false}" = "true" ]; then
+            test -x "$APP/Contents/MacOS/mxr-engine"
+            test -x "$APP/Contents/MacOS/mxr-chime-player"
+          fi
           {
             echo "### codesign (app)"
             echo '```'
@@ -218,12 +274,22 @@ jobs:
             codesign -dv --verbose=4 "$APP" 2>&1 | grep -E 'flags=.*runtime' > /dev/null \
               || { echo "::error ::The app is signed without the hardened runtime."; exit 1; }
           fi
+          if [ "${{ inputs.require_signed_notarized }}" = "true" ]; then
+            if [ "$SIGNED" != "true" ] || [ "$NOTARIZED" != "true" ]; then
+              echo "::error ::Public release DMGs must be Developer ID signed and notarised (signed=$SIGNED notarized=$NOTARIZED)."
+              exit 1
+            fi
+            spctl --assess --type execute -vv "$APP"
+            spctl --assess --type open --context context:primary-signature -vv "$DMG"
+          fi
 
       - name: Checksum
         run: |
           cd out
+          cp "$DMG_NAME" "$STABLE_DMG_NAME"
           shasum -a 256 "$DMG_NAME" > "$DMG_NAME.sha256"
-          cat "$DMG_NAME.sha256"
+          shasum -a 256 "$STABLE_DMG_NAME" > "$STABLE_DMG_NAME.sha256"
+          cat "$DMG_NAME.sha256" "$STABLE_DMG_NAME.sha256"
 
       - id: result
         run: |
@@ -250,6 +316,8 @@ jobs:
           path: |
             out/${{ env.DMG_NAME }}
             out/${{ env.DMG_NAME }}.sha256
+            out/${{ env.STABLE_DMG_NAME }}
+            out/${{ env.STABLE_DMG_NAME }}.sha256
           if-no-files-found: error
 
       - name: Remove the keychain and the API key

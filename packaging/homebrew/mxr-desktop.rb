@@ -8,8 +8,7 @@ cask "mxr-desktop" do
   homepage "https://github.com/planetaryescape/mxr"
 
   depends_on arch: :arm64
-  depends_on formula: "planetaryescape/mxr/mxr"
-  depends_on macos: :monterey
+  depends_on macos: :ventura
 
   app "mxr.app"
 

@@ -2,6 +2,7 @@ mod downloads;
 mod menu;
 mod mxr_cli;
 mod navigation;
+mod updates;
 
 use mxr_cli::LaunchError;
 use navigation::{
@@ -16,21 +17,37 @@ use tauri::{
     WindowEvent,
 };
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+use updates::{UpdateCheck, UpdateInfo};
 
 const MAIN: &str = "main";
 const DESK: tauri::window::Color = tauri::window::Color(0x0d, 0x16, 0x1f, 0xff);
 const SHORTCUT_ENV: &str = "MXR_DESKTOP_SHORTCUT";
 
 #[derive(Default)]
+struct UpdateCheckState {
+    in_flight: bool,
+    manual_requested: bool,
+}
+
+#[derive(Default)]
 struct Shell {
     bridge: Mutex<Option<Url>>,
+    bridge_loaded: AtomicBool,
     browser_code: Mutex<Option<String>>,
     launching: AtomicBool,
+    update_check: Mutex<UpdateCheckState>,
+    pending_update: Mutex<Option<UpdateInfo>>,
 }
 
 impl Shell {
     fn bridge(&self) -> Option<Url> {
         self.bridge.lock().ok().and_then(|bridge| bridge.clone())
+    }
+
+    fn allowed_origin(&self) -> String {
+        self.bridge()
+            .map(|url| url.origin().ascii_serialization())
+            .unwrap_or_else(|| "tauri://localhost".to_string())
     }
 }
 
@@ -78,6 +95,99 @@ fn run_menu_command(app: &AppHandle, id: &str) {
     }
 }
 
+fn show_update_banner(
+    app: &AppHandle,
+    message: &str,
+    action_label: Option<&str>,
+    action_url: Option<&str>,
+    auto_dismiss_ms: Option<u64>,
+) {
+    let Some(window) = app.get_webview_window(MAIN) else {
+        return;
+    };
+    let shell = app.state::<Arc<Shell>>();
+    let origin = shell.allowed_origin();
+    if let Some(script) =
+        updates::banner_script(&origin, message, action_label, action_url, auto_dismiss_ms)
+    {
+        let _ = window.eval(script);
+    }
+}
+
+fn check_for_updates(app: &AppHandle, user_initiated: bool) {
+    let current = app.package_info().version.to_string();
+    if !user_initiated && updates::is_dev_version(&current) {
+        return;
+    }
+    let shell = app.state::<Arc<Shell>>();
+    if user_initiated {
+        let _ = show_main(app);
+        show_update_banner(app, "Checking for updates…", None, None, None);
+    }
+    let should_spawn = {
+        let Ok(mut state) = shell.update_check.lock() else {
+            return;
+        };
+        if user_initiated {
+            state.manual_requested = true;
+        }
+        if state.in_flight {
+            false
+        } else {
+            state.in_flight = true;
+            true
+        }
+    };
+    if !should_spawn {
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let result = updates::check_latest_release(&current);
+        let shell = app.state::<Arc<Shell>>();
+        let show_feedback = match shell.update_check.lock() {
+            Ok(mut state) => {
+                let manual = state.manual_requested;
+                state.manual_requested = false;
+                state.in_flight = false;
+                user_initiated || manual
+            }
+            Err(_) => user_initiated,
+        };
+        match result {
+            UpdateCheck::Available(info) => {
+                let message = format!("mxr {} is available.", info.latest_version);
+                if !shell.bridge_loaded.load(Ordering::SeqCst) {
+                    if let Ok(mut pending) = shell.pending_update.lock() {
+                        *pending = Some(info.clone());
+                    }
+                }
+                show_update_banner(
+                    &app,
+                    &message,
+                    Some("Download update"),
+                    Some(&info.download_url),
+                    None,
+                );
+            }
+            UpdateCheck::UpToDate(version) if show_feedback => {
+                let message = format!("You have the latest version of mxr ({version}).");
+                show_update_banner(&app, &message, None, None, Some(5000));
+            }
+            UpdateCheck::Unavailable if show_feedback => {
+                show_update_banner(
+                    &app,
+                    "Could not check for updates right now.",
+                    Some("Open releases"),
+                    Some(updates::RELEASES_PAGE_URL),
+                    None,
+                );
+            }
+            _ => {}
+        }
+    });
+}
+
 fn down_url(reason: &str) -> Url {
     let mut url = Url::parse(DOWN_PAGE).expect("DOWN_PAGE is a valid URL");
     url.set_query(Some(&format!("reason={reason}")));
@@ -89,6 +199,7 @@ fn start_web(app: &AppHandle) {
     if shell.launching.swap(true, Ordering::SeqCst) {
         return;
     }
+    shell.bridge_loaded.store(false, Ordering::SeqCst);
     if let Ok(mut code) = shell.browser_code.lock() {
         *code = None;
     }
@@ -118,7 +229,12 @@ fn start_web(app: &AppHandle) {
         };
         shell.launching.store(false, Ordering::SeqCst);
         if let Some(window) = app.get_webview_window(MAIN) {
-            let _ = window.navigate(target);
+            if window.navigate(target).is_err() {
+                if let Ok(mut bridge) = shell.bridge.lock() {
+                    *bridge = None;
+                }
+                let _ = window.navigate(down_url(LaunchError::Failed.reason()));
+            }
         }
     });
 }
@@ -161,19 +277,39 @@ fn create_main_window(app: &AppHandle) -> tauri::Result<()> {
             let Some(target) = shell.bridge() else {
                 return;
             };
-            let Ok(mut pending) = shell.browser_code.lock() else {
+            if payload.url().origin() != target.origin() {
                 return;
-            };
-            let Some(code) = pending.as_deref() else {
-                return;
-            };
-            let Some(script) = browser_session_script(payload.url(), &target, code) else {
-                return;
-            };
-            *pending = None;
-            drop(pending);
-            if window.eval(script).is_err() {
-                let _ = window.navigate(down_url(LaunchError::Failed.reason()));
+            }
+            shell.bridge_loaded.store(true, Ordering::SeqCst);
+            if let Ok(mut pending) = shell.browser_code.lock() {
+                if let Some(code) = pending.as_deref() {
+                    if let Some(script) = browser_session_script(payload.url(), &target, code) {
+                        *pending = None;
+                        drop(pending);
+                        if window.eval(script).is_err() {
+                            let _ = window.navigate(down_url(LaunchError::Failed.reason()));
+                        }
+                        return;
+                    }
+                }
+            }
+            let pending_update = shell
+                .pending_update
+                .lock()
+                .ok()
+                .and_then(|mut slot| slot.take());
+            if let Some(info) = pending_update {
+                let origin = target.origin().ascii_serialization();
+                let message = format!("mxr {} is available.", info.latest_version);
+                if let Some(script) = updates::banner_script(
+                    &origin,
+                    &message,
+                    Some("Download update"),
+                    Some(&info.download_url),
+                    None,
+                ) {
+                    let _ = window.eval(script);
+                }
             }
         })
         .on_new_window(move |url, _features| {
@@ -221,8 +357,11 @@ pub fn run() {
         )
         .menu(menu::build)
         .on_menu_event(|app, event| {
-            if menu::is_command(event.id().as_ref()) {
-                run_menu_command(app, event.id().as_ref());
+            let id = event.id().as_ref();
+            if id == menu::CHECK_FOR_UPDATES_ID {
+                check_for_updates(app, true);
+            } else if menu::is_command(id) {
+                run_menu_command(app, id);
             }
         })
         .manage(Arc::new(Shell::default()))
@@ -230,6 +369,7 @@ pub fn run() {
             create_main_window(app.handle())?;
             let _ = app.global_shortcut().register(shortcut);
             start_web(app.handle());
+            check_for_updates(app.handle(), false);
             Ok(())
         })
         .on_window_event(|window, event| {

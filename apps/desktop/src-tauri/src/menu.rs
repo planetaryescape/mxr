@@ -3,6 +3,8 @@ use std::sync::OnceLock;
 use tauri::menu::{Menu, MenuItem, Submenu, SubmenuBuilder, HELP_SUBMENU_ID, WINDOW_SUBMENU_ID};
 use tauri::{AppHandle, Runtime, Url};
 
+pub const CHECK_FOR_UPDATES_ID: &str = "app.check-for-updates";
+
 const DEFINITION: &str = include_str!("../../../../crates/keymap/keymap.toml");
 
 const MESSAGE: &[&[&str]] = &[
@@ -194,6 +196,13 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     menu.append(
         &SubmenuBuilder::new(app, app.package_info().name.clone())
             .about(None)
+            .item(&MenuItem::with_id(
+                app,
+                CHECK_FOR_UPDATES_ID,
+                "Check for Updates…",
+                true,
+                None::<&str>,
+            )?)
             .separator()
             .services()
             .separator()

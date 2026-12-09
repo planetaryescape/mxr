@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.296](https://github.com/planetaryescape/mxr/compare/v0.6.295...v0.6.296) (2026-12-09)
+
+
+### Bug Fixes
+
+* statically link pcre2 and gate macOS non-system dylibs ([#1170](https://github.com/planetaryescape/mxr/issues/1170)) ([0afec44](https://github.com/planetaryescape/mxr/commit/0afec447a9e8a3bfacbb537a9c7a4d3588410f59))
+
 ## [0.6.295](https://github.com/planetaryescape/mxr/compare/v0.6.294...v0.6.295) (2026-12-09)
 
 

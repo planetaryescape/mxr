@@ -48,12 +48,14 @@ vi.mock("@/features/accounts/api", () => ({
     smtpHost: string;
     imapUsername?: string;
     smtpUsername?: string;
+    password?: string;
   }) => ({
     key: `imap-${input.email}`,
     imapHost: input.imapHost,
     smtpHost: input.smtpHost,
     imapUsername: input.imapUsername,
     smtpUsername: input.smtpUsername,
+    password: input.password,
   }),
 }));
 
@@ -153,7 +155,7 @@ describe("OnboardingRoute auth step", () => {
     expect(screen.getByRole("button", { name: /copy code/i })).toBeVisible();
   });
 
-  test("failed completion or failed IMAP save stays on sign-in instead of advancing", async () => {
+  test("failed OAuth completion stays on sign-in instead of advancing", async () => {
     api.completeAuthSession.mockResolvedValue({
       session: session({ state: "failed", error: "config write failed" }),
     });
@@ -163,6 +165,25 @@ describe("OnboardingRoute auth step", () => {
     );
     fireEvent.click(await screen.findByRole("button", { name: /^complete$/i }));
     await waitFor(() => expect(api.completeAuthSession).toHaveBeenCalledWith("sess-1"));
+    expect(screen.queryByRole("button", { name: /open now/i })).toBeNull();
+  });
+
+  test("failed IMAP save stays on sign-in instead of advancing", async () => {
+    api.testAccount.mockResolvedValue({ result: { ok: true, summary: "ok" } });
+    api.upsertAccount.mockResolvedValue({ result: { ok: false, summary: "disk full" } });
+    renderOnboarding(<OnboardingRoute />);
+    fireEvent.click(screen.getByRole("button", { name: /connect first account/i }));
+    fireEvent.click(screen.getByRole("radio", { name: /icloud mail/i }));
+    fireEvent.change(screen.getByPlaceholderText(/you@example\.com/i), {
+      target: { value: "jane@icloud.com" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /^continue$/i }));
+    fireEvent.change(screen.getByLabelText(/app-specific password/i), {
+      target: { value: "abcd-efgh-ijkl-mnop" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /test and save/i }));
+
+    await waitFor(() => expect(api.upsertAccount).toHaveBeenCalled());
     expect(screen.queryByRole("button", { name: /open now/i })).toBeNull();
   });
 
@@ -189,6 +210,7 @@ describe("OnboardingRoute auth step", () => {
           smtpHost: "smtp.mail.me.com",
           imapUsername: "jane",
           smtpUsername: "jane@icloud.com",
+          password: "abcd-efgh-ijkl-mnop",
         }),
       ),
     );

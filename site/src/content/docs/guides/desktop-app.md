@@ -27,7 +27,7 @@ brew install --cask planetaryescape/mxr/mxr-desktop
 
 Each release attaches both `mxr-desktop-<version>-aarch64.dmg` and the stable `mxr-desktop-aarch64.dmg` to its GitHub release. To build the window shell yourself, run `cd apps/desktop && npm ci --ignore-scripts && npx tauri build --bundles app`; a local build without bundled binaries looks for `mxr` on your `PATH`, then in `/opt/homebrew/bin`, `/usr/local/bin`, `~/.cargo/bin`, and `~/.local/bin`. Developers can also point `mxr.app` at a specific binary with `MXR_BIN=/path/to/mxr`.
 
-The release build is signed with a Developer ID certificate. Notarisation runs when the release has App Store Connect API credentials. A build without them is signed but not notarised, and macOS then asks you to confirm the first launch. The release's job summary says which of the two happened.
+Public release DMGs require Developer ID signing, Apple notarisation, stapling, and Gatekeeper approval (`require_signed_notarized: true`); a release fails if any of those steps do not pass. Manual test dispatches of `desktop.yml` can still produce unsigned or unnotarised builds when signing secrets are absent, and the workflow summary records which level ran.
 
 ## What it does
 

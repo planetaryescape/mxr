@@ -29,8 +29,10 @@ MXR_IMAP_PASSWORD="YOUR_APP_PASSWORD" MXR_SMTP_PASSWORD="YOUR_APP_PASSWORD" \
     --email you@icloud.com \
     --imap-host imap.mail.me.com \
     --imap-port 993 \
-    --imap-username you@icloud.com \
+    --imap-username you \
     --smtp-host smtp.mail.me.com \
     --smtp-port 587 \
     --smtp-username you@icloud.com
 ```
+
+For `@icloud.com`, `@me.com`, and `@mac.com` addresses, `--imap-username` is the part before `@` and `--smtp-username` is your full email address.

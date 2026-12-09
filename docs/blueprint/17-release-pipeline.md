@@ -72,8 +72,12 @@ without `cli_artifact`, which publishes nothing, to test shell changes.
 The macOS CLI signing and notarisation steps in `release.yml` read the same
 `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `KEYCHAIN_PASSWORD`,
 `APPLE_SIGNING_IDENTITY`, `APPLE_API_ISSUER`, `APPLE_API_KEY`, and
-`APPLE_API_PRIVATE_KEY` secrets (with fallback to the legacy `APPLE_CERT_P12_BASE64`
-and `APPLE_ID` names).
+`APPLE_API_PRIVATE_KEY` secrets (with fallback to the legacy certificate secrets
+`APPLE_CERT_P12_BASE64`, `APPLE_CERT_PASSWORD`, `APPLE_KEYCHAIN_PASSWORD`, and
+`APPLE_DEVELOPER_ID`, and the legacy Apple ID notarisation secrets `APPLE_ID`,
+`APPLE_TEAM_ID`, and `APPLE_APP_SPECIFIC_PASSWORD`). Public releases pass
+`require_signed_notarized: true` to `desktop-signed.yml`, failing before upload
+unless the app and DMG pass signing, notarisation, stapling, and `spctl`.
 
 Secrets are optional and the job summary records which level was reached:
 

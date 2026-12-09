@@ -3,9 +3,9 @@ title: Quick start
 description: Try mxr safely, then connect your own inbox.
 ---
 
-After [installing](/getting-started/install/), if you use the Mac app just open **mxr** from Applications and follow the on-screen steps to connect your email.
+After [installing](/getting-started/install/), Mac app users can open **mxr** from Applications and follow the on-screen Welcome steps to connect email right away.
 
-If you prefer the command line, use `mxr` to inspect synthetic mail on this computer, then choose the CLI, web app, TUI, or an agent. They all use the same local daemon.
+The steps below cover the command-line walkthrough, starting with an isolated synthetic demo inbox before connecting real mail. The CLI, web app, TUI, and agent interfaces share the same local daemon.
 
 ## 1. Try the demo inbox
 

@@ -277,9 +277,10 @@ fn create_main_window(app: &AppHandle) -> tauri::Result<()> {
             let Some(target) = shell.bridge() else {
                 return;
             };
-            if payload.url().origin() == target.origin() {
-                shell.bridge_loaded.store(true, Ordering::SeqCst);
+            if payload.url().origin() != target.origin() {
+                return;
             }
+            shell.bridge_loaded.store(true, Ordering::SeqCst);
             if let Ok(mut pending) = shell.browser_code.lock() {
                 if let Some(code) = pending.as_deref() {
                     if let Some(script) = browser_session_script(payload.url(), &target, code) {

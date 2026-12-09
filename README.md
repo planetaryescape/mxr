@@ -34,7 +34,7 @@ Write `mxr`, say “Mixer”.
 
 ## Try it
 
-On a Mac with Apple silicon, [download the Mac app (.dmg)](https://github.com/planetaryescape/mxr/releases/latest/download/mxr-desktop-aarch64.dmg), drag `mxr` to Applications, and open it. No Terminal or Homebrew is needed.
+On a Mac with Apple silicon running macOS 13 (Ventura) or later, [download the Mac app (.dmg)](https://github.com/planetaryescape/mxr/releases/latest/download/mxr-desktop-aarch64.dmg), drag `mxr` to Applications, and open it. No Terminal or Homebrew is needed.
 
 Or install the macOS or Linux CLI with Homebrew:
 

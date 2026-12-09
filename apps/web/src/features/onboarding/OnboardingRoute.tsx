@@ -369,8 +369,12 @@ export function OnboardingRoute() {
                   variant="outline"
                   size="xs"
                   onClick={() => {
-                    navigator.clipboard
-                      ?.writeText(session.user_code ?? "")
+                    if (!navigator.clipboard) {
+                      toast.error("Copy is unavailable in this browser");
+                      return;
+                    }
+                    void navigator.clipboard
+                      .writeText(session.user_code ?? "")
                       .then(() => toast.success("Code copied"))
                       .catch((error: Error) =>
                         toast.error("Copy failed", { description: error.message }),

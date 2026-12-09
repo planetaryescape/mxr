@@ -55,8 +55,17 @@ describe("startAuthSession flow selection", () => {
       clientId: "12345.apps.googleusercontent.com",
       clientSecret: "secret-val",
     });
+    const customSync = custom.sync as {
+      credential_source?: string;
+      client_id?: string;
+      client_secret?: string | null;
+      token_ref?: string;
+    };
     const bundledRef = (bundled.sync as { token_ref?: string }).token_ref ?? "";
-    const customRef = (custom.sync as { token_ref?: string }).token_ref ?? "";
+    const customRef = customSync.token_ref ?? "";
+    expect(customSync.credential_source).toBe("custom");
+    expect(customSync.client_id).toBe("12345.apps.googleusercontent.com");
+    expect(customSync.client_secret).toBe("secret-val");
     expect(customRef).not.toBe(bundledRef);
     expect(bundledRef).not.toMatch(/[\\:*?"<>|/]/);
     expect(customRef).not.toMatch(/[\\:*?"<>|/]/);
@@ -78,8 +87,21 @@ describe("startAuthSession flow selection", () => {
       imapUsername: "jane",
       smtpUsername: "jane@icloud.com",
       password: "app-password",
+      smtpPassword: "smtp-app-password",
     });
-    expect((icloud.sync as { username?: string }).username).toBe("jane");
-    expect((icloud.send as { username?: string }).username).toBe("jane@icloud.com");
+    expect(
+      icloud.sync as { username?: string; password?: string; password_ref?: string },
+    ).toMatchObject({
+      username: "jane",
+      password: "app-password",
+      password_ref: "imap:jane@icloud.com",
+    });
+    expect(
+      icloud.send as { username?: string; password?: string; password_ref?: string },
+    ).toMatchObject({
+      username: "jane@icloud.com",
+      password: "smtp-app-password",
+      password_ref: "smtp:jane@icloud.com",
+    });
   });
 });

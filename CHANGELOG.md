@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.294](https://github.com/planetaryescape/mxr/compare/v0.6.293...v0.6.294) (2026-12-09)
+
+
+### Performance
+
+* fix CI rust-cache target-dir and unify duplicate C builds ([#1165](https://github.com/planetaryescape/mxr/issues/1165)) ([7996a23](https://github.com/planetaryescape/mxr/commit/7996a23370529a307cfd8839f0ac5baa7324ff36))
+
 ## [0.6.293](https://github.com/planetaryescape/mxr/compare/v0.6.292...v0.6.293) (2026-12-07)
 
 

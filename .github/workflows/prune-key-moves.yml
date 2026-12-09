@@ -37,6 +37,9 @@ jobs:
           token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target-cli"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: scripts/prune_expired_key_moves
       - name: Find what the prune deleted
         id: pruned

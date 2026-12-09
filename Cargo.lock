@@ -621,22 +621,9 @@ version = "1.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "048006790404103c488e6c5616b3e7e702a71292aadda08e8f7698a9e0d2eb53"
 dependencies = [
- "aws-lc-sys 0.47.0",
+ "aws-lc-sys",
  "untrusted 0.7.1",
  "zeroize",
-]
-
-[[package]]
-name = "aws-lc-sys"
-version = "0.46.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f1622d8446a2d4b2ce0c7eefc73dd43a99779028d5ee5c2dd8073a658ba8a2bc"
-dependencies = [
- "cc",
- "cmake",
- "dunce",
- "fs_extra",
- "pkg-config",
 ]
 
 [[package]]
@@ -4311,12 +4298,12 @@ checksum = "670fdfda89751bc4a84ac13eaa63e205cf0fd22b4c9a5fbfa085b63c1f1d3a30"
 
 [[package]]
 name = "mail-auth"
-version = "0.15.1"
+version = "0.17.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a3a38e106bc724fb87601fce70bef65c12498b19cdb320994330eae1080d035f"
+checksum = "a7c559c3d43b1456d215a1ff9cfa00fa18258030875c480b156eb78649197cea"
 dependencies = [
  "aws-lc-rs",
- "aws-lc-sys 0.46.0",
+ "aws-lc-sys",
  "encodify",
  "getrandom 0.2.17",
  "getrandom 0.4.3",
@@ -5172,7 +5159,6 @@ dependencies = [
  "futures",
  "insta",
  "keyring",
- "mail-builder",
  "mail-parser 1.0.1",
  "mxr-core",
  "mxr-mail-parse",
@@ -5427,6 +5413,7 @@ dependencies = [
  "futures",
  "getrandom 0.4.3",
  "jiff 1.0.3",
+ "libsqlite3-sys",
  "mxr-core",
  "serde",
  "serde_json",

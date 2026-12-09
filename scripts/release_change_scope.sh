@@ -55,7 +55,7 @@ while IFS= read -r path; do
     .github/workflows/release.yml|.github/workflows/release-please.yml|release-please-config.json|scripts/release_change_scope.sh)
       cli_changed=true
       ;;
-    scripts/render_homebrew_formula.sh|scripts/publish_workspace_crates.sh)
+    scripts/render_homebrew_formula.sh|scripts/publish_workspace_crates.sh|scripts/verify_macos_dylibs.sh)
       cli_changed=true
       ;;
     # The desktop app ships in the same release as the CLI archives, so a

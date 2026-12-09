@@ -173,12 +173,24 @@ jobs:
         run: cross build --release --locked --target ${{ matrix.target }} -p mxr -p mxr-chime-player -p mxr-mailmerge ${{ matrix.cargo_args }}
         env:
           OUTLOOK_CLIENT_ID: ${{ secrets.OUTLOOK_CLIENT_ID }}
+          PCRE2_SYS_STATIC: "1"
 
       - name: Build (native)
         if: "!matrix.use_cross"
         run: cargo build --release --locked --target ${{ matrix.target }} -p mxr -p mxr-chime-player -p mxr-mailmerge ${{ matrix.cargo_args }}
         env:
           OUTLOOK_CLIENT_ID: ${{ secrets.OUTLOOK_CLIENT_ID }}
+          PCRE2_SYS_STATIC: "1"
+
+      - name: Verify macOS dynamic libraries
+        if: matrix.platform_family == 'macos'
+        env:
+          MATRIX_TARGET: ${{ matrix.target }}
+        run: |
+          bash scripts/verify_macos_dylibs.sh \
+            "target/${MATRIX_TARGET}/release/mxr" \
+            "target/${MATRIX_TARGET}/release/mxr-chime-player" \
+            "target/${MATRIX_TARGET}/release/mxr-mailmerge"
 
       - name: SPA embedded in release binary
         if: matrix.target == 'x86_64-unknown-linux-gnu'
@@ -259,6 +271,7 @@ jobs:
               --keychain "$CLI_KEYCHAIN_PATH" --sign "$IDENTITY" "$BINARY"
             codesign --verify --strict --verbose=2 "$BINARY"
           done
+          "target/${MATRIX_TARGET}/release/mxr" --version
           echo "APPLE_CODESIGNED=true" >> "$GITHUB_ENV"
 
       - name: Package CLI archive

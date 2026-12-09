@@ -136,4 +136,48 @@ if ! grep -Fq 'timeout-minutes: 20' <<<"$spec_lint_block" \
 fi
 bash scripts/staple_dmg_test.sh
 
+build_cross_block="$(sed -n '/name: Build (cross)/,/name: Build (native)/p' "$workflow")"
+build_native_block="$(sed -n '/name: Build (native)/,/name: Verify macOS dynamic libraries/p' "$workflow")"
+macos_dylib_block="$(sed -n '/name: Verify macOS dynamic libraries/,/name: SPA embedded in release binary/p' "$workflow")"
+desktop_verify_block="$(sed -n '/name: Verify the signature/,/name: Checksum/p' "$desktop_workflow")"
+
+if ! grep -Fq 'PCRE2_SYS_STATIC: "1"' <<<"$build_cross_block" \
+    || ! grep -Fq 'PCRE2_SYS_STATIC: "1"' <<<"$build_native_block"; then
+    echo "Release workflow must force static pcre2 linking via PCRE2_SYS_STATIC=1 in both cross and native build steps." >&2
+    exit 1
+fi
+if ! grep -Fq "matrix.platform_family == 'macos'" <<<"$macos_dylib_block" \
+    || ! grep -Fq 'bash scripts/verify_macos_dylibs.sh' <<<"$macos_dylib_block"; then
+    echo "Release workflow must verify macOS dynamic libraries with scripts/verify_macos_dylibs.sh." >&2
+    exit 1
+fi
+if ! grep -Fq 'bash scripts/verify_macos_dylibs.sh' <<<"$desktop_verify_block"; then
+    echo "Desktop signed workflow must verify macOS dynamic libraries inside Verify the signature." >&2
+    exit 1
+fi
+
+dylib_tmp="$(mktemp -d)"
+trap 'rm -rf "$dylib_tmp"' EXIT
+touch "$dylib_tmp/good-bin" "$dylib_tmp/fat-bin" "$dylib_tmp/bad-bin"
+cat > "$dylib_tmp/mock-otool" <<'EOF'
+#!/usr/bin/env bash
+case "$2" in
+  *good-bin)
+    printf '%s:\n\t/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1351.0.0)\n\t/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation (compatibility version 300.0.0, current version 3000.0.0)\n' "$2"
+    ;;
+  *fat-bin)
+    printf '%s (architecture x86_64):\n\t/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1351.0.0)\n%s (architecture arm64):\n\t/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation (compatibility version 300.0.0, current version 3000.0.0)\n' "$2" "$2"
+    ;;
+  *bad-bin)
+    printf '%s:\n\t/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1351.0.0)\n\t/opt/homebrew/opt/pcre2/lib/libpcre2-8.0.dylib (compatibility version 17.0.0, current version 17.1.0)\n' "$2"
+    ;;
+esac
+EOF
+chmod +x "$dylib_tmp/mock-otool"
+OTOOL_BIN="$dylib_tmp/mock-otool" bash scripts/verify_macos_dylibs.sh "$dylib_tmp/good-bin" "$dylib_tmp/fat-bin" >/dev/null
+if OTOOL_BIN="$dylib_tmp/mock-otool" bash scripts/verify_macos_dylibs.sh "$dylib_tmp/bad-bin" >/dev/null 2>&1; then
+    echo "verify_macos_dylibs.sh must reject binaries linked to /opt/homebrew dylibs." >&2
+    exit 1
+fi
+
 echo "release_workflow_test: ok"

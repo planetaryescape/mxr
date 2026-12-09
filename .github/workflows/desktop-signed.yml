@@ -248,6 +248,12 @@ jobs:
           if [ "${BUNDLED_ENGINE:-false}" = "true" ]; then
             test -x "$APP/Contents/MacOS/mxr-engine"
             test -x "$APP/Contents/MacOS/mxr-chime-player"
+            bash scripts/verify_macos_dylibs.sh \
+              "$APP/Contents/MacOS/mxr-desktop" \
+              "$APP/Contents/MacOS/mxr-engine" \
+              "$APP/Contents/MacOS/mxr-chime-player"
+          else
+            bash scripts/verify_macos_dylibs.sh "$APP/Contents/MacOS/mxr-desktop"
           fi
           {
             echo "### codesign (app)"

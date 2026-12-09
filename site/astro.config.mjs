@@ -47,11 +47,14 @@ export default defineConfig({
           items: [
             { label: 'Why mxr', slug: 'guides/why-mxr' },
             { label: 'Installation', slug: 'getting-started/install' },
+            { label: 'Desktop app', slug: 'guides/desktop-app' },
             { label: 'Quick Start', slug: 'getting-started/quick-start' },
             { label: 'Use mxr with an Existing Agent', slug: 'getting-started/agent-quick-start' },
             { label: 'Examples', slug: 'examples' },
             { label: 'Videos', slug: 'videos' },
             { label: 'Gmail Setup', slug: 'getting-started/gmail-setup' },
+            { label: 'Outlook and Microsoft 365 Setup', slug: 'getting-started/outlook-setup' },
+            { label: 'iCloud Mail Setup', slug: 'getting-started/icloud-setup' },
             { label: 'IMAP / SMTP Setup', slug: 'getting-started/imap-smtp-setup' },
             { label: 'First Sync', slug: 'getting-started/first-sync' },
           ],
@@ -118,7 +121,6 @@ export default defineConfig({
           collapsed: true,
           items: [
             { label: 'Web app', slug: 'guides/web-app' },
-            { label: 'Desktop app', slug: 'guides/desktop-app' },
             { label: 'Raycast', slug: 'guides/raycast' },
             { label: 'Accounts', slug: 'guides/accounts' },
             { label: 'Sound, key hints and touch', slug: 'guides/sound-hints-and-touch' },

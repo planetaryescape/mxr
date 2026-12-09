@@ -77,18 +77,9 @@ export function removeAccount(key: string, purgeLocalData = false) {
   );
 }
 
-/**
- * Pick the OAuth flow for an account's provider.
- *
- * Gmail uses a Desktop-app OAuth client, which Google rejects at the
- * device-code endpoint ("invalid_client: Invalid client type"); it must
- * use the loopback (Installed) flow, which the daemon resolves from
- * "auto". Outlook's adapter implements only the device-code flow, so it
- * stays on "device". (IMAP/SMTP never starts an OAuth session.)
- */
 function authFlowForAccount(account: AccountConfig): "auto" | "device" {
   const syncType = (account.sync as { type?: string } | undefined)?.type;
-  return syncType === "outlook_personal" ? "device" : "auto";
+  return syncType === "outlook_personal" || syncType === "outlook_work" ? "device" : "auto";
 }
 
 export function startAuthSession(account: AccountConfig, reauthorize = false) {
@@ -148,8 +139,16 @@ export function setPrimaryAccountAddress(accountId: string, email: string) {
   });
 }
 
-export function gmailAccountConfig(email: string): AccountConfig {
+export interface GmailCustomCredentials {
+  clientId: string;
+  clientSecret: string;
+}
+
+export function gmailAccountConfig(email: string, custom?: GmailCustomCredentials): AccountConfig {
   const safe = email || "gmail";
+  const clientId = custom?.clientId.trim() ?? "";
+  const clientSecret = custom?.clientSecret.trim() ?? "";
+  const useCustom = clientId.length > 0 && clientSecret.length > 0;
   return {
     key: `gmail-${safe}`,
     name: safe,
@@ -158,9 +157,9 @@ export function gmailAccountConfig(email: string): AccountConfig {
     is_default: true,
     sync: {
       type: "gmail",
-      credential_source: "bundled",
-      client_id: "",
-      client_secret: null,
+      credential_source: useCustom ? "custom" : "bundled",
+      client_id: useCustom ? clientId : "",
+      client_secret: useCustom ? clientSecret : null,
       token_ref: `gmail:${safe}`,
     },
     send: { type: "gmail" },
@@ -177,6 +176,19 @@ export function outlookAccountConfig(email: string): AccountConfig {
     is_default: true,
     sync: { type: "outlook_personal", client_id: null, token_ref: `outlook:${safe}` },
     send: { type: "outlook_personal", client_id: null, token_ref: `outlook:${safe}` },
+  };
+}
+
+export function outlookWorkAccountConfig(email: string): AccountConfig {
+  const safe = email || "outlook-work";
+  return {
+    key: `outlook-work-${safe}`,
+    name: safe,
+    email: safe,
+    enabled: true,
+    is_default: true,
+    sync: { type: "outlook_work", client_id: null, token_ref: `outlook:${safe}` },
+    send: { type: "outlook_work", client_id: null, token_ref: `outlook:${safe}` },
   };
 }
 

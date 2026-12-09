@@ -38,7 +38,15 @@ vi.mock("@/features/accounts/api", () => ({
     key: `outlook-${email}`,
     sync: { type: "outlook_personal" },
   }),
-  imapAccountConfig: (input: { email: string }) => ({ key: `imap-${input.email}` }),
+  outlookWorkAccountConfig: (email: string) => ({
+    key: `outlook-work-${email}`,
+    sync: { type: "outlook_work" },
+  }),
+  imapAccountConfig: (input: { email: string; imapHost: string; smtpHost: string }) => ({
+    key: `imap-${input.email}`,
+    imapHost: input.imapHost,
+    smtpHost: input.smtpHost,
+  }),
 }));
 
 vi.mock("sonner", () => ({
@@ -59,13 +67,18 @@ function session(overrides: Partial<AuthSession>): AuthSession {
   return { session_id: "sess-1", state: "waiting_for_user", ...overrides };
 }
 
-async function reachAuthStep(provider: "gmail" | "outlook", startSession: AuthSession) {
+async function reachAuthStep(
+  provider: "gmail" | "outlook_work" | "outlook_personal",
+  startSession: AuthSession,
+) {
   api.startAuthSession.mockResolvedValue({ session: startSession });
   api.fetchAuthSession.mockResolvedValue({ session: startSession });
   renderOnboarding(<OnboardingRoute />);
   fireEvent.click(screen.getByRole("button", { name: /connect first account/i }));
-  if (provider === "outlook") {
-    fireEvent.click(screen.getByRole("radio", { name: /outlook/i }));
+  if (provider === "outlook_work") {
+    fireEvent.click(screen.getByRole("radio", { name: /microsoft 365/i }));
+  } else if (provider === "outlook_personal") {
+    fireEvent.click(screen.getByRole("radio", { name: /outlook\.com/i }));
   }
   fireEvent.change(screen.getByPlaceholderText(/you@example\.com/i), {
     target: { value: `user@${provider}.com` },
@@ -113,5 +126,48 @@ describe("OnboardingRoute auth step", () => {
 
     await waitFor(() => expect(api.cancelAuthSession).toHaveBeenCalledWith("sess-1"));
     expect(await screen.findByRole("heading", { name: /choose a provider/i })).toBeVisible();
+  });
+
+  test("Microsoft 365 starts an outlook_work session and shows a copyable device code", async () => {
+    await reachAuthStep(
+      "outlook_work",
+      session({
+        user_code: "ABCD-1234",
+        verification_uri: "https://microsoft.com/devicelogin",
+      }),
+    );
+
+    expect(api.startAuthSession).toHaveBeenCalledWith(
+      expect.objectContaining({ sync: { type: "outlook_work" } }),
+    );
+    expect(await screen.findByText("ABCD-1234")).toBeVisible();
+    expect(screen.getByRole("button", { name: /copy code/i })).toBeVisible();
+  });
+
+  test("iCloud preset prefills Apple IMAP/SMTP servers and saves with an app password", async () => {
+    api.testAccount.mockResolvedValue({ result: { ok: true, summary: "ok" } });
+    api.upsertAccount.mockResolvedValue({ result: { ok: true, summary: "ok" } });
+    renderOnboarding(<OnboardingRoute />);
+    fireEvent.click(screen.getByRole("button", { name: /connect first account/i }));
+    fireEvent.click(screen.getByRole("radio", { name: /icloud mail/i }));
+    fireEvent.change(screen.getByPlaceholderText(/you@example\.com/i), {
+      target: { value: "jane@icloud.com" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /^continue$/i }));
+
+    fireEvent.change(screen.getByLabelText(/app-specific password/i), {
+      target: { value: "abcd-efgh-ijkl-mnop" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /test and save/i }));
+
+    await waitFor(() =>
+      expect(api.testAccount).toHaveBeenCalledWith(
+        expect.objectContaining({
+          imapHost: "imap.mail.me.com",
+          smtpHost: "smtp.mail.me.com",
+        }),
+      ),
+    );
+    expect(await screen.findByRole("button", { name: /open now/i })).toBeVisible();
   });
 });

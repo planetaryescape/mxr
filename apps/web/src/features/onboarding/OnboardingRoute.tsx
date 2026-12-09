@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Check, CheckCircle2, Mail, Server } from "lucide-react";
+import { Building2, Check, CheckCircle2, Cloud, Copy, Mail, Server } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { toast } from "sonner";
 
@@ -11,6 +11,7 @@ import {
   gmailAccountConfig,
   imapAccountConfig,
   outlookAccountConfig,
+  outlookWorkAccountConfig,
   startAuthSession,
   testAccount,
   upsertAccount,
@@ -25,7 +26,53 @@ import { plural } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useConnectionStore } from "@/state/connectionStore";
 
-type Provider = "gmail" | "outlook" | "imap";
+type Provider = "gmail" | "outlook_work" | "outlook_personal" | "icloud" | "fastmail" | "imap";
+
+interface ImapPreset {
+  imapHost: string;
+  imapPort: number;
+  smtpHost: string;
+  smtpPort: number;
+  label: string;
+  helpUrl?: string;
+  helpLinkText?: string;
+  instructions: string[];
+}
+
+const IMAP_PRESETS: Partial<Record<Provider, ImapPreset>> = {
+  icloud: {
+    imapHost: "imap.mail.me.com",
+    imapPort: 993,
+    smtpHost: "smtp.mail.me.com",
+    smtpPort: 587,
+    label: "iCloud Mail",
+    helpUrl: "https://account.apple.com",
+    helpLinkText: "Open account.apple.com",
+    instructions: [
+      "Sign in at account.apple.com with your Apple Account.",
+      "Open Sign-In and Security, select App-Specific Passwords, and create a password named mxr.",
+      "Paste that 16-character password below instead of your regular Apple password.",
+    ],
+  },
+  fastmail: {
+    imapHost: "imap.fastmail.com",
+    imapPort: 993,
+    smtpHost: "smtp.fastmail.com",
+    smtpPort: 587,
+    label: "Fastmail",
+    helpUrl: "https://app.fastmail.com/settings/security/apps",
+    helpLinkText: "Open Fastmail app passwords",
+    instructions: [
+      "Open Fastmail Settings, then Privacy & Security, then Integrations.",
+      "Create a new app password with IMAP and SMTP access.",
+      "Paste that app password below instead of your regular Fastmail password.",
+    ],
+  },
+};
+
+function isOauthProvider(provider: Provider): boolean {
+  return provider === "gmail" || provider === "outlook_work" || provider === "outlook_personal";
+}
 
 export function OnboardingRoute() {
   const navigate = useNavigate();
@@ -34,6 +81,8 @@ export function OnboardingRoute() {
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [provider, setProvider] = useState<Provider>("gmail");
   const [email, setEmail] = useState("");
+  const [gmailClientId, setGmailClientId] = useState("");
+  const [gmailClientSecret, setGmailClientSecret] = useState("");
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [imap, setImap] = useState({
     name: "",
@@ -64,7 +113,7 @@ export function OnboardingRoute() {
       setSessionId(result.session.session_id);
       setStep(3);
     },
-    onError: (error) => toast.error("OAuth start failed", { description: error.message }),
+    onError: (error) => toast.error("Sign-in could not start", { description: error.message }),
   });
   const cancelAuth = useMutation({
     mutationFn: () => cancelAuthSession(sessionId ?? ""),
@@ -81,27 +130,68 @@ export function OnboardingRoute() {
       void qc.invalidateQueries({ queryKey: ["accounts"] });
       setStep(4);
     },
-    onError: (error) => toast.error("Auth completion failed", { description: error.message }),
+    onError: (error) => toast.error("Could not finish sign-in", { description: error.message }),
   });
   const saveImap = useMutation({
     mutationFn: async () => {
       const config = imapAccountConfig(imap);
       const test = await testAccount(config);
-      if (!test.result.ok) throw new Error(test.result.summary || "Account test failed");
+      if (!test.result.ok)
+        throw new Error(test.result.summary || "Could not connect to mail server");
       return upsertAccount(config);
     },
     onSuccess: () => {
-      toast.success("IMAP account saved");
+      toast.success("Account connected");
       void qc.invalidateQueries({ queryKey: ["accounts"] });
       setStep(4);
     },
-    onError: (error) => toast.error("IMAP setup failed", { description: error.message }),
+    onError: (error) => toast.error("Connection failed", { description: error.message }),
   });
 
   const session = authSession.data?.session;
   const providerLabel = providerTiles.find((tile) => tile.id === provider)?.label ?? provider;
+  const preset = IMAP_PRESETS[provider];
   const signInUrl = session?.verification_uri ?? session?.auth_url;
   const authStatus = describeAuthSession(session, providerLabel);
+  const customGmailPartial =
+    provider === "gmail" && gmailClientId.trim().length > 0 !== gmailClientSecret.trim().length > 0;
+
+  function handleContinue() {
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail) return;
+    if (provider === "gmail") {
+      startAuth.mutate(
+        gmailAccountConfig(
+          trimmedEmail,
+          gmailClientId.trim() && gmailClientSecret.trim()
+            ? { clientId: gmailClientId.trim(), clientSecret: gmailClientSecret.trim() }
+            : undefined,
+        ),
+      );
+      return;
+    }
+    if (provider === "outlook_work") {
+      startAuth.mutate(outlookWorkAccountConfig(trimmedEmail));
+      return;
+    }
+    if (provider === "outlook_personal") {
+      startAuth.mutate(outlookAccountConfig(trimmedEmail));
+      return;
+    }
+    const chosenPreset = IMAP_PRESETS[provider];
+    setImap({
+      name: trimmedEmail,
+      email: trimmedEmail,
+      imapHost: chosenPreset?.imapHost ?? "",
+      imapPort: chosenPreset?.imapPort ?? 993,
+      imapMaxConnections: 4,
+      smtpHost: chosenPreset?.smtpHost ?? "",
+      smtpPort: chosenPreset?.smtpPort ?? 587,
+      username: trimmedEmail,
+      password: "",
+    });
+    setStep(3);
+  }
 
   return (
     <Page
@@ -113,28 +203,9 @@ export function OnboardingRoute() {
       {step === 1 ? (
         <section>
           <p className="max-w-[60ch] text-sm leading-relaxed text-muted-foreground">
-            mxr keeps a local copy of your mail so you can read and search it on this computer.
-            Connect a mailbox to get started, or try a separate sample inbox first. The sample uses
-            made-up mail and does not touch your mailbox. Run{" "}
-            <code className="font-mono text-xs text-foreground">mxr demo</code> in a terminal.
+            mxr keeps a private copy of your email on this computer so search is instant and your
+            messages stay readable offline. Connect an account to get started.
           </p>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="mt-2"
-            onClick={() => {
-              if (!navigator.clipboard) {
-                toast.error("Copy is unavailable in this browser");
-                return;
-              }
-              void navigator.clipboard
-                .writeText("mxr demo")
-                .then(() => toast.success("Command copied"))
-                .catch(() => toast.error("Could not copy the command"));
-            }}
-          >
-            Copy demo command
-          </Button>
           <Button className="mt-6" size="sm" onClick={() => setStep(2)}>
             Connect first account
           </Button>
@@ -189,49 +260,95 @@ export function OnboardingRoute() {
           </div>
           <div className="mt-5 max-w-sm space-y-1">
             <Label htmlFor="onboarding-email" className="text-xs">
-              Email
+              Email address
             </Label>
             <Input
               id="onboarding-email"
+              type="email"
+              autoComplete="email"
               value={email}
               onChange={(event) => setEmail(event.target.value)}
               placeholder="you@example.com"
               className="h-8 text-sm"
             />
           </div>
+          {provider === "gmail" ? (
+            <details className="mt-4 max-w-md rounded-md border border-border px-3 py-2 text-xs">
+              <summary className="cursor-pointer text-muted-foreground">
+                Advanced: use your own Google OAuth client
+              </summary>
+              <div className="mt-3 space-y-3">
+                <Text
+                  label="Google Client ID"
+                  value={gmailClientId}
+                  onChange={setGmailClientId}
+                  hint="Optional. Leave blank to use mxr's built-in Google sign-in."
+                />
+                <Text
+                  label="Google Client Secret"
+                  type="password"
+                  value={gmailClientSecret}
+                  onChange={setGmailClientSecret}
+                />
+                {customGmailPartial ? (
+                  <p className="text-2xs text-destructive">
+                    Enter both Client ID and Client Secret, or leave both blank.
+                  </p>
+                ) : null}
+              </div>
+            </details>
+          ) : null}
           <Button
             className="mt-4"
             size="sm"
-            disabled={!email.trim() || startAuth.isPending}
-            onClick={() =>
-              provider === "gmail"
-                ? startAuth.mutate(gmailAccountConfig(email.trim()))
-                : provider === "outlook"
-                  ? startAuth.mutate(outlookAccountConfig(email.trim()))
-                  : (setImap({
-                      ...imap,
-                      email: email.trim(),
-                      username: email.trim(),
-                      name: email.trim(),
-                    }),
-                    setStep(3))
-            }
+            disabled={!email.trim() || startAuth.isPending || customGmailPartial}
+            onClick={handleContinue}
           >
             Continue
           </Button>
         </section>
       ) : null}
-      {step === 3 && provider !== "imap" ? (
+      {step === 3 && isOauthProvider(provider) ? (
         <section>
-          <p className="text-sm text-muted-foreground">
-            {session?.user_code
-              ? "Enter this code on the verification page to let mxr read and send your mail."
-              : `Sign in to ${providerLabel} in a new tab and approve access. mxr picks up the result on its own.`}
-          </p>
+          {session?.user_code ? (
+            <ol className="list-decimal space-y-1 pl-4 text-sm text-muted-foreground">
+              <li>Copy the sign-in code below.</li>
+              <li>Open {providerLabel} sign-in in your browser and enter the code.</li>
+              <li>Return here and click Complete.</li>
+            </ol>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              Sign in to {providerLabel} in your browser and allow access. This page updates
+              automatically when you finish.
+            </p>
+          )}
+          {provider === "gmail" ? (
+            <p className="mt-2 text-xs text-muted-foreground">
+              If Google shows an unverified app notice while mxr awaits Google verification, select
+              Advanced and then Go to mxr to continue.
+            </p>
+          ) : null}
           <div className="mt-5 border-y border-border py-5">
             {session?.user_code ? (
-              <div className="mb-3 font-mono text-3xl tracking-widest text-primary">
-                {session.user_code}
+              <div className="mb-3 flex flex-wrap items-center gap-3">
+                <div className="font-mono text-3xl tracking-widest text-primary">
+                  {session.user_code}
+                </div>
+                <Button
+                  variant="outline"
+                  size="xs"
+                  onClick={() => {
+                    navigator.clipboard
+                      ?.writeText(session.user_code ?? "")
+                      .then(() => toast.success("Code copied"))
+                      .catch((error: Error) =>
+                        toast.error("Copy failed", { description: error.message }),
+                      );
+                  }}
+                >
+                  <Copy className="size-3" />
+                  Copy code
+                </Button>
               </div>
             ) : null}
             <p
@@ -292,72 +409,161 @@ export function OnboardingRoute() {
           </div>
         </section>
       ) : null}
-      {step === 3 && provider === "imap" ? (
+      {step === 3 && !isOauthProvider(provider) ? (
         <section>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Text
-              label="Account name"
-              value={imap.name}
-              onChange={(name) => setImap({ ...imap, name })}
-            />
-            <Text
-              label="Email"
-              autoComplete="email"
-              value={imap.email}
-              onChange={(nextEmail) => setImap({ ...imap, email: nextEmail })}
-            />
-          </div>
-          <fieldset className="mt-4 grid min-w-0 gap-3 sm:grid-cols-2">
-            <legend className="col-span-full mb-1 text-xs font-medium">Incoming mail (IMAP)</legend>
-            <Text
-              label="IMAP host"
-              hint="Usually imap.yourprovider.com"
-              value={imap.imapHost}
-              onChange={(imapHost) => setImap({ ...imap, imapHost })}
-            />
-            <NumberField
-              label="IMAP port"
-              hint="Usually 993"
-              value={imap.imapPort}
-              onChange={(imapPort) => setImap({ ...imap, imapPort })}
-            />
-            <NumberField
-              label="IMAP max connections"
-              value={imap.imapMaxConnections}
-              onChange={(imapMaxConnections) => setImap({ ...imap, imapMaxConnections })}
-            />
-          </fieldset>
-          <fieldset className="mt-4 grid min-w-0 gap-3 sm:grid-cols-2">
-            <legend className="col-span-full mb-1 text-xs font-medium">Outgoing mail (SMTP)</legend>
-            <Text
-              label="SMTP host"
-              hint="Usually smtp.yourprovider.com"
-              value={imap.smtpHost}
-              onChange={(smtpHost) => setImap({ ...imap, smtpHost })}
-            />
-            <NumberField
-              label="SMTP port"
-              hint="Usually 587"
-              value={imap.smtpPort}
-              onChange={(smtpPort) => setImap({ ...imap, smtpPort })}
-            />
-          </fieldset>
-          <fieldset className="mt-4 grid min-w-0 gap-3 sm:grid-cols-2">
-            <legend className="col-span-full mb-1 text-xs font-medium">Sign in</legend>
-            <Text
-              label="Username"
-              autoComplete="username"
-              value={imap.username}
-              onChange={(username) => setImap({ ...imap, username })}
-            />
-            <Text
-              label="Password"
-              type="password"
-              autoComplete="current-password"
-              value={imap.password}
-              onChange={(password) => setImap({ ...imap, password })}
-            />
-          </fieldset>
+          {preset ? (
+            <>
+              <ol className="list-decimal space-y-1 pl-4 text-sm text-muted-foreground">
+                {preset.instructions.map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ol>
+              {preset.helpUrl && preset.helpLinkText ? (
+                <div className="mt-3">
+                  <Button
+                    variant="outline"
+                    size="xs"
+                    onClick={() => window.open(preset.helpUrl, "_blank", "noopener,noreferrer")}
+                  >
+                    {preset.helpLinkText}
+                  </Button>
+                </div>
+              ) : null}
+              <div className="mt-5 grid max-w-md gap-3">
+                <Text
+                  label="Email address"
+                  autoComplete="email"
+                  value={imap.email}
+                  onChange={(nextEmail) =>
+                    setImap({ ...imap, email: nextEmail, username: nextEmail, name: nextEmail })
+                  }
+                />
+                <Text
+                  label="App-specific password"
+                  type="password"
+                  autoComplete="current-password"
+                  value={imap.password}
+                  onChange={(password) => setImap({ ...imap, password })}
+                />
+              </div>
+              <details className="mt-4 max-w-md rounded-md border border-border px-3 py-2 text-xs">
+                <summary className="cursor-pointer text-muted-foreground">
+                  Server settings (already filled in for {preset.label})
+                </summary>
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  <Text
+                    label="IMAP host"
+                    value={imap.imapHost}
+                    onChange={(imapHost) => setImap({ ...imap, imapHost })}
+                  />
+                  <NumberField
+                    label="IMAP port"
+                    value={imap.imapPort}
+                    onChange={(imapPort) => setImap({ ...imap, imapPort })}
+                  />
+                  <Text
+                    label="SMTP host"
+                    value={imap.smtpHost}
+                    onChange={(smtpHost) => setImap({ ...imap, smtpHost })}
+                  />
+                  <NumberField
+                    label="SMTP port"
+                    value={imap.smtpPort}
+                    onChange={(smtpPort) => setImap({ ...imap, smtpPort })}
+                  />
+                  <Text
+                    label="Username"
+                    autoComplete="username"
+                    value={imap.username}
+                    onChange={(username) => setImap({ ...imap, username })}
+                  />
+                  <NumberField
+                    label="IMAP max connections"
+                    value={imap.imapMaxConnections}
+                    onChange={(imapMaxConnections) => setImap({ ...imap, imapMaxConnections })}
+                  />
+                </div>
+              </details>
+            </>
+          ) : (
+            <>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Text
+                  label="Account name"
+                  value={imap.name}
+                  onChange={(name) => setImap({ ...imap, name })}
+                />
+                <Text
+                  label="Email"
+                  autoComplete="email"
+                  value={imap.email}
+                  onChange={(nextEmail) => setImap({ ...imap, email: nextEmail })}
+                />
+              </div>
+              <fieldset className="mt-4 grid min-w-0 gap-3 sm:grid-cols-2">
+                <legend className="col-span-full mb-1 text-xs font-medium">
+                  Incoming mail (IMAP)
+                </legend>
+                <Text
+                  label="IMAP host"
+                  hint="Usually imap.yourprovider.com"
+                  value={imap.imapHost}
+                  onChange={(imapHost) => setImap({ ...imap, imapHost })}
+                />
+                <NumberField
+                  label="IMAP port"
+                  hint="Usually 993"
+                  value={imap.imapPort}
+                  onChange={(imapPort) => setImap({ ...imap, imapPort })}
+                />
+              </fieldset>
+              <fieldset className="mt-4 grid min-w-0 gap-3 sm:grid-cols-2">
+                <legend className="col-span-full mb-1 text-xs font-medium">
+                  Outgoing mail (SMTP)
+                </legend>
+                <Text
+                  label="SMTP host"
+                  hint="Usually smtp.yourprovider.com"
+                  value={imap.smtpHost}
+                  onChange={(smtpHost) => setImap({ ...imap, smtpHost })}
+                />
+                <NumberField
+                  label="SMTP port"
+                  hint="Usually 587"
+                  value={imap.smtpPort}
+                  onChange={(smtpPort) => setImap({ ...imap, smtpPort })}
+                />
+              </fieldset>
+              <fieldset className="mt-4 grid min-w-0 gap-3 sm:grid-cols-2">
+                <legend className="col-span-full mb-1 text-xs font-medium">Sign in</legend>
+                <Text
+                  label="Username"
+                  autoComplete="username"
+                  value={imap.username}
+                  onChange={(username) => setImap({ ...imap, username })}
+                />
+                <Text
+                  label="Password"
+                  type="password"
+                  autoComplete="current-password"
+                  value={imap.password}
+                  onChange={(password) => setImap({ ...imap, password })}
+                />
+              </fieldset>
+              <details className="mt-4 max-w-xs rounded-md border border-border px-3 py-2 text-xs">
+                <summary className="cursor-pointer text-muted-foreground">
+                  Advanced settings
+                </summary>
+                <div className="mt-3">
+                  <NumberField
+                    label="IMAP max connections"
+                    value={imap.imapMaxConnections}
+                    onChange={(imapMaxConnections) => setImap({ ...imap, imapMaxConnections })}
+                  />
+                </div>
+              </details>
+            </>
+          )}
           <div className="mt-4 flex gap-2">
             <Button
               size="sm"
@@ -366,11 +572,12 @@ export function OnboardingRoute() {
                 !imap.email ||
                 !imap.imapHost ||
                 !imap.smtpHost ||
+                !imap.password ||
                 imap.imapMaxConnections < 1
               }
               onClick={() => saveImap.mutate()}
             >
-              {saveImap.isPending ? "Testing connection…" : "Test and save"}
+              {saveImap.isPending ? "Connecting…" : "Test and save"}
             </Button>
             <Button variant="ghost" size="sm" onClick={() => setStep(2)}>
               Back
@@ -390,7 +597,7 @@ export function OnboardingRoute() {
 }
 
 const STEP_TITLES = {
-  1: "Bring your mailbox local",
+  1: "Set up your email",
   2: "Choose a provider",
   3: "Sign in",
   4: "First sync",
@@ -477,17 +684,35 @@ function FirstSync({
 }
 
 const providerTiles = [
-  { id: "gmail" as const, label: "Gmail", description: "Sign in with Google", Icon: Mail },
+  { id: "gmail" as const, label: "Gmail", description: "Google personal or Workspace", Icon: Mail },
   {
-    id: "outlook" as const,
-    label: "Outlook",
-    description: "Sign in with Microsoft",
+    id: "outlook_work" as const,
+    label: "Microsoft 365",
+    description: "Work or school email",
+    Icon: Building2,
+  },
+  {
+    id: "outlook_personal" as const,
+    label: "Outlook.com",
+    description: "Outlook, Hotmail, or Live",
+    Icon: Mail,
+  },
+  {
+    id: "icloud" as const,
+    label: "iCloud Mail",
+    description: "Apple iCloud email",
+    Icon: Cloud,
+  },
+  {
+    id: "fastmail" as const,
+    label: "Fastmail",
+    description: "Fastmail account",
     Icon: Mail,
   },
   {
     id: "imap" as const,
-    label: "IMAP/SMTP",
-    description: "Use your mail server's IMAP and SMTP settings",
+    label: "Other email",
+    description: "Custom IMAP and SMTP",
     Icon: Server,
   },
 ];

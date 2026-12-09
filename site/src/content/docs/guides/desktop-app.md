@@ -7,34 +7,27 @@ The mxr desktop app opens your selected mailbox in its own window. A
 system-wide shortcut starts a new message, and when mxr is unavailable the
 app shows the connection problem.
 
-It is the same app `mxr web` opens in a browser. The daemon is still the
-system: SQLite, search, provider sync, credentials and background work all
-stay in `mxr`. The desktop app bundles none of that.
+It is the same app `mxr web` opens in a browser. Release builds of `mxr.app` bundle the `mxr` mail engine (`mxr-engine`) and `mxr-chime-player` inside the app bundle, so dragging the `.dmg` into Applications works with no Terminal or Homebrew install.
 
 ## What you need
 
-- macOS on Apple silicon. Linux and Windows aren't built yet.
-- `mxr` installed (`brew install planetaryescape/mxr/mxr`). The app looks for
-  it on your `PATH`, then in `/opt/homebrew/bin`, `/usr/local/bin`,
-  `~/.cargo/bin` and `~/.local/bin`, because apps opened from Finder don't
-  get your shell's `PATH`.
+- macOS 12 or later on Apple silicon (M1 or newer). Windows and Intel Macs are not supported yet.
 
-Install the app with Homebrew:
+Download and install the app directly:
+
+1. [Download mxr for Mac (.dmg)](https://github.com/planetaryescape/mxr/releases/latest/download/mxr-desktop-aarch64.dmg).
+2. Open the `.dmg` and drag `mxr.app` into **Applications**.
+3. Open **mxr** and follow the Welcome steps to connect your mailbox.
+
+You can also install the app with Homebrew:
 
 ```bash
 brew install --cask planetaryescape/mxr/mxr-desktop
 ```
 
-The cask installs `mxr` too if you don't have it. Each release also attaches
-`mxr-desktop-<version>-aarch64.dmg` to its GitHub release. To build it
-yourself, run `cd apps/desktop && npm ci --ignore-scripts && npx tauri build
---bundles app`; the bundle lands in
-`apps/desktop/src-tauri/target/release/bundle/macos/mxr.app`, unsigned.
+Each release attaches both `mxr-desktop-<version>-aarch64.dmg` and the stable `mxr-desktop-aarch64.dmg` to its GitHub release. To build the window shell yourself, run `cd apps/desktop && npm ci --ignore-scripts && npx tauri build --bundles app`; a local build without bundled binaries looks for `mxr` on your `PATH`, then in `/opt/homebrew/bin`, `/usr/local/bin`, `~/.cargo/bin`, and `~/.local/bin`. Developers can also point `mxr.app` at a specific binary with `MXR_BIN=/path/to/mxr`.
 
-The release build is signed with a Developer ID certificate. Notarisation
-runs when the release has App Store Connect API credentials. A build without
-them is signed but not notarised, and macOS then asks you to confirm the
-first launch. The release's job summary says which of the two happened.
+The release build is signed with a Developer ID certificate. Notarisation runs when the release has App Store Connect API credentials. A build without them is signed but not notarised, and macOS then asks you to confirm the first launch. The release's job summary says which of the two happened.
 
 ## What it does
 
@@ -98,19 +91,15 @@ To pick another key, set `MXR_DESKTOP_SHORTCUT` before launching, for
 example `MXR_DESKTOP_SHORTCUT=super+shift+m`. If the combination is taken by
 another app, the window still works without it.
 
-## When mxr isn't running
+## Checking for updates
 
-If `mxr` can't be found, or `mxr web` fails or doesn't answer within 15
-seconds, the window shows "mxr isn't running". Inspect the saved connection:
+On startup, release builds check GitHub Releases for a newer version of mxr. When a new release is available, mxr displays an in-app banner with a direct download link for the latest Mac `.dmg`. You can also run a check any time from **mxr → Check for Updates…** in the menu bar.
 
-```bash
-mxr connect --status
-```
+If you installed via Homebrew, you can update with `brew upgrade --cask mxr-desktop`.
 
-For a local workspace, start `mxr daemon`. For a remote workspace, check that
-the selected host is reachable. Press **Try again** after resolving the
-connection problem. Once the web app is open, its offline banner covers a
-daemon that goes away later.
+## When mxr cannot start
+
+If the bundled engine is missing, or `mxr web` fails or does not answer within 15 seconds, the window shows a plain recovery screen with a **Try again** button and a link to download a fresh copy or open troubleshooting. Once the web app is open, its offline banner covers a daemon that goes away later.
 
 ## Links, attachments and safety
 
@@ -127,9 +116,6 @@ uses `http://mxr.localhost:42829`; a paired remote connection uses its host
 origin and prompts for the single-use code printed by the CLI. The app is
 installable as a PWA if you prefer that to the desktop app.
 
-## What it isn't
+## What it is not
 
-There is no menu-bar item, no notifications and no built-in updater. The web
-app inside the window comes from the `mxr` you have installed, so
-`brew upgrade mxr` updates it. `brew upgrade --cask mxr-desktop` updates the
-window around it.
+There is no menu-bar status item and no silent background auto-installer. Release builds check for updates and link straight to the latest `.dmg` so you can drag the new version over Applications.

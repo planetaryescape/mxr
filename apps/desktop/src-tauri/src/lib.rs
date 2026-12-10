@@ -169,7 +169,7 @@ fn check_for_updates(app: &AppHandle, user_initiated: bool) {
     tauri::async_runtime::spawn(async move {
         let updater_result = match app
             .updater_builder()
-            .timeout(std::time::Duration::from_secs(30))
+            .timeout(std::time::Duration::from_secs(300))
             .build()
         {
             Ok(updater) => updater.check().await.map_err(|err| err.to_string()),

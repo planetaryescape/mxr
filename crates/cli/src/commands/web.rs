@@ -283,12 +283,34 @@ fn load_auth_token() -> anyhow::Result<String> {
     }
     if let Ok(config) = mxr_config::load_config() {
         if let Some(token_path) = config.bridge.token_path {
-            if let Ok(raw) = std::fs::read_to_string(&token_path) {
+            let fs = mxr_config::default_private_fs();
+            if token_path.exists() {
+                fs.ensure_private_file(&token_path).map_err(|error| {
+                    anyhow::anyhow!(
+                        "failed to tighten permissions on configured bridge token {}: {error}",
+                        token_path.display()
+                    )
+                })?;
+                let raw = std::fs::read_to_string(&token_path).map_err(|error| {
+                    anyhow::anyhow!(
+                        "failed to read configured bridge token {}: {error}",
+                        token_path.display()
+                    )
+                })?;
                 let token = raw.trim();
                 if !token.is_empty() {
                     return Ok(token.to_string());
                 }
             }
+            let generated = uuid::Uuid::new_v4().simple().to_string();
+            fs.write_private_file_atomic(&token_path, format!("{generated}\n").as_bytes())
+                .map_err(|error| {
+                    anyhow::anyhow!(
+                        "failed to write configured bridge token {}: {error}",
+                        token_path.display()
+                    )
+                })?;
+            return Ok(generated);
         }
     }
     mxr_config::read_or_create_bridge_token().map_err(|error| {

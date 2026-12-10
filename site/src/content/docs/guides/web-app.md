@@ -109,15 +109,17 @@ pill and routes return to your real profile.
 
 The bridge exposes `GET /api/v1/auth/local-token`, which returns the
 bridge bearer token **only** to callers whose TCP peer is a loopback
-IP. On first load the SPA calls that endpoint, stores the token in
+IP owned by the same OS user (verified via `/proc/net/tcp{,6}` on Linux
+and `lsof` on macOS, failing closed when peer ownership cannot be confirmed).
+On first load the SPA calls that endpoint, stores the token in
 `localStorage`, and proceeds. If the token in `localStorage` becomes
 stale the SPA repeats the handshake automatically.
 
 The endpoint returns `404` (not 401) when:
 
-- `[bridge].auto_local_token = false` in the file printed by `mxr config path`, or
-- the caller is not on the same machine (the bridge is bound to a
-  non-loopback address and the request originates from a different host).
+- `[bridge].auto_local_token = false` in the file printed by `mxr config path`,
+- the caller is not on the same machine (non-loopback peer), or
+- the listener address is unknown, the loopback peer belongs to a different OS user, or peer ownership cannot be verified on this platform (fail-closed).
 
 That means cross-network scanners can't even tell the endpoint exists.
 

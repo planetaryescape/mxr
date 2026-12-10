@@ -2,8 +2,8 @@
 
 > This document covers the full CI/CD pipeline: PR checks, release automation, scoped binary builds, Homebrew, changelog generation, and docs build checks.
 
-> **Current state note (v1 launch)**
-> The live release flow is: pushes to `main` run `release-please`, merged release PRs create the `vX.Y.Z` tag and a draft GitHub Release, and tag pushes run [.github/workflows/release.yml](../../.github/workflows/release.yml). Artifact builds are scoped by [scripts/release_change_scope.sh](../../scripts/release_change_scope.sh): CLI-affecting tags build macOS Apple Silicon and Linux x86_64 archives, upload them to that draft, publish it as Latest, and update the `planetaryescape/homebrew-mxr` tap; docs-only or version-only tags publish the GitHub Release/changelog (not marked Latest) but skip binary artifacts and Homebrew. Supported Cargo installs are `cargo install --git ...` and `cargo install --path .` (with optional `cargo install --path crates/chime-player --locked` for notification chimes); crates.io publication is no longer part of the current release model. The web app is embedded into the CLI release binary. The docs site is built in CI on `site/` changes and deployed separately via Cloudflare Pages Direct Upload (`mxr-mail`, `npx wrangler pages deploy`), not by Vercel or the release workflow. macOS signing and notarization are optional for v1; when Apple secrets are absent, the workflow ships unsigned macOS binaries and users may see Gatekeeper friction. Read the checked-in workflows as the source of truth; the sections below include historical design context and earlier release-shape examples.
+> **Current state note (`v0.6.297`)**
+> The live release flow is: pushes to `main` run `release-please`, merged release PRs create the `vX.Y.Z` tag and a draft GitHub Release, and tag pushes run [.github/workflows/release.yml](../../.github/workflows/release.yml). Artifact builds are scoped by [scripts/release_change_scope.sh](../../scripts/release_change_scope.sh): artifact-affecting tags build macOS Apple Silicon, macOS Intel (`x86_64-apple-darwin`, with `--features web-ui` and without `semantic-local`), and Linux x86_64 CLI archives plus self-contained signed and notarised macOS DMGs and signed Tauri updater archives (`latest.json` plus `.app.tar.gz` and `.sig`), upload them to that draft, publish it as Latest, and update the `planetaryescape/homebrew-mxr` tap (formula and cask for both Apple silicon and Intel); docs-only or version-only tags publish the GitHub Release/changelog (not marked Latest) and skip binary artifacts and Homebrew. Supported Cargo installs are `cargo install --git ...` and `cargo install --path .` (with optional `cargo install --path crates/chime-player --locked` for notification chimes); crates.io publication is no longer part of the current release model. The web app is embedded into the CLI release binary. The docs site is built in CI on `site/` changes and deployed separately via Cloudflare Pages Direct Upload (`mxr-mail`, `npx wrangler pages deploy`), not by Vercel or the release workflow. Public macOS releases pass `require_signed_notarized: true` to `desktop-signed.yml`, failing unless Developer ID signing, Apple notarisation, stapling, `spctl` acceptance, `scripts/verify_macos_dylibs.sh`, and signed updater artifacts all pass. Read the checked-in workflows as the source of truth; the sections below include historical design context and earlier release-shape examples.
 
 ---
 
@@ -56,18 +56,28 @@ artifacts (`has_artifacts`; `apps/desktop/**` counts as an artifact change in
 `.github/workflows/desktop-signed.yml` is a reusable workflow that runs on the
 self-hosted `mxr-builder` runner with `.github/actions/self-hosted-rust-home`
 so it never touches the developer's toolchain. When `release.yml` calls it as
-the `desktop` job after `build-binaries`, it passes `cli_artifact: aarch64-apple-darwin-cli`,
-which downloads the macOS CLI archive and stages `mxr` (as `mxr-engine`) and
+the `desktop` (`aarch64-apple-darwin`) and `desktop-intel` (`x86_64-apple-darwin`)
+jobs after `build-binaries`, each job receives its matching `cli_artifact`,
+downloads the macOS CLI archive, and stages `mxr` (as `mxr-engine`) and
 `mxr-chime-player` as Tauri `externalBin` sidecars inside `mxr.app/Contents/MacOS/`
-so the DMG is completely self-contained. It imports the Developer ID certificate
-into a temporary keychain, signs the sidecars, runs `tauri build --bundles dmg`
-with the version from the tag, verifies the signature (`codesign --verify --deep --strict`,
-the hardened-runtime flag, `spctl`), and uploads both
-`mxr-desktop-<version>-aarch64.dmg` and the stable-named `mxr-desktop-aarch64.dmg`
-(plus their `.sha256` checksums) as the `desktop-dmg` artifact. `github-release`
-needs `desktop`, so the DMGs are uploaded with the CLI archives and the release
-stays a draft until they are attached. `desktop.yml` calls it on manual dispatch
-without `cli_artifact`, which publishes nothing, to test shell changes.
+so each DMG is self-contained. Release macOS builds compile with
+`PCRE2_SYS_STATIC=1` and run `scripts/verify_macos_dylibs.sh` against
+`mxr-desktop`, `mxr-engine`, and `mxr-chime-player` so no `/opt/homebrew`
+dynamic libraries leak into Hardened Runtime bundles. Each job imports the
+Developer ID certificate into a temporary keychain, signs the sidecars, runs
+`tauri build --target <triple> --bundles app,dmg` with the version from the tag
+and `createUpdaterArtifacts` enabled when `TAURI_SIGNING_PRIVATE_KEY` is present,
+verifies the signature (`codesign --verify --deep --strict`, the hardened-runtime
+flag, `spctl`), and uploads `mxr-desktop-<version>-<arch>.dmg`, the stable-named
+`mxr-desktop-<arch>.dmg` (plus their `.sha256` checksums), and the signed updater
+archive `mxr-desktop-<version>-<arch>.app.tar.gz` plus `.sig` as the
+`desktop-dmg-<arch>` artifact. `github-release` needs both `desktop` and
+`desktop-intel`, runs `scripts/generate_updater_manifest.sh` to publish
+`latest.json` covering `darwin-aarch64` and `darwin-x86_64`, and keeps the
+release as a draft until every asset is attached. `desktop.yml` keeps
+`createUpdaterArtifacts: false` in `tauri.conf.json` so unsigned PR builds
+succeed without `TAURI_SIGNING_PRIVATE_KEY`, and calls `desktop-signed.yml` on
+manual dispatch without `cli_artifact` to test shell changes without publishing.
 
 The macOS CLI signing and notarisation steps in `release.yml` read the same
 `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `KEYCHAIN_PASSWORD`,
@@ -319,7 +329,7 @@ Instead of the manual publish script, use `cargo-workspaces` which handles depen
 
 ## Cross-compiled binary builds
 
-The checked-in workflow currently builds release archives only for Linux x86_64 and macOS Apple Silicon. The older four-target launch plan is superseded; resurrect it only if Linux ARM64 or Intel macOS packaging comes back.
+The checked-in workflow builds release archives for Linux x86_64, macOS Apple Silicon (`aarch64-apple-darwin`, with `semantic-local,web-ui`), and macOS Intel (`x86_64-apple-darwin`, with `web-ui` only because `ort-sys` has no prebuilt x86_64 macOS binary). Linux ARM64 remains future packaging work.
 
 ### Target matrix
 

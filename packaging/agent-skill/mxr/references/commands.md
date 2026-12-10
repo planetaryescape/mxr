@@ -288,8 +288,10 @@ mxr drafts resume <id>    # Cannot clear an unknown send outcome; query it first
 mxr drafts edit <id>      # Edit a markdown draft in $EDITOR
 mxr drafts --format json sync-status [id] # Inspect provider sync state, errors, and conflicts
 mxr drafts retry <id>     # Retry syncing a failed or pending draft (inspect sync-status first)
-mxr drafts --format json resolve <id> --keep-local|--keep-remote --dry-run
-mxr drafts resolve <id> --keep-local|--keep-remote --expected-revision <N>
+mxr drafts --format json resolve <id> --keep-local --dry-run
+mxr drafts --format json resolve <id> --keep-remote --dry-run
+mxr drafts resolve <id> --keep-local --expected-revision <N>
+mxr drafts resolve <id> --keep-remote --expected-revision <N>
 mxr drafts delete <id> --dry-run
 mxr drafts delete <id>    # Permanently delete (`discard` is an alias)
 mxr drafts push <id> --dry-run

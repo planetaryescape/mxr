@@ -265,8 +265,10 @@ mxr drafts delete DRAFT_ID
 mxr drafts push DRAFT_ID              # Explicitly push/update provider draft
 mxr drafts sync-status [DRAFT_ID]     # Inspect provider sync state and conflicts
 mxr drafts retry DRAFT_ID             # Retry a failed or pending draft sync
-mxr drafts --format json resolve DRAFT_ID --keep-local|--keep-remote --dry-run
-mxr drafts resolve DRAFT_ID --keep-local|--keep-remote --expected-revision N
+mxr drafts --format json resolve DRAFT_ID --keep-local --dry-run
+mxr drafts --format json resolve DRAFT_ID --keep-remote --dry-run
+mxr drafts resolve DRAFT_ID --keep-local --expected-revision N
+mxr drafts resolve DRAFT_ID --keep-remote --expected-revision N
 mxr send DRAFT_ID [--yes]
 ```
 
@@ -837,13 +839,17 @@ the same.
 
 **Affects**: 02-data-model.md, 06-compose.md, CLI, TUI, web, MCP, agent skill
 
-**The rule**: Provider draft sync is opt-in and local-first. The first push
-stores the provider draft id and opaque revision beside the local draft.
-Subsequent edits update that provider resource in place. Normal account sync
-pulls changed provider MIME into the same local `DraftId`; provider deletion
-removes the linked local row. Local deletion removes the provider resource
-first. Provider failures preserve local data. Every client uses daemon IPC
-instead of implementing its own lifecycle.
+**The rule**: Provider draft sync is local-first and automatic in the background
+for Gmail and IMAP accounts that expose or allow `\Drafts` (including iCloud
+Mail), with explicit `mxr drafts push` still available. Local edits and deletes
+commit to SQLite immediately and queue background provider writes or
+`pending_provider_draft_deletions` outbox entries. The first sync stores the
+provider draft id and opaque revision beside the local draft; subsequent local
+edits update Gmail in place or append-and-replace on IMAP. Normal account sync
+pulls clean remote changes into the same local `DraftId` and removes a clean
+local row after a remote deletion or send, while concurrent edits pause in
+`conflicted` state for explicit `keep_local` or `keep_remote` resolution.
+Every client uses daemon IPC instead of implementing its own lifecycle.
 
 Gmail needs no content diff: its draft id identifies the stable resource and
 the nested message id identifies its current revision.

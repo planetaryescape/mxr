@@ -15,8 +15,8 @@ mxr's local SQLite store is the canonical draft store. Saving or editing a draft
 
 When you save or edit a draft in the web app, TUI, CLI, or MCP:
 
-1. mxr writes the draft, its `syncing` state, and its `Message-ID` header in one local SQLite write. If the draft is already `conflicted`, local edits keep it `conflicted` and do not re-queue sync until resolved.
-2. For non-conflicted drafts, mxr emits a `DraftSyncUpdated` event and wakes the background draft sync worker.
+1. When a draft is queued for provider sync, mxr writes the draft, its `syncing` state, and its `Message-ID` header in one local SQLite write. If the draft is already `conflicted`, local edits keep it `conflicted` and do not re-queue sync until resolved. Accounts without server-draft support save drafts as `local_only`.
+2. For non-conflicted drafts queued for provider sync, mxr emits a `DraftSyncUpdated` event and wakes the background draft sync worker; local-only drafts do neither.
 3. On Gmail, mxr creates or updates the native Gmail draft in place and caches the reply thread ID after a successful write.
 4. On IMAP and iCloud, mxr discovers the RFC 6154 `\Drafts` mailbox, appends an RFC 5322 message with the `\Draft` flag, tracks its stable `Message-ID` and `(UIDVALIDITY, UID)` revision, and removes the superseded copy so Apple Mail shows one draft. On servers without `UIDPLUS`, mxr checks existing `\Deleted` messages first and skips bare `EXPUNGE` if unrelated messages carry `\Deleted`.
 5. mxr preserves `To`, `Cc`, `Bcc`, `Subject`, plain text and HTML bodies, attachments, inline assets, calendar replies, and reply headers (`In-Reply-To` and `References`).

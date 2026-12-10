@@ -703,11 +703,8 @@ the tag (for example `v0.5.47`) matches `workspace.package.version` in
 6. Tag push triggers release.yml:
    a. Verify tag version matches Cargo.toml version
    b. If artifacts changed, build Linux x86_64 (`ubuntu-24.04`), macOS Apple Silicon (`mxr-builder`), and macOS Intel (`x86_64-apple-darwin`) CLI binaries plus the macOS desktop DMGs (`desktop` and `desktop-intel` calling `desktop-signed.yml` on `mxr-builder`)
-   c. Generate SHA256 checksums
-   d. Upload binaries, desktop DMGs, updater archives, and checksums to the draft release, verify them,
-      then publish it as Latest with the changelog (the only moment it
-      becomes visible)
-   e. If artifacts changed, update Homebrew formula and desktop cask (after publication)
+   c. If artifacts changed, generate SHA256 checksums, upload binaries, desktop DMGs, updater archives, and checksums to the draft release, verify them, and publish it as Latest with the changelog (docs-only or version-only tags publish the release without binary assets and with `--latest=false`)
+   d. If artifacts changed, update Homebrew formula and desktop cask (after publication)
 7. Done. Users can now:
    - cargo install --git https://github.com/planetaryescape/mxr --tag vX.Y.Z --locked mxr
    - brew install planetaryescape/mxr/mxr

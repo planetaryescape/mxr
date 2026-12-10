@@ -132,9 +132,9 @@ mxr read-archive --search "from:noreply@example.com older_than:7d" --dry-run
 mxr read-archive --search "from:noreply@example.com older_than:7d" --yes
 ```
 
-Drafts save locally first and sync automatically in the background to Gmail and
-IMAP Drafts when the account exposes or allows a `Drafts` mailbox (including
-iCloud Mail for Apple Mail). Later local edits update the linked Gmail draft in
+When draft writes are permitted, drafts save locally first and sync automatically
+in the background to Gmail and IMAP Drafts when the account exposes or allows a
+`Drafts` mailbox (including iCloud Mail for Apple Mail). Later local edits update the linked Gmail draft in
 place or append a replacement and remove the superseded copy on IMAP. Normal
 sync pulls clean remote edits into the same local draft and removes the local
 draft after a remote deletion or send when no local edits are pending;

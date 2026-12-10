@@ -125,12 +125,13 @@ mxr drafts delete <draft_id>
 For MCP, call `mxr_get_draft`, edit the complete returned object without
 dropping unchanged fields, especially `id`, `account_id`, `reply_headers`,
 `intent`, or body kind, then call `mxr_update_draft`. Inspect sync state with
-`mxr_get_draft_sync_status`. Preview `mxr_retry_draft_sync`,
-`mxr_resolve_draft_conflict`, `mxr_sync_draft_to_provider`, and
-`mxr_delete_draft` with `confirm=false`; commit only after reviewing the
-returned preview, echoing `expected_workspace` from the preview and passing the
-reviewed revision as `expected_revision` (for `mxr_resolve_draft_conflict`, use
-`draft.revision` from the preview).
+`mxr_get_draft_sync_status`. Preview `mxr_retry_draft_sync` with
+`confirm=false` and confirm with `expected_workspace` from the preview (retry
+does not take `expected_revision`). Preview `mxr_resolve_draft_conflict`,
+`mxr_sync_draft_to_provider`, and `mxr_delete_draft` with `confirm=false`;
+commit only after reviewing the returned preview, echoing `expected_workspace`
+from the preview and passing the reviewed revision as `expected_revision` (for
+`mxr_resolve_draft_conflict`, use `draft.revision` from the preview).
 
 ## Reference
 

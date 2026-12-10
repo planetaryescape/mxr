@@ -109,7 +109,7 @@ archive_folder = "Filing/Done"
 trash_folder = "Deleted Mail"
 ```
 
-Then restart or test the account so the daemon picks up the override:
+Restart the daemon so it picks up the override; `mxr accounts test work` only validates the saved account:
 
 ```bash
 mxr restart

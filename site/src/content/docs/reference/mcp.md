@@ -391,9 +391,10 @@ read-modify-write sequence:
    This shows the markdown shape. Use the actual object from
    `mxr_get_draft`; do not substitute new IDs or timestamps.
 
-The update keeps the same local UUID. If the draft is linked to Gmail, mxr
-updates that Gmail draft before committing the local change. A provider error
-leaves the local draft unchanged.
+The update keeps the same local UUID and commits to local SQLite immediately.
+On Gmail and IMAP accounts that expose or allow `\Drafts`, non-conflicted
+updates queue background provider sync automatically without blocking on
+provider I/O.
 
 ## Sync drafts with Gmail and IMAP
 

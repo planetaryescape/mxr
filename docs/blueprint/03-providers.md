@@ -49,7 +49,7 @@ For generic IMAP accounts, `[accounts.<name>.sync]` accepts optional `archive_fo
 
 The [provider traits](../../crates/core/src/provider.rs) define `MailSendProvider`.
 
-Server drafts are an optional mailbox capability on `MailSyncProvider`, not the canonical mxr draft model. Legacy send-provider draft hooks remain only for compatibility where a caller inspects them; automatic draft sync uses `MailSyncProvider`.
+Server drafts are an optional mailbox capability on `MailSyncProvider`, not the canonical mxr draft model. Automatic draft sync uses `MailSyncProvider` when available and retains the legacy `MailSendProvider` hooks for accounts whose draft backend uses the send provider.
 
 ### Why split traits?
 

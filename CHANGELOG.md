@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.6.297](https://github.com/planetaryescape/mxr/compare/v0.6.296...v0.6.297) (2026-12-10)
+
+
+### Features
+
+* silent auto-updates, Intel Mac builds, bridge hardening, and Windows platform seams ([#1172](https://github.com/planetaryescape/mxr/issues/1172)) ([04ca469](https://github.com/planetaryescape/mxr/commit/04ca469cd9696f11ae66e7634a94d0c467a7bd30))
+
+
+### Documentation
+
+* redesign mxr.sh for Mac app onboarding and Intel Mac downloads ([#1173](https://github.com/planetaryescape/mxr/issues/1173)) ([3009cc0](https://github.com/planetaryescape/mxr/commit/3009cc036433d28f963cab96cb499f4b919cea8a))
+
 ## [0.6.296](https://github.com/planetaryescape/mxr/compare/v0.6.295...v0.6.296) (2026-12-09)
 
 

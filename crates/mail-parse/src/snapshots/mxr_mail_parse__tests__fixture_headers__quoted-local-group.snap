@@ -5,8 +5,8 @@ expression: "json!({\n    \"from\":\n    parsed.from.as_ref().map(|addr|\n    js
 auth_results: []
 bcc: []
 cc:
-  - email: "@example.com"
-    name: "\"quoted.local\""
+  - email: "\"\\\"quoted.local\\\"\"@example.com"
+    name: ~
 content_language: []
 from:
   email: organizer@example.com

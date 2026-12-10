@@ -119,7 +119,7 @@ The endpoint returns `404` (not 401) when:
 
 - `[bridge].auto_local_token = false` in the file printed by `mxr config path`,
 - the caller is not on the same machine (non-loopback peer), or
-- the listener address is unknown or the loopback peer belongs to a different OS user.
+- the listener address is unknown, the loopback peer belongs to a different OS user, or peer ownership cannot be verified on this platform (fail-closed).
 
 That means cross-network scanners can't even tell the endpoint exists.
 

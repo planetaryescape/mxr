@@ -212,7 +212,7 @@ of the same Unix socket protocol. Closing a client does not stop mail sync.
 ## Other installation methods
 
 Prebuilt release archives are available for macOS Apple Silicon, macOS Intel
-(x86_64), and Linux x86_64:
+(x86_64, without optional local ONNX semantic embeddings), and Linux x86_64:
 
 [Download the latest release](https://github.com/planetaryescape/mxr/releases/latest)
 

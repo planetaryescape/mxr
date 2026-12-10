@@ -99,7 +99,7 @@ Response:
 
 | Method | Path | Auth | Purpose |
 |--------|------|------|---------|
-| `GET` | `/api/v1/health` | No | Liveness probe (`build_id`, plus HMAC-SHA256 `proof` when given `?nonce=...`) |
+| `GET` | `/api/v1/health` | No | Liveness probe (`build_id`, plus HMAC-SHA256 `proof` when `?nonce=` is 16–128 ASCII alphanumeric, `-`, or `_` chars; invalid nonces omit `proof`) |
 | `GET` | `/api/v1/auth/local-token` | Same-UID loopback peer | Same-user loopback token bootstrap |
 | `GET` | `/api/v1/i18n` | Yes | Locale strings for the first-party web app |
 | `GET` | `/api/v1/openapi.json` | Yes | OpenAPI 3.1 spec |

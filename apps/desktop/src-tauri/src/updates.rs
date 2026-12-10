@@ -93,9 +93,6 @@ pub fn stable_dmg_download_url() -> &'static str {
 }
 
 fn valid_download_url(url: &str) -> Option<String> {
-    if url == crate::navigation::RESTART_ACTION_URL {
-        return Some(url.to_string());
-    }
     let parsed = Url::parse(url).ok()?;
     if parsed.scheme() != "https" || !parsed.as_str().starts_with(ALLOWED_DOWNLOAD_PREFIX) {
         return None;
@@ -181,6 +178,7 @@ pub fn banner_script(
     auto_dismiss_ms: Option<u64>,
 ) -> Option<String> {
     let validated_url = match action_url {
+        Some(url) if url == crate::navigation::RESTART_ACTION_URL => Some(url.to_string()),
         Some(url) => Some(valid_download_url(url)?),
         None => None,
     };
@@ -286,14 +284,15 @@ mod tests {
             ]
         }"#;
         assert_eq!(
-            parse_release_response("0.6.294", untrusted),
+            parse_release_response_for_arch("0.6.294", untrusted, "aarch64"),
             UpdateCheck::Unavailable
         );
         let no_dmg = r#"{"tag_name": "v0.6.295", "assets": []}"#;
         assert_eq!(
-            parse_release_response("0.6.294", no_dmg),
+            parse_release_response_for_arch("0.6.294", no_dmg, "aarch64"),
             UpdateCheck::Unavailable
         );
+        assert!(valid_download_url(crate::navigation::RESTART_ACTION_URL).is_none());
         assert!(banner_script(
             "http://127.0.0.1:42829",
             "Update",

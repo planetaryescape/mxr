@@ -10,7 +10,7 @@ use crate::state::AppState;
 use mxr_config::{bridge_token_path, load_config, write_bridge_port, BridgeConfig};
 use mxr_web::{bind_listener, WebServerConfig};
 use std::net::{IpAddr, SocketAddr};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::task::JoinHandle;
 use uuid::Uuid;
@@ -147,20 +147,20 @@ fn load_or_create_token(cfg: &BridgeConfig) -> Result<String, BridgeStartupError
     Ok(token)
 }
 
-fn write_token_file(path: &PathBuf, token: &str) -> Result<(), BridgeStartupError> {
+fn write_token_file(path: &Path, token: &str) -> Result<(), BridgeStartupError> {
     mxr_config::default_private_fs()
         .write_private_file(path, format!("{token}\n").as_bytes())
         .map_err(|error| BridgeStartupError::Token {
-            path: path.clone(),
+            path: path.to_path_buf(),
             error: error.to_string(),
         })
 }
 
-fn ensure_strict_permissions(path: &PathBuf) -> Result<(), BridgeStartupError> {
+fn ensure_strict_permissions(path: &Path) -> Result<(), BridgeStartupError> {
     mxr_config::default_private_fs()
         .ensure_private_file(path)
         .map_err(|error| BridgeStartupError::Token {
-            path: path.clone(),
+            path: path.to_path_buf(),
             error: error.to_string(),
         })
 }

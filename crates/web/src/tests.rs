@@ -3123,11 +3123,11 @@ fn concrete_path(pattern: &str) -> String {
     out
 }
 
-struct RejectPeerVerifier;
+struct StubPeerVerifier(bool);
 
-impl crate::platform::LoopbackPeerVerifier for RejectPeerVerifier {
+impl crate::platform::LoopbackPeerVerifier for StubPeerVerifier {
     fn verify_same_user(&self, _peer: SocketAddr, _local: SocketAddr) -> bool {
-        false
+        self.0
     }
 }
 
@@ -3161,7 +3161,7 @@ async fn health_nonce_returns_verified_hmac_proof_and_build_id() {
 }
 
 #[tokio::test]
-async fn local_token_handshake_refuses_different_local_user_uid() {
+async fn local_token_handshake_returns_not_found_when_peer_verifier_rejects() {
     let temp = TempDir::new().unwrap();
     let socket_path = temp.path().join("mxr.sock");
     let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
@@ -3171,7 +3171,66 @@ async fn local_token_handshake_refuses_different_local_user_uid() {
     let state = AppState::with_local_addr_and_verifier(
         WebServerConfig::new(socket_path, TEST_AUTH_TOKEN.into()),
         Some(addr),
-        std::sync::Arc::new(RejectPeerVerifier),
+        std::sync::Arc::new(StubPeerVerifier(false)),
+    );
+    tokio::spawn(async move {
+        let _ = axum::serve(
+            listener,
+            router::app_with_state(state).into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .await;
+    });
+    let status = reqwest::Client::new()
+        .get(format!("http://{addr}/api/v1/auth/local-token"))
+        .send()
+        .await
+        .unwrap()
+        .status();
+    assert_eq!(status, reqwest::StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn local_token_handshake_returns_token_when_peer_verifier_accepts() {
+    let temp = TempDir::new().unwrap();
+    let socket_path = temp.path().join("mxr.sock");
+    let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
+        .await
+        .unwrap();
+    let addr = listener.local_addr().unwrap();
+    let state = AppState::with_local_addr_and_verifier(
+        WebServerConfig::new(socket_path, TEST_AUTH_TOKEN.into()),
+        Some(addr),
+        std::sync::Arc::new(StubPeerVerifier(true)),
+    );
+    tokio::spawn(async move {
+        let _ = axum::serve(
+            listener,
+            router::app_with_state(state).into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .await;
+    });
+    let response = reqwest::Client::new()
+        .get(format!("http://{addr}/api/v1/auth/local-token"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), reqwest::StatusCode::OK);
+    let body: serde_json::Value = response.json().await.unwrap();
+    assert_eq!(body["token"].as_str(), Some(TEST_AUTH_TOKEN));
+}
+
+#[tokio::test]
+async fn local_token_handshake_fails_closed_when_bound_local_addr_is_missing() {
+    let temp = TempDir::new().unwrap();
+    let socket_path = temp.path().join("mxr.sock");
+    let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
+        .await
+        .unwrap();
+    let addr = listener.local_addr().unwrap();
+    let state = AppState::with_local_addr_and_verifier(
+        WebServerConfig::new(socket_path, TEST_AUTH_TOKEN.into()),
+        None,
+        std::sync::Arc::new(StubPeerVerifier(true)),
     );
     tokio::spawn(async move {
         let _ = axum::serve(

@@ -391,12 +391,7 @@ async fn probe_verified_bridge(
     if !mxr_web::verify_bridge_identity_proof(auth_token, &nonce, proof) {
         return false;
     }
-    if let Some(build_id) = payload.get("build_id").and_then(serde_json::Value::as_str) {
-        if build_id != expected_build_id {
-            return false;
-        }
-    }
-    true
+    payload.get("build_id").and_then(serde_json::Value::as_str) == Some(expected_build_id)
 }
 
 fn present_launch_url(bridge_url: &str, display_url: &str, print_url: bool, no_open: bool) {
@@ -528,25 +523,58 @@ async fn wait_for_detached_web_ready(
 
 async fn terminate_web_pid(pid: u32) -> anyhow::Result<()> {
     let control = default_process_control();
+    let expected_start = control.process_start_time(pid);
+    if !matches_owned_web_bridge_identity(control, pid, expected_start.as_deref()) {
+        return Ok(());
+    }
     control.terminate_process(pid, false)?;
-    if !wait_for_process_exit(control, pid, STOP_TIMEOUT).await {
+    if !wait_for_process_exit(control, pid, expected_start.as_deref(), STOP_TIMEOUT).await {
+        if !matches_owned_web_bridge_identity(control, pid, expected_start.as_deref()) {
+            return Ok(());
+        }
         control.terminate_process(pid, true)?;
-        if !wait_for_process_exit(control, pid, Duration::from_secs(1)).await {
+        if !wait_for_process_exit(
+            control,
+            pid,
+            expected_start.as_deref(),
+            Duration::from_secs(1),
+        )
+        .await
+        {
             anyhow::bail!("mxr web bridge pid {pid} did not exit cleanly");
         }
     }
     Ok(())
 }
 
-async fn wait_for_process_exit(control: &dyn ProcessControl, pid: u32, timeout: Duration) -> bool {
+fn matches_owned_web_bridge_identity(
+    control: &dyn ProcessControl,
+    pid: u32,
+    expected_start: Option<&str>,
+) -> bool {
+    if !process_is_owned_web_bridge(control, pid) {
+        return false;
+    }
+    match expected_start {
+        Some(expected) => control.process_start_time(pid).as_deref() == Some(expected),
+        None => true,
+    }
+}
+
+async fn wait_for_process_exit(
+    control: &dyn ProcessControl,
+    pid: u32,
+    expected_start: Option<&str>,
+    timeout: Duration,
+) -> bool {
     let deadline = Instant::now() + timeout;
     while Instant::now() < deadline {
-        if !control.process_is_alive(pid) {
+        if !matches_owned_web_bridge_identity(control, pid, expected_start) {
             return true;
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    !control.process_is_alive(pid)
+    !matches_owned_web_bridge_identity(control, pid, expected_start)
 }
 
 fn web_pid_path() -> PathBuf {

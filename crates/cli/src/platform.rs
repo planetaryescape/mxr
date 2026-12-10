@@ -6,6 +6,7 @@ pub trait ProcessControl: Send + Sync {
     fn process_is_alive(&self, pid: u32) -> bool;
     fn process_owner_uid(&self, pid: u32) -> Option<u32>;
     fn process_command(&self, pid: u32) -> Option<String>;
+    fn process_start_time(&self, pid: u32) -> Option<String>;
     fn terminate_process(&self, pid: u32, force: bool) -> anyhow::Result<()>;
     fn configure_detached(&self, command: &mut Command);
     fn port_owner_description(&self, port: u16) -> Option<String>;
@@ -29,7 +30,13 @@ impl ProcessControl for UnixProcessControl {
         use nix::sys::signal::kill;
         use nix::unistd::Pid;
 
-        match kill(Pid::from_raw(pid as i32), None) {
+        let Ok(raw_pid) = i32::try_from(pid) else {
+            return false;
+        };
+        if raw_pid <= 0 {
+            return false;
+        }
+        match kill(Pid::from_raw(raw_pid), None) {
             Ok(()) | Err(Errno::EPERM) => true,
             Err(Errno::ESRCH) => false,
             Err(_) => false,
@@ -63,17 +70,37 @@ impl ProcessControl for UnixProcessControl {
         }
     }
 
+    fn process_start_time(&self, pid: u32) -> Option<String> {
+        let output = Command::new("ps")
+            .args(["-p", &pid.to_string(), "-o", "lstart="])
+            .output()
+            .ok()?;
+        if !output.status.success() {
+            return None;
+        }
+        let started = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        if started.is_empty() {
+            None
+        } else {
+            Some(started)
+        }
+    }
+
     fn terminate_process(&self, pid: u32, force: bool) -> anyhow::Result<()> {
         use nix::errno::Errno;
         use nix::sys::signal::{kill, Signal};
         use nix::unistd::Pid;
 
+        let raw_pid = i32::try_from(pid)
+            .ok()
+            .filter(|value| *value > 0)
+            .ok_or_else(|| anyhow::anyhow!("refusing to signal invalid pid {pid}"))?;
         let signal = if force {
             Signal::SIGKILL
         } else {
             Signal::SIGTERM
         };
-        match kill(Pid::from_raw(pid as i32), Some(signal)) {
+        match kill(Pid::from_raw(raw_pid), Some(signal)) {
             Ok(()) | Err(Errno::ESRCH) => Ok(()),
             Err(error) => Err(anyhow::anyhow!(
                 "failed to send {signal:?} to process pid {pid}: {error}"
@@ -148,6 +175,10 @@ impl ProcessControl for FallbackProcessControl {
     }
 
     fn process_command(&self, _pid: u32) -> Option<String> {
+        None
+    }
+
+    fn process_start_time(&self, _pid: u32) -> Option<String> {
         None
     }
 

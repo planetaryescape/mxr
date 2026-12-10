@@ -242,14 +242,10 @@ mod tests {
 
     #[test]
     fn proc_net_tcp_parser_matches_client_uid_and_rejects_other_uid() {
-        let peer = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 51196);
-        let local = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 51195);
-        let peer_hex = format_proc_net_endpoint(peer).unwrap();
-        let local_hex = format_proc_net_endpoint(local).unwrap();
-        let table = format!(
-            "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n   0: {peer_hex} {local_hex} 01 00000000:00000000 00:00000000 00000000  1000        0 12345\n"
-        );
-        assert!(proc_net_tcp_confirms_client_uid(&table, peer, local, 1000));
-        assert!(!proc_net_tcp_confirms_client_uid(&table, peer, local, 1001));
+        let peer = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 51484);
+        let local = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 42829);
+        let table = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n   0: 0100007F:C91C 0100007F:A74D 01 00000000:00000000 00:00000000 00000000  1000        0 12345\n";
+        assert!(proc_net_tcp_confirms_client_uid(table, peer, local, 1000));
+        assert!(!proc_net_tcp_confirms_client_uid(table, peer, local, 1001));
     }
 }

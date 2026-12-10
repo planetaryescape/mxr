@@ -7,14 +7,14 @@ fn admin_router() -> Router<AppState> {
         .route("/diagnostics/bug-report", get(generate_bug_report))
 }
 
-/// Liveness endpoint — unauthenticated. Surfaces just enough for clients
-/// and orchestrators to verify the bridge is up and the protocol version
-/// they expect, before they go acquire the bridge token.
 #[derive(Debug, Default, Deserialize)]
 struct HealthQuery {
     nonce: Option<String>,
 }
 
+/// Liveness endpoint — unauthenticated. Surfaces just enough for clients
+/// and orchestrators to verify the bridge is up and the protocol version
+/// they expect, before they go acquire the bridge token.
 async fn health(
     State(state): State<AppState>,
     Query(query): Query<HealthQuery>,
@@ -95,20 +95,25 @@ async fn local_token_handshake(
         tracing::debug!(?peer, "local-token handshake refused: non-loopback peer");
         return (StatusCode::NOT_FOUND, Json(json!({"error": "not found"}))).into_response();
     }
-    if let Some(local_addr) = state.bound_local_addr {
-        let verifier = state.peer_verifier.clone();
-        let same_user =
-            tokio::task::spawn_blocking(move || verifier.verify_same_user(peer, local_addr))
-                .await
-                .unwrap_or(false);
-        if !same_user {
-            tracing::warn!(
-                ?peer,
-                ?local_addr,
-                "local-token handshake refused: loopback peer uid mismatch"
-            );
-            return (StatusCode::NOT_FOUND, Json(json!({"error": "not found"}))).into_response();
-        }
+    let Some(local_addr) = state.bound_local_addr else {
+        tracing::warn!(
+            ?peer,
+            "local-token handshake refused: listener address unknown"
+        );
+        return (StatusCode::NOT_FOUND, Json(json!({"error": "not found"}))).into_response();
+    };
+    let verifier = state.peer_verifier.clone();
+    let same_user =
+        tokio::task::spawn_blocking(move || verifier.verify_same_user(peer, local_addr))
+            .await
+            .unwrap_or(false);
+    if !same_user {
+        tracing::warn!(
+            ?peer,
+            ?local_addr,
+            "local-token handshake refused: loopback peer uid mismatch"
+        );
+        return (StatusCode::NOT_FOUND, Json(json!({"error": "not found"}))).into_response();
     }
     Json(json!({
         "token": state.config.auth_token,

@@ -1,9 +1,10 @@
 name: Desktop (signed build)
 
 # Reusable: builds the Tauri shell in apps/desktop into a signed .dmg and
-# uploads it as the `desktop-dmg` artifact. Called by desktop.yml (manual
-# dispatch, nothing published) and by release.yml (attached to the draft
-# release before it is published).
+# signed updater archives (.app.tar.gz and .sig), uploading them as the
+# `desktop-dmg-<arch>` artifact. Called by desktop.yml (manual dispatch,
+# nothing published) and by release.yml (attached to the draft release before
+# it is published).
 #
 # Secrets are optional so a missing one never fails a release:
 #   certificate secrets absent                  -> unsigned dmg
@@ -226,11 +227,14 @@ jobs:
           fi
           if [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
             unset TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+            CREATE_UPDATER="false"
+          else
+            CREATE_UPDATER="true"
           fi
           if [ "${BUNDLED_ENGINE:-false}" = "true" ]; then
-            TAURI_CONFIG="{\"version\":\"${VERSION}\",\"bundle\":{\"externalBin\":[\"binaries/mxr-engine\",\"binaries/mxr-chime-player\"]}}"
+            TAURI_CONFIG="{\"version\":\"${VERSION}\",\"bundle\":{\"createUpdaterArtifacts\":${CREATE_UPDATER},\"externalBin\":[\"binaries/mxr-engine\",\"binaries/mxr-chime-player\"]}}"
           else
-            TAURI_CONFIG="{\"version\":\"${VERSION}\"}"
+            TAURI_CONFIG="{\"version\":\"${VERSION}\",\"bundle\":{\"createUpdaterArtifacts\":${CREATE_UPDATER}}}"
           fi
           npx tauri build --target "${TARGET_TRIPLE}" --bundles app,dmg \
             --config "${TAURI_CONFIG}" -- --locked

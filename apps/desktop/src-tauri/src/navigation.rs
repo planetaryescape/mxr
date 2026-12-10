@@ -30,17 +30,24 @@ pub fn classify(url: &Url, bridge: Option<&Url>) -> Nav {
         if url.path() != "/down.html" {
             return Nav::Deny;
         }
-        let mut action = None;
+        let mut has_retry = false;
+        let mut has_restart = false;
         for (k, v) in url.query_pairs() {
             if k == "action" {
-                action = Some(v);
+                match v.as_ref() {
+                    "retry" => has_retry = true,
+                    "restart" => has_restart = true,
+                    _ => {}
+                }
             }
         }
-        return match action.as_deref() {
-            Some("retry") => Nav::Retry,
-            Some("restart") => Nav::Restart,
-            _ => Nav::Allow,
-        };
+        if has_retry {
+            return Nav::Retry;
+        }
+        if has_restart {
+            return Nav::Restart;
+        }
+        return Nav::Allow;
     }
     match url.scheme() {
         "about" if matches!(url.as_str(), "about:blank" | "about:srcdoc") => Nav::Allow,
@@ -238,5 +245,30 @@ mod tests {
         let with_fragment =
             new_message_script(&u("http://mxr.localhost:42829/#token=s3cret")).unwrap();
         assert!(!with_fragment.contains("s3cret"));
+    }
+
+    #[test]
+    fn duplicate_down_page_actions_keep_retry_precedence() {
+        assert_eq!(
+            classify(
+                &u("tauri://localhost/down.html?action=retry&action=restart"),
+                Some(&bridge())
+            ),
+            Nav::Retry
+        );
+        assert_eq!(
+            classify(
+                &u("tauri://localhost/down.html?action=restart&action=retry"),
+                Some(&bridge())
+            ),
+            Nav::Retry
+        );
+        assert_eq!(
+            classify(
+                &u("tauri://localhost/down.html?action=restart"),
+                Some(&bridge())
+            ),
+            Nav::Restart
+        );
     }
 }

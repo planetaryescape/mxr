@@ -1,5 +1,10 @@
 use std::io::Write;
 use std::path::Path;
+#[cfg(unix)]
+use std::sync::atomic::{AtomicU64, Ordering};
+
+#[cfg(unix)]
+static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 pub trait PrivateFsStrategy: Send + Sync {
     fn name(&self) -> &'static str;
@@ -19,7 +24,7 @@ impl PrivateFsStrategy for UnixPrivateFs {
     }
 
     fn write_private_file(&self, path: &Path, contents: &[u8]) -> std::io::Result<()> {
-        use std::os::unix::fs::OpenOptionsExt;
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
@@ -30,9 +35,9 @@ impl PrivateFsStrategy for UnixPrivateFs {
             .truncate(true)
             .mode(0o600)
             .open(path)?;
+        file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
         file.write_all(contents)?;
         file.sync_all()?;
-        self.ensure_private_file(path)?;
         Ok(())
     }
 
@@ -42,12 +47,13 @@ impl PrivateFsStrategy for UnixPrivateFs {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
+        let seq = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
         let tmp_name = format!(
-            ".{}.{}.tmp",
+            ".{}.{}.{seq}.tmp",
             path.file_name()
                 .and_then(|name| name.to_str())
                 .unwrap_or("mxr"),
-            uuid::Uuid::new_v4().simple()
+            std::process::id(),
         );
         let tmp = path.with_file_name(tmp_name);
         let write_result = (|| -> std::io::Result<()> {
@@ -59,6 +65,11 @@ impl PrivateFsStrategy for UnixPrivateFs {
             file.write_all(contents)?;
             file.sync_all()?;
             std::fs::rename(&tmp, path)?;
+            if let Some(parent) = path.parent() {
+                if let Ok(dir) = std::fs::File::open(parent) {
+                    let _ = dir.sync_all();
+                }
+            }
             Ok(())
         })();
         if write_result.is_err() {
@@ -97,33 +108,35 @@ impl PrivateFsStrategy for UnixPrivateFs {
 pub struct FallbackPrivateFs;
 
 #[cfg(not(unix))]
+impl FallbackPrivateFs {
+    fn unsupported() -> std::io::Error {
+        std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "private file permissions are not implemented on this platform yet",
+        )
+    }
+}
+
+#[cfg(not(unix))]
 impl PrivateFsStrategy for FallbackPrivateFs {
     fn name(&self) -> &'static str {
-        "fallback-unrestricted"
+        "fallback-unsupported"
     }
 
-    fn write_private_file(&self, path: &Path, contents: &[u8]) -> std::io::Result<()> {
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        std::fs::write(path, contents)
+    fn write_private_file(&self, _path: &Path, _contents: &[u8]) -> std::io::Result<()> {
+        Err(Self::unsupported())
     }
 
-    fn write_private_file_atomic(&self, path: &Path, contents: &[u8]) -> std::io::Result<()> {
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        let tmp = path.with_extension("tmp");
-        std::fs::write(&tmp, contents)?;
-        std::fs::rename(&tmp, path)
+    fn write_private_file_atomic(&self, _path: &Path, _contents: &[u8]) -> std::io::Result<()> {
+        Err(Self::unsupported())
     }
 
     fn ensure_private_file(&self, _path: &Path) -> std::io::Result<()> {
-        Ok(())
+        Err(Self::unsupported())
     }
 
-    fn ensure_private_dir(&self, path: &Path) -> std::io::Result<()> {
-        std::fs::create_dir_all(path)
+    fn ensure_private_dir(&self, _path: &Path) -> std::io::Result<()> {
+        Err(Self::unsupported())
     }
 }
 

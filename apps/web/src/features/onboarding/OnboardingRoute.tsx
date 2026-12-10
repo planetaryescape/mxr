@@ -308,10 +308,11 @@ export function OnboardingRoute() {
               <div className="rounded-md border border-border bg-muted/30 px-3 py-2.5 text-xs text-muted-foreground">
                 <p className="font-medium text-foreground">Recommended: use your own Google OAuth client</p>
                 <p className="mt-1">
-                  Creating your own free Google OAuth client gives you a clean Google sign-in screen.
-                  If you leave the fields below blank, mxr uses its bundled sign-in, which shows
-                  Google&apos;s unverified-app warning where you must click Advanced, Go to mxr
-                  (unsafe), and Continue.{" "}
+                  Creating your own free Google OAuth client keeps quota and app access under your
+                  own Google Cloud project. While your Google Cloud app is in Testing mode, Google
+                  still shows a testing warning. If you leave the fields below blank, mxr uses its
+                  bundled sign-in, which shows Google&apos;s unverified-app warning where you click
+                  Advanced, Go to mxr (unsafe), and Continue.{" "}
                   <a
                     href="https://mxr.sh/getting-started/gmail-setup/"
                     target="_blank"
@@ -372,7 +373,7 @@ export function OnboardingRoute() {
               automatically when you finish.
             </p>
           )}
-          {provider === "gmail" ? (
+          {provider === "gmail" && !(gmailClientId.trim() && gmailClientSecret.trim()) ? (
             <div className="mt-3 rounded-md border border-border bg-muted/30 px-3 py-2.5 text-xs text-muted-foreground">
               <p className="font-medium text-foreground">
                 Using the bundled Google sign-in? Expect an unverified-app warning:

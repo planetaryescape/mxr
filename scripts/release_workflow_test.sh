@@ -198,9 +198,16 @@ printf 'arm-sig-data\n' > "$manifest_dir/mxr-desktop-0.6.297-aarch64.app.tar.gz.
 printf 'x64-bytes' > "$manifest_dir/mxr-desktop-0.6.297-x86_64.app.tar.gz"
 printf 'x64-sig-data\n' > "$manifest_dir/mxr-desktop-0.6.297-x86_64.app.tar.gz.sig"
 bash scripts/generate_updater_manifest.sh "0.6.297" "$manifest_dir" "$manifest_dir/latest.json" >/dev/null
-grep -Fq '"darwin-aarch64"' "$manifest_dir/latest.json"
-grep -Fq '"darwin-x86_64"' "$manifest_dir/latest.json"
-grep -Fq '"arm-sig-data"' "$manifest_dir/latest.json"
-grep -Fq '"x64-sig-data"' "$manifest_dir/latest.json"
+if ! jq -e '
+    .version == "0.6.297"
+    and .platforms["darwin-aarch64"].signature == "arm-sig-data"
+    and (.platforms["darwin-aarch64"].url | endswith("/v0.6.297/mxr-desktop-0.6.297-aarch64.app.tar.gz"))
+    and .platforms["darwin-x86_64"].signature == "x64-sig-data"
+    and (.platforms["darwin-x86_64"].url | endswith("/v0.6.297/mxr-desktop-0.6.297-x86_64.app.tar.gz"))
+' "$manifest_dir/latest.json" >/dev/null; then
+    echo "generate_updater_manifest.sh produced an invalid per-platform latest.json mapping." >&2
+    cat "$manifest_dir/latest.json" >&2
+    exit 1
+fi
 
 echo "release_workflow_test: ok"

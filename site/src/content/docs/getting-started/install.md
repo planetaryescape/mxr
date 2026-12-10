@@ -33,7 +33,7 @@ Use the command-line install if you want the `mxr` CLI, the terminal interface (
 
 ### CLI and TUI requirements
 
-- macOS on Apple silicon or Linux x86_64 (Unix domain sockets required)
+- macOS on Apple silicon or Intel (`x86_64`), or Linux `x86_64` (Unix domain sockets required)
 - A truecolor terminal (recommended for the TUI)
 - `$EDITOR` set to your preferred editor (optional, for composing mail in the TUI)
 
@@ -74,6 +74,7 @@ Pass a version tag as the first argument (`bash -s -- vX.Y.Z`) or set `MXR_INSTA
 Download from [GitHub Releases](https://github.com/planetaryescape/mxr/releases/latest):
 
 - macOS Apple silicon (aarch64)
+- macOS Intel (`x86_64`, without optional local ONNX semantic embeddings)
 - Linux x86_64 (glibc 2.39+, built on Ubuntu 24.04)
 
 Each CLI release archive includes `mxr`, `mxr-chime-player`, and `mxr-mailmerge`. Extract and place them in your `$PATH`:

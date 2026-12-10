@@ -748,7 +748,7 @@ use_tls = true
 
 9. **Provider-fake is selectable from config.** `[accounts.foo.sync] type = "fake"` and `[accounts.foo.send] type = "fake"` route the daemon to `mxr-provider-fake`. This is the seam used by the binary-level CLI smoke test (`crates/daemon/tests/integration/cli_journey.rs`). (D088)
 
-10. **Default Cargo features exclude semantic-local; release artifacts opt in.** The root `mxr` crate's default feature set is empty so local `cargo build`/`cargo test` stay fast (~1 min vs ~6 min). CI runs both lanes (`Test (fast / no semantic)` and `Test (semantic-local)`). Release builds in `.github/workflows/release.yml` pass `--features semantic-local` for `x86_64-unknown-linux-gnu` and `aarch64-apple-darwin`; the embedding model is still fetched lazily at runtime by `mxr semantic enable`. Intel mac (`x86_64-apple-darwin`) release artifacts are not built. (D089)
+10. **Default Cargo features exclude semantic-local; release artifacts opt in.** The root `mxr` crate's default feature set is empty so local `cargo build`/`cargo test` stay fast (~1 min vs ~6 min). CI runs both lanes (`Test (fast / no semantic)` and `Test (semantic-local)`). Release builds in `.github/workflows/release.yml` pass `--features semantic-local,web-ui` for `x86_64-unknown-linux-gnu` and `aarch64-apple-darwin`; the embedding model is still fetched lazily at runtime by `mxr semantic enable`. Since `v0.6.297`, Intel mac (`x86_64-apple-darwin`) release artifacts also ship with `--features web-ui` (without `semantic-local` because `ort-sys` has no prebuilt x86_64 macOS binary). (D089, updated in v0.6.297)
 
 ### Decision records
 
@@ -761,7 +761,7 @@ use_tls = true
 - **D086**: Silently-ignored CLI flags are removed; `--since` is wired.
 - **D087**: Label create/delete/rename support `--dry-run` and require `--yes` for destructive operations.
 - **D088**: `SyncProviderConfig::Fake` and `SendProviderConfig::Fake` are recognised by the daemon and bind to `mxr-provider-fake`.
-- **D089**: `semantic-local` is no longer a default feature; CI runs a fast lane plus a full-feature lane. Release artifacts for Linux x86_64 and macOS aarch64 ship with `--features semantic-local` (model still downloaded lazily at runtime); Intel macOS stays disabled because fastembed does not build there. Notmuch-style `--format-version=N` versioning is intentionally deferred to post-v1.
+- **D089** (updated in `v0.6.297`): `semantic-local` is no longer a default feature; CI runs a fast lane plus a full-feature lane. Release artifacts for Linux x86_64 and macOS aarch64 ship with `--features semantic-local,web-ui` (model still downloaded lazily at runtime); Intel macOS (`x86_64-apple-darwin`) ships with `--features web-ui` only because `ort-sys` lacks prebuilt x86_64 macOS binaries. Notmuch-style `--format-version=N` versioning is intentionally deferred to post-v1.
 
 ### v1 shipped/deferred status
 

@@ -122,7 +122,7 @@ effects.
 - Event and log views through diagnostics and CLI commands
 - Plain-text-first reader mode, with browser escape hatch for original HTML
 - Daemon IPC socket permissions are set to `0600` on Unix.
-- The bridge requires bearer auth for every authority-bearing route. Only `/api/v1/health` and `/api/v1/auth/local-token` are unauthenticated bootstrap routes; a request a browser marks as cross-site is refused even with a valid token.
+- The bridge requires bearer auth for every authority-bearing route. Only `/api/v1/health` (liveness, `build_id`, and optional HMAC-SHA256 `?nonce=` identity proof) and `/api/v1/auth/local-token` (same-UID loopback bootstrap, fail-closed on UID mismatch or unknown listener address) are unauthenticated bootstrap routes; a request a browser marks as cross-site is refused even with a valid token.
 - The bridge checks Host/CORS allowlists and adds frame, content-sniffing, and referrer-policy headers.
 - Saved attachments and rendered HTML assets are written `0600` on Unix.
 - `mxr bug-report` writes report files with `0600` permissions on Unix and opens default temp files (`mxr-bug-report-YYYY-MM-DD-<uuid>.md`) with `create_new` so reports never collide or overwrite existing files.

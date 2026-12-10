@@ -188,10 +188,18 @@ const { frontmatter } = Astro.props;
     }
 
     table {
+      display: block;
       width: 100%;
+      max-width: 100%;
+      overflow-x: auto;
       border-collapse: collapse;
       margin-block: 1.25rem;
       font-size: 0.92rem;
+    }
+
+    table:focus-visible {
+      outline: 2px solid var(--signal);
+      outline-offset: 2px;
     }
 
     th {
@@ -211,13 +219,6 @@ const { frontmatter } = Astro.props;
     td code {
       font-size: 0.8em;
       white-space: nowrap;
-    }
-
-    @media (max-width: 720px) {
-      td code {
-        white-space: normal;
-        overflow-wrap: anywhere;
-      }
     }
 
     .legal-footer {
@@ -261,5 +262,28 @@ const { frontmatter } = Astro.props;
   <a href="/">← Back to mxr.sh</a>
   <span><a href="/privacy/">Privacy</a> · <a href="/terms/">Terms</a> · <a href="https://github.com/planetaryescape/mxr">GitHub</a></span>
 </footer>
+<script is:inline>
+  (function () {
+    function syncLegalTables() {
+      var tables = document.querySelectorAll('main table');
+      tables.forEach(function (table) {
+        var overflows = table.scrollWidth > table.clientWidth + 2;
+        if (overflows) {
+          if (!table.hasAttribute('tabindex')) table.setAttribute('tabindex', '0');
+          if (!table.hasAttribute('aria-label')) table.setAttribute('aria-label', 'Scrollable data table');
+        } else if (table.getAttribute('aria-label') === 'Scrollable data table') {
+          table.removeAttribute('tabindex');
+          table.removeAttribute('aria-label');
+        }
+      });
+    }
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', syncLegalTables);
+    } else {
+      syncLegalTables();
+    }
+    window.addEventListener('resize', syncLegalTables);
+  })();
+</script>
 </body>
 </html>

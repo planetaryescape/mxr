@@ -4,19 +4,37 @@
 /videos/*
   Cache-Control: public, max-age=604800
 
-/*.webm
+/mxr-demo.webm
   Cache-Control: public, max-age=604800
 
-/*.jpg
+/mxr-tui.webm
   Cache-Control: public, max-age=604800
 
-/*.png
+/mxr-agent.webm
   Cache-Control: public, max-age=604800
 
-/*.svg
+/mxr-demo-poster.jpg
+  Cache-Control: public, max-age=604800
+
+/mxr-tui-poster.jpg
+  Cache-Control: public, max-age=604800
+
+/mxr-agent-poster.jpg
+  Cache-Control: public, max-age=604800
+
+/og.png
+  Cache-Control: public, max-age=604800
+
+/apple-touch-icon.png
+  Cache-Control: public, max-age=604800
+
+/favicon.svg
   Cache-Control: public, max-age=86400
 
-/*.js
+/install-copy.js
+  Cache-Control: public, max-age=86400
+
+/hero-cast.js
   Cache-Control: public, max-age=86400
 
 /*

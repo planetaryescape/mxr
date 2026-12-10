@@ -174,6 +174,7 @@
 
     var doneRow = workbench.querySelector('[data-wb-done-row]');
     var doneBtn = workbench.querySelector('[data-wb-done-btn]');
+    var doneLabel = workbench.querySelector('[data-wb-done-label]');
     var nowCount = workbench.querySelector('[data-wb-now-count]');
     if (doneRow && doneBtn) {
       var isDone = false;
@@ -181,11 +182,11 @@
         isDone = !isDone;
         doneRow.classList.toggle('is-done', isDone);
         doneBtn.setAttribute('aria-pressed', isDone ? 'true' : 'false');
-        doneBtn.textContent = isDone ? 'Undo' : 'e done';
+        if (doneLabel) doneLabel.textContent = isDone ? 'undo' : 'done';
         if (nowCount) nowCount.textContent = isDone ? '4' : '5';
         if (statusEl) {
           statusEl.textContent = isDone
-            ? 'Marked Samir Patel done · click Undo to restore'
+            ? 'Marked Samir Patel done · press e or click Undo to restore'
             : 'Enter open · r reply · e done here · ? keys';
         }
       });
@@ -193,31 +194,49 @@
 
     var copyRefBtn = workbench.querySelector('[data-wb-copy-ref]');
     if (copyRefBtn) {
-      copyRefBtn.addEventListener('click', function () {
-        var ref = copyRefBtn.dataset.wbCopyRef || 'K7QX2M';
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard.writeText(ref).catch(function () {});
-        }
-        copyRefBtn.textContent = 'Copied';
-        copyRefBtn.classList.add('is-active');
-        if (statusEl) statusEl.textContent = 'Copied ' + ref + ' to clipboard';
-        setTimeout(function () {
+      var copyTimer = null;
+      function flashCopy(label, statusMsg, active) {
+        if (copyTimer) clearTimeout(copyTimer);
+        copyRefBtn.textContent = label;
+        copyRefBtn.classList.toggle('is-active', !!active);
+        if (statusEl) statusEl.textContent = statusMsg;
+        copyTimer = setTimeout(function () {
           copyRefBtn.textContent = 'Copy ref';
           copyRefBtn.classList.remove('is-active');
-        }, 1600);
+        }, 1800);
+      }
+
+      copyRefBtn.addEventListener('click', function () {
+        var ref = copyRefBtn.dataset.wbCopyRef || 'K7QX2M';
+        if (!navigator.clipboard || !navigator.clipboard.writeText) {
+          flashCopy('Select ref', 'Clipboard unavailable · select ' + ref + ' manually', false);
+          return;
+        }
+        navigator.clipboard
+          .writeText(ref)
+          .then(function () {
+            flashCopy('Copied', 'Copied ' + ref + ' to clipboard', true);
+          })
+          .catch(function () {
+            flashCopy('Copy failed', 'Copy failed · select ' + ref + ' manually', false);
+          });
       });
     }
 
     var proofCard = workbench.querySelector('[data-wb-proof-card]');
+    var applyBtn = null;
+    var rejectBtn = null;
+    var exactBtn = null;
+    var resetBtn = null;
     if (proofCard) {
       var proofKicker = proofCard.querySelector('[data-wb-proof-kicker]');
       var proofSummary = proofCard.querySelector('[data-wb-proof-summary]');
       var proofList = proofCard.querySelector('[data-wb-proof-list]');
       var proofExact = proofCard.querySelector('[data-wb-proof-exact]');
-      var applyBtn = proofCard.querySelector('[data-wb-proof-action="apply"]');
-      var rejectBtn = proofCard.querySelector('[data-wb-proof-action="reject"]');
-      var exactBtn = proofCard.querySelector('[data-wb-proof-action="exact"]');
-      var resetBtn = proofCard.querySelector('[data-wb-proof-action="reset"]');
+      applyBtn = proofCard.querySelector('[data-wb-proof-action="apply"]');
+      rejectBtn = proofCard.querySelector('[data-wb-proof-action="reject"]');
+      exactBtn = proofCard.querySelector('[data-wb-proof-action="exact"]');
+      resetBtn = proofCard.querySelector('[data-wb-proof-action="reset"]');
 
       function setProofState(state) {
         if (!proofKicker || !proofSummary) return;
@@ -285,6 +304,34 @@
         });
       }
     }
+
+    workbench.addEventListener('keydown', function (event) {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      var tag = event.target && event.target.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      var key = event.key.toLowerCase();
+      var activeView = modeViews.find(function (view) { return !view.hidden; });
+      if (!activeView) return;
+      var mode = activeView.dataset.wbView;
+      if (mode === 'now' && key === 'e' && doneBtn) {
+        event.preventDefault();
+        doneBtn.click();
+      } else if (mode === 'archive' && key === 'y' && copyRefBtn) {
+        event.preventDefault();
+        copyRefBtn.click();
+      } else if (mode === 'assistant') {
+        if (key === 'y' && applyBtn && !applyBtn.hidden) {
+          event.preventDefault();
+          applyBtn.click();
+        } else if (key === 'n' && rejectBtn && !rejectBtn.hidden) {
+          event.preventDefault();
+          rejectBtn.click();
+        } else if (key === 'x' && exactBtn && !exactBtn.hidden) {
+          event.preventDefault();
+          exactBtn.click();
+        }
+      }
+    });
   }
 
   var searchDemo = document.querySelector('[data-search-demo]');

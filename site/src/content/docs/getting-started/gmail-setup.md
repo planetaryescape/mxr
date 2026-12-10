@@ -5,15 +5,15 @@ description: Connect a Gmail account to mxr.
 
 mxr connects to Gmail through the Gmail API using OAuth.
 
-**Recommended path: bring your own Google OAuth client.** Create a free Google Cloud project once (about 3 minutes) and paste its Desktop-app Client ID and Client Secret into mxr. That keeps your quota and app access under your own Google Cloud project. While your Google Cloud app stays in Testing mode, Google still shows a testing warning when you authorise.
+**Recommended path: bring your own Google OAuth client.** Create a free Google Cloud project once (about 3 minutes) and paste its Desktop-app Client ID and Client Secret into mxr. That keeps your quota and app access under your own Google Cloud project. While your Google Cloud app stays in External Testing mode, Google shows a testing warning and expires refresh tokens after 7 days; publish the app (or choose Internal in Google Workspace) for long-lived tokens.
 
-**Quick fallback: bundled client.** Release builds also include mxr's bundled Google OAuth client so you can test Gmail without creating a Google Cloud project. Because mxr does not pay for Google's annual third-party CASA audit, Google displays a **"Google hasn't verified this app"** warning when you use the bundled client. To proceed with the bundled client:
+**Quick fallback: bundled client.** Official release builds may include mxr's bundled Google OAuth client when configured, so you can test Gmail without creating a Google Cloud project. If a build does not include bundled credentials, use your own Google OAuth client below. Because mxr does not pay for Google's annual third-party CASA audit, Google displays a **"Google hasn't verified this app"** warning when you use the bundled client. To proceed with the bundled client:
 
 1. Click **Advanced** at the bottom-left of Google's warning screen.
 2. Click **Go to mxr (unsafe)**.
 3. Review the requested mail permissions and click **Continue**.
 
-For daily use under your own Google Cloud project, follow the steps below.
+Follow the steps below to set up your own Google OAuth client.
 
 ## Create your Google Cloud project
 

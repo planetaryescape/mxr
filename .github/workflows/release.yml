@@ -48,7 +48,8 @@ jobs:
           # at runtime by `mxr semantic enable`. Intel mac artifacts are not built.
           MATRIX='{"include":[
             {"os":"ubuntu-24.04","target":"x86_64-unknown-linux-gnu","platform_family":"linux","archive":"linux-x86_64.tar.gz","use_cross":false,"cargo_args":"--features semantic-local,web-ui"},
-            {"os":["self-hosted","macOS","ARM64","mxr-builder"],"target":"aarch64-apple-darwin","platform_family":"macos","archive":"macos-aarch64.tar.gz","use_cross":false,"cargo_args":"--features semantic-local,web-ui"}
+            {"os":["self-hosted","macOS","ARM64","mxr-builder"],"target":"aarch64-apple-darwin","platform_family":"macos","archive":"macos-aarch64.tar.gz","use_cross":false,"cargo_args":"--features semantic-local,web-ui"},
+            {"os":["self-hosted","macOS","ARM64","mxr-builder"],"target":"x86_64-apple-darwin","platform_family":"macos","archive":"macos-x86_64.tar.gz","use_cross":false,"cargo_args":"--features web-ui"}
           ]}'
           {
             echo 'build_matrix<<EOF'
@@ -271,7 +272,9 @@ jobs:
               --keychain "$CLI_KEYCHAIN_PATH" --sign "$IDENTITY" "$BINARY"
             codesign --verify --strict --verbose=2 "$BINARY"
           done
-          "target/${MATRIX_TARGET}/release/mxr" --version
+          if [ "$MATRIX_TARGET" = "aarch64-apple-darwin" ]; then
+            "target/${MATRIX_TARGET}/release/mxr" --version
+          fi
           echo "APPLE_CODESIGNED=true" >> "$GITHUB_ENV"
 
       - name: Package CLI archive
@@ -364,13 +367,26 @@ jobs:
   # CLI archives in the same draft release. It is required: the release stays a
   # draft until it is built and attached.
   desktop:
-    name: Desktop app
+    name: Desktop app (Apple silicon)
     needs: [plan, build-binaries]
     if: needs.plan.outputs.has_artifacts == 'true'
     uses: ./.github/workflows/desktop-signed.yml
     with:
       version: ${{ github.ref_name }}
+      target: aarch64-apple-darwin
       cli_artifact: aarch64-apple-darwin-cli
+      require_signed_notarized: true
+    secrets: inherit
+
+  desktop-intel:
+    name: Desktop app (Intel Mac)
+    needs: [plan, build-binaries]
+    if: needs.plan.outputs.has_artifacts == 'true'
+    uses: ./.github/workflows/desktop-signed.yml
+    with:
+      version: ${{ github.ref_name }}
+      target: x86_64-apple-darwin
+      cli_artifact: x86_64-apple-darwin-cli
       require_signed_notarized: true
     secrets: inherit
 
@@ -383,7 +399,7 @@ jobs:
     concurrency:
       group: release-publish-${{ github.ref }}
       cancel-in-progress: false
-    needs: [plan, release-smoke, build-binaries, desktop]
+    needs: [plan, release-smoke, build-binaries, desktop, desktop-intel]
     if: >-
       always()
       && needs.plan.result == 'success'
@@ -392,6 +408,8 @@ jobs:
         || (needs.plan.outputs.has_artifacts != 'true' && needs.build-binaries.result == 'skipped'))
       && (needs.desktop.result == 'success'
         || (needs.plan.outputs.has_artifacts != 'true' && needs.desktop.result == 'skipped'))
+      && (needs.desktop-intel.result == 'success'
+        || (needs.plan.outputs.has_artifacts != 'true' && needs.desktop-intel.result == 'skipped'))
     steps:
       - uses: actions/checkout@v7
         with:
@@ -415,6 +433,11 @@ jobs:
         run: |
           cd artifacts
           sha256sum -c ./*.sha256
+
+      - name: Generate Tauri updater manifest
+        if: needs.build-binaries.result == 'success'
+        run: |
+          bash ./scripts/generate_updater_manifest.sh "${GITHUB_REF#refs/tags/v}" artifacts artifacts/latest.json
 
       # release-please creates the release as a draft (release-please-config.json),
       # so nothing is visible or Latest until the last command of this script,
@@ -458,13 +481,14 @@ jobs:
         id: cask
         run: |
           VERSION="${GITHUB_REF#refs/tags/v}"
-          DMG_CHECKSUM="artifacts/mxr-desktop-${VERSION}-aarch64.dmg.sha256"
-          if [ -f "$DMG_CHECKSUM" ]; then
+          DMG_ARM_CHECKSUM="artifacts/mxr-desktop-${VERSION}-aarch64.dmg.sha256"
+          DMG_INTEL_CHECKSUM="artifacts/mxr-desktop-${VERSION}-x86_64.dmg.sha256"
+          if [ -f "$DMG_ARM_CHECKSUM" ] && [ -f "$DMG_INTEL_CHECKSUM" ]; then
             bash ./scripts/render_homebrew_cask.sh "$VERSION" artifacts Casks/mxr-desktop.rb
             echo "HAS_CASK=true" >> "$GITHUB_ENV"
             echo "has_cask=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::warning ::Desktop DMG checksum not found; skipping Homebrew cask update for this release."
+            echo "::warning ::Desktop DMG checksums not found; skipping Homebrew cask update for this release."
             echo "HAS_CASK=false" >> "$GITHUB_ENV"
             echo "has_cask=false" >> "$GITHUB_OUTPUT"
           fi

@@ -93,7 +93,7 @@
   if (reason === "starting") {
     document.getElementById("starting").hidden = false;
   } else {
-    var entry = copy[reason] || copy.failed;
+    var entry = Object.hasOwn(copy, reason) ? copy[reason] : copy.failed;
     document.getElementById("down").hidden = false;
     document.getElementById("title").textContent = entry.title;
     document.getElementById("why").textContent = entry.why;

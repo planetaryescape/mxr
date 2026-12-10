@@ -1,12 +1,14 @@
 use tauri::Url;
 
 pub const DOWN_PAGE: &str = "tauri://localhost/down.html";
+pub const RESTART_ACTION_URL: &str = "tauri://localhost/down.html?action=restart";
 pub const BROWSER_LAUNCH_PATH: &str = "/api/v1/remote/browser-launch";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Nav {
     Allow,
     Retry,
+    Restart,
     External,
     Deny,
 }
@@ -28,10 +30,17 @@ pub fn classify(url: &Url, bridge: Option<&Url>) -> Nav {
         if url.path() != "/down.html" {
             return Nav::Deny;
         }
-        let retry = url
-            .query_pairs()
-            .any(|(k, v)| k == "action" && v == "retry");
-        return if retry { Nav::Retry } else { Nav::Allow };
+        let mut action = None;
+        for (k, v) in url.query_pairs() {
+            if k == "action" {
+                action = Some(v);
+            }
+        }
+        return match action.as_deref() {
+            Some("retry") => Nav::Retry,
+            Some("restart") => Nav::Restart,
+            _ => Nav::Allow,
+        };
     }
     match url.scheme() {
         "about" if matches!(url.as_str(), "about:blank" | "about:srcdoc") => Nav::Allow,
@@ -177,6 +186,7 @@ mod tests {
             classify(&u("tauri://localhost/down.html?action=retry"), None),
             Nav::Retry
         );
+        assert_eq!(classify(&u(RESTART_ACTION_URL), None), Nav::Restart);
     }
 
     #[test]

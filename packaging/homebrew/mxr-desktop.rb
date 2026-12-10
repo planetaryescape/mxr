@@ -1,13 +1,15 @@
 cask "mxr-desktop" do
-  version "__VERSION__"
-  sha256 "__SHA256_MACOS_AARCH64__"
+  arch arm: "aarch64", intel: "x86_64"
 
-  url "https://github.com/planetaryescape/mxr/releases/download/v#{version}/mxr-desktop-#{version}-aarch64.dmg"
+  version "__VERSION__"
+  sha256 arm: "__SHA256_MACOS_AARCH64__",
+         intel: "__SHA256_MACOS_X86_64__"
+
+  url "https://github.com/planetaryescape/mxr/releases/download/v#{version}/mxr-desktop-#{version}-#{arch}.dmg"
   name "mxr"
   desc "Desktop window for the local-first mxr email client"
   homepage "https://github.com/planetaryescape/mxr"
 
-  depends_on arch: :arm64
   depends_on macos: :ventura
 
   app "mxr.app"

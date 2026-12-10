@@ -180,4 +180,27 @@ if OTOOL_BIN="$dylib_tmp/mock-otool" bash scripts/verify_macos_dylibs.sh "$dylib
     exit 1
 fi
 
+if ! grep -Fq 'x86_64-apple-darwin' "$workflow" \
+    || ! grep -Fq 'desktop-intel:' "$workflow" \
+    || ! grep -Fq 'scripts/generate_updater_manifest.sh' "$workflow"; then
+    echo "Release workflow must build Intel Mac artifacts and generate latest.json updater manifest." >&2
+    exit 1
+fi
+if ! grep -Fq 'TAURI_SIGNING_PRIVATE_KEY' "$desktop_workflow"; then
+    echo "Desktop signed workflow must pass TAURI_SIGNING_PRIVATE_KEY for signed updater artifacts." >&2
+    exit 1
+fi
+
+manifest_dir="$dylib_tmp/artifacts"
+mkdir -p "$manifest_dir"
+printf 'arm-bytes' > "$manifest_dir/mxr-desktop-0.6.297-aarch64.app.tar.gz"
+printf 'arm-sig-data\n' > "$manifest_dir/mxr-desktop-0.6.297-aarch64.app.tar.gz.sig"
+printf 'x64-bytes' > "$manifest_dir/mxr-desktop-0.6.297-x86_64.app.tar.gz"
+printf 'x64-sig-data\n' > "$manifest_dir/mxr-desktop-0.6.297-x86_64.app.tar.gz.sig"
+bash scripts/generate_updater_manifest.sh "0.6.297" "$manifest_dir" "$manifest_dir/latest.json" >/dev/null
+grep -Fq '"darwin-aarch64"' "$manifest_dir/latest.json"
+grep -Fq '"darwin-x86_64"' "$manifest_dir/latest.json"
+grep -Fq '"arm-sig-data"' "$manifest_dir/latest.json"
+grep -Fq '"x64-sig-data"' "$manifest_dir/latest.json"
+
 echo "release_workflow_test: ok"

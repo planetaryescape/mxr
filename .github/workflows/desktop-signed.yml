@@ -20,6 +20,11 @@ on:
         description: "Release version, with or without a leading v. Becomes the app and dmg version."
         type: string
         required: true
+      target:
+        description: "macOS Rust target triple (aarch64-apple-darwin or x86_64-apple-darwin)."
+        type: string
+        required: false
+        default: "aarch64-apple-darwin"
       cli_artifact:
         description: "Optional artifact name holding the macOS CLI archive to bundle inside mxr.app."
         type: string
@@ -54,6 +59,7 @@ jobs:
       notarized: ${{ steps.result.outputs.notarized }}
     env:
       VERSION_INPUT: ${{ inputs.version }}
+      TARGET_TRIPLE: ${{ inputs.target }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -66,12 +72,29 @@ jobs:
             echo "::error ::Desktop version must look like 1.2.3; got '$VERSION_INPUT'."
             exit 1
           fi
+          case "$TARGET_TRIPLE" in
+            aarch64-apple-darwin)
+              ARCH="aarch64"
+              ;;
+            x86_64-apple-darwin)
+              ARCH="x86_64"
+              ;;
+            *)
+              echo "::error ::Unsupported macOS desktop target '$TARGET_TRIPLE'."
+              exit 1
+              ;;
+          esac
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-          echo "DMG_NAME=mxr-desktop-${VERSION}-aarch64.dmg" >> "$GITHUB_ENV"
-          echo "STABLE_DMG_NAME=mxr-desktop-aarch64.dmg" >> "$GITHUB_ENV"
+          echo "ARCH=$ARCH" >> "$GITHUB_ENV"
+          echo "DMG_NAME=mxr-desktop-${VERSION}-${ARCH}.dmg" >> "$GITHUB_ENV"
+          echo "STABLE_DMG_NAME=mxr-desktop-${ARCH}.dmg" >> "$GITHUB_ENV"
+          echo "UPDATER_ARCHIVE=mxr-desktop-${VERSION}-${ARCH}.app.tar.gz" >> "$GITHUB_ENV"
+          echo "ARTIFACT_NAME=desktop-dmg-${ARCH}" >> "$GITHUB_ENV"
 
       - uses: ./.github/actions/self-hosted-rust-home
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ inputs.target }}
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -167,19 +190,19 @@ jobs:
             echo "BUNDLED_ENGINE=false" >> "$GITHUB_ENV"
             exit 0
           fi
-          ARCHIVE="$(find "$RUNNER_TEMP/cli-artifact" -maxdepth 1 -name 'mxr-v*-macos-aarch64.tar.gz' | head -n1)"
+          ARCHIVE="$(find "$RUNNER_TEMP/cli-artifact" -maxdepth 1 -name "mxr-v*-macos-${ARCH}.tar.gz" | head -n1)"
           test -n "$ARCHIVE"
           STAGE="$RUNNER_TEMP/cli-extract"
           mkdir -p "$STAGE" apps/desktop/src-tauri/binaries
           tar -xzf "$ARCHIVE" -C "$STAGE"
           test -x "$STAGE/mxr"
           test -x "$STAGE/mxr-chime-player"
-          install -m 755 "$STAGE/mxr" apps/desktop/src-tauri/binaries/mxr-engine-aarch64-apple-darwin
-          install -m 755 "$STAGE/mxr-chime-player" apps/desktop/src-tauri/binaries/mxr-chime-player-aarch64-apple-darwin
+          install -m 755 "$STAGE/mxr" "apps/desktop/src-tauri/binaries/mxr-engine-${TARGET_TRIPLE}"
+          install -m 755 "$STAGE/mxr-chime-player" "apps/desktop/src-tauri/binaries/mxr-chime-player-${TARGET_TRIPLE}"
           if [ "$SIGNED" = "true" ]; then
             for BIN in \
-              apps/desktop/src-tauri/binaries/mxr-engine-aarch64-apple-darwin \
-              apps/desktop/src-tauri/binaries/mxr-chime-player-aarch64-apple-darwin
+              "apps/desktop/src-tauri/binaries/mxr-engine-${TARGET_TRIPLE}" \
+              "apps/desktop/src-tauri/binaries/mxr-chime-player-${TARGET_TRIPLE}"
             do
               codesign --force --options runtime --timestamp \
                 --keychain "$KEYCHAIN_PATH" --sign "$APPLE_SIGNING_IDENTITY" "$BIN"
@@ -195,23 +218,40 @@ jobs:
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           if [ "$SIGNED" != "true" ]; then
             unset APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD
+          fi
+          if [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
+            unset TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD
           fi
           if [ "${BUNDLED_ENGINE:-false}" = "true" ]; then
             TAURI_CONFIG="{\"version\":\"${VERSION}\",\"bundle\":{\"externalBin\":[\"binaries/mxr-engine\",\"binaries/mxr-chime-player\"]}}"
           else
             TAURI_CONFIG="{\"version\":\"${VERSION}\"}"
           fi
-          npx tauri build --bundles dmg \
+          npx tauri build --target "${TARGET_TRIPLE}" --bundles app,dmg \
             --config "${TAURI_CONFIG}" -- --locked
-          BUNDLE=src-tauri/target/release/bundle
+          BUNDLE="src-tauri/target/${TARGET_TRIPLE}/release/bundle"
           ls -la "$BUNDLE/macos" "$BUNDLE/dmg"
           DMG="$(find "$BUNDLE/dmg" -name '*.dmg' -maxdepth 1 | head -n1)"
           test -n "$DMG"
           mkdir -p "$GITHUB_WORKSPACE/out"
           cp "$DMG" "$GITHUB_WORKSPACE/out/$DMG_NAME"
+          UPDATER_TAR="$(find "$BUNDLE/macos" -name '*.app.tar.gz' -maxdepth 1 | head -n1 || true)"
+          UPDATER_SIG="$(find "$BUNDLE/macos" -name '*.app.tar.gz.sig' -maxdepth 1 | head -n1 || true)"
+          if [ -n "$UPDATER_TAR" ] && [ -n "$UPDATER_SIG" ]; then
+            cp "$UPDATER_TAR" "$GITHUB_WORKSPACE/out/$UPDATER_ARCHIVE"
+            cp "$UPDATER_SIG" "$GITHUB_WORKSPACE/out/${UPDATER_ARCHIVE}.sig"
+            echo "UPDATER_SIGNED=true" >> "$GITHUB_ENV"
+          elif [ "${{ inputs.require_signed_notarized }}" = "true" ]; then
+            echo "::error ::Public release desktop builds must produce signed updater artifacts (.app.tar.gz and .sig)."
+            exit 1
+          else
+            echo "UPDATER_SIGNED=false" >> "$GITHUB_ENV"
+          fi
 
       - name: Sign the dmg if the build left it unsigned
         if: env.SIGNED == 'true'
@@ -318,13 +358,15 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: desktop-dmg
+          name: ${{ env.ARTIFACT_NAME }}
           path: |
             out/${{ env.DMG_NAME }}
             out/${{ env.DMG_NAME }}.sha256
             out/${{ env.STABLE_DMG_NAME }}
             out/${{ env.STABLE_DMG_NAME }}.sha256
-          if-no-files-found: error
+            out/${{ env.UPDATER_ARCHIVE }}
+            out/${{ env.UPDATER_ARCHIVE }}.sig
+          if-no-files-found: ignore
 
       - name: Remove the keychain and the API key
         if: always()

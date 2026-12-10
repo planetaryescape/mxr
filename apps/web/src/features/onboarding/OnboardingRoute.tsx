@@ -304,30 +304,49 @@ export function OnboardingRoute() {
             />
           </div>
           {provider === "gmail" ? (
-            <details className="mt-4 max-w-md rounded-md border border-border px-3 py-2 text-xs">
-              <summary className="cursor-pointer text-muted-foreground">
-                Advanced: use your own Google OAuth client
-              </summary>
-              <div className="mt-3 space-y-3">
-                <Text
-                  label="Google Client ID"
-                  value={gmailClientId}
-                  onChange={setGmailClientId}
-                  hint="Optional. Leave blank to use mxr's built-in Google sign-in."
-                />
-                <Text
-                  label="Google Client Secret"
-                  type="password"
-                  value={gmailClientSecret}
-                  onChange={setGmailClientSecret}
-                />
-                {customGmailPartial ? (
-                  <p className="text-2xs text-destructive">
-                    Enter both Client ID and Client Secret, or leave both blank.
-                  </p>
-                ) : null}
+            <div className="mt-4 max-w-md space-y-2">
+              <div className="rounded-md border border-border bg-muted/30 px-3 py-2.5 text-xs text-muted-foreground">
+                <p className="font-medium text-foreground">Recommended: use your own Google OAuth client</p>
+                <p className="mt-1">
+                  Creating your own free Google OAuth client gives you a clean Google sign-in screen.
+                  If you leave the fields below blank, mxr uses its bundled sign-in, which shows
+                  Google&apos;s unverified-app warning where you must click Advanced, Go to mxr
+                  (unsafe), and Continue.{" "}
+                  <a
+                    href="https://mxr.sh/getting-started/gmail-setup/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="underline hover:text-foreground"
+                  >
+                    Step-by-step setup guide
+                  </a>
+                </p>
               </div>
-            </details>
+              <details className="rounded-md border border-border px-3 py-2 text-xs">
+                <summary className="cursor-pointer text-muted-foreground">
+                  Enter your own Google OAuth client (recommended)
+                </summary>
+                <div className="mt-3 space-y-3">
+                  <Text
+                    label="Google Client ID"
+                    value={gmailClientId}
+                    onChange={setGmailClientId}
+                    hint="Paste your Google Desktop OAuth Client ID, or leave blank to use the bundled fallback."
+                  />
+                  <Text
+                    label="Google Client Secret"
+                    type="password"
+                    value={gmailClientSecret}
+                    onChange={setGmailClientSecret}
+                  />
+                  {customGmailPartial ? (
+                    <p className="text-2xs text-destructive">
+                      Enter both Client ID and Client Secret, or leave both blank.
+                    </p>
+                  ) : null}
+                </div>
+              </details>
+            </div>
           ) : null}
           <Button
             className="mt-4"
@@ -354,10 +373,16 @@ export function OnboardingRoute() {
             </p>
           )}
           {provider === "gmail" ? (
-            <p className="mt-2 text-xs text-muted-foreground">
-              If Google shows an unverified app notice while mxr awaits Google verification, select
-              Advanced and then Go to mxr to continue.
-            </p>
+            <div className="mt-3 rounded-md border border-border bg-muted/30 px-3 py-2.5 text-xs text-muted-foreground">
+              <p className="font-medium text-foreground">
+                Using the bundled Google sign-in? Expect an unverified-app warning:
+              </p>
+              <ol className="mt-1 list-decimal space-y-0.5 pl-4">
+                <li>When Google shows &ldquo;Google hasn&apos;t verified this app&rdquo;, click Advanced.</li>
+                <li>Click Go to mxr (unsafe) at the bottom of the screen.</li>
+                <li>Accept the requested mail permissions and click Continue.</li>
+              </ol>
+            </div>
           ) : null}
           <div className="mt-5 border-y border-border py-5">
             {session?.user_code ? (

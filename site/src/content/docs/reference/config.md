@@ -395,8 +395,15 @@ username = "me@example.com"
 auth_required = true              # set to false for relays that pre-authenticate
 use_tls = true
 password_ref = "imap:work"
+# max_connections = 4                   # concurrent folder sessions (default 4)
 # tls_cert_sha256 = "<64 hex digits>"   # optional, see below
+# archive_folder = "Archive"            # optional override for non-standard Archive folders
+# trash_folder = "Deleted Messages"     # optional override for non-standard Trash folders
 ```
+
+`max_connections` caps how many IMAP folder sessions mxr opens in parallel during initial and delta sync. The default is `4`; lower it to `1` or `2` on servers with tight per-user session limits.
+
+`archive_folder` and `trash_folder` override automatic Archive and Trash folder resolution for generic IMAP accounts. Set the exact mailbox name your server lists (matching is case-sensitive except for `INBOX`, and blank strings are ignored). Configured overrides are checked first; when unset, mxr checks RFC 6154 special-use flags (`\Archive`, `\Trash`), then exact names, then common folder aliases (`Archive`, `Archives`, `Trash`, `Deleted`, `Deleted Items`, `Deleted Messages`, `Bin`), attempts `CREATE` if no matching folder exists, and returns a typed unsupported error instead of expunging the message when no destination exists. Account saves through IPC preserve existing `archive_folder` and `trash_folder` values in `config.toml`.
 
 How IMAP is secured depends on `use_tls` and `port`:
 

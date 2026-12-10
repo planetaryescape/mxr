@@ -64,7 +64,10 @@ service, the service daemon stops that client-started daemon and takes over.
 
 With `MXR_KEYCHAIN=off`, IMAP/SMTP passwords must be in the active config
 directory's `secrets.toml` file, protected with mode `0600`. Gmail and Outlook
-OAuth keep their existing token-storage behavior. After a sync attempt, run
+OAuth store their token caches in private `0600` files in the active token
+directory (default `$MXR_DATA_DIR/tokens`, or `MXR_TOKEN_DIR` when set), and
+`MXR_KEYCHAIN=off` also skips Gmail's one-time keychain migration read. After a
+sync attempt, run
 `mxr doctor --format json`; an observed missing IMAP sync credential identifies
 the account and gives disk-secret or keychain remediation without printing a
 secret or endpoint URL. Doctor does not aggregate SMTP send failures yet.
@@ -73,6 +76,13 @@ LLM providers are optional. A model request failure appears in the daemon's
 process-local LLM status and in the affected feature's health; a later successful
 request clears that feature's degraded state. Status does not probe the model,
 and core mail readiness does not depend on model availability.
+
+Linux glibc builds use jemalloc with background page decay, so transient memory
+peaks from sync, warm-up, or delete bursts return to the OS after about 20
+seconds while the daemon is idle. You do not need `MALLOC_ARENA_MAX`
+workarounds or scheduled restarts to reclaim memory. If you add systemd
+`MemoryHigh` or `MemoryMax` limits, size them for peak sync and indexing work
+rather than idle RSS.
 
 The daemon handles SIGTERM through orderly shutdown. Keep the service stop
 deadline finite because already-running blocking work cannot always be

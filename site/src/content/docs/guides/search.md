@@ -52,7 +52,12 @@ mxr search "is:unread" --account work
 
 The `is:` filter has the usual suspects (`unread`, `read`, `starred`,
 `draft`, `sent`, `trash`, `spam`, `answered`, `inbox`, `archived`,
-`reply-later`) and one computed lens worth knowing about:
+`reply-later`) and one computed lens worth knowing about. `is:answered`
+matches IMAP `\Answered` flags and also derives answered state across all
+providers from non-draft sent replies using `In-Reply-To`, or `References`
+only when no normalized `In-Reply-To` header is present. On native-threading
+providers (Gmail API), thread order is used only when both reply headers are
+absent:
 
 - **`is:owed-reply`** (alias `is:owed`) — threads where the latest
   message is inbound, no later outbound exists, the sender isn't a
@@ -77,6 +82,17 @@ query still parses and simply returns nothing: `from:`, `to:`, `cc:`, `bcc:`
 and `deliveredto:` are indexed as whole addresses, so `from:alice` and
 `from:github.com` match nothing where Gmail would match on the local part or
 the domain. Pass the whole address (`from:alice@example.com`).
+
+`rfc822msgid:` matches exact RFC 5322 Message-IDs after trimming ASCII header
+whitespace, stripping surrounding `<` and `>`, and lowercasing ASCII characters:
+
+```bash
+mxr search 'rfc822msgid:abc123@example.com'
+```
+
+Messages whose `Date` header is more than 24 hours ahead of ingest time clamp
+their persisted `messages.sort_date` to `0`, so future-dated spam sorts to the
+bottom of store-backed newest-first lists instead of pinning to the top.
 
 ## Search modes
 

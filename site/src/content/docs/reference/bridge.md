@@ -536,12 +536,16 @@ the events stream and refetch the conversation.
 | Method | Path | Purpose |
 |--------|------|---------|
 | `GET` | `/mail/drafts/orphaned` | Mid-send / stuck drafts |
+| `GET` | `/mail/drafts/sync-status` | List draft sync states (`?account=...` or `?account_id=...`) |
+| `GET` | `/mail/drafts/{draft_id}/sync-status` | Read sync state, last error, and conflict metadata for one draft |
+| `POST` | `/mail/drafts/{draft_id}/retry-sync` | Retry background sync for a failed or pending draft |
+| `POST` | `/mail/drafts/{draft_id}/resolve-conflict` | Resolve a draft sync conflict with required `{resolution: "keep_local" \| "keep_remote", expected_revision}` after inspecting the draft and conflict metadata |
 | `POST` | `/mail/drafts/save-local` | Persist a draft row without compose session |
 | `POST` | `/mail/drafts/{draft_id}/reset-orphan` | Legacy orphan check; cannot prove rejection or clear a retained send outcome |
 | `POST` | `/mail/drafts/{draft_id}/send-stored?expected_revision=REVISION&operation_id=OPERATION_ID` | Send a stored draft with its reviewed revision and operation ID |
 | `GET` | `/mail/send-outcomes/{operation_id}?account_id=ACCOUNT_ID` | Query a retained send outcome |
 | `POST` | `/mail/send-outcomes/{operation_id}/recover?account_id=ACCOUNT_ID` | Preview legacy cooldown evidence with `{dry_run:true}`; confirm the same evidence using `{dry_run:false,expected_evidence_sha256:"..."}` |
-| `DELETE` | `/mail/drafts/{draft_id}/stored` | Delete stored draft and its linked provider draft |
+| `DELETE` | `/mail/drafts/{draft_id}/stored?expected_revision=REVISION` | Delete stored draft locally using its reviewed revision and queue linked provider draft deletion |
 
 The stored-send query parameters `expected_revision` and `operation_id` are
 required. A schedule body also needs the revision returned by the saved-draft
@@ -595,7 +599,7 @@ lives server-side until you send/save/discard.
 | `POST` | `/mail/compose/session` | Open new / reply / forward |
 | `POST` | `/mail/compose/session/refresh` | Refetch latest state |
 | `POST` | `/mail/compose/session/restore` | Resume saved draft |
-| `POST` | `/mail/compose/session/update` | Save current edits locally and to a linked provider draft |
+| `POST` | `/mail/compose/session/update` | Save current edits locally and queue provider draft sync (private recovery sessions with `retry_recovery: false` write only the recovery file without submitting to the daemon) |
 | `POST` | `/mail/compose/session/send` | Send (calls provider) |
 | `POST` | `/mail/compose/session/save` | Save locally or create/update a linked provider draft |
 | `POST` | `/mail/compose/session/attachment` | Declare (`begin`), write a bounded chunk (`chunk`), or finalize an immutable draft resource (`finalize`) |

@@ -41,11 +41,15 @@ The [provider traits](../../crates/core/src/provider.rs) define `MailSyncProvide
 
 `Mutation::SetKeywords` must be rejected with `MxrError::Provider` when `mutate.custom_keywords` is false, rather than silently dropped.
 
+Mailbox draft operations also live on `MailSyncProvider` (`supports_mailbox_drafts`, `resolve_mailbox_reply_thread_id`, `save_mailbox_draft`, `update_mailbox_draft`, `fetch_mailbox_draft_revision`, `fetch_mailbox_draft`, `delete_mailbox_draft`, `has_sent_message_id`) so draft sync stays decoupled from `MailSendProvider` and works under draft-only or sync-only accounts. Gmail implements the full surface; IMAP (including iCloud `\Drafts`) implements mailbox draft CRUD and sent-message lookup while using the trait default `Ok(None)` for `resolve_mailbox_reply_thread_id`. Providers without server drafts return `false` from `supports_mailbox_drafts`.
+
+For generic IMAP accounts, `[accounts.<name>.sync]` accepts optional `archive_folder` and `trash_folder` overrides. Destination resolution checks configured overrides first, then RFC 6154 special-use flags (`\Archive`, `\Trash`), exact names, and curated aliases, creates the folder when supported, and fails closed with `MxrError::Unsupported` rather than expunging messages when no destination exists. IMAP message IDs derive from `X-GM-MSGID`, then normalized RFC 5322 `Message-ID`, then `mailbox:uid` fallback, while `message_provider_locations` tracks current `(mailbox, uid)` mappings so moves preserve logical IDs for messages with `X-GM-MSGID` or a valid `Message-ID`.
+
 ### MailSendProvider (outbound mail only)
 
 The [provider traits](../../crates/core/src/provider.rs) define `MailSendProvider`.
 
-Server drafts are optional provider capability, not the canonical mxr draft model. Providers that do not support them should return `Ok(None)`.
+Server drafts are an optional mailbox capability on `MailSyncProvider`, not the canonical mxr draft model. Legacy send-provider draft hooks remain only for compatibility where a caller inspects them; automatic draft sync uses `MailSyncProvider`.
 
 ### Why split traits?
 

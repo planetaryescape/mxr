@@ -132,20 +132,27 @@ mxr read-archive --search "from:noreply@example.com older_than:7d" --dry-run
 mxr read-archive --search "from:noreply@example.com older_than:7d" --yes
 ```
 
-Gmail drafts can stay available on every device without splitting into two
-copies. Push once to link the local and Gmail drafts; later edits update the
-same Gmail draft, and normal sync pulls Gmail edits or deletions back locally:
+Drafts save locally first and sync automatically in the background to Gmail and
+IMAP Drafts when the account exposes or allows a `Drafts` mailbox (including
+iCloud Mail for Apple Mail). Later local edits update the linked Gmail draft in
+place or append a replacement and remove the superseded copy on IMAP. Normal
+sync pulls clean remote edits into the same local draft and removes the local
+draft after a remote deletion or send when no local edits are pending;
+concurrent edits pause as an explicit conflict instead of overwriting either
+copy:
 
 ```bash
-mxr drafts push DRAFT_ID --dry-run
-mxr drafts push DRAFT_ID
+mxr drafts
+mxr drafts --format json sync-status
 mxr drafts edit DRAFT_ID
-mxr sync
+mxr drafts retry DRAFT_ID
+mxr drafts --format json resolve DRAFT_ID --keep-local --dry-run
+mxr drafts resolve DRAFT_ID --keep-local --expected-revision REVISION
 ```
 
-The CLI, TUI, web app, MCP server, and agent skill all use this same linked
-draft lifecycle. [Read the linked Gmail draft guide](https://mxr.sh/guides/linked-drafts/)
-for MCP calls, deletion behavior, and failure handling.
+The CLI, TUI, web app, MCP server, and agent skill all share this draft sync
+lifecycle. [Read the draft sync guide](https://mxr.sh/guides/linked-drafts/)
+for sync states, conflict resolution, MCP calls, and offline deletion behavior.
 
 An agent that can run shell commands can discover mxr with `mxr --help` and
 consume JSON from the CLI. MCP clients can use the first-party stdio server:

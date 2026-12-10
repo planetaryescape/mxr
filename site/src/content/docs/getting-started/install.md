@@ -108,7 +108,7 @@ cargo install --git https://github.com/planetaryescape/mxr --tag vX.Y.Z --locked
 cargo install --git https://github.com/planetaryescape/mxr --locked mxr-chime-player
 ```
 
-Building from source requires Rust 1.98+ (see `Cargo.toml` for the current MSRV). On Linux, building `mxr` requires `libdbus-1-dev` and `pkg-config`, and building `mxr-chime-player` also requires ALSA headers (`libasound2-dev`).
+Building from source requires Rust 1.98+ (see `Cargo.toml` for the current MSRV). On Debian/Ubuntu Linux glibc, building `mxr` also requires a C compiler and `make` (for jemalloc) plus `pkg-config`, `libssl-dev`, and `libdbus-1-dev` (and `libasound2-dev` when building `mxr-chime-player`); install the equivalent development packages on Fedora, RHEL, or Arch Linux.
 
 ### Verify CLI installation
 

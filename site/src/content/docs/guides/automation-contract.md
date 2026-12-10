@@ -123,8 +123,10 @@ Core mail mutations accept either explicit message IDs as positional args, `--se
 | `mxr undo MUTATION_ID` | one mutation | ✓ | — | — |
 | `mxr send DRAFT_ID` | a draft | ✓ (`--at` conflicts) | — | — |
 | `mxr unsend DRAFT_ID` | a scheduled send | — | — | — |
-| `mxr drafts delete DRAFT_ID` | one local draft | ✓ | — | — |
+| `mxr drafts delete DRAFT_ID` | one local draft (queues cleanup when provider-linked) | ✓ | — | — |
 | `mxr drafts push DRAFT_ID` | one local draft + provider capability | ✓ | — | — |
+| `mxr drafts retry DRAFT_ID` | one failed or pending local draft | — | — | — |
+| `mxr drafts resolve DRAFT_ID` | one conflicted draft (`--keep-local` / `--keep-remote`, `--expected-revision`) | ✓ | — | — |
 | `mxr rules dry-run` | a rule | n/a (always dry-run) | — | — |
 | `mxr serve pair approve` / `mxr serve clients revoke` | one local pairing / registration | yes; preview by default, commit with `--confirm` | — | — |
 | `mxr connect HTTPS_ORIGIN` / `mxr connect --local` | this installation's saved connection | yes; preview by default, commit with `--confirm` | — | — |

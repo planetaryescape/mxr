@@ -42,10 +42,14 @@ results, `cat`/`thread` views, summaries, exports).
 7. Commands auto-start the daemon; use `mxr restart` only when you need a fresh daemon after local code changes.
 8. Compose uses `$EDITOR` unless `--body` or `--body-stdin` is supplied.
 9. `mxr reset --hard` and `mxr burn` wipe local runtime state only unless `--including-config` is passed.
-10. Drafts are canonical in mxr's local store. `mxr drafts push <id>` links the
-   local draft to one provider draft; later local edits update that draft in
-   place. `mxr sync` pulls provider edits and removes the local row when the
-   linked provider draft was deleted. Preview push and delete first.
+10. Drafts are canonical in mxr's local store and sync automatically in the
+   background to Gmail and IMAP Drafts when the account exposes or allows a
+   `\Drafts` mailbox (including iCloud Mail). Local edits and deletes commit to
+   SQLite immediately and queue provider writes or deletions. `mxr sync` pulls
+   clean remote edits and removes a clean local row after a remote deletion or
+   send; concurrent edits become `conflicted` and block sending until resolved.
+   Preview push, resolve, and delete first; inspect `sync-status` before CLI
+   `retry` (or preview `mxr_retry_draft_sync` with `confirm=false` in MCP).
 
 ## Common commands
 
@@ -86,35 +90,47 @@ to every field. Corrections (`mxr records fix`, `dismiss`, `file`, `sender`)
 take `--dry-run`; preview first. A field with `"checked": false` was read by a
 rule and nobody has confirmed it; say so before you rely on an amount or date.
 
-## Linked draft workflow
+## Draft sync workflow
 
 Use one local UUID throughout. Do not create a replacement draft to edit a
-Gmail draft.
+Gmail or IMAP draft.
 
 ```bash
 mxr drafts --format json
+mxr drafts --format json sync-status
+mxr drafts edit <draft_id>
+mxr drafts retry <draft_id>
+mxr drafts --format json resolve <draft_id> --keep-local --dry-run
+mxr drafts resolve <draft_id> --keep-local --expected-revision <N>
 mxr drafts --format json push <draft_id> --dry-run
 mxr drafts push <draft_id>
-mxr drafts edit <draft_id>
-mxr sync
 mxr drafts --format json delete <draft_id> --dry-run
 mxr drafts delete <draft_id>
 ```
 
-- First `push` creates the Gmail draft and records the link. Later pushes and
-  local edits update the same Gmail draft.
-- `mxr sync` pulls Gmail edits into the same local row. A Gmail-side deletion
-  removes that linked local row.
-- Local deletion removes Gmail first, then local. Provider errors preserve the
-  local row.
-- Linked provider drafts currently require Gmail.
+- Saving or editing a draft commits to SQLite immediately and queues background
+  sync on Gmail and IMAP when the server exposes or allows `\Drafts` (including
+  iCloud Mail). Explicit `push` remains available for an immediate sync.
+- `mxr sync` pulls clean remote edits into the same local row and removes a
+  clean local row after a remote discard or send. Concurrent local and remote
+  edits mark the draft `conflicted`, keep both versions, and block sending
+  until resolved with `mxr drafts resolve` (take `revision` from the JSON
+  `--dry-run` preview and pass it as `--expected-revision`).
+- Local deletion removes the local row immediately and queues remote deletion
+  for provider-linked drafts so offline discards clean up the server copy on
+  reconnect.
+- Draft sync uses `MailSyncProvider` and stays separate from send permission.
+  Accounts without server-draft support stay `local_only`.
 
 For MCP, call `mxr_get_draft`, edit the complete returned object without
 dropping unchanged fields, especially `id`, `account_id`, `reply_headers`,
-`intent`, or body kind, then call `mxr_update_draft`. Preview
-`mxr_sync_draft_to_provider` and
+`intent`, or body kind, then call `mxr_update_draft`. Inspect sync state with
+`mxr_get_draft_sync_status`. Preview `mxr_retry_draft_sync`,
+`mxr_resolve_draft_conflict`, `mxr_sync_draft_to_provider`, and
 `mxr_delete_draft` with `confirm=false`; commit only after reviewing the
-returned draft.
+returned preview, echoing `expected_workspace` from the preview and passing the
+reviewed revision as `expected_revision` (for `mxr_resolve_draft_conflict`, use
+`draft.revision` from the preview).
 
 ## Reference
 

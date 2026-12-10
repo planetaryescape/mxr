@@ -405,6 +405,7 @@ pub enum DaemonEvent {
     OperationFailed { /* ... */ },
     OperationCancelled { /* ... */ },
     MutationReconciliationFailed { client_correlation_id: String, error_summary: String },
+    DraftSyncUpdated { account_id: AccountId, draft_id: DraftId, state: DraftSyncState },
     /* plus ReplyLaterReturned, ThreadGistReady, ModesChanged, AssistantUpdated, etc. */
 }
 ```

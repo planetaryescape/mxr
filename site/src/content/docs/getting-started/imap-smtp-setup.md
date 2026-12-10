@@ -7,7 +7,7 @@ IMAP and SMTP are first-party adapters in mxr, shipped alongside Gmail. Any emai
 
 They sync into the same local runtime and IPC surface as Gmail accounts. The daemon still speaks the internal mxr model; IMAP folder semantics are handled in the adapter.
 
-For Gmail-over-IMAP, mxr detects Gmail's All Mail folder (`\\All`, `[Gmail]/All Mail`, or `[Google Mail]/All Mail`) and uses it as the canonical sync source when available. Archived Gmail messages are messages without `INBOX`, so syncing All Mail prevents archived-only mail from disappearing from local search. When the server advertises `X-GM-EXT-1` and exposes All Mail, archive, label, unlabel, move, and spam mutations update Gmail labels directly through `X-GM-LABELS` and update local label membership immediately. Moving a message to `TRASH` through label or move mutations is rejected. Use `mxr trash` instead. When the server advertises `CONDSTORE`, delta syncs also use `CHANGEDSINCE` to apply reads, stars, and archives made in Gmail to already-synced mail without splitting threads. Moving mail to Trash or Spam in Gmail removes it from All Mail, and mxr does not delete local rows from an All Mail listing alone while Trash and Spam are not synced. Non-Gmail IMAP servers sync their normal folders and map archive and move operations to provider folder operations. For archive and trash, mxr checks RFC 6154 special-use flags (`\Archive`, `\Trash`), then common folder aliases such as `Archive`, `Archives`, `Trash`, `Deleted Items`, `Deleted Messages`, and `Bin`. If no Archive or Trash folder exists and the server supports `MOVE` or `UIDPLUS`, mxr attempts to create the folder before moving the message. If the server refuses folder creation, mxr returns a typed `unsupported` error instead of dropping or expunging the message. Archiving a message that is already outside `INBOX` is a no-op. IMAP message IDs derive from `X-GM-MSGID` when present or from the normalized RFC 5322 `Message-ID` header, so moving a message between folders keeps the same local `MessageId` for undo, open views, and `mxr cat <id>`. The first sync fetches the newest INBOX mail first, 500 messages at a time, then the other folders from newest to oldest, so recent mail is searchable while older mail is still arriving.
+For Gmail-over-IMAP, mxr detects Gmail's All Mail folder (`\\All`, `[Gmail]/All Mail`, or `[Google Mail]/All Mail`) and uses it as the canonical sync source when available. Archived Gmail messages are messages without `INBOX`, so syncing All Mail prevents archived-only mail from disappearing from local search. When the server advertises `X-GM-EXT-1` and exposes All Mail, archive, label, unlabel, move, and spam mutations update Gmail labels directly through `X-GM-LABELS` and update local label membership immediately. Moving a message to `TRASH` through label or move mutations is rejected. Use `mxr trash` instead. When the server advertises `CONDSTORE`, delta syncs also use `CHANGEDSINCE` to apply reads, stars, and archives made in Gmail to already-synced mail without splitting threads. Moving mail to Trash or Spam in Gmail removes it from All Mail, and mxr does not delete local rows from an All Mail listing alone while Trash and Spam are not synced. Non-Gmail IMAP servers sync their normal folders and map archive and move operations to provider folder operations. For archive and trash, mxr checks optional `archive_folder` and `trash_folder` overrides in `[accounts.<name>.sync]` first, then RFC 6154 special-use flags (`\Archive`, `\Trash`), then common folder aliases such as `Archive`, `Archives`, `Trash`, `Deleted`, `Deleted Items`, `Deleted Messages`, and `Bin`. If no Archive or Trash folder exists and the server supports `MOVE` or `UIDPLUS`, mxr attempts to create the folder before moving the message. If the server refuses folder creation, mxr returns a typed `unsupported` error instead of dropping or expunging the message. Archiving a message that is already outside `INBOX` is a no-op. IMAP message IDs derive from `X-GM-MSGID` when present or from the normalized RFC 5322 `Message-ID` header (falling back to `mailbox:uid` when neither is available), so moving a message with a stable header ID between folders keeps the same local `MessageId` for undo, open views, and `mxr cat <id>`. Drafts saved on IMAP accounts that expose or allow an RFC 6154 `\Drafts` mailbox (including iCloud Mail) also sync automatically to the server; see [Sync drafts with Gmail and Apple Mail](/guides/linked-drafts/). The first sync fetches the newest INBOX mail first, 500 messages at a time, then the other folders from newest to oldest, so recent mail is searchable while older mail is still arriving.
 
 Later delta syncs stay bounded too. On non-Gmail IMAP accounts, a newly discovered non-empty folder hands off to the same newest-first 500-message backfill instead of loading the whole folder in one delta. Across all folders, each delta sync shares a 500-message page budget and fetches message bodies in 100-UID chunks. `CONDSTORE` (`CHANGEDSINCE`) walks and known-`UIDNEXT` new-mail bursts discover UIDs in windows of up to 32,000 UIDs, while `QRESYNC` paginates the changed UID set returned by `SELECT (QRESYNC)` across ticks. Folders whose `SELECT` reply omits `UIDNEXT` use `UID SEARCH ALL` to discover existing UIDs and then fetch only unsynced message bodies in bounded pages instead of fetching the entire folder at once.
 
@@ -93,10 +93,36 @@ migrated to disk on first read — but `secrets.toml` is the authoritative store
 
 The `mxr accounts add` flow above is the supported path; the manual TOML shape is documented for advanced users only.
 
+### Override Archive and Trash folders
+
+When a generic IMAP server uses non-standard mailbox names that neither advertise RFC 6154 special-use flags (`\Archive`, `\Trash`) nor match common aliases (`Archive`, `Archives`, `Trash`, `Deleted`, `Deleted Items`, `Deleted Messages`, `Bin`), set `archive_folder` or `trash_folder` under `[accounts.<name>.sync]` in `config.toml`:
+
+```toml
+[accounts.work.sync]
+type = "imap"
+host = "imap.example.com"
+port = 993
+username = "you@example.com"
+password_ref = "mxr-work-imap"
+use_tls = true
+archive_folder = "Filing/Done"
+trash_folder = "Deleted Mail"
+```
+
+Restart the daemon so it picks up the override; `mxr accounts test work` only validates the saved account:
+
+```bash
+mxr restart
+mxr accounts test work
+```
+
+Use the exact mailbox name the server returns from `LIST` (matching is case-sensitive except for `INBOX`). Configured overrides take precedence over special-use flags and aliases. Moves require server support for `MOVE` or `UIDPLUS`, and multi-copy deletes require `UIDPLUS`. When a server lacks the needed capability or refuses `CREATE` for a missing destination folder, mxr returns a typed `unsupported` error instead of dropping or expunging the message. See the [IMAP reference](/reference/config/#imap-sync-provider) for all sync options.
+
 ## Common provider settings
 
 | Provider | IMAP Host | IMAP Port | SMTP Host | SMTP Port |
 |---|---|---|---|---|
+| iCloud Mail | imap.mail.me.com | 993 | smtp.mail.me.com | 587 |
 | Fastmail | imap.fastmail.com | 993 | smtp.fastmail.com | 587 |
 | Migadu | imap.migadu.com | 993 | smtp.migadu.com | 587 |
 | Outlook / Office 365 | outlook.office365.com | 993 | smtp.office365.com | 587 |
@@ -105,6 +131,8 @@ The `mxr accounts add` flow above is the supported path; the manual TOML shape i
 | Self-hosted (Dovecot) | your-server.com | 993 | your-server.com | 587 |
 
 Port 993 is IMAP over TLS. Port 587 is SMTP with STARTTLS. Choose the IMAP TLS mode your local bridge supports, as described below.
+
+IMAP accounts that expose or allow an RFC 6154 `\Drafts` mailbox automatically sync local mxr drafts to the server (including iCloud Mail for Apple Mail). See [Sync drafts with Gmail and Apple Mail](/guides/linked-drafts/) for conflict resolution and offline retry details.
 
 ## Local bridges and STARTTLS
 
@@ -189,6 +217,7 @@ IMAP/SMTP accounts are fully config-backed and editable through the Accounts pag
 
 Some providers require app-specific passwords instead of your regular password when IMAP access is enabled:
 
+- **iCloud Mail**: appleid.apple.com > Sign-In and Security > App-Specific Passwords
 - **Fastmail**: Settings > Privacy & Security > App Passwords
 - **Yahoo**: Account Security > Generate app password
 - **Outlook with 2FA**: Security > App passwords

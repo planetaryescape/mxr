@@ -87,54 +87,69 @@ mxr drafts audience DRAFT_ID --all --expected-revision REVISION --format json
 Use the returned revision for the next change. A stale revision is rejected;
 none of these commands sends the reply.
 
-## Local and linked provider drafts
+## Local and synced provider drafts
 
 mxr's local draft store is canonical. The CLI, TUI, web app, and MCP all read
-the same rows. List or edit them with:
+the same rows. List, edit, or check sync states with:
 
 ```bash
 mxr drafts --format json
 mxr drafts edit DRAFT_ID
+mxr drafts --format json sync-status
 ```
 
-Delete uses the same draft selection for preview and commit. For a linked
-draft, commit deletes the provider draft first and then the local row;
-provider failures preserve the local row. `discard` remains an alias for older
-scripts:
+Gmail accounts and IMAP accounts that expose or allow an RFC 6154 `\Drafts`
+mailbox (including iCloud Mail for Apple Mail) sync saved and edited drafts
+automatically in the background. Accounts without server-draft support remain
+`local_only`. You can also trigger an explicit push or retry a failed or
+pending draft:
+
+```bash
+mxr drafts --format json push DRAFT_ID --dry-run
+mxr drafts push DRAFT_ID
+mxr drafts retry DRAFT_ID
+```
+
+Normal `mxr sync` checks the provider draft revision before downloading remote
+contents. Clean remote edits pull into the same local draft UUID, concurrent
+local and remote edits mark the draft `conflicted` without silent overwrites,
+and clean remote deletions or sends remove the local row. Preview conflict
+resolution in JSON so you can read the reviewed `revision`, then pass it as
+`--expected-revision`:
+
+```bash
+mxr drafts --format json resolve DRAFT_ID --keep-local --dry-run
+mxr drafts resolve DRAFT_ID --keep-local --expected-revision REVISION
+```
+
+Before sending a linked draft, mxr checks the provider for a prior native send
+or remote edit and fails closed if verification is unavailable.
+
+Delete uses the same draft selection for preview and commit. Commit removes the
+local row and queues server deletion for provider-linked drafts in one SQLite
+transaction, so offline discards succeed locally and delete the provider draft
+on reconnect. `discard` remains an alias for older scripts:
 
 ```bash
 mxr drafts --format json delete DRAFT_ID --dry-run
 mxr drafts delete DRAFT_ID
 ```
 
-Gmail accounts can link a local draft to Gmail Drafts:
-
-```bash
-mxr drafts --format json push DRAFT_ID --dry-run
-mxr drafts push DRAFT_ID
-```
-
-The first push creates one Gmail draft and records its stable draft id.
-Repeating `push`, or editing the linked draft from any mxr client, updates that
-same Gmail draft in place. Normal `mxr sync` checks Gmail's changing message id
-before downloading draft contents: Gmail-side edits replace the same local
-draft, unchanged bodies and attachments are not downloaded again, and
-Gmail-side deletion removes it locally. No MIME diff is required. Unsupported
-providers are refused without changing the local draft.
-
-In `mxr web`, **Drafts** in the sidebar opens this same local list. Open a row
-to edit it, use the confirmed trash action to delete both linked copies, or
-choose **Save to server draft** to create/update the provider link.
+In `mxr web`, **Drafts** in the sidebar opens this same local list, shows sync
+state badges, and offers retry actions, conflict resolution (`Keep local`
+applies immediately; `Keep remote` and `Discard local` open a confirmation
+dialog), preview-confirmed deletion, and **Save to server draft** for an
+immediate push.
 
 In the TUI, open the command palette (`:`) and choose **Drafts**.
-The draft browser uses `Enter` to edit, `#` to preview and confirm linked deletion,
+The draft browser uses `Enter` to edit, `#` to preview and confirm deletion,
 and `p` to preview and confirm provider sync. Unsupported accounts are
 refused without changing the local draft. A draft scheduled to send later
 shows when it sends; `c` previews and cancels the scheduled send and keeps
 the draft.
 
-[Follow the linked Gmail draft workflow](/guides/linked-drafts/) for CLI and
-MCP examples, sync behavior, and failure handling.
+[Follow the draft sync guide](/guides/linked-drafts/) for CLI, web, and
+MCP examples, conflict resolution, and failure handling.
 
 ## Save as a draft (don't send)
 
@@ -390,6 +405,13 @@ After the editor closes, mxr shows a confirmation modal:
 
 `Esc` goes back to the draft in your editor, the same as `e`. Only `#`
 discards it, so a stray `Esc` never loses what you wrote.
+
+If `$EDITOR` exits with a normal non-zero exit code (such as `:cq` in Vim),
+the TUI discards the temporary compose file. If `$EDITOR` terminates from a
+signal (such as `SIGKILL` or `SIGTERM`), the TUI preserves the temporary draft
+file on disk and opens an error modal with its path so you can recover what you
+typed. If launching `$EDITOR` fails while editing an existing draft, the error
+modal also shows the temporary edit file's path.
 
 The modal also shows the [pre-send safety verdict](/guides/pre-send-safety/)
 (SAFE / WARN / BLOCKED) and any issues found. Blocker issues require a

@@ -286,18 +286,29 @@ mxr drafts scheduled      # Pending scheduled sends, soonest first (--format jso
 mxr drafts recover        # List Sending drafts whose outcome needs checking
 mxr drafts resume <id>    # Cannot clear an unknown send outcome; query it first
 mxr drafts edit <id>      # Edit a markdown draft in $EDITOR
+mxr drafts --format json sync-status [id] # Inspect provider sync state, errors, and conflicts
+mxr drafts retry <id>     # Retry syncing a failed or pending draft (inspect sync-status first)
+mxr drafts --format json resolve <id> --keep-local --dry-run
+mxr drafts --format json resolve <id> --keep-remote --dry-run
+mxr drafts resolve <id> --keep-local --expected-revision <N>
+mxr drafts resolve <id> --keep-remote --expected-revision <N>
 mxr drafts delete <id> --dry-run
 mxr drafts delete <id>    # Permanently delete (`discard` is an alias)
 mxr drafts push <id> --dry-run
-mxr drafts push <id>      # Link to Gmail/provider Drafts; repeated pushes update it
+mxr drafts push <id>      # Explicitly push/update provider draft on Gmail or IMAP
 ```
 
-mxr's local store is canonical. `push` records one provider link. Editing a
-linked local draft updates that provider draft in place; normal `mxr sync`
-pulls provider edits and removes the local row after provider-side deletion.
-Deleting a linked local draft deletes both copies. Provider errors preserve
-the local row. Accounts without provider-draft support are refused and the
-local draft is unchanged. CLI, TUI, web, and MCP share this lifecycle.
+mxr's local store is canonical. Saving or editing a draft commits to SQLite
+immediately and queues automatic background sync on Gmail and IMAP when the
+server exposes or allows `\Drafts` (including iCloud Mail). Normal `mxr sync`
+pulls clean remote edits and removes a clean local row after a remote discard
+or send; concurrent edits mark the draft `conflicted`, preserve both copies,
+and block sending until resolved with `mxr drafts resolve` (pass `revision`
+from the JSON dry-run preview as `--expected-revision`). Local deletion removes
+the local row immediately and queues remote deletion for provider-linked drafts
+so offline discards clean up the server copy on reconnect. Accounts without
+server-draft support stay `local_only` (explicit `push` refuses without
+changing the local draft). CLI, TUI, web, and MCP share this lifecycle.
 
 ### `mxr send <DRAFT_ID> [OPTIONS]`
 ```

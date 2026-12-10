@@ -76,6 +76,10 @@ Current conclusion:
 | `SendDraft` | Request | core-mail | `handler::mutations` | `handler::mutations` | keep | Core send workflow. | Stable. |
 | `SaveDraftToServer` | Request | core-mail | `handler::mutations` | `handler::mutations` | keep | Core draft workflow. | Stable. |
 | `ListDrafts` | Request | core-mail | `handler::mutations` | `handler::mutations` | keep | Core draft listing. | Stable. |
+| `ListDraftSyncStatuses` | Request | core-mail | `handler::draft_sync` | `handler::draft_sync` | keep | Workspace-bound draft sync state list. | Added in protocol 36. |
+| `GetDraftSyncStatus` | Request | core-mail | `handler::draft_sync` | `handler::draft_sync` | keep | Single-draft sync state and conflict metadata. | Added in protocol 36. |
+| `RetryDraftSync` | Request | core-mail | `handler::draft_sync` | `handler::draft_sync` | keep | On-demand retry for failed or pending drafts. | Added in protocol 36. |
+| `ResolveDraftConflict` | Request | core-mail | `handler::draft_sync` | `handler::draft_sync` | keep | Revision-checked conflict resolution (`keep_local` / `keep_remote`). | Added in protocol 36. |
 | `ExportThread` | Request | core-mail | `handler::diagnostics` | `handler::runtime` | move | Export is reusable mail data workflow. | Not admin. |
 | `ExportSearch` | Request | core-mail | `handler::diagnostics` | `handler::runtime` | move | Export is reusable mail data workflow. | Not admin. |
 | `GetStatus` | Request | admin-maintenance | `handler::diagnostics` | `handler::admin` | move | Daemon status is operational inspection, not mail domain. | Kept in IPC, fenced off. |
@@ -104,6 +108,8 @@ Current conclusion:
 | `ReplyContext` | ResponseData | core-mail | mutation handlers | mutation handlers | keep | Reusable compose context. | Stable. |
 | `ForwardContext` | ResponseData | core-mail | mutation handlers | mutation handlers | keep | Reusable compose context. | Stable. |
 | `Drafts` | ResponseData | core-mail | mutation handlers | mutation handlers | keep | Reusable draft listing. | Stable. |
+| `DraftSyncStatus` | ResponseData | core-mail | draft sync handlers | draft sync handlers | keep | Single-draft sync status payload. | Added in protocol 36. |
+| `DraftSyncStatuses` | ResponseData | core-mail | draft sync handlers | draft sync handlers | keep | Account-scoped draft sync status list. | Added in protocol 36. |
 | `SnoozedMessages` | ResponseData | core-mail | mutation handlers | mutation handlers | keep | Reusable snooze listing. | Stable. |
 | `ExportResult` | ResponseData | core-mail | runtime/export handlers | runtime/export handlers | keep | Export output is a reusable mail workflow result. | Stable. |
 | `Rules` | ResponseData | mxr-platform | rules handlers | rules handlers | keep | Rules are mxr product/runtime entities. | Platform-owned. |
@@ -137,6 +143,7 @@ Current conclusion:
 | `NewMessages` | DaemonEvent | core-mail | protocol/loops | daemon runtime | keep | Emitted after successful sync upserts so live clients and opt-in chimes can react to new mail. | Stable. Avoid screen-specific shaping in the payload. |
 | `MessageUnsnoozed` | DaemonEvent | core-mail | daemon loops | daemon runtime | keep | Mail lifecycle event. | Stable. |
 | `LabelCountsUpdated` | DaemonEvent | core-mail | daemon loops | daemon runtime | keep | Reusable mail metadata event. | TUI uses it without daemon screen shaping. |
+| `DraftSyncUpdated` | DaemonEvent | core-mail | draft sync handlers | daemon runtime | keep | Draft sync state transition event under the `sync` event filter. | Added in protocol 36. |
 
 ## Client-specific boundary
 

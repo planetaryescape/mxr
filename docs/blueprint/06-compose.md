@@ -198,12 +198,25 @@ Drafts persist in SQLite. If the user starts composing and quits $EDITOR without
 - `mxr drafts` — list all drafts
 - Command palette: "Resume draft" → select from list → opens $EDITOR with the draft file
 
-Drafts remain local-first. Provider linking is explicit: `mxr drafts push
-DRAFT_ID` creates one provider draft and stores its provider id and revision.
-Later local edits update that resource in place. Normal sync compares provider
-revisions, pulls remote edits into the same local `DraftId`, and removes the
-local row after an explicit provider-side deletion. Deleting locally removes a
-linked provider draft first; provider failures preserve the local row.
+Drafts remain local-first. Saving, editing, changing reply audience, or deleting
+a draft commits to local SQLite immediately without blocking on provider I/O. On
+accounts whose `MailSyncProvider` supports mailbox drafts (Gmail and IMAP
+servers that expose or allow `\Drafts`, including iCloud Mail), local writes
+commit `sync_state = 'syncing'` and `Message-ID` atomically with the local row
+write (leaving already-`conflicted` drafts conflicted) and wake the background
+draft sync worker. `mxr drafts push DRAFT_ID` remains available for an explicit
+synchronous push, and `mxr drafts retry DRAFT_ID` retries a failed or pending
+sync. Normal sync compares provider revisions and synced local revisions, pulls
+clean remote edits into the same local `DraftId`, and removes a clean local row
+after an explicit provider-side deletion or send. When both sides change (or a
+remote copy is sent while local edits are pending), mxr marks the draft
+`conflicted`, preserves both versions, blocks sending, and requires
+`mxr drafts resolve` (`--keep-local` or `--keep-remote`). Deleting locally
+removes the local row and inserts a `pending_provider_draft_deletions` outbox
+row in one SQLite transaction so offline discards clean up the server copy on
+reconnect. Before dispatching a linked draft (immediate, scheduled, or retried),
+mxr verifies current state with the provider and fails closed when verification
+is indeterminate.
 
 Every stored draft has a durable local `revision`, separate from the provider
 revision. `mxr drafts --format json` exposes it; saving and updating return the
@@ -241,7 +254,12 @@ CLI editors, checks the rejected editor's scratch text and previews deletion.
 It uses fake providers and sends no mail.
 
 Gmail supports this through its stable draft resource id and changing nested
-message id. Providers without server-draft support keep drafts local-only.
+message id. IMAP and iCloud support this through RFC 6154 `\Drafts` discovery,
+anchoring logical identity on `imap-draft:<local_draft_id>:<bare_message_id>`
+and revision on `<uid_validity>:<uid>:<mailbox>`, append-then-delete replacement
+with `\Draft \Seen`, and non-UIDPLUS safe expunge. Ephemeral send-only providers
+(such as `FakeProvider`) do not auto-link unpushed drafts. Providers without
+server-draft support keep drafts `local_only`.
 
 ## Editor integration details
 

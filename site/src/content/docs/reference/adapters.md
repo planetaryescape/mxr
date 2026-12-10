@@ -9,11 +9,11 @@ mxr keeps provider-specific logic in adapters. The rest of the app works against
 
 | Adapter | Sync | Send | Labels / folders | Mutations | Notes |
 |---|---|---|---|---|---|
-| Gmail | yes | yes | labels | yes | direct Gmail adapter |
-| IMAP | yes | no | folders (Gmail: `X-GM-LABELS`) | yes | usually paired with SMTP; mutates Gmail labels in place when `X-GM-EXT-1` and All Mail are exposed |
+| Gmail | yes | yes | labels | yes | direct Gmail adapter; automatic draft sync and `is:answered` parity from sent replies |
+| IMAP | yes | no | folders (Gmail: `X-GM-LABELS`) | yes | usually paired with SMTP; mutates Gmail labels in place when `X-GM-EXT-1` and All Mail are exposed; automatic `\Drafts` sync when the server exposes or allows it, optional `archive_folder`/`trash_folder` overrides, and move-invariant `MessageId` when `X-GM-MSGID` or a valid `Message-ID` is present (otherwise `mailbox:uid`) |
 | SMTP | no | yes | no | no | send-only adapter |
-| Outlook Personal | yes | yes | folders/categories | yes | Microsoft consumer accounts |
-| Outlook Work | yes | yes | folders/categories | yes | Microsoft 365 work/school accounts |
+| Outlook Personal | yes | yes | folders/categories | yes | Microsoft consumer accounts (IMAP + SMTP over XOAUTH2) |
+| Outlook Work | yes | yes | folders/categories | yes | Microsoft 365 work/school accounts (IMAP + SMTP over XOAUTH2) |
 | Fake | yes | yes | fixture labels | yes | tests and local development |
 
 ## Why this boundary matters
@@ -25,6 +25,11 @@ mxr keeps provider-specific logic in adapters. The rest of the app works against
 ## Contract
 
 The daemon talks to providers through `MailSyncProvider` and `MailSendProvider`.
+Mailbox draft operations (`supports_mailbox_drafts`,
+`resolve_mailbox_reply_thread_id`, `save_mailbox_draft`,
+`update_mailbox_draft`, `fetch_mailbox_draft_revision`, `fetch_mailbox_draft`,
+`delete_mailbox_draft`, `has_sent_message_id`) live on `MailSyncProvider` so
+draft sync works on sync-only and draft-only accounts without send permission.
 
 That means:
 

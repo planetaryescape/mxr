@@ -148,85 +148,37 @@ Each `<h2>` in `.landing-section` has a 1px top border in
 italics get the cyan accent and `slnt -10`. No shell-prompt
 prefix on h2 (folios cover that role).
 
-### Hero
+### Hero & interactive workbench
 
-On wide screens the hero is split by a 1px column rule. The promise,
-tagline, actions, provider support, and install command sit on the
-left. A real CLI, TUI, or agent recording runs on the right.
-The mono eyebrow names Gmail, Outlook, and IMAP so provider breadth
-remains visible on short viewports before the detailed ledger.
-The headline uses `--rec-display`; its second line uses `--signal`
-and `--rec-display-italic`. On narrow screens the pieces stack.
+On desktop (`>= 1080px`), the hero is a balanced two-column composition. The left column holds the mono category rule, display headline (`--rec-display` + `--signal` italic accent), tagline, Apple silicon and Intel Mac download actions, provider trust line, and collapsible developer CLI disclosure (`brew install planetaryescape/mxr/mxr`). The right column holds the interactive workbench switching between the Mac app (interactive Now, Messages, To do, Archive, and Assistant proof views) and real recorded TUI, CLI, and agent demos. On narrow screens the pieces stack and the workbench sidebar becomes a wrap-friendly tab bar.
 
-### Hero install row
+### Five modes (§01)
 
-Single mono line directly under the hero actions:
-`$ brew install planetaryescape/mxr/mxr [copy]`. `--ink-soft`
-background, 1px `--rule` left border (the only "stripe" allowed
-under DESIGN guardrails), copy button toggles to `--signal`
-on success. A trailing micro-meta line links to the full install
-grid in §07.
-
-### Provider ledger
-
-Three compact, unboxed rows in the hero show sync, send, and adapter
-support. Gmail, Outlook / Microsoft 365, IMAP, and SMTP are visible
-before the install command. The adapter row links to the documented
-provider interface. No logo wall, marquee, or feature tags.
-
-### Install grid (§07)
-
-Three methods inline (Homebrew, Cargo, binaries) under a single
-masthead. A run-line below shows the three first-run commands:
-`mxr demo` → `mxr accounts add gmail` → `mxr`. No card chrome.
+Asymmetric two-column band: a ruled six-row ledger (Now, Messages, To do, Updates, Reading, Archive) on the left beside inspectable CLI rules (`mxr now`, `mxr modes why`, `mxr reclassify --dry-run`) and an illustrative offline session log on the right.
 
 ### Search section (§02)
 
-Query renders as a typographic event: `$` prompt in `--signal`,
-command in `--paper`, query string in `--signal-em`. Results
-render as a long ruled list with no card. Date in `--quiet`
-tabular-nums, sender in `--paper` mono-em, subject in `--paper`
-sans, attachment glyph in `--paper-mute`. No marketing latency
-display in the header.
+Interactive preset buttons (`supplier contracts`, `replies you owe`, `invoices & receipts`) switch the `$` query line and the ruled result rows directly below it. Date in `--quiet` tabular-nums, sender in `--paper` mono-em, subject in `--paper-soft` body, attachment type in `--paper-mute`. Below the results sit a two-column prose and analytics command coda.
 
-### Agent transcripts (§03)
+### Agent transcripts & safety boundaries (§03)
 
-Italic `--rec-body-italic` prompt with a 2px `--paper` left
-border (quote-block convention, not decorative accent). Mono
-command runs as marginal notes prefixed by `$`. Plain-language
-result with `--signal` success span. The closing JSON peek
-(`◈ what your agent sees`) shows real schema from
-`crates/daemon/src/commands/search.rs`: `message_id`, flat
-`from` string, `date` RFC 3339, `read`, `starred`, `score`.
+Two-column spread pairing italic `--rec-body-italic` prompts (with 2px `--paper` quote border) and mono command runs on the left with the daemon safety contract panel (MCP profile gates, `--dry-run`, origin rules, data boundary) and real `mxr search --format json` schema peek on the right.
 
-### Two-way sync (§04)
+### Two-way sync & surfaces (§04)
 
-Three-column comparison: actions in another mail client, the provider
-protocols in the centre, and the resulting state in mxr. Gmail,
-Outlook / Microsoft 365, and generic IMAP remain visible.
+Three-column comparison (other client, Gmail History API / Outlook OAuth2 / IMAP CONDSTORE+IDLE, mxr after sync) above a 2x2 ruled grid for the four surfaces (Mac app, TUI, CLI, MCP & Agent) and a compact three-column hairline strip for daily mail tools.
 
-### Client surfaces (§05)
+### Install & documentation (§05)
 
-Ruled rows explain the TUI, CLI, web app, HTTP bridge and MCP / agent
-surfaces. Each row names the interface, its role, and one concrete
-command or request. The section follows sync so the shared daemon
-model answers how all interfaces see the same mailbox.
+Three inline install methods (Mac app `.dmg` buttons, Homebrew cask/CLI, Linux / Cargo / binaries) above a boxed three-step runline (`mxr demo` with copy button, `mxr accounts add gmail`, `mxr`) and a two-column documentation route index, closing on the open-source endplate.
 
-The browser conversation reader is one raised plane against the mail
-list and page; individual messages remain ruled rows rather than cards.
+### Docs, API explorer & legal pages
 
-### Daily mail tools (§06)
-
-A compact scan grid holds the useful features that do not need a full
-section: editor compose, reader mode, follow-up queues, analytics,
-mail rules, and saved searches.
+Starlight chrome (header search, theme selector, sidebar active state, inline code, Expressive Code frames, tables, asides, pagination), the Scalar API route inventory (synced to `<html data-theme>`), and the standalone legal layout all inherit the deep-ocean dark and pale-blue light token sets. On mobile splash pages, the header provides a theme toggle and a disclosure navigation menu.
 
 ## Motion
 
-Ease-out curves, never bounce or elastic. The hero recording cycles
-between agent, CLI, and TUI, pauses while hovered or focused, and has
-a visible pause control. Subtle hover transitions remain on links,
-action arrows, and copy buttons. Honors `prefers-reduced-motion`.
+Ease-out curves, never bounce or elastic. Video tabs pause when hidden, show an explicit pause/play control, and default to paused under `prefers-reduced-motion`. Subtle hover transitions remain on links, action buttons, and copy controls.
 
 Forbidden: layout-animating properties, parallax scrolling,
 scroll-jacked transitions, marquee text, animated background

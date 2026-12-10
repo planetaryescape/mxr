@@ -2,24 +2,42 @@
 import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
 
 const frontmatter = {
-  title: '404',
-  description: 'Page not found.',
+  title: 'Page not found',
+  description: 'The requested page does not exist on mxr.sh.',
   template: 'splash',
   editUrl: false,
   pagefind: false,
   hero: {
-    tagline: 'The page you asked for is not here.',
+    title: '404 · Page not found',
+    tagline: 'That route does not exist on mxr.sh. Use search in the header or pick a destination below.',
     actions: [
-      { text: 'Back to docs', link: '/', icon: 'right-arrow', variant: 'primary' },
-      {
-        text: 'Open GitHub',
-        link: 'https://github.com/planetaryescape/mxr',
-        icon: 'external',
-        variant: 'minimal',
-      },
+      { text: 'Back to mxr.sh', link: '/', variant: 'primary' },
+      { text: 'Install mxr', link: '/getting-started/install/', variant: 'secondary' },
+      { text: 'CLI reference', link: '/reference/cli/', variant: 'minimal' },
     ],
   },
 };
 ---
 
-<StarlightPage frontmatter={frontmatter} />
+<StarlightPage frontmatter={frontmatter}>
+  <div class="notfound-shell not-content">
+    <div class="notfound-routes">
+      <a class="pickpath" href="/getting-started/quick-start/">
+        <span class="pp-when">New to mxr</span>
+        <span class="pp-go">Quick Start</span>
+      </a>
+      <a class="pickpath" href="/guides/desktop-app/">
+        <span class="pp-when">Looking for the Mac app</span>
+        <span class="pp-go">Desktop app guide</span>
+      </a>
+      <a class="pickpath" href="/getting-started/agent-quick-start/">
+        <span class="pp-when">Connecting an AI agent</span>
+        <span class="pp-go">Agent quick start</span>
+      </a>
+      <a class="pickpath" href="https://github.com/planetaryescape/mxr">
+        <span class="pp-when">Source code and releases</span>
+        <span class="pp-go">GitHub repository</span>
+      </a>
+    </div>
+  </div>
+</StarlightPage>

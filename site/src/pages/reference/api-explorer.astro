@@ -47,34 +47,71 @@ import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
 
   <p id="api-routes-loading">Loading route list...</p>
 
-  <div id="scalar-api-reference" style="margin-top: 2rem; min-height: 80vh;"></div>
+  <div id="scalar-api-reference" class="mxr-scalar-shell"></div>
 
   <style is:global>
-    /* Scalar's muted text reads at 4.4:1 on its dark surfaces and 3.3:1 on its
-       light ones, both under WCAG AA. These clear 4.5:1 on every surface it
-       pairs them with. */
-    .dark-mode #scalar-api-reference,
-    #scalar-api-reference .dark-mode {
-      --scalar-color-3: #949494;
-      --scalar-sidebar-search-color: #949494;
-      --scalar-color-red: #ff5c5c;
+    .mxr-scalar-shell {
+      margin-top: 2rem;
+      min-height: 80vh;
+      border: 1px solid var(--rule);
+      border-radius: 10px;
+      overflow: hidden;
+      background: var(--ink);
     }
 
-    .light-mode #scalar-api-reference,
+    #scalar-api-reference,
+    #scalar-api-reference .dark-mode,
     #scalar-api-reference .light-mode {
-      --scalar-color-3: #626262;
-      --scalar-sidebar-search-color: #626262;
+      --scalar-font: var(--font-body);
+      --scalar-font-code: var(--font-mono);
+      --scalar-background-1: var(--ink);
+      --scalar-background-2: var(--ink-soft);
+      --scalar-background-3: var(--ink-fold);
+      --scalar-background-accent: var(--signal-soft);
+      --scalar-border-color: var(--rule);
+      --scalar-color-1: var(--paper);
+      --scalar-color-2: var(--paper-soft);
+      --scalar-color-3: var(--paper-mute);
+      --scalar-color-accent: var(--signal);
+      --scalar-sidebar-background-1: var(--ink-soft);
+      --scalar-sidebar-color-1: var(--paper);
+      --scalar-sidebar-color-2: var(--paper-soft);
+      --scalar-sidebar-color-active: var(--signal);
+      --scalar-sidebar-item-hover-background: var(--ink-fold);
+      --scalar-sidebar-item-active-background: var(--signal-soft);
+      --scalar-sidebar-border-color: var(--rule);
+      --scalar-sidebar-search-background: var(--ink);
+      --scalar-sidebar-search-border-color: var(--rule);
+      --scalar-sidebar-search-color: var(--paper-mute);
+    }
+
+    :root:not([data-theme='light']) #scalar-api-reference,
+    :root:not([data-theme='light']) #scalar-api-reference .dark-mode,
+    :root:not([data-theme='light']) #scalar-api-reference .light-mode {
+      --scalar-color-red: #ff6b6b;
+      --scalar-color-green: #4ade80;
+      --scalar-color-blue: #57d5ff;
+      --scalar-color-orange: #ffb454;
+      --scalar-color-purple: #c084fc;
+      --scalar-color-yellow: #ffd166;
+    }
+
+    :root[data-theme='light'] #scalar-api-reference,
+    :root[data-theme='light'] #scalar-api-reference .dark-mode,
+    :root[data-theme='light'] #scalar-api-reference .light-mode {
+      --scalar-color-red: #a61c14;
+      --scalar-color-green: #05663e;
+      --scalar-color-blue: #005587;
+      --scalar-color-orange: #8a3d00;
+      --scalar-color-purple: #662d91;
+      --scalar-color-yellow: #7a5400;
     }
   </style>
 
   <script>
-    // Bundled from the installed @scalar/api-reference so the page ships
-    // with the site instead of running third-party script from a CDN.
     import { createApiReference } from '@scalar/api-reference';
     import '@scalar/api-reference/style.css';
 
-    // Scalar hydrates instead of mounting when its target has children, so the
-    // placeholder sits outside the mount point and goes just before mounting.
     document.getElementById('api-routes-loading')?.remove();
 
     const mount = document.getElementById('scalar-api-reference')!;
@@ -83,15 +120,21 @@ import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
       if (el.getAttribute(name) !== value) el.setAttribute(name, value);
     };
 
-    // Repairs the WCAG failures in Scalar's own markup. Idempotent, and re-run
-    // whenever Scalar re-renders.
+    function syncScalarTheme() {
+      const isLight = document.documentElement.dataset.theme === 'light';
+      mount.classList.toggle('light-mode', isLight);
+      mount.classList.toggle('dark-mode', !isLight);
+      for (const el of mount.querySelectorAll('.dark-mode, .light-mode')) {
+        el.classList.toggle('light-mode', isLight);
+        el.classList.toggle('dark-mode', !isLight);
+      }
+    }
+
     function normalize() {
       for (const el of mount.querySelectorAll('.scalar-code-copy')) {
         setAttr(el, 'aria-label', 'Copy code sample');
       }
 
-      // The switcher is a button group, not a tablist: its overflow control
-      // opens a popover, and no control owns a panel.
       for (const el of mount.querySelectorAll('.client-libraries-list')) {
         setAttr(el, 'role', 'toolbar');
         setAttr(el, 'aria-label', 'Code sample language');
@@ -119,14 +162,12 @@ import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
         el.removeAttribute('aria-labelledby');
       }
 
-      // Sidebar entries are plain buttons, which cannot carry aria-selected.
       for (const el of mount.querySelectorAll('button[aria-selected]:not([role="tab"]):not(.rendered-code-sdks)')) {
         if (el.getAttribute('aria-selected') === 'true') setAttr(el, 'aria-current', 'true');
         else el.removeAttribute('aria-current');
         el.removeAttribute('aria-selected');
       }
 
-      // <aside> takes no navigation role; named, it is a complementary landmark.
       for (const el of mount.querySelectorAll('aside[role="navigation"]')) {
         el.removeAttribute('role');
       }
@@ -136,8 +177,6 @@ import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
         el.removeAttribute('role');
       }
 
-      // A page gets one main, and <main> accepts no role override, so the
-      // nested ones become plain containers. Children move across untouched.
       for (const el of mount.querySelectorAll('main')) {
         const replacement = document.createElement('div');
         for (const { name, value } of el.attributes) replacement.setAttribute(name, value);
@@ -149,8 +188,10 @@ import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
         setAttr(el, 'role', 'presentation');
       }
 
-      // Every operation labels its response card from the same status-code
-      // strip, so the names collide. Qualify each with its operation.
+      for (const el of mount.querySelectorAll('.endpoints')) {
+        setAttr(el, 'tabindex', '0');
+      }
+
       for (const el of mount.querySelectorAll('[role="region"][aria-labelledby]')) {
         const section = el.parentElement?.closest('section[aria-label], section[aria-labelledby]');
         const operation =
@@ -176,28 +217,30 @@ import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
 
     let started = false;
     function startNormalizing() {
+      syncScalarTheme();
       normalize();
       if (started) return;
       started = true;
-      // Children only: the rewrites above must not re-trigger the observer.
       new MutationObserver(scheduleNormalize).observe(mount, { childList: true, subtree: true });
-      // Activation updates Vue state in place, so refresh the pressed states.
+      new MutationObserver(syncScalarTheme).observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['data-theme'],
+      });
       mount.addEventListener('click', scheduleNormalize, true);
       mount.addEventListener('keyup', scheduleNormalize, true);
     }
 
+    const initialDark = document.documentElement.dataset.theme !== 'light';
+
     createApiReference('#scalar-api-reference', {
       url: '/openapi.json',
-      darkMode: true,
-      // No server, no request execution, no client generation: the document
-      // cannot describe a real call and this origin cannot reach a daemon.
+      darkMode: initialDark,
+      hideDarkModeToggle: true,
       hideTestRequestButton: true,
       hideClientButton: true,
       hiddenClients: true,
       mcp: { disabled: true },
       showDeveloperTools: 'never',
-      // Scalar otherwise pulls webfonts from fonts.scalar.com and calls
-      // api.scalar.com for its chat agent. Neither belongs on these docs.
       withDefaultFonts: false,
       agent: { disabled: true },
       onLoaded: startNormalizing,

@@ -37,17 +37,17 @@
       var text = target.textContent.trim();
 
       if (!navigator.clipboard) {
-        flashState(btn, 'select & copy', 'copy-failed', 'Clipboard unavailable — select the command manually.', 2400);
+        flashState(btn, 'select & copy', 'copy-failed', 'Clipboard unavailable. Select the command manually.', 2400);
         return;
       }
 
       navigator.clipboard
         .writeText(text)
         .then(function () {
-          flashState(btn, 'copied', 'copied', 'Copied install command.', 1400);
+          flashState(btn, 'copied', 'copied', 'Copied command to clipboard.', 1400);
         })
         .catch(function () {
-          flashState(btn, 'copy failed', 'copy-failed', 'Copy failed — select the command manually.', 2400);
+          flashState(btn, 'copy failed', 'copy-failed', 'Copy failed. Select the command manually.', 2400);
         });
     });
   });

@@ -4,9 +4,12 @@ import Default from '@astrojs/starlight/components/Footer.astro';
 const repo = 'https://github.com/planetaryescape/mxr';
 
 const links = [
+  { label: 'Install', href: '/getting-started/install/' },
+  { label: 'Desktop app', href: '/guides/desktop-app/' },
+  { label: 'Videos', href: '/videos/' },
   { label: 'Privacy', href: '/privacy/' },
   { label: 'Terms', href: '/terms/' },
-  { label: 'Security and privacy', href: '/guides/security-and-privacy/' },
+  { label: 'Security', href: '/guides/security-and-privacy/' },
   { label: 'GitHub', href: repo },
 ];
 ---
@@ -18,21 +21,44 @@ const links = [
     {links.map((link) => <a href={link.href}>{link.label}</a>)}
   </nav>
   <p class="site-footer-license">
-    <a href={`${repo}/blob/main/LICENSE-MIT`}>MIT</a> OR
-    <a href={`${repo}/blob/main/LICENSE-APACHE`}>Apache-2.0</a>, at your option.
+    <a href={`${repo}/blob/main/LICENSE-MIT`}>MIT</a>{' or '}<a href={`${repo}/blob/main/LICENSE-APACHE`}>Apache-2.0</a>{', at your option.'}
   </p>
 </div>
+
+<script is:inline>
+  (function () {
+    function syncScrollableTables() {
+      var tables = document.querySelectorAll('.sl-markdown-content table');
+      tables.forEach(function (table) {
+        var overflows = table.scrollWidth > table.clientWidth + 2;
+        if (overflows) {
+          if (!table.hasAttribute('tabindex')) table.setAttribute('tabindex', '0');
+          if (!table.hasAttribute('aria-label')) table.setAttribute('aria-label', 'Scrollable data table');
+        } else if (table.getAttribute('aria-label') === 'Scrollable data table') {
+          table.removeAttribute('tabindex');
+          table.removeAttribute('aria-label');
+        }
+      });
+    }
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', syncScrollableTables);
+    } else {
+      syncScrollableTables();
+    }
+    window.addEventListener('resize', syncScrollableTables);
+  })();
+</script>
 
 <style>
   .site-footer {
     margin-top: 3rem;
-    padding-top: 1.25rem;
+    padding-top: 1.35rem;
     border-top: 1px solid var(--rule);
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
     justify-content: space-between;
-    gap: 0.65rem 2rem;
+    gap: 0.75rem 2rem;
     font-family: var(--font-mono);
     font-variation-settings: var(--rec-meta);
     font-size: 0.8rem;
@@ -44,7 +70,7 @@ const links = [
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
-    gap: 0.5rem 1.5rem;
+    gap: 0.55rem 1.35rem;
   }
 
   .site-footer-license {

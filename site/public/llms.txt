@@ -11,7 +11,7 @@
 
 - [Quick start](https://mxr.sh/getting-started/quick-start.md): inspect synthetic mail locally, choose a client, then connect your own account
 - [Use mxr with an existing agent](https://mxr.sh/getting-started/agent-quick-start.md): local Codex MCP or CLI skill, synthetic mail, shared draft review
-- [Installation](https://mxr.sh/getting-started/install.md): Homebrew, cargo, or pre-built binaries
+- [Installation](https://mxr.sh/getting-started/install.md): Mac app (.dmg for Apple silicon and Intel), Homebrew, Cargo, or pre-built binaries
 - [Gmail setup](https://mxr.sh/getting-started/gmail-setup.md): OAuth flow plus SSH-friendly fallbacks
 - [IMAP / SMTP setup](https://mxr.sh/getting-started/imap-smtp-setup.md): Fastmail, Migadu, ProtonMail Bridge, Outlook, Yahoo, self-hosted
 - [First sync](https://mxr.sh/getting-started/first-sync.md): from installed binary to a working local mailbox

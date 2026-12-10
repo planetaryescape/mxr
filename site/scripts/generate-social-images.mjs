@@ -4,29 +4,44 @@ import { fileURLToPath } from 'node:url';
 const og = `
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
   <rect width="1200" height="630" fill="#071522"/>
-  <path d="M64 72H1136" stroke="#294963"/>
-  <text x="64" y="54" fill="#8fa8bc" font-family="monospace" font-size="18" letter-spacing="1">A LOCAL MAIL RUNTIME FOR YOU AND YOUR AGENTS</text>
+  <rect x="64" y="56" width="28" height="28" rx="6" fill="#0d2234" stroke="#294963"/>
+  <path d="M78 62 L86 70 L78 78 L70 70 Z" fill="#57d5ff"/>
+  <circle cx="78" cy="70" r="2.2" fill="#ffd166"/>
+  <text x="106" y="77" fill="#57d5ff" font-family="monospace" font-size="22" font-weight="700">mxr.sh</text>
+  <text x="220" y="76" fill="#8fa8bc" font-family="monospace" font-size="16" letter-spacing="0.8">PRIVATE LOCAL EMAIL FOR MAC · CLI · TUI · AGENTS</text>
+  <path d="M64 104H1136" stroke="#294963"/>
 
-  <text x="64" y="166" fill="#f4f9fc" font-family="sans-serif" font-size="58" font-weight="760" letter-spacing="-3">Put your whole mail</text>
-  <text x="64" y="238" fill="#57d5ff" font-family="sans-serif" font-size="58" font-weight="760" font-style="italic" letter-spacing="-3">history to work.</text>
-  <text x="64" y="304" fill="#c7d8e5" font-family="sans-serif" font-size="22">Sync connected mail into a local mailbox.</text>
-  <text x="64" y="338" fill="#c7d8e5" font-family="sans-serif" font-size="20">Reuse operations from mxr, scripts, and agents.</text>
+  <text x="64" y="196" fill="#f4f9fc" font-family="sans-serif" font-size="56" font-weight="800" letter-spacing="-2">Your email, fast and</text>
+  <text x="64" y="264" fill="#57d5ff" font-family="sans-serif" font-size="56" font-weight="800" font-style="italic" letter-spacing="-2">private on your Mac.</text>
+  <text x="64" y="328" fill="#c7d8e5" font-family="sans-serif" font-size="22">One synced local mailbox for Gmail, Outlook,</text>
+  <text x="64" y="360" fill="#c7d8e5" font-family="sans-serif" font-size="22">iCloud, and IMAP. Shared by your app and agents.</text>
 
-  <rect x="64" y="422" width="530" height="62" fill="#0d2234" stroke="#294963"/>
-  <text x="87" y="462" fill="#ffd166" font-family="monospace" font-size="22">$</text>
-  <text x="122" y="462" fill="#f4f9fc" font-family="monospace" font-size="20">brew install planetaryescape/mxr/mxr</text>
-  <text x="64" y="558" fill="#57d5ff" font-family="monospace" font-size="24" font-weight="700">mxr.sh</text>
+  <rect x="64" y="424" width="276" height="58" rx="8" fill="#57d5ff"/>
+  <text x="202" y="460" text-anchor="middle" fill="#071522" font-family="sans-serif" font-size="20" font-weight="700">Download for Mac</text>
+  <rect x="358" y="424" width="246" height="58" rx="8" fill="#0d2234" stroke="#294963"/>
+  <text x="481" y="460" text-anchor="middle" fill="#f4f9fc" font-family="monospace" font-size="17">brew install mxr</text>
+  <text x="64" y="556" fill="#8fa8bc" font-family="monospace" font-size="14.5">macOS 13+ (Apple silicon &amp; Intel) · Linux · MIT / Apache-2.0</text>
 
-  <path d="M654 142H1136M654 252H1136M654 362H1136M654 472H1136" stroke="#294963"/>
-  <text x="654" y="121" fill="#8fa8bc" font-family="monospace" font-size="16">CONNECTED ACCOUNTS</text>
-  <text x="654" y="199" fill="#f4f9fc" font-family="sans-serif" font-size="28">Gmail · Outlook · IMAP</text>
-  <text x="654" y="235" fill="#57d5ff" font-family="monospace" font-size="24">↕</text>
-  <text x="654" y="300" fill="#8fa8bc" font-family="monospace" font-size="16">LOCAL MAILBOX</text>
-  <text x="654" y="338" fill="#f4f9fc" font-family="sans-serif" font-size="25">Synced history and search</text>
-  <text x="654" y="380" fill="#57d5ff" font-family="monospace" font-size="24">↕</text>
-  <text x="654" y="410" fill="#8fa8bc" font-family="monospace" font-size="16">CLIENTS</text>
-  <text x="654" y="448" fill="#f4f9fc" font-family="sans-serif" font-size="25">mxr · scripts · agents</text>
-  <text x="654" y="512" fill="#c7d8e5" font-family="sans-serif" font-size="17">Same local state when they use the same daemon.</text>
+  <rect x="664" y="138" width="472" height="398" rx="10" fill="#0d2234" stroke="#294963"/>
+  <path d="M664 184H1136" stroke="#294963"/>
+  <circle cx="690" cy="161" r="5" fill="#ffd166"/>
+  <circle cx="708" cy="161" r="5" fill="#57d5ff"/>
+  <circle cx="726" cy="161" r="5" fill="#587088"/>
+  <text x="752" y="166" fill="#8fa8bc" font-family="monospace" font-size="14">mxr · Now · 50,000 synced locally</text>
+
+  <text x="692" y="222" fill="#57d5ff" font-family="monospace" font-size="13" letter-spacing="1">PEOPLE WAITING ON YOU</text>
+  <rect x="692" y="236" width="416" height="72" rx="6" fill="#132c42" stroke="#294963"/>
+  <text x="710" y="264" fill="#f4f9fc" font-family="sans-serif" font-size="18" font-weight="700">Samir Patel · Contract renewal</text>
+  <text x="710" y="290" fill="#c7d8e5" font-family="sans-serif" font-size="15">Your turn since yesterday · PDF attached</text>
+
+  <text x="692" y="344" fill="#ffd166" font-family="monospace" font-size="13" letter-spacing="1">ARCHIVE INSTANT ANSWER</text>
+  <rect x="692" y="358" width="416" height="76" rx="6" fill="#071522" stroke="#294963"/>
+  <text x="710" y="387" fill="#57d5ff" font-family="monospace" font-size="15">/ lisbon booking ref</text>
+  <text x="710" y="416" fill="#f4f9fc" font-family="monospace" font-size="17" font-weight="700">K7QX2M · TAP Air LHR → LIS · 20 Oct</text>
+
+  <path d="M664 492H1136" stroke="#294963"/>
+  <circle cx="692" cy="514" r="4" fill="#57d5ff"/>
+  <text x="706" y="519" fill="#8fa8bc" font-family="monospace" font-size="14">connected · Mac app · TUI · CLI · MCP</text>
 </svg>`;
 
 const icon = `

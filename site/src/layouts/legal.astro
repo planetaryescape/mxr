@@ -1,8 +1,8 @@
 ---
+import '@fontsource-variable/recursive/full.css';
 const { frontmatter } = Astro.props;
 ---
 <!doctype html>
-<!-- Legal pages have no theme toggle. Keep their code blocks on the dark syntax theme. -->
 <html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8" />
@@ -11,51 +11,144 @@ const { frontmatter } = Astro.props;
   <meta name="theme-color" content="#f4f9fc" media="(prefers-color-scheme: light)" />
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
-  <title>{frontmatter.title} - mxr</title>
+  <title>{frontmatter.title} · mxr</title>
   <style is:global>
-    /* Legal pages render outside Starlight and need their own palette. */
     :root {
       color-scheme: dark light;
-
-      --paper: #f4f9fc;
       --ink: #071522;
+      --ink-soft: #0d2234;
+      --ink-fold: #132c42;
+      --paper: #f4f9fc;
+      --paper-soft: #c7d8e5;
+      --paper-mute: #8fa8bc;
       --rule: #294963;
       --signal: #57d5ff;
-
-      /* Expressive Code reads its frame colours from Starlight variables. */
-      --sl-color-black: #071522;
-      --sl-color-gray-5: #587088;
-      --sl-color-gray-6: #0d2234;
-      --sl-color-gray-7: #132c42;
-      --sl-color-text: #f4f9fc;
-      --sl-color-accent: #57d5ff;
-      --sl-color-accent-high: #bfefff;
+      --signal-deep: #bfefff;
+      --quiet: #ffd166;
+      --font-body: 'Recursive Variable', ui-sans-serif, system-ui, sans-serif;
+      --font-mono: 'Recursive Variable', ui-monospace, monospace;
     }
 
     @media (prefers-color-scheme: light) {
       :root {
-        --paper: #10263b;
         --ink: #f4f9fc;
+        --ink-soft: #e5f0f6;
+        --ink-fold: #d7e7f0;
+        --paper: #10263b;
+        --paper-soft: #344f66;
+        --paper-mute: #536e84;
         --rule: #b9cedc;
         --signal: #006f93;
+        --signal-deep: #004f6a;
+        --quiet: #7a5400;
       }
     }
+
+    *, *::before, *::after { box-sizing: border-box; }
 
     body {
       margin: 0;
       background: var(--ink);
+      color: var(--paper-soft);
+      font-family: var(--font-body);
+      font-variation-settings: 'wght' 400, 'CASL' 0.5, 'MONO' 0, 'slnt' 0;
+      font-size: 1.02rem;
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .legal-header {
+      border-bottom: 1px solid var(--rule);
+      background: var(--ink);
+    }
+
+    .legal-header-inner {
+      max-width: 50rem;
+      margin: 0 auto;
+      padding: 0.9rem clamp(1.25rem, 4vw, 2rem);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+    }
+
+    .legal-brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.55rem;
+      text-decoration: none;
       color: var(--paper);
-      font-family: system-ui, sans-serif;
-      line-height: 1.6;
+      font-family: var(--font-mono);
+      font-variation-settings: 'wght' 600, 'MONO' 1;
+      font-size: 1.1rem;
+    }
+
+    .legal-back {
+      font-family: var(--font-mono);
+      font-variation-settings: 'wght' 500, 'MONO' 1;
+      font-size: 0.84rem;
+      color: var(--signal);
+      text-decoration: none;
+    }
+
+    .legal-back:hover {
+      text-decoration: underline;
+      text-underline-offset: 4px;
     }
 
     main {
-      max-width: 800px;
+      max-width: 50rem;
       margin: 0 auto;
-      padding: 2rem clamp(1rem, 4vw, 2rem);
+      padding: 2.5rem clamp(1.25rem, 4vw, 2rem) 4rem;
     }
 
-    a { color: var(--signal); }
+    h1 {
+      font-variation-settings: 'wght' 800, 'CASL' 0, 'MONO' 0;
+      font-size: clamp(2rem, 4vw, 2.75rem);
+      line-height: 1.08;
+      letter-spacing: -0.03em;
+      color: var(--paper);
+      margin: 0 0 1.5rem;
+    }
+
+    h2 {
+      font-variation-settings: 'wght' 700, 'CASL' 0, 'MONO' 0;
+      font-size: 1.35rem;
+      color: var(--paper);
+      margin: 2.25rem 0 0.75rem;
+      padding-top: 1.25rem;
+      border-top: 1px solid var(--rule);
+    }
+
+    strong {
+      color: var(--paper);
+      font-variation-settings: 'wght' 600, 'CASL' 0.5;
+    }
+
+    a {
+      color: var(--signal);
+      text-underline-offset: 3px;
+    }
+
+    :not(pre) > code {
+      font-family: var(--font-mono);
+      font-variation-settings: 'wght' 400, 'MONO' 1;
+      font-size: 0.88em;
+      background: var(--ink-fold);
+      color: var(--signal-deep);
+      padding: 0.1em 0.4em;
+      border-radius: 4px;
+    }
+
+    .expressive-code {
+      --ec-codeBg: #0d2234;
+      --ec-frm-edBg: #0d2234;
+      --ec-frm-trmBg: #0d2234;
+      --ec-frm-edTabBarBg: #0a1b2b;
+      --ec-frm-trmTtbBg: #0a1b2b;
+      --ec-brdCol: #294963;
+      --ec-frm-frameBoxShdCssVal: none;
+    }
 
     .skip-link {
       position: absolute;
@@ -83,27 +176,64 @@ const { frontmatter } = Astro.props;
       outline-offset: 2px;
     }
 
-    /* Long paths and scopes must wrap on narrow screens. */
     table {
       width: 100%;
       border-collapse: collapse;
+      margin-block: 1.25rem;
+      font-size: 0.92rem;
+    }
+
+    th {
+      background: var(--ink-soft);
+      color: var(--paper);
+      font-variation-settings: 'wght' 600, 'CASL' 0;
     }
 
     th, td {
       border: 1px solid var(--rule);
-      padding: 0.4rem 0.6rem;
+      padding: 0.55rem 0.75rem;
       text-align: left;
       vertical-align: top;
       overflow-wrap: anywhere;
+    }
+
+    .legal-footer {
+      margin-top: 3rem;
+      padding-top: 1.25rem;
+      border-top: 1px solid var(--rule);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 1rem;
+      font-family: var(--font-mono);
+      font-variation-settings: 'wght' 500, 'MONO' 1;
+      font-size: 0.82rem;
+      color: var(--paper-mute);
     }
   </style>
 </head>
 <body>
 <a class="skip-link" href="#main">Skip to content</a>
+<header class="legal-header">
+  <div class="legal-header-inner">
+    <a href="/" class="legal-brand">
+      <svg width="20" height="20" viewBox="0 0 32 32" aria-hidden="true">
+        <rect width="32" height="32" rx="7" fill="var(--ink-soft)" stroke="var(--rule)" stroke-width="1.5" />
+        <path d="M16 5.5 L26.5 16 L16 26.5 L5.5 16 Z" fill="var(--signal)" />
+        <circle cx="16" cy="16" r="3.2" fill="var(--quiet)" />
+      </svg>
+      <span>mxr</span>
+    </a>
+    <a href="/" class="legal-back">← Back to mxr.sh</a>
+  </div>
+</header>
 <main id="main">
   <h1>{frontmatter.title}</h1>
   <slot />
-  <p><a href="/">Back to docs</a></p>
+  <footer class="legal-footer">
+    <a href="/">← Back to mxr.sh</a>
+    <span><a href="/privacy/">Privacy</a> · <a href="/terms/">Terms</a> · <a href="https://github.com/planetaryescape/mxr">GitHub</a></span>
+  </footer>
 </main>
 </body>
 </html>

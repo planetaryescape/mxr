@@ -56,13 +56,16 @@ async fn run_local_detached(args: Args) -> anyhow::Result<()> {
         let recorded_build_id = read_web_build_id();
         if should_restart_stale_detached_bridge(recorded_build_id.as_deref(), &current_build_id) {
             eprintln!("mxr web bridge pid {pid} is running an older build; restarting it");
+            let stale_port = read_web_port();
             terminate_web_pid(pid).await?;
             clear_web_state();
-            mxr_config::clear_bridge_port();
+            if stale_port.is_some() && mxr_config::read_bridge_port() == stale_port {
+                mxr_config::clear_bridge_port();
+            }
         }
     }
 
-    if let Some((host, port)) = existing_bridge(&fallback_host, args.port).await {
+    if let Some((host, port)) = existing_bridge(host, &fallback_host, args.port).await {
         let (bridge_url, display_url) = local_bridge_url(&host, port)?;
         present_local_launch(&bridge_url, &display_url, &args);
         return Ok(());
@@ -70,15 +73,19 @@ async fn run_local_detached(args: Args) -> anyhow::Result<()> {
 
     if let Some(pid) = live_web_pid() {
         if let Some(port) = read_web_port() {
+            let recorded_host = read_web_host();
+            let probe_host = recorded_host
+                .as_deref()
+                .map_or_else(|| host.to_string(), probe_connect_host);
             let auth_token = load_auth_token().ok();
             let verified = match auth_token.as_deref() {
                 Some(token) => {
-                    probe_verified_bridge("127.0.0.1", port, token, &current_build_id).await
+                    probe_verified_bridge(&probe_host, port, token, &current_build_id).await
                 }
                 None => false,
             };
             if verified {
-                let host = read_web_host().unwrap_or(fallback_host);
+                let host = recorded_host.unwrap_or(fallback_host);
                 let (bridge_url, display_url) = local_bridge_url(&host, port)?;
                 present_local_launch(&bridge_url, &display_url, &args);
                 return Ok(());
@@ -86,14 +93,17 @@ async fn run_local_detached(args: Args) -> anyhow::Result<()> {
         }
 
         eprintln!("mxr web bridge pid {pid} is unresponsive or unverified; restarting it");
+        let stale_port = read_web_port();
         terminate_web_pid(pid).await?;
         clear_web_state();
-        mxr_config::clear_bridge_port();
+        if stale_port.is_some() && mxr_config::read_bridge_port() == stale_port {
+            mxr_config::clear_bridge_port();
+        }
     }
 
     clear_web_state();
     let child = spawn_detached_web_child(&args)?;
-    let (host, port) = wait_for_detached_web_ready(child, &fallback_host, args.port).await?;
+    let (host, port) = wait_for_detached_web_ready(child, host, &fallback_host, args.port).await?;
     let (bridge_url, display_url) = local_bridge_url(&host, port)?;
     present_local_launch(&bridge_url, &display_url, &args);
     Ok(())
@@ -266,14 +276,37 @@ fn display_host(host: IpAddr) -> String {
 }
 
 fn load_auth_token() -> anyhow::Result<String> {
-    match std::env::var("MXR_WEB_BRIDGE_TOKEN") {
-        Ok(value) if !value.trim().is_empty() => Ok(value),
-        _ => mxr_config::read_or_create_bridge_token().map_err(|error| {
-            anyhow::anyhow!(
-                "failed to read or create bridge token at {}: {error}",
-                mxr_config::bridge_token_path().display()
-            )
-        }),
+    if let Ok(value) = std::env::var("MXR_WEB_BRIDGE_TOKEN") {
+        if !value.trim().is_empty() {
+            return Ok(value);
+        }
+    }
+    if let Ok(config) = mxr_config::load_config() {
+        if let Some(token_path) = config.bridge.token_path {
+            if let Ok(raw) = std::fs::read_to_string(&token_path) {
+                let token = raw.trim();
+                if !token.is_empty() {
+                    return Ok(token.to_string());
+                }
+            }
+        }
+    }
+    mxr_config::read_or_create_bridge_token().map_err(|error| {
+        anyhow::anyhow!(
+            "failed to read or create bridge token at {}: {error}",
+            mxr_config::bridge_token_path().display()
+        )
+    })
+}
+
+fn probe_connect_host(display: &str) -> String {
+    if display == "mxr.localhost" {
+        "127.0.0.1".to_string()
+    } else {
+        display
+            .trim_start_matches('[')
+            .trim_end_matches(']')
+            .to_string()
     }
 }
 
@@ -297,9 +330,14 @@ fn should_restart_stale_detached_bridge(
     recorded_build_id != Some(current_build_id)
 }
 
-async fn existing_bridge(fallback_host: &str, requested_port: u16) -> Option<(String, u16)> {
+async fn existing_bridge(
+    requested_ip: IpAddr,
+    fallback_host: &str,
+    requested_port: u16,
+) -> Option<(String, u16)> {
     let auth_token = load_auth_token().ok()?;
     let current_build_id = current_bridge_build_id();
+    let requested_connect = requested_ip.to_string();
     let mut probed_cached_port = None;
     if let Some(port) = mxr_config::read_bridge_port() {
         probed_cached_port = Some(port);
@@ -311,9 +349,17 @@ async fn existing_bridge(fallback_host: &str, requested_port: u16) -> Option<(St
     }
 
     if probed_cached_port != Some(requested_port)
-        && probe_verified_bridge("127.0.0.1", requested_port, &auth_token, &current_build_id).await
+        && probe_verified_bridge(
+            &requested_connect,
+            requested_port,
+            &auth_token,
+            &current_build_id,
+        )
+        .await
     {
-        let _ = mxr_config::write_bridge_port(requested_port);
+        if requested_ip == IpAddr::V4(std::net::Ipv4Addr::LOCALHOST) {
+            let _ = mxr_config::write_bridge_port(requested_port);
+        }
         return Some((fallback_host.to_string(), requested_port));
     }
 
@@ -482,6 +528,7 @@ fn read_recent_web_child_stderr() -> Option<String> {
 
 async fn wait_for_detached_web_ready(
     mut child: std::process::Child,
+    requested_ip: IpAddr,
     fallback_host: &str,
     requested_port: u16,
 ) -> anyhow::Result<(String, u16)> {
@@ -497,7 +544,8 @@ async fn wait_for_detached_web_ready(
 
         if !matches!(child.try_wait(), Ok(None)) {
             clear_web_state();
-            if let Some(bridge) = existing_bridge(fallback_host, requested_port).await {
+            if let Some(bridge) = existing_bridge(requested_ip, fallback_host, requested_port).await
+            {
                 return Ok(bridge);
             }
             let detail = read_recent_web_child_stderr()
@@ -829,7 +877,13 @@ mod tests {
                     let host = display_host(IpAddr::V4(Ipv4Addr::LOCALHOST));
 
                     let started = Instant::now();
-                    let result = wait_for_detached_web_ready(child, &host, port).await;
+                    let result = wait_for_detached_web_ready(
+                        child,
+                        IpAddr::V4(Ipv4Addr::LOCALHOST),
+                        &host,
+                        port,
+                    )
+                    .await;
                     assert_eq!(result.unwrap(), (host, port));
                     assert!(started.elapsed() < START_TIMEOUT);
                     server.await.unwrap();

@@ -130,6 +130,20 @@ fn check_for_updates(app: &AppHandle, user_initiated: bool) {
         return;
     }
     let shell = app.state::<Arc<Shell>>();
+    if shell.update_ready.load(Ordering::SeqCst) {
+        if user_initiated {
+            let _ = show_main(app);
+            show_update_banner(
+                app,
+                "Update already installed. Restarting…",
+                None,
+                None,
+                None,
+            );
+            app.restart();
+        }
+        return;
+    }
     if user_initiated {
         let _ = show_main(app);
         show_update_banner(app, "Checking for updates…", None, None, None);
@@ -153,7 +167,11 @@ fn check_for_updates(app: &AppHandle, user_initiated: bool) {
     }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        let updater_result = match app.updater() {
+        let updater_result = match app
+            .updater_builder()
+            .timeout(std::time::Duration::from_secs(30))
+            .build()
+        {
             Ok(updater) => updater.check().await.map_err(|err| err.to_string()),
             Err(err) => Err(err.to_string()),
         };
@@ -172,8 +190,8 @@ fn check_for_updates(app: &AppHandle, user_initiated: bool) {
                 match update.download_and_install(|_, _| {}, || {}).await {
                     Ok(()) => {
                         shell.update_ready.store(true, Ordering::SeqCst);
-                        finish_update_check(&app, user_initiated);
-                        if manual_feedback {
+                        let completed_manual = finish_update_check(&app, user_initiated);
+                        if manual_feedback || completed_manual {
                             let message = format!("mxr {next_version} installed. Restarting…");
                             show_update_banner(&app, &message, None, None, None);
                             app.restart();

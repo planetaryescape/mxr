@@ -15,7 +15,7 @@
   },
   "bundle": {
     "active": true,
-    "createUpdaterArtifacts": true,
+    "createUpdaterArtifacts": false,
     "targets": ["app"],
     "category": "Productivity",
     "shortDescription": "A window around the local mxr web app",

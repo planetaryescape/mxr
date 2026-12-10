@@ -138,8 +138,8 @@ You can export threads for AI, define rules that auto-organize your inbox, and s
 
 ## Phase 4 — Community & Polish (weeks 16-20)
 
-> **Current state note (`v0.6.1`)**
-> Public release is already live. `brew install planetaryescape/mxr/mxr`, `cargo install --git https://github.com/planetaryescape/mxr --locked mxr`, and GitHub release tarballs are working. Current binary targets are macOS Apple Silicon and Linux x86_64; Intel macOS and Linux aarch64 release artifacts are intentionally not built. Treat the checklist below as shipped release/community baseline plus scoped backlog references, not as a claim that mxr is still unreleased.
+> **Current state note (`v0.6.297`)**
+> Public release is already live. `brew install planetaryescape/mxr/mxr`, `brew install --cask planetaryescape/mxr/mxr-desktop`, `cargo install --git https://github.com/planetaryescape/mxr --locked mxr`, signed Mac DMGs for Apple silicon and Intel Macs, and GitHub release tarballs are working. Current binary targets are macOS Apple Silicon, macOS Intel (`x86_64-apple-darwin`, without `semantic-local`), and Linux x86_64; Linux aarch64 and native Windows remain future packaging work (see `docs/contributing/windows-porting-seams.md`). Treat the checklist below as shipped release/community baseline plus scoped backlog references, not as a claim that mxr is still unreleased.
 
 ### Goal
 Ready for public release.
@@ -148,7 +148,7 @@ Ready for public release.
 
 - [x] **Adapter kit**: Conformance helpers, fixture data, adapter skeleton, and adapter/conformance documentation
 - [x] **CONTRIBUTING.md**: Contributor guide exists; keep expanding it through normal contributor-feedback work
-- [x] **Binary releases**: Pre-built binaries for Linux x86_64 and macOS Apple Silicon; Linux aarch64 and Intel macOS remain future packaging work
+- [x] **Binary releases**: Pre-built binaries for Linux x86_64, macOS Apple Silicon, and macOS Intel (`x86_64-apple-darwin`); Linux aarch64 remains future packaging work
 - [x] **Install methods (current)**: `cargo install --git`, `cargo install --path`, Homebrew formula/tap, and GitHub release tarballs
 - [x] **Documentation site**: Astro/Starlight user docs, configuration/reference pages, adapter guide, and API explorer under `site/`
 - [x] **README**: Install instructions, quick start, supported surfaces, and release guidance
@@ -161,7 +161,7 @@ the historical Phase 0-4 checklists so future work is visible without making
 shipped phases look unfinished.
 
 - [ ] **Arch/Nix packaging**: AUR and Nix packaging remain planned packaging work; Homebrew/git/release tarballs are already shipped.
-- [ ] **Additional binary targets**: Linux aarch64 and Intel macOS artifacts are future packaging work only if demand justifies the maintenance cost.
+- [ ] **Additional binary targets**: Linux aarch64 and native Windows artifacts remain future packaging work (Windows platform strategy seams are documented in `docs/contributing/windows-porting-seams.md`).
 - [ ] **Community launch assets**: Blog/Hacker News/reddit-style announcements are optional community/marketing work, not a product release gate.
 - [ ] **Adapter ecosystem expansion**: The adapter kit exists; new community adapters or MSP/reference-adapter work should be validated against real maintainer/user demand before adding maintenance surface.
 - [ ] **Measured polish work**: Performance and error-UX improvements should enter as specific profiles, bugs, or support observations, not generic "make it better" roadmap boxes.

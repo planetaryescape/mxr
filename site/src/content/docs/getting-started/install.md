@@ -33,7 +33,7 @@ Use the command-line install if you want the `mxr` CLI, the terminal interface (
 
 ### CLI and TUI requirements
 
-- macOS on Apple silicon or Linux x86_64 (Unix domain sockets required)
+- macOS on Apple silicon or Intel (`x86_64`), or Linux `x86_64` (Unix domain sockets required)
 - A truecolor terminal (recommended for the TUI)
 - `$EDITOR` set to your preferred editor (optional, for composing mail in the TUI)
 

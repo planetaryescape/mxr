@@ -58,9 +58,11 @@ browser use, open the first-party web app with `mxr web`.
 
 ### Same-machine auto-handshake
 
-The SPA served by `mxr web` doesn't ask the user to paste a token.
-`GET /api/v1/auth/local-token` is an unauthenticated endpoint that
-returns the bridge token to callers whose TCP peer is a loopback IP.
+The SPA served by `mxr web` does not ask the user to paste a token.
+`GET /api/v1/auth/local-token` returns the bridge token to callers whose
+TCP peer is on loopback and belongs to the same local OS user (verified via
+`/proc/net/tcp{,6}` on Linux and `lsof` on macOS, failing closed when the
+listener address is unknown or the platform has no peer verifier).
 
 ```bash
 curl http://mxr.localhost:$MXR_PORT/api/v1/auth/local-token
@@ -68,11 +70,12 @@ curl http://mxr.localhost:$MXR_PORT/api/v1/auth/local-token
 ```
 
 The endpoint returns **404** (not 401) when:
-- `[bridge].auto_local_token = false` — operator opted out.
-- The connecting peer is **not** a loopback address — non-loopback bridge serving is reserved for future TLS-backed remote mode.
+- `[bridge].auto_local_token = false`: the operator opted out.
+- The connecting peer is **not** a loopback address: non-loopback bridge serving is reserved for future TLS-backed remote mode.
+- The listener address is unknown, or the connecting loopback peer belongs to a different local OS user (or cannot be verified on the current platform).
 
-This lets the local SPA self-authenticate while keeping the same
-strict bearer-handshake story for remote callers.
+This lets the local SPA self-authenticate for the owning user while blocking
+other local accounts and keeping the strict bearer handshake for remote callers.
 
 ```bash
 curl -H "Authorization: Bearer $MXR_TOKEN" "$MXR_BASE/api/v1/admin/status"
@@ -96,8 +99,8 @@ Response:
 
 | Method | Path | Auth | Purpose |
 |--------|------|------|---------|
-| `GET` | `/api/v1/health` | No | Liveness probe |
-| `GET` | `/api/v1/auth/local-token` | Loopback peer only | Same-machine token bootstrap |
+| `GET` | `/api/v1/health` | No | Liveness probe (`build_id`, plus HMAC-SHA256 `proof` when given `?nonce=...`) |
+| `GET` | `/api/v1/auth/local-token` | Same-UID loopback peer | Same-user loopback token bootstrap |
 | `GET` | `/api/v1/i18n` | Yes | Locale strings for the first-party web app |
 | `GET` | `/api/v1/openapi.json` | Yes | OpenAPI 3.1 spec |
 | `GET` | `/api/v1/docs` | Yes | Swagger UI |

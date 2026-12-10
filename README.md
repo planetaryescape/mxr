@@ -34,7 +34,7 @@ Write `mxr`, say “Mixer”.
 
 ## Try it
 
-On a Mac with Apple silicon running macOS 13 (Ventura) or later, [download the Mac app (.dmg)](https://github.com/planetaryescape/mxr/releases/latest/download/mxr-desktop-aarch64.dmg), drag `mxr` to Applications, and open it. No Terminal or Homebrew is needed.
+On a Mac running macOS 13 (Ventura) or later, download the self-contained Mac app for [Apple silicon (.dmg)](https://github.com/planetaryescape/mxr/releases/latest/download/mxr-desktop-aarch64.dmg) or [Intel Mac (.dmg)](https://github.com/planetaryescape/mxr/releases/latest/download/mxr-desktop-x86_64.dmg), drag `mxr` to Applications, and open it. No Terminal or Homebrew is needed.
 
 Or install the macOS or Linux CLI with Homebrew:
 
@@ -211,8 +211,8 @@ of the same Unix socket protocol. Closing a client does not stop mail sync.
 
 ## Other installation methods
 
-Prebuilt release archives are available for macOS Apple Silicon and Linux
-x86_64:
+Prebuilt release archives are available for macOS Apple Silicon, macOS Intel
+(x86_64), and Linux x86_64:
 
 [Download the latest release](https://github.com/planetaryescape/mxr/releases/latest)
 

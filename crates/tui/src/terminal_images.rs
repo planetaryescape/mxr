@@ -50,40 +50,9 @@ pub struct TerminalImageSupport {
     protocol_type: ProtocolType,
 }
 
-/// Whether ratatui-image's capability query timed out with nobody
-/// answering. It then falls back to halfblocks with no capabilities, but its
-/// reader thread is still blocked on stdin, and the first key the person
-/// presses goes to it instead of the TUI. Inside tmux the query goes
-/// through passthrough, which tmux drops when `allow-passthrough` is off
-/// (its default) or the pane isn't visible, so there it is never answered.
-fn query_went_unanswered(
-    elapsed: std::time::Duration,
-    timeout: std::time::Duration,
-    no_capabilities: bool,
-) -> bool {
-    no_capabilities && elapsed >= timeout
-}
-
-/// Ask for a device status report outside any passthrough. tmux and every
-/// terminal answer it, and the answer is the one the blocked reader waits
-/// for: it reads it and stops, so no key is lost.
-fn release_unanswered_query() {
-    use std::io::Write as _;
-    let mut stdout = std::io::stdout();
-    let _ = stdout.write_all(b"\x1b[5n");
-    let _ = stdout.flush();
-}
-
 impl TerminalImageSupport {
     pub fn detect() -> Self {
-        let options = ratatui_image::picker::cap_parser::QueryStdioOptions::default();
-        let timeout = options.timeout;
-        let started = std::time::Instant::now();
-        let picker =
-            Picker::from_query_stdio_with_options(options).unwrap_or_else(|_| Picker::halfblocks());
-        if query_went_unanswered(started.elapsed(), timeout, picker.capabilities().is_empty()) {
-            release_unanswered_query();
-        }
+        let picker = Picker::from_query_stdio().unwrap_or_else(|_| Picker::halfblocks());
         let protocol_type = picker.protocol_type();
         Self {
             picker,

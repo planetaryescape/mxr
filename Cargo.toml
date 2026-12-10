@@ -223,7 +223,7 @@ tantivy = "0.27"
 # TUI
 ratatui = { version = "0.30", features = ["unstable-rendered-line-info"] }
 crossterm = "0.29"
-ratatui-image = { version = "11.0.4", default-features = false, features = ["crossterm", "tokio"] }
+ratatui-image = { version = "12.0.0", default-features = false, features = ["crossterm", "tokio"] }
 image = { version = "0.25.6", default-features = false, features = ["bmp", "dds", "exr", "ff", "gif", "hdr", "ico", "jpeg", "png", "pnm", "qoi", "rayon", "tga", "tiff", "webp"] }
 tui-big-text = "0.8"
 

@@ -153,6 +153,7 @@
         selectMode(btn.dataset.wbTab, false);
       });
       btn.addEventListener('keydown', function (event) {
+        if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
         if (event.key === 'ArrowDown' || event.key === 'ArrowRight') {
           event.preventDefault();
           var next = modeButtons[(idx + 1) % modeButtons.length];
@@ -161,6 +162,12 @@
           event.preventDefault();
           var prev = modeButtons[(idx - 1 + modeButtons.length) % modeButtons.length];
           selectMode(prev.dataset.wbTab, true);
+        } else if (event.key === 'Home') {
+          event.preventDefault();
+          selectMode(modeButtons[0].dataset.wbTab, true);
+        } else if (event.key === 'End') {
+          event.preventDefault();
+          selectMode(modeButtons[modeButtons.length - 1].dataset.wbTab, true);
         }
       });
     });

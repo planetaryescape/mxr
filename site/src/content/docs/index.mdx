@@ -65,7 +65,7 @@ hero:
   </div>
   <div class="hero-cast-panes">
     <div class="hero-cast-pane pane-app">
-      <div class="mxr-workbench" data-mxr-workbench aria-label="Interactive illustrative preview of the mxr Mac app">
+      <div class="mxr-workbench" role="region" data-mxr-workbench aria-label="Interactive illustrative preview of the mxr Mac app">
         <div class="wb-topbar">
           <span class="wb-brand">mxr</span>
           <span class="wb-search" data-wb-search>Search 50,000 messages locally...</span>
@@ -74,19 +74,19 @@ hero:
         <div class="wb-body">
           <div class="wb-sidebar" role="tablist" aria-label="Preview modes" aria-orientation="vertical">
             <div class="wb-nav-group">
-              <button type="button" role="tab" class="wb-nav-btn active" aria-selected="true" tabindex="0" data-wb-tab="now" data-wb-query="Search 50,000 messages locally..." data-wb-hint="Enter open · r reply · e done here · ? keys">
+              <button type="button" role="tab" id="wb-tab-now" aria-controls="wb-panel-now" class="wb-nav-btn active" aria-selected="true" tabindex="0" data-wb-tab="now" data-wb-query="Search 50,000 messages locally..." data-wb-hint="Enter open · r reply · e done here · ? keys">
                 <span>Now</span><span class="wb-count">5</span>
               </button>
-              <button type="button" role="tab" class="wb-nav-btn" aria-selected="false" tabindex="-1" data-wb-tab="messages" data-wb-query="from:samir contract renewal" data-wb-hint="r reply · . got it · e done here · t to do">
+              <button type="button" role="tab" id="wb-tab-messages" aria-controls="wb-panel-messages" class="wb-nav-btn" aria-selected="false" tabindex="-1" data-wb-tab="messages" data-wb-query="from:samir contract renewal" data-wb-hint="r reply · . got it · e done here · t to do">
                 <span>Messages</span><span class="wb-count">12</span>
               </button>
-              <button type="button" role="tab" class="wb-nav-btn" aria-selected="false" tabindex="-1" data-wb-tab="todo" data-wb-query="is:todo due:7d" data-wb-hint="e mark done · s snooze · o open thread">
+              <button type="button" role="tab" id="wb-tab-todo" aria-controls="wb-panel-todo" class="wb-nav-btn" aria-selected="false" tabindex="-1" data-wb-tab="todo" data-wb-query="is:todo due:7d" data-wb-hint="e mark done · s snooze · o open thread">
                 <span>To do</span><span class="wb-count">2</span>
               </button>
-              <button type="button" role="tab" class="wb-nav-btn" aria-selected="false" tabindex="-1" data-wb-tab="archive" data-wb-query="/ lisbon booking ref" data-wb-hint="/ ask · y copy ref · Enter open PDF">
+              <button type="button" role="tab" id="wb-tab-archive" aria-controls="wb-panel-archive" class="wb-nav-btn" aria-selected="false" tabindex="-1" data-wb-tab="archive" data-wb-query="/ lisbon booking ref" data-wb-hint="/ ask · y copy ref · Enter open PDF">
                 <span>Archive</span><span class="wb-count">30</span>
               </button>
-              <button type="button" role="tab" class="wb-nav-btn" aria-selected="false" tabindex="-1" data-wb-tab="assistant" data-wb-query="Archive CI failure notices older than a day" data-wb-hint="y apply proof · n send back · x exact call">
+              <button type="button" role="tab" id="wb-tab-assistant" aria-controls="wb-panel-assistant" class="wb-nav-btn" aria-selected="false" tabindex="-1" data-wb-tab="assistant" data-wb-query="Archive CI failure notices older than a day" data-wb-hint="y apply proof · n send back · x exact call">
                 <span>Assistant</span><span class="wb-badge-dot" aria-hidden="true"></span>
               </button>
             </div>
@@ -98,7 +98,7 @@ hero:
           </div>
 
           <div class="wb-stage">
-            <div class="wb-view" data-wb-view="now" role="tabpanel" aria-label="Now view">
+            <div class="wb-view" id="wb-panel-now" data-wb-view="now" role="tabpanel" aria-labelledby="wb-tab-now">
               <div class="wb-view-head">
                 <div>
                   <div class="wb-view-title">Now</div>
@@ -148,7 +148,7 @@ hero:
               <div class="wb-briefing">Updates: 6 need a look, 11 changed, 31 routine from 16 sources</div>
             </div>
 
-            <div class="wb-view" data-wb-view="messages" role="tabpanel" aria-label="Messages view" hidden>
+            <div class="wb-view" id="wb-panel-messages" data-wb-view="messages" role="tabpanel" aria-labelledby="wb-tab-messages" hidden>
               <div class="wb-view-head">
                 <div>
                   <div class="wb-view-title">Samir Patel</div>
@@ -178,7 +178,7 @@ hero:
               </div>
             </div>
 
-            <div class="wb-view" data-wb-view="todo" role="tabpanel" aria-label="To do view" hidden>
+            <div class="wb-view" id="wb-panel-todo" data-wb-view="todo" role="tabpanel" aria-labelledby="wb-tab-todo" hidden>
               <div class="wb-view-head">
                 <div>
                   <div class="wb-view-title">To do</div>
@@ -208,7 +208,7 @@ hero:
               </div>
             </div>
 
-            <div class="wb-view" data-wb-view="archive" role="tabpanel" aria-label="Archive view" hidden>
+            <div class="wb-view" id="wb-panel-archive" data-wb-view="archive" role="tabpanel" aria-labelledby="wb-tab-archive" hidden>
               <div class="wb-view-head">
                 <div>
                   <div class="wb-view-title">Archive</div>
@@ -235,7 +235,7 @@ hero:
               </div>
             </div>
 
-            <div class="wb-view" data-wb-view="assistant" role="tabpanel" aria-label="Assistant preview" hidden>
+            <div class="wb-view" id="wb-panel-assistant" data-wb-view="assistant" role="tabpanel" aria-labelledby="wb-tab-assistant" hidden>
               <div class="wb-view-head">
                 <div>
                   <div class="wb-view-title">Proof before apply</div>

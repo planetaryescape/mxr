@@ -85,9 +85,9 @@ import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
       --scalar-sidebar-search-color: var(--paper-mute);
     }
 
-    .dark-mode #scalar-api-reference,
-    #scalar-api-reference.dark-mode,
-    #scalar-api-reference .dark-mode {
+    :root:not([data-theme='light']) #scalar-api-reference,
+    :root:not([data-theme='light']) #scalar-api-reference .dark-mode,
+    :root:not([data-theme='light']) #scalar-api-reference .light-mode {
       --scalar-color-red: #ff6b6b;
       --scalar-color-green: #4ade80;
       --scalar-color-blue: #57d5ff;
@@ -96,9 +96,9 @@ import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
       --scalar-color-yellow: #ffd166;
     }
 
-    .light-mode #scalar-api-reference,
-    #scalar-api-reference.light-mode,
-    #scalar-api-reference .light-mode {
+    :root[data-theme='light'] #scalar-api-reference,
+    :root[data-theme='light'] #scalar-api-reference .dark-mode,
+    :root[data-theme='light'] #scalar-api-reference .light-mode {
       --scalar-color-red: #a61c14;
       --scalar-color-green: #05663e;
       --scalar-color-blue: #005587;
@@ -131,8 +131,6 @@ import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
     }
 
     function normalize() {
-      syncScalarTheme();
-
       for (const el of mount.querySelectorAll('.scalar-code-copy')) {
         setAttr(el, 'aria-label', 'Copy code sample');
       }
@@ -219,6 +217,7 @@ import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
 
     let started = false;
     function startNormalizing() {
+      syncScalarTheme();
       normalize();
       if (started) return;
       started = true;
@@ -236,6 +235,7 @@ import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
     createApiReference('#scalar-api-reference', {
       url: '/openapi.json',
       darkMode: initialDark,
+      hideDarkModeToggle: true,
       hideTestRequestButton: true,
       hideClientButton: true,
       hiddenClients: true,

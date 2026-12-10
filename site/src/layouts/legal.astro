@@ -198,8 +198,9 @@ const { frontmatter } = Astro.props;
     }
 
     .legal-footer {
-      margin-top: 3rem;
-      padding-top: 1.25rem;
+      max-width: 50rem;
+      margin: 0 auto 3rem;
+      padding: 1.25rem clamp(1.25rem, 4vw, 2rem) 0;
       border-top: 1px solid var(--rule);
       display: flex;
       flex-wrap: wrap;
@@ -230,10 +231,10 @@ const { frontmatter } = Astro.props;
 <main id="main">
   <h1>{frontmatter.title}</h1>
   <slot />
-  <footer class="legal-footer">
-    <a href="/">← Back to mxr.sh</a>
-    <span><a href="/privacy/">Privacy</a> · <a href="/terms/">Terms</a> · <a href="https://github.com/planetaryescape/mxr">GitHub</a></span>
-  </footer>
 </main>
+<footer class="legal-footer">
+  <a href="/">← Back to mxr.sh</a>
+  <span><a href="/privacy/">Privacy</a> · <a href="/terms/">Terms</a> · <a href="https://github.com/planetaryescape/mxr">GitHub</a></span>
+</footer>
 </body>
 </html>

@@ -16,10 +16,10 @@ const og = `
   <text x="64" y="328" fill="#c7d8e5" font-family="sans-serif" font-size="22">One synced local mailbox for Gmail, Outlook,</text>
   <text x="64" y="360" fill="#c7d8e5" font-family="sans-serif" font-size="22">iCloud, and IMAP. Shared by your app and agents.</text>
 
-  <rect x="64" y="424" width="276" height="58" rx="8" fill="#57d5ff"/>
-  <text x="202" y="460" text-anchor="middle" fill="#071522" font-family="sans-serif" font-size="20" font-weight="700">Download for Mac</text>
-  <rect x="358" y="424" width="246" height="58" rx="8" fill="#0d2234" stroke="#294963"/>
-  <text x="481" y="460" text-anchor="middle" fill="#f4f9fc" font-family="monospace" font-size="17">brew install mxr</text>
+  <rect x="64" y="424" width="234" height="58" rx="8" fill="#57d5ff"/>
+  <text x="181" y="460" text-anchor="middle" fill="#071522" font-family="sans-serif" font-size="19" font-weight="700">Download for Mac</text>
+  <rect x="312" y="424" width="320" height="58" rx="8" fill="#0d2234" stroke="#294963"/>
+  <text x="472" y="459" text-anchor="middle" fill="#f4f9fc" font-family="monospace" font-size="13.5">brew install planetaryescape/mxr/mxr</text>
   <text x="64" y="556" fill="#8fa8bc" font-family="monospace" font-size="14.5">macOS 13+ (Apple silicon &amp; Intel) · Linux · MIT / Apache-2.0</text>
 
   <rect x="664" y="138" width="472" height="398" rx="10" fill="#0d2234" stroke="#294963"/>

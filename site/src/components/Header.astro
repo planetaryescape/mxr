@@ -133,6 +133,9 @@ function isActive(item: (typeof navLinks)[number]) {
         try {
           localStorage.setItem('starlight-theme', next);
         } catch (e) {}
+        if (window.StarlightThemeProvider && typeof window.StarlightThemeProvider.updatePickers === 'function') {
+          window.StarlightThemeProvider.updatePickers(next);
+        }
       });
     }
     var menu = document.querySelector('.mxr-mobile-menu');

@@ -23,7 +23,7 @@ hero:
 
 <div class="hero-meta-stack not-content">
   <div class="hero-trust" aria-label="Requirements and supported providers">
-    <p class="hero-trust-line">macOS 13+ · Apple silicon &amp; Intel · Signed &amp; notarised · Auto-updates</p>
+    <p class="hero-trust-line">macOS 13+ · Apple silicon &amp; Intel · Signed · Auto-updates</p>
     <p class="hero-trust-providers">Works with <strong>Gmail</strong>, <strong>Microsoft 365</strong>, <strong>Outlook.com</strong>, <strong>iCloud Mail</strong>, <strong>Fastmail</strong>, and any <strong>IMAP / SMTP</strong> server.</p>
   </div>
 
@@ -75,7 +75,7 @@ hero:
           <div class="wb-sidebar" role="tablist" aria-label="Preview modes" aria-orientation="vertical">
             <div class="wb-nav-group">
               <button type="button" role="tab" id="wb-tab-now" aria-controls="wb-panel-now" class="wb-nav-btn active" aria-selected="true" tabindex="0" data-wb-tab="now" data-wb-query="Search 50,000 messages locally..." data-wb-hint="Enter open · r reply · e done here · ? keys">
-                <span>Now</span><span class="wb-count">5</span>
+                <span>Now</span><span class="wb-count" data-wb-now-count>5</span>
               </button>
               <button type="button" role="tab" id="wb-tab-messages" aria-controls="wb-panel-messages" class="wb-nav-btn" aria-selected="false" tabindex="-1" data-wb-tab="messages" data-wb-query="from:samir contract renewal" data-wb-hint="r reply · . got it · e done here · t to do">
                 <span>Messages</span><span class="wb-count">12</span>
@@ -107,13 +107,13 @@ hero:
                 <span class="wb-chip">Interactive preview</span>
               </div>
               <div class="wb-group-label">People waiting on you</div>
-              <div class="wb-row selected">
+              <div class="wb-row selected" data-wb-done-row>
                 <div class="wb-row-main">
                   <span class="wb-avatar">SP</span>
                   <div class="wb-row-copy">
                     <div class="wb-row-top">
                       <span class="wb-sender">Samir Patel</span>
-                      <span class="wb-keys"><kbd>r</kbd> reply <kbd>e</kbd> done</span>
+                      <button type="button" class="wb-action-btn" data-wb-done-btn aria-pressed="false"><kbd>e</kbd> done</button>
                     </div>
                     <div class="wb-subject">Contract renewal v3, ready for sign-off</div>
                     <div class="wb-snippet">Updated schedule 4 with your redlines. Clean PDF attached for Friday filing.</div>
@@ -217,7 +217,10 @@ hero:
               </div>
               <div class="wb-answer-card">
                 <div class="wb-answer-kicker">Answer · / lisbon booking ref</div>
-                <div class="wb-answer-ref">Booking ref <strong>K7QX2M</strong></div>
+                <div class="wb-answer-row">
+                  <div class="wb-answer-ref">Booking ref <strong>K7QX2M</strong></div>
+                  <button type="button" class="wb-action-btn" data-wb-copy-ref="K7QX2M">Copy ref</button>
+                </div>
                 <div class="wb-snippet">TAP Air Portugal · LHR → LIS TP1357 · 20 Oct 2026 · e-ticket-K7QX2M.pdf</div>
               </div>
               <div class="wb-group-label">Coming up &amp; price changes</div>
@@ -242,18 +245,20 @@ hero:
                   <div class="wb-view-sub">Search for CI failure emails and archive them.</div>
                 </div>
               </div>
-              <div class="wb-proof-card">
-                <div class="wb-answer-kicker">Proof · 14 matching build notices</div>
-                <div class="wb-snippet">All are CI notifications older than a day. No person is waiting on you.</div>
-                <div class="wb-proof-list">
+              <div class="wb-proof-card" data-wb-proof-card>
+                <div class="wb-answer-kicker" data-wb-proof-kicker>Proof · 14 matching build notices</div>
+                <div class="wb-snippet" data-wb-proof-summary>All are CI notifications older than a day. No person is waiting on you.</div>
+                <div class="wb-proof-list" data-wb-proof-list>
                   <div><span>GitHub Actions</span><span>CI failed on main: build-linux</span></div>
                   <div><span>GitHub Actions</span><span>CI failed on feat/web: e2e</span></div>
                   <div><span>Buildkite</span><span>Nightly pipeline failed</span></div>
                 </div>
+                <code class="wb-proof-exact" data-wb-proof-exact hidden>{`mxr search "from:ci@github.com older_than:1d" --format ids | mxr archive`}</code>
                 <div class="wb-proof-actions">
-                  <span class="wb-pill wb-pill-accent">Apply (y)</span>
-                  <span class="wb-pill">Send back (n)</span>
-                  <span class="wb-pill">Exact call (x)</span>
+                  <button type="button" class="wb-pill wb-pill-accent wb-pill-btn" data-wb-proof-action="apply">Apply (y)</button>
+                  <button type="button" class="wb-pill wb-pill-btn" data-wb-proof-action="reject">Send back (n)</button>
+                  <button type="button" class="wb-pill wb-pill-btn" data-wb-proof-action="exact" aria-expanded="false">Exact call (x)</button>
+                  <button type="button" class="wb-pill wb-pill-btn" data-wb-proof-action="reset" hidden>Undo</button>
                 </div>
               </div>
             </div>
@@ -590,7 +595,10 @@ mxr search "from:sarah@example.com after:2026-04-23" \
       <span class="surface-tag">◈ self-contained</span>
     </div>
     <p>Native macOS window for Apple silicon and Intel Macs, bundled engine, global quick-compose shortcut, and silent auto-updates.</p>
-    <p class="surface-link"><a href="/guides/desktop-app/">Desktop app guide →</a></p>
+    <div class="surface-meta-bar">
+      <span>mxr.app · signed .dmg</span>
+      <a href="/guides/desktop-app/">Desktop app guide →</a>
+    </div>
   </div>
 
   <div class="surface-cell">
@@ -650,11 +658,10 @@ mxr search "from:sarah@example.com after:2026-04-23" \
   </div>
   <div class="install-method">
     <h3>Homebrew</h3>
-
-```bash wrap
-brew install --cask planetaryescape/mxr/mxr-desktop
-```
-
+    <div class="install-cmd-box">
+      <code id="brew-cask-cmd" tabindex="0">{`brew install --cask planetaryescape/mxr/mxr-desktop`}</code>
+      <button class="run-copy" type="button" data-copy-target="brew-cask-cmd" aria-label="Copy Homebrew cask command">copy</button>
+    </div>
     <p>Or install the CLI and TUI with <code>{`brew install planetaryescape/mxr/mxr`}</code>.</p>
   </div>
   <div class="install-method">
@@ -713,5 +720,5 @@ brew install --cask planetaryescape/mxr/mxr-desktop
   </div>
 </div>
 
-<script src="/install-copy.js" is:inline></script>
-<script src="/hero-cast.js" is:inline></script>
+<script src="/install-copy.js" defer is:inline></script>
+<script src="/hero-cast.js" defer is:inline></script>

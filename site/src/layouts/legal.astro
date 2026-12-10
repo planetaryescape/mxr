@@ -1,5 +1,6 @@
 ---
 import '@fontsource-variable/recursive/full.css';
+import recursiveLatinUrl from '@fontsource-variable/recursive/files/recursive-latin-full-normal.woff2?url';
 const { frontmatter } = Astro.props;
 ---
 <!doctype html>
@@ -11,8 +12,18 @@ const { frontmatter } = Astro.props;
   <meta name="theme-color" content="#f4f9fc" media="(prefers-color-scheme: light)" />
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+  <link rel="preload" as="font" type="font/woff2" href={recursiveLatinUrl} crossorigin="anonymous" />
   <title>{frontmatter.title} · mxr</title>
   <style is:global>
+    @font-face {
+      font-family: 'Recursive Fallback';
+      src: local('Arial'), local('Helvetica Neue'), local('Liberation Sans'), local('DejaVu Sans');
+      size-adjust: 111%;
+      ascent-override: 95%;
+      descent-override: 25%;
+      line-gap-override: 0%;
+    }
+
     :root {
       color-scheme: dark light;
       --ink: #071522;
@@ -25,7 +36,7 @@ const { frontmatter } = Astro.props;
       --signal: #57d5ff;
       --signal-deep: #bfefff;
       --quiet: #ffd166;
-      --font-body: 'Recursive Variable', ui-sans-serif, system-ui, sans-serif;
+      --font-body: 'Recursive Variable', 'Recursive Fallback', ui-sans-serif, system-ui, sans-serif;
       --font-mono: 'Recursive Variable', ui-monospace, monospace;
     }
 
@@ -191,10 +202,22 @@ const { frontmatter } = Astro.props;
 
     th, td {
       border: 1px solid var(--rule);
-      padding: 0.55rem 0.75rem;
+      padding: 0.55rem 0.7rem;
       text-align: left;
       vertical-align: top;
-      overflow-wrap: anywhere;
+      overflow-wrap: break-word;
+    }
+
+    td code {
+      font-size: 0.8em;
+      white-space: nowrap;
+    }
+
+    @media (max-width: 720px) {
+      td code {
+        white-space: normal;
+        overflow-wrap: anywhere;
+      }
     }
 
     .legal-footer {
@@ -228,10 +251,12 @@ const { frontmatter } = Astro.props;
     <a href="/" class="legal-back">← Back to mxr.sh</a>
   </div>
 </header>
+<Fragment set:html={'<!--email_off-->'} />
 <main id="main">
   <h1>{frontmatter.title}</h1>
   <slot />
 </main>
+<Fragment set:html={'<!--/email_off-->'} />
 <footer class="legal-footer">
   <a href="/">← Back to mxr.sh</a>
   <span><a href="/privacy/">Privacy</a> · <a href="/terms/">Terms</a> · <a href="https://github.com/planetaryescape/mxr">GitHub</a></span>

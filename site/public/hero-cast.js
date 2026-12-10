@@ -171,6 +171,120 @@
         }
       });
     });
+
+    var doneRow = workbench.querySelector('[data-wb-done-row]');
+    var doneBtn = workbench.querySelector('[data-wb-done-btn]');
+    var nowCount = workbench.querySelector('[data-wb-now-count]');
+    if (doneRow && doneBtn) {
+      var isDone = false;
+      doneBtn.addEventListener('click', function () {
+        isDone = !isDone;
+        doneRow.classList.toggle('is-done', isDone);
+        doneBtn.setAttribute('aria-pressed', isDone ? 'true' : 'false');
+        doneBtn.textContent = isDone ? 'Undo' : 'e done';
+        if (nowCount) nowCount.textContent = isDone ? '4' : '5';
+        if (statusEl) {
+          statusEl.textContent = isDone
+            ? 'Marked Samir Patel done · click Undo to restore'
+            : 'Enter open · r reply · e done here · ? keys';
+        }
+      });
+    }
+
+    var copyRefBtn = workbench.querySelector('[data-wb-copy-ref]');
+    if (copyRefBtn) {
+      copyRefBtn.addEventListener('click', function () {
+        var ref = copyRefBtn.dataset.wbCopyRef || 'K7QX2M';
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(ref).catch(function () {});
+        }
+        copyRefBtn.textContent = 'Copied';
+        copyRefBtn.classList.add('is-active');
+        if (statusEl) statusEl.textContent = 'Copied ' + ref + ' to clipboard';
+        setTimeout(function () {
+          copyRefBtn.textContent = 'Copy ref';
+          copyRefBtn.classList.remove('is-active');
+        }, 1600);
+      });
+    }
+
+    var proofCard = workbench.querySelector('[data-wb-proof-card]');
+    if (proofCard) {
+      var proofKicker = proofCard.querySelector('[data-wb-proof-kicker]');
+      var proofSummary = proofCard.querySelector('[data-wb-proof-summary]');
+      var proofList = proofCard.querySelector('[data-wb-proof-list]');
+      var proofExact = proofCard.querySelector('[data-wb-proof-exact]');
+      var applyBtn = proofCard.querySelector('[data-wb-proof-action="apply"]');
+      var rejectBtn = proofCard.querySelector('[data-wb-proof-action="reject"]');
+      var exactBtn = proofCard.querySelector('[data-wb-proof-action="exact"]');
+      var resetBtn = proofCard.querySelector('[data-wb-proof-action="reset"]');
+
+      function setProofState(state) {
+        if (!proofKicker || !proofSummary) return;
+        if (state === 'apply') {
+          proofKicker.textContent = 'Applied · 14 build notices archived';
+          proofSummary.textContent = 'Moved out of Now and logged locally. Provider sync queued.';
+          if (proofList) proofList.hidden = true;
+          if (proofExact) proofExact.hidden = true;
+          if (applyBtn) applyBtn.hidden = true;
+          if (rejectBtn) rejectBtn.hidden = true;
+          if (exactBtn) {
+            exactBtn.hidden = true;
+            exactBtn.setAttribute('aria-expanded', 'false');
+          }
+          if (resetBtn) {
+            resetBtn.hidden = false;
+            resetBtn.textContent = 'Undo archive';
+          }
+          if (statusEl) statusEl.textContent = 'Archived 14 build notices · Undo available';
+        } else if (state === 'reject') {
+          proofKicker.textContent = 'Sent back · 0 messages changed';
+          proofSummary.textContent = 'Proof dismissed. All 14 CI notices stay untouched in your inbox.';
+          if (proofList) proofList.hidden = true;
+          if (proofExact) proofExact.hidden = true;
+          if (applyBtn) applyBtn.hidden = true;
+          if (rejectBtn) rejectBtn.hidden = true;
+          if (exactBtn) {
+            exactBtn.hidden = true;
+            exactBtn.setAttribute('aria-expanded', 'false');
+          }
+          if (resetBtn) {
+            resetBtn.hidden = false;
+            resetBtn.textContent = 'Review proof again';
+          }
+          if (statusEl) statusEl.textContent = 'Sent back · nothing changed';
+        } else {
+          proofKicker.textContent = 'Proof · 14 matching build notices';
+          proofSummary.textContent = 'All are CI notifications older than a day. No person is waiting on you.';
+          if (proofList) proofList.hidden = false;
+          if (proofExact) proofExact.hidden = true;
+          if (applyBtn) applyBtn.hidden = false;
+          if (rejectBtn) rejectBtn.hidden = false;
+          if (exactBtn) {
+            exactBtn.hidden = false;
+            exactBtn.setAttribute('aria-expanded', 'false');
+          }
+          if (resetBtn) resetBtn.hidden = true;
+          if (statusEl) statusEl.textContent = 'y apply proof · n send back · x exact call';
+        }
+      }
+
+      if (applyBtn) applyBtn.addEventListener('click', function () { setProofState('apply'); });
+      if (rejectBtn) rejectBtn.addEventListener('click', function () { setProofState('reject'); });
+      if (resetBtn) resetBtn.addEventListener('click', function () { setProofState('idle'); });
+      if (exactBtn && proofExact) {
+        exactBtn.addEventListener('click', function () {
+          var show = proofExact.hidden;
+          proofExact.hidden = !show;
+          exactBtn.setAttribute('aria-expanded', show ? 'true' : 'false');
+          if (statusEl) {
+            statusEl.textContent = show
+              ? 'Showing exact CLI pipeline behind this proof'
+              : 'y apply proof · n send back · x exact call';
+          }
+        });
+      }
+    }
   }
 
   var searchDemo = document.querySelector('[data-search-demo]');

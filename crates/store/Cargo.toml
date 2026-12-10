@@ -17,7 +17,7 @@ futures = { workspace = true }
 getrandom = "0.4"
 mxr-core = { workspace = true }
 chrono = { workspace = true }
-jiff = { version = "=1.0.3", default-features = false, features = ["std"] }
+jiff = { version = "=1.1.0", default-features = false, features = ["std"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
@@ -32,7 +32,7 @@ caseless = "0.2.2"
 unicode-normalization = "0.1"
 
 [build-dependencies]
-libsqlite3-sys = { version = "0.39", default-features = false, features = ["unlock_notify"] }
+libsqlite3-sys = { version = "0.40", default-features = false, features = ["unlock_notify"] }
 
 [dev-dependencies]
 tempfile = { workspace = true }

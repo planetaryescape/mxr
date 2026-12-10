@@ -282,6 +282,9 @@ const { frontmatter } = Astro.props;
     } else {
       syncLegalTables();
     }
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(syncLegalTables);
+    }
     window.addEventListener('resize', syncLegalTables);
   })();
 </script>

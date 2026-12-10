@@ -46,6 +46,9 @@ const links = [
     } else {
       syncScrollableTables();
     }
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(syncScrollableTables);
+    }
     window.addEventListener('resize', syncScrollableTables);
   })();
 </script>

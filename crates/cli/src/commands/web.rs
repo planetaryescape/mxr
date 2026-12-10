@@ -1,10 +1,8 @@
 use crate::cli::WebAction;
+use crate::platform::{default_process_control, ProcessControl};
 use mxr_web::{bind_listener, WebServerConfig};
-use nix::errno::Errno;
-use nix::sys::signal::{kill, Signal};
-use nix::unistd::Pid;
 use std::net::IpAddr;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 const START_TIMEOUT: Duration = Duration::from_secs(5);
@@ -52,8 +50,22 @@ async fn run_local_detached(args: Args) -> anyhow::Result<()> {
     let host = parse_host(&args.host)?;
     validate_local_bind_host(host)?;
     let fallback_host = display_host(host);
+    let current_build_id = current_bridge_build_id();
 
-    if let Some((host, port)) = existing_bridge(&fallback_host, args.port).await {
+    if let Some(pid) = live_web_pid() {
+        let recorded_build_id = read_web_build_id();
+        if should_restart_stale_detached_bridge(recorded_build_id.as_deref(), &current_build_id) {
+            eprintln!("mxr web bridge pid {pid} is running an older build; restarting it");
+            let stale_port = read_web_port();
+            terminate_web_pid(pid).await?;
+            clear_web_state();
+            if stale_port.is_some() && mxr_config::read_bridge_port() == stale_port {
+                mxr_config::clear_bridge_port();
+            }
+        }
+    }
+
+    if let Some((host, port)) = existing_bridge(host, &fallback_host, args.port).await {
         let (bridge_url, display_url) = local_bridge_url(&host, port)?;
         present_local_launch(&bridge_url, &display_url, &args);
         return Ok(());
@@ -61,20 +73,37 @@ async fn run_local_detached(args: Args) -> anyhow::Result<()> {
 
     if let Some(pid) = live_web_pid() {
         if let Some(port) = read_web_port() {
-            let host = read_web_host().unwrap_or(fallback_host);
-            let (bridge_url, display_url) = local_bridge_url(&host, port)?;
-            present_local_launch(&bridge_url, &display_url, &args);
-            return Ok(());
+            let recorded_host = read_web_host();
+            let probe_host = recorded_host
+                .as_deref()
+                .map_or_else(|| host.to_string(), probe_connect_host);
+            let auth_token = load_auth_token().ok();
+            let verified = match auth_token.as_deref() {
+                Some(token) => {
+                    probe_verified_bridge(&probe_host, port, token, &current_build_id).await
+                }
+                None => false,
+            };
+            if verified {
+                let host = recorded_host.unwrap_or(fallback_host);
+                let (bridge_url, display_url) = local_bridge_url(&host, port)?;
+                present_local_launch(&bridge_url, &display_url, &args);
+                return Ok(());
+            }
         }
 
-        eprintln!("mxr web bridge pid {pid} is missing its port file; restarting it");
+        eprintln!("mxr web bridge pid {pid} is unresponsive or unverified; restarting it");
+        let stale_port = read_web_port();
         terminate_web_pid(pid).await?;
         clear_web_state();
+        if stale_port.is_some() && mxr_config::read_bridge_port() == stale_port {
+            mxr_config::clear_bridge_port();
+        }
     }
 
     clear_web_state();
     let child = spawn_detached_web_child(&args)?;
-    let (host, port) = wait_for_detached_web_ready(child, &fallback_host, args.port).await?;
+    let (host, port) = wait_for_detached_web_ready(child, host, &fallback_host, args.port).await?;
     let (bridge_url, display_url) = local_bridge_url(&host, port)?;
     present_local_launch(&bridge_url, &display_url, &args);
     Ok(())
@@ -247,14 +276,59 @@ fn display_host(host: IpAddr) -> String {
 }
 
 fn load_auth_token() -> anyhow::Result<String> {
-    match std::env::var("MXR_WEB_BRIDGE_TOKEN") {
-        Ok(value) if !value.trim().is_empty() => Ok(value),
-        _ => mxr_config::read_or_create_bridge_token().map_err(|error| {
-            anyhow::anyhow!(
-                "failed to read or create bridge token at {}: {error}",
-                mxr_config::bridge_token_path().display()
-            )
-        }),
+    if let Ok(value) = std::env::var("MXR_WEB_BRIDGE_TOKEN") {
+        if !value.trim().is_empty() {
+            return Ok(value);
+        }
+    }
+    if let Ok(config) = mxr_config::load_config() {
+        if let Some(token_path) = config.bridge.token_path {
+            let fs = mxr_config::default_private_fs();
+            if token_path.exists() {
+                fs.ensure_private_file(&token_path).map_err(|error| {
+                    anyhow::anyhow!(
+                        "failed to tighten permissions on configured bridge token {}: {error}",
+                        token_path.display()
+                    )
+                })?;
+                let raw = std::fs::read_to_string(&token_path).map_err(|error| {
+                    anyhow::anyhow!(
+                        "failed to read configured bridge token {}: {error}",
+                        token_path.display()
+                    )
+                })?;
+                let token = raw.trim();
+                if !token.is_empty() {
+                    return Ok(token.to_string());
+                }
+            }
+            let generated = uuid::Uuid::new_v4().simple().to_string();
+            fs.write_private_file_atomic(&token_path, format!("{generated}\n").as_bytes())
+                .map_err(|error| {
+                    anyhow::anyhow!(
+                        "failed to write configured bridge token {}: {error}",
+                        token_path.display()
+                    )
+                })?;
+            return Ok(generated);
+        }
+    }
+    mxr_config::read_or_create_bridge_token().map_err(|error| {
+        anyhow::anyhow!(
+            "failed to read or create bridge token at {}: {error}",
+            mxr_config::bridge_token_path().display()
+        )
+    })
+}
+
+fn probe_connect_host(display: &str) -> String {
+    if display == "mxr.localhost" {
+        "127.0.0.1".to_string()
+    } else {
+        display
+            .trim_start_matches('[')
+            .trim_end_matches(']')
+            .to_string()
     }
 }
 
@@ -267,11 +341,29 @@ fn should_retry_port(args: &Args) -> bool {
     args.auto_port && !args.strict_port
 }
 
-async fn existing_bridge(fallback_host: &str, requested_port: u16) -> Option<(String, u16)> {
+fn current_bridge_build_id() -> String {
+    mxr_client::current_daemon_build_id()
+}
+
+fn should_restart_stale_detached_bridge(
+    recorded_build_id: Option<&str>,
+    current_build_id: &str,
+) -> bool {
+    recorded_build_id != Some(current_build_id)
+}
+
+async fn existing_bridge(
+    requested_ip: IpAddr,
+    fallback_host: &str,
+    requested_port: u16,
+) -> Option<(String, u16)> {
+    let auth_token = load_auth_token().ok()?;
+    let current_build_id = current_bridge_build_id();
+    let requested_connect = requested_ip.to_string();
     let mut probed_cached_port = None;
     if let Some(port) = mxr_config::read_bridge_port() {
         probed_cached_port = Some(port);
-        if probe_bridge_health("127.0.0.1", port).await {
+        if probe_verified_bridge("127.0.0.1", port, &auth_token, &current_build_id).await {
             let host = display_host(IpAddr::V4(std::net::Ipv4Addr::LOCALHOST));
             return Some((host, port));
         }
@@ -279,9 +371,17 @@ async fn existing_bridge(fallback_host: &str, requested_port: u16) -> Option<(St
     }
 
     if probed_cached_port != Some(requested_port)
-        && probe_bridge_health("127.0.0.1", requested_port).await
+        && probe_verified_bridge(
+            &requested_connect,
+            requested_port,
+            &auth_token,
+            &current_build_id,
+        )
+        .await
     {
-        let _ = mxr_config::write_bridge_port(requested_port);
+        if requested_ip == IpAddr::V4(std::net::Ipv4Addr::LOCALHOST) {
+            let _ = mxr_config::write_bridge_port(requested_port);
+        }
         return Some((fallback_host.to_string(), requested_port));
     }
 
@@ -290,7 +390,7 @@ async fn existing_bridge(fallback_host: &str, requested_port: u16) -> Option<(St
 
 fn bind_error_message(host: &str, port: u16, auto_port: bool, error: &std::io::Error) -> String {
     let mut message = format!("failed to bind {host}:{port}: {error}");
-    if let Some(owner) = port_owner_description(port) {
+    if let Some(owner) = default_process_control().port_owner_description(port) {
         message.push_str(&format!("\nport {port} appears to be used by {owner}"));
     }
     if !auto_port {
@@ -301,13 +401,15 @@ fn bind_error_message(host: &str, port: u16, auto_port: bool, error: &std::io::E
     message
 }
 
-fn port_owner_description(port: u16) -> Option<String> {
-    lsof_port_owner(port).or_else(|| ss_port_owner(port))
-}
-
-async fn probe_bridge_health(host: &str, port: u16) -> bool {
+async fn probe_verified_bridge(
+    host: &str,
+    port: u16,
+    auth_token: &str,
+    expected_build_id: &str,
+) -> bool {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
+    let nonce = uuid::Uuid::new_v4().simple().to_string();
     let Ok(Ok(mut stream)) = tokio::time::timeout(
         Duration::from_millis(500),
         tokio::net::TcpStream::connect((host, port)),
@@ -316,8 +418,9 @@ async fn probe_bridge_health(host: &str, port: u16) -> bool {
     else {
         return false;
     };
-    let request =
-        format!("GET /api/v1/health HTTP/1.1\r\nHost: {host}:{port}\r\nConnection: close\r\n\r\n");
+    let request = format!(
+        "GET /api/v1/health?nonce={nonce} HTTP/1.1\r\nHost: {host}:{port}\r\nConnection: close\r\n\r\n"
+    );
     if tokio::time::timeout(
         Duration::from_millis(500),
         stream.write_all(request.as_bytes()),
@@ -329,48 +432,34 @@ async fn probe_bridge_health(host: &str, port: u16) -> bool {
     {
         return false;
     }
-    let mut buf = [0_u8; 512];
-    let Ok(Ok(read)) =
-        tokio::time::timeout(Duration::from_millis(500), stream.read(&mut buf)).await
-    else {
+    let mut response = Vec::with_capacity(1024);
+    let _ = tokio::time::timeout(
+        Duration::from_millis(500),
+        stream.take(4096).read_to_end(&mut response),
+    )
+    .await;
+    let Ok(text) = std::str::from_utf8(&response) else {
         return false;
     };
-    let status = std::str::from_utf8(&buf[..read]).unwrap_or_default();
-    (status.starts_with("HTTP/1.1 200") || status.starts_with("HTTP/1.0 200"))
-        && status.contains("mxr-bridge")
-}
-
-fn lsof_port_owner(port: u16) -> Option<String> {
-    let output = std::process::Command::new("lsof")
-        .args(["-nP", &format!("-iTCP:{port}"), "-sTCP:LISTEN"])
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
+    let Some((headers, body)) = text.split_once("\r\n\r\n") else {
+        return false;
+    };
+    if !(headers.starts_with("HTTP/1.1 200") || headers.starts_with("HTTP/1.0 200")) {
+        return false;
     }
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    stdout.lines().skip(1).find_map(|line| {
-        let mut parts = line.split_whitespace();
-        let command = parts.next()?;
-        let pid = parts.next()?;
-        Some(format!("{command} (pid {pid})"))
-    })
-}
-
-fn ss_port_owner(port: u16) -> Option<String> {
-    let output = std::process::Command::new("ss")
-        .args(["-ltnp", &format!("sport = :{port}")])
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
+    let Ok(payload) = serde_json::from_str::<serde_json::Value>(body) else {
+        return false;
+    };
+    if payload.get("service").and_then(serde_json::Value::as_str) != Some("mxr-bridge") {
+        return false;
     }
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    stdout
-        .lines()
-        .skip(1)
-        .find(|line| line.contains(&format!(":{port}")))
-        .map(|line| line.trim().to_string())
+    let Some(proof) = payload.get("proof").and_then(serde_json::Value::as_str) else {
+        return false;
+    };
+    if !mxr_web::verify_bridge_identity_proof(auth_token, &nonce, proof) {
+        return false;
+    }
+    payload.get("build_id").and_then(serde_json::Value::as_str) == Some(expected_build_id)
 }
 
 fn present_launch_url(bridge_url: &str, display_url: &str, print_url: bool, no_open: bool) {
@@ -431,11 +520,7 @@ fn spawn_detached_web_child(args: &Args) -> anyhow::Result<std::process::Child> 
         command.arg("--auto-port");
     }
 
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        command.process_group(0);
-    }
+    default_process_control().configure_detached(&mut command);
 
     command
         .spawn()
@@ -465,6 +550,7 @@ fn read_recent_web_child_stderr() -> Option<String> {
 
 async fn wait_for_detached_web_ready(
     mut child: std::process::Child,
+    requested_ip: IpAddr,
     fallback_host: &str,
     requested_port: u16,
 ) -> anyhow::Result<(String, u16)> {
@@ -480,7 +566,8 @@ async fn wait_for_detached_web_ready(
 
         if !matches!(child.try_wait(), Ok(None)) {
             clear_web_state();
-            if let Some(bridge) = existing_bridge(fallback_host, requested_port).await {
+            if let Some(bridge) = existing_bridge(requested_ip, fallback_host, requested_port).await
+            {
                 return Ok(bridge);
             }
             let detail = read_recent_web_child_stderr()
@@ -505,42 +592,59 @@ async fn wait_for_detached_web_ready(
 }
 
 async fn terminate_web_pid(pid: u32) -> anyhow::Result<()> {
-    send_signal(pid, Signal::SIGTERM)?;
-    if !wait_for_process_exit(pid, STOP_TIMEOUT).await {
-        send_signal(pid, Signal::SIGKILL)?;
-        if !wait_for_process_exit(pid, Duration::from_secs(1)).await {
+    let control = default_process_control();
+    let expected_start = control.process_start_time(pid);
+    if !matches_owned_web_bridge_identity(control, pid, expected_start.as_deref()) {
+        return Ok(());
+    }
+    control.terminate_process(pid, false)?;
+    if !wait_for_process_exit(control, pid, expected_start.as_deref(), STOP_TIMEOUT).await {
+        if !matches_owned_web_bridge_identity(control, pid, expected_start.as_deref()) {
+            return Ok(());
+        }
+        control.terminate_process(pid, true)?;
+        if !wait_for_process_exit(
+            control,
+            pid,
+            expected_start.as_deref(),
+            Duration::from_secs(1),
+        )
+        .await
+        {
             anyhow::bail!("mxr web bridge pid {pid} did not exit cleanly");
         }
     }
     Ok(())
 }
 
-async fn wait_for_process_exit(pid: u32, timeout: Duration) -> bool {
+fn matches_owned_web_bridge_identity(
+    control: &dyn ProcessControl,
+    pid: u32,
+    expected_start: Option<&str>,
+) -> bool {
+    if !process_is_owned_web_bridge(control, pid) {
+        return false;
+    }
+    match expected_start {
+        Some(expected) => control.process_start_time(pid).as_deref() == Some(expected),
+        None => true,
+    }
+}
+
+async fn wait_for_process_exit(
+    control: &dyn ProcessControl,
+    pid: u32,
+    expected_start: Option<&str>,
+    timeout: Duration,
+) -> bool {
     let deadline = Instant::now() + timeout;
     while Instant::now() < deadline {
-        if !process_is_alive(pid) {
+        if !matches_owned_web_bridge_identity(control, pid, expected_start) {
             return true;
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    !process_is_alive(pid)
-}
-
-fn send_signal(pid: u32, signal: Signal) -> anyhow::Result<()> {
-    match kill(Pid::from_raw(pid as i32), Some(signal)) {
-        Ok(()) | Err(Errno::ESRCH) => Ok(()),
-        Err(error) => Err(anyhow::anyhow!(
-            "failed to send {signal:?} to mxr web bridge pid {pid}: {error}"
-        )),
-    }
-}
-
-fn process_is_alive(pid: u32) -> bool {
-    match kill(Pid::from_raw(pid as i32), None) {
-        Ok(()) | Err(Errno::EPERM) => true,
-        Err(Errno::ESRCH) => false,
-        Err(_) => false,
-    }
+    !matches_owned_web_bridge_identity(control, pid, expected_start)
 }
 
 fn web_pid_path() -> PathBuf {
@@ -553,6 +657,14 @@ fn web_port_path() -> PathBuf {
 
 fn web_host_path() -> PathBuf {
     mxr_config::data_dir().join("web.host")
+}
+
+fn web_build_id_path() -> PathBuf {
+    mxr_config::data_dir().join("web.build_id")
+}
+
+fn web_uid_path() -> PathBuf {
+    mxr_config::data_dir().join("web.uid")
 }
 
 fn read_web_pid() -> Option<u32> {
@@ -581,9 +693,19 @@ fn read_web_host() -> Option<String> {
     }
 }
 
+fn read_web_build_id() -> Option<String> {
+    let build_id = std::fs::read_to_string(web_build_id_path()).ok()?;
+    let build_id = build_id.trim();
+    if build_id.is_empty() {
+        None
+    } else {
+        Some(build_id.to_string())
+    }
+}
+
 fn live_web_pid() -> Option<u32> {
     let pid = read_web_pid()?;
-    if process_is_web_bridge(pid) {
+    if process_is_owned_web_bridge(default_process_control(), pid) {
         Some(pid)
     } else {
         clear_web_state();
@@ -591,39 +713,36 @@ fn live_web_pid() -> Option<u32> {
     }
 }
 
-fn process_is_web_bridge(pid: u32) -> bool {
-    if !process_is_alive(pid) {
+fn process_is_owned_web_bridge(control: &dyn ProcessControl, pid: u32) -> bool {
+    if !control.process_is_alive(pid) {
         return false;
     }
-
-    let output = std::process::Command::new("ps")
-        .args(["-p", &pid.to_string(), "-o", "command="])
-        .output();
-    let Ok(output) = output else {
+    if let Some(current_uid) = control.current_user_id() {
+        if control.process_owner_uid(pid) != Some(current_uid) {
+            return false;
+        }
+    }
+    let Some(command) = control.process_command(pid) else {
         return false;
     };
-    if !output.status.success() {
-        return false;
-    }
-
-    let command = String::from_utf8_lossy(&output.stdout);
     command.contains(" web ") && command.contains("--detached-child")
 }
 
 fn write_web_state(host: &str, port: u16) -> std::io::Result<()> {
-    write_atomic(&web_host_path(), &format!("{host}\n"))?;
-    write_atomic(&web_port_path(), &format!("{port}\n"))?;
-    write_atomic(&web_pid_path(), &format!("{}\n", std::process::id()))?;
-    Ok(())
-}
-
-fn write_atomic(path: &Path, contents: &str) -> std::io::Result<()> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
+    let fs = mxr_config::default_private_fs();
+    fs.write_private_file_atomic(&web_host_path(), format!("{host}\n").as_bytes())?;
+    fs.write_private_file_atomic(&web_port_path(), format!("{port}\n").as_bytes())?;
+    fs.write_private_file_atomic(
+        &web_build_id_path(),
+        format!("{}\n", current_bridge_build_id()).as_bytes(),
+    )?;
+    if let Some(uid) = default_process_control().current_user_id() {
+        fs.write_private_file_atomic(&web_uid_path(), format!("{uid}\n").as_bytes())?;
     }
-    let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, contents)?;
-    std::fs::rename(&tmp, path)?;
+    fs.write_private_file_atomic(
+        &web_pid_path(),
+        format!("{}\n", std::process::id()).as_bytes(),
+    )?;
     Ok(())
 }
 
@@ -631,6 +750,8 @@ fn clear_web_state() {
     let _ = std::fs::remove_file(web_pid_path());
     let _ = std::fs::remove_file(web_port_path());
     let _ = std::fs::remove_file(web_host_path());
+    let _ = std::fs::remove_file(web_build_id_path());
+    let _ = std::fs::remove_file(web_uid_path());
 }
 
 #[cfg(test)]
@@ -699,7 +820,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn bridge_health_probe_rejects_non_mxr_healthy_service() {
+    async fn bridge_health_probe_rejects_non_mxr_and_unverified_spoof_services() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
         let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
@@ -710,14 +831,39 @@ mod tests {
             let (mut stream, _) = listener.accept().await.unwrap();
             let mut buf = [0_u8; 1024];
             let _ = stream.read(&mut buf).await.unwrap();
-            stream
-                .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok")
-                .await
-                .unwrap();
+            let body = r#"{"service":"mxr-bridge","proof":"forged"}"#;
+            let response = format!(
+                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            stream.write_all(response.as_bytes()).await.unwrap();
         });
 
-        assert!(!probe_bridge_health("127.0.0.1", addr.port()).await);
+        assert!(
+            !probe_verified_bridge(
+                "127.0.0.1",
+                addr.port(),
+                "real-secret-token",
+                &current_bridge_build_id()
+            )
+            .await
+        );
         server.await.unwrap();
+    }
+
+    #[test]
+    fn stale_detached_bridge_is_marked_for_restart_on_build_mismatch() {
+        let current = current_bridge_build_id();
+        assert!(should_restart_stale_detached_bridge(None, &current));
+        assert!(should_restart_stale_detached_bridge(
+            Some("older-build-id"),
+            &current
+        ));
+        assert!(!should_restart_stale_detached_bridge(
+            Some(&current),
+            &current
+        ));
     }
 
     #[test]
@@ -732,6 +878,10 @@ mod tests {
             [
                 ("MXR_CONFIG_DIR", Some(temp.path().join("config"))),
                 ("MXR_DATA_DIR", Some(temp.path().join("data"))),
+                (
+                    "MXR_WEB_BRIDGE_TOKEN",
+                    Some(std::path::PathBuf::from("handover-token")),
+                ),
             ],
             || {
                 runtime.block_on(async {
@@ -739,12 +889,23 @@ mod tests {
                         .await
                         .unwrap();
                     let port = listener.local_addr().unwrap().port();
-                    let server = spawn_health_server(listener, true);
+                    let server = spawn_health_server(
+                        listener,
+                        true,
+                        Some("handover-token".to_string()),
+                        Some(current_bridge_build_id()),
+                    );
                     let child = std::process::Command::new("true").spawn().unwrap();
                     let host = display_host(IpAddr::V4(Ipv4Addr::LOCALHOST));
 
                     let started = Instant::now();
-                    let result = wait_for_detached_web_ready(child, &host, port).await;
+                    let result = wait_for_detached_web_ready(
+                        child,
+                        IpAddr::V4(Ipv4Addr::LOCALHOST),
+                        &host,
+                        port,
+                    )
+                    .await;
                     assert_eq!(result.unwrap(), (host, port));
                     assert!(started.elapsed() < START_TIMEOUT);
                     server.await.unwrap();
@@ -756,17 +917,34 @@ mod tests {
     fn spawn_health_server(
         listener: tokio::net::TcpListener,
         mxr_bridge: bool,
+        auth_token: Option<String>,
+        build_id: Option<String>,
     ) -> tokio::task::JoinHandle<()> {
         tokio::spawn(async move {
             use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
             let (mut stream, _) = listener.accept().await.unwrap();
             let mut buf = [0_u8; 1024];
-            let _ = stream.read(&mut buf).await.unwrap();
+            let read = stream.read(&mut buf).await.unwrap();
+            let req = String::from_utf8_lossy(&buf[..read]);
+            let nonce = req
+                .lines()
+                .next()
+                .and_then(|line| line.split_whitespace().nth(1))
+                .and_then(|path| path.split_once("nonce="))
+                .map(|(_, value)| value.to_string());
             let body = if mxr_bridge {
-                r#"{"service":"mxr-bridge"}"#
+                let mut value = serde_json::json!({ "service": "mxr-bridge" });
+                if let Some(build_id) = build_id {
+                    value["build_id"] = serde_json::json!(build_id);
+                }
+                if let (Some(token), Some(nonce)) = (auth_token.as_deref(), nonce.as_deref()) {
+                    value["proof"] =
+                        serde_json::json!(mxr_web::bridge_identity_proof(token, nonce));
+                }
+                value.to_string()
             } else {
-                r#"{"service":"other"}"#
+                r#"{"service":"other"}"#.to_string()
             };
             let response = format!(
                 "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\r\n{}",

@@ -3122,3 +3122,128 @@ fn concrete_path(pattern: &str) -> String {
     }
     out
 }
+
+struct StubPeerVerifier(bool);
+
+impl crate::platform::LoopbackPeerVerifier for StubPeerVerifier {
+    fn verify_same_user(&self, _peer: SocketAddr, _local: SocketAddr) -> bool {
+        self.0
+    }
+}
+
+#[tokio::test]
+async fn health_nonce_returns_verified_hmac_proof_and_build_id() {
+    let temp = TempDir::new().unwrap();
+    let socket_path = temp.path().join("mxr.sock");
+    let addr = bind_and_serve(
+        std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
+        0,
+        WebServerConfig::new(socket_path, TEST_AUTH_TOKEN.into()),
+    )
+    .await
+    .unwrap();
+    let nonce = "abcdef0123456789abcdef0123456789";
+    let body: serde_json::Value = reqwest::Client::new()
+        .get(format!("http://{addr}/api/v1/health?nonce={nonce}"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let proof = body["proof"].as_str().unwrap();
+    assert!(verify_bridge_identity_proof(TEST_AUTH_TOKEN, nonce, proof));
+    assert!(!verify_bridge_identity_proof("wrong-token", nonce, proof));
+    assert_eq!(
+        body["build_id"].as_str(),
+        Some(mxr_client::current_daemon_build_id().as_str())
+    );
+}
+
+#[tokio::test]
+async fn local_token_handshake_returns_not_found_when_peer_verifier_rejects() {
+    let temp = TempDir::new().unwrap();
+    let socket_path = temp.path().join("mxr.sock");
+    let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
+        .await
+        .unwrap();
+    let addr = listener.local_addr().unwrap();
+    let state = AppState::with_local_addr_and_verifier(
+        WebServerConfig::new(socket_path, TEST_AUTH_TOKEN.into()),
+        Some(addr),
+        std::sync::Arc::new(StubPeerVerifier(false)),
+    );
+    tokio::spawn(async move {
+        let _ = axum::serve(
+            listener,
+            router::app_with_state(state).into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .await;
+    });
+    let status = reqwest::Client::new()
+        .get(format!("http://{addr}/api/v1/auth/local-token"))
+        .send()
+        .await
+        .unwrap()
+        .status();
+    assert_eq!(status, reqwest::StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn local_token_handshake_returns_token_when_peer_verifier_accepts() {
+    let temp = TempDir::new().unwrap();
+    let socket_path = temp.path().join("mxr.sock");
+    let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
+        .await
+        .unwrap();
+    let addr = listener.local_addr().unwrap();
+    let state = AppState::with_local_addr_and_verifier(
+        WebServerConfig::new(socket_path, TEST_AUTH_TOKEN.into()),
+        Some(addr),
+        std::sync::Arc::new(StubPeerVerifier(true)),
+    );
+    tokio::spawn(async move {
+        let _ = axum::serve(
+            listener,
+            router::app_with_state(state).into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .await;
+    });
+    let response = reqwest::Client::new()
+        .get(format!("http://{addr}/api/v1/auth/local-token"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), reqwest::StatusCode::OK);
+    let body: serde_json::Value = response.json().await.unwrap();
+    assert_eq!(body["token"].as_str(), Some(TEST_AUTH_TOKEN));
+}
+
+#[tokio::test]
+async fn local_token_handshake_fails_closed_when_bound_local_addr_is_missing() {
+    let temp = TempDir::new().unwrap();
+    let socket_path = temp.path().join("mxr.sock");
+    let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
+        .await
+        .unwrap();
+    let addr = listener.local_addr().unwrap();
+    let state = AppState::with_local_addr_and_verifier(
+        WebServerConfig::new(socket_path, TEST_AUTH_TOKEN.into()),
+        None,
+        std::sync::Arc::new(StubPeerVerifier(true)),
+    );
+    tokio::spawn(async move {
+        let _ = axum::serve(
+            listener,
+            router::app_with_state(state).into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .await;
+    });
+    let status = reqwest::Client::new()
+        .get(format!("http://{addr}/api/v1/auth/local-token"))
+        .send()
+        .await
+        .unwrap()
+        .status();
+    assert_eq!(status, reqwest::StatusCode::NOT_FOUND);
+}

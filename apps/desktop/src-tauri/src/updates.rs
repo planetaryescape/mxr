@@ -76,6 +76,22 @@ pub fn is_newer(current: &str, candidate: &str) -> bool {
     }
 }
 
+fn target_arch_label() -> &'static str {
+    if cfg!(target_arch = "x86_64") {
+        "x86_64"
+    } else {
+        "aarch64"
+    }
+}
+
+pub fn stable_dmg_download_url() -> &'static str {
+    if cfg!(target_arch = "x86_64") {
+        "https://github.com/planetaryescape/mxr/releases/latest/download/mxr-desktop-x86_64.dmg"
+    } else {
+        "https://github.com/planetaryescape/mxr/releases/latest/download/mxr-desktop-aarch64.dmg"
+    }
+}
+
 fn valid_download_url(url: &str) -> Option<String> {
     let parsed = Url::parse(url).ok()?;
     if parsed.scheme() != "https" || !parsed.as_str().starts_with(ALLOWED_DOWNLOAD_PREFIX) {
@@ -85,6 +101,10 @@ fn valid_download_url(url: &str) -> Option<String> {
 }
 
 pub fn parse_release_response(current_version: &str, body: &str) -> UpdateCheck {
+    parse_release_response_for_arch(current_version, body, target_arch_label())
+}
+
+fn parse_release_response_for_arch(current_version: &str, body: &str, arch: &str) -> UpdateCheck {
     let Ok(payload) = serde_json::from_str::<ReleasePayload>(body) else {
         return UpdateCheck::Unavailable;
     };
@@ -95,13 +115,15 @@ pub fn parse_release_response(current_version: &str, body: &str) -> UpdateCheck 
     if !is_newer(current_version, &latest_version) {
         return UpdateCheck::UpToDate(current_version.trim_start_matches('v').to_string());
     }
+    let stable_name = format!("mxr-desktop-{arch}.dmg");
+    let suffix = format!("-{arch}.dmg");
     let Some(download_url) = payload
         .assets
         .iter()
-        .find(|asset| asset.name == "mxr-desktop-aarch64.dmg")
+        .find(|asset| asset.name == stable_name)
         .or_else(|| {
             payload.assets.iter().find(|asset| {
-                asset.name.starts_with("mxr-desktop-") && asset.name.ends_with("-aarch64.dmg")
+                asset.name.starts_with("mxr-desktop-") && asset.name.ends_with(&suffix)
             })
         })
         .and_then(|asset| valid_download_url(&asset.browser_download_url))
@@ -156,6 +178,7 @@ pub fn banner_script(
     auto_dismiss_ms: Option<u64>,
 ) -> Option<String> {
     let validated_url = match action_url {
+        Some(url) if url == crate::navigation::RESTART_ACTION_URL => Some(url.to_string()),
         Some(url) => Some(valid_download_url(url)?),
         None => None,
     };
@@ -191,7 +214,7 @@ pub fn banner_script(
          close.addEventListener('click',function(){{bar.remove();}});\
          bar.appendChild(close);\
          document.body.appendChild(bar);\
-         if(d){{setTimeout(function(){{var el=document.getElementById(id);if(el)el.remove();}},d);}}\
+         if(d){{setTimeout(function(){{bar.remove();}},d);}}\
          }})({origin},{msg},{label},{url},{dismiss});"
     ))
 }
@@ -229,16 +252,24 @@ mod tests {
             ]
         }"#;
         assert_eq!(
-            parse_release_response("0.6.294", payload),
+            parse_release_response_for_arch("0.6.294", payload, "aarch64"),
             UpdateCheck::Available(UpdateInfo {
                 latest_version: "0.6.295".into(),
                 download_url: "https://github.com/planetaryescape/mxr/releases/download/v0.6.295/mxr-desktop-aarch64.dmg".into(),
             })
         );
         assert_eq!(
-            parse_release_response("0.6.295", payload),
+            parse_release_response_for_arch("0.6.295", payload, "aarch64"),
             UpdateCheck::UpToDate("0.6.295".into())
         );
+        assert!(banner_script(
+            "http://127.0.0.1:42829",
+            "mxr 0.6.297 is ready.",
+            Some("Restart mxr"),
+            Some(crate::navigation::RESTART_ACTION_URL),
+            None
+        )
+        .is_some());
     }
 
     #[test]
@@ -253,14 +284,15 @@ mod tests {
             ]
         }"#;
         assert_eq!(
-            parse_release_response("0.6.294", untrusted),
+            parse_release_response_for_arch("0.6.294", untrusted, "aarch64"),
             UpdateCheck::Unavailable
         );
         let no_dmg = r#"{"tag_name": "v0.6.295", "assets": []}"#;
         assert_eq!(
-            parse_release_response("0.6.294", no_dmg),
+            parse_release_response_for_arch("0.6.294", no_dmg, "aarch64"),
             UpdateCheck::Unavailable
         );
+        assert!(valid_download_url(crate::navigation::RESTART_ACTION_URL).is_none());
         assert!(banner_script(
             "http://127.0.0.1:42829",
             "Update",

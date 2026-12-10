@@ -7,6 +7,7 @@ mod updates;
 use mxr_cli::LaunchError;
 use navigation::{
     browser_session_script, classify, may_open_externally, new_message_script, Nav, DOWN_PAGE,
+    RESTART_ACTION_URL,
 };
 use std::str::FromStr;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -17,6 +18,7 @@ use tauri::{
     WindowEvent,
 };
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+use tauri_plugin_updater::UpdaterExt;
 use updates::{UpdateCheck, UpdateInfo};
 
 const MAIN: &str = "main";
@@ -36,6 +38,8 @@ struct Shell {
     browser_code: Mutex<Option<String>>,
     launching: AtomicBool,
     update_check: Mutex<UpdateCheckState>,
+    update_ready: AtomicBool,
+    pending_ready_version: Mutex<Option<String>>,
     pending_update: Mutex<Option<UpdateInfo>>,
 }
 
@@ -47,7 +51,13 @@ impl Shell {
     fn allowed_origin(&self) -> String {
         self.bridge()
             .map(|url| url.origin().ascii_serialization())
-            .unwrap_or_else(|| "tauri://localhost".to_string())
+            .unwrap_or_else(|| {
+                if cfg!(target_os = "windows") {
+                    "http://tauri.localhost".to_string()
+                } else {
+                    "tauri://localhost".to_string()
+                }
+            })
     }
 }
 
@@ -120,6 +130,20 @@ fn check_for_updates(app: &AppHandle, user_initiated: bool) {
         return;
     }
     let shell = app.state::<Arc<Shell>>();
+    if shell.update_ready.load(Ordering::SeqCst) {
+        if user_initiated {
+            let _ = show_main(app);
+            show_update_banner(
+                app,
+                "Update already installed. Restarting…",
+                None,
+                None,
+                None,
+            );
+            app.restart();
+        }
+        return;
+    }
     if user_initiated {
         let _ = show_main(app);
         show_update_banner(app, "Checking for updates…", None, None, None);
@@ -142,50 +166,130 @@ fn check_for_updates(app: &AppHandle, user_initiated: bool) {
         return;
     }
     let app = app.clone();
-    std::thread::spawn(move || {
-        let result = updates::check_latest_release(&current);
+    tauri::async_runtime::spawn(async move {
+        let updater_result = match app
+            .updater_builder()
+            .timeout(std::time::Duration::from_secs(300))
+            .build()
+        {
+            Ok(updater) => updater.check().await.map_err(|err| err.to_string()),
+            Err(err) => Err(err.to_string()),
+        };
         let shell = app.state::<Arc<Shell>>();
-        let show_feedback = match shell.update_check.lock() {
-            Ok(mut state) => {
-                let manual = state.manual_requested;
-                state.manual_requested = false;
-                state.in_flight = false;
-                user_initiated || manual
-            }
+        let manual_feedback = match shell.update_check.lock() {
+            Ok(state) => user_initiated || state.manual_requested,
             Err(_) => user_initiated,
         };
-        match result {
-            UpdateCheck::Available(info) => {
-                let message = format!("mxr {} is available.", info.latest_version);
-                if !shell.bridge_loaded.load(Ordering::SeqCst) {
-                    if let Ok(mut pending) = shell.pending_update.lock() {
-                        *pending = Some(info.clone());
+        match updater_result {
+            Ok(Some(update)) => {
+                let next_version = update.version.clone();
+                if manual_feedback {
+                    let message = format!("Downloading and installing mxr {next_version}…");
+                    show_update_banner(&app, &message, None, None, None);
+                }
+                match update.download_and_install(|_, _| {}, || {}).await {
+                    Ok(()) => {
+                        shell.update_ready.store(true, Ordering::SeqCst);
+                        let completed_manual = finish_update_check(&app, user_initiated);
+                        if manual_feedback || completed_manual {
+                            let message = format!("mxr {next_version} installed. Restarting…");
+                            show_update_banner(&app, &message, None, None, None);
+                            app.restart();
+                        } else {
+                            if !shell.bridge_loaded.load(Ordering::SeqCst) {
+                                if let Ok(mut slot) = shell.pending_ready_version.lock() {
+                                    *slot = Some(next_version.clone());
+                                }
+                            }
+                            let message = format!("mxr {next_version} is installed and ready.");
+                            show_update_banner(
+                                &app,
+                                &message,
+                                Some("Restart mxr"),
+                                Some(RESTART_ACTION_URL),
+                                None,
+                            );
+                        }
+                    }
+                    Err(_) => {
+                        let show_feedback = finish_update_check(&app, user_initiated);
+                        if show_feedback {
+                            let message =
+                                format!("mxr {next_version} could not install automatically.");
+                            show_update_banner(
+                                &app,
+                                &message,
+                                Some("Download update"),
+                                Some(updates::stable_dmg_download_url()),
+                                None,
+                            );
+                        }
                     }
                 }
-                show_update_banner(
-                    &app,
-                    &message,
-                    Some("Download update"),
-                    Some(&info.download_url),
-                    None,
-                );
             }
-            UpdateCheck::UpToDate(version) if show_feedback => {
-                let message = format!("You have the latest version of mxr ({version}).");
-                show_update_banner(&app, &message, None, None, Some(5000));
+            Ok(None) => {
+                let show_feedback = finish_update_check(&app, user_initiated);
+                if show_feedback {
+                    let message = format!("You have the latest version of mxr ({current}).");
+                    show_update_banner(&app, &message, None, None, Some(5000));
+                }
             }
-            UpdateCheck::Unavailable if show_feedback => {
-                show_update_banner(
-                    &app,
-                    "Could not check for updates right now.",
-                    Some("Open releases"),
-                    Some(updates::RELEASES_PAGE_URL),
-                    None,
-                );
+            Err(_) => {
+                let current_for_fallback = current.clone();
+                let fallback = tauri::async_runtime::spawn_blocking(move || {
+                    updates::check_latest_release(&current_for_fallback)
+                })
+                .await
+                .unwrap_or(UpdateCheck::Unavailable);
+                let show_feedback = finish_update_check(&app, user_initiated);
+                match fallback {
+                    UpdateCheck::Available(info) => {
+                        let message = format!("mxr {} is available.", info.latest_version);
+                        if !shell.bridge_loaded.load(Ordering::SeqCst) {
+                            if let Ok(mut pending) = shell.pending_update.lock() {
+                                *pending = Some(info.clone());
+                            }
+                        }
+                        show_update_banner(
+                            &app,
+                            &message,
+                            Some("Download update"),
+                            Some(&info.download_url),
+                            None,
+                        );
+                    }
+                    UpdateCheck::UpToDate(version) if show_feedback => {
+                        let message = format!("You have the latest version of mxr ({version}).");
+                        show_update_banner(&app, &message, None, None, Some(5000));
+                    }
+                    UpdateCheck::Unavailable if show_feedback => {
+                        show_update_banner(
+                            &app,
+                            "Could not check for updates right now.",
+                            Some("Open releases"),
+                            Some(updates::RELEASES_PAGE_URL),
+                            None,
+                        );
+                    }
+                    _ => {}
+                }
             }
-            _ => {}
         }
     });
+}
+
+fn finish_update_check(app: &AppHandle, user_initiated: bool) -> bool {
+    let shell = app.state::<Arc<Shell>>();
+    let show_feedback = match shell.update_check.lock() {
+        Ok(mut state) => {
+            let manual = state.manual_requested;
+            state.manual_requested = false;
+            state.in_flight = false;
+            user_initiated || manual
+        }
+        Err(_) => user_initiated,
+    };
+    show_feedback
 }
 
 fn down_url(reason: &str) -> Url {
@@ -262,6 +366,12 @@ fn create_main_window(app: &AppHandle) -> tauri::Result<()> {
                     start_web(&nav_app);
                     false
                 }
+                Nav::Restart => {
+                    if shell.update_ready.load(Ordering::SeqCst) {
+                        nav_app.restart();
+                    }
+                    false
+                }
                 Nav::External => {
                     open_externally(url);
                     false
@@ -280,7 +390,6 @@ fn create_main_window(app: &AppHandle) -> tauri::Result<()> {
             if payload.url().origin() != target.origin() {
                 return;
             }
-            shell.bridge_loaded.store(true, Ordering::SeqCst);
             if let Ok(mut pending) = shell.browser_code.lock() {
                 if let Some(code) = pending.as_deref() {
                     if let Some(script) = browser_session_script(payload.url(), &target, code) {
@@ -292,6 +401,26 @@ fn create_main_window(app: &AppHandle) -> tauri::Result<()> {
                         return;
                     }
                 }
+            }
+            shell.bridge_loaded.store(true, Ordering::SeqCst);
+            let pending_ready = shell
+                .pending_ready_version
+                .lock()
+                .ok()
+                .and_then(|mut slot| slot.take());
+            if let Some(version) = pending_ready {
+                let origin = target.origin().ascii_serialization();
+                let message = format!("mxr {version} is installed and ready.");
+                if let Some(script) = updates::banner_script(
+                    &origin,
+                    &message,
+                    Some("Restart mxr"),
+                    Some(RESTART_ACTION_URL),
+                    None,
+                ) {
+                    let _ = window.eval(script);
+                }
+                return;
             }
             let pending_update = shell
                 .pending_update
@@ -346,6 +475,7 @@ pub fn run() {
             show_main(app);
         }))
         .plugin(tauri_plugin_window_state::Builder::default().build())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(move |app, pressed, event| {

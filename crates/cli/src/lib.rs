@@ -13,6 +13,7 @@ pub mod host;
 pub mod ipc_client;
 pub mod local_read;
 pub mod output;
+pub mod platform;
 pub mod server;
 pub(crate) mod service_manager;
 #[cfg(test)]

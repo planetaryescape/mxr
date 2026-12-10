@@ -7,15 +7,33 @@ fn admin_router() -> Router<AppState> {
         .route("/diagnostics/bug-report", get(generate_bug_report))
 }
 
+#[derive(Debug, Default, Deserialize)]
+struct HealthQuery {
+    nonce: Option<String>,
+}
+
 /// Liveness endpoint — unauthenticated. Surfaces just enough for clients
 /// and orchestrators to verify the bridge is up and the protocol version
 /// they expect, before they go acquire the bridge token.
-async fn health() -> Json<serde_json::Value> {
-    Json(json!({
+async fn health(
+    State(state): State<AppState>,
+    Query(query): Query<HealthQuery>,
+) -> Json<serde_json::Value> {
+    let mut body = json!({
         "status": "ok",
         "service": "mxr-bridge",
         "protocol_version": mxr_protocol::IPC_PROTOCOL_VERSION,
-    }))
+        "build_id": mxr_client::current_daemon_build_id(),
+    });
+    if let Some(nonce) = query.nonce.as_deref() {
+        if platform::is_valid_proof_nonce(nonce) {
+            body["proof"] = json!(platform::bridge_identity_proof(
+                &state.config.auth_token,
+                nonce
+            ));
+        }
+    }
+    Json(body)
 }
 
 /// Returns the SPA-relevant locale bundle for the daemon's active locale.
@@ -75,6 +93,26 @@ async fn local_token_handshake(
     }
     if !peer.ip().is_loopback() {
         tracing::debug!(?peer, "local-token handshake refused: non-loopback peer");
+        return (StatusCode::NOT_FOUND, Json(json!({"error": "not found"}))).into_response();
+    }
+    let Some(local_addr) = state.bound_local_addr else {
+        tracing::warn!(
+            ?peer,
+            "local-token handshake refused: listener address unknown"
+        );
+        return (StatusCode::NOT_FOUND, Json(json!({"error": "not found"}))).into_response();
+    };
+    let verifier = state.peer_verifier.clone();
+    let same_user =
+        tokio::task::spawn_blocking(move || verifier.verify_same_user(peer, local_addr))
+            .await
+            .unwrap_or(false);
+    if !same_user {
+        tracing::warn!(
+            ?peer,
+            ?local_addr,
+            "local-token handshake refused: loopback peer uid mismatch"
+        );
         return (StatusCode::NOT_FOUND, Json(json!({"error": "not found"}))).into_response();
     }
     Json(json!({
@@ -329,9 +367,11 @@ async fn openapi_json() -> Response {
 }
 
 pub async fn serve(listener: TcpListener, config: WebServerConfig) -> std::io::Result<()> {
+    let local_addr = listener.local_addr().ok();
+    let state = AppState::with_local_addr(config, local_addr);
     axum::serve(
         listener,
-        app(config).into_make_service_with_connect_info::<SocketAddr>(),
+        app_with_state(state).into_make_service_with_connect_info::<SocketAddr>(),
     )
     .await
 }

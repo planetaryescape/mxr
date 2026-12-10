@@ -275,13 +275,8 @@ pub fn bridge_port_path() -> PathBuf {
 /// discover the port via `mxr status` or `--print-url`.
 pub fn write_bridge_port(port: u16) -> std::io::Result<()> {
     let path = bridge_port_path();
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let tmp = path.with_extension("port.tmp");
-    std::fs::write(&tmp, format!("{port}\n"))?;
-    std::fs::rename(&tmp, &path)?;
-    Ok(())
+    crate::platform::default_private_fs()
+        .write_private_file_atomic(&path, format!("{port}\n").as_bytes())
 }
 
 pub fn clear_bridge_port() {
@@ -330,23 +325,8 @@ pub fn read_or_create_bridge_token() -> std::io::Result<String> {
     Ok(token)
 }
 
-#[cfg(unix)]
 fn write_secret(path: &Path, contents: &str) -> std::io::Result<()> {
-    use std::os::unix::fs::OpenOptionsExt;
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(path)?;
-    use std::io::Write;
-    file.write_all(contents.as_bytes())?;
-    Ok(())
-}
-
-#[cfg(not(unix))]
-fn write_secret(path: &Path, contents: &str) -> std::io::Result<()> {
-    std::fs::write(path, contents)
+    crate::platform::default_private_fs().write_private_file(path, contents.as_bytes())
 }
 
 pub fn socket_path() -> PathBuf {

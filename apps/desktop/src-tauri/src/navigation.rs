@@ -1,12 +1,14 @@
 use tauri::Url;
 
 pub const DOWN_PAGE: &str = "tauri://localhost/down.html";
+pub const RESTART_ACTION_URL: &str = "tauri://localhost/down.html?action=restart";
 pub const BROWSER_LAUNCH_PATH: &str = "/api/v1/remote/browser-launch";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Nav {
     Allow,
     Retry,
+    Restart,
     External,
     Deny,
 }
@@ -28,10 +30,24 @@ pub fn classify(url: &Url, bridge: Option<&Url>) -> Nav {
         if url.path() != "/down.html" {
             return Nav::Deny;
         }
-        let retry = url
-            .query_pairs()
-            .any(|(k, v)| k == "action" && v == "retry");
-        return if retry { Nav::Retry } else { Nav::Allow };
+        let mut has_retry = false;
+        let mut has_restart = false;
+        for (k, v) in url.query_pairs() {
+            if k == "action" {
+                match v.as_ref() {
+                    "retry" => has_retry = true,
+                    "restart" => has_restart = true,
+                    _ => {}
+                }
+            }
+        }
+        if has_retry {
+            return Nav::Retry;
+        }
+        if has_restart {
+            return Nav::Restart;
+        }
+        return Nav::Allow;
     }
     match url.scheme() {
         "about" if matches!(url.as_str(), "about:blank" | "about:srcdoc") => Nav::Allow,
@@ -177,6 +193,7 @@ mod tests {
             classify(&u("tauri://localhost/down.html?action=retry"), None),
             Nav::Retry
         );
+        assert_eq!(classify(&u(RESTART_ACTION_URL), None), Nav::Restart);
     }
 
     #[test]
@@ -228,5 +245,30 @@ mod tests {
         let with_fragment =
             new_message_script(&u("http://mxr.localhost:42829/#token=s3cret")).unwrap();
         assert!(!with_fragment.contains("s3cret"));
+    }
+
+    #[test]
+    fn duplicate_down_page_actions_keep_retry_precedence() {
+        assert_eq!(
+            classify(
+                &u("tauri://localhost/down.html?action=retry&action=restart"),
+                Some(&bridge())
+            ),
+            Nav::Retry
+        );
+        assert_eq!(
+            classify(
+                &u("tauri://localhost/down.html?action=restart&action=retry"),
+                Some(&bridge())
+            ),
+            Nav::Retry
+        );
+        assert_eq!(
+            classify(
+                &u("tauri://localhost/down.html?action=restart"),
+                Some(&bridge())
+            ),
+            Nav::Restart
+        );
     }
 }

@@ -253,7 +253,10 @@ hero:
                   <div><span>GitHub Actions</span><span>CI failed on feat/web: e2e</span></div>
                   <div><span>Buildkite</span><span>Nightly pipeline failed</span></div>
                 </div>
-                <code class="wb-proof-exact" data-wb-proof-exact hidden>{`mxr search "from:ci@github.com older_than:1d" --format ids | mxr archive`}</code>
+                <div class="wb-proof-exact" data-wb-proof-exact hidden>
+                  <code>{`mxr archive --search "from:ci@github.com older_than:1d" --all --dry-run`}</code>
+                  <code>{`mxr archive --search "from:ci@github.com older_than:1d" --all --preview-token TOKEN`}</code>
+                </div>
                 <div class="wb-proof-actions">
                   <button type="button" class="wb-pill wb-pill-accent wb-pill-btn" data-wb-proof-action="apply">Apply (y)</button>
                   <button type="button" class="wb-pill wb-pill-btn" data-wb-proof-action="reject">Send back (n)</button>

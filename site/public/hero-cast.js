@@ -193,13 +193,16 @@
     }
 
     var copyRefBtn = workbench.querySelector('[data-wb-copy-ref]');
+    var archiveView = workbench.querySelector('[data-wb-view="archive"]');
     if (copyRefBtn) {
       var copyTimer = null;
       function flashCopy(label, statusMsg, active) {
         if (copyTimer) clearTimeout(copyTimer);
         copyRefBtn.textContent = label;
         copyRefBtn.classList.toggle('is-active', !!active);
-        if (statusEl) statusEl.textContent = statusMsg;
+        if (statusEl && archiveView && !archiveView.hidden) {
+          statusEl.textContent = statusMsg;
+        }
         copyTimer = setTimeout(function () {
           copyRefBtn.textContent = 'Copy ref';
           copyRefBtn.classList.remove('is-active');
@@ -240,9 +243,11 @@
 
       function setProofState(state) {
         if (!proofKicker || !proofSummary) return;
+        var activeEl = document.activeElement;
         if (state === 'apply') {
+          var moveFocusToReset = activeEl === applyBtn || activeEl === rejectBtn || activeEl === exactBtn;
           proofKicker.textContent = 'Applied · 14 build notices archived';
-          proofSummary.textContent = 'Moved out of Now and logged locally. Provider sync queued.';
+          proofSummary.textContent = 'Submitted the frozen preview selection. Provider sync queued.';
           if (proofList) proofList.hidden = true;
           if (proofExact) proofExact.hidden = true;
           if (applyBtn) applyBtn.hidden = true;
@@ -253,10 +258,12 @@
           }
           if (resetBtn) {
             resetBtn.hidden = false;
-            resetBtn.textContent = 'Undo archive';
+            resetBtn.textContent = 'Reset preview';
+            if (moveFocusToReset) resetBtn.focus();
           }
-          if (statusEl) statusEl.textContent = 'Archived 14 build notices · Undo available';
+          if (statusEl) statusEl.textContent = 'Archived 14 build notices · click Reset preview to replay';
         } else if (state === 'reject') {
+          var moveFocusOnReject = activeEl === applyBtn || activeEl === rejectBtn || activeEl === exactBtn;
           proofKicker.textContent = 'Sent back · 0 messages changed';
           proofSummary.textContent = 'Proof dismissed. All 14 CI notices stay untouched in your inbox.';
           if (proofList) proofList.hidden = true;
@@ -270,9 +277,11 @@
           if (resetBtn) {
             resetBtn.hidden = false;
             resetBtn.textContent = 'Review proof again';
+            if (moveFocusOnReject) resetBtn.focus();
           }
           if (statusEl) statusEl.textContent = 'Sent back · nothing changed';
         } else {
+          var moveFocusToApply = activeEl === resetBtn;
           proofKicker.textContent = 'Proof · 14 matching build notices';
           proofSummary.textContent = 'All are CI notifications older than a day. No person is waiting on you.';
           if (proofList) proofList.hidden = false;
@@ -284,6 +293,7 @@
             exactBtn.setAttribute('aria-expanded', 'false');
           }
           if (resetBtn) resetBtn.hidden = true;
+          if (moveFocusToApply && applyBtn) applyBtn.focus();
           if (statusEl) statusEl.textContent = 'y apply proof · n send back · x exact call';
         }
       }

@@ -1311,15 +1311,25 @@ details.hero-dev-disclosure[open] .hero-dev-plus {
 }
 
 .wb-proof-exact {
-  display: block;
+  display: flex;
+  flex-direction: column;
+  gap: 0.28rem;
   margin: 0.15rem 0;
-  padding: 0.4rem 0.55rem !important;
+  padding: 0.42rem 0.55rem;
   border-radius: 5px;
-  border: 1px solid var(--rule) !important;
-  background: var(--ink) !important;
+  border: 1px solid var(--rule);
+  background: var(--ink);
+}
+
+.wb-proof-exact code {
+  display: block;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
   color: var(--signal-deep) !important;
   font-family: var(--font-mono);
-  font-size: 0.68rem !important;
+  font-size: 0.67rem !important;
+  line-height: 1.4;
   overflow-wrap: anywhere;
 }
 

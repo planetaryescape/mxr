@@ -150,13 +150,17 @@ impl WebServerConfig {
 /// Routes under `/api/v1/admin/*` — daemon health, diagnostics, status.
 mod admin_handlers;
 mod auth;
+pub mod platform;
 mod router;
 use admin_handlers::{diagnostics, generate_bug_report, shell, status};
 use auth::*;
+pub use platform::{bridge_identity_proof, verify_bridge_identity_proof, LoopbackPeerVerifier};
 pub use router::{app, bind_and_serve, bind_listener, serve, DEFAULT_BRIDGE_PORT};
 #[derive(Clone)]
 struct AppState {
     config: WebServerConfig,
+    bound_local_addr: Option<SocketAddr>,
+    peer_verifier: std::sync::Arc<dyn platform::LoopbackPeerVerifier>,
     compose_files: std::sync::Arc<
         tokio::sync::Mutex<HashMap<PathBuf, std::sync::Arc<tokio::sync::Mutex<()>>>>,
     >,
@@ -165,8 +169,26 @@ struct AppState {
 
 impl AppState {
     fn new(config: WebServerConfig) -> Self {
+        Self::with_local_addr_and_verifier(config, None, platform::default_loopback_peer_verifier())
+    }
+
+    fn with_local_addr(config: WebServerConfig, bound_local_addr: Option<SocketAddr>) -> Self {
+        Self::with_local_addr_and_verifier(
+            config,
+            bound_local_addr,
+            platform::default_loopback_peer_verifier(),
+        )
+    }
+
+    fn with_local_addr_and_verifier(
+        config: WebServerConfig,
+        bound_local_addr: Option<SocketAddr>,
+        peer_verifier: std::sync::Arc<dyn platform::LoopbackPeerVerifier>,
+    ) -> Self {
         Self {
             config,
+            bound_local_addr,
+            peer_verifier,
             compose_files: Default::default(),
             active_compose_sessions: Default::default(),
         }

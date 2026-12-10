@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.6.298](https://github.com/planetaryescape/mxr/compare/v0.6.297...v0.6.298) (2026-12-10)
+
+
+### Bug Fixes
+
+* **deps:** bump the all-deps group with 16 updates ([#1175](https://github.com/planetaryescape/mxr/issues/1175)) ([874f87e](https://github.com/planetaryescape/mxr/commit/874f87ee2678b83e79e53efbc6bcecff31b5cf3d))
+
+
+### Documentation
+
+* align README, blueprint, and bridge docs with v0.6.297 ([#1176](https://github.com/planetaryescape/mxr/issues/1176)) ([417c3ef](https://github.com/planetaryescape/mxr/commit/417c3efb6fb320bafb1fd540e40a9c25a9471c0f))
+* consolidate draft auto-sync, IMAP overrides, Linux setup, and release closeout ([#1179](https://github.com/planetaryescape/mxr/issues/1179)) ([fd48e57](https://github.com/planetaryescape/mxr/commit/fd48e57a6c889f5e5f8c19231a6817c04c5f9238))
+* elevate mxr.sh with interactive workbench and unified docs design ([#1177](https://github.com/planetaryescape/mxr/issues/1177)) ([53787d2](https://github.com/planetaryescape/mxr/commit/53787d2d59e80354ec61c43e72406dab03cbe6c6))
+
 ## [0.6.297](https://github.com/planetaryescape/mxr/compare/v0.6.296...v0.6.297) (2026-12-10)
 
 

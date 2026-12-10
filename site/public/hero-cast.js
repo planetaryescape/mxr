@@ -3,22 +3,27 @@
   if (!cast) return;
 
   var radios = Array.from(cast.querySelectorAll('.hero-cast-radio'));
-  var videos = Array.from(cast.querySelectorAll('.hero-cast-video'));
+  var panes = Array.from(cast.querySelectorAll('.hero-cast-pane'));
   var toggle = cast.querySelector('.hero-cast-motion');
-  if (!toggle || radios.length !== videos.length) return;
+  if (!toggle || radios.length !== panes.length) return;
 
   var reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   var paused = reducedMotion.matches;
-  var cycleTimer;
-  var cycleDelay = 8000;
-  var pointerInside = false;
-  var focusInside = false;
 
-  function selectedVideo() {
+  function selectedPane() {
     var index = radios.findIndex(function (radio) {
       return radio.checked;
     });
-    return videos[index];
+    return panes[index] || null;
+  }
+
+  function selectedVideo() {
+    var pane = selectedPane();
+    return pane ? pane.querySelector('.hero-cast-video') : null;
+  }
+
+  function allVideos() {
+    return Array.from(cast.querySelectorAll('.hero-cast-video'));
   }
 
   function running(video) {
@@ -26,28 +31,15 @@
   }
 
   function label() {
-    var next = running(selectedVideo()) ? 'pause' : 'play';
+    var video = selectedVideo();
+    if (!video) {
+      toggle.hidden = true;
+      return;
+    }
+    toggle.hidden = false;
+    var next = running(video) ? 'pause' : 'play';
     toggle.textContent = next;
     toggle.setAttribute('aria-label', next.charAt(0).toUpperCase() + next.slice(1) + ' demo');
-  }
-
-  function stopCycle() {
-    window.clearTimeout(cycleTimer);
-    cycleTimer = undefined;
-  }
-
-  function canCycle() {
-    return !paused && !reducedMotion.matches && !pointerInside && !focusInside && !document.hidden;
-  }
-
-  function scheduleCycle() {
-    stopCycle();
-    if (!canCycle()) return;
-    cycleTimer = window.setTimeout(function () {
-      var index = radios.findIndex(function (radio) { return radio.checked; });
-      radios[(index + 1) % radios.length].checked = true;
-      sync();
-    }, cycleDelay);
   }
 
   var attempt = 0;
@@ -56,17 +48,15 @@
     if (token !== attempt || video !== selectedVideo()) return;
     paused = true;
     label();
-    stopCycle();
   }
 
-  // src is assigned on first play, so unselected recordings, and all of them
-  // while motion is paused, never hit the network.
   function play(video) {
-    if (!video.getAttribute('src')) video.src = video.dataset.src;
+    if (!video.getAttribute('src') && video.dataset.src) {
+      video.src = video.dataset.src;
+    }
     var token = ++attempt;
     try {
       var started = video.play();
-      // Browsers older than the promise-returning play() return undefined.
       if (started) started.catch(function () { failed(video, token); });
     } catch (error) {
       failed(video, token);
@@ -78,18 +68,17 @@
     video.poster = video.dataset.poster;
     delete video.dataset.poster;
     var fallback = video.querySelector('img[data-src]');
-    if (fallback) fallback.src = fallback.dataset.src;
+    if (fallback && fallback.dataset.src) fallback.src = fallback.dataset.src;
   }
 
   function sync() {
     var active = selectedVideo();
     reveal(active);
-    videos.forEach(function (video) {
+    allVideos().forEach(function (video) {
       if (video === active && !paused) play(video);
       else video.pause();
     });
     label();
-    scheduleCycle();
   }
 
   function setPaused(next) {
@@ -108,7 +97,7 @@
     label();
   }
 
-  videos.forEach(function (video) {
+  allVideos().forEach(function (video) {
     ['play', 'pause', 'ended', 'error'].forEach(function (type) {
       video.addEventListener(type, track);
     });
@@ -118,33 +107,9 @@
     setPaused(!paused);
   });
 
-  cast.addEventListener('pointerenter', function () {
-    pointerInside = true;
-    stopCycle();
-  });
-
-  cast.addEventListener('pointerleave', function () {
-    pointerInside = false;
-    scheduleCycle();
-  });
-
-  cast.addEventListener('focusin', function () {
-    focusInside = true;
-    stopCycle();
-  });
-
-  cast.addEventListener('focusout', function (event) {
-    if (cast.contains(event.relatedTarget)) return;
-    focusInside = false;
-    scheduleCycle();
-  });
-
-  document.addEventListener('visibilitychange', scheduleCycle);
-
   reducedMotion.addEventListener('change', function (event) {
     setPaused(event.matches);
   });
 
-  toggle.hidden = false;
   setPaused(paused);
 })();

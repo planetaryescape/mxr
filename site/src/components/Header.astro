@@ -1,0 +1,201 @@
+---
+import config from 'virtual:starlight/user-config';
+
+import LanguageSelect from 'virtual:starlight/components/LanguageSelect';
+import Search from 'virtual:starlight/components/Search';
+import SiteTitle from 'virtual:starlight/components/SiteTitle';
+import SocialIcons from 'virtual:starlight/components/SocialIcons';
+import ThemeSelect from 'virtual:starlight/components/ThemeSelect';
+
+const shouldRenderSearch =
+  config.pagefind || config.components.Search !== '@astrojs/starlight/components/Search.astro';
+
+const pathname = Astro.url.pathname;
+
+const navLinks = [
+  { label: 'Download', href: '/getting-started/install/' },
+  { label: 'Desktop app', href: '/guides/desktop-app/' },
+  { label: 'Docs', href: '/getting-started/quick-start/' },
+  { label: 'Agents', href: '/getting-started/agent-quick-start/' },
+  { label: 'Videos', href: '/videos/' },
+];
+---
+
+<div class="header">
+  <div class="title-and-nav sl-flex">
+    <div class="title-wrapper sl-flex">
+      <SiteTitle />
+    </div>
+    <nav class="mxr-top-nav print:hidden" aria-label="Primary">
+      {navLinks.map((item) => (
+        <a
+          href={item.href}
+          class:list={['mxr-top-nav-link', { active: pathname === item.href }]}
+          aria-current={pathname === item.href ? 'page' : undefined}
+        >
+          {item.label}
+        </a>
+      ))}
+    </nav>
+  </div>
+  <div class="sl-flex search-group print:hidden">
+    <a class="mxr-mobile-docs-link" href="/getting-started/quick-start/">Docs</a>
+    {shouldRenderSearch && <Search />}
+  </div>
+  <div class="sl-hidden md:sl-flex print:hidden right-group">
+    <a class="mxr-nav-cta" href="/getting-started/install/">Get Mac app</a>
+    <div class="sl-flex social-icons">
+      <SocialIcons />
+    </div>
+    <ThemeSelect />
+    <LanguageSelect />
+  </div>
+</div>
+
+<style>
+  @layer starlight.core {
+    .header {
+      display: flex;
+      gap: var(--sl-nav-gap);
+      justify-content: space-between;
+      align-items: center;
+      height: 100%;
+    }
+
+    .title-and-nav {
+      align-items: center;
+      gap: 1.5rem;
+      min-width: 0;
+    }
+
+    .title-wrapper {
+      overflow: clip;
+      padding: 0.25rem;
+      margin: -0.25rem;
+      min-width: 0;
+      flex: 0 0 auto;
+    }
+
+    .mxr-top-nav {
+      display: none;
+      align-items: center;
+      gap: 1.15rem;
+      flex-wrap: nowrap;
+    }
+
+    .mxr-top-nav-link {
+      font-family: var(--font-body);
+      font-variation-settings: var(--rec-body-em);
+      font-size: 0.875rem;
+      color: var(--paper-soft);
+      text-decoration: none;
+      padding-block: 0.25rem;
+      border-bottom: 2px solid transparent;
+      white-space: nowrap;
+      transition: color 0.15s ease, border-color 0.15s ease;
+    }
+
+    .mxr-top-nav-link:hover,
+    .mxr-top-nav-link.active {
+      color: var(--paper);
+      border-bottom-color: var(--signal);
+    }
+
+    .mxr-top-nav-link:focus-visible {
+      outline: 2px solid var(--signal);
+      outline-offset: 4px;
+      color: var(--paper);
+    }
+
+    .mxr-nav-cta {
+      display: none;
+      align-items: center;
+      font-family: var(--font-body);
+      font-variation-settings: var(--rec-body-em);
+      font-size: 0.82rem;
+      color: var(--ink);
+      background: var(--signal);
+      padding: 0.36rem 0.78rem;
+      border-radius: 6px;
+      text-decoration: none;
+      white-space: nowrap;
+      transition: opacity 0.15s ease, transform 0.15s ease;
+    }
+
+    .mxr-nav-cta:hover {
+      opacity: 0.92;
+      transform: translateY(-1px);
+    }
+
+    .mxr-nav-cta:focus-visible {
+      outline: 2px solid var(--paper);
+      outline-offset: 2px;
+    }
+
+    .search-group {
+      min-width: 0;
+      justify-content: flex-end;
+      align-items: center;
+      gap: 0.65rem;
+    }
+
+    .mxr-mobile-docs-link {
+      font-family: var(--font-body);
+      font-variation-settings: var(--rec-body-em);
+      font-size: 0.85rem;
+      color: var(--paper-soft);
+      text-decoration: none;
+      padding: 0.3rem 0.55rem;
+      border: 1px solid var(--rule);
+      border-radius: 6px;
+      white-space: nowrap;
+    }
+
+    .mxr-mobile-docs-link:hover {
+      color: var(--paper);
+      border-color: var(--signal);
+    }
+
+    .mxr-mobile-docs-link:focus-visible {
+      outline: 2px solid var(--signal);
+      outline-offset: 2px;
+    }
+
+    .right-group,
+    .social-icons {
+      gap: 0.9rem;
+      align-items: center;
+    }
+
+    .social-icons::after {
+      content: '';
+      height: 1.75rem;
+      border-inline-end: 1px solid var(--rule);
+    }
+
+    @media (min-width: 62rem) {
+      .mxr-top-nav {
+        display: flex;
+      }
+
+      .mxr-mobile-docs-link {
+        display: none;
+      }
+    }
+
+    @media (min-width: 78rem) {
+      .mxr-nav-cta {
+        display: inline-flex;
+      }
+    }
+
+    @media (min-width: 50rem) {
+      .header {
+        display: grid;
+        grid-template-columns: auto minmax(10rem, 1fr) auto;
+        align-content: center;
+        gap: 1.25rem;
+      }
+    }
+  }
+</style>

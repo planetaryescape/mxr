@@ -11,13 +11,17 @@ It is the same app `mxr web` opens in a browser. Release builds of `mxr.app` bun
 
 ## What you need
 
-- macOS 13 (Ventura) or later on Apple silicon (M1 or newer). Windows and Intel Macs are not supported yet.
+- macOS 13 (Ventura) or later on Apple silicon (M1 or newer) or Intel Mac. Native Windows is not shipped yet.
 
-Download and install the app directly:
-
-1. [Download mxr for Mac (.dmg)](https://github.com/planetaryescape/mxr/releases/latest/download/mxr-desktop-aarch64.dmg).
-2. Open the `.dmg` and drag `mxr.app` into **Applications**.
-3. Open **mxr** and follow the Welcome steps to connect your mailbox.
+<div class="mxr-download-card">
+  <p class="mxr-download-card-title">Download mxr for Mac</p>
+  <p class="mxr-download-card-sub">Open the .dmg, drag mxr.app into Applications, and sign in to your mailbox.</p>
+  <div class="mxr-download-actions">
+    <a class="mxr-download-btn-primary" href="https://github.com/planetaryescape/mxr/releases/latest/download/mxr-desktop-aarch64.dmg">Download for Apple silicon (M1–M4)</a>
+    <a class="mxr-download-btn-secondary" href="https://github.com/planetaryescape/mxr/releases/latest/download/mxr-desktop-x86_64.dmg">Download for Intel Mac</a>
+  </div>
+  <p class="mxr-download-meta">macOS 13 (Ventura) or later · Signed &amp; notarised · Automatic in-place updates</p>
+</div>
 
 You can also install the app with Homebrew:
 
@@ -25,7 +29,7 @@ You can also install the app with Homebrew:
 brew install --cask planetaryescape/mxr/mxr-desktop
 ```
 
-Each release attaches both `mxr-desktop-<version>-aarch64.dmg` and the stable `mxr-desktop-aarch64.dmg` to its GitHub release. To build the window shell yourself, run `cd apps/desktop && npm ci --ignore-scripts && npx tauri build --bundles app`; a local build without bundled binaries looks for `mxr` on your `PATH`, then in `/opt/homebrew/bin`, `/usr/local/bin`, `~/.cargo/bin`, and `~/.local/bin`. Developers can also point `mxr.app` at a specific binary with `MXR_BIN=/path/to/mxr`.
+Each release attaches Apple silicon (`mxr-desktop-<version>-aarch64.dmg` and stable `mxr-desktop-aarch64.dmg`), Intel Mac (`mxr-desktop-<version>-x86_64.dmg` and stable `mxr-desktop-x86_64.dmg`), and signed updater bundles (`latest.json` plus `.app.tar.gz` and `.sig`) to its GitHub release. To build the window shell yourself, run `cd apps/desktop && npm ci --ignore-scripts && npx tauri build --bundles app`; a local build without bundled binaries looks for `mxr` on your `PATH`, then in `/opt/homebrew/bin`, `/usr/local/bin`, `~/.cargo/bin`, and `~/.local/bin`. Developers can also point `mxr.app` at a specific binary with `MXR_BIN=/path/to/mxr`.
 
 Public release DMGs require Developer ID signing, Apple notarisation, stapling, and Gatekeeper approval (`require_signed_notarized: true`); a release fails if any of those steps do not pass. Manual test dispatches of `desktop.yml` can still produce unsigned or unnotarised builds when signing secrets are absent, and the workflow summary records which level ran.
 
@@ -91,11 +95,11 @@ To pick another key, set `MXR_DESKTOP_SHORTCUT` before launching, for
 example `MXR_DESKTOP_SHORTCUT=super+shift+m`. If the combination is taken by
 another app, the window still works without it.
 
-## Checking for updates
+## Automatic updates
 
-On startup, release builds check GitHub Releases for a newer version of mxr. When a new release is available, mxr displays an in-app banner with a direct download link for the latest Mac `.dmg`. You can also run a check any time from **mxr → Check for Updates…** in the menu bar.
+On startup, release builds check the signed `latest.json` updater manifest on GitHub Releases and silently download and install verified updates in place. When an update is ready, mxr shows a quiet **Restart mxr** banner (and if you close and reopen mxr later, the new version is already in place). You can also trigger an immediate install and restart from **mxr → Check for Updates…** in the menu bar.
 
-If you installed via Homebrew, you can update with `brew upgrade --cask mxr-desktop`.
+If you installed via Homebrew, you can also update with `brew upgrade --cask mxr-desktop`.
 
 ## When mxr cannot start
 
@@ -118,4 +122,4 @@ installable as a PWA if you prefer that to the desktop app.
 
 ## What it is not
 
-There is no menu-bar status item and no silent background auto-installer. Release builds check for updates and link straight to the latest `.dmg` so you can drag the new version over Applications.
+There is no menu-bar status item and no native notification center integration yet. Release builds update automatically in place using signed updater bundles and restart any older local web bridge cleanly on launch.

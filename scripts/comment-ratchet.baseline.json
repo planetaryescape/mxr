@@ -173,6 +173,5 @@
   "docs/implementation/remote-hosting/verify_remote_browser.mjs": 4,
   "examples/transport-skeleton/src/lib.rs": 25,
   "scripts/check-npm-audit.mjs": 1,
-  "site/astro.config.mjs": 1,
-  "site/public/hero-cast.js": 3
+  "site/astro.config.mjs": 1
 }

@@ -1,1 +1,20 @@
-[]
+[
+  {
+    "advisory": "GHSA-4x64-245j-54h4",
+    "package": "css-what",
+    "reason": "Build-time transitive dependency of astro -> svgo on trusted repo SVG assets; no semver-compatible upstream svgo fix exists yet.",
+    "until": "2027-01-10"
+  },
+  {
+    "advisory": "GHSA-2xp8-p559-r942",
+    "package": "css-what",
+    "reason": "Build-time transitive dependency of astro -> svgo on trusted repo SVG assets; no semver-compatible upstream svgo fix exists yet.",
+    "until": "2027-01-10"
+  },
+  {
+    "advisory": "GHSA-9j36-46c5-8qff",
+    "package": "css-what",
+    "reason": "Build-time transitive dependency of astro -> svgo on trusted repo SVG assets; no semver-compatible upstream svgo fix exists yet.",
+    "until": "2027-01-10"
+  }
+]

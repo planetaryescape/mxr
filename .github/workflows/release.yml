@@ -422,7 +422,16 @@ jobs:
           fallback: none
 
       - name: Generate changelog
-        run: git cliff --tag "${GITHUB_REF_NAME}" --output CHANGELOG_RELEASE.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          PUBLISHED_TAGS="$(gh release list --exclude-drafts --limit 200 --json tagName --jq '.[].tagName')"
+          PREVIOUS_PUBLISHED="$(printf '%s\n%s\n' "${PUBLISHED_TAGS}" "${GITHUB_REF_NAME}" | grep '^v' | sort -uV | grep -B1 -Fx "${GITHUB_REF_NAME}" | grep -Fxv "${GITHUB_REF_NAME}" || true)"
+          if [ -n "${PREVIOUS_PUBLISHED}" ]; then
+            git cliff "${PREVIOUS_PUBLISHED}..${GITHUB_REF_NAME}" --tag "${GITHUB_REF_NAME}" --output CHANGELOG_RELEASE.md
+          else
+            git cliff --current --tag "${GITHUB_REF_NAME}" --output CHANGELOG_RELEASE.md
+          fi
 
       - uses: actions/download-artifact@v8
         if: needs.build-binaries.result == 'success'

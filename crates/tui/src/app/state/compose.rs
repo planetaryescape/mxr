@@ -212,8 +212,17 @@ impl ComposeState {
         if self.reply_context_cache.len() >= MAX_TUI_REPLY_CONTEXT_CACHE
             && !self.reply_context_cache.contains_key(&message_id)
         {
-            if let Some(evict_key) = self.reply_context_cache.keys().next().cloned() {
+            if let Some(evict_key) = self
+                .reply_context_cache
+                .keys()
+                .find(|id| self.last_prewarmed_message_id.as_ref() != Some(*id))
+                .or_else(|| self.reply_context_cache.keys().next())
+                .cloned()
+            {
                 self.reply_context_cache.remove(&evict_key);
+                if self.last_prewarmed_message_id.as_ref() == Some(&evict_key) {
+                    self.last_prewarmed_message_id = None;
+                }
             }
         }
         self.reply_context_cache.insert(message_id, pair);

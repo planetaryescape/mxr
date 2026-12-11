@@ -754,10 +754,18 @@ impl App {
         self.html_image_assets.insert(message_id.clone(), entries);
         if self.html_image_assets.len() > MAX_TUI_HTML_ASSETS {
             let viewing_id = self.mailbox.viewing_envelope.as_ref().map(|e| &e.id);
+            let thread_ids: std::collections::HashSet<&MessageId> = self
+                .mailbox
+                .viewed_thread_messages
+                .iter()
+                .map(|e| &e.id)
+                .collect();
             let evict_keys: Vec<MessageId> = self
                 .html_image_assets
                 .keys()
-                .filter(|id| *id != &message_id && viewing_id != Some(*id))
+                .filter(|id| {
+                    *id != &message_id && viewing_id != Some(*id) && !thread_ids.contains(*id)
+                })
                 .take(self.html_image_assets.len() - MAX_TUI_HTML_ASSETS)
                 .cloned()
                 .collect();
@@ -803,10 +811,18 @@ impl App {
         self.html_image_assets.insert(message_id.clone(), entries);
         if self.html_image_assets.len() > MAX_TUI_HTML_ASSETS {
             let viewing_id = self.mailbox.viewing_envelope.as_ref().map(|e| &e.id);
+            let thread_ids: std::collections::HashSet<&MessageId> = self
+                .mailbox
+                .viewed_thread_messages
+                .iter()
+                .map(|e| &e.id)
+                .collect();
             let evict_keys: Vec<MessageId> = self
                 .html_image_assets
                 .keys()
-                .filter(|id| *id != message_id && viewing_id != Some(*id))
+                .filter(|id| {
+                    *id != message_id && viewing_id != Some(*id) && !thread_ids.contains(*id)
+                })
                 .take(self.html_image_assets.len() - MAX_TUI_HTML_ASSETS)
                 .cloned()
                 .collect();

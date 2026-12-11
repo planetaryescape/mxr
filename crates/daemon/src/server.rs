@@ -76,7 +76,8 @@ pub async fn run_stdio() -> anyhow::Result<()> {
     #[cfg(feature = "langfuse")]
     let llm_tracing = crate::llm_tracing::start();
 
-    loops::spawn_history_prune_loop(state.clone());
+    let history_prune = loops::spawn_history_prune_loop(state.clone());
+    state.register_background_task("history_prune_loop", history_prune);
     let startup_handle = spawn_startup_maintenance(state.clone());
     state.register_startup_maintenance(startup_handle);
 
@@ -209,116 +210,126 @@ pub async fn run_daemon_with_overrides(bridge_overrides: BridgeOverrides) -> any
 
         crate::handler::job_recovery::mark_interrupted_mutation_jobs(&state).await;
 
-        tokio::spawn(crate::message_deletion::drain_pending_forgets_periodically(
+        let forgets_shutdown = state.shutdown_receiver();
+        let forgets_handle = tokio::spawn(crate::message_deletion::drain_pending_forgets_periodically(
             state.clone(),
+            forgets_shutdown,
         ));
+        state.register_background_task("pending_forgets_loop", forgets_handle);
 
         loops::spawn_sync_loops(state.clone());
         let startup_handle = spawn_startup_maintenance(state.clone());
         state.register_startup_maintenance(startup_handle);
 
-        crate::llm_background::spawn(state.clone());
+        let llm_bg_handle = crate::llm_background::spawn(state.clone());
+        state.register_background_task("llm_background_loop", llm_bg_handle);
 
         let snooze_state = state.clone();
-        let snooze_handle = tokio::spawn(async move {
-            let shutdown_rx = snooze_state.shutdown_receiver();
-            loops::snooze_loop(snooze_state, shutdown_rx).await;
-        });
+        let snooze_shutdown = state.shutdown_receiver();
+        let snooze_handle = tokio::spawn(loops::snooze_loop(snooze_state, snooze_shutdown));
         state.register_snooze_loop(snooze_handle);
 
         let reminders_state = state.clone();
-        let reminders_handle = tokio::spawn(async move {
-            let shutdown_rx = reminders_state.shutdown_receiver();
-            loops::auto_reminders_loop(reminders_state, shutdown_rx).await;
-        });
+        let reminders_shutdown = state.shutdown_receiver();
+        let reminders_handle = tokio::spawn(loops::auto_reminders_loop(
+            reminders_state,
+            reminders_shutdown,
+        ));
         state.register_auto_reminders_loop(reminders_handle);
 
         let todo_state = state.clone();
-        let todo_handle = tokio::spawn(async move {
-            let shutdown_rx = todo_state.shutdown_receiver();
-            loops::todo_loop(todo_state, shutdown_rx).await;
-        });
+        let todo_shutdown = state.shutdown_receiver();
+        let todo_handle = tokio::spawn(loops::todo_loop(todo_state, todo_shutdown));
         state.register_todo_loop(todo_handle);
 
         let microsoft_state = state.clone();
-        let microsoft_handle = tokio::spawn(async move {
-            let shutdown_rx = microsoft_state.shutdown_receiver();
-            loops::microsoft_todo_loop(microsoft_state, shutdown_rx).await;
-        });
+        let microsoft_shutdown = state.shutdown_receiver();
+        let microsoft_handle = tokio::spawn(loops::microsoft_todo_loop(
+            microsoft_state,
+            microsoft_shutdown,
+        ));
         state.register_microsoft_todo_loop(microsoft_handle);
 
         let records_state = state.clone();
-        let records_handle = tokio::spawn(async move {
-            let shutdown_rx = records_state.shutdown_receiver();
-            loops::records_loop(records_state, shutdown_rx).await;
-        });
+        let records_shutdown = state.shutdown_receiver();
+        let records_handle = tokio::spawn(loops::records_loop(records_state, records_shutdown));
         state.register_records_loop(records_handle);
 
         let sends_state = state.clone();
-        let sends_handle = tokio::spawn(async move {
-            let shutdown_rx = sends_state.shutdown_receiver();
-            loops::scheduled_sends_loop(sends_state, shutdown_rx).await;
-        });
+        let sends_shutdown = state.shutdown_receiver();
+        let sends_handle = tokio::spawn(loops::scheduled_sends_loop(sends_state, sends_shutdown));
         state.register_scheduled_sends_loop(sends_handle);
 
         let draft_sync_state = state.clone();
-        let draft_sync_handle = tokio::spawn(async move {
-            let shutdown_rx = draft_sync_state.shutdown_receiver();
-            loops::draft_sync_loop(draft_sync_state, shutdown_rx).await;
-        });
+        let draft_sync_shutdown = state.shutdown_receiver();
+        let draft_sync_handle =
+            tokio::spawn(loops::draft_sync_loop(draft_sync_state, draft_sync_shutdown));
         state.register_draft_sync_loop(draft_sync_handle);
 
         let reconciler_state = state.clone();
-        let reconciler_handle = tokio::spawn(async move {
-            let shutdown_rx = reconciler_state.shutdown_receiver();
-            loops::reply_pair_reconciler_loop(reconciler_state, shutdown_rx).await;
-        });
+        let reconciler_shutdown = state.shutdown_receiver();
+        let reconciler_handle = tokio::spawn(loops::reply_pair_reconciler_loop(
+            reconciler_state,
+            reconciler_shutdown,
+        ));
         state.register_reply_pair_reconciler(reconciler_handle);
 
         let contacts_state = state.clone();
-        let contacts_handle = tokio::spawn(async move {
-            let shutdown_rx = contacts_state.shutdown_receiver();
-            loops::contacts_refresher_loop(contacts_state, shutdown_rx).await;
-        });
+        let contacts_shutdown = state.shutdown_receiver();
+        let contacts_handle = tokio::spawn(loops::contacts_refresher_loop(
+            contacts_state,
+            contacts_shutdown,
+        ));
         state.register_contacts_refresher(contacts_handle);
 
-        tokio::spawn(loops::contacts_refreshed_announcer(
+        let announcer_handle = tokio::spawn(loops::contacts_refreshed_announcer(
             state.clone(),
             state.contacts_refresh.subscribe_refreshed(),
         ));
+        state.register_background_task("contacts_refreshed_announcer", announcer_handle);
 
         let wrapped_warmer_state = state.clone();
-        let wrapped_warmer_handle = tokio::spawn(async move {
-            let shutdown_rx = wrapped_warmer_state.shutdown_receiver();
-            loops::wrapped_warmer_loop(wrapped_warmer_state, shutdown_rx).await;
-        });
+        let wrapped_warmer_shutdown = state.shutdown_receiver();
+        let wrapped_warmer_handle = tokio::spawn(loops::wrapped_warmer_loop(
+            wrapped_warmer_state,
+            wrapped_warmer_shutdown,
+        ));
         state.register_wrapped_warmer(wrapped_warmer_handle);
 
         let assessment_state = state.clone();
-        tokio::spawn(async move {
-            let shutdown_rx = assessment_state.shutdown_receiver();
-            crate::handler::assessments::reconciler_loop(assessment_state, shutdown_rx).await;
-        });
+        let assessment_shutdown = state.shutdown_receiver();
+        let assessment_handle = tokio::spawn(crate::handler::assessments::reconciler_loop(
+            assessment_state,
+            assessment_shutdown,
+        ));
+        state.register_background_task("assessments_reconciler", assessment_handle);
 
         let mode_cache_state = state.clone();
-        tokio::spawn(async move {
-            let shutdown_rx = mode_cache_state.shutdown_receiver();
-            crate::handler::mode_cache::refresher_loop(mode_cache_state, shutdown_rx).await;
-        });
+        let mode_cache_shutdown = state.shutdown_receiver();
+        let mode_cache_handle = tokio::spawn(crate::handler::mode_cache::refresher_loop(
+            mode_cache_state,
+            mode_cache_shutdown,
+        ));
+        state.register_background_task("mode_cache_refresher", mode_cache_handle);
 
         let activity_prune_state = state.clone();
-        tokio::spawn(async move {
-            let shutdown_rx = activity_prune_state.shutdown_receiver();
-            loops::activity_prune_loop(activity_prune_state, shutdown_rx).await;
-        });
+        let activity_prune_shutdown = state.shutdown_receiver();
+        let activity_prune_handle = tokio::spawn(loops::activity_prune_loop(
+            activity_prune_state,
+            activity_prune_shutdown,
+        ));
+        state.register_background_task("activity_prune_loop", activity_prune_handle);
 
-        loops::spawn_history_prune_loop(state.clone());
+        let history_prune_handle = loops::spawn_history_prune_loop(state.clone());
+        state.register_background_task("history_prune_loop", history_prune_handle);
 
         let mutation_dedup_state = state.clone();
-        tokio::spawn(async move {
-            let shutdown_rx = mutation_dedup_state.shutdown_receiver();
-            loops::mutation_dedup_prune_loop(mutation_dedup_state, shutdown_rx).await;
-        });
+        let mutation_dedup_shutdown = state.shutdown_receiver();
+        let mutation_dedup_handle = tokio::spawn(loops::mutation_dedup_prune_loop(
+            mutation_dedup_state,
+            mutation_dedup_shutdown,
+        ));
+        state.register_background_task("mutation_dedup_prune_loop", mutation_dedup_handle);
 
         if !bridge_overrides.disabled {
             match crate::bridge::spawn_bridge_loop(
@@ -632,6 +643,7 @@ fn is_index_lock_error(message: &str) -> bool {
     let lower = message.to_ascii_lowercase();
     lower.contains("lockbusy")
         || lower.contains("lockfile")
+        || lower.contains("could not acquire lock")
         || lower.contains("failed to acquire index lock")
         || lower.contains("failed to acquire lockfile")
         || lower.contains("already an `indexwriter` working")
@@ -775,10 +787,6 @@ async fn run_startup_maintenance(state: Arc<AppState>) -> anyhow::Result<()> {
     }
 
     crate::handler::drain_search_reindex_pending(&state).await;
-
-    if state.warm_lexical_search(true).await? {
-        tracing::info!("Lexical search index warmed");
-    }
 
     Ok(())
 }

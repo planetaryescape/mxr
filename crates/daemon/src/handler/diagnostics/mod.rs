@@ -486,6 +486,7 @@ pub(crate) async fn wrapped(
         account_id: resolved.clone(),
         label: label.to_string(),
     };
+    state.note_wrapped_read();
     if let Some(cached) = state.wrapped_cache_get(&cache_key) {
         return Ok(ResponseData::Wrapped {
             summary: (*cached).clone(),

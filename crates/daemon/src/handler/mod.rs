@@ -3645,6 +3645,8 @@ mod reply_quote_tests {
     }
 }
 
+const MAX_REPLY_CONTEXT_CACHE: usize = 64;
+
 pub(crate) fn get_or_render_reply_context(
     state: &crate::state::AppState,
     message_id: &mxr_core::MessageId,
@@ -3657,10 +3659,13 @@ pub(crate) fn get_or_render_reply_context(
         }
     }
     let rendered = std::sync::Arc::new(render_reply_quoted_text(body));
-    state
-        .reply_context_cache
-        .lock()
-        .insert(message_id.clone(), rendered.clone());
+    let mut cache = state.reply_context_cache.lock();
+    if cache.len() >= MAX_REPLY_CONTEXT_CACHE && !cache.contains_key(message_id) {
+        if let Some(evict_key) = cache.keys().next().cloned() {
+            cache.remove(&evict_key);
+        }
+    }
+    cache.insert(message_id.clone(), rendered.clone());
     rendered
 }
 

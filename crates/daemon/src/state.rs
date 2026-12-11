@@ -70,6 +70,7 @@ struct RuntimeTasks {
     wrapped_warmer: ParkingMutex<Option<JoinHandle<()>>>,
     startup_maintenance: ParkingMutex<Option<JoinHandle<()>>>,
     bridge_loop: ParkingMutex<Option<JoinHandle<()>>>,
+    extra_tasks: ParkingMutex<Vec<NamedTaskHandle>>,
 }
 
 impl RuntimeTasks {
@@ -153,6 +154,13 @@ impl RuntimeTasks {
         *self.bridge_loop.lock() = Some(handle);
     }
 
+    fn push_extra_task(&self, name: &str, handle: JoinHandle<()>) {
+        self.extra_tasks.lock().push(NamedTaskHandle {
+            name: name.to_string(),
+            handle,
+        });
+    }
+
     /// Take a registered task handle out of its slot, holding the lock only for
     /// the `take()` itself so the guard never spans the caller's control flow.
     fn take_named(
@@ -221,6 +229,7 @@ impl RuntimeTasks {
                 handle,
             });
         }
+        handles.extend(self.extra_tasks.lock().drain(..));
 
         handles
     }
@@ -671,6 +680,7 @@ pub(crate) const WRAPPED_CACHE_TTL: Duration = Duration::from_secs(30 * 60);
 pub(crate) const EVENT_CHANNEL_CAPACITY: usize = 256;
 
 pub struct AppState {
+    _daemon_lock: Option<std::fs::File>,
     pub(crate) remote_lifecycle: crate::remote_lifecycle::Lifecycle,
     pub(crate) restore_pending: std::sync::atomic::AtomicBool,
     /// An in-memory test state's attachment folder, deleted with the state so
@@ -758,6 +768,7 @@ pub struct AppState {
     /// 60s in-memory cache for `Wrapped` summaries. See
     /// `WrappedCacheKey` and `WRAPPED_CACHE_TTL` above.
     wrapped_cache: ParkingMutex<HashMap<WrappedCacheKey, (Instant, Arc<types::WrappedSummary>)>>,
+    wrapped_last_read: ParkingMutex<Option<Instant>>,
     /// Bumped by every clear. A summary is cached only under the generation it
     /// was computed under, so one that started before a clear cannot repopulate
     /// the cache after it.
@@ -944,7 +955,7 @@ impl Drop for BackgroundSyncClaim {
 /// busy. The semaphore is a construction-local shared across the three
 /// background workers (semantic ingest, relationship analytics,
 /// contacts refresh); each worker holds an `Arc` clone for its lifetime.
-const BACKGROUND_DB_PERMITS: usize = 2;
+const BACKGROUND_DB_PERMITS: usize = 1;
 
 pub(crate) struct AuthSessionRuntime {
     pub account: AccountConfigData,
@@ -978,6 +989,16 @@ impl AppState {
         let mut config = mxr_config::load_config().unwrap_or_default();
         let data_dir = mxr_config::data_dir();
         std::fs::create_dir_all(&data_dir)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+            let dir_file = std::fs::OpenOptions::new()
+                .read(true)
+                .custom_flags(libc::O_NOFOLLOW | libc::O_DIRECTORY)
+                .open(&data_dir)?;
+            dir_file.set_permissions(std::fs::Permissions::from_mode(0o700))?;
+        }
+        let daemon_lock = mxr_store::workspace_lease::acquire_daemon_lock(&data_dir)?;
 
         let db_path = data_dir.join("mxr.db");
         let index_path = data_dir.join("search_index");
@@ -1066,6 +1087,7 @@ impl AppState {
         let locale = mxr_core::i18n::select(&resolve_locale_code(&config));
 
         Ok(Self {
+            _daemon_lock: Some(daemon_lock),
             remote_lifecycle: Default::default(),
             restore_pending: std::sync::atomic::AtomicBool::new(pending),
             #[cfg(test)]
@@ -1112,6 +1134,7 @@ impl AppState {
             sync_error_chimes: Default::default(),
             start_time: Instant::now(),
             wrapped_cache: ParkingMutex::new(HashMap::new()),
+            wrapped_last_read: ParkingMutex::new(None),
             wrapped_generation: std::sync::atomic::AtomicU64::new(0),
             mode_cache: Default::default(),
             history_cache: Default::default(),
@@ -1611,15 +1634,62 @@ impl AppState {
     /// `wrapped_cache_generation` before the store query). A summary from an
     /// older generation describes mail a clear has since changed, so it is
     /// dropped rather than cached.
+    pub(crate) fn note_wrapped_read(&self) {
+        *self.wrapped_last_read.lock() = Some(Instant::now());
+    }
+
+    pub(crate) fn wrapped_cache_has_entries(&self) -> bool {
+        let recently_read = self
+            .wrapped_last_read
+            .lock()
+            .is_some_and(|at| at.elapsed() < WRAPPED_CACHE_TTL);
+        if !recently_read {
+            self.wrapped_cache.lock().clear();
+            return false;
+        }
+        let mut cache = self.wrapped_cache.lock();
+        cache.retain(|_, (stored_at, _)| stored_at.elapsed() < WRAPPED_CACHE_TTL);
+        !cache.is_empty()
+    }
+
+    pub(crate) fn clear_account_caches(&self, account_id: &AccountId) {
+        self.history_cache.remove_account(account_id);
+        self.wrapped_cache_clear();
+        self.mode_cache.clear();
+        self.reply_context_cache.lock().clear();
+        self.provider_operation_locks
+            .lock()
+            .retain(|k, lock| k != account_id || Arc::strong_count(lock) > 1);
+        self.idle_notifies
+            .lock()
+            .retain(|k, notify| k != account_id || Arc::strong_count(notify) > 1);
+    }
+
+    pub(crate) fn register_background_task(&self, name: &str, handle: JoinHandle<()>) {
+        self.runtime_tasks.push_extra_task(name, handle);
+    }
+
     pub(crate) fn wrapped_cache_put(
         &self,
         key: WrappedCacheKey,
         summary: Arc<types::WrappedSummary>,
         generation: u64,
     ) {
+        const MAX_WRAPPED_CACHE: usize = 16;
         let mut cache = self.wrapped_cache.lock();
         if generation != self.wrapped_cache_generation() {
             return;
+        }
+        cache.retain(|_, (stored_at, _)| stored_at.elapsed() < WRAPPED_CACHE_TTL);
+        while cache.len() >= MAX_WRAPPED_CACHE && !cache.contains_key(&key) {
+            let Some(oldest) = cache
+                .iter()
+                .min_by_key(|(_, (stored_at, _))| *stored_at)
+                .map(|(k, _)| k.clone())
+            else {
+                break;
+            };
+            cache.remove(&oldest);
         }
         cache.insert(key, (Instant::now(), summary));
     }
@@ -1677,6 +1747,7 @@ impl AppState {
     ) -> OwnedMutexGuard<()> {
         let lock = {
             let mut locks = self.draft_operation_locks.lock();
+            locks.retain(|_, lock| Arc::strong_count(lock) > 1);
             locks
                 .entry(draft_id.clone())
                 .or_insert_with(|| Arc::new(TokioMutex::new(())))
@@ -2651,6 +2722,7 @@ impl AppState {
 
         let activity = crate::activity::Recorder::spawn(store.clone(), &config.activity);
         Ok(Self {
+            _daemon_lock: None,
             remote_lifecycle: Default::default(),
             restore_pending: std::sync::atomic::AtomicBool::new(false),
             _test_attachment_dir: Some(attachment_dir),
@@ -2696,6 +2768,7 @@ impl AppState {
             sync_error_chimes: Default::default(),
             start_time: Instant::now(),
             wrapped_cache: ParkingMutex::new(HashMap::new()),
+            wrapped_last_read: ParkingMutex::new(None),
             wrapped_generation: std::sync::atomic::AtomicU64::new(0),
             mode_cache: Default::default(),
             history_cache: Default::default(),
@@ -2758,6 +2831,7 @@ impl AppState {
 
         let activity = crate::activity::Recorder::spawn(store.clone(), &config.activity);
         Ok(Self {
+            _daemon_lock: None,
             remote_lifecycle: Default::default(),
             restore_pending: std::sync::atomic::AtomicBool::new(false),
             _test_attachment_dir: Some(attachment_dir),
@@ -2803,6 +2877,7 @@ impl AppState {
             sync_error_chimes: Default::default(),
             start_time: Instant::now(),
             wrapped_cache: ParkingMutex::new(HashMap::new()),
+            wrapped_last_read: ParkingMutex::new(None),
             wrapped_generation: std::sync::atomic::AtomicU64::new(0),
             mode_cache: Default::default(),
             history_cache: Default::default(),
@@ -2913,6 +2988,7 @@ impl AppState {
         let activity = crate::activity::Recorder::spawn(store.clone(), &config.activity);
         Ok((
             Self {
+                _daemon_lock: None,
                 remote_lifecycle: Default::default(),
                 restore_pending: std::sync::atomic::AtomicBool::new(false),
                 _test_attachment_dir: Some(attachment_dir),
@@ -2958,6 +3034,7 @@ impl AppState {
                 sync_error_chimes: Default::default(),
                 start_time: Instant::now(),
                 wrapped_cache: ParkingMutex::new(HashMap::new()),
+                wrapped_last_read: ParkingMutex::new(None),
                 wrapped_generation: std::sync::atomic::AtomicU64::new(0),
                 mode_cache: Default::default(),
                 history_cache: Default::default(),
@@ -3072,6 +3149,7 @@ fn search_error_requires_repair(message: &str) -> bool {
     let lower = message.to_ascii_lowercase();
     !(lower.contains("lockbusy")
         || lower.contains("lockfile")
+        || lower.contains("could not acquire lock")
         || lower.contains("failed to acquire index lock")
         || lower.contains("failed to acquire lockfile")
         || lower.contains("already an `indexwriter` working")

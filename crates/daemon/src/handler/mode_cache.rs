@@ -12,12 +12,12 @@ use super::{messages, modes, now, reading, updates, HandlerResult};
 use crate::state::AppState;
 
 const MAX_AGE: Duration = Duration::from_secs(60);
-const REFRESH_AHEAD: Duration = Duration::from_secs(10);
 const LAND_WAIT: Duration = Duration::from_millis(50);
 const MIN_REBUILD: Duration = Duration::from_secs(5);
-const ACTIVE: Duration = Duration::from_secs(5 * 60);
+const ACTIVE: Duration = Duration::from_secs(2 * 60);
+const PROACTIVE_REFRESH_WINDOW: Duration = Duration::from_secs(30);
 const MAX_ENTRIES: usize = 16;
-const TICK: Duration = Duration::from_millis(500);
+const TICK: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum ModeView {
@@ -147,6 +147,7 @@ pub(crate) struct ModeCache {
     entries: Mutex<Vec<Entry>>,
     shared_snapshot: Mutex<Option<SharedSnapshot>>,
     mutations: AtomicU64,
+    wake: tokio::sync::Notify,
     #[cfg(test)]
     write_in_flight: std::sync::atomic::AtomicBool,
 }
@@ -193,6 +194,17 @@ impl ModeCache {
             mutations: self.mutations.load(Ordering::Acquire),
             hour: local_hour(),
         });
+        self.wake.notify_one();
+    }
+
+    pub(crate) fn clear(&self) {
+        self.entries.lock().clear();
+        *self.shared_snapshot.lock() = None;
+        self.mutations.fetch_add(1, Ordering::AcqRel);
+    }
+
+    fn is_idle(&self) -> bool {
+        self.entries.lock().is_empty() && self.shared_snapshot.lock().is_none()
     }
 
     pub(crate) fn note_mutation(&self) {
@@ -244,6 +256,7 @@ impl ModeCache {
                         }
                     }
                     entries.push(Entry::new(view.clone()));
+                    self.wake.notify_one();
                     entries.len() - 1
                 }
             };
@@ -331,26 +344,53 @@ impl ModeCache {
     }
 
     pub(super) async fn refresh(&self, state: &AppState) {
+        {
+            let mut slot = self.shared_snapshot.lock();
+            if slot
+                .as_ref()
+                .is_some_and(|shared| shared.built.elapsed() >= Duration::from_secs(1))
+            {
+                *slot = None;
+            }
+        }
         let feed = state.store.change_feed();
         let seq = feed.seq();
         let mutations = self.mutations.load(Ordering::Acquire);
-        let due: Vec<(ModeView, Arc<tokio::sync::Mutex<()>>)> = {
+        let (due, emptied) = {
             let mut entries = self.entries.lock();
             entries.retain(|e| e.last_read.elapsed() < ACTIVE);
-            entries
-                .iter()
-                .filter(|e| e.data.is_some())
-                .filter(|e| {
-                    let changed =
-                        (!e.settled || e.changes != seq) && e.built.elapsed() >= MIN_REBUILD;
-                    changed
-                        || e.mutations != mutations
-                        || e.hour != local_hour()
-                        || e.built.elapsed() >= MAX_AGE - REFRESH_AHEAD
-                })
-                .map(|e| (e.view.clone(), Arc::clone(&e.building)))
-                .collect()
+            let now_hour = local_hour();
+            let mut due = Vec::new();
+            entries.retain(|e| {
+                if e.data.is_none() {
+                    return true;
+                }
+                let changed = (!e.settled || e.changes != seq) && e.built.elapsed() >= MIN_REBUILD;
+                let stale = changed
+                    || e.mutations != mutations
+                    || e.hour != now_hour
+                    || e.built.elapsed() >= MAX_AGE;
+                if stale {
+                    if !(e.built.elapsed() >= MAX_AGE
+                        && !changed
+                        && e.mutations == mutations
+                        && e.hour == now_hour)
+                        && e.last_read.elapsed() < PROACTIVE_REFRESH_WINDOW
+                    {
+                        due.push((e.view.clone(), Arc::clone(&e.building)));
+                        true
+                    } else {
+                        false
+                    }
+                } else {
+                    true
+                }
+            });
+            (due, entries.is_empty())
         };
+        if emptied {
+            state.history_cache.evict_idle();
+        }
         for (view, lock) in due {
             let Ok(_building) = lock.try_lock() else {
                 continue;
@@ -398,13 +438,32 @@ pub(crate) async fn refresher_loop(state: Arc<AppState>, mut shutdown_rx: watch:
     let mut ticker = tokio::time::interval(TICK);
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
-        tokio::select! {
-            _ = ticker.tick() => {}
-            changed = shutdown_rx.changed() => {
-                if changed.is_err() || *shutdown_rx.borrow_and_update() {
-                    break;
-                }
+        if *shutdown_rx.borrow() {
+            break;
+        }
+        if state.mode_cache.is_idle() {
+            let notified = state.mode_cache.wake.notified();
+            if !state.mode_cache.is_idle() {
                 continue;
+            }
+            tokio::select! {
+                () = notified => {}
+                changed = shutdown_rx.changed() => {
+                    if changed.is_err() || *shutdown_rx.borrow_and_update() {
+                        break;
+                    }
+                    continue;
+                }
+            }
+        } else {
+            tokio::select! {
+                _ = ticker.tick() => {}
+                changed = shutdown_rx.changed() => {
+                    if changed.is_err() || *shutdown_rx.borrow_and_update() {
+                        break;
+                    }
+                    continue;
+                }
             }
         }
         state.mode_cache.refresh(&state).await;

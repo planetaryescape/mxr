@@ -587,6 +587,7 @@ pub(super) async fn remove_account_config(
         );
     }
 
+    state.clear_account_caches(&account_id);
     match state.reload_accounts_from_disk().await {
         Ok(()) => account_operation_result(
             true,
@@ -648,6 +649,7 @@ pub(super) async fn disable_account_config(
         );
     }
 
+    state.clear_account_caches(&account_id);
     match state.reload_accounts_from_disk().await {
         Ok(()) => account_operation_result(
             true,

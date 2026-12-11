@@ -1400,6 +1400,90 @@ mod auth_matrix {
         state.shutdown_runtime_tasks(JOIN_TIMEOUT).await;
     }
 
+    #[tokio::test]
+    async fn three_bad_tokens_close_the_connection() {
+        let state = Arc::new(AppState::in_memory().await.unwrap());
+        let (hot, bulk) = super::lanes();
+        let h = TcpTokenHarness::start().await;
+        let (client, server) = spawn_server_with_auth(
+            &h,
+            state.clone(),
+            hot,
+            bulk,
+            Some(Arc::from(CORPUS_TOKEN)),
+            |_| {},
+        )
+        .await;
+        let mut client = Framed::new(client, IpcCodec::new());
+
+        for id in 1..=3 {
+            client
+                .send(request(
+                    id,
+                    Request::Authenticate {
+                        token: "wrong-token".to_string(),
+                    },
+                ))
+                .await
+                .unwrap();
+            let rejected = tokio::time::timeout(RECV_TIMEOUT, client.next())
+                .await
+                .expect("a frame should arrive")
+                .expect("stream open")
+                .expect("frame decodes");
+            assert_auth_error(&rejected);
+        }
+
+        let closed = tokio::time::timeout(RECV_TIMEOUT, client.next())
+            .await
+            .expect("stream should close after three failures");
+        assert!(closed.is_none());
+
+        tokio::time::timeout(JOIN_TIMEOUT, server)
+            .await
+            .expect("serve task terminates")
+            .expect("serve task does not panic");
+        state.shutdown_runtime_tasks(JOIN_TIMEOUT).await;
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn mismatched_unix_peer_uid_closes_immediately() {
+        let state = Arc::new(AppState::in_memory().await.unwrap());
+        let (hot, bulk) = super::lanes();
+        let (client_io, server_io) = tokio::io::duplex(4096);
+        let mismatched_uid = nix::unistd::geteuid().as_raw().wrapping_add(1);
+        let peer = mxr_transport::PeerInfo {
+            auth: mxr_transport::PeerAuth::UnixPeer {
+                uid: mismatched_uid,
+                gid: 0,
+                pid: None,
+            },
+        };
+        let event_rx = state.event_tx.subscribe();
+        let shutdown_rx = state.shutdown_receiver();
+        let server = tokio::spawn(crate::serve::serve_client_connection(
+            server_io,
+            state.clone(),
+            hot,
+            bulk,
+            peer,
+            None,
+            event_rx,
+            shutdown_rx,
+        ));
+        let mut client = Framed::new(client_io, IpcCodec::new());
+        let closed = tokio::time::timeout(RECV_TIMEOUT, client.next())
+            .await
+            .expect("mismatched UDS peer should close immediately");
+        assert!(closed.is_none());
+        tokio::time::timeout(JOIN_TIMEOUT, server)
+            .await
+            .expect("serve task terminates")
+            .expect("serve task does not panic");
+        state.shutdown_runtime_tasks(JOIN_TIMEOUT).await;
+    }
+
     /// A `TokenRequired` connection when the daemon holds NO token
     /// (`expected = None`) can never authenticate — even a plausible token is
     /// rejected, and the connection stays gated. Fail-closed.

@@ -2,6 +2,7 @@ import { Action, ActionPanel, Color, Icon, List } from "@raycast/api";
 import type { AccountTag, useAccountBadge } from "./accountBadge";
 import { senderFace } from "./faces";
 import { MailPane, type Pane, PaneAction, type Preview, searchRowId } from "./pane";
+import { SyncAction, type SyncNow } from "./SyncAction";
 import { useCachedPromise } from "@raycast/utils";
 import { useState } from "react";
 import { type MailRow, searchMail } from "../bridge/mail";
@@ -26,6 +27,7 @@ export function MailRowItem({
   account,
   pane,
   preview,
+  sync,
   onChange,
 }: {
   row: MailRow;
@@ -34,6 +36,7 @@ export function MailRowItem({
   account?: AccountTag;
   pane?: Pane;
   preview?: Preview;
+  sync?: SyncNow;
   webPath?: string;
   onChange?: () => void;
 }) {
@@ -102,6 +105,7 @@ export function MailRowItem({
               />
             )}
             {pane ? <PaneAction pane={pane} /> : null}
+            {sync ? <SyncAction sync={sync} /> : null}
           </ActionPanel.Section>
         </ActionPanel>
       }
@@ -113,7 +117,7 @@ export function useMailSearch(account: string | undefined) {
   const [query, setQuery] = useState("");
   const q = query.trim();
   const searching = q.length >= MIN_QUERY;
-  const { data, isLoading } = useCachedPromise(
+  const { data, isLoading, revalidate } = useCachedPromise(
     (text: string, scope: string | undefined) => searchMail(text, scope, 0),
     [q, account],
     { execute: searching, keepPreviousData: true },
@@ -122,6 +126,7 @@ export function useMailSearch(account: string | undefined) {
   return {
     searching,
     isLoading: searching && isLoading,
+    revalidate,
     /** For the List: Raycast stops filtering and throttles the text. */
     listProps: { onSearchTextChange: setQuery, throttle: true, filtering: false } as const,
     keep: (...fields: (string | null | undefined)[]) => {
@@ -139,12 +144,14 @@ export function SearchSection({
   badge,
   pane,
   preview,
+  sync,
   onChange,
 }: {
   search: ReturnType<typeof useMailSearch>;
   badge: ReturnType<typeof useAccountBadge>;
   pane?: Pane;
   preview?: Preview;
+  sync?: SyncNow;
   onChange?: () => void;
 }) {
   if (!search.searching) return null;
@@ -162,6 +169,7 @@ export function SearchSection({
           account={badge.tagOf(row.account_id)}
           pane={pane}
           preview={preview}
+          sync={sync}
           onChange={onChange}
         />
       ))}

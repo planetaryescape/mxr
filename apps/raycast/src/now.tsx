@@ -9,6 +9,7 @@ import { useAccountBadge } from "./components/accountBadge";
 import { useLiveRefresh } from "./components/live";
 import { SearchSection, useMailSearch } from "./components/MailRow";
 import { ReplyForm } from "./components/ReplyForm";
+import { SyncAction, useSyncNow } from "./components/SyncAction";
 import { ReadAction } from "./components/ThreadDetail";
 import { itemErrors, runPreviewed } from "./components/previewed";
 import { arrival } from "./components/time";
@@ -24,6 +25,10 @@ export default function Now() {
   const badge = useAccountBadge(account);
   useLiveRefresh(revalidate);
   const search = useMailSearch(account);
+  const sync = useSyncNow(() => {
+    revalidate();
+    if (search.searching) search.revalidate();
+  });
   const { keep } = search;
   const webBase = useWebBase();
   const open = (path: string) =>
@@ -38,10 +43,15 @@ export default function Now() {
 
   return (
     <List
-      isLoading={isLoading || search.isLoading}
+      isLoading={isLoading || search.isLoading || sync.syncing}
       navigationTitle={now?.header ?? "Now"}
       searchBarPlaceholder="Filter Now and search all mail"
       searchBarAccessory={<AccountDropdown onChange={setAccount} />}
+      actions={
+        <ActionPanel>
+          <SyncAction sync={sync} />
+        </ActionPanel>
+      }
       {...search.listProps}
     >
       {now && now.item_count === 0 && !search.searching && (
@@ -49,6 +59,11 @@ export default function Now() {
           icon={Icon.CheckCircle}
           title={now.empty_state ?? "Nothing needs you"}
           description={now.not_now ?? undefined}
+          actions={
+            <ActionPanel>
+              <SyncAction sync={sync} />
+            </ActionPanel>
+          }
         />
       )}
       <List.Section title="People" subtitle={now?.headline}>
@@ -110,6 +125,9 @@ export default function Now() {
                       })
                     }
                   />
+                  <ActionPanel.Section>
+                    <SyncAction sync={sync} />
+                  </ActionPanel.Section>
                 </ActionPanel>
               }
             />
@@ -148,6 +166,9 @@ export default function Now() {
                       })
                     }
                   />
+                  <ActionPanel.Section>
+                    <SyncAction sync={sync} />
+                  </ActionPanel.Section>
                 </ActionPanel>
               }
             />
@@ -164,6 +185,9 @@ export default function Now() {
               <ActionPanel>
                 <Action.Push title="Show Updates" icon={Icon.List} target={<Updates />} />
                 {open(web.mode("updates"))}
+                <ActionPanel.Section>
+                  <SyncAction sync={sync} />
+                </ActionPanel.Section>
               </ActionPanel>
             }
           />
@@ -185,6 +209,9 @@ export default function Now() {
                     onChange={revalidate}
                   />
                   {open(web.thread("reading", now.reading.thread_id))}
+                  <ActionPanel.Section>
+                    <SyncAction sync={sync} />
+                  </ActionPanel.Section>
                 </ActionPanel>
               }
             />
@@ -200,12 +227,19 @@ export default function Now() {
                 icon={Icon.Calendar}
                 title={moment.label}
                 accessories={[arrival(moment.at)]}
-                actions={<ActionPanel>{open(web.mode("archive"))}</ActionPanel>}
+                actions={
+                  <ActionPanel>
+                    {open(web.mode("archive"))}
+                    <ActionPanel.Section>
+                      <SyncAction sync={sync} />
+                    </ActionPanel.Section>
+                  </ActionPanel>
+                }
               />
             ))}
         </List.Section>
       )}
-      <SearchSection search={search} badge={badge} onChange={revalidate} />
+      <SearchSection search={search} badge={badge} sync={sync} onChange={revalidate} />
     </List>
   );
 }

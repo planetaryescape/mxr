@@ -10,6 +10,7 @@ import { SearchSection, useMailSearch } from "./components/MailRow";
 import { senderFace } from "./components/faces";
 import { MailPane, PaneAction, searchRowThread, usePane, usePreview } from "./components/pane";
 import { ReadAction } from "./components/ThreadDetail";
+import { SyncAction, useSyncNow } from "./components/SyncAction";
 import { itemErrors, runPreviewed } from "./components/previewed";
 import { useWebBase, web } from "./components/web";
 import { keyFor } from "./components/keys";
@@ -23,6 +24,11 @@ export default function Reading() {
   });
   const webBase = useWebBase();
   const search = useMailSearch(account);
+  const sync = useSyncNow(() => {
+    revalidate();
+    if (search.searching) search.revalidate();
+    preview.revalidate();
+  });
   const shown = (items: ReadingItem[] | undefined) =>
     (items ?? []).filter((entry) => search.keep(entry.title, entry.source));
 
@@ -157,6 +163,7 @@ export default function Reading() {
           </ActionPanel.Section>
           <ActionPanel.Section>
             <PaneAction pane={pane} />
+            <SyncAction sync={sync} />
           </ActionPanel.Section>
         </ActionPanel>
       }
@@ -167,16 +174,29 @@ export default function Reading() {
 
   return (
     <List
-      isLoading={isLoading || search.isLoading}
+      isLoading={isLoading || search.isLoading || sync.syncing}
       isShowingDetail={pane.showing && (threads.size > 0 || search.results.length > 0)}
       onSelectionChange={pane.select}
       navigationTitle={data?.header ?? "Reading"}
       searchBarPlaceholder="Filter reading and search all mail"
       searchBarAccessory={<AccountDropdown onChange={setAccount} />}
+      actions={
+        <ActionPanel>
+          <SyncAction sync={sync} />
+        </ActionPanel>
+      }
       {...search.listProps}
     >
       {data?.empty && !search.searching && (
-        <List.EmptyView icon={Icon.Book} title={data.empty.line} />
+        <List.EmptyView
+          icon={Icon.Book}
+          title={data.empty.line}
+          actions={
+            <ActionPanel>
+              <SyncAction sync={sync} />
+            </ActionPanel>
+          }
+        />
       )}
       {data?.bands.map((group) => (
         <List.Section key={group.band} title={group.label} subtitle={group.note ?? undefined}>
@@ -191,6 +211,7 @@ export default function Reading() {
         badge={badge}
         pane={pane}
         preview={preview}
+        sync={sync}
         onChange={revalidate}
       />
     </List>

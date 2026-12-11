@@ -244,6 +244,13 @@
     ],
     "key": "s"
   },
+  "mail.sync": {
+    "modifiers": [
+      "cmd",
+      "shift"
+    ],
+    "key": "s"
+  },
   "mail.undo": {
     "modifiers": [
       "cmd"

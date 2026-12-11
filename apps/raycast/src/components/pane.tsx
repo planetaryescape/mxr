@@ -48,19 +48,21 @@ export interface Preview {
   thread?: Thread;
   loading: boolean;
   error?: Error;
+  revalidate: () => void;
 }
 
 export function usePreview(threadId: string | undefined): Preview {
-  const { data, isLoading, error } = usePromise(
+  const { data, isLoading, error, revalidate } = usePromise(
     async (id: string) => ({ id, thread: await getThread(id) }),
     [threadId ?? ""],
     { execute: Boolean(threadId), onError: () => undefined },
   );
-  if (!threadId) return { loading: false };
+  if (!threadId) return { loading: false, revalidate: () => undefined };
   return {
     thread: data?.id === threadId ? data.thread : undefined,
     loading: isLoading,
     error: isLoading ? undefined : error,
+    revalidate: () => void revalidate(),
   };
 }
 

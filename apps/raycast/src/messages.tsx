@@ -10,6 +10,7 @@ import { SearchSection, UNREAD, useMailSearch } from "./components/MailRow";
 import { senderFace } from "./components/faces";
 import { MailPane, PaneAction, searchRowThread, usePane, usePreview } from "./components/pane";
 import { ReplyForm } from "./components/ReplyForm";
+import { SyncAction, useSyncNow } from "./components/SyncAction";
 import { ReadAction } from "./components/ThreadDetail";
 import { itemErrors, runPreviewed } from "./components/previewed";
 import { arrival } from "./components/time";
@@ -66,6 +67,11 @@ export default function Messages() {
   const preview = usePreview(pane.showing ? selectedThread : undefined);
   const webBase = useWebBase();
   const search = useMailSearch(account);
+  const sync = useSyncNow(() => {
+    revalidate();
+    if (search.searching) search.revalidate();
+    preview.revalidate();
+  });
   const shown = (rows: MessagesRow[] | undefined) =>
     (rows ?? []).filter((row) =>
       search.keep(
@@ -225,6 +231,7 @@ export default function Messages() {
                 />
               )}
               <PaneAction pane={pane} />
+              <SyncAction sync={sync} />
             </ActionPanel.Section>
             <ActionPanel.Section>{filterMenu}</ActionPanel.Section>
           </ActionPanel>
@@ -235,12 +242,18 @@ export default function Messages() {
 
   return (
     <List
-      isLoading={isLoading || search.isLoading}
+      isLoading={isLoading || search.isLoading || sync.syncing}
       isShowingDetail={pane.showing && (topicThreads.size > 0 || search.results.length > 0)}
       onSelectionChange={pane.select}
       navigationTitle={label ? `Messages · ${label}` : (data?.header ?? "Messages")}
       searchBarPlaceholder="Filter people and search all mail"
       searchBarAccessory={<AccountDropdown onChange={setAccount} />}
+      actions={
+        <ActionPanel>
+          <SyncAction sync={sync} />
+          <ActionPanel.Section>{filterMenu}</ActionPanel.Section>
+        </ActionPanel>
+      }
       {...search.listProps}
     >
       {hiddenByText && (
@@ -249,6 +262,7 @@ export default function Messages() {
           title="No people match this search"
           actions={
             <ActionPanel>
+              <SyncAction sync={sync} />
               <ActionPanel.Section>{filterMenu}</ActionPanel.Section>
             </ActionPanel>
           }
@@ -260,12 +274,13 @@ export default function Messages() {
           title={data.empty_state?.split("\n")[0] ?? "No conversations"}
           description={data.empty_state?.split("\n").slice(1).join("\n") || undefined}
           actions={
-            label ? (
-              <ActionPanel>
+            <ActionPanel>
+              {label && (
                 <Action title="Clear Filters" icon={Icon.Eraser} onAction={() => setFilter({})} />
-                <ActionPanel.Section>{filterMenu}</ActionPanel.Section>
-              </ActionPanel>
-            ) : undefined
+              )}
+              <SyncAction sync={sync} />
+              {label && <ActionPanel.Section>{filterMenu}</ActionPanel.Section>}
+            </ActionPanel>
           }
         />
       )}
@@ -286,6 +301,7 @@ export default function Messages() {
         badge={badge}
         pane={pane}
         preview={preview}
+        sync={sync}
         onChange={revalidate}
       />
     </List>

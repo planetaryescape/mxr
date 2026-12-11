@@ -1,5 +1,5 @@
 import { setTimeout as delay } from "node:timers/promises";
-import { BridgeError, request } from "./client";
+import { BridgeError, BridgeTimeoutError, request } from "./client";
 import type { Reply, Schemas } from "./types";
 
 export type Account = Schemas["AccountSummaryData"];
@@ -82,6 +82,58 @@ export async function getCodes(
   return (await request<Reply<"OneTimeCodes">>(`/api/v1/mail/codes?${query}`, { signal })).codes;
 }
 
+interface SyncRound {
+  pending: Schemas["SyncAccountResult"][];
+  refreshed: string[];
+  failures: string[];
+}
+
+type AccountPoll =
+  | { kind: "status"; account: Schemas["SyncAccountResult"]; sync: Reply<"SyncStatus">["sync"] }
+  | { kind: "slow"; account: Schemas["SyncAccountResult"] }
+  | { kind: "failed"; account: Schemas["SyncAccountResult"]; failure: string };
+
+async function pollSyncRound(
+  accounts: Schemas["SyncAccountResult"][],
+  signal: AbortSignal,
+): Promise<SyncRound> {
+  const polls = await Promise.all(
+    accounts.map(async (account): Promise<AccountPoll> => {
+      try {
+        const { sync } = await request<Reply<"SyncStatus">>(
+          `/api/v1/mail/sync/status?account_id=${encodeURIComponent(account.account_id)}`,
+          { signal },
+        );
+        return { kind: "status", account, sync };
+      } catch (error) {
+        if (signal.aborted) throw error;
+        if (error instanceof BridgeTimeoutError) return { kind: "slow", account };
+        if (error instanceof BridgeError && error.status !== undefined) {
+          return { kind: "failed", account, failure: `${account.account_name}: ${error.message}` };
+        }
+        throw error;
+      }
+    }),
+  );
+  const round: SyncRound = { pending: [], refreshed: [], failures: [] };
+  for (const poll of polls) {
+    const { account } = poll;
+    if (poll.kind === "slow") {
+      round.pending.push(account);
+      continue;
+    }
+    if (poll.kind === "failed") {
+      round.failures.push(poll.failure);
+      continue;
+    }
+    const { sync } = poll;
+    if (sync.sync_in_progress) round.pending.push(account);
+    else if (sync.last_error) round.failures.push(`${account.account_name}: ${sync.last_error}`);
+    else round.refreshed.push(account.account_id);
+  }
+  return round;
+}
+
 export async function getFreshCodes(): Promise<OneTimeCode[]> {
   const startedAt = Date.now();
   const signal = AbortSignal.timeout(30_000);
@@ -100,22 +152,11 @@ export async function getFreshCodes(): Promise<OneTimeCode[]> {
     const refreshed = new Set<string>();
 
     while (true) {
-      const statuses = await Promise.all(
-        pending.map(async (account) => {
-          const { sync } = await request<Reply<"SyncStatus">>(
-            `/api/v1/mail/sync/status?account_id=${encodeURIComponent(account.account_id)}`,
-            { signal },
-          );
-          return { account, sync };
-        }),
-      );
+      const round = await pollSyncRound(pending, signal);
       const refreshedBefore = refreshed.size;
-      pending = [];
-      for (const { account, sync } of statuses) {
-        if (sync.sync_in_progress) pending.push(account);
-        else if (sync.last_error) failures.push(`${account.account_name}: ${sync.last_error}`);
-        else refreshed.add(account.account_id);
-      }
+      pending = round.pending;
+      failures.push(...round.failures);
+      for (const accountId of round.refreshed) refreshed.add(accountId);
 
       if (pending.length === 0 && failures.length === 0) {
         return await getCodes(undefined, 1, signal);
@@ -139,6 +180,100 @@ export async function getFreshCodes(): Promise<OneTimeCode[]> {
       `Could not refresh mail: ${error instanceof Error ? error.message : String(error)}`,
       error instanceof BridgeError ? error.status : undefined,
     );
+  }
+}
+
+export interface SyncNowResult {
+  outcome: "synced" | "partial" | "failed" | "no_accounts" | "still_running" | "cancelled";
+  syncedCount: number;
+  pendingCount: number;
+  failures: string[];
+}
+
+export interface SyncNowOptions {
+  signal?: AbortSignal;
+  onAccountSynced?: () => void;
+  timeoutMs?: number;
+}
+
+export async function syncMailNow(options: SyncNowOptions = {}): Promise<SyncNowResult> {
+  if (options.signal?.aborted) {
+    return { outcome: "cancelled", syncedCount: 0, pendingCount: 0, failures: [] };
+  }
+  const deadline = AbortSignal.timeout(options.timeoutMs ?? 30_000);
+  const signal = options.signal ? AbortSignal.any([options.signal, deadline]) : deadline;
+  let syncStarted = false;
+  let pending: Schemas["SyncAccountResult"][] = [];
+  const failures: string[] = [];
+  const refreshed = new Set<string>();
+
+  try {
+    const body = await request<{ results?: Schemas["SyncAccountResult"][] }>(
+      "/api/v1/mail/sync/all",
+      { method: "POST", signal },
+    );
+    if (!Array.isArray(body.results)) {
+      throw new BridgeError("mxr returned an unexpected sync response.");
+    }
+    syncStarted = true;
+    if (body.results.length === 0) {
+      return { outcome: "no_accounts", syncedCount: 0, pendingCount: 0, failures: [] };
+    }
+
+    for (const account of body.results) {
+      if (account.result === "failed") {
+        failures.push(`${account.account_name}: ${account.error ?? "sync could not start"}`);
+      } else {
+        pending.push(account);
+      }
+    }
+    if (pending.length === 0) {
+      return { outcome: "failed", syncedCount: 0, pendingCount: 0, failures };
+    }
+
+    while (pending.length > 0) {
+      const round = await pollSyncRound(pending, signal);
+      const refreshedBefore = refreshed.size;
+      pending = round.pending;
+      failures.push(...round.failures);
+      for (const accountId of round.refreshed) refreshed.add(accountId);
+      if (refreshed.size > refreshedBefore && pending.length > 0) {
+        options.onAccountSynced?.();
+      }
+      if (pending.length === 0) break;
+      await delay(250, undefined, { signal });
+    }
+
+    if (failures.length === 0) {
+      return { outcome: "synced", syncedCount: refreshed.size, pendingCount: 0, failures };
+    }
+    return {
+      outcome: refreshed.size > 0 ? "partial" : "failed",
+      syncedCount: refreshed.size,
+      pendingCount: 0,
+      failures,
+    };
+  } catch (error) {
+    if (options.signal?.aborted) {
+      return {
+        outcome: "cancelled",
+        syncedCount: refreshed.size,
+        pendingCount: pending.length,
+        failures,
+      };
+    }
+    if (deadline.aborted && syncStarted) {
+      return {
+        outcome: "still_running",
+        syncedCount: refreshed.size,
+        pendingCount: pending.length,
+        failures,
+      };
+    }
+    if (deadline.aborted) {
+      throw new BridgeError("mxr took too long to start syncing. Try Sync Now again.");
+    }
+    throw error;
   }
 }
 

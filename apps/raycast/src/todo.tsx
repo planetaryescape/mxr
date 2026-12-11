@@ -8,6 +8,7 @@ import { useAccountBadge } from "./components/accountBadge";
 import { useLiveRefresh } from "./components/live";
 import { SearchSection, useMailSearch } from "./components/MailRow";
 import { ReadAction } from "./components/ThreadDetail";
+import { SyncAction, useSyncNow } from "./components/SyncAction";
 import { runPreviewed } from "./components/previewed";
 import { arrival, when } from "./components/time";
 import { useWebBase, web } from "./components/web";
@@ -20,6 +21,10 @@ export default function TodoCommand() {
   });
   const webBase = useWebBase();
   const search = useMailSearch(account);
+  const sync = useSyncNow(() => {
+    revalidate();
+    if (search.searching) search.revalidate();
+  });
   const shown = (todos: Todo[] | undefined) =>
     (todos ?? []).filter((todo) => search.keep(todo.title, todo.counterparty, todo.when_label));
 
@@ -121,6 +126,9 @@ export default function TodoCommand() {
                 url={`${webBase}${web.thread("todo", todo.thread_id)}`}
               />
             )}
+            <ActionPanel.Section>
+              <SyncAction sync={sync} />
+            </ActionPanel.Section>
           </ActionPanel>
         }
       />
@@ -131,14 +139,27 @@ export default function TodoCommand() {
 
   return (
     <List
-      isLoading={isLoading || search.isLoading}
+      isLoading={isLoading || search.isLoading || sync.syncing}
       navigationTitle={data?.header ?? "To Do"}
       searchBarPlaceholder="Filter to-dos and search all mail"
       searchBarAccessory={<AccountDropdown onChange={setAccount} />}
+      actions={
+        <ActionPanel>
+          <SyncAction sync={sync} />
+        </ActionPanel>
+      }
       {...search.listProps}
     >
       {data?.empty_state && !search.searching && (
-        <List.EmptyView icon={Icon.CheckCircle} title={data.empty_state} />
+        <List.EmptyView
+          icon={Icon.CheckCircle}
+          title={data.empty_state}
+          actions={
+            <ActionPanel>
+              <SyncAction sync={sync} />
+            </ActionPanel>
+          }
+        />
       )}
       <List.Section title="Now" subtitle={data?.headline}>
         {shown(data?.now).map(item)}
@@ -150,7 +171,7 @@ export default function TodoCommand() {
       ))}
       <List.Section title="Whenever">{shown(data?.whenever).map(item)}</List.Section>
       <List.Section title="Later">{shown(data?.later).map(item)}</List.Section>
-      <SearchSection search={search} badge={badge} onChange={revalidate} />
+      <SearchSection search={search} badge={badge} sync={sync} onChange={revalidate} />
     </List>
   );
 }

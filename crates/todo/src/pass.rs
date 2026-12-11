@@ -198,7 +198,7 @@ where
             });
         };
         let ids: Vec<_> = page.iter().map(|row| row.id.clone()).collect();
-        let stored = store.asks_for_messages(account_id, &ids).await?;
+        let stored = store.ask_freshness_for_messages(account_id, &ids).await?;
         if page.iter().any(|row| !stored.contains_key(&row.id)) {
             return Ok(FirstRunProgress {
                 complete: false,

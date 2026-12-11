@@ -1,5 +1,6 @@
 //! Stored classifier answers. Reads never materialize or repair them.
 use crate::{decode_json, encode_json};
+use futures::TryStreamExt;
 use mxr_core::{assessment::MailAssessment, AccountId, MessageId, ThreadId};
 use sha2::{Digest, Sha256};
 use sqlx::Row;
@@ -90,9 +91,34 @@ impl super::Store {
         account: &AccountId,
         after: Option<&str>,
     ) -> Result<Vec<ThreadId>, sqlx::Error> {
-        let ids: Vec<String> = sqlx::query_scalar("SELECT thread_id FROM assessment_effective_thread_inputs WHERE account_id = ?1 AND (dirty = 1 OR effective_revision > revision) AND thread_id > COALESCE(?2, '') ORDER BY thread_id LIMIT 100")
-            .bind(account.as_str()).bind(after).fetch_all(self.reader()).await?;
-        ids.iter().map(|id| crate::decode_id(id)).collect()
+        const PAGE_BODY_BYTES: i64 = 4 * 1024 * 1024;
+        let mut rows = sqlx::query_as::<_, (String, i64)>(
+            "SELECT i.thread_id, COALESCE((
+                SELECT SUM(COALESCE(octet_length(b.text_plain), 0) + COALESCE(octet_length(b.text_html), 0))
+                FROM messages m JOIN bodies b ON b.message_id = m.id
+                WHERE m.account_id = i.account_id AND m.thread_id = i.thread_id
+             ), 0)
+             FROM assessment_effective_thread_inputs i
+             WHERE i.account_id = ?1 AND (i.dirty = 1 OR i.effective_revision > i.revision)
+               AND i.thread_id > COALESCE(?2, '')
+             ORDER BY i.thread_id LIMIT 100",
+        )
+        .bind(account.as_str())
+        .bind(after)
+        .fetch(self.reader());
+        let mut page = Vec::new();
+        let mut remaining = PAGE_BODY_BYTES;
+        while let Some((id, bytes)) = rows.try_next().await? {
+            if !page.is_empty() && bytes > remaining {
+                break;
+            }
+            page.push(crate::decode_id(&id)?);
+            remaining -= bytes;
+            if remaining <= 0 {
+                break;
+            }
+        }
+        Ok(page)
     }
 
     /// Startup and config changes must also cover historical/no-arrivals mail.

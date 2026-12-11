@@ -353,6 +353,7 @@ where
         {
             continue;
         }
+        drop(asks);
         projected.add(
             &replay_projections_at(state, account, projection_now)
                 .await?
@@ -586,21 +587,20 @@ async fn replay_projections_at(
         match mxr_todo::pass::project_stored_ask(
             &state.store,
             &super::todos::pass_config(state, now),
-            &ticket.answer.message_id,
+            &ticket.message_id,
         )
         .await
         {
             Ok(mut summary) => {
                 summary.created +=
-                    super::alert_todos::project_payment_ask(state, &ticket.answer.message_id, now)
-                        .await?;
+                    super::alert_todos::project_payment_ask(state, &ticket.message_id, now).await?;
                 if state.store.acknowledge_asks_projection(&ticket).await? {
                     acknowledged += 1;
                     projected.add(&summary);
                 }
             }
             Err(error) => {
-                tracing::warn!(message = %ticket.answer.message_id, %error, "stored asks projection remains queued");
+                tracing::warn!(message = %ticket.message_id, %error, "stored asks projection remains queued");
                 failure.get_or_insert_with(|| HandlerError::from(error.to_string()));
             }
         }

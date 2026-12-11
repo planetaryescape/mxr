@@ -153,3 +153,59 @@ fn reply_action(
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn oversized_reply_quotes_fall_back_to_compose_without_waiting_for_another_prewarm() {
+        let mut app = App::new();
+        let id = mxr_core::MessageId::new();
+        let account = mxr_core::AccountId::new();
+        let mut context = mxr_protocol::ReplyContext {
+            account_id: account.clone(),
+            in_reply_to: String::new(),
+            references: vec![],
+            reply_to: String::new(),
+            cc: String::new(),
+            subject: String::new(),
+            from: String::new(),
+            thread_context: "a".repeat(mxr_protocol::MAX_CACHED_QUOTE_BYTES + 1),
+            thread_id: None,
+        };
+        app.compose.last_prewarmed_message_id = Some(id.clone());
+        assert!(app.compose.cache_warmed_reply_context(
+            app.compose.reply_context_generation,
+            id.clone(),
+            Some(&context),
+            Some(&context),
+        ));
+        let pair = &app.compose.reply_context_cache[&id];
+        assert!(pair.reply.is_none() && pair.reply_all.is_none());
+        app.dispatch_or_defer_reply(id.clone(), account, true);
+        assert!(matches!(
+            app.compose.pending_compose,
+            Some(ComposeAction::ReplyAll {
+                preloaded: None,
+                ..
+            })
+        ));
+        assert!(app.compose.deferred_compose.is_none());
+        context.thread_context.pop();
+        assert!(app.compose.cache_warmed_reply_context(
+            app.compose.reply_context_generation,
+            id.clone(),
+            Some(&context),
+            None,
+        ));
+        assert_eq!(
+            app.compose.reply_context_cache[&id]
+                .reply
+                .as_ref()
+                .unwrap()
+                .thread_context,
+            context.thread_context
+        );
+    }
+}

@@ -581,21 +581,9 @@ impl super::Store {
     /// transaction from the reply's stored direction, so a repair that lands
     /// while the queue is walked is not overwritten. Idempotent and crash-safe.
     pub async fn reconcile_reply_pair_pending(&self) -> Result<u32, sqlx::Error> {
-        let pending: Vec<String> = sqlx::query_scalar(
-            "SELECT pending.reply_message_id
-             FROM reply_pair_pending pending
-             JOIN messages reply ON reply.id = pending.reply_message_id
-             WHERE reply.in_reply_to_norm IS NOT NULL
-               AND reply.direction IN ('inbound', 'outbound')
-               AND EXISTS (
-                   SELECT 1 FROM messages parent
-                   WHERE parent.account_id = reply.account_id
-                     AND parent.message_id_header_norm = reply.in_reply_to_norm
-                     AND parent.id != reply.id
-               )",
-        )
-        .fetch_all(self.reader())
-        .await?;
+        let pending: Vec<String> = sqlx::query_scalar(RESOLVABLE_REPLIES_SQL)
+            .fetch_all(self.reader())
+            .await?;
         let mut migrated = 0u32;
         for reply_id in pending {
             let mut tx = self.writer().begin_with("BEGIN IMMEDIATE").await?;
@@ -760,6 +748,18 @@ macro_rules! pair_from_stored_reply_sql {
     };
 }
 
+const RESOLVABLE_REPLIES_SQL: &str = "SELECT pending.reply_message_id
+    FROM reply_pair_pending pending
+    CROSS JOIN messages reply ON reply.id = pending.reply_message_id
+    WHERE reply.in_reply_to_norm IS NOT NULL
+      AND reply.direction IN ('inbound', 'outbound')
+      AND EXISTS (
+          SELECT 1 FROM messages parent
+          WHERE parent.account_id = reply.account_id
+            AND parent.message_id_header_norm = reply.in_reply_to_norm
+            AND parent.id != reply.id
+      )";
+
 const PAIR_BACKFILL_SQL: &str = pair_from_stored_reply_sql!("");
 pub(crate) const PAIR_FOR_REPLY_SQL: &str = pair_from_stored_reply_sql!(" AND reply.id = ?1");
 
@@ -800,6 +800,17 @@ mod tests {
             .fetch_one(store.reader())
             .await
             .unwrap()
+    }
+
+    #[tokio::test]
+    async fn reconcile_starts_with_the_pending_queue_even_without_statistics() {
+        let store = Store::in_memory().await.unwrap();
+        let query = format!("EXPLAIN QUERY PLAN {}", super::RESOLVABLE_REPLIES_SQL);
+        let plan: Vec<(i64, i64, i64, String)> = sqlx::query_as(sqlx::AssertSqlSafe(query))
+            .fetch_all(store.reader())
+            .await
+            .unwrap();
+        assert!(plan[0].3.starts_with("SCAN pending"), "{plan:?}");
     }
 
     #[tokio::test]

@@ -3595,6 +3595,8 @@ pub enum MutationCommand {
     },
 }
 
+pub const MAX_CACHED_QUOTE_BYTES: usize = 64 * 1024;
+
 /// Reply context returned by PrepareReply.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]

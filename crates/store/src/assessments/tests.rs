@@ -33,6 +33,57 @@ async fn acknowledge_all(store: &Store, account: &AccountId) {
 }
 
 #[tokio::test]
+async fn dirty_pages_keep_oversized_threads_whole_and_resume_at_the_next_thread() {
+    assert_dirty_page(2 * 1024 * 1024 + 1, 1).await;
+}
+
+#[tokio::test]
+async fn dirty_pages_defer_the_next_thread_only_when_it_exceeds_the_remaining_budget() {
+    assert_dirty_page(0, 2).await;
+    assert_dirty_page(1, 1).await;
+}
+
+async fn assert_dirty_page(html_bytes: usize, first_page_len: usize) {
+    let store = Store::in_memory().await.unwrap();
+    let account = test_account();
+    store.insert_account(&account).await.unwrap();
+    let mut expected = Vec::new();
+    for _ in 0..2 {
+        let mut mail = TestEnvelopeBuilder::new()
+            .account_id(account.id.clone())
+            .build();
+        mail.provider_id = mail.id.as_str();
+        store
+            .upsert_envelope_with_direction(&mail, MessageDirection::Inbound)
+            .await
+            .unwrap();
+        store
+            .insert_body(&mxr_core::MessageBody {
+                message_id: mail.id,
+                text_plain: Some("x".repeat(2 * 1024 * 1024)),
+                text_html: Some("y".repeat(html_bytes)),
+                attachments: vec![],
+                fetched_at: mail.date,
+                metadata: Default::default(),
+            })
+            .await
+            .unwrap();
+        expected.push(mail.thread_id);
+    }
+    expected.sort_by_key(ThreadId::as_str);
+    let first = store
+        .dirty_assessment_threads(&account.id, None)
+        .await
+        .unwrap();
+    assert_eq!(first, expected[..first_page_len]);
+    let second = store
+        .dirty_assessment_threads(&account.id, Some(&first.last().unwrap().as_str()))
+        .await
+        .unwrap();
+    assert_eq!(second, expected[first_page_len..]);
+}
+
+#[tokio::test]
 async fn unstamped_assessment_migration_preserves_existing_thread_generations() {
     let store = Store::in_memory().await.unwrap();
     let account = test_account();

@@ -38,6 +38,49 @@ async fn membership(fx: &Fixture, thread: &ThreadId) -> ThreadModesData {
 }
 
 #[tokio::test]
+async fn asks_use_the_linked_parent_body_across_batches() {
+    let fx = Fixture::new().await;
+    let thread = ThreadId::new();
+    let first = fx
+        .message(&thread, "alex@example.com", ME, Duration::minutes(10), None)
+        .await;
+    body(&fx, &first, "Please sign the contract.").await;
+    for age in [9, 8, 7] {
+        let other = fx
+            .message(
+                &thread,
+                "alex@example.com",
+                ME,
+                Duration::minutes(age),
+                None,
+            )
+            .await;
+        body(&fx, &other, "A separate note.").await;
+    }
+    let reply = fx
+        .message(
+            &thread,
+            ME,
+            "alex@example.com",
+            Duration::minutes(5),
+            first.message_id_header.as_deref(),
+        )
+        .await;
+    body(&fx, &reply, "I will do it.").await;
+    let fingerprint = |modes: ThreadModesData| {
+        modes
+            .asks
+            .into_iter()
+            .find(|ask| ask.message_id == reply.id)
+            .unwrap()
+            .input_fingerprint
+    };
+    let before = fingerprint(membership(&fx, &thread).await);
+    body(&fx, &first, "Please read the report.").await;
+    assert_ne!(before, fingerprint(membership(&fx, &thread).await));
+}
+
+#[tokio::test]
 async fn asks_membership_reads_persisted_received_and_sent_facets_without_outbound_homes() {
     let fx = Fixture::new().await;
     let thread = ThreadId::new();

@@ -55,7 +55,7 @@ Paths are relative to the repository root.
 **Where**: crates/tui/src/app/mailbox_actions.rs, the handler that reads `account_id` from visible envelopes.
 
 ### Reply-context prewarm runs on its own daemon connection
-**Chosen**: the prewarm opens a short-lived socket. The daemon's `PrepareReply` is a cheap memo hit on the second call for the same message, so the user's `r`/`a` wins.
+**Chosen**: the prewarm opens a short-lived socket. The daemon moves plain text straight into the reply. It caches up to 64 rendered HTML quotes of at most 64 KiB each. The TUI applies the same limit to each quote in 32 reply pairs. A larger quote still reaches a waiting composer in full. A later keypress fetches it again.
 **Rejected**: the shared IPC worker, which handles one request at a time and would queue the prewarm ahead of the keypress.
 **Where**: crates/tui/src/runner.rs (prewarm block in the main loop), crates/tui/src/compose_flow.rs (`fetch_reply_context`).
 

@@ -5,6 +5,7 @@ use mxr_core::{AccountId, Envelope, ThreadId};
 use mxr_store::DeskMessage;
 use mxr_todo::asks::{assess, AskInput, Predecessor};
 use std::collections::HashMap;
+use std::sync::Arc;
 
 pub(super) async fn promise_source(
     state: &AppState,
@@ -64,7 +65,10 @@ pub(super) async fn prepare(
         mxr_store::AsksTimezone::resolve().map_err(|e| HandlerError::from(e.to_string()))?;
     let context_token = timezone.token().to_string();
     let ids: Vec<_> = messages.iter().map(|m| m.id.clone()).collect();
-    let stored = state.store.asks_for_messages(account, &ids).await?;
+    let stored = state
+        .store
+        .ask_freshness_for_messages(account, &ids)
+        .await?;
     let trusted_services = state
         .config_snapshot()
         .todo
@@ -75,20 +79,6 @@ pub(super) async fn prepare(
     let trusted_services = mxr_store::Store::normalized_receiver_services(&trusted_services);
     let envelopes = state.store.list_envelopes_by_ids(&ids).await?;
     let envelopes: HashMap<_, _> = envelopes.iter().map(|e| (&e.id, e)).collect();
-    let source_bodies = if stored.len() == ids.len() {
-        HashMap::new()
-    } else {
-        state.store.asks_source_bodies(account, &ids).await?
-    };
-    let plain_bodies: HashMap<_, _> = source_bodies
-        .iter()
-        .map(|(id, (plain, html, _))| {
-            (
-                id.clone(),
-                mxr_reader::plain_text(plain.as_deref(), html.as_deref()),
-            )
-        })
-        .collect();
     let owner_addresses: Vec<_> = state
         .owned_addresses(account)
         .await?
@@ -100,6 +90,7 @@ pub(super) async fn prepare(
     for message in messages {
         grouped.entry(&message.thread_id).or_default().push(message);
     }
+    let mut pending = Vec::new();
     for thread in grouped.values() {
         let mut names: Vec<_> = thread
             .iter()
@@ -114,6 +105,7 @@ pub(super) async fn prepare(
             .collect();
         names.sort();
         names.dedup();
+        let names: Arc<[String]> = names.into();
         let mut ordered = thread.clone();
         ordered.sort_by_key(|m| m.seq);
         let last_owner = ordered
@@ -137,6 +129,32 @@ pub(super) async fn prepare(
                     })
                 })
                 .or_else(|| position.checked_sub(1).and_then(|p| ordered.get(p)));
+            pending.push((
+                *message,
+                predecessor.copied(),
+                last_owner,
+                Arc::clone(&names),
+            ));
+        }
+    }
+    for batch in pending.chunks(4) {
+        let ids: Vec<_> = batch
+            .iter()
+            .flat_map(|(message, predecessor, _, _)| {
+                std::iter::once(message.id.clone()).chain(predecessor.map(|p| p.id.clone()))
+            })
+            .collect();
+        let source_bodies = state.store.asks_source_bodies(account, &ids).await?;
+        let plain_bodies: HashMap<_, _> = source_bodies
+            .iter()
+            .map(|(id, (plain, html, _))| {
+                (
+                    id.clone(),
+                    mxr_reader::plain_text(plain.as_deref(), html.as_deref()),
+                )
+            })
+            .collect();
+        for (message, predecessor, last_owner, names) in batch {
             let body = plain_bodies.get(&message.id);
             let source = source_bodies.get(&message.id);
             let html = source.and_then(|(_, html, _)| html.as_deref());
@@ -160,7 +178,7 @@ pub(super) async fn prepare(
             let fingerprint = mxr_store::assessment_fingerprint(&serde_json::json!({
                 "policy": ASKS_POLICY_VERSION,
                 "message": [message.id, message.from, message.to, message.cc, message.bcc, message.subject, message.date, body, message.evidence.bulk, message.evidence.auto_generated, message.list_id],
-                "owner": [owned, names, owner_addresses],
+                "owner": [owned, names.as_ref(), owner_addresses],
                 "predecessor": predecessor.map(|p| (&p.id, &p.from, previous_body)),
                 "owner_replied_afterwards": replied,
                 "context_token": context_token,
@@ -182,7 +200,7 @@ pub(super) async fn prepare(
                 bcc: &message.bcc,
                 list_mail: message.list_id.is_some() || message.evidence.list_id.is_some(),
                 bulk: message.evidence.bulk,
-                owner_names: &names,
+                owner_names: names,
                 owner_addresses: &owner_addresses,
                 is_owner,
                 sent: message.date,

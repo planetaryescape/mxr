@@ -272,11 +272,10 @@ impl SemanticServiceHandle {
                     continue;
                 }
 
+                engine.evict_idle_resources();
                 if let Err(error) = engine.poll_index_builds().await {
                     tracing::warn!("semantic index rebuild failed to start: {error}");
                 }
-
-                engine.evict_idle_resources();
 
                 let wake_at = match (engine.next_index_build_retry(), engine.next_idle_eviction()) {
                     (Some(a), Some(b)) => Some(a.min(b)),

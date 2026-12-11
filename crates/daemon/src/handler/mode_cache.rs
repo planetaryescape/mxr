@@ -14,9 +14,9 @@ use crate::state::AppState;
 const MAX_AGE: Duration = Duration::from_secs(60);
 const LAND_WAIT: Duration = Duration::from_millis(50);
 const MIN_REBUILD: Duration = Duration::from_secs(5);
-const ACTIVE: Duration = Duration::from_secs(2 * 60);
+const ACTIVE: Duration = Duration::from_secs(90);
 const PROACTIVE_REFRESH_WINDOW: Duration = Duration::from_secs(30);
-const MAX_ENTRIES: usize = 16;
+const MAX_ENTRIES: usize = 8;
 const TICK: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Clone, PartialEq)]

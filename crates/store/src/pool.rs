@@ -27,9 +27,9 @@ const READER_CACHE_SIZE: &str = "-2048";
 const WRITER_CACHE_SIZE: &str = "-1024";
 const SQLITE_SOFT_HEAP_LIMIT: &str = "8388608";
 const SQLITE_JOURNAL_SIZE_LIMIT: &str = "67108864";
-const STATEMENT_CACHE_CAPACITY: usize = 32;
+const STATEMENT_CACHE_CAPACITY: usize = 16;
 const READER_MAX_CONNECTIONS: u32 = 4;
-const READER_IDLE_TIMEOUT: Duration = Duration::from_secs(15);
+const READER_IDLE_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[cfg(unix)]
 fn restrict_db_file_permissions(db_path: &Path) {
@@ -198,9 +198,13 @@ impl Store {
     }
 
     pub async fn shrink_memory(&self) -> Result<(), sqlx::Error> {
+        use sqlx::Connection;
+        let mut writer = self.writer.acquire().await?;
+        writer.clear_cached_statements().await?;
         sqlx::raw_sql("PRAGMA shrink_memory")
-            .execute(&self.writer)
+            .execute(&mut *writer)
             .await?;
+        drop(writer);
         if !self.shared_connection {
             let idle = self.reader.num_idle();
             let mut conns = Vec::with_capacity(idle);
@@ -211,6 +215,7 @@ impl Store {
                 conns.push(conn);
             }
             for mut conn in conns {
+                let _ = conn.clear_cached_statements().await;
                 let _ = sqlx::raw_sql("PRAGMA shrink_memory")
                     .execute(&mut *conn)
                     .await;
@@ -2767,6 +2772,14 @@ pub(crate) mod tests {
             .expect("legacy IMAP row must remain under its original MessageId");
         assert_eq!(final_env.provider_id, "Archive:99");
         assert_eq!(final_env.label_provider_ids, vec!["Archive".to_string()]);
+    }
+
+    #[tokio::test]
+    async fn shrink_memory_propagates_closed_writer_error() {
+        let store = Store::in_memory().await.unwrap();
+        store.shrink_memory().await.unwrap();
+        store.writer.close().await;
+        assert!(store.shrink_memory().await.is_err());
     }
 
     async fn schema_of(pool: &sqlx::SqlitePool) -> Vec<(String, String, Option<String>)> {

@@ -4496,10 +4496,8 @@ pub async fn run() -> anyhow::Result<()> {
                             let cached = app.compose.cache_warmed_reply_context(
                                 generation,
                                 message_id.clone(),
-                                crate::app::ReplyContextPair {
-                                    reply: reply_ok.clone(),
-                                    reply_all: reply_all_ok.clone(),
-                                },
+                                reply_ok.as_ref(),
+                                reply_all_ok.as_ref(),
                             );
                             if let Some(deferred) = app.compose.deferred_compose.take() {
                                 if deferred.message_id == message_id {

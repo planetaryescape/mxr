@@ -203,7 +203,8 @@ impl ComposeState {
         &mut self,
         generation: u64,
         message_id: MessageId,
-        pair: ReplyContextPair,
+        reply: Option<&ReplyContext>,
+        reply_all: Option<&ReplyContext>,
     ) -> bool {
         const MAX_TUI_REPLY_CONTEXT_CACHE: usize = 32;
         if generation != self.reply_context_generation {
@@ -224,6 +225,16 @@ impl ComposeState {
                     self.last_prewarmed_message_id = None;
                 }
             }
+        }
+        const MAX_CACHED_QUOTE_BYTES: usize = 64 * 1024;
+        let cacheable =
+            |context: &&ReplyContext| context.thread_context.len() <= MAX_CACHED_QUOTE_BYTES;
+        let pair = ReplyContextPair {
+            reply: reply.filter(cacheable).cloned(),
+            reply_all: reply_all.filter(cacheable).cloned(),
+        };
+        if self.last_prewarmed_message_id.as_ref() == Some(&message_id) {
+            self.last_prewarmed_message_id = None;
         }
         self.reply_context_cache.insert(message_id, pair);
         true

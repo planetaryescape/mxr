@@ -3442,11 +3442,6 @@ pub(super) async fn prepare_reply(
         .ok_or_else(|| "Message not found".to_string())?;
 
     let body = state.sync_engine.get_body(message_id).await.ok();
-    let thread_context = match body.as_ref() {
-        Some(body) => (*get_or_render_reply_context(state, message_id, body)).clone(),
-        None => String::new(),
-    };
-
     let (primary_email, owned) = account_owned_addresses(state, &envelope.account_id).await?;
     let from = reply_from_default(&owned, &primary_email, &envelope, body.as_ref());
 
@@ -3463,6 +3458,10 @@ pub(super) async fn prepare_reply(
     );
     let reply_to = recipients.to.join(", ");
     let cc = recipients.cc.join(", ");
+
+    let thread_context = body
+        .map(|body| get_or_render_reply_context(state, message_id, body))
+        .unwrap_or_default();
 
     Ok(ResponseData::ReplyContext {
         context: ReplyContext {

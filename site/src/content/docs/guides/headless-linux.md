@@ -81,7 +81,7 @@ process-local LLM status and in the affected feature's health; a later successfu
 request clears that feature's degraded state. Status does not probe the model,
 and core mail readiness does not depend on model availability.
 
-Linux glibc builds use prefixed jemalloc (`_rjem_`) with background page decay for Rust allocations, while bundled SQLite C allocations use glibc `malloc`. Setting `MALLOC_ARENA_MAX=2`, `MALLOC_MMAP_THRESHOLD_=65536`, `MALLOC_TRIM_THRESHOLD_=65536`, and `MALLOC_TOP_PAD_=65536` in manual systemd units keeps glibc from retaining multiple 64 MiB arenas after query bursts (client autostart and `mxr serve` units set these automatically). If you add systemd `MemoryHigh` or `MemoryMax` limits, size them for peak sync and indexing work rather than idle RSS.
+Linux glibc builds use unprefixed jemalloc with background page decay (`narenas:2,dirty_decay_ms:1000,muzzy_decay_ms:0,tcache_max:4096`) for both Rust and bundled C (`libsqlite3`) allocations, returning unused pages to the OS within seconds after transient sync, query, or delete bursts. The `MALLOC_*` environment variables above remain harmless fallbacks for non-jemalloc builds. If you add systemd `MemoryHigh` or `MemoryMax` limits, size them for peak sync and indexing work rather than idle RSS.
 
 The daemon handles SIGTERM through orderly shutdown. Keep the service stop
 deadline finite because already-running blocking work cannot always be

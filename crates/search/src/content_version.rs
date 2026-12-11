@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 /// Version of the text the lexical index stores for each body. Bump it when
 /// the indexing text changes, so existing indexes rebuild once on startup.
-pub const LEXICAL_CONTENT_VERSION: u32 = 1;
+pub const LEXICAL_CONTENT_VERSION: u32 = 2;
 
 /// The marker sits next to the index directory, not inside it, so Tantivy
 /// never sees it and a wipe of the index leaves it in place.

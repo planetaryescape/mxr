@@ -9,7 +9,6 @@ use mxr_protocol::{
     EventLogEntry, FeatureHealth, FeatureHealthReport, Request, Response, ResponseData,
     SyncDurationTrend,
 };
-use mxr_search::SearchIndex;
 use mxr_store::Store;
 use mxr_transport::Connector as _;
 
@@ -986,18 +985,38 @@ fn daemon_pid_suffix(pid: Option<u32>) -> String {
 }
 
 fn probe_index_lock(index_path: &std::path::Path, daemon_running: bool) -> (bool, Option<String>) {
-    if daemon_running || !index_path.exists() {
+    if daemon_running {
         return (false, None);
     }
-
-    match SearchIndex::open(index_path) {
-        Ok(_) => (false, None),
-        Err(error) => {
-            let message = error.to_string();
-            let locked = message.contains("LockBusy") || message.contains("Lockfile");
-            (locked, Some(message))
+    if let Some(data_dir) = index_path.parent() {
+        if mxr_store::workspace_lease::is_daemon_locked(data_dir) {
+            return (
+                true,
+                Some("LockBusy: another mxr daemon holds the runtime lock".to_string()),
+            );
         }
     }
+    if !index_path.exists() {
+        return (false, None);
+    }
+    let writer_lock = index_path.join(".tantivy-writer.lock");
+    if writer_lock.exists() {
+        if let Ok(file) = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&writer_lock)
+        {
+            if file.try_lock().is_err() {
+                return (
+                    true,
+                    Some(
+                        "LockBusy: search index writer lock is held by another process".to_string(),
+                    ),
+                );
+            }
+        }
+    }
+    (false, None)
 }
 
 fn recommended_next_steps(

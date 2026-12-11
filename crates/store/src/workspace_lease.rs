@@ -29,20 +29,24 @@ fn lock_path(workspace: &Path) -> io::Result<PathBuf> {
 }
 
 fn open(path: &Path) -> io::Result<File> {
-    if path
-        .symlink_metadata()
-        .is_ok_and(|m| m.file_type().is_symlink())
-    {
-        return Err(io::Error::other("Workspace lease must not be a symlink"));
-    }
     let mut options = OpenOptions::new();
     options.read(true).write(true).create(true).truncate(false);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o600);
+        options.custom_flags(libc::O_NOFOLLOW);
     }
-    options.open(path)
+    let file = options.open(path)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if !file.metadata()?.is_file() {
+            return Err(io::Error::other("Workspace lease must be a regular file"));
+        }
+        file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+    }
+    Ok(file)
 }
 
 pub(crate) fn retain_shared(db_path: &Path) -> io::Result<()> {
@@ -86,6 +90,35 @@ pub fn exclusive(workspace: &Path) -> io::Result<File> {
         ))
     })?;
     Ok(file)
+}
+
+fn daemon_lock_path(data_dir: &Path) -> PathBuf {
+    data_dir.join(".mxr-daemon.lock")
+}
+
+pub fn acquire_daemon_lock(data_dir: &Path) -> io::Result<File> {
+    let file = open(&daemon_lock_path(data_dir))?;
+    file.try_lock().map_err(|e| {
+        io::Error::other(format!(
+            "LockBusy: another mxr daemon already holds the runtime lock: {e}"
+        ))
+    })?;
+    Ok(file)
+}
+
+pub fn is_daemon_locked(data_dir: &Path) -> bool {
+    let path = daemon_lock_path(data_dir);
+    let mut options = OpenOptions::new();
+    options.read(true).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW);
+    }
+    let Ok(file) = options.open(&path) else {
+        return false;
+    };
+    matches!(file.try_lock(), Err(std::fs::TryLockError::WouldBlock))
 }
 
 #[cfg(test)]
@@ -215,6 +248,32 @@ mod tests {
                 std::thread::sleep(std::time::Duration::from_millis(10));
             }
             assert!(exclusive(root.path()).is_ok());
+        }
+    }
+
+    #[test]
+    fn daemon_lock_excludes_second_owner_and_rejects_symlinks() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(!is_daemon_locked(dir.path()));
+
+        let guard = acquire_daemon_lock(dir.path()).unwrap();
+        assert!(is_daemon_locked(dir.path()));
+        let second = acquire_daemon_lock(dir.path()).unwrap_err();
+        assert!(second.to_string().contains("LockBusy"));
+
+        drop(guard);
+        assert!(!is_daemon_locked(dir.path()));
+        let reacquired = acquire_daemon_lock(dir.path()).unwrap();
+        drop(reacquired);
+
+        #[cfg(unix)]
+        {
+            let target = dir.path().join("target");
+            std::fs::write(&target, b"x").unwrap();
+            let lock_path = dir.path().join(".mxr-daemon.lock");
+            let _ = std::fs::remove_file(&lock_path);
+            std::os::unix::fs::symlink(&target, &lock_path).unwrap();
+            assert!(acquire_daemon_lock(dir.path()).is_err());
         }
     }
 }

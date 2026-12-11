@@ -70,6 +70,7 @@ export default function Messages() {
   const sync = useSyncNow(() => {
     revalidate();
     if (search.searching) search.revalidate();
+    preview.revalidate();
   });
   const shown = (rows: MessagesRow[] | undefined) =>
     (rows ?? []).filter((row) =>

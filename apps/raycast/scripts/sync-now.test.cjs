@@ -402,7 +402,7 @@ test("a status poll that times out after sync starts reports still_running", asy
     throw new Error(`Unexpected bridge request: ${url.pathname}`);
   });
 
-  const result = await syncMailNow();
+  const result = await syncMailNow({ timeoutMs: 600 });
   assert.equal(result.outcome, "still_running");
   assert.equal(result.pendingCount, 1);
   assert.deepEqual(result.failures, []);
@@ -460,6 +460,108 @@ test("Sync Now in the thread reader refreshes the thread and its one-time codes"
 
   assert.ok(requests.thread > before.thread, "thread reloads after sync");
   assert.ok(requests.codes > before.codes, "one-time codes reload after sync");
+});
+
+test("one account's failed status poll keeps the other accounts' results", async () => {
+  bridge((url) => {
+    if (url.pathname === "/api/v1/mail/sync/all") {
+      return Response.json({
+        results: [
+          { account_id: "work", account_name: "Work", result: "started" },
+          { account_id: "home", account_name: "Home", result: "started" },
+        ],
+      });
+    }
+    if (url.pathname === "/api/v1/mail/sync/status") {
+      if (url.searchParams.get("account_id") === "home") {
+        return Response.json({ error: "account not found" }, { status: 404 });
+      }
+      return Response.json({ sync: { sync_in_progress: false } });
+    }
+    throw new Error(`Unexpected bridge request: ${url.pathname}`);
+  });
+
+  const result = await syncMailNow();
+  assert.equal(result.outcome, "partial");
+  assert.equal(result.syncedCount, 1);
+  assert.deepEqual(result.failures, ["Home: account not found"]);
+});
+
+test("a failed sync still reloads the view, since a failed account can store mail first", async () => {
+  let mailboxRequests = 0;
+  bridge((url) => {
+    if (url.pathname === "/api/v1/mail/mailbox") {
+      mailboxRequests++;
+      return Response.json({
+        mailbox: { groups: [{ rows: [row("t1", "Hello")] }], counts: { total: 1 } },
+      });
+    }
+    if (url.pathname === "/api/v1/mail/sync/all") {
+      return Response.json({
+        results: [{ account_id: "work", account_name: "Work", result: "started" }],
+      });
+    }
+    if (url.pathname === "/api/v1/mail/sync/status") {
+      return Response.json({ sync: { sync_in_progress: false, last_error: "index failed" } });
+    }
+    throw new Error(`Unexpected bridge request: ${url.pathname}`);
+  });
+
+  const view = await mount(React.createElement(Inbox));
+  const before = mailboxRequests;
+  await act(async () => {
+    void syncActions(view)[0].props.onAction();
+  });
+  await settle(150);
+
+  assert.ok(mailboxRequests > before, "the list reloads after a failed sync");
+  assert.equal(toasts.at(-1).title, "Sync failed");
+  assert.equal(toasts.at(-1).message, "Work: index failed");
+});
+
+test("Sync Now reloads the open reading pane in the view that ran it", async () => {
+  let threadRequests = 0;
+  bridge((url) => {
+    if (url.pathname === "/api/v1/mail/mailbox") {
+      return Response.json({
+        mailbox: { groups: [{ rows: [row("t1", "Hello")] }], counts: { total: 1 } },
+      });
+    }
+    if (url.pathname === "/api/v1/mail/threads/t1") {
+      threadRequests++;
+      return Response.json({
+        thread: { id: "t1", account_id: "work", subject: "Hello", message_count: 1 },
+        messages: [row("t1", "Hello")],
+        bodies: [{ message_id: "m-t1", text_plain: "Body", attachments: [] }],
+      });
+    }
+    if (url.pathname === "/api/v1/mail/sync/all") {
+      return Response.json({
+        results: [{ account_id: "work", account_name: "Work", result: "started" }],
+      });
+    }
+    if (url.pathname === "/api/v1/mail/sync/status") {
+      return Response.json({ sync: { sync_in_progress: false } });
+    }
+    throw new Error(`Unexpected bridge request: ${url.pathname}`);
+  });
+
+  const view = await mount(React.createElement(Inbox));
+  await act(async () => view.root.findByType("List").props.onSelectionChange("t1"));
+  const paneAction = view.root.find(
+    (node) => node.type === "Action" && /Reading Pane$/.test(node.props.title ?? ""),
+  );
+  await act(async () => paneAction.props.onAction());
+  await settle(150);
+  const before = threadRequests;
+  assert.ok(before > 0, "the open pane loads the selected conversation");
+
+  await act(async () => {
+    void syncActions(view)[0].props.onAction();
+  });
+  await settle(150);
+
+  assert.ok(threadRequests > before, "the open pane reloads after sync");
 });
 
 test("unmounting a view while syncing aborts polling cleanly", async () => {

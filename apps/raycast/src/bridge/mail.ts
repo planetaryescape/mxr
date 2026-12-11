@@ -88,21 +88,45 @@ interface SyncRound {
   failures: string[];
 }
 
+type AccountPoll =
+  | { kind: "status"; account: Schemas["SyncAccountResult"]; sync: Reply<"SyncStatus">["sync"] }
+  | { kind: "slow"; account: Schemas["SyncAccountResult"] }
+  | { kind: "failed"; account: Schemas["SyncAccountResult"]; failure: string };
+
 async function pollSyncRound(
   accounts: Schemas["SyncAccountResult"][],
   signal: AbortSignal,
 ): Promise<SyncRound> {
-  const statuses = await Promise.all(
-    accounts.map(async (account) => {
-      const { sync } = await request<Reply<"SyncStatus">>(
-        `/api/v1/mail/sync/status?account_id=${encodeURIComponent(account.account_id)}`,
-        { signal },
-      );
-      return { account, sync };
+  const polls = await Promise.all(
+    accounts.map(async (account): Promise<AccountPoll> => {
+      try {
+        const { sync } = await request<Reply<"SyncStatus">>(
+          `/api/v1/mail/sync/status?account_id=${encodeURIComponent(account.account_id)}`,
+          { signal },
+        );
+        return { kind: "status", account, sync };
+      } catch (error) {
+        if (signal.aborted) throw error;
+        if (error instanceof BridgeTimeoutError) return { kind: "slow", account };
+        if (error instanceof BridgeError && error.status !== undefined) {
+          return { kind: "failed", account, failure: `${account.account_name}: ${error.message}` };
+        }
+        throw error;
+      }
     }),
   );
   const round: SyncRound = { pending: [], refreshed: [], failures: [] };
-  for (const { account, sync } of statuses) {
+  for (const poll of polls) {
+    const { account } = poll;
+    if (poll.kind === "slow") {
+      round.pending.push(account);
+      continue;
+    }
+    if (poll.kind === "failed") {
+      round.failures.push(poll.failure);
+      continue;
+    }
+    const { sync } = poll;
     if (sync.sync_in_progress) round.pending.push(account);
     else if (sync.last_error) round.failures.push(`${account.account_name}: ${sync.last_error}`);
     else round.refreshed.push(account.account_id);
@@ -238,7 +262,7 @@ export async function syncMailNow(options: SyncNowOptions = {}): Promise<SyncNow
         failures,
       };
     }
-    if (syncStarted && (deadline.aborted || error instanceof BridgeTimeoutError)) {
+    if (deadline.aborted && syncStarted) {
       return {
         outcome: "still_running",
         syncedCount: refreshed.size,

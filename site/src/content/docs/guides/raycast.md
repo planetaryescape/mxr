@@ -92,8 +92,10 @@ synced shows without reopening the command. The Inbox pauses that once you
 scroll past its first page, since reloading starts it from the top again.
 When a list looks out of date, run Sync Now (⌘⇧S or in the ⌘K action panel).
 You can also run the standalone Sync Now command from Raycast without opening a
-list. Raycast asks the daemon to sync every enabled account and reloads open
-views as accounts finish. If a sync takes longer than 30 seconds, the daemon
+list. Raycast asks the daemon to sync every enabled account. The view where you
+ran Sync Now reloads, with its reading pane, as accounts finish. Other open views
+pick up the new mail on their next 20-second refresh. The standalone command does
+not reload any view. If a sync takes longer than 30 seconds, the daemon
 finishes it in the background.
 
 The daemon keeps ready-made views of what you read recently, so those reads

@@ -27,6 +27,7 @@ export default function Reading() {
   const sync = useSyncNow(() => {
     revalidate();
     if (search.searching) search.revalidate();
+    preview.revalidate();
   });
   const shown = (items: ReadingItem[] | undefined) =>
     (items ?? []).filter((entry) => search.keep(entry.title, entry.source));

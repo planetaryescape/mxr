@@ -44,11 +44,7 @@ export function useSyncNow(onSynced: () => void): SyncNow {
         await toast.hide();
         return;
       }
-      if (
-        result.outcome === "synced" ||
-        result.outcome === "partial" ||
-        result.outcome === "still_running"
-      ) {
+      if (result.outcome !== "no_accounts") {
         void latestOnSynced.current();
       }
       if (result.outcome === "synced") {

@@ -26,6 +26,7 @@ export default function Updates() {
   const sync = useSyncNow(() => {
     revalidate();
     if (search.searching) search.revalidate();
+    preview.revalidate();
   });
   const shown = (lines: UpdateLine[] | undefined) =>
     (lines ?? []).filter((line) => search.keep(line.source_name, line.fact));

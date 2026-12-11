@@ -32,9 +32,12 @@ export default function Inbox() {
   const rows = [...new Map((data ?? []).map((row) => [row.thread_id, row])).values()];
   const badge = useAccountBadge(account);
   useLiveRefresh(revalidate, (data?.length ?? 0) <= PAGE_SIZE);
-  const sync = useSyncNow(revalidate);
   const pane = usePane("inbox");
   const preview = usePreview(pane.showing ? pane.selected : undefined);
+  const sync = useSyncNow(() => {
+    revalidate();
+    preview.revalidate();
+  });
 
   return (
     <List

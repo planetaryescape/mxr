@@ -407,7 +407,7 @@ commit_parsers = [
 ]
 ```
 
-In the current flow, release-please writes `CHANGELOG.md` in the release PR, and `release.yml` runs `git cliff <previous-published-tag>..<tag> --tag <tag>` only to render the GitHub Release body. The range starts at the last published (non-draft) release, so a release that failed and stayed a draft still has its changes in the next release body, and the body stays under GitHub's 125,000-character limit. Nobody generates the changelog or tags by hand.
+In the current flow, release-please writes `CHANGELOG.md` in the release PR, and `release.yml` runs `git cliff <previous-published-tag>..<tag> --tag <tag>` only to render the GitHub Release body. The range starts at the last published (non-draft) release, so a release that failed and stayed a draft still has its changes in the next release body. GitHub rejects a body over 125,000 characters. When no earlier published release exists, or the ranged notes are over 120,000 characters, the workflow renders `git cliff --current` (the current tag only). If the body is still over the limit, the step fails before anything is uploaded. Nobody generates the changelog or tags by hand.
 
 ### Option 2: GitHub's auto-generated release notes
 

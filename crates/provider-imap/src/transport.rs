@@ -10,10 +10,10 @@ use std::pin::Pin;
 use std::task::{Context, Poll};
 use std::time::Duration;
 
-use async_std::net::TcpStream;
 use constant_time_eq::constant_time_eq_32;
-use futures::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use sha2::{Digest, Sha256};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
+use tokio::net::TcpStream;
 
 use crate::config::ImapConfig;
 use crate::error::ImapProviderError;
@@ -192,8 +192,8 @@ impl AsyncRead for ImapStream {
     fn poll_read(
         self: Pin<&mut Self>,
         cx: &mut Context<'_>,
-        buf: &mut [u8],
-    ) -> Poll<std::io::Result<usize>> {
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<std::io::Result<()>> {
         match self.get_mut() {
             Self::Plain(stream) => Pin::new(stream).poll_read(cx, buf),
             Self::Tls(stream) => Pin::new(stream).poll_read(cx, buf),
@@ -220,10 +220,10 @@ impl AsyncWrite for ImapStream {
         }
     }
 
-    fn poll_close(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+    fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
         match self.get_mut() {
-            Self::Plain(stream) => Pin::new(stream).poll_close(cx),
-            Self::Tls(stream) => Pin::new(stream).poll_close(cx),
+            Self::Plain(stream) => Pin::new(stream).poll_shutdown(cx),
+            Self::Tls(stream) => Pin::new(stream).poll_shutdown(cx),
         }
     }
 }
@@ -414,8 +414,8 @@ async fn answers_in_plaintext(host: &str, port: u16) -> bool {
         return false;
     };
     let mut head = [0u8; 4];
-    let read = async_std::future::timeout(PLAINTEXT_PROBE_TIMEOUT, tcp.read_exact(&mut head)).await;
-    matches!(read, Ok(Ok(()))) && &head == b"* OK"
+    let read = tokio::time::timeout(PLAINTEXT_PROBE_TIMEOUT, tcp.read_exact(&mut head)).await;
+    matches!(read, Ok(Ok(_))) && &head == b"* OK"
 }
 
 /// Run the plaintext half of STARTTLS and hand back the socket, ready for the

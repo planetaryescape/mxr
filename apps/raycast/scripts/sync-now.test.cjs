@@ -389,6 +389,79 @@ test("syncMailNow reports still_running instead of failing when sync outlives th
   assert.deepEqual(result.failures, []);
 });
 
+test("a status poll that times out after sync starts reports still_running", async () => {
+  bridge((url) => {
+    if (url.pathname === "/api/v1/mail/sync/all") {
+      return Response.json({
+        results: [{ account_id: "work", account_name: "Work", result: "started" }],
+      });
+    }
+    if (url.pathname === "/api/v1/mail/sync/status") {
+      throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+    }
+    throw new Error(`Unexpected bridge request: ${url.pathname}`);
+  });
+
+  const result = await syncMailNow();
+  assert.equal(result.outcome, "still_running");
+  assert.equal(result.pendingCount, 1);
+  assert.deepEqual(result.failures, []);
+});
+
+test("a daemon that stops answering after sync starts still reports a failure", async () => {
+  bridge((url) => {
+    if (url.pathname === "/api/v1/mail/sync/all") {
+      return Response.json({
+        results: [{ account_id: "work", account_name: "Work", result: "started" }],
+      });
+    }
+    if (url.pathname === "/api/v1/mail/sync/status") throw new TypeError("fetch failed");
+    throw new Error(`Unexpected bridge request: ${url.pathname}`);
+  });
+
+  await assert.rejects(syncMailNow(), /mxr is not running/);
+});
+
+test("Sync Now in the thread reader refreshes the thread and its one-time codes", async () => {
+  const requests = { thread: 0, codes: 0 };
+  bridge((url) => {
+    if (url.pathname === "/api/v1/mail/threads/t1") {
+      requests.thread++;
+      return Response.json({
+        thread: { id: "t1", account_id: "work", subject: "Subject", message_count: 1 },
+        messages: [row("t1", "Subject")],
+        bodies: [{ message_id: "m-t1", text_plain: "Body", attachments: [] }],
+      });
+    }
+    if (url.pathname === "/api/v1/mail/codes") {
+      requests.codes++;
+      return Response.json({ codes: [] });
+    }
+    if (url.pathname === "/api/v1/mail/mutations/read") return Response.json({});
+    if (url.pathname === "/api/v1/mail/sync/all") {
+      return Response.json({
+        results: [{ account_id: "work", account_name: "Work", result: "started" }],
+      });
+    }
+    if (url.pathname === "/api/v1/mail/sync/status") {
+      return Response.json({ sync: { sync_in_progress: false } });
+    }
+    throw new Error(`Unexpected bridge request: ${url.pathname}`);
+  });
+
+  const view = await mount(
+    React.createElement(ThreadDetail, { threadId: "t1", webPath: "/m/inbox/t1" }),
+  );
+  const before = { ...requests };
+  await act(async () => {
+    void syncActions(view)[0].props.onAction();
+  });
+  await settle(150);
+
+  assert.ok(requests.thread > before.thread, "thread reloads after sync");
+  assert.ok(requests.codes > before.codes, "one-time codes reload after sync");
+});
+
 test("unmounting a view while syncing aborts polling cleanly", async () => {
   let statusPolls = 0;
   bridge(async (url, init) => {
@@ -485,7 +558,11 @@ test("every mode view and ThreadDetail exposes Sync Now with the mail.sync short
     const view = await mount(element);
     const actions = syncActions(view);
     assert.ok(actions.length > 0, `${name} must expose Sync Now`);
-    assert.deepEqual(actions[0].props.shortcut, expectedShortcut, `${name} uses mail.sync shortcut`);
+    assert.deepEqual(
+      actions[0].props.shortcut,
+      expectedShortcut,
+      `${name} uses mail.sync shortcut`,
+    );
     await act(async () => view.unmount());
     mounted.pop();
   }
@@ -512,7 +589,12 @@ test("standalone Sync Now command reports completion, partial failure, and old d
       return Response.json({
         results: [
           { account_id: "work", account_name: "Work", result: "started" },
-          { account_id: "personal", account_name: "Personal", result: "failed", error: "Auth expired" },
+          {
+            account_id: "personal",
+            account_name: "Personal",
+            result: "failed",
+            error: "Auth expired",
+          },
         ],
       });
     }

@@ -81,12 +81,15 @@ export function ThreadDetail({ threadId, webPath, replyTo, onChange }: Props) {
   const webBase = useWebBase();
   const accounts = useAccountBadge(undefined);
   const { data, isLoading, error, revalidate } = useCachedPromise(getThread, [threadId]);
+  const { data: codes, revalidate: revalidateCodes } = useCachedPromise(
+    () => getCodes(undefined, 10),
+    [],
+    { onError: () => undefined },
+  );
   const sync = useSyncNow(() => {
     revalidate();
+    revalidateCodes();
     onChange?.();
-  });
-  const { data: codes } = useCachedPromise(() => getCodes(undefined, 10), [], {
-    onError: () => undefined,
   });
   const code = codes?.find((entry) => entry.thread_id === threadId && entry.current);
   const markedRead = useRef(false);

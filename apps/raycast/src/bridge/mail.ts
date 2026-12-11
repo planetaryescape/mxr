@@ -1,5 +1,5 @@
 import { setTimeout as delay } from "node:timers/promises";
-import { BridgeError, request } from "./client";
+import { BridgeError, BridgeTimeoutError, request } from "./client";
 import type { Reply, Schemas } from "./types";
 
 export type Account = Schemas["AccountSummaryData"];
@@ -82,6 +82,34 @@ export async function getCodes(
   return (await request<Reply<"OneTimeCodes">>(`/api/v1/mail/codes?${query}`, { signal })).codes;
 }
 
+interface SyncRound {
+  pending: Schemas["SyncAccountResult"][];
+  refreshed: string[];
+  failures: string[];
+}
+
+async function pollSyncRound(
+  accounts: Schemas["SyncAccountResult"][],
+  signal: AbortSignal,
+): Promise<SyncRound> {
+  const statuses = await Promise.all(
+    accounts.map(async (account) => {
+      const { sync } = await request<Reply<"SyncStatus">>(
+        `/api/v1/mail/sync/status?account_id=${encodeURIComponent(account.account_id)}`,
+        { signal },
+      );
+      return { account, sync };
+    }),
+  );
+  const round: SyncRound = { pending: [], refreshed: [], failures: [] };
+  for (const { account, sync } of statuses) {
+    if (sync.sync_in_progress) round.pending.push(account);
+    else if (sync.last_error) round.failures.push(`${account.account_name}: ${sync.last_error}`);
+    else round.refreshed.push(account.account_id);
+  }
+  return round;
+}
+
 export async function getFreshCodes(): Promise<OneTimeCode[]> {
   const startedAt = Date.now();
   const signal = AbortSignal.timeout(30_000);
@@ -100,22 +128,11 @@ export async function getFreshCodes(): Promise<OneTimeCode[]> {
     const refreshed = new Set<string>();
 
     while (true) {
-      const statuses = await Promise.all(
-        pending.map(async (account) => {
-          const { sync } = await request<Reply<"SyncStatus">>(
-            `/api/v1/mail/sync/status?account_id=${encodeURIComponent(account.account_id)}`,
-            { signal },
-          );
-          return { account, sync };
-        }),
-      );
+      const round = await pollSyncRound(pending, signal);
       const refreshedBefore = refreshed.size;
-      pending = [];
-      for (const { account, sync } of statuses) {
-        if (sync.sync_in_progress) pending.push(account);
-        else if (sync.last_error) failures.push(`${account.account_name}: ${sync.last_error}`);
-        else refreshed.add(account.account_id);
-      }
+      pending = round.pending;
+      failures.push(...round.failures);
+      for (const accountId of round.refreshed) refreshed.add(accountId);
 
       if (pending.length === 0 && failures.length === 0) {
         return await getCodes(undefined, 1, signal);
@@ -191,23 +208,11 @@ export async function syncMailNow(options: SyncNowOptions = {}): Promise<SyncNow
     }
 
     while (pending.length > 0) {
-      const statuses = await Promise.all(
-        pending.map(async (account) => {
-          const { sync } = await request<Reply<"SyncStatus">>(
-            `/api/v1/mail/sync/status?account_id=${encodeURIComponent(account.account_id)}`,
-            { signal },
-          );
-          return { account, sync };
-        }),
-      );
+      const round = await pollSyncRound(pending, signal);
       const refreshedBefore = refreshed.size;
-      const nextPending: Schemas["SyncAccountResult"][] = [];
-      for (const { account, sync } of statuses) {
-        if (sync.sync_in_progress) nextPending.push(account);
-        else if (sync.last_error) failures.push(`${account.account_name}: ${sync.last_error}`);
-        else refreshed.add(account.account_id);
-      }
-      pending = nextPending;
+      pending = round.pending;
+      failures.push(...round.failures);
+      for (const accountId of round.refreshed) refreshed.add(accountId);
       if (refreshed.size > refreshedBefore && pending.length > 0) {
         options.onAccountSynced?.();
       }
@@ -233,7 +238,7 @@ export async function syncMailNow(options: SyncNowOptions = {}): Promise<SyncNow
         failures,
       };
     }
-    if (deadline.aborted && syncStarted) {
+    if (syncStarted && (deadline.aborted || error instanceof BridgeTimeoutError)) {
       return {
         outcome: "still_running",
         syncedCount: refreshed.size,

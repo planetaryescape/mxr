@@ -20,6 +20,13 @@ export class BridgeError extends Error {
   }
 }
 
+export class BridgeTimeoutError extends BridgeError {
+  constructor() {
+    super("mxr took too long to answer. Is a sync or reindex running?");
+    this.name = "BridgeTimeoutError";
+  }
+}
+
 function dataDirectory(): string {
   const { dataDirectory } = getPreferenceValues<Preferences>();
   return dataDirectory?.trim() || join(homedir(), "Library", "Application Support", "mxr");
@@ -72,7 +79,7 @@ async function send(url: string, init: RequestInit): Promise<Response> {
   } catch (error) {
     init.signal?.throwIfAborted();
     if (error instanceof Error && error.name === "TimeoutError") {
-      throw new BridgeError("mxr took too long to answer. Is a sync or reindex running?");
+      throw new BridgeTimeoutError();
     }
     throw new BridgeError("mxr is not running. Start it with `mxr daemon` or open the mxr app.");
   }

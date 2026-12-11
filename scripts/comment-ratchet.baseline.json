@@ -117,7 +117,7 @@
   "crates/provider-gmail/src/auth_refresh.rs": 3,
   "crates/provider-gmail/src/auth_storage.rs": 1,
   "crates/provider-gmail/src/auth.rs": 3,
-  "crates/provider-gmail/src/parse.rs": 3,
+  "crates/provider-gmail/src/parse.rs": 1,
   "crates/provider-gmail/src/provider.rs": 7,
   "crates/provider-imap/src/folders.rs": 2,
   "crates/provider-imap/src/lib.rs": 11,

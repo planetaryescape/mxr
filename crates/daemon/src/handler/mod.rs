@@ -3672,7 +3672,6 @@ mod reply_quote_tests {
 }
 
 const MAX_REPLY_CONTEXT_CACHE: usize = 64;
-const MAX_CACHED_QUOTE_BYTES: usize = 64 * 1024;
 
 pub(crate) fn get_or_render_reply_context(
     state: &crate::state::AppState,

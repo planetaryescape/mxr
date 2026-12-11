@@ -34,6 +34,16 @@ async fn acknowledge_all(store: &Store, account: &AccountId) {
 
 #[tokio::test]
 async fn dirty_pages_keep_oversized_threads_whole_and_resume_at_the_next_thread() {
+    assert_dirty_page(2 * 1024 * 1024 + 1, 1).await;
+}
+
+#[tokio::test]
+async fn dirty_pages_defer_the_next_thread_only_when_it_exceeds_the_remaining_budget() {
+    assert_dirty_page(0, 2).await;
+    assert_dirty_page(1, 1).await;
+}
+
+async fn assert_dirty_page(html_bytes: usize, first_page_len: usize) {
     let store = Store::in_memory().await.unwrap();
     let account = test_account();
     store.insert_account(&account).await.unwrap();
@@ -51,7 +61,7 @@ async fn dirty_pages_keep_oversized_threads_whole_and_resume_at_the_next_thread(
             .insert_body(&mxr_core::MessageBody {
                 message_id: mail.id,
                 text_plain: Some("x".repeat(2 * 1024 * 1024)),
-                text_html: Some("y".repeat(2 * 1024 * 1024 + 1)),
+                text_html: Some("y".repeat(html_bytes)),
                 attachments: vec![],
                 fetched_at: mail.date,
                 metadata: Default::default(),
@@ -65,12 +75,12 @@ async fn dirty_pages_keep_oversized_threads_whole_and_resume_at_the_next_thread(
         .dirty_assessment_threads(&account.id, None)
         .await
         .unwrap();
-    assert_eq!(first, expected[..1]);
+    assert_eq!(first, expected[..first_page_len]);
     let second = store
-        .dirty_assessment_threads(&account.id, Some(&first[0].as_str()))
+        .dirty_assessment_threads(&account.id, Some(&first.last().unwrap().as_str()))
         .await
         .unwrap();
-    assert_eq!(second, expected[1..]);
+    assert_eq!(second, expected[first_page_len..]);
 }
 
 #[tokio::test]

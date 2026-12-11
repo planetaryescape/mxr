@@ -171,7 +171,7 @@ mod tests {
             cc: String::new(),
             subject: String::new(),
             from: String::new(),
-            thread_context: "a".repeat(64 * 1024 + 1),
+            thread_context: "a".repeat(mxr_protocol::MAX_CACHED_QUOTE_BYTES + 1),
             thread_id: None,
         };
         app.compose.last_prewarmed_message_id = Some(id.clone());

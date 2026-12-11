@@ -2,7 +2,7 @@ use crate::ui::compose_picker::ComposePicker;
 use mxr_core::id::AccountId;
 use mxr_core::types::InlineCalendarReply;
 use mxr_core::{DraftIntent, MessageId};
-use mxr_protocol::{CalendarInviteActionData, ReplyContext};
+use mxr_protocol::{CalendarInviteActionData, ReplyContext, MAX_CACHED_QUOTE_BYTES};
 use std::collections::HashMap;
 
 #[derive(Debug, Clone)]
@@ -226,7 +226,6 @@ impl ComposeState {
                 }
             }
         }
-        const MAX_CACHED_QUOTE_BYTES: usize = 64 * 1024;
         let cacheable =
             |context: &&ReplyContext| context.thread_context.len() <= MAX_CACHED_QUOTE_BYTES;
         let pair = ReplyContextPair {

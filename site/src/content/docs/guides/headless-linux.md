@@ -20,6 +20,10 @@ Environment=MXR_CONFIG_DIR=%h/.config/mxr
 Environment=MXR_DATA_DIR=%h/.local/share/mxr
 Environment=MXR_DAEMON_AUTOSTART=off
 Environment=MXR_KEYCHAIN=off
+Environment=MALLOC_ARENA_MAX=2
+Environment=MALLOC_MMAP_THRESHOLD_=65536
+Environment=MALLOC_TRIM_THRESHOLD_=65536
+Environment=MALLOC_TOP_PAD_=65536
 ExecStart=%h/.local/bin/mxr daemon --foreground
 Restart=on-failure
 RestartSec=3
@@ -77,12 +81,7 @@ process-local LLM status and in the affected feature's health; a later successfu
 request clears that feature's degraded state. Status does not probe the model,
 and core mail readiness does not depend on model availability.
 
-Linux glibc builds use jemalloc with background page decay, which helps return
-unused pages after transient sync, warm-up, or delete bursts while the daemon
-is idle instead of holding peak RSS indefinitely. You do not need
-`MALLOC_ARENA_MAX` workarounds or scheduled restarts solely for glibc arena
-retention. If you add systemd `MemoryHigh` or `MemoryMax` limits, size them for
-peak sync and indexing work rather than idle RSS.
+Linux glibc builds use prefixed jemalloc (`_rjem_`) with background page decay for Rust allocations, while bundled SQLite C allocations use glibc `malloc`. Setting `MALLOC_ARENA_MAX=2`, `MALLOC_MMAP_THRESHOLD_=65536`, `MALLOC_TRIM_THRESHOLD_=65536`, and `MALLOC_TOP_PAD_=65536` in manual systemd units keeps glibc from retaining multiple 64 MiB arenas after query bursts (client autostart and `mxr serve` units set these automatically). If you add systemd `MemoryHigh` or `MemoryMax` limits, size them for peak sync and indexing work rather than idle RSS.
 
 The daemon handles SIGTERM through orderly shutdown. Keep the service stop
 deadline finite because already-running blocking work cannot always be

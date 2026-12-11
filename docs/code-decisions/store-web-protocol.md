@@ -27,10 +27,10 @@ Paths are relative to the repository root.
 **Rejected**: `GetStatus` for every check: it reads accounts, counts, sync state and recovery with 2 s budgets, and ran once per CLI command and twice per hosted-web request.
 **Where**: crates/client/src/lib.rs `connect_with_identity`; crates/cli/src/server.rs `fetch_daemon_status_snapshot_from_path`
 
-### Reader connections keep a 32 MiB page cache and sort in memory
-**Chosen**: `cache_size=-32768` and `temp_store=MEMORY` on the six reader connections, about 192 MiB at most.
-**Rejected**: SQLite defaults (2 MB cache, sorts in temp files): the todo asks query took 39 ms against 7 ms with the larger cache on a copy of a 12.6 GB store.
-**Where**: crates/store/src/pool.rs `READER_CACHE_SIZE`
+### Reader and writer pools bound SQLite memory, close idle readers, and keep temp tables in memory
+**Chosen**: Up to four read-only reader connections (`min_connections(0)`, `idle_timeout(15s)`, `max_lifetime(None)`) with `cache_size=-2048` (2 MiB each), a single long-lived writer with `cache_size=-1024` (1 MiB), `soft_heap_limit=8388608` (8 MiB), `journal_size_limit=67108864` (64 MiB), `statement_cache_capacity(32)`, and `temp_store=MEMORY` on both pools and backup staging databases. `Store::shrink_memory` runs `PRAGMA shrink_memory` periodically on the writer and any idle readers. `BACKGROUND_DB_PERMITS` stays at 1 so interactive view reads keep three concurrent reader slots.
+**Rejected**: `cache_size=-32768` across six permanent connections (retains ~192 MiB of page cache plus multi-hundred-MiB glibc arena fragmentation on Linux while the OS page cache already caches `mxr.db`), and `temp_store=FILE` (risks spilling plaintext mail into `/tmp` or `/var/tmp`).
+**Where**: `crates/store/src/pool.rs` `READER_CACHE_SIZE`, `WRITER_CACHE_SIZE`, `SQLITE_SOFT_HEAP_LIMIT`, `Store::shrink_memory`; `crates/daemon/src/state.rs` `BACKGROUND_DB_PERMITS`
 
 ### Pairing and proof handshakes against a saved remote origin use a 30 second timeout
 **Chosen**: SETUP_TIMEOUT and the remote connection timeout are 30s.

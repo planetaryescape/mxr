@@ -205,8 +205,16 @@ impl ComposeState {
         message_id: MessageId,
         pair: ReplyContextPair,
     ) -> bool {
+        const MAX_TUI_REPLY_CONTEXT_CACHE: usize = 32;
         if generation != self.reply_context_generation {
             return false;
+        }
+        if self.reply_context_cache.len() >= MAX_TUI_REPLY_CONTEXT_CACHE
+            && !self.reply_context_cache.contains_key(&message_id)
+        {
+            if let Some(evict_key) = self.reply_context_cache.keys().next().cloned() {
+                self.reply_context_cache.remove(&evict_key);
+            }
         }
         self.reply_context_cache.insert(message_id, pair);
         true

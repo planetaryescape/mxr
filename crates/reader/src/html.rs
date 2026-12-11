@@ -184,20 +184,70 @@ static HTML_TAG_RE: Lazy<Regex> = Lazy::new(|| {
     Regex::new(r"<[a-zA-Z/!][^>]*>").expect("html tag regex should compile")
 });
 
-/// Best-effort text from HTML with no renderer: drops `<style>`/`<script>`
-/// bodies and tags, decodes the common entities and collapses whitespace.
-/// Used when html2text can't render a document.
+const STRIP_HTML_INPUT_CAP: usize = 2 * 1024 * 1024;
+
+fn truncate_str_boundary(input: &str, max_bytes: usize) -> &str {
+    if input.len() <= max_bytes {
+        return input;
+    }
+    let mut end = max_bytes;
+    while end > 0 && !input.is_char_boundary(end) {
+        end -= 1;
+    }
+    &input[..end]
+}
+
+fn decode_common_entities_and_collapse_ws(input: &str) -> String {
+    let mut out = String::with_capacity(input.len().min(4096));
+    let bytes = input.as_bytes();
+    let mut i = 0;
+    let mut prev_ws = true;
+    while i < bytes.len() {
+        let rest = &input[i..];
+        let (ch, step) = if bytes[i] == b'&' {
+            if rest.starts_with("&nbsp;") {
+                (' ', 6)
+            } else if rest.starts_with("&lt;") {
+                ('<', 4)
+            } else if rest.starts_with("&gt;") {
+                ('>', 4)
+            } else if rest.starts_with("&quot;") {
+                ('"', 6)
+            } else if rest.starts_with("&#39;") {
+                ('\'', 5)
+            } else if rest.starts_with("&amp;") {
+                ('&', 5)
+            } else {
+                ('&', 1)
+            }
+        } else {
+            let Some(ch) = rest.chars().next() else {
+                break;
+            };
+            (ch, ch.len_utf8())
+        };
+        i += step;
+        if ch.is_whitespace() {
+            if !prev_ws {
+                out.push(' ');
+                prev_ws = true;
+            }
+        } else {
+            out.push(ch);
+            prev_ws = false;
+        }
+    }
+    if out.ends_with(' ') {
+        out.pop();
+    }
+    out
+}
+
 pub fn strip_html_tags(html: &str) -> String {
-    let without_blocks = STYLE_OR_SCRIPT_BLOCK_RE.replace_all(html, " ");
+    let bounded = truncate_str_boundary(html, STRIP_HTML_INPUT_CAP);
+    let without_blocks = STYLE_OR_SCRIPT_BLOCK_RE.replace_all(bounded, " ");
     let without_tags = HTML_TAG_RE.replace_all(&without_blocks, " ");
-    let decoded = without_tags
-        .replace("&nbsp;", " ")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&#39;", "'")
-        .replace("&amp;", "&");
-    decoded.split_whitespace().collect::<Vec<_>>().join(" ")
+    decode_common_entities_and_collapse_ws(&without_tags)
 }
 
 pub(crate) fn looks_like_html_document(input: &str) -> bool {

@@ -2170,24 +2170,29 @@ impl Modify for BearerSecurity {
 /// several megabytes in debug builds, more than a Tokio worker's 2 MiB: the
 /// daemon aborted with a stack overflow on startup when the enum grew. It is
 /// built on a thread with room to spare and shared from then on.
-pub fn cached_spec() -> &'static utoipa::openapi::OpenApi {
-    SPEC.get_or_init(|| {
-        std::thread::Builder::new()
-            .name("openapi-spec".into())
-            .stack_size(64 * 1024 * 1024)
-            .spawn(ApiDoc::openapi)
-            .expect("spawn the OpenAPI spec builder thread")
-            .join()
-            .expect("build the OpenAPI spec")
+fn build_openapi_spec() -> utoipa::openapi::OpenApi {
+    std::thread::Builder::new()
+        .name("openapi-spec".into())
+        .stack_size(64 * 1024 * 1024)
+        .spawn(ApiDoc::openapi)
+        .expect("spawn the OpenAPI spec builder thread")
+        .join()
+        .expect("build the OpenAPI spec")
+}
+
+pub(crate) fn cached_spec_json() -> &'static axum::body::Bytes {
+    SPEC_JSON.get_or_init(|| {
+        let spec = build_openapi_spec();
+        let json = serde_json::to_vec(&spec).expect("serialize OpenAPI spec");
+        axum::body::Bytes::from(json)
     })
 }
 
-static SPEC: std::sync::OnceLock<utoipa::openapi::OpenApi> = std::sync::OnceLock::new();
-
-/// The document if [`cached_spec`] has already built it.
-pub(crate) fn built_spec() -> Option<&'static utoipa::openapi::OpenApi> {
-    SPEC.get()
+pub(crate) fn built_spec_json() -> Option<&'static axum::body::Bytes> {
+    SPEC_JSON.get()
 }
+
+static SPEC_JSON: std::sync::OnceLock<axum::body::Bytes> = std::sync::OnceLock::new();
 
 #[derive(serde::Serialize, utoipa::ToSchema)]
 struct ArchiveErrorResponse {

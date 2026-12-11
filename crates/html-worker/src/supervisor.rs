@@ -475,8 +475,12 @@ impl Helper {
         #[cfg(all(target_os = "linux", target_env = "gnu"))]
         command
             .env(
+                "MALLOC_CONF",
+                "narenas:1,background_thread:false,dirty_decay_ms:0,muzzy_decay_ms:0,tcache_max:4096",
+            )
+            .env(
                 "_RJEM_MALLOC_CONF",
-                "narenas:1,background_thread:false,dirty_decay_ms:0,muzzy_decay_ms:0",
+                "narenas:1,background_thread:false,dirty_decay_ms:0,muzzy_decay_ms:0,tcache_max:4096",
             )
             .env("MALLOC_ARENA_MAX", "1");
         // Its own process group, so a Ctrl-C, Ctrl-Z or hangup aimed at the

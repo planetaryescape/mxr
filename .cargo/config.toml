@@ -19,7 +19,7 @@ NEXTEST_TEST_THREADS = "4"
 RUST_TEST_THREADS = "4"
 SQLX_OFFLINE = "true"
 PCRE2_SYS_STATIC = "1"
-JEMALLOC_SYS_WITH_MALLOC_CONF = "narenas:2,dirty_decay_ms:1000,muzzy_decay_ms:0,max_background_threads:1"
+JEMALLOC_SYS_WITH_MALLOC_CONF = "narenas:2,dirty_decay_ms:1000,muzzy_decay_ms:0,max_background_threads:1,tcache_max:4096"
 # clap-derive parses generate large stack frames in debug builds; the
 # CLI surface has 60+ subcommand variants and the default 2MB test
 # thread stack overflows on `Command::parse` paths. Bump to 16MB. This

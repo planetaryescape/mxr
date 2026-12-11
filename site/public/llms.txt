@@ -12,9 +12,13 @@
 - [Quick start](https://mxr.sh/getting-started/quick-start.md): inspect synthetic mail locally, choose a client, then connect your own account
 - [Use mxr with an existing agent](https://mxr.sh/getting-started/agent-quick-start.md): local Codex MCP or CLI skill, synthetic mail, shared draft review
 - [Installation](https://mxr.sh/getting-started/install.md): Mac app (.dmg for Apple silicon and Intel), Homebrew, Cargo, or pre-built binaries
+- [Desktop app](https://mxr.sh/guides/desktop-app.md): self-contained signed and notarised Mac app with bundled engine, global quick compose, and automatic updates
 - [Gmail setup](https://mxr.sh/getting-started/gmail-setup.md): OAuth flow plus SSH-friendly fallbacks
+- [Outlook and Microsoft 365 setup](https://mxr.sh/getting-started/outlook-setup.md): Microsoft OAuth2 and IMAP/SMTP configuration for personal and work mail
+- [iCloud Mail setup](https://mxr.sh/getting-started/icloud-setup.md): app-specific password setup and Apple Mail draft sync
 - [IMAP / SMTP setup](https://mxr.sh/getting-started/imap-smtp-setup.md): Fastmail, Migadu, ProtonMail Bridge, Outlook, Yahoo, self-hosted
 - [First sync](https://mxr.sh/getting-started/first-sync.md): from installed binary to a working local mailbox
+- [Videos](https://mxr.sh/videos.md): recorded TUI, CLI, and agent walkthroughs over synthetic mail
 
 ## Reference
 
@@ -27,6 +31,7 @@
 - [Time phrases](https://mxr.sh/reference/time-phrases.md): every time phrase mxr accepts and how it resolves
 - [Config](https://mxr.sh/reference/config.md): TOML schema for ~/.config/mxr/config.toml + custom keybindings
 - [HTTP bridge](https://mxr.sh/reference/bridge.md): endpoints, auth, curl recipes
+- [MCP server](https://mxr.sh/reference/mcp.md): local stdio MCP tools, profile safety gates, account allowlists
 - [API route inventory](https://mxr.sh/reference/api-explorer/): read-only list of the daemon HTTP routes in the generated OpenAPI document; some live routes are missing (requires JS)
 
 ## Work with your mail

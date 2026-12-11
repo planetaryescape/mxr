@@ -354,16 +354,22 @@ pub(super) fn app_with_state(state: AppState) -> Router {
 /// bridge start paid before serving anything, and so did every bridge test,
 /// each in its own process, whether or not it asked for the document.
 async fn openapi_json() -> Response {
-    if let Some(spec) = openapi::built_spec() {
-        return Json(spec).into_response();
-    }
-    match tokio::task::spawn_blocking(openapi::cached_spec).await {
-        Ok(spec) => Json(spec).into_response(),
-        Err(error) => {
-            tracing::error!(%error, "building the OpenAPI document failed");
-            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+    let body = if let Some(json) = openapi::built_spec_json() {
+        json.clone()
+    } else {
+        match tokio::task::spawn_blocking(openapi::cached_spec_json).await {
+            Ok(json) => json.clone(),
+            Err(error) => {
+                tracing::error!(%error, "building the OpenAPI document failed");
+                return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+            }
         }
-    }
+    };
+    (
+        [(axum::http::header::CONTENT_TYPE, "application/json")],
+        body,
+    )
+        .into_response()
 }
 
 pub async fn serve(listener: TcpListener, config: WebServerConfig) -> std::io::Result<()> {

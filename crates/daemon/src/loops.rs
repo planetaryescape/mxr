@@ -104,6 +104,7 @@ pub(crate) struct SyncPass {
     /// Set by the reaper so the log and the event trail say which pass this
     /// was.
     detached: bool,
+    change_seq_before: u64,
 }
 
 /// Who started a pass, and therefore who is still waiting on it.
@@ -205,6 +206,7 @@ pub(crate) async fn begin_sync_pass(
         started_by,
         progress_live: Arc::new(AtomicBool::new(true)),
         detached: false,
+        change_seq_before: state.store.change_feed().seq(),
     }
 }
 
@@ -418,6 +420,7 @@ pub(crate) async fn finalize_sync_pass(
         started_by,
         progress_live,
         detached,
+        change_seq_before,
     } = pass;
     progress_live.store(false, Ordering::Relaxed);
     let late_note = if detached {
@@ -669,7 +672,8 @@ pub(crate) async fn finalize_sync_pass(
         });
     }
 
-    if !outcome.deleted.message_ids.is_empty() {
+    let had_deleted = !outcome.deleted.message_ids.is_empty();
+    if had_deleted {
         let fanout_state = state.clone();
         let fanout_account = account_id.clone();
         let deleted = outcome.deleted;
@@ -686,16 +690,22 @@ pub(crate) async fn finalize_sync_pass(
             messages_synced: count,
         },
     );
-    if let Ok(labels) = state.store.list_labels_by_account(&account_id).await {
-        let counts: Vec<_> = labels
-            .iter()
-            .map(|l| LabelCount {
-                label_id: l.id.clone(),
-                unread_count: l.unread_count,
-                total_count: l.total_count,
-            })
-            .collect();
-        crate::chimes::emit_daemon_event(&state, DaemonEvent::LabelCountsUpdated { counts });
+    if count > 0
+        || had_deleted
+        || reconciled
+        || state.store.change_feed().seq() != change_seq_before
+    {
+        if let Ok(labels) = state.store.list_labels_by_account(&account_id).await {
+            let counts: Vec<_> = labels
+                .iter()
+                .map(|l| LabelCount {
+                    label_id: l.id.clone(),
+                    unread_count: l.unread_count,
+                    total_count: l.total_count,
+                })
+                .collect();
+            crate::chimes::emit_daemon_event(&state, DaemonEvent::LabelCountsUpdated { counts });
+        }
     }
     if let Some(operation) = operation {
         crate::handler::diagnostics_impl::emit_operation_event(
@@ -1772,7 +1782,10 @@ pub async fn reply_pair_reconciler_loop(
     state: Arc<AppState>,
     mut shutdown_rx: watch::Receiver<bool>,
 ) {
-    let mut ticker = interval(Duration::from_secs(60));
+    let mut ticker = tokio::time::interval_at(
+        tokio::time::Instant::now() + Duration::from_secs(60),
+        Duration::from_secs(60),
+    );
     loop {
         tokio::select! {
             _ = ticker.tick() => {}
@@ -1836,8 +1849,26 @@ pub async fn contacts_refreshed_announcer(
     mut refreshed: tokio::sync::broadcast::Receiver<()>,
 ) {
     use tokio::sync::broadcast::error::RecvError;
-    while let Ok(()) | Err(RecvError::Lagged(_)) = refreshed.recv().await {
-        crate::chimes::emit_daemon_event(&state, mxr_protocol::DaemonEvent::ContactsRefreshed);
+    let mut shutdown_rx = state.shutdown_receiver();
+    loop {
+        let received = tokio::select! {
+            res = refreshed.recv() => res,
+            changed = shutdown_rx.changed() => {
+                if changed.is_err() || *shutdown_rx.borrow_and_update() {
+                    break;
+                }
+                continue;
+            }
+        };
+        match received {
+            Ok(()) | Err(RecvError::Lagged(_)) => {
+                crate::chimes::emit_daemon_event(
+                    &state,
+                    mxr_protocol::DaemonEvent::ContactsRefreshed,
+                );
+            }
+            Err(RecvError::Closed) => break,
+        }
     }
 }
 
@@ -1854,8 +1885,6 @@ pub async fn contacts_refreshed_announcer(
 /// Errors are logged and the loop keeps running; warming is best-effort.
 pub async fn wrapped_warmer_loop(state: Arc<AppState>, mut shutdown_rx: watch::Receiver<bool>) {
     let mut warmed_from = std::collections::HashMap::new();
-    warm_default_wrapped(&state, &mut warmed_from).await;
-
     let mut ticker = interval(Duration::from_secs(15 * 60));
     ticker.tick().await;
 
@@ -1870,7 +1899,9 @@ pub async fn wrapped_warmer_loop(state: Arc<AppState>, mut shutdown_rx: watch::R
                 continue;
             }
         }
-        warm_default_wrapped(&state, &mut warmed_from).await;
+        if state.wrapped_cache_has_entries() {
+            warm_default_wrapped(&state, &mut warmed_from).await;
+        }
     }
 }
 
@@ -2162,7 +2193,10 @@ pub async fn process_due_scheduled_sends(
 }
 
 pub async fn scheduled_sends_loop(state: Arc<AppState>, mut shutdown_rx: watch::Receiver<bool>) {
-    let mut ticker = interval(Duration::from_secs(60));
+    let mut ticker = tokio::time::interval_at(
+        tokio::time::Instant::now() + Duration::from_secs(45),
+        Duration::from_secs(60),
+    );
     loop {
         tokio::select! {
             _ = ticker.tick() => {}
@@ -2421,6 +2455,9 @@ pub async fn mutation_dedup_prune_loop(
         if let Err(e) = state.store.optimize().await {
             tracing::warn!(error = %e, "PRAGMA optimize failed");
         }
+        if let Err(e) = state.store.shrink_memory().await {
+            tracing::warn!(error = %e, "PRAGMA shrink_memory failed");
+        }
     }
 }
 
@@ -2483,7 +2520,10 @@ async fn prune_superseded_asks(store: &mxr_store::Store, shutdown_rx: &mut watch
 }
 
 pub async fn auto_reminders_loop(state: Arc<AppState>, mut shutdown_rx: watch::Receiver<bool>) {
-    let mut ticker = interval(Duration::from_secs(60));
+    let mut ticker = tokio::time::interval_at(
+        tokio::time::Instant::now() + Duration::from_secs(30),
+        Duration::from_secs(60),
+    );
     loop {
         tokio::select! {
             _ = ticker.tick() => {}
@@ -2506,29 +2546,30 @@ pub async fn auto_reminders_loop(state: Arc<AppState>, mut shutdown_rx: watch::R
 /// Optional linked-task reconciliation has its own budget and shutdown handle:
 /// an unavailable Microsoft CLI must never block email or To do detection.
 pub async fn microsoft_todo_loop(state: Arc<AppState>, mut shutdown_rx: watch::Receiver<bool>) {
-    let mut ticker = interval(Duration::from_secs(30));
-    ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut wait = Duration::from_secs(60);
     loop {
         if *shutdown_rx.borrow() {
             break;
         }
         tokio::select! {
-            _ = ticker.tick() => {},
+            () = tokio::time::sleep(wait) => {},
             _ = shutdown_rx.changed() => break,
         }
         if state.is_restore_pending() {
             continue;
         }
-        tokio::select! {
-            _ = tokio::time::timeout(Duration::from_secs(60), crate::handler::microsoft_todo::background(&state)) => {},
+        let active = tokio::select! {
+            res = tokio::time::timeout(Duration::from_secs(60), crate::handler::microsoft_todo::background(&state)) => res.unwrap_or(true),
             _ = shutdown_rx.changed() => break,
-        }
+        };
+        wait = if active {
+            Duration::from_secs(60)
+        } else {
+            Duration::from_secs(300)
+        };
     }
 }
 
-/// To do's background work: the first run in steps, the promise mirror,
-/// expiry and the surfacing claim. Comes back every 30 seconds while a
-/// first run is going, every 5 minutes after.
 pub async fn todo_loop(state: Arc<AppState>, mut shutdown_rx: watch::Receiver<bool>) {
     let mut fingerprints = std::collections::HashMap::new();
     let mut wait = Duration::from_secs(20);
@@ -2548,9 +2589,6 @@ pub async fn todo_loop(state: Arc<AppState>, mut shutdown_rx: watch::Receiver<bo
             continue;
         }
         if !updates_warm {
-            if let Err(error) = crate::handler::messages::warm_history(&state).await {
-                tracing::warn!(%error, "could not warm conversation facts");
-            }
             updates_warm = crate::handler::updates::warm(&state).await;
         }
         wait = match crate::handler::todos::tick(&state, chrono::Utc::now(), &mut fingerprints)
@@ -2597,7 +2635,10 @@ pub async fn records_loop(state: Arc<AppState>, mut shutdown_rx: watch::Receiver
 }
 
 pub async fn snooze_loop(state: Arc<AppState>, mut shutdown_rx: watch::Receiver<bool>) {
-    let mut ticker = interval(Duration::from_secs(60));
+    let mut ticker = tokio::time::interval_at(
+        tokio::time::Instant::now() + Duration::from_secs(15),
+        Duration::from_secs(60),
+    );
     loop {
         tokio::select! {
             _ = ticker.tick() => {}
@@ -2612,6 +2653,9 @@ pub async fn snooze_loop(state: Arc<AppState>, mut shutdown_rx: watch::Receiver<
         if state.is_restore_pending() {
             continue;
         }
+        state.history_cache.evict_idle();
+        let _ = mxr_html_worker::reap_idle();
+        let _ = state.store.shrink_memory().await;
         match state.store.get_due_snoozes(chrono::Utc::now()).await {
             Ok(snoozed) => {
                 for item in snoozed {

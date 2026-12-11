@@ -26,7 +26,7 @@ mod worker;
 
 pub use job::{AnyJob, Job, DEFAULT_MAX_HTML_BYTES};
 pub use supervisor::{
-    install, stats, with_supervisor, Config, FallbackReason, Outcome, Stats, Supervisor,
+    install, reap_idle, stats, with_supervisor, Config, FallbackReason, Outcome, Stats, Supervisor,
 };
 pub use worker::run_helper;
 

@@ -440,29 +440,69 @@ pub(crate) async fn reconciler_loop(
     state: std::sync::Arc<AppState>,
     mut shutdown: tokio::sync::watch::Receiver<bool>,
 ) {
-    let mut tick = tokio::time::interval(std::time::Duration::from_secs(2));
+    const BASE_TICK: std::time::Duration = std::time::Duration::from_secs(2);
+    #[cfg(not(test))]
+    const MAX_IDLE_TICK: std::time::Duration = std::time::Duration::from_secs(60);
+    #[cfg(test)]
+    const MAX_IDLE_TICK: std::time::Duration = BASE_TICK;
+    let mut wait = BASE_TICK;
     let mut previous_shape = None;
     let mut previous_asks_context = None;
+    let mut previous_todo_enabled = None;
     let mut settled_at: HashMap<AccountId, i64> = HashMap::new();
+    let mut last_change_seq: Option<u64> = None;
+    let mut last_revision: Option<i64> = None;
     loop {
-        tokio::select! { _ = tick.tick() => {}, changed = shutdown.changed() => {
-            if changed.is_err() || *shutdown.borrow_and_update() { break; } continue;
-        }}
+        if *shutdown.borrow() {
+            break;
+        }
+        tokio::select! {
+            () = tokio::time::sleep(wait) => {},
+            changed = shutdown.changed() => {
+                if changed.is_err() || *shutdown.borrow_and_update() { break; }
+                continue;
+            }
+        }
         let shape = super::conversation_shape::shape_config(&state);
         let asks_context = reconciler_context_token();
-        if previous_shape != Some(shape) || previous_asks_context != asks_context {
+        let todo_enabled = state.config_snapshot().todo.enabled;
+        let config_changed = previous_shape != Some(shape)
+            || previous_asks_context != asks_context
+            || previous_todo_enabled != Some(todo_enabled);
+        let before_change_seq = state.store.change_feed().seq();
+        let revision = state.store.assessment_input_revision().await.ok();
+        if !config_changed
+            && last_change_seq == Some(before_change_seq)
+            && revision.is_some()
+            && last_revision == revision
+        {
+            wait = (wait * 2).min(MAX_IDLE_TICK);
+            #[cfg(test)]
+            let _ = AFTER_RECONCILE_TICK.try_with(|observe| observe());
+            continue;
+        }
+        if config_changed {
             let context = context_key(shape.large_thread_recipients, asks_context.as_deref());
             if let Err(error) = state.store.sync_assessment_context(&context).await {
                 tracing::warn!(%error, "assessment initialization pending");
+                wait = BASE_TICK;
                 continue;
             }
             previous_shape = Some(shape);
             previous_asks_context = asks_context;
+            previous_todo_enabled = Some(todo_enabled);
+            settled_at.clear();
         }
+        let before_change_seq = state.store.change_feed().seq();
+        let revision = state.store.assessment_input_revision().await.ok();
         let Ok(accounts) = state.store.list_accounts().await else {
+            last_change_seq = None;
+            last_revision = None;
+            wait = BASE_TICK;
             continue;
         };
-        let revision = state.store.assessment_input_revision().await.ok();
+        let mut did_work = false;
+        let mut all_clean = true;
         for account in accounts {
             let settled = revision.is_some() && settled_at.get(&account.id) == revision.as_ref();
             let mut after = None;
@@ -471,16 +511,25 @@ pub(crate) async fn reconciler_loop(
                 let result = if settled {
                     replay_projections_at(&state, &account.id, chrono::Utc::now())
                         .await
-                        .map(|(replayed, _)| (replayed == 100).then(String::new))
+                        .map(|(replayed, _)| {
+                            if replayed > 0 {
+                                did_work = true;
+                            }
+                            (replayed == 100).then(String::new)
+                        })
                 } else {
                     reconcile_dirty_page(&state, &account.id, after.as_deref()).await
                 };
                 match result {
-                    Ok(Some(last)) => after = Some(last),
+                    Ok(Some(last)) => {
+                        did_work = true;
+                        after = Some(last);
+                    }
                     Ok(None) => break,
                     Err(error) => {
                         tracing::warn!(account = %account.id, %error, "assessment reconciliation pending");
                         clean = false;
+                        all_clean = false;
                         break;
                     }
                 }
@@ -495,11 +544,27 @@ pub(crate) async fn reconciler_loop(
                 }
                 _ => {
                     settled_at.remove(&account.id);
+                    all_clean = false;
                 }
             }
-            if let Err(error) = arrivals::place_pending(&state, &account.id).await {
-                tracing::warn!(account = %account.id, %error, "arrival placement pending after assessment reconciliation");
+            match arrivals::place_pending(&state, &account.id).await {
+                Ok(placed) => {
+                    did_work |= placed > 0;
+                }
+                Err(error) => {
+                    tracing::warn!(account = %account.id, %error, "arrival placement pending after assessment reconciliation");
+                    all_clean = false;
+                }
             }
+        }
+        if all_clean && !did_work && revision.is_some() {
+            last_change_seq = Some(before_change_seq);
+            last_revision = revision;
+            wait = (wait * 2).min(MAX_IDLE_TICK);
+        } else {
+            last_change_seq = None;
+            last_revision = None;
+            wait = BASE_TICK;
         }
         #[cfg(test)]
         let _ = AFTER_RECONCILE_TICK.try_with(|observe| observe());

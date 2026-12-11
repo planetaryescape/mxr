@@ -5,69 +5,76 @@ use sqlx::Row;
 
 impl super::Store {
     pub async fn upsert_label(&self, label: &Label) -> Result<(), sqlx::Error> {
-        let id = label.id.as_str();
-        let account_id = label.account_id.as_str();
-        let kind = match label.kind {
-            LabelKind::System => "system",
-            LabelKind::Folder => "folder",
-            LabelKind::User => "user",
-        };
-        let role = label.role.map(Role::storage_name);
-        let unread_count = label.unread_count as i64;
-        let total_count = label.total_count as i64;
+        self.upsert_labels(std::slice::from_ref(label)).await
+    }
 
+    pub async fn upsert_labels(&self, labels: &[Label]) -> Result<(), sqlx::Error> {
+        if labels.is_empty() {
+            return Ok(());
+        }
         let mut tx = self.writer().begin().await?;
+        for label in labels {
+            let id = label.id.as_str();
+            let account_id = label.account_id.as_str();
+            let kind = match label.kind {
+                LabelKind::System => "system",
+                LabelKind::Folder => "folder",
+                LabelKind::User => "user",
+            };
+            let role = label.role.map(Role::storage_name);
+            let unread_count = label.unread_count as i64;
+            let total_count = label.total_count as i64;
 
-        let existing_id: Option<String> =
-            sqlx::query_scalar("SELECT id FROM labels WHERE account_id = ? AND provider_id = ?")
-                .bind(&account_id)
-                .bind(&label.provider_id)
-                .fetch_optional(&mut *tx)
-                .await?;
-
-        if let Some(existing_id) = existing_id {
-            sqlx::query(
-                "UPDATE labels SET
-                    name = ?1,
-                    kind = ?2,
-                    color = ?3,
-                    role = ?5
-                 WHERE id = ?4
-                   AND (name IS NOT ?1 OR kind IS NOT ?2 OR color IS NOT ?3 OR role IS NOT ?5)",
+            let existing_id: Option<String> = sqlx::query_scalar(
+                "SELECT id FROM labels WHERE account_id = ? AND provider_id = ?",
             )
+            .bind(&account_id)
+            .bind(&label.provider_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+
+            if let Some(existing_id) = existing_id {
+                sqlx::query(
+                    "UPDATE labels SET
+                        name = ?1,
+                        kind = ?2,
+                        color = ?3,
+                        role = ?5
+                     WHERE id = ?4
+                       AND (name IS NOT ?1 OR kind IS NOT ?2 OR color IS NOT ?3 OR role IS NOT ?5)",
+                )
+                .bind(&label.name)
+                .bind(kind)
+                .bind(&label.color)
+                .bind(existing_id)
+                .bind(role)
+                .execute(&mut *tx)
+                .await?;
+                continue;
+            }
+
+            sqlx::query(
+                "INSERT INTO labels (id, account_id, name, kind, color, provider_id, unread_count, total_count, role)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 ON CONFLICT(id) DO UPDATE SET
+                    name = excluded.name,
+                    kind = excluded.kind,
+                    color = excluded.color,
+                    provider_id = excluded.provider_id,
+                    role = excluded.role",
+            )
+            .bind(&id)
+            .bind(&account_id)
             .bind(&label.name)
             .bind(kind)
             .bind(&label.color)
-            .bind(existing_id)
+            .bind(&label.provider_id)
+            .bind(unread_count)
+            .bind(total_count)
             .bind(role)
             .execute(&mut *tx)
             .await?;
-            tx.commit().await?;
-            return Ok(());
         }
-
-        sqlx::query(
-            "INSERT INTO labels (id, account_id, name, kind, color, provider_id, unread_count, total_count, role)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-             ON CONFLICT(id) DO UPDATE SET
-                name = excluded.name,
-                kind = excluded.kind,
-                color = excluded.color,
-                provider_id = excluded.provider_id,
-                role = excluded.role",
-        )
-        .bind(&id)
-        .bind(&account_id)
-        .bind(&label.name)
-        .bind(kind)
-        .bind(&label.color)
-        .bind(&label.provider_id)
-        .bind(unread_count)
-        .bind(total_count)
-        .bind(role)
-        .execute(&mut *tx)
-        .await?;
-
         tx.commit().await?;
         Ok(())
     }

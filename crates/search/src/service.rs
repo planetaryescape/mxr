@@ -179,10 +179,45 @@ impl SearchServiceHandle {
         let rebuilds = Arc::new(AtomicU64::new(0));
         let worker_rebuilds = Arc::clone(&rebuilds);
         let handle = tokio::spawn(async move {
+            const WRITER_IDLE_RELEASE: std::time::Duration = std::time::Duration::from_secs(30);
             let mut index = index;
             let mut live_record: HashMap<MessageId, u64> = HashMap::new();
             let mut record_epoch: u64 = 0;
-            while let Some(command) = rx.recv().await {
+            let mut writer_release_at: Option<tokio::time::Instant> = None;
+            loop {
+                let command = match writer_release_at {
+                    Some(deadline) => tokio::select! {
+                        biased;
+                        cmd = rx.recv() => cmd,
+                        () = tokio::time::sleep_until(deadline) => {
+                            let release = tokio::task::spawn_blocking(move || {
+                                let mut owned = index;
+                                let result = owned.release_writer();
+                                (owned, result)
+                            });
+                            match release.await {
+                                Ok((returned, Ok(()))) => {
+                                    index = returned;
+                                    writer_release_at = None;
+                                }
+                                Ok((returned, Err(error))) => {
+                                    tracing::warn!(%error, "search writer idle release failed");
+                                    index = returned;
+                                    writer_release_at = None;
+                                }
+                                Err(error) => {
+                                    tracing::error!(%error, "search writer idle release task failed");
+                                    break;
+                                }
+                            }
+                            continue;
+                        }
+                    },
+                    None => rx.recv().await,
+                };
+                let Some(command) = command else {
+                    break;
+                };
                 let state = worker_rebuilds.load(Ordering::Acquire);
                 let rebuilding = state & REBUILD_MASK != 0;
                 let epoch = state >> REBUILD_BITS;
@@ -221,6 +256,10 @@ impl SearchServiceHandle {
                         match handle.await {
                             Ok((returned, result)) => {
                                 index = returned;
+                                if index.has_writer() {
+                                    writer_release_at =
+                                        Some(tokio::time::Instant::now() + WRITER_IDLE_RELEASE);
+                                }
                                 let _ = resp.send(result);
                             }
                             Err(error) => {
@@ -283,10 +322,20 @@ impl SearchServiceHandle {
                         }
                     }
                     SearchCommand::Clear { resp } => {
-                        let _ = resp.send(index.clear());
+                        let result = index.clear();
+                        if index.has_writer() {
+                            writer_release_at =
+                                Some(tokio::time::Instant::now() + WRITER_IDLE_RELEASE);
+                        }
+                        let _ = resp.send(result);
                     }
                     SearchCommand::Commit { resp } => {
-                        let _ = resp.send(index.commit());
+                        let result = index.commit();
+                        if index.has_writer() {
+                            writer_release_at =
+                                Some(tokio::time::Instant::now() + WRITER_IDLE_RELEASE);
+                        }
+                        let _ = resp.send(result);
                     }
                     SearchCommand::NumDocs { resp } => {
                         let _ = resp.send(Ok(index.num_docs()));
@@ -433,6 +482,9 @@ impl SearchServiceHandle {
     }
 
     async fn apply(&self, batch: SearchUpdateBatch, kind: BatchKind) -> Result<(), MxrError> {
+        if batch.entries.is_empty() && batch.removed_message_ids.is_empty() {
+            return Ok(());
+        }
         let (resp_tx, resp_rx) = oneshot::channel();
         self.tx
             .send(SearchCommand::ApplyBatch {
@@ -603,8 +655,11 @@ fn batch_message_ids(batch: &SearchUpdateBatch) -> impl Iterator<Item = MessageI
 }
 
 fn apply_batch(index: &mut SearchIndex, batch: SearchUpdateBatch) -> Result<(), MxrError> {
+    if batch.entries.is_empty() && batch.removed_message_ids.is_empty() {
+        return Ok(());
+    }
     for message_id in batch.removed_message_ids {
-        index.remove_document(&message_id);
+        index.remove_document(&message_id)?;
     }
 
     let mut since_commit = 0;

@@ -471,12 +471,10 @@ impl SyncEngine {
             if !provider.is_backfill_cursor(&cursor) {
                 let labels = provider.sync_labels().await?;
                 tracing::debug!(count = labels.len(), "synced labels from provider");
-                for label in &labels {
-                    self.store
-                        .upsert_label(label)
-                        .await
-                        .map_err(|e| MxrError::Store(e.to_string()))?;
-                }
+                self.store
+                    .upsert_labels(&labels)
+                    .await
+                    .map_err(|e| MxrError::Store(e.to_string()))?;
             }
 
             tracing::info!(cursor = ?cursor, "sync_account: dispatching with cursor");
@@ -798,7 +796,9 @@ impl SyncEngine {
 
             self.recount_labels_if_changed(account_id).await?;
 
-            if !provider.capabilities().sync.native_threading {
+            if !provider.capabilities().sync.native_threading
+                && (!upserted_message_ids.is_empty() || !deleted.message_ids.is_empty())
+            {
                 let rethread_touched = self.rethread_account(account_id).await?;
                 touched_threads.extend(rethread_touched);
             }

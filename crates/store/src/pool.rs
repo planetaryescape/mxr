@@ -23,9 +23,34 @@ const BUSY_TIMEOUT: Duration = Duration::from_secs(30);
 /// Mutation Failed / Contacts refresh error" entries.
 const POOL_ACQUIRE_TIMEOUT: Duration = Duration::from_secs(90);
 
-/// 32 MiB page cache per reader, in SQLite's negative-KiB form. The default
-/// 2 MB made the todo and mode reads re-fetch pages and spill sorts to disk.
-const READER_CACHE_SIZE: &str = "-32768";
+const READER_CACHE_SIZE: &str = "-2048";
+const WRITER_CACHE_SIZE: &str = "-1024";
+const SQLITE_SOFT_HEAP_LIMIT: &str = "12582912";
+const SQLITE_JOURNAL_SIZE_LIMIT: &str = "67108864";
+const STATEMENT_CACHE_CAPACITY: usize = 16;
+const READER_MAX_CONNECTIONS: u32 = 4;
+const READER_IDLE_TIMEOUT: Duration = Duration::from_secs(5);
+
+#[cfg(unix)]
+fn restrict_db_file_permissions(db_path: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    for suffix in ["", "-wal", "-shm"] {
+        let mut path = db_path.as_os_str().to_os_string();
+        if !suffix.is_empty() {
+            path.push(suffix);
+        }
+        let path = std::path::PathBuf::from(path);
+        if let Ok(meta) = std::fs::symlink_metadata(&path) {
+            if !meta.file_type().is_symlink() {
+                if let Err(error) =
+                    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))
+                {
+                    tracing::warn!(path = %path.display(), %error, "failed to set 0600 permissions on SQLite file");
+                }
+            }
+        }
+    }
+}
 
 /// What a pool's `after_connect` callback returns.
 type ConnectFuture<'c> =
@@ -93,15 +118,25 @@ impl Store {
             .synchronous(SqliteSynchronous::Full)
             .pragma("fullfsync", "ON")
             .busy_timeout(BUSY_TIMEOUT)
-            .pragma("foreign_keys", "ON");
+            .pragma("foreign_keys", "ON")
+            .pragma("cache_size", WRITER_CACHE_SIZE)
+            .pragma("temp_store", "MEMORY")
+            .pragma("soft_heap_limit", SQLITE_SOFT_HEAP_LIMIT)
+            .pragma("journal_size_limit", SQLITE_JOURNAL_SIZE_LIMIT)
+            .statement_cache_capacity(STATEMENT_CACHE_CAPACITY);
 
         let changes = Arc::new(ChangeFeed::default());
         let writer = SqlitePoolOptions::new()
             .max_connections(1)
+            .max_lifetime(None)
+            .idle_timeout(None)
             .acquire_timeout(POOL_ACQUIRE_TIMEOUT)
             .after_connect(watch_changes(&changes))
             .connect_with(write_opts)
             .await?;
+
+        #[cfg(unix)]
+        restrict_db_file_permissions(db_path);
 
         let read_opts = SqliteConnectOptions::from_str(&db_url)?
             .journal_mode(SqliteJournalMode::Wal)
@@ -110,10 +145,15 @@ impl Store {
             .pragma("foreign_keys", "ON")
             .pragma("cache_size", READER_CACHE_SIZE)
             .pragma("temp_store", "MEMORY")
+            .pragma("soft_heap_limit", SQLITE_SOFT_HEAP_LIMIT)
+            .statement_cache_capacity(STATEMENT_CACHE_CAPACITY)
             .read_only(true);
 
         let reader = SqlitePoolOptions::new()
-            .max_connections(6)
+            .max_connections(READER_MAX_CONNECTIONS)
+            .min_connections(0)
+            .max_lifetime(None)
+            .idle_timeout(Some(READER_IDLE_TIMEOUT))
             .acquire_timeout(POOL_ACQUIRE_TIMEOUT)
             .connect_with(read_opts)
             .await?;
@@ -129,6 +169,8 @@ impl Store {
             contacts_refresh: tokio::sync::Mutex::new(()),
         };
         store.run_migrations().await?;
+        #[cfg(unix)]
+        restrict_db_file_permissions(db_path);
         if let Err(error) = store.optimize_all_tables().await {
             tracing::warn!(%error, "initial PRAGMA optimize failed");
         }
@@ -159,6 +201,33 @@ impl Store {
         Ok(())
     }
 
+    pub async fn shrink_memory(&self) -> Result<(), sqlx::Error> {
+        use sqlx::Connection;
+        let mut writer = self.writer.acquire().await?;
+        writer.clear_cached_statements().await?;
+        sqlx::raw_sql("PRAGMA shrink_memory")
+            .execute(&mut *writer)
+            .await?;
+        drop(writer);
+        if !self.shared_connection {
+            let idle = self.reader.num_idle();
+            let mut conns = Vec::with_capacity(idle);
+            for _ in 0..idle {
+                let Some(conn) = self.reader.try_acquire() else {
+                    break;
+                };
+                conns.push(conn);
+            }
+            for mut conn in conns {
+                let _ = conn.clear_cached_statements().await;
+                let _ = sqlx::raw_sql("PRAGMA shrink_memory")
+                    .execute(&mut *conn)
+                    .await;
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) async fn fresh_backup(db_path: &Path) -> Result<Self, sqlx::Error> {
         if db_path.exists() {
             return Err(sqlx::Error::Protocol(
@@ -170,7 +239,8 @@ impl Store {
             .create_if_missing(true)
             .journal_mode(SqliteJournalMode::Delete)
             .synchronous(SqliteSynchronous::Full)
-            .pragma("foreign_keys", "ON");
+            .pragma("foreign_keys", "ON")
+            .pragma("temp_store", "MEMORY");
         let pool = SqlitePoolOptions::new()
             .max_connections(1)
             .connect_with(options)
@@ -2706,6 +2776,14 @@ pub(crate) mod tests {
             .expect("legacy IMAP row must remain under its original MessageId");
         assert_eq!(final_env.provider_id, "Archive:99");
         assert_eq!(final_env.label_provider_ids, vec!["Archive".to_string()]);
+    }
+
+    #[tokio::test]
+    async fn shrink_memory_propagates_closed_writer_error() {
+        let store = Store::in_memory().await.unwrap();
+        store.shrink_memory().await.unwrap();
+        store.writer.close().await;
+        assert!(store.shrink_memory().await.is_err());
     }
 
     async fn schema_of(pool: &sqlx::SqlitePool) -> Vec<(String, String, Option<String>)> {

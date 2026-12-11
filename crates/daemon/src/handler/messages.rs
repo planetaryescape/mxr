@@ -1,5 +1,4 @@
 mod history;
-pub(crate) use history::warm as warm_history;
 pub(crate) use history::HistoryCache;
 
 use super::conversation_shape::Shape;
@@ -84,7 +83,7 @@ enum ConversationInputs {
         messages: Vec<DeskMessage>,
         senders: Box<Senders>,
     },
-    History(Vec<history::Summary>),
+    History(std::sync::Arc<[history::Summary]>),
 }
 
 async fn preload_conversations(
@@ -150,7 +149,7 @@ async fn gather(
         store.desk_reply_later(account_id).await?,
         store.desk_reminders(account_id, window_start).await?,
     );
-    let mut summaries = Vec::new();
+    let mut cached_summaries: std::sync::Arc<[history::Summary]> = std::sync::Arc::from([]);
     let (mut messages, desk_turns, prepared_senders) = match scope {
         Scope::Attention(turns) => {
             let threads: Vec<_> = turns.keys().cloned().collect();
@@ -164,14 +163,14 @@ async fn gather(
             let (mut messages, senders) = match *inputs {
                 ConversationInputs::Window { messages, senders } => (messages, Some(*senders)),
                 ConversationInputs::History(history) => {
-                    summaries = history;
+                    cached_summaries = history;
                     (Vec::new(), None)
                 }
             };
             let loaded: HashSet<&ThreadId> = messages
                 .iter()
                 .map(|m| &m.thread_id)
-                .chain(summaries.iter().map(|s| &s.thread_id))
+                .chain(cached_summaries.iter().map(|s| &s.thread_id))
                 .collect();
             let mut back: Vec<ThreadId> = timers
                 .maybe_back(now)
@@ -249,6 +248,7 @@ async fn gather(
         let mut threads = HashMap::new();
         let mut names: HashMap<String, (DateTime<Utc>, String)> = HashMap::new();
         let mut outbound = HashSet::new();
+        let mut extra_summaries = Vec::new();
         for thread in messages.chunk_by(|a, b| a.thread_id == b.thread_id) {
             if inputs.pending_threads.contains(&thread[0].thread_id) {
                 continue;
@@ -258,7 +258,7 @@ async fn gather(
                     outbound.insert(message.id.clone());
                 }
             }
-            summaries.push(history::Summary::from_thread(
+            extra_summaries.push(history::Summary::from_thread(
                 thread,
                 inputs.shape(thread),
                 &is_self,
@@ -266,8 +266,10 @@ async fn gather(
             ));
             threads.insert(thread[0].thread_id.clone(), thread.to_vec());
         }
-        summaries.sort_by(|a, b| a.thread_id.as_uuid().cmp(b.thread_id.as_uuid()));
-        for summary in &summaries {
+        let mut all_summaries: Vec<&history::Summary> =
+            cached_summaries.iter().chain(&extra_summaries).collect();
+        all_summaries.sort_by(|a, b| a.thread_id.as_uuid().cmp(b.thread_id.as_uuid()));
+        for summary in all_summaries {
             let thread_id = summary.thread_id.clone();
             for (email, name, at) in &summary.names {
                 note_name(&mut names, &people, email, Some(name), *at);

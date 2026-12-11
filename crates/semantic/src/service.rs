@@ -276,12 +276,19 @@ impl SemanticServiceHandle {
                     tracing::warn!("semantic index rebuild failed to start: {error}");
                 }
 
-                let retry_at = engine.next_index_build_retry();
+                engine.evict_idle_resources();
+
+                let wake_at = match (engine.next_index_build_retry(), engine.next_idle_eviction()) {
+                    (Some(a), Some(b)) => Some(a.min(b)),
+                    (Some(a), None) => Some(a),
+                    (None, Some(b)) => Some(b),
+                    (None, None) => None,
+                };
                 let command = tokio::select! {
                     biased;
                     command = rx.recv() => command,
                     () = engine.index_build_ready() => continue,
-                    () = sleep_until_opt(retry_at) => continue,
+                    () = sleep_until_opt(wake_at) => continue,
                 };
                 let Some(command) = command else {
                     break;

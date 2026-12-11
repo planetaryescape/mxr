@@ -171,7 +171,8 @@ async fn start_gmail_auth_session(request: GmailAuthSessionRequest<'_>) -> Handl
         tracing::debug!(session_id = %task_session_id.0, "auth session task finished");
     });
 
-    state.auth_sessions.lock().insert(
+    insert_auth_session(
+        state,
         session_id,
         AuthSessionRuntime {
             account,
@@ -257,7 +258,8 @@ async fn start_outlook_auth_session(
         tracing::debug!(session_id = %task_session_id.0, "auth session task finished");
     });
 
-    state.auth_sessions.lock().insert(
+    insert_auth_session(
+        state,
         session_id,
         AuthSessionRuntime {
             account,
@@ -267,6 +269,26 @@ async fn start_outlook_auth_session(
     );
 
     Ok(ResponseData::AuthSession { session })
+}
+
+fn insert_auth_session(state: &AppState, session_id: AuthSessionId, runtime: AuthSessionRuntime) {
+    const MAX_AUTH_SESSIONS: usize = 16;
+    let mut sessions = state.auth_sessions.lock();
+    while sessions.len() >= MAX_AUTH_SESSIONS {
+        let evict = sessions
+            .iter()
+            .filter(|(_, entry)| entry.handle.is_finished())
+            .min_by(|(a, _), (b, _)| a.0.cmp(&b.0))
+            .map(|(id, _)| id.clone())
+            .or_else(|| sessions.keys().min_by(|a, b| a.0.cmp(&b.0)).cloned());
+        let Some(evict) = evict else {
+            break;
+        };
+        if let Some(evicted) = sessions.remove(&evict) {
+            evicted.handle.abort();
+        }
+    }
+    sessions.insert(session_id, runtime);
 }
 
 pub(super) fn get_auth_session(state: &Arc<AppState>, session_id: &AuthSessionId) -> HandlerResult {

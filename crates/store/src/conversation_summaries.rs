@@ -122,6 +122,9 @@ impl Store {
         context: &str,
         now: DateTime<Utc>,
     ) -> Result<Vec<ConversationSummary<T>>, sqlx::Error> {
+        use futures::TryStreamExt;
+        use sqlx::Row;
+
         let started = std::time::Instant::now();
         let candidates = self.conversation_candidates(account, context).await?;
         let sql = "WITH active AS (SELECT value AS thread_id FROM json_each(?3)),
@@ -130,32 +133,40 @@ impl Store {
                  CROSS JOIN assessment_effective_thread_inputs i
                      ON i.account_id = ?1 AND i.thread_id = active.thread_id
              )
-             SELECT json_group_array(json_array(i.thread_id, i.effective_revision, COALESCE(v.revision, 0), json(
-             CASE WHEN s.input_revision = i.effective_revision AND s.view_revision = COALESCE(v.revision, 0)
-                 AND s.context = ?2 AND s.valid_from <= ?4 AND s.valid_until > ?4 THEN s.summary_json END)))
+             SELECT i.thread_id, i.effective_revision, COALESCE(v.revision, 0),
+                 CASE WHEN s.input_revision = i.effective_revision AND s.view_revision = COALESCE(v.revision, 0)
+                     AND s.context = ?2 AND s.valid_from <= ?4 AND s.valid_until > ?4 THEN s.summary_json END
              FROM revisions i
              LEFT JOIN conversation_view_inputs v ON v.account_id = ?1 AND v.thread_id = i.thread_id
              LEFT JOIN conversation_summaries s ON s.account_id = ?1 AND s.thread_id = i.thread_id";
-        let page: String = sqlx::query_scalar(sql)
+        let mut rows_stream = sqlx::query(sql)
             .bind(account.as_str())
             .bind(context)
             .bind(candidates)
             .bind(now.timestamp())
-            .fetch_one(self.reader())
-            .await?;
-        let rows: Vec<(ThreadId, i64, i64, Option<T>)> = crate::decode_json(&page)?;
-        crate::trace_query("messages.conversation_summaries", started, rows.len());
-        Ok(rows
-            .into_iter()
-            .map(|(thread, input, view, json)| ConversationSummary {
+            .fetch(self.reader());
+        let mut summaries = Vec::new();
+        while let Some(row) = rows_stream.try_next().await? {
+            let thread_id: String = row.try_get(0)?;
+            let thread_id: ThreadId = crate::decode_id(&thread_id)?;
+            let input: i64 = row.try_get(1)?;
+            let view: i64 = row.try_get(2)?;
+            let summary_json: Option<String> = row.try_get(3)?;
+            let json: Option<T> = match summary_json {
+                Some(raw) => crate::decode_json(&raw)?,
+                None => None,
+            };
+            summaries.push(ConversationSummary {
                 revision: ConversationRevision {
-                    thread_id: thread,
+                    thread_id,
                     input,
                     view,
                 },
                 json,
-            })
-            .collect())
+            });
+        }
+        crate::trace_query("messages.conversation_summaries", started, summaries.len());
+        Ok(summaries)
     }
 
     pub async fn save_conversation_summaries(
@@ -167,19 +178,23 @@ impl Store {
         if summaries.is_empty() {
             return Ok(());
         }
-        sqlx::query("INSERT INTO conversation_summaries
-            SELECT ?1, i.thread_id, i.effective_revision, COALESCE(v.revision, 0), ?2,
-                json_extract(w.value, '$.valid_from'), json_extract(w.value, '$.valid_until'), json_extract(w.value, '$.json')
-            FROM json_each(?3) w CROSS JOIN assessment_effective_thread_inputs i
-                ON i.account_id = ?1 AND i.thread_id = json_extract(w.value, '$.revision.thread_id')
-            LEFT JOIN conversation_view_inputs v ON v.account_id = ?1 AND v.thread_id = i.thread_id
-            WHERE i.effective_revision = json_extract(w.value, '$.revision.input')
-                AND COALESCE(v.revision, 0) = json_extract(w.value, '$.revision.view')
-            ON CONFLICT(account_id, thread_id) DO UPDATE SET input_revision = excluded.input_revision,
-                view_revision = excluded.view_revision, context = excluded.context,
-                valid_from = excluded.valid_from, valid_until = excluded.valid_until, summary_json = excluded.summary_json")
-            .bind(account.as_str()).bind(context).bind(encode_json(&summaries)?)
-            .execute(self.writer()).await?;
+        let mut tx = self.writer().begin().await?;
+        for chunk in summaries.chunks(250) {
+            sqlx::query("INSERT INTO conversation_summaries
+                SELECT ?1, i.thread_id, i.effective_revision, COALESCE(v.revision, 0), ?2,
+                    json_extract(w.value, '$.valid_from'), json_extract(w.value, '$.valid_until'), json_extract(w.value, '$.json')
+                FROM json_each(?3) w CROSS JOIN assessment_effective_thread_inputs i
+                    ON i.account_id = ?1 AND i.thread_id = json_extract(w.value, '$.revision.thread_id')
+                LEFT JOIN conversation_view_inputs v ON v.account_id = ?1 AND v.thread_id = i.thread_id
+                WHERE i.effective_revision = json_extract(w.value, '$.revision.input')
+                    AND COALESCE(v.revision, 0) = json_extract(w.value, '$.revision.view')
+                ON CONFLICT(account_id, thread_id) DO UPDATE SET input_revision = excluded.input_revision,
+                    view_revision = excluded.view_revision, context = excluded.context,
+                    valid_from = excluded.valid_from, valid_until = excluded.valid_until, summary_json = excluded.summary_json")
+                .bind(account.as_str()).bind(context).bind(encode_json(&chunk)?)
+                .execute(&mut *tx).await?;
+        }
+        tx.commit().await?;
         Ok(())
     }
 }
@@ -384,5 +399,73 @@ mod tests {
             .await
             .unwrap();
         assert!(snapshot(&store, &account.id, now).await.json.is_none());
+    }
+
+    #[tokio::test]
+    async fn stored_json_null_decodes_as_absent_summary_and_large_batches_commit() {
+        let store = Store::in_memory().await.unwrap();
+        let account = test_account();
+        store.insert_account(&account).await.unwrap();
+        let mail = TestEnvelopeBuilder::new()
+            .account_id(account.id.clone())
+            .build();
+        store
+            .upsert_envelope_with_direction(&mail, MessageDirection::Outbound)
+            .await
+            .unwrap();
+        let now = Utc::now();
+        let first = snapshot(&store, &account.id, now).await;
+        store
+            .save_conversation_summaries(
+                &account.id,
+                "test-context",
+                &[ConversationSummaryWrite {
+                    revision: first.revision,
+                    valid_from: now.timestamp(),
+                    valid_until: now.timestamp() + 100,
+                    json: "null".to_string(),
+                }],
+            )
+            .await
+            .unwrap();
+        assert!(snapshot(&store, &account.id, now).await.json.is_none());
+
+        let mut writes = Vec::new();
+        for i in 0..260 {
+            let mut env = TestEnvelopeBuilder::new()
+                .account_id(account.id.clone())
+                .build();
+            env.provider_id = format!("batch-{i}");
+            env.message_id_header = Some(format!("<batch-{i}@example.test>"));
+            store
+                .upsert_envelope_with_direction(&env, MessageDirection::Outbound)
+                .await
+                .unwrap();
+        }
+        let rows = store
+            .conversation_summaries::<String>(&account.id, "test-context", now)
+            .await
+            .unwrap();
+        assert_eq!(rows.len(), 261);
+        for row in rows {
+            writes.push(ConversationSummaryWrite {
+                revision: row.revision,
+                valid_from: now.timestamp(),
+                valid_until: now.timestamp() + 100,
+                json: encode_json(&"batch-summary").unwrap(),
+            });
+        }
+        store
+            .save_conversation_summaries(&account.id, "test-context", &writes)
+            .await
+            .unwrap();
+        let persisted = store
+            .conversation_summaries::<String>(&account.id, "test-context", now)
+            .await
+            .unwrap();
+        assert_eq!(persisted.len(), 261);
+        assert!(persisted
+            .iter()
+            .all(|row| row.json.as_deref() == Some("batch-summary")));
     }
 }

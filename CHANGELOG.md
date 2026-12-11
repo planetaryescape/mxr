@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.6.300](https://github.com/planetaryescape/mxr/compare/v0.6.299...v0.6.300) (2026-12-11)
+
+
+### Bug Fixes
+
+* link clang_rt.osx for macOS semantic-local LTO builds ([#1183](https://github.com/planetaryescape/mxr/issues/1183)) ([133e1cc](https://github.com/planetaryescape/mxr/commit/133e1cc34df37e9a2de267843fd0e82e3ce356b4))
+
+## [0.6.299](https://github.com/planetaryescape/mxr/compare/v0.6.298...v0.6.299) (2026-12-11)
+
+
+### Performance
+
+* reduce mxr daemon RAM usage and idle overhead ([#1181](https://github.com/planetaryescape/mxr/issues/1181)) ([acef237](https://github.com/planetaryescape/mxr/commit/acef2375349971b0ce363dc1cbd43ff71968019d))
+
 ## [0.6.298](https://github.com/planetaryescape/mxr/compare/v0.6.297...v0.6.298) (2026-12-10)
 
 

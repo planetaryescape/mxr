@@ -94,6 +94,9 @@ const MAX_INDEX_BUILD_BACKOFF: Duration = Duration::from_secs(60);
 #[cfg(feature = "local")]
 const DELETE_REBUILD_COALESCE_DELAY: Duration = Duration::from_secs(30);
 
+#[cfg(feature = "local")]
+const MODEL_IDLE_UNLOAD_DELAY: Duration = Duration::from_secs(300);
+
 /// Starting capacity hint for a streamed ANN build. hnsw_rs only uses this to
 /// reserve its per-layer vectors and grows past it, and the reservation is
 /// eight bytes per point, so a fixed guess costs nothing and saves counting
@@ -296,6 +299,10 @@ pub struct SemanticEngine {
     #[cfg(feature = "local")]
     models: HashMap<SemanticProfile, Arc<Mutex<TextEmbedding>>>,
     #[cfg(feature = "local")]
+    model_last_used: HashMap<SemanticProfile, Instant>,
+    #[cfg(feature = "local")]
+    index_last_used: HashMap<SemanticProfile, Instant>,
+    #[cfg(feature = "local")]
     indexes: HashMap<SemanticProfile, SemanticIndex>,
     /// Profiles whose ANN index no longer matches the stored embeddings.
     /// Rebuilding is deferred so a burst of ingests costs one rebuild, not one
@@ -338,6 +345,8 @@ impl SemanticEngine {
             runtime_metrics: SemanticRuntimeMetrics::default(),
             cpu_executor: CpuExecutor::new(),
             models: HashMap::new(),
+            model_last_used: HashMap::new(),
+            index_last_used: HashMap::new(),
             indexes: HashMap::new(),
             dirty_indexes: HashSet::new(),
             dirty_rebuild_not_before: HashMap::new(),
@@ -354,8 +363,63 @@ impl SemanticEngine {
     pub fn apply_config(&mut self, config: SemanticConfig) {
         if self.config.active_profile != config.active_profile {
             self.backfill_cursors.clear();
+            let active = config.active_profile;
+            self.models.retain(|profile, _| *profile == active);
+            self.model_last_used.retain(|profile, _| *profile == active);
+            self.index_last_used.retain(|profile, _| *profile == active);
+            self.indexes.retain(|profile, _| *profile == active);
+            self.dirty_indexes.retain(|profile| *profile == active);
+            self.dirty_rebuild_not_before
+                .retain(|profile, _| *profile == active);
+            self.index_build_failures
+                .retain(|profile, _| *profile == active);
+        }
+        if !config.enabled {
+            self.models.clear();
+            self.model_last_used.clear();
+            self.index_last_used.clear();
+            self.indexes.clear();
+            self.dirty_indexes.clear();
+            self.dirty_rebuild_not_before.clear();
+            self.index_build_failures.clear();
+            self.cpu_executor.release();
         }
         self.config = config;
+    }
+
+    pub(crate) fn evict_idle_resources(&mut self) {
+        let now = Instant::now();
+        let expired_models: Vec<SemanticProfile> = self
+            .model_last_used
+            .iter()
+            .filter(|(_, last)| now.saturating_duration_since(**last) >= MODEL_IDLE_UNLOAD_DELAY)
+            .map(|(profile, _)| *profile)
+            .collect();
+        for profile in expired_models {
+            self.models.remove(&profile);
+            self.model_last_used.remove(&profile);
+        }
+        let expired_indexes: Vec<SemanticProfile> = self
+            .index_last_used
+            .iter()
+            .filter(|(_, last)| now.saturating_duration_since(**last) >= MODEL_IDLE_UNLOAD_DELAY)
+            .map(|(profile, _)| *profile)
+            .collect();
+        for profile in expired_indexes {
+            self.indexes.remove(&profile);
+            self.index_last_used.remove(&profile);
+        }
+        if self.models.is_empty() && self.index_build.is_none() {
+            self.cpu_executor.release();
+        }
+    }
+
+    pub(crate) fn next_idle_eviction(&self) -> Option<Instant> {
+        self.model_last_used
+            .values()
+            .chain(self.index_last_used.values())
+            .map(|last| *last + MODEL_IDLE_UNLOAD_DELAY)
+            .min()
     }
 
     pub(crate) fn reset_backfill_cursors(&mut self) {
@@ -505,12 +569,13 @@ impl SemanticEngine {
     /// When a retry is waiting on backoff, the instant it becomes eligible.
     /// The worker loop uses it to wake itself instead of sitting idle.
     pub(crate) fn next_index_build_retry(&self) -> Option<Instant> {
-        if self.index_build.is_some() {
+        if !self.config.enabled || self.index_build.is_some() {
             return None;
         }
+        let active = self.config.active_profile;
         self.dirty_indexes
             .iter()
-            .filter(|profile| self.index_build_retries_left(**profile))
+            .filter(|profile| **profile == active && self.index_build_retries_left(**profile))
             .filter_map(|profile| {
                 let failure = self
                     .index_build_failures
@@ -605,6 +670,7 @@ impl SemanticEngine {
             .next()
             .ok_or_else(|| anyhow!("embedding backend returned no query vector"))?;
 
+        self.index_last_used.insert(profile, Instant::now());
         let Some(index) = self.indexes.get(&profile) else {
             return Ok(Vec::new());
         };
@@ -915,12 +981,14 @@ impl SemanticEngine {
     /// tens of seconds, so it runs on a blocking thread and the current index
     /// keeps serving searches until the new one is swapped in.
     async fn start_next_index_build(&mut self, respect_backoff: bool) -> Result<bool> {
-        if self.index_build.is_some() {
+        if !self.config.enabled || self.index_build.is_some() {
             return Ok(false);
         }
+        let active = self.config.active_profile;
         let now = Instant::now();
         let Some(profile) = self.dirty_indexes.iter().copied().find(|profile| {
-            self.index_build_retries_left(*profile)
+            *profile == active
+                && self.index_build_retries_left(*profile)
                 && (!respect_backoff
                     || (self
                         .index_build_failures
@@ -991,10 +1059,13 @@ impl SemanticEngine {
         match result.map_err(anyhow::Error::new).and_then(|built| built) {
             Ok(mut index) => {
                 self.index_build_failures.remove(&profile);
-                if forget_in_index(&mut index, &forgotten.iter().collect()) {
-                    self.mark_dirty_after_delete(profile);
+                if self.config.enabled && profile == self.config.active_profile {
+                    if forget_in_index(&mut index, &forgotten.iter().collect()) {
+                        self.mark_dirty_after_delete(profile);
+                    }
+                    self.indexes.insert(profile, index);
+                    self.index_last_used.insert(profile, Instant::now());
                 }
-                self.indexes.insert(profile, index);
             }
             Err(error) => {
                 let attempts = record_index_build_failure(&mut self.index_build_failures, profile);
@@ -1003,7 +1074,9 @@ impl SemanticEngine {
                     attempts,
                     "semantic index build failed: {error:#}"
                 );
-                self.dirty_indexes.insert(profile);
+                if self.config.enabled && profile == self.config.active_profile {
+                    self.dirty_indexes.insert(profile);
+                }
                 if attempts >= MAX_INDEX_BUILD_ATTEMPTS {
                     tracing::error!(
                         profile = profile.as_str(),
@@ -1131,12 +1204,18 @@ impl SemanticEngine {
             }
         }
 
-        let mut batches = self
-            .cpu_executor
-            .map(inputs, move |input| {
-                Ok(build_message_chunk_batch(input, now))
-            })
-            .await?;
+        let mut batches = if self.config.enabled {
+            self.cpu_executor
+                .map(inputs, move |input| {
+                    Ok(build_message_chunk_batch(input, now))
+                })
+                .await?
+        } else {
+            inputs
+                .into_iter()
+                .map(|input| build_message_chunk_batch(input, now))
+                .collect()
+        };
         for batch in &mut batches {
             let stored = self
                 .store
@@ -1382,6 +1461,7 @@ impl SemanticEngine {
         allow_download: bool,
     ) -> Result<Arc<Mutex<TextEmbedding>>> {
         if let Some(model) = self.models.get(&profile) {
+            self.model_last_used.insert(profile, Instant::now());
             return Ok(model.clone());
         }
         if !allow_download {
@@ -1404,6 +1484,7 @@ impl SemanticEngine {
         .await??;
         let model = Arc::new(Mutex::new(model));
         self.models.insert(profile, model.clone());
+        self.model_last_used.insert(profile, Instant::now());
         Ok(model)
     }
 }
@@ -1424,6 +1505,12 @@ impl SemanticEngine {
     }
 
     pub(crate) fn reset_backfill_cursors(&mut self) {}
+
+    pub(crate) fn evict_idle_resources(&mut self) {}
+
+    pub(crate) fn next_idle_eviction(&self) -> Option<std::time::Instant> {
+        None
+    }
 
     pub async fn status_snapshot(&self) -> Result<SemanticStatusSnapshot> {
         Ok(SemanticStatusSnapshot {

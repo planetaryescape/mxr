@@ -559,7 +559,34 @@ impl App {
         self.mailbox
             .queued_body_fetches
             .retain(|id| id != &message_id);
+        const MAX_TUI_BODY_CACHE: usize = 64;
         self.mailbox.body_cache.insert(message_id.clone(), body);
+        if self.mailbox.body_cache.len() > MAX_TUI_BODY_CACHE {
+            let viewing_id = self.mailbox.viewing_envelope.as_ref().map(|e| &e.id);
+            let pending_browser = self.mailbox.pending_browser_open_after_load.as_ref();
+            let thread_ids: std::collections::HashSet<&MessageId> = self
+                .mailbox
+                .viewed_thread_messages
+                .iter()
+                .map(|e| &e.id)
+                .collect();
+            let evict_keys: Vec<MessageId> = self
+                .mailbox
+                .body_cache
+                .keys()
+                .filter(|id| {
+                    *id != &message_id
+                        && viewing_id != Some(*id)
+                        && pending_browser != Some(*id)
+                        && !thread_ids.contains(*id)
+                })
+                .take(self.mailbox.body_cache.len() - MAX_TUI_BODY_CACHE)
+                .cloned()
+                .collect();
+            for key in evict_keys {
+                self.mailbox.body_cache.remove(&key);
+            }
+        }
         self.queue_html_assets_for_message(&message_id);
         self.focus_body_arrived(&message_id);
 
@@ -723,7 +750,29 @@ impl App {
             }
             entries.insert(source, HtmlImageEntry::new(asset));
         }
+        const MAX_TUI_HTML_ASSETS: usize = 32;
         self.html_image_assets.insert(message_id.clone(), entries);
+        if self.html_image_assets.len() > MAX_TUI_HTML_ASSETS {
+            let viewing_id = self.mailbox.viewing_envelope.as_ref().map(|e| &e.id);
+            let thread_ids: std::collections::HashSet<&MessageId> = self
+                .mailbox
+                .viewed_thread_messages
+                .iter()
+                .map(|e| &e.id)
+                .collect();
+            let evict_keys: Vec<MessageId> = self
+                .html_image_assets
+                .keys()
+                .filter(|id| {
+                    *id != &message_id && viewing_id != Some(*id) && !thread_ids.contains(*id)
+                })
+                .take(self.html_image_assets.len() - MAX_TUI_HTML_ASSETS)
+                .cloned()
+                .collect();
+            for key in evict_keys {
+                self.html_image_assets.remove(&key);
+            }
+        }
 
         if self.mailbox.remote_content_enabled != allow_remote {
             return;
@@ -758,7 +807,29 @@ impl App {
                 ),
             },
         );
+        const MAX_TUI_HTML_ASSETS: usize = 32;
         self.html_image_assets.insert(message_id.clone(), entries);
+        if self.html_image_assets.len() > MAX_TUI_HTML_ASSETS {
+            let viewing_id = self.mailbox.viewing_envelope.as_ref().map(|e| &e.id);
+            let thread_ids: std::collections::HashSet<&MessageId> = self
+                .mailbox
+                .viewed_thread_messages
+                .iter()
+                .map(|e| &e.id)
+                .collect();
+            let evict_keys: Vec<MessageId> = self
+                .html_image_assets
+                .keys()
+                .filter(|id| {
+                    *id != message_id && viewing_id != Some(*id) && !thread_ids.contains(*id)
+                })
+                .take(self.html_image_assets.len() - MAX_TUI_HTML_ASSETS)
+                .cloned()
+                .collect();
+            for key in evict_keys {
+                self.html_image_assets.remove(&key);
+            }
+        }
     }
 
     pub fn resolve_html_image_protocol(

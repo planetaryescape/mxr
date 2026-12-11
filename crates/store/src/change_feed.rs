@@ -36,6 +36,9 @@ const IGNORED_TABLES: &[&str] = &[
     "assistant_conversations",
     "assistant_messages",
     "saved_activity_filters",
+    "record_runs",
+    "asks_projection_outbox",
+    "asks_legacy_links",
 ];
 
 /// FTS shadow tables carry their parent's name as a prefix.

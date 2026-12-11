@@ -38,6 +38,8 @@ fn user_services_use_exact_profile_paths_and_no_privileged_daemon() {
     assert!(!mac.contains("<key>UserName</key>"));
     let linux = supervisor::render(&config, false).unwrap();
     assert!(linux.contains("Environment=\"MXR_DATA_DIR=/tmp/mail & drafts\""));
+    assert!(linux.contains("Environment=\"MALLOC_ARENA_MAX=2\""));
+    assert!(linux.contains("Environment=\"MALLOC_TRIM_THRESHOLD_=65536\""));
     assert!(linux.contains("KillMode=process"));
     config.instance = "bad\nExecStart=/evil".into();
     assert!(supervisor::render(&config, false).is_err());

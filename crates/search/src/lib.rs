@@ -193,7 +193,7 @@ mod tests {
         let results = idx.search("remove", 10, 0, SortOrder::Relevance).unwrap();
         assert_eq!(results.results.len(), 1);
 
-        idx.remove_document(&env.id);
+        idx.remove_document(&env.id).unwrap();
         idx.commit().unwrap();
 
         let results = idx.search("remove", 10, 0, SortOrder::Relevance).unwrap();

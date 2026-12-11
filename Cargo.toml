@@ -116,7 +116,7 @@ exclude = [
 ]
 
 [workspace.package]
-version = "0.6.298"
+version = "0.6.300"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 rust-version = "1.98"
@@ -203,8 +203,8 @@ schemars = "1.1.0"
 tracking-numbers = "0.1.2"
 
 # IMAP (fork with ENABLE/NAMESPACE support, published as mxr-async-imap)
-async-imap = { package = "mxr-async-imap", version = "0.10.6" }
-async-native-tls = "0.6"
+async-imap = { package = "mxr-async-imap", version = "0.10.6", default-features = false, features = ["runtime-tokio"] }
+async-native-tls = { version = "0.6", default-features = false, features = ["runtime-tokio"] }
 
 # Async
 tokio = { version = "1", features = ["full"] }
@@ -228,7 +228,7 @@ image = { version = "0.25.6", default-features = false, features = ["bmp", "dds"
 tui-big-text = "0.8"
 
 # Types
-uuid = { version = "1", features = ["v5", "v7", "serde"] }
+uuid = { version = "1", features = ["v4", "v5", "v7", "serde"] }
 chrono = { version = "0.4", features = ["serde"] }
 # IANA zone database, so the daemon can resolve a typed time in the web
 # browser's zone when the browser is not on the daemon's machine.
@@ -433,8 +433,11 @@ parking_lot = { workspace = true }
 image = { workspace = true }
 nix = { workspace = true, features = ["signal", "process", "user", "fs"] }
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
-tikv-jemallocator = { version = "0.8", features = ["background_threads"] }
+tikv-jemallocator = { version = "0.8", features = ["background_threads", "unprefixed_malloc_on_supported_platforms"] }
 
 [dev-dependencies]
 async-imap = { workspace = true }
@@ -503,6 +506,33 @@ debug = "line-tables-only"
 # Debug assertions and overflow checks are profile-wide and stay on.
 [profile.dev.package."*"]
 opt-level = 1
+
+[profile.release]
+opt-level = "s"
+strip = "symbols"
+lto = "thin"
+codegen-units = 1
+
+[profile.release.package.libsqlite3-sys]
+opt-level = 3
+
+[profile.release.package.sqlx-sqlite]
+opt-level = 3
+
+[profile.release.package.tantivy]
+opt-level = 3
+
+[profile.release.package.regex-automata]
+opt-level = 3
+
+[profile.release.package.mail-parser]
+opt-level = 3
+
+[profile.release.package.hnsw_rs]
+opt-level = 3
+
+[profile.release.package.serde_json]
+opt-level = 3
 
 [lints]
 workspace = true

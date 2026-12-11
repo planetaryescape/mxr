@@ -77,12 +77,7 @@ process-local LLM status and in the affected feature's health; a later successfu
 request clears that feature's degraded state. Status does not probe the model,
 and core mail readiness does not depend on model availability.
 
-Linux glibc builds use jemalloc with background page decay, which helps return
-unused pages after transient sync, warm-up, or delete bursts while the daemon
-is idle instead of holding peak RSS indefinitely. You do not need
-`MALLOC_ARENA_MAX` workarounds or scheduled restarts solely for glibc arena
-retention. If you add systemd `MemoryHigh` or `MemoryMax` limits, size them for
-peak sync and indexing work rather than idle RSS.
+Linux glibc release builds built from this repository use unprefixed jemalloc with background page decay (`narenas:2,dirty_decay_ms:1000,muzzy_decay_ms:0,max_background_threads:1,tcache_max:4096`) for both Rust and bundled C (`libsqlite3`) allocations, returning unused pages to the OS within seconds after transient sync, query, or delete bursts. If you add systemd `MemoryHigh` or `MemoryMax` limits, size them for peak sync and indexing work rather than idle RSS.
 
 The daemon handles SIGTERM through orderly shutdown. Keep the service stop
 deadline finite because already-running blocking work cannot always be

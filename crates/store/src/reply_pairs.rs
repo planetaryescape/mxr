@@ -576,15 +576,26 @@ impl super::Store {
         Ok(())
     }
 
-    /// Walk the pending queue and resolve any rows whose parent is now known.
-    /// Returns the count migrated. Each row is rebuilt in its own transaction
-    /// from the reply's stored direction, so a repair that lands while the
-    /// queue is walked is not overwritten. Idempotent and crash-safe.
+    /// Resolve the pending rows whose parent is now stored; others are not
+    /// touched. Returns the count migrated. Each row is rebuilt in its own
+    /// transaction from the reply's stored direction, so a repair that lands
+    /// while the queue is walked is not overwritten. Idempotent and crash-safe.
     pub async fn reconcile_reply_pair_pending(&self) -> Result<u32, sqlx::Error> {
-        let pending: Vec<String> =
-            sqlx::query_scalar("SELECT reply_message_id FROM reply_pair_pending")
-                .fetch_all(self.reader())
-                .await?;
+        let pending: Vec<String> = sqlx::query_scalar(
+            "SELECT pending.reply_message_id
+             FROM reply_pair_pending pending
+             JOIN messages reply ON reply.id = pending.reply_message_id
+             WHERE reply.in_reply_to_norm IS NOT NULL
+               AND reply.direction IN ('inbound', 'outbound')
+               AND EXISTS (
+                   SELECT 1 FROM messages parent
+                   WHERE parent.account_id = reply.account_id
+                     AND parent.message_id_header_norm = reply.in_reply_to_norm
+                     AND parent.id != reply.id
+               )",
+        )
+        .fetch_all(self.reader())
+        .await?;
         let mut migrated = 0u32;
         for reply_id in pending {
             let mut tx = self.writer().begin_with("BEGIN IMMEDIATE").await?;
@@ -762,7 +773,83 @@ mod tests {
     use crate::test_fixtures::{test_account, TestEnvelopeBuilder};
     use crate::Store;
     use chrono::TimeZone;
-    use mxr_core::{MessageDirection, MessageFlags, ThreadId};
+    use mxr_core::{Envelope, MessageDirection, MessageFlags, ThreadId};
+
+    async fn store_reply_to_missing_parent(store: &Store) -> Envelope {
+        let account = test_account();
+        store.insert_account(&account).await.unwrap();
+        let mut reply = TestEnvelopeBuilder::new()
+            .account_id(account.id.clone())
+            .flags(MessageFlags::SENT)
+            .build();
+        reply.provider_id = "reply-to-missing".to_string();
+        reply.message_id_header = Some("<reply@example.com>".to_string());
+        reply.in_reply_to = Some("<parent@example.com>".to_string());
+        reply.date = chrono::Utc.timestamp_opt(1_700_000_200, 0).unwrap();
+        store
+            .upsert_envelope_with_direction(&reply, MessageDirection::Outbound)
+            .await
+            .unwrap();
+        assert!(!store.try_create_reply_pair(&reply).await.unwrap());
+        store.enqueue_reply_pair_pending(&reply).await.unwrap();
+        reply
+    }
+
+    async fn pending_count(store: &Store) -> i64 {
+        sqlx::query_scalar("SELECT COUNT(*) FROM reply_pair_pending")
+            .fetch_one(store.reader())
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn reconcile_leaves_unresolvable_pending_rows_without_taking_the_writer() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::new(&directory.path().join("mail.db")).await.unwrap();
+        store_reply_to_missing_parent(&store).await;
+
+        let held_writer = store.writer().begin_with("BEGIN IMMEDIATE").await.unwrap();
+        let migrated = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            store.reconcile_reply_pair_pending(),
+        )
+        .await
+        .expect("an idle reconcile must not wait for the writer")
+        .unwrap();
+        held_writer.rollback().await.unwrap();
+
+        assert_eq!(migrated, 0);
+        assert_eq!(pending_count(&store).await, 1);
+    }
+
+    #[tokio::test]
+    async fn reconcile_links_a_pending_reply_once_its_parent_is_stored() {
+        let store = Store::in_memory().await.unwrap();
+        let reply = store_reply_to_missing_parent(&store).await;
+
+        let mut parent = TestEnvelopeBuilder::new()
+            .account_id(reply.account_id.clone())
+            .build();
+        parent.provider_id = "late-parent".to_string();
+        parent.message_id_header = Some("<parent@example.com>".to_string());
+        parent.date = chrono::Utc.timestamp_opt(1_700_000_100, 0).unwrap();
+        store
+            .upsert_envelope_with_direction(&parent, MessageDirection::Inbound)
+            .await
+            .unwrap();
+
+        assert_eq!(store.reconcile_reply_pair_pending().await.unwrap(), 1);
+        assert_eq!(pending_count(&store).await, 0);
+        let linked_parent: String = sqlx::query_scalar(
+            "SELECT parent_message_id FROM reply_pairs WHERE reply_message_id = ?",
+        )
+        .bind(reply.id.as_str())
+        .fetch_one(store.reader())
+        .await
+        .unwrap();
+        assert_eq!(linked_parent, parent.id.as_str());
+        assert_eq!(store.reconcile_reply_pair_pending().await.unwrap(), 0);
+    }
 
     #[tokio::test]
     async fn answered_sync_respects_explicit_in_reply_to_skips_drafts_and_enqueues_reindex() {

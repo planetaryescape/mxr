@@ -163,10 +163,10 @@ npm --prefix site run validate
 npm --prefix site run build
 ```
 
-Post-deploy live checks:
+Post-deploy live checks (expect `0` for the obfuscation count and `HTTP/2 200` with both security headers):
 
 ```bash
-curl -s https://mxr.sh/ | grep -c 'email-protection'
+curl -s https://mxr.sh/ | awk '/email-protection/{c++} END{print c+0}'
 curl -sI https://mxr.sh/ | grep -iE '^(http/|x-content-type-options|referrer-policy)'
 ```
 

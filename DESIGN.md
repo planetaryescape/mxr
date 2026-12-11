@@ -89,7 +89,7 @@ loading a second family.
 --font-mono:     'Recursive Variable', ui-monospace, monospace;
 ```
 
-`Recursive Fallback` uses `size-adjust: 111%`, `ascent-override: 95%`, `descent-override: 25%`, and `line-gap-override: 0%` over local sans-serif fallbacks so the webfont swap produces zero layout shift. `site/src/components/Head.astro` and `site/src/layouts/legal.astro` preload `recursive-latin-full-normal.woff2`.
+`Recursive Fallback` uses `size-adjust: 111%`, `ascent-override: 95%`, `descent-override: 25%`, and `line-gap-override: 0%` over local sans-serif fallbacks to minimize layout shift during webfont swap (measured at `0` mobile CLS on `https://mxr.sh` in Chrome Lighthouse). `site/src/components/Head.astro` and `site/src/layouts/legal.astro` preload `recursive-latin-full-normal.woff2`.
 
 ### Variation axis presets
 
@@ -173,7 +173,7 @@ Three inline install methods (Mac app `.dmg` buttons, a compact copyable `.insta
 
 ### Docs, API explorer & legal pages
 
-Starlight chrome (header search, theme selector, sidebar active state, inline code, Expressive Code frames, tables, asides, pagination), the Scalar API route inventory (synced to `<html data-theme>` with `hideDarkModeToggle: true`), and the standalone legal layout inherit the deep-ocean dark and pale-blue light token sets. Overflowing docs and legal tables scroll horizontally and receive `tabindex="0"` and an accessible label after `DOMContentLoaded`, `document.fonts.ready`, and `resize`. On mobile splash pages, the header provides a theme toggle synced with `StarlightThemeProvider.updatePickers` and a disclosure navigation menu.
+Starlight chrome (header search, theme selector, sidebar active state, inline code, Expressive Code frames, tables, asides, pagination) and the Scalar API route inventory (synced to `<html data-theme>` with `hideDarkModeToggle: true`) inherit the deep-ocean dark and pale-blue light token sets from `custom.css`. The standalone legal layout (`site/src/layouts/legal.astro`) mirrors the same dark and light palette inline via `prefers-color-scheme` (with slightly softer light-mode steps `--ink-soft: #e5f0f6`, `--paper-soft: #344f66`, and `--paper-mute: #536e84`). Overflowing docs and legal tables scroll horizontally and receive `tabindex="0"` and an accessible label after `DOMContentLoaded`, `document.fonts.ready`, and `resize`. On mobile splash pages, the header provides a theme toggle synced with `StarlightThemeProvider.updatePickers` and a disclosure navigation menu.
 
 ## Motion
 

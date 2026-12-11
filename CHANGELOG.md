@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.299](https://github.com/planetaryescape/mxr/compare/v0.6.298...v0.6.299) (2026-12-11)
+
+
+### Performance
+
+* reduce mxr daemon RAM usage and idle overhead ([#1181](https://github.com/planetaryescape/mxr/issues/1181)) ([acef237](https://github.com/planetaryescape/mxr/commit/acef2375349971b0ce363dc1cbd43ff71968019d))
+
 ## [0.6.298](https://github.com/planetaryescape/mxr/compare/v0.6.297...v0.6.298) (2026-12-10)
 
 

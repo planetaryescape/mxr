@@ -143,12 +143,16 @@ impl Poison {
     }
 }
 
+const IDLE_HELPER_TTL: Duration = Duration::from_secs(60);
+
+struct IdleHelper {
+    helper: Helper,
+    idle_since: Instant,
+}
+
 struct Pool {
-    idle: Vec<Helper>,
-    /// Idle, leased and starting helpers.
+    idle: Vec<IdleHelper>,
     live: usize,
-    /// Helpers lost (timed out or died) and not yet replaced, so the next
-    /// start counts as a restart.
     awaiting_replacement: u64,
 }
 
@@ -203,6 +207,10 @@ pub fn stats() -> Stats {
         .get()
         .map(|supervisor| supervisor.stats())
         .unwrap_or_default()
+}
+
+pub fn reap_idle() -> usize {
+    GLOBAL.get().map_or(0, |supervisor| supervisor.reap_idle())
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -326,12 +334,36 @@ impl Supervisor {
         Outcome::Fallback(reason)
     }
 
+    pub fn reap_idle(&self) -> usize {
+        let now = Instant::now();
+        let mut expired = Vec::new();
+        {
+            let mut pool = lock(&self.pool);
+            let mut i = 0;
+            while i < pool.idle.len() {
+                if now.saturating_duration_since(pool.idle[i].idle_since) >= IDLE_HELPER_TTL {
+                    let removed = pool.idle.swap_remove(i);
+                    pool.live = pool.live.saturating_sub(1);
+                    expired.push(removed.helper);
+                } else {
+                    i += 1;
+                }
+            }
+        }
+        let count = expired.len();
+        drop(expired);
+        if count > 0 {
+            self.available.notify_all();
+        }
+        count
+    }
+
     fn acquire(&self) -> Result<Helper, ()> {
         let mut pool = lock(&self.pool);
         loop {
-            while let Some(mut helper) = pool.idle.pop() {
-                if helper.is_alive() {
-                    return Ok(helper);
+            while let Some(mut entry) = pool.idle.pop() {
+                if entry.helper.is_alive() {
+                    return Ok(entry.helper);
                 }
                 pool.live -= 1;
                 pool.awaiting_replacement += 1;
@@ -369,7 +401,10 @@ impl Supervisor {
     }
 
     fn release(&self, helper: Helper) {
-        lock(&self.pool).idle.push(helper);
+        lock(&self.pool).idle.push(IdleHelper {
+            helper,
+            idle_since: Instant::now(),
+        });
         self.available.notify_one();
     }
 
@@ -437,6 +472,17 @@ impl Helper {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
+        #[cfg(all(target_os = "linux", target_env = "gnu"))]
+        command
+            .env(
+                "MALLOC_CONF",
+                "narenas:1,background_thread:false,dirty_decay_ms:0,muzzy_decay_ms:0,tcache_max:4096",
+            )
+            .env(
+                "_RJEM_MALLOC_CONF",
+                "narenas:1,background_thread:false,dirty_decay_ms:0,muzzy_decay_ms:0,tcache_max:4096",
+            )
+            .env("MALLOC_ARENA_MAX", "1");
         // Its own process group, so a Ctrl-C, Ctrl-Z or hangup aimed at the
         // terminal's foreground group reaches the parent and not the helper.
         #[cfg(unix)]

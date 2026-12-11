@@ -58,25 +58,52 @@ pub(crate) struct ConnectionAuth {
     /// Whether this connection is currently trusted. For non-token transports
     /// this is `true` from the start and never changes.
     authenticated: bool,
-    /// The daemon's expected bearer token, when a token transport is
-    /// configured. `None` while unauthenticated means "fail closed" — no token
-    /// can ever match, so every request is rejected.
+    failed_attempts: u8,
     expected: Option<Arc<str>>,
 }
 
+const MAX_AUTH_FAILURES: u8 = 3;
+
 impl ConnectionAuth {
-    /// Build the auth state for one accepted connection from its peer evidence
-    /// and the daemon's expected token (if any).
     pub(crate) fn new(peer: &PeerInfo, expected: Option<Arc<str>>) -> Self {
-        let authenticated = !matches!(peer.auth, PeerAuth::TokenRequired);
-        Self {
-            authenticated,
-            expected,
+        match &peer.auth {
+            PeerAuth::TokenRequired => Self {
+                authenticated: false,
+                failed_attempts: 0,
+                expected,
+            },
+            PeerAuth::UnixPeer { uid, .. } => {
+                #[cfg(unix)]
+                let same_user = *uid == nix::unistd::geteuid().as_raw();
+                #[cfg(not(unix))]
+                let same_user = {
+                    let _ = uid;
+                    true
+                };
+                Self {
+                    authenticated: same_user,
+                    failed_attempts: 0,
+                    expected: None,
+                }
+            }
+            PeerAuth::LocalProcess => Self {
+                authenticated: true,
+                failed_attempts: 0,
+                expected: None,
+            },
         }
     }
 
     fn is_authenticated(&self) -> bool {
         self.authenticated
+    }
+
+    fn is_rejected_unix_peer(&self, peer: &PeerInfo) -> bool {
+        matches!(peer.auth, PeerAuth::UnixPeer { .. }) && !self.authenticated
+    }
+
+    fn exhausted(&self) -> bool {
+        self.failed_attempts >= MAX_AUTH_FAILURES
     }
 
     /// Decide the fate of an incoming request. `None` means "dispatch normally"
@@ -99,6 +126,7 @@ impl ConnectionAuth {
                         },
                     ))
                 } else {
+                    self.failed_attempts = self.failed_attempts.saturating_add(1);
                     Some(response_frame(
                         msg.id,
                         Response::error_kinded("invalid daemon token", IpcErrorKind::Auth),
@@ -252,6 +280,10 @@ pub(crate) async fn serve_client_connection<S>(
     let mut client_closed = false;
     let mut abandonable: Vec<tokio::task::AbortHandle> = Vec::new();
     let mut auth = ConnectionAuth::new(&peer, auth_token);
+    if auth.is_rejected_unix_peer(&peer) {
+        tracing::warn!("rejecting Unix socket client with mismatched peer UID");
+        return;
+    }
     let mut client_kind: Option<ClientKind> = None;
     let mut event_profile: Option<&'static str> = None;
     let mut local_reads_only = false;
@@ -319,7 +351,14 @@ pub(crate) async fn serve_client_connection<S>(
             changed = shutdown_rx.changed(), if !shutdown_requested => {
                 match changed {
                     Ok(()) if *shutdown_rx.borrow_and_update() => {
-                        if can_send && auth.is_authenticated() && !flush_queued_events(&mut sink, &state, event_profile, &mut event_rx).await {can_send=false;}
+                        if can_send
+                            && auth.is_authenticated()
+                            && client_kind.is_some()
+                            && !flush_queued_events(&mut sink, &state, event_profile, &mut event_rx)
+                                .await
+                        {
+                            can_send = false;
+                        }
                         shutdown_requested = true;
                         accept_requests = false;
                     }
@@ -338,6 +377,9 @@ pub(crate) async fn serve_client_connection<S>(
                                 can_send = false;
                                 accept_requests = false;
                             }
+                        }
+                        if auth.exhausted() {
+                            accept_requests = false;
                         }
                     }
                     Some(Ok(ipc_msg)) => {

@@ -11,7 +11,6 @@ yanked = "warn"
 ignore = [
     # Transitive dependencies with no safe upgrade available.
     # These are pulled in by upstream crates we don't control.
-    { id = "RUSTSEC-2025-0052", reason = "async-std remains through mxr-async-imap/provider-imap; no async-imap-compatible upgrade path yet" },
     # Unmaintained, with no known vulnerability. 30 crates use chrono, so the move is tracked work.
     { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained; migration tracked in docs/issues/chrono-unmaintained.md" },
     { id = "RUSTSEC-2026-0555", reason = "chrono-tz is unmaintained; migration tracked in docs/issues/chrono-unmaintained.md" },
@@ -68,9 +67,6 @@ skip-tree = [
     { name = "undoc", version = "0.1.18" },
     # calamine's current spreadsheet reader stack uses zip 7.x while Swagger vendoring uses zip 3.x.
     { name = "calamine", version = "0.34.0" },
-    # async-std is required by mxr-async-imap/provider-imap until the IMAP adapter stack
-    # moves to a Tokio-native transport; it also brings async-channel/event-listener 1.x.
-    { name = "async-std", version = "1.13.2" },
     # keyring 3.x still depends on security-framework 2.x/core-foundation 0.9 while our
     # TLS stack uses security-framework 3.x/core-foundation 0.10.
     { name = "keyring", version = "3.6.3" },

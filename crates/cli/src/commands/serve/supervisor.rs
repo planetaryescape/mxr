@@ -60,6 +60,12 @@ pub(super) fn render(config: &Hosting, macos: bool) -> anyhow::Result<String> {
     if let Some(path) = &config.secrets_file {
         environments.push(("MXR_SECRETS_PATH", text(path)?));
     }
+    if !macos {
+        environments.push(("MALLOC_ARENA_MAX", "2"));
+        environments.push(("MALLOC_MMAP_THRESHOLD_", "65536"));
+        environments.push(("MALLOC_TRIM_THRESHOLD_", "65536"));
+        environments.push(("MALLOC_TOP_PAD_", "65536"));
+    }
     anyhow::ensure!(
         environments
             .iter()

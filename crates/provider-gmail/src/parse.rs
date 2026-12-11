@@ -306,21 +306,46 @@ fn charset_from_content_type(content_type: Option<&str>) -> Option<String> {
 /// Gmail hands back the part's original bytes (windows-1252, iso-8859-1,
 /// shift_jis, …), so a strict UTF-8 decode would drop non-UTF-8 bodies
 /// entirely. Unknown/absent charset labels fall back to UTF-8, and malformed
-/// sequences decode lossily — content is NEVER dropped. Returns `None` only
-/// when the base64 itself is invalid.
-fn decode_body_part(data: &str, charset: Option<&str>) -> Option<String> {
-    let bytes = base64_decode_url_bytes(data).ok()?;
+/// sequences decode lossily. Bodies exceeding `MAX_GMAIL_BODY_BYTES` are
+/// truncated at a UTF-8 boundary with the returned `bool` set to `true`.
+/// Returns `None` only when the base64 itself is invalid.
+fn decode_body_part_bounded(data: &str, charset: Option<&str>) -> Option<(String, bool)> {
+    const MAX_GMAIL_BODY_B64_BYTES: usize = (MAX_GMAIL_BODY_BYTES / 3 + 1) * 4;
+    let (slice, b64_truncated) = if data.len() > MAX_GMAIL_BODY_B64_BYTES {
+        let mut end = MAX_GMAIL_BODY_B64_BYTES - (MAX_GMAIL_BODY_B64_BYTES % 4);
+        while end > 0 && !data.is_char_boundary(end) {
+            end = end.saturating_sub(4);
+        }
+        (&data[..end], true)
+    } else {
+        (data, false)
+    };
+    let bytes = base64_decode_url_bytes(slice).ok()?;
     let encoding = charset
         .and_then(|label| encoding_rs::Encoding::for_label(label.as_bytes()))
         .unwrap_or(encoding_rs::UTF_8);
-    Some(encoding.decode(&bytes).0.into_owned())
+    let (decoded, utf8_truncated) = cap_gmail_body(encoding.decode(&bytes).0.into_owned());
+    Some((decoded, b64_truncated || utf8_truncated))
 }
 
 fn check_has_attachments(payload: Option<&GmailPayload>) -> bool {
+    let mut visited = 0usize;
+    check_has_attachments_bounded(payload, 0, &mut visited)
+}
+
+fn check_has_attachments_bounded(
+    payload: Option<&GmailPayload>,
+    depth: usize,
+    visited: &mut usize,
+) -> bool {
+    if depth > MAX_GMAIL_MIME_DEPTH || *visited >= MAX_GMAIL_MIME_PARTS {
+        return true;
+    }
     let payload = match payload {
         Some(p) => p,
         None => return false,
     };
+    *visited += 1;
     let mime = payload
         .mime_type
         .as_deref()
@@ -331,7 +356,7 @@ fn check_has_attachments(payload: Option<&GmailPayload>) -> bool {
 
     if let Some(ref parts) = payload.parts {
         for part in parts {
-            if check_has_attachments(Some(part)) {
+            if check_has_attachments_bounded(Some(part), depth + 1, visited) {
                 return true;
             }
         }
@@ -343,7 +368,9 @@ fn check_has_attachments(payload: Option<&GmailPayload>) -> bool {
 #[derive(Debug, Default)]
 struct ExtractedBodyData {
     text_plain: Option<String>,
+    text_plain_truncated: bool,
     text_html: Option<String>,
+    text_html_truncated: bool,
     text_plain_format: Option<TextPlainFormat>,
     attachments: Vec<AttachmentMeta>,
     calendar: Option<mxr_core::types::CalendarMetadata>,
@@ -362,9 +389,35 @@ pub fn extract_body(msg: &GmailMessage) -> (Option<String>, Option<String>, Vec<
 fn extract_body_data(msg: &GmailMessage, account_id: &AccountId) -> ExtractedBodyData {
     let mut data = ExtractedBodyData::default();
     if let Some(ref payload) = msg.payload {
-        walk_parts(payload, &msg.id, account_id, "0", &mut data);
+        let mut remaining_parts = MAX_GMAIL_MIME_PARTS;
+        walk_parts(
+            payload,
+            &msg.id,
+            account_id,
+            "0",
+            0,
+            &mut remaining_parts,
+            &mut data,
+        );
     }
     data
+}
+
+const MAX_GMAIL_MIME_DEPTH: usize = 32;
+const MAX_GMAIL_MIME_PARTS: usize = 512;
+const MAX_GMAIL_BODY_BYTES: usize = 4 * 1024 * 1024;
+
+fn cap_gmail_body(mut s: String) -> (String, bool) {
+    if s.len() > MAX_GMAIL_BODY_BYTES {
+        let mut end = MAX_GMAIL_BODY_BYTES;
+        while end > 0 && !s.is_char_boundary(end) {
+            end -= 1;
+        }
+        s.truncate(end);
+        s.shrink_to_fit();
+        return (s, true);
+    }
+    (s, false)
 }
 
 fn walk_parts(
@@ -372,8 +425,14 @@ fn walk_parts(
     provider_msg_id: &str,
     account_id: &AccountId,
     part_path: &str,
+    depth: usize,
+    remaining_parts: &mut usize,
     body_data: &mut ExtractedBodyData,
 ) {
+    if depth > MAX_GMAIL_MIME_DEPTH || *remaining_parts == 0 {
+        return;
+    }
+    *remaining_parts -= 1;
     let mime = payload
         .mime_type
         .as_deref()
@@ -389,19 +448,9 @@ fn walk_parts(
         normalize_content_id(find_header_value(payload.headers.as_deref(), "Content-ID"));
     let content_location =
         find_header_value(payload.headers.as_deref(), "Content-Location").map(str::to_string);
-    // Gmail returns the part's original bytes untranscoded, so decode using the
-    // charset declared in this part's Content-Type header (defaulting to UTF-8)
-    let charset = charset_from_content_type(find_header_value(
-        payload.headers.as_deref(),
-        "Content-Type",
-    ));
-    let decoded_text = payload
-        .body
-        .as_ref()
-        .and_then(|body| body.data.as_deref())
-        .and_then(|data| decode_body_part(data, charset.as_deref()));
+    let is_attachment = is_attachment_part(payload, mime, disposition);
 
-    if is_attachment_part(payload, mime, disposition) {
+    if is_attachment {
         body_data.attachments.push(AttachmentMeta {
             id: AttachmentId::from_scoped_provider_id(
                 account_id,
@@ -423,26 +472,35 @@ fn walk_parts(
         });
     }
 
+    let decode_text = || {
+        let charset = charset_from_content_type(find_header_value(
+            payload.headers.as_deref(),
+            "Content-Type",
+        ));
+        payload
+            .body
+            .as_ref()
+            .and_then(|body| body.data.as_deref())
+            .and_then(|data| decode_body_part_bounded(data, charset.as_deref()))
+    };
+
     match mime {
-        "text/plain"
-            if body_data.text_plain.is_none()
-                && !is_attachment_part(payload, mime, disposition) =>
-        {
-            if let Some(decoded) = decoded_text {
+        "text/plain" if body_data.text_plain.is_none() && !is_attachment => {
+            if let Some((decoded, truncated)) = decode_text() {
                 body_data.text_plain = Some(decoded);
+                body_data.text_plain_truncated = truncated;
                 body_data.text_plain_format =
                     parse_text_plain_format_from_payload(payload).or(Some(TextPlainFormat::Fixed));
             }
         }
-        "text/html"
-            if body_data.text_html.is_none() && !is_attachment_part(payload, mime, disposition) =>
-        {
-            if let Some(decoded) = decoded_text {
+        "text/html" if body_data.text_html.is_none() && !is_attachment => {
+            if let Some((decoded, truncated)) = decode_text() {
                 body_data.text_html = Some(decoded);
+                body_data.text_html_truncated = truncated;
             }
         }
         "text/calendar" if body_data.calendar.is_none() => {
-            if let Some(decoded) = decoded_text {
+            if let Some((decoded, _)) = decode_text() {
                 body_data.calendar = calendar_metadata_from_text(&decoded);
             }
         }
@@ -456,6 +514,8 @@ fn walk_parts(
                 provider_msg_id,
                 account_id,
                 &format!("{part_path}.{index}"),
+                depth + 1,
+                remaining_parts,
                 body_data,
             );
         }
@@ -481,6 +541,14 @@ pub fn extract_message_body_for_account(msg: &GmailMessage, account_id: &Account
         .unwrap_or_default();
     metadata.calendar = body_data.calendar.clone();
     metadata.text_plain_format = body_data.text_plain_format.or(metadata.text_plain_format);
+    if body_data.text_plain_truncated || body_data.text_html_truncated {
+        tracing::warn!(
+            provider_msg_id = %msg.id,
+            plain_truncated = body_data.text_plain_truncated,
+            html_truncated = body_data.text_html_truncated,
+            "capped oversized Gmail message body at parse limit"
+        );
+    }
     metadata.text_plain_source = body_data.text_plain.as_ref().map(|_| BodyPartSource::Exact);
     metadata.text_html_source = body_data.text_html.as_ref().map(|_| BodyPartSource::Exact);
     MessageBody {

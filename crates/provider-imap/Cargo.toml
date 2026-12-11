@@ -18,7 +18,6 @@ anyhow = { workspace = true }
 mxr-mail-parse = { workspace = true, features = ["receiver-arc"] }
 async-imap = { workspace = true }
 async-native-tls = { workspace = true }
-async-std = { version = "1", features = ["default", "io_safety"] }
 async-trait = { workspace = true }
 chrono = { workspace = true }
 constant_time_eq = { workspace = true }

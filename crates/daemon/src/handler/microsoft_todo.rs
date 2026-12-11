@@ -290,19 +290,19 @@ async fn sync_links(
     })
 }
 
-pub(crate) async fn background(state: &AppState) {
+pub(crate) async fn background(state: &AppState) -> bool {
     let Ok(_guard) = gate().try_lock() else {
-        return;
-    };
-    let Some(cli) = MicrosoftTodoCli::discover() else {
-        return;
+        return true;
     };
     if state.ensure_effects_allowed().is_err() {
-        return;
+        return false;
     }
     let links = match state.store.list_todo_microsoft_exports(true, None).await {
         Ok(links) if !links.is_empty() => links,
-        _ => return,
+        _ => return false,
+    };
+    let Some(cli) = MicrosoftTodoCli::discover() else {
+        return true;
     };
     if let Err(error) = cli.refresh().await {
         for link in &links {
@@ -311,7 +311,7 @@ pub(crate) async fn background(state: &AppState) {
                 .note_todo_microsoft_sync(&link.todo_id, None, Some(&error.to_string()))
                 .await;
         }
-        return;
+        return true;
     }
     for link in links.into_iter().take(8) {
         let _ = state
@@ -329,6 +329,7 @@ pub(crate) async fn background(state: &AppState) {
                 .await;
         }
     }
+    true
 }
 
 async fn sync_one(

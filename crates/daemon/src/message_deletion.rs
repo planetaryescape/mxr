@@ -180,9 +180,14 @@ async fn drain_pending_forgets_once(state: &AppState) {
 }
 
 /// Runs [`drain_pending_forgets_coalesced`] every [`DRAIN_INTERVAL`] until shutdown.
-pub(crate) async fn drain_pending_forgets_periodically(state: std::sync::Arc<AppState>) {
-    let mut shutdown = state.shutdown_receiver();
+pub(crate) async fn drain_pending_forgets_periodically(
+    state: std::sync::Arc<AppState>,
+    mut shutdown: tokio::sync::watch::Receiver<bool>,
+) {
     loop {
+        if *shutdown.borrow() {
+            return;
+        }
         drain_pending_forgets_coalesced(&state).await;
         tokio::select! {
             () = tokio::time::sleep(DRAIN_INTERVAL) => {}
@@ -241,6 +246,13 @@ async fn forget_deleted_messages(
     if gone.is_empty() {
         return Some(failed);
     }
+    {
+        let mut cache = state.reply_context_cache.lock();
+        for id in &gone {
+            cache.remove(id);
+        }
+    }
+    state.wrapped_cache_clear();
     match tokio::time::timeout(
         SEMANTIC_FORGET_TIMEOUT,
         state.semantic.forget_messages(&gone),

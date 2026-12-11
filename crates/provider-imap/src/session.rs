@@ -1770,7 +1770,7 @@ mod tests {
     #[tokio::test]
     async fn short_fetch_literal_is_classified_as_a_malformed_response() {
         let response = b"* 1 FETCH (BODY[] {4}\r\nabcdef FLAGS (\\Seen) UID 1)\r\nA0001 OK FETCH completed\r\n";
-        let transport = futures::io::Cursor::new(response.to_vec());
+        let transport = std::io::Cursor::new(response.to_vec());
         let mut client = async_imap::Client::new(transport);
         let error = client
             .read_response()
@@ -1783,7 +1783,7 @@ mod tests {
     }
 
     async fn parse_one_response(response: &[u8]) -> async_imap::types::ResponseData {
-        let transport = futures::io::Cursor::new(response.to_vec());
+        let transport = std::io::Cursor::new(response.to_vec());
         let mut client = async_imap::Client::new(transport);
         client
             .read_response()

@@ -288,6 +288,23 @@ pub(crate) fn imap_fetch_from_receiver(
     })
 }
 
+const MAX_PARSED_BODY_BYTES: usize = 4 * 1024 * 1024;
+const MAX_MIME_PARTS: usize = 512;
+const SNIPPET_HTML_SCAN_CAP: usize = 64 * 1024;
+
+fn cap_body_string(mut s: String) -> (String, bool) {
+    if s.len() > MAX_PARSED_BODY_BYTES {
+        let mut end = MAX_PARSED_BODY_BYTES;
+        while end > 0 && !s.is_char_boundary(end) {
+            end -= 1;
+        }
+        s.truncate(end);
+        s.shrink_to_fit();
+        return (s, true);
+    }
+    (s, false)
+}
+
 pub fn parse_message_body(raw: &[u8], message_id: &MessageId) -> MessageBody {
     let parsed = mail_parser::MessageParser::default().parse(raw);
 
@@ -303,7 +320,7 @@ pub fn parse_message_body(raw: &[u8], message_id: &MessageId) -> MessageBody {
             let mut text_html = None;
             let mut attachments = Vec::new();
             let mut calendar = None;
-            for (idx, part) in msg.root().parts().enumerate() {
+            for (idx, part) in msg.root().parts().take(MAX_MIME_PARTS).enumerate() {
                 if let Some(content_type) = part.content_type() {
                     let subtype = content_type.subtype().unwrap_or_default();
                     if content_type.ctype().eq_ignore_ascii_case("text")
@@ -340,15 +357,27 @@ pub fn parse_message_body(raw: &[u8], message_id: &MessageId) -> MessageBody {
                     // mail_parser reports `text/calendar` as `PartKind::Text`. A
                     PartKind::Text if is_calendar_part(&part) => {}
                     PartKind::Text if text_plain.is_none() => {
-                        text_plain = part.text().map(std::borrow::Cow::into_owned);
-                        metadata.text_plain_source = Some(BodyPartSource::Exact);
+                        if let Some(t) = part.text() {
+                            let (capped, truncated) = cap_body_string(t.into_owned());
+                            if truncated {
+                                tracing::warn!(%message_id, "capped oversized IMAP text/plain body at parse limit");
+                            }
+                            text_plain = Some(capped);
+                            metadata.text_plain_source = Some(BodyPartSource::Exact);
+                        }
                         metadata.text_plain_format = part
                             .content_type()
                             .and_then(parse_text_plain_format_from_content_type);
                     }
                     PartKind::Html if text_html.is_none() => {
-                        text_html = part.text().map(std::borrow::Cow::into_owned);
-                        metadata.text_html_source = Some(BodyPartSource::Exact);
+                        if let Some(t) = part.text() {
+                            let (capped, truncated) = cap_body_string(t.into_owned());
+                            if truncated {
+                                tracing::warn!(%message_id, "capped oversized IMAP text/html body at parse limit");
+                            }
+                            text_html = Some(capped);
+                            metadata.text_html_source = Some(BodyPartSource::Exact);
+                        }
                     }
                     _ => {}
                 }
@@ -410,26 +439,64 @@ fn is_calendar_part(part: &mail_parser::MessagePart<'_>) -> bool {
 /// collapses runs of whitespace. Deliberately tiny and self-contained —
 /// this is a preview string, not a full HTML renderer.
 fn strip_html_to_text(html: &str) -> String {
-    let mut text = String::with_capacity(html.len());
+    let mut end = html.len().min(SNIPPET_HTML_SCAN_CAP);
+    while end > 0 && !html.is_char_boundary(end) {
+        end -= 1;
+    }
+    let slice = &html[..end];
+    let mut stripped = String::with_capacity(slice.len().min(2048));
     let mut in_tag = false;
-    for ch in html.chars() {
+    for ch in slice.chars() {
         match ch {
             '<' => in_tag = true,
             '>' => in_tag = false,
-            _ if !in_tag => text.push(ch),
+            _ if !in_tag => stripped.push(ch),
             _ => {}
         }
     }
-
-    let decoded = text
-        .replace("&nbsp;", " ")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&#39;", "'")
-        .replace("&amp;", "&");
-
-    decoded.split_whitespace().collect::<Vec<_>>().join(" ")
+    let mut out = String::with_capacity(stripped.len().min(2048));
+    let bytes = stripped.as_bytes();
+    let mut i = 0;
+    let mut prev_ws = true;
+    while i < bytes.len() {
+        let rest = &stripped[i..];
+        let (ch, step) = if bytes[i] == b'&' {
+            if rest.starts_with("&nbsp;") {
+                (' ', 6)
+            } else if rest.starts_with("&lt;") {
+                ('<', 4)
+            } else if rest.starts_with("&gt;") {
+                ('>', 4)
+            } else if rest.starts_with("&quot;") {
+                ('"', 6)
+            } else if rest.starts_with("&#39;") {
+                ('\'', 5)
+            } else if rest.starts_with("&amp;") {
+                ('&', 5)
+            } else {
+                ('&', 1)
+            }
+        } else {
+            let Some(ch) = rest.chars().next() else {
+                break;
+            };
+            (ch, ch.len_utf8())
+        };
+        i += step;
+        if ch.is_whitespace() {
+            if !prev_ws {
+                out.push(' ');
+                prev_ws = true;
+            }
+        } else {
+            out.push(ch);
+            prev_ws = false;
+        }
+    }
+    if out.ends_with(' ') {
+        out.pop();
+    }
+    out
 }
 
 fn parse_text_plain_format_from_content_type(

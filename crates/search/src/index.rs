@@ -9,19 +9,22 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use tantivy::{
     collector::{Count, TopDocs},
+    directory::{Directory, DirectoryLock, INDEX_WRITER_LOCK},
     query::{AllQuery, BooleanQuery, Occur, Query, QueryParser, TermQuery},
     schema::IndexRecordOption,
     schema::Value,
     Index, IndexReader, IndexWriter, Order, ReloadPolicy, TantivyDocument,
 };
 
+const CONTENT_HINT_SCAN_LIMIT: usize = 256 * 1024;
+const WRITER_HEAP_BYTES: usize = 15_000_000;
+
 pub struct SearchIndex {
     index: Index,
     reader: IndexReader,
-    writer: IndexWriter,
+    writer: Option<IndexWriter>,
+    idle_writer_lock: Option<DirectoryLock>,
     schema: MxrSchema,
-    /// Bodies whose cleaning panicked and were indexed from the fallback text.
-    /// Shared with the service handle so a rebuild can report the count.
     pub(crate) clean_fallbacks: Arc<AtomicU64>,
 }
 
@@ -119,28 +122,210 @@ fn delivered_to_values(raw_headers: Option<&str>) -> Vec<String> {
     values
 }
 
+fn contains_ascii_ci(haystack: &str, needle: &str) -> bool {
+    let h = haystack.as_bytes();
+    let n = needle.as_bytes();
+    if n.is_empty() {
+        return true;
+    }
+    if h.len() < n.len() {
+        return false;
+    }
+    h.windows(n.len()).any(|w| w.eq_ignore_ascii_case(n))
+}
+
+fn bounded_prefix(text: &str, max_bytes: usize) -> &str {
+    if text.len() <= max_bytes {
+        return text;
+    }
+    let mut end = max_bytes;
+    while end > 0 && !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
+}
+
+fn contains_ascii_ci_path_prefix(raw: &str, scan_limit: usize, needle: &str) -> bool {
+    let full = raw.as_bytes();
+    let n = needle.as_bytes();
+    let limit = full.len().min(scan_limit);
+    if n.is_empty() || n.len() > limit {
+        return false;
+    }
+    for idx in 0..=(limit - n.len()) {
+        if full[idx..idx + n.len()].eq_ignore_ascii_case(n) {
+            let prev_ok = idx == 0
+                || matches!(
+                    full[idx - 1],
+                    b'/' | b' ' | b'\t' | b'\r' | b'\n' | b'"' | b'\'' | b'(' | b'<' | b'='
+                );
+            let next_ok = full.get(idx + n.len()).copied().is_none_or(|b| {
+                matches!(
+                    b,
+                    b'/' | b'?' | b'#' | b' ' | b'\t' | b'\r' | b'\n' | b'"' | b'\'' | b')' | b'>'
+                )
+            });
+            if prev_ok && next_ok {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 fn content_hints(body: &MessageBody) -> String {
-    let mut hints = Vec::new();
+    let mut has_drive = false;
+    let mut has_docs = false;
+    let mut has_doc = false;
+    let mut has_sheet = false;
+    let mut has_pres = false;
+    let mut has_youtube = false;
+    let mut has_youtu_be = false;
+    let mut has_content_id = false;
+    let mut has_image = false;
+
+    let mut scan = |raw: &str| {
+        let s = bounded_prefix(raw, CONTENT_HINT_SCAN_LIMIT);
+        if !has_drive && contains_ascii_ci(s, "drive.google.com") {
+            has_drive = true;
+        }
+        if contains_ascii_ci(s, "docs.google.com") {
+            has_docs = true;
+            if !has_doc
+                && contains_ascii_ci_path_prefix(
+                    raw,
+                    CONTENT_HINT_SCAN_LIMIT,
+                    "docs.google.com/document",
+                )
+            {
+                has_doc = true;
+            }
+            if !has_sheet
+                && contains_ascii_ci_path_prefix(
+                    raw,
+                    CONTENT_HINT_SCAN_LIMIT,
+                    "docs.google.com/spreadsheets",
+                )
+            {
+                has_sheet = true;
+            }
+            if !has_pres
+                && contains_ascii_ci_path_prefix(
+                    raw,
+                    CONTENT_HINT_SCAN_LIMIT,
+                    "docs.google.com/presentation",
+                )
+            {
+                has_pres = true;
+            }
+        }
+        if !has_youtube && contains_ascii_ci(s, "youtube.com") {
+            has_youtube = true;
+        }
+        if !has_youtu_be && contains_ascii_ci(s, "youtu.be") {
+            has_youtu_be = true;
+        }
+        if !has_content_id && contains_ascii_ci(s, "content-id") {
+            has_content_id = true;
+        }
+        if !has_image && contains_ascii_ci(s, "image") {
+            has_image = true;
+        }
+    };
+
     if let Some(text) = body.text_plain.as_deref() {
-        hints.push(text.to_string());
+        scan(text);
     }
     if let Some(html) = body.text_html.as_deref() {
-        hints.push(html.to_string());
+        scan(html);
     }
     if let Some(list_id) = body.metadata.list_id.as_deref() {
-        hints.push(list_id.to_string());
+        scan(list_id);
     }
     for attachment in &body.attachments {
-        hints.push(attachment.filename.clone());
-        hints.push(attachment.mime_type.clone());
-        if let Some(content_id) = attachment.content_id.as_deref() {
-            hints.push(content_id.to_string());
-        }
-        if let Some(content_location) = attachment.content_location.as_deref() {
-            hints.push(content_location.to_string());
+        if let Some(location) = attachment.content_location.as_deref() {
+            scan(location);
         }
     }
-    hints.join(" ")
+
+    let mut tokens: Vec<&'static str> = Vec::new();
+    for attachment in &body.attachments {
+        let mime = attachment.mime_type.as_str();
+        if contains_ascii_ci(mime, "application/vnd.google-apps") {
+            has_drive = true;
+            if contains_ascii_ci(mime, "document") {
+                has_doc = true;
+            }
+            if contains_ascii_ci(mime, "spreadsheet") {
+                has_sheet = true;
+            }
+            if contains_ascii_ci(mime, "presentation") {
+                has_pres = true;
+            }
+        }
+        if contains_ascii_ci(
+            mime,
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        ) {
+            tokens.push("application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+        }
+        if contains_ascii_ci(
+            mime,
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        ) {
+            tokens.push("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        }
+        if contains_ascii_ci(
+            mime,
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        ) {
+            tokens
+                .push("application/vnd.openxmlformats-officedocument.presentationml.presentation");
+        }
+        if contains_ascii_ci(mime, "image") || contains_ascii_ci(&attachment.filename, "image") {
+            has_image = true;
+        }
+        if attachment.content_id.is_some()
+            || attachment
+                .content_location
+                .as_deref()
+                .is_some_and(|v| contains_ascii_ci(v, "content-id"))
+        {
+            has_content_id = true;
+        }
+    }
+
+    if has_drive {
+        tokens.push("drive.google.com");
+    }
+    if has_docs {
+        tokens.push("docs.google.com");
+    }
+    if has_doc {
+        tokens.push("docs.google.com document");
+        tokens.push("application/vnd.google-apps.document");
+    }
+    if has_sheet {
+        tokens.push("docs.google.com spreadsheets");
+        tokens.push("application/vnd.google-apps.spreadsheet");
+    }
+    if has_pres {
+        tokens.push("docs.google.com presentation");
+        tokens.push("application/vnd.google-apps.presentation");
+    }
+    if has_youtube {
+        tokens.push("youtube.com");
+    }
+    if has_youtu_be {
+        tokens.push("youtu.be");
+    }
+    if has_content_id {
+        tokens.push("content-id");
+    }
+    if has_image {
+        tokens.push("image");
+    }
+    tokens.join(" ")
 }
 
 impl SearchIndex {
@@ -157,16 +342,31 @@ impl SearchIndex {
         let schema_def = MxrSchema::build();
         let dir = tantivy::directory::MmapDirectory::open(index_path)
             .map_err(|e| MxrError::Search(e.to_string()))?;
+        let idle_writer_lock = dir
+            .acquire_lock(&INDEX_WRITER_LOCK)
+            .map_err(|e| MxrError::Search(format!("Failed to acquire Lockfile (LockBusy): {e}")))?;
 
         let (index, rebuilt) = match Index::open_or_create(dir, schema_def.schema.clone()) {
             Ok(idx) => (idx, false),
             Err(e) => {
                 tracing::warn!("Search index unusable ({e}); wiping and rebuilding from store");
                 if index_path.exists() {
-                    std::fs::remove_dir_all(index_path)
-                        .map_err(|e| MxrError::Search(e.to_string()))?;
-                    std::fs::create_dir_all(index_path)
-                        .map_err(|e| MxrError::Search(e.to_string()))?;
+                    for entry in std::fs::read_dir(index_path)
+                        .map_err(|e| MxrError::Search(e.to_string()))?
+                    {
+                        let entry = entry.map_err(|e| MxrError::Search(e.to_string()))?;
+                        if entry.file_name() == ".tantivy-writer.lock" {
+                            continue;
+                        }
+                        let path = entry.path();
+                        if path.is_dir() {
+                            std::fs::remove_dir_all(&path)
+                                .map_err(|e| MxrError::Search(e.to_string()))?;
+                        } else {
+                            std::fs::remove_file(&path)
+                                .map_err(|e| MxrError::Search(e.to_string()))?;
+                        }
+                    }
                 }
                 let dir = tantivy::directory::MmapDirectory::open(index_path)
                     .map_err(|e| MxrError::Search(e.to_string()))?;
@@ -180,19 +380,16 @@ impl SearchIndex {
 
         let reader = index
             .reader_builder()
-            .reload_policy(ReloadPolicy::OnCommitWithDelay)
+            .reload_policy(ReloadPolicy::Manual)
             .try_into()
             .map_err(|e: tantivy::TantivyError| MxrError::Search(e.to_string()))?;
-
-        let writer = index
-            .writer(50_000_000)
-            .map_err(|e| MxrError::Search(e.to_string()))?;
 
         Ok((
             Self {
                 index,
                 reader,
-                writer,
+                writer: None,
+                idle_writer_lock: Some(idle_writer_lock),
                 schema: schema_def,
                 clean_fallbacks: Arc::new(AtomicU64::new(0)),
             },
@@ -203,6 +400,10 @@ impl SearchIndex {
     pub fn in_memory() -> Result<Self, MxrError> {
         let schema_def = MxrSchema::build();
         let index = Index::create_in_ram(schema_def.schema.clone());
+        let idle_writer_lock = index
+            .directory()
+            .acquire_lock(&INDEX_WRITER_LOCK)
+            .map_err(|e| MxrError::Search(e.to_string()))?;
 
         let reader = index
             .reader_builder()
@@ -210,17 +411,53 @@ impl SearchIndex {
             .try_into()
             .map_err(|e: tantivy::TantivyError| MxrError::Search(e.to_string()))?;
 
-        let writer = index
-            .writer(15_000_000)
-            .map_err(|e| MxrError::Search(e.to_string()))?;
-
         Ok(Self {
             index,
             reader,
-            writer,
+            writer: None,
+            idle_writer_lock: Some(idle_writer_lock),
             schema: schema_def,
             clean_fallbacks: Arc::new(AtomicU64::new(0)),
         })
+    }
+
+    fn ensure_writer(&mut self) -> Result<&mut IndexWriter, MxrError> {
+        if self.writer.is_none() {
+            drop(self.idle_writer_lock.take());
+            match self.index.writer_with_num_threads(1, WRITER_HEAP_BYTES) {
+                Ok(writer) => {
+                    self.writer = Some(writer);
+                }
+                Err(e) => {
+                    self.idle_writer_lock =
+                        self.index.directory().acquire_lock(&INDEX_WRITER_LOCK).ok();
+                    return Err(MxrError::Search(e.to_string()));
+                }
+            }
+        }
+        self.writer
+            .as_mut()
+            .ok_or_else(|| MxrError::Search("search writer unavailable".to_string()))
+    }
+
+    pub fn has_writer(&self) -> bool {
+        self.writer.is_some()
+    }
+
+    pub fn release_writer(&mut self) -> Result<(), MxrError> {
+        if let Some(writer) = self.writer.take() {
+            drop(writer);
+            self.idle_writer_lock = Some(
+                self.index
+                    .directory()
+                    .acquire_lock(&INDEX_WRITER_LOCK)
+                    .map_err(|e| MxrError::Search(e.to_string()))?,
+            );
+            self.reader
+                .reload()
+                .map_err(|e| MxrError::Search(e.to_string()))?;
+        }
+        Ok(())
     }
 
     pub fn index_envelope(&mut self, envelope: &Envelope) -> Result<(), MxrError> {
@@ -233,7 +470,7 @@ impl SearchIndex {
         reply_later: bool,
     ) -> Result<(), MxrError> {
         let term = tantivy::Term::from_field_text(self.schema.message_id, &envelope.id.as_str());
-        self.writer.delete_term(term);
+        self.ensure_writer()?.delete_term(term);
 
         let s = &self.schema;
         let mut doc = TantivyDocument::new();
@@ -290,7 +527,7 @@ impl SearchIndex {
         doc.add_date(s.date, dt);
         doc.add_i64(s.sort_date_ts, sane_search_sort_timestamp(timestamp));
 
-        self.writer
+        self.ensure_writer()?
             .add_document(doc)
             .map_err(|e| MxrError::Search(e.to_string()))?;
         Ok(())
@@ -307,7 +544,7 @@ impl SearchIndex {
         reply_later: bool,
     ) -> Result<(), MxrError> {
         let term = tantivy::Term::from_field_text(self.schema.message_id, &envelope.id.as_str());
-        self.writer.delete_term(term);
+        self.ensure_writer()?.delete_term(term);
 
         let s = &self.schema;
         let mut doc = TantivyDocument::new();
@@ -380,24 +617,28 @@ impl SearchIndex {
         doc.add_date(s.date, dt);
         doc.add_i64(s.sort_date_ts, sane_search_sort_timestamp(timestamp));
 
-        self.writer
+        self.ensure_writer()?
             .add_document(doc)
             .map_err(|e| MxrError::Search(e.to_string()))?;
         Ok(())
     }
 
-    pub fn remove_document(&mut self, message_id: &MessageId) {
+    pub fn remove_document(&mut self, message_id: &MessageId) -> Result<(), MxrError> {
         let term = tantivy::Term::from_field_text(self.schema.message_id, &message_id.as_str());
-        self.writer.delete_term(term);
+        let writer = self.ensure_writer()?;
+        writer.delete_term(term);
+        Ok(())
     }
 
     pub fn commit(&mut self) -> Result<(), MxrError> {
-        self.writer
-            .commit()
-            .map_err(|e| MxrError::Search(e.to_string()))?;
-        self.reader
-            .reload()
-            .map_err(|e| MxrError::Search(e.to_string()))?;
+        if let Some(writer) = self.writer.as_mut() {
+            writer
+                .commit()
+                .map_err(|e| MxrError::Search(e.to_string()))?;
+            self.reader
+                .reload()
+                .map_err(|e| MxrError::Search(e.to_string()))?;
+        }
         Ok(())
     }
 
@@ -591,7 +832,7 @@ impl SearchIndex {
     }
 
     pub fn clear(&mut self) -> Result<(), MxrError> {
-        self.writer
+        self.ensure_writer()?
             .delete_all_documents()
             .map_err(|e| MxrError::Search(e.to_string()))?;
         self.commit()?;
@@ -948,6 +1189,65 @@ mod resolver_tests {
                 .unwrap();
             assert_eq!(hit.account_id, envelope.account_id);
             assert_eq!(hit.thread_id, envelope.thread_id);
+        }
+    }
+
+    #[test]
+    fn lazy_writer_releases_cleanly_and_preserves_search() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut index = SearchIndex::open(dir.path()).unwrap();
+        assert!(!index.has_writer());
+        let err = SearchIndex::open(dir.path()).err().unwrap().to_string();
+        assert!(err.contains("LockBusy"));
+
+        let envelope = TestEnvelopeBuilder::new()
+            .subject("quarterly budget")
+            .build();
+        let expected_id = envelope.id.as_str();
+        index.index_envelope(&envelope).unwrap();
+        assert!(index.has_writer());
+        index.commit().unwrap();
+        index.release_writer().unwrap();
+        assert!(!index.has_writer());
+        let err = SearchIndex::open(dir.path()).err().unwrap().to_string();
+        assert!(err.contains("LockBusy"));
+
+        let page = index
+            .search("quarterly", 10, 0, SortOrder::DateDesc)
+            .unwrap();
+        assert_eq!(page.results.len(), 1);
+        assert_eq!(page.results[0].message_id, expected_id);
+    }
+
+    #[test]
+    fn content_hints_extracts_tokens_within_scan_cap() {
+        let mut index = SearchIndex::in_memory().unwrap();
+        let envelope = TestEnvelopeBuilder::new().subject("shared files").build();
+        let padding = "x".repeat(CONTENT_HINT_SCAN_LIMIT + 1024);
+        let body = MessageBody {
+            message_id: envelope.id.clone(),
+            text_plain: Some(format!(
+                "See https://drive.google.com/file/d/123 and https://docs.google.com/documentation and https://docs.google.com/forms/d/456 about this document and https://docs.google.com/spreadsheets/d/789 {padding} https://youtu.be/late"
+            )),
+            text_html: Some("<img src=\"cid:hero\">".to_string()),
+            attachments: Vec::new(),
+            fetched_at: chrono::Utc::now(),
+            metadata: Default::default(),
+        };
+        index.index_body(&envelope, &body).unwrap();
+        index.commit().unwrap();
+
+        for q in ["has:drive", "has:spreadsheet"] {
+            let page = index
+                .search_ast(query(q), 10, 0, SortOrder::DateDesc)
+                .unwrap();
+            assert_eq!(page.results.len(), 1, "expected hit for {q}");
+        }
+        for q in ["has:document", "has:youtube"] {
+            let page = index
+                .search_ast(query(q), 10, 0, SortOrder::DateDesc)
+                .unwrap();
+            assert_eq!(page.results.len(), 0, "unexpected hit for {q}");
         }
     }
 }

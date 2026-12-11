@@ -7,7 +7,7 @@
 )]
 
 use super::*;
-use async_std::net::TcpListener;
+use tokio::net::TcpListener;
 
 #[test]
 fn plaintext_is_refused_for_remote_hosts_with_an_actionable_error() {
@@ -56,10 +56,10 @@ async fn bind_local() -> (TcpListener, u16) {
 #[tokio::test]
 async fn imap_connections_send_tcp_keepalives_so_silent_idle_survives_nat() {
     let (listener, port) = bind_local().await;
-    let accept = async_std::task::spawn(async move { listener.accept().await.unwrap() });
+    let accept = tokio::spawn(async move { listener.accept().await.unwrap() });
 
     let tcp = tcp_connect("127.0.0.1", port).await.unwrap();
-    let _server_side = accept.await;
+    let _server_side = accept.await.unwrap();
 
     let socket = socket2::SockRef::from(&tcp);
     assert!(socket.keepalive().unwrap());
@@ -73,7 +73,7 @@ async fn imap_connections_send_tcp_keepalives_so_silent_idle_survives_nat() {
 #[tokio::test]
 async fn rejects_starttls_response_with_excessive_untagged_lines() {
     let (listener, port) = bind_local().await;
-    let server = async_std::task::spawn(async move {
+    let server = tokio::spawn(async move {
         let (mut socket, _) = listener.accept().await.unwrap();
         let request = read_line(&mut socket).await.unwrap();
         assert_eq!(request, "mxr1 CAPABILITY\r\n");
@@ -82,14 +82,14 @@ async fn rejects_starttls_response_with_excessive_untagged_lines() {
         let _ = socket.write_all(response.as_bytes()).await;
     });
     let mut socket = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
-    let result = async_std::future::timeout(
+    let result = tokio::time::timeout(
         Duration::from_secs(5),
         command(&mut socket, "mxr1", "CAPABILITY"),
     )
     .await
     .expect("a finite oversized response must not hang");
     drop(socket);
-    server.await;
+    server.await.unwrap();
     let error = result
         .map(|_| ())
         .expect_err("individual short lines must still share a response budget");
@@ -98,7 +98,7 @@ async fn rejects_starttls_response_with_excessive_untagged_lines() {
 
 fn serve_implicit_tls(listener: TcpListener, cert: &TestCert) {
     let acceptor = cert.acceptor.clone();
-    async_std::task::spawn(async move {
+    tokio::spawn(async move {
         if let Ok((tcp, _)) = listener.accept().await {
             if let Ok(mut tls) = acceptor.accept(tcp).await {
                 let _ = tls.write_all(b"* OK ready\r\n").await;
@@ -113,7 +113,7 @@ fn serve_implicit_tls(listener: TcpListener, cert: &TestCert) {
 /// Serve one plaintext connection that greets, then optionally speaks
 /// STARTTLS and upgrades.
 fn serve_plain(listener: TcpListener, starttls: Option<TestCert>) {
-    async_std::task::spawn(async move {
+    tokio::spawn(async move {
         let Ok((mut tcp, _)) = listener.accept().await else {
             return;
         };
@@ -250,7 +250,7 @@ async fn inspection_and_pin_refusal_never_send_authentication() {
         let wrong = other_fingerprint(cert.fingerprint).to_string();
         let (listener, port) = bind_local().await;
         let (seen_tx, seen_rx) = tokio::sync::oneshot::channel();
-        async_std::task::spawn(async move {
+        tokio::spawn(async move {
             let (tcp, _) = listener.accept().await.expect("accept test connection");
             let mut tls = cert.acceptor.accept(tcp).await.expect("complete test TLS");
             let _ = tls.write_all(b"* OK ready\r\n").await;

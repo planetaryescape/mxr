@@ -1123,6 +1123,19 @@ async fn spawn_daemon_process(sock_path: &std::path::Path, prefix: &str) -> anyh
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
+    #[cfg(target_os = "linux")]
+    {
+        for (key, value) in [
+            ("MALLOC_ARENA_MAX", "2"),
+            ("MALLOC_MMAP_THRESHOLD_", "65536"),
+            ("MALLOC_TRIM_THRESHOLD_", "65536"),
+            ("MALLOC_TOP_PAD_", "65536"),
+        ] {
+            if std::env::var_os(key).is_none() {
+                command.env(key, value);
+            }
+        }
+    }
     detach_daemon_child(&mut command);
     let mut child = command
         .spawn()

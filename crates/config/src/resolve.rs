@@ -186,18 +186,38 @@ pub fn resolve_daemon_token(create: bool) -> std::io::Result<Option<String>> {
 /// Read an existing 0600 secret file, tightening its permissions to 0600 if a
 /// wider mode is found. `Ok(None)` for a missing or empty file.
 fn read_secret_enforcing_0600(path: &Path) -> std::io::Result<Option<String>> {
-    match std::fs::read_to_string(path) {
-        Ok(contents) => {
-            let token = contents.trim();
-            if token.is_empty() {
-                return Ok(None);
-            }
-            enforce_mode_0600(path)?;
-            Ok(Some(token.to_string()))
-        }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(error),
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
     }
+    let mut file = match options.open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let meta = file.metadata()?;
+        if !meta.is_file() {
+            return Err(std::io::Error::other(
+                "daemon token path must be a regular file",
+            ));
+        }
+        if meta.permissions().mode() & 0o777 != 0o600 {
+            file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+        }
+    }
+    let mut contents = String::new();
+    std::io::Read::read_to_string(&mut file, &mut contents)?;
+    let token = contents.trim();
+    if token.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(token.to_string()))
 }
 
 /// Read the secret, or mint one atomically. Uses an exclusive create so two
@@ -210,13 +230,19 @@ fn read_or_create_secret_0600(path: &Path) -> std::io::Result<String> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let token = uuid::Uuid::now_v7().to_string();
+    let token = format!(
+        "{}{}",
+        uuid::Uuid::new_v4().simple(),
+        uuid::Uuid::new_v4().simple()
+    );
     match create_new_secret_0600(path, &token) {
         Ok(()) => Ok(token),
         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-            read_secret_enforcing_0600(path)?.ok_or_else(|| {
-                std::io::Error::other("daemon token file appeared then vanished during creation")
-            })
+            if let Some(existing) = read_secret_enforcing_0600(path)? {
+                return Ok(existing);
+            }
+            overwrite_empty_secret_0600(path, &token)?;
+            Ok(token)
         }
         Err(error) => Err(error),
     }
@@ -247,20 +273,34 @@ fn create_new_secret_0600(path: &Path, token: &str) -> std::io::Result<()> {
 }
 
 #[cfg(unix)]
-fn enforce_mode_0600(path: &Path) -> std::io::Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-    let metadata = std::fs::metadata(path)?;
-    if metadata.permissions().mode() & 0o777 == 0o600 {
-        return Ok(());
+fn overwrite_empty_secret_0600(path: &Path, token: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .truncate(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)?;
+    let meta = file.metadata()?;
+    if !meta.is_file() {
+        return Err(std::io::Error::other(
+            "daemon token path must be a regular file",
+        ));
     }
-    let mut perms = metadata.permissions();
-    perms.set_mode(0o600);
-    std::fs::set_permissions(path, perms)
+    file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+    file.write_all(token.as_bytes())?;
+    file.write_all(b"\n")
 }
 
 #[cfg(not(unix))]
-fn enforce_mode_0600(_path: &Path) -> std::io::Result<()> {
-    Ok(())
+fn overwrite_empty_secret_0600(path: &Path, token: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .truncate(true)
+        .open(path)?;
+    file.write_all(token.as_bytes())?;
+    file.write_all(b"\n")
 }
 
 pub fn bridge_port_path() -> PathBuf {
@@ -320,7 +360,11 @@ pub fn read_or_create_bridge_token() -> std::io::Result<String> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let token = uuid::Uuid::now_v7().to_string();
+    let token = format!(
+        "{}{}",
+        uuid::Uuid::new_v4().simple(),
+        uuid::Uuid::new_v4().simple()
+    );
     write_secret(&path, &token)?;
     Ok(token)
 }

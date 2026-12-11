@@ -41,21 +41,43 @@ The site lives in the `site/` directory at the repo root.
 site/
   astro.config.mjs
   package.json
+  public/
+    _headers
+    hero-cast.js
+    install-copy.js
+    llms.txt
+    openapi.json
+    og.png
   scripts/
     generate-cli-reference.mjs
     dump-openapi-spec.sh
     validate-docs.mjs
     generate-llms-txt.mjs
+    generate-social-images.mjs
   src/
+    components/
+      Head.astro
+      Header.astro
+      Footer.astro
+      VideoGallery.astro
+    layouts/
+      legal.astro
+    styles/
+      custom.css
     content/
       docs/
+        index.mdx
         getting-started/
           install.md
           quick-start.md
+          agent-quick-start.md
           gmail-setup.md
+          outlook-setup.md
+          icloud-setup.md
           imap-smtp-setup.md
           first-sync.md
         guides/
+          desktop-app.md
           mailbox.md
           triage-flow.md
           compose.md
@@ -76,6 +98,7 @@ site/
           tui.md
           ...
     pages/
+      404.astro
       reference/api-explorer.astro
       privacy.md
       terms.md
@@ -83,14 +106,18 @@ site/
 
 ### Section purposes
 
-| Section | Audience | Content |
+Sidebar groups defined in `site/astro.config.mjs`:
+
+| Group | Audience | Content |
 |---|---|---|
-| Getting Started | New users | Install, authenticate, first sync - zero to reading email in 5 minutes |
-| Daily Use | Active users | Mailbox, triage, compose, search, labels, web app, recipes |
-| Power Features | Power users | Follow-ups, rules, LLM, semantic search, analytics, activity log |
-| Concepts | Evaluators and contributors | Why mxr, architecture, security, glossary, agent contract |
-| Building on mxr | Integrators | Adapter development, agent skill, public Rust crates |
-| Reference | Power users and agents | Generated CLI pages, config, JSON output, TUI, keybindings, bridge, MCP, API explorer |
+| Start here | New users | Why mxr, install, desktop app, quick start, agent quick start, examples, videos, provider setup, first sync |
+| Work with your mail | Daily users | Your day, Now, five email modes, Messages, focus and reply, To do, Updates, Reading, Archive, Marginalia, categories |
+| Search, understand and automate | Active and power users | Search, semantic search, analytics, sender view, archive intelligence, agents, skill, recipes, rules, assistant, follow-ups |
+| Write and organise | Daily users | Compose, linked drafts, crash-safe drafts, pre-send safety, snippets, mail merge, calendar invites, labels, triage, unsubscribe |
+| Clients and accounts | Multi-client users | Web app, Raycast, accounts, sound and key hints, remote mailbox, hosted service, headless Linux |
+| Control and maintain | Operators and evaluators | Security and privacy, automation contract, LLM features, activity log, backup and recovery, pairing authority, observability, troubleshooting |
+| Build on mxr | Integrators and contributors | Architecture, adapter development, public Rust crates, model tracing, glossary |
+| Reference | Power users and agents | Generated CLI pages, TUI, keybindings, desk and places, time phrases, config, JSON output, HTTP bridge, MCP server, API route inventory, bug reports, adapters, conformance |
 
 ---
 
@@ -117,7 +144,13 @@ directs operators to `wrangler pages deploy`.
 
 **Deploy trigger**: Manual Direct Upload after merging `site/` or CLI help
 snapshot (`crates/daemon/tests/integration/snapshots`) changes to `main`. Verify
-changed pages and download links live on `https://mxr.sh` after each deploy.
+changed pages, raw HTML, response headers, and download links live on `https://mxr.sh` after each deploy.
+
+**Cloudflare edge headers and HTML directives**:
+
+- `site/public/_headers` sets `Cache-Control: public, max-age=31536000, immutable` on `/_astro/*`, explicit non-overlapping rules on root media and scripts (avoiding `/*.js` wildcards that overlap `/_astro/*`), and `X-Content-Type-Options: nosniff` plus `Referrer-Policy: strict-origin-when-cross-origin` on `/*`. `wrangler pages deploy` uploads `_headers` automatically.
+- `site/src/components/Header.astro`, `site/src/components/Footer.astro`, and `site/src/layouts/legal.astro` emit Cloudflare `<!--email_off-->` and `<!--/email_off-->` directives so Cloudflare Email Address Obfuscation does not rewrite example email addresses inside CLI commands or inject `email-decode.min.js`.
+- `site/src/components/Head.astro` and `site/src/layouts/legal.astro` preload `recursive-latin-full-normal.woff2`, paired with the metric-matched `Recursive Fallback` `@font-face` in `site/src/styles/custom.css` to keep mobile CLS at zero.
 
 **Public URL**: `https://mxr.sh` (configured in `site/astro.config.mjs`), also
 serving `https://www.mxr.sh` and `https://mxr-mail.pages.dev`.
@@ -128,6 +161,13 @@ Local checks:
 npm --prefix site run generate
 npm --prefix site run validate
 npm --prefix site run build
+```
+
+Post-deploy live checks (expect `0` for the obfuscation count and `HTTP/2 200` with both security headers):
+
+```bash
+curl -s https://mxr.sh/ | awk '/email-protection/{c++} END{print c+0}'
+curl -sI https://mxr.sh/ | grep -iE '^(http/|x-content-type-options|referrer-policy)'
 ```
 
 ---

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.302](https://github.com/planetaryescape/mxr/compare/v0.6.301...v0.6.302) (2026-12-11)
+
+
+### Performance
+
+* reconcile only reply pairs whose parent is now stored ([#1189](https://github.com/planetaryescape/mxr/issues/1189)) ([ef7c77a](https://github.com/planetaryescape/mxr/commit/ef7c77a58715ce7947ff21870b3015bb55c25d49))
+
 ## [0.6.301](https://github.com/planetaryescape/mxr/compare/v0.6.300...v0.6.301) (2026-12-11)
 
 

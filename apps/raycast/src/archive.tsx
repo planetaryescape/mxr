@@ -8,6 +8,7 @@ import { useAccountBadge } from "./components/accountBadge";
 import { useLiveRefresh } from "./components/live";
 import { SearchSection, useMailSearch } from "./components/MailRow";
 import { ReadAction } from "./components/ThreadDetail";
+import { SyncAction, useSyncNow } from "./components/SyncAction";
 import { arrival } from "./components/time";
 import { useWebBase, web } from "./components/web";
 import { keyFor } from "./components/keys";
@@ -33,17 +34,34 @@ export default function Archive() {
   useLiveRefresh(revalidate);
   const webBase = useWebBase();
   const search = useMailSearch(account);
+  const sync = useSyncNow(() => {
+    revalidate();
+    if (search.searching) search.revalidate();
+  });
 
   return (
     <List
-      isLoading={isLoading || search.isLoading}
+      isLoading={isLoading || search.isLoading || sync.syncing}
       navigationTitle={data?.header ?? "Archive"}
       searchBarPlaceholder="Filter records and search all mail"
       searchBarAccessory={<AccountDropdown onChange={setAccount} />}
+      actions={
+        <ActionPanel>
+          <SyncAction sync={sync} />
+        </ActionPanel>
+      }
       {...search.listProps}
     >
       {data?.empty_state && !search.searching && (
-        <List.EmptyView icon={Icon.Box} title={data.empty_state} />
+        <List.EmptyView
+          icon={Icon.Box}
+          title={data.empty_state}
+          actions={
+            <ActionPanel>
+              <SyncAction sync={sync} />
+            </ActionPanel>
+          }
+        />
       )}
       <List.Section
         title="Records"
@@ -83,12 +101,15 @@ export default function Archive() {
                   {record.reference && (
                     <Action.CopyToClipboard title="Copy Reference" content={record.reference} />
                   )}
+                  <ActionPanel.Section>
+                    <SyncAction sync={sync} />
+                  </ActionPanel.Section>
                 </ActionPanel>
               }
             />
           ))}
       </List.Section>
-      <SearchSection search={search} badge={badge} onChange={revalidate} />
+      <SearchSection search={search} badge={badge} sync={sync} onChange={revalidate} />
     </List>
   );
 }

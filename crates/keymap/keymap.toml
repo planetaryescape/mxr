@@ -1228,6 +1228,7 @@ contexts = ["list", "reader"]
 
 [[action]]
 id = "mail.sync"
+raycast_key = "Cmd+Shift+s"
 label = "Sync now"
 description = "Fetch new mail from every account"
 group = "Mail"

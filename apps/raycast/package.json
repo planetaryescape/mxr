@@ -53,6 +53,21 @@
       "icon": "command-copy-code.png"
     },
     {
+      "name": "sync-now",
+      "title": "Sync Now",
+      "subtitle": "mxr",
+      "description": "Fetch new mail from every enabled account without opening a window.",
+      "mode": "no-view",
+      "keywords": [
+        "sync",
+        "refresh",
+        "fetch",
+        "mail",
+        "email"
+      ],
+      "icon": "command-sync-now.png"
+    },
+    {
       "name": "messages",
       "title": "Messages",
       "subtitle": "mxr",

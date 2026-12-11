@@ -142,6 +142,112 @@ export async function getFreshCodes(): Promise<OneTimeCode[]> {
   }
 }
 
+export interface SyncNowResult {
+  outcome: "synced" | "partial" | "failed" | "no_accounts" | "still_running" | "cancelled";
+  syncedCount: number;
+  pendingCount: number;
+  failures: string[];
+}
+
+export interface SyncNowOptions {
+  signal?: AbortSignal;
+  onAccountSynced?: () => void;
+  timeoutMs?: number;
+}
+
+export async function syncMailNow(options: SyncNowOptions = {}): Promise<SyncNowResult> {
+  if (options.signal?.aborted) {
+    return { outcome: "cancelled", syncedCount: 0, pendingCount: 0, failures: [] };
+  }
+  const deadline = AbortSignal.timeout(options.timeoutMs ?? 30_000);
+  const signal = options.signal ? AbortSignal.any([options.signal, deadline]) : deadline;
+  let syncStarted = false;
+  let pending: Schemas["SyncAccountResult"][] = [];
+  const failures: string[] = [];
+  const refreshed = new Set<string>();
+
+  try {
+    const body = await request<{ results?: Schemas["SyncAccountResult"][] }>(
+      "/api/v1/mail/sync/all",
+      { method: "POST", signal },
+    );
+    if (!Array.isArray(body.results)) {
+      throw new BridgeError("mxr returned an unexpected sync response.");
+    }
+    syncStarted = true;
+    if (body.results.length === 0) {
+      return { outcome: "no_accounts", syncedCount: 0, pendingCount: 0, failures: [] };
+    }
+
+    for (const account of body.results) {
+      if (account.result === "failed") {
+        failures.push(`${account.account_name}: ${account.error ?? "sync could not start"}`);
+      } else {
+        pending.push(account);
+      }
+    }
+    if (pending.length === 0) {
+      return { outcome: "failed", syncedCount: 0, pendingCount: 0, failures };
+    }
+
+    while (pending.length > 0) {
+      const statuses = await Promise.all(
+        pending.map(async (account) => {
+          const { sync } = await request<Reply<"SyncStatus">>(
+            `/api/v1/mail/sync/status?account_id=${encodeURIComponent(account.account_id)}`,
+            { signal },
+          );
+          return { account, sync };
+        }),
+      );
+      const refreshedBefore = refreshed.size;
+      const nextPending: Schemas["SyncAccountResult"][] = [];
+      for (const { account, sync } of statuses) {
+        if (sync.sync_in_progress) nextPending.push(account);
+        else if (sync.last_error) failures.push(`${account.account_name}: ${sync.last_error}`);
+        else refreshed.add(account.account_id);
+      }
+      pending = nextPending;
+      if (refreshed.size > refreshedBefore && pending.length > 0) {
+        options.onAccountSynced?.();
+      }
+      if (pending.length === 0) break;
+      await delay(250, undefined, { signal });
+    }
+
+    if (failures.length === 0) {
+      return { outcome: "synced", syncedCount: refreshed.size, pendingCount: 0, failures };
+    }
+    return {
+      outcome: refreshed.size > 0 ? "partial" : "failed",
+      syncedCount: refreshed.size,
+      pendingCount: 0,
+      failures,
+    };
+  } catch (error) {
+    if (options.signal?.aborted) {
+      return {
+        outcome: "cancelled",
+        syncedCount: refreshed.size,
+        pendingCount: pending.length,
+        failures,
+      };
+    }
+    if (deadline.aborted && syncStarted) {
+      return {
+        outcome: "still_running",
+        syncedCount: refreshed.size,
+        pendingCount: pending.length,
+        failures,
+      };
+    }
+    if (deadline.aborted) {
+      throw new BridgeError("mxr took too long to start syncing. Try Sync Now again.");
+    }
+    throw error;
+  }
+}
+
 export function codeSender(code: OneTimeCode): string {
   return code.sender_host && code.sender_host.toLowerCase() !== code.sender_name.toLowerCase()
     ? `${code.sender_name} (${code.sender_host})`

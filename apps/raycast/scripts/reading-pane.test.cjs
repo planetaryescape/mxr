@@ -45,23 +45,43 @@ const DetailView = ({ metadata: panel, actions, ...props }) =>
   React.createElement("Detail", props, panel, actions);
 DetailView.Metadata = metadata("Detail");
 
-const cacheStore = new Map();
+const cacheNamespaces = new Map();
+function cacheBucket(namespace = "") {
+  let bucket = cacheNamespaces.get(namespace);
+  if (!bucket) {
+    bucket = { store: new Map(), listeners: new Set() };
+    cacheNamespaces.set(namespace, bucket);
+  }
+  return bucket;
+}
 class Cache {
+  constructor(options) {
+    this.namespace = options?.namespace ?? "";
+  }
   get(key) {
-    return cacheStore.get(key);
+    return cacheBucket(this.namespace).store.get(key);
   }
   set(key, value) {
-    cacheStore.set(key, value);
+    const bucket = cacheBucket(this.namespace);
+    bucket.store.set(key, value);
+    for (const listener of bucket.listeners) listener(key, value);
   }
   has(key) {
-    return cacheStore.has(key);
+    return cacheBucket(this.namespace).store.has(key);
   }
   remove(key) {
-    return cacheStore.delete(key);
+    const bucket = cacheBucket(this.namespace);
+    const removed = bucket.store.delete(key);
+    for (const listener of bucket.listeners) listener(key, undefined);
+    return removed;
   }
-  subscribe() {
-    return () => undefined;
-  }
+  subscribe = (listener) => {
+    const bucket = cacheBucket(this.namespace);
+    bucket.listeners.add(listener);
+    return () => {
+      bucket.listeners.delete(listener);
+    };
+  };
 }
 
 const names = new Proxy({}, { get: (_, name) => String(name) });
@@ -285,7 +305,7 @@ beforeEach(() => {
   toasts = [];
   confirmChange = false;
   completionResult = { summary: "Complete the registration fee task.", changed: [payment] };
-  cacheStore.clear();
+  cacheNamespaces.clear();
   global.fetch = async (input, init = {}) => {
     const { pathname } = new URL(input);
     requests.push({ method: init.method ?? "GET", path: pathname, body: init.body });

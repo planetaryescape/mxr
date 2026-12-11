@@ -1,13 +1,14 @@
 ---
 title: Raycast
-description: Now, the five modes and the inbox as Raycast commands, with each mode's actions, reading, search, reply and Open in mxr. A client of the local daemon.
+description: Run Now, Inbox, the five modes, Copy Latest Code, and Sync Now from Raycast against the local mxr daemon.
 ---
 
-The mxr Raycast extension puts Now, the five modes and the inbox behind
-Raycast commands: Now, Inbox, Messages, To Do, Updates, Reading and Archive.
-Each mode command lists its mode the way the web app does, in the same
-sections, and acts with that mode's own verbs. Every row reads in Raycast and
-also opens in the web app.
+Use the mxr Raycast extension to read, search, reply, copy one-time codes, and
+sync mail from Raycast without opening a full mailbox window. It provides seven
+list commands (Now, Inbox, Messages, To Do, Updates, Reading, and Archive) and
+two no-view commands (Copy Latest Code and Sync Now). Each mode command lists
+its mode the way the web app does, in the same sections, and acts with that
+mode's own verbs. Every row reads in Raycast and also opens in the web app.
 
 It is a client of the daemon, like the web app and the TUI. It reads and acts
 through the daemon's local HTTP bridge; nothing is stored in Raycast except
@@ -35,20 +36,21 @@ changes. They stay in Raycast after you stop it.
 
 | Command | Sections | Actions |
 |---|---|---|
-| Now | People, Due Soon, Updates, Reading, Coming Up | Read, Reply, Done Here, Tick Off, Open in mxr |
-| Inbox | Every inbox conversation, newest first | Read, Reply, Open in mxr |
+| Now | People, Due Soon, Updates, Reading, Coming Up | Read, Reply, Done Here, Tick Off, Open in mxr, Sync Now |
+| Inbox | Every inbox conversation, newest first | Read, Reply, Open in mxr, Sync Now |
 | Copy Latest Code | No window | Copies the newest current one-time code |
-| Messages | Your Turn, Pinned, Recent, Quiet | Read, Reply, Reply All (groups), Done Here, Filter (⌘F), Open in mxr |
-| To Do | Now, each coming week, Whenever, Later | Tick Off, Read Source Email, Open in mxr, Open Source Email in mxr, Review Completion and Read Evidence Email when evidence appears |
-| Updates | Needs a Look, Changed, Routine | Copy Code, Read, Done Here, Let Go of This Digest, Open Link, Open in mxr |
-| Reading | The edition's bands, then Later | Read, Read in mxr, Open Original, Save for Later, Let Go |
-| Archive | Records | Read Source Email, Open in mxr, Copy Reference |
+| Sync Now | No window | Syncs every enabled mail account and reports the result in the HUD |
+| Messages | Your Turn, Pinned, Recent, Quiet | Read, Reply, Reply All (groups), Done Here, Filter (⌘F), Open in mxr, Sync Now |
+| To Do | Now, each coming week, Whenever, Later | Tick Off, Read Source Email, Open in mxr, Open Source Email in mxr, Review Completion and Read Evidence Email when evidence appears, Sync Now |
+| Updates | Needs a Look, Changed, Routine | Copy Code, Read, Done Here, Let Go of This Digest, Open Link, Open in mxr, Sync Now |
+| Reading | The edition's bands, then Later | Read, Read in mxr, Open Original, Save for Later, Let Go, Sync Now |
+| Archive | Records | Read Source Email, Open in mxr, Copy Reference, Sync Now |
 
 Shortcuts are Cmd plus the letter the same action has in the TUI and the
 web app, so Done Here is ⌘E, Save for Later ⌘B, Mark as Unread ⌘⇧U and Let
 Go of This Digest ⌘⇧E. Raycast's own keys stay where Raycast has one: ⌘Z
-undoes, ⌘⇧C copies, ⌘. pins, and Reply All is ⌘⇧R because ⌘A selects the
-search text. `mxr keys --client web` lists the letters. ⌘D shows the reading
+undoes, ⌘⇧C copies, ⌘. pins, Reply All is ⌘⇧R because ⌘A selects the
+search text, and Sync Now is ⌘⇧S. `mxr keys --client web` lists the letters. ⌘D shows the reading
 pane, which only Raycast has. Every action is also in the ⌘K action panel.
 
 Each row shows who it is from as initials, in a colour picked from them.
@@ -88,6 +90,11 @@ A list opens with its last copy at once and asks the daemon again
 underneath, then every 20 seconds while it is open, so mail the daemon has
 synced shows without reopening the command. The Inbox pauses that once you
 scroll past its first page, since reloading starts it from the top again.
+When a list looks out of date, run Sync Now (⌘⇧S or in the ⌘K action panel).
+You can also run the standalone Sync Now command from Raycast without opening a
+list. Raycast asks the daemon to sync every enabled account and reloads open
+views as accounts finish. If a sync takes longer than 30 seconds, the daemon
+finishes it in the background.
 
 The daemon keeps ready-made views of what you read recently, so those reads
 are usually instant. Any change to stored mail, your own actions included,
@@ -109,7 +116,7 @@ signatures fold the way they do in the web reader. HTML-only mail is shown as
 text, with images left out, so opening it never loads a sender's tracking
 pixel. As in the web app, the conversation is marked read once it has been
 open a moment; Mark as Unread (⌘⇧U) puts it back. Reply (⌘R), Reply All
-(⌘⇧R) and Open in mxr (⌘O) work from the reader too.
+(⌘⇧R), Open in mxr (⌘O), and Sync Now (⌘⇧S) work from the reader too.
 
 ## Copy a one-time code
 
@@ -131,7 +138,7 @@ a sign-in email offers Copy Code while the code still works. Keep mxr up to date
 
 ## Search and filter by account
 
-Every command has an account filter in the search bar; press ⌘P to open it.
+Every list command has an account filter in the search bar; press ⌘P to open it.
 Each command remembers its choice, and All Accounts is the default. While a
 list covers every account, each row carries a coloured tag with the account's
 short name (its key in the config, such as `work`); the tooltip has the
@@ -207,3 +214,11 @@ writes in `~/Library/Application Support/mxr`. If your daemon uses another
 data directory, set it in the extension's preferences. If the token file is
 missing or out of date, the extension asks the daemon for it the way the web
 app does.
+
+## See also
+
+- [Keybindings](/reference/keybindings/) for the shared shortcut definition across TUI, web, and Raycast
+- [Search](/guides/search/) for the query syntax supported in Inbox and mode commands
+- [Updates](/guides/updates/#copy-a-one-time-code) for one-time code detection rules
+- [Compose](/guides/compose/) for Draft for Me proofs and scheduled-send safety checks
+- [Observability](/guides/observability/#why-a-second-mxr-now-is-instant) for how mode-response caching refreshes after sync

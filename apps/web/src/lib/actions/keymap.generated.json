@@ -2666,7 +2666,8 @@
           "keys": [],
           "contexts": "all"
         }
-      ]
+      ],
+      "raycast_key": "Cmd+Shift+s"
     },
     {
       "id": "sidebar.down",

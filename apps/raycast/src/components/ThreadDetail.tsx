@@ -6,6 +6,7 @@ import { type AccountTag, useAccountBadge } from "./accountBadge";
 import { bodyMarkdown, inline } from "./body";
 import { message } from "./previewed";
 import { ReplyForm } from "./ReplyForm";
+import { SyncAction, useSyncNow } from "./SyncAction";
 import { fileSize, labelColor, threadAttachments, threadLabels } from "./threadFacts";
 import { fullDate } from "./time";
 import { useWebBase } from "./web";
@@ -79,7 +80,11 @@ function Panel({ data, account }: { data: Thread; account?: AccountTag }) {
 export function ThreadDetail({ threadId, webPath, replyTo, onChange }: Props) {
   const webBase = useWebBase();
   const accounts = useAccountBadge(undefined);
-  const { data, isLoading, error } = useCachedPromise(getThread, [threadId]);
+  const { data, isLoading, error, revalidate } = useCachedPromise(getThread, [threadId]);
+  const sync = useSyncNow(() => {
+    revalidate();
+    onChange?.();
+  });
   const { data: codes } = useCachedPromise(() => getCodes(undefined, 10), [], {
     onError: () => undefined,
   });
@@ -127,7 +132,7 @@ export function ThreadDetail({ threadId, webPath, replyTo, onChange }: Props) {
 
   return (
     <Detail
-      isLoading={isLoading}
+      isLoading={isLoading || sync.syncing}
       navigationTitle={data?.thread.subject ?? "Conversation"}
       markdown={
         error
@@ -188,6 +193,7 @@ export function ThreadDetail({ threadId, webPath, replyTo, onChange }: Props) {
                 onAction={markUnread}
               />
             )}
+            <SyncAction sync={sync} />
           </ActionPanel.Section>
         </ActionPanel>
       }

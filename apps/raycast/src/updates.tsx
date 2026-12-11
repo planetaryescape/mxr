@@ -10,6 +10,7 @@ import { SearchSection, useMailSearch } from "./components/MailRow";
 import { senderFace } from "./components/faces";
 import { MailPane, PaneAction, searchRowThread, usePane, usePreview } from "./components/pane";
 import { ReadAction } from "./components/ThreadDetail";
+import { SyncAction, useSyncNow } from "./components/SyncAction";
 import { itemErrors, runPreviewed } from "./components/previewed";
 import { arrival } from "./components/time";
 import { useWebBase, web } from "./components/web";
@@ -22,6 +23,10 @@ export default function Updates() {
   });
   const webBase = useWebBase();
   const search = useMailSearch(account);
+  const sync = useSyncNow(() => {
+    revalidate();
+    if (search.searching) search.revalidate();
+  });
   const shown = (lines: UpdateLine[] | undefined) =>
     (lines ?? []).filter((line) => search.keep(line.source_name, line.fact));
 
@@ -160,6 +165,7 @@ export default function Updates() {
             )}
             {line.link?.url && <Action.OpenInBrowser title="Open Link" url={line.link.url} />}
             <PaneAction pane={pane} />
+            <SyncAction sync={sync} />
           </ActionPanel.Section>
         </ActionPanel>
       }
@@ -170,16 +176,29 @@ export default function Updates() {
 
   return (
     <List
-      isLoading={isLoading || search.isLoading}
+      isLoading={isLoading || search.isLoading || sync.syncing}
       isShowingDetail={pane.showing && (lines.length > 0 || search.results.length > 0)}
       onSelectionChange={pane.select}
       navigationTitle={data?.header ?? "Updates"}
       searchBarPlaceholder="Filter updates and search all mail"
       searchBarAccessory={<AccountDropdown onChange={setAccount} />}
+      actions={
+        <ActionPanel>
+          <SyncAction sync={sync} />
+        </ActionPanel>
+      }
       {...search.listProps}
     >
       {data?.empty_state && !search.searching && (
-        <List.EmptyView icon={Icon.Bell} title={data.empty_state} />
+        <List.EmptyView
+          icon={Icon.Bell}
+          title={data.empty_state}
+          actions={
+            <ActionPanel>
+              <SyncAction sync={sync} />
+            </ActionPanel>
+          }
+        />
       )}
       <List.Section title="Needs a Look" subtitle={data?.headline}>
         {shown(data?.needs_a_look).map((line) => item(line, true))}
@@ -195,6 +214,7 @@ export default function Updates() {
         badge={badge}
         pane={pane}
         preview={preview}
+        sync={sync}
         onChange={revalidate}
       />
     </List>

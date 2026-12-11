@@ -1,4 +1,4 @@
-import { Icon, List } from "@raycast/api";
+import { ActionPanel, Icon, List } from "@raycast/api";
 import { useCachedPromise } from "@raycast/utils";
 import { useState } from "react";
 import { PAGE_SIZE, getInbox, searchMail } from "./bridge/mail";
@@ -7,6 +7,7 @@ import { useAccountBadge } from "./components/accountBadge";
 import { useLiveRefresh } from "./components/live";
 import { MailRowItem } from "./components/MailRow";
 import { usePane, usePreview } from "./components/pane";
+import { SyncAction, useSyncNow } from "./components/SyncAction";
 import { web } from "./components/web";
 
 export default function Inbox() {
@@ -31,12 +32,13 @@ export default function Inbox() {
   const rows = [...new Map((data ?? []).map((row) => [row.thread_id, row])).values()];
   const badge = useAccountBadge(account);
   useLiveRefresh(revalidate, (data?.length ?? 0) <= PAGE_SIZE);
+  const sync = useSyncNow(revalidate);
   const pane = usePane("inbox");
   const preview = usePreview(pane.showing ? pane.selected : undefined);
 
   return (
     <List
-      isLoading={isLoading}
+      isLoading={isLoading || sync.syncing}
       isShowingDetail={pane.showing && rows.length > 0}
       onSelectionChange={pane.select}
       pagination={pagination}
@@ -45,12 +47,22 @@ export default function Inbox() {
       filtering={false}
       searchBarPlaceholder="Search mail: from:ada is:unread has:attachment…"
       searchBarAccessory={<AccountDropdown onChange={setAccount} />}
+      actions={
+        <ActionPanel>
+          <SyncAction sync={sync} />
+        </ActionPanel>
+      }
     >
       {!isLoading && rows.length === 0 && (
         <List.EmptyView
           icon={q ? Icon.MagnifyingGlass : Icon.Tray}
           title={q ? "No mail matches" : "Inbox is empty"}
           description={q ? "mxr searched every message in this account scope." : undefined}
+          actions={
+            <ActionPanel>
+              <SyncAction sync={sync} />
+            </ActionPanel>
+          }
         />
       )}
       <List.Section title={q ? "Search Results" : "Inbox"}>
@@ -62,6 +74,7 @@ export default function Inbox() {
             account={badge.tagOf(row.account_id)}
             pane={pane}
             preview={preview}
+            sync={sync}
             webPath={q ? web.search(row.thread_id) : web.inbox(row.thread_id)}
             onChange={revalidate}
           />

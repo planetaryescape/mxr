@@ -24,6 +24,7 @@ const links = [
     <a href={`${repo}/blob/main/LICENSE-MIT`}>MIT</a>{' or '}<a href={`${repo}/blob/main/LICENSE-APACHE`}>Apache-2.0</a>{', at your option.'}
   </p>
 </div>
+<Fragment set:html={'<!--/email_off-->'} />
 
 <script is:inline>
   (function () {
@@ -44,6 +45,9 @@ const links = [
       document.addEventListener('DOMContentLoaded', syncScrollableTables);
     } else {
       syncScrollableTables();
+    }
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(syncScrollableTables);
     }
     window.addEventListener('resize', syncScrollableTables);
   })();

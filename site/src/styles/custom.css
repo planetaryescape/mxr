@@ -1,5 +1,14 @@
 @import '@fontsource-variable/recursive/full.css';
 
+@font-face {
+  font-family: 'Recursive Fallback';
+  src: local('Arial'), local('Helvetica Neue'), local('Liberation Sans'), local('DejaVu Sans');
+  size-adjust: 111%;
+  ascent-override: 95%;
+  descent-override: 25%;
+  line-gap-override: 0%;
+}
+
 :root {
   --ink:           #071522;
   --ink-elev:      #0a1b2b;
@@ -19,8 +28,8 @@
   --quiet:         #ffd166;
   --quiet-soft:    #33270a;
 
-  --font-display:  'Recursive Variable', ui-sans-serif, system-ui, sans-serif;
-  --font-body:     'Recursive Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-display:  'Recursive Variable', 'Recursive Fallback', ui-sans-serif, system-ui, sans-serif;
+  --font-body:     'Recursive Variable', 'Recursive Fallback', ui-sans-serif, system-ui, sans-serif;
   --font-mono:     'Recursive Variable', ui-monospace, monospace;
 
   --rec-display:        'wght' 800, 'CASL' 0.0, 'MONO' 0, 'slnt' 0;
@@ -360,7 +369,7 @@ main h1[id='_top'] {
 .hero .actions {
   margin-top: 1.2rem;
   display: flex;
-  gap: 0.7rem 0.85rem;
+  gap: 0.65rem 0.7rem;
   align-items: center;
   flex-wrap: wrap;
 }
@@ -368,19 +377,20 @@ main h1[id='_top'] {
 .hero .actions > a {
   font-family: var(--font-body);
   font-variation-settings: var(--rec-body-em);
-  font-size: 0.94rem;
+  font-size: 0.92rem;
   letter-spacing: -0.005em;
   text-decoration: none;
   border-radius: 8px !important;
-  padding: 0.68rem 1.18rem !important;
+  padding: 0.64rem 1.05rem !important;
   position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.45rem;
+  gap: 0.42rem;
+  white-space: nowrap;
   transition: transform 0.15s ease, filter 0.15s ease, border-color 0.15s ease, color 0.15s ease;
   box-shadow: none !important;
-  min-height: 2.65rem;
+  min-height: 2.6rem;
 }
 
 .hero .actions > a.primary {
@@ -598,14 +608,15 @@ details.hero-dev-disclosure[open] .hero-dev-plus {
   font-family: var(--font-mono);
   font-variation-settings: var(--rec-meta);
   font-size: 0.74rem;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.05em;
   text-transform: lowercase;
-  background: transparent;
+  background: var(--ink-elev);
   border: 1px solid var(--rule);
   border-radius: 6px;
-  color: var(--paper-mute);
-  padding: 0.42rem 0.78rem;
+  color: var(--paper-soft);
+  padding: 0.38rem 0.72rem;
   cursor: pointer;
+  flex: 0 0 auto;
   transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
 }
 
@@ -666,16 +677,16 @@ details.hero-dev-disclosure[open] .hero-dev-plus {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 0.45rem 0.7rem;
+  gap: 0.4rem 0.55rem;
   background: var(--ink-soft);
   border: 1px solid var(--rule);
   border-bottom: 0;
   border-radius: 10px 10px 0 0;
-  padding: 0.48rem 0.85rem;
+  padding: 0.44rem 0.72rem;
   font-family: var(--font-mono);
   font-variation-settings: var(--rec-meta);
-  font-size: 0.72rem;
-  letter-spacing: 0.04em;
+  font-size: 0.7rem;
+  letter-spacing: 0.02em;
   color: var(--paper-mute);
 }
 
@@ -751,7 +762,7 @@ details.hero-dev-disclosure[open] .hero-dev-plus {
   text-transform: lowercase;
   color: var(--paper-mute);
   background: transparent;
-  padding: 0.24rem 0.78rem;
+  padding: 0.22rem 0.64rem;
   border-right: 1px solid var(--rule);
   transition: color 0.15s ease, background 0.15s ease;
   user-select: none;
@@ -1028,6 +1039,60 @@ details.hero-dev-disclosure[open] .hero-dev-plus {
   border-color: var(--rule);
 }
 
+.wb-row.is-done {
+  opacity: 0.62;
+}
+
+.wb-row.is-done .wb-subject {
+  text-decoration: line-through;
+}
+
+.wb-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.16rem 0.48rem;
+  border-radius: 5px;
+  border: 1px solid var(--rule);
+  background: var(--ink);
+  color: var(--paper-soft);
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  line-height: 1.3;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 0.14s ease, color 0.14s ease, background 0.14s ease;
+}
+
+.wb-action-btn:hover,
+.wb-action-btn.is-active {
+  border-color: var(--signal);
+  color: var(--signal);
+  background: var(--signal-soft);
+}
+
+.wb-action-btn:focus-visible {
+  outline: 2px solid var(--signal);
+  outline-offset: 2px;
+}
+
+.wb-action-btn kbd {
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  color: var(--paper);
+  background: var(--ink-fold);
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  padding: 0 0.22rem;
+}
+
+.wb-answer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
 .wb-row-main {
   display: flex;
   align-items: flex-start;
@@ -1227,7 +1292,51 @@ details.hero-dev-disclosure[open] .hero-dev-plus {
   display: flex;
   flex-wrap: wrap;
   gap: 0.4rem;
-  margin-top: 0.15rem;
+  margin-top: 0.2rem;
+}
+
+.wb-pill-btn {
+  cursor: pointer;
+  transition: border-color 0.14s ease, color 0.14s ease, background 0.14s ease;
+}
+
+.wb-pill-btn:hover {
+  border-color: var(--signal);
+  color: var(--paper);
+}
+
+.wb-pill-btn:focus-visible {
+  outline: 2px solid var(--signal);
+  outline-offset: 2px;
+}
+
+.wb-proof-exact {
+  display: flex;
+  flex-direction: column;
+  gap: 0.28rem;
+  margin: 0.15rem 0;
+  padding: 0.42rem 0.55rem;
+  border-radius: 5px;
+  border: 1px solid var(--rule);
+  background: var(--ink);
+}
+
+.wb-proof-exact code {
+  display: block;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  color: var(--signal-deep) !important;
+  font-family: var(--font-mono);
+  font-size: 0.67rem !important;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.wb-proof-exact[hidden],
+.wb-proof-list[hidden],
+.wb-pill-btn[hidden] {
+  display: none;
 }
 
 .wb-footer {
@@ -1305,9 +1414,9 @@ details.hero-dev-disclosure[open] .hero-dev-plus {
 @media (min-width: 1080px) {
   main:has(.hero-cast) .content-panel > .sl-container {
     display: grid;
-    grid-template-columns: minmax(22rem, 0.88fr) minmax(33rem, 1.12fr);
+    grid-template-columns: minmax(25rem, 0.96fr) minmax(32rem, 1.04fr);
     grid-template-rows: auto 1fr auto;
-    column-gap: clamp(2rem, 4vw, 3.75rem);
+    column-gap: clamp(1.75rem, 3.5vw, 3.5rem);
     row-gap: 1.05rem;
     max-width: 90rem;
     margin-inline: auto;
@@ -1525,7 +1634,7 @@ details.hero-dev-disclosure[open] .hero-dev-plus {
   border: 1px solid var(--rule-soft);
 }
 
-.landing-section pre {
+.landing-section pre.surface-snippet {
   font-family: var(--font-mono);
   font-variation-settings: var(--rec-mono);
   font-size: 0.84rem;
@@ -1533,7 +1642,17 @@ details.hero-dev-disclosure[open] .hero-dev-plus {
   color: var(--paper) !important;
   border: 1px solid var(--rule) !important;
   border-radius: 8px !important;
-  padding: 0.8rem 1rem !important;
+  padding: 0.6rem 0.85rem !important;
+  line-height: 1.5;
+}
+
+.landing-section .expressive-code pre {
+  font-family: var(--font-mono);
+  font-variation-settings: var(--rec-mono);
+  font-size: 0.83rem;
+  background: var(--ink-soft) !important;
+  color: var(--paper) !important;
+  border: 0 !important;
   line-height: 1.55;
 }
 
@@ -2119,10 +2238,25 @@ details.hero-dev-disclosure[open] .hero-dev-plus {
   line-height: 1.55;
 }
 
-.surface-link {
-  margin-top: auto !important;
-  font-family: var(--font-mono) !important;
-  font-size: 0.82rem !important;
+.surface-meta-bar {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding: 0.58rem 0.85rem;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--ink-soft);
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  color: var(--paper-mute);
+}
+
+.surface-meta-bar a {
+  font-variation-settings: var(--rec-meta);
+  white-space: nowrap;
 }
 
 .surface-snippet {
@@ -2245,6 +2379,39 @@ details.hero-dev-disclosure[open] .hero-dev-plus {
   line-height: 1.52;
   color: var(--paper-soft);
   margin: 0 !important;
+}
+
+.install-cmd-box {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.45rem 0.55rem 0.45rem 0.75rem;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--ink-soft);
+  margin-top: 0.15rem;
+}
+
+.install-cmd-box code {
+  flex: 1 1 auto;
+  min-width: 0;
+  background: transparent !important;
+  border: 0 !important;
+  padding: 0 !important;
+  color: var(--paper) !important;
+  font-family: var(--font-mono);
+  font-variation-settings: var(--rec-mono);
+  font-size: 0.78rem !important;
+  white-space: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.install-cmd-box code::-webkit-scrollbar { display: none; }
+
+.install-cmd-box code:focus-visible {
+  outline: 2px solid var(--signal);
+  outline-offset: 2px;
 }
 
 .install-btn-row {

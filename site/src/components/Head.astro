@@ -1,0 +1,7 @@
+---
+import Default from '@astrojs/starlight/components/Head.astro';
+import recursiveLatinUrl from '@fontsource-variable/recursive/files/recursive-latin-full-normal.woff2?url';
+---
+
+<Default><slot /></Default>
+<link rel="preload" as="font" type="font/woff2" href={recursiveLatinUrl} crossorigin="anonymous" />

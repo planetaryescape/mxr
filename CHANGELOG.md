@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.303](https://github.com/planetaryescape/mxr/compare/v0.6.302...v0.6.303) (2026-12-11)
+
+
+### Performance
+
+* reduce memory during mail assessment and idle sync ([#1191](https://github.com/planetaryescape/mxr/issues/1191)) ([8b5c190](https://github.com/planetaryescape/mxr/commit/8b5c1901cc89fb78daa30e9ab8bfad2ca511b14c))
+
 ## [0.6.302](https://github.com/planetaryescape/mxr/compare/v0.6.301...v0.6.302) (2026-12-11)
 
 

@@ -228,6 +228,7 @@ pub(crate) enum BackfillStart {
 #[cfg(feature = "local")]
 struct IndexBuild {
     profile: SemanticProfile,
+    evicted: bool,
     handle: tokio::task::JoinHandle<Result<SemanticIndex>>,
 }
 
@@ -406,8 +407,17 @@ impl SemanticEngine {
             .map(|(profile, _)| *profile)
             .collect();
         for profile in expired_indexes {
+            if let Some(build) = self
+                .index_build
+                .as_mut()
+                .filter(|build| build.profile == profile)
+            {
+                build.evicted = true;
+            }
             self.indexes.remove(&profile);
             self.index_last_used.remove(&profile);
+            self.dirty_indexes.remove(&profile);
+            self.dirty_rebuild_not_before.remove(&profile);
         }
         if self.models.is_empty() && self.index_build.is_none() {
             self.cpu_executor.release();
@@ -544,8 +554,15 @@ impl SemanticEngine {
             .await?;
         if !stale.is_empty() {
             self.embed_and_store(&record, &stale, now).await?;
-            self.dirty_indexes.insert(profile);
-            self.dirty_rebuild_not_before.remove(&profile);
+            if self.indexes.contains_key(&profile)
+                || self
+                    .index_build
+                    .as_ref()
+                    .is_some_and(|build| build.profile == profile && !build.evicted)
+            {
+                self.dirty_indexes.insert(profile);
+                self.dirty_rebuild_not_before.remove(&profile);
+            }
         }
 
         let mut ready_record = record;
@@ -1038,7 +1055,11 @@ impl SemanticEngine {
         });
         let pass_epoch = self.pass_epoch(profile);
         let handle = tokio::task::spawn_blocking(move || build_semantic_index(rx, pass_epoch));
-        self.index_build = Some(IndexBuild { profile, handle });
+        self.index_build = Some(IndexBuild {
+            profile,
+            handle,
+            evicted: false,
+        });
         self.dirty_indexes.remove(&profile);
         self.dirty_rebuild_not_before.remove(&profile);
         Ok(())
@@ -1053,9 +1074,13 @@ impl SemanticEngine {
             return std::future::pending::<()>().await;
         };
         let profile = build.profile;
+        let evicted = build.evicted;
         let result = (&mut build.handle).await;
         self.index_build = None;
         let forgotten = std::mem::take(&mut self.forgotten_during_build);
+        if evicted {
+            return;
+        }
         match result.map_err(anyhow::Error::new).and_then(|built| built) {
             Ok(mut index) => {
                 self.index_build_failures.remove(&profile);
@@ -1064,7 +1089,9 @@ impl SemanticEngine {
                         self.mark_dirty_after_delete(profile);
                     }
                     self.indexes.insert(profile, index);
-                    self.index_last_used.insert(profile, Instant::now());
+                    self.index_last_used
+                        .entry(profile)
+                        .or_insert_with(Instant::now);
                 }
             }
             Err(error) => {
@@ -3181,13 +3208,53 @@ mod tests {
     ];
 
     #[tokio::test]
+    async fn ingest_leaves_a_cold_index_unloaded_and_search_restores_it_after_eviction() {
+        let store = Arc::new(Store::in_memory().await.unwrap());
+        let data_dir = tempdir().unwrap();
+        let (mut engine, first, second) =
+            engine_with_two_indexed_messages(&store, data_dir.path()).await;
+        let profile = engine.config.active_profile;
+        engine.poll_index_builds().await.unwrap();
+        assert!(engine.index_build.is_none());
+        engine.search("deployment", 5, &ALL_KINDS).await.unwrap();
+        let last_search = engine.index_last_used[&profile];
+        engine.start_index_build(profile).await.unwrap();
+        engine.index_build_ready().await;
+        assert_eq!(engine.index_last_used[&profile], last_search);
+        engine.start_index_build(profile).await.unwrap();
+        engine
+            .index_last_used
+            .insert(profile, Instant::now() - MODEL_IDLE_UNLOAD_DELAY);
+        engine.evict_idle_resources();
+        engine.index_build_ready().await;
+        assert!(engine.indexes.is_empty());
+        store
+            .insert_body(&test_body_with_text(
+                &second.id,
+                "Changed roadmap",
+                Vec::new(),
+            ))
+            .await
+            .unwrap();
+        engine
+            .ingest_messages(std::slice::from_ref(&second.id))
+            .await
+            .unwrap();
+        engine.poll_index_builds().await.unwrap();
+        assert!(engine.index_build.is_none());
+        engine.search("roadmap", 5, &ALL_KINDS).await.unwrap();
+        assert_eq!(
+            indexed_messages(&engine),
+            HashSet::from([first.id, second.id])
+        );
+    }
+
+    #[tokio::test]
     async fn a_forgotten_message_leaves_the_index_and_search_at_once() {
         let store = Arc::new(Store::in_memory().await.unwrap());
         let data_dir = tempdir().unwrap();
         let (mut engine, first, second) =
             engine_with_two_indexed_messages(&store, data_dir.path()).await;
-        assert!(engine.start_next_index_build(false).await.unwrap());
-        engine.index_build_ready().await;
         let hits = engine
             .search("deployment checklist", 5, &ALL_KINDS)
             .await
@@ -3233,7 +3300,10 @@ mod tests {
         let (mut engine, first, second) =
             engine_with_two_indexed_messages(&store, data_dir.path()).await;
 
-        assert!(engine.start_next_index_build(false).await.unwrap());
+        engine
+            .start_index_build(engine.config.active_profile)
+            .await
+            .unwrap();
         engine.forget_messages(std::slice::from_ref(&first.id));
         engine.index_build_ready().await;
 
@@ -3253,7 +3323,10 @@ mod tests {
         let data_dir = tempdir().unwrap();
         let (mut engine, first, second) =
             engine_with_two_indexed_messages(&store, data_dir.path()).await;
-        assert!(engine.start_next_index_build(false).await.unwrap());
+        engine
+            .start_index_build(engine.config.active_profile)
+            .await
+            .unwrap();
         engine.index_build_ready().await;
 
         store

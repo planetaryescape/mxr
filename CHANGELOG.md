@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.6.301](https://github.com/planetaryescape/mxr/compare/v0.6.300...v0.6.301) (2026-12-11)
+
+
+### Features
+
+* add Raycast Sync Now command and action ([#1186](https://github.com/planetaryescape/mxr/issues/1186)) ([bee10ce](https://github.com/planetaryescape/mxr/commit/bee10cecdc62ed6a79c7fdf37796c87b2c9cbca2))
+
+
+### Bug Fixes
+
+* **release:** limit release notes to commits since the last published release ([#1187](https://github.com/planetaryescape/mxr/issues/1187)) ([edb20b0](https://github.com/planetaryescape/mxr/commit/edb20b033ec95f6dc4b1e14d15007e7966c44422))
+
+
+### Documentation
+
+* reconcile DESIGN.md, docs-site blueprint, and llms.txt with shipped mxr.sh ([#1185](https://github.com/planetaryescape/mxr/issues/1185)) ([995c232](https://github.com/planetaryescape/mxr/commit/995c2327c42024ca4b7d550e30b4105e0243c699))
+* stop Cloudflare email obfuscation, fix font CLS, and refine mxr.sh workbench ([#1180](https://github.com/planetaryescape/mxr/issues/1180)) ([d0d137f](https://github.com/planetaryescape/mxr/commit/d0d137f66123240aaea68942e8e643d5c055b467))
+
 ## [0.6.300](https://github.com/planetaryescape/mxr/compare/v0.6.299...v0.6.300) (2026-12-11)
 
 

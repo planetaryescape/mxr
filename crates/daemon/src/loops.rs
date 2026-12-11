@@ -104,6 +104,7 @@ pub(crate) struct SyncPass {
     /// Set by the reaper so the log and the event trail say which pass this
     /// was.
     detached: bool,
+    change_seq_before: u64,
 }
 
 /// Who started a pass, and therefore who is still waiting on it.
@@ -205,6 +206,7 @@ pub(crate) async fn begin_sync_pass(
         started_by,
         progress_live: Arc::new(AtomicBool::new(true)),
         detached: false,
+        change_seq_before: state.store.change_feed().seq(),
     }
 }
 
@@ -418,6 +420,7 @@ pub(crate) async fn finalize_sync_pass(
         started_by,
         progress_live,
         detached,
+        change_seq_before,
     } = pass;
     progress_live.store(false, Ordering::Relaxed);
     let late_note = if detached {
@@ -687,7 +690,11 @@ pub(crate) async fn finalize_sync_pass(
             messages_synced: count,
         },
     );
-    if count > 0 || had_deleted || reconciled {
+    if count > 0
+        || had_deleted
+        || reconciled
+        || state.store.change_feed().seq() != change_seq_before
+    {
         if let Ok(labels) = state.store.list_labels_by_account(&account_id).await {
             let counts: Vec<_> = labels
                 .iter()

@@ -191,7 +191,7 @@ fn read_secret_enforcing_0600(path: &Path) -> std::io::Result<Option<String>> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        options.custom_flags(libc::O_NOFOLLOW);
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
     }
     let mut file = match options.open(path) {
         Ok(file) => file,
@@ -238,9 +238,11 @@ fn read_or_create_secret_0600(path: &Path) -> std::io::Result<String> {
     match create_new_secret_0600(path, &token) {
         Ok(()) => Ok(token),
         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-            read_secret_enforcing_0600(path)?.ok_or_else(|| {
-                std::io::Error::other("daemon token file appeared then vanished during creation")
-            })
+            if let Some(existing) = read_secret_enforcing_0600(path)? {
+                return Ok(existing);
+            }
+            overwrite_empty_secret_0600(path, &token)?;
+            Ok(token)
         }
         Err(error) => Err(error),
     }
@@ -265,6 +267,37 @@ fn create_new_secret_0600(path: &Path, token: &str) -> std::io::Result<()> {
     let mut file = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
+        .open(path)?;
+    file.write_all(token.as_bytes())?;
+    file.write_all(b"\n")
+}
+
+#[cfg(unix)]
+fn overwrite_empty_secret_0600(path: &Path, token: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .truncate(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)?;
+    let meta = file.metadata()?;
+    if !meta.is_file() {
+        return Err(std::io::Error::other(
+            "daemon token path must be a regular file",
+        ));
+    }
+    file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+    file.write_all(token.as_bytes())?;
+    file.write_all(b"\n")
+}
+
+#[cfg(not(unix))]
+fn overwrite_empty_secret_0600(path: &Path, token: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .truncate(true)
         .open(path)?;
     file.write_all(token.as_bytes())?;
     file.write_all(b"\n")

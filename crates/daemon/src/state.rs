@@ -994,7 +994,7 @@ impl AppState {
             use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
             let dir_file = std::fs::OpenOptions::new()
                 .read(true)
-                .custom_flags(libc::O_NOFOLLOW | libc::O_DIRECTORY)
+                .custom_flags(libc::O_DIRECTORY)
                 .open(&data_dir)?;
             dir_file.set_permissions(std::fs::Permissions::from_mode(0o700))?;
         }

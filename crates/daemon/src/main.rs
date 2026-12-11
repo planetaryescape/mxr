@@ -7,15 +7,8 @@ use std::process::ExitCode;
 #[global_allocator]
 static GLOBAL: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 
-#[cfg(debug_assertions)]
 const WORKER_STACK_BYTES: usize = 8 * 1024 * 1024;
-#[cfg(not(debug_assertions))]
-const WORKER_STACK_BYTES: usize = 2 * 1024 * 1024;
-
-#[cfg(debug_assertions)]
 const CLI_STACK_BYTES: usize = 32 * 1024 * 1024;
-#[cfg(not(debug_assertions))]
-const CLI_STACK_BYTES: usize = 4 * 1024 * 1024;
 
 const MAX_TOKIO_WORKER_THREADS: usize = 4;
 const MAX_TOKIO_BLOCKING_THREADS: usize = 16;

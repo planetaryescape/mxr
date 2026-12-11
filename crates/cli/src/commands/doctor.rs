@@ -1001,18 +1001,28 @@ fn probe_index_lock(index_path: &std::path::Path, daemon_running: bool) -> (bool
     }
     let writer_lock = index_path.join(".tantivy-writer.lock");
     if writer_lock.exists() {
-        if let Ok(file) = std::fs::OpenOptions::new()
+        match std::fs::OpenOptions::new()
             .read(true)
             .write(true)
             .open(&writer_lock)
         {
-            if file.try_lock().is_err() {
-                return (
-                    true,
-                    Some(
-                        "LockBusy: search index writer lock is held by another process".to_string(),
-                    ),
-                );
+            Ok(file) => match file.try_lock() {
+                Ok(()) => {}
+                Err(std::fs::TryLockError::WouldBlock) => {
+                    return (
+                        true,
+                        Some(
+                            "LockBusy: search index writer lock is held by another process"
+                                .to_string(),
+                        ),
+                    );
+                }
+                Err(std::fs::TryLockError::Error(error)) => {
+                    return (false, Some(error.to_string()));
+                }
+            },
+            Err(error) => {
+                return (false, Some(error.to_string()));
             }
         }
     }

@@ -496,6 +496,8 @@ pub(crate) async fn reconciler_loop(
         let before_change_seq = state.store.change_feed().seq();
         let revision = state.store.assessment_input_revision().await.ok();
         let Ok(accounts) = state.store.list_accounts().await else {
+            last_change_seq = None;
+            last_revision = None;
             wait = BASE_TICK;
             continue;
         };

@@ -194,7 +194,13 @@ fn truncate_str_boundary(input: &str, max_bytes: usize) -> &str {
     while end > 0 && !input.is_char_boundary(end) {
         end -= 1;
     }
-    &input[..end]
+    let slice = &input[..end];
+    if let Some(open) = slice.rfind('<') {
+        if slice[open..].find('>').is_none() {
+            return &slice[..open];
+        }
+    }
+    slice
 }
 
 fn decode_common_entities_and_collapse_ws(input: &str) -> String {

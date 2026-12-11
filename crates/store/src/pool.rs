@@ -25,7 +25,7 @@ const POOL_ACQUIRE_TIMEOUT: Duration = Duration::from_secs(90);
 
 const READER_CACHE_SIZE: &str = "-2048";
 const WRITER_CACHE_SIZE: &str = "-1024";
-const SQLITE_SOFT_HEAP_LIMIT: &str = "8388608";
+const SQLITE_SOFT_HEAP_LIMIT: &str = "12582912";
 const SQLITE_JOURNAL_SIZE_LIMIT: &str = "67108864";
 const STATEMENT_CACHE_CAPACITY: usize = 16;
 const READER_MAX_CONNECTIONS: u32 = 4;
@@ -42,7 +42,11 @@ fn restrict_db_file_permissions(db_path: &Path) {
         let path = std::path::PathBuf::from(path);
         if let Ok(meta) = std::fs::symlink_metadata(&path) {
             if !meta.file_type().is_symlink() {
-                let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+                if let Err(error) =
+                    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))
+                {
+                    tracing::warn!(path = %path.display(), %error, "failed to set 0600 permissions on SQLite file");
+                }
             }
         }
     }

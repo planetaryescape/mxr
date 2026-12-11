@@ -28,7 +28,7 @@ Paths are relative to the repository root.
 **Where**: crates/client/src/lib.rs `connect_with_identity`; crates/cli/src/server.rs `fetch_daemon_status_snapshot_from_path`
 
 ### Reader and writer pools bound SQLite memory, close idle readers, and keep temp tables in memory
-**Chosen**: Up to four read-only reader connections (`min_connections(0)`, `idle_timeout(5s)`, `max_lifetime(None)`) with `cache_size=-2048` (2 MiB each), a single long-lived writer with `cache_size=-1024` (1 MiB), `soft_heap_limit=8388608` (8 MiB), `journal_size_limit=67108864` (64 MiB), `statement_cache_capacity(16)`, and `temp_store=MEMORY` on both pools and backup staging databases. `Store::shrink_memory` clears cached prepared statements and runs `PRAGMA shrink_memory` periodically on the writer and any idle readers. `conversation_summaries` streams rows directly instead of building one `json_group_array` string in SQLite. `BACKGROUND_DB_PERMITS` stays at 1 so interactive view reads keep three concurrent reader slots.
+**Chosen**: Up to four read-only reader connections (`min_connections(0)`, `idle_timeout(5s)`, `max_lifetime(None)`) with `cache_size=-2048` (2 MiB each), a single long-lived writer with `cache_size=-1024` (1 MiB), `soft_heap_limit=12582912` (12 MiB), `journal_size_limit=67108864` (64 MiB), `statement_cache_capacity(16)`, and `temp_store=MEMORY` on both pools and backup staging databases. `Store::shrink_memory` clears cached prepared statements and runs `PRAGMA shrink_memory` periodically on the writer and any idle readers. `conversation_summaries` streams rows directly instead of building one `json_group_array` string in SQLite. `BACKGROUND_DB_PERMITS` stays at 1 so interactive view reads keep three concurrent reader slots.
 **Rejected**: `cache_size=-32768` across six permanent connections (retains ~192 MiB of page cache while the OS page cache already caches `mxr.db`), single-string `json_group_array` aggregation on large mailboxes (multi-tens-of-MiB spike per cold view load), and `temp_store=FILE` (risks spilling plaintext mail into `/tmp` or `/var/tmp`).
 **Where**: `crates/store/src/pool.rs` `READER_CACHE_SIZE`, `WRITER_CACHE_SIZE`, `SQLITE_SOFT_HEAP_LIMIT`, `Store::shrink_memory`; `crates/store/src/conversation_summaries.rs` `conversation_summaries`; `crates/daemon/src/state.rs` `BACKGROUND_DB_PERMITS`
 
@@ -317,7 +317,7 @@ Store callers use `refresh_contacts` for queued addresses, `rebuild_contacts` fo
 A backup also queues copied contacts. The first refresh after restore can then prune a contact whose last message was deleted before the backup.
 
 ### The sqlite pool uses full synchronous commits and a fixed reader count
-**Chosen**: synchronous=Full; six readers; planner statistics after migrations; a named shared-cache memory database with an anchor connection; VACUUM INTO via a scratch connection.
+**Chosen**: synchronous=Full; up to four readers; planner statistics after migrations; a named shared-cache memory database with an anchor connection; VACUUM INTO via a scratch connection.
 **Rejected**: Weaker durability, or relying on sqlx connection recycling: authority commits must survive power loss and a replaced connection would open an empty memory database.
 **Where**: crates/store/src/pool.rs `new`; crates/store/src/pool.rs `optimize_all_tables`; crates/store/src/pool.rs `empty_in_memory`; crates/store/src/pool.rs `run_migrations`
 

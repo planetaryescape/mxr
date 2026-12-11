@@ -306,12 +306,16 @@ fn charset_from_content_type(content_type: Option<&str>) -> Option<String> {
 /// Gmail hands back the part's original bytes (windows-1252, iso-8859-1,
 /// shift_jis, …), so a strict UTF-8 decode would drop non-UTF-8 bodies
 /// entirely. Unknown/absent charset labels fall back to UTF-8, and malformed
-/// sequences decode lossily — content is NEVER dropped. Returns `None` only
-/// when the base64 itself is invalid.
+/// sequences decode lossily. Bodies exceeding `MAX_GMAIL_BODY_BYTES` are
+/// truncated at a UTF-8 boundary with the returned `bool` set to `true`.
+/// Returns `None` only when the base64 itself is invalid.
 fn decode_body_part_bounded(data: &str, charset: Option<&str>) -> Option<(String, bool)> {
     const MAX_GMAIL_BODY_B64_BYTES: usize = (MAX_GMAIL_BODY_BYTES / 3 + 1) * 4;
     let (slice, b64_truncated) = if data.len() > MAX_GMAIL_BODY_B64_BYTES {
-        let end = MAX_GMAIL_BODY_B64_BYTES - (MAX_GMAIL_BODY_B64_BYTES % 4);
+        let mut end = MAX_GMAIL_BODY_B64_BYTES - (MAX_GMAIL_BODY_B64_BYTES % 4);
+        while end > 0 && !data.is_char_boundary(end) {
+            end = end.saturating_sub(4);
+        }
         (&data[..end], true)
     } else {
         (data, false)
@@ -335,7 +339,7 @@ fn check_has_attachments_bounded(
     visited: &mut usize,
 ) -> bool {
     if depth > MAX_GMAIL_MIME_DEPTH || *visited >= MAX_GMAIL_MIME_PARTS {
-        return false;
+        return true;
     }
     let payload = match payload {
         Some(p) => p,

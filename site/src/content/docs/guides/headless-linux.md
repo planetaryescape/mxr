@@ -20,10 +20,6 @@ Environment=MXR_CONFIG_DIR=%h/.config/mxr
 Environment=MXR_DATA_DIR=%h/.local/share/mxr
 Environment=MXR_DAEMON_AUTOSTART=off
 Environment=MXR_KEYCHAIN=off
-Environment=MALLOC_ARENA_MAX=2
-Environment=MALLOC_MMAP_THRESHOLD_=65536
-Environment=MALLOC_TRIM_THRESHOLD_=65536
-Environment=MALLOC_TOP_PAD_=65536
 ExecStart=%h/.local/bin/mxr daemon --foreground
 Restart=on-failure
 RestartSec=3
@@ -81,7 +77,7 @@ process-local LLM status and in the affected feature's health; a later successfu
 request clears that feature's degraded state. Status does not probe the model,
 and core mail readiness does not depend on model availability.
 
-Linux glibc builds use unprefixed jemalloc with background page decay (`narenas:2,dirty_decay_ms:1000,muzzy_decay_ms:0,tcache_max:4096`) for both Rust and bundled C (`libsqlite3`) allocations, returning unused pages to the OS within seconds after transient sync, query, or delete bursts. The `MALLOC_*` environment variables above remain harmless fallbacks for non-jemalloc builds. If you add systemd `MemoryHigh` or `MemoryMax` limits, size them for peak sync and indexing work rather than idle RSS.
+Linux glibc release builds built from this repository use unprefixed jemalloc with background page decay (`narenas:2,dirty_decay_ms:1000,muzzy_decay_ms:0,max_background_threads:1,tcache_max:4096`) for both Rust and bundled C (`libsqlite3`) allocations, returning unused pages to the OS within seconds after transient sync, query, or delete bursts. If you add systemd `MemoryHigh` or `MemoryMax` limits, size them for peak sync and indexing work rather than idle RSS.
 
 The daemon handles SIGTERM through orderly shutdown. Keep the service stop
 deadline finite because already-running blocking work cannot always be

@@ -242,6 +242,11 @@ fn content_hints(body: &MessageBody) -> String {
     if let Some(list_id) = body.metadata.list_id.as_deref() {
         scan(list_id);
     }
+    for attachment in &body.attachments {
+        if let Some(location) = attachment.content_location.as_deref() {
+            scan(location);
+        }
+    }
 
     let mut tokens: Vec<&'static str> = Vec::new();
     for attachment in &body.attachments {

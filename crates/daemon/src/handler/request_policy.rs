@@ -14,7 +14,41 @@ pub(super) fn classify_request(req: &Request) -> RequestClass {
     use RequestClass::{Admin, Destructive, DraftOnly, Mutate, Read, Send};
     match req {
         Request::RemoteRead { .. } | Request::GetRemoteReady | Request::PreviewDraft { .. } => Read,
-        Request::UpdateKeys { dry_run: true, .. } => Read,
+        Request::UpdateKeys { dry_run: true, .. }
+        | Request::RespondInvite { dry_run: true, .. }
+        | Request::AckMessage { dry_run: true, .. }
+        | Request::RemoveAccountConfig { dry_run: true, .. }
+        | Request::AddAccountAddress { dry_run: true, .. }
+        | Request::RemoveAccountAddress { dry_run: true, .. }
+        | Request::SetLlmKey { dry_run: true, .. }
+        | Request::RemoveLlmKey { dry_run: true, .. }
+        | Request::UnsubscribePurge { dry_run: true, .. }
+        | Request::ScanDeliveries { dry_run: true, .. }
+        | Request::RebuildRelationshipProfiles { dry_run: true, .. }
+        | Request::RedactActivity { dry_run: true, .. }
+        | Request::PruneActivity { dry_run: true, .. }
+        | Request::DismissDeskThreads { dry_run: true, .. }
+        | Request::RecordPromise { dry_run: true, .. }
+        | Request::SetTodoState { dry_run: true, .. }
+        | Request::CorrectTodo { dry_run: true, .. }
+        | Request::UndoTodoCorrection { dry_run: true, .. }
+        | Request::ScheduleTodo { dry_run: true, .. }
+        | Request::UpdateTodo { dry_run: true, .. }
+        | Request::CreateTodo { dry_run: true, .. }
+        | Request::SetTodoCatchup { dry_run: true, .. }
+        | Request::MoveMessage { dry_run: true, .. }
+        | Request::SetModeDone { dry_run: true, .. }
+        | Request::MergePeople { dry_run: true, .. }
+        | Request::SplitPerson { dry_run: true, .. }
+        | Request::SetRecordField { dry_run: true, .. }
+        | Request::DismissRecord { dry_run: true, .. }
+        | Request::FileRecord { dry_run: true, .. }
+        | Request::SetRecordSender { dry_run: true, .. }
+        | Request::SetReadingLater { dry_run: true, .. }
+        | Request::LetGoDigest { dry_run: true, .. }
+        | Request::SetUpdateSource { dry_run: true, .. }
+        | Request::ResolveDeskItems { dry_run: true, .. }
+        | Request::DeferThreads { dry_run: true, .. } => Read,
         Request::SetAccountIdentity { dry_run: true, .. } => Read,
         Request::RemoteAuthority { request } if request.is_read_only() => Read,
         Request::RemoteAuthority { .. } => Admin,
@@ -109,7 +143,11 @@ pub(super) fn classify_request(req: &Request) -> RequestClass {
         | Request::ListRecordSubscriptions { .. }
         | Request::GetRecord { .. }
         | Request::AnswerFromRecords { .. }
-        | Request::ExportRecords { .. }
+        | Request::ExportRecords {
+            attachments_dir: None,
+            ..
+        }
+        | Request::ExportRecords { dry_run: true, .. }
         | Request::GetNow { .. }
         | Request::GetArrivals { .. }
         | Request::ListArrivals { .. }
@@ -137,9 +175,6 @@ pub(super) fn classify_request(req: &Request) -> RequestClass {
         | Request::GetAssistantModels
         | Request::GetComposeModels
         | Request::SetAssistantModel { dry_run: true, .. }
-        | Request::AssistantSend { .. }
-        | Request::AssistantDecide { .. }
-        | Request::AssistantCancel { .. }
         | Request::ListAssistantConversations { .. }
         | Request::GetAssistantConversation { .. }
         | Request::GetAssistantStepRows { .. }
@@ -186,7 +221,9 @@ pub(super) fn classify_request(req: &Request) -> RequestClass {
         | Request::GetThreadContext { .. }
         | Request::GetThreadPreviews { .. }
         | Request::GetThreadGist { .. }
-        | Request::GetThreadGists { .. }
+        | Request::GetThreadGists {
+            generate: false, ..
+        }
         | Request::DetectPromises { .. }
         | Request::GetRecipientBriefing { .. }
         | Request::SuggestCollaborators { .. }
@@ -223,6 +260,7 @@ pub(super) fn classify_request(req: &Request) -> RequestClass {
         | Request::SetModeRowSeen { dry_run: true, .. } => Read,
 
         Request::SaveDraft { .. }
+        | Request::SaveDraftToServer { .. }
         | Request::UpdateDraft { .. }
         | Request::EnsureReplyDraft { dry_run: false, .. }
         | Request::SetReplyDraftAudience { dry_run: false, .. }
@@ -265,8 +303,15 @@ pub(super) fn classify_request(req: &Request) -> RequestClass {
 
         Request::Shutdown => Admin,
 
-        Request::RespondInvite { dry_run: true, .. }
-        | Request::AckMessage { dry_run: true, .. }
+        Request::GetThreadGists { generate: true, .. }
+        | Request::AssistantSend { .. }
+        | Request::AssistantDecide { .. }
+        | Request::AssistantCancel { .. }
+        | Request::ExportRecords {
+            attachments_dir: Some(_),
+            dry_run: false,
+            ..
+        }
         | Request::MergePeople { .. }
         | Request::SplitPerson { .. }
         | Request::BackfillCalendarInvites { .. }
@@ -401,7 +446,6 @@ pub(super) fn classify_request(req: &Request) -> RequestClass {
         | Request::RebuildDecisionLog { .. }
         | Request::WatchCadence { .. }
         | Request::UnwatchCadence { .. }
-        | Request::SaveDraftToServer { .. }
         | Request::ResetOrphanedDraft { .. }
         | Request::PauseActivity { .. }
         | Request::ResumeActivity
@@ -430,12 +474,59 @@ pub(super) fn request_is_read_only(req: &Request) -> bool {
 }
 
 pub(crate) fn request_is_abandonable(req: &Request) -> bool {
-    request_is_read_only(req)
-        && !matches!(
-            req,
-            Request::AssistantSend { .. }
-                | Request::AssistantDecide { .. }
-                | Request::AssistantCancel { .. }
-                | Request::ExportRecords { .. }
-        )
+    request_is_read_only(req) && !matches!(req, Request::ExportRecords { .. })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn starting_a_turn_or_generating_gists_requires_write_access() {
+        for request in [
+            Request::AssistantSend {
+                conversation_id: None,
+                message: "test".into(),
+                context: Default::default(),
+            },
+            Request::AssistantDecide {
+                conversation_id: "test".into(),
+                decisions: Vec::new(),
+            },
+            Request::AssistantCancel {
+                conversation_id: "test".into(),
+            },
+            Request::GetThreadGists {
+                thread_ids: Vec::new(),
+                generate: true,
+                automated: false,
+            },
+        ] {
+            assert!(!request_is_read_only(&request));
+            assert!(!request_is_abandonable(&request));
+            assert!(request_requires_destructive_capability(&request));
+        }
+        assert!(request_is_read_only(&Request::GetThreadGists {
+            thread_ids: Vec::new(),
+            generate: false,
+            automated: false
+        }));
+    }
+
+    #[test]
+    fn account_removal_preview_requires_no_write_permission() {
+        for dry_run in [true, false] {
+            let request = Request::RemoveAccountConfig {
+                key: "test".into(),
+                purge_local_data: true,
+                dry_run,
+            };
+            assert_eq!(request_is_read_only(&request), dry_run);
+            assert_eq!(request_requires_destructive_capability(&request), !dry_run);
+            assert_eq!(
+                super::super::request_destructive_action(&request).is_none(),
+                dry_run
+            );
+        }
+    }
 }

@@ -366,6 +366,22 @@ fn mutation_kind(cmd: &MutationCommand) -> &'static str {
 pub(super) fn request_account_id(req: &Request) -> Option<&mxr_core::AccountId> {
     match req {
         Request::ListEnvelopes { account_id, .. }
+        | Request::ListCategories { account_id, .. }
+        | Request::ListCategoryMessages { account_id, .. }
+        | Request::GetCategoryMemberships { account_id, .. }
+        | Request::PreviewCategoryMembership { account_id, .. }
+        | Request::UpsertRuleForm { account_id, .. }
+        | Request::CreateSavedSearch { account_id, .. }
+        | Request::RunSavedSearch { account_id, .. }
+        | Request::UnsubscribePurge { account_id, .. }
+        | Request::CommitUnsubscribePreview { account_id, .. }
+        | Request::TriageSearch { account_id, .. }
+        | Request::ExportSearch { account_id, .. }
+        | Request::SendTodoToMicrosoft { account_id, .. }
+        | Request::SyncMicrosoftTodos { account_id, .. }
+        | Request::ListRecords { account_id, .. }
+        | Request::AnswerFromRecords { account_id, .. }
+        | Request::ExportRecords { account_id, .. }
         | Request::ListThreads { account_id, .. }
         | Request::ListLabels { account_id, .. }
         | Request::SystemMailboxCounts { account_id }
@@ -415,6 +431,15 @@ pub(super) fn request_account_id(req: &Request) -> Option<&mxr_core::AccountId> 
         | Request::SyncNow { account_id, .. }
         | Request::ListScheduledSends { account_id } => account_id.as_ref(),
         Request::ListAccountAddresses { account_id }
+        | Request::WriteDraftAttachmentChunk { account_id, .. }
+        | Request::FinalizeDraftAttachment { account_id, .. }
+        | Request::GetSenderProfile { account_id, .. }
+        | Request::ListScreenerQueue { account_id, .. }
+        | Request::ListScreenerDecisions { account_id, .. }
+        | Request::SetScreenerDecision { account_id, .. }
+        | Request::ClearScreenerDecision { account_id, .. }
+        | Request::GetSendOutcome { account_id, .. }
+        | Request::RecoverSendOutcome { account_id, .. }
         | Request::AddAccountAddress { account_id, .. }
         | Request::RemoveAccountAddress { account_id, .. }
         | Request::SetPrimaryAccountAddress { account_id, .. }
@@ -461,6 +486,8 @@ pub(super) fn request_account_id(req: &Request) -> Option<&mxr_core::AccountId> 
         | Request::ResolveSignature { account_id, .. } => account_id.as_ref(),
         Request::GetSyncStatus { account_id } => Some(account_id),
         Request::ResolveSendFrom { account_id, .. } => Some(account_id),
+        Request::PreviewDraftAttachment { metadata }
+        | Request::BeginDraftAttachment { metadata } => Some(&metadata.account_id),
         Request::SendDraft { draft, .. }
         | Request::SaveDraft { draft }
         | Request::UpdateDraft { draft }

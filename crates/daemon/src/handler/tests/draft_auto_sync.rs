@@ -1195,6 +1195,11 @@ async fn dry_run_and_send_permission_separation_hold_for_draft_sync() {
         .unwrap();
 
     let candidate = make_draft(account_id.clone(), "Preview only", "Never saved");
+    let save = Request::SaveDraftToServer {
+        draft: candidate.clone(),
+    };
+    assert!(crate::handler::enforce_safety_policy(SafetyPolicy::DraftOnly, &save).is_ok());
+    assert!(crate::handler::enforce_safety_policy(SafetyPolicy::ReadOnly, &save).is_err());
     let preview = call(
         &state,
         Request::PreviewDraft {

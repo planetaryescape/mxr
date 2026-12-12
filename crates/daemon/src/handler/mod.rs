@@ -2349,6 +2349,9 @@ async fn enforce_client_profile(
 }
 
 fn request_destructive_action(req: &Request) -> Option<DestructiveAction> {
+    if request_is_read_only(req) {
+        return None;
+    }
     match req {
         Request::Mutation { mutation, .. }
         | Request::StartMutationJob { mutation, .. }

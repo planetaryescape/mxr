@@ -340,7 +340,7 @@ pub(super) async fn preview_selection(
     Ok(ResponseData::SelectionPreview {
         preview: SelectionPreviewData {
             count,
-            threads: resolved.threads,
+            threads: resolved.thread_ids.len() as u32,
             accounts,
             sample,
             sample_size,

@@ -166,7 +166,9 @@ The Search page gives you:
 - Add `--account <selector>` to keep a query, saved-search run, export, or mutation inside one account.
 - Save high-value searches in the TUI sidebar for recurring workflows.
 - Use `mxr count QUERY` for quick status-bar or script integration.
-- Use `mxr export --search QUERY --format mbox` to archive slices of mail.
+- Use `mxr export --search QUERY --format mbox` to archive matching threads.
+  With `--format json`, one matching thread produces an object. Multiple threads
+  produce an array of objects. No matches produce `[]`.
 - Use `--explain` when debugging hybrid/semantic fallback or dense contribution.
 
 ## Fielded hybrid behavior

@@ -927,6 +927,37 @@ async fn dispatch_export_thread_markdown() {
 }
 
 #[tokio::test]
+async fn export_search_includes_later_threads_and_emits_one_json_value() {
+    let fx = super::selection_jobs::Fixture::new().await;
+    let messages = fx.many(105, "archivecheck").await;
+    assert_eq!(
+        request_account_id(&Request::ExportSearch {
+            query: "subject:archivecheck".into(),
+            account_id: Some(fx.account.clone()),
+            format: mxr_core::types::ExportFormat::Json,
+        }),
+        Some(&fx.account)
+    );
+    for (query, count) in [("subject:archivecheck", 105), ("subject:absentword", 0)] {
+        let ResponseData::ExportResult { content } = fx
+            .send(Request::ExportSearch {
+                query: query.into(),
+                account_id: Some(fx.account.clone()),
+                format: mxr_core::types::ExportFormat::Json,
+            })
+            .await
+        else {
+            panic!("expected export")
+        };
+        let rows: Vec<serde_json::Value> = serde_json::from_str(&content).unwrap();
+        assert_eq!(rows.len(), count);
+        for (row, msg) in rows.iter().zip(&messages) {
+            assert_eq!(row["thread_id"], msg.thread_id.as_str());
+        }
+    }
+}
+
+#[tokio::test]
 async fn dispatch_export_search_json_is_valid() {
     let state = Arc::new(AppState::in_memory().await.unwrap());
     state

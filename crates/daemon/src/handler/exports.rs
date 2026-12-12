@@ -85,68 +85,38 @@ pub(super) async fn handle_export_search(
     account_id: Option<&mxr_core::AccountId>,
     format: &ExportFormat,
 ) -> Response {
-    let search_result = match account_id {
-        Some(account_id) => {
-            let account_id = account_id.as_str();
-            state
-                .search
-                .search_in_account(
-                    query,
-                    Some(account_id.as_str()),
-                    100,
-                    0,
-                    mxr_core::types::SortOrder::DateDesc,
-                )
-                .await
-        }
-        None => {
-            state
-                .search
-                .search(query, 100, 0, mxr_core::types::SortOrder::DateDesc)
-                .await
-        }
+    let selection = match super::diagnostics_impl::search_resolve::resolve_search_selection(
+        state, query, account_id,
+    )
+    .await
+    {
+        Ok(selection) => selection,
+        Err(error) => return error.into_response(),
     };
-    let search_results = match search_result {
-        Ok(results) => results,
-        Err(e) => {
-            return Response::error(e.to_string());
-        }
-    };
-
-    let thread_ids: Vec<mxr_core::ThreadId> = {
-        let mut seen = std::collections::HashSet::new();
-        search_results
-            .results
-            .iter()
-            .filter_map(|r| {
-                let tid = mxr_core::ThreadId::from_uuid(uuid::Uuid::parse_str(&r.thread_id).ok()?);
-                if seen.insert(tid.clone()) {
-                    Some(tid)
-                } else {
-                    None
-                }
-            })
-            .collect()
-    };
-
     let reader_config = ReaderConfig::default();
-    let mut all_content = String::new();
-
-    for tid in &thread_ids {
-        match build_export_thread(state, tid).await {
-            Ok(export_thread) => {
-                all_content.push_str(&mxr_export::export(&export_thread, format, &reader_config));
-                all_content.push('\n');
-            }
-            Err(e) => {
-                tracing::warn!(thread_id = %tid, error = %e, "Skipping thread in bulk export");
-            }
+    let json = matches!(format, ExportFormat::Json);
+    let array = json && selection.thread_ids.len() != 1;
+    let mut content = String::new();
+    if array {
+        content.push('[');
+    }
+    for (index, tid) in selection.thread_ids.iter().enumerate() {
+        let thread = match build_export_thread(state, tid).await {
+            Ok(thread) => thread,
+            Err(error) => return Response::error(error),
+        };
+        if array && index != 0 {
+            content.push(',');
+        }
+        content.push_str(&mxr_export::export(&thread, format, &reader_config));
+        if !json {
+            content.push('\n');
         }
     }
-
+    if array {
+        content.push(']');
+    }
     Response::Ok {
-        data: ResponseData::ExportResult {
-            content: all_content,
-        },
+        data: ResponseData::ExportResult { content },
     }
 }

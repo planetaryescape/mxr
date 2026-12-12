@@ -1,4 +1,5 @@
-use super::places::scoped_accounts;
+use super::mailbox_accounts::scoped_accounts;
+use super::record_amount::amount_data;
 use super::{HandlerError, HandlerResult};
 use crate::state::AppState;
 use chrono::{DateTime, Datelike, Local, NaiveDate, TimeZone, Timelike, Utc};
@@ -449,14 +450,6 @@ fn short_day(at: DateTime<Utc>) -> String {
         at.format("%-d %b").to_string()
     } else {
         at.with_timezone(&Local).format("%-d %b").to_string()
-    }
-}
-
-pub(super) fn amount_data(minor: i64, currency: &str) -> RecordAmountData {
-    RecordAmountData {
-        minor,
-        currency: currency.to_string(),
-        display: format_amount(minor, currency),
     }
 }
 

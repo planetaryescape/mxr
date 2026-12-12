@@ -7,6 +7,7 @@
 use crate::cli::{Cli, OutputFormat};
 use clap::CommandFactory;
 use mxr_protocol::IpcErrorKind;
+use std::process::ExitCode;
 
 pub const EXIT_DAEMON_UNAVAILABLE: u8 = 3;
 pub const EXIT_AUTH: u8 = 4;
@@ -111,6 +112,23 @@ pub fn json_output_requested(args: &[String]) -> bool {
             OutputFormat::Json | OutputFormat::Jsonl
         )
     })
+}
+
+pub fn exit_result(
+    result: anyhow::Result<()>,
+    json_requested: impl FnOnce() -> bool,
+) -> anyhow::Result<ExitCode> {
+    let Err(error) = result else {
+        return Ok(ExitCode::SUCCESS);
+    };
+    let Some(typed) = CliError::find(&error) else {
+        return Err(error);
+    };
+    eprintln!("Error: {error:?}");
+    if json_requested() {
+        eprintln!("{}", typed.json_line());
+    }
+    std::process::exit(i32::from(typed.exit_code()));
 }
 
 #[cfg(test)]

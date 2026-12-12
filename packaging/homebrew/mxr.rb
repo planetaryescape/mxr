@@ -26,7 +26,11 @@ class Mxr < Formula
   end
 
   def install
-    bin.install "mxr"
+    if File.exist?("bin/mxr")
+      bin.install "bin/mxr-runtime", "bin/mxr"
+    else
+      bin.install "mxr"
+    end
     bin.install "mxr-chime-player"
     bin.install "mxr-mailmerge"
     prefix.install "LICENSE-MIT"

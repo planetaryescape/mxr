@@ -535,6 +535,7 @@ async fn put_away(
             .await?;
         plan.todos.retain(|todo| changed.contains(&todo.id));
         for todo in &plan.todos {
+            desk.ticked_at = Some(now.timestamp());
             desk.todos_ticked.push(TodoTickPrior {
                 id: todo.id.clone(),
                 user_edited: todo.user_edited,

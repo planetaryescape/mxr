@@ -1,4 +1,9 @@
-# mxr — Project Overview
+# Early terminal client design
+
+This draft records the original scope. Its provider list, priorities and
+architecture describe that proposal. Use the [current overview](../../README.md),
+[request path](../../ARCHITECTURE.md) and [product direction](../../PRODUCT.md)
+when planning a change.
 
 ## One-line pitch
 

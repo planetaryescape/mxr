@@ -1,7 +1,10 @@
 use super::alert_todos::Alert;
+use super::mailbox_accounts::scoped_accounts;
 use super::modes::inbox_modes;
-use super::places::{scoped_accounts, AccountKinds, Placed};
-use super::updates_digest::{self, DigestInputs, Scope};
+use super::places::{AccountKinds, Placed};
+use super::update_schedule::cuts;
+pub(crate) use super::update_schedule::cuts_from;
+use super::updates_digest::{self, DigestInputs, Item, Scope};
 use super::{mode_done, HandlerError, HandlerResult};
 use crate::state::AppState;
 use chrono::{DateTime, Duration, Local, TimeZone, Utc};
@@ -13,7 +16,7 @@ use mxr_protocol::{
 };
 use mxr_reader::{clean, ReaderConfig};
 use mxr_store::{PlaceMessage, SourceLetGo, TodoRecord, UpdateFactRow};
-use mxr_updates::{derive, Cuts, Fact, FactInput, RULES_VERSION};
+use mxr_updates::{derive, Fact, FactInput, RULES_VERSION};
 use std::collections::{HashMap, HashSet};
 
 pub(super) const MODE: &str = "updates";
@@ -22,24 +25,6 @@ const HISTORY_PER_SENDER: u32 = 20;
 const FACTS_BODY_BATCH: usize = 4;
 const FACTS_WRITE_BATCH: usize = 64;
 const HISTORY_SENDER_BATCH: usize = 100;
-
-pub(super) struct Item {
-    pub message: PlaceMessage,
-    pub reason: String,
-    pub corrected: bool,
-    pub fact: Fact,
-}
-
-pub(super) fn cuts(state: &AppState) -> Cuts {
-    cuts_from(&state.config_snapshot().updates.cuts)
-}
-
-pub(crate) fn cuts_from(configured: &[String]) -> Cuts {
-    Cuts::parse(configured).unwrap_or_else(|error| {
-        tracing::warn!(%error, "updates.cuts is invalid; using 08:00 and 16:30");
-        Cuts::default()
-    })
-}
 
 pub(super) async fn facts_for<Tz: TimeZone>(
     state: &AppState,
@@ -350,7 +335,7 @@ pub(super) async fn digest_at<Tz: TimeZone>(
 where
     Tz::Offset: std::fmt::Display,
 {
-    let accounts = super::places::scoped_cached_accounts(state, account_id).await?;
+    let accounts = super::mailbox_accounts::scoped_cached_accounts(state, account_id).await?;
     let placed = placed_updates(state, &accounts).await?;
     let scope = Scope {
         account_id: account_id.cloned(),
@@ -501,10 +486,10 @@ where
             selection.hidden,
             in_todo_count,
         ),
-        message_count: super::now::count(selection.message_ids.len()),
-        source_count: super::now::count(selection.source_count),
-        hidden_count: super::now::count(selection.hidden),
-        in_todo_count: super::now::count(in_todo_count),
+        message_count: super::display_count::count(selection.message_ids.len()),
+        source_count: super::display_count::count(selection.source_count),
+        hidden_count: super::display_count::count(selection.hidden),
+        in_todo_count: super::display_count::count(in_todo_count),
         thread_ids: selection.thread_ids,
         message_ids: selection.message_ids,
         selection_token: selection.token,

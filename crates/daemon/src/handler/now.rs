@@ -1,9 +1,11 @@
 use super::desk::compose_desk;
+use super::display_count::count;
+use super::mailbox_accounts::scoped_cached_accounts;
 use super::mode_rules::{
     day_part, more_line, now_headline, overload_line, reading_fade, updates_line, EVENING_HOUR,
 };
 use super::modes::{inbox_modes, place_threads, InboxModes};
-use super::places::{scoped_cached_accounts, Placed};
+use super::places::Placed;
 use super::todo_view::{bands, day_label, start_of_week};
 use super::turn_units::TurnUnits;
 use super::{HandlerError, HandlerResult};
@@ -35,10 +37,6 @@ impl NowSnapshot {
     pub(super) fn your_turn_total(&self) -> u32 {
         self.turn.split.total()
     }
-}
-
-pub(super) fn count(n: usize) -> u32 {
-    u32::try_from(n).unwrap_or(u32::MAX)
 }
 
 pub(super) async fn snapshot<Tz: TimeZone>(

@@ -1,5 +1,5 @@
+use super::job_activity::{record_job_finished, JobActivity};
 use super::mutations::persist_job;
-use super::selection_jobs::{record_job_finished, JobActivity};
 use crate::state::AppState;
 use mxr_protocol::{ClientKind, JobData, JobStatusData};
 

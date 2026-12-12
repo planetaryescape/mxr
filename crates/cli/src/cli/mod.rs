@@ -281,32 +281,7 @@ pub enum Command {
         action: McpCommand,
     },
     /// Search messages
-    Search {
-        query: Option<String>,
-        #[arg(long)]
-        account: Option<String>,
-        #[arg(long)]
-        format: Option<OutputFormat>,
-        /// Page size. Omitted, the daemon's `[search] max_results` applies.
-        #[arg(long)]
-        limit: Option<u32>,
-        /// Skip this many matching results before returning a page.
-        #[arg(long, default_value_t = 0)]
-        offset: u32,
-        #[arg(long, value_enum)]
-        mode: Option<SearchModeArg>,
-        /// Sort order. Omitted, the daemon's `[search] default_sort` applies.
-        #[arg(long, value_enum)]
-        sort: Option<SearchSortArg>,
-        /// Aggregate the query result set by a field instead of listing messages.
-        #[arg(long, value_enum)]
-        group_by: Option<SearchGroupByArg>,
-        #[arg(long)]
-        explain: bool,
-        /// Classify matching messages with cached ACTION/FYI/ROUTINE verdicts.
-        #[arg(long, conflicts_with_all = ["offset", "sort", "group_by", "explain"])]
-        triage: bool,
-    },
+    Search(SearchArgs),
     /// Classify search results as ACTION/FYI/ROUTINE using the cached summarizer verdict
     Triage {
         query: String,
@@ -324,21 +299,7 @@ pub enum Command {
         verdict: Option<TriageVerdictArg>,
     },
     /// Count matching messages
-    Count {
-        query: String,
-        #[arg(long)]
-        account: Option<String>,
-        #[arg(long, value_enum)]
-        mode: Option<SearchModeArg>,
-        /// Print a bare integer, ignoring output format and tty detection.
-        #[arg(long)]
-        quiet: bool,
-        /// Aggregate the query result set by a field instead of printing one count.
-        #[arg(long, value_enum)]
-        group_by: Option<SearchGroupByArg>,
-        #[arg(long, value_enum)]
-        format: Option<OutputFormat>,
-    },
+    Count(CountArgs),
     /// Display a message. Pass a positional ID, pipe IDs on stdin, or
     /// resolve a list with `--search QUERY` (then `--first` for the
     /// most recent match or `--limit N` for the top N).

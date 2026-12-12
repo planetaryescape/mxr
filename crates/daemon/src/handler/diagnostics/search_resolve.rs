@@ -12,7 +12,7 @@ const WHAT: &str = "Acting on every search match";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ResolvedSelection {
     pub ids: Vec<MessageId>,
-    pub threads: u32,
+    pub thread_ids: Vec<ThreadId>,
     pub accounts: Vec<(AccountId, u32)>,
 }
 
@@ -89,7 +89,7 @@ async fn resolve(
     if visible.is_empty() {
         return Ok(ResolvedSelection {
             ids: Vec::new(),
-            threads: 0,
+            thread_ids: Vec::new(),
             accounts: Vec::new(),
         });
     }
@@ -138,13 +138,16 @@ async fn resolve(
 
     let mut seen = HashSet::with_capacity(live.len());
     let mut threads = HashSet::new();
+    let mut thread_ids = Vec::new();
     let mut per_account: Vec<(AccountId, u32)> = Vec::new();
     let mut ids = Vec::with_capacity(live.len());
     for (message_id, account, thread, _) in live {
         if !seen.insert(message_id.clone()) {
             continue;
         }
-        threads.insert(thread);
+        if threads.insert(thread.clone()) {
+            thread_ids.push(thread);
+        }
         match per_account.iter_mut().find(|(known, _)| *known == account) {
             Some((_, count)) => *count += 1,
             None => per_account.push((account, 1)),
@@ -152,7 +155,7 @@ async fn resolve(
         ids.push(message_id);
     }
     Ok(ResolvedSelection {
-        threads: threads.len() as u32,
+        thread_ids,
         accounts: per_account,
         ids,
     })

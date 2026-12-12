@@ -14,6 +14,7 @@ pub mod ipc_client;
 pub mod local_read;
 pub mod output;
 pub mod platform;
+pub mod query;
 pub mod server;
 pub(crate) mod service_manager;
 #[cfg(test)]
@@ -396,24 +397,15 @@ async fn run_parsed_cli(mut cli: Cli, host: &dyn DaemonHost) -> anyhow::Result<(
             anyhow::Ok(())
         }),
 
-        Some(Command::Search {
-            query,
-            account,
-            format,
-            limit,
-            offset,
-            mode,
-            sort,
-            group_by,
-            explain,
-            triage,
-        }) => boxed(move || async move {
-            crate::server::ensure_daemon_running().await?;
-            commands::search::run(
-                query, account, format, limit, offset, mode, sort, group_by, explain, triage,
-            )
-            .await?;
-            anyhow::Ok(())
+        Some(command @ (Command::Search(_) | Command::Count(_))) => boxed(move || async move {
+            let client = match query::running_client(std::env::current_exe()?).await {
+                Some(client) => client,
+                None => {
+                    crate::server::ensure_daemon_running().await?;
+                    ipc_client::IpcClient::connect().await?
+                }
+            };
+            query::execute(client, command).await
         }),
         Some(Command::Triage {
             query,
@@ -426,18 +418,6 @@ async fn run_parsed_cli(mut cli: Cli, host: &dyn DaemonHost) -> anyhow::Result<(
         }) => boxed(move || async move {
             crate::server::ensure_daemon_running().await?;
             commands::triage::run(query, account, format, limit, mode, sort, verdict).await?;
-            anyhow::Ok(())
-        }),
-        Some(Command::Count {
-            query,
-            account,
-            mode,
-            quiet,
-            group_by,
-            format,
-        }) => boxed(move || async move {
-            crate::server::ensure_daemon_running().await?;
-            commands::count::run(query, account, mode, group_by, format, quiet).await?;
             anyhow::Ok(())
         }),
         Some(Command::Cat {

@@ -87,8 +87,20 @@ export function previewTreatment(form: RuleForm, previewToken?: string) {
   });
 }
 
+export function ruleActionParts(value: string): string[] | null {
+  if (!value.trimStart().startsWith("[")) return value.split(/[;,]/);
+  try {
+    const parts: unknown = JSON.parse(value);
+    return Array.isArray(parts) && parts.every((part) => typeof part === "string") ? parts : null;
+  } catch {
+    return null;
+  }
+}
+
 export function hasCategoryActions(action: string) {
-  return /(?:^|[,;])\s*(?:add|remove)-category:/i.test(action);
+  return (
+    ruleActionParts(action)?.some((part) => /^\s*(?:add|remove)-category:/i.test(part)) ?? false
+  );
 }
 interface CategoryPreview {
   applied: boolean;
@@ -155,10 +167,9 @@ export async function previewCategories(
 
 export function chooseCategoryAction(action: string, categoryId: string): string {
   const selected = `add-category:${categoryId}`;
-  const parts = action
-    .split(/[;,]/)
-    .map((part) => part.trim())
-    .filter(Boolean);
+  const values = ruleActionParts(action);
+  if (!values) return action;
+  const parts = values.map((part) => part.trim()).filter(Boolean);
   const index = parts.findIndex(
     (part) =>
       /^(?:add|remove)-category:/i.test(part) &&
@@ -166,5 +177,5 @@ export function chooseCategoryAction(action: string, categoryId: string): string
   );
   if (index >= 0) parts[index] = selected;
   else parts.push(selected);
-  return parts.join(",");
+  return action.trimStart().startsWith("[") ? JSON.stringify(parts) : parts.join(",");
 }

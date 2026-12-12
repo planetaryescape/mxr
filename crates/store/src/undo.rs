@@ -88,6 +88,8 @@ pub struct DeskUndo {
     /// To-dos a mode's done ticked off, to reopen as they were.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub todos_ticked: Vec<TodoTickPrior>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ticked_at: Option<i64>,
     /// Reading highlights removed, or whose note was edited.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub highlights: Vec<HighlightPrior>,

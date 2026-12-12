@@ -23,6 +23,7 @@ pub struct SearchIndex {
     index: Index,
     reader: IndexReader,
     writer: Option<IndexWriter>,
+    highest_id_after_clear: Option<String>,
     idle_writer_lock: Option<DirectoryLock>,
     schema: MxrSchema,
     pub(crate) clean_fallbacks: Arc<AtomicU64>,
@@ -389,6 +390,7 @@ impl SearchIndex {
                 index,
                 reader,
                 writer: None,
+                highest_id_after_clear: None,
                 idle_writer_lock: Some(idle_writer_lock),
                 schema: schema_def,
                 clean_fallbacks: Arc::new(AtomicU64::new(0)),
@@ -415,6 +417,7 @@ impl SearchIndex {
             index,
             reader,
             writer: None,
+            highest_id_after_clear: None,
             idle_writer_lock: Some(idle_writer_lock),
             schema: schema_def,
             clean_fallbacks: Arc::new(AtomicU64::new(0)),
@@ -446,6 +449,7 @@ impl SearchIndex {
 
     pub fn release_writer(&mut self) -> Result<(), MxrError> {
         if let Some(writer) = self.writer.take() {
+            self.highest_id_after_clear = None;
             drop(writer);
             self.idle_writer_lock = Some(
                 self.index
@@ -460,6 +464,18 @@ impl SearchIndex {
         Ok(())
     }
 
+    fn prepare_document(&mut self, id: &MessageId) -> Result<String, MxrError> {
+        let key = id.as_str();
+        if let Some(highest) = &mut self.highest_id_after_clear {
+            if key > *highest {
+                highest.clone_from(&key);
+                return Ok(key);
+            }
+        }
+        self.remove_document(id)?;
+        Ok(key)
+    }
+
     pub fn index_envelope(&mut self, envelope: &Envelope) -> Result<(), MxrError> {
         self.index_envelope_with_reply_later(envelope, false)
     }
@@ -469,12 +485,11 @@ impl SearchIndex {
         envelope: &Envelope,
         reply_later: bool,
     ) -> Result<(), MxrError> {
-        let term = tantivy::Term::from_field_text(self.schema.message_id, &envelope.id.as_str());
-        self.ensure_writer()?.delete_term(term);
+        let key = self.prepare_document(&envelope.id)?;
 
         let s = &self.schema;
         let mut doc = TantivyDocument::new();
-        doc.add_text(s.message_id, envelope.id.as_str());
+        doc.add_text(s.message_id, key);
         doc.add_text(s.account_id, envelope.account_id.as_str());
         doc.add_text(s.thread_id, envelope.thread_id.as_str());
         doc.add_text(
@@ -543,12 +558,11 @@ impl SearchIndex {
         body: &MessageBody,
         reply_later: bool,
     ) -> Result<(), MxrError> {
-        let term = tantivy::Term::from_field_text(self.schema.message_id, &envelope.id.as_str());
-        self.ensure_writer()?.delete_term(term);
+        let key = self.prepare_document(&envelope.id)?;
 
         let s = &self.schema;
         let mut doc = TantivyDocument::new();
-        doc.add_text(s.message_id, envelope.id.as_str());
+        doc.add_text(s.message_id, key);
         doc.add_text(s.account_id, envelope.account_id.as_str());
         doc.add_text(s.thread_id, envelope.thread_id.as_str());
         doc.add_text(
@@ -707,90 +721,8 @@ impl SearchIndex {
         offset: usize,
         sort: SortOrder,
     ) -> Result<SearchPage, MxrError> {
-        let s = &self.schema;
         let query = self.text_query(query_str, account_id)?;
-        let searcher = self.reader.searcher();
-        let total = searcher
-            .search(&query, &Count)
-            .map_err(|e| MxrError::Search(e.to_string()))?;
-        let fetch_limit = limit.saturating_add(1);
-        let top_docs = match sort {
-            SortOrder::Relevance => searcher
-                .search(
-                    &query,
-                    &TopDocs::with_limit(fetch_limit)
-                        .and_offset(offset)
-                        .order_by_score(),
-                )
-                .map_err(|e| MxrError::Search(e.to_string()))?
-                .into_iter()
-                .collect::<Vec<_>>(),
-            SortOrder::DateDesc => searcher
-                .search(
-                    &query,
-                    &TopDocs::with_limit(fetch_limit)
-                        .and_offset(offset)
-                        .order_by_fast_field::<i64>("sort_date_ts", Order::Desc),
-                )
-                .map_err(|e| MxrError::Search(e.to_string()))?
-                .into_iter()
-                .map(|(sort_score, doc_address)| {
-                    (sort_score.map_or(0.0, |v| v as f32), doc_address)
-                })
-                .collect::<Vec<_>>(),
-            SortOrder::DateAsc => searcher
-                .search(
-                    &query,
-                    &TopDocs::with_limit(fetch_limit)
-                        .and_offset(offset)
-                        .order_by_fast_field::<i64>("sort_date_ts", Order::Asc),
-                )
-                .map_err(|e| MxrError::Search(e.to_string()))?
-                .into_iter()
-                .map(|(sort_score, doc_address)| {
-                    (sort_score.map_or(0.0, |v| v as f32), doc_address)
-                })
-                .collect::<Vec<_>>(),
-        };
-
-        let has_more = offset.saturating_add(limit) < total;
-        let next_offset = has_more.then_some(offset.saturating_add(limit));
-        let mut results = Vec::with_capacity(top_docs.len().min(limit));
-        for (score, doc_address) in top_docs.into_iter().take(limit) {
-            let doc: TantivyDocument = searcher
-                .doc(doc_address)
-                .map_err(|e| MxrError::Search(e.to_string()))?;
-
-            let message_id = doc
-                .get_first(s.message_id)
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string();
-            let account_id = doc
-                .get_first(s.account_id)
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string();
-            let thread_id = doc
-                .get_first(s.thread_id)
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string();
-
-            results.push(SearchResult {
-                message_id,
-                account_id,
-                thread_id,
-                score,
-            });
-        }
-
-        Ok(SearchPage {
-            results,
-            total,
-            has_more,
-            next_offset,
-        })
+        self.search_ast(query, limit, offset, sort)
     }
 
     pub fn num_docs(&self) -> u64 {
@@ -836,6 +768,7 @@ impl SearchIndex {
             .delete_all_documents()
             .map_err(|e| MxrError::Search(e.to_string()))?;
         self.commit()?;
+        self.highest_id_after_clear = Some(String::new());
         Ok(())
     }
 
@@ -848,47 +781,32 @@ impl SearchIndex {
     ) -> Result<SearchPage, MxrError> {
         let s = &self.schema;
         let searcher = self.reader.searcher();
-        let total = searcher
-            .search(&*query, &Count)
-            .map_err(|e| MxrError::Search(e.to_string()))?;
-        let fetch_limit = limit.saturating_add(1);
-        let top_docs = match sort {
-            SortOrder::Relevance => searcher
-                .search(
-                    &*query,
-                    &TopDocs::with_limit(fetch_limit)
-                        .and_offset(offset)
-                        .order_by_score(),
-                )
-                .map_err(|e| MxrError::Search(e.to_string()))?
-                .into_iter()
-                .collect::<Vec<_>>(),
-            SortOrder::DateDesc => searcher
-                .search(
-                    &*query,
-                    &TopDocs::with_limit(fetch_limit)
-                        .and_offset(offset)
-                        .order_by_fast_field::<i64>("sort_date_ts", Order::Desc),
-                )
-                .map_err(|e| MxrError::Search(e.to_string()))?
-                .into_iter()
-                .map(|(sort_score, doc_address)| {
-                    (sort_score.map_or(0.0, |v| v as f32), doc_address)
-                })
-                .collect::<Vec<_>>(),
-            SortOrder::DateAsc => searcher
-                .search(
-                    &*query,
-                    &TopDocs::with_limit(fetch_limit)
-                        .and_offset(offset)
-                        .order_by_fast_field::<i64>("sort_date_ts", Order::Asc),
-                )
-                .map_err(|e| MxrError::Search(e.to_string()))?
-                .into_iter()
-                .map(|(sort_score, doc_address)| {
-                    (sort_score.map_or(0.0, |v| v as f32), doc_address)
-                })
-                .collect::<Vec<_>>(),
+        let search_error = |e: tantivy::TantivyError| MxrError::Search(e.to_string());
+        let top = TopDocs::with_limit(limit.saturating_add(1)).and_offset(offset);
+        let (total, top_docs) = match sort {
+            SortOrder::Relevance => {
+                let total = searcher.search(&*query, &Count).map_err(search_error)?;
+                let hits = searcher
+                    .search(&*query, &top.order_by_score())
+                    .map_err(search_error)?;
+                (total, hits)
+            }
+            SortOrder::DateDesc | SortOrder::DateAsc => {
+                let order = if matches!(sort, SortOrder::DateDesc) {
+                    Order::Desc
+                } else {
+                    Order::Asc
+                };
+                let collector = top.order_by_fast_field::<i64>("sort_date_ts", order);
+                let (total, hits) = searcher
+                    .search(&*query, &(Count, collector))
+                    .map_err(search_error)?;
+                let hits = hits
+                    .into_iter()
+                    .map(|(date, address)| (date.map_or(0.0, |v| v as f32), address))
+                    .collect();
+                (total, hits)
+            }
         };
 
         let has_more = offset.saturating_add(limit) < total;
@@ -971,6 +889,56 @@ mod reader_text_tests {
             .into_iter()
             .map(|result| result.message_id)
             .collect()
+    }
+
+    #[test]
+    fn rebuild_replaces_duplicates_and_out_of_order_live_updates() {
+        let mut index = SearchIndex::in_memory().unwrap();
+        let mut messages = [
+            TestEnvelopeBuilder::new().build(),
+            TestEnvelopeBuilder::new().build(),
+        ];
+        messages.sort_by_key(|env| env.id.as_str());
+        let [mut first, mut last] = messages;
+        index.clear().unwrap();
+        index.index_envelope(&first).unwrap();
+        index.index_envelope(&last).unwrap();
+        index.commit().unwrap();
+
+        last.subject = "replacedlast".into();
+        index.index_envelope(&last).unwrap();
+        first.subject = "replacedfirst".into();
+        index
+            .index_body(&first, &body_for(&first, Some("bodyword"), None))
+            .unwrap();
+        index.commit().unwrap();
+        assert_eq!(index.num_docs(), 2);
+        assert_eq!(
+            search_ids(&index, "subject:replacedlast"),
+            [last.id.as_str()]
+        );
+        assert_eq!(
+            search_ids(&index, "subject:replacedfirst"),
+            [first.id.as_str()]
+        );
+        for sort in [
+            SortOrder::DateAsc,
+            SortOrder::DateDesc,
+            SortOrder::Relevance,
+        ] {
+            let page = index
+                .search_ast(Box::new(AllQuery), 1, 0, sort.clone())
+                .unwrap();
+            assert_eq!(
+                (page.total, page.next_offset, page.results.len()),
+                (2, Some(1), 1)
+            );
+            let end = index.search_ast(Box::new(AllQuery), 1, 2, sort).unwrap();
+            assert_eq!(
+                (end.total, end.next_offset, end.results.len()),
+                (2, None, 0)
+            );
+        }
     }
 
     fn index_one(text_plain: Option<&str>, text_html: Option<&str>) -> (SearchIndex, String) {

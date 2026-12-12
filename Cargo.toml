@@ -1,16 +1,13 @@
 [package]
 name = "mxr"
+default-run = "mxr"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 homepage.workspace = true
-description = "A programmable, agent-native email client. One CLI across all your providers."
+description = "Sync email locally and use it from scripts, custom clients and agents."
 readme = "README.md"
-# Distribution is via prebuilt binaries (Homebrew tap, GitHub Releases) and
-# `cargo install --git`. We deliberately do NOT publish to crates.io: the
-# internal `mxr-*` workspace crates are organizational seams, not library
-# APIs. See AGENTS.md.
 publish = false
 include = [
     "Cargo.toml",
@@ -35,20 +32,21 @@ path = "crates/daemon/src/lib.rs"
 name = "mxr"
 path = "crates/daemon/src/main.rs"
 
-# One test program for crates/daemon/tests: as separate targets, each of the
-# 23 files linked the whole mxr library again (4-9 s apiece per build).
+[[bin]]
+name = "mxr-runtime"
+path = "crates/daemon/src/runtime/mod.rs"
+required-features = ["split-runtime"]
+
 [[test]]
 name = "integration"
 path = "crates/daemon/tests/integration/main.rs"
 
 [features]
-# Default profile is intentionally minimal so CLI iteration is fast (~1m vs ~6m).
-# Activate the full local-semantic stack with `--features semantic-local`.
 default = []
+split-runtime = []
 semantic-local = ["local"]
 local = ["mxr-semantic/local"]
 # Embed the web SPA into the binary so `mxr web` serves it from the bridge.
-# Build the SPA first: `cd apps/web && npm install && npm run build`.
 web-ui = ["mxr-web/web-ui"]
 # Developer tool: trace model calls to a Langfuse on this machine. Off in every
 # shipped binary; without it none of the tracing code or its crates is built.
@@ -116,7 +114,7 @@ exclude = [
 ]
 
 [workspace.package]
-version = "0.6.304"
+version = "0.6.305"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 rust-version = "1.98"

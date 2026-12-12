@@ -1,4 +1,50 @@
-use clap::{Subcommand, ValueEnum};
+use super::OutputFormat;
+use clap::{Parser, Subcommand, ValueEnum};
+
+#[derive(Parser)]
+pub struct CountArgs {
+    pub query: String,
+    #[arg(long)]
+    pub account: Option<String>,
+    #[arg(long, value_enum)]
+    pub mode: Option<SearchModeArg>,
+    /// Print a bare integer, ignoring output format and tty detection.
+    #[arg(long)]
+    pub quiet: bool,
+    /// Aggregate the query result set by a field instead of printing one count.
+    #[arg(long, value_enum)]
+    pub group_by: Option<SearchGroupByArg>,
+    #[arg(long, value_enum)]
+    pub format: Option<OutputFormat>,
+}
+
+#[derive(Parser)]
+pub struct SearchArgs {
+    pub query: Option<String>,
+    #[arg(long)]
+    pub account: Option<String>,
+    #[arg(long)]
+    pub format: Option<OutputFormat>,
+    /// Page size. Omitted, the daemon's `[search] max_results` applies.
+    #[arg(long)]
+    pub limit: Option<u32>,
+    /// Skip this many matching results before returning a page.
+    #[arg(long, default_value_t = 0)]
+    pub offset: u32,
+    #[arg(long, value_enum)]
+    pub mode: Option<SearchModeArg>,
+    /// Sort order. Omitted, the daemon's `[search] default_sort` applies.
+    #[arg(long, value_enum)]
+    pub sort: Option<SearchSortArg>,
+    /// Aggregate the query result set by a field instead of listing messages.
+    #[arg(long, value_enum)]
+    pub group_by: Option<SearchGroupByArg>,
+    #[arg(long)]
+    pub explain: bool,
+    /// Classify matching messages with cached ACTION/FYI/ROUTINE verdicts.
+    #[arg(long, conflicts_with_all = ["offset", "sort", "group_by", "explain"])]
+    pub triage: bool,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum SearchModeArg {

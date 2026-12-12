@@ -1,5 +1,12 @@
-use super::desk_lanes::is_outbound;
+use mxr_core::types::MessageDirection;
 use mxr_store::DeskMessage;
+
+pub(super) fn is_outbound(message: &DeskMessage, is_self: &dyn Fn(&str) -> bool) -> bool {
+    message.direction == "outbound"
+        || (message.direction != "inbound"
+            && MessageDirection::for_message(is_self(&message.from.email), message.flags)
+                == MessageDirection::Outbound)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ShapeConfig {

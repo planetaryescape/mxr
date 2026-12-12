@@ -21,22 +21,12 @@ use tokio_util::codec::Framed;
 
 const MXR_BIN: &str = env!("CARGO_BIN_EXE_mxr");
 
-/// The build id the `mxr` subprocess reports, derived the same way as
-/// `mxr_client::current_daemon_build_id` from its executable.
 fn cli_build_id() -> String {
-    let path = std::fs::canonicalize(MXR_BIN).unwrap();
-    let meta = std::fs::metadata(&path).unwrap();
-    let modified = meta
-        .modified()
-        .ok()
-        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
-        .map_or(0, |duration| duration.as_secs());
-    format!(
-        "{}:{}:{}:{modified}",
-        env!("CARGO_PKG_VERSION"),
-        path.display(),
-        meta.len()
-    )
+    #[cfg(all(target_os = "linux", feature = "split-runtime"))]
+    let binary = env!("CARGO_BIN_EXE_mxr-runtime");
+    #[cfg(not(all(target_os = "linux", feature = "split-runtime")))]
+    let binary = MXR_BIN;
+    mxr_client::daemon_build_id_for(binary.into())
 }
 
 fn status() -> ResponseData {

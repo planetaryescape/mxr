@@ -3,12 +3,7 @@ use crate::state::AppState;
 use mxr_core::{Draft, DraftAttachment};
 use mxr_protocol::{DraftSafetyContextData, ResponseData};
 
-pub(super) fn require_portable(draft: &Draft) -> Result<(), HandlerError> {
-    if !draft.attachments.is_empty() || !draft.inline_assets.is_empty() {
-        return Err(HandlerError::PortableDraft);
-    }
-    Ok(())
-}
+pub(super) use super::draft_content::require_portable;
 
 pub(super) async fn preview(
     state: &AppState,
@@ -21,8 +16,8 @@ pub(super) async fn preview(
     let mut requires_save = true;
     if let Some(stored) = state.store.get_draft(&draft.id).await? {
         require_portable(&stored)?;
-        requires_save = super::mutations::send_command_hash(draft)?
-            != super::mutations::send_command_hash(&stored)?;
+        requires_save = super::draft_content::send_command_hash(draft)?
+            != super::draft_content::send_command_hash(&stored)?;
         if draft.revision != stored.revision {
             return Err(HandlerError::DraftConflict {
                 expected: draft.revision,
@@ -31,7 +26,7 @@ pub(super) async fn preview(
         }
     }
     super::draft_attachments::resolve(state, draft).await?;
-    let mut safety_draft = super::mutations::materialize_text_alternative(draft).into_owned();
+    let mut safety_draft = super::draft_content::materialize_text_alternative(draft).into_owned();
     let mut ids: std::collections::HashSet<_> = draft
         .managed_attachments
         .as_deref()
@@ -58,7 +53,8 @@ pub(super) async fn preview(
     context.allow_llm = false;
     let report = super::mutations::run_safety_pipeline(state, &safety_draft, &context).await?;
     let ResponseData::ResolvedSendFrom { from } =
-        super::mutations::resolve_send_from(state, &draft.account_id, draft.from.as_ref()).await?
+        super::draft_sender::resolve_send_from(state, &draft.account_id, draft.from.as_ref())
+            .await?
     else {
         return Err("Unexpected sender resolution".into());
     };

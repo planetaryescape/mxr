@@ -1,91 +1,29 @@
 # Contributing to mxr
 
-## Dev setup
+Start with [Check a fresh clone](README.md#check-a-fresh-clone) for Git and
+Node 24 checks. For Rust work, install stable Rust with rustfmt and Clippy,
+cargo-deny and Python 3.11 or later. On Ubuntu, CI also installs
+`libasound2-dev`, `libdbus-1-dev` and `pkg-config`.
+[Cargo configuration](.cargo/config.toml)
+sets `SQLX_OFFLINE=true` by default so builds use the checked-in query metadata.
 
-```bash
-git clone https://github.com/planetaryescape/mxr
-cd mxr
-cargo build -p mxr
-scripts/cargo-test -p mxr --test integration cli_help::
+Read [how mxr handles mail](ARCHITECTURE.md) before adding a crate, provider
+or IPC request. Run `scripts/check_architecture_boundaries.sh --layers` to see
+where your crate fits. Keep rules deterministic, prefer plain text for reading
+and respect `$EDITOR` for terminal composition.
+
+### Run the two-file Linux CLI locally
+
+Cargo builds only the selected executable for `cargo run`. To try the Linux
+package layout, build both executables together and run the CLI directly.
+
+```sh
+cargo build --locked -p mxr --bins --features split-runtime
+target-cli/debug/mxr --version
 ```
 
-If you need the docs site too:
-
-```bash
-cd site
-npm ci
-npm run build
-```
-
-## Non-negotiables
-
-- local-first first
-- SQLite is canonical state
-- search index is rebuildable
-- daemon is the system
-- TUI and CLI are both clients
-- web is also a client of daemon IPC
-- provider-specific logic stays in adapter crates
-- compose uses `$EDITOR`
-- rules are deterministic before they are clever
-- plain-text-first rendering wins over flashy rendering
-- semantic search is an `mxr-platform` feature, not a core mail primitive
-- semantic embeddings stay local
-- semantic indexing uses real text extraction only; do not casually reintroduce OCR
-- lexical exactness and semantic recall are different layers; do not blur them
-
-## IPC boundaries
-
-Classify every IPC addition before you add it:
-
-1. `core-mail`
-2. `mxr-platform`
-3. `admin-maintenance`
-4. `client-specific`
-
-Rules:
-
-- Core mail/runtime should stay boring and stable.
-- mxr platform capabilities are first-class. Do not bury them as misc.
-- Admin surfaces stay in IPC, but separate them mentally and in code from the mail contract.
-- Client-specific shaping stays in clients.
-- The daemon serves reusable truth/workflows, not screen payloads.
-
-## Crate boundaries
-
-Keep these intact:
-
-1. `mxr-core` depends on nothing internal.
-2. `mxr-protocol` depends only on `mxr-core`.
-3. Provider crates depend on `mxr-core` plus shared mail utility crates only (`mail-parse`, `outbound`).
-4. `mxr-store` and `mxr-search` depend only on `mxr-core`.
-5. `mxr-sync` depends on `core + store + search`.
-6. `mxr` (daemon crate) is the integration point.
-7. `mxr-tui` and `mxr-web` are client crates. They may use local utility crates (`config`, `compose`, `reader`, `mail-parse`), but never daemon/store/search/sync/provider crates.
-8. Do not use `#[path]` includes to simulate crate boundaries.
-
-Semantic boundary:
-
-- `mxr-semantic` is the local dense-retrieval/runtime layer
-- sync may persist semantic chunk data even when semantic retrieval is disabled
-- embeddings are generated only when semantic is enabled or explicitly reindexed
-- field-aware hybrid search semantics are intentional
-- OCR is out of scope for active semantic indexing
-
-Lifecycle guardrails:
-
-- sync itself guarantees SQLite persistence + lexical freshness
-- daemon post-sync work ingests semantic chunks for changed messages
-- lexical startup repair is mandatory and rebuilds from SQLite
-- semantic readiness is optional derived state; do not make core mail depend on it
-
-Repo reality:
-
-- The product/install/package surface is the repo-root package `mxr`.
-- Internal crates under `crates/` are real workspace crates and are private by default (`publish = false`).
-- The IMAP adapter depends on the published `mxr-async-imap` fork from crates.io; vendored source is not part of the workspace boundary model.
-- Provider paths are `provider-gmail`, `provider-imap`, `provider-outlook`, `provider-smtp`, and `provider-fake`.
-- `crates/web` is a current client/bridge surface.
+Keep `mxr-runtime` beside `mxr`. For the default single executable, use
+`cargo run --locked -p mxr -- --version`.
 
 ## Required checks
 
@@ -96,10 +34,12 @@ stable toolchain, inspect the affected packages, and run the scoped gate:
 rustup update stable
 scripts/pre-pr-rust-gate --list
 scripts/pre-pr-rust-gate
-scripts/cargo-test -p <changed-crate> --tests
+scripts/cargo-test -p mxr --test integration cli_help::
 cargo build -p mxr
 ```
 
+The example tests CLI help. For other changes, run
+`scripts/cargo-test -p <changed-crate> --tests` for each affected package.
 The gate checks formatting, Clippy for touched crates, architecture boundaries
 and dependency policy. CI runs the workspace checks, tests, SQLx offline check,
 Rustdoc and builds when the changed paths require them. Use `--full` only to
@@ -183,9 +123,12 @@ The standalone client connects only to an isolated daemon whose
 accounts all use the `fake` provider. If the daemon is unavailable or rejected,
 check `$profile/daemon.log`. To stop the daemon, run `kill -INT "$daemon_pid"`.
 
-For test-quality and web-facing changes, also run:
+### Check web changes and test quality
+
+For test-quality and web-facing changes, run:
 
 ```bash
+npm --prefix apps/web ci
 scripts/pre-pr-test-gate
 ```
 
@@ -216,35 +159,20 @@ node scripts/comment-ratchet.mjs
 
 The same CI job runs `node scripts/check-rust-module-paths.mjs` (and its test `scripts/check-rust-module-paths.test.mjs`) to reject `#[path]` overrides in Rust code. Web lint runs `apps/web/scripts/check-e2e-journeys.mjs` so Playwright specs stay registered in `apps/web/e2e/journeys.json`. OpenAPI CI runs `node --test scripts/openapi-freshness.test.mjs` to verify that `.github/workflows/openapi-conformance.yml` watches every direct workspace schema dependency from Cargo metadata.
 
-If you touch the docs site:
+## Verify the user workflow
+
+With the fake daemon running, use the same shell and binary as the TUI setup.
+Check the account and search results before trying the workflow you changed.
 
 ```bash
-cd site
-npm ci
-npm run build
+"$target_dir/debug/mxr" status
+"$target_dir/debug/mxr" search "label:inbox"
+"$target_dir/debug/mxr" doctor --check
 ```
 
-## Real-system verification
-
-Green unit tests are not enough. For user-facing work, also test the real flow:
-
-```bash
-cargo run -- daemon --foreground
-mxr status
-mxr search "label:inbox"
-mxr doctor --check
-```
-
-If you changed rules, exports, labels, notify, events, or logs, exercise the matching CLI surface too.
-
-If local dev state gets messy, prefer the built-in reset flow over manual file hunting:
-
-```bash
-mxr reset --hard --dry-run
-mxr burn --dry-run
-```
-
-That wipes rebuildable local runtime state only. It does not delete `config.toml` or system credentials by default.
+Preview batch and destructive actions. Commit only the selection you inspected.
+If you need a clean mailbox, stop the fake daemon and repeat the setup with a
+new temporary profile.
 
 ## Measuring local navigation
 
@@ -268,11 +196,15 @@ There are two sets:
 | `--set quick` (the default) | the 185 labelled emails of the hand-written demo mail and the near-miss twins | seconds | after every change to sorting |
 | `--set full` | every labelled email in the mailbox: on the 50,000-message demo, the hand-written mail plus all of the generated mail (about 38,700 emails across both accounts) | tens of seconds once the demo is seeded | before you open a PR that can move an answer; CI runs it |
 
+Use a separate shell without the fake daemon environment. Changing the demo
+message count resets the demo mailbox.
+
 ```bash
-mxr demo
+mxr demo --no-tui
 mxr classify eval --set quick
 mxr classify eval --set full
 mxr classify eval --set full --format json    # every mismatch
+mxr demo stop
 ```
 
 For every stored email that a scenario labels, it compares three answers with
@@ -533,28 +465,17 @@ at least two held-out phrasings in `held_out.rs`, and no date written into its
 text: write `{date}` or `{due}`, which come from the email's own date, because
 `bulk_dates_follow_the_seed_clock` fails a date that stays fixed.
 
-## Running the daemon
+## Open a pull request
 
-`mxr daemon --foreground` is the canonical manual-test entrypoint. Keep it running in one terminal, then use a second terminal for CLI smoke tests like `mxr status`, `mxr sync --status`, `mxr search`, and the mutation flow you changed.
+The repository requires no Git hook setup. CI runs the checks above.
+Branch from a freshly fetched `origin/main`. Keep the change focused and add
+a regression test for the behaviour you changed. Prefer an integration test
+when a workflow crosses clients or providers. Use `type: description` for the
+commit subject. Track follow-up issues in [docs/issues](docs/issues/).
 
-## PR process
-
-1. Fork the repo.
-2. Create a focused branch from `main`.
-3. Keep the diff surgical.
-4. Run the required checks.
-5. Open a PR with enough context to reproduce and verify.
-
-CI must pass before review or merge.
-
-## Rules for changes
-
-- Keep blast radius small.
-- Do not refactor adjacent code unless the task requires it.
-- Add tests for new behavior.
-- Prefer integration coverage over mock-heavy unit tests.
-- Do not wire a daemon feature for only one client surface when both TUI and CLI need it.
-- If you touch semantic search, update both code and docs. The behavior is subtle enough that stale docs become bugs.
+Describe what users saw before and after, the checks you ran and how to
+reproduce the result on an isolated profile. Wait for required CI checks
+before merging. When changing a shared workflow, check each affected client.
 
 ## Adapter work
 
@@ -567,28 +488,28 @@ When adding or changing an adapter:
 3. Validate against fake/conformance coverage.
 4. Document any provider semantic mismatch honestly.
 
-## Docs and release hygiene
+## Update the docs with the code
 
-- Update `README.md` for changed user-facing behavior.
-- Update `site/` docs and sidebar navigation for new commands or workflows.
-- Update architecture/blueprint docs when code changes invalidate older assumptions.
-- Keep `.github/workflows/` aligned with the actual build and release process.
-- Keep issue templates and bug-report flow current.
+Keep the README focused on getting started. Update the affected site guides,
+sidebar links and [architecture notes](ARCHITECTURE.md) when behaviour changes.
+Run `node scripts/check-readmes.mjs` from the repository root.
 
 ### Regenerate and verify the docs site
 
-Use Node 24, matching the Docs Build CI job:
+Use Node 24 from the repository root. If you changed command help, review
+the snapshots under `crates/daemon/tests/integration/snapshots/` first.
 
 ```bash
-cd site
-npm ci
-npm run build
+npm --prefix site ci
+npm --prefix site run validate
+npm --prefix site run build
 ```
 
-The build generates CLI pages from committed help snapshots, runs the docs
-validator tests and content checks, builds the site, then creates `llms.txt`
-exports. Edit `site/scripts/generate-cli-reference.mjs` for handwritten CLI
-examples; never edit generated pages under `reference/cli/`.
+The build regenerates CLI pages from committed help snapshots, runs tests
+and validation, builds the site and exports text for tools. Edit
+[CLI examples](site/scripts/cli-reference-examples.json) or the
+[generator](site/scripts/generate-cli-reference.mjs). The build overwrites
+generated pages under `reference/cli/`.
 
 The OpenAPI generator uses Cargo when available and otherwise retains
 `site/public/openapi.json`. For prose-only work, that committed spec is enough.
@@ -597,7 +518,8 @@ and run the web crate's contract tests:
 
 ```bash
 site/scripts/dump-openapi-spec.sh
-(cd apps/web && npm run gen:types)
+npm --prefix apps/web ci
+npm --prefix apps/web run gen:types
 scripts/cargo-test -p mxr-web --tests
 ```
 
@@ -615,40 +537,39 @@ against an isolated profile, including their selection semantics. For example,
 `from:alice@example.com` matches that full address; `from:alice` does not search
 sender display names.
 
-Add user guides to `site/astro.config.mjs` and check their rendered links and
-anchors. `npm run validate` checks known content errors and schema invariants;
-it is not a general broken-link checker.
+Add user guides to `site/astro.config.mjs`.
+`npm --prefix site run validate` checks known content errors and schema
+invariants. Check rendered links and anchors separately.
 
-Production `mxr.sh` runs as a Direct Upload Cloudflare Pages project (`mxr-mail`)
-and does not auto-deploy on git push. After merging a docs change to `main`,
-build `site/` locally and upload `site/dist` with Wrangler from inside `site/`
-(running inside `site/` keeps Wrangler's temporary directory out of `$HOME/.wrangler`):
+### Deploy the site
 
-```bash
-cd site
-npm run build
-npx wrangler pages deploy dist --project-name mxr-mail --branch main \
-  --commit-hash "$(git rev-parse HEAD)" --commit-dirty=false
+[mxr.sh](https://mxr.sh) uses Cloudflare Pages Direct Upload. A push to
+`main` does not publish the site. Build from the merged commit and upload
+the assets from `site/dist` to the `mxr-mail` project. The Cloudflare CLI
+requires a [manifest of uploaded files](https://developers.cloudflare.com/api/pages/deployments/methods/create/).
+The [upload helper](site/scripts/pages-assets.py) hashes the build, uploads
+missing assets and checks that Pages has every file before printing the manifest.
+
+Use Node 24, `cf` and `uv`. Set `CLOUDFLARE_ACCOUNT_ID` and
+`CLOUDFLARE_API_TOKEN` in the deployment environment with Pages edit access.
+Omit `--upload` to inspect the hashes offline. The dry run below uploads
+files but leaves the current deployment in place.
+
+```sh
+set -e
+MANIFEST="$(mktemp)"
+uv run --with blake3 site/scripts/pages-assets.py --upload > "$MANIFEST"
+cf pages deployments create mxr-mail --branch main \
+  --commit-hash "$(git rev-parse HEAD)" \
+  --manifest "$(cat "${MANIFEST:?set MANIFEST to the uploaded asset map}")" --dry-run
 ```
 
-Cloudflare's `cf` CLI (v1.0.0-rc.5) does not support static directory uploads
-for legacy Pages projects, so `wrangler pages deploy` handles the upload. After
-deploying, verify the changed pages and any updated external links live on
-`https://mxr.sh`. A docs-only deploy ships the site without a binary release.
+Check the project, commit and manifest before removing `--dry-run`. Verify
+the changed pages, links and response headers on [mxr.sh](https://mxr.sh).
 
-## Architecture pointer
+### Release the binary
 
-Start with [ARCHITECTURE.md](ARCHITECTURE.md), then use the blueprint and [implementation journey](docs/implementation-journey.md) for phased history and maintainer context.
-
-## Good first issues
-
-Look for the [`good first issue`](https://github.com/planetaryescape/mxr/labels/good%20first%20issue) label if you want a bounded starting point.
-
-## Useful references
-
-- [ARCHITECTURE.md](ARCHITECTURE.md)
-- `docs/blueprint/`
-- `docs/implementation-journey.md`
-- `docs/blueprint/15-decision-log.md`
-- `docs/blueprint/17-release-pipeline.md`
-- `docs/blueprint/18-bug-reporting.md`
+A site update can ship independently. For a binary release, review and merge
+the release-please PR. Let release-please manage versions, changelogs and
+tags. Check the [release workflow](.github/workflows/release.yml) for the
+new tag, then verify the published binaries and Homebrew update.

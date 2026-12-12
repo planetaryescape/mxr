@@ -291,9 +291,9 @@ async fn run_stats(
     format: Option<OutputFormat>,
 ) -> anyhow::Result<()> {
     let f = args_to_filter(filter)?;
-    let since = f.since.unwrap_or_else(|| {
-        Utc::now().timestamp_millis() - 7 * 86_400_000 // default 7d
-    });
+    let since = f
+        .since
+        .unwrap_or_else(|| Utc::now().timestamp_millis() - 7 * 86_400_000);
     let until = f.until.unwrap_or_else(|| Utc::now().timestamp_millis());
 
     let resp = client

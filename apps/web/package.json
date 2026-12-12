@@ -2,7 +2,7 @@
   "name": "mxr-web",
   "version": "0.5.10",
   "private": true,
-  "description": "Web interface for the mxr terminal email client. Connects to the daemon HTTP bridge.",
+  "description": "Web client for the mxr daemon’s local HTTP bridge.",
   "license": "MIT OR Apache-2.0",
   "type": "module",
   "scripts": {
@@ -10,7 +10,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "lint": "oxlint -c ./.oxlintrc.json --disable-nested-config --react-plugin --vitest-plugin --deny-warnings src && node ./scripts/check-motion.mjs && node ./scripts/check-ai-marks.mjs && node ./scripts/check-type-scale.mjs && node ./scripts/check-shape.mjs && node ./scripts/check-frames.mjs && node ./scripts/gen-themes.mjs --check && node ./scripts/check-e2e-journeys.mjs",
+    "lint": "oxlint -c ./.oxlintrc.json --disable-nested-config --react-plugin --vitest-plugin --deny-warnings src && node ./scripts/check-motion.mjs && node ./scripts/check-ai-marks.mjs && node ./scripts/check-type-scale.mjs && node ./scripts/check-shape.mjs && node ./scripts/check-frames.mjs && node ./scripts/gen-themes.mjs --check && node ./scripts/check-e2e-journeys.mjs && npm run lint:cycles",
+    "lint:cycles": "cd .. && oxlint --threads=5 --disable-nested-config --import-plugin -A all -D import/no-cycle web/src raycast/src",
     "lint:fix": "oxlint -c ./.oxlintrc.json --disable-nested-config --react-plugin --vitest-plugin --fix src",
     "format": "oxfmt -c ./.oxfmt.json --write \"src/**/*.{ts,tsx,css}\" \"!src/routeTree.gen.ts\" \"scripts/**/*.mjs\"",
     "format:check": "oxfmt -c ./.oxfmt.json --check \"src/**/*.{ts,tsx,css}\" \"!src/routeTree.gen.ts\" \"scripts/**/*.mjs\"",

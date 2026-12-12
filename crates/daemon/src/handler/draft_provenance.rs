@@ -4,6 +4,17 @@ use mxr_protocol::{
     DraftProvenanceData, DraftRewriteOutcomeData, DraftRewriteProvenanceData, DraftSourceData,
 };
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DraftRewritePolicy {
+    Configured,
+    Disabled,
+    Enabled,
+}
+
+pub(crate) const HISTORY_BODY_REFUSAL: &str = "This draft includes text written from your \
+history, and your model is a cloud one; refine it with a local model, or allow cloud history \
+with llm.allow_cloud_relationship_data = true.";
+
 pub(crate) struct DraftPolicy {
     pub llm: PinnedLlm,
     pub share_history: bool,

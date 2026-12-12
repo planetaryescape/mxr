@@ -10,45 +10,26 @@ do positioning work, not serve a logged-in workflow. The human clients themselve
 use a separate **product** register, but it's not the focus of design
 work right now.
 
-## Users
+## Developers want to use their existing mail in their own tools
 
-The primary audience is people who already use an agent and want it to
-work with a mailbox they own locally. The website should explain that
-path first, then make the human and developer surfaces clear. Three
-profiles, in rough order of priority:
+mxr is a local email runtime. The provider still receives mail. One daemon
+syncs each account into a local mailbox and indexes it for offline search.
+The CLI, agents and custom clients share that mailbox. The daemon sends
+changes back to the provider.
 
-1. Existing-agent users want an agent to search and work with synced
-   mail, then review shared work in a human client.
-2. People who want a local mail runtime want provider mail on their
-   computer and a human interface alongside scripts or agents.
-3. Tool builders want to reuse the daemon's sync, search, mail
-   operations and applicable policy when they add another client.
+Show developers how to use one message from the shell, an agent they
+already use and a client they can build. Let them try the example on
+sample mail before connecting a personal account.
 
-Some users prefer the terminal; the product and website do not assume
-it is everyone's primary interface.
+## Check the first visit
 
-## Purpose
+1. Can a reader tell who receives mail and where the local copy lives?
+2. Can they find an install command?
+3. Can they try a search without an account and leave the demo?
+4. Can they see the same email in more than one tool?
+5. Can they follow the example into real client code?
 
-mxr is a local mail runtime for you and your agents. It keeps a local
-mailbox of synced provider mail while the provider continues to sync
-and receive supported changes. A daemon exposes shared mail operations
-to the CLI, TUI, web app, MCP server and scripts; each client keeps its
-own authority. Search and cached mail can be used locally. How much
-history and which attachments are available depends on sync completion
-and what has been cached.
-
-## Outcomes the page must produce
-
-In priority order:
-
-1. A visitor with an existing agent understands that agent and human
-   clients can use the same daemon-backed mailbox, each with its own
-   authority.
-2. A visitor sees a task over synced mail and understands the limits
-   of incomplete sync and uncached content.
-3. A visitor can try the synthetic demo and existing-agent walkthrough
-   before connecting a personal account.
-4. A visitor can choose a client and find install and reference details.
+Make sync limits and per-client permissions clear when they affect the task.
 
 ## Brand personality
 
@@ -89,8 +70,6 @@ these, restart that section.
 
 ## Strategic principles
 
-From CLAUDE.md and confirmed in this session.
-
 1. **Lead with the runtime's user value.** Explain local ownership,
    synced history, common mail operations and human review. The daemon,
    search index and protocol are the mechanism; introduce them after
@@ -126,10 +105,3 @@ From CLAUDE.md and confirmed in this session.
 - **Mobile readable.** The landing page should work on a phone
   even though the product itself runs on a laptop. Mobile users
   read the marketing site too.
-
-## Current direction
-
-The approved category is “A local mail runtime for you and your
-agents.” The homepage headline is “Put your whole mail history to
-work.” Existing-agent visitors come first. Website design guidance
-applies to the site and does not imply a redesign of the application.

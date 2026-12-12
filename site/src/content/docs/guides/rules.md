@@ -169,6 +169,8 @@ binaries that support it.
 - `shell:COMMAND`
 - `treatment:messages`, `treatment:updates`, `treatment:reading`
 
+Separate actions with commas or semicolons. If a command or label contains either character, use a JSON array of strings in the action field or pass it to `--then`. For example, `--then '["add-label:Invoices, UK","archive"]'` applies one label and then archives the message.
+
 ## Body-derived conditions
 
 Rules can match on classifications computed from the message body during sync:

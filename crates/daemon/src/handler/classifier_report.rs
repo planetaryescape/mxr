@@ -8,7 +8,7 @@ pub(super) async fn report(
     account: Option<&AccountId>,
     limit: u32,
 ) -> super::HandlerResult {
-    let accounts = super::places::scoped_cached_accounts(state, account).await?;
+    let accounts = super::mailbox_accounts::scoped_cached_accounts(state, account).await?;
     let limit = limit.clamp(1, 10_000);
     let mut rows = state
         .store
@@ -86,7 +86,7 @@ pub(super) async fn compare(
     policy: &str,
     limit: u32,
 ) -> super::HandlerResult {
-    let accounts = super::places::scoped_cached_accounts(state, account).await?;
+    let accounts = super::mailbox_accounts::scoped_cached_accounts(state, account).await?;
     let available_versions = state.store.assessment_versions(&accounts).await?;
     let available = available_versions.iter().any(|v| v == policy);
     let limit = limit.clamp(1, 10_000);

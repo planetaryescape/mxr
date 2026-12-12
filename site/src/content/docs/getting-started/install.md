@@ -53,11 +53,17 @@ Download from [GitHub Releases](https://github.com/planetaryescape/mxr/releases/
 - macOS Intel (`x86_64`, without optional local ONNX semantic embeddings)
 - Linux x86_64 (glibc 2.39+, built on Ubuntu 24.04)
 
-Each CLI release archive includes `mxr`, `mxr-chime-player`, and `mxr-mailmerge`. Extract and place them in your `$PATH`:
+Extract the archive into an empty directory. On Linux, keep `bin/mxr` and `bin/mxr-runtime` together. This lets search and count use a running daemon without loading the whole application. If you need a single file, use the standalone `mxr` at the root of the archive.
 
 ```bash
 tar xzf mxr-v*.tar.gz
-cp mxr mxr-chime-player mxr-mailmerge ~/.local/bin/
+mkdir -p ~/.local/bin
+if [ -f bin/mxr ]; then
+  cp bin/mxr-runtime bin/mxr ~/.local/bin/
+else
+  cp mxr ~/.local/bin/
+fi
+cp mxr-chime-player mxr-mailmerge ~/.local/bin/
 ```
 
 #### macOS Gatekeeper

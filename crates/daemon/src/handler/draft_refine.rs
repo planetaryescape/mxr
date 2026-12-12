@@ -1,4 +1,5 @@
 use super::draft_provenance::DraftPolicy;
+pub(crate) use super::draft_provenance::HISTORY_BODY_REFUSAL;
 use super::draft_voice::{self, Counterparty};
 use super::{draft_context, draft_output, HandlerResult};
 use crate::state::AppState;
@@ -17,10 +18,6 @@ changes asked for, keep every fact, and keep {name}'s voice as shown in the exam
 emails. Keep any [[?: ...]] placeholders. Return only the revised email body as plain text."
     )
 }
-
-pub(crate) const HISTORY_BODY_REFUSAL: &str = "This draft includes text written from your \
-history, and your model is a cloud one; refine it with a local model, or allow cloud history \
-with llm.allow_cloud_relationship_data = true.";
 
 pub(super) async fn draft_refine(
     state: &AppState,
@@ -211,7 +208,7 @@ pub(super) async fn draft_refine(
         context.inferred_register,
         context.inferred_length,
         context.context_note,
-        super::draft_compose::DraftRewritePolicy::Configured,
+        super::draft_provenance::DraftRewritePolicy::Configured,
     )
     .await
 }

@@ -33,6 +33,30 @@ fn curated_reference_examples_parse_without_executing_commands() {
     }
 }
 
+#[test]
+fn direct_queries_accept_the_same_options_and_defer_help_and_errors() {
+    for command in [
+        "search subject:deployment --limit 3 --sort date --format ids",
+        "count invoice --group-by from --format json",
+        "count invoice --quiet",
+        "search invoice --triage --sort date",
+        "search invoice --bogus",
+        "search --help",
+        "count --help",
+        "count",
+    ] {
+        let args = shell_words::split(command).expect("query");
+        let full =
+            Cli::try_parse_from(std::iter::once("mxr").chain(args.iter().map(String::as_str)));
+        assert_eq!(
+            mxr_cli::query::parse(&args).is_some(),
+            full.is_ok(),
+            "{command}"
+        );
+    }
+    assert!(mxr_cli::query::parse(&["status".to_owned()]).is_none());
+}
+
 fn assert_help_snapshot(name: &str, args: &[&str]) {
     let output = Command::cargo_bin("mxr")
         .expect("mxr binary")

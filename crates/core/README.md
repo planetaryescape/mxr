@@ -31,8 +31,9 @@ daemon IPC behavior.
 
 ## Verification
 
-From the repository root, run the core tests and the reusable
-fake-provider conformance checks:
+From the repository root, run the core tests and provider checks.
+These commands need no provider credentials. The last command selects
+only tests whose names match `provider_offline_smoke_`.
 
 ```bash
 scripts/cargo-test -p mxr-core --tests

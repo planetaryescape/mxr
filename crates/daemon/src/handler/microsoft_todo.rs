@@ -510,7 +510,7 @@ fn local_update(
             "due_at",
             FieldProvenance::with_evidence(FieldSource::User, "you set it"),
         );
-        super::todos::retime_record(
+        super::todo_timing::retime_record(
             &mut edited,
             &mut sources,
             state.snooze_time_prefs().morning_hour,

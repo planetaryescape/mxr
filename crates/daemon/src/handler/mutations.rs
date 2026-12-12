@@ -3441,8 +3441,8 @@ pub(super) async fn prepare_reply(
         .await?
         .ok_or_else(|| "Message not found".to_string())?;
 
-    let body = state.sync_engine.get_body(message_id).await.ok();
     let (primary_email, owned) = account_owned_addresses(state, &envelope.account_id).await?;
+    let body = state.sync_engine.get_body(message_id).await.ok();
     let from = reply_from_default(&owned, &primary_email, &envelope, body.as_ref());
 
     let reply_to_header = body

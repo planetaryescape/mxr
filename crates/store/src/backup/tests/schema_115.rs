@@ -6,6 +6,15 @@ use crate::pool::tests::store_at_version;
 
 #[tokio::test]
 async fn a_backup_from_schema_115_is_inspectable() {
+    inspect_released_backup(115).await;
+}
+
+#[tokio::test]
+async fn a_backup_from_before_the_embedding_index_change_is_inspectable() {
+    inspect_released_backup(122).await;
+}
+
+async fn inspect_released_backup(version: u32) {
     let source = tempfile::tempdir().unwrap();
     let stage = tempfile::tempdir().unwrap();
     let store = Store::fresh_backup(&source.path().join("mxr.db"))
@@ -18,24 +27,24 @@ async fn a_backup_from_schema_115_is_inspectable() {
     );
 
     let released = tempfile::tempdir().unwrap();
-    let at_115 = store_at_version(&released.path().join("mxr.db"), 115).await;
+    let old_store = store_at_version(&released.path().join("mxr.db"), version).await;
     sqlx::query("ATTACH DATABASE ? AS staged")
         .bind(stage.path().join("mxr.db").to_string_lossy().as_ref())
-        .execute(at_115.writer())
+        .execute(old_store.writer())
         .await
         .unwrap();
     sqlx::query("DELETE FROM main.archive_workspace")
-        .execute(at_115.writer())
+        .execute(old_store.writer())
         .await
         .unwrap();
     sqlx::query("INSERT INTO main.archive_workspace SELECT * FROM staged.archive_workspace")
-        .execute(at_115.writer())
+        .execute(old_store.writer())
         .await
         .unwrap();
-    at_115.writer().close().await;
+    old_store.writer().close().await;
     std::fs::copy(released.path().join("mxr.db"), stage.path().join("mxr.db")).unwrap();
 
-    manifest.schema_version = 115;
+    manifest.schema_version = i64::from(version);
     *manifest
         .files
         .iter_mut()

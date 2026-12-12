@@ -1,6 +1,8 @@
 mod cpu;
 pub mod recipes;
 mod service;
+#[cfg(feature = "local")]
+mod stored_search;
 
 #[cfg(feature = "local")]
 use anyhow::Context;
@@ -670,8 +672,7 @@ impl SemanticEngine {
                 ));
             }
         }
-        self.install_profile(profile).await?;
-        self.settle_index_for(profile).await?;
+        let record = self.install_profile(profile).await?;
 
         let query_texts = vec![prefixed_query(profile, query)];
         let query_embedding = self
@@ -687,6 +688,21 @@ impl SemanticEngine {
             .next()
             .ok_or_else(|| anyhow!("embedding backend returned no query vector"))?;
 
+        if !self.indexes.contains_key(&profile) {
+            if let Some(hits) = stored_search::search_large_profile(
+                &self.store,
+                &record,
+                &query_embedding,
+                allowed_source_kinds,
+                limit,
+                INDEX_ROW_PAGE,
+            )
+            .await?
+            {
+                return Ok(hits);
+            }
+        }
+        self.settle_index_for(profile).await?;
         self.index_last_used.insert(profile, Instant::now());
         let Some(index) = self.indexes.get(&profile) else {
             return Ok(Vec::new());
@@ -2279,37 +2295,44 @@ fn best_hits_for_neighbours<I>(
 where
     I: IntoIterator<Item = (usize, f32)>,
 {
-    let mut best_by_message: HashMap<MessageId, SemanticHit> = HashMap::new();
-
-    for (point_id, similarity) in neighbour_scores {
-        let Some(chunk) = index.chunks_by_id.get(&point_id) else {
-            continue;
-        };
-        if !allowed_source_kinds.contains(&chunk.source_kind) {
-            continue;
-        }
-        let hit = SemanticHit {
-            message_id: chunk.message_id.clone(),
-            score: similarity,
-            chunk_id: chunk.chunk_id.clone(),
-            source_kind: chunk.source_kind,
-            snippet: chunk.snippet.clone(),
-        };
-        best_by_message
-            .entry(chunk.message_id.clone())
-            .and_modify(|existing| {
-                if similarity > existing.score {
-                    *existing = hit.clone();
-                }
+    let hits = neighbour_scores
+        .into_iter()
+        .filter_map(|(point_id, score)| {
+            let chunk = index.chunks_by_id.get(&point_id)?;
+            Some(SemanticHit {
+                message_id: chunk.message_id.clone(),
+                score,
+                chunk_id: chunk.chunk_id.clone(),
+                source_kind: chunk.source_kind,
+                snippet: chunk.snippet.clone(),
             })
-            .or_insert(hit);
-    }
+        });
+    best_hits(hits, allowed_source_kinds, limit)
+}
 
-    let mut hits = best_by_message.into_values().collect::<Vec<_>>();
-    hits.sort_by(|left, right| right.score.total_cmp(&left.score));
-    if hits.len() > limit {
-        hits.truncate(limit);
+#[cfg(feature = "local")]
+fn best_hits(
+    candidates: impl Iterator<Item = SemanticHit>,
+    allowed: &[SemanticChunkSourceKind],
+    limit: usize,
+) -> Vec<SemanticHit> {
+    let rank = |a: &SemanticHit, b: &SemanticHit| {
+        b.score
+            .total_cmp(&a.score)
+            .then_with(|| a.chunk_id.0.cmp(&b.chunk_id.0))
+    };
+    let mut best = HashMap::new();
+    for hit in candidates.filter(|hit| allowed.contains(&hit.source_kind)) {
+        if best
+            .get(&hit.message_id)
+            .is_none_or(|current| rank(&hit, current).is_lt())
+        {
+            best.insert(hit.message_id.clone(), hit);
+        }
     }
+    let mut hits = best.into_values().collect::<Vec<_>>();
+    hits.sort_unstable_by(rank);
+    hits.truncate(limit);
     hits
 }
 
@@ -2653,6 +2676,41 @@ mod tests {
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].source_kind, SemanticChunkSourceKind::Body);
         assert_eq!(hits[0].message_id, envelope.id);
+    }
+
+    #[test]
+    fn tied_hits_keep_the_lowest_chunk_id_across_messages_and_pages() {
+        let hit = SemanticHit {
+            message_id: MessageId::new(),
+            score: 0.75,
+            chunk_id: SemanticChunkId::new(),
+            source_kind: SemanticChunkSourceKind::Body,
+            snippet: String::new(),
+        };
+        let mut ids = [
+            SemanticChunkId::new(),
+            SemanticChunkId::new(),
+            SemanticChunkId::new(),
+        ];
+        ids.sort_by_key(|id| id.0);
+        let early = SemanticHit {
+            chunk_id: ids[0].clone(),
+            ..hit.clone()
+        };
+        let other = SemanticHit {
+            message_id: MessageId::new(),
+            chunk_id: ids[1].clone(),
+            ..hit.clone()
+        };
+        let late = SemanticHit {
+            chunk_id: ids[2].clone(),
+            ..hit
+        };
+        let first = best_hits([late, other].into_iter(), &ALL_KINDS, 2);
+        let hits = best_hits(first.into_iter().chain([early]), &ALL_KINDS, 2);
+        assert_eq!(hits.len(), 2);
+        assert_eq!(hits[0].chunk_id, ids[0]);
+        assert_eq!(hits[1].chunk_id, ids[1]);
     }
 
     #[test]
@@ -3206,6 +3264,122 @@ mod tests {
         SemanticChunkSourceKind::Header,
         SemanticChunkSourceKind::Body,
     ];
+
+    #[tokio::test]
+    async fn cold_search_skips_invalid_headers_and_finds_a_later_body_without_a_graph() {
+        let store = Arc::new(Store::in_memory().await.unwrap());
+        let dir = tempdir().unwrap();
+        let (mut engine, first, _) = engine_with_two_indexed_messages(&store, dir.path()).await;
+        let profile = store
+            .get_semantic_profile(engine.config.active_profile)
+            .await
+            .unwrap()
+            .unwrap();
+        let (chunk, vector) = store
+            .list_semantic_embeddings(&profile.id)
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|(c, _)| {
+                c.message_id == first.id && c.source_kind == SemanticChunkSourceKind::Body
+            })
+            .unwrap();
+        let (mut chunks, mut vectors): (Vec<_>, Vec<_>) = (0..=INDEX_ROW_PAGE)
+            .map(|ordinal| {
+                let id = SemanticChunkId::new();
+                (
+                    SemanticChunkRecord {
+                        id: id.clone(),
+                        ordinal,
+                        source_kind: SemanticChunkSourceKind::Header,
+                        ..chunk.clone()
+                    },
+                    SemanticEmbeddingRecord {
+                        chunk_id: id,
+                        ..vector.clone()
+                    },
+                )
+            })
+            .unzip();
+        chunks
+            .iter_mut()
+            .max_by_key(|c| c.id.0)
+            .unwrap()
+            .source_kind = SemanticChunkSourceKind::Body;
+        vectors
+            .iter_mut()
+            .min_by_key(|v| v.chunk_id.0)
+            .unwrap()
+            .vector
+            .clear();
+        store
+            .replace_semantic_chunks(&first.id, &chunks)
+            .await
+            .unwrap();
+        store
+            .replace_semantic_embeddings(&first.id, &profile.id, &vectors)
+            .await
+            .unwrap();
+        let hits = engine
+            .search("deployment", 1, &[SemanticChunkSourceKind::Body])
+            .await
+            .unwrap();
+        assert_eq!(hits[0].message_id, first.id);
+        assert!(engine.indexes.is_empty());
+        assert!(engine.index_build.is_none());
+        let error = engine
+            .search("deployment", 1, &[SemanticChunkSourceKind::Header])
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("semantic vector width mismatch"));
+    }
+
+    #[tokio::test]
+    async fn stored_search_keeps_the_best_allowed_chunk_per_message_across_pages() {
+        let store = Arc::new(Store::in_memory().await.unwrap());
+        let data_dir = tempdir().unwrap();
+        let (engine, first, second) =
+            engine_with_two_indexed_messages(&store, data_dir.path()).await;
+        let profile = engine.config.active_profile;
+        let record = store.get_semantic_profile(profile).await.unwrap().unwrap();
+        let query = test_embedder(profile, &["deployment".into()]).unwrap();
+        for page_size in [1, 3] {
+            let hits = stored_search::search_large_profile(
+                &store, &record, &query[0], &ALL_KINDS, 5, page_size,
+            )
+            .await
+            .unwrap()
+            .unwrap();
+            assert_eq!(hits.len(), 2);
+            assert_eq!(hits[0].message_id, first.id);
+            assert_eq!(hits[0].source_kind, SemanticChunkSourceKind::Body);
+            assert_eq!(hits[1].message_id, second.id);
+        }
+        let headers = stored_search::search_large_profile(
+            &store,
+            &record,
+            &query[0],
+            &[SemanticChunkSourceKind::Header],
+            1,
+            1,
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(headers.len(), 1);
+        assert_eq!(headers[0].source_kind, SemanticChunkSourceKind::Header);
+        store
+            .delete_messages_and_derived(&first.account_id, &[first.provider_id])
+            .await
+            .unwrap();
+        let remaining =
+            stored_search::search_large_profile(&store, &record, &query[0], &ALL_KINDS, 5, 1)
+                .await
+                .unwrap()
+                .unwrap();
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0].message_id, second.id);
+    }
 
     #[tokio::test]
     async fn ingest_leaves_a_cold_index_unloaded_and_search_restores_it_after_eviction() {

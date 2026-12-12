@@ -99,7 +99,7 @@ impl super::Store {
         account_id: &AccountId,
         limit: u32,
     ) -> Result<Vec<UserVoiceMessageSample>, sqlx::Error> {
-        self.map_recent_user_voice_messages(account_id, limit, std::convert::identity)
+        self.map_recent_user_voice_messages(account_id, limit, 0, std::convert::identity)
             .await
     }
 
@@ -107,26 +107,37 @@ impl super::Store {
         &self,
         account_id: &AccountId,
         limit: u32,
+        minimum: u32,
         mut map: impl FnMut(UserVoiceMessageSample) -> T,
     ) -> Result<Vec<T>, sqlx::Error> {
+        if minimum > limit {
+            return Ok(Vec::new());
+        }
         let mut rows = sqlx::query(
             r#"SELECT m.id, m.date,
                       COALESCE(
-                        substr(b.text_plain, 1, ?),
-                        substr(b.text_html, 1, ?),
+                        substr(b.text_plain, 1, ?1),
+                        substr(b.text_html, 1, ?2),
                         m.snippet
                       ) AS body
                FROM messages m
                LEFT JOIN bodies b ON b.message_id = m.id
-               WHERE m.account_id = ?
+               WHERE m.account_id = ?3
                  AND m.direction = 'outbound'
                  AND m.list_id IS NULL
+                 AND (?4 = 0 OR EXISTS (
+                    SELECT 1 FROM messages
+                    WHERE account_id = ?3 AND direction = 'outbound' AND list_id IS NULL
+                    LIMIT 1 OFFSET ?5
+                 ))
                ORDER BY m.date DESC
-               LIMIT ?"#,
+               LIMIT ?6"#,
         )
         .bind(MAX_VOICE_TEXT_PLAIN_CHARS)
         .bind(MAX_VOICE_TEXT_HTML_CHARS)
         .bind(account_id.as_str())
+        .bind(i64::from(minimum))
+        .bind(i64::from(minimum.saturating_sub(1)))
         .bind(limit as i64)
         .fetch(self.reader());
         let mut samples = Vec::new();
@@ -203,6 +214,12 @@ mod tests {
             })
             .await
             .unwrap();
+
+        let insufficient = store
+            .map_recent_user_voice_messages(&account.id, 500, 20, |_| ())
+            .await
+            .unwrap();
+        assert!(insufficient.is_empty());
 
         let samples = store
             .recent_user_voice_messages(&account.id, 10)

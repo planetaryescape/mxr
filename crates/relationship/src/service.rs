@@ -16,6 +16,7 @@ use tokio::time::{sleep, Duration};
 #[derive(Clone)]
 pub struct RelationshipServiceHandle {
     tx: mpsc::Sender<RelationshipCommand>,
+    background_db: Arc<Semaphore>,
 }
 
 enum RelationshipCommand {
@@ -48,6 +49,10 @@ impl RelationshipServiceHandle {
         background_db: Arc<Semaphore>,
     ) -> (Self, JoinHandle<()>) {
         let (tx, mut rx) = mpsc::channel(32);
+        let service = Self {
+            tx,
+            background_db: background_db.clone(),
+        };
         let handle = tokio::spawn(async move {
             let mut pending = VecDeque::<(AccountId, String)>::new();
             let mut pending_keys = HashSet::<(String, String)>::new();
@@ -128,7 +133,16 @@ impl RelationshipServiceHandle {
                 }
             }
         });
-        (Self { tx }, handle)
+        (service, handle)
+    }
+
+    pub async fn refresh_voice_after_sync(
+        &self,
+        store: &Store,
+        account_id: &AccountId,
+    ) -> Result<bool> {
+        let _permit = self.background_db.acquire().await?;
+        rebuild_user_voice_profile(store, account_id).await
     }
 
     pub async fn enqueue_contacts_from_messages(&self, message_ids: &[MessageId]) -> Result<()> {
@@ -414,7 +428,7 @@ pub async fn rebuild_user_voice_profile(store: &Store, account_id: &AccountId) -
     let reader_config = ReaderConfig::default();
     let mut aggregate = MetricsAccumulator::new(Utc::now());
     let per_message = store
-        .map_recent_user_voice_messages(account_id, 500, |sample| {
+        .map_recent_user_voice_messages(account_id, 500, 20, |sample| {
             let text = clean(Some(&sample.body), None, &reader_config).content;
             let id = sample.message_id.as_str();
             let metrics = compute_metrics(&text);
@@ -422,7 +436,7 @@ pub async fn rebuild_user_voice_profile(store: &Store, account_id: &AccountId) -
             (id, metrics)
         })
         .await?;
-    if per_message.len() < 20 {
+    if per_message.is_empty() {
         return Ok(false);
     }
     let (metrics, source_hash) = aggregate.finish();

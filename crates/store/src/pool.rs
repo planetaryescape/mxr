@@ -1457,6 +1457,7 @@ const MIGRATIONS: &[Migration] = &[
         MigrationStep::Sql(include_str!("../migrations/122_draft_auto_sync.sql")),
     ]) },
     Migration { version: 123, name: "semantic_embedding_page", kind: MigrationKind::Sql(include_str!("../migrations/123_semantic_embedding_page.sql")) },
+    Migration { version: 124, name: "assessment_sender_revision", kind: MigrationKind::Sql(include_str!("../migrations/124_assessment_sender_revision.sql")) },
 ];
 
 /// Each account's colour slot and stored tag (blueprint 33). Both are set when
@@ -2322,7 +2323,7 @@ pub(crate) mod tests {
                 (83..=106)
                     .chain([
                         108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122,
-                        123
+                        123, 124
                     ])
                     .collect::<Vec<_>>(),
                 "from {from}"

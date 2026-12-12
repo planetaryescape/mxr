@@ -41,7 +41,7 @@ async fn a_backup_from_schema_114_marks_live_alert_arrivals_as_arrived_live() {
         stage.path(),
         populate(source.path(), stage.path()).await.unwrap(),
     );
-    assert_eq!(manifest.schema_version, 123);
+    assert_eq!(manifest.schema_version, 124);
     let staged = Store::new(&stage.path().join("mxr.db")).await.unwrap();
     let arrived: Vec<(String, i64)> =
         sqlx::query_as("SELECT message_id, arrived_live FROM message_arrivals ORDER BY message_id")

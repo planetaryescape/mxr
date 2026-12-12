@@ -153,7 +153,7 @@ Paths are relative to the repository root.
 **Where**: `crates/sync/src/engine.rs`, `stored_threads`; `crates/store/src/message.rs`, `thread_ids_by_provider_id`.
 
 ### IMAP rethreading reads only the fields it needs
-**Chosen**: After a sync page changes mail, accounts without native threading regroup their newest 10,000 messages. The store reads the IDs, threading headers, subject and date. The threader takes ownership of the strings and groups headerless replies by subject. The query preserves the order and limit of `list_envelopes_by_account`. Input order breaks date ties and determines which message keeps a duplicate `Message-ID`.
+**Chosen**: After a sync page changes mail, accounts without native threading regroup their newest 10,000 messages. The store reads the IDs, threading headers, subject and date. The engine moves the strings into `threading_input`. The threader borrows that slice and groups headerless replies by subject. The query matches `list_envelopes_by_account` by sorting on stored `sort_date` descending, then ID descending. Future dates can share a clamped `sort_date`. This order determines which message keeps a duplicate `Message-ID`.
 **Rejected**: Loading full envelopes fetched unused addresses, snippets, labels and keywords and kept two copies of the threading headers. Skipping a pass could miss a late parent, a deleted root or a subject match outside the page.
 **Where**: `crates/sync/src/engine.rs`, `rethread_account`, `crates/store/src/rethread.rs`, `list_threading_rows_by_account`.
 

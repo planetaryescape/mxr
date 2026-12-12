@@ -1059,11 +1059,10 @@ pub(crate) async fn post_sync_fanout(
         let voice_state = Arc::clone(&state);
         let voice_account = account_id.clone();
         tokio::spawn(async move {
-            if let Err(error) = mxr_relationship::service::rebuild_user_voice_profile(
-                &voice_state.store,
-                &voice_account,
-            )
-            .await
+            if let Err(error) = voice_state
+                .relationship
+                .refresh_voice_after_sync(&voice_state.store, &voice_account)
+                .await
             {
                 tracing::warn!(account = %voice_account, %error, "user voice profile rebuild failed");
             }

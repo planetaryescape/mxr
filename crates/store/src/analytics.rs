@@ -20,48 +20,6 @@ pub struct AccountDirectionChanges {
     pub to_inbound: u32,
 }
 
-async fn direction_flips<'e, E>(
-    executor: E,
-    account_id: &AccountId,
-    owned: &OwnedAddresses,
-) -> Result<Vec<(String, MessageDirection)>, sqlx::Error>
-where
-    E: sqlx::Executor<'e, Database = sqlx::Sqlite>,
-{
-    let mut rows = sqlx::query_as::<_, (String, String, String, i64)>(
-        r#"SELECT id, from_email, direction, flags
-           FROM messages
-           WHERE account_id = ? AND direction != 'unknown'"#,
-    )
-    .bind(account_id.as_str())
-    .fetch(executor);
-    let mut flips = Vec::new();
-    while let Some((id, from_email, direction, flags)) = rows.try_next().await? {
-        let flags = MessageFlags::from_bits_truncate(flags as u32);
-        let target = MessageDirection::for_message(owned.contains(&from_email), flags);
-        if matches!(
-            (direction.as_str(), target),
-            ("inbound", MessageDirection::Outbound) | ("outbound", MessageDirection::Inbound)
-        ) {
-            flips.push((id, target));
-        }
-    }
-    Ok(flips)
-}
-
-impl AccountDirectionChanges {
-    fn from_flips(flips: &[(String, MessageDirection)]) -> Self {
-        let mut changes = Self::default();
-        for (_, direction) in flips {
-            match direction {
-                MessageDirection::Outbound => changes.to_outbound += 1,
-                _ => changes.to_inbound += 1,
-            }
-        }
-        changes
-    }
-}
-
 impl super::Store {
     /// Reclassify one account's stored messages against `owned`, the set the
     /// change produces. With `apply: false` it runs the same selection and
@@ -80,25 +38,58 @@ impl super::Store {
         owned: &OwnedAddresses,
         apply: bool,
     ) -> Result<AccountDirectionChanges, sqlx::Error> {
-        if !apply {
-            let flips = direction_flips(self.reader(), account_id, owned).await?;
-            return Ok(AccountDirectionChanges::from_flips(&flips));
-        }
-
+        const PAGE_SIZE: i64 = 512;
         let started_at = Instant::now();
-        let mut tx = self.writer().begin_with("BEGIN IMMEDIATE").await?;
-        let flips = direction_flips(&mut *tx, account_id, owned).await?;
-        for (id, direction) in &flips {
-            sqlx::query("UPDATE messages SET direction = ? WHERE id = ?")
-                .bind(direction.as_db_str())
-                .bind(id)
-                .execute(&mut *tx)
-                .await?;
-            Self::reseat_reply_pair_tx(&mut tx, id).await?;
+        let mut tx = if apply {
+            self.writer().begin_with("BEGIN IMMEDIATE").await?
+        } else {
+            self.reader().begin().await?
+        };
+        let mut changes = AccountDirectionChanges::default();
+        let mut start = i64::MIN;
+        loop {
+            let mut rows = sqlx::query_as::<_, (i64, String, String, String, i64)>(
+                "SELECT rowid, id, from_email, direction, flags FROM messages
+                 WHERE account_id = ? AND rowid >= ? AND direction != 'unknown'
+                 ORDER BY rowid LIMIT ?",
+            )
+            .bind(account_id.as_str())
+            .bind(start)
+            .bind(PAGE_SIZE)
+            .fetch(&mut *tx);
+            let mut last = None;
+            let mut flips = Vec::new();
+            while let Some((rowid, id, from, direction, flags)) = rows.try_next().await? {
+                last = Some(rowid);
+                let flags = MessageFlags::from_bits_truncate(flags as u32);
+                let target = MessageDirection::for_message(owned.contains(&from), flags);
+                match (direction.as_str(), target) {
+                    ("inbound", MessageDirection::Outbound) => changes.to_outbound += 1,
+                    ("outbound", MessageDirection::Inbound) => changes.to_inbound += 1,
+                    _ => continue,
+                }
+                if apply {
+                    flips.push((id, target));
+                }
+            }
+            drop(rows);
+            for (id, direction) in flips {
+                sqlx::query("UPDATE messages SET direction = ? WHERE id = ?")
+                    .bind(direction.as_db_str())
+                    .bind(&id)
+                    .execute(&mut *tx)
+                    .await?;
+                Self::reseat_reply_pair_tx(&mut tx, &id).await?;
+            }
+            let Some(next) = last.and_then(|id| id.checked_add(1)) else {
+                break;
+            };
+            start = next;
         }
-        Self::reseat_mismatched_pairs_tx(&mut tx, &account_id.as_str()).await?;
+        if apply {
+            Self::reseat_mismatched_pairs_tx(&mut tx, &account_id.as_str()).await?;
+        }
         tx.commit().await?;
-        let changes = AccountDirectionChanges::from_flips(&flips);
         trace_query(
             "analytics.reclassify_account_directions",
             started_at,

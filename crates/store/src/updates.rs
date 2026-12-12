@@ -448,25 +448,35 @@ mod tests {
             bodiless_msg.id.clone(),
         ];
         let received = chrono::DateTime::from_timestamp(1_800_000_000, 0).unwrap();
-        store
-            .record_message_arrival(
-                &bodiless_msg.id,
-                &account.id,
-                &bodiless_msg.from.email,
-                &mxr_core::ArrivalEvidence {
-                    received_at: Some(received),
-                    sender: mxr_core::SenderCheck::Verified {
-                        host: "example.com".into(),
+        for (mail, time) in [(&bodiless_msg, Some(received)), (&plain_msg, None)] {
+            store
+                .record_message_arrival(
+                    &mail.id,
+                    &account.id,
+                    &mail.from.email,
+                    &mxr_core::ArrivalEvidence {
+                        received_at: time,
+                        sender: mxr_core::SenderCheck::Verified {
+                            host: "example.com".into(),
+                        },
+                        message_fingerprint: None,
+                        is_live: false,
                     },
-                    message_fingerprint: None,
-                    is_live: false,
-                },
-                false,
-            )
+                    false,
+                )
+                .await
+                .unwrap();
+        }
+        assert!(store
+            .message_arrival(&plain_msg.id)
             .await
-            .unwrap();
+            .unwrap()
+            .unwrap()
+            .received_at
+            .is_none());
         let times = store.update_arrival_times(&all_ids).await.unwrap();
         assert_eq!(times.len(), 1);
+        assert!(!times.contains_key(&plain_msg.id));
         assert_eq!(times[&bodiless_msg.id], received);
         let present = store.update_body_message_ids(&all_ids).await.unwrap();
         assert_eq!(present.len(), 2);

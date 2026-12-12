@@ -109,7 +109,10 @@ impl ChangeFeed {
         let mut handle = connection.lock_handle().await?;
         let on_update = Arc::clone(&touched);
         handle.set_update_hook(move |change| {
-            if matches!(change.table, "messages" | "message_labels" | "labels") {
+            if matches!(change.table, "messages" | "message_labels")
+                || (change.table == "labels"
+                    && !matches!(change.operation, sqlx::sqlite::SqliteOperation::Update))
+            {
                 on_update.store(VIEW | LABEL_INPUTS, Ordering::Release);
             } else if !ignored(change.table) {
                 on_update.fetch_or(VIEW, Ordering::Release);
@@ -195,7 +198,9 @@ mod tests {
     async fn label_inputs_track_local_changes_but_ignore_rollbacks() {
         use mxr_core::{EventSource, Label, LabelId, LabelKind};
 
-        let store = Store::in_memory().await.unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(&dir.path().join("store.db")).await.unwrap();
+        let wait = std::time::Duration::from_secs(5);
         let account = test_account();
         store.insert_account(&account).await.unwrap();
         let feed = store.change_feed();
@@ -218,7 +223,7 @@ mod tests {
             role: None,
         };
         store.upsert_label(&label).await.unwrap();
-        let created = feed.label_inputs();
+        let created = store.label_inputs_landed(wait).await.unwrap();
         assert!(created > inserted);
         store
             .add_message_label(&message.id, &label.id, EventSource::User)
@@ -226,6 +231,13 @@ mod tests {
             .unwrap();
         let linked = feed.label_inputs();
         assert!(linked > created);
+        let view = feed.seq();
+        store
+            .recalculate_label_counts(&label.account_id)
+            .await
+            .unwrap();
+        assert!(feed.seq() > view);
+        assert_eq!(store.label_inputs_landed(wait).await, Some(linked));
         store
             .set_read(&message.id, true, EventSource::User)
             .await
@@ -237,6 +249,12 @@ mod tests {
             .execute(&mut *tx)
             .await
             .unwrap();
+        assert_eq!(
+            store
+                .label_inputs_landed(std::time::Duration::from_millis(50))
+                .await,
+            None
+        );
         tx.rollback().await.unwrap();
         assert_eq!(feed.label_inputs(), read);
         store

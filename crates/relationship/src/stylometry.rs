@@ -83,7 +83,6 @@ pub fn aggregate_metrics(texts: &[WeightedText<'_>]) -> (StylometryMetrics, Stri
     aggregate.finish()
 }
 
-#[derive(Default)]
 pub(crate) struct MetricsAccumulator {
     now: DateTime<Utc>,
     hasher: Sha256,
@@ -103,7 +102,17 @@ impl MetricsAccumulator {
     pub(crate) fn new(now: DateTime<Utc>) -> Self {
         Self {
             now,
-            ..Self::default()
+            hasher: Sha256::new(),
+            total_weight: 0.0,
+            formality: 0.0,
+            avg_sentence_len: 0.0,
+            word_count: 0.0,
+            sentence_count: 0.0,
+            emoji: 0.0,
+            exclamations: 0.0,
+            questions: 0.0,
+            contractions: 0.0,
+            lowercase_openers: 0.0,
         }
     }
 

@@ -246,3 +246,41 @@ async fn a_late_stale_pair_write_is_rebuilt_by_the_next_reconcile() {
         ))
     );
 }
+
+#[tokio::test]
+async fn direction_preview_and_apply_agree_across_pages() {
+    let store = crate::Store::in_memory().await.unwrap();
+    let account = test_account();
+    store.insert_account(&account).await.unwrap();
+    for i in 0..513 {
+        insert_message(
+            &store,
+            &account.id,
+            &i.to_string(),
+            "me@example.com",
+            Some(MessageDirection::Inbound),
+        )
+        .await;
+    }
+    let owned = OwnedAddresses::new(Some("me@example.com"), [] as [&str; 0]);
+    let preview = store
+        .reclassify_account_directions(&account.id, &owned, false)
+        .await
+        .unwrap();
+    assert_eq!(preview.to_outbound, 513);
+    assert_eq!(
+        store
+            .reclassify_account_directions(&account.id, &owned, true)
+            .await
+            .unwrap(),
+        preview
+    );
+    assert_eq!(
+        store
+            .reclassify_account_directions(&account.id, &owned, false)
+            .await
+            .unwrap()
+            .to_outbound,
+        0
+    );
+}

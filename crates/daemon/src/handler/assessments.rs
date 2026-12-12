@@ -490,7 +490,17 @@ pub(crate) async fn reconciler_loop(
         let mut did_work = false;
         let mut all_clean = true;
         for account in accounts {
-            let settled = revision.is_some() && settled_at.get(&account.id) == revision.as_ref();
+            let settled = match (settled_at.get(&account.id), revision) {
+                (Some(&previous), Some(current)) if previous == current => true,
+                (Some(&previous), Some(current)) if previous < current => matches!(
+                    state
+                        .store
+                        .assessment_changes_since(&account.id, previous)
+                        .await,
+                    Ok(false)
+                ),
+                _ => false,
+            };
             let mut after = None;
             let mut clean = true;
             loop {

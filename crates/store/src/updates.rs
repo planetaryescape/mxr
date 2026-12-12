@@ -10,6 +10,11 @@ use std::collections::{HashMap, HashSet};
 
 use crate::{decode_id, decode_timestamp, encode_json};
 
+pub struct UpdateFactInput {
+    pub body: Option<(Option<String>, Option<String>)>,
+    pub received_at: Option<DateTime<Utc>>,
+}
+
 /// One message's cached fact.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UpdateFactRow {
@@ -165,25 +170,34 @@ impl super::Store {
         Ok(out)
     }
 
-    pub async fn update_body_texts(
+    pub async fn update_fact_inputs(
         &self,
         message_ids: &[MessageId],
-    ) -> Result<HashMap<MessageId, (Option<String>, Option<String>)>, sqlx::Error> {
+    ) -> Result<HashMap<MessageId, UpdateFactInput>, sqlx::Error> {
         let mut out = HashMap::with_capacity(message_ids.len());
         for chunk in message_ids.chunks(crate::SQLITE_BIND_CHUNK) {
             let wanted = encode_json(&chunk.iter().map(MessageId::as_str).collect::<Vec<_>>())?;
             let mut rows = sqlx::query(
-                "SELECT message_id, text_plain,
-                        CASE WHEN text_plain IS NULL THEN text_html ELSE NULL END AS text_html
-                 FROM bodies
-                 WHERE message_id IN (SELECT value FROM json_each(?1))",
+                "SELECT wanted.value AS id, b.message_id IS NOT NULL AS has_body, b.text_plain,
+                        CASE WHEN b.text_plain IS NULL THEN b.text_html END AS text_html, a.received_at
+                 FROM json_each(?1) wanted
+                 LEFT JOIN bodies b ON b.message_id = wanted.value
+                 LEFT JOIN message_arrivals a ON a.message_id = wanted.value",
             )
             .bind(wanted)
             .fetch(self.reader());
             while let Some(row) = rows.try_next().await? {
+                let body = if row.try_get("has_body")? {
+                    Some((row.try_get("text_plain")?, row.try_get("text_html")?))
+                } else {
+                    None
+                };
                 out.insert(
-                    decode_id(row.try_get::<&str, _>("message_id")?)?,
-                    (row.try_get("text_plain")?, row.try_get("text_html")?),
+                    decode_id(row.try_get::<&str, _>("id")?)?,
+                    UpdateFactInput {
+                        body,
+                        received_at: crate::decode_optional_timestamp(row.try_get("received_at")?)?,
+                    },
                 );
             }
         }
@@ -424,21 +438,51 @@ mod tests {
             html_only_msg.id.clone(),
             bodiless_msg.id.clone(),
         ];
+        let received = chrono::DateTime::from_timestamp(1_800_000_000, 0).unwrap();
+        for (mail, time) in [(&bodiless_msg, Some(received)), (&plain_msg, None)] {
+            store
+                .record_message_arrival(
+                    &mail.id,
+                    &account.id,
+                    &mail.from.email,
+                    &mxr_core::ArrivalEvidence {
+                        received_at: time,
+                        sender: mxr_core::SenderCheck::Verified {
+                            host: "example.com".into(),
+                        },
+                        message_fingerprint: None,
+                        is_live: false,
+                    },
+                    false,
+                )
+                .await
+                .unwrap();
+        }
+        assert!(store
+            .message_arrival(&plain_msg.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .received_at
+            .is_none());
+        let inputs = store.update_fact_inputs(&all_ids).await.unwrap();
+        assert_eq!(inputs[&plain_msg.id].received_at, None);
+        assert_eq!(inputs[&html_only_msg.id].received_at, None);
+        assert_eq!(inputs[&bodiless_msg.id].received_at, Some(received));
         let present = store.update_body_message_ids(&all_ids).await.unwrap();
         assert_eq!(present.len(), 2);
         assert!(present.contains(&plain_msg.id));
         assert!(present.contains(&html_only_msg.id));
         assert!(!present.contains(&bodiless_msg.id));
 
-        let texts = store.update_body_texts(&all_ids).await.unwrap();
         assert_eq!(
-            texts.get(&plain_msg.id),
+            inputs[&plain_msg.id].body.as_ref(),
             Some(&(Some("plain body".to_string()), None))
         );
         assert_eq!(
-            texts.get(&html_only_msg.id),
+            inputs[&html_only_msg.id].body.as_ref(),
             Some(&(None, Some("<p>html fallback</p>".to_string())))
         );
-        assert!(!texts.contains_key(&bodiless_msg.id));
+        assert!(inputs[&bodiless_msg.id].body.is_none());
     }
 }

@@ -1059,11 +1059,10 @@ pub(crate) async fn post_sync_fanout(
         let voice_state = Arc::clone(&state);
         let voice_account = account_id.clone();
         tokio::spawn(async move {
-            if let Err(error) = mxr_relationship::service::rebuild_user_voice_profile(
-                &voice_state.store,
-                &voice_account,
-            )
-            .await
+            if let Err(error) = voice_state
+                .relationship
+                .refresh_voice_after_sync(&voice_state.store, &voice_account)
+                .await
             {
                 tracing::warn!(account = %voice_account, %error, "user voice profile rebuild failed");
             }
@@ -2573,7 +2572,6 @@ pub async fn microsoft_todo_loop(state: Arc<AppState>, mut shutdown_rx: watch::R
 pub async fn todo_loop(state: Arc<AppState>, mut shutdown_rx: watch::Receiver<bool>) {
     let mut fingerprints = std::collections::HashMap::new();
     let mut wait = Duration::from_secs(20);
-    let mut updates_warm = false;
     loop {
         tokio::select! {
             () = tokio::time::sleep(wait) => {}
@@ -2587,9 +2585,6 @@ pub async fn todo_loop(state: Arc<AppState>, mut shutdown_rx: watch::Receiver<bo
         }
         if state.is_restore_pending() {
             continue;
-        }
-        if !updates_warm {
-            updates_warm = crate::handler::updates::warm(&state).await;
         }
         wait = match crate::handler::todos::tick(&state, chrono::Utc::now(), &mut fingerprints)
             .await

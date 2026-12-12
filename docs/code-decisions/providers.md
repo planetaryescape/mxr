@@ -152,6 +152,11 @@ Paths are relative to the repository root.
 **Rejected**: letting the rethread pass repair it (it reads only the newest 10,000 messages, so an older message would stay split); keeping the stored thread for every provider (Gmail's API reports real thread moves).
 **Where**: `crates/sync/src/engine.rs`, `stored_threads`; `crates/store/src/message.rs`, `thread_ids_by_provider_id`.
 
+### IMAP rethreading reads only the fields it needs
+**Chosen**: After a sync page changes mail, accounts without native threading regroup their newest 10,000 messages. The store reads the IDs, threading headers, subject and date. The engine moves the strings into `threading_input`. The threader borrows that slice and groups headerless replies by subject. The query matches `list_envelopes_by_account` by sorting on stored `sort_date` descending, then ID descending. Future dates can share a clamped `sort_date`. This order determines which message keeps a duplicate `Message-ID`.
+**Rejected**: Loading full envelopes fetched unused addresses, snippets, labels and keywords and kept two copies of the threading headers. Skipping a pass could miss a late parent, a deleted root or a subject match outside the page.
+**Where**: `crates/sync/src/engine.rs`, `rethread_account`, `crates/store/src/rethread.rs`, `list_threading_rows_by_account`.
+
 ### Reading and Paper trail mail keeps INBOX at screening
 **Chosen**: they are views over the inbox, so their mail keeps INBOX like allowed mail.
 **Rejected**: dropping INBOX (the sender's new mail leaves the place the user just moved them to).

@@ -14,6 +14,39 @@ pub(crate) fn render_reply_quoted_text(body: &mxr_core::types::MessageBody) -> S
     String::new()
 }
 
+const MAX_REPLY_CONTEXT_CACHE: usize = 64;
+
+pub(crate) fn get_or_render_reply_context(
+    state: &crate::state::AppState,
+    message_id: &mxr_core::MessageId,
+    mut body: mxr_core::types::MessageBody,
+) -> String {
+    if let Some(text) = body.text_plain.take().filter(|text| !text.is_empty()) {
+        return text;
+    }
+    {
+        let cache = state.reply_context_cache.lock();
+        if let Some(cached) = cache.get(message_id) {
+            let cached = cached.clone();
+            drop(cache);
+            return (*cached).clone();
+        }
+    }
+    let rendered = render_reply_quoted_text(&body);
+    if rendered.len() > MAX_CACHED_QUOTE_BYTES {
+        return rendered;
+    }
+    let cached = std::sync::Arc::new(rendered.clone());
+    let mut cache = state.reply_context_cache.lock();
+    if cache.len() >= MAX_REPLY_CONTEXT_CACHE && !cache.contains_key(message_id) {
+        if let Some(evict_key) = cache.keys().next().cloned() {
+            cache.remove(&evict_key);
+        }
+    }
+    cache.insert(message_id.clone(), cached);
+    rendered
+}
+
 #[cfg(test)]
 mod reply_quote_tests {
     use super::{get_or_render_reply_context, render_reply_quoted_text, MAX_CACHED_QUOTE_BYTES};
@@ -63,37 +96,4 @@ mod reply_quote_tests {
             "got {quoted:?}"
         );
     }
-}
-
-const MAX_REPLY_CONTEXT_CACHE: usize = 64;
-
-pub(crate) fn get_or_render_reply_context(
-    state: &crate::state::AppState,
-    message_id: &mxr_core::MessageId,
-    mut body: mxr_core::types::MessageBody,
-) -> String {
-    if let Some(text) = body.text_plain.take().filter(|text| !text.is_empty()) {
-        return text;
-    }
-    {
-        let cache = state.reply_context_cache.lock();
-        if let Some(cached) = cache.get(message_id) {
-            let cached = cached.clone();
-            drop(cache);
-            return (*cached).clone();
-        }
-    }
-    let rendered = render_reply_quoted_text(&body);
-    if rendered.len() > MAX_CACHED_QUOTE_BYTES {
-        return rendered;
-    }
-    let cached = std::sync::Arc::new(rendered.clone());
-    let mut cache = state.reply_context_cache.lock();
-    if cache.len() >= MAX_REPLY_CONTEXT_CACHE && !cache.contains_key(message_id) {
-        if let Some(evict_key) = cache.keys().next().cloned() {
-            cache.remove(&evict_key);
-        }
-    }
-    cache.insert(message_id.clone(), cached);
-    rendered
 }

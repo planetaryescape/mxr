@@ -110,9 +110,6 @@ impl super::Store {
         minimum: u32,
         mut map: impl FnMut(UserVoiceMessageSample) -> T,
     ) -> Result<Vec<T>, sqlx::Error> {
-        if minimum > limit {
-            return Ok(Vec::new());
-        }
         let mut rows = sqlx::query(
             r#"SELECT m.id, m.date,
                       COALESCE(
@@ -220,6 +217,12 @@ mod tests {
             .await
             .unwrap();
         assert!(insufficient.is_empty());
+
+        let newest = store
+            .map_recent_user_voice_messages(&account.id, 1, 3, |sample| sample.message_id)
+            .await
+            .unwrap();
+        assert_eq!(newest, vec![snippet_msg.id.clone()]);
 
         let samples = store
             .recent_user_voice_messages(&account.id, 10)

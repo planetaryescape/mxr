@@ -190,6 +190,12 @@ impl StringMatch {
 }
 
 impl Conditions {
+    pub fn unless(field: FieldCondition) -> Self {
+        Self::Not {
+            condition: Box::new(Self::Field(field)),
+        }
+    }
+
     /// Unknown body data stays unknown under negation; it cannot prove a match.
     pub fn evaluate_known(&self, msg: &dyn MessageView) -> Option<bool> {
         match self {

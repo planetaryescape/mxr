@@ -11,16 +11,13 @@ pub(super) async fn build_rule_from_form(
     form: &mxr_protocol::RuleFormData,
 ) -> Result<Rule, String> {
     let existing = if let Some(rule) = &form.id {
-        state
+        let row = state
             .store
             .get_rule_by_id_or_name(rule)
             .await
             .map_err(|e| e.to_string())?
-            .map(|row| {
-                serde_json::from_value::<Rule>(mxr_store::row_to_rule_json(&row))
-                    .map_err(|e| e.to_string())
-            })
-            .transpose()?
+            .ok_or_else(|| format!("Rule not found: {rule}"))?;
+        Some(parse_rule_value(mxr_store::row_to_rule_json(&row))?)
     } else {
         None
     };
@@ -38,26 +35,34 @@ pub(super) async fn build_rule_from_form(
         name: form.name.clone(),
         enabled: form.enabled,
         priority: form.priority,
-        conditions: parse_rule_condition_string(&form.condition)?,
-        actions: parse_rule_actions_string(
-            &resolve_category_action_names(state, &form.action).await?,
-        )?,
+        conditions: match &existing {
+            Some(rule)
+                if conditions_to_query(&rule.conditions).as_deref()
+                    == Ok(form.condition.as_str()) =>
+            {
+                rule.conditions.clone()
+            }
+            _ => parse_rule_condition_string(&form.condition)?,
+        },
+        actions: parse_rule_actions(state, &form.action).await?,
         created_at: existing.as_ref().map_or(now, |rule| rule.created_at),
         updated_at: now,
     })
 }
 
-async fn resolve_category_action_names(state: &AppState, action: &str) -> Result<String, String> {
+async fn parse_rule_actions(state: &AppState, action: &str) -> Result<Vec<RuleAction>, String> {
     let categories = state.store.list_personal_categories(None).await?;
-    action
-        .split([',', ';'])
+    let actions = mxr_rules::action::parse_action_list(action)
+        .map_err(|e| e.to_string())?
+        .iter()
+        .map(|part| part.trim())
+        .filter(|part| !part.is_empty())
         .map(|part| {
-            let part = part.trim();
             for prefix in ["add-category:", "remove-category:"] {
                 if let Some(value) = part.strip_prefix(prefix) {
                     let value = value.trim();
                     if value.parse::<mxr_core::CategoryId>().is_ok() {
-                        return Ok(part.to_string());
+                        return parse_rule_action_string(part);
                     }
                     let (_, key) = mxr_store::normalize_category_name(value)?;
                     let category = categories
@@ -67,13 +72,16 @@ async fn resolve_category_action_names(state: &AppState, action: &str) -> Result
                                 .is_ok_and(|(_, name)| name == key)
                         })
                         .ok_or_else(|| format!("Category not found: {value}"))?;
-                    return Ok(format!("{prefix}{}", category.id));
+                    return parse_rule_action_string(&format!("{prefix}{}", category.id));
                 }
             }
-            Ok(part.to_string())
+            parse_rule_action_string(part)
         })
-        .collect::<Result<Vec<_>, String>>()
-        .map(|parts| parts.join(","))
+        .collect::<Result<Vec<_>, String>>()?;
+    if actions.is_empty() {
+        return Err("rule action list is empty".to_string());
+    }
+    Ok(actions)
 }
 
 pub(super) fn parse_rule_condition_string(input: &str) -> Result<Conditions, String> {
@@ -196,13 +204,15 @@ fn query_ast_to_conditions(node: mxr_search::ast::QueryNode) -> Result<Condition
                 _ => return Err("relative dates are not supported in rules form".to_string()),
             };
             match bound {
-                DateBound::After => Conditions::Field(FieldCondition::DateAfter { date }),
+                DateBound::After => Conditions::unless(FieldCondition::DateBefore { date }),
                 DateBound::Before => Conditions::Field(FieldCondition::DateBefore { date }),
                 DateBound::Exact => Conditions::And {
                     conditions: vec![
-                        Conditions::Field(FieldCondition::DateAfter { date }),
+                        Conditions::unless(FieldCondition::DateBefore { date }),
                         Conditions::Field(FieldCondition::DateBefore {
-                            date: date + chrono::Duration::days(1),
+                            date: date
+                                .checked_add_signed(chrono::Duration::days(1))
+                                .ok_or_else(|| "date is out of range".to_string())?,
                         }),
                     ],
                 },
@@ -211,21 +221,17 @@ fn query_ast_to_conditions(node: mxr_search::ast::QueryNode) -> Result<Condition
         }
         QueryNode::Size { op, bytes } => match op {
             SizeOp::GreaterThan => Conditions::Field(FieldCondition::SizeGreaterThan { bytes }),
-            SizeOp::GreaterThanOrEqual => Conditions::Field(FieldCondition::SizeGreaterThan {
-                bytes: bytes.saturating_sub(1),
-            }),
+            SizeOp::GreaterThanOrEqual => {
+                Conditions::unless(FieldCondition::SizeLessThan { bytes })
+            }
             SizeOp::LessThan => Conditions::Field(FieldCondition::SizeLessThan { bytes }),
-            SizeOp::LessThanOrEqual => Conditions::Field(FieldCondition::SizeLessThan {
-                bytes: bytes.saturating_add(1),
-            }),
+            SizeOp::LessThanOrEqual => {
+                Conditions::unless(FieldCondition::SizeGreaterThan { bytes })
+            }
             SizeOp::Equal => Conditions::And {
                 conditions: vec![
-                    Conditions::Field(FieldCondition::SizeGreaterThan {
-                        bytes: bytes.saturating_sub(1),
-                    }),
-                    Conditions::Field(FieldCondition::SizeLessThan {
-                        bytes: bytes.saturating_add(1),
-                    }),
+                    Conditions::unless(FieldCondition::SizeLessThan { bytes }),
+                    Conditions::unless(FieldCondition::SizeGreaterThan { bytes }),
                 ],
             },
             _ => return Err("unknown size op is not supported in rules form".to_string()),
@@ -236,19 +242,6 @@ fn query_ast_to_conditions(node: mxr_search::ast::QueryNode) -> Result<Condition
         }),
         _ => return Err("unknown query node is not supported in rules form".to_string()),
     })
-}
-
-fn parse_rule_actions_string(value: &str) -> Result<Vec<RuleAction>, String> {
-    let actions = value
-        .split([',', ';'])
-        .map(str::trim)
-        .filter(|part| !part.is_empty())
-        .map(parse_rule_action_string)
-        .collect::<Result<Vec<_>, _>>()?;
-    if actions.is_empty() {
-        return Err("rule action list is empty".to_string());
-    }
-    Ok(actions)
 }
 
 fn parse_rule_action_string(value: &str) -> Result<RuleAction, String> {
@@ -357,11 +350,11 @@ pub(super) fn rule_actions_to_string(actions: &[RuleAction]) -> Result<String, S
     if actions.is_empty() {
         return Err("rule has no actions".to_string());
     }
-    actions
+    let parts = actions
         .iter()
         .map(rule_action_to_string)
-        .collect::<Result<Vec<_>, _>>()
-        .map(|parts| parts.join(","))
+        .collect::<Result<Vec<_>, _>>()?;
+    mxr_rules::action::format_action_list(&parts).map_err(|e| e.to_string())
 }
 
 fn rule_action_to_string(action: &RuleAction) -> Result<String, String> {
@@ -407,7 +400,12 @@ pub(super) fn conditions_to_query(conditions: &Conditions) -> Result<String, Str
                 .collect::<Vec<_>>()
                 .join(" OR "))
         }
-        Conditions::Not { condition } => Ok(format!("NOT ({})", conditions_to_query(condition)?)),
+        Conditions::Not { condition } => match condition.as_ref() {
+            Conditions::Field(FieldCondition::DateBefore { date }) => {
+                Ok(format!("after:{}", date.format("%Y-%m-%d")))
+            }
+            _ => Ok(format!("NOT ({})", conditions_to_query(condition)?)),
+        },
         Conditions::Field(field) => field_condition_to_query(field),
     }
 }
@@ -443,7 +441,10 @@ fn field_condition_to_query(field: &FieldCondition) -> Result<String, String> {
 
 fn string_match_to_query(field: &str, pattern: &StringMatch) -> Result<String, String> {
     let value = match pattern {
-        StringMatch::Contains(value) | StringMatch::Exact(value) => value.clone(),
+        StringMatch::Contains(value) => value.clone(),
+        StringMatch::Exact(_) => {
+            return Err("Exact matches cannot be edited in the rule form".to_string())
+        }
         StringMatch::Regex(_) | StringMatch::Glob(_) => {
             return Err("regex/glob rules are not editable in the TUI yet".to_string())
         }

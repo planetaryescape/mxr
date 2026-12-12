@@ -1,3 +1,4 @@
+import { ruleActionParts } from "./api";
 import {
   archiveMessages,
   markReadMessages,
@@ -23,8 +24,7 @@ export type SupportedRuleAction =
   | { kind: "move"; label: string };
 
 export function mailActions(value: string): SupportedRuleAction[] | null {
-  const actions = value
-    .split(/[;,]/)
+  const actions = (ruleActionParts(value) ?? [])
     .map((part) => part.trim())
     .filter(Boolean)
     .map(mailAction);

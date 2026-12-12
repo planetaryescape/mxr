@@ -95,8 +95,9 @@ impl App {
             }
             Action::ShowRuleDryRun => {
                 if self.rules.page.form.visible
-                    && (self.rules.page.form.action.contains("treatment:")
-                        || category_actions(&self.rules.page.form.action)
+                    && (rule_actions_match(&self.rules.page.form.action, |part| {
+                        part.to_ascii_lowercase().starts_with("treatment:")
+                    }) || category_actions(&self.rules.page.form.action)
                         || self.rules.category_edit)
                 {
                     self.rules.draft_preview_active = true;
@@ -192,11 +193,20 @@ pub(crate) fn rule_form_validation_error(form: &RuleFormState) -> Option<String>
     None
 }
 
-pub(crate) fn category_actions(value: &str) -> bool {
-    value
-        .split([',', ';'])
-        .any(|v| v.trim().starts_with("add-category:") || v.trim().starts_with("remove-category:"))
+fn rule_actions_match(value: &str, matches: impl Fn(&str) -> bool) -> bool {
+    if value.trim_start().starts_with('[') {
+        return serde_json::from_str::<Vec<String>>(value)
+            .is_ok_and(|parts| parts.iter().any(|part| matches(part.trim())));
+    }
+    value.split([',', ';']).any(|part| matches(part.trim()))
 }
+
+pub(crate) fn category_actions(value: &str) -> bool {
+    rule_actions_match(value, |part| {
+        part.starts_with("add-category:") || part.starts_with("remove-category:")
+    })
+}
+
 fn category_form(rule: &serde_json::Value) -> Option<mxr_protocol::RuleFormData> {
     Some(mxr_protocol::RuleFormData {
         id: Some(rule["id"].as_str()?.to_string()),

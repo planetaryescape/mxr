@@ -1,11 +1,10 @@
 use super::{
-    blob_to_f32s, SemanticChunkSourceKind, SemanticHit, SemanticProfileRecord,
+    best_hits, blob_to_f32s, SemanticChunkSourceKind, SemanticHit, SemanticProfileRecord,
     MAX_SEARCH_CANDIDATES, SNIPPET_CHARS,
 };
 use anyhow::{ensure, Result};
 use hnsw_rs::prelude::{DistCosine, Distance};
 use mxr_store::Store;
-use std::collections::HashMap;
 
 pub(super) async fn search_large_profile(
     store: &Store,
@@ -42,44 +41,22 @@ pub(super) async fn search_large_profile(
         let query = query.to_vec();
         let allowed = allowed.to_vec();
         hits = tokio::task::spawn_blocking(move || -> Result<_> {
-            let mut best = hits
-                .into_iter()
-                .map(|hit| (hit.message_id.clone(), hit))
-                .collect::<HashMap<_, _>>();
-            for row in page {
-                if !allowed.contains(&row.source_kind) {
-                    continue;
-                }
-                ensure!(
-                    row.vector.len() == query.len() * 4,
-                    "semantic vector width mismatch"
-                );
-                let score = 1.0 - DistCosine.eval(&query, &blob_to_f32s(&row.vector));
-                if best
-                    .get(&row.message_id)
-                    .is_some_and(|hit| hit.score >= score)
-                {
-                    continue;
-                }
-                best.insert(
-                    row.message_id.clone(),
-                    SemanticHit {
-                        message_id: row.message_id,
-                        score,
-                        chunk_id: row.chunk_id,
-                        source_kind: row.source_kind,
-                        snippet: row.snippet,
-                    },
-                );
-            }
-            let mut ranked = best.into_values().collect::<Vec<_>>();
-            ranked.sort_unstable_by(|a, b| {
-                b.score
-                    .total_cmp(&a.score)
-                    .then_with(|| a.chunk_id.0.cmp(&b.chunk_id.0))
+            ensure!(
+                page.iter().all(|row| row.vector.len() == query.len() * 4),
+                "semantic vector width mismatch"
+            );
+            let candidates = page.into_iter().map(|row| SemanticHit {
+                message_id: row.message_id,
+                score: 1.0 - DistCosine.eval(&query, &blob_to_f32s(&row.vector)),
+                chunk_id: row.chunk_id,
+                source_kind: row.source_kind,
+                snippet: row.snippet,
             });
-            ranked.truncate(limit);
-            Ok(ranked)
+            Ok(best_hits(
+                hits.into_iter().chain(candidates),
+                &allowed,
+                limit,
+            ))
         })
         .await??;
         if last {

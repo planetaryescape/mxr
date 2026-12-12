@@ -2295,37 +2295,44 @@ fn best_hits_for_neighbours<I>(
 where
     I: IntoIterator<Item = (usize, f32)>,
 {
-    let mut best_by_message: HashMap<MessageId, SemanticHit> = HashMap::new();
-
-    for (point_id, similarity) in neighbour_scores {
-        let Some(chunk) = index.chunks_by_id.get(&point_id) else {
-            continue;
-        };
-        if !allowed_source_kinds.contains(&chunk.source_kind) {
-            continue;
-        }
-        let hit = SemanticHit {
-            message_id: chunk.message_id.clone(),
-            score: similarity,
-            chunk_id: chunk.chunk_id.clone(),
-            source_kind: chunk.source_kind,
-            snippet: chunk.snippet.clone(),
-        };
-        best_by_message
-            .entry(chunk.message_id.clone())
-            .and_modify(|existing| {
-                if similarity > existing.score {
-                    *existing = hit.clone();
-                }
+    let hits = neighbour_scores
+        .into_iter()
+        .filter_map(|(point_id, score)| {
+            let chunk = index.chunks_by_id.get(&point_id)?;
+            Some(SemanticHit {
+                message_id: chunk.message_id.clone(),
+                score,
+                chunk_id: chunk.chunk_id.clone(),
+                source_kind: chunk.source_kind,
+                snippet: chunk.snippet.clone(),
             })
-            .or_insert(hit);
-    }
+        });
+    best_hits(hits, allowed_source_kinds, limit)
+}
 
-    let mut hits = best_by_message.into_values().collect::<Vec<_>>();
-    hits.sort_by(|left, right| right.score.total_cmp(&left.score));
-    if hits.len() > limit {
-        hits.truncate(limit);
+#[cfg(feature = "local")]
+fn best_hits(
+    candidates: impl Iterator<Item = SemanticHit>,
+    allowed: &[SemanticChunkSourceKind],
+    limit: usize,
+) -> Vec<SemanticHit> {
+    let rank = |a: &SemanticHit, b: &SemanticHit| {
+        b.score
+            .total_cmp(&a.score)
+            .then_with(|| a.chunk_id.0.cmp(&b.chunk_id.0))
+    };
+    let mut best = HashMap::new();
+    for hit in candidates.filter(|hit| allowed.contains(&hit.source_kind)) {
+        if best
+            .get(&hit.message_id)
+            .is_none_or(|current| rank(&hit, current).is_lt())
+        {
+            best.insert(hit.message_id.clone(), hit);
+        }
     }
+    let mut hits = best.into_values().collect::<Vec<_>>();
+    hits.sort_unstable_by(rank);
+    hits.truncate(limit);
     hits
 }
 
@@ -2669,6 +2676,41 @@ mod tests {
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].source_kind, SemanticChunkSourceKind::Body);
         assert_eq!(hits[0].message_id, envelope.id);
+    }
+
+    #[test]
+    fn tied_hits_keep_the_lowest_chunk_id_across_messages_and_pages() {
+        let hit = SemanticHit {
+            message_id: MessageId::new(),
+            score: 0.75,
+            chunk_id: SemanticChunkId::new(),
+            source_kind: SemanticChunkSourceKind::Body,
+            snippet: String::new(),
+        };
+        let mut ids = [
+            SemanticChunkId::new(),
+            SemanticChunkId::new(),
+            SemanticChunkId::new(),
+        ];
+        ids.sort_by_key(|id| id.0);
+        let early = SemanticHit {
+            chunk_id: ids[0].clone(),
+            ..hit.clone()
+        };
+        let other = SemanticHit {
+            message_id: MessageId::new(),
+            chunk_id: ids[1].clone(),
+            ..hit.clone()
+        };
+        let late = SemanticHit {
+            chunk_id: ids[2].clone(),
+            ..hit
+        };
+        let first = best_hits([late, other].into_iter(), &ALL_KINDS, 2);
+        let hits = best_hits(first.into_iter().chain([early]), &ALL_KINDS, 2);
+        assert_eq!(hits.len(), 2);
+        assert_eq!(hits[0].chunk_id, ids[0]);
+        assert_eq!(hits[1].chunk_id, ids[1]);
     }
 
     #[test]

@@ -29,12 +29,12 @@ pub struct SemanticBackfillPage {
 const SEMANTIC_INDEX_PAGE_SQL: &str = r#"
     SELECT c.id, c.message_id, c.source_kind,
            substr(c.normalized, 1, ?4) AS snippet, e.vector_blob
-    FROM semantic_chunks c
-    CROSS JOIN semantic_embeddings e ON e.chunk_id = c.id
+    FROM semantic_embeddings e
+    CROSS JOIN semantic_chunks c ON c.id = e.chunk_id
     WHERE e.profile_id = ?1
       AND e.dimensions = ?2
-      AND c.id > COALESCE(?3, '')
-    ORDER BY c.id ASC
+      AND e.chunk_id > COALESCE(?3, '')
+    ORDER BY e.chunk_id ASC
     LIMIT ?5"#;
 
 impl super::Store {
@@ -617,7 +617,10 @@ mod tests {
             .await
             .unwrap();
         assert!(
-            plan[0].3.contains("SEARCH c ") && plan[0].3.contains("id>?"),
+            plan[0]
+                .3
+                .contains("SEARCH e USING INDEX idx_semantic_embedding_page")
+                && plan[0].3.contains("chunk_id>?"),
             "{plan:?}"
         );
         assert!(

@@ -1448,6 +1448,7 @@ const MIGRATIONS: &[Migration] = &[
         MigrationStep::AddColumn { table: "drafts", column: "conflict_remote_draft_json", sql: "ALTER TABLE drafts ADD COLUMN conflict_remote_draft_json TEXT" },
         MigrationStep::Sql(include_str!("../migrations/122_draft_auto_sync.sql")),
     ]) },
+    Migration { version: 123, name: "semantic_embedding_page", kind: MigrationKind::Sql(include_str!("../migrations/123_semantic_embedding_page.sql")) },
 ];
 
 /// Each account's colour slot and stored tag (blueprint 33). Both are set when
@@ -2312,7 +2313,8 @@ pub(crate) mod tests {
                 versions.iter().map(|v| v.0).collect::<Vec<_>>(),
                 (83..=106)
                     .chain([
-                        108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122
+                        108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122,
+                        123
                     ])
                     .collect::<Vec<_>>(),
                 "from {from}"

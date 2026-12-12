@@ -1,0 +1,139 @@
+---
+const routes = [
+  {
+    name: 'Shell',
+    input: "mxr search 'from:notifications@github.com subject:failed' --format json",
+    output: '"subject": "[acme/api] Run failed: CI - main (9f8e7d6)"',
+    href: '#install',
+    link: 'Run the query with jq',
+  },
+  {
+    name: 'Raycast',
+    input: 'GET /api/v1/mail/search?q=subject%3Afailed',
+    output: 'GitHub  /  [acme/api] Run failed: CI - main (9f8e7d6)',
+    href: 'https://github.com/planetaryescape/mxr/blob/main/apps/raycast/src/bridge/mail.ts',
+    link: 'Read the Raycast client source',
+  },
+  {
+    name: 'Agent',
+    input: 'Which commit is in the latest CI failure email?',
+    output: 'The latest failure email names 9f8e7d6 on acme/api’s main branch.',
+    href: '/getting-started/agent-quick-start/',
+    link: 'Connect an agent over MCP',
+  },
+];
+---
+<fieldset class="routes not-content">
+  <legend>Try the same sample email in three tools</legend>
+  <div class="message">
+    <svg viewBox="0 0 84 72" aria-hidden="true" width="78">
+      <path d="M4 30 42 4 80 30v36H4z" fill="#0b3a4b" stroke="#57d5ff" stroke-width="2"/>
+      <rect x="14" y="12" width="56" height="45" rx="3" fill="#f4f9fc"/>
+      <path d="M23 22h19m-19 7h38m-38 7h28" fill="none" stroke="#294963" stroke-width="3"/>
+      <path d="M4 30 42 52 80 30v36H4z" fill="#57d5ff"/>
+      <path d="M4 66 35 46q7-5 14 0l31 20" fill="#bfefff" stroke="#071522" stroke-width="1.5"/>
+      <circle cx="71" cy="13" r="10" fill="#ffd166" stroke="#071522" stroke-width="2"/>
+      <path d="M71 7v7m0 2v2" stroke="#071522" stroke-width="2.5"/>
+    </svg>
+    <div><small>GitHub · sample email</small><strong>[acme/api] Run failed: CI - main (9f8e7d6)</strong></div>
+  </div>
+  <div class="wires" aria-hidden="true">
+    <svg viewBox="0 0 600 88" preserveAspectRatio="none">
+      <path d="M300 0V88 M100 88V60Q100 44 116 44H484Q500 44 500 60V88"/>
+      {routes.map((_,i) => <path class={'line'+i} d={['M300 0V44H116Q100 44 100 60V88','M300 0V88','M300 0V44H484Q500 44 500 60V88'][i]}/>)}
+    </svg>
+    <span><img src="/favicon.svg" alt="" width="30" height="30"/>mxr</span>
+  </div>
+  <div class="choices">
+    {routes.map(({name},i) => <label><input type="radio" name="mail-route" value={i} checked={i===0}/>{name}</label>)}
+  </div>
+  {routes.map(({input,output,href,link},i) => (
+    <div class={'result result'+i}>
+      <code>{input}</code>
+      <samp>{output}</samp>
+      <a href={href}>{link} →</a>
+    </div>
+  ))}
+</fieldset>
+
+<style>
+  .routes {
+    min-width: 0;
+    width: 100%;
+    margin: 0 auto;
+    padding: 0;
+    border: none;
+    font-family: var(--font-mono);
+    font-variation-settings: var(--rec-mono);
+    font-size: clamp(.81rem, 1vw, .91rem);
+    line-height: 1.5;
+  }
+  legend, input { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+  .message {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 1rem;
+    border-block: 1px solid var(--rule);
+    padding: 1rem 0;
+  }
+  .message svg { flex-shrink: 0; }
+  small { color: var(--paper-mute); font-size: .86em; }
+  strong {
+    display: block;
+    color: var(--paper);
+    font: 1.05rem/1.4 var(--font-body);
+    font-variation-settings: var(--rec-headline);
+  }
+  .wires { position: relative; display: grid; place-items: center; height: 5.5rem; }
+  .wires svg { position: absolute; width: 100%; height: 100%; fill: none; stroke: var(--rule); stroke-width: 2; }
+  .wires span {
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    padding: .2rem .85rem .2rem .45rem;
+    background: #071522;
+    color: #f4f9fc;
+    font-size: 1.15rem;
+    border: 1px solid #57d5ff;
+    border-radius: 2rem;
+  }
+  .choices { display: grid; grid-template-columns: repeat(3, 1fr); }
+  label {
+    display: grid;
+    place-items: center;
+    min-height: 44px;
+    cursor: pointer;
+    color: var(--paper-soft);
+    border: 1px solid var(--rule);
+    background: var(--ink-soft);
+  }
+  label:hover { color: var(--signal); }
+  label:has(:focus-visible) { outline: 3px solid var(--ink); outline-offset: -5px; }
+  label:has(:checked) { background: var(--signal); border-color: var(--signal); color: var(--ink); }
+  .routes:has([value="0"]:checked) .line0,
+  .routes:has([value="1"]:checked) .line1,
+  .routes:has([value="2"]:checked) .line2 { stroke: var(--signal); stroke-width: 3; }
+  .result {
+    display: none;
+    padding: 1.1rem;
+    background: var(--ink-elev);
+    border: 1px solid var(--rule);
+    border-top: 0;
+    gap: .5rem;
+    min-height: 10.2rem;
+    overflow-wrap: anywhere;
+    color: var(--paper-soft);
+  }
+  .routes:has([value="0"]:checked) .result0,
+  .routes:has([value="1"]:checked) .result1,
+  .routes:has([value="2"]:checked) .result2 { display: grid; grid-template-rows: auto 1fr auto; }
+  code, samp { font: inherit; font-variation-settings: inherit; }
+  .routes .result code { color: var(--quiet); background: none; padding: 0; white-space: normal; }
+  a { color: var(--signal); text-decoration: underline; text-underline-offset: .25em; justify-self: start; }
+  @media (max-width: 520px) {
+    .message svg { width: 3.25rem; }
+    .wires { height: 4rem; }
+    .result { min-height: 12.2rem; }
+  }
+</style>

@@ -202,11 +202,9 @@ For each sender you approve:
 mxr unsubscribe sender@example.com --dry-run
 mxr unsubscribe sender@example.com --yes
 mxr archive --search 'from:sender@example.com' --dry-run
-mxr archive --search 'from:sender@example.com' --yes
 ```
 
-What you get: one unsubscribe side effect, then a normal archived-mail mutation
-you can see in `mxr history`.
+The last command previews the archive. To apply it, [use the reviewed message IDs](/guides/automation-contract/#safe-agent-loop).
 
 ## See also
 

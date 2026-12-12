@@ -5,7 +5,7 @@ description: How to drive mxr from a coding agent, an LLM script, or your own lo
 
 mxr keeps a local mailbox that people and agents can use through the same daemon. A local agent can use the CLI or the first-party MCP server over stdio. The [HTTP bridge](/reference/bridge/) serves non-shell clients. These paths share mailbox state, while their request origins and authority checks differ.
 
-Start with the [agent quick start](/getting-started/agent-quick-start/) to use an existing local agent with synthetic mail and review a saved draft. This page covers operating mxr after setup. For the commands that support dry-run and structured output, see the [automation contract](/guides/automation-contract/) and [JSON output schemas](/reference/json-output/).
+Start with the [agent quick start](/getting-started/agent-quick-start/) to use an existing local agent with synthetic mail and review a saved draft. For the commands that support dry-run and structured output, see the [automation contract](/guides/automation-contract/) and [JSON output schemas](/reference/json-output/).
 
 ## Choose an agent path
 
@@ -52,7 +52,7 @@ choosing one value without evidence.
 
 1. **Read first.** `mxr search`, `mxr cat`, `mxr stale`, `mxr sender`, `mxr summarize` never mutate. Use them to understand the situation before acting.
 2. **Preview supported mutations.** Many core mail mutations accept `--dry-run`; show the user the affected set before applying one. Preview support varies by command, so check the [automation contract](/guides/automation-contract/) and generated CLI reference.
-3. **`--yes` is opt-in.** Without `--yes`, a mutation prompts when it is destructive, resolved from `--search`, or targets more than one message. When stdin isn't a TTY (i.e. piped from an agent), pass `--yes` explicitly so the user has a clear "I authorise this batch" moment in the loop. A `--search` batch holds at most the newest 1,000 matches; when more match, the dry run reports `capped: true`, so show the user that the batch is not everything the query matches. For `archive`, `read-archive`, `label` and `unlabel`, `--all` acts on every match: run `--all --dry-run` first and show the user `selected_messages`, the account counts and the sample, then run `--all --yes`, which waits for the one job it starts and exits non-zero if the job fails. An `--all` job cannot be undone, so tell the user before they confirm.
+3. Keep the selection you reviewed. A `--search` batch includes up to the newest 1,000 matches. If the preview reports `capped: true`, tell the user. For `archive`, `read-archive`, `label` and `unlabel` with `--all`, run `--all --dry-run --format json`. Show the count, account breakdown and sample. Explain that the job cannot be undone. After approval, repeat the command with `--all --preview-token TOKEN` in place of `--all --dry-run`. Use the returned `preview_token` once within ten minutes. Running `--all --yes` alone selects matches again.
 4. **Carry account scope through the whole loop.** If the user says "work account" or "personal account", resolve it with `mxr accounts`, then use `--account <selector>` on CLI search, dry-run, mutation, and verification reads. MCP tools take `account_id` where they can select an account; daemon profiles also enforce `allowed_accounts` for `agent` and `mcp` IPC origins.
 5. **Use `mxr history` / `mxr activity`.** An undoable mutation normally returns a `mutation_id`. Capture it and offer `mxr undo <id>` within ~60 seconds. An `--all` run returns a `job.job_id` and cannot be undone. Operations that aren't undoable return no `mutation_id`. When a result carries `"undo_unavailable": true`, the mutation ran but its undo entry could not be recorded. Activity rows include the request origin (`cli`, `agent`, `mcp`, etc.) and stay local.
 
@@ -110,14 +110,14 @@ that sender bucket is already read locally.
 
 ```bash
 mxr unsubscribe newsletter@example.com --dry-run
-mxr archive --search 'from:newsletter@example.com' --dry-run
+mxr archive --search 'from:newsletter@example.com' --dry-run --format json
 ```
 
-User confirms. Agent runs:
+Keep `identity.operation_id` from the archive preview. After the user approves both actions, substitute the reviewed message ID and operation ID below.
 
 ```bash
-mxr unsubscribe newsletter@example.com --yes
-mxr archive --search 'from:newsletter@example.com' --yes
+mxr unsubscribe MESSAGE_ID --yes
+mxr archive-operation OPERATION_ID --submit
 ```
 
 Agent verifies and reports:
@@ -132,7 +132,7 @@ sequence:
 ```bash
 mxr subscriptions --account work --rank --format json
 mxr unsubscribe --account work newsletter@example.com --dry-run
-mxr unsubscribe --account work newsletter@example.com --yes
+mxr unsubscribe --account work MESSAGE_ID --yes
 ```
 
 ## Worked example 2 — Meeting prep
@@ -177,21 +177,19 @@ For each failure, the agent extracts the commit SHA and test name from the body 
 git log --since=1.week --pretty='%H %s' | grep -i 'fix.*test'
 ```
 
-It builds a list of message IDs to archive. Dry-run:
+Preview the message IDs for the fixes you verified.
 
 ```bash
-echo 019706f4-9b6e-7c31-8a3f-2a1c4de50b91 019706f5-1d02-7a48-b0c7-6e5f9a2d4413 \
-  | xargs mxr archive --dry-run
+mxr archive --dry-run --format json 019706f4-9b6e-7c31-8a3f-2a1c4de50b91 019706f5-1d02-7a48-b0c7-6e5f9a2d4413
 ```
 
-User confirms. Apply:
+Show the user the selected messages. After approval, use `identity.operation_id` from that preview to submit the same selection.
 
 ```bash
-echo 019706f4-9b6e-7c31-8a3f-2a1c4de50b91 019706f5-1d02-7a48-b0c7-6e5f9a2d4413 \
-  | xargs mxr archive --yes
+mxr archive-operation OPERATION_ID --submit --format json
 ```
 
-Capture the `mutation_id` in the output. If the user notices an over-archive, the agent runs `mxr undo <mutation_id>` within 60 seconds.
+If the response is lost, run `mxr archive-operation OPERATION_ID --format json` to check the outcome before taking any further action.
 
 ## What stays local, what doesn't
 
@@ -247,20 +245,19 @@ Run the server under an MCP client as a stdio command:
 mxr mcp serve
 ```
 
-Required daemon config is explicit. The MCP connection declares its identity before ordinary requests or events. Without `[agents.profiles.mcp]` on the selected daemon host, setup is rejected. This applies to local IPC and paired HTTPS:
+On the daemon host, configure the [required MCP profile](/reference/mcp/#required-profile) in `config.toml`. For example, to allow drafts on the work account only, use the following settings. If your file already uses the `agents` alias, keep that spelling for all profiles.
 
 ```toml
-[agents.profiles.mcp]
-safety_policy = "draft-only"      # read-only | restricted | draft-only | full
-allowed_accounts = ["work"]       # account key, email, or account id
+[agent_surfaces.profiles.mcp]
+safety_policy = "draft-only"
+allowed_accounts = ["work"]
 allow_send = false
 allow_destructive = false
-# Optional: restrict to specific destructive actions even when
-# allow_destructive = true. Omit for all-or-nothing.
-# allowed_destructive_actions = ["archive", "unsubscribe"]
 ```
 
-Use `safety_policy = "full"`, `allow_send = true`, and `allow_destructive = true` only for a client/session where the human approval loop is strong enough. To let an agent tidy the inbox but never trash or delete, keep `allow_destructive = true` and set `allowed_destructive_actions = ["archive", "unsubscribe"]` (see the [config reference](/reference/config/) for the full action list). MCP mutation and send tools still require `confirm=true`.
+Restart the host daemon and reconnect the client. Ask it to call `mxr_status`. Check `sync_statuses[].account_id` before searching. If the tool list loads but the call fails, check that the selected daemon is running and has the profile.
+
+To allow only a subset of destructive actions, see [allowed actions](/reference/config/). Review each tool's schema before changing mail. For example, `mxr_archive_submit` requires the reviewed operation ID and `confirm: true`, while `mxr_sorting_rule` uses a preview token.
 
 ## Remote access over SSH
 

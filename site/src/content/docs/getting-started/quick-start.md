@@ -3,21 +3,19 @@ title: Quick start
 description: Try mxr safely, then connect your own inbox.
 ---
 
-After [installing](/getting-started/install/), Mac app users can open **mxr** from Applications and follow the on-screen Welcome steps to connect email right away.
-
-The steps below cover the command-line walkthrough, starting with an isolated synthetic demo inbox before connecting real mail. The CLI, web app, TUI, and agent interfaces share the same local daemon.
+[Install the CLI](/getting-started/install/) to try mxr with sample mail. If you use the [Mac app](/guides/desktop-app/), open mxr from Applications to connect your account.
 
 ## 1. Try the demo inbox
 
-Start with a realistic local demo before connecting your own mail:
+For a new demo, run the command below. If you already use a demo, check `mxr demo status` first. Changing the message count resets the demo data.
 
 ```bash
-mxr demo --no-tui
+mxr demo --messages 2000 --no-tui
 ```
 
 This creates a separate demo config, database, socket, and daemon. It seeds a two-account synthetic inbox. The demo profile is separate from your real profile and uses a canned model provider for model-assisted demo results. Those results demonstrate the workflow, not model quality.
 
-The command reports progress and leaves the terminal available for local queries and other clients. To open the demo TUI, run `mxr`. The demo supports a smaller seed with `mxr demo --messages 5000 --no-tui`.
+The command reports progress and leaves the terminal available for local queries and other clients. To open the demo TUI, run `mxr`. For the full 50,000-message inbox, start with `mxr demo --no-tui` instead.
 
 **Demo mode is sticky.** Subsequent `mxr` commands target the demo profile until you stop it. Keep it active for the following query and client choices. The TUI and web app show a `DEMO` marker; check the selected profile with `mxr demo status`.
 
@@ -27,10 +25,16 @@ Query local synthetic mail before choosing a client:
 mxr search "is:unread" --format json --limit 10
 ```
 
-The result is local mailbox data. Open the browser client with `mxr web`, the TUI with `mxr`, or follow [Use mxr with an existing agent](/getting-started/agent-quick-start/). For the five mail modes and Now, continue to [Work through your day](/guides/your-day/).
+To list failed GitHub Actions runs with [jq](https://jqlang.org/), run the homepage example. The two subjects identify the commits that failed.
+
+```bash
+mxr search 'from:notifications@github.com subject:failed' --format json | jq -r '.results[].subject'
+```
+
+Open the browser client with `mxr web`, the TUI with `mxr`, or follow [Use mxr with an existing agent](/getting-started/agent-quick-start/). For the five mail modes and Now, continue to [Work through your day](/guides/your-day/).
 
 :::caution[Stop demo mode before connecting your mail]
-Finish the synthetic-mail walkthrough before adding or connecting a real account. The following command exits demo mode; later commands will use your normal profile.
+If you opened the demo in a browser, close the tab and run `mxr web stop` first. The following command exits demo mode; later commands will use your normal profile.
 :::
 
 ```bash
@@ -129,20 +133,19 @@ from every mode, at most ten. The TUI opens on the same Now.
 
 ```bash
 # What needs you
-mxr desk
+mxr now
 
 # Search
 mxr search "from:alice@example.com is:unread" --format json | jq .
 
 # Read the first match
-mxr cat <message-id>
+mxr cat MESSAGE_ID
 
-# Reply and send
-mxr reply <message-id> --body "On it." --yes
+# Preview a reply
+mxr reply MESSAGE_ID --body "On it." --dry-run
 
-# Archive a query
+# Preview an archive
 mxr archive --search "label:newsletters older_than:30d" --dry-run
-mxr archive --search "label:newsletters older_than:30d" --yes
 ```
 
 Most read/list/status/mutation surfaces accept `--format json`; the generated [CLI reference](/reference/cli/) lists the exact formats per command.
@@ -152,7 +155,7 @@ Most read/list/status/mutation surfaces accept `--format json`; the generated [C
 - [Work through your day](/guides/your-day/): Now, Messages, To do, Updates, Reading and Archive.
 - [Configure rules](/guides/rules/) for declarative filing.
 - [Write a saved search](/guides/search/) for your daily inbox lens.
-- [Hand mxr to an LLM](/guides/agent-skill/): the same CLI is the agent surface.
+- [Install the mxr skill](/guides/agent-skill/) for agents with shell access.
 - [Use mxr with an existing agent](/getting-started/agent-quick-start/): connect local Codex with MCP or use the CLI skill.
 
 Run into something? See [Troubleshooting](/troubleshooting/).

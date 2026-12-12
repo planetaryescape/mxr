@@ -266,29 +266,33 @@ The TUI greys out mutation actions when the policy disallows them.
 
 ## `agents.profiles`
 
+The config file uses `agent_surfaces`. The parser also accepts `agents` or
+`agent` as aliases. Keep the existing name throughout the file. Mixing names
+defines the same setting twice and can prevent mxr from loading your accounts.
+If an error names `[agents.profiles.mcp]` and your file already contains
+`[agent_surfaces.profiles]`, use `[agent_surfaces.profiles.mcp]` as shown below.
+
 Profiles constrain cooperative daemon clients by the identity declared during
-connection setup. `agent` selects `[agents.profiles.agent]`; `mxr mcp serve`
-declares `mcp` and selects `[agents.profiles.mcp]`. The identity stays fixed
+connection setup. `agent` selects `[agent_surfaces.profiles.agent]`; `mxr mcp serve`
+declares `mcp` and selects `[agent_surfaces.profiles.mcp]`. The identity stays fixed
 until disconnect. Missing profiles are rejected before ordinary requests or
 events, including on event-only connections.
 
 Configure the profile on the selected daemon host. Paired HTTPS agent/MCP
 calls must satisfy both this host profile and the registration's grants. A
-profile can narrow those grants, never broaden them. Missing-profile errors
-name the required TOML section: add it to the host configuration, restart the
-host daemon through its service manager or `mxr restart`, then reconnect.
+profile can narrow those grants, never broaden them. After editing the host configuration, restart the host daemon through its service manager or `mxr restart`, then reconnect.
 
 Client kinds are self-declared. These profiles guide cooperative clients;
 a hostile same-user process can still declare itself `cli`.
 
 ```toml
-[agents.profiles.agent]
+[agent_surfaces.profiles.agent]
 safety_policy = "draft-only"
 allowed_accounts = ["work"]
 allow_send = false
 allow_destructive = false
 
-[agents.profiles.mcp]
+[agent_surfaces.profiles.mcp]
 safety_policy = "read-only"
 allowed_accounts = ["personal@example.com"]
 allow_send = false
@@ -313,7 +317,7 @@ gate applies to them.
 
 ```toml
 # An agent that may archive and unsubscribe, but never trash or delete.
-[agents.profiles.agent]
+[agent_surfaces.profiles.agent]
 safety_policy = "full"
 allowed_accounts = ["work"]
 allow_send = false
@@ -321,8 +325,7 @@ allow_destructive = true
 allowed_destructive_actions = ["archive", "unsubscribe"]
 ```
 
-MCP tools also require explicit `confirm=true` before send or mutation tools
-apply changes.
+Check each [MCP tool](/reference/mcp/) before calling it. Tools with a preview require `confirm=true` to apply it. `mxr_save_draft` writes a draft directly and can sync it to the provider.
 
 ## `accounts`
 

@@ -1,35 +1,11 @@
 ---
 title: Installation
-description: Install the mxr Mac app without Terminal, or install the CLI on macOS and Linux.
+description: Install the mxr CLI on macOS or Linux, or download the Mac app.
 ---
-
-## Mac app (recommended, no Terminal needed)
-
-<div class="mxr-download-card">
-  <p class="mxr-download-card-title">Download mxr for Mac</p>
-  <p class="mxr-download-card-sub">Self-contained app with the full mxr mail engine built in. No Homebrew or Terminal required.</p>
-  <div class="mxr-download-actions">
-    <a class="mxr-download-btn-primary" href="https://github.com/planetaryescape/mxr/releases/latest/download/mxr-desktop-aarch64.dmg">Download for Apple silicon (M1–M4)</a>
-    <a class="mxr-download-btn-secondary" href="https://github.com/planetaryescape/mxr/releases/latest/download/mxr-desktop-x86_64.dmg">Download for Intel Mac</a>
-  </div>
-  <p class="mxr-download-meta">macOS 13 (Ventura) or later · Developer ID signed &amp; notarised · Silent automatic updates</p>
-</div>
-
-1. Open the downloaded `.dmg` file and drag `mxr` into your **Applications** folder.
-2. Open **mxr** from Applications or Spotlight, then follow the on-screen steps to connect Gmail, Microsoft 365, Outlook.com, iCloud Mail, Fastmail, or another IMAP account.
-3. Future releases download and install automatically in the background, or on demand from **mxr → Check for Updates…** in the menu bar. See the [Desktop app guide](/guides/desktop-app/) for details.
-
-## Supported computers
-
-- Mac with Apple silicon (M1, M2, M3, M4 or newer), macOS 13 (Ventura) or later — full Mac app, CLI, TUI, and optional local semantic search.
-- Intel Mac (x86_64), macOS 13 (Ventura) or later — full Mac app, CLI, TUI, and fast lexical search (local ONNX semantic embeddings are Apple silicon / Linux only).
-- Linux x86_64 — command line, TUI, and browser app.
-
-Native Windows builds are not shipped yet. Contributors interested in adding a Windows backend can follow the platform strategy seams in `docs/contributing/windows-porting-seams.md`.
 
 ## Command line (macOS and Linux)
 
-Use the command-line install if you want the `mxr` CLI, the terminal interface (TUI), or Linux support.
+Install the CLI and terminal interface with Homebrew, the install script or a release archive. For the desktop client, [download the Mac app](#mac-app).
 
 ### CLI and TUI requirements
 
@@ -117,6 +93,32 @@ mxr --version
 mxr doctor --check
 mxr --help
 ```
+
+[Try the demo inbox without connecting an account →](/getting-started/quick-start/)
+
+## Mac app
+
+<div class="mxr-download-card">
+  <p class="mxr-download-card-title">Download mxr for Mac</p>
+  <p class="mxr-download-card-sub">Self-contained app with the full mxr mail engine built in. No Homebrew or Terminal required.</p>
+  <div class="mxr-download-actions">
+    <a class="mxr-download-btn-primary" href="https://github.com/planetaryescape/mxr/releases/latest/download/mxr-desktop-aarch64.dmg">Download for Apple silicon</a>
+    <a class="mxr-download-btn-secondary" href="https://github.com/planetaryescape/mxr/releases/latest/download/mxr-desktop-x86_64.dmg">Download for Intel Mac</a>
+  </div>
+  <p class="mxr-download-meta">macOS 13 (Ventura) or later · Developer ID signed &amp; notarised · Silent automatic updates</p>
+</div>
+
+1. Open the downloaded `.dmg` file and drag `mxr` into your **Applications** folder.
+2. Open **mxr** from Applications or Spotlight, then follow the on-screen steps to connect Gmail, Microsoft 365, Outlook.com, iCloud Mail, Fastmail, or another IMAP account.
+3. Future releases download and install automatically in the background, or on demand from **mxr → Check for Updates…** in the menu bar. See the [Desktop app guide](/guides/desktop-app/) for details.
+
+## Supported computers
+
+- Mac with Apple silicon (M1, M2, M3, M4 or newer), macOS 13 (Ventura) or later — full Mac app, CLI, TUI, and optional local semantic search.
+- Intel Mac (x86_64), macOS 13 (Ventura) or later — full Mac app, CLI, TUI, and fast lexical search (local ONNX semantic embeddings are Apple silicon / Linux only).
+- Linux x86_64 — command line, TUI, and browser app.
+
+Native Windows builds are not shipped yet. Contributors interested in adding a Windows backend can follow the platform strategy seams in `docs/contributing/windows-porting-seams.md`.
 
 ## Next
 

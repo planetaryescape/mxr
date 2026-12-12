@@ -1,36 +1,73 @@
 ---
 title: Web app
-description: How the mxr web SPA is served, how it auto-authenticates on the local machine, and how to point it at a remote bridge.
+description: Open mxr in a browser, try sample mail, check sync and connect to a paired mailbox.
 ---
 
-The web app is mxr's human client for a daemon-backed mailbox. When it is
-connected to the same runtime, it shares state with the CLI, TUI and agent
-clients, while each client keeps its own authority. Start with [Now](/guides/now/)
-or follow [Your day](/guides/your-day/) through the five modes.
-
-The web app is a React SPA that talks to the daemon through its
-HTTP/WebSocket bridge. The TUI and CLI talk to the same daemon over its
-local socket. It's embedded into the
-`mxr` binary when built with `--features web-ui` and served at the
-daemon's bridge port.
+The web app shares a mailbox with the CLI and TUI. For example, run a
+search in the terminal, then open the same conversation in a browser.
+Each client keeps its own permissions. The [Mac app](/guides/desktop-app/)
+uses the same interface.
 
 ## Quick start
 
-```bash
-# In one terminal
-mxr daemon --foreground
+After you [install the CLI](/getting-started/install/#command-line-macos-and-linux),
+run one command.
 
-# In another
+```bash
 mxr web
 ```
 
-`mxr web` starts or reopens the detached local bridge, opens your
-default browser to `http://mxr.localhost:42829`, then returns control to the
-terminal. Run `mxr web` again to reopen it, or `mxr web stop` to stop
-the detached bridge. On the same machine the SPA auto-authenticates
-against the daemon, with **no token paste prompt**.
+For a local mailbox, mxr starts the daemon if needed. It starts or reuses
+the web bridge, opens your default browser and returns control to the terminal.
+The default address is `http://mxr.localhost:42829`. On the same computer,
+mxr normally signs you in automatically.
 
-If you'd rather just see the URL, pass `--no-open` or `--print-url`.
+If you have no accounts, follow [Connect a mailbox](/guides/desktop-app/#connect-a-mailbox).
+To try sample mail first, use the demo below. If you selected a paired
+mailbox, follow [Open a paired mailbox](#open-a-paired-mailbox).
+
+Run `mxr web --print-url` or `mxr web --no-open` to print the address without
+opening a browser. Run `mxr web stop` to stop the detached local bridge.
+
+## Demo mode in the web app
+
+Start with 2,000 sample messages across two accounts. If the demo is already active, skip the first command. Changing the message count resets the demo data.
+
+```bash
+mxr demo --messages 2000 --no-tui
+mxr web --auto-port
+```
+
+Look for **DEMO** in the top bar. Press `/` and type `is:unread`.
+Press `⌘Enter` on Mac or `Ctrl+Enter` on Linux for all results.
+To run the same search from the terminal, use
+`mxr search "is:unread" --format json --limit 10`.
+
+The demo has its own data and bridge. If another bridge already uses the
+default port, `--auto-port` lets mxr choose a free one. Other `mxr` commands
+also use the demo until you stop it.
+
+When you finish, close the demo tab. Stop its bridge before you leave
+demo mode.
+
+```bash
+mxr web stop
+mxr demo stop
+```
+
+Run `mxr web` again to open your normal mailbox.
+
+## Check for new mail
+
+Press `⌘K` on Mac or `Ctrl+K` on Linux and choose **Sync now**. On a wide
+screen, you can also select **sync** in the status bar. Both actions request
+mail from every enabled account that supports sync, even when the current
+view shows only one account.
+
+Select the time beside the status dot to open **Last arrivals**.
+This shows recent mail and sync status. If an account needs your permission
+again, select **Sign in again**. For details, open **Tools → Accounts** and
+select the account. **Last good sync** tells you when it last succeeded.
 
 ## Read opened mail offline
 
@@ -91,19 +128,12 @@ expressions, and `*` matches any run of characters. Leave the excluded keys
 empty to turn Vimium off on that address. Vimium's options page and its
 toolbar popup both edit these rules.
 
-## Demo mode in the web app
+## Browser notifications
 
-`mxr web` works transparently while demo mode is active. After running
-`mxr demo`, the bridge binds to its own demo port (namespaced by
-`MXR_CONFIG_DIR`, so the real and demo bridges can coexist on different
-ports), and the web app's topbar shows a small amber **DEMO** pill next to
-the breadcrumb. The pill stays visible on every route, so a recording always
-shows which profile is being demoed.
-
-Behind the scenes the SPA polls `/api/v1/admin/status` and reads the new
-`is_demo` boolean (`true` when the daemon is bound to the `mxr-demo`
-instance). Run `mxr demo stop` to exit demo mode; the next refresh hides the
-pill and routes return to your real profile.
+If your browser supports notifications, open **Settings → Notifications**.
+Enable **Browser notifications** and grant permission when the browser asks.
+Add addresses or domains such as `@example.com` to **VIPs**, or enable
+**Notify for all new mail**. Keep the app open to receive notifications.
 
 ## How auto-authentication works
 
@@ -111,17 +141,15 @@ The bridge exposes `GET /api/v1/auth/local-token`, which returns the
 bridge bearer token **only** to callers whose TCP peer is a loopback
 IP owned by the same OS user (verified via `/proc/net/tcp{,6}` on Linux
 and `lsof` on macOS, failing closed when peer ownership cannot be confirmed).
-On first load the SPA calls that endpoint, stores the token in
+On first load the app calls that endpoint, stores the token in
 `localStorage`, and proceeds. If the token in `localStorage` becomes
-stale the SPA repeats the handshake automatically.
+stale the app repeats the handshake automatically.
 
 The endpoint returns `404` (not 401) when:
 
 - `[bridge].auto_local_token = false` in the file printed by `mxr config path`,
 - the caller is not on the same machine (non-loopback peer), or
 - the listener address is unknown, the loopback peer belongs to a different OS user, or peer ownership cannot be verified on this platform (fail-closed).
-
-That means cross-network scanners can't even tell the endpoint exists.
 
 To disable the same-machine handshake (strict bearer auth even on
 loopback, useful on multi-user machines), set:
@@ -131,7 +159,7 @@ loopback, useful on multi-user machines), set:
 auto_local_token = false
 ```
 
-In that mode the SPA falls back to a paste-token panel at
+In that mode the app falls back to a paste-token panel at
 `/settings/token`.
 
 ## Port behavior
@@ -156,7 +184,7 @@ Port conflicts fail fast unless you pass `mxr web --auto-port`.
 
 Follow [Read and reply from another computer](/guides/remote-mailbox/) to
 pair this installation. Run `mxr web` after the host approves the pairing.
-Open the URL and enter the one-time code from the terminal.
+Enter the single-use code from the terminal in the browser within two minutes.
 
 Typed times follow the browser, not the server. The web app sends its
 time zone with every time it resolves, so "tomorrow 9am" typed in London
@@ -166,13 +194,15 @@ run on the daemon's machine and use its local zone.
 
 ## Development against a running daemon
 
-Inside `apps/web/`:
+The React app connects to the daemon through an HTTP and WebSocket bridge.
+Build `mxr` with `--features web-ui` to embed the app in the binary.
+To work on the frontend separately, run this command in `apps/web/`.
 
 ```bash
 npm run dev
 ```
 
-Vite serves the SPA at `http://localhost:5173`, proxying `/api/*` and
+Vite serves the app at `http://localhost:5173`, proxying `/api/*` and
 the WebSocket to the bridge. It discovers the bridge port via the active
 runtime identity's `<config_dir>/bridge-port`. By default a dev Vite
 server looks at `mxr-dev`; set `MXR_INSTANCE=mxr` only when you
@@ -438,12 +468,10 @@ appearance.
 To keep an Original or Dark choice for a sender, use **Always show Original**
 or **Always use Dark**; **Reset sender preference** removes that saved choice.
 
-Tracking pixels are always removed, and remote images stay blocked until you
-choose **Show images** (or press its key), or choose **Always for** a sender, so a
-sender cannot tell when you read their mail. A quiet line under the message
-header says what was blocked and who serves it: "Blocked 2 trackers and 5
-remote images from Mailchimp." Images embedded in the message itself always
-show.
+The line below the message header identifies blocked trackers and remote
+images. Choose **Show images** for this message or **Always for** followed
+by the sender’s address to allow images from that sender. Loading a remote
+image can tell its host that you opened the message.
 
 From **More** or the palette you can list every link in the message to open
 or copy, show the raw headers, open the original in a new tab, save the
@@ -642,15 +670,18 @@ banner. **Save to server draft** remains available for an immediate push.
 
 ## Search
 
-`/` opens quick search with live results. `Enter` opens the full results,
-which behave like a mailbox, with the same keys and actions. Operators such as
+Press `/` to open quick search. Use `↑` or `↓` to select a conversation
+and `Enter` to open it. With no selection, `Enter` opens the full results.
+To see all results even when a conversation is selected, press `⌘Enter`
+on Mac or `Ctrl+Enter` on Linux. The full results use the same keys and
+actions as a mailbox. Operators such as
 `from:` and `has:attachment` show as chips you can remove, and the Sender,
 List and Category facets under the query narrow it in one click. **Exact** is the default mode;
 **Hybrid** and **Meaning** add semantic matches when semantic search is on.
 
 **Save** keeps the query as a saved search in the sidebar, and the first
-nine each have a go-to key. The bookmark button renames,
-re-queries, pins, recolours or deletes them.
+nine each have a go-to key. Select **Manage saved searches** to rename,
+edit, pin, recolour or delete a search.
 
 ## Wrapped: story mode + copy
 

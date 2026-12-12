@@ -13,11 +13,11 @@ const pathname = Astro.url.pathname;
 const isSplash = !Astro.locals.starlightRoute?.hasSidebar;
 
 const navLinks = [
-  { label: 'Desktop app', href: '/guides/desktop-app/', match: '/guides/desktop-app/' },
   { label: 'Docs', href: '/getting-started/quick-start/', match: '/getting-started/' },
   { label: 'Agents', href: '/getting-started/agent-quick-start/', match: '/guides/for-agents/' },
   { label: 'Videos', href: '/videos/', match: '/videos/' },
   { label: 'Reference', href: '/reference/cli/', match: '/reference/' },
+  { label: 'Desktop app', href: '/guides/desktop-app/', match: '/guides/desktop-app/' },
 ];
 
 function isActive(item: (typeof navLinks)[number]) {
@@ -92,7 +92,7 @@ function isActive(item: (typeof navLinks)[number]) {
           <span>Menu</span>
         </summary>
         <nav class="mxr-mobile-menu-panel" aria-label="Mobile navigation">
-          <a href="/getting-started/install/" class="mxr-mobile-menu-cta">Download for Mac</a>
+          <a href="/getting-started/install/" class="mxr-mobile-menu-cta">Install mxr</a>
           <a href="/guides/desktop-app/">Desktop app</a>
           <a href="/getting-started/quick-start/">Quick Start &amp; Docs</a>
           <a href="/getting-started/agent-quick-start/">Use with an Agent</a>
@@ -113,7 +113,7 @@ function isActive(item: (typeof navLinks)[number]) {
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M12 3v12m0 0l-5-5m5 5l5-5M5 20h14" />
       </svg>
-      <span>Download</span>
+      <span>Install</span>
     </a>
     <div class="sl-flex social-icons">
       <SocialIcons />

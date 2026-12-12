@@ -3,55 +3,71 @@ title: Desktop app
 description: A macOS window for your selected local or paired remote mailbox, with a global new-message shortcut.
 ---
 
-The mxr desktop app opens your selected mailbox in its own window. A
-system-wide shortcut starts a new message, and when mxr is unavailable the
-app shows the connection problem.
+The Mac app opens the [web app](/guides/web-app/) in its own window.
+Press `Control+Option+Command+M` from any app to start a message.
+The download includes the mail engine and sound player. You can use it
+without Homebrew or a separate CLI install.
 
-It is the same app `mxr web` opens in a browser. Release builds of `mxr.app` bundle the `mxr` mail engine (`mxr-engine`) and `mxr-chime-player` inside the app bundle, so dragging the `.dmg` into Applications works with no Terminal or Homebrew install.
+To try mxr with sample mail before you sign in, use the
+[browser demo](/guides/web-app/#demo-mode-in-the-web-app) with the CLI.
 
-## What you need
-
-- macOS 13 (Ventura) or later on Apple silicon (M1 or newer) or Intel Mac. Native Windows is not shipped yet.
+## Install on macOS
 
 <div class="mxr-download-card">
   <p class="mxr-download-card-title">Download mxr for Mac</p>
   <p class="mxr-download-card-sub">Open the .dmg, drag mxr.app into Applications, and sign in to your mailbox.</p>
   <div class="mxr-download-actions">
-    <a class="mxr-download-btn-primary" href="https://github.com/planetaryescape/mxr/releases/latest/download/mxr-desktop-aarch64.dmg">Download for Apple silicon (M1–M4)</a>
+    <a class="mxr-download-btn-primary" href="https://github.com/planetaryescape/mxr/releases/latest/download/mxr-desktop-aarch64.dmg">Download for Apple silicon</a>
     <a class="mxr-download-btn-secondary" href="https://github.com/planetaryescape/mxr/releases/latest/download/mxr-desktop-x86_64.dmg">Download for Intel Mac</a>
   </div>
   <p class="mxr-download-meta">macOS 13 (Ventura) or later · Signed &amp; notarised · Automatic in-place updates</p>
 </div>
 
-You can also install the app with Homebrew:
+You can also install the app with Homebrew.
 
 ```bash
 brew install --cask planetaryescape/mxr/mxr-desktop
 ```
 
-Each release attaches Apple silicon (`mxr-desktop-<version>-aarch64.dmg` and stable `mxr-desktop-aarch64.dmg`), Intel Mac (`mxr-desktop-<version>-x86_64.dmg` and stable `mxr-desktop-x86_64.dmg`), and signed updater bundles (`latest.json` plus `.app.tar.gz` and `.sig`) to its GitHub release. To build the window shell yourself, run `cd apps/desktop && npm ci --ignore-scripts && npx tauri build --bundles app`; a local build without bundled binaries looks for `mxr` on your `PATH`, then in `/opt/homebrew/bin`, `/usr/local/bin`, `~/.cargo/bin`, and `~/.local/bin`. Developers can also point `mxr.app` at a specific binary with `MXR_BIN=/path/to/mxr`.
+## Connect a mailbox
 
-Public release DMGs require Developer ID signing, Apple notarisation, stapling, and Gatekeeper approval (`require_signed_notarized: true`); a release fails if any of those steps do not pass. Manual test dispatches of `desktop.yml` can still produce unsigned or unnotarised builds when signing secrets are absent, and the workflow summary records which level ran.
+If you already use mxr on this Mac, the app opens your selected mailbox.
+If you have no accounts, mxr opens **Set up your email**.
 
-## What it does
+1. Select **Connect first account**.
+2. Choose a provider, enter your email address and select **Continue**.
+3. For Gmail, Microsoft 365 or Outlook.com, open the sign-in link. If a code appears, use **Copy code**. After you authorise access, return to mxr and select **Complete**.
+   For iCloud Mail or Fastmail, enter an app password and select **Test and save**.
+   For another IMAP provider, choose **Other email** and enter the server details before you select **Test and save**.
+4. On **First sync**, select **Open Now** to read mail while mxr syncs. To add another mailbox, select **Manage accounts** and then **Add account**.
+
+## Find mail and check sync
+
+Press `/` to search across synced mail. Try `is:unread`, then press
+`⌘Enter` for the full results. To open the inbox by default, go to
+**Settings → Appearance → Home** and choose **Inbox**.
+
+Press `⌘K` and choose **Sync now** to fetch mail from all enabled accounts
+that support sync. The **sync** button in the status bar does the same thing.
+[Check the last arrivals and sync status](/guides/web-app/#check-for-new-mail)
+if a message is missing.
+
+## How the window opens
 
 On launch the app runs `mxr web --session-json --no-open`. For a local
 workspace, it starts or reuses the web bridge. For a saved remote connection,
 it opens that host over HTTPS and exchanges a single-use code for a browser
 session. Its launch page exchanges the code even if a previous session is
 still open. The code travels in a form POST, never the launch address. Closing the
-window hides it; the Dock icon or the shortcut brings it back, and
-Command+Q quits.
-
-Only one copy runs. Opening a second one focuses the first.
-
-The window remembers its size and position.
+window hides it. Select the Dock icon to bring it back. Press `⌘Q` to quit.
+Opening a second copy brings the first window forward. The app remembers
+the window size and position.
 
 ## A paired remote mailbox opens in the same window
 
 Select the host with `mxr connect` and complete host approval before opening
 the desktop app. It uses that saved connection and the permissions approved
-for it. Upgrade the CLI and desktop app together; older CLI versions do not
+for it. Upgrade the CLI and desktop app together. Older CLI versions do not
 support the session launch handshake.
 
 The host must serve its web app at its configured HTTPS origin. The desktop
@@ -62,13 +78,11 @@ Open tabs and retained drafts stay attached to their original workspace.
 
 ## The menu bar
 
-Besides the standard mxr, Edit and Window menus, the menu bar has:
-
-- **View**: Command palette (⌘K), Show or hide the assistant (⌘.), Keyboard
-  help, and Enter Full Screen.
-- **Go**: every place `g` reaches, such as Go to Now, To do, Go to Inbox and
-  Go to Trash, then the tools: Rules, Settings, Diagnostics and the rest.
-- **Message**: Reply, Reply all, Forward, Archive, Not now…, Move to…, Move
+- **View** includes Command palette (⌘K), Show or hide the assistant (⌘.),
+  Keyboard help and Enter Full Screen.
+- **Go** includes Go to Now, To do, Go to Inbox, Go to Trash, Rules,
+  Settings and Diagnostics.
+- **Message** includes Reply, Reply all, Forward, Archive, Not now…, Move to…, Move
   to label…, Star or unstar, Mark read, Mark unread and Move to Trash.
 
 The menus come from the same key definition as the web app and the TUI, and
@@ -88,8 +102,7 @@ stays the same when you change the action's keys.
 
 Press Control+Option+Command+M in any app. mxr comes forward and opens a new
 message over whatever you were looking at, so closing it with Esc puts you
-back where you were. The shortcut is deliberately not Command+Shift+M, which Mail and
-Chrome already use.
+back where you were.
 
 To pick another key, set `MXR_DESKTOP_SHORTCUT` before launching, for
 example `MXR_DESKTOP_SHORTCUT=super+shift+m`. If the combination is taken by
@@ -97,13 +110,23 @@ another app, the window still works without it.
 
 ## Automatic updates
 
-On startup, release builds check the signed `latest.json` updater manifest on GitHub Releases and silently download and install verified updates in place. When an update is ready, mxr shows a quiet **Restart mxr** banner (and if you close and reopen mxr later, the new version is already in place). You can also trigger an immediate install and restart from **mxr → Check for Updates…** in the menu bar.
+At startup, mxr checks `latest.json` on GitHub Releases. It downloads and
+installs signed updates in the background. Select **Restart mxr** to use
+the new version, or quit with `⌘Q` and reopen the app later. Closing the
+window only hides it.
+
+To check manually, select **mxr → Check for Updates…**. If an update is
+available, mxr installs it and restarts immediately.
 
 If you installed via Homebrew, you can also update with `brew upgrade --cask mxr-desktop`.
 
 ## When mxr cannot start
 
-If the bundled engine is missing, or `mxr web` fails or does not answer within 15 seconds, the window shows a plain recovery screen with a **Try again** button and a link to download a fresh copy or open troubleshooting. Once the web app is open, its offline banner covers a daemon that goes away later.
+If mxr cannot find the mail engine, select **Download mxr** to reinstall the app.
+If the engine fails to start or takes longer than 15 seconds, select **Try again**.
+If it still fails, select **Get help** to open the [troubleshooting guide](/troubleshooting/).
+If the daemon stops after the window opens, the [offline banner](/guides/web-app/#when-mxr-is-unavailable)
+shows how to restart it.
 
 ## Links, attachments and safety
 
@@ -116,10 +139,30 @@ the mail it renders can't call into the shell.
 ## Still works in a browser
 
 `mxr web` opens the selected local or remote app in a browser. Local mail
-uses `http://mxr.localhost:42829`; a paired remote connection uses its host
+uses `http://mxr.localhost:42829` by default. A paired remote connection uses its host
 origin and prompts for the single-use code printed by the CLI. The app is
 installable as a PWA if you prefer that to the desktop app.
 
-## What it is not
+## Build the Mac app from source
 
-There is no menu-bar status item and no native notification center integration yet. Release builds update automatically in place using signed updater bundles and restart any older local web bridge cleanly on launch.
+From the repository root, run the following commands.
+
+```bash
+cd apps/desktop
+npm ci --ignore-scripts
+npx tauri build --bundles app
+```
+
+To choose the engine, set `MXR_BIN` to the absolute path of an executable
+`mxr` binary before launch. Otherwise, the app looks for the bundled
+`mxr-engine`, then for `mxr` on `PATH`, in `/opt/homebrew/bin`,
+`/usr/local/bin`, `~/.cargo/bin` and `~/.local/bin`, in that order.
+
+Public releases require Developer ID signing, Apple notarisation, stapling
+and Gatekeeper approval. Manual test runs of `desktop.yml` can produce
+unsigned or unnotarised builds. Check the workflow summary before you use one.
+
+Each release includes versioned and stable disk images for both Mac
+architectures, such as `mxr-desktop-<version>-aarch64.dmg` and
+`mxr-desktop-aarch64.dmg`. For Intel, replace `aarch64` with `x86_64`.
+The updater uses `latest.json`, the `.app.tar.gz` archives and their `.sig` files.

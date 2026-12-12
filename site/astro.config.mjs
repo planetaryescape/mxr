@@ -10,7 +10,7 @@ export default defineConfig({
   integrations: [
     starlight({
       title: 'mxr',
-      description: 'A local mail runtime for you and your agents. Work with synced mail history and shared local state.',
+      description: 'Search synced email offline and use your existing mailbox from scripts, custom clients and agents.',
       disable404Route: true,
       social: [
         { icon: 'github', label: 'GitHub', href: 'https://github.com/planetaryescape/mxr' },

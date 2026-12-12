@@ -9,16 +9,13 @@ for consistent visual output. Format follows the
 **Deep-ocean, editorial.** Dark-default with a navy ink surface
 (`#071522`, never `#000`), bright cyan signal (`#57d5ff`), and a
 small yellow cue (`#ffd166`). Light theme becomes pale blue paper
-with deep navy text and a darker cyan accent. The vocabulary is
-publishing-meets-shell: column rules, section folios (`§ 01`),
-shell prompts, monospace as texture, no cards, no grain, no
-gradients.
+with deep navy text and a darker cyan accent. Use thin rules between sections, a shell prompt for commands and the
+envelope illustration to connect email with code. Keep backgrounds flat.
 
-The scene sentence: *someone whose agent already handles coding opens
-mxr's site to see whether that agent can work with a mailbox they own.
-They should understand the local runtime, then see where the human
-client and client-specific permissions fit.* The site explains the
-runtime; it does not prescribe a redesign of the application.
+A developer wants to put an email into a tool they already use.
+Show what their provider does, what mxr keeps locally and how the
+same message reaches their tool. Link to a command they can run and
+a client they can inspect.
 
 ## Color
 
@@ -96,12 +93,12 @@ loading a second family.
 | Preset | Variation | Use |
 |---|---|---|
 | `--rec-display` | `wght 800, CASL 0, MONO 0, slnt 0` | Hero h1, section h2 |
-| `--rec-display-italic` | `wght 800, CASL 0, MONO 0, slnt -10` | Hero accent span, section em |
+| `--rec-display-italic` | `wght 800, CASL 0, MONO 0, slnt -10` | Hero accent |
 | `--rec-headline` | `wght 650, CASL 0, MONO 0, slnt 0` | h3, setup and install headings |
 | `--rec-body` | `wght 400, CASL 0.55, MONO 0, slnt 0` | Prose body |
 | `--rec-body-em` | `wght 600, CASL 0.55, MONO 0, slnt 0` | strong, emphasis |
 | `--rec-body-italic` | `wght 400, CASL 0.55, MONO 0, slnt -10` | Italic prose |
-| `--rec-meta` | `wght 500, CASL 0, MONO 1, slnt 0` | Mastheads, folios, labels (all-mono) |
+| `--rec-meta` | `wght 500, CASL 0, MONO 1, slnt 0` | Mastheads and labels |
 | `--rec-mono` | `wght 400, CASL 0, MONO 1, slnt 0` | Code, CLI examples |
 | `--rec-mono-em` | `wght 600, CASL 0, MONO 1, slnt 0` | Bold mono accents |
 
@@ -109,9 +106,9 @@ loading a second family.
 
 | Role | Variation | Notes |
 |---|---|---|
-| Hero headline | `--rec-display` | `clamp(2.35rem, 4.6vw, 4.1rem)` (`clamp(2.4rem, 3.3vw, 3.35rem)` at `>= 1080px`); line-height 1.02; letter-spacing -0.035em |
-| Section header | `--rec-display` | `clamp(1.55rem, 2.7vw, 2.2rem)`; ruled top border in `--paper` |
-| Body | `--rec-body` | line-height 1.62; section prose caps at `58ch` (`.section-lead` at `62ch`) |
+| Hero headline | `--rec-display` | Two lines, up to 4.55rem on desktop and 3.75rem on mobile |
+| Section header | `--rec-display` | Up to 3.25rem, with the same line height as the headline |
+| Landing page prose | `wght 440, CASL 0` | Line height 1.55, up to 44ch per line |
 | Mono / code | `--rec-mono` | `font-feature-settings 'ss01', 'ss02', 'ss03'` globally |
 | Tabular numbers | `--rec-mono` + `font-variant-numeric: tabular-nums` | Search dates, sidebar counts |
 
@@ -125,51 +122,32 @@ loading a second family.
 - **Em dashes are banned** in copy. Use commas, colons, periods,
   parentheses. Also not `--`.
 
-## Spacing & rhythm
+## Landing page
 
-8px base, with rhythm driven by section scale rather than a flat grid. Section padding uses `clamp(2.4rem, 4.8vw, 3.8rem)` block; inner spacing ranges from `0.4rem` to `1.5rem`.
+The hero pairs “Make your email programmable” with a terminal in an open
+envelope. Explain where mail lives and what a developer can build. Give
+visitors two choices, to try sample mail or install mxr. Keep commands
+and product previews below the hero.
 
-Sections sit at `max-width: 86rem` (`90rem` for the desktop hero grid at `>= 1080px`) with `padding-inline: clamp(1.25rem, 4vw, 3.5rem)`. Section prose caps at `58ch` (`62ch` for `.section-lead`). Hero `h1` caps at `17ch` (`15ch` at `>= 1080px`).
+Use an 84rem container. Alternate the text and example columns so the
+three sections read as a sequence. At 900px and below, stack each
+example under its introduction.
 
-## Components & motifs
+1. Let visitors search sample mail before they install anything. Open with
+   a local search for failed GitHub builds. Show how a Unix pipeline
+   turns JSON into a file of subjects. Offer overdue replies and receipts as
+   other queries. Keep the Mac preview and recordings in separate tabs.
+2. Use Git as a comparison for how clients share local data. Keep the
+   comparison to that one idea. Follow the latest failure through the
+   shell, Raycast and an agent.
+   Each example should identify the same commit. Link to the client
+   source and the agent setup guide.
+3. Let developers reproduce the search locally with 2,000 sample messages.
+   Separate the Homebrew CLI command from the Mac downloads. Show
+   `mxr demo stop` before account setup.
 
-### Section folios
-
-Every `.landing-section[data-folio]` gets a `§ 01`-style folio
-number rendered via `::before` with the `data-folio` attribute,
-in mono-meta variation, lowercase, 0.72rem. This is the editorial
-taxonomy move (Linear-inspired).
-
-### Section headers
-
-Each `<h2>` in `.landing-section` has a 1px top border in
-`--paper` and 0.75rem padding-top. Display variation, weight 800,
-italics get the cyan accent and `slnt -10`. No shell-prompt
-prefix on h2 (folios cover that role).
-
-### Hero & interactive workbench
-
-On desktop (`>= 1080px`), the hero is a two-column composition (`minmax(25rem, 0.96fr) minmax(32rem, 1.04fr)`). The left column holds the mono category rule, display headline (`--rec-display` + `--signal` italic accent), tagline, single-row Apple silicon, Intel Mac, and docs actions, single-line trust metadata, provider list, and collapsible developer CLI disclosure (`brew install planetaryescape/mxr/mxr`). The right column holds the interactive workbench switching between the Mac app (interactive Now, Messages, To do, Archive, and Assistant proof views) and real recorded TUI, CLI, and agent demos. Inside the Mac preview, `e done`, `Copy ref`, `Apply (y)`, `Send back (n)`, and `Exact call (x)` (showing the `--all --dry-run` and `--all --preview-token TOKEN` workflow) respond to both clicks and scoped keyboard shortcuts (`e`, `y`, `n`, `x`). On narrow screens the columns stack and the workbench sidebar becomes a wrap-friendly tab bar.
-
-### Five modes (§01)
-
-Asymmetric two-column band: a ruled six-row ledger (Now, Messages, To do, Updates, Reading, Archive) on the left beside inspectable CLI rules (`mxr now`, `mxr modes why`, `mxr reclassify --dry-run`) and an illustrative offline session log on the right.
-
-### Search section (§02)
-
-Interactive preset buttons (`supplier contracts`, `replies you owe`, `invoices & receipts`) switch the `$` query line and the ruled result rows directly below it. Date in `--quiet` tabular-nums, sender in `--paper` mono-em, subject in `--paper-soft` body, attachment type in `--paper-mute`. Below the results sit a two-column prose and analytics command coda.
-
-### Agent transcripts & safety boundaries (§03)
-
-Two-column spread pairing italic `--rec-body-italic` prompts (with 2px `--paper` quote border) and mono command runs on the left with the daemon safety contract panel (MCP profile gates, `--dry-run`, origin rules, data boundary) and real `mxr search --format json` schema peek on the right.
-
-### Two-way sync & surfaces (§04)
-
-Three-column comparison (other client, Gmail History API / Outlook OAuth2 / IMAP CONDSTORE+IDLE, mxr after sync) above a 2x2 ruled grid for the four surfaces (Mac app with a bottom `.surface-meta-bar`, TUI, CLI, MCP & Agent) and a compact three-column hairline strip for daily mail tools.
-
-### Install & documentation (§05)
-
-Three inline install methods (Mac app `.dmg` buttons, a compact copyable `.install-cmd-box` for `brew install --cask planetaryescape/mxr/mxr-desktop`, and Linux / Cargo / binaries) above a boxed three-step runline (`mxr demo` with copy button, `mxr accounts add gmail`, `mxr`) and a two-column documentation route index, closing on the open-source endplate.
+If the sample provider changes, run the query in an isolated demo profile
+and check the subjects in all three sections.
 
 ### Docs, API explorer & legal pages
 

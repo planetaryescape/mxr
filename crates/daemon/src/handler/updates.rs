@@ -78,14 +78,13 @@ pub(super) async fn facts_for<Tz: TimeZone>(
         }
     }
     for page in stale.chunks(FACTS_WRITE_BATCH) {
-        let ids: Vec<_> = page.iter().map(|message| message.id.clone()).collect();
-        let arrivals = state.store.update_arrival_times(&ids).await?;
         let mut rows = Vec::with_capacity(page.len());
         for chunk in page.chunks(FACTS_BODY_BATCH) {
             let chunk_ids: Vec<MessageId> = chunk.iter().map(|m| m.id.clone()).collect();
-            let bodies = state.store.update_body_texts(&chunk_ids).await?;
+            let inputs = state.store.update_fact_inputs(&chunk_ids).await?;
             for message in chunk {
-                let body = bodies.get(&message.id).map(|(plain, html)| {
+                let input = &inputs[&message.id];
+                let body = input.body.as_ref().map(|(plain, html)| {
                     clean(plain.as_deref(), html.as_deref(), &ReaderConfig::default()).content
                 });
                 let fact = derive(
@@ -96,7 +95,7 @@ pub(super) async fn facts_for<Tz: TimeZone>(
                         from_email: &message.from_email,
                         from_name: message.from_name.as_deref(),
                         list_id: message.list_id.as_deref(),
-                        date: arrivals.get(&message.id).copied().unwrap_or(message.date),
+                        date: input.received_at.unwrap_or(message.date),
                     },
                     tz,
                 );

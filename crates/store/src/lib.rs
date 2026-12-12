@@ -252,7 +252,7 @@ pub use todo_resolution::{
 };
 pub use todo_resolution_queue::{TodoResolutionInput, TodoResolutionWork};
 pub use todos::{TodoCatchup, TodoRecord, TodoState, TodoUpsert};
-pub use updates::{SourceLetGo, UpdateFactRow, UpdateSourceRow};
+pub use updates::{SourceLetGo, UpdateFactInput, UpdateFactRow, UpdateSourceRow};
 pub use voice_samples::{MyReplySample, MySentSample};
 
 /// Bind parameters per `IN (...)` query. SQLite's default limit is 32,766;

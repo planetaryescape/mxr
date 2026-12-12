@@ -27,7 +27,7 @@ pub(super) async fn rewrite_text(
     let from_history = crate::history_text::source_accounts(&state.store, None, text).await?;
     if !from_history.is_empty() && !policy.share_history {
         return Err(super::HandlerError::InvalidRequest(
-            super::draft_refine::HISTORY_BODY_REFUSAL.to_string(),
+            super::draft_provenance::HISTORY_BODY_REFUSAL.to_string(),
         ));
     }
     let rewritten = rewrite_to_threshold_with_context(

@@ -432,3 +432,77 @@ async fn cc_rule_form_roundtrip_preview_and_live_sync_match_identically() {
         assert_eq!(logged, expected, "live message {index}");
     }
 }
+
+#[tokio::test]
+async fn rule_forms_reject_missing_edits_and_preserve_shell_action_boundaries() {
+    let fx = Fixture::new().await;
+    let command = "printf 'a,b'; printf 'c'";
+    let actions = vec![
+        mxr_rules::RuleAction::ShellHook {
+            command: command.into(),
+        },
+        mxr_rules::RuleAction::Archive,
+    ];
+    let mut form = mxr_protocol::RuleFormData {
+        account_id: Some(fx.account.clone()),
+        id: Some("deleted".into()),
+        name: "example".into(),
+        condition: "is:unread".into(),
+        action: crate::handler::rule_actions_to_string(&actions).unwrap(),
+        priority: 10,
+        enabled: false,
+    };
+    let error = crate::handler::build_rule_from_form(&fx.state, &form)
+        .await
+        .unwrap_err();
+    assert!(error.contains("Rule not found"));
+    form.id = None;
+    let rule = crate::handler::build_rule_from_form(&fx.state, &form)
+        .await
+        .unwrap();
+    assert_eq!(
+        serde_json::to_value(rule.actions).unwrap(),
+        serde_json::to_value(actions).unwrap()
+    );
+}
+
+#[test]
+fn exact_string_matches_cannot_be_weakened_by_the_editor() {
+    let exact = mxr_rules::Conditions::Field(mxr_rules::FieldCondition::Subject {
+        pattern: mxr_rules::StringMatch::Exact("invoice".into()),
+    });
+    assert!(crate::handler::conditions_to_query(&exact).is_err());
+}
+
+#[tokio::test]
+async fn rule_forms_preserve_midnight_and_zero_byte_boundaries() {
+    let fx = Fixture::new().await;
+    let mut envelope = fx
+        .message(
+            &ThreadId::new(),
+            "a@example.com",
+            ME,
+            Duration::minutes(2),
+            None,
+        )
+        .await;
+    envelope.date = "2026-01-02T00:00:00Z".parse().unwrap();
+    envelope.size_bytes = 0;
+    let mut message = crate::loops::RuleMessage::from_parts(envelope, None, vec![]);
+    let condition = |text| crate::handler::parse_rule_condition_string(text).unwrap();
+    for query in [
+        "after:2026-01-02",
+        "date:2026-01-02",
+        "size:0",
+        "size:>=0",
+        "size:<=0",
+    ] {
+        assert!(condition(query).evaluate(&message), "{query}");
+    }
+    for query in ["before:2026-01-02", "date:2026-01-01", "larger:0", "size:1"] {
+        assert!(!condition(query).evaluate(&message), "{query}");
+    }
+    message.envelope.size_bytes = 1;
+    assert!(!condition("size:0").evaluate(&message));
+    assert!(condition("larger:0").evaluate(&message));
+}

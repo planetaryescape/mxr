@@ -118,6 +118,11 @@ pub fn current_daemon_build_id() -> String {
     let Ok(exe) = std::env::current_exe() else {
         return format!("{version}:unknown");
     };
+    daemon_build_id_for(exe)
+}
+
+pub fn daemon_build_id_for(exe: std::path::PathBuf) -> String {
+    let version = env!("CARGO_PKG_VERSION");
     let path = std::fs::canonicalize(&exe).unwrap_or(exe);
     let Ok(meta) = std::fs::metadata(&path) else {
         return format!("{version}:{}", path.display());

@@ -1,3 +1,4 @@
+pub(crate) use super::arrival_rules::classify_pending;
 use super::{arrivals, desk, HandlerError, HandlerResult};
 use crate::{loops::RuleMessage, state::AppState};
 use mxr_protocol::{
@@ -22,6 +23,15 @@ struct Preview {
 }
 const LIMIT: u32 = 200;
 const TTL: Duration = Duration::from_secs(600);
+
+pub(super) fn has_categories(rule: &Rule) -> bool {
+    rule.actions.iter().any(|a| {
+        matches!(
+            a,
+            RuleAction::AddCategory { .. } | RuleAction::RemoveCategory { .. }
+        )
+    })
+}
 
 pub(super) async fn validate(state: &AppState, rule: &Rule) -> Result<(), HandlerError> {
     let treatments = rule
@@ -209,12 +219,12 @@ pub(super) async fn run(
     let _sorting = state.rule_mutation_gate.lock().await;
     let rule = super::build_rule_from_form(state, form).await?;
     validate(state, &rule).await?;
-    if super::category_rules::has_categories(&rule) {
+    if has_categories(&rule) {
         return Err("Category rules require the category-rule preview/apply path".into());
     }
     if let Some(row) = state.store.get_rule_by_id_or_name(&rule.id.0).await? {
         let prior: Rule = serde_json::from_value(mxr_store::row_to_rule_json(&row))?;
-        if super::category_rules::has_categories(&prior) {
+        if has_categories(&prior) {
             return Err(
                 "Editing category rules requires the category-rule preview/apply path".into(),
             );
@@ -356,65 +366,4 @@ pub(super) async fn run(
             rule_id: None,
         },
     })
-}
-
-pub(crate) async fn classify_pending(
-    state: &AppState,
-    account: &mxr_core::AccountId,
-    ids: &[mxr_core::MessageId],
-) -> Result<(), HandlerError> {
-    let _change = state.sweep_gate.change([account]).await;
-    let stored: Vec<Rule> = state
-        .store
-        .list_rules()
-        .await?
-        .iter()
-        .map(|r| serde_json::from_value(mxr_store::row_to_rule_json(r)))
-        .collect::<Result<_, _>>()?;
-    let engine = RuleEngine::new(stored);
-    let labels = state.store.list_labels_by_account(account).await?;
-    let is_self = desk::self_matcher(state, account).await?;
-    for id in ids {
-        if !state.store.needs_rule_treatment(id).await? {
-            continue;
-        }
-        let Some(envelope) = state.store.get_envelope(id).await? else {
-            continue;
-        };
-        if &envelope.account_id != account
-            || is_self(&envelope.from.email)
-            || envelope.flags.intersects(
-                mxr_core::MessageFlags::TRASH
-                    | mxr_core::MessageFlags::SPAM
-                    | mxr_core::MessageFlags::SENT,
-            )
-        {
-            continue;
-        }
-        let label_ids = state.store.get_message_label_ids(id).await?;
-        let visible: Vec<_> = labels
-            .iter()
-            .filter(|l| label_ids.contains(&l.id))
-            .map(|l| l.provider_id.clone())
-            .collect();
-        if !visible.iter().any(|l| l == "INBOX")
-            || visible.iter().any(|l| l == "TRASH" || l == "SPAM")
-        {
-            continue;
-        }
-        let message = RuleMessage::from_parts(envelope, None, visible);
-        if let Some((rule, treatment)) = engine.treatment(&message, account) {
-            state
-                .store
-                .set_rule_treatment(
-                    id,
-                    &rule.id.0,
-                    &rule.updated_at.to_rfc3339(),
-                    treatment.as_str(),
-                    &rule.name,
-                )
-                .await?;
-        }
-    }
-    Ok(())
 }

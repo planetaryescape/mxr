@@ -20,6 +20,8 @@ pub enum ReindexProgress {
 }
 
 const REINDEX_BATCH_SIZE: u32 = 500;
+const REINDEX_COMMIT_MESSAGES: usize = 5_000;
+const REINDEX_COMMIT_TEXT_BYTES: usize = 8 * 1024 * 1024;
 
 /// Why a rebuild ran. Recorded on the "Lexical index rebuilt" event, which
 /// is the only place a user can see it.
@@ -41,7 +43,15 @@ pub(crate) async fn reindex_for(
     reason: &str,
     progress: impl FnMut(ReindexProgress),
 ) -> Result<u32, MxrError> {
-    reindex_in_batches(search, store, REINDEX_BATCH_SIZE, reason, progress).await
+    reindex_in_batches(
+        search,
+        store,
+        REINDEX_BATCH_SIZE,
+        REINDEX_COMMIT_MESSAGES,
+        reason,
+        progress,
+    )
+    .await
 }
 
 /// Whether startup must rebuild the index: it was written from older text, or
@@ -55,31 +65,15 @@ pub(crate) fn startup_rebuild_needed(
     stale_content || (total_messages != 0 && indexed != u64::from(total_messages))
 }
 
-/// Pages by primary key, not by offset. An offset page re-sorts the table and
-/// walks past every earlier row, so the rebuild got slower as it went. A key
-/// seek costs the same at the start and the end of the mailbox.
-async fn reindex_in_batches(
-    search: &SearchServiceHandle,
+async fn read_rebuild_batch(
     store: &Store,
+    mut after: Option<MessageId>,
     batch_size: u32,
-    reason: &str,
-    mut progress: impl FnMut(ReindexProgress),
-) -> Result<u32, MxrError> {
-    let rebuilding = search.begin_rebuild();
-    search.take_clean_fallbacks();
-    let total = store
-        .count_all_messages()
-        .await
-        .map_err(|e| MxrError::Store(e.to_string()))?;
-    progress(ReindexProgress::Starting { total });
-
-    search.clear().await?;
-
-    let mut indexed: u32 = 0;
-    let mut after: Option<MessageId> = None;
-
+    commit_messages: usize,
+) -> Result<SearchUpdateBatch, MxrError> {
+    let mut batch = SearchUpdateBatch::default();
+    let mut text_bytes = 0usize;
     loop {
-        let read_seq = search.read_seq();
         let envelopes = store
             .list_envelopes_for_reindex(after.as_ref(), batch_size)
             .await
@@ -99,20 +93,69 @@ async fn reindex_in_batches(
             .await
             .map_err(|e| MxrError::Store(e.to_string()))?;
 
-        let mut batch = SearchUpdateBatch::default();
         for env in envelopes {
+            let body = bodies.remove(&env.id);
+            if let Some(body) = &body {
+                text_bytes += body.text_plain.as_ref().map_or(0, String::len)
+                    + body.text_html.as_ref().map_or(0, String::len)
+                    + body.metadata.raw_headers.as_ref().map_or(0, String::len);
+            }
             batch.entries.push(SearchIndexEntry {
-                body: bodies.remove(&env.id),
+                body,
                 reply_later: reply_later.contains(&env.id),
                 envelope: env,
             });
-
-            indexed += 1;
-            if indexed.is_multiple_of(100) {
-                progress(ReindexProgress::Indexing { indexed, total });
-            }
         }
-        search.apply_rebuild_batch(batch, read_seq).await?;
+        if batch.entries.len() >= commit_messages || text_bytes >= REINDEX_COMMIT_TEXT_BYTES {
+            break;
+        }
+    }
+    Ok(batch)
+}
+
+/// Pages by primary key, not by offset. An offset page re-sorts the table and
+/// walks past every earlier row, so the rebuild got slower as it went. A key
+/// seek costs the same at the start and the end of the mailbox.
+async fn reindex_in_batches(
+    search: &SearchServiceHandle,
+    store: &Store,
+    batch_size: u32,
+    commit_messages: usize,
+    reason: &str,
+    mut progress: impl FnMut(ReindexProgress),
+) -> Result<u32, MxrError> {
+    let rebuilding = search.begin_rebuild();
+    search.take_clean_fallbacks();
+    let total = store
+        .count_all_messages()
+        .await
+        .map_err(|e| MxrError::Store(e.to_string()))?;
+    progress(ReindexProgress::Starting { total });
+
+    search.clear().await?;
+
+    let mut indexed: u32 = 0;
+    let mut read_seq = search.read_seq();
+    let mut batch = read_rebuild_batch(store, None, batch_size, commit_messages).await?;
+    while let Some(last) = batch.entries.last() {
+        let after = last.envelope.id.clone();
+        let count = batch.entries.len() as u32;
+        let next_seq = search.read_seq();
+        let (written, next) = tokio::join!(
+            search.apply_rebuild_batch(batch, read_seq),
+            read_rebuild_batch(store, Some(after), batch_size, commit_messages),
+        );
+        written?;
+        let previous = indexed;
+        indexed += count;
+        for step in (previous / 100 + 1)..=(indexed / 100) {
+            progress(ReindexProgress::Indexing {
+                indexed: step * 100,
+                total,
+            });
+        }
+        batch = next?;
+        read_seq = next_seq;
     }
 
     progress(ReindexProgress::Complete { indexed });
@@ -167,10 +210,16 @@ mod tests {
         assert!(total > 7 * 7, "need enough messages for several batches");
 
         state.search.clear().await.unwrap();
-        let indexed =
-            reindex_in_batches(&state.search, &state.store, 7, REASON_FULL_REINDEX, |_| {})
-                .await
-                .unwrap();
+        let indexed = reindex_in_batches(
+            &state.search,
+            &state.store,
+            7,
+            21,
+            REASON_FULL_REINDEX,
+            |_| {},
+        )
+        .await
+        .unwrap();
 
         assert_eq!(indexed, total);
         assert_eq!(state.search.num_docs().await.unwrap(), total as u64);

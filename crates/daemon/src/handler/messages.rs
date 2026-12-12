@@ -8,6 +8,7 @@ use super::desk_lanes::{
     thread_lanes, AccountInputs, DESK_WINDOW_DAYS,
 };
 use super::desk_timers::DeskTimers;
+use super::mailbox_accounts::scoped_cached_accounts;
 use super::messages_drafts::{attach_drafts, conversation_drafts};
 use super::messages_text::{
     cached_ask, new_texts, preview_texts, wrapped_lines, MessageText, TextRequest,
@@ -17,7 +18,6 @@ use super::messages_view::{
     turn_ratio, People, RowContext, RowKey, Topic, PINNED_CAP,
 };
 use super::modes::messages_dismissals;
-use super::places::scoped_cached_accounts;
 use super::{HandlerError, HandlerResult};
 use crate::state::AppState;
 use chrono::{DateTime, Duration, Local, Utc};

@@ -1,3 +1,4 @@
+use super::rule_treatment::has_categories;
 use super::{HandlerError, HandlerResult};
 use crate::{loops::RuleMessage, state::AppState};
 use mxr_core::{CategoryId, Envelope, MessageId};
@@ -31,14 +32,6 @@ struct Selection {
 }
 const TTL: Duration = Duration::from_secs(600);
 
-pub(super) fn has_categories(rule: &Rule) -> bool {
-    rule.actions.iter().any(|a| {
-        matches!(
-            a,
-            RuleAction::AddCategory { .. } | RuleAction::RemoveCategory { .. }
-        )
-    })
-}
 fn category_action(action: &RuleAction) -> Option<(&CategoryId, bool)> {
     match action {
         RuleAction::AddCategory { category_id } => Some((category_id, true)),

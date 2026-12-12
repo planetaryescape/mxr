@@ -1,4 +1,4 @@
-use super::todos::retime_record;
+use super::todo_timing::retime_record;
 use super::HandlerError;
 use crate::state::AppState;
 use chrono::{DateTime, Local, Utc};
@@ -342,7 +342,7 @@ async fn enrich_from_stored_ask(
     let Some(row) = rows.first() else {
         return Ok(Vec::new());
     };
-    let cfg = super::todos::pass_config(state, now);
+    let cfg = super::todo_timing::pass_config(state, now);
     let (projected, _) = mxr_todo::pass::stored_record(&cfg, row, detection, false);
     record.amount_minor = projected.amount_minor;
     record.currency = projected.currency;

@@ -1,6 +1,6 @@
 # mxr CLI Command Reference
 
-Complete reference for the `mxr` CLI. Pronounced "Mixer".
+Use `mxr COMMAND --help` to check the flags in the installed version. Pronounce mxr “Mixer”.
 
 ## Table of contents
 
@@ -31,14 +31,14 @@ Complete reference for the `mxr` CLI. Pronounced "Mixer".
 
 ## Conventions
 
-- **Message ID** = UUIDv7 (e.g. `550e8400-e29b-41d4-a716-446655440000`). Get them from `mxr search --format ids`.
-- **Thread ID** = UUIDv7. From `mxr search --format json` (`thread_id` field) or `mxr thread --search QUERY --first --format json`.
+- Get message IDs from `mxr search "QUERY" --format ids` or `.results[].message_id` in search JSON.
+- Get the newest matching thread ID from `mxr thread --search "QUERY" --first --format ids`. Search JSON contains message IDs.
 - **Draft ID** = UUIDv7. From `mxr drafts --format json` or printed by `mxr compose`.
 - **Mutation ID** = printed by destructive mutations (`archive`, `trash`, `spam`, `read`, `read-archive`). Pass to `mxr undo` within ~60s.
 - **`--dry-run`** = preview without mutating. Exercises the same selection path as the real mutation.
-- **`--yes`** = skip confirmation. Required for non-interactive batch mutations. On `compose`/`reply`/`reply-all`/`forward` it is the **send** switch — to save a draft instead, use `--draft` (see [Compose, drafts, send](#compose-drafts-send)).
+- **`--yes`** = skip confirmation. Use it for non-interactive batches of reviewed IDs. A retained archive operation or an `--all` preview token needs no `--yes`. On `compose`/`reply`/`reply-all`/`forward` it is the **send** switch — to save a draft instead, use `--draft` (see [Compose, drafts, send](#compose-drafts-send)).
 - **`--search QUERY`** = batch path; resolves to multiple IDs. Mutually exclusive with positional `<id>...`. Most mutations also accept piped IDs on stdin. It takes the newest 1,000 matches at most, found lexically whatever `search.default_mode` is. When more match, the dry run, the confirmation prompt and (with `--yes`) stderr say `More than 1,000 messages match; only the newest 1,000 are selected. Narrow the search to reach the rest.`, and JSON output adds `capped: true`. The daemon gives no exact total, so there is no count of the rest. `mxr unsubscribe <address>` reports it the same way, per address. Explicit and piped IDs have no cap. On `archive`, `read-archive`, `label` and `unlabel` the notice ends `Pass --all to act on every match, or narrow the search.`
-- **`--all`** (`archive`, `read-archive`, `label`, `unlabel`; needs `--search`; conflicts with ids and `--async`) = act on every match as one daemon-side job, never sending ids over the socket. `--dry-run` prints `selected_messages`, `selected_threads`, `accounts[]`, a 20-message `messages[]` sample, `capped: false` and a single-use 10-minute `preview_token` (`--format csv|ids` are refused). `--yes` previews, starts the job over exactly those messages, waits (progress on stderr) and prints it; JSON has one `job.job_id`, `--format ids` prints it. `--no-wait` returns at acceptance; `--preview-token TOKEN` runs a dry run's exact set. A failed job exits non-zero naming the counts and the first failure; mail added after the preview is untouched. `label --all`/`unlabel --all` accept only labels the user created in every account they reach (system labels like INBOX/TRASH/SPAM, provider folders, IMAP flags and unknown names are refused); the dry run pins each name to its label, so a later rename does not change what the job edits, and a label deleted before the start refuses it ("preview again"). The search is at most 2,048 bytes; at most 8 labels. An `--all` job cannot be undone: it keeps no undo, so the dry run is the check, and `mxr undo <job_id>` on one says so. The `mxr jobs` listing has empty `undo_ids`/`failures` with `undo_id_count`/`failure_count`; `mxr jobs <job_id>` carries the first 50 failures and every undo id (an `--all` job has none). If `--all --yes` loses the daemon's reply and the job has not appeared after 10 s, it exits non-zero with the job id: the outcome is unknown, so check `mxr jobs <job_id>` before re-running. A daemon restart ends a running job as `failed` ("interrupted") with its persisted counts.
+- **`--all`** (`archive`, `read-archive`, `label`, `unlabel`; needs `--search`; conflicts with ids and `--async`) = act on every match as one daemon-side job, never sending ids over the socket. `--dry-run` prints `selected_messages`, `selected_threads`, `accounts[]`, a 20-message `messages[]` sample, `capped: false` and a single-use 10-minute `preview_token` (`--format csv|ids` are refused). `--yes` alone creates a fresh selection. To commit an earlier preview, keep the same command and replace `--dry-run` with `--preview-token TOKEN`. The CLI waits for completion and reports progress on stderr. JSON includes `job.job_id`. Use `--format ids` to print only that ID. With `--no-wait`, the command returns when the daemon accepts the job. A failed job exits non-zero naming the counts and the first failure; mail added after the preview is untouched. `label --all`/`unlabel --all` accept only labels the user created in every account they reach (system labels like INBOX/TRASH/SPAM, provider folders, IMAP flags and unknown names are refused); the dry run pins each name to its label, so a later rename does not change what the job edits, and a label deleted before the start refuses it ("preview again"). The search is at most 2,048 bytes; at most 8 labels. An `--all` job cannot be undone: it keeps no undo, so the dry run is the check, and `mxr undo <job_id>` on one says so. The `mxr jobs` listing has empty `undo_ids`/`failures` with `undo_id_count`/`failure_count`; `mxr jobs <job_id>` carries the first 50 failures and every undo id (an `--all` job has none). If `--all --yes` loses the daemon's reply and the job has not appeared after 10 s, it exits non-zero with the job id: the outcome is unknown, so check `mxr jobs <job_id>` before re-running. A daemon restart ends a running job as `failed` ("interrupted") with its persisted counts.
 - **`--first` / `--limit N`** (on read-shaped commands with `--search`) = cap how many matches the command iterates over.
 
 ---
@@ -155,13 +155,17 @@ Units: `b`, `kb`, `mb`/`m`, `gb`. Time units: `d`, `w`, `m` (months), `y`.
 ## Query / read
 
 ### `mxr search [QUERY] [OPTIONS]`
-Search messages.
+Search messages. For a local lexical read, use `mxr --local-read search "QUERY" --format json`. The daemon refuses hybrid or semantic search and `--triage` in this mode. Daemon autostart can still trigger independent background sync.
 
 ```
 --format <FORMAT>         table | json | jsonl | csv | ids
---limit <N>               Default 50
---mode <MODE>             lexical (default) | hybrid | semantic
+--account <ACCOUNT>       Restrict the search to one enabled account
+--limit <N>               Page size (defaults to search.max_results)
+--offset <N>              Skip this many results
+--mode <MODE>             lexical | hybrid | semantic
 --sort <SORT>             date | relevance
+--group-by <FIELD>        from | list | category
+--triage                  Show cached ACTION, FYI or ROUTINE verdicts
 --explain                 Print scoring breakdown
 ```
 
@@ -377,6 +381,10 @@ All accept a positional `<MESSAGE_ID>...`, piped IDs on stdin, OR `--search <QUE
 | `mxr unsubscribe <address>` | One request per address, from its newest message with a usable List-Unsubscribe method (date first); `--dry-run` shows it |
 
 ### `mxr archive-operation [OPERATION_ID]`
+
+For an ordinary archive, keep `identity.operation_id` from the JSON dry run.
+After review, submit that exact selection with `mxr archive-operation OPERATION_ID --submit`.
+For `archive --all`, use the preview token instead.
 
 After a lost Archive response, query the retained operation ID before taking
 another action. Submitting the same ID resumes only `pending` items; an
@@ -754,7 +762,7 @@ First-run wizard for demo / Gmail / IMAP / SMTP.
 ### `mxr demo [OPTIONS] [SUBCOMMAND]`
 Isolated demo profile (`mxr-demo` instance). Does not touch your real config.
 Sticky: once it finishes, every other `mxr` command targets the demo profile
-until `mxr demo stop`.
+until `mxr demo stop`. Changing the message count or seed version rebuilds the demo profile. Use `mxr` to reopen the active demo without changing its size.
 ```
 --messages <N>            Synthetic messages to seed (default 50000)
 --no-tui                  Seed and sync without opening the TUI
@@ -913,13 +921,30 @@ mxr completions <bash|zsh|fish|powershell|elvish>
 
 ## Notes for agents
 
-1. **Plan with `--dry-run`.** Especially for `--search`-driven batches; the dry-run prints the count and a sample so you can sanity-check before committing with `--yes`.
-2. **Prefer batch via `--search`.** Don't loop over `mxr search --format ids` piped into per-message mutations when a single `mxr <mutation> --search <q> --yes` will do.
+1. Preview destructive and batch operations with `--dry-run`. Show the selection to the user before committing.
+2. Commit only the reviewed IDs, retained archive operation or `--all` preview token. A new search can include mail that arrived after review.
 3. **`--format ids` is your friend.** When you do need IDs (e.g., to pass to `cat` or `thread` or `attachments`), this is the cheapest form.
 4. **`mxr undo` is short-lived.** Capture the mutation ID from any destructive output if you might need it.
-5. **`draft-assist` never sends.** Output is stdout. Pipe into `mxr reply --body "$(...)"` or `--body-stdin`.
+5. **`draft-assist` never sends.** Output is stdout. Review the text before saving it with `mxr reply MESSAGE_ID --draft --body-stdin`.
 6. **Reader mode is default for `cat`.** Use `--raw` or `--html` only if you specifically need them.
 7. **`mxr web` for human handoff.** When the user wants to do something visual (lots of images, complex compose), launch the web UI rather than fighting the terminal.
 8. **`mxr screener` before mass cleanup.** Triaging unknown senders avoids re-archiving the same noise next week.
 9. **Aliases matter for analytics.** If `stale`, `response-time`, `contacts`, or `sender` produce odd results, check `mxr accounts addresses list --account <account>` — direction inference depends on knowing the user's addresses.
 10. **`mxr reset --hard` preserves config and credentials by default.** Only suggest `--including-config` if the user explicitly wants a from-scratch reinstall.
+
+
+## MCP setup
+
+Run `mxr mcp serve` as a stdio server. Configure the profile on the selected daemon host. Keep the same table name throughout the file. If the existing configuration uses `agents` instead of `agent_surfaces`, keep that spelling. Mixing both names defines the setting twice.
+
+For a read-only profile, replace `ACCOUNT_ID` with the intended account ID. If the table exists, edit it in place.
+
+```toml
+[agent_surfaces.profiles.mcp]
+safety_policy = "read-only"
+allowed_accounts = ["ACCOUNT_ID"]
+allow_send = false
+allow_destructive = false
+```
+
+After an authorised configuration change, restart the host daemon and reconnect the MCP client. Check `mxr_status` and its `sync_statuses[].account_id` before reading mail. Use `tools/list` for the installed schemas. If the user requires drafts, follow the [draft-only setup](https://mxr.sh/getting-started/agent-quick-start/). Saving a draft can sync it to the provider. See the [MCP reference](https://mxr.sh/reference/mcp/) for each tool's confirmation and workspace requirements.

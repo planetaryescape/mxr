@@ -1,18 +1,18 @@
-use crate::cli::{OutputFormat, SearchGroupByArg, SearchModeArg};
+use crate::cli::{CountArgs, OutputFormat};
 use crate::commands::{expect_response, resolve_optional_account};
 use crate::ipc_client::IpcClient;
 use crate::output::resolve_format;
 use mxr_protocol::*;
 
-pub async fn run(
-    query: String,
-    account: Option<String>,
-    mode: Option<SearchModeArg>,
-    group_by: Option<SearchGroupByArg>,
-    format: Option<OutputFormat>,
-    quiet: bool,
-) -> anyhow::Result<()> {
-    let mut client = IpcClient::connect().await?;
+pub async fn run(mut client: IpcClient, args: CountArgs) -> anyhow::Result<()> {
+    let CountArgs {
+        query,
+        account,
+        mode,
+        group_by,
+        format,
+        quiet,
+    } = args;
     let account_id = resolve_optional_account(&mut client, account.as_deref()).await?;
     if let Some(group_by) = group_by {
         let resp = client

@@ -21,7 +21,7 @@ pub(super) async fn page(
     let answers = state.store.asks_for_messages(account, &ids).await?;
     let envelopes = state.store.list_envelopes_by_ids(&ids).await?;
     let rows = state.store.list_todo_scan_rows(&ids).await?;
-    let cfg = super::todos::pass_config(state, now);
+    let cfg = super::todo_timing::pass_config(state, now);
     for old in &legacy {
         let Some(id) = &old.source_message_id else {
             state.store.upgrade_asks_todo(old, None, None, &[]).await?;

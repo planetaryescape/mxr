@@ -13,6 +13,7 @@ import {
   previewTreatment,
   previewCategories,
   hasCategoryActions,
+  ruleActionParts,
   chooseCategoryAction,
   type RuleForm,
 } from "./api";
@@ -122,9 +123,9 @@ function RuleEditor({ id, saved }: { id: string; saved: RuleForm | null }) {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const isSorting =
     isCategory ||
-    form.action
-      .split(/[;,]/)
-      .some((action) => action.trim().toLowerCase().startsWith("treatment:"));
+    (ruleActionParts(form.action) ?? []).some((action) =>
+      action.trim().toLowerCase().startsWith("treatment:"),
+    );
   const sortingForm = useDebounced(form, 350);
   const sortingDraftPending = sortingForm !== form;
   const categories = useQuery({ queryKey: ["rule-categories"], queryFn: () => fetchCategories() });

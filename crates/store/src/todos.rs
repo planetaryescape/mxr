@@ -658,19 +658,32 @@ impl super::Store {
         priors: &[crate::TodoTickPrior],
         now: DateTime<Utc>,
     ) -> Result<u64, sqlx::Error> {
-        let mut reopened = 0;
+        Ok(self.reopen_ticked_todo_ids(priors, None, now).await?.len() as u64)
+    }
+
+    pub async fn reopen_ticked_todo_ids(
+        &self,
+        priors: &[crate::TodoTickPrior],
+        ticked_at: Option<i64>,
+        now: DateTime<Utc>,
+    ) -> Result<Vec<String>, sqlx::Error> {
+        let mut reopened = Vec::new();
         for prior in priors {
-            reopened += sqlx::query(
+            let changed = sqlx::query(
                 "UPDATE todos SET state = 'open', done_at = NULL, user_edited = ?2,
                      updated_at = ?3
-                 WHERE id = ?1 AND state = 'done'",
+                 WHERE id = ?1 AND state = 'done'
+                   AND (?4 IS NULL OR (done_at = ?4 AND updated_at = ?4))",
             )
             .bind(&prior.id)
             .bind(prior.user_edited)
             .bind(now.timestamp())
+            .bind(ticked_at)
             .execute(self.writer())
-            .await?
-            .rows_affected();
+            .await?;
+            if changed.rows_affected() != 0 {
+                reopened.push(prior.id.clone());
+            }
         }
         Ok(reopened)
     }

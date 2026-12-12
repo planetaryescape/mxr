@@ -16,9 +16,9 @@ use mxr_search::ast::{FilterKind, QueryField, QueryNode, SizeOp};
 use mxr_search::parse_query;
 
 fn parse_actions(value: &str) -> anyhow::Result<Vec<RuleAction>> {
-    let actions = value
-        .split([',', ';'])
-        .map(str::trim)
+    let actions = mxr_rules::action::parse_action_list(value)?
+        .iter()
+        .map(|part| part.trim())
         .filter(|part| !part.is_empty())
         .map(parse_action)
         .collect::<anyhow::Result<Vec<_>>>()?;
@@ -225,16 +225,18 @@ fn query_to_conditions(node: QueryNode) -> anyhow::Result<Conditions> {
             };
             match bound {
                 mxr_search::ast::DateBound::After => {
-                    Conditions::Field(FieldCondition::DateAfter { date })
+                    Conditions::unless(FieldCondition::DateBefore { date })
                 }
                 mxr_search::ast::DateBound::Before => {
                     Conditions::Field(FieldCondition::DateBefore { date })
                 }
                 mxr_search::ast::DateBound::Exact => Conditions::And {
                     conditions: vec![
-                        Conditions::Field(FieldCondition::DateAfter { date }),
+                        Conditions::unless(FieldCondition::DateBefore { date }),
                         Conditions::Field(FieldCondition::DateBefore {
-                            date: date + chrono::Duration::days(1),
+                            date: date
+                                .checked_add_signed(chrono::Duration::days(1))
+                                .ok_or_else(|| anyhow::anyhow!("date is out of range"))?,
                         }),
                     ],
                 },
@@ -243,21 +245,17 @@ fn query_to_conditions(node: QueryNode) -> anyhow::Result<Conditions> {
         }
         QueryNode::Size { op, bytes } => match op {
             SizeOp::GreaterThan => Conditions::Field(FieldCondition::SizeGreaterThan { bytes }),
-            SizeOp::GreaterThanOrEqual => Conditions::Field(FieldCondition::SizeGreaterThan {
-                bytes: bytes.saturating_sub(1),
-            }),
+            SizeOp::GreaterThanOrEqual => {
+                Conditions::unless(FieldCondition::SizeLessThan { bytes })
+            }
             SizeOp::LessThan => Conditions::Field(FieldCondition::SizeLessThan { bytes }),
-            SizeOp::LessThanOrEqual => Conditions::Field(FieldCondition::SizeLessThan {
-                bytes: bytes.saturating_add(1),
-            }),
+            SizeOp::LessThanOrEqual => {
+                Conditions::unless(FieldCondition::SizeGreaterThan { bytes })
+            }
             SizeOp::Equal => Conditions::And {
                 conditions: vec![
-                    Conditions::Field(FieldCondition::SizeGreaterThan {
-                        bytes: bytes.saturating_sub(1),
-                    }),
-                    Conditions::Field(FieldCondition::SizeLessThan {
-                        bytes: bytes.saturating_add(1),
-                    }),
+                    Conditions::unless(FieldCondition::SizeLessThan { bytes }),
+                    Conditions::unless(FieldCondition::SizeGreaterThan { bytes }),
                 ],
             },
             _ => anyhow::bail!("unknown size op is not supported in rules conditions yet"),
@@ -535,8 +533,8 @@ async fn resolve_category_names(client: &mut IpcClient, action: &str) -> anyhow:
         Response::Error { message, kind, .. } => return Err(daemon_response_error(message, kind)),
         _ => anyhow::bail!("Unexpected category catalog response"),
     };
-    action
-        .split([',', ';'])
+    let parts = mxr_rules::action::parse_action_list(action)?
+        .iter()
         .map(|part| {
             for prefix in ["add-category:", "remove-category:"] {
                 if let Some(value) = part.trim().strip_prefix(prefix) {
@@ -552,8 +550,8 @@ async fn resolve_category_names(client: &mut IpcClient, action: &str) -> anyhow:
             }
             Ok(part.trim().to_string())
         })
-        .collect::<anyhow::Result<Vec<_>>>()
-        .map(|p| p.join(","))
+        .collect::<anyhow::Result<Vec<_>>>()?;
+    Ok(mxr_rules::action::format_action_list(&parts)?)
 }
 
 async fn run_categories(
@@ -702,6 +700,17 @@ mod tests {
             actions[2],
             RuleAction::AddLabel { ref label } if label == "Follow Up"
         ));
+    }
+
+    #[test]
+    fn action_arrays_preserve_command_separators() {
+        let actions = parse_actions(r#"["shell:echo a,b; echo done","archive"]"#).unwrap();
+        assert!(matches!(
+            actions.as_slice(),
+            [RuleAction::ShellHook { command }, RuleAction::Archive] if command == "echo a,b; echo done"
+        ));
+        assert!(parse_actions(r#"["mark-read",false]"#).is_err());
+        assert!(parse_actions("[]").is_err());
     }
 
     #[test]

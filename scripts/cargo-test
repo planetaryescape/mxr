@@ -1,24 +1,4 @@
 #!/usr/bin/env bash
-# scripts/cargo-test — canonical test runner for mxr CLI cargo.
-#
-# Why this exists:
-#   1. Leaves other workflows' Cargo processes alone. A process outside
-#      this script's ancestry may belong to another active worktree.
-#   2. Pins CARGO_TARGET_DIR to `target-cli/` so this run never contends
-#      with rust-analyzer's flycheck on `target/`. (`.cargo/config.toml`
-#      sets the same default; this is a belt-and-braces guarantee for
-#      shells that load with a different `CARGO_TARGET_DIR` already in
-#      the env.)
-#   3. Forwards every arg to `cargo test` unchanged.
-#
-# Usage:
-#   scripts/cargo-test -p mxr-store --lib pool::tests::pre_versioning_db_is_backfilled_into_schema_migrations
-#   scripts/cargo-test -p mxr-protocol
-#   scripts/cargo-test -p mxr --test integration cli_help::
-#
-# Avoid `--workspace` here. The workspace is 14 crates; full builds
-# routinely run minutes and overrun agent Bash timeouts. Per AGENTS.md,
-# prefer `-p <crate>`.
 
 set -euo pipefail
 
@@ -29,12 +9,10 @@ export CARGO_TARGET_DIR="${WORKSPACE_ROOT}/${TARGET_DIR_NAME}"
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}"
 export RUST_TEST_THREADS="${RUST_TEST_THREADS:-4}"
 
-# Warn if the caller passed --workspace; per project policy we want
-# per-crate runs to keep build/test wall-time bounded.
 for arg in "$@"; do
     if [[ "$arg" == "--workspace" ]]; then
-        echo "scripts/cargo-test: warning: --workspace runs the full 14-crate suite (typically minutes)." >&2
-        echo "scripts/cargo-test: prefer 'cargo-test -p <crate>'. Continuing." >&2
+        echo "scripts/cargo-test: warning: --workspace runs the full workspace suite." >&2
+        echo "scripts/cargo-test: prefer scripts/cargo-test -p <crate>. Continuing." >&2
         break
     fi
 done

@@ -156,9 +156,13 @@ pub(super) enum CompiledQuery {
 pub(super) async fn compile_query(state: &AppState, query: &str) -> Result<CompiledQuery, String> {
     match parse_query(query) {
         Ok(ast) => {
-            let labels = collect_labels_for_resolution(state).await;
-            let label_index = build_label_name_index(&labels);
-            let ast = exclude_trash_and_spam_by_default(resolve_label_names(ast, &label_index));
+            let ast = if contains_label(&ast) {
+                let labels = collect_labels_for_resolution(state).await;
+                resolve_label_names(ast, &build_label_name_index(&labels))
+            } else {
+                ast
+            };
+            let ast = exclude_trash_and_spam_by_default(ast);
             let needs_owed_filter = ast_contains_owed_reply(&ast);
             Ok(CompiledQuery::Structured {
                 ast,
@@ -237,6 +241,17 @@ async fn execute_search_indexed(
         filter_to_owed_threads(state, &mut execution).await?;
     }
     Ok(execution)
+}
+
+fn contains_label(node: &QueryNode) -> bool {
+    match node {
+        QueryNode::Label(_) => true,
+        QueryNode::And(left, right) | QueryNode::Or(left, right) => {
+            contains_label(left) || contains_label(right)
+        }
+        QueryNode::Not(inner) => contains_label(inner),
+        _ => false,
+    }
 }
 
 async fn collect_labels_for_resolution(state: &AppState) -> Vec<Label> {
@@ -763,7 +778,11 @@ where
     }
 
     let target_live = offset.saturating_add(limit).saturating_add(1);
-    let raw_chunk = limit.saturating_add(1).clamp(200, 2_000);
+    let mut raw_chunk = if owed_only {
+        limit.saturating_add(1).clamp(200, 2_000)
+    } else {
+        target_live.min(2_000)
+    };
     let mut raw_offset = 0usize;
     let mut live_results = Vec::new();
     let mut raw_total: usize;
@@ -788,6 +807,7 @@ where
             break;
         }
         raw_offset = raw_offset.saturating_add(raw_len);
+        raw_chunk = raw_chunk.max(200);
     }
 
     let has_more = live_results.len() > offset.saturating_add(limit);
@@ -817,32 +837,15 @@ async fn filter_live_search_results(
         return Ok(results);
     }
 
-    let visible_accounts = state
-        .store
-        .list_cached_mail_accounts()
-        .await
-        .map_err(|e| e.to_string())?
-        .into_iter()
-        .map(|account| account.id.as_str())
-        .collect::<HashSet<_>>();
-    if visible_accounts.is_empty() {
-        return Ok(Vec::new());
-    }
-
     let message_ids = results
         .iter()
         .filter_map(parse_search_result_message_id)
         .collect::<Vec<_>>();
-    let envelopes = state
+    let live_ids = state
         .store
-        .list_envelopes_by_ids(&message_ids)
+        .cached_mail_ids(&message_ids)
         .await
         .map_err(|e| e.to_string())?;
-    let live_ids = envelopes
-        .into_iter()
-        .filter(|envelope| visible_accounts.contains(&envelope.account_id.as_str()))
-        .map(|envelope| envelope.id.as_str())
-        .collect::<HashSet<_>>();
 
     Ok(results
         .into_iter()

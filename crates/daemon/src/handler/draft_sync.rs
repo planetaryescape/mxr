@@ -16,12 +16,12 @@ use sha2::{Digest, Sha256};
 use crate::handler::{HandlerError, HandlerResult};
 use crate::state::AppState;
 
-use super::mutations::{
+use super::draft_content::{
     checked_draft, draft_from_server_snapshot, get_draft, is_remote_attachment_part,
     materialize_text_alternative, persist_reply_thread_id, prune_provider_draft_cache,
-    remote_attachment_disposition, remove_provider_draft_cache, resolve_from_address,
-    set_private_directory_permissions,
+    remote_attachment_disposition, remove_provider_draft_cache, set_private_directory_permissions,
 };
+use super::draft_sender::resolve_from_address;
 
 pub(crate) enum DraftSyncBackend {
     Mailbox(Arc<dyn MailSyncProvider>),

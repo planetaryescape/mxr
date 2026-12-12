@@ -1019,6 +1019,25 @@ impl super::Store {
             .collect()
     }
 
+    pub async fn cached_mail_ids(&self, ids: &[MessageId]) -> Result<HashSet<String>, sqlx::Error> {
+        let mut visible = HashSet::with_capacity(ids.len());
+        for chunk in ids.chunks(crate::SQLITE_BIND_CHUNK) {
+            let sql = format!(
+                "SELECT id FROM messages WHERE id IN ({}) AND account_id IN (
+                    SELECT id FROM accounts WHERE enabled = 1
+                    OR EXISTS (SELECT 1 FROM restore_recovery WHERE singleton = 1)
+                )",
+                vec!["?"; chunk.len()].join(", ")
+            );
+            let mut query = sqlx::query_scalar::<_, String>(sqlx::AssertSqlSafe(sql));
+            for id in chunk {
+                query = query.bind(id.as_str());
+            }
+            visible.extend(query.fetch_all(self.reader()).await?);
+        }
+        Ok(visible)
+    }
+
     pub async fn list_envelopes_by_ids(
         &self,
         message_ids: &[MessageId],

@@ -1,4 +1,5 @@
-use super::time::resolve_in_zone;
+pub(crate) use super::todo_timing::pass_config;
+use super::todo_timing::{resolve_phrase, retime_record};
 use super::todo_view::{already_over_label, bands, empty_state, headline, start_of_week, to_data};
 use super::{HandlerError, HandlerResult};
 use crate::state::AppState;
@@ -13,27 +14,14 @@ use mxr_store::{
     CommitmentStatus, TodoCatchup, TodoRecord, TodoResolutionAction, TodoResolutionDates,
     TodoResolutionSnapshot, TodoResolutionStatus, TodoState,
 };
-use mxr_todo::pass::{self, PassConfig};
+use mxr_todo::pass;
 use mxr_todo::provenance::{FieldProvenance, FieldSource, FieldSources};
-use mxr_todo::timing::{lead_time, window, TimingInput};
 use mxr_todo::TodoKind;
 use std::collections::HashMap;
 
 const MODE: &str = "todo";
-pub(crate) const CATCHUP_MAX: u32 = 25;
 const FIRST_RUN_PAGES_PER_TICK: u32 = 1;
 const FIRST_RUN_PAGE_SIZE: u32 = 100;
-
-pub(crate) fn pass_config(state: &AppState, now: DateTime<Utc>) -> PassConfig<Local> {
-    let cfg = state.config_snapshot();
-    PassConfig {
-        now,
-        tz: Local,
-        morning_hour: state.snooze_time_prefs().morning_hour,
-        catchup_days: cfg.todo.catchup_days,
-        catchup_max: CATCHUP_MAX,
-    }
-}
 
 #[cfg(test)]
 pub(crate) async fn scan_messages(state: &AppState, message_ids: &[MessageId]) {
@@ -1108,40 +1096,6 @@ pub(super) fn apply_edits(
     Ok(record)
 }
 
-pub(super) fn retime_record(record: &mut TodoRecord, fields: &mut FieldSources, morning_hour: u8) {
-    let kind = TodoKind::parse(&record.kind).unwrap_or(TodoKind::Other);
-    let input = TimingInput {
-        kind,
-        doc_type: record.doc_type.as_deref(),
-        arrived: record.source_date.unwrap_or(record.created_at),
-        due: record.due_at,
-        event_start: None,
-    };
-    let timing = lead_time(&input, &Local, morning_hour);
-    let window = window(&input);
-    record.act_by_at = timing.act_by;
-    record.surface_at = timing.surface_at;
-    record.relevant_until = window.until;
-    for (field, value, rule) in [
-        ("act_by_at", timing.act_by.is_some(), timing.act_by_rule),
-        (
-            "surface_at",
-            timing.surface_at.is_some(),
-            timing.surface_rule,
-        ),
-        ("relevant_until", window.until.is_some(), window.rule),
-    ] {
-        if value {
-            fields.set(
-                field,
-                FieldProvenance::with_evidence(FieldSource::Table, rule),
-            );
-        } else {
-            fields.0.remove(field);
-        }
-    }
-}
-
 pub(super) async fn create(
     state: &AppState,
     message_id: &MessageId,
@@ -1448,18 +1402,6 @@ pub(super) async fn resolve_todo_ids(
         }
     }
     Ok(ids)
-}
-
-pub(super) fn resolve_phrase(
-    state: &AppState,
-    phrase: &str,
-    now: DateTime<Utc>,
-    time_zone: Option<&str>,
-) -> Result<DateTime<Utc>, HandlerError> {
-    match resolve_in_zone(state, phrase, Some(now), time_zone)? {
-        Ok(resolution) => Ok(resolution.at),
-        Err(error) => Err(HandlerError::InvalidRequest(error.message)),
-    }
 }
 
 fn end_of_named_day(at: DateTime<Utc>) -> DateTime<Utc> {

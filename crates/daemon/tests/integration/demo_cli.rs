@@ -177,6 +177,12 @@ fn demo_seeds_a_usable_mailbox_and_stops_cleanly() {
     write_demo_config_without_semantic(&home, &config_home);
 
     let bin = link_mxr_binary(&temp.path().join("mxr-demo-e2e"));
+    #[cfg(all(target_os = "linux", feature = "split-runtime"))]
+    std::os::unix::fs::symlink(
+        env!("CARGO_BIN_EXE_mxr-runtime"),
+        temp.path().join("mxr-runtime"),
+    )
+    .expect("link the runtime beside the CLI");
 
     let socket = ShortSocket::new();
     let socket_str = socket.path.display().to_string();

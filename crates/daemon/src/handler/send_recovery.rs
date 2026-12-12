@@ -145,7 +145,7 @@ pub(super) async fn recover_legacy(
     }
     if draft.account_id != *account_id
         || draft.revision != Some(outcome.identity.expected_revision)
-        || super::mutations::send_command_hash(&draft)? != hash
+        || super::draft_content::send_command_hash(&draft)? != hash
     {
         return recovery_preview(outcome, "approved_draft_changed", None);
     }
@@ -186,9 +186,9 @@ pub(super) async fn recover_legacy(
         return recovery_preview(outcome, "no_definite_pre_dispatch_evidence", None);
     };
     let resolved = super::draft_attachments::resolve(state, &draft).await?;
-    super::mutations::validate_draft_content(&resolved)?;
+    super::draft_content::validate_draft_content(&resolved)?;
     let from =
-        super::mutations::resolve_from_address(state, account_id, draft.from.as_ref()).await?;
+        super::draft_sender::resolve_from_address(state, account_id, draft.from.as_ref()).await?;
     if dry_run {
         return recovery_preview(
             outcome,
@@ -455,18 +455,21 @@ async fn validate_approval(state: &AppState, approval: &SendApproval) -> Result<
         .ok_or("draft_removed")?;
     if current.revision != Some(approval.stored_revision)
         || current.account_id != approval.draft.account_id
-        || super::mutations::send_command_hash(&current)? != approval.command_hash
+        || super::draft_content::send_command_hash(&current)? != approval.command_hash
     {
         return Err("draft_changed".into());
     }
-    let from =
-        super::mutations::resolve_from_address(state, &current.account_id, current.from.as_ref())
-            .await?;
+    let from = super::draft_sender::resolve_from_address(
+        state,
+        &current.account_id,
+        current.from.as_ref(),
+    )
+    .await?;
     if from != approval.from {
         return Err("sender_changed".into());
     }
     validate_files(approval).await?;
-    super::mutations::validate_draft_content(&approval.draft)?;
+    super::draft_content::validate_draft_content(&approval.draft)?;
     Ok(())
 }
 
@@ -563,6 +566,120 @@ pub(super) async fn discard_files(
         }
     }
     let _ = tokio::fs::remove_dir(root).await;
+}
+
+pub(super) async fn finish_accepted_send(
+    state: &AppState,
+    draft: &Draft,
+    from: &Address,
+    identity: &mxr_core::SendIdentity,
+    receipt: &mxr_core::SendReceipt,
+    local_repair: bool,
+) -> HandlerResult {
+    let draft_id = &draft.id;
+    state.store.accept_draft_send(identity, receipt).await.map_err(|error| format!("Send outcome uncertain: accepted by provider but receipt persistence failed; query operation {}: {error}", identity.operation_id))?;
+    if !local_repair {
+        notify_current(state, identity).await;
+    }
+    super::sent_mail::clear_reply_later_for_reply_parent(state, draft).await;
+    let local_message_id =
+        match super::sent_mail::ingest_sent_message(state, draft, from, receipt, !local_repair)
+            .await
+        {
+            Ok(id) => id,
+            Err(error) => {
+                tracing::warn!(%error, "accepted send could not be ingested locally");
+                let (outcome, _) = state
+                    .store
+                    .get_send_outcome(&identity.operation_id)
+                    .await?
+                    .ok_or("Accepted outcome missing")?;
+                return Ok(ResponseData::SendOutcome {
+                    outcome: Some(outcome),
+                });
+            }
+        };
+    let linked = match state
+        .store
+        .link_send_local_message(identity, &local_message_id)
+        .await
+    {
+        Ok(()) => true,
+        Err(error) => {
+            tracing::warn!(%error, "accepted send local message link failed");
+            false
+        }
+    };
+    if linked {
+        if local_repair {
+            notify_current(state, identity).await;
+        }
+        if let Ok(Some(approval)) = state.store.get_send_approval(&identity.operation_id).await {
+            discard_files(state, identity, &approval).await;
+        }
+    }
+    if let Some(inline_reply) = draft.inline_calendar_reply.as_ref() {
+        if let Err(error) = state
+            .store
+            .update_calendar_invite_partstat(
+                &inline_reply.source_message_id,
+                &inline_reply.attendee_email,
+                inline_reply.partstat.as_ical(),
+            )
+            .await
+        {
+            tracing::warn!(%error, "inline invite-reply PARTSTAT update failed after send_stored_draft");
+        }
+    }
+    if let Err(e) =
+        super::commitments_extract::promote_after_send(state, draft, &local_message_id).await
+    {
+        tracing::warn!(error = %e, "commitments promotion failed after send_stored_draft");
+    }
+    if let Err(error) = super::assessments::reconcile_messages(
+        state,
+        &draft.account_id,
+        std::slice::from_ref(&local_message_id),
+    )
+    .await
+    {
+        tracing::warn!(%error, "accepted send asks projection pending");
+    }
+    state
+        .store
+        .record_sent_draft_receipt(
+            draft_id,
+            &draft.account_id,
+            &local_message_id,
+            receipt.provider_message_id.as_deref(),
+            &receipt.rfc2822_message_id,
+            receipt.sent_at,
+        )
+        .await
+        .unwrap_or_else(|error| tracing::warn!(%error, "legacy send receipt persistence failed; durable outcome retained"));
+    if let Err(error) = state
+        .store
+        .delete_sent_draft_and_queue_provider_deletion(
+            draft_id,
+            Some(&receipt.rfc2822_message_id),
+            "sent",
+        )
+        .await
+    {
+        tracing::warn!(%error, "send: failed to delete draft and queue provider cleanup after a successful send (it may linger in the drafts list)");
+    }
+    super::draft_content::remove_provider_draft_cache(state, draft_id).await;
+    if let Err(error) =
+        super::draft_sync::drain_pending_provider_draft_deletions(state, Some(&draft.account_id))
+            .await
+    {
+        tracing::warn!(%error, "post-send linked provider draft cleanup deferred for retry");
+    }
+    Ok(ResponseData::SendReceipt {
+        local_message_id,
+        provider_message_id: receipt.provider_message_id.clone(),
+        rfc2822_message_id: receipt.rfc2822_message_id.clone(),
+    })
 }
 
 pub(super) async fn failure(
@@ -724,7 +841,7 @@ pub(super) async fn reconcile_locked(
                 if validate_files(&approval).await.is_err() {
                     return accepted_needs_repair(state, &outcome.identity, now).await;
                 }
-                return super::mutations::finish_accepted_send(
+                return finish_accepted_send(
                     state,
                     &approval.draft,
                     &approval.from,
@@ -759,7 +876,7 @@ pub(super) async fn reconcile_locked(
                     .await?
                     .unwrap_or_else(Utc::now),
             };
-            return super::mutations::finish_accepted_send(
+            return finish_accepted_send(
                 state,
                 &approval.draft,
                 &approval.from,
@@ -925,7 +1042,7 @@ async fn process_operation(
         .await
     {
         Ok(receipt) => {
-            super::mutations::finish_accepted_send(
+            finish_accepted_send(
                 state,
                 &approval.draft,
                 &approval.from,

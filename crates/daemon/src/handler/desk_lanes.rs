@@ -1,6 +1,6 @@
 use chrono::{DateTime, Duration, Utc};
 use mxr_core::id::{AccountId, MessageId, ThreadId};
-use mxr_core::types::{MessageDirection, UnsubscribeMethod};
+use mxr_core::types::UnsubscribeMethod;
 use mxr_protocol::{DeskElsewhereData, DeskLaneKind, DeskRowData};
 use mxr_store::{DeskContact, DeskDismissal, DeskMessage, ScreenerDisposition};
 use std::collections::{HashMap, HashSet};
@@ -15,17 +15,11 @@ pub(super) const TURN_DECAY_FLOOR_DAYS: i64 = 7;
 const OVERDUE_FLOOR_SECONDS: i64 = 60 * 60;
 const DEFAULT_PACE_SECONDS: i64 = 24 * 60 * 60;
 
+pub(super) use super::conversation_shape::is_outbound;
 use super::conversation_shape::{conversation_shape, Shape, ShapeConfig, ShapeInputs};
 use super::desk_timers::{DeskTimers, Timer};
 use super::mail_kind::{self, KindSignals};
 use super::mail_kind::{looks_automated, SenderKind};
-
-pub(super) fn is_outbound(message: &DeskMessage, is_self: &dyn Fn(&str) -> bool) -> bool {
-    message.direction == "outbound"
-        || (message.direction != "inbound"
-            && MessageDirection::for_message(is_self(&message.from.email), message.flags)
-                == MessageDirection::Outbound)
-}
 
 pub(super) fn needs_attention(row: &DeskRowData) -> bool {
     matches!(row.lane, DeskLaneKind::Owed | DeskLaneKind::PeopleNew)

@@ -1,5 +1,5 @@
-use super::draft_compose::DraftRewritePolicy;
 use super::draft_provenance::DraftPolicy;
+use super::draft_provenance::DraftRewritePolicy;
 use super::{relationship_profile, HandlerResult};
 use crate::state::AppState;
 use mxr_core::id::{AccountId, MessageId};

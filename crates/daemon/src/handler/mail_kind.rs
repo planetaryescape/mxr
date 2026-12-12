@@ -1037,6 +1037,24 @@ pub(super) const WRITTEN_TO_REASON: &str = "addressed to you by someone you've w
 
 pub(super) const COPIED_REASON: &str = "copied to you, or sent to a crowd, and not your turn";
 
+pub(super) fn describe_assessment(
+    assessment: &mxr_core::assessment::MailAssessment,
+) -> mxr_protocol::MailKindData {
+    let kind = match assessment.home.as_str() {
+        "reading" => SenderKindData::Reading,
+        "updates" => SenderKindData::PaperTrail,
+        "messages" => SenderKindData::People,
+        _ => SenderKindData::ScreenedOut,
+    };
+    mxr_protocol::MailKindData {
+        kind,
+        rule: serde_json::from_value(serde_json::Value::String(assessment.deciding.rule.clone()))
+            .unwrap_or(KindRuleData::Person),
+        reason: assessment.deciding.reason.clone(),
+        corrected: matches!(assessment.deciding.source.as_str(), "you" | "teaching_rule"),
+    }
+}
+
 pub(super) fn describe(signals: &KindSignals<'_>) -> MailKindData {
     describe_classified(signals, classify(signals))
 }
@@ -1046,7 +1064,7 @@ pub(super) fn describe_classified(
     classification: Classification,
 ) -> MailKindData {
     if let Some(assessment) = signals.assessment {
-        return super::assessments::describe(assessment);
+        return describe_assessment(assessment);
     }
     MailKindData {
         kind: classification.kind.to_data(),

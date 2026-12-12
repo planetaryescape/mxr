@@ -350,6 +350,28 @@ impl super::Store {
         .await
     }
 
+    pub async fn undo_ticked_commitment(
+        &self,
+        prior: &crate::CommitmentPrior,
+        ticked_at: Option<i64>,
+        applied_at: i64,
+    ) -> Result<bool, sqlx::Error> {
+        let changed = sqlx::query(
+            "UPDATE contact_commitments SET status = ?1, resolved_at = ?2
+             WHERE id = ?3 AND account_id = ?4 AND status = 'resolved'
+               AND (resolved_at = ?5 OR (?5 IS NULL AND resolved_at <= ?6))",
+        )
+        .bind(prior.status.as_str())
+        .bind(prior.resolved_at.map(|at| at.timestamp()))
+        .bind(&prior.id)
+        .bind(prior.account_id.as_str())
+        .bind(ticked_at)
+        .bind(applied_at)
+        .execute(self.writer())
+        .await?;
+        Ok(changed.rows_affected() > 0)
+    }
+
     /// Set a commitment's status in one account; for undo, back as it was.
     pub async fn set_contact_commitment_status(
         &self,

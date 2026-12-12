@@ -1,16 +1,19 @@
 use super::mail_kind::{self, KindSignals};
-use super::{mutations, HandlerError, HandlerResult};
+use super::mailbox_accounts::{scoped_accounts, scoped_cached_accounts};
+use super::mode_marks::mark_name;
+use super::mode_rules::mark_covers;
+use super::{HandlerError, HandlerResult};
 use crate::state::AppState;
 use chrono::Utc;
 use futures::{StreamExt, TryStreamExt};
-use mxr_core::id::{AccountId, MessageId};
+use mxr_core::id::{AccountId, MessageId, ThreadId};
 use mxr_core::types::{MessageDirection, OwnedAddresses, UnsubscribeMethod};
 use mxr_core::MessageFlags;
 use mxr_protocol::{
-    MailKindData, MailPlaceData, ModeKindData, MutationCommand, PlaceBundleData, PlaceMessageData,
-    ResponseData, SenderKindData, SweepPreviewData, SweepSenderData,
+    MailKindData, MailPlaceData, ModeKindData, PlaceBundleData, PlaceMessageData, ResponseData,
+    SenderKindData, SweepPreviewData, SweepSenderData,
 };
-use mxr_store::{DeskContact, PlaceMessage, ScreenerDecision, ScreenerDisposition};
+use mxr_store::{DeskContact, DeskDismissal, PlaceMessage, ScreenerDecision, ScreenerDisposition};
 use parking_lot::Mutex;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -68,7 +71,7 @@ impl AccountKinds {
         pending.sort_by_key(mxr_core::ThreadId::as_str);
         pending.dedup();
         if !pending.is_empty() {
-            for chunk in pending.chunks(super::modes::MEMBERSHIP_MAX_THREADS) {
+            for chunk in pending.chunks(super::mode_marks::MEMBERSHIP_MAX_THREADS) {
                 super::assessments::materialize_thread_ids(state, account_id, chunk).await?;
             }
             let pending_threads: HashSet<&mxr_core::ThreadId> = pending.iter().collect();
@@ -156,7 +159,7 @@ impl AccountKinds {
     pub(super) fn description(&self, message: &PlaceMessage) -> Option<MailKindData> {
         self.assessments
             .get(&message.id)
-            .map(super::assessments::describe)
+            .map(mail_kind::describe_assessment)
     }
 
     pub(super) fn classification(&self, message: &PlaceMessage) -> mail_kind::Classification {
@@ -238,7 +241,62 @@ async fn place_messages(
         .into_iter()
         .filter(|placed| placed.kind.kind == kind)
         .collect();
-    super::modes::without_done(state, accounts, &[mode], placed).await
+    without_done(state, accounts, &[mode], placed).await
+}
+
+pub(super) async fn without_done(
+    state: &AppState,
+    accounts: &[AccountId],
+    modes: &[ModeKindData],
+    placed: Vec<Placed>,
+) -> Result<Vec<Placed>, HandlerError> {
+    let mut marks: HashMap<(AccountId, &'static str), HashMap<ThreadId, DeskDismissal>> =
+        HashMap::new();
+    for account in accounts {
+        for &mode in modes {
+            let name = mark_name(mode).unwrap_or_default();
+            marks.insert(
+                (account.clone(), name),
+                state.store.mode_done_marks(account, name).await?,
+            );
+        }
+    }
+    let mut threads: HashMap<(AccountId, ThreadId, SenderKindData), Vec<Placed>> = HashMap::new();
+    for item in placed {
+        let key = (
+            item.message.account_id.clone(),
+            item.message.thread_id.clone(),
+            item.kind.kind,
+        );
+        threads.entry(key).or_default().push(item);
+    }
+    let mut kept = Vec::new();
+    for ((account, thread, kind), items) in threads {
+        let mode = match kind {
+            SenderKindData::PaperTrail => ModeKindData::Updates,
+            SenderKindData::Reading => ModeKindData::Reading,
+            _ => {
+                kept.extend(items);
+                continue;
+            }
+        };
+        let name = mark_name(mode).unwrap_or_default();
+        let covered = marks
+            .get(&(account, name))
+            .and_then(|marks| marks.get(&thread))
+            .is_some_and(|mark| {
+                mark_covers(
+                    mark,
+                    items
+                        .iter()
+                        .map(|item| (item.message.date, &item.message.id)),
+                )
+            });
+        if !covered {
+            kept.extend(items);
+        }
+    }
+    Ok(kept)
 }
 
 pub(super) async fn placed_inbox(
@@ -304,39 +362,6 @@ pub(super) async fn scan_inbox(
     Ok(PlacedInbox {
         mail: placed,
         people_threads,
-    })
-}
-
-pub(super) async fn scoped_accounts(
-    state: &AppState,
-    account_id: Option<&AccountId>,
-) -> Result<Vec<AccountId>, HandlerError> {
-    Ok(match account_id {
-        Some(id) => vec![id.clone()],
-        None => state
-            .store
-            .list_accounts()
-            .await?
-            .into_iter()
-            .filter(|account| account.enabled)
-            .map(|account| account.id)
-            .collect(),
-    })
-}
-
-pub(super) async fn scoped_cached_accounts(
-    state: &AppState,
-    account_id: Option<&AccountId>,
-) -> Result<Vec<AccountId>, HandlerError> {
-    Ok(match account_id {
-        Some(id) => vec![id.clone()],
-        None => state
-            .store
-            .list_cached_mail_accounts()
-            .await?
-            .into_iter()
-            .map(|account| account.id)
-            .collect(),
     })
 }
 
@@ -503,34 +528,6 @@ pub(super) async fn get_message_kind(state: &AppState, message_id: &MessageId) -
         message_id: message.id.clone(),
         sender_email: message.from.email.to_ascii_lowercase(),
         mail_kind: mail_kind::describe(&senders.signals(message, &own)),
-    })
-}
-
-pub(super) async fn set_sender_kind(
-    state: &AppState,
-    account_id: &AccountId,
-    sender_email: &str,
-    kind: Option<SenderKindData>,
-) -> HandlerResult {
-    let _sorting = state.rule_mutation_gate.lock().await;
-    let sender_email = sender_email.trim().to_ascii_lowercase();
-    if sender_email.is_empty() {
-        return Err(HandlerError::from(
-            "sender email cannot be empty".to_string(),
-        ));
-    }
-    let applied = apply_sender_kind(state, account_id, &sender_email, kind, None).await?;
-    let previous = applied.previous;
-    if let Err(error) =
-        super::arrivals::after_sender_kind(state, account_id, &sender_email, applied, kind).await
-    {
-        tracing::warn!(%error, "arrivals: recording a sender's mode failed");
-    }
-    Ok(ResponseData::SenderKindSet {
-        account_id: account_id.clone(),
-        sender_email,
-        sender_kind: kind,
-        previous,
     })
 }
 
@@ -746,9 +743,9 @@ pub(super) async fn still_sweepable(
         .collect())
 }
 
-struct SweepPreviewEntry {
+pub(super) struct SweepPreviewEntry {
     scope: SweepScope,
-    message_ids: HashSet<MessageId>,
+    pub(super) message_ids: HashSet<MessageId>,
     created: Instant,
 }
 
@@ -758,7 +755,7 @@ pub(crate) struct SweepPreviews {
 }
 
 impl SweepPreviews {
-    fn insert(&self, scope: SweepScope, message_ids: HashSet<MessageId>) -> String {
+    pub(super) fn insert(&self, scope: SweepScope, message_ids: HashSet<MessageId>) -> String {
         let token = uuid::Uuid::now_v7().to_string();
         let mut entries = self.entries.lock();
         entries.retain(|_, entry| entry.created.elapsed() < SWEEP_PREVIEW_TTL);
@@ -783,7 +780,11 @@ impl SweepPreviews {
         token
     }
 
-    fn take(&self, token: &str, scope: &SweepScope) -> Result<SweepPreviewEntry, HandlerError> {
+    pub(super) fn take(
+        &self,
+        token: &str,
+        scope: &SweepScope,
+    ) -> Result<SweepPreviewEntry, HandlerError> {
         let mut entries = self.entries.lock();
         match entries.get(token) {
             Some(entry) if entry.created.elapsed() >= SWEEP_PREVIEW_TTL => {
@@ -807,12 +808,12 @@ impl SweepPreviews {
     }
 }
 
-struct SweepSelection {
-    message_ids: Vec<MessageId>,
-    preview: SweepPreviewData,
+pub(super) struct SweepSelection {
+    pub(super) message_ids: Vec<MessageId>,
+    pub(super) preview: SweepPreviewData,
 }
 
-async fn sweep_selection(
+pub(super) async fn sweep_selection(
     state: &AppState,
     scope: &SweepScope,
     allowed: Option<&HashSet<MessageId>>,
@@ -871,66 +872,5 @@ async fn sweep_selection(
             .map(|item| item.message.id.clone())
             .collect(),
         preview,
-    })
-}
-
-pub(super) async fn sweep_place(
-    state: &Arc<AppState>,
-    place: MailPlaceData,
-    account_id: Option<&AccountId>,
-    sender_email: Option<&str>,
-    dry_run: bool,
-    preview_token: Option<&str>,
-) -> HandlerResult {
-    let scope = SweepScope {
-        place,
-        account_id: account_id.cloned(),
-        sender_email: sender_email.map(|email| email.trim().to_ascii_lowercase()),
-    };
-    if dry_run {
-        let mut selection = sweep_selection(state, &scope, None).await?;
-        if !selection.message_ids.is_empty() {
-            let ids = selection.message_ids.into_iter().collect();
-            selection.preview.preview_token = Some(state.sweep_previews.insert(scope, ids));
-        }
-        return Ok(ResponseData::PlaceSwept {
-            preview: selection.preview,
-            dry_run: true,
-            job: None,
-        });
-    }
-
-    let token = preview_token.ok_or_else(|| {
-        HandlerError::from(
-            "sweep: preview it first (dry_run) and pass its preview_token".to_string(),
-        )
-    })?;
-    let previewed = state.sweep_previews.take(token, &scope)?;
-    let selection = sweep_selection(state, &scope, Some(&previewed.message_ids)).await?;
-    if selection.message_ids.is_empty() {
-        return Ok(ResponseData::PlaceSwept {
-            preview: selection.preview,
-            dry_run: false,
-            job: None,
-        });
-    }
-    let started = mutations::start_mutation_job(
-        state.clone(),
-        MutationCommand::Archive {
-            message_ids: selection.message_ids,
-        },
-        None,
-        mutations::ChunkGuard::Sweep(scope),
-    )
-    .await?;
-    let ResponseData::JobStarted { job } = started else {
-        return Err(HandlerError::from(
-            "sweep: the archive job did not start".to_string(),
-        ));
-    };
-    Ok(ResponseData::PlaceSwept {
-        preview: selection.preview,
-        dry_run: false,
-        job: Some(job),
     })
 }

@@ -11,6 +11,7 @@ pub(super) use item::{
 };
 
 use super::places::{placed_inbox, Placed};
+pub(super) use super::reading_item_key::{item_key, parse_item_key};
 use super::{HandlerError, HandlerResult};
 use crate::state::AppState;
 use chrono::{DateTime, Duration, Local, Utc};
@@ -31,25 +32,6 @@ use std::collections::{HashMap, HashSet};
 
 const STILL_WANT_IT_AFTER: Duration = Duration::days(30);
 const PACE_SAMPLES: u32 = 50;
-
-pub(super) fn item_key(message_id: &MessageId, idx: i64) -> String {
-    format!("{message_id}:{idx}")
-}
-
-pub(super) fn parse_item_key(key: &str) -> Result<(MessageId, i64), HandlerError> {
-    let invalid = || {
-        HandlerError::InvalidRequest(format!(
-            "\"{key}\" is not a Reading item; items look like <message id>:<index>"
-        ))
-    };
-    let (message, idx) = key.trim().rsplit_once(':').ok_or_else(invalid)?;
-    let message_id: MessageId = message.parse().map_err(|_| invalid())?;
-    let idx: i64 = idx.parse().map_err(|_| invalid())?;
-    if idx < 0 {
-        return Err(invalid());
-    }
-    Ok((message_id, idx))
-}
 
 #[derive(Debug, Clone)]
 pub(super) struct Issue {
@@ -808,10 +790,10 @@ async fn accounts(
 ) -> Result<Vec<AccountId>, HandlerError> {
     match (account_id, scoped_profile) {
         (Some(account_id), _) => Ok(vec![account_id.clone()]),
-        (None, Some(profile)) => super::account_scope::allowed_cached_accounts(state, profile)
+        (None, Some(profile)) => super::mailbox_accounts::allowed_cached_accounts(state, profile)
             .await
             .map_err(HandlerError::from),
-        (None, None) => super::places::scoped_cached_accounts(state, None).await,
+        (None, None) => super::mailbox_accounts::scoped_cached_accounts(state, None).await,
     }
 }
 
@@ -831,25 +813,4 @@ pub(crate) async fn after_sync(state: &AppState, account_id: &AccountId, now: Da
         Err(error) => tracing::warn!(account = %account_id, %error, "reading sweep failed"),
     }
     marginalia::after_sync(state, account_id).await;
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn item_keys_round_trip_and_reject_junk() {
-        let id = MessageId::new();
-        let key = item_key(&id, 3);
-        assert_eq!(parse_item_key(&key).expect("parses"), (id, 3));
-        for bad in [
-            "",
-            "nope",
-            "abc:1",
-            &format!("{}:-1", MessageId::new()),
-            &format!("{}:x", MessageId::new()),
-        ] {
-            assert!(parse_item_key(bad).is_err(), "{bad}");
-        }
-    }
 }

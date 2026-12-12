@@ -10,7 +10,7 @@
 //! unrestricted connection, so a missing or mismatched daemon still starts or
 //! restarts as it does without the flag.
 
-use crate::cli::{Command, SearchModeArg};
+use crate::cli::{Command, CountArgs, SearchArgs, SearchModeArg};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 static ENABLED: AtomicBool = AtomicBool::new(false);
@@ -25,7 +25,9 @@ pub fn enabled() -> bool {
 /// their first query can download an embedding model.
 pub fn enter(command: &mut Option<Command>) -> anyhow::Result<()> {
     check(command.as_ref())?;
-    if let Some(Command::Search { mode, .. } | Command::Count { mode, .. }) = command {
+    if let Some(Command::Search(SearchArgs { mode, .. }) | Command::Count(CountArgs { mode, .. })) =
+        command
+    {
         mode.get_or_insert(SearchModeArg::Lexical);
     }
     mxr_client::remote_connection::suspend_cleanup();
@@ -57,9 +59,9 @@ fn refusal(command: Option<&Command>) -> Option<&'static str> {
             ..
         } => None,
         Command::Sync { .. } => Some("only `sync --status` is a local read"),
-        Command::Search { triage: true, .. } => Some("--triage calls a model"),
-        Command::Search { .. }
-        | Command::Count { .. }
+        Command::Search(SearchArgs { triage: true, .. }) => Some("--triage calls a model"),
+        Command::Search(_)
+        | Command::Count(_)
         | Command::Thread { .. }
         | Command::Threads { .. }
         | Command::Headers { .. }
@@ -255,10 +257,10 @@ mod tests {
         enter(&mut command).expect("search passes the gate");
         assert!(matches!(
             command,
-            Some(Command::Search {
+            Some(Command::Search(SearchArgs {
                 mode: Some(SearchModeArg::Lexical),
                 ..
-            })
+            }))
         ));
     }
 

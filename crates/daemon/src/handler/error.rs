@@ -1,5 +1,7 @@
 use mxr_core::error::MxrError;
-use mxr_protocol::{IpcErrorKind, Response};
+use mxr_protocol::{IpcErrorKind, Response, ResponseData};
+
+pub(super) type HandlerResult = Result<ResponseData, HandlerError>;
 
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum HandlerError {

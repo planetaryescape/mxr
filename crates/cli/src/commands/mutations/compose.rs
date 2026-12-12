@@ -2380,10 +2380,9 @@ pub(crate) fn snippet_context_from_frontmatter(
 ) -> SnippetContext {
     let recipients = parse_addresses(&frontmatter.to);
     let primary = recipients.first();
-    let full_name = primary.and_then(|addr| addr.name.clone()).map(|name| {
-        // Strip surrounding quotes ("Last, First" style) and trim.
-        name.trim().trim_matches('"').to_string()
-    });
+    let full_name = primary
+        .and_then(|addr| addr.name.clone())
+        .map(|name| name.trim().trim_matches('"').to_string());
     let first_name = full_name
         .as_ref()
         .and_then(|name| first_name_from_full(name))

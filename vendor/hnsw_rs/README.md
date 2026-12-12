@@ -104,7 +104,7 @@ The main parameters occuring in constructing the graph or in searching are:
     modify the search strategy. The interested user should check the paper to see the impact. By default
     the values are as recommended in the paper.
 
-## Benchmarks and Examples [(examples)](./examples)
+## Benchmarks and Examples [(examples)](https://github.com/jean-pierreBoth/hnswlib-rs/tree/6256b00b11318f3df7db83e3869f2b8e29e33c06/examples)
 
 Some examples are taken from the [ann-benchmarks site](https://github.com/erikbern/ann-benchmarks)
 and recall rates and request/s are given in comments in the examples files for some input parameters.
@@ -155,7 +155,7 @@ Some lines extracted from this Mnist benchmark show how it works for f32 and L2 
 [Sannsyn](https://sannsyn.com/en/) contributed to Drop implementation and FilterT trait.
 Petter Egesund added the DistLevenshtein distance.
 
-## Evolutions are described [here](./Changes.md)
+## Evolutions are described [here](https://github.com/jean-pierreBoth/hnswlib-rs/blob/6256b00b11318f3df7db83e3869f2b8e29e33c06/Changes.md)
 
 ## License
 

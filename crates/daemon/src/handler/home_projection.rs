@@ -1,4 +1,4 @@
-use super::{updates, updates_digest, HandlerError};
+use super::{update_schedule, updates_digest, HandlerError};
 use crate::state::AppState;
 use chrono::{DateTime, Local, Utc};
 use mxr_core::{AccountId, MessageId};
@@ -12,7 +12,7 @@ pub(super) async fn released_specialists(
     now: DateTime<Utc>,
 ) -> Result<HashSet<MessageId>, HandlerError> {
     let mut released = HashSet::new();
-    let previous = updates::cuts(state).window(now, &Local).previous;
+    let previous = update_schedule::cuts(state).window(now, &Local).previous;
     for delivery in state.store.list_deliveries(DeliveryListFilter::All).await? {
         if &delivery.account_id != account {
             continue;

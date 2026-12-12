@@ -425,7 +425,7 @@ pub(super) async fn respond_invite(
     // (RFC 6047 — ATTENDEE and From should agree). Route through the shared
     // choke point so the address is validated as owned before it reaches the
     // provider, and named with the account's display name.
-    let from = crate::handler::mutations::resolve_from_address(
+    let from = crate::handler::draft_sender::resolve_from_address(
         state,
         &account_id,
         Some(&Address {

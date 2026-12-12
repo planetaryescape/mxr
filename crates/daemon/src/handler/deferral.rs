@@ -1,6 +1,6 @@
 use super::desk::{self_matcher, Senders};
 use super::desk_lanes::{current_messages, is_outbound, last_stored};
-use super::mutations::UNDO_WINDOW_SECS;
+use super::undo_policy::UNDO_WINDOW_SECS;
 use super::{HandlerError, HandlerResult};
 use crate::state::AppState;
 use chrono::{DateTime, Utc};

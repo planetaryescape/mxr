@@ -160,4 +160,54 @@ edition = "2021"
 EOF
 expect_fail "workspace member outside crates/* is checked" "${tmp}/outside-crates" "mxr-extra has no entry in ALLOW"
 
+mkdir -p "${tmp}/cycle/crates/"{core,store}
+cat > "${tmp}/cycle/Cargo.toml" <<'EOF'
+[workspace]
+members = ["crates/*"]
+
+[workspace.dependencies]
+database = { package = "mxr-store", path = "crates/store" }
+EOF
+cat > "${tmp}/cycle/crates/core/Cargo.toml" <<'EOF'
+[package]
+name = "mxr-core"
+
+[target.'cfg(unix)'.dev-dependencies]
+database = { workspace = true }
+EOF
+cat > "${tmp}/cycle/crates/store/Cargo.toml" <<'EOF'
+[package]
+name = "mxr-store"
+
+[build-dependencies]
+mxr-core = { path = "../core" }
+EOF
+expect_fail "test and build dependencies cannot form a cycle" "${tmp}/cycle" "mxr-core -> mxr-store -> mxr-core"
+
+cat > "${tmp}/cycle/Cargo.toml" <<'EOF'
+[workspace]
+members = ["crates/*"]
+
+[workspace.dependencies]
+mxr-store = "0.1.0"
+EOF
+cat > "${tmp}/cycle/crates/core/Cargo.toml" <<'EOF'
+[package]
+name = "mxr-core"
+
+[dev-dependencies]
+mxr-store = { workspace = true }
+EOF
+expect_pass "inherited registry dependency does not create a workspace cycle" "${tmp}/cycle"
+
+cat > "${tmp}/cycle/crates/core/Cargo.toml" <<'EOF'
+[package]
+name = "mxr-core"
+EOF
+layers="$(cd "${tmp}/cycle" && bash "${checker}" --layers)"
+if [[ "${layers}" != *$'Layer 0: mxr-core\nLayer 1: mxr-store' ]]; then
+  echo "expected dependencies before their consumers, got: ${layers}" >&2
+  exit 1
+fi
+
 echo "architecture boundary script tests passed"

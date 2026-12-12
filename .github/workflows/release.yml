@@ -49,7 +49,7 @@ jobs:
           # Intel Mac builds enable web-ui without semantic-local because
           # ort-sys does not ship prebuilt x86_64 macOS binaries.
           MATRIX='{"include":[
-            {"os":"ubuntu-24.04","target":"x86_64-unknown-linux-gnu","platform_family":"linux","archive":"linux-x86_64.tar.gz","use_cross":false,"cargo_args":"--features semantic-local,web-ui"},
+            {"os":"ubuntu-24.04","target":"x86_64-unknown-linux-gnu","platform_family":"linux","archive":"linux-x86_64.tar.gz","use_cross":false,"cargo_args":"--features semantic-local,web-ui,split-runtime"},
             {"os":["self-hosted","macOS","ARM64","mxr-builder"],"target":"aarch64-apple-darwin","platform_family":"macos","archive":"macos-aarch64.tar.gz","use_cross":false,"cargo_args":"--features semantic-local,web-ui"},
             {"os":["self-hosted","macOS","ARM64","mxr-builder"],"target":"x86_64-apple-darwin","platform_family":"macos","archive":"macos-x86_64.tar.gz","use_cross":false,"cargo_args":"--features web-ui"}
           ]}'
@@ -288,11 +288,21 @@ jobs:
           VERSION="${GITHUB_REF#refs/tags/v}"
           ARCHIVE="mxr-v${VERSION}-${MATRIX_ARCHIVE}"
           mkdir -p release
-          cp "target/${MATRIX_TARGET}/release/mxr" release/
+          if [[ "$MATRIX_TARGET" == x86_64-unknown-linux-gnu ]]; then
+            mkdir -p release/bin
+            cp "target/${MATRIX_TARGET}/release/"{mxr,mxr-runtime} release/bin/
+            ln release/bin/mxr-runtime release/mxr
+          else
+            cp "target/${MATRIX_TARGET}/release/mxr" release/
+          fi
           cp "target/${MATRIX_TARGET}/release/mxr-chime-player" release/
           cp "target/${MATRIX_TARGET}/release/mxr-mailmerge" release/
           cp LICENSE-MIT LICENSE-APACHE README.md release/
-          cd release && tar czf "../${ARCHIVE}" ./* && cd ..
+          if [[ -d release/bin ]]; then
+            tar czf "$ARCHIVE" -C release ./mxr ./bin ./mxr-chime-player ./mxr-mailmerge ./LICENSE-MIT ./LICENSE-APACHE ./README.md
+          else
+            cd release && tar czf "../${ARCHIVE}" ./* && cd ..
+          fi
           echo "ARCHIVE=${ARCHIVE}" >> "$GITHUB_ENV"
 
       # Notarization needs a .zip created with `ditto` (Apple-recognized

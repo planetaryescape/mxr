@@ -1,6 +1,6 @@
 use super::item::{clean_note, highlight_data};
 use super::{ensure_items, Issue};
-use crate::handler::mutations::UNDO_WINDOW_SECS;
+use crate::handler::undo_policy::UNDO_WINDOW_SECS;
 use crate::handler::{HandlerError, HandlerResult};
 use crate::state::AppState;
 use chrono::Utc;

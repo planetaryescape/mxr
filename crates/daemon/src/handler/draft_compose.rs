@@ -1,5 +1,6 @@
 use super::draft_prompt::{self, DraftMode, Help, Me, PromptInput};
 use super::draft_provenance::DraftPolicy;
+pub(crate) use super::draft_provenance::DraftRewritePolicy;
 use super::draft_voice::{self, Counterparty, VoiceMaterial};
 use super::{draft_context, draft_output, HandlerResult};
 use crate::state::AppState;
@@ -92,13 +93,6 @@ pub(crate) struct DraftRequest<'a> {
     pub length_hint: Option<DraftLengthHintData>,
     pub before: Option<DateTime<Utc>>,
     pub rewrite_policy: DraftRewritePolicy,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum DraftRewritePolicy {
-    Configured,
-    Disabled,
-    Enabled,
 }
 
 fn thread_account(

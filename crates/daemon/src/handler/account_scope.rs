@@ -1,4 +1,6 @@
-use super::{reading, records, request_kind, todos};
+pub(super) use super::mailbox_accounts::allowed_accounts;
+use super::mailbox_accounts::{account_id_allowed, account_token_allowed};
+use super::{reading_item_key, records, request_kind, todos};
 use crate::state::AppState;
 use mxr_config::{AgentProfileConfig, MxrConfig};
 use mxr_core::id::{AccountId, CategoryId, DeliveryId, DraftId, LabelId, MessageId, ThreadId};
@@ -659,7 +661,7 @@ async fn resolve_targets(
             T::Message(message_id) => resolved.push(message_account(state, message_id).await?),
             T::ReadingItem(key) => {
                 let (message_id, _) =
-                    reading::parse_item_key(key).map_err(|error| error.to_string())?;
+                    reading_item_key::parse_item_key(key).map_err(|error| error.to_string())?;
                 resolved.push(message_account(state, &message_id).await?);
             }
             T::ReadingHighlight(id) => {
@@ -1093,41 +1095,6 @@ pub(super) async fn enforce_account_allowlist(
     Ok(())
 }
 
-async fn account_id_allowed(
-    state: &AppState,
-    profile: &AgentProfileConfig,
-    account_id: &AccountId,
-) -> Result<bool, String> {
-    let account_id_token = account_id.as_str();
-    if account_token_allowed(profile, &account_id_token) {
-        return Ok(true);
-    }
-
-    let Some(account) = state
-        .store
-        .get_account(account_id)
-        .await
-        .map_err(|e| e.to_string())?
-    else {
-        return Ok(false);
-    };
-
-    if account_token_allowed(profile, &account.email) {
-        return Ok(true);
-    }
-    if let Some(sync) = &account.sync_backend {
-        if account_token_allowed(profile, &sync.config_key) {
-            return Ok(true);
-        }
-    }
-    if let Some(send) = &account.send_backend {
-        if account_token_allowed(profile, &send.config_key) {
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-
 fn request_references_category(req: &Request) -> bool {
     matches!(
         req,
@@ -1183,49 +1150,6 @@ async fn profile_covers_all_accounts(
     }
 
     Ok(true)
-}
-
-pub(super) async fn allowed_accounts(
-    state: &AppState,
-    profile: &AgentProfileConfig,
-) -> Result<Vec<AccountId>, String> {
-    let mut allowed = Vec::new();
-    for account in state
-        .store
-        .list_accounts()
-        .await
-        .map_err(|e| e.to_string())?
-    {
-        if account.enabled && account_id_allowed(state, profile, &account.id).await? {
-            allowed.push(account.id);
-        }
-    }
-    Ok(allowed)
-}
-
-pub(super) async fn allowed_cached_accounts(
-    state: &AppState,
-    profile: &AgentProfileConfig,
-) -> Result<Vec<AccountId>, String> {
-    let mut allowed = Vec::new();
-    for account in state
-        .store
-        .list_cached_mail_accounts()
-        .await
-        .map_err(|e| e.to_string())?
-    {
-        if account_id_allowed(state, profile, &account.id).await? {
-            allowed.push(account.id);
-        }
-    }
-    Ok(allowed)
-}
-
-fn account_token_allowed(profile: &AgentProfileConfig, token: &str) -> bool {
-    profile
-        .allowed_accounts
-        .iter()
-        .any(|allowed| allowed == token || allowed.eq_ignore_ascii_case(token))
 }
 
 pub(crate) fn profile_name(source: ClientKind) -> Option<&'static str> {

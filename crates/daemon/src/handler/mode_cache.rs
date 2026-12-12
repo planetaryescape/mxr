@@ -8,7 +8,7 @@ use mxr_protocol::{MessagesFilterData, Request, ResponseData};
 use parking_lot::Mutex;
 use tokio::sync::watch;
 
-use super::{messages, modes, now, reading, updates, HandlerResult};
+use super::{messages, now, rail, reading, updates, HandlerResult};
 use crate::state::AppState;
 
 const MAX_AGE: Duration = Duration::from_secs(60);
@@ -84,9 +84,7 @@ impl ModeView {
     async fn build(&self, state: &AppState) -> HandlerResult {
         match self {
             Self::Now { account_id } => Box::pin(now::get_now(state, account_id.as_ref())).await,
-            Self::Rail { account_id } => {
-                Box::pin(modes::get_rail(state, account_id.as_ref())).await
-            }
+            Self::Rail { account_id } => Box::pin(rail::get_rail(state, account_id.as_ref())).await,
             Self::Messages {
                 account_id,
                 filter,

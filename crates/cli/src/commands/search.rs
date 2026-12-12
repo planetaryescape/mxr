@@ -1,4 +1,4 @@
-use crate::cli::{OutputFormat, SearchGroupByArg, SearchModeArg, SearchSortArg};
+use crate::cli::{OutputFormat, SearchArgs};
 use crate::commands::account_mark::{self, AccountMarks};
 use crate::commands::resolve_optional_account;
 use crate::commands::triage::{render_triage, request_triage};
@@ -16,24 +16,23 @@ use std::collections::HashMap;
 /// ignores `limit_from_config`. A current daemon uses `[search] max_results`.
 const FALLBACK_SEARCH_LIMIT: u32 = 50;
 
-#[allow(clippy::too_many_arguments)]
-pub async fn run(
-    query: Option<String>,
-    account: Option<String>,
-    format: Option<OutputFormat>,
-    limit: Option<u32>,
-    offset: u32,
-    mode: Option<SearchModeArg>,
-    sort: Option<SearchSortArg>,
-    group_by: Option<SearchGroupByArg>,
-    explain: bool,
-    triage: bool,
-) -> anyhow::Result<()> {
+pub async fn run(mut client: IpcClient, args: SearchArgs) -> anyhow::Result<()> {
+    let SearchArgs {
+        query,
+        account,
+        format,
+        limit,
+        offset,
+        mode,
+        sort,
+        group_by,
+        explain,
+        triage,
+    } = args;
     let query = query.unwrap_or_default();
     if query.is_empty() {
         anyhow::bail!("Search query required");
     }
-    let mut client = IpcClient::connect().await?;
     let account_id = resolve_optional_account(&mut client, account.as_deref()).await?;
     if triage {
         let payload =
@@ -108,29 +107,30 @@ pub async fn run(
     }
     let limit = page_limit.or(limit).unwrap_or(FALLBACK_SEARCH_LIMIT);
 
-    let envelopes = fetch_search_envelopes(&mut client, &results).await?;
-
-    let json_items: Vec<serde_json::Value> = envelopes
-        .iter()
-        .map(|(env, score)| {
-            serde_json::json!({
-                "message_id": env.id.as_str(),
-                "from": format!("{} <{}>",
-                    env.from.name.as_deref().unwrap_or(""),
-                    env.from.email),
-                "subject": env.subject,
-                "date": env.date.to_rfc3339(),
-                "read": env.flags.contains(MessageFlags::READ),
-                "starred": env.flags.contains(MessageFlags::STARRED),
-                "score": score,
+    let envelopes = fetch_search_envelopes(&mut client, &results);
+    let json_items = |envelopes: &[(Envelope, f32)]| {
+        envelopes
+            .iter()
+            .map(|(env, score)| {
+                serde_json::json!({
+                    "message_id": env.id.as_str(),
+                    "from": format!("{} <{}>",
+                        env.from.name.as_deref().unwrap_or(""),
+                        env.from.email),
+                    "subject": env.subject,
+                    "date": env.date.to_rfc3339(),
+                    "read": env.flags.contains(MessageFlags::READ),
+                    "starred": env.flags.contains(MessageFlags::STARRED),
+                    "score": score,
+                })
             })
-        })
-        .collect();
+            .collect::<Vec<_>>()
+    };
 
     match fmt {
         OutputFormat::Json => {
             let mut payload = serde_json::json!({
-                "results": json_items,
+                "results": json_items(&envelopes.await?),
                 "paging": {
                     "limit": limit,
                     "offset": offset,
@@ -146,7 +146,7 @@ pub async fn run(
             println!("{}", serde_json::to_string_pretty(&payload)?);
         }
         OutputFormat::Jsonl => {
-            println!("{}", jsonl(&json_items)?);
+            println!("{}", jsonl(&json_items(&envelopes.await?))?);
             eprintln!(
                 "{}",
                 serde_json::to_string(&paging_trailer(
@@ -171,7 +171,7 @@ pub async fn run(
                 "starred",
                 "score",
             ])?;
-            for (env, score) in &envelopes {
+            for (env, score) in &envelopes.await? {
                 writer.write_record(vec![
                     env.id.as_str(),
                     format!(
@@ -201,13 +201,14 @@ pub async fn run(
             );
         }
         OutputFormat::Ids => {
-            for (env, _) in &envelopes {
-                println!("{}", env.id.as_str());
+            for result in &results {
+                println!("{}", result.message_id.as_str());
             }
-            render_paging_hint(has_more, next_offset, total, envelopes.len(), offset);
+            render_paging_hint(has_more, next_offset, total, results.len(), offset);
             render_explain(explain_payload.as_ref());
         }
         OutputFormat::Table => {
+            let envelopes = envelopes.await?;
             if envelopes.is_empty() {
                 println!("No results found.");
             } else {

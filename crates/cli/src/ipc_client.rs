@@ -45,11 +45,15 @@ impl IpcClient {
         if crate::local_read::enabled() && target.is_remote() && !target.is_paired_remote() {
             anyhow::bail!("mxr --local-read works only with the daemon on this computer or a paired host; the selected daemon is a tcp:// or cmd:// address");
         }
-        let mut conn = target
+        let conn = target
             .connect(ClientKind::Cli)
             .await
-            .map_err(map_connect_error)?
-            .with_default_timeout(mxr_client::cli_request_timeout());
+            .map_err(map_connect_error)?;
+        Self::from_connection(conn).await
+    }
+
+    pub(crate) async fn from_connection(conn: IpcConnection) -> anyhow::Result<Self> {
+        let mut conn = conn.with_default_timeout(mxr_client::cli_request_timeout());
         if crate::local_read::enabled() {
             conn.restrict_to_local_reads()
                 .await

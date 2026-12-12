@@ -5,33 +5,21 @@ use super::desk_lanes::{
 };
 use super::desk_timers::DeskTimers;
 use super::mail_kind::{self, KindSignals};
+pub(super) use super::mode_marks::{mark_name, messages_dismissals, MEMBERSHIP_MAX_THREADS};
 use super::mode_rules::{
-    mark_covers, membership, merge_marks, messages_membership, quiet_membership, screener_question,
+    mark_covers, membership, messages_membership, quiet_membership, screener_question,
 };
-use super::places::{scoped_cached_accounts, Placed};
+pub(super) use super::places::without_done;
+use super::places::Placed;
 use super::todo_view::{now_order, to_data};
 use super::{HandlerError, HandlerResult};
 use crate::state::AppState;
-use chrono::{DateTime, Duration, Local, Utc};
+use chrono::{DateTime, Duration, Utc};
 use futures::{StreamExt, TryStreamExt};
 use mxr_core::id::{AccountId, MessageId, ThreadId};
-use mxr_protocol::{
-    mode_guide, rail_copy, DeskRowData, ModeKindData, RailData, RailEntryData, RailLinkData,
-    RailStatusData, ResponseData, SenderKindData, ThreadModesData,
-};
+use mxr_protocol::{DeskRowData, ModeKindData, ResponseData, SenderKindData, ThreadModesData};
 use mxr_store::{ArchiveRecord, DeskDismissal, DeskMessage, ScreenerDisposition, TodoRecord};
 use std::collections::{HashMap, HashSet};
-
-pub(crate) const MEMBERSHIP_MAX_THREADS: usize = 100;
-
-pub(super) const fn mark_name(mode: ModeKindData) -> Option<&'static str> {
-    match mode {
-        ModeKindData::Messages => Some("messages"),
-        ModeKindData::Updates => Some("updates"),
-        ModeKindData::Reading => Some("reading"),
-        ModeKindData::Todo | ModeKindData::Archive => None,
-    }
-}
 
 pub(super) const fn is_early(mode: ModeKindData) -> bool {
     !matches!(
@@ -42,17 +30,6 @@ pub(super) const fn is_early(mode: ModeKindData) -> bool {
             | ModeKindData::Reading
             | ModeKindData::Archive
     )
-}
-
-pub(super) async fn messages_dismissals(
-    state: &AppState,
-    account_id: &AccountId,
-) -> Result<HashMap<ThreadId, DeskDismissal>, HandlerError> {
-    let mark = mark_name(ModeKindData::Messages).unwrap_or("messages");
-    Ok(merge_marks(
-        state.store.desk_dismissals(account_id).await?,
-        state.store.mode_done_marks(account_id, mark).await?,
-    ))
 }
 
 pub(super) struct Placement {
@@ -623,90 +600,6 @@ pub(super) async fn inbox_modes(
     Ok(out)
 }
 
-pub(super) async fn without_done(
-    state: &AppState,
-    accounts: &[AccountId],
-    modes: &[ModeKindData],
-    placed: Vec<Placed>,
-) -> Result<Vec<Placed>, HandlerError> {
-    let mut marks: HashMap<(AccountId, &'static str), HashMap<ThreadId, DeskDismissal>> =
-        HashMap::new();
-    for account in accounts {
-        for &mode in modes {
-            let name = mark_name(mode).unwrap_or_default();
-            marks.insert(
-                (account.clone(), name),
-                state.store.mode_done_marks(account, name).await?,
-            );
-        }
-    }
-    let mut threads: HashMap<(AccountId, ThreadId, SenderKindData), Vec<Placed>> = HashMap::new();
-    for item in placed {
-        let key = (
-            item.message.account_id.clone(),
-            item.message.thread_id.clone(),
-            item.kind.kind,
-        );
-        threads.entry(key).or_default().push(item);
-    }
-    let mut kept = Vec::new();
-    for ((account, thread, kind), items) in threads {
-        let mode = match kind {
-            SenderKindData::PaperTrail => ModeKindData::Updates,
-            SenderKindData::Reading => ModeKindData::Reading,
-            _ => {
-                kept.extend(items);
-                continue;
-            }
-        };
-        let name = mark_name(mode).unwrap_or_default();
-        let covered = marks
-            .get(&(account, name))
-            .and_then(|marks| marks.get(&thread))
-            .is_some_and(|mark| {
-                mark_covers(
-                    mark,
-                    items
-                        .iter()
-                        .map(|item| (item.message.date, &item.message.id)),
-                )
-            });
-        if !covered {
-            kept.extend(items);
-        }
-    }
-    Ok(kept)
-}
-
-const fn early_note(mode: ModeKindData) -> Option<&'static str> {
-    match mode {
-        ModeKindData::Todo
-        | ModeKindData::Messages
-        | ModeKindData::Updates
-        | ModeKindData::Reading
-        | ModeKindData::Archive => None,
-    }
-}
-
-fn mode_entry(mode: ModeKindData, count: Option<u32>) -> RailEntryData {
-    RailEntryData {
-        id: mode.id().to_string(),
-        name: mode.name().to_string(),
-        key: mode.key().to_string(),
-        group: "modes".to_string(),
-        count,
-        badge: None,
-        status: if is_early(mode) {
-            RailStatusData::Early
-        } else {
-            RailStatusData::Built
-        },
-        early_note: early_note(mode).map(str::to_string),
-        header: mode_guide(mode.id()).map(|guide| guide.header.to_string()),
-        quiet: None,
-    }
-}
-
 pub(super) async fn quiet_count(
     state: &AppState,
     people: HashMap<AccountId, Vec<ThreadId>>,
@@ -732,79 +625,4 @@ async fn quiet_account(
         quiet += u32::try_from(placed.iter().filter(|p| p.quiet).count()).unwrap_or(u32::MAX);
     }
     Ok(quiet)
-}
-
-pub(super) async fn get_rail(state: &AppState, account_id: Option<&AccountId>) -> HandlerResult {
-    let now = Utc::now();
-    let accounts = scoped_cached_accounts(state, account_id).await?;
-    let (snapshot, quiet) =
-        super::now::rail_snapshot(state, account_id, &accounts, now, &Local).await?;
-    let count = |n: usize| Some(super::now::count(n));
-    let work = Some(snapshot.badge());
-    let mut entries = vec![RailEntryData {
-        id: "now".to_string(),
-        name: "Now".to_string(),
-        key: "g h".to_string(),
-        group: "home".to_string(),
-        count: work,
-        badge: work,
-        status: RailStatusData::Built,
-        early_note: None,
-        header: mode_guide("now").map(|guide| guide.header.to_string()),
-        quiet: None,
-    }];
-    entries.extend([
-        RailEntryData {
-            quiet: Some(quiet),
-            ..mode_entry(ModeKindData::Messages, Some(snapshot.your_turn_total()))
-        },
-        mode_entry(ModeKindData::Todo, count(snapshot.due_now.len())),
-        mode_entry(
-            ModeKindData::Updates,
-            Some(snapshot.digest.message_count + snapshot.digest.since.message_count),
-        ),
-        mode_entry(ModeKindData::Reading, None),
-        mode_entry(ModeKindData::Archive, None),
-    ]);
-    entries.push(RailEntryData {
-        id: "inbox".to_string(),
-        name: "Inbox".to_string(),
-        key: "g i".to_string(),
-        group: "lens".to_string(),
-        count: None,
-        badge: None,
-        status: RailStatusData::Built,
-        early_note: None,
-        header: Some(rail_copy::INBOX_HEADER.to_string()),
-        quiet: None,
-    });
-    let link = |id: &str, name: &str, key: Option<&str>, note: Option<&str>| RailLinkData {
-        id: id.to_string(),
-        name: name.to_string(),
-        key: key.map(str::to_string),
-        note: note.map(str::to_string),
-    };
-    let more = vec![
-        link(
-            "screener",
-            "Screener",
-            Some("g S"),
-            Some("Every sender you've decided on. A new sender is asked about on their row."),
-        ),
-        link("snoozed", "Snoozed", None, None),
-        link("invites", "Invites", Some("g v"), None),
-        link("deliveries", "Deliveries", None, None),
-        link("subscriptions", "Subscriptions", None, None),
-        link("drafts", "Drafts", Some("g d"), None),
-        link("sent", "Sent", Some("g t"), None),
-        link("starred", "Starred", Some("g s"), None),
-        link("all_mail", "All mail", Some("g a"), None),
-    ];
-    Ok(ResponseData::Rail {
-        rail: RailData {
-            generated_at: now,
-            entries,
-            more,
-        },
-    })
 }

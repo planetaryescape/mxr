@@ -63,7 +63,12 @@ verify_checksum "$archive"
 tar -xzf "$tmp_dir/$archive" -C "$tmp_dir"
 
 mkdir -p "$INSTALL_DIR"
-install "$tmp_dir/mxr" "$INSTALL_DIR/mxr"
+if [ -f "$tmp_dir/bin/mxr" ]; then
+    install "$tmp_dir/bin/mxr-runtime" "$INSTALL_DIR/mxr-runtime"
+    install "$tmp_dir/bin/mxr" "$INSTALL_DIR/mxr"
+else
+    install "$tmp_dir/mxr" "$INSTALL_DIR/mxr"
+fi
 
 # Companion executables ship in the same archive. They are installed when
 # present so an older archive, which has only `mxr`, still installs cleanly.

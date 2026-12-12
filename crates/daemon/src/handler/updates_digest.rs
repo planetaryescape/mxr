@@ -1,5 +1,4 @@
 use super::mode_rules::count_phrase;
-use super::updates::Item;
 use chrono::{DateTime, Duration, TimeZone, Utc};
 use mxr_core::id::{AccountId, MessageId, ThreadId};
 use mxr_deliveries::DeliveryStatus;
@@ -23,6 +22,13 @@ pub(super) const PARCEL_WRONG_DAYS: i64 = 7;
 const PARCEL_DELIVERED_DAYS: i64 = 1;
 const PARCEL_QUIET_PAST_ETA_DAYS: i64 = 7;
 const PARCEL_QUIET_NO_ETA_DAYS: i64 = 14;
+
+pub(super) struct Item {
+    pub message: PlaceMessage,
+    pub reason: String,
+    pub corrected: bool,
+    pub fact: Fact,
+}
 
 #[derive(Debug, Clone, Default)]
 pub(super) struct Scope {
@@ -189,7 +195,7 @@ fn select(
 }
 
 fn plural(n: usize, one: &str, many: &str) -> String {
-    count_phrase(super::now::count(n), one, many)
+    count_phrase(super::display_count::count(n), one, many)
 }
 
 pub(super) fn let_go_line(
@@ -453,7 +459,7 @@ where
         numbers: numbers_data(&fact.numbers),
         delta: lead.delta.as_ref().map(delta_data),
         signal: signal_data(strongest),
-        count: super::now::count(members.len()),
+        count: super::display_count::count(members.len()),
         latest_message_id: Some(message.id.clone()),
         latest_message_pinned: message.pinned,
         unread: None,
@@ -1059,7 +1065,7 @@ where
                         })
                         .collect();
                     line.message_ids = held.iter().map(|item| item.message.id.clone()).collect();
-                    line.count = super::now::count(held.len());
+                    line.count = super::display_count::count(held.len());
                     if let Some(item) = held.last() {
                         line.why = format!("Here because: {}.", item.reason);
                     }
@@ -1189,12 +1195,12 @@ where
             cuts: inputs.cuts.labels(),
         },
         headline,
-        message_count: super::now::count(message_count),
-        source_count: super::now::count(source_count),
+        message_count: super::display_count::count(message_count),
+        source_count: super::display_count::count(source_count),
         since: UpdatesSinceData {
             label: format!("arriving for {next_label}"),
-            message_count: super::now::count(since_count),
-            source_count: super::now::count(since_sources.len()),
+            message_count: super::display_count::count(since_count),
+            source_count: super::display_count::count(since_sources.len()),
             lines: since_lines,
         },
         needs_a_look,
@@ -1203,7 +1209,7 @@ where
         hidden_line,
         expired_line: (since_last_look > 0)
             .then(|| format!("{since_last_look} expired since you last looked.")),
-        expired_count: super::now::count(since_last_look),
+        expired_count: super::display_count::count(since_last_look),
         expired: expired_list,
         let_go_line: (!selection.message_ids.is_empty()).then(|| {
             let_go_line(
@@ -1215,8 +1221,8 @@ where
         }),
         selection_token: selection.token.clone(),
         empty_state,
-        source_total: super::now::count(all_sources.len()),
-        muted_total: super::now::count(muted_total),
+        source_total: super::display_count::count(all_sources.len()),
+        muted_total: super::display_count::count(muted_total),
     };
     (digest, selection)
 }

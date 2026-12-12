@@ -61,6 +61,12 @@ classify_path() {
     crates/daemon/src/handler/deliveries.rs|crates/daemon/src/handler/todos.rs|crates/daemon/src/handler/todo_resolution*|crates/daemon/src/handler/asks_upgrade.rs|crates/daemon/src/handler/records.rs|crates/daemon/src/handler/reading/*|crates/daemon/src/handler/updates.rs)
       classifier=true
       ;;
+    crates/daemon/src/handler/arrival_placement.rs|crates/daemon/src/handler/arrival_rules.rs|\
+    crates/daemon/src/handler/sender_context.rs|crates/daemon/src/handler/todo_timing.rs|\
+    crates/daemon/src/handler/mode_marks.rs|crates/daemon/src/handler/update_schedule.rs|\
+    crates/daemon/src/handler/reading_item_key.rs|crates/daemon/src/handler/record_amount.rs)
+      classifier=true
+      ;;
     # Who and home: the stored assessment, where an arrival goes, and the
     # rules those read.
     crates/daemon/src/handler/assessments.rs|crates/daemon/src/handler/ask_assessments.rs|crates/daemon/src/handler/arrivals.rs|crates/daemon/src/handler/mail_kind.rs|crates/daemon/src/handler/conversation_shape.rs|crates/daemon/src/handler/mode_rules.rs|crates/daemon/src/handler/desk_lanes.rs)

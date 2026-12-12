@@ -344,7 +344,7 @@ pub(super) async fn record_promise(
             .await
             .map_err(|error| error.to_string())?;
         if state.config_snapshot().todo.enabled {
-            let cfg = super::todos::pass_config(state, Utc::now());
+            let cfg = super::todo_timing::pass_config(state, Utc::now());
             mxr_todo::pass::project_stored_ask(&state.store, &cfg, message_id)
                 .await
                 .map_err(|error| error.to_string())?;

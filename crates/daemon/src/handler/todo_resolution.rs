@@ -248,7 +248,7 @@ async fn offer_resolution(
         return Ok(true);
     }
     let proposed_due_at = match due_words.as_deref() {
-        Some(words) => match super::todos::resolve_phrase(state, words, date, None) {
+        Some(words) => match super::todo_timing::resolve_phrase(state, words, date, None) {
             Ok(at) if action == TodoResolutionAction::ReviseDate && at > date => Some(at),
             _ => return Ok(true),
         },

@@ -10,7 +10,7 @@ Paths are relative to `crates/daemon/src/handler/`.
 ### Mutation provider errors after success are logged, not raised
 **Chosen**: when the provider already applied the mutation and a later local step fails, log it and continue. A retry of the same `mutation_id` is safe because Gmail and IMAP operations are set-semantics. Left-out items count as skipped without stopping a job. An unfilled draft gap, or a claim whose desk rows will not restore, hands the claim back so the same id retries.
 **Rejected**: surfacing the error as a mutation failure, which would invite a duplicate retry of work already done.
-**Where**: mutations.rs (mutation apply, job loop, desk restore).
+**Where**: mutations.rs (mutation apply and job loop), desk_undo.rs (desk restore).
 
 ### Mutation and job ids are idempotency keys: a repeated job id returns the existing job
 **Chosen**: a job with the same id means the first request got through and its reply was lost, so hand the job back. Undo stamps first, so a double undo (two clients, a double press) is a no-op. Arrivals take a lock across the check and insert so overlapping moves see the first task.
@@ -20,12 +20,12 @@ Paths are relative to `crates/daemon/src/handler/`.
 ### Sent copies for IMAP/SMTP are appended best-effort and never turn a sent mail into a failure
 **Chosen**: Gmail send files Sent itself. For IMAP/SMTP the transport does not, so the daemon appends a copy to the server Sent folder (parity with Gmail). A failed APPEND never fails the send. An acceptance repair is local-only and never repeats a provider write. An HTML draft files a Sent copy with both text halves. The sent-thread summary refresh runs fire-and-forget because sends are rare and the user's confirmation must not wait on the LLM.
 **Rejected**: failing the send on APPEND failure (the mail already left); repeating provider writes while recovering; awaiting the summary.
-**Where**: mutations.rs (send path, Sent copy filing, post-send summary refresh).
+**Where**: send_recovery.rs (accepted send), sent_mail.rs (Sent copy and summary refresh).
 
 ### A draft is safety-checked against a materialised text body, never an empty one
 **Chosen**: `--check` on a transient draft, and rows written before the alternative was materialised, get the text alternative built first. An unfilled gap (`[[?: ...]]`) is never overridden by a reviewed token. A custom Bcc is never made visible by the reply policy picking the same address for To or Cc. Per-message From is validated as an owned address like the send path.
 **Rejected**: running checks on an HTML-only draft, which would always report SAFE against an empty body; letting override tokens cover unfinished text.
-**Where**: mutations.rs (draft check, send validation, reply recipient building).
+**Where**: draft_content.rs (draft checks and text body), mutations.rs (send validation and recipients).
 
 ### Replying ties to a thread through In-Reply-To when the client gives no ThreadId; send flusher refuses early
 **Chosen**: fall back to `In-Reply-To` for the thread. Refuse a send now when its provider cannot be found, because the flusher only looks the provider up when it fires. The draft mutex key is namespaced and never stored in the drafts table.
@@ -60,7 +60,7 @@ Paths are relative to `crates/daemon/src/handler/`.
 ### Request classes: dry-run RSVP and egress fetches are not read-only
 **Chosen**: a dry-run RSVP is the same verb as a real one so it stays out of `Read`; `GetHtmlImageAssets` and attachment fetches do remote egress (tracking-pixel risk) and are deliberately not read-only.
 **Rejected**: treating them as read-only.
-**Where**: mod.rs (request class table), tests.rs.
+**Where**: request_policy.rs (request class table), tests.rs.
 
 ### Presence leases do not invalidate mode caches; stale views are rebuilt, never served
 **Chosen**: a browser touches its lease before every API read, so presence leases do not invalidate caches (that would defeat every remote client's mode cache). A view that may have missed a commit is rebuilt, at most every `MIN_REBUILD` while a long write holds the writer. A build that began after a read arrived is shared by readers queued behind it. A source change during a read means the build is not reusable and is not cached.
@@ -153,17 +153,17 @@ Paths are relative to `crates/daemon/src/handler/`.
 ### Agents drive the tools directly, not the assistant
 **Chosen**: the assistant's changes wait for a person's approval and its tools run as `Assistant`, which no profile governs, so an agent that drove it could approve its own changes. Agents use the tools themselves. Scoped profiles get a not-found for tags they asked about, so they cannot learn which account holds a tag. Token transports authenticate before dispatch; a request reaching dispatch is on a trusted connection. The per-action destructive restriction applies when a profile lists actions even though `allow_destructive` is on. The destructive gate spans Mutate, Destructive and Admin so its behaviour is unchanged.
 **Rejected**: letting agents call the assistant; telling scoped callers which account holds a tag.
-**Where**: mod.rs (profile enforcement, request class table), account_scope.rs.
+**Where**: mod.rs (profile enforcement), request_policy.rs (request class table), account_scope.rs.
 
 ### A request cancels with its client only when it is a read
 **Chosen**: a mutation, send or draft write runs to completion whether or not anyone waits. Slow work (LLM, scans, HTML prefetch) is demoted to the slow lane so a gallery cannot tie up every fast slot.
 **Rejected**: cancelling on disconnect for everything.
-**Where**: mod.rs (cancel-on-disconnect, concurrency lane).
+**Where**: request_policy.rs (cancel on disconnect), mod.rs (concurrency lane).
 
 ### Reply and forward From is chosen by a fixed precedence, hardest to spoof first
 **Chosen**: `Delivered-To` (topmost owned occurrence) wins over To/Cc, because a sender can put an owned alias in `To:` to steer our From while the MTA's `Delivered-To` names the real destination. Then a lone owned To/Cc address; with two distinct owned addresses and no `Delivered-To` it refuses to guess and uses the primary. Every send re-validates From against owned addresses at one choke point (rows can come from older binaries). A preview and the real send use the same resolver (`ResolveSendFrom`). Reply sources resolve by account-scoped RFC Message-ID, never provider thread ids, which are sending hints, not conversation identity. Reply recipients drop owned addresses from To first; the reply falls back to Cc, then the original To, only when nothing else is left.
 **Rejected**: trusting To/Cc first; resolving by provider thread id.
-**Where**: mutations.rs (`default_reply_from`, `resolve_send_from`, reply source lookup), reply_recipients.rs.
+**Where**: draft_sender.rs (`default_reply_from`, `resolve_send_from`), mutations.rs (reply source lookup), reply_recipients.rs.
 
 ### Drafts validate at the IPC boundary and are re-validated at send
 **Chosen**: the daemon is the authority, so content, safety and From checks run at the IPC boundary, not only in the CLI, and again at send because rows can come from an older binary. Only a supplied HTML document is validated for active content (mxr generated the HTML for markdown drafts). Provider drafts: only an explicit provider 404 removes a clean linked local draft; lookup errors keep every local row. A link made by an older mxr has no baseline, so record the current provider version without downloading. Detail: the stored-draft update touches only rows still in `draft` status. Background sync, offline deletion queues, and conflict handling are recorded under "Draft auto-sync is local-first, provider-agnostic, and separate from send permission" below.
@@ -183,7 +183,7 @@ Paths are relative to `crates/daemon/src/handler/`.
 ### Undo claims atomically and restores what the mutation might have changed
 **Chosen**: claim the entry with one delete-and-return statement (`Ok(None)` means someone else took it) and put it back if undo cannot proceed. Undo runs under a fresh mutation id and suffixed dedup keys (a ReadAndArchive undo makes two calls). A failed mutation's undo reverses what it could have done at the provider too. One search commit covers the whole undo (a commit per message made a large let-go take seconds). The read flag is restored for READ and STARRED provider flags at provider and local copy. A move or label edit may have removed labels; a deferral or highlight change touches no message and has no snapshot.
 **Rejected**: read-then-delete claims; per-message reindex commits.
-**Where**: mutations.rs (undo), desk_done.rs, deferral.rs, reading/highlights.rs.
+**Where**: mutations.rs (undo), desk_undo.rs, desk_done.rs, deferral.rs, reading/highlights.rs.
 
 ### Reindex is marked in the store and retried, never rebuilt per mutation
 **Chosen**: messages whose reindex failed are marked in the store (memory fallback), retried with a bounded batch on the next mutation or startup so a long backlog cannot become a rebuild. A stale search index is not a failed mutation, because reporting it would invite a retry of work that is done.

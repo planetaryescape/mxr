@@ -1,17 +1,22 @@
+use super::draft_content::{
+    checked_draft, materialize_text_alternative, remove_provider_draft_cache,
+    validate_draft_content,
+};
+pub(super) use super::draft_content::{get_draft, send_command_hash};
+use super::draft_sender::{account_owned_addresses, reply_from_default};
+pub(crate) use super::draft_sender::{resolve_from_address, resolve_send_from};
+use super::sent_mail::reply_parent_thread_id;
 use super::{
     apply_snooze, build_reply_references, get_or_render_reply_context, reconcile_label_mutation,
     reconcile_label_mutation_deferred, restore_snoozed_message, HandlerError, HandlerResult,
 };
 use crate::state::AppState;
 use lettre::message::Mailbox;
-use mail_parser::{MessageParser, PartKind};
 use mxr_core::types::{
-    Address, AttachmentDisposition, Draft, DraftContent, DraftSafetyIssue, DraftSafetyIssueCode,
-    DraftSafetyReport, DraftSafetySeverity, DraftStatus, Envelope, InlineAsset, MessageBody,
-    MessageDirection, MessageFlags, MessageMetadata, ReplyHeaders, SendReceipt,
-    ServerDraftSnapshot, UnsubscribeMethod,
+    Address, Draft, DraftContent, DraftSafetyIssue, DraftSafetyIssueCode, DraftSafetyReport,
+    DraftSafetySeverity, DraftStatus, Envelope, MessageFlags, ReplyHeaders, UnsubscribeMethod,
 };
-use mxr_core::{AttachmentId, MxrError};
+use mxr_core::MxrError;
 use mxr_protocol::{
     AccountMutationResultData, DaemonEvent, DraftSafetyContextData, DraftSafetyModeData,
     ForwardContext, IpcErrorKind, JobData, JobFailureData, JobProgressData, JobStatusData,
@@ -23,7 +28,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
-pub(super) const UNDO_WINDOW_SECS: i64 = 60;
+pub(super) use super::undo_policy::UNDO_WINDOW_SECS;
 const MUTATION_JOB_CHUNK_SIZE: usize = 100;
 const MAX_RETAINED_JOBS: usize = 100;
 pub(super) use super::job_records::MAX_JOB_FAILURES;
@@ -1140,7 +1145,7 @@ pub(super) struct JobSpec {
     pub job_id: Option<String>,
     pub selection: Option<SelectionData>,
     pub accounts: Vec<AccountMutationResultData>,
-    pub activity: Option<super::selection_jobs::JobActivity>,
+    pub activity: Option<super::job_activity::JobActivity>,
     pub labels: Option<FrozenLabelEdits>,
 }
 
@@ -1246,7 +1251,7 @@ pub(super) async fn start_job(state: Arc<AppState>, spec: JobSpec) -> HandlerRes
 
 pub(super) fn run_claimed_job(state: Arc<AppState>, job: JobData, spec: JobSpec) -> ResponseData {
     if let Some(activity) = spec.activity.as_ref() {
-        super::selection_jobs::record_job_accepted(&state, activity, &job);
+        super::job_activity::record_job_accepted(&state, activity, &job);
     }
     let started = super::job_records::job_detail(job.clone());
     tokio::spawn(async move {
@@ -1450,7 +1455,7 @@ async fn run_mutation_job(state: Arc<AppState>, mut job: JobData, spec: JobSpec)
     job.paused_until = None;
     write_progress(&mut job, &aggregate);
     if let Some(activity) = activity.as_ref() {
-        super::selection_jobs::record_job_finished(&state, activity, &job);
+        super::job_activity::record_job_finished(&state, activity, &job);
     }
     persist_job(&state, &job).await;
 
@@ -1716,7 +1721,7 @@ pub(super) async fn undo_mutation(state: &AppState, mutation_id: &str) -> Handle
     let mut last_error: Option<String> = None;
     if let Some(desk) = entry.desk.as_ref() {
         if let Err(error) =
-            super::desk_done::restore_desk_state(state, desk, entry.applied_at).await
+            super::desk_undo::restore_desk_state(state, desk, entry.applied_at).await
         {
             return_undo_claim(state, &entry).await;
             return Err(error);
@@ -3006,74 +3011,6 @@ pub(super) async fn reset_orphaned_draft(
     Ok(ResponseData::Ack)
 }
 
-pub(super) fn validate_draft_content(draft: &Draft) -> Result<(), crate::handler::HandlerError> {
-    let mut seen = std::collections::HashSet::new();
-    for asset in &draft.inline_assets {
-        if let Some(metadata) = draft
-            .managed_attachments
-            .iter()
-            .flatten()
-            .find(|part| part.content_id.as_deref() == Some(asset.cid.as_str()))
-        {
-            super::draft_attachments::preview(metadata)?;
-        } else {
-            mxr_outbound::attachments::validate_cid(&asset.cid)
-                .map_err(|error| crate::handler::HandlerError::Message(error.to_string()))?;
-        }
-        if !seen.insert(asset.cid.as_str()) {
-            return Err(crate::handler::HandlerError::Message(
-                mxr_outbound::attachments::InlineAssetError::DuplicateCid(asset.cid.clone())
-                    .to_string(),
-            ));
-        }
-    }
-
-    let DraftContent::Html { html, .. } = &draft.content else {
-        return Ok(());
-    };
-    mxr_outbound::html::validate_html(html)
-        .map_err(|error| crate::handler::HandlerError::Message(error.to_string()))?;
-
-    Ok(())
-}
-
-pub(super) fn materialize_text_alternative(draft: &Draft) -> std::borrow::Cow<'_, Draft> {
-    let DraftContent::Html { html, text } = &draft.content else {
-        return std::borrow::Cow::Borrowed(draft);
-    };
-    if text.as_ref().is_some_and(|text| !text.trim().is_empty()) {
-        return std::borrow::Cow::Borrowed(draft);
-    }
-    let mut owned = draft.clone();
-    owned.content = DraftContent::html(
-        html.clone(),
-        Some(mxr_outbound::html::generate_text_alternative(html)),
-    );
-    std::borrow::Cow::Owned(owned)
-}
-
-pub(super) async fn checked_draft(
-    state: &AppState,
-    id: &mxr_core::DraftId,
-    expected: Option<i64>,
-) -> Result<Draft, crate::handler::HandlerError> {
-    let draft = state
-        .store
-        .get_draft(id)
-        .await?
-        .ok_or_else(|| format!("Draft not found: {id}"))?;
-    if expected.is_none() || expected != draft.revision {
-        return Err(crate::handler::HandlerError::DraftConflict {
-            expected,
-            current: draft.revision,
-        });
-    }
-    if state.store.get_draft_status(id).await? != Some(DraftStatus::Draft) {
-        return Err("draft is sending or has been sent and cannot be changed".into());
-    }
-    Ok(draft)
-}
-
 async fn create_draft_locked(state: &AppState, draft: &Draft) -> HandlerResult {
     validate_draft_content(draft)?;
     super::draft_attachments::validate_set(state, draft).await?;
@@ -3123,15 +3060,6 @@ async fn create_draft_locked(state: &AppState, draft: &Draft) -> HandlerResult {
 pub(super) async fn save_draft(state: &AppState, draft: &Draft) -> HandlerResult {
     let _draft_guard = state.acquire_draft_operation(&draft.id).await;
     create_draft_locked(state, draft).await
-}
-
-pub(super) async fn get_draft(state: &AppState, draft_id: &mxr_core::DraftId) -> HandlerResult {
-    let draft = state
-        .store
-        .get_draft(draft_id)
-        .await?
-        .ok_or_else(|| mxr_core::MxrError::NotFound(format!("Draft not found: {draft_id}")))?;
-    Ok(ResponseData::Draft { draft })
 }
 
 pub(super) async fn update_draft(state: &AppState, draft: &Draft) -> HandlerResult {
@@ -3221,213 +3149,6 @@ pub(crate) async fn reconcile_provider_drafts(
     account_id: &mxr_core::AccountId,
 ) -> Result<u32, String> {
     super::draft_sync::reconcile_provider_drafts(state, account_id).await
-}
-
-pub(super) async fn draft_from_server_snapshot(
-    state: &AppState,
-    existing: &Draft,
-    snapshot: &ServerDraftSnapshot,
-) -> Result<Draft, String> {
-    let parsed = MessageParser::default()
-        .parse(&snapshot.raw_rfc822)
-        .ok_or_else(|| "provider draft contains invalid RFC 5322 MIME".to_string())?;
-    let raw_headers = mxr_mail_parse::extract_raw_header_block(&snapshot.raw_rfc822)
-        .ok_or_else(|| "provider draft is missing an RFC 5322 header block".to_string())?;
-    let headers = mxr_mail_parse::parse_headers_from_raw(&raw_headers, None)
-        .map_err(|error| error.to_string())?;
-
-    let text = parsed.body_text(0).map(std::borrow::Cow::into_owned);
-    let html = parsed.body_html(0).map(std::borrow::Cow::into_owned);
-    let content = match (&existing.content, html, text) {
-        (DraftContent::Html { .. }, Some(html), text) => DraftContent::html(html, text),
-        (_, _, Some(text)) => DraftContent::markdown(text),
-        (_, Some(html), None) => DraftContent::html(html, None),
-        _ => DraftContent::markdown(String::new()),
-    };
-
-    let revision_dir = state
-        .attachment_dir()
-        .join("provider-drafts")
-        .join(existing.id.as_str())
-        .join(uuid::Uuid::now_v7().to_string());
-    let mut attachments = Vec::new();
-    let mut managed_attachments = Vec::new();
-    let mut inline_assets = Vec::new();
-    for (index, part) in parsed.root().parts().enumerate() {
-        let disposition = remote_attachment_disposition(&part);
-        if !is_remote_attachment_part(&part, disposition) {
-            continue;
-        }
-        tokio::fs::create_dir_all(&revision_dir)
-            .await
-            .map_err(|error| error.to_string())?;
-        set_private_directory_permissions(&revision_dir)
-            .await
-            .map_err(|error| error.to_string())?;
-        let attachment_id =
-            AttachmentId::from_provider_id("provider-draft", &format!("{}:{index}", existing.id));
-        let decoded = part.decoded();
-        let filename = part
-            .attachment_name()
-            .map_or_else(|| format!("attachment-{index}"), str::to_string);
-        if disposition != AttachmentDisposition::Inline {
-            use sha2::{Digest, Sha256};
-            let digest: String = Sha256::digest(&decoded)
-                .iter()
-                .map(|byte| format!("{byte:02x}"))
-                .collect();
-            if let Some(resource) = existing
-                .managed_attachments
-                .iter()
-                .flatten()
-                .find(|resource| {
-                    resource.filename == filename
-                        && resource.length_bytes == decoded.len() as u64
-                        && resource.sha256 == digest
-                        && !managed_attachments
-                            .iter()
-                            .any(|seen: &mxr_core::DraftAttachment| seen.id == resource.id)
-                })
-            {
-                managed_attachments.push(resource.clone());
-                continue;
-            }
-        }
-        let path = revision_dir.join(super::sanitized_attachment_filename(
-            &filename,
-            &attachment_id,
-        ));
-        tokio::fs::write(&path, &decoded)
-            .await
-            .map_err(|error| error.to_string())?;
-        super::set_private_file_permissions(&path)
-            .await
-            .map_err(|error| error.to_string())?;
-
-        let content_id = part.content_id().and_then(normalize_remote_content_id);
-        if matches!(disposition, AttachmentDisposition::Inline) {
-            if let Some(cid) = content_id {
-                inline_assets.push(InlineAsset { cid, path });
-                continue;
-            }
-        }
-        attachments.push(path);
-    }
-
-    let reply_headers = headers.in_reply_to.map(|in_reply_to| ReplyHeaders {
-        in_reply_to,
-        references: headers.references,
-        thread_id: existing
-            .reply_headers
-            .as_ref()
-            .and_then(|reply| reply.thread_id.clone()),
-    });
-    Ok(Draft {
-        revision: existing.revision,
-        id: existing.id.clone(),
-        account_id: existing.account_id.clone(),
-        from: headers.from.or_else(|| existing.from.clone()),
-        reply_headers,
-        intent: existing.intent,
-        to: headers.to,
-        cc: headers.cc,
-        bcc: headers.bcc,
-        subject: headers.subject,
-        content,
-        attachments,
-        managed_attachments: Some(managed_attachments),
-        inline_assets,
-        inline_calendar_reply: existing.inline_calendar_reply.clone(),
-        created_at: existing.created_at,
-        updated_at: chrono::Utc::now(),
-    })
-}
-
-pub(super) fn remote_attachment_disposition(
-    headers: &mail_parser::MessagePart<'_>,
-) -> AttachmentDisposition {
-    match headers.content_disposition() {
-        Some(disposition) if disposition.is_attachment() => AttachmentDisposition::Attachment,
-        Some(disposition) if disposition.is_inline() => AttachmentDisposition::Inline,
-        _ => AttachmentDisposition::Unspecified,
-    }
-}
-
-pub(super) fn is_remote_attachment_part(
-    part: &mail_parser::MessagePart<'_>,
-    disposition: AttachmentDisposition,
-) -> bool {
-    if part.is_multipart() || part.is_message() {
-        return false;
-    }
-    matches!(
-        disposition,
-        AttachmentDisposition::Attachment | AttachmentDisposition::Inline
-    ) || matches!(part.kind(), PartKind::Binary | PartKind::InlineBinary)
-        || part.attachment_name().is_some()
-}
-
-fn normalize_remote_content_id(value: &str) -> Option<String> {
-    let value = value.trim().trim_start_matches('<').trim_end_matches('>');
-    (!value.is_empty()).then(|| value.to_string())
-}
-
-pub(super) async fn remove_provider_draft_cache(state: &AppState, draft_id: &mxr_core::DraftId) {
-    let path = state
-        .attachment_dir()
-        .join("provider-drafts")
-        .join(draft_id.as_str());
-    if let Err(error) = tokio::fs::remove_dir_all(&path).await {
-        if error.kind() != std::io::ErrorKind::NotFound {
-            tracing::warn!(%draft_id, %error, "failed to remove provider draft attachment cache");
-        }
-    }
-}
-
-pub(super) async fn prune_provider_draft_cache(
-    state: &AppState,
-    draft_id: &mxr_core::DraftId,
-    draft: &Draft,
-) {
-    let root = state
-        .attachment_dir()
-        .join("provider-drafts")
-        .join(draft_id.as_str());
-    let keep = draft
-        .attachments
-        .first()
-        .or_else(|| draft.inline_assets.first().map(|asset| &asset.path))
-        .and_then(|path| path.parent())
-        .map(std::path::Path::to_path_buf);
-
-    let Some(keep) = keep else {
-        remove_provider_draft_cache(state, draft_id).await;
-        return;
-    };
-    let Ok(mut entries) = tokio::fs::read_dir(&root).await else {
-        return;
-    };
-    while let Ok(Some(entry)) = entries.next_entry().await {
-        let path = entry.path();
-        if path != keep {
-            if let Err(error) = tokio::fs::remove_dir_all(&path).await {
-                tracing::warn!(%draft_id, %error, "failed to prune stale provider draft attachment cache");
-            }
-        }
-    }
-}
-
-#[cfg(unix)]
-pub(super) async fn set_private_directory_permissions(
-    path: &std::path::Path,
-) -> std::io::Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-    tokio::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700)).await
-}
-
-#[cfg(not(unix))]
-async fn set_private_directory_permissions(_path: &std::path::Path) -> std::io::Result<()> {
-    Ok(())
 }
 
 pub(super) async fn prepare_reply(
@@ -3842,192 +3563,6 @@ pub(super) async fn prepare_forward(
     })
 }
 
-pub(crate) async fn resolve_from_address(
-    state: &AppState,
-    account_id: &mxr_core::AccountId,
-    requested: Option<&Address>,
-) -> Result<Address, HandlerError> {
-    let account = state.store.get_account(account_id).await?;
-    let primary_email = account
-        .as_ref()
-        .map_or_else(|| "user@example.com".to_string(), |a| a.email.clone());
-    let account_name = account.as_ref().map(|a| a.name.clone());
-
-    let mut owned: Vec<String> = state
-        .owned_addresses(account_id)
-        .await?
-        .iter()
-        .map(str::to_string)
-        .collect();
-    if owned.is_empty() {
-        owned.push(primary_email.clone());
-    }
-
-    resolve_owned_from(account_name.as_deref(), &primary_email, &owned, requested).map_err(
-        |registered| {
-            let requested_email = requested.map(|a| a.email.trim()).unwrap_or_default();
-            HandlerError::InvalidRequest(format!(
-                "invalid From address: {requested_email} is not a registered address for this account. \
-                 Registered addresses: {}. Register it with `mxr accounts addresses add <account> {requested_email}`.",
-                registered.join(", ")
-            ))
-        },
-    )
-}
-
-fn resolve_owned_from(
-    account_name: Option<&str>,
-    primary_email: &str,
-    owned: &[String],
-    requested: Option<&Address>,
-) -> Result<Address, Vec<String>> {
-    let Some(requested) = requested else {
-        return Ok(Address {
-            name: account_name.map(str::to_string),
-            email: primary_email.to_string(),
-        });
-    };
-
-    let key = requested.email.trim().to_ascii_lowercase();
-    let canonical = owned
-        .iter()
-        .find(|owned| owned.trim().eq_ignore_ascii_case(&key));
-    let Some(canonical) = canonical else {
-        let mut seen = HashSet::new();
-        let registered = owned
-            .iter()
-            .map(|email| email.trim().to_string())
-            .filter(|email| !email.is_empty() && seen.insert(email.to_ascii_lowercase()))
-            .collect::<Vec<_>>();
-        return Err(registered);
-    };
-
-    let name = requested
-        .name
-        .as_deref()
-        .map(str::trim)
-        .filter(|name| !name.is_empty())
-        .map(str::to_string)
-        .or_else(|| account_name.map(str::to_string));
-
-    Ok(Address {
-        name,
-        email: canonical.trim().to_string(),
-    })
-}
-
-fn default_reply_from<'a>(
-    owned: &[String],
-    primary_email: &str,
-    delivered_to: impl IntoIterator<Item = &'a str>,
-    addressed_to: impl IntoIterator<Item = &'a str>,
-) -> String {
-    let owned_lower: HashSet<String> = owned
-        .iter()
-        .map(|email| email.trim().to_ascii_lowercase())
-        .filter(|email| !email.is_empty())
-        .collect();
-    let canonical = |key: &str| -> Option<String> {
-        owned
-            .iter()
-            .find(|owned| owned.trim().eq_ignore_ascii_case(key))
-            .map(|owned| owned.trim().to_string())
-    };
-
-    for recipient in delivered_to {
-        let key = recipient.trim().to_ascii_lowercase();
-        if !key.is_empty() && owned_lower.contains(&key) {
-            if let Some(owned) = canonical(&key) {
-                return owned;
-            }
-        }
-    }
-
-    let mut distinct: Vec<String> = Vec::new();
-    for recipient in addressed_to {
-        let key = recipient.trim().to_ascii_lowercase();
-        if key.is_empty() || !owned_lower.contains(&key) {
-            continue;
-        }
-        if let Some(owned) = canonical(&key) {
-            if !distinct
-                .iter()
-                .any(|seen| seen.eq_ignore_ascii_case(&owned))
-            {
-                distinct.push(owned);
-            }
-        }
-    }
-    match distinct.as_slice() {
-        [only] => only.clone(),
-        _ => primary_email.to_string(),
-    }
-}
-
-fn reply_from_default(
-    owned: &[String],
-    primary_email: &str,
-    envelope: &Envelope,
-    body: Option<&MessageBody>,
-) -> String {
-    let delivered_to = body
-        .and_then(|body| body.metadata.raw_headers.as_deref())
-        .map(mxr_mail_parse::delivered_to_addresses)
-        .unwrap_or_default();
-    let addressed_to: Vec<String> = envelope
-        .to
-        .iter()
-        .chain(envelope.cc.iter())
-        .map(|address| address.email.clone())
-        .collect();
-    default_reply_from(
-        owned,
-        primary_email,
-        delivered_to.iter().map(String::as_str),
-        addressed_to.iter().map(String::as_str),
-    )
-}
-
-async fn account_owned_addresses(
-    state: &AppState,
-    account_id: &mxr_core::AccountId,
-) -> Result<(String, Vec<String>), sqlx::Error> {
-    let owned = state.owned_addresses(account_id).await?;
-    Ok((
-        owned.primary().unwrap_or_default().to_string(),
-        owned.iter().map(str::to_string).collect(),
-    ))
-}
-
-pub(crate) async fn resolve_send_from(
-    state: &AppState,
-    account_id: &mxr_core::AccountId,
-    from: Option<&Address>,
-) -> HandlerResult {
-    let address = resolve_from_address(state, account_id, from).await?;
-    Ok(ResponseData::ResolvedSendFrom { from: address })
-}
-
-pub(super) fn send_command_hash(draft: &Draft) -> Result<String, HandlerError> {
-    use sha2::{Digest, Sha256};
-    let mut command = materialize_text_alternative(draft).into_owned();
-    command.created_at = chrono::DateTime::UNIX_EPOCH;
-    command.updated_at = chrono::DateTime::UNIX_EPOCH;
-    command.revision = None;
-    if command
-        .managed_attachments
-        .as_ref()
-        .is_some_and(Vec::is_empty)
-    {
-        command.managed_attachments = None;
-    }
-    let bytes = serde_json::to_vec(&command).map_err(|e| e.to_string())?;
-    Ok(Sha256::digest(bytes)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect())
-}
-
 fn outcome_response(outcome: mxr_core::DraftSendOutcome) -> HandlerResult {
     match outcome.state {
         mxr_core::SendOutcomeState::Waiting => Ok(ResponseData::SendOutcome {
@@ -4169,7 +3704,7 @@ async fn send_draft_reviewed_scoped(
     }
     let _draft_guard = state.acquire_draft_operation(&draft.id).await;
     if portable {
-        super::draft_preview::require_portable(draft)?;
+        super::draft_content::require_portable(draft)?;
     }
     validate_draft_content(draft)?;
     let hash = send_command_hash(draft)?;
@@ -4200,7 +3735,7 @@ async fn send_draft_reviewed_scoped(
     super::draft_attachments::validate_set(state, draft).await?;
     if let Some(stored) = state.store.get_draft(&draft.id).await? {
         if portable {
-            super::draft_preview::require_portable(&stored)?;
+            super::draft_content::require_portable(&stored)?;
         }
         checked_draft(state, &draft.id, draft.revision).await?;
         super::draft_attachments::require_visible_set(draft, &stored)?;
@@ -4412,7 +3947,7 @@ async fn send_stored_draft_locked(
         .ok_or_else(|| format!("Draft not found: {draft_id}"))?;
 
     if portable {
-        super::draft_preview::require_portable(&draft)?;
+        super::draft_content::require_portable(&draft)?;
     }
     if let Some(sync_info) = state.store.get_draft_sync_info(draft_id).await? {
         if sync_info.state == mxr_core::DraftSyncState::Conflicted {
@@ -4527,492 +4062,8 @@ async fn send_stored_draft_locked(
             .await
         }
     };
-    finish_accepted_send(state, &draft, &from, identity, &receipt, false).await
-}
-
-pub(super) async fn finish_accepted_send(
-    state: &AppState,
-    draft: &Draft,
-    from: &Address,
-    identity: &mxr_core::SendIdentity,
-    receipt: &mxr_core::SendReceipt,
-    local_repair: bool,
-) -> HandlerResult {
-    let draft_id = &draft.id;
-    state.store.accept_draft_send(identity, receipt).await.map_err(|error| format!("Send outcome uncertain: accepted by provider but receipt persistence failed; query operation {}: {error}", identity.operation_id))?;
-    if !local_repair {
-        super::send_recovery::notify_current(state, identity).await;
-    }
-    clear_reply_later_for_reply_parent(state, draft).await;
-    let local_message_id =
-        match ingest_sent_message(state, draft, from, receipt, !local_repair).await {
-            Ok(id) => id,
-            Err(error) => {
-                tracing::warn!(%error, "accepted send could not be ingested locally");
-                let (outcome, _) = state
-                    .store
-                    .get_send_outcome(&identity.operation_id)
-                    .await?
-                    .ok_or("Accepted outcome missing")?;
-                return Ok(ResponseData::SendOutcome {
-                    outcome: Some(outcome),
-                });
-            }
-        };
-    let linked = match state
-        .store
-        .link_send_local_message(identity, &local_message_id)
+    super::send_recovery::finish_accepted_send(state, &draft, &from, identity, &receipt, false)
         .await
-    {
-        Ok(()) => true,
-        Err(error) => {
-            tracing::warn!(%error, "accepted send local message link failed");
-            false
-        }
-    };
-    if linked {
-        if local_repair {
-            super::send_recovery::notify_current(state, identity).await;
-        }
-        if let Ok(Some(approval)) = state.store.get_send_approval(&identity.operation_id).await {
-            super::send_recovery::discard_files(state, identity, &approval).await;
-        }
-    }
-    if let Some(inline_reply) = draft.inline_calendar_reply.as_ref() {
-        if let Err(error) = state
-            .store
-            .update_calendar_invite_partstat(
-                &inline_reply.source_message_id,
-                &inline_reply.attendee_email,
-                inline_reply.partstat.as_ical(),
-            )
-            .await
-        {
-            tracing::warn!(%error, "inline invite-reply PARTSTAT update failed after send_stored_draft");
-        }
-    }
-    if let Err(e) =
-        super::commitments_extract::promote_after_send(state, draft, &local_message_id).await
-    {
-        tracing::warn!(error = %e, "commitments promotion failed after send_stored_draft");
-    }
-    if let Err(error) = super::assessments::reconcile_messages(
-        state,
-        &draft.account_id,
-        std::slice::from_ref(&local_message_id),
-    )
-    .await
-    {
-        tracing::warn!(%error, "accepted send asks projection pending");
-    }
-    state
-        .store
-        .record_sent_draft_receipt(
-            draft_id,
-            &draft.account_id,
-            &local_message_id,
-            receipt.provider_message_id.as_deref(),
-            &receipt.rfc2822_message_id,
-            receipt.sent_at,
-        )
-        .await
-        .unwrap_or_else(|error| tracing::warn!(%error, "legacy send receipt persistence failed; durable outcome retained"));
-    log_non_fatal(
-        "send: failed to delete draft and queue provider cleanup after a successful send (it may linger in the drafts list)",
-        state
-            .store
-            .delete_sent_draft_and_queue_provider_deletion(
-                draft_id,
-                Some(&receipt.rfc2822_message_id),
-                "sent",
-            )
-            .await,
-    );
-    remove_provider_draft_cache(state, draft_id).await;
-    if let Err(error) =
-        super::draft_sync::drain_pending_provider_draft_deletions(state, Some(&draft.account_id))
-            .await
-    {
-        tracing::warn!(%error, "post-send linked provider draft cleanup deferred for retry");
-    }
-    Ok(ResponseData::SendReceipt {
-        local_message_id,
-        provider_message_id: receipt.provider_message_id.clone(),
-        rfc2822_message_id: receipt.rfc2822_message_id.clone(),
-    })
-}
-
-async fn clear_reply_later_for_reply_parent(state: &AppState, draft: &Draft) {
-    let Some(reply_headers) = draft.reply_headers.as_ref() else {
-        return;
-    };
-    let parent = match state
-        .store
-        .list_envelopes_by_message_id_header(&draft.account_id, &reply_headers.in_reply_to)
-        .await
-    {
-        Ok(mut envelopes) => envelopes.pop(),
-        Err(error) => {
-            tracing::warn!(%error, "failed to resolve reply parent for reply-later clear");
-            return;
-        }
-    };
-    let Some(parent) = parent else {
-        return;
-    };
-    if let Err(error) = state
-        .store
-        .clear_reply_later(&parent.id, chrono::Utc::now())
-        .await
-    {
-        tracing::warn!(
-            message_id = %parent.id,
-            error = %error,
-            "failed to clear reply-later flag after reply send"
-        );
-    }
-}
-
-async fn append_sent_to_server(
-    state: &AppState,
-    draft: &Draft,
-    from: &Address,
-    receipt: &SendReceipt,
-) -> Result<Option<String>, String> {
-    let provider = state.get_provider(Some(&draft.account_id))?;
-    let attachments = mxr_outbound::attachments::load_attachment_paths_async(&draft.attachments)
-        .await
-        .map_err(|error| format!("failed to load attachments for Sent APPEND: {error}"))?;
-    let inline_assets = mxr_outbound::attachments::load_inline_assets_async(&draft.inline_assets)
-        .await
-        .map_err(|error| format!("failed to load inline assets for Sent APPEND: {error}"))?;
-    let message = mxr_outbound::email::build_message_with_id_and_parts(
-        draft,
-        from,
-        false,
-        &attachments,
-        &inline_assets,
-        &receipt.rfc2822_message_id,
-    )
-    .map_err(|error| format!("failed to render message for Sent APPEND: {error}"))?;
-    provider
-        .append_sent(&message.formatted(), receipt.sent_at)
-        .await
-        .map_err(|error| error.to_string())
-}
-
-fn sent_body_parts(content: &DraftContent) -> (String, Option<String>) {
-    match content {
-        DraftContent::Markdown { source } => (source.clone(), None),
-        DraftContent::Html { html, text } => (
-            text.clone()
-                .unwrap_or_else(|| mxr_outbound::html::generate_text_alternative(html)),
-            Some(html.clone()),
-        ),
-    }
-}
-
-async fn ingest_sent_message(
-    state: &AppState,
-    draft: &Draft,
-    from: &Address,
-    receipt: &SendReceipt,
-    file_on_server: bool,
-) -> Result<mxr_core::MessageId, String> {
-    // Gmail's send files Sent itself. The SMTP transport does not, so IMAP/SMTP
-    // accounts append a copy to the server Sent folder.
-    let (provider_namespace, provider_id_value, sent_label_provider_ids): (
-        &str,
-        String,
-        Vec<String>,
-    ) = if let Some(gmail_id) = receipt.provider_message_id.as_deref() {
-        ("gmail", gmail_id.to_string(), vec!["SENT".to_string()])
-    } else {
-        let appended = if file_on_server {
-            append_sent_to_server(state, draft, from, receipt).await
-        } else {
-            Ok(None)
-        };
-        match appended {
-            Ok(Some(mailbox_uid)) => {
-                let sent_folder = mailbox_uid
-                    .rsplit_once(':')
-                    .map_or_else(|| "SENT".to_string(), |(mailbox, _)| mailbox.to_string());
-                ("imap", mailbox_uid, vec![sent_folder])
-            }
-            Ok(None) => (
-                "smtp-local",
-                receipt.rfc2822_message_id.clone(),
-                vec!["SENT".to_string()],
-            ),
-            Err(error) => {
-                tracing::warn!(
-                    %error,
-                    "failed to APPEND sent message to the server Sent folder; keeping a local-only copy"
-                );
-                (
-                    "smtp-local",
-                    receipt.rfc2822_message_id.clone(),
-                    vec!["SENT".to_string()],
-                )
-            }
-        }
-    };
-    let derived_id = if provider_namespace == "imap" {
-        mxr_provider_imap::parse::derive_imap_message_id(
-            &draft.account_id,
-            &provider_id_value,
-            None,
-            Some(&receipt.rfc2822_message_id),
-        )
-    } else {
-        mxr_core::MessageId::from_scoped_provider_id(
-            &draft.account_id,
-            provider_namespace,
-            &provider_id_value,
-        )
-    };
-
-    let (sent_text, sent_html) = sent_body_parts(&draft.content);
-
-    let snippet: String = sent_text
-        .chars()
-        .filter(|c| !c.is_control())
-        .take(200)
-        .collect();
-
-    let mut envelope = Envelope {
-        id: derived_id,
-        account_id: draft.account_id.clone(),
-        provider_id: provider_id_value,
-        thread_id: reply_parent_thread_id(state, draft)
-            .await
-            .unwrap_or_default(),
-        message_id_header: Some(receipt.rfc2822_message_id.clone()),
-        in_reply_to: draft.reply_headers.as_ref().map(|h| h.in_reply_to.clone()),
-        references: draft
-            .reply_headers
-            .as_ref()
-            .map(|h| h.references.clone())
-            .unwrap_or_default(),
-        from: from.clone(),
-        to: draft.to.clone(),
-        cc: draft.cc.clone(),
-        bcc: draft.bcc.clone(),
-        subject: draft.subject.clone(),
-        date: receipt.sent_at,
-        flags: MessageFlags::SENT | MessageFlags::READ,
-        snippet: snippet.clone(),
-        has_attachments: !draft.attachments.is_empty()
-            || (draft.intent == mxr_core::DraftIntent::Forward && !draft.inline_assets.is_empty()),
-        size_bytes: draft.content.byte_len() as u64,
-        unsubscribe: UnsubscribeMethod::None,
-        link_count: 0,
-        body_word_count: 0,
-        label_provider_ids: sent_label_provider_ids,
-        keywords: std::collections::BTreeSet::new(),
-    };
-    let thread_id = envelope.thread_id.clone();
-
-    let stored_id = state
-        .store
-        .upsert_envelope_with_direction(&envelope, MessageDirection::Outbound)
-        .await
-        .map_err(|e| e.to_string())?;
-    envelope.id = stored_id.clone();
-
-    let body = MessageBody {
-        message_id: stored_id.clone(),
-        text_plain: Some(sent_text),
-        text_html: sent_html,
-        attachments: if draft.intent == mxr_core::DraftIntent::Forward {
-            super::forward::sent_attachments(state, draft, &stored_id).await?
-        } else {
-            Vec::new()
-        },
-        fetched_at: receipt.sent_at,
-        metadata: MessageMetadata::default(),
-    };
-    state
-        .store
-        .insert_body(&body)
-        .await
-        .map_err(|e| e.to_string())?;
-
-    let mut sent_label_ids = Vec::new();
-    for label_provider_id in &envelope.label_provider_ids {
-        if let Ok(Some(label)) = state
-            .store
-            .find_label_by_provider_id(&draft.account_id, label_provider_id)
-            .await
-        {
-            sent_label_ids.push(label.id);
-        }
-    }
-    if !sent_label_ids.is_empty() {
-        let _ = state
-            .store
-            .set_message_labels(&stored_id, &sent_label_ids, mxr_core::EventSource::User)
-            .await;
-    }
-
-    let mut search_entries = vec![mxr_search::SearchIndexEntry {
-        envelope: envelope.clone(),
-        body: Some(body),
-        reply_later: false,
-    }];
-    let native_threading = state
-        .sync_provider_for_account(&draft.account_id)
-        .is_some_and(|provider| provider.capabilities().sync.native_threading);
-    let mut cleared_reindex = Vec::new();
-    match state
-        .store
-        .sync_answered_flags_for_batch(
-            &draft.account_id,
-            std::slice::from_ref(&envelope),
-            native_threading,
-        )
-        .await
-    {
-        Ok(answered_ids) => {
-            for answered_id in answered_ids {
-                if answered_id == stored_id {
-                    match state.store.get_envelope(&stored_id).await {
-                        Ok(Some(refreshed)) => {
-                            search_entries[0].envelope = refreshed;
-                            cleared_reindex.push(stored_id.clone());
-                        }
-                        Ok(None) => {}
-                        Err(error) => {
-                            tracing::warn!(
-                                message_id = %stored_id,
-                                error = %error,
-                                "failed to reload sent envelope after ANSWERED sync"
-                            );
-                        }
-                    }
-                    continue;
-                }
-                let parent_env = match state.store.get_envelope(&answered_id).await {
-                    Ok(Some(parent_env)) => parent_env,
-                    Ok(None) => continue,
-                    Err(error) => {
-                        tracing::warn!(
-                            message_id = %answered_id,
-                            error = %error,
-                            "failed to reload answered parent envelope for search reindex"
-                        );
-                        continue;
-                    }
-                };
-                let parent_body = match state.store.get_body(&answered_id).await {
-                    Ok(parent_body) => parent_body,
-                    Err(error) => {
-                        tracing::warn!(
-                            message_id = %answered_id,
-                            error = %error,
-                            "failed to reload answered parent body for search reindex; leaving pending"
-                        );
-                        continue;
-                    }
-                };
-                let reply_later = match state.store.is_reply_later(&answered_id).await {
-                    Ok(reply_later) => reply_later,
-                    Err(error) => {
-                        tracing::warn!(
-                            message_id = %answered_id,
-                            error = %error,
-                            "failed to load reply_later flag for answered parent; leaving pending"
-                        );
-                        continue;
-                    }
-                };
-                search_entries.push(mxr_search::SearchIndexEntry {
-                    envelope: parent_env,
-                    body: parent_body,
-                    reply_later,
-                });
-                cleared_reindex.push(answered_id);
-            }
-        }
-        Err(error) => {
-            tracing::warn!(
-                message_id = %stored_id,
-                error = %error,
-                "failed to sync ANSWERED flags after sent message ingest"
-            );
-        }
-    }
-
-    state
-        .search
-        .apply_batch(mxr_search::SearchUpdateBatch {
-            entries: search_entries,
-            removed_message_ids: Vec::new(),
-        })
-        .await
-        .map_err(|e| e.to_string())?;
-
-    if !cleared_reindex.is_empty() {
-        if let Err(error) = state
-            .store
-            .clear_search_reindex_pending(&cleared_reindex)
-            .await
-        {
-            tracing::warn!(
-                error = %error,
-                count = cleared_reindex.len(),
-                "failed to clear search_reindex_pending after sent message ingest"
-            );
-        }
-    }
-
-    if state.config_snapshot().llm.enabled {
-        let summary_store = state.store.clone();
-        let summary_llm = state.llm.clone();
-        let allow_cloud_relationship_data =
-            state.config_snapshot().llm.allow_cloud_relationship_data;
-        let summary_thread_id = thread_id.clone();
-        tokio::spawn(async move {
-            if let Err(error) = crate::handler::summarize::summarize_thread_cached(
-                summary_store,
-                summary_llm,
-                allow_cloud_relationship_data,
-                &summary_thread_id,
-            )
-            .await
-            {
-                tracing::warn!(%summary_thread_id, error = %error, "post-send summary refresh failed");
-            }
-        });
-    }
-
-    Ok(stored_id)
-}
-
-pub(super) async fn persist_reply_thread_id(state: &AppState, draft: &Draft) {
-    let Some(headers) = draft.reply_headers.as_ref() else {
-        return;
-    };
-    if let Err(error) = state
-        .store
-        .set_draft_reply_headers(&draft.id, headers, draft.revision.unwrap_or(0))
-        .await
-    {
-        tracing::warn!(draft_id = %draft.id, %error, "could not cache provider thread id on draft");
-    }
-}
-
-async fn reply_parent_thread_id(state: &AppState, draft: &Draft) -> Option<mxr_core::ThreadId> {
-    let in_reply_to = draft.reply_headers.as_ref()?.in_reply_to.as_str();
-    state
-        .store
-        .list_envelopes_by_message_id_header(&draft.account_id, in_reply_to)
-        .await
-        .ok()?
-        .into_iter()
-        .next()
-        .map(|envelope| envelope.thread_id)
 }
 
 pub(super) async fn save_draft_to_server(state: &AppState, draft: &Draft) -> HandlerResult {
@@ -5845,6 +4896,7 @@ mod safety_context_wiring_tests {
     use super::*;
     use crate::state::AppState;
     use chrono::Utc;
+    use mxr_core::types::MessageDirection;
     use mxr_core::types::{Address, ContactRow, DraftIntent};
     use mxr_core::{
         AccountId, DraftId, Label, MessageId, SyncBatch, SyncCapabilities, SyncCursor, ThreadId,
@@ -6159,6 +5211,7 @@ mod safety_context_wiring_tests {
 
 #[cfg(test)]
 mod sent_append_tests {
+    use super::super::sent_mail::ingest_sent_message;
     use super::*;
     use crate::state::AppState;
     use chrono::Utc;
@@ -6410,7 +5463,7 @@ mod sent_append_tests {
 
 #[cfg(test)]
 mod from_selection_tests {
-    use super::{default_reply_from, resolve_owned_from};
+    use super::super::draft_sender::{default_reply_from, resolve_owned_from};
     use mxr_core::types::Address;
 
     fn owned() -> Vec<String> {

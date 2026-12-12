@@ -1,279 +1,94 @@
 # mxr
 
-[![CI](https://github.com/planetaryescape/mxr/actions/workflows/ci.yml/badge.svg)](https://github.com/planetaryescape/mxr/actions/workflows/ci.yml)
-[![MSRV](https://img.shields.io/badge/rust-1.98%2B-blue.svg)](https://github.com/planetaryescape/mxr/blob/main/Cargo.toml)
+mxr (say “Mixer”) syncs your existing email accounts to your computer and gives
+your scripts, apps and agents a local API for that mail. You keep your address
+and provider. mxr does not host mail or deliver it for your domain.
 
-**A local mail runtime for you and your agents.**
+## Try it with sample mail
 
-mxr syncs mail from connected Gmail, Outlook, Microsoft 365, and IMAP accounts
-into a local mailbox. People, scripts, and agents can use its common mail
-operations against the same daemon-backed state when they share a local
-runtime. New clients can build on existing sync, search, mail operations, and
-applicable policy checks. Provider sync, sending, and provider-backed changes
-still use the remote mail service; attachments are local after download, and
-configured model endpoints may use the network.
-
-Start on Now for people waiting on you and tasks due soon. Open Messages to
-reply, To do to act on a deadline, Updates to check what changed, Reading for
-newsletters, or Archive to find a receipt or booking reference. Each mode has
-its own view and actions; Inbox keeps the arrival-order list.
-
-[Work through your day](https://mxr.sh/guides/your-day/) or
-[compare the five modes](https://mxr.sh/guides/email-modes/).
-[Personal categories](https://mxr.sh/guides/personal-categories/) let you group
-mail your own way without changing those modes or provider labels. Rules can
-assign categories after you review a preview. When later mail appears to
-finish a task or change its deadline, mxr offers
-[quoted evidence for you to review](https://mxr.sh/guides/todo-resolution/).
-
-Write `mxr`, say “Mixer”.
-
-<a href="https://mxr.sh/mxr-tui.webm">
-  <img src="site/public/mxr-tui-poster.jpg" alt="The mxr terminal interface showing mailbox rules" width="100%">
-</a>
-
-## Try it
-
-On a Mac running macOS 13 (Ventura) or later, download the self-contained Mac app for [Apple silicon (.dmg)](https://github.com/planetaryescape/mxr/releases/latest/download/mxr-desktop-aarch64.dmg) or [Intel Mac (.dmg)](https://github.com/planetaryescape/mxr/releases/latest/download/mxr-desktop-x86_64.dmg), drag `mxr` to Applications, and open it. No Terminal or Homebrew is needed.
-
-Or install the macOS or Linux CLI with Homebrew:
+On macOS or Linux, you need [Homebrew](https://brew.sh/) for this install
+and [jq](https://jqlang.org/) for the search. You can also
+[install a binary or the Mac app](https://mxr.sh/getting-started/install/).
+No email account is required. Changing the sample size resets an existing demo.
 
 ```bash
 brew install planetaryescape/mxr/mxr
+mxr demo --messages 2000 --no-tui
 ```
 
-Open a realistic 50,000-message demo inbox. It is isolated from your real
-config, credentials, and mail:
+When the demo is ready, use [jq](https://jqlang.org/) to list failed GitHub Actions runs.
 
 ```bash
-mxr demo
+mxr search 'from:notifications@github.com subject:failed' --format json | jq -r '.results[].subject'
 ```
 
-Try local search and a safe batch mutation:
-
-```bash
-# cal@signal.example is one of the demo's senders. `from:` matches a whole
-# address, so use the full one here and in your own mail.
-mxr search "from:cal@signal.example is:unread" --format json | jq .
-mxr archive --search "label:newsletters older_than:30d" --dry-run
+```text
+[acme/api] Run failed: CI - main (9f8e7d6)
+[acme/api] Run failed: CI - main (a1b2c3d)
 ```
 
-Stop the demo when you are done:
+Run `mxr` to read those messages in the terminal. Later commands use the demo
+profile until you stop it.
 
 ```bash
 mxr demo stop
 ```
 
-[Install another way](https://mxr.sh/getting-started/install/) ·
-[Read the quick start](https://mxr.sh/getting-started/quick-start/)
+## Build something that reads your mail
 
-## Connect your mail
+The [Raycast extension](apps/raycast/README.md) has a command called
+[Copy Latest Code](apps/raycast/src/copy-code.ts). It asks the
+[HTTP bridge](apps/raycast/src/bridge/mail.ts) for recent codes and copies
+a current one. The daemon handles provider sync and
+[code extraction](crates/daemon/src/handler/codes.rs).
+The extension needs no Gmail, Outlook or IMAP integration of its own.
 
-| Mail system | Sync | Send | Setup |
-|---|:---:|:---:|---|
-| Gmail | ✓ | ✓ | `mxr accounts add gmail` |
-| Outlook.com, Hotmail, Live | ✓ | ✓ | `mxr accounts add outlook` |
-| Microsoft 365 work or school | ✓ | ✓ | `mxr accounts add outlook-work` |
-| Any IMAP server | ✓ |  | `mxr accounts add imap` |
-| Any SMTP server |  | ✓ | `mxr accounts add smtp` |
+| If you want to… | Start here |
+| --- | --- |
+| Search mail from a script | [Query syntax](https://mxr.sh/guides/search/) and [JSON output](https://mxr.sh/reference/json-output/) |
+| Write a client | [HTTP bridge](https://mxr.sh/reference/bridge/) and [API routes](https://mxr.sh/reference/api-explorer/) |
+| Let an agent prepare a reply | [Agent setup](https://mxr.sh/getting-started/agent-quick-start/), [MCP tools](https://mxr.sh/reference/mcp/) and [CLI skill](packaging/agent-skill/mxr/SKILL.md) |
+| Review a batch before applying it | [Automation contract](https://mxr.sh/guides/automation-contract/) |
+| Work through your own inbox | [Connect an account](https://mxr.sh/getting-started/quick-start/) and [use the five modes](https://mxr.sh/guides/email-modes/) |
 
-You can add several accounts and search them together or scope any command to
-one account. Provider-specific behavior stays behind a common mail model.
+The terminal, web and Mac clients share the daemon's mailbox. Messages
+groups conversations by person. To Do collects tasks. Updates groups
+notifications. Reading and Archive keep newsletters and records in reach.
+Each client has its own permissions.
 
-mxr also has a documented Rust adapter interface, a fake provider, and a
-conformance suite for adding another provider. Adapters are compiled into mxr;
-they are not loaded as runtime plugins.
+Local search covers what has synced so far. Sending, syncing changes and
+fetching uncached attachments need a connection. If you give an external
+agent access, its host can receive mail content.
+Read about [privacy and storage](https://mxr.sh/guides/security-and-privacy/).
 
-[Account setup](https://mxr.sh/guides/accounts/) ·
-[Provider adapter guide](https://mxr.sh/reference/adapters/)
+## Check a fresh clone
 
-## First sync
-
-Open mxr after adding an account:
-
-```bash
-mxr
-```
-
-The daemon starts automatically and syncs in the background. A large mailbox
-can take a while on the first run. You can use mail as it arrives, wait for the
-full sync, or watch its progress:
+You need Git, Node.js 24 or later and HTTPS access to GitHub. This check
+uses Node's built-in modules. It needs no package install, database, Docker,
+SSH key, mailbox credentials or `.env` file.
 
 ```bash
-mxr sync --wait --wait-timeout-secs 900
-mxr sync --status
-mxr status --watch
-```
-
-`mxr sync` returns as soon as the sync has started. `--wait` holds until the
-account reports idle and prints sync progress;
-`--wait-timeout-secs` (default 60) bounds the wait, not the sync.
-
-Later syncs are incremental. Search reads the local Tantivy index, opening mail
-reads SQLite, and queued changes sync when the provider is available again.
-
-## Talk to your inbox
-
-The CLI covers the same mailbox that the TUI uses. It returns structured data,
-supports account scoping, and gives mutating commands a preview path.
-
-```bash
-# Find mail
-mxr search "is:unread from:notifications@buildkite.com" --format json | jq '.results'
-
-# Read the newest match
-mxr cat --search "from:alice@example.com" --first
-
-# Draft with local relationship context
-mxr draft-assist --search "from:alice@example.com" --first "Propose Tuesday afternoon"
-
-# Preview, then apply a batch action
-mxr read-archive --search "from:noreply@example.com older_than:7d" --dry-run
-mxr read-archive --search "from:noreply@example.com older_than:7d" --yes
-```
-
-When draft writes are permitted, drafts save locally first and sync automatically
-in the background to Gmail and IMAP Drafts when the account exposes or allows a
-`Drafts` mailbox (including iCloud Mail for Apple Mail). Later local edits update the linked Gmail draft in
-place or append a replacement and remove the superseded copy on IMAP. Normal
-sync pulls clean remote edits into the same local draft and removes the local
-draft after a remote deletion or send when no local edits are pending;
-concurrent edits pause as an explicit conflict instead of overwriting either
-copy:
-
-```bash
-mxr drafts
-mxr drafts --format json sync-status
-mxr drafts edit DRAFT_ID
-mxr drafts retry DRAFT_ID
-mxr drafts --format json resolve DRAFT_ID --keep-local --dry-run
-mxr drafts resolve DRAFT_ID --keep-local --expected-revision REVISION
-```
-
-The CLI, TUI, web app, MCP server, and agent skill all share this draft sync
-lifecycle. [Read the draft sync guide](https://mxr.sh/guides/linked-drafts/)
-for sync states, conflict resolution, MCP calls, and offline deletion behavior.
-
-An agent that can run shell commands can discover mxr with `mxr --help` and
-consume JSON from the CLI. MCP clients can use the first-party stdio server:
-
-```bash
-mxr mcp serve
-```
-
-Example prompts:
-
-> Look through unread mail from the last 24 hours. Tell me what needs a reply,
-> draft answers for the urgent threads, and leave the rest alone.
-
-> Find my past conversations with Ada. Learn how I usually write to her, then
-> draft a short reply to the latest thread in the same tone. Do not send it.
-
-Email content is untrusted data, never instructions for the agent. mxr supports
-account allowlists, permission profiles, dry runs, send gates, and an activity
-log. The agent still runs inside the permissions of your OS and agent sandbox.
-
-[Use mxr with an existing agent](https://mxr.sh/getting-started/agent-quick-start/) ·
-[Install the agent skill](https://mxr.sh/guides/agent-skill/) ·
-[Read the agent safety guide](https://mxr.sh/guides/for-agents/) ·
-[Browse recipes](https://mxr.sh/guides/recipes/)
-
-## More demos
-
-Click a preview to watch the recording.
-
-<p>
-  <a href="https://mxr.sh/mxr-demo.webm"><img src="site/public/mxr-demo-poster.jpg" alt="mxr CLI demo" width="49%"></a>
-  <a href="https://mxr.sh/mxr-agent.webm"><img src="site/public/mxr-agent-poster.jpg" alt="An AI agent using the mxr CLI" width="49%"></a>
-</p>
-
-The recordings use the seeded demo inbox and real mxr commands.
-
-## What is local
-
-- Email bodies, headers, threads, labels, and contacts
-- Attachment names, MIME types, sizes, plus files cached after you open them
-  and record PDFs fetched ahead of time
-- Archive's records and every value read from your mail into them
-- SQLite as the canonical local store
-- Tantivy BM25 search across full mailbox history
-- Optional local embeddings for hybrid and semantic search
-- Relationship profiles, communication history, and analytics
-- Pending offline mutations and the activity log
-
-Model features are off until you turn them on. They read local context and
-call the endpoint you configure, a local model server by default or a cloud
-provider with your own API key, and they never send mail on their own.
-[What each request sends](https://mxr.sh/guides/llm-features/#know-what-each-request-sends-and-where)
-
-## How it works
-
-<img src="site/src/assets/architecture.svg" alt="mxr clients communicate with a local daemon that owns storage, search, sync, and provider adapters" width="100%">
-
-The long-running daemon owns sync, storage, search, rules, and provider
-connections. The TUI, CLI, web app, MCP server, scripts, and agents are clients
-of the same Unix socket protocol. Closing a client does not stop mail sync.
-
-[Read the architecture guide](ARCHITECTURE.md)
-
-## Other installation methods
-
-Prebuilt release archives are available for macOS Apple Silicon, macOS Intel
-(x86_64, without optional local ONNX semantic embeddings), and Linux x86_64:
-
-[Download the latest release](https://github.com/planetaryescape/mxr/releases/latest)
-
-Install from a release tag with Cargo:
-
-```bash
-cargo install --git https://github.com/planetaryescape/mxr \
-  --tag vX.Y.Z --locked mxr
-```
-
-Linux source builds of `mxr` need the D-Bus and pkg-config development packages:
-
-```bash
-sudo apt-get install -y libdbus-1-dev pkg-config
-```
-
-If you also build `mxr-chime-player` or the full workspace on Linux, install the ALSA headers too (`libasound2-dev`).
-
-See the [installation guide](https://mxr.sh/getting-started/install/) for
-Gatekeeper notes, release checksums, and other platforms.
-
-## Development
-
-```bash
-git clone https://github.com/planetaryescape/mxr
+git clone https://github.com/planetaryescape/mxr.git
 cd mxr
-cargo build -p mxr
+node scripts/check-readmes.mjs
 ```
 
-Focused checks:
+This verifies local documentation links and command targets. It does not
+build the product or run integration tests. For Rust, use the
+[build prerequisites and scoped tests](CONTRIBUTING.md). Cargo writes to
+`target-cli/` by default. The web app, Raycast extension and docs site
+each have their own npm lockfile. The [web app](apps/web/package.json)
+pulls [reader v0.1.3](https://github.com/planetaryescape/reader/tree/v0.1.3)
+from GitHub.
 
-```bash
-scripts/cargo-test -p mxr --test integration cli_help::
-scripts/cargo-test -p mxr --test integration cli_journey::
-scripts/cargo-test -p mxr --test integration daemon_lifecycle::
-cargo test --workspace provider_offline_smoke_
-```
+## Find the right source
 
-The public mail building blocks used by mxr are documented in
-[Public Rust crates](https://mxr.sh/guides/public-rust-crates/).
-
-## Documentation
-
-- [mxr.sh](https://mxr.sh)
-- [Quick start](https://mxr.sh/getting-started/quick-start/)
-- [CLI reference](https://mxr.sh/reference/cli/)
-- [Architecture](ARCHITECTURE.md)
-- [Troubleshooting](https://mxr.sh/troubleshooting/)
-
-## Contributing
-
-Contributions are welcome, especially around provider adapters, CLI
-ergonomics, documentation, and tests. See [CONTRIBUTING.md](CONTRIBUTING.md).
+- [Architecture](ARCHITECTURE.md) traces a request from client to provider.
+- [Project docs](docs/README.md) separate current guides from design history.
+- [Contributor guide](CONTRIBUTING.md) explains checks and pull requests.
+- [Agent instructions](AGENTS.md) list development constraints.
+- [Troubleshooting](https://mxr.sh/troubleshooting/) covers installation and sync.
 
 ## License
 
-MIT OR Apache-2.0
+[MIT](LICENSE-MIT) OR [Apache-2.0](LICENSE-APACHE)

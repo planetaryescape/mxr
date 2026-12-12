@@ -108,6 +108,27 @@ async fn delete_undo_entry_is_exact_and_idempotent() {
 }
 
 #[tokio::test]
+async fn cached_mail_ids_follow_account_visibility_even_after_recovery() {
+    let store = Store::in_memory().await.unwrap();
+    let account = test_account();
+    store.insert_account(&account).await.unwrap();
+    let message = test_envelope(&account.id);
+    store.upsert_envelope(&message).await.unwrap();
+    let ids = [MessageId::new(), message.id.clone(), message.id.clone()];
+    let expected = std::collections::HashSet::from([message.id.as_str()]);
+    assert_eq!(store.cached_mail_ids(&ids).await.unwrap(), expected);
+    store.set_account_enabled(&account.id, false).await.unwrap();
+    assert!(store.cached_mail_ids(&ids).await.unwrap().is_empty());
+    sqlx::query("INSERT INTO restore_recovery(singleton,pending) VALUES (1,1)")
+        .execute(store.writer())
+        .await
+        .unwrap();
+    assert_eq!(store.cached_mail_ids(&ids).await.unwrap(), expected);
+    store.activate_recovery().await.unwrap();
+    assert_eq!(store.cached_mail_ids(&ids).await.unwrap(), expected);
+}
+
+#[tokio::test]
 async fn delete_account_cascades_owned_messages() {
     let store = Store::in_memory().await.unwrap();
     let account = test_account();

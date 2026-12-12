@@ -1,8 +1,9 @@
 use super::{
-    arrivals,
-    desk::{self_matcher, Senders},
+    arrival_placement,
     desk_lanes::is_outbound,
-    mail_kind, HandlerError,
+    mail_kind,
+    sender_context::{self_matcher, Senders},
+    HandlerError,
 };
 use crate::state::AppState;
 use mxr_core::{
@@ -27,22 +28,6 @@ tokio::task_local! {
     pub(crate) static BEFORE_AUTHORITY_WRITE: std::sync::Arc<dyn Fn() + Send + Sync>;
     pub(super) static AFTER_RECONCILE_TICK: std::sync::Arc<dyn Fn() + Send + Sync>;
     pub(super) static RECONCILER_CONTEXT_TOKEN: std::sync::Arc<dyn Fn() -> Option<String> + Send + Sync>;
-}
-
-pub(super) fn describe(assessment: &MailAssessment) -> mxr_protocol::MailKindData {
-    let kind = match assessment.home.as_str() {
-        "reading" => SenderKindData::Reading,
-        "updates" => SenderKindData::PaperTrail,
-        "messages" => SenderKindData::People,
-        _ => SenderKindData::ScreenedOut,
-    };
-    mxr_protocol::MailKindData {
-        kind,
-        rule: serde_json::from_value(serde_json::Value::String(assessment.deciding.rule.clone()))
-            .unwrap_or(KindRuleData::Person),
-        reason: assessment.deciding.reason.clone(),
-        corrected: matches!(assessment.deciding.source.as_str(), "you" | "teaching_rule"),
-    }
 }
 
 fn input_fingerprint(
@@ -126,7 +111,7 @@ pub(super) async fn fresh_stored(
             .assessment_thread_revisions(account, &threads)
             .await?;
         let mut messages = Vec::new();
-        for chunk in threads.chunks(super::modes::MEMBERSHIP_MAX_THREADS) {
+        for chunk in threads.chunks(super::mode_marks::MEMBERSHIP_MAX_THREADS) {
             messages.extend(state.store.desk_messages_in_threads(account, chunk).await?);
         }
         let spam = spam_boundaries(state, &messages).await?;
@@ -229,7 +214,7 @@ where
             .assessment_thread_revisions(account, threads)
             .await?;
         let mut messages = Vec::new();
-        for chunk in threads.chunks(super::modes::MEMBERSHIP_MAX_THREADS) {
+        for chunk in threads.chunks(super::mode_marks::MEMBERSHIP_MAX_THREADS) {
             messages.extend(state.store.desk_messages_in_threads(account, chunk).await?);
         }
         let spam = spam_boundaries(state, &messages).await?;
@@ -256,7 +241,7 @@ where
                 }
                 let signals = senders.signals(message, &is_self);
                 let who = mail_kind::describe(&signals);
-                let mut placement = arrivals::place_message(
+                let mut placement = arrival_placement::place_message(
                     message,
                     thread,
                     &senders,
@@ -548,7 +533,7 @@ pub(crate) async fn reconciler_loop(
                     all_clean = false;
                 }
             }
-            match arrivals::place_pending(&state, &account.id).await {
+            match arrival_placement::place_pending(&state, &account.id).await {
                 Ok(placed) => {
                     did_work |= placed > 0;
                 }
@@ -586,7 +571,7 @@ async fn replay_projections_at(
     for ticket in state.store.pending_asks_projections(account).await? {
         match mxr_todo::pass::project_stored_ask(
             &state.store,
-            &super::todos::pass_config(state, now),
+            &super::todo_timing::pass_config(state, now),
             &ticket.message_id,
         )
         .await

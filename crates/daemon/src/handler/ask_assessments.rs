@@ -28,8 +28,9 @@ pub(super) async fn promise_source(
                 .store
                 .desk_messages_in_threads(account, threads)
                 .await?;
-            let senders = super::desk::Senders::load_raw(state, account, &messages).await?;
-            let own = super::desk::self_matcher(state, account).await?;
+            let senders =
+                super::sender_context::Senders::load_raw(state, account, &messages).await?;
+            let own = super::sender_context::self_matcher(state, account).await?;
             let prepared = prepare(state, account, &messages, &senders, &own).await?;
             state
                 .store
@@ -58,7 +59,7 @@ pub(super) async fn prepare(
     state: &AppState,
     account: &AccountId,
     messages: &[DeskMessage],
-    senders: &super::desk::Senders,
+    senders: &super::sender_context::Senders,
     is_owner: &(dyn Fn(&str) -> bool + Sync),
 ) -> Result<Vec<AskAssessment>, HandlerError> {
     let timezone =

@@ -2,7 +2,7 @@ use super::desk::{request, Fixture};
 use super::*;
 use chrono::{Duration, Utc};
 use mxr_core::id::{DeliveryId, DraftId, MessageId, ThreadId};
-use mxr_core::types::{Address, MessageBody, MessageDirection};
+use mxr_core::types::{Address, ExportFormat, MessageBody, MessageDirection};
 use mxr_protocol::{
     DeskDoneItemData, MailPlaceData, RecordEditData, RecordFilterData, RecordKindData,
     SenderKindData, TodoCatchupDecisionData, TodoStateActionData, TodoStateData,

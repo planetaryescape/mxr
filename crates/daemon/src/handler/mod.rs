@@ -15,6 +15,8 @@ mod admin;
 mod alert_todos;
 mod archive_ask;
 mod archive_recovery;
+mod arrival_placement;
+mod arrival_rules;
 pub(crate) mod arrivals;
 mod ask_assessments;
 mod asks_upgrade;
@@ -22,6 +24,7 @@ pub(crate) mod assessments;
 mod assistant;
 mod auth_sessions;
 mod briefing;
+mod cadence;
 pub(crate) mod categories;
 pub(crate) mod category_rules;
 mod classifier_report;
@@ -36,6 +39,7 @@ pub(crate) mod compose_eval;
 pub(crate) mod compose_proposals;
 mod compose_style_repair;
 mod conversation_shape;
+mod decision_log;
 mod decisions_extract;
 pub(crate) mod deferral;
 pub(crate) mod deliveries;
@@ -43,10 +47,13 @@ mod desk;
 mod desk_done;
 mod desk_lanes;
 mod desk_timers;
+mod desk_undo;
 pub(crate) mod diagnostics;
+mod display_count;
 pub(crate) use diagnostics as diagnostics_impl;
 mod draft_attachments;
 mod draft_compose;
+mod draft_content;
 mod draft_context;
 mod draft_eval;
 mod draft_output;
@@ -54,10 +61,12 @@ mod draft_preview;
 mod draft_prompt;
 mod draft_provenance;
 mod draft_refine;
+mod draft_sender;
 pub(crate) mod draft_sync;
 mod draft_voice;
 mod error;
 mod expert;
+mod exports;
 mod forward;
 mod freshness;
 mod gist_kind;
@@ -65,6 +74,7 @@ mod gist_numbers;
 mod helpers;
 mod home_projection;
 mod humanizer;
+mod job_activity;
 mod job_records;
 pub(crate) mod job_recovery;
 mod keymap;
@@ -72,6 +82,7 @@ mod llm_routes;
 pub(crate) mod local_read;
 mod mail_kind;
 mod mailbox;
+mod mailbox_accounts;
 pub(crate) mod messages;
 mod messages_ack;
 mod messages_drafts;
@@ -82,6 +93,7 @@ mod microsoft_todo_cli;
 pub(crate) mod mode_cache;
 mod mode_done;
 mod mode_guide;
+mod mode_marks;
 mod mode_rules;
 mod modes;
 pub(crate) mod mutations;
@@ -91,7 +103,10 @@ mod owed;
 pub(crate) mod places;
 mod platform;
 mod promises;
+mod rail;
 pub(crate) mod reading;
+mod reading_item_key;
+mod record_amount;
 pub(crate) mod record_subscriptions;
 pub(crate) mod records;
 mod recovery;
@@ -99,9 +114,13 @@ mod relationship_profile;
 pub(crate) mod remote;
 #[cfg(test)]
 mod remote_tests;
+mod reply_context;
 pub(crate) mod reply_later;
 mod reply_recipients;
+mod request_metadata;
+mod request_policy;
 mod row_seen;
+mod rule_forms;
 pub(crate) mod rule_treatment;
 mod rules;
 mod runtime;
@@ -110,24 +129,30 @@ mod safety_timing;
 mod screener;
 pub(crate) mod selection_jobs;
 pub(crate) mod send_recovery;
+mod sender_context;
 mod sender_view;
+mod sent_mail;
 mod signatures;
 mod snippets;
 mod status_helpers;
 mod store_compaction;
 mod suggest_recipients;
 pub(crate) mod summarize;
+mod sweep_job;
 mod thread_context;
 mod thread_gist;
 pub(crate) mod thread_gists;
 mod thread_previews;
 mod time;
 mod todo_resolution;
+mod todo_timing;
 mod todo_view;
 pub(crate) mod todos;
 mod triage;
 mod turn_units;
+mod undo_policy;
 mod unsubscribe_plan;
+mod update_schedule;
 pub(crate) mod updates;
 mod updates_digest;
 mod user_voice;
@@ -135,17 +160,34 @@ mod whois;
 mod workspace_owner;
 
 use crate::state::AppState;
+use cadence::{
+    list_cadence_drift, list_cadence_watch, send_time_recommendation, unwatch_cadence,
+    watch_cadence,
+};
+use decision_log::{get_decision, list_decision_log, rebuild_decision_log};
+use exports::{handle_export_search, handle_export_thread};
 use mxr_config::{DestructiveAction, MxrConfig, SafetyPolicy};
 use mxr_core::provider::MailSyncProvider;
+use mxr_core::types::Snoozed;
 #[cfg(test)]
 use mxr_core::types::UnsubscribeMethod;
-use mxr_core::types::{ExportFormat, Snoozed};
-use mxr_export::{ExportAttachment, ExportMessage, ExportThread};
 use mxr_protocol::*;
-use mxr_reader::ReaderConfig;
-use mxr_rules::{Conditions, FieldCondition, Rule, RuleAction, StringMatch};
-use mxr_search::parse_query;
+#[cfg(test)]
+use mxr_rules::{Conditions, FieldCondition, StringMatch};
 use mxr_transport::PeerInfo;
+use request_metadata::{request_account_id, request_account_key, request_kind};
+#[cfg(test)]
+use request_policy::{classify_request, RequestClass};
+use request_policy::{
+    request_is_draft_only, request_is_read_only, request_requires_destructive_capability,
+    request_requires_send_capability,
+};
+#[cfg(test)]
+use rule_forms::parse_rule_condition_string;
+use rule_forms::{
+    build_rule_from_form, conditions_to_query, parse_rule_value, rule_actions_to_string,
+    rule_to_form_data,
+};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use tracing::Instrument;
@@ -165,234 +207,9 @@ pub use status_helpers::{
 };
 
 pub(crate) use error::HandlerError;
-
-type HandlerResult = Result<ResponseData, HandlerError>;
-
-async fn watch_cadence(
-    state: &Arc<AppState>,
-    account_id: &mxr_core::AccountId,
-    email: &str,
-    expected_days: Option<f64>,
-    note: Option<String>,
-    allow_list_sender: bool,
-) -> HandlerResult {
-    let entry = mxr_store::RelationshipWatchEntry {
-        account_id: account_id.clone(),
-        email: email.to_string(),
-        expected_days,
-        note,
-        added_at: chrono::Utc::now(),
-    };
-    state.store.watch_cadence(&entry, allow_list_sender).await?;
-    Ok(ResponseData::Ack)
-}
-
-async fn unwatch_cadence(
-    state: &Arc<AppState>,
-    account_id: &mxr_core::AccountId,
-    email: &str,
-) -> HandlerResult {
-    state.store.unwatch_cadence(account_id, email).await?;
-    Ok(ResponseData::Ack)
-}
-
-async fn list_cadence_watch(
-    state: &Arc<AppState>,
-    account_id: &mxr_core::AccountId,
-) -> HandlerResult {
-    let rows = state.store.list_cadence_watch(account_id).await?;
-    Ok(ResponseData::CadenceWatchList {
-        entries: rows
-            .into_iter()
-            .map(|r| mxr_protocol::RelationshipWatchEntryData {
-                account_id: r.account_id,
-                email: r.email,
-                expected_days: r.expected_days,
-                note: r.note,
-                added_at: r.added_at,
-            })
-            .collect(),
-    })
-}
-
-async fn list_cadence_drift(
-    state: &Arc<AppState>,
-    account_id: &mxr_core::AccountId,
-) -> HandlerResult {
-    let rows = state.store.list_cadence_drift(account_id).await?;
-    Ok(ResponseData::CadenceDriftList {
-        rows: rows
-            .into_iter()
-            .map(|r| mxr_protocol::CadenceDriftRowData {
-                email: r.email,
-                display_name: r.display_name,
-                last_contact_at: r.last_contact_at,
-                expected_days: r.expected_days,
-                drift_days: r.drift_days,
-                total_volume: r.total_volume,
-            })
-            .collect(),
-    })
-}
-
-async fn send_time_recommendation(
-    state: &Arc<AppState>,
-    account_id: &mxr_core::AccountId,
-    recipients: &[String],
-    proposed_at: Option<chrono::DateTime<chrono::Utc>>,
-) -> HandlerResult {
-    use chrono::{Datelike, Timelike};
-    let normalized_recipients: Vec<String> = recipients
-        .iter()
-        .map(|recipient| recipient.trim())
-        .filter(|recipient| !recipient.is_empty())
-        .map(str::to_string)
-        .collect();
-    if normalized_recipients.is_empty() {
-        return Err("at least one recipient is required".into());
-    }
-
-    let (proposed_weekday, proposed_hour) = proposed_at.map_or((None, None), |at| {
-        let wd = at.weekday().num_days_from_monday() as u8;
-        let hr = at.hour() as u8;
-        (Some(wd), Some(hr))
-    });
-
-    let mut rows = Vec::new();
-    let mut best_windows = Vec::new();
-    let mut confidence = mxr_protocol::SendTimeConfidenceData::High;
-    for recipient in normalized_recipients {
-        let rec = state
-            .store
-            .send_time_recommendation(account_id, &recipient)
-            .await?;
-        let row_confidence = send_time_confidence_data(rec.confidence);
-        confidence = min_send_time_confidence(confidence, row_confidence);
-        let row_windows = best_windows_for_recipient(&rec);
-        best_windows.extend(row_windows.clone());
-        let proposed_expected_reply_seconds = match (proposed_weekday, proposed_hour) {
-            (Some(wd), Some(hr)) => rec.bucket_p50(wd, hr),
-            _ => None,
-        };
-        rows.push(mxr_protocol::RecipientSendTimeRowData {
-            email: rec.recipient,
-            sample_count: rec.sample_count,
-            proposed_expected_reply_seconds,
-            best_expected_reply_seconds: rec.best_p50_seconds,
-            best_windows: row_windows,
-        });
-    }
-    best_windows.sort_by_key(|window| window.expected_reply_seconds);
-    Ok(ResponseData::SendTimeRecommendationResponse {
-        recommendation: mxr_protocol::SendTimeRecommendationData {
-            proposed_at,
-            proposed_weekday,
-            proposed_hour,
-            recipient_rows: rows,
-            best_windows,
-            confidence,
-        },
-    })
-}
-
-fn send_time_confidence_data(
-    confidence: mxr_store::SendTimeConfidence,
-) -> mxr_protocol::SendTimeConfidenceData {
-    match confidence {
-        mxr_store::SendTimeConfidence::Low => mxr_protocol::SendTimeConfidenceData::Low,
-        mxr_store::SendTimeConfidence::Medium => mxr_protocol::SendTimeConfidenceData::Medium,
-        mxr_store::SendTimeConfidence::High => mxr_protocol::SendTimeConfidenceData::High,
-    }
-}
-
-fn min_send_time_confidence(
-    left: mxr_protocol::SendTimeConfidenceData,
-    right: mxr_protocol::SendTimeConfidenceData,
-) -> mxr_protocol::SendTimeConfidenceData {
-    use mxr_protocol::SendTimeConfidenceData::{High, Low, Medium};
-    match (left, right) {
-        (Low, _) | (_, Low) => Low,
-        (Medium, _) | (_, Medium) => Medium,
-        (High, High) => High,
-    }
-}
-
-fn best_windows_for_recipient(
-    rec: &mxr_store::SendTimeRecommendation,
-) -> Vec<mxr_protocol::SendWindowData> {
-    let Some(best) = rec.best_p50_seconds else {
-        return Vec::new();
-    };
-    rec.buckets
-        .iter()
-        .filter(|bucket| bucket.p50_seconds == best)
-        .map(|bucket| mxr_protocol::SendWindowData {
-            weekday: bucket.weekday,
-            hour_start: bucket.hour,
-            hour_end: bucket.hour.saturating_add(1).min(24),
-            expected_reply_seconds: bucket.p50_seconds,
-        })
-        .collect()
-}
-
-async fn rebuild_decision_log(
-    state: &Arc<AppState>,
-    account_id: &mxr_core::AccountId,
-    since_days: u32,
-) -> HandlerResult {
-    let summary = decisions_extract::rebuild(state, account_id, since_days).await?;
-    Ok(ResponseData::DecisionLogRebuildSummary {
-        extracted: summary.extracted,
-        skipped: summary.skipped,
-        errors: summary.errors,
-    })
-}
-
-async fn list_decision_log(
-    state: &Arc<AppState>,
-    account_id: &mxr_core::AccountId,
-    topic: Option<&str>,
-    since_days: Option<u32>,
-    limit: u32,
-) -> HandlerResult {
-    let rows = state
-        .store
-        .list_decisions(account_id, topic, since_days, limit)
-        .await?;
-    Ok(ResponseData::DecisionLog {
-        decisions: rows
-            .into_iter()
-            .map(|r| mxr_protocol::DecisionLogEntryData {
-                id: r.id,
-                account_id: r.account_id,
-                thread_id: r.thread_id,
-                topic: r.topic,
-                decision: r.decision,
-                rationale: r.rationale,
-                evidence_msg_ids: r.evidence_msg_ids,
-                decided_at: r.decided_at,
-                extracted_at: r.extracted_at,
-            })
-            .collect(),
-    })
-}
-
-async fn get_decision(state: &Arc<AppState>, id: &str) -> HandlerResult {
-    let row = state.store.get_decision(id).await?;
-    Ok(ResponseData::DecisionDetail {
-        decision: row.map(|r| mxr_protocol::DecisionLogEntryData {
-            id: r.id,
-            account_id: r.account_id,
-            thread_id: r.thread_id,
-            topic: r.topic,
-            decision: r.decision,
-            rationale: r.rationale,
-            evidence_msg_ids: r.evidence_msg_ids,
-            decided_at: r.decided_at,
-            extracted_at: r.extracted_at,
-        }),
-    })
-}
+use error::HandlerResult;
+pub(crate) use reply_context::get_or_render_reply_context;
+pub(crate) use request_policy::request_is_abandonable;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IpcLane {
@@ -1622,7 +1439,7 @@ async fn dispatch(
             account_id,
             sender_email,
             kind,
-        } => places::set_sender_kind(state, account_id, sender_email, *kind).await,
+        } => arrivals::set_sender_kind(state, account_id, sender_email, *kind).await,
         Request::PinMessages {
             message_ids,
             pinned,
@@ -1634,7 +1451,7 @@ async fn dispatch(
             dry_run,
             preview_token,
         } => {
-            places::sweep_place(
+            sweep_job::sweep_place(
                 state,
                 *place,
                 account_id.as_ref(),
@@ -1895,7 +1712,7 @@ async fn dispatch(
         } => row_seen::mark(state, account_id, *mode, row_id, revision, *dry_run).await,
         Request::GetNow { account_id } => Box::pin(now::get_now(state, account_id.as_ref())).await,
         Request::GetRail { account_id } => {
-            Box::pin(modes::get_rail(state, account_id.as_ref())).await
+            Box::pin(rail::get_rail(state, account_id.as_ref())).await
         }
         Request::GetArrivals { .. }
         | Request::ListArrivals { .. }
@@ -2570,431 +2387,6 @@ fn mutation_destructive_action(cmd: &MutationCommand) -> Option<DestructiveActio
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum RequestClass {
-    Read,
-    DraftOnly,
-    Send,
-    Mutate,
-    Destructive,
-    Admin,
-}
-
-fn classify_request(req: &Request) -> RequestClass {
-    use RequestClass::{Admin, Destructive, DraftOnly, Mutate, Read, Send};
-    match req {
-        Request::RemoteRead { .. } | Request::GetRemoteReady | Request::PreviewDraft { .. } => Read,
-        Request::UpdateKeys { dry_run: true, .. } => Read,
-        Request::SetAccountIdentity { dry_run: true, .. } => Read,
-        Request::RemoteAuthority { request } if request.is_read_only() => Read,
-        Request::RemoteAuthority { .. } => Admin,
-        Request::GetRecoveryStatus
-        | Request::ActivateRecovery { dry_run: true, .. }
-        | Request::PrepareRecoveredDraft { dry_run: true, .. } => Read,
-        Request::ActivateRecovery { .. } | Request::PrepareRecoveredDraft { .. } => Admin,
-        Request::ResolveTodoSuggestion {
-            action, dry_run, ..
-        } if *dry_run || matches!(action, mxr_protocol::TodoResolutionActionData::Preview) => Read,
-        Request::ListEnvelopes { .. }
-        | Request::ListEnvelopesByIds { .. }
-        | Request::PlanUnsubscribe { .. }
-        | Request::GetEnvelope { .. }
-        | Request::GetBody { .. }
-        | Request::GetInvite { .. }
-        | Request::ListInvites { .. }
-        | Request::PrepareInviteResponse { .. }
-        | Request::ListBodies { .. }
-        | Request::GetThread { .. }
-        | Request::ListThreads { .. }
-        | Request::ListLabels { .. }
-        | Request::SystemMailboxCounts { .. }
-        | Request::ListCategories { .. }
-        | Request::PreviewCategoryName { .. }
-        | Request::ListCategoryMessages { .. }
-        | Request::GetCategoryMemberships { .. }
-        | Request::PreviewCategoryMembership { .. }
-        | Request::PreviewDeleteCategory { .. }
-        | Request::RuleTreatment {
-            preview_token: None,
-            ..
-        }
-        | Request::RuleCategories {
-            preview_token: None,
-            ..
-        }
-        | Request::ExplainCategoryMembership { .. }
-        | Request::ListRules
-        | Request::ListAccounts
-        | Request::ListAccountsConfig
-        | Request::GetAuthSession { .. }
-        | Request::GetRule { .. }
-        | Request::GetRuleForm { .. }
-        | Request::DryRunRules { .. }
-        | Request::ListEvents { .. }
-        | Request::GetLogs { .. }
-        | Request::GetDoctorReport
-        | Request::GenerateBugReport { .. }
-        | Request::ListRuleHistory { .. }
-        | Request::Search { .. }
-        | Request::GetSyncStatus { .. }
-        | Request::PreviewSyncAll
-        | Request::Count { .. }
-        | Request::SearchAggregation { .. }
-        | Request::GetHeaders { .. }
-        | Request::ListSavedSearches
-        | Request::ListSavedSearchUnreadCounts
-        | Request::ListSubscriptions { .. }
-        | Request::ListStorageBreakdown { .. }
-        | Request::ListLargestMessages { .. }
-        | Request::Wrapped { .. }
-        | Request::ListStaleThreads { .. }
-        | Request::ListContactAsymmetry { .. }
-        | Request::ListContactDecay { .. }
-        | Request::ListResponseTime { .. }
-        | Request::ListAccountAddresses { .. }
-        | Request::GetLlmStatus
-        | Request::GetLlmConfig
-        | Request::GetNotificationChimes
-        | Request::ResolveTime { .. }
-        | Request::GetSemanticStatus
-        | Request::RunSavedSearch { .. }
-        | Request::GetArchiveWorkspace
-        | Request::GetArchiveOperation { .. }
-        | Request::PreviewArchive { .. }
-        | Request::ListJobs
-        | Request::GetJob { .. }
-        | Request::UndoPreview { .. }
-        | Request::ListSnoozed
-        | Request::ListReplyQueue
-        | Request::ListSnippets
-        | Request::ListDeliveries { .. }
-        | Request::GetDelivery { .. }
-        | Request::GetTodoRunway { .. }
-        | Request::ListTodos { .. }
-        | Request::GetTodo { .. }
-        | Request::GetTodoCatchup { .. }
-        | Request::GetModeGuide { .. }
-        | Request::GetKeymap
-        | Request::ListRecords { .. }
-        | Request::ListRecordSubscriptions { .. }
-        | Request::GetRecord { .. }
-        | Request::AnswerFromRecords { .. }
-        | Request::ExportRecords { .. }
-        | Request::GetNow { .. }
-        | Request::GetArrivals { .. }
-        | Request::ListArrivals { .. }
-        | Request::GetArrivalModes { .. }
-        | Request::ClassifyReport { .. }
-        | Request::ClassifyCompare { .. }
-        | Request::ClassifyEval { .. }
-        | Request::ListCorrections { .. }
-        | Request::GetRail { .. }
-        | Request::GetFreshness { .. }
-        | Request::GetModeMembership { .. }
-        | Request::ListMessages { .. }
-        | Request::GetPerson { .. }
-        | Request::ListMergeSuggestions { .. }
-        | Request::GetReadingEdition {
-            mark_visit: false, ..
-        }
-        | Request::GetReadingItem { .. }
-        | Request::ExportReadingHighlights { .. }
-        | Request::GetMarginaliaStatus
-        | Request::GetMicrosoftTodoStatus
-        | Request::SendTodoToMicrosoft { dry_run: true, .. }
-        | Request::SyncMicrosoftTodos { dry_run: true, .. }
-        | Request::GetAssistantAvailability
-        | Request::GetAssistantModels
-        | Request::GetComposeModels
-        | Request::SetAssistantModel { dry_run: true, .. }
-        | Request::AssistantSend { .. }
-        | Request::AssistantDecide { .. }
-        | Request::AssistantCancel { .. }
-        | Request::ListAssistantConversations { .. }
-        | Request::GetAssistantConversation { .. }
-        | Request::GetAssistantStepRows { .. }
-        | Request::DeleteAssistantConversation { dry_run: true, .. }
-        | Request::SendReadingToMarginalia { dry_run: true, .. }
-        | Request::UpdateHighlight { dry_run: true, .. }
-        | Request::RemoveHighlight { dry_run: true, .. }
-        | Request::ListOneTimeCodes { .. }
-        | Request::GetUpdatesDigest { .. }
-        | Request::ListSignatures
-        | Request::ListSignatureDefaults
-        | Request::ResolveSignature { .. }
-        | Request::GetSenderProfile { .. }
-        | Request::ListSenders { .. }
-        | Request::GetRelationshipProfile { .. }
-        | Request::ListCommitments { .. }
-        | Request::GetUserVoice { .. }
-        | Request::HumanizerScore { .. }
-        | Request::HumanizerRewrite { .. }
-        | Request::ListScreenerQueue { .. }
-        | Request::ListScreenerDecisions { .. }
-        | Request::SummarizeThread { .. }
-        | Request::TriageSearch { .. }
-        | Request::DraftCompose { .. }
-        | Request::DraftRefine { .. }
-        | Request::ComposeAssist { .. }
-        | Request::DraftEval { .. }
-        | Request::DraftEvalQuick
-        | Request::PrepareReply { .. }
-        | Request::EnsureReplyDraft { dry_run: true, .. }
-        | Request::SetReplyDraftAudience { dry_run: true, .. }
-        | Request::PrepareForward { .. }
-        | Request::ResolveSendFrom { .. }
-        | Request::ListOwedReplies { .. }
-        | Request::GetDesk { .. }
-        | Request::ListPlace { .. }
-        | Request::GetMessageKind { .. }
-        | Request::SweepPlace { dry_run: true, .. }
-        | Request::PreviewSelection { .. }
-        | Request::ListDecisionLog { .. }
-        | Request::GetDecision { .. }
-        | Request::SendTimeRecommendation { .. }
-        | Request::GetThreadBriefing { .. }
-        | Request::GetThreadContext { .. }
-        | Request::GetThreadPreviews { .. }
-        | Request::GetThreadGist { .. }
-        | Request::GetThreadGists { .. }
-        | Request::DetectPromises { .. }
-        | Request::GetRecipientBriefing { .. }
-        | Request::SuggestCollaborators { .. }
-        | Request::FindExpert { .. }
-        | Request::ExplainEntity { .. }
-        | Request::ListCadenceWatch { .. }
-        | Request::ListCadenceDrift { .. }
-        | Request::ListDrafts
-        | Request::ListDraftSyncStatuses { .. }
-        | Request::GetDraftSyncStatus { .. }
-        | Request::ListScheduledSends { .. }
-        | Request::ListOrphanedDrafts
-        | Request::GetSendOutcome { .. }
-        | Request::RecoverSendOutcome { dry_run: true, .. }
-        | Request::CompactStore { dry_run: true }
-        | Request::GetDraft { .. }
-        | Request::ExportThread { .. }
-        | Request::ExportSearch { .. }
-        | Request::PreviewDraftAttachment { .. }
-        | Request::GetStatus
-        | Request::GetDaemonIdentity
-        | Request::Ping
-        | Request::DeclareClient { .. }
-        | Request::RestrictToLocalReads
-        | Request::Authenticate { .. }
-        | Request::ListEventCategories
-        | Request::CountEvents { .. }
-        | Request::ListActivity { .. }
-        | Request::CountActivity { .. }
-        | Request::ActivityStats { .. }
-        | Request::ExportActivity { .. }
-        | Request::ListSavedActivityFilters
-        | Request::GetSavedActivityFilter { .. }
-        | Request::SetModeRowSeen { dry_run: true, .. } => Read,
-
-        Request::SaveDraft { .. }
-        | Request::UpdateDraft { .. }
-        | Request::EnsureReplyDraft { dry_run: false, .. }
-        | Request::SetReplyDraftAudience { dry_run: false, .. }
-        | Request::ApplyComposeProposal { .. }
-        | Request::DeleteDraft { .. }
-        | Request::RetryDraftSync { .. }
-        | Request::ResolveDraftConflict { .. }
-        | Request::BeginDraftAttachment { .. }
-        | Request::WriteDraftAttachmentChunk { .. }
-        | Request::FinalizeDraftAttachment { .. } => DraftOnly,
-
-        Request::SendDraft { .. }
-        | Request::SendStoredDraft { .. }
-        | Request::RecoverSendOutcome { dry_run: false, .. }
-        | Request::ScheduleSend { .. }
-        | Request::RespondInvite { dry_run: false, .. }
-        | Request::AckMessage { dry_run: false, .. }
-        | Request::SendReadingToMarginalia { dry_run: false, .. }
-        | Request::SendTodoToMicrosoft { dry_run: false, .. }
-        | Request::SyncMicrosoftTodos { dry_run: false, .. } => Send,
-
-        Request::RuleCategories {
-            preview_token: Some(_),
-            delete: true,
-            ..
-        }
-        | Request::Mutation { .. }
-        | Request::SubmitArchive { .. }
-        | Request::StartMutationJob { .. }
-        | Request::StartSelectionJob { .. }
-        | Request::DeleteLabel { .. }
-        | Request::DeleteCategory { .. }
-        | Request::RemoveAccountConfig { .. }
-        | Request::Unsubscribe { .. }
-        | Request::UnsubscribePurge { .. }
-        | Request::CommitUnsubscribePreview { .. }
-        | Request::SweepPlace { dry_run: false, .. }
-        | Request::RedactActivity { .. }
-        | Request::PruneActivity { .. } => Destructive,
-
-        Request::Shutdown => Admin,
-
-        Request::RespondInvite { dry_run: true, .. }
-        | Request::AckMessage { dry_run: true, .. }
-        | Request::MergePeople { .. }
-        | Request::SplitPerson { .. }
-        | Request::BackfillCalendarInvites { .. }
-        | Request::MarkInviteAnswered { .. }
-        | Request::GetHtmlImageAssets { .. }
-        | Request::DownloadAttachment { .. }
-        | Request::GetAttachmentTransferMetadata { .. }
-        | Request::ReadAttachmentChunk { .. }
-        | Request::ReadInlineImage { .. }
-        | Request::OpenAttachment { .. }
-        | Request::CreateLabel { .. }
-        | Request::RenameLabel { .. }
-        | Request::CreateCategory { .. }
-        | Request::RenameCategory { .. }
-        | Request::ApplyCategoryMembership { .. }
-        | Request::UndoCategoryMembership { .. }
-        | Request::AuthorizeAccountConfig { .. }
-        | Request::StartAuthSession { .. }
-        | Request::CancelAuthSession { .. }
-        | Request::CompleteAuthSession { .. }
-        | Request::UpsertAccountConfig { .. }
-        | Request::SetAccountIdentity { .. }
-        | Request::SetDefaultAccount { .. }
-        | Request::TestAccountConfig { .. }
-        | Request::DisableAccountConfig { .. }
-        | Request::RepairAccountConfig { .. }
-        | Request::RuleTreatment {
-            preview_token: Some(_),
-            ..
-        }
-        | Request::RuleCategories {
-            preview_token: Some(_),
-            delete: false,
-            ..
-        }
-        | Request::UpsertRule { .. }
-        | Request::UpsertRuleForm { .. }
-        | Request::DeleteRule { .. }
-        | Request::SyncNow { .. }
-        | Request::SyncAll
-        | Request::SetFlags { .. }
-        | Request::RefreshContacts
-        | Request::RebuildAnalytics
-        | Request::RecomputeLinkCounts
-        | Request::CompactStore { dry_run: false }
-        | Request::AddAccountAddress { .. }
-        | Request::RemoveAccountAddress { .. }
-        | Request::SetPrimaryAccountAddress { .. }
-        | Request::UpdateLlmConfig { .. }
-        | Request::ReloadLlmConfig
-        | Request::SetLlmKey { .. }
-        | Request::RemoveLlmKey { .. }
-        | Request::UpdateNotificationChimes { .. }
-        | Request::PatchNotificationChimes { .. }
-        | Request::PreviewNotificationChime { .. }
-        | Request::UpdateKeys { .. }
-        | Request::EnableSemantic { .. }
-        | Request::InstallSemanticProfile { .. }
-        | Request::UseSemanticProfile { .. }
-        | Request::ReindexSemantic { .. }
-        | Request::BackfillSemantic
-        | Request::CreateSavedSearch { .. }
-        | Request::DeleteSavedSearch { .. }
-        | Request::UpdateSavedSearch { .. }
-        | Request::UndoMutation { .. }
-        | Request::Snooze { .. }
-        | Request::Unsnooze { .. }
-        | Request::SetReplyLater { .. }
-        | Request::DismissDeskThreads { .. }
-        | Request::RestoreDeskThreads { .. }
-        | Request::ResolveDeskItems { .. }
-        | Request::SetModeDone { .. }
-        | Request::LetGoDigest { .. }
-        | Request::SetUpdateSource { .. }
-        | Request::MoveMessage { .. }
-        | Request::UndoMove { .. }
-        | Request::DeferThreads { .. }
-        | Request::SetSenderKind { .. }
-        | Request::PinMessages { .. }
-        | Request::SetAutoReminder { .. }
-        | Request::CancelAutoReminder { .. }
-        | Request::CancelScheduledSend { .. }
-        | Request::SetSnippet { .. }
-        | Request::DeleteSnippet { .. }
-        | Request::ResolveDelivery { .. }
-        | Request::DismissDelivery { .. }
-        | Request::ReopenDelivery { .. }
-        | Request::ScanDeliveries { .. }
-        | Request::SetSignature { .. }
-        | Request::DeleteSignature { .. }
-        | Request::SetSignatureDefault { .. }
-        | Request::ClearSignatureDefault { .. }
-        | Request::RebuildRelationshipProfile { .. }
-        | Request::RebuildRelationshipProfiles { .. }
-        | Request::ResolveCommitment { .. }
-        | Request::RecordPromise { .. }
-        | Request::SetTodoState { .. }
-        | Request::CorrectTodo { .. }
-        | Request::UndoTodoCorrection { .. }
-        | Request::ResolveTodoSuggestion { .. }
-        | Request::ScheduleTodo { .. }
-        | Request::UpdateTodo { .. }
-        | Request::CreateTodo { .. }
-        | Request::SetTodoCatchup { .. }
-        | Request::SetHintSeen { .. }
-        | Request::SetModeRowSeen { dry_run: false, .. }
-        | Request::SetRecordField { .. }
-        | Request::DismissRecord { .. }
-        | Request::FileRecord { .. }
-        | Request::SetRecordSender { .. }
-        | Request::GetReadingEdition {
-            mark_visit: true, ..
-        }
-        | Request::SetReadingLater { .. }
-        | Request::RecordReadingEngagement { .. }
-        | Request::FetchArticle { .. }
-        | Request::SaveHighlight { .. }
-        | Request::UpdateHighlight { dry_run: false, .. }
-        | Request::RemoveHighlight { dry_run: false, .. }
-        | Request::SetReadingSource { .. }
-        | Request::SetMarginaliaConnection { .. }
-        | Request::SyncMarginaliaHighlights { .. }
-        | Request::DeleteAssistantConversation { dry_run: false, .. }
-        | Request::SetAssistantAutoApprove { .. }
-        | Request::SetAssistantModel { dry_run: false, .. }
-        | Request::RebuildUserVoice { .. }
-        | Request::SetScreenerDecision { .. }
-        | Request::ClearScreenerDecision { .. }
-        | Request::CheckDraftSafety { .. }
-        | Request::ExtractDraftCommitments { .. }
-        | Request::ArchiveAsk { .. }
-        | Request::RebuildDecisionLog { .. }
-        | Request::WatchCadence { .. }
-        | Request::UnwatchCadence { .. }
-        | Request::SaveDraftToServer { .. }
-        | Request::ResetOrphanedDraft { .. }
-        | Request::PauseActivity { .. }
-        | Request::ResumeActivity
-        | Request::UpsertSavedActivityFilter { .. }
-        | Request::DeleteSavedActivityFilter { .. } => Mutate,
-    }
-}
-
-fn request_requires_send_capability(req: &Request) -> bool {
-    matches!(classify_request(req), RequestClass::Send)
-}
-
-fn request_requires_destructive_capability(req: &Request) -> bool {
-    matches!(
-        classify_request(req),
-        RequestClass::Mutate | RequestClass::Destructive | RequestClass::Admin
-    )
-}
-
-fn request_is_draft_only(req: &Request) -> bool {
-    matches!(classify_request(req), RequestClass::DraftOnly)
-}
-
 fn response_succeeded(response: &Response) -> bool {
     match response {
         Response::Ok {
@@ -3005,519 +2397,6 @@ fn response_succeeded(response: &Response) -> bool {
     }
 }
 
-fn request_is_read_only(req: &Request) -> bool {
-    matches!(classify_request(req), RequestClass::Read)
-}
-
-pub(crate) fn request_is_abandonable(req: &Request) -> bool {
-    request_is_read_only(req)
-        && !matches!(
-            req,
-            Request::AssistantSend { .. }
-                | Request::AssistantDecide { .. }
-                | Request::AssistantCancel { .. }
-                | Request::ExportRecords { .. }
-        )
-}
-
-fn request_kind(req: &Request) -> &'static str {
-    match req {
-        Request::ListEnvelopes { .. } => "list_envelopes",
-        Request::ListEnvelopesByIds { .. } => "list_envelopes_by_ids",
-        Request::PlanUnsubscribe { .. } => "plan_unsubscribe",
-        Request::GetEnvelope { .. } => "get_envelope",
-        Request::GetBody { .. } => "get_body",
-        Request::GetInvite { .. } => "get_invite",
-        Request::ListInvites { .. } => "list_invites",
-        Request::BackfillCalendarInvites { .. } => "backfill_calendar_invites",
-        Request::RespondInvite { .. } => "respond_invite",
-        Request::PrepareInviteResponse { .. } => "prepare_invite_response",
-        Request::MarkInviteAnswered { .. } => "mark_invite_answered",
-        Request::GetHtmlImageAssets { .. } => "get_html_image_assets",
-        Request::ReadInlineImage { .. } => "read_inline_image",
-        Request::DownloadAttachment { .. } => "download_attachment",
-        Request::GetAttachmentTransferMetadata { .. } => "attachment_transfer_metadata",
-        Request::ReadAttachmentChunk { .. } => "read_attachment_chunk",
-        Request::PreviewDraftAttachment { .. } => "preview_draft_attachment",
-        Request::BeginDraftAttachment { .. } => "begin_draft_attachment",
-        Request::WriteDraftAttachmentChunk { .. } => "write_draft_attachment_chunk",
-        Request::FinalizeDraftAttachment { .. } => "finalize_draft_attachment",
-        Request::OpenAttachment { .. } => "open_attachment",
-        Request::ListBodies { .. } => "list_bodies",
-        Request::GetThread { .. } => "get_thread",
-        Request::ListThreads { .. } => "list_threads",
-        Request::ListLabels { .. } => "list_labels",
-        Request::SystemMailboxCounts { .. } => "system_mailbox_counts",
-        Request::ListCategories { .. } => "list_categories",
-        Request::ListCategoryMessages { .. } => "list_category_messages",
-        Request::GetCategoryMemberships { .. } => "get_category_memberships",
-        Request::CreateCategory { .. } => "create_category",
-        Request::PreviewCategoryName { .. } => "preview_category_name",
-        Request::RenameCategory { .. } => "rename_category",
-        Request::PreviewCategoryMembership { .. } => "preview_category_membership",
-        Request::ApplyCategoryMembership { .. } => "apply_category_membership",
-        Request::PreviewDeleteCategory { .. } => "preview_delete_category",
-        Request::DeleteCategory { .. } => "delete_category",
-        Request::UndoCategoryMembership { .. } => "undo_category_membership",
-        Request::CreateLabel { .. } => "create_label",
-        Request::DeleteLabel { .. } => "delete_label",
-        Request::RenameLabel { .. } => "rename_label",
-        Request::RuleCategories { .. } => "rule_categories",
-        Request::ExplainCategoryMembership { .. } => "explain_category_membership",
-        Request::RuleTreatment { .. } => "rule_treatment",
-        Request::ListRules => "list_rules",
-        Request::ListAccounts => "list_accounts",
-        Request::ListAccountsConfig => "list_accounts_config",
-        Request::AuthorizeAccountConfig { .. } => "authorize_account_config",
-        Request::StartAuthSession { .. } => "start_auth_session",
-        Request::GetAuthSession { .. } => "get_auth_session",
-        Request::CancelAuthSession { .. } => "cancel_auth_session",
-        Request::CompleteAuthSession { .. } => "complete_auth_session",
-        Request::UpsertAccountConfig { .. } => "upsert_account_config",
-        Request::SetAccountIdentity { .. } => "set_account_identity",
-        Request::SetDefaultAccount { .. } => "set_default_account",
-        Request::TestAccountConfig { .. } => "test_account_config",
-        Request::DisableAccountConfig { .. } => "disable_account_config",
-        Request::RemoveAccountConfig { .. } => "remove_account_config",
-        Request::RepairAccountConfig { .. } => "repair_account_config",
-        Request::GetRule { .. } => "get_rule",
-        Request::GetRuleForm { .. } => "get_rule_form",
-        Request::UpsertRule { .. } => "upsert_rule",
-        Request::UpsertRuleForm { .. } => "upsert_rule_form",
-        Request::DeleteRule { .. } => "delete_rule",
-        Request::DryRunRules { .. } => "dry_run_rules",
-        Request::ListEvents { .. } => "list_events",
-        Request::GetLogs { .. } => "get_logs",
-        Request::GetDoctorReport => "get_doctor_report",
-        Request::GenerateBugReport { .. } => "generate_bug_report",
-        Request::ListRuleHistory { .. } => "list_rule_history",
-        Request::Search { .. } => "search",
-        Request::SyncNow { .. } => "sync_now",
-        Request::PreviewSyncAll => "preview_sync_all",
-        Request::SyncAll => "sync_all",
-        Request::GetSyncStatus { .. } => "get_sync_status",
-        Request::SetFlags { .. } => "set_flags",
-        Request::Count { .. } => "count",
-        Request::SearchAggregation { .. } => "search_aggregation",
-        Request::GetHeaders { .. } => "get_headers",
-        Request::ListSavedSearches => "list_saved_searches",
-        Request::ListSavedSearchUnreadCounts => "list_saved_search_unread_counts",
-        Request::ListSubscriptions { .. } => "list_subscriptions",
-        Request::ListStorageBreakdown { .. } => "list_storage_breakdown",
-        Request::ListLargestMessages { .. } => "list_largest_messages",
-        Request::Wrapped { .. } => "wrapped",
-        Request::ListStaleThreads { .. } => "list_stale_threads",
-        Request::ListContactAsymmetry { .. } => "list_contact_asymmetry",
-        Request::ListContactDecay { .. } => "list_contact_decay",
-        Request::RefreshContacts => "refresh_contacts",
-        Request::RebuildAnalytics => "rebuild_analytics",
-        Request::RecomputeLinkCounts => "recompute_link_counts",
-        Request::CompactStore { .. } => "compact_store",
-        Request::ListResponseTime { .. } => "list_response_time",
-        Request::ListAccountAddresses { .. } => "list_account_addresses",
-        Request::AddAccountAddress { .. } => "add_account_address",
-        Request::RemoveAccountAddress { .. } => "remove_account_address",
-        Request::SetPrimaryAccountAddress { .. } => "set_primary_account_address",
-        Request::GetLlmStatus => "get_llm_status",
-        Request::GetLlmConfig => "get_llm_config",
-        Request::UpdateLlmConfig { .. } => "update_llm_config",
-        Request::ReloadLlmConfig => "reload_llm_config",
-        Request::SetLlmKey { .. } => "set_llm_key",
-        Request::RemoveLlmKey { .. } => "remove_llm_key",
-        Request::GetNotificationChimes => "get_notification_chimes",
-        Request::ResolveTime { .. } => "resolve_time",
-        Request::UpdateNotificationChimes { .. } => "update_notification_chimes",
-        Request::PatchNotificationChimes { .. } => "patch_notification_chimes",
-        Request::PreviewNotificationChime { .. } => "preview_notification_chime",
-        Request::GetSemanticStatus => "get_semantic_status",
-        Request::EnableSemantic { .. } => "enable_semantic",
-        Request::InstallSemanticProfile { .. } => "install_semantic_profile",
-        Request::UseSemanticProfile { .. } => "use_semantic_profile",
-        Request::ReindexSemantic { .. } => "reindex_semantic",
-        Request::BackfillSemantic => "backfill_semantic",
-        Request::CreateSavedSearch { .. } => "create_saved_search",
-        Request::DeleteSavedSearch { .. } => "delete_saved_search",
-        Request::UpdateSavedSearch { .. } => "update_saved_search",
-        Request::RunSavedSearch { .. } => "run_saved_search",
-        Request::Mutation { mutation: cmd, .. } => mutation_kind(cmd),
-        Request::StartMutationJob { mutation: cmd, .. } => mutation_kind(cmd),
-        Request::PreviewSelection { .. } => "preview_selection",
-        Request::StartSelectionJob { .. } => "start_selection_job",
-        Request::GetRecoveryStatus => "recovery_status",
-        Request::ActivateRecovery { .. } => "recovery_activate",
-        Request::PrepareRecoveredDraft { .. } => "recovery_prepare_draft",
-        Request::GetArchiveWorkspace => "archive_workspace",
-        Request::PreviewArchive { .. } => "archive_preview",
-        Request::SubmitArchive { .. } => "archive_submit",
-        Request::GetArchiveOperation { .. } => "archive_outcome",
-        Request::ListJobs => "list_jobs",
-        Request::GetJob { .. } => "get_job",
-        Request::UndoMutation { .. } => "undo_mutation",
-        Request::UndoPreview { .. } => "undo_preview",
-        Request::Unsubscribe { .. } => "unsubscribe",
-        Request::UnsubscribePurge { .. } => "unsubscribe_purge",
-        Request::CommitUnsubscribePreview { .. } => "commit_unsubscribe_preview",
-        Request::Snooze { .. } => "snooze",
-        Request::Unsnooze { .. } => "unsnooze",
-        Request::ListSnoozed => "list_snoozed",
-        Request::SetReplyLater { .. } => "set_reply_later",
-        Request::ListReplyQueue => "list_reply_queue",
-        Request::SetAutoReminder { .. } => "set_auto_reminder",
-        Request::CancelAutoReminder { .. } => "cancel_auto_reminder",
-        Request::ScheduleSend { .. } => "schedule_send",
-        Request::CancelScheduledSend { .. } => "cancel_scheduled_send",
-        Request::ListScheduledSends { .. } => "list_scheduled_sends",
-        Request::ListSnippets => "list_snippets",
-        Request::SetSnippet { .. } => "set_snippet",
-        Request::DeleteSnippet { .. } => "delete_snippet",
-        Request::ListDeliveries { .. } => "list_deliveries",
-        Request::GetDelivery { .. } => "get_delivery",
-        Request::ResolveDelivery { .. } => "resolve_delivery",
-        Request::DismissDelivery { .. } => "dismiss_delivery",
-        Request::ReopenDelivery { .. } => "reopen_delivery",
-        Request::ScanDeliveries { .. } => "scan_deliveries",
-        Request::ListSignatures => "list_signatures",
-        Request::ListSignatureDefaults => "list_signature_defaults",
-        Request::SetSignature { .. } => "set_signature",
-        Request::DeleteSignature { .. } => "delete_signature",
-        Request::SetSignatureDefault { .. } => "set_signature_default",
-        Request::ClearSignatureDefault { .. } => "clear_signature_default",
-        Request::ResolveSignature { .. } => "resolve_signature",
-        Request::GetSenderProfile { .. } => "get_sender_profile",
-        Request::ListSenders { .. } => "list_senders",
-        Request::GetRelationshipProfile { .. } => "get_relationship_profile",
-        Request::RebuildRelationshipProfile { .. } => "rebuild_relationship_profile",
-        Request::RebuildRelationshipProfiles { .. } => "rebuild_relationship_profiles",
-        Request::ListCommitments { .. } => "list_commitments",
-        Request::ResolveCommitment { .. } => "resolve_commitment",
-        Request::GetUserVoice { .. } => "get_user_voice",
-        Request::RebuildUserVoice { .. } => "rebuild_user_voice",
-        Request::HumanizerScore { .. } => "humanizer_score",
-        Request::HumanizerRewrite { .. } => "humanizer_rewrite",
-        Request::ListScreenerQueue { .. } => "list_screener_queue",
-        Request::ListScreenerDecisions { .. } => "list_screener_decisions",
-        Request::SetScreenerDecision { .. } => "set_screener_decision",
-        Request::ClearScreenerDecision { .. } => "clear_screener_decision",
-        Request::SummarizeThread { .. } => "summarize_thread",
-        Request::TriageSearch { .. } => "triage_search",
-        Request::DraftCompose { .. } => "draft_compose",
-        Request::DraftRefine { .. } => "draft_refine",
-        Request::ComposeAssist { .. } => "compose_assist",
-        Request::ApplyComposeProposal { .. } => "apply_compose_proposal",
-        Request::DraftEval { .. } => "draft_eval",
-        Request::DraftEvalQuick => "draft_eval_quick",
-        Request::ClassifyReport { .. } => "classify_report",
-        Request::ClassifyCompare { .. } => "classify_compare",
-        Request::ClassifyEval { .. } => "classify_eval",
-        Request::PrepareReply { .. } => "prepare_reply",
-        Request::EnsureReplyDraft { .. } => "ensure_reply_draft",
-        Request::SetReplyDraftAudience { .. } => "set_reply_draft_audience",
-        Request::PrepareForward { .. } => "prepare_forward",
-        Request::SendDraft { .. } => "send_draft",
-        Request::SaveDraft { .. } => "save_draft",
-        Request::SendStoredDraft { .. } => "send_stored_draft",
-        Request::CheckDraftSafety { .. } => "check_draft_safety",
-        Request::ResolveSendFrom { .. } => "resolve_send_from",
-        Request::ExtractDraftCommitments { .. } => "extract_draft_commitments",
-        Request::ListOwedReplies { .. } => "list_owed_replies",
-        Request::GetDesk { .. } => "get_desk",
-        Request::DismissDeskThreads { .. } => "dismiss_desk_threads",
-        Request::RestoreDeskThreads { .. } => "restore_desk_threads",
-        Request::ResolveDeskItems { .. } => "resolve_desk_items",
-        Request::DeferThreads { .. } => "defer_threads",
-        Request::ListPlace { .. } => "list_place",
-        Request::GetMessageKind { .. } => "get_message_kind",
-        Request::SetSenderKind { .. } => "set_sender_kind",
-        Request::PinMessages { .. } => "pin_messages",
-        Request::SweepPlace { .. } => "sweep_place",
-        Request::ArchiveAsk { .. } => "archive_ask",
-        Request::ListDecisionLog { .. } => "list_decision_log",
-        Request::GetDecision { .. } => "get_decision",
-        Request::RebuildDecisionLog { .. } => "rebuild_decision_log",
-        Request::SendTimeRecommendation { .. } => "send_time_recommendation",
-        Request::GetThreadBriefing { .. } => "get_thread_briefing",
-        Request::GetThreadContext { .. } => "get_thread_context",
-        Request::GetThreadPreviews { .. } => "get_thread_previews",
-        Request::GetThreadGist { .. } => "get_thread_gist",
-        Request::GetThreadGists { .. } => "get_thread_gists",
-        Request::DetectPromises { .. } => "detect_promises",
-        Request::RecordPromise { .. } => "record_promise",
-        Request::GetTodoRunway { .. } => "get_todo_runway",
-        Request::GetMicrosoftTodoStatus => "get_microsoft_todo_status",
-        Request::SendTodoToMicrosoft { .. } => "send_todo_to_microsoft",
-        Request::SyncMicrosoftTodos { .. } => "sync_microsoft_todos",
-        Request::ListTodos { .. } => "list_todos",
-        Request::GetTodo { .. } => "get_todo",
-        Request::SetTodoState { .. } => "set_todo_state",
-        Request::CorrectTodo { .. } => "correct_todo",
-        Request::UndoTodoCorrection { .. } => "undo_todo_correction",
-        Request::ResolveTodoSuggestion { .. } => "resolve_todo_suggestion",
-        Request::GetNow { .. } => "get_now",
-        Request::GetArrivals { .. } => "get_arrivals",
-        Request::ListArrivals { .. } => "list_arrivals",
-        Request::GetArrivalModes { .. } => "get_arrival_modes",
-        Request::MoveMessage { .. } => "move_message",
-        Request::UndoMove { .. } => "undo_move",
-        Request::ListCorrections { .. } => "list_corrections",
-        Request::GetRail { .. } => "get_rail",
-        Request::GetFreshness { .. } => "get_freshness",
-        Request::GetModeMembership { .. } => "get_mode_membership",
-        Request::ListMessages { .. } => "list_messages",
-        Request::GetPerson { .. } => "get_person",
-        Request::AckMessage { .. } => "ack_message",
-        Request::MergePeople { .. } => "merge_people",
-        Request::SplitPerson { .. } => "split_person",
-        Request::ListMergeSuggestions { .. } => "list_merge_suggestions",
-        Request::SetModeDone { .. } => "set_mode_done",
-        Request::GetReadingEdition { .. } => "get_reading_edition",
-        Request::GetReadingItem { .. } => "get_reading_item",
-        Request::SetReadingLater { .. } => "set_reading_later",
-        Request::RecordReadingEngagement { .. } => "record_reading_engagement",
-        Request::FetchArticle { .. } => "fetch_article",
-        Request::SaveHighlight { .. } => "save_highlight",
-        Request::UpdateHighlight { .. } => "update_highlight",
-        Request::RemoveHighlight { .. } => "remove_highlight",
-        Request::ExportReadingHighlights { .. } => "export_reading_highlights",
-        Request::SetReadingSource { .. } => "set_reading_source",
-        Request::GetMarginaliaStatus => "get_marginalia_status",
-        Request::SetMarginaliaConnection { .. } => "set_marginalia_connection",
-        Request::SendReadingToMarginalia { .. } => "send_reading_to_marginalia",
-        Request::SyncMarginaliaHighlights { .. } => "sync_marginalia_highlights",
-        Request::GetAssistantAvailability => "get_assistant_availability",
-        Request::GetAssistantModels => "get_assistant_models",
-        Request::GetComposeModels => "get_compose_models",
-        Request::SetAssistantModel { .. } => "set_assistant_model",
-        Request::AssistantSend { .. } => "assistant_send",
-        Request::AssistantDecide { .. } => "assistant_decide",
-        Request::AssistantCancel { .. } => "assistant_cancel",
-        Request::SetAssistantAutoApprove { .. } => "set_assistant_auto_approve",
-        Request::ListAssistantConversations { .. } => "list_assistant_conversations",
-        Request::GetAssistantConversation { .. } => "get_assistant_conversation",
-        Request::GetAssistantStepRows { .. } => "get_assistant_step_rows",
-        Request::DeleteAssistantConversation { .. } => "delete_assistant_conversation",
-        Request::ListOneTimeCodes { .. } => "list_one_time_codes",
-        Request::GetUpdatesDigest { .. } => "get_updates_digest",
-        Request::LetGoDigest { .. } => "let_go_digest",
-        Request::SetUpdateSource { .. } => "set_update_source",
-        Request::ScheduleTodo { .. } => "schedule_todo",
-        Request::UpdateTodo { .. } => "update_todo",
-        Request::CreateTodo { .. } => "create_todo",
-        Request::GetTodoCatchup { .. } => "get_todo_catchup",
-        Request::SetTodoCatchup { .. } => "set_todo_catchup",
-        Request::GetKeymap => "get_keymap",
-        Request::UpdateKeys { .. } => "update_keys",
-        Request::GetModeGuide { .. } => "get_mode_guide",
-        Request::SetHintSeen { .. } => "set_hint_seen",
-        Request::SetModeRowSeen { .. } => "set_mode_row_seen",
-        Request::ListRecords { .. } => "list_records",
-        Request::ListRecordSubscriptions { .. } => "list_record_subscriptions",
-        Request::GetRecord { .. } => "get_record",
-        Request::AnswerFromRecords { .. } => "answer_from_records",
-        Request::SetRecordField { .. } => "set_record_field",
-        Request::DismissRecord { .. } => "dismiss_record",
-        Request::FileRecord { .. } => "file_record",
-        Request::SetRecordSender { .. } => "set_record_sender",
-        Request::ExportRecords { .. } => "export_records",
-        Request::GetRecipientBriefing { .. } => "get_recipient_briefing",
-        Request::SuggestCollaborators { .. } => "suggest_collaborators",
-        Request::FindExpert { .. } => "find_expert",
-        Request::ExplainEntity { .. } => "explain_entity",
-        Request::WatchCadence { .. } => "watch_cadence",
-        Request::UnwatchCadence { .. } => "unwatch_cadence",
-        Request::ListCadenceWatch { .. } => "list_cadence_watch",
-        Request::ListCadenceDrift { .. } => "list_cadence_drift",
-        Request::DeleteDraft { .. } => "delete_draft",
-        Request::GetSendOutcome { .. } => "get_send_outcome",
-        Request::RecoverSendOutcome { .. } => "recover_send_outcome",
-        Request::GetDraft { .. } => "get_draft",
-        Request::UpdateDraft { .. } => "update_draft",
-        Request::SaveDraftToServer { .. } => "save_draft_to_server",
-        Request::ListDrafts => "list_drafts",
-        Request::ListDraftSyncStatuses { .. } => "list_draft_sync_statuses",
-        Request::GetDraftSyncStatus { .. } => "get_draft_sync_status",
-        Request::RetryDraftSync { .. } => "retry_draft_sync",
-        Request::ResolveDraftConflict { .. } => "resolve_draft_conflict",
-        Request::ListOrphanedDrafts => "list_orphaned_drafts",
-        Request::ResetOrphanedDraft { .. } => "reset_orphaned_draft",
-        Request::ExportThread { .. } => "export_thread",
-        Request::ExportSearch { .. } => "export_search",
-        Request::GetStatus => "get_status",
-        Request::GetDaemonIdentity => "get_daemon_identity",
-        Request::Ping => "ping",
-        Request::Shutdown => "shutdown",
-        Request::RemoteRead { .. } => "remote_read",
-        Request::GetRemoteReady => "remote_ready",
-        Request::PreviewDraft { .. } => "preview_draft",
-        Request::RemoteAuthority { .. } => "remote_authority",
-        Request::DeclareClient { .. } => "declare_client",
-        Request::RestrictToLocalReads => "restrict_to_local_reads",
-        Request::Authenticate { .. } => "authenticate",
-        Request::ListEventCategories => "list_event_categories",
-        Request::CountEvents { .. } => "count_events",
-        Request::ListActivity { .. } => "list_activity",
-        Request::CountActivity { .. } => "count_activity",
-        Request::ActivityStats { .. } => "activity_stats",
-        Request::ExportActivity { .. } => "export_activity",
-        Request::RedactActivity { .. } => "redact_activity",
-        Request::PruneActivity { .. } => "prune_activity",
-        Request::PauseActivity { .. } => "pause_activity",
-        Request::ResumeActivity => "resume_activity",
-        Request::ListSavedActivityFilters => "list_saved_activity_filters",
-        Request::GetSavedActivityFilter { .. } => "get_saved_activity_filter",
-        Request::UpsertSavedActivityFilter { .. } => "upsert_saved_activity_filter",
-        Request::DeleteSavedActivityFilter { .. } => "delete_saved_activity_filter",
-    }
-}
-
-fn mutation_kind(cmd: &MutationCommand) -> &'static str {
-    match cmd {
-        MutationCommand::Archive { .. } => "mutation.archive",
-        MutationCommand::ReadAndArchive { .. } => "mutation.read_and_archive",
-        MutationCommand::Trash { .. } => "mutation.trash",
-        MutationCommand::Spam { .. } => "mutation.spam",
-        MutationCommand::Star { .. } => "mutation.star",
-        MutationCommand::SetRead { .. } => "mutation.set_read",
-        MutationCommand::ModifyLabels { .. } => "mutation.modify_labels",
-        MutationCommand::Move { .. } => "mutation.move",
-        MutationCommand::Route { .. } => "mutation.route",
-    }
-}
-
-fn request_account_id(req: &Request) -> Option<&mxr_core::AccountId> {
-    match req {
-        Request::ListEnvelopes { account_id, .. }
-        | Request::ListThreads { account_id, .. }
-        | Request::ListLabels { account_id, .. }
-        | Request::SystemMailboxCounts { account_id }
-        | Request::DeleteLabel { account_id, .. }
-        | Request::CreateLabel { account_id, .. }
-        | Request::RenameLabel { account_id, .. }
-        | Request::Search { account_id, .. }
-        | Request::Count { account_id, .. }
-        | Request::SearchAggregation { account_id, .. }
-        | Request::ListSubscriptions { account_id, .. }
-        | Request::GetDesk { account_id, .. }
-        | Request::ListPlace { account_id, .. }
-        | Request::SweepPlace { account_id, .. }
-        | Request::ListInvites { account_id, .. }
-        | Request::BackfillCalendarInvites { account_id }
-        | Request::ListDeliveries { account_id, .. }
-        | Request::ScanDeliveries { account_id, .. }
-        | Request::RebuildRelationshipProfiles { account_id, .. }
-        | Request::GetTodoRunway { account_id, .. }
-        | Request::ListTodos { account_id, .. }
-        | Request::ListRecordSubscriptions { account_id }
-        | Request::GetTodoCatchup { account_id }
-        | Request::GetNow { account_id }
-        | Request::GetArrivals { account_id, .. }
-        | Request::ListArrivals { account_id, .. }
-        | Request::ListCorrections { account_id, .. }
-        | Request::GetRail { account_id }
-        | Request::GetFreshness { account_id, .. }
-        | Request::ListMessages { account_id, .. }
-        | Request::GetPerson { account_id, .. }
-        | Request::ListMergeSuggestions { account_id }
-        | Request::GetReadingEdition { account_id, .. }
-        | Request::ExportReadingHighlights { account_id }
-        | Request::ListOneTimeCodes { account_id, .. }
-        | Request::GetUpdatesDigest { account_id, .. }
-        | Request::LetGoDigest { account_id, .. }
-        | Request::SetUpdateSource { account_id, .. }
-        | Request::SetTodoCatchup { account_id, .. }
-        | Request::ListSenders { account_id, .. }
-        | Request::ListStorageBreakdown { account_id, .. }
-        | Request::ListLargestMessages { account_id, .. }
-        | Request::Wrapped { account_id, .. }
-        | Request::ListStaleThreads { account_id, .. }
-        | Request::ListContactAsymmetry { account_id, .. }
-        | Request::ListContactDecay { account_id, .. }
-        | Request::ListResponseTime { account_id, .. }
-        | Request::SyncNow { account_id, .. }
-        | Request::ListScheduledSends { account_id } => account_id.as_ref(),
-        Request::ListAccountAddresses { account_id }
-        | Request::AddAccountAddress { account_id, .. }
-        | Request::RemoveAccountAddress { account_id, .. }
-        | Request::SetPrimaryAccountAddress { account_id, .. }
-        | Request::GetRelationshipProfile { account_id, .. }
-        | Request::RebuildRelationshipProfile { account_id, .. }
-        | Request::ListCommitments { account_id, .. }
-        | Request::ListOwedReplies { account_id, .. }
-        | Request::ListDecisionLog { account_id, .. }
-        | Request::RebuildDecisionLog { account_id, .. }
-        | Request::SendTimeRecommendation { account_id, .. }
-        | Request::FindExpert { account_id, .. }
-        | Request::ExplainEntity { account_id, .. }
-        | Request::WatchCadence { account_id, .. }
-        | Request::UnwatchCadence { account_id, .. }
-        | Request::ListCadenceWatch { account_id }
-        | Request::ListCadenceDrift { account_id }
-        | Request::GetRecipientBriefing { account_id, .. }
-        | Request::GetUserVoice { account_id }
-        | Request::RebuildUserVoice { account_id }
-        | Request::SetSenderKind { account_id, .. }
-        | Request::MergePeople { account_id, .. }
-        | Request::SplitPerson { account_id, .. }
-        | Request::SetReadingSource { account_id, .. } => Some(account_id),
-        Request::SetModeRowSeen { account_id, .. } => Some(account_id),
-        Request::PreviewSelection {
-            selection: mxr_protocol::SelectionData::Search { account_id, .. },
-            ..
-        }
-        | Request::StartSelectionJob {
-            selection: mxr_protocol::SelectionData::Search { account_id, .. },
-            ..
-        } => account_id.as_ref(),
-        Request::DraftCompose { account_id, .. } => account_id.as_ref(),
-        Request::ComposeAssist {
-            draft: mxr_protocol::DraftTargetData::New { account_id, .. },
-            ..
-        } => Some(account_id),
-        Request::DraftEval { account_id, .. } => account_id.as_ref(),
-        Request::ClassifyReport { account_id, .. }
-        | Request::ClassifyCompare { account_id, .. }
-        | Request::ClassifyEval { account_id, .. } => account_id.as_ref(),
-        Request::SetSignatureDefault { account_id, .. }
-        | Request::ClearSignatureDefault { account_id, .. }
-        | Request::ResolveSignature { account_id, .. } => account_id.as_ref(),
-        Request::GetSyncStatus { account_id } => Some(account_id),
-        Request::ResolveSendFrom { account_id, .. } => Some(account_id),
-        Request::SendDraft { draft, .. }
-        | Request::SaveDraft { draft }
-        | Request::UpdateDraft { draft }
-        | Request::SaveDraftToServer { draft }
-        | Request::PreviewDraft { draft, .. }
-        | Request::CheckDraftSafety { draft, .. }
-        | Request::ExtractDraftCommitments { draft }
-        | Request::SuggestCollaborators { draft, .. } => Some(&draft.account_id),
-        Request::DetectPromises {
-            source: PromiseSourceData::Draft { draft },
-            ..
-        } => Some(&draft.account_id),
-        Request::SendStoredDraft { .. }
-        | Request::DeleteDraft { .. }
-        | Request::GetDraftSyncStatus { .. }
-        | Request::RetryDraftSync { .. }
-        | Request::ResolveDraftConflict { .. } => None,
-        Request::ListDraftSyncStatuses { account_id } => account_id.as_ref(),
-        Request::ArchiveAsk { filters, .. } => filters.account_id.as_ref(),
-        _ => None,
-    }
-}
-
-fn request_account_key(req: &Request) -> Option<&str> {
-    match req {
-        Request::AuthorizeAccountConfig { account, .. }
-        | Request::StartAuthSession { account, .. }
-        | Request::UpsertAccountConfig { account }
-        | Request::TestAccountConfig { account } => Some(account.key.as_str()),
-        Request::SetAccountIdentity { key, .. } => Some(key.as_str()),
-        Request::SetDefaultAccount { key } => Some(key.as_str()),
-        Request::DisableAccountConfig { key } => Some(key.as_str()),
-        Request::RemoveAccountConfig { key, .. } => Some(key.as_str()),
-        Request::RepairAccountConfig { account } => Some(account.key.as_str()),
-        _ => None,
-    }
-}
 fn build_reply_references(envelope: &mxr_core::types::Envelope) -> Vec<String> {
     let mut references = envelope.references.clone();
     if let Some(message_id) = &envelope.message_id_header {
@@ -3526,64 +2405,6 @@ fn build_reply_references(envelope: &mxr_core::types::Envelope) -> Vec<String> {
         }
     }
     references
-}
-
-async fn build_export_thread(
-    state: &AppState,
-    thread_id: &mxr_core::ThreadId,
-) -> Result<ExportThread, String> {
-    let thread = state
-        .store
-        .get_thread(thread_id)
-        .await
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| format!("Thread not found: {thread_id}"))?;
-
-    let envelopes = state
-        .store
-        .get_thread_envelopes(thread_id)
-        .await
-        .map_err(|e| e.to_string())?;
-
-    let mut messages = Vec::with_capacity(envelopes.len());
-    for env in &envelopes {
-        let body = state
-            .store
-            .get_body(&env.id)
-            .await
-            .map_err(|e| e.to_string())?;
-
-        messages.push(ExportMessage {
-            id: env.id.to_string(),
-            from_name: env.from.name.clone(),
-            from_email: env.from.email.clone(),
-            to: env.to.iter().map(|a| a.email.clone()).collect(),
-            date: env.date,
-            subject: env.subject.clone(),
-            body_text: body.as_ref().and_then(|b| b.text_plain.clone()),
-            body_html: body.as_ref().and_then(|b| b.text_html.clone()),
-            headers_raw: body.as_ref().and_then(|b| b.metadata.raw_headers.clone()),
-            attachments: body
-                .as_ref()
-                .map(|b| {
-                    b.attachments
-                        .iter()
-                        .map(|a| ExportAttachment {
-                            filename: a.filename.clone(),
-                            size_bytes: a.size_bytes,
-                            local_path: a.local_path.as_ref().map(|p| p.display().to_string()),
-                        })
-                        .collect()
-                })
-                .unwrap_or_default(),
-        });
-    }
-
-    Ok(ExportThread {
-        thread_id: thread_id.to_string(),
-        subject: thread.subject,
-        messages,
-    })
 }
 
 async fn find_label_by_name(
@@ -3604,104 +2425,6 @@ async fn find_label_by_name(
 
 pub(crate) fn html_jobs() -> Vec<&'static dyn mxr_html_worker::AnyJob> {
     vec![&forward::CID_REFERENCES, &mailbox::IMAGE_SOURCES]
-}
-
-pub(crate) fn render_reply_quoted_text(body: &mxr_core::types::MessageBody) -> String {
-    if let Some(text) = body.text_plain.as_deref() {
-        if !text.is_empty() {
-            return text.to_string();
-        }
-    }
-    if let Some(html) = body.text_html.as_deref() {
-        if !html.is_empty() {
-            return mxr_reader::html_to_plain_text(html, "reply quote");
-        }
-    }
-    String::new()
-}
-
-#[cfg(test)]
-mod reply_quote_tests {
-    use super::{get_or_render_reply_context, render_reply_quoted_text, MAX_CACHED_QUOTE_BYTES};
-
-    #[tokio::test]
-    async fn reply_quotes_keep_full_text_without_caching_plain_or_large_bodies() {
-        let state = crate::state::AppState::in_memory().await.unwrap();
-        for (plain, size, cached) in [
-            (true, 12, false),
-            (false, 12, true),
-            (false, MAX_CACHED_QUOTE_BYTES + 1, false),
-        ] {
-            let id = mxr_core::MessageId::new();
-            let text = "a".repeat(size);
-            let body = mxr_core::types::MessageBody {
-                message_id: id.clone(),
-                text_plain: plain.then(|| text.clone()),
-                text_html: Some(format!("<p>{text}</p>")),
-                attachments: vec![],
-                fetched_at: chrono::Utc::now(),
-                metadata: Default::default(),
-            };
-            for _ in 0..2 {
-                let quote = get_or_render_reply_context(&state, &id, body.clone());
-                assert_eq!(quote.split_whitespace().collect::<String>(), text);
-                assert_eq!(state.reply_context_cache.lock().contains_key(&id), cached);
-            }
-        }
-    }
-
-    #[test]
-    fn reply_quote_of_a_malformed_table_span_keeps_its_text() {
-        let body = mxr_core::types::MessageBody {
-            message_id: mxr_core::MessageId::new(),
-            text_plain: None,
-            text_html: Some(
-                r#"<table><tr><td colspan="18446744073709551615">A</td><td>B</td></tr></table>"#
-                    .into(),
-            ),
-            attachments: vec![],
-            fetched_at: chrono::Utc::now(),
-            metadata: Default::default(),
-        };
-        let quoted = render_reply_quoted_text(&body);
-        assert!(
-            quoted.contains('A') && quoted.contains('B'),
-            "got {quoted:?}"
-        );
-    }
-}
-
-const MAX_REPLY_CONTEXT_CACHE: usize = 64;
-
-pub(crate) fn get_or_render_reply_context(
-    state: &crate::state::AppState,
-    message_id: &mxr_core::MessageId,
-    mut body: mxr_core::types::MessageBody,
-) -> String {
-    if let Some(text) = body.text_plain.take().filter(|text| !text.is_empty()) {
-        return text;
-    }
-    {
-        let cache = state.reply_context_cache.lock();
-        if let Some(cached) = cache.get(message_id) {
-            let cached = cached.clone();
-            drop(cache);
-            return (*cached).clone();
-        }
-    }
-    let rendered = render_reply_quoted_text(&body);
-    if rendered.len() > MAX_CACHED_QUOTE_BYTES {
-        return rendered;
-    }
-    let cached = std::sync::Arc::new(rendered.clone());
-    let mut cache = state.reply_context_cache.lock();
-    if cache.len() >= MAX_REPLY_CONTEXT_CACHE && !cache.contains_key(message_id) {
-        if let Some(evict_key) = cache.keys().next().cloned() {
-            cache.remove(&evict_key);
-        }
-    }
-    cache.insert(message_id.clone(), cached);
-    rendered
 }
 
 async fn populate_envelope_label_provider_ids(
@@ -4220,548 +2943,6 @@ pub(crate) async fn restore_snoozed_message(
         .remove_snooze(&snoozed.message_id)
         .await
         .map_err(|e| e.to_string())
-}
-
-fn parse_rule_value(value: serde_json::Value) -> Result<Rule, String> {
-    serde_json::from_value(value).map_err(|e| e.to_string())
-}
-
-async fn build_rule_from_form(
-    state: &AppState,
-    form: &mxr_protocol::RuleFormData,
-) -> Result<Rule, String> {
-    let existing = if let Some(rule) = &form.id {
-        state
-            .store
-            .get_rule_by_id_or_name(rule)
-            .await
-            .map_err(|e| e.to_string())?
-            .map(|row| {
-                serde_json::from_value::<Rule>(mxr_store::row_to_rule_json(&row))
-                    .map_err(|e| e.to_string())
-            })
-            .transpose()?
-    } else {
-        None
-    };
-
-    let now = chrono::Utc::now();
-    Ok(Rule {
-        account_id: form
-            .account_id
-            .clone()
-            .or_else(|| existing.as_ref().and_then(|rule| rule.account_id.clone())),
-        id: existing
-            .as_ref()
-            .map(|rule| rule.id.clone())
-            .unwrap_or_default(),
-        name: form.name.clone(),
-        enabled: form.enabled,
-        priority: form.priority,
-        conditions: parse_rule_condition_string(&form.condition)?,
-        actions: parse_rule_actions_string(
-            &resolve_category_action_names(state, &form.action).await?,
-        )?,
-        created_at: existing.as_ref().map_or(now, |rule| rule.created_at),
-        updated_at: now,
-    })
-}
-
-async fn resolve_category_action_names(state: &AppState, action: &str) -> Result<String, String> {
-    let categories = state.store.list_personal_categories(None).await?;
-    action
-        .split([',', ';'])
-        .map(|part| {
-            let part = part.trim();
-            for prefix in ["add-category:", "remove-category:"] {
-                if let Some(value) = part.strip_prefix(prefix) {
-                    let value = value.trim();
-                    if value.parse::<mxr_core::CategoryId>().is_ok() {
-                        return Ok(part.to_string());
-                    }
-                    let (_, key) = mxr_store::normalize_category_name(value)?;
-                    let category = categories
-                        .iter()
-                        .find(|c| {
-                            mxr_store::normalize_category_name(&c.name)
-                                .is_ok_and(|(_, name)| name == key)
-                        })
-                        .ok_or_else(|| format!("Category not found: {value}"))?;
-                    return Ok(format!("{prefix}{}", category.id));
-                }
-            }
-            Ok(part.to_string())
-        })
-        .collect::<Result<Vec<_>, String>>()
-        .map(|parts| parts.join(","))
-}
-
-fn parse_rule_condition_string(input: &str) -> Result<Conditions, String> {
-    let ast = parse_query(input).map_err(|e| e.to_string())?;
-    query_ast_to_conditions(ast)
-}
-
-fn query_ast_to_conditions(node: mxr_search::ast::QueryNode) -> Result<Conditions, String> {
-    use mxr_search::ast::{DateBound, DateValue, FilterKind, QueryField, QueryNode, SizeOp};
-
-    Ok(match node {
-        QueryNode::And(left, right) => Conditions::And {
-            conditions: vec![
-                query_ast_to_conditions(*left)?,
-                query_ast_to_conditions(*right)?,
-            ],
-        },
-        QueryNode::Or(left, right) => Conditions::Or {
-            conditions: vec![
-                query_ast_to_conditions(*left)?,
-                query_ast_to_conditions(*right)?,
-            ],
-        },
-        QueryNode::Not(node) => Conditions::Not {
-            condition: Box::new(query_ast_to_conditions(*node)?),
-        },
-        QueryNode::Field { field, value } => Conditions::Field(match field {
-            QueryField::From => FieldCondition::From {
-                pattern: StringMatch::Contains(value),
-            },
-            QueryField::To => FieldCondition::To {
-                pattern: StringMatch::Contains(value),
-            },
-            QueryField::Cc => FieldCondition::Cc {
-                pattern: StringMatch::Contains(value),
-            },
-            QueryField::Subject => FieldCondition::Subject {
-                pattern: StringMatch::Contains(value),
-            },
-            QueryField::Body => FieldCondition::BodyContains {
-                pattern: StringMatch::Contains(value),
-            },
-            QueryField::Bcc
-            | QueryField::Filename
-            | QueryField::List
-            | QueryField::DeliveredTo
-            | QueryField::Rfc822MsgId => {
-                return Err("field is not supported in rules form".to_string())
-            }
-            _ => return Err("unknown field is not supported in rules form".to_string()),
-        }),
-        QueryNode::Label(label) => Conditions::Field(FieldCondition::HasLabel { label }),
-        QueryNode::Filter(FilterKind::Unread) => Conditions::Field(FieldCondition::IsUnread),
-        QueryNode::Filter(FilterKind::Starred) => Conditions::Field(FieldCondition::IsStarred),
-        QueryNode::Filter(FilterKind::HasAttachment) => {
-            Conditions::Field(FieldCondition::HasAttachment)
-        }
-        QueryNode::Filter(FilterKind::Read) => Conditions::Not {
-            condition: Box::new(Conditions::Field(FieldCondition::IsUnread)),
-        },
-        QueryNode::Filter(FilterKind::Draft) => Conditions::Field(FieldCondition::HasLabel {
-            label: "DRAFT".to_string(),
-        }),
-        QueryNode::Filter(FilterKind::Sent) => Conditions::Field(FieldCondition::HasLabel {
-            label: "SENT".to_string(),
-        }),
-        QueryNode::Filter(FilterKind::Trash) => Conditions::Field(FieldCondition::HasLabel {
-            label: "TRASH".to_string(),
-        }),
-        QueryNode::Filter(FilterKind::Spam) => Conditions::Field(FieldCondition::HasLabel {
-            label: "SPAM".to_string(),
-        }),
-        QueryNode::Filter(FilterKind::Inbox) => Conditions::Field(FieldCondition::HasLabel {
-            label: "INBOX".to_string(),
-        }),
-        QueryNode::Filter(FilterKind::Archived) => Conditions::Field(FieldCondition::HasLabel {
-            label: "ARCHIVE".to_string(),
-        }),
-        QueryNode::Filter(FilterKind::HasLink) => Conditions::Field(FieldCondition::LinkDensity {
-            match_kind: mxr_rules::LinkDensityMatch::Any,
-        }),
-        QueryNode::Filter(FilterKind::HasLinkHeavy) => {
-            Conditions::Field(FieldCondition::LinkDensity {
-                match_kind: mxr_rules::LinkDensityMatch::Heavy,
-            })
-        }
-        QueryNode::Filter(FilterKind::NoLinks) => Conditions::Field(FieldCondition::LinkDensity {
-            match_kind: mxr_rules::LinkDensityMatch::None,
-        }),
-        QueryNode::Filter(
-            FilterKind::Answered
-            | FilterKind::Anywhere
-            | FilterKind::HasUserLabels
-            | FilterKind::NoUserLabels
-            | FilterKind::HasCalendar
-            | FilterKind::HasDrive
-            | FilterKind::HasDocument
-            | FilterKind::HasSpreadsheet
-            | FilterKind::HasPresentation
-            | FilterKind::HasYoutube
-            | FilterKind::HasInlineImage,
-        ) => return Err("search filter is not supported in rules form".to_string()),
-        QueryNode::Filter(FilterKind::Custom(_)) => {
-            return Err("search filter is not supported in rules form".to_string())
-        }
-        QueryNode::Text(value) | QueryNode::Phrase(value) => {
-            Conditions::Field(FieldCondition::BodyContains {
-                pattern: StringMatch::Contains(value),
-            })
-        }
-        QueryNode::DateRange { bound, date } => {
-            let date = match date {
-                DateValue::Specific(date) => {
-                    chrono::DateTime::<chrono::Utc>::from_naive_utc_and_offset(
-                        date.and_hms_opt(0, 0, 0)
-                            .ok_or_else(|| "invalid date".to_string())?,
-                        chrono::Utc,
-                    )
-                }
-                _ => return Err("relative dates are not supported in rules form".to_string()),
-            };
-            match bound {
-                DateBound::After => Conditions::Field(FieldCondition::DateAfter { date }),
-                DateBound::Before => Conditions::Field(FieldCondition::DateBefore { date }),
-                DateBound::Exact => Conditions::And {
-                    conditions: vec![
-                        Conditions::Field(FieldCondition::DateAfter { date }),
-                        Conditions::Field(FieldCondition::DateBefore {
-                            date: date + chrono::Duration::days(1),
-                        }),
-                    ],
-                },
-                _ => return Err("unknown date bound is not supported in rules form".to_string()),
-            }
-        }
-        QueryNode::Size { op, bytes } => match op {
-            SizeOp::GreaterThan => Conditions::Field(FieldCondition::SizeGreaterThan { bytes }),
-            SizeOp::GreaterThanOrEqual => Conditions::Field(FieldCondition::SizeGreaterThan {
-                bytes: bytes.saturating_sub(1),
-            }),
-            SizeOp::LessThan => Conditions::Field(FieldCondition::SizeLessThan { bytes }),
-            SizeOp::LessThanOrEqual => Conditions::Field(FieldCondition::SizeLessThan {
-                bytes: bytes.saturating_add(1),
-            }),
-            SizeOp::Equal => Conditions::And {
-                conditions: vec![
-                    Conditions::Field(FieldCondition::SizeGreaterThan {
-                        bytes: bytes.saturating_sub(1),
-                    }),
-                    Conditions::Field(FieldCondition::SizeLessThan {
-                        bytes: bytes.saturating_add(1),
-                    }),
-                ],
-            },
-            _ => return Err("unknown size op is not supported in rules form".to_string()),
-        },
-        QueryNode::Near { .. } => return Err("AROUND is not supported in rules form".to_string()),
-        QueryNode::Exact(value) => Conditions::Field(FieldCondition::BodyContains {
-            pattern: StringMatch::whole_word(&value),
-        }),
-        _ => return Err("unknown query node is not supported in rules form".to_string()),
-    })
-}
-
-fn parse_rule_actions_string(value: &str) -> Result<Vec<RuleAction>, String> {
-    let actions = value
-        .split([',', ';'])
-        .map(str::trim)
-        .filter(|part| !part.is_empty())
-        .map(parse_rule_action_string)
-        .collect::<Result<Vec<_>, _>>()?;
-    if actions.is_empty() {
-        return Err("rule action list is empty".to_string());
-    }
-    Ok(actions)
-}
-
-fn parse_rule_action_string(value: &str) -> Result<RuleAction, String> {
-    let trimmed = value.trim();
-    let lower = trimmed.to_ascii_lowercase();
-    if let Some(id) = value.trim().strip_prefix("add-category:") {
-        return Ok(RuleAction::AddCategory {
-            category_id: id
-                .trim()
-                .parse()
-                .map_err(|_| "category action requires a category ID")?,
-        });
-    }
-    if let Some(id) = value.trim().strip_prefix("remove-category:") {
-        return Ok(RuleAction::RemoveCategory {
-            category_id: id
-                .trim()
-                .parse()
-                .map_err(|_| "category action requires a category ID")?,
-        });
-    }
-    if let Some(value) = strip_action_prefix(trimmed, "treatment:") {
-        let mode = value;
-        let treatment = match mode.to_ascii_lowercase().as_str() {
-            "messages" => mxr_rules::Treatment::Messages,
-            "updates" => mxr_rules::Treatment::Updates,
-            "reading" => mxr_rules::Treatment::Reading,
-            _ => {
-                return Err(format!(
-                    "Invalid treatment: {mode}; choose messages, updates or reading"
-                ));
-            }
-        };
-        return Ok(RuleAction::SetTreatment { treatment });
-    }
-    if lower == "archive" {
-        return Ok(RuleAction::Archive);
-    }
-    if lower == "trash" {
-        return Ok(RuleAction::Trash);
-    }
-    if lower == "star" {
-        return Ok(RuleAction::Star);
-    }
-    if matches!(lower.as_str(), "mark-read" | "read") {
-        return Ok(RuleAction::MarkRead);
-    }
-    if matches!(lower.as_str(), "mark-unread" | "unread") {
-        return Ok(RuleAction::MarkUnread);
-    }
-    if let Some(label) = strip_action_prefix(trimmed, "add-label:")
-        .or_else(|| strip_action_prefix(trimmed, "label:"))
-    {
-        let label = label.trim();
-        if label.is_empty() {
-            return Err("label action requires a label".to_string());
-        }
-        return Ok(RuleAction::AddLabel {
-            label: label.to_string(),
-        });
-    }
-    if let Some(label) = strip_action_prefix(trimmed, "remove-label:")
-        .or_else(|| strip_action_prefix(trimmed, "unlabel:"))
-    {
-        let label = label.trim();
-        if label.is_empty() {
-            return Err("remove-label action requires a label".to_string());
-        }
-        return Ok(RuleAction::RemoveLabel {
-            label: label.to_string(),
-        });
-    }
-    if let Some(command) = strip_action_prefix(trimmed, "shell:") {
-        let command = command.trim();
-        if command.is_empty() {
-            return Err("shell action requires a command".to_string());
-        }
-        return Ok(RuleAction::ShellHook {
-            command: command.to_string(),
-        });
-    }
-    Err(format!("Unsupported action: {value}"))
-}
-
-fn strip_action_prefix<'a>(value: &'a str, prefix: &str) -> Option<&'a str> {
-    value
-        .get(..prefix.len())
-        .is_some_and(|head| head.eq_ignore_ascii_case(prefix))
-        .then(|| &value[prefix.len()..])
-}
-
-fn rule_to_form_data(rule: &Rule) -> Result<mxr_protocol::RuleFormData, String> {
-    let action = rule_actions_to_string(&rule.actions)?;
-    Ok(mxr_protocol::RuleFormData {
-        account_id: rule.account_id.clone(),
-        id: Some(rule.id.to_string()),
-        name: rule.name.clone(),
-        condition: conditions_to_query(&rule.conditions)?,
-        action,
-        priority: rule.priority,
-        enabled: rule.enabled,
-    })
-}
-
-fn rule_actions_to_string(actions: &[RuleAction]) -> Result<String, String> {
-    if actions.is_empty() {
-        return Err("rule has no actions".to_string());
-    }
-    actions
-        .iter()
-        .map(rule_action_to_string)
-        .collect::<Result<Vec<_>, _>>()
-        .map(|parts| parts.join(","))
-}
-
-fn rule_action_to_string(action: &RuleAction) -> Result<String, String> {
-    match action {
-        RuleAction::AddCategory { category_id } => Ok(format!("add-category:{category_id}")),
-        RuleAction::RemoveCategory { category_id } => Ok(format!("remove-category:{category_id}")),
-        RuleAction::SetTreatment { treatment } => Ok(format!("treatment:{}", treatment.as_str())),
-        RuleAction::Archive => Ok("archive".to_string()),
-        RuleAction::Trash => Ok("trash".to_string()),
-        RuleAction::Star => Ok("star".to_string()),
-        RuleAction::MarkRead => Ok("mark-read".to_string()),
-        RuleAction::MarkUnread => Ok("mark-unread".to_string()),
-        RuleAction::AddLabel { label } => Ok(format!("add-label:{label}")),
-        RuleAction::RemoveLabel { label } => Ok(format!("remove-label:{label}")),
-        RuleAction::ShellHook { command } => Ok(format!("shell:{command}")),
-        RuleAction::Snooze { .. } => {
-            Err("snooze rules are not editable in the TUI yet".to_string())
-        }
-    }
-}
-
-fn conditions_to_query(conditions: &Conditions) -> Result<String, String> {
-    match conditions {
-        Conditions::And { conditions } => {
-            let parts = conditions
-                .iter()
-                .map(conditions_to_query)
-                .collect::<Result<Vec<_>, _>>()?;
-            Ok(parts
-                .into_iter()
-                .map(|part| format!("({part})"))
-                .collect::<Vec<_>>()
-                .join(" AND "))
-        }
-        Conditions::Or { conditions } => {
-            let parts = conditions
-                .iter()
-                .map(conditions_to_query)
-                .collect::<Result<Vec<_>, _>>()?;
-            Ok(parts
-                .into_iter()
-                .map(|part| format!("({part})"))
-                .collect::<Vec<_>>()
-                .join(" OR "))
-        }
-        Conditions::Not { condition } => Ok(format!("NOT ({})", conditions_to_query(condition)?)),
-        Conditions::Field(field) => field_condition_to_query(field),
-    }
-}
-
-fn field_condition_to_query(field: &FieldCondition) -> Result<String, String> {
-    match field {
-        FieldCondition::From { pattern } => string_match_to_query("from", pattern),
-        FieldCondition::To { pattern } => string_match_to_query("to", pattern),
-        FieldCondition::Cc { pattern } => string_match_to_query("cc", pattern),
-        FieldCondition::Subject { pattern } => string_match_to_query("subject", pattern),
-        FieldCondition::HasLabel { label } => Ok(format!("label:{label}")),
-        FieldCondition::HasAttachment => Ok("has:attachment".to_string()),
-        FieldCondition::DateAfter { date } => Ok(format!("after:{}", date.format("%Y-%m-%d"))),
-        FieldCondition::DateBefore { date } => Ok(format!("before:{}", date.format("%Y-%m-%d"))),
-        FieldCondition::IsUnread => Ok("is:unread".to_string()),
-        FieldCondition::IsStarred => Ok("is:starred".to_string()),
-        FieldCondition::BodyContains { pattern } => match pattern.whole_word_term() {
-            Some(word) => Ok(format!("+{word}")),
-            None => string_match_to_query("", pattern),
-        },
-        FieldCondition::LinkDensity { match_kind } => Ok(match match_kind {
-            mxr_rules::LinkDensityMatch::Any => "has:link".to_string(),
-            mxr_rules::LinkDensityMatch::Heavy => "has:link-heavy".to_string(),
-            mxr_rules::LinkDensityMatch::None => "has:link-none".to_string(),
-        }),
-        FieldCondition::SizeGreaterThan { .. }
-        | FieldCondition::SizeLessThan { .. }
-        | FieldCondition::HasUnsubscribe => {
-            Err("condition not editable in the TUI yet".to_string())
-        }
-    }
-}
-
-fn string_match_to_query(field: &str, pattern: &StringMatch) -> Result<String, String> {
-    let value = match pattern {
-        StringMatch::Contains(value) | StringMatch::Exact(value) => value.clone(),
-        StringMatch::Regex(_) | StringMatch::Glob(_) => {
-            return Err("regex/glob rules are not editable in the TUI yet".to_string())
-        }
-    };
-    if field.is_empty() {
-        Ok(value)
-    } else {
-        Ok(format!("{field}:{value}"))
-    }
-}
-
-async fn handle_export_thread(
-    state: &AppState,
-    thread_id: &mxr_core::ThreadId,
-    format: &ExportFormat,
-) -> Response {
-    match build_export_thread(state, thread_id).await {
-        Ok(export_thread) => {
-            let reader_config = ReaderConfig::default();
-            let content = mxr_export::export(&export_thread, format, &reader_config);
-            Response::Ok {
-                data: ResponseData::ExportResult { content },
-            }
-        }
-        Err(e) => Response::error(e),
-    }
-}
-
-async fn handle_export_search(
-    state: &AppState,
-    query: &str,
-    account_id: Option<&mxr_core::AccountId>,
-    format: &ExportFormat,
-) -> Response {
-    let search_result = match account_id {
-        Some(account_id) => {
-            let account_id = account_id.as_str();
-            state
-                .search
-                .search_in_account(
-                    query,
-                    Some(account_id.as_str()),
-                    100,
-                    0,
-                    mxr_core::types::SortOrder::DateDesc,
-                )
-                .await
-        }
-        None => {
-            state
-                .search
-                .search(query, 100, 0, mxr_core::types::SortOrder::DateDesc)
-                .await
-        }
-    };
-    let search_results = match search_result {
-        Ok(results) => results,
-        Err(e) => {
-            return Response::error(e.to_string());
-        }
-    };
-
-    let thread_ids: Vec<mxr_core::ThreadId> = {
-        let mut seen = std::collections::HashSet::new();
-        search_results
-            .results
-            .iter()
-            .filter_map(|r| {
-                let tid = mxr_core::ThreadId::from_uuid(uuid::Uuid::parse_str(&r.thread_id).ok()?);
-                if seen.insert(tid.clone()) {
-                    Some(tid)
-                } else {
-                    None
-                }
-            })
-            .collect()
-    };
-
-    let reader_config = ReaderConfig::default();
-    let mut all_content = String::new();
-
-    for tid in &thread_ids {
-        match build_export_thread(state, tid).await {
-            Ok(export_thread) => {
-                all_content.push_str(&mxr_export::export(&export_thread, format, &reader_config));
-                all_content.push('\n');
-            }
-            Err(e) => {
-                tracing::warn!(thread_id = %tid, error = %e, "Skipping thread in bulk export");
-            }
-        }
-    }
-
-    Response::Ok {
-        data: ResponseData::ExportResult {
-            content: all_content,
-        },
-    }
 }
 
 async fn materialize_attachment_file(

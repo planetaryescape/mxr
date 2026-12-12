@@ -1,50 +1,54 @@
-mod cli_host;
+#[cfg(not(all(feature = "split-runtime", target_os = "linux")))]
+mod runtime;
 
-use mxr_cli::cli_error::{json_output_requested, CliError};
-use std::process::ExitCode;
+#[cfg(not(all(feature = "split-runtime", target_os = "linux")))]
+fn main() -> anyhow::Result<std::process::ExitCode> {
+    runtime::main()
+}
 
-#[cfg(all(target_os = "linux", target_env = "gnu"))]
-#[global_allocator]
-static GLOBAL: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
+#[cfg(all(feature = "split-runtime", target_os = "linux"))]
+fn main() -> anyhow::Result<std::process::ExitCode> {
+    use mxr_cli::cli::{Command as Action, OutputFormat};
+    use mxr_cli::{commands, local_read, query};
+    use std::os::unix::process::CommandExt;
+    use std::process::Command;
 
-const WORKER_STACK_BYTES: usize = 8 * 1024 * 1024;
-const CLI_STACK_BYTES: usize = 32 * 1024 * 1024;
-
-const MAX_TOKIO_WORKER_THREADS: usize = 4;
-const MAX_TOKIO_BLOCKING_THREADS: usize = 16;
-
-fn main() -> anyhow::Result<ExitCode> {
     let args: Vec<String> = std::env::args().collect();
-    if args.get(1).map(String::as_str) == Some(mxr::html_helper::HELPER_ARG) {
-        return Ok(mxr::html_helper::run_helper());
-    }
-    mxr::html_helper::install();
-    let cli_args = args.clone();
-    let worker_threads = std::thread::available_parallelism()
-        .map_or(2, |n| n.get().clamp(2, MAX_TOKIO_WORKER_THREADS));
-    let result = std::thread::Builder::new()
-        .name("main".to_string())
-        .stack_size(CLI_STACK_BYTES)
-        .spawn(move || {
-            tokio::runtime::Builder::new_multi_thread()
-                .enable_all()
-                .worker_threads(worker_threads)
-                .max_blocking_threads(MAX_TOKIO_BLOCKING_THREADS)
-                .thread_stack_size(WORKER_STACK_BYTES)
-                .build()?
-                .block_on(mxr_cli::run_cli(cli_args, &cli_host::LibraryHost))
-        })?
-        .join()
-        .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
-    let Err(error) = result else {
-        return Ok(ExitCode::SUCCESS);
+    let runtime = std::env::current_exe()?.with_file_name("mxr-runtime");
+    let dispatch = || {
+        let error = Command::new(&runtime)
+            .arg0(&args[0])
+            .args(&args[1..])
+            .exec();
+        Err(anyhow::anyhow!(
+            "Cannot start {}: {error}",
+            runtime.display()
+        ))
     };
-    let Some(typed) = CliError::find(&error) else {
-        return Err(error);
+    let local = args.get(1).is_some_and(|arg| arg == "--local-read");
+    let mut command = query::parse(&args[1 + usize::from(local)..]);
+    let format = match &command {
+        Some(Action::Search(args)) => args.format.clone(),
+        Some(Action::Count(args)) => args.format.clone(),
+        _ => return dispatch(),
     };
-    eprintln!("Error: {error:?}");
-    if json_output_requested(&args) {
-        eprintln!("{}", typed.json_line());
+    if local {
+        local_read::enter(&mut command)?;
     }
-    std::process::exit(i32::from(typed.exit_code()));
+    commands::demo::apply_active_environment()?;
+    let executor = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    let Some(client) = executor.block_on(query::running_client(runtime.clone())) else {
+        return dispatch();
+    };
+    mxr_cli::init_tracing(true)?;
+    let command = command.ok_or_else(|| anyhow::anyhow!("Missing command"))?;
+    let result = executor.block_on(query::execute(client, command));
+    mxr_cli::cli_error::exit_result(result, || {
+        matches!(
+            mxr_cli::output::resolve_format(format),
+            OutputFormat::Json | OutputFormat::Jsonl
+        )
+    })
 }

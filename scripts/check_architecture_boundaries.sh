@@ -13,11 +13,16 @@ if [[ -z "$python" ]]; then
   exit 1
 fi
 
-"$python" - <<'PY'
+"$python" - "$@" <<'PY'
+import argparse
+from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
 import sys
 import tomllib
 
+parser = argparse.ArgumentParser(prog="check_architecture_boundaries.sh")
+parser.add_argument("--layers", action="store_true", help="list workspace crates in dependency order, including tests")
+args = parser.parse_args()
 ROOT = Path.cwd()
 
 ALLOW = {
@@ -232,6 +237,7 @@ workspace_packages = {
 internal_packages = set(ALLOW) | workspace_packages
 
 errors = []
+graph = {}
 for cargo_toml, data in loaded:
     package = data.get("package", {}).get("name")
     if package is None:
@@ -244,24 +250,28 @@ for cargo_toml, data in loaded:
         errors.append(f"{rel}: {package} has no entry in ALLOW")
         continue
 
-    dep_tables = [data.get("dependencies", {})]
-    for target_cfg in data.get("target", {}).values():
-        if isinstance(target_cfg, dict):
-            dep_tables.append(target_cfg.get("dependencies", {}))
-
     deps = set()
-    for table in dep_tables:
-        if not isinstance(table, dict):
-            continue
-        for key, spec in table.items():
-            resolved = resolve_dep_package(key, spec, workspace_deps)
-            if is_internal_dep(resolved, key, spec, workspace_deps, internal_packages):
-                deps.add(resolved)
+    test_deps = set()
+    for config in (data, *data.get("target", {}).values()):
+        for kind in ("dependencies", "build-dependencies", "dev-dependencies"):
+            for key, spec in config.get(kind, {}).items():
+                resolved = resolve_dep_package(key, spec, workspace_deps)
+                if is_internal_dep(resolved, key, spec, workspace_deps, internal_packages):
+                    target = test_deps if kind == "dev-dependencies" else deps
+                    target.add(resolved)
 
+    graph[package] = sorted((deps | test_deps) & workspace_packages)
     disallowed = sorted(deps - ALLOW[package])
     if disallowed:
         rel = cargo_toml.relative_to(ROOT)
         errors.append(f"{rel}: {package} has disallowed internal deps: {', '.join(disallowed)}")
+
+order = TopologicalSorter(graph)
+try:
+    order.prepare()
+except CycleError as error:
+    cycle = " -> ".join(reversed(error.args[1]))
+    errors.append(f"workspace dependency cycle: {cycle}")
 
 if errors:
     print("Architecture boundary violations:", file=sys.stderr)
@@ -269,5 +279,13 @@ if errors:
         print(f"  - {error}", file=sys.stderr)
     sys.exit(1)
 
-print("Architecture boundaries ok")
+edges = sum(map(len, graph.values()))
+print(f"Architecture boundaries ok: {len(graph)} crates, {edges} internal dependencies including tests, no cycles")
+if args.layers:
+    layer = 0
+    while order.is_active():
+        ready = sorted(order.get_ready())
+        print(f"Layer {layer}: {', '.join(ready)}")
+        order.done(*ready)
+        layer += 1
 PY

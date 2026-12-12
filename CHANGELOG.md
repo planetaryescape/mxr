@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.305](https://github.com/planetaryescape/mxr/compare/v0.6.304...v0.6.305) (2026-12-12)
+
+
+### Performance
+
+* speed up local mail search and index rebuilds ([#1198](https://github.com/planetaryescape/mxr/issues/1198)) ([f510552](https://github.com/planetaryescape/mxr/commit/f510552369c2792a114379ff5760422880bc850c))
+
 ## [0.6.304](https://github.com/planetaryescape/mxr/compare/v0.6.303...v0.6.304) (2026-12-12)
 
 

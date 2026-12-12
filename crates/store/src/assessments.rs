@@ -86,12 +86,27 @@ impl super::Store {
         Ok(true)
     }
 
+    pub async fn assessment_changes_since(
+        &self,
+        account: &AccountId,
+        settled_revision: i64,
+    ) -> Result<bool, sqlx::Error> {
+        sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM assessment_thread_inputs WHERE account_id = ?1 AND dirty = 1)
+                 OR EXISTS(SELECT 1 FROM assessment_sender_inputs WHERE account_id = ?1 AND revision > ?2)",
+        )
+        .bind(account.as_str())
+        .bind(settled_revision)
+        .fetch_one(self.reader())
+        .await
+    }
+
     pub async fn dirty_assessment_threads(
         &self,
         account: &AccountId,
         after: Option<&str>,
     ) -> Result<Vec<ThreadId>, sqlx::Error> {
-        const PAGE_BODY_BYTES: i64 = 4 * 1024 * 1024;
+        const PAGE_BODY_BYTES: i64 = 1024 * 1024;
         let mut rows = sqlx::query_as::<_, (String, i64)>(
             "SELECT i.thread_id, COALESCE((
                 SELECT SUM(COALESCE(octet_length(b.text_plain), 0) + COALESCE(octet_length(b.text_html), 0))

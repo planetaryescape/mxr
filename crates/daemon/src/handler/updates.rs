@@ -19,7 +19,8 @@ use std::collections::{HashMap, HashSet};
 pub(super) const MODE: &str = "updates";
 const HISTORY_DAYS: i64 = 365;
 const HISTORY_PER_SENDER: u32 = 20;
-const FACTS_BODY_BATCH: usize = 64;
+const FACTS_BODY_BATCH: usize = 4;
+const FACTS_WRITE_BATCH: usize = 64;
 const HISTORY_SENDER_BATCH: usize = 100;
 
 pub(super) struct Item {
@@ -46,19 +47,6 @@ pub(super) async fn facts_for<Tz: TimeZone>(
     tz: &Tz,
 ) -> Result<HashMap<MessageId, Fact>, HandlerError> {
     let mut facts = HashMap::with_capacity(messages.len());
-    derive_or_load_facts(state, messages, tz, Some(&mut facts)).await?;
-    Ok(facts)
-}
-
-async fn derive_or_load_facts<Tz: TimeZone>(
-    state: &AppState,
-    messages: &[&PlaceMessage],
-    tz: &Tz,
-    mut collected: Option<&mut HashMap<MessageId, Fact>>,
-) -> Result<(), HandlerError> {
-    if messages.is_empty() {
-        return Ok(());
-    }
     let ids: Vec<MessageId> = messages.iter().map(|m| m.id.clone()).collect();
     let cached = state.store.update_facts_for(&ids).await?;
     let mut stale: Vec<&PlaceMessage> = Vec::new();
@@ -73,9 +61,7 @@ async fn derive_or_load_facts<Tz: TimeZone>(
                 if !fact.body_read {
                     bodiless.push(message);
                 }
-                if let Some(facts) = collected.as_deref_mut() {
-                    facts.insert(message.id.clone(), fact);
-                }
+                facts.insert(message.id.clone(), fact);
             }
             None => stale.push(message),
         }
@@ -86,55 +72,47 @@ async fn derive_or_load_facts<Tz: TimeZone>(
         let arrived = state.store.update_body_message_ids(&ids).await?;
         for message in bodiless {
             if arrived.contains(&message.id) {
-                if let Some(facts) = collected.as_deref_mut() {
-                    facts.remove(&message.id);
-                }
+                facts.remove(&message.id);
                 stale.push(message);
             }
         }
     }
-    if stale.is_empty() {
-        return Ok(());
-    }
-    for chunk in stale.chunks(FACTS_BODY_BATCH) {
-        let chunk_ids: Vec<MessageId> = chunk.iter().map(|m| m.id.clone()).collect();
-        let bodies = state.store.update_body_texts(&chunk_ids).await?;
-        let mut rows = Vec::with_capacity(chunk.len());
-        for message in chunk {
-            let body = bodies.get(&message.id).map(|(plain, html)| {
-                clean(plain.as_deref(), html.as_deref(), &ReaderConfig::default()).content
-            });
-            let handling_time = state
-                .store
-                .message_arrival(&message.id)
-                .await?
-                .and_then(|a| a.received_at);
-            let fact = derive(
-                &FactInput {
-                    subject: &message.subject,
-                    body: body.as_deref(),
-                    snippet: &message.snippet,
-                    from_email: &message.from_email,
-                    from_name: message.from_name.as_deref(),
-                    list_id: message.list_id.as_deref(),
-                    date: handling_time.unwrap_or(message.date),
-                },
-                tz,
-            );
-            match serde_json::to_string(&fact) {
-                Ok(fact_json) => rows.push(UpdateFactRow {
-                    message_id: message.id.clone(),
-                    account_id: message.account_id.clone(),
-                    source_key: fact.source_key.clone(),
-                    template_key: fact.template_key.clone(),
-                    message_date: message.date,
-                    relevant_until: fact.window.as_ref().map(|window| window.until),
-                    fact_json,
-                    rules_version: RULES_VERSION,
-                }),
-                Err(error) => tracing::warn!(%error, "could not encode an update fact"),
-            }
-            if let Some(facts) = collected.as_deref_mut() {
+    for page in stale.chunks(FACTS_WRITE_BATCH) {
+        let ids: Vec<_> = page.iter().map(|message| message.id.clone()).collect();
+        let arrivals = state.store.update_arrival_times(&ids).await?;
+        let mut rows = Vec::with_capacity(page.len());
+        for chunk in page.chunks(FACTS_BODY_BATCH) {
+            let chunk_ids: Vec<MessageId> = chunk.iter().map(|m| m.id.clone()).collect();
+            let bodies = state.store.update_body_texts(&chunk_ids).await?;
+            for message in chunk {
+                let body = bodies.get(&message.id).map(|(plain, html)| {
+                    clean(plain.as_deref(), html.as_deref(), &ReaderConfig::default()).content
+                });
+                let fact = derive(
+                    &FactInput {
+                        subject: &message.subject,
+                        body: body.as_deref(),
+                        snippet: &message.snippet,
+                        from_email: &message.from_email,
+                        from_name: message.from_name.as_deref(),
+                        list_id: message.list_id.as_deref(),
+                        date: arrivals.get(&message.id).copied().unwrap_or(message.date),
+                    },
+                    tz,
+                );
+                match serde_json::to_string(&fact) {
+                    Ok(fact_json) => rows.push(UpdateFactRow {
+                        message_id: message.id.clone(),
+                        account_id: message.account_id.clone(),
+                        source_key: fact.source_key.clone(),
+                        template_key: fact.template_key.clone(),
+                        message_date: message.date,
+                        relevant_until: fact.window.as_ref().map(|window| window.until),
+                        fact_json,
+                        rules_version: RULES_VERSION,
+                    }),
+                    Err(error) => tracing::warn!(%error, "could not encode an update fact"),
+                }
                 facts.insert(message.id.clone(), fact);
             }
         }
@@ -142,7 +120,7 @@ async fn derive_or_load_facts<Tz: TimeZone>(
             tracing::warn!(%error, "could not cache update facts");
         }
     }
-    Ok(())
+    Ok(facts)
 }
 
 pub(super) async fn items_for<Tz: TimeZone>(
@@ -629,68 +607,6 @@ pub(super) async fn set_source(
             prior,
         },
     })
-}
-
-pub(crate) async fn warm(state: &AppState) -> bool {
-    let started = std::time::Instant::now();
-    let result = async {
-        let accounts = scoped_accounts(state, None).await?;
-        let mut total_items = 0usize;
-        for account in accounts {
-            let single = std::slice::from_ref(&account);
-            let placed = placed_updates(state, single).await?;
-            let placed = without_let_go(state, single, placed).await?;
-            total_items += placed.len();
-            if placed.is_empty() {
-                continue;
-            }
-            let refs: Vec<&PlaceMessage> = placed.iter().map(|item| &item.message).collect();
-            derive_or_load_facts(state, &refs, &Local, None).await?;
-            let mut senders = HashSet::new();
-            let mut oldest: Option<DateTime<Utc>> = None;
-            for item in &placed {
-                senders.insert(item.message.from_email.to_ascii_lowercase());
-                oldest = Some(match oldest {
-                    Some(current) => current.min(item.message.date),
-                    None => item.message.date,
-                });
-            }
-            drop(placed);
-            let Some(oldest) = oldest else {
-                continue;
-            };
-            let mut senders: Vec<String> = senders.into_iter().collect();
-            senders.sort_unstable();
-            let since = oldest - Duration::days(HISTORY_DAYS);
-            for sender_chunk in senders.chunks(HISTORY_SENDER_BATCH) {
-                let earlier: Vec<PlaceMessage> = state
-                    .store
-                    .recent_from_senders(&account, sender_chunk, since, HISTORY_PER_SENDER)
-                    .await?
-                    .into_iter()
-                    .filter(|m| m.direction != "outbound")
-                    .collect();
-                let refs: Vec<&PlaceMessage> = earlier.iter().collect();
-                derive_or_load_facts(state, &refs, &Local, None).await?;
-            }
-        }
-        Ok::<usize, HandlerError>(total_items)
-    }
-    .await;
-    match result {
-        Ok(items) => {
-            tracing::info!(
-                items,
-                elapsed_ms = started.elapsed().as_secs_f64() * 1000.0,
-                "updates facts warmed"
-            );
-            true
-        }
-        Err(error) => {
-            tracing::warn!(%error, "could not warm updates facts");
-            false
-        }
-    }
 }
 
 pub(crate) async fn scan_messages(state: &AppState, message_ids: &[MessageId], now: DateTime<Utc>) {

@@ -77,7 +77,10 @@ async fn stored_snapshot(state: &AppState) -> Vec<Vec<String>> {
 }
 
 async fn seed(state: &AppState) -> Envelope {
-    let account = test_account();
+    seed_account(state, test_account()).await
+}
+
+async fn seed_account(state: &AppState, account: mxr_core::Account) -> Envelope {
     state.store.insert_account(&account).await.unwrap();
     let mail = TestEnvelopeBuilder::new()
         .account_id(account.id.clone())
@@ -340,5 +343,50 @@ async fn reconciler_rescans_dirty_threads_only_after_the_input_revision_moves() 
         .unwrap();
     reconciler.tick().await;
     assert_current(&state, std::slice::from_ref(&mail)).await;
+    reconciler.stop().await;
+}
+
+#[tokio::test]
+async fn settled_account_reconciles_a_sender_change_after_another_account_changes() {
+    let state = Arc::new(
+        AppState::in_memory_with_fake_config(mxr_config::MxrConfig::default())
+            .await
+            .unwrap()
+            .0,
+    );
+    let first = seed(&state).await;
+    let mut other = test_account();
+    other.name = "Second".into();
+    other.email = "second@example.com".into();
+    let second = seed_account(&state, other).await;
+    let reconciler = Reconciler::start(state.clone(), None);
+    reconciler.tick().await;
+    reconciler.tick().await;
+    let settled = state.store.assessment_input_revision().await.unwrap();
+    sqlx::query(
+        "UPDATE bodies SET text_plain = 'Please sign the revised agreement.' WHERE message_id = ?",
+    )
+    .bind(first.id.as_str())
+    .execute(state.store.writer())
+    .await
+    .unwrap();
+    assert!(state.store.assessment_input_revision().await.unwrap() > settled);
+    assert!(!state
+        .store
+        .assessment_changes_since(&second.account_id, settled)
+        .await
+        .unwrap());
+    reconciler.tick().await;
+    assert_current(&state, std::slice::from_ref(&first)).await;
+    let mut tx = state.store.writer().begin().await.unwrap();
+    sqlx::query("UPDATE assessment_inputs SET revision = revision + 1 WHERE id = 1")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO assessment_sender_inputs (account_id, email, revision) SELECT ?1, lower(?2), revision FROM assessment_inputs WHERE id = 1 ON CONFLICT(account_id, email) DO UPDATE SET revision = excluded.revision")
+        .bind(second.account_id.as_str()).bind(&second.from.email).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    reconciler.tick().await;
+    assert_current(&state, &[first, second]).await;
     reconciler.stop().await;
 }

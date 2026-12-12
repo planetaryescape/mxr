@@ -33,8 +33,54 @@ async fn acknowledge_all(store: &Store, account: &AccountId) {
 }
 
 #[tokio::test]
+async fn settled_accounts_check_both_dirty_threads_and_new_sender_revisions() {
+    let store = Store::in_memory().await.unwrap();
+    let account = test_account();
+    store.insert_account(&account).await.unwrap();
+    let previous = store.assessment_input_revision().await.unwrap();
+    let mut other = test_account();
+    other.email = "other@example.com".into();
+    other.name = "Other".into();
+    store.insert_account(&other).await.unwrap();
+    let mail = TestEnvelopeBuilder::new()
+        .account_id(account.id.clone())
+        .build();
+    store
+        .upsert_envelope_with_direction(&mail, MessageDirection::Inbound)
+        .await
+        .unwrap();
+    assert!(store
+        .assessment_changes_since(&account.id, previous)
+        .await
+        .unwrap());
+    assert!(!store
+        .assessment_changes_since(&other.id, previous)
+        .await
+        .unwrap());
+    acknowledge_all(&store, &account.id).await;
+    let settled = store.assessment_input_revision().await.unwrap();
+    assert!(!store
+        .assessment_changes_since(&account.id, settled)
+        .await
+        .unwrap());
+    sqlx::query("INSERT INTO assessment_sender_inputs (account_id, email, revision) VALUES (?1, lower(?2), ?3) ON CONFLICT(account_id, email) DO UPDATE SET revision = excluded.revision")
+        .bind(account.id.as_str()).bind(&mail.from.email).bind(settled + 1).execute(store.writer()).await.unwrap();
+    assert!(store
+        .assessment_changes_since(&account.id, settled)
+        .await
+        .unwrap());
+    assert_eq!(
+        store
+            .dirty_assessment_threads(&account.id, None)
+            .await
+            .unwrap(),
+        vec![mail.thread_id]
+    );
+}
+
+#[tokio::test]
 async fn dirty_pages_keep_oversized_threads_whole_and_resume_at_the_next_thread() {
-    assert_dirty_page(2 * 1024 * 1024 + 1, 1).await;
+    assert_dirty_page(512 * 1024 + 1, 1).await;
 }
 
 #[tokio::test]
@@ -60,7 +106,7 @@ async fn assert_dirty_page(html_bytes: usize, first_page_len: usize) {
         store
             .insert_body(&mxr_core::MessageBody {
                 message_id: mail.id,
-                text_plain: Some("x".repeat(2 * 1024 * 1024)),
+                text_plain: Some("x".repeat(512 * 1024)),
                 text_html: Some("y".repeat(html_bytes)),
                 attachments: vec![],
                 fetched_at: mail.date,

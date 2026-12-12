@@ -1,4 +1,4 @@
-use crate::stylometry::{aggregate_metrics, WeightedText};
+use crate::stylometry::{aggregate_metrics, compute_metrics, MetricsAccumulator, WeightedText};
 use anyhow::Result;
 use chrono::{DateTime, Utc};
 use mxr_core::id::{AccountId, MessageId};
@@ -411,30 +411,21 @@ fn mean(values: &[f64]) -> f64 {
 }
 
 pub async fn rebuild_user_voice_profile(store: &Store, account_id: &AccountId) -> Result<bool> {
-    let samples = store.recent_user_voice_messages(account_id, 500).await?;
-    if samples.len() < 20 {
+    let reader_config = ReaderConfig::default();
+    let mut aggregate = MetricsAccumulator::new(Utc::now());
+    let per_message = store
+        .map_recent_user_voice_messages(account_id, 500, |sample| {
+            let text = clean(Some(&sample.body), None, &reader_config).content;
+            let id = sample.message_id.as_str();
+            let metrics = compute_metrics(&text);
+            aggregate.add(&id, &text, sample.date, &metrics);
+            (id, metrics)
+        })
+        .await?;
+    if per_message.len() < 20 {
         return Ok(false);
     }
-    let reader_config = ReaderConfig::default();
-    let cleaned = samples
-        .iter()
-        .map(|sample| {
-            (
-                sample.message_id.as_str(),
-                clean(Some(&sample.body), None, &reader_config).content,
-                sample.date,
-            )
-        })
-        .collect::<Vec<_>>();
-    let weighted = cleaned
-        .iter()
-        .map(|(id, text, date)| WeightedText {
-            id: id.clone(),
-            text,
-            date: *date,
-        })
-        .collect::<Vec<_>>();
-    let (metrics, source_hash) = aggregate_metrics(&weighted);
+    let (metrics, source_hash) = aggregate.finish();
     if source_hash.is_empty() {
         return Ok(false);
     }
@@ -443,10 +434,6 @@ pub async fn rebuild_user_voice_profile(store: &Store, account_id: &AccountId) -
             return Ok(false);
         }
     }
-    let per_message = cleaned
-        .iter()
-        .map(|(id, text, _)| (id.clone(), crate::stylometry::compute_metrics(text)))
-        .collect::<Vec<_>>();
     let register_modes = crate::user_voice::build_register_modes(&per_message)
         .into_iter()
         .map(|mode| UserVoiceRegisterMode {
@@ -461,7 +448,7 @@ pub async fn rebuild_user_voice_profile(store: &Store, account_id: &AccountId) -
             account_id: account_id.clone(),
             formality_score: metrics.formality_score,
             avg_sentence_len: metrics.avg_sentence_len,
-            msg_count_used: samples.len() as u32,
+            msg_count_used: per_message.len() as u32,
             metrics_json: serde_json::to_string(&serde_json::json!(metrics))?,
             register_modes,
             computed_at: chrono::Utc::now(),
@@ -559,6 +546,56 @@ mod tests {
             second.computed_at, first.computed_at,
             "unchanged source hash should skip rewriting the style record"
         );
+    }
+
+    #[tokio::test]
+    async fn voice_profile_preserves_the_weighted_hash_and_skips_an_unchanged_rebuild() -> Result<()>
+    {
+        let store = Store::in_memory().await?;
+        let account = test_account();
+        store.insert_account(&account).await?;
+        let date = Utc::now() - chrono::Duration::hours(12);
+        for i in 0..20 {
+            insert_relationship_message(
+                &store,
+                &account,
+                &ThreadId::new(),
+                RelationshipMessageFixture {
+                    direction: MessageDirection::Outbound,
+                    contact_email: "test@example.com",
+                    body: "Hi, I'll send it today!
+> Earlier reply",
+                    date: date - chrono::Duration::minutes(i),
+                    list_id: None,
+                },
+            )
+            .await;
+        }
+        assert!(rebuild_user_voice_profile(&store, &account.id).await?);
+        let samples = store.recent_user_voice_messages(&account.id, 500).await?;
+        let cleaned: Vec<_> = samples
+            .iter()
+            .map(|s| clean(Some(&s.body), None, &ReaderConfig::default()).content)
+            .collect();
+        let weighted: Vec<_> = samples
+            .iter()
+            .zip(&cleaned)
+            .map(|(s, text)| WeightedText {
+                id: s.message_id.as_str(),
+                text,
+                date: s.date,
+            })
+            .collect();
+        let (metrics, hash) = aggregate_metrics(&weighted);
+        let profile = store
+            .get_user_voice_profile(&account.id)
+            .await?
+            .expect("rebuilt profile");
+        assert_eq!(profile.source_hash, hash);
+        assert_eq!(profile.msg_count_used, 20);
+        assert_eq!(profile.formality_score, metrics.formality_score);
+        assert!(!rebuild_user_voice_profile(&store, &account.id).await?);
+        Ok(())
     }
 
     fn test_account() -> Account {

@@ -421,9 +421,9 @@ async fn undo_puts_a_let_go_digest_back_line_for_line() {
 }
 
 #[tokio::test]
-async fn warm_persists_facts_across_body_batches_and_refreshes_arrived_bodies() {
+async fn digest_persists_facts_across_body_batches_and_refreshes_arrived_bodies() {
     let fx = Fixture::new().await;
-    let (cut, _now) = clock();
+    let (cut, now) = clock();
     let total = 75usize;
     let mut ids = Vec::with_capacity(total);
     for idx in 0..total {
@@ -458,7 +458,7 @@ async fn warm_persists_facts_across_body_batches_and_refreshes_arrived_bodies() 
         ids.push(msg.id);
     }
 
-    assert!(updates::warm(&fx.state).await);
+    digest(&fx, now).await;
     let cached = fx.state.store.update_facts_for(&ids).await.unwrap();
     assert_eq!(cached.len(), total);
     let first_fact: mxr_updates::Fact = serde_json::from_str(&cached[&ids[0]].fact_json).unwrap();
@@ -480,7 +480,7 @@ async fn warm_persists_facts_across_body_batches_and_refreshes_arrived_bodies() 
         .await
         .unwrap();
 
-    assert!(updates::warm(&fx.state).await);
+    digest(&fx, now).await;
     let refreshed = fx
         .state
         .store

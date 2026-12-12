@@ -34,12 +34,18 @@ pub struct WeightedText<'a> {
 }
 
 pub fn compute_metrics(text: &str) -> StylometryMetrics {
-    let words = words(text);
-    let word_count = words.len() as u32;
+    let mut word_count = 0u32;
+    let mut contractions = 0u32;
+    for token in text.split_whitespace() {
+        let word = token.trim_matches(|ch: char| !ch.is_alphanumeric() && ch != '\'');
+        if !word.is_empty() {
+            word_count += 1;
+            contractions += u32::from(word.contains('\''));
+        }
+    }
     let sentence_count = text.matches(['.', '!', '?']).count().max(1) as u32;
     let avg_sentence_len = word_count as f64 / sentence_count as f64;
-    let contractions = words.iter().filter(|word| word.contains('\'')).count() as f64;
-    let contraction_rate = rate(contractions, word_count as f64);
+    let contraction_rate = rate(contractions as f64, word_count as f64);
     let exclamations = text.matches('!').count() as f64;
     let questions = text.matches('?').count() as f64;
     let emoji_rate_per_1k_chars = rate(
@@ -70,73 +76,90 @@ pub fn compute_metrics(text: &str) -> StylometryMetrics {
 }
 
 pub fn aggregate_metrics(texts: &[WeightedText<'_>]) -> (StylometryMetrics, String) {
-    if texts.is_empty() {
-        return (StylometryMetrics::default(), String::new());
-    }
-    let now = Utc::now();
-    let mut total_weight = 0.0;
-    let mut formality = 0.0;
-    let mut avg_sentence_len = 0.0;
-    let mut word_count = 0.0;
-    let mut sentence_count = 0.0;
-    let mut emoji = 0.0;
-    let mut exclamations = 0.0;
-    let mut questions = 0.0;
-    let mut contractions = 0.0;
-    let mut lowercase_openers = 0.0;
-    let mut hasher = Sha256::new();
+    let mut aggregate = MetricsAccumulator::new(Utc::now());
     for text in texts {
-        let metrics = compute_metrics(text.text);
-        let age_days = (now - text.date).num_days().max(0) as f64;
+        aggregate.add(&text.id, text.text, text.date, &compute_metrics(text.text));
+    }
+    aggregate.finish()
+}
+
+#[derive(Default)]
+pub(crate) struct MetricsAccumulator {
+    now: DateTime<Utc>,
+    hasher: Sha256,
+    total_weight: f64,
+    formality: f64,
+    avg_sentence_len: f64,
+    word_count: f64,
+    sentence_count: f64,
+    emoji: f64,
+    exclamations: f64,
+    questions: f64,
+    contractions: f64,
+    lowercase_openers: f64,
+}
+
+impl MetricsAccumulator {
+    pub(crate) fn new(now: DateTime<Utc>) -> Self {
+        Self {
+            now,
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn add(
+        &mut self,
+        id: &str,
+        text: &str,
+        date: DateTime<Utc>,
+        metrics: &StylometryMetrics,
+    ) {
+        let age_days = (self.now - date).num_days().max(0) as f64;
         let weight = if age_days > 365.0 * 5.0 {
             0.0
         } else {
             0.5_f64.powf(age_days / 90.0)
         };
         if weight <= 0.0 {
-            continue;
+            return;
         }
-        total_weight += weight;
-        formality += metrics.formality_score * weight;
-        avg_sentence_len += metrics.avg_sentence_len * weight;
-        word_count += metrics.word_count as f64 * weight;
-        sentence_count += metrics.sentence_count as f64 * weight;
-        emoji += metrics.emoji_rate_per_1k_chars * weight;
-        exclamations += metrics.exclamation_rate_per_msg * weight;
-        questions += metrics.questions_per_msg * weight;
-        contractions += metrics.contraction_rate * weight;
-        lowercase_openers += metrics.lowercase_opener_rate * weight;
-        hasher.update(text.id.as_bytes());
-        hasher.update(text.text.as_bytes());
-        hasher.update(format!("{weight:.6}").as_bytes());
+        self.total_weight += weight;
+        self.formality += metrics.formality_score * weight;
+        self.avg_sentence_len += metrics.avg_sentence_len * weight;
+        self.word_count += metrics.word_count as f64 * weight;
+        self.sentence_count += metrics.sentence_count as f64 * weight;
+        self.emoji += metrics.emoji_rate_per_1k_chars * weight;
+        self.exclamations += metrics.exclamation_rate_per_msg * weight;
+        self.questions += metrics.questions_per_msg * weight;
+        self.contractions += metrics.contraction_rate * weight;
+        self.lowercase_openers += metrics.lowercase_opener_rate * weight;
+        self.hasher.update(id.as_bytes());
+        self.hasher.update(text.as_bytes());
+        self.hasher.update(format!("{weight:.6}").as_bytes());
     }
-    if total_weight == 0.0 {
-        return (StylometryMetrics::default(), String::new());
-    }
-    (
-        StylometryMetrics {
-            formality_score: formality / total_weight,
-            avg_sentence_len: avg_sentence_len / total_weight,
-            sentence_count: sentence_count.round() as u32,
-            word_count: word_count.round() as u32,
-            emoji_rate_per_1k_chars: emoji / total_weight,
-            exclamation_rate_per_msg: exclamations / total_weight,
-            questions_per_msg: questions / total_weight,
-            contraction_rate: contractions / total_weight,
-            lowercase_opener_rate: lowercase_openers / total_weight,
-            top_openers: Vec::new(),
-            top_signoffs: Vec::new(),
-        },
-        base16ct::lower::encode_string(&hasher.finalize()),
-    )
-}
 
-fn words(text: &str) -> Vec<String> {
-    text.split_whitespace()
-        .map(|word| word.trim_matches(|ch: char| !ch.is_alphanumeric() && ch != '\''))
-        .filter(|word| !word.is_empty())
-        .map(str::to_ascii_lowercase)
-        .collect()
+    pub(crate) fn finish(self) -> (StylometryMetrics, String) {
+        let total_weight = self.total_weight;
+        if total_weight == 0.0 {
+            return (StylometryMetrics::default(), String::new());
+        }
+        (
+            StylometryMetrics {
+                formality_score: self.formality / total_weight,
+                avg_sentence_len: self.avg_sentence_len / total_weight,
+                sentence_count: self.sentence_count.round() as u32,
+                word_count: self.word_count.round() as u32,
+                emoji_rate_per_1k_chars: self.emoji / total_weight,
+                exclamation_rate_per_msg: self.exclamations / total_weight,
+                questions_per_msg: self.questions / total_weight,
+                contraction_rate: self.contractions / total_weight,
+                lowercase_opener_rate: self.lowercase_openers / total_weight,
+                top_openers: Vec::new(),
+                top_signoffs: Vec::new(),
+            },
+            base16ct::lower::encode_string(&self.hasher.finalize()),
+        )
+    }
 }
 
 fn rate(numerator: f64, denominator: f64) -> f64 {

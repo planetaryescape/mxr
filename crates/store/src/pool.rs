@@ -556,6 +556,14 @@ impl Store {
     /// That guarded an in-memory database before `_memory_anchor` kept it
     /// alive across a dropped connection; the limit could now apply here too.
     pub async fn changes_landed(&self, wait: Duration) -> Option<u64> {
+        self.landed_sequence(wait, ChangeFeed::seq).await
+    }
+
+    pub async fn label_inputs_landed(&self, wait: Duration) -> Option<u64> {
+        self.landed_sequence(wait, ChangeFeed::label_inputs).await
+    }
+
+    async fn landed_sequence(&self, wait: Duration, read: fn(&ChangeFeed) -> u64) -> Option<u64> {
         let writer = if self.shared_connection {
             self.writer.acquire().await.ok()?
         } else {
@@ -564,7 +572,7 @@ impl Store {
                 .ok()?
                 .ok()?
         };
-        let seq = self.changes.seq();
+        let seq = read(&self.changes);
         drop(writer);
         Some(seq)
     }

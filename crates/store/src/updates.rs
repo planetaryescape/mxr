@@ -165,6 +165,29 @@ impl super::Store {
         Ok(out)
     }
 
+    pub async fn update_arrival_times(
+        &self,
+        message_ids: &[MessageId],
+    ) -> Result<HashMap<MessageId, DateTime<Utc>>, sqlx::Error> {
+        let wanted = encode_json(
+            &message_ids
+                .iter()
+                .map(MessageId::as_str)
+                .collect::<Vec<_>>(),
+        )?;
+        let mut rows = sqlx::query_as::<_, (String, i64)>(
+            "SELECT message_id, received_at FROM message_arrivals
+             WHERE message_id IN (SELECT value FROM json_each(?1)) AND received_at IS NOT NULL",
+        )
+        .bind(wanted)
+        .fetch(self.reader());
+        let mut times = HashMap::new();
+        while let Some((id, received)) = rows.try_next().await? {
+            times.insert(decode_id(&id)?, decode_timestamp(received)?);
+        }
+        Ok(times)
+    }
+
     pub async fn update_body_texts(
         &self,
         message_ids: &[MessageId],
@@ -424,6 +447,27 @@ mod tests {
             html_only_msg.id.clone(),
             bodiless_msg.id.clone(),
         ];
+        let received = chrono::DateTime::from_timestamp(1_800_000_000, 0).unwrap();
+        store
+            .record_message_arrival(
+                &bodiless_msg.id,
+                &account.id,
+                &bodiless_msg.from.email,
+                &mxr_core::ArrivalEvidence {
+                    received_at: Some(received),
+                    sender: mxr_core::SenderCheck::Verified {
+                        host: "example.com".into(),
+                    },
+                    message_fingerprint: None,
+                    is_live: false,
+                },
+                false,
+            )
+            .await
+            .unwrap();
+        let times = store.update_arrival_times(&all_ids).await.unwrap();
+        assert_eq!(times.len(), 1);
+        assert_eq!(times[&bodiless_msg.id], received);
         let present = store.update_body_message_ids(&all_ids).await.unwrap();
         assert_eq!(present.len(), 2);
         assert!(present.contains(&plain_msg.id));

@@ -99,6 +99,16 @@ impl super::Store {
         account_id: &AccountId,
         limit: u32,
     ) -> Result<Vec<UserVoiceMessageSample>, sqlx::Error> {
+        self.map_recent_user_voice_messages(account_id, limit, std::convert::identity)
+            .await
+    }
+
+    pub async fn map_recent_user_voice_messages<T>(
+        &self,
+        account_id: &AccountId,
+        limit: u32,
+        mut map: impl FnMut(UserVoiceMessageSample) -> T,
+    ) -> Result<Vec<T>, sqlx::Error> {
         let mut rows = sqlx::query(
             r#"SELECT m.id, m.date,
                       COALESCE(
@@ -121,11 +131,11 @@ impl super::Store {
         .fetch(self.reader());
         let mut samples = Vec::new();
         while let Some(row) = rows.try_next().await? {
-            samples.push(UserVoiceMessageSample {
+            samples.push(map(UserVoiceMessageSample {
                 message_id: decode_id(row.get::<String, _>("id").as_str())?,
                 body: row.get("body"),
                 date: decode_timestamp(row.get("date"))?,
-            });
+            }));
         }
         Ok(samples)
     }

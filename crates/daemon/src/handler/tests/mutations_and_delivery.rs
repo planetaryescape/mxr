@@ -1781,7 +1781,11 @@ async fn prepare_reply_defaults_from_to_delivered_alias() {
     match resp.payload {
         IpcPayload::Response(Response::Ok {
             data: ResponseData::ReplyContext { context },
-        }) => assert_eq!(context.from, "hello@example.com"),
+        }) => {
+            assert_eq!(context.from, "hello@example.com");
+            assert_eq!(context.reply_to, "client@example.com");
+            assert!(context.thread_context.is_empty());
+        }
         other => panic!("expected ReplyContext, got {other:?}"),
     }
 

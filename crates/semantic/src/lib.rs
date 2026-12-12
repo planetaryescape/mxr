@@ -1,6 +1,8 @@
 mod cpu;
 pub mod recipes;
 mod service;
+#[cfg(feature = "local")]
+mod stored_search;
 
 #[cfg(feature = "local")]
 use anyhow::Context;
@@ -670,8 +672,7 @@ impl SemanticEngine {
                 ));
             }
         }
-        self.install_profile(profile).await?;
-        self.settle_index_for(profile).await?;
+        let record = self.install_profile(profile).await?;
 
         let query_texts = vec![prefixed_query(profile, query)];
         let query_embedding = self
@@ -687,6 +688,21 @@ impl SemanticEngine {
             .next()
             .ok_or_else(|| anyhow!("embedding backend returned no query vector"))?;
 
+        if !self.indexes.contains_key(&profile) {
+            if let Some(hits) = stored_search::search_large_profile(
+                &self.store,
+                &record,
+                &query_embedding,
+                allowed_source_kinds,
+                limit,
+                INDEX_ROW_PAGE,
+            )
+            .await?
+            {
+                return Ok(hits);
+            }
+        }
+        self.settle_index_for(profile).await?;
         self.index_last_used.insert(profile, Instant::now());
         let Some(index) = self.indexes.get(&profile) else {
             return Ok(Vec::new());
@@ -3206,6 +3222,111 @@ mod tests {
         SemanticChunkSourceKind::Header,
         SemanticChunkSourceKind::Body,
     ];
+
+    #[tokio::test]
+    async fn cold_search_across_pages_returns_the_late_match_without_loading_a_graph() {
+        let store = Arc::new(Store::in_memory().await.unwrap());
+        let dir = tempdir().unwrap();
+        let (mut engine, first, _) = engine_with_two_indexed_messages(&store, dir.path()).await;
+        let profile = store
+            .get_semantic_profile(engine.config.active_profile)
+            .await
+            .unwrap()
+            .unwrap();
+        let (chunk, vector) = store
+            .list_semantic_embeddings(&profile.id)
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|(c, _)| {
+                c.message_id == first.id && c.source_kind == SemanticChunkSourceKind::Body
+            })
+            .unwrap();
+        let (mut chunks, vectors): (Vec<_>, Vec<_>) = (0..=INDEX_ROW_PAGE)
+            .map(|ordinal| {
+                let id = SemanticChunkId::new();
+                (
+                    SemanticChunkRecord {
+                        id: id.clone(),
+                        ordinal,
+                        source_kind: SemanticChunkSourceKind::Header,
+                        ..chunk.clone()
+                    },
+                    SemanticEmbeddingRecord {
+                        chunk_id: id,
+                        ..vector.clone()
+                    },
+                )
+            })
+            .unzip();
+        chunks
+            .iter_mut()
+            .max_by_key(|c| c.id.0)
+            .unwrap()
+            .source_kind = SemanticChunkSourceKind::Body;
+        store
+            .replace_semantic_chunks(&first.id, &chunks)
+            .await
+            .unwrap();
+        store
+            .replace_semantic_embeddings(&first.id, &profile.id, &vectors)
+            .await
+            .unwrap();
+        let hits = engine
+            .search("deployment", 1, &[SemanticChunkSourceKind::Body])
+            .await
+            .unwrap();
+        assert_eq!(hits[0].message_id, first.id);
+        assert!(engine.indexes.is_empty());
+        assert!(engine.index_build.is_none());
+    }
+
+    #[tokio::test]
+    async fn stored_search_keeps_the_best_allowed_chunk_per_message_across_pages() {
+        let store = Arc::new(Store::in_memory().await.unwrap());
+        let data_dir = tempdir().unwrap();
+        let (engine, first, second) =
+            engine_with_two_indexed_messages(&store, data_dir.path()).await;
+        let profile = engine.config.active_profile;
+        let record = store.get_semantic_profile(profile).await.unwrap().unwrap();
+        let query = test_embedder(profile, &["deployment".into()]).unwrap();
+        for page_size in [1, 3] {
+            let hits = stored_search::search_large_profile(
+                &store, &record, &query[0], &ALL_KINDS, 5, page_size,
+            )
+            .await
+            .unwrap()
+            .unwrap();
+            assert_eq!(hits.len(), 2);
+            assert_eq!(hits[0].message_id, first.id);
+            assert_eq!(hits[0].source_kind, SemanticChunkSourceKind::Body);
+            assert_eq!(hits[1].message_id, second.id);
+        }
+        let headers = stored_search::search_large_profile(
+            &store,
+            &record,
+            &query[0],
+            &[SemanticChunkSourceKind::Header],
+            1,
+            1,
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(headers.len(), 1);
+        assert_eq!(headers[0].source_kind, SemanticChunkSourceKind::Header);
+        store
+            .delete_messages_and_derived(&first.account_id, &[first.provider_id])
+            .await
+            .unwrap();
+        let remaining =
+            stored_search::search_large_profile(&store, &record, &query[0], &ALL_KINDS, 5, 1)
+                .await
+                .unwrap()
+                .unwrap();
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0].message_id, second.id);
+    }
 
     #[tokio::test]
     async fn ingest_leaves_a_cold_index_unloaded_and_search_restores_it_after_eviction() {

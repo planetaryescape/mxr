@@ -26,6 +26,17 @@ pub struct SemanticBackfillPage {
     pub last_cursor: Option<SemanticBackfillCursor>,
 }
 
+const SEMANTIC_INDEX_PAGE_SQL: &str = r#"
+    SELECT c.id, c.message_id, c.source_kind,
+           substr(c.normalized, 1, ?4) AS snippet, e.vector_blob
+    FROM semantic_chunks c
+    CROSS JOIN semantic_embeddings e ON e.chunk_id = c.id
+    WHERE e.profile_id = ?1
+      AND e.dimensions = ?2
+      AND c.id > COALESCE(?3, '')
+    ORDER BY c.id ASC
+    LIMIT ?5"#;
+
 impl super::Store {
     pub async fn list_semantic_profiles(&self) -> Result<Vec<SemanticProfileRecord>, sqlx::Error> {
         let rows = sqlx::query(
@@ -211,24 +222,14 @@ impl super::Store {
         snippet_chars: u32,
         limit: u32,
     ) -> Result<Vec<SemanticIndexRow>, sqlx::Error> {
-        let rows = sqlx::query(
-            r#"SELECT c.id, c.message_id, c.source_kind,
-                      substr(c.normalized, 1, ?4) AS snippet, e.vector_blob
-               FROM semantic_embeddings e
-               JOIN semantic_chunks c ON c.id = e.chunk_id
-               WHERE e.profile_id = ?1
-                 AND e.dimensions = ?2
-                 AND (?3 IS NULL OR c.id > ?3)
-               ORDER BY c.id ASC
-               LIMIT ?5"#,
-        )
-        .bind(profile_id.as_str())
-        .bind(i64::from(dimensions))
-        .bind(after_chunk_id.map(SemanticChunkId::as_str))
-        .bind(i64::from(snippet_chars))
-        .bind(i64::from(limit))
-        .fetch_all(self.reader())
-        .await?;
+        let rows = sqlx::query(SEMANTIC_INDEX_PAGE_SQL)
+            .bind(profile_id.as_str())
+            .bind(i64::from(dimensions))
+            .bind(after_chunk_id.map(SemanticChunkId::as_str))
+            .bind(i64::from(snippet_chars))
+            .bind(i64::from(limit))
+            .fetch_all(self.reader())
+            .await?;
 
         rows.into_iter()
             .map(|row| {
@@ -601,6 +602,29 @@ mod tests {
 
     use super::*;
     use crate::test_fixtures::{test_account, TestEnvelopeBuilder};
+
+    #[tokio::test]
+    async fn semantic_index_pages_seek_past_the_cursor_without_sorting_vectors() {
+        let store = super::super::Store::in_memory().await.unwrap();
+        let query = format!("EXPLAIN QUERY PLAN {SEMANTIC_INDEX_PAGE_SQL}");
+        let plan: Vec<(i64, i64, i64, String)> = sqlx::query_as(sqlx::AssertSqlSafe(query))
+            .bind(SemanticProfileId::new().as_str())
+            .bind(384)
+            .bind(SemanticChunkId::new().as_str())
+            .bind(240)
+            .bind(4096)
+            .fetch_all(store.reader())
+            .await
+            .unwrap();
+        assert!(
+            plan[0].3.contains("SEARCH c ") && plan[0].3.contains("id>?"),
+            "{plan:?}"
+        );
+        assert!(
+            !plan.iter().any(|row| row.3.contains("TEMP B-TREE")),
+            "{plan:?}"
+        );
+    }
 
     #[tokio::test]
     async fn replacing_chunks_cascades_existing_embeddings_for_all_profiles() {

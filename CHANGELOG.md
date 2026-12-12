@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.6.304](https://github.com/planetaryescape/mxr/compare/v0.6.303...v0.6.304) (2026-12-12)
+
+
+### Bug Fixes
+
+* load reply bodies after looking up account addresses ([#1194](https://github.com/planetaryescape/mxr/issues/1194)) ([5a45788](https://github.com/planetaryescape/mxr/commit/5a457885d9a4a39bfc8e523f594364da7b946ee2))
+
+
+### Performance
+
+* search large cold semantic profiles without building a graph ([#1195](https://github.com/planetaryescape/mxr/issues/1195)) ([3b0efb8](https://github.com/planetaryescape/mxr/commit/3b0efb8532639ab4e8e2c84a10205739d04c90e4))
+
+
+### Documentation
+
+* show how to script local email and build clients with mxr ([#1193](https://github.com/planetaryescape/mxr/issues/1193)) ([7a278b7](https://github.com/planetaryescape/mxr/commit/7a278b7bec5a129a5d24fd6d9af1e5f63e373fef))
+
 ## [0.6.303](https://github.com/planetaryescape/mxr/compare/v0.6.302...v0.6.303) (2026-12-11)
 
 

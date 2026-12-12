@@ -184,6 +184,22 @@ mxr-core = { path = "../core" }
 EOF
 expect_fail "test and build dependencies cannot form a cycle" "${tmp}/cycle" "mxr-core -> mxr-store -> mxr-core"
 
+cat > "${tmp}/cycle/Cargo.toml" <<'EOF'
+[workspace]
+members = ["crates/*"]
+
+[workspace.dependencies]
+mxr-store = "0.1.0"
+EOF
+cat > "${tmp}/cycle/crates/core/Cargo.toml" <<'EOF'
+[package]
+name = "mxr-core"
+
+[dev-dependencies]
+mxr-store = { workspace = true }
+EOF
+expect_pass "inherited registry dependency does not create a workspace cycle" "${tmp}/cycle"
+
 cat > "${tmp}/cycle/crates/core/Cargo.toml" <<'EOF'
 [package]
 name = "mxr-core"

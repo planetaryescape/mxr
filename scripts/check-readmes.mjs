@@ -3,6 +3,17 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+function linkDestination(raw) {
+  if (raw.startsWith('<')) return raw.slice(1, -1);
+  let depth = 0;
+  for (let i = 0; i < raw.length; i++) {
+    if (raw[i] === '\\') i++;
+    else if (raw[i] === '(') depth++;
+    else if (raw[i] === ')' && depth-- === 0) return raw.slice(0, i);
+  }
+  return raw;
+}
+
 export function checkReadmes(files, read) {
   const docs = [...files].filter(path => /(^|\/)(README|AGENTS|CONTRIBUTING)\.md$/.test(path));
   const targets = new Set(['.', ...files]);
@@ -33,18 +44,21 @@ export function checkReadmes(files, read) {
       }
       if (!fence) {
         const prose = line.replace(/`[^`]*`/g, '');
-        for (const [, raw] of prose.matchAll(/(?:\]\(\s*|^\s*\[[^\]]+\]:\s*|(?:href|src)=["'])(<[^>]+>|[^\s)"']+)/gi)) {
-          const path = raw.replace(/^<|>$/g, '').split(/[?#]/)[0];
+        for (const [, raw] of prose.matchAll(/(?:\]\(\s*|^\s*\[[^\]]+\]:\s*|(?:href|src)=["'])(?=(<[^>]+>|[^\s"']+))/gi)) {
+          const path = linkDestination(raw).split(/[?#]/)[0].replace(/\\([()])/g, '$1');
           if (!path || /^(?:[a-z][\w+.-]*:|\/\/|__)/i.test(path)) continue;
           try {
-            const target = posix.join(posix.dirname(doc), decodeURIComponent(path)).replace(/\/$/, '');
+            const decoded = decodeURIComponent(path);
+            const target = posix.isAbsolute(decoded)
+              ? posix.normalize(decoded).slice(1).replace(/\/$/, '') || '.'
+              : posix.join(posix.dirname(doc), decoded).replace(/\/$/, '');
             if (!targets.has(target)) fail(`missing link target ${path}`);
           } catch {
             fail(`invalid link encoding ${path}`);
           }
         }
       }
-      if (/^(README|AGENTS|CONTRIBUTING)\.md$/.test(doc) && /\/(Users|home)\/[\w.-]+\//.test(line)) {
+      if (/\/(Users|home)\/[\w.-]+\//.test(line)) {
         fail('replace the personal home directory with a portable path');
       }
       let commandDir = cwd;

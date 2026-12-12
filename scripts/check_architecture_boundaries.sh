@@ -185,23 +185,11 @@ def resolve_dep_package(name, spec, workspace_deps):
 
 
 def is_internal_dep(dep_name, key, spec, workspace_deps, internal_packages):
-    if isinstance(spec, dict):
-        if "path" in spec:
-            return (
-                dep_name in internal_packages
-                or dep_name == "mxr"
-                or dep_name.startswith("mxr-")
-            )
-        if spec.get("workspace") is True:
-            ws_spec = workspace_deps.get(key)
-            if isinstance(ws_spec, dict):
-                return "path" in ws_spec and (
-                    dep_name in internal_packages
-                    or dep_name == "mxr"
-                    or dep_name.startswith("mxr-")
-                )
-            return dep_name in internal_packages
-    return False
+    if isinstance(spec, dict) and spec.get("workspace") is True:
+        spec = workspace_deps.get(key)
+    return isinstance(spec, dict) and "path" in spec and (
+        dep_name in internal_packages or dep_name == "mxr" or dep_name.startswith("mxr-")
+    )
 
 
 manifests = []

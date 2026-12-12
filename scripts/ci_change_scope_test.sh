@@ -74,7 +74,6 @@ for classifier_path in crates/provider-fake/src/lib.rs crates/provider-fake/src/
   crates/daemon/src/handler/arrival_placement.rs crates/daemon/src/handler/arrival_rules.rs \
   crates/daemon/src/handler/sender_context.rs crates/daemon/src/handler/todo_timing.rs \
   crates/daemon/src/handler/mode_marks.rs crates/daemon/src/handler/update_schedule.rs \
-  crates/daemon/src/handler/reading_item_key.rs crates/daemon/src/handler/record_amount.rs \
   crates/daemon/src/handler/arrivals.rs crates/daemon/src/handler/tests/classify_eval_full.rs; do
   reset_fixture
   mkdir -p "$(dirname "$classifier_path")"
@@ -88,6 +87,7 @@ done
 for other_path in crates/daemon/src/lib.rs crates/daemon/src/handler/draft_compose.rs \
   crates/daemon/src/handler/tests/classify_eval.rs crates/store/src/lib.rs \
   crates/config/src/lib.rs crates/llm/src/lib.rs crates/provider-fake/src/spool.rs \
+  crates/daemon/src/handler/reading_item_key.rs crates/daemon/src/handler/record_amount.rs \
   crates/todo/Cargo.toml; do
   reset_fixture
   mkdir -p "$(dirname "$other_path")"

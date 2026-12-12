@@ -63,8 +63,7 @@ classify_path() {
       ;;
     crates/daemon/src/handler/arrival_placement.rs|crates/daemon/src/handler/arrival_rules.rs|\
     crates/daemon/src/handler/sender_context.rs|crates/daemon/src/handler/todo_timing.rs|\
-    crates/daemon/src/handler/mode_marks.rs|crates/daemon/src/handler/update_schedule.rs|\
-    crates/daemon/src/handler/reading_item_key.rs|crates/daemon/src/handler/record_amount.rs)
+    crates/daemon/src/handler/mode_marks.rs|crates/daemon/src/handler/update_schedule.rs)
       classifier=true
       ;;
     # Who and home: the stored assessment, where an arrival goes, and the

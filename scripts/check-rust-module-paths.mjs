@@ -46,21 +46,34 @@ export function modulePathOverrides(source) {
 }
 
 export function handlerDependencies(files) {
+  const moduleOpen = /(?:(#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]\s*)?(?:pub(?:\s*\([^)]*\))?\s+)?\bmod\s+\w+\s*)?\{/;
+  const paths = /\b(crate\s*::\s*handler\s*::|(?:super\s*::\s*)+)(\w+|\{[^;]+\})/;
+  const tokens = new RegExp([moduleOpen.source, '}', paths.source].join('|'), 'g');
   const graph = new Map();
   const sources = [];
   for (const [path, source] of files) {
     const parts = path.split('/');
     const name = parts[0].replace(/\.rs$/, '');
-    if (name === 'mod' || name === 'tests' || parts.includes('tests') || parts.at(-1) === 'tests.rs') continue;
+    if (name === 'mod' || parts.some(part => /^(?:tests|test_support|\w+_tests)(?:\.rs)?$/.test(part))) continue;
     if (!graph.has(name)) graph.set(name, new Set());
     const depth = parts.length - Number(parts.at(-1) === 'mod.rs');
     sources.push({ name, depth, source });
   }
   for (const { name, depth, source } of sources) {
-    const code = maskRust(source).replace(/#\[cfg\(test\)\]\s*mod \w+\s*\{[\s\S]*?^}/gm, '');
-    const paths = /\b(crate\s*::\s*handler\s*::|(?:super\s*::\s*)+)(\w+|\{[^;]+\})/g;
-    for (const [, prefix, members] of code.matchAll(paths)) {
-      if (prefix.startsWith('super') && prefix.split('::').length - 1 !== depth) continue;
+    const code = maskRust(source);
+    const scopes = [{ depth, test: false }];
+    for (const [token, test, prefix, members] of code.matchAll(tokens)) {
+      const scope = scopes.at(-1);
+      if (token === '}') {
+        scopes.pop();
+        continue;
+      }
+      if (!prefix) {
+        scopes.push({ depth: scope.depth + Number(token !== '{'), test: scope.test || Boolean(test) });
+        continue;
+      }
+      if (scope.test) continue;
+      if (prefix.startsWith('super') && prefix.split('::').length - 1 !== scope.depth) continue;
       const top = members.replace(/(\w+)\s*::\s*\{[^{}]*\}/g, '$1');
       for (const [, target] of top.matchAll(/(?:^|[,{])\s*(\w+)/g)) {
         if (name !== target && graph.has(target)) graph.get(name).add(target);

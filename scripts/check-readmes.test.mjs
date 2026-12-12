@@ -60,3 +60,22 @@ test('checks package names rather than binary names and flags personal paths', (
     'README.md:4: missing Cargo package missing',
   ]);
 });
+
+test('resolves root-relative and balanced parenthesised destinations from nested documents', () => {
+  assert.deepEqual(audit({
+    'docs/README.md': '[home](/) [intro](/guide.md) [draft](/docs/(draft).md) [deep](a(b(c)).md "title")[absent](x(y).md)',
+    'guide.md': '',
+    'docs/(draft).md': '',
+    'docs/a(b(c)).md': '',
+  }).errors, ['docs/README.md:1: missing link target x(y).md']);
+});
+
+test('flags personal paths in nested entry documents', () => {
+  assert.deepEqual(audit({
+    'docs/AGENTS.md': '/Users/example/project',
+    'apps/app/CONTRIBUTING.md': '/home/example/project',
+  }).errors, [
+    'docs/AGENTS.md:1: replace the personal home directory with a portable path',
+    'apps/app/CONTRIBUTING.md:1: replace the personal home directory with a portable path',
+  ]);
+});

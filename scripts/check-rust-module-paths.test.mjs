@@ -57,3 +57,28 @@ test('ignores test modules, strings, comments and references within a handler', 
   assert.deepEqual([...graph.get('mail')], []);
   assert.deepEqual(dependencyCycles(graph), []);
 });
+
+test('resolves super through nested inline modules and ordinary blocks', () => {
+  const graph = handlerDependencies(new Map([
+    ['inbox.rs', 'use super::mail;'],
+    ['mail/mod.rs', 'mod format { mod nested { fn run() { super::super::super::inbox::read() } } } use super::sender;'],
+    ['sender.rs', 'mod local { use super::inbox; }'],
+  ]));
+  assert.deepEqual([...graph.get('mail')], ['inbox', 'sender']);
+  assert.deepEqual([...graph.get('sender')], []);
+  assert.deepEqual(dependencyCycles(graph), [['inbox', 'mail', 'inbox']]);
+});
+
+test('excludes test support files and inline test imports from production edges', () => {
+  const graph = handlerDependencies(new Map([
+    ['inbox.rs', 'use super::mail;'],
+    ['mail/mod.rs', '#[cfg(test)] mod tests { fn test() { crate::handler::inbox::read() } } use super::sender;'],
+    ['mail/test_support.rs', 'use crate::handler::inbox;'],
+    ['mail/other_tests.rs', 'use crate::handler::inbox;'],
+    ['remote_tests.rs', 'use super::inbox;'],
+    ['sender.rs', ''],
+  ]));
+  assert.equal(graph.has('remote_tests'), false);
+  assert.deepEqual([...graph.get('mail')], ['sender']);
+  assert.deepEqual(dependencyCycles(graph), []);
+});

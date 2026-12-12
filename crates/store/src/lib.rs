@@ -122,6 +122,7 @@ mod recovery;
 mod relationship_watchlist;
 mod remote_authority;
 mod reply_pairs;
+mod rethread;
 mod rules;
 mod scheduled_sends;
 mod screener;
@@ -222,6 +223,7 @@ pub use records::{
     RecordQuery, RecordRun, RecordSenderRule, RecordSource, SenderIssuer, RECORD_CHECKED_FIELDS,
 };
 pub use relationship_watchlist::{CadenceDriftRow, RelationshipWatchEntry};
+pub use rethread::ThreadingRow;
 pub use rules::{
     row_to_rule_json, row_to_rule_log_json, RuleLogInput, RuleRecordInput, RuleTreatmentInput,
 };

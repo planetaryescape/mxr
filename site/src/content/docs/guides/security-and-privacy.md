@@ -213,11 +213,10 @@ assemble a complete Blob in memory.
 The first-party MCP server and agent-origin permission profiles now run through
 the daemon's normal IPC boundary. Configure `read-only`, `draft-only`,
 `restricted`, or `full` policy per origin; limit accessible accounts; and gate
-send or destructive operations separately. MCP send and mutation tools also
-require `confirm=true`.
+send or destructive operations separately. For tools with a preview, review it before passing `confirm=true`. Saving a draft with `mxr_save_draft` can sync it to the provider without sending it. See the [MCP reference](/reference/mcp/).
 
 ```toml
-[agents.profiles.mcp]
+[agent_surfaces.profiles.mcp]
 safety_policy = "draft-only"
 allowed_accounts = ["work"]
 allow_send = false

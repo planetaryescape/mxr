@@ -1,30 +1,28 @@
 ---
 title: Why mxr
-description: Compare an agent connector with a local mail runtime for synced history.
+description: Use your existing email accounts from scripts, custom clients and agents.
 ---
 
-mxr keeps a synced mailbox on your computer. Search your history, analyse it
-with a script, or let your agent work with it. You, your tools and mxr's own
-clients all use the same local mailbox.
+Keep your address and provider. mxr syncs mail to your computer and gives
+you a local API. A script, an agent and the app you build can search the
+same mailbox without each implementing Gmail, Outlook and IMAP sync.
 
-A connector may be all you need to use Gmail inside your agent. Choose mxr
-when you also want the synced mailbox on your computer, available to your own
-tools and to clients you can use yourself.
-
-The daemon handles sync, storage, search and mail operations. The web app,
-terminal interface, CLI and agent interfaces call it. Build another client
-without rebuilding the mail engine.
+For example, the [Raycast extension](/guides/raycast/) can copy a current
+sign-in code. Its [command](https://github.com/planetaryescape/mxr/blob/main/apps/raycast/src/copy-code.ts)
+asks the [HTTP bridge](/reference/bridge/) for recent codes. The daemon
+handles the mail. Raycast handles the clipboard.
 
 Synced messages and locally cached content can be read from this machine.
-Initial sync can take time; sync, sending, provider-backed changes, uncached
+The initial sync takes time. Sync, sending, provider-backed changes, uncached
 attachments, remote articles, and configured model endpoints may use the
 network. The demo uses isolated synthetic mail.
 
 After [installing mxr](/getting-started/install/), try it with synthetic mail:
 
 ```bash
-mxr demo
+mxr demo --messages 2000 --no-tui
 mxr subscriptions --rank --format json
+mxr demo stop
 ```
 
 The result is a limited candidate set. By default the query returns up to
@@ -47,8 +45,6 @@ Choose mxr when you want:
 - Gmail, Outlook and IMAP receive paths, plus Gmail, Outlook or SMTP send paths
 - Gmail-style local search over stored mail
 - a desk of what needs you, with newsletters and notifications kept off it
-- AI features that are off by default, run against a model you choose, and
-  default to a local endpoint
 - dry-runnable batch mutations
 - structured CLI output for shell scripts and agents
 - a TUI, browser UI, and HTTP bridge on the same daemon contract
@@ -66,11 +62,9 @@ URL.
 
 ## Non-goals
 
-mxr is not a hosted connector layer, managed auth service, remote
-workflow platform, or backend email API for a server product. It is also
-not a standalone desktop app; the GUI surface is the web app, opened with
-`mxr web` or in the thin [desktop window](/guides/desktop-app/) around it,
-with the modes also in [Raycast](/guides/raycast/).
+The [Mac app](/guides/desktop-app/) bundles the mail engine and opens the
+same interface as `mxr web`. You can also [pair a remote mailbox](/guides/remote-mailbox/)
+or use [Raycast](/guides/raycast/) for keyboard access. You run the mail service yourself.
 
 Use something else when:
 
@@ -103,6 +97,9 @@ What you get: configured accounts and the latest sync state per account.
 
 | Interface | Status | Best for | Notes |
 |---|---|---|---|
+| [Mac app](/guides/desktop-app/) | available | desktop mail and quick compose | bundled engine, automatic updates |
+| [Web app](/guides/web-app/) | available | browser access | `mxr web` |
+| [Raycast](/guides/raycast/) | available | search, triage and sync | uses the local bridge |
 | CLI | available | scripting, batch work, agents | broadest current shell surface |
 | TUI | available | daily reading and triage | mailbox-focused interface |
 | Daemon socket | available | custom clients | JSON over Unix socket |
@@ -113,13 +110,12 @@ What you get: configured accounts and the latest sync state per account.
 Start with the demo when you are evaluating fit:
 
 ```bash
-mxr demo
+mxr demo --messages 2000 --no-tui
 mxr search "has:attachment" --format json
-mxr reset --hard --dry-run
+mxr demo stop
 ```
 
-What you get: realistic local mail state and safe reset preview without
-touching your real profile.
+The search returns sample messages with attachments. The last command restores your normal profile.
 
 ## See also
 

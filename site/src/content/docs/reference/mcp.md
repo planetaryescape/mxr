@@ -28,7 +28,7 @@ MXR_DAEMON_ADDR='cmd://ssh -T host mxr daemon dial-stdio' mxr mcp serve
 
 `MXR_DAEMON_ADDR` accepts `unix://`, `cmd://` and authenticated loopback `tcp://` targets. TCP uses `MXR_DAEMON_TOKEN` or the client profile's daemon-token file and authenticates before declaring its client kind and requesting status. Remote setup must complete within five seconds and report the same IPC protocol version as the client (`protocol_version` in `mxr status --format json`); different daemon package versions and build IDs are accepted. Unsupported protocol, authentication and transport failures never fall back to a local daemon. The MCP access profile belongs on the selected daemon host.
 
-Keep the original `expected_workspace` returned by `mxr_workspace` or a draft review through subsequent tools and recovery. A replacement workspace or recovery generation cannot adopt retained private work. Account provisioning through remote selections is unsupported; perform setup on the daemon host.
+Keep the `workspace` object from `mxr_workspace` or the `expected_workspace` object from a draft review. Pass it as `expected_workspace` on subsequent calls and during recovery. A replacement workspace or recovery generation cannot adopt retained private work. Account provisioning through remote selections is unsupported; perform setup on the daemon host.
 
 For a supervised daemon,
 the MCP client and the `mxr` CLI both connect to the service-owned process. If
@@ -38,10 +38,13 @@ A saved paired HTTPS connection requires both the host-approved registration and
 
 ## Required profile
 
-Local and paired MCP connections are denied unless `[agents.profiles.mcp]` exists in `config.toml`:
+Set the MCP profile in the selected daemon's `config.toml` before calling a tool.
+If the file contains `[agent_surfaces.profiles]`, add the table below.
+If it already uses the `agents` alias, use `[agents.profiles.mcp]` throughout
+instead. Mixing the two names in one file defines the same setting twice.
 
 ```toml
-[agents.profiles.mcp]
+[agent_surfaces.profiles.mcp]
 safety_policy = "draft-only"      # read-only | restricted | draft-only | full
 allowed_accounts = ["work"]       # account key, email, or account id
 allow_send = false
@@ -55,12 +58,15 @@ manager, or run `mxr restart` on the host for a manually managed daemon. Then
 restart `mxr mcp serve` on the client. Adding a local client-side profile cannot
 change a remote host's permissions.
 
+Check access with `mxr_status` after reconnecting. The server can answer
+`tools/list` even if the daemon is down or the profile is missing. Check
+`sync_statuses[].account_id` against the accounts you allowed before reading mail.
+
 The common IPC client declares `mcp` during connection setup, before any
 ordinary request or event. This identity stays fixed until disconnect;
 conflicting later source tags and late declarations are rejected. Setup takes
-at most five seconds. Upgrade host and clients together: protocol 32 requires
-the declaration, and older clients cannot continue by sending `GetStatus`
-first. The declaration selects a cooperative-client profile; a hostile local
+at most five seconds. Upgrade host and clients together. A client must declare its kind
+before sending `GetStatus`. The declaration selects a cooperative-client profile; a hostile local
 process can still declare itself `cli`. A paired registration holder can also
 declare `cli` and use the registration's full grant.
 
@@ -75,10 +81,17 @@ where the human approval loop is explicit.
 
 ## Tools
 
-The server exposes stable mxr tools for common agent workflows:
+Use `tools/list` to check the input schema for each tool in your installed
+version. The daemon checks permissions when you call a tool.
+
+### Status and sync
 
 - `mxr_status`
 - `mxr_workspace`
+- `mxr_sync` starts or joins a sync for all enabled accounts that support it. Check each result, then poll `mxr_status` for progress.
+
+### Search, messages and attachments
+
 - `mxr_list_messages`
 - `mxr_search`
 - `mxr_read_message`
@@ -100,12 +113,28 @@ The server exposes stable mxr tools for common agent workflows:
 - `mxr_arrivals_list`: the emails behind one of those counts
 - `mxr_move`: previews moving one email (or with `sender = true`, a sender) to a mode; moves only with `confirm = true`
 - `mxr_corrections`: every move, sender mode and Not-sure answer
+
+### Categories and rules
+
+- `mxr_categories` lists categories or the messages in one category.
+- `mxr_category_create` and `mxr_category_rename` accept `dry_run: true` to check the name before writing.
+- `mxr_category_assignment_preview` returns the `preview_token` for `mxr_category_assignment_apply`. Pass it back unchanged after review.
+- `mxr_category_delete` previews deletion by ID. Supply the reviewed token to delete.
+- `mxr_category_undo` reverses an assignment by `mutation_id`.
+- `mxr_category_why` explains which rule or manual choice determined membership.
+- `mxr_rules` lists rules. Read `mxr_rule_form` before editing one.
+- `mxr_category_rule` previews membership changes. Include all existing actions when editing.
+- `mxr_sorting_rule` previews routing to Messages, Updates or Reading. For either rule tool, review the changes and return the unchanged `preview_token` to apply them.
+
+### Records, tasks and updates
+
 - `mxr_records`
 - `mxr_records_ask`
 - `mxr_records_subscriptions`
 - `mxr_records_export_preview`
 - `mxr_todo_list`: tasks in one state, defaulting to open, with an optional account scope
 - `mxr_todo_get`: one task with its source mail and field provenance
+- `mxr_todo_microsoft` checks the [Microsoft To Do connection](#link-tasks-with-microsoft-to-do), links a task or syncs links.
 - `mxr_todo_set_state`: `done`, `dismiss` or `undo` for task IDs; previews unless `confirm=true`
 - `mxr_todo_correct`: preview one of `not_a_todo`, `not_mine`, `already_done` or `wrong_details`; saved details take `edits`, and `confirm=true` applies the correction
 - `mxr_todo_undo_correction`: restore the prior task with its `correction_id`; previews unless `confirm=true`, and refuses to overwrite newer edits
@@ -115,6 +144,9 @@ The server exposes stable mxr tools for common agent workflows:
 - `mxr_updates_digest`
 - `mxr_mode_row_seen`: acknowledge an inspected To do or Updates revision; previews unless `confirm=true`
 - `mxr_updates_let_go_preview`
+
+### Drafts and sending
+
 - `mxr_draft_assist`: writing help for a reply to a thread. With `text` (what the user has typed so far) it finishes it and keeps their sentences; without, it writes the reply. Optional `revise` (a proposal id) applies the instruction to that earlier proposal. Optional `message_id` picks the message to answer (default: the newest one somebody else sent). Returns a proposal; nothing is saved or sent. Gaps come back as `[[?: …]]`, and a draft with one can't be sent
 - `mxr_prepare_reply`
 - `mxr_draft_preview`
@@ -129,13 +161,20 @@ The server exposes stable mxr tools for common agent workflows:
 - `mxr_resolve_draft_conflict`: preview or resolve a conflicted draft with `resolution: "keep_local"` or `"keep_remote"`; confirmed calls require `expected_workspace` and the preview's `draft.revision` as `expected_revision`
 - `mxr_sync_draft_to_provider`
 - `mxr_copy_draft_to_provider`
+- `mxr_send_outcome` checks a send operation without sending again.
+- `mxr_send_draft`
+- `mxr_recover_send_outcome` previews historical Gmail cooldown evidence with `dry_run: true`. Resume only the original approved operation with its evidence fingerprint. Never retry an uncertain send.
+
+### Mail changes and Archive
+
 - `mxr_mutation_preview`
 - `mxr_mutate`
 - `mxr_archive_preview`
 - `mxr_archive_submit`
 - `mxr_archive_outcome`
-- `mxr_send_outcome`: recover the original send operation before retrying
-- `mxr_send_draft`
+
+### Reading
+
 - `mxr_reading_edition`
 - `mxr_reading_item`
 - `mxr_reading_later`
@@ -143,10 +182,16 @@ The server exposes stable mxr tools for common agent workflows:
 - `mxr_reading_highlight`
 - `mxr_reading_marginalia`
 
+### Restored profiles
+
+- `mxr_recovery_status` lists held drafts and retired operations. A snapshot can predate a send.
+- `mxr_recovery_activate` previews activation. Stop the previous owner before confirming.
+- `mxr_recovery_prepare_draft` previews a new draft from a held original. After confirmation, review the new draft separately.
+
 ## Keep private drafts with their original workspace
 
 Call `mxr_workspace` before creating or reviewing private draft work. It returns
-the selected workspace ID and recovery generation. Keep that object as
+the selected workspace ID and recovery generation in `workspace`. Keep that object as
 `expected_workspace` with the draft or send operation; draft reads and
 previews return the owner to carry forward. A reconnect does not authorize
 replacing it with the identity of the newly selected daemon.
@@ -223,6 +268,8 @@ mxr todo --format json
 ```
 
 Use the IDs from the task's `resolution` field. See [Review later evidence](/guides/todo-resolution/) for the CLI, TUI, web, and MCP review flow.
+
+## Read messages, attachments and threads
 
 `mxr_read_message` only includes full body content when `include_body = true`.
 `mxr_attachment_metadata` returns the filename, MIME type, exact byte length,
@@ -356,40 +403,19 @@ read-modify-write sequence:
 
 1. Find the local draft UUID. `mxr_list_drafts` has no account selector, so a
    profile restricted to one account can refuse this unscoped list request.
-   Keep the UUID returned by `mxr_save_draft` when you create the draft.
-2. Call `mxr_get_draft`:
+   Keep `draft.id` from `mxr_save_draft` when you create the draft.
+2. Call `mxr_get_draft` with that ID and the original workspace object. Replace both workspace fields with the values you retained.
 
    ```json
-   {"draft_id":"DRAFT_ID"}
+   {"draft_id":"DRAFT_ID","expected_workspace":{"workspace_id":"WORKSPACE_ID","recovery_generation":"GENERATION"}}
    ```
 
-3. Change only the intended fields. Preserve the rest, especially `id`,
-   `account_id`, `reply_headers`, `intent`, and the body kind. A markdown draft
+3. Change only the intended fields. Preserve the rest, especially `revision`, `id`,
+   `account_id`, `expected_workspace`, `reply_headers`, `intent`, and the body kind. A markdown draft
    keeps `body_markdown`; an HTML draft keeps `body_html` and its optional
    `body_text`.
-4. Call `mxr_update_draft`:
-
-   ```json
-   {
-     "draft": {
-       "id": "11111111-1111-4111-8111-111111111111",
-       "account_id": "22222222-2222-4222-8222-222222222222",
-       "reply_headers": null,
-       "intent": "new",
-       "to": [{"email": "alice@example.com"}],
-       "cc": [],
-       "bcc": [],
-       "subject": "Friday",
-       "body_markdown": "Updated notes.",
-       "attachments": [],
-       "created_at": "2026-08-13T09:00:00Z",
-       "updated_at": "2026-08-13T09:05:00Z"
-     }
-   }
-   ```
-
-   This shows the markdown shape. Use the actual object from
-   `mxr_get_draft`; do not substitute new IDs or timestamps.
+4. Pass the complete edited object as `draft` to `mxr_update_draft`.
+   If the revision has changed, fetch the draft again and review the changes before retrying.
 
 The update keeps the same local UUID and commits to local SQLite immediately.
 On Gmail and IMAP accounts that expose or allow `\Drafts`, non-conflicted
@@ -419,7 +445,7 @@ Review it, then repeat with confirmation using `"expected_workspace"` and
 `"expected_revision"` from the preview:
 
 ```json
-{"draft_id":"DRAFT_ID","confirm":true,"expected_workspace":"WORKSPACE","expected_revision":2}
+{"draft_id":"DRAFT_ID","confirm":true,"expected_workspace":{"workspace_id":"WORKSPACE_ID","recovery_generation":"GENERATION"},"expected_revision":2}
 ```
 
 `mxr_copy_draft_to_provider` is a compatibility alias with the same linked

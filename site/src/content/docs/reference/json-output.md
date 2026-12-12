@@ -422,8 +422,8 @@ confirmation prompt in table output:
 More than 1,000 messages match; only the newest 1,000 are selected. Narrow the search to reach the rest.
 ```
 
-`archive`, `read-archive`, `label` and `unlabel` can act on every match instead
-([below](#acting-on-every-match-with---all)); their notice says so:
+With `--all`, `archive`, `read-archive`, `label` and `unlabel` can
+[act on every match](#acting-on-every-match-with-all). The notice changes accordingly.
 
 ```text
 More than 1,000 messages match; only the newest 1,000 are selected. Pass --all to act on every match, or narrow the search.

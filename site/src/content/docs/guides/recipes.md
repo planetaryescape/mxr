@@ -20,11 +20,12 @@ If you'd rather hand the situation to an LLM, every section ends with a `Tell an
 :::tip[Add account scope when needed]
 Most mail-facing commands accept `--account <selector>`, where selector
 is an account key, email address, account id, or unambiguous display
-name. Keep the same selector on search, dry-run, and apply:
+name. Keep the same account on each call. Replace ID1 and ID2 with the message IDs you choose. Review the preview before you apply it.
 
 ```bash
-mxr archive --account work --search 'from:no-reply@example.com older_than:30d' --dry-run
-mxr archive --account work --search 'from:no-reply@example.com older_than:30d' --yes
+mxr search --account work 'from:no-reply@example.com older_than:30d' --format json
+mxr read-archive --account work ID1 ID2 --dry-run
+mxr read-archive --account work ID1 ID2 --yes
 ```
 :::
 
@@ -40,18 +41,14 @@ undone, so the dry run is the check.
 # 1. Dry run: the exact count, thread and account counts, the newest 20.
 mxr archive --search 'from:noreply@example.com older_than:30d' --all --dry-run
 
-# 2. Run it. Waits for the job, with progress on stderr. No undo.
-mxr archive --search 'from:noreply@example.com older_than:30d' --all --yes
+# After review, replace TOKEN with the preview_token from step 1.
+mxr archive --search 'from:noreply@example.com older_than:30d' --all --preview-token TOKEN
 ```
 
-Without `--yes` the command shows the same preview and asks. Add `--no-wait` to
-return once the daemon has accepted the job and follow it with `mxr jobs
-JOB_ID`. To run exactly what a dry run counted, pass its token:
-`mxr archive --search '…' --all --preview-token TOKEN`. If the job fails the
-command exits non-zero and names the counts and the first message that failed;
-mail the job never reached is still where it was, and running the same command
-again carries on. To reverse a run, act on a search the other way (for example
-`mxr unlabel Work --search 'label:Work …' --all` after a `label --all`).
+The token pins the selection for ten minutes and works once. If you use
+`--all --yes` alone, mxr searches again. Add `--no-wait` to follow a job
+with `mxr jobs JOB_ID`. If the job fails, inspect the counts and first
+failure. Preview the remaining work again before you retry.
 
 ## Inspect local mail for one account
 
@@ -533,7 +530,6 @@ mxr doctor --format json               # daemon health
 ```bash
 mxr archive ID --dry-run               # preview
 mxr archive --search 'from:noreply@example.com older_than:30d' --dry-run
-mxr archive --search 'from:noreply@example.com older_than:30d' --yes
 mxr label <name> ID --dry-run
 mxr snooze ID --until '...' --dry-run
 mxr send DRAFT_ID --dry-run            # preview send

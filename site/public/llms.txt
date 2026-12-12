@@ -1,11 +1,10 @@
 # mxr
 
-> A local mail runtime for you and your agents. mxr syncs connected mail
-> into a local mailbox and exposes shared daemon-backed state to human and
-> machine clients. Client operations and authority vary by path. Local search
-> and cached-mail reads use that state; sync,
-> sends, provider-backed changes, uncached attachments, and configured model
-> endpoints can still use the network. Pronounced "Mixer".
+> mxr syncs existing email accounts to your computer. Scripts, custom clients
+> and agents can search the same local mailbox through the CLI, HTTP bridge
+> and MCP. Each client has its own permissions. Local search covers synced
+> mail. Sync, sending, uncached attachments and remote model requests use
+> the network. Pronounced "Mixer".
 
 ## Getting started
 

@@ -1,69 +1,115 @@
 ---
-title: "Your email, fast and private on your computer."
-description: "A private local email app for Mac, plus a CLI, TUI, and MCP server for your tools and agents. Syncs Gmail, Microsoft 365, Outlook.com, iCloud Mail, Fastmail, and IMAP."
+title: "Make your email programmable."
+description: "Keep your provider. Search email offline and build tools on a local API for Gmail, Outlook and IMAP."
 template: splash
 hero:
   title: |
-    Your email, fast and private
-    <span class="hero-accent">on your computer.</span>
+    Make your email
+    <span class="hero-accent">programmable.</span>
   image:
-    html: '<p class="hero-category">local mail runtime for Mac · CLI · TUI · agents</p>'
-  tagline: "mxr keeps a synced copy of your Gmail, Microsoft 365, Outlook, iCloud, or IMAP mail on your computer. Search years of history locally, stay calm with clear modes, and share one daemon with your tools and agents."
+    html: '<img src="/programmable-mail.svg" alt="" width="640" height="540" fetchpriority="high" />'
+  tagline: "mxr syncs Gmail, Outlook and IMAP to your computer. Search offline, script replies or build your own client with the local API."
   actions:
-    - text: Download for Mac
-      link: https://github.com/planetaryescape/mxr/releases/latest/download/mxr-desktop-aarch64.dmg
-      variant: primary
-    - text: Intel Mac (.dmg)
-      link: https://github.com/planetaryescape/mxr/releases/latest/download/mxr-desktop-x86_64.dmg
+    - text: Try the demo
+      link: "#demo"
+      icon: down-arrow
+    - text: Install mxr
+      link: "#install"
       variant: secondary
-    - text: Read the docs
-      link: /getting-started/quick-start/
-      variant: minimal
 ---
 
-<div class="hero-meta-stack not-content">
-  <div class="hero-trust" aria-label="Requirements and supported providers">
-    <p class="hero-trust-line">macOS 13+ · Apple silicon &amp; Intel · Signed · Auto-updates</p>
-    <p class="hero-trust-providers">Works with <strong>Gmail</strong>, <strong>Microsoft 365</strong>, <strong>Outlook.com</strong>, <strong>iCloud Mail</strong>, <strong>Fastmail</strong>, and any <strong>IMAP / SMTP</strong> server.</p>
+import MailRoutes from '../../components/MailRoutes.astro';
+
+<div class="mail-story not-content">
+
+<section id="demo" aria-labelledby="demo-title">
+  <div class="story-intro">
+    <h2 id="demo-title">Work with email like files.</h2>
+    <p>Search years of mail offline, right on your computer. Pipe the JSON into <code>jq</code> and save the subjects to a file.</p>
+    <a href="/guides/recipes/">Shell recipes →</a>
   </div>
 
-  <details class="hero-dev-disclosure">
-    <summary class="hero-dev-summary">
-      <span class="hero-dev-plus" aria-hidden="true">+</span>
-      <span>Terminal, Homebrew, Linux, or AI agent?</span>
-    </summary>
-    <div class="hero-dev-body">
-      <div class="hero-install" aria-label="Command line install options">
-        <span class="hero-install-prompt" aria-hidden="true">$</span>
-        <code class="hero-install-cmd" id="install-cmd" tabindex="0">brew install planetaryescape/mxr/mxr</code>
-        <button class="hero-install-copy" type="button" data-copy-target="install-cmd" aria-label="Copy install command">copy</button>
-      </div>
-      <p class="hero-dev-links">
-        <a href="/getting-started/install/">All install options</a> ·
-        <a href="/getting-started/quick-start/#1-try-the-demo-inbox">Try 50k-mail demo</a> ·
-        <a href="/getting-started/agent-quick-start/">Connect your agent</a>
-      </p>
-    </div>
-  </details>
-</div>
-
-<div class="hero-cast not-content" aria-label="mxr product previews across Mac app, TUI, CLI, and AI agent">
-  <input type="radio" name="hero-cast-tab" id="cast-app" class="hero-cast-radio" aria-label="Mac app preview" checked />
+<div class="hero-cast not-content" aria-label="mxr product previews with sample mail">
+  <input type="radio" name="hero-cast-tab" id="cast-shell" class="hero-cast-radio" aria-label="Search sample mail" checked />
+  <input type="radio" name="hero-cast-tab" id="cast-app" class="hero-cast-radio" aria-label="Mac app preview" />
   <input type="radio" name="hero-cast-tab" id="cast-tui" class="hero-cast-radio" aria-label="TUI demo" />
-  <input type="radio" name="hero-cast-tab" id="cast-cli" class="hero-cast-radio" aria-label="CLI demo" />
-  <input type="radio" name="hero-cast-tab" id="cast-agent" class="hero-cast-radio" aria-label="AI agent demo" />
+  <input type="radio" name="hero-cast-tab" id="cast-cli" class="hero-cast-radio" aria-label="CLI recording" />
+  <input type="radio" name="hero-cast-tab" id="cast-agent" class="hero-cast-radio" aria-label="Agent recording" />
   <div class="hero-cast-bar">
     <span class="hero-cast-dots" aria-hidden="true"><i></i><i></i><i></i></span>
     <span class="hero-cast-tabs">
-      <label for="cast-app" class="hero-cast-tab tab-app">mac app</label>
-      <label for="cast-tui" class="hero-cast-tab tab-tui">tui</label>
-      <label for="cast-cli" class="hero-cast-tab tab-cli">cli</label>
-      <label for="cast-agent" class="hero-cast-tab tab-agent">agent</label>
+      <label for="cast-shell" class="hero-cast-tab tab-shell">Search</label>
+      <label for="cast-app" class="hero-cast-tab tab-app">Mac app</label>
+      <label for="cast-tui" class="hero-cast-tab tab-tui">TUI</label>
+      <label for="cast-cli" class="hero-cast-tab tab-cli">CLI</label>
+      <label for="cast-agent" class="hero-cast-tab tab-agent">Agent</label>
     </span>
-    <span class="hero-cast-meta">one local mailbox · four ways in</span>
+    <span class="hero-cast-meta">sample mail</span>
     <button class="hero-cast-motion" type="button" aria-label="Pause demo" hidden>pause</button>
   </div>
   <div class="hero-cast-panes">
+    <div class="hero-cast-pane pane-shell search-section" data-search-demo>
+
+<div class="search-presets not-content" role="group" aria-label="Example local search queries">
+  <button type="button" class="search-preset active" aria-pressed="true" data-search-preset="builds" data-search-query={`"from:notifications@github.com subject:failed"`}>Builds</button>
+  <button type="button" class="search-preset" aria-pressed="false" data-search-preset="owed" data-search-query={`"is:owed-reply older_than:2d"`}>Replies owed</button>
+  <button type="button" class="search-preset" aria-pressed="false" data-search-preset="receipts" data-search-query={`"subject:invoice OR subject:receipt after:2026-01-01"`}>Receipts</button>
+</div>
+
+<div class="search-event">
+  <span class="search-prompt">$</span>
+  <span><span class="search-cmd">mxr search </span><span class="search-string" data-search-cmd-text>{`"from:notifications@github.com subject:failed"`}</span><span class="build-pipe">{` --format json | jq -r '.results[].subject' > builds.txt`}</span></span>
+</div>
+
+<div class="search-results not-content" data-search-panel="builds">
+  <span class="output-name">builds.txt</span>
+  <samp>[acme/api] Run failed: CI - main (9f8e7d6)<br />[acme/api] Run failed: CI - main (a1b2c3d)</samp>
+  <a class="search-timing" href="/guides/search/#local-search-timing">15 ms median search · 200,000 sample emails →</a>
+</div>
+
+<div class="search-results not-content" data-search-panel="owed" hidden>
+  <div class="search-row">
+    <span class="search-date">2026-10-15</span>
+    <span class="search-from">Samir Patel</span>
+    <span class="search-subject">Re: Contract renewal v3 · redlines attached</span>
+    <span class="search-attach">PDF</span>
+  </div>
+  <div class="search-row">
+    <span class="search-date">2026-10-14</span>
+    <span class="search-from">Ruth Vega</span>
+    <span class="search-subject">Pricing copy sign-off before Thursday release</span>
+    <span class="search-attach">TXT</span>
+  </div>
+  <div class="search-row">
+    <span class="search-date">2026-10-13</span>
+    <span class="search-from">David Osei</span>
+    <span class="search-subject">Completion statement and wire timing</span>
+    <span class="search-attach">PDF</span>
+  </div>
+</div>
+
+<div class="search-results not-content" data-search-panel="receipts" hidden>
+  <div class="search-row">
+    <span class="search-date">2026-10-16</span>
+    <span class="search-from">Camden Council</span>
+    <span class="search-subject">Council tax payment receipt · £142.00</span>
+    <span class="search-attach">PDF</span>
+  </div>
+  <div class="search-row">
+    <span class="search-date">2026-10-16</span>
+    <span class="search-from">Spotify</span>
+    <span class="search-subject">Spotify Premium monthly receipt · £11.99</span>
+    <span class="search-attach">HTML</span>
+  </div>
+  <div class="search-row">
+    <span class="search-date">2026-10-15</span>
+    <span class="search-from">TAP Air Portugal</span>
+    <span class="search-subject">Your booking is confirmed · LHR to LIS (K7QX2M)</span>
+    <span class="search-attach">PDF</span>
+  </div>
+</div>
+
+    </div>
     <div class="hero-cast-pane pane-app">
       <div class="mxr-workbench" role="region" data-mxr-workbench aria-label="Interactive illustrative preview of the mxr Mac app">
         <div class="wb-topbar">
@@ -286,441 +332,58 @@ hero:
       <p id="cast-cli-desc" class="sr-only">A terminal session using a seeded synthetic mailbox. mxr searches mail, pipes JSON through jq, and lists subscription candidates whose counts use messages currently marked READ, not tracked opens.</p>
     </div>
     <div class="hero-cast-pane pane-agent">
-      <video class="hero-cast-video" loop muted playsinline preload="none" data-poster="/mxr-agent-poster.jpg" data-src="/mxr-agent.webm" aria-label="AI agent demo recording" aria-describedby="cast-agent-desc">
-        <img data-src="/mxr-agent-poster.jpg" alt="An AI agent driving mxr: composing mxr search and jq pipelines to find phishing senders in the inbox and reporting which to be careful with" />
+      <video class="hero-cast-video" loop muted playsinline preload="none" data-poster="/mxr-agent-poster.jpg" data-src="/mxr-agent.webm" aria-label="agent demo recording" aria-describedby="cast-agent-desc">
+        <img data-src="/mxr-agent-poster.jpg" alt="An agent driving mxr: composing mxr search and jq pipelines to find phishing senders in the inbox and reporting which to be careful with" />
       </video>
-      <p id="cast-agent-desc" class="sr-only">An AI agent works the same inbox. It writes mxr search and jq pipelines to find the senders behind phishing attempts, then says which ones to be careful with.</p>
+      <p id="cast-agent-desc" class="sr-only">An agent works the same inbox. It writes mxr search and jq pipelines to find the senders behind phishing attempts, then says which ones to be careful with.</p>
     </div>
   </div>
-  <div class="hero-cast-cap">Click modes inside the illustrative Mac preview, or switch tabs for real TUI, CLI, and agent recordings. <a href="/videos/">Watch all 14 →</a></div>
 </div>
+</section>
 
-<section class="setup-section not-content" aria-labelledby="setup-heading">
-  <h2 id="setup-heading" class="setup-heading">Up and running in three steps</h2>
-  <div class="setup-strip">
-    <div class="setup-step">
-      <span class="setup-step-num">01</span>
-      <h3>Download and drag to Applications</h3>
-      <p>One signed, notarised Mac app for Apple silicon and Intel Macs. No Terminal or Homebrew required, with silent automatic updates.</p>
+<section id="tools" aria-labelledby="tools-title">
+  <div class="story-intro">
+    <h2 id="tools-title">One mailbox, many clients.</h2>
+    <p>Your editor and terminal share a local Git repo. With mxr, your scripts, desktop apps and agents share a local mailbox.</p>
+    <a href="/reference/bridge/">Build a client →</a>
+    <a href="/getting-started/agent-quick-start/">Connect an agent →</a>
+  </div>
+
+  <MailRoutes />
+</section>
+
+<section id="install" aria-labelledby="install-title">
+  <div class="story-intro">
+    <h2 id="install-title">Run it locally.</h2>
+    <p>Install the CLI with Homebrew on macOS or Linux. Try 2,000 sample messages before you connect an account.</p>
+    <a href="/getting-started/install/">All install options →</a>
+    <a href="/getting-started/quick-start/">Connect your email →</a>
+    <p class="mac-download">Mac app · <a href="https://github.com/planetaryescape/mxr/releases/latest/download/mxr-desktop-aarch64.dmg">Apple silicon (.dmg)</a> · <a href="https://github.com/planetaryescape/mxr/releases/latest/download/mxr-desktop-x86_64.dmg">Intel Mac (.dmg)</a></p>
+  </div>
+  <div class="local-example">
+    <div class="shell-line">
+      <code id="install-cmd">brew install planetaryescape/mxr/mxr</code>
+      <button class="run-copy" type="button" data-copy-target="install-cmd" aria-label="Copy Homebrew install command">copy</button>
     </div>
-    <div class="setup-step">
-      <span class="setup-step-num">02</span>
-      <h3>Connect your existing accounts</h3>
-      <p>Sign in to Gmail, Microsoft 365, Outlook.com, iCloud Mail, Fastmail, or any IMAP server. Your provider stays upstream.</p>
-    </div>
-    <div class="setup-step">
-      <span class="setup-step-num">03</span>
-      <h3>Search locally and share with tools</h3>
-      <p>Synced mail lands in SQLite and Tantivy on your disk. Read offline, triage in five modes, or attach your agent via CLI or MCP.</p>
+    <p>Changing the sample size resets an existing demo.</p>
+  <div class="shell-line">
+    <code id="seed-mail">{`mxr demo --messages 2000 --no-tui`}</code>
+    <button type="button" class="run-copy" data-copy-target="seed-mail" aria-label="Copy demo command">copy</button>
+  </div>
+  <p>Find failed builds with <a href="https://jqlang.org/">jq</a>.</p>
+  <div class="shell-line">
+    <code id="search-mail">{`mxr search 'from:notifications@github.com subject:failed' --format json | jq -r '.results[].subject'`}</code>
+    <button type="button" class="run-copy" data-copy-target="search-mail" aria-label="Copy GitHub search with jq">copy</button>
+  </div>
+  <samp>[acme/api] Run failed: CI - main (9f8e7d6)<br />[acme/api] Run failed: CI - main (a1b2c3d)</samp>
+  <p>Leave the demo before connecting an account.</p>
+    <div class="shell-line">
+      <code id="stop-cmd">mxr demo stop</code>
+      <button type="button" class="run-copy" data-copy-target="stop-cmd" aria-label="Copy stop demo command">copy</button>
     </div>
   </div>
 </section>
 
-<div class="landing-section modes-section" data-folio="01">
-
-## five modes, one calm desk
-
-<div class="modes-layout">
-  <div class="modes-table-wrap">
-    <p class="section-lead">Your inbox mixes human conversations, bills, build alerts, newsletters, and receipts into one flat list. mxr separates them by what you do with each message, using rules you can inspect and correct.</p>
-    <div class="modes-ledger not-content">
-      <div class="mode-row">
-        <span class="mode-name">Now</span>
-        <span class="mode-desc">People waiting on your reply and tasks due soon, across every mode.</span>
-      </div>
-      <div class="mode-row">
-        <span class="mode-name">Messages</span>
-        <span class="mode-desc">Conversations grouped by person and topic, with reply cadence.</span>
-      </div>
-      <div class="mode-row">
-        <span class="mode-name">To do</span>
-        <span class="mode-desc">Deadlines, payments, and promises ordered by when to act.</span>
-      </div>
-      <div class="mode-row">
-        <span class="mode-name">Updates</span>
-        <span class="mode-desc">Notifications and alerts rolled into a scannable briefing.</span>
-      </div>
-      <div class="mode-row">
-        <span class="mode-name">Reading</span>
-        <span class="mode-desc">Newsletters you chose, kept off your desk until you want to read.</span>
-      </div>
-      <div class="mode-row">
-        <span class="mode-name">Archive</span>
-        <span class="mode-desc">Receipts, bookings, and documents with local answers and PDF prefetch.</span>
-      </div>
-    </div>
-    <p class="section-links"><a href="/guides/your-day/">Work through your day →</a> · <a href="/guides/email-modes/">Compare the five modes →</a> · <a href="/guides/personal-categories/">Personal categories →</a></p>
-  </div>
-
-  <div class="modes-code-col">
-    <div class="code-eyebrow">◈ inspectable rules, never a black box</div>
-
-```bash wrap
-# see what needs your attention right now
-mxr now
-
-# inspect why a conversation sits in a mode
-mxr modes why MESSAGE_ID
-
-# preview a correction before moving mail
-mxr reclassify MESSAGE_ID reading --dry-run
-mxr reclassify MESSAGE_ID reading
-```
-
-    <div class="terminal-log not-content" aria-label="Illustrative local mail workflow, not captured output">
-      <div class="log-prompt"><span class="log-cmd-prompt">~</span><span class="log-cmd-prompt"> $</span> mxr</div>
-      <div class="log-line"><span class="log-glyph log-read">●</span> read synced mail and cached attachments offline</div>
-      <div class="log-line"><span class="log-glyph log-read">●</span> search the local Tantivy index without a round trip</div>
-      <div class="log-line"><span class="log-glyph log-write">↑</span> save a crash-safe draft locally on a flight or train</div>
-      <div class="log-divider">◈ provider connection available</div>
-      <div class="log-line"><span class="log-glyph log-success">✓</span> sync new mail and send reviewed drafts</div>
-      <p class="log-meta">Illustrative sequence, not observed command output.</p>
-    </div>
-  </div>
-</div>
-
-</div>
-
-<div class="landing-section search-section" data-folio="02" data-search-demo>
-
-## search synced history on disk
-
-<div class="search-presets not-content" role="group" aria-label="Example local search queries">
-  <button type="button" class="search-preset active" aria-pressed="true" data-search-preset="contracts" data-search-query={`"from:supplier@example.com subject:contract has:attachment after:2019"`}>supplier contracts</button>
-  <button type="button" class="search-preset" aria-pressed="false" data-search-preset="owed" data-search-query={`"is:owed-reply older_than:2d"`}>replies you owe</button>
-  <button type="button" class="search-preset" aria-pressed="false" data-search-preset="receipts" data-search-query={`"subject:invoice OR subject:receipt after:2026-01-01"`}>invoices &amp; receipts</button>
-</div>
-
-<div class="search-event">
-  <span class="search-prompt">$</span>
-  <span><span class="search-cmd">mxr search </span><span class="search-string" data-search-cmd-text>{`"from:supplier@example.com subject:contract has:attachment after:2019"`}</span></span>
-</div>
-
-<p class="search-illustration">Synthetic illustration, not a captured search result.</p>
-
-<div class="search-results not-content" data-search-panel="contracts">
-  <div class="search-row">
-    <span class="search-date">2024-08-12</span>
-    <span class="search-from">Supplier Co.</span>
-    <span class="search-subject">Contract revision v3, sign by Friday</span>
-    <span class="search-attach">PDF</span>
-  </div>
-  <div class="search-row">
-    <span class="search-date">2023-03-04</span>
-    <span class="search-from">Supplier Co.</span>
-    <span class="search-subject">2023 framework agreement (signed PDF)</span>
-    <span class="search-attach">PDF</span>
-  </div>
-  <div class="search-row">
-    <span class="search-date">2019-11-22</span>
-    <span class="search-from">contracts@supplier</span>
-    <span class="search-subject">Contract terms · initial draft</span>
-    <span class="search-attach">PDF</span>
-  </div>
-  <div class="search-row">
-    <span class="search-date">2019-09-08</span>
-    <span class="search-from">Supplier Co.</span>
-    <span class="search-subject">Onboarding contract for review</span>
-    <span class="search-attach">PDF</span>
-  </div>
-</div>
-
-<div class="search-results not-content" data-search-panel="owed" hidden>
-  <div class="search-row">
-    <span class="search-date">2026-10-15</span>
-    <span class="search-from">Samir Patel</span>
-    <span class="search-subject">Re: Contract renewal v3 · redlines attached</span>
-    <span class="search-attach">PDF</span>
-  </div>
-  <div class="search-row">
-    <span class="search-date">2026-10-14</span>
-    <span class="search-from">Ruth Vega</span>
-    <span class="search-subject">Pricing copy sign-off before Thursday release</span>
-    <span class="search-attach">TXT</span>
-  </div>
-  <div class="search-row">
-    <span class="search-date">2026-10-13</span>
-    <span class="search-from">David Osei</span>
-    <span class="search-subject">Completion statement and wire timing</span>
-    <span class="search-attach">PDF</span>
-  </div>
-</div>
-
-<div class="search-results not-content" data-search-panel="receipts" hidden>
-  <div class="search-row">
-    <span class="search-date">2026-10-16</span>
-    <span class="search-from">Camden Council</span>
-    <span class="search-subject">Council tax payment receipt · £142.00</span>
-    <span class="search-attach">PDF</span>
-  </div>
-  <div class="search-row">
-    <span class="search-date">2026-10-16</span>
-    <span class="search-from">Spotify</span>
-    <span class="search-subject">Spotify Premium monthly receipt · £11.99</span>
-    <span class="search-attach">HTML</span>
-  </div>
-  <div class="search-row">
-    <span class="search-date">2026-10-15</span>
-    <span class="search-from">TAP Air Portugal</span>
-    <span class="search-subject">Your booking is confirmed · LHR to LIS (K7QX2M)</span>
-    <span class="search-attach">PDF</span>
-  </div>
-</div>
-
-<div class="search-coda">
-  <div class="search-coda-prose">
-    <p>mxr indexes subject, body, sender, and attachment filenames locally with <a href="https://github.com/quickwit-oss/tantivy">Tantivy</a>. Lexical search runs against your disk without a provider round trip or rate limit. Optional local embeddings add hybrid and semantic search on Apple silicon Macs and Linux.</p>
-    <p>Attachment names, types, and sizes are stored locally. mxr downloads attachment contents when you open them, and <a href="/guides/archive/">Archive</a> can prefetch record PDFs under your configured budget. The same local database powers storage breakdowns, response times, stale threads, READ-state subscription counts, and year-in-review summaries.</p>
-  </div>
-
-  <div class="search-coda-code">
-
-```bash wrap
-mxr storage --by label --limit 20
-mxr stale --mine --older-than-days 14
-mxr wrapped
-mxr search "subject:invoice" --format json \
-  | jq -r '.results[].from' | sort -u
-```
-
-  </div>
-</div>
-
-</div>
-
-<div class="landing-section agent-section" data-folio="03">
-
-## let your agent use the same inbox
-
-<div class="agent-layout">
-  <div class="agent-left">
-    <p class="section-lead">Instead of a hosted cloud connector with separate state, your agent and your Mac app share one local daemon. An external agent brings its own model; mxr's built-in assistant and optional native model features stay separate and off by default.</p>
-    <p class="search-illustration">Illustrative prompts and outcomes, not an observed agent run.</p>
-
-    <div class="agent-conversation not-content">
-      <div class="agent-turn">
-        <div class="agent-label">◈ prompt · draft in my tone, do not send</div>
-        <div class="agent-prompt">Find the latest thread with Sarah. Look at how I normally write to her, then draft a short reply in the same tone. Do not send it.</div>
-        <div class="agent-runs">
-          <code>{`mxr search "from:sarah@example.com OR to:sarah@example.com" --format json`}</code>
-          <code>{`mxr sender sarah@example.com --format json`}</code>
-          <code>{`mxr draft-assist <thread-id> "short reply in my usual tone"`}</code>
-        </div>
-        <div class="agent-result">Relationship context loaded ◈ <span class="agent-ok">reply suggestion returned; review and send from your Mac app or TUI.</span></div>
-      </div>
-
-      <div class="agent-turn">
-        <div class="agent-label">◈ prompt · preview bulk archive before acting</div>
-        <div class="agent-prompt">Find every CI failure email from last week. Cross-reference with my recent commits and preview archiving the ones already fixed.</div>
-        <div class="agent-runs">
-          <code>{`mxr search "from:ci@github.com after:2026-04-30" --format json | jq -r '.results[] | [.message_id, .subject] | @tsv'`}</code>
-          <code>{`git log --since=1.week --pretty='%H %s'`}</code>
-          <code>{`mxr search "from:ci@github.com after:2026-04-30 subject:upload" --format ids | mxr archive --dry-run`}</code>
-        </div>
-        <div class="agent-result">Exact matching threads listed before any change is applied.</div>
-      </div>
-    </div>
-  </div>
-
-  <div class="agent-right">
-    <div class="agent-contract-panel not-content">
-      <div class="code-eyebrow">◈ daemon safety boundaries</div>
-      <ul class="contract-list">
-        <li><strong>Profile gates on MCP.</strong> Restrict <code>mxr mcp serve</code> to <code>read-only</code> or <code>draft-only</code> with an account allowlist and <code>allow_send = false</code>.</li>
-        <li><strong>Dry-run previews.</strong> Bulk mutations accept <code>{`--dry-run`}</code> so you inspect exact matches first.</li>
-        <li><strong>Explicit origin rules.</strong> Identified MCP requests follow profile gates; ordinary CLI commands use CLI origin under your shell policy.</li>
-        <li><strong>Honest data boundary.</strong> Local reads stay on disk; mail you pass to a hosted model leaves through that service.</li>
-      </ul>
-      <p class="section-links"><a href="/guides/automation-contract/">Automation contract →</a> · <a href="/guides/for-agents/">Agent guide →</a> · <a href="/reference/mcp/">MCP server →</a></p>
-    </div>
-
-    <div class="agent-json-peek">
-      <div class="agent-json-label">◈ example search output shape</div>
-
-```bash wrap
-mxr search "from:sarah@example.com after:2026-04-23" \
-  --mode lexical --sort relevance --format json | jq '.results[0]'
-```
-
-```json wrap
-{
-  "message_id": "MESSAGE_ID",
-  "from": "sender@example.com",
-  "subject": "Subject from the message",
-  "date": "TIMESTAMP_FROM_THE_MESSAGE",
-  "read": false,
-  "starred": false
-}
-```
-
-    </div>
-  </div>
-</div>
-
-</div>
-
-<div class="landing-section duplex-section" data-folio="04">
-
-## two-way sync, every surface
-
-<p class="section-lead">Keep using Gmail web, Apple Mail, or your phone whenever you want. Changes sync in both directions, and the local daemon serves every mxr client from the same mailbox state.</p>
-
-<div class="duplex-grid not-content">
-  <div class="duplex-side">
-    <div class="duplex-side-label">◈ in your other client</div>
-    <ul class="duplex-actions">
-      <li><span class="duplex-arrow">→</span> read a thread in Gmail web on your phone</li>
-      <li><span class="duplex-arrow">→</span> apply a label in Apple Mail</li>
-      <li><span class="duplex-arrow">→</span> archive a newsletter from your watch</li>
-    </ul>
-  </div>
-  <div class="duplex-bridge">
-    <div class="duplex-mech">Gmail History API</div>
-    <div class="duplex-mech-line">↕</div>
-    <div class="duplex-mech">Outlook OAuth2<br/>+ IMAP / SMTP</div>
-    <div class="duplex-mech-line">↕</div>
-    <div class="duplex-mech">IMAP CONDSTORE<br/>+ IDLE</div>
-  </div>
-  <div class="duplex-side">
-    <div class="duplex-side-label">◈ in mxr after sync</div>
-    <ul class="duplex-actions">
-      <li><span class="duplex-arrow">←</span> mxr sees the read state</li>
-      <li><span class="duplex-arrow">←</span> the label appears in mxr's sidebar</li>
-      <li><span class="duplex-arrow">←</span> the newsletter leaves the inbox</li>
-    </ul>
-  </div>
-</div>
-
-<div class="surface-grid not-content">
-  <div class="surface-cell">
-    <div class="surface-head">
-      <span class="surface-key">Mac app</span>
-      <span class="surface-tag">◈ self-contained</span>
-    </div>
-    <p>Native macOS window for Apple silicon and Intel Macs, bundled engine, global quick-compose shortcut, and silent auto-updates.</p>
-    <div class="surface-meta-bar">
-      <span>mxr.app · signed .dmg</span>
-      <a href="/guides/desktop-app/">Desktop app guide →</a>
-    </div>
-  </div>
-
-  <div class="surface-cell">
-    <div class="surface-head">
-      <span class="surface-key">TUI</span>
-      <span class="surface-tag">◈ keyboard-first</span>
-    </div>
-    <p>Vim-native keys, Gmail-style chords, full-mailbox search, account setup, rules, and analytics. Compose in <code>$EDITOR</code>.</p>
-    <pre class="surface-snippet" tabindex="0"><code>mxr</code></pre>
-  </div>
-
-  <div class="surface-cell">
-    <div class="surface-head">
-      <span class="surface-key">CLI</span>
-      <span class="surface-tag">◈ scriptable</span>
-    </div>
-    <p>Search, read, draft, send, and manage mail from shell pipelines. Pipe JSON through <code>jq</code> with dry-run previews.</p>
-    <pre class="surface-snippet" tabindex="0"><code>{`mxr archive --search "from:noreply@example.com older_than:30d" --dry-run`}</code></pre>
-  </div>
-
-  <div class="surface-cell surface-cell-accent">
-    <div class="surface-head">
-      <span class="surface-key">MCP &amp; Agent</span>
-      <span class="surface-tag">◈ typed tools</span>
-    </div>
-    <p>Run local stdio MCP tools with profile safety gates, or hand a shell-capable agent the mxr skill over the same daemon.</p>
-    <pre class="surface-snippet" tabindex="0"><code>mxr mcp serve</code></pre>
-  </div>
-</div>
-
-<div class="cap-grid not-content" aria-label="Daily mail tools">
-  <div class="cap"><strong>The desk.</strong> Track replies you owe, promises coming due, follow-up reminders, and scheduled sends.</div>
-  <div class="cap"><strong>Clean reading.</strong> Strip tracking pixels, layout clutter, and repeated quoted chains from long threads.</div>
-  <div class="cap"><strong>Mailbox analytics.</strong> Inspect response times, stale relationships, READ-state subscriptions, and storage by sender.</div>
-  <div class="cap"><strong>Mail rules.</strong> Preview and apply rules that label, archive, star, or route matching conversations.</div>
-  <div class="cap"><strong>Saved searches.</strong> Pin recurring queries in your sidebar and rerun them against local history anytime.</div>
-  <div class="cap"><strong>Compose your way.</strong> Write in the Mac and browser rich-text editor, or draft Markdown in <code>$EDITOR</code>.</div>
-</div>
-
-</div>
-
-<div class="landing-section install-section" id="install" data-folio="05">
-
-<div class="install-masthead">
-  <h2>install</h2>
-  <span>Mac app · Homebrew · Linux &amp; Cargo</span>
-</div>
-
-<div class="install-flow not-content">
-  <div class="install-method">
-    <h3>Mac app</h3>
-    <p>Self-contained signed &amp; notarised app for macOS 13 (Ventura) or later. Drag to Applications and sign in. Updates automatically.</p>
-    <div class="install-btn-row">
-      <a class="install-btn-primary" href="https://github.com/planetaryescape/mxr/releases/latest/download/mxr-desktop-aarch64.dmg">Apple silicon (.dmg)</a>
-      <a class="install-btn-secondary" href="https://github.com/planetaryescape/mxr/releases/latest/download/mxr-desktop-x86_64.dmg">Intel Mac (.dmg)</a>
-    </div>
-  </div>
-  <div class="install-method">
-    <h3>Homebrew</h3>
-    <div class="install-cmd-box">
-      <code id="brew-cask-cmd" tabindex="0">{`brew install --cask planetaryescape/mxr/mxr-desktop`}</code>
-      <button class="run-copy" type="button" data-copy-target="brew-cask-cmd" aria-label="Copy Homebrew cask command">copy</button>
-    </div>
-    <p>Or install the CLI and TUI with <code>{`brew install planetaryescape/mxr/mxr`}</code>.</p>
-  </div>
-  <div class="install-method">
-    <h3>Linux, Cargo &amp; binaries</h3>
-    <p>Pre-built archives for macOS Apple silicon and Linux x86_64, plus <code>{`cargo install --git`}</code>. Native Windows is not shipped yet; platform seams are open for contributors.</p>
-    <p><a href="/getting-started/install/">Install guide and release assets →</a></p>
-  </div>
-</div>
-
-<div class="install-runline not-content">
-  <div class="run-step">
-    <span class="run-mark">◈</span>
-    <span class="run-cmd" id="demo-cmd">mxr demo</span>
-    <span class="run-note">open an isolated 50,000-message synthetic two-account inbox</span>
-    <button class="run-copy" type="button" data-copy-target="demo-cmd" aria-label="Copy mxr demo command">copy</button>
-  </div>
-  <div class="run-step">
-    <span class="run-mark">◈</span>
-    <span class="run-cmd">mxr accounts add gmail</span>
-    <span class="run-note">use outlook, outlook-work, or imap-smtp for another provider</span>
-  </div>
-  <div class="run-step">
-    <span class="run-mark">◈</span>
-    <span class="run-cmd">mxr</span>
-    <span class="run-note">open your local TUI, or run mxr web for the browser app</span>
-  </div>
-</div>
-
-<div class="docs-routes-block">
-  <div class="code-eyebrow">◈ jump into the docs</div>
-  <div class="pickpath-grid not-content">
-    <a class="pickpath" href="/getting-started/install/"><span class="pp-when">Installing mxr</span><span class="pp-go">Mac app &amp; CLI install</span></a>
-    <a class="pickpath" href="/getting-started/gmail-setup/"><span class="pp-when">Connecting Gmail</span><span class="pp-go">Gmail setup</span></a>
-    <a class="pickpath" href="/getting-started/outlook-setup/"><span class="pp-when">Connecting work or Outlook mail</span><span class="pp-go">Outlook &amp; Microsoft 365</span></a>
-    <a class="pickpath" href="/getting-started/icloud-setup/"><span class="pp-when">Connecting Apple iCloud Mail</span><span class="pp-go">iCloud Mail setup</span></a>
-    <a class="pickpath" href="/guides/for-agents/"><span class="pp-when">Using an agent</span><span class="pp-go">Agent guide and MCP</span></a>
-    <a class="pickpath" href="/reference/cli/"><span class="pp-when">Looking up a command</span><span class="pp-go">CLI reference</span></a>
-  </div>
-</div>
-
-</div>
-
-<div class="landing-section opensource-section">
-  <div class="endplate-grid not-content">
-    <div>
-      <div class="endplate-meta">open source ◈ MIT / Apache-2.0</div>
-      <p>Built in Rust for macOS (Apple silicon and Intel) and Linux. Zero telemetry and no mxr-operated server between you and your mail provider. Contributions are welcome across provider adapters, Windows platform seams, clients, CLI commands, documentation, and tests.</p>
-    </div>
-    <div class="cta-buttons">
-      <a href="https://github.com/planetaryescape/mxr/releases/latest/download/mxr-desktop-aarch64.dmg" class="cta-primary">Download for Mac →</a>
-      <a href="https://github.com/planetaryescape/mxr/releases/latest/download/mxr-desktop-x86_64.dmg">Intel Mac (.dmg)</a>
-      <a href="/getting-started/install/">All install options</a>
-      <a href="https://github.com/planetaryescape/mxr">Star on GitHub</a>
-      <a href="https://github.com/planetaryescape/mxr/blob/main/CONTRIBUTING.md">Contribute</a>
-    </div>
-  </div>
 </div>
 
 <script src="/install-copy.js" defer is:inline></script>

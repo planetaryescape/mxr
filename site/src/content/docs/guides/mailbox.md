@@ -146,12 +146,9 @@ SQLite pool failures are retried briefly before the UI reconciles.
 
 ```bash
 mxr archive --search 'from:noreply@example.com older:30d' --dry-run
-mxr archive --search 'from:noreply@example.com older:30d' --yes
 ```
 
-What you get: a dry-run count first, then an explicit mutation that can
-retry transient failures and still reports a real failure if retries are
-exhausted.
+The CLI shows a preview. To apply a reviewed selection, [reuse the message IDs or a preview token](/guides/automation-contract/#safe-agent-loop).
 
 A `--search` batch stops at the newest 1,000 matches. Add `--all` to
 `archive`, `read-archive`, `label` or `unlabel` to act on every match as one

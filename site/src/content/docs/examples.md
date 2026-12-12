@@ -95,7 +95,6 @@ mxr subscriptions --rank --format json                       # candidates ranked
 mxr unsubscribe newsletter@example.com --dry-run
 mxr unsubscribe newsletter@example.com --yes
 mxr archive --search "from:noreply@example.com older_than:30d" --dry-run
-mxr archive --search "from:noreply@example.com older_than:30d" --yes
 ```
 
 Full guide → [Clear Reading and Paper trail](/guides/reading-and-paper-trail/) · [Unsubscribe](/guides/unsubscribe/)

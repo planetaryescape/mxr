@@ -13,15 +13,10 @@ pub(super) async fn restore_desk_state(
         .put_back_desk_dismissals(&desk.dismissals)
         .await?;
     state.store.put_back_mode_done(&desk.mode_done).await?;
-    state
+    let reopened = state
         .store
-        .reopen_ticked_todos(&desk.todos_ticked, Utc::now())
+        .reopen_ticked_todo_ids(&desk.todos_ticked, desk.ticked_at, Utc::now())
         .await?;
-    let reopened: Vec<String> = desk
-        .todos_ticked
-        .iter()
-        .map(|prior| prior.id.clone())
-        .collect();
     let reopened = state.store.get_todos(&reopened).await?;
     super::records::unfile_todos(state, &reopened).await;
     for resolution in &desk.promise_resolutions {
@@ -31,12 +26,7 @@ pub(super) async fn restore_desk_state(
     for commitment in &desk.commitments {
         state
             .store
-            .set_contact_commitment_status(
-                &commitment.account_id,
-                &commitment.id,
-                commitment.status,
-                commitment.resolved_at,
-            )
+            .undo_ticked_commitment(commitment, desk.ticked_at, applied_at)
             .await?;
     }
     for (message_id, set_at) in &desk.reply_later {

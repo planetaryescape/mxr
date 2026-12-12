@@ -226,14 +226,15 @@ pub(super) fn is_remote_attachment_part(
     part: &mail_parser::MessagePart<'_>,
     disposition: AttachmentDisposition,
 ) -> bool {
-    if part.is_multipart() || part.is_message() {
+    if part.is_multipart() {
         return false;
     }
     matches!(
         disposition,
         AttachmentDisposition::Attachment | AttachmentDisposition::Inline
-    ) || matches!(part.kind(), PartKind::Binary | PartKind::InlineBinary)
-        || part.attachment_name().is_some()
+    ) || (!part.is_message()
+        && (matches!(part.kind(), PartKind::Binary | PartKind::InlineBinary)
+            || part.attachment_name().is_some()))
 }
 
 fn normalize_remote_content_id(value: &str) -> Option<String> {
@@ -331,5 +332,29 @@ pub(super) async fn persist_reply_thread_id(state: &AppState, draft: &Draft) {
         .await
     {
         tracing::warn!(draft_id = %draft.id, %error, "could not cache provider thread id on draft");
+    }
+}
+
+#[cfg(test)]
+mod attached_message_tests {
+    use super::*;
+
+    #[test]
+    fn remote_draft_keeps_attached_messages_with_their_headers() {
+        for disposition in ["attachment", "inline"] {
+            let raw = format!("MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\ndraft\r\n--b\r\nContent-Type: message/rfc822\r\nContent-Disposition: {disposition}; filename=forward.eml\r\n\r\nSubject: inner\r\n\r\nbody\r\n--b--\r\n");
+            let parsed = MessageParser::default().parse(raw.as_bytes()).unwrap();
+            let attachments: Vec<_> = parsed
+                .root()
+                .parts()
+                .filter(|part| is_remote_attachment_part(part, remote_attachment_disposition(part)))
+                .collect();
+            assert_eq!(attachments.len(), 1);
+            assert!(attachments[0].is_message());
+            assert_eq!(attachments[0].attachment_name(), Some("forward.eml"));
+            assert!(attachments[0]
+                .decoded()
+                .starts_with(b"Subject: inner\r\n\r\nbody"));
+        }
     }
 }

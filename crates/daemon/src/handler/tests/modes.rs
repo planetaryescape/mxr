@@ -306,6 +306,91 @@ async fn ticking_off_the_last_mode_archives_and_undo_puts_everything_back() {
 }
 
 #[tokio::test]
+async fn undo_keeps_the_filing_when_a_ticked_todo_changed_again() {
+    use mxr_store::TodoState;
+    let fx = Fixture::new().await;
+    let (thread, ask) = landlord(&fx).await;
+    let todo = add_todo(&fx, &ask.id, "tomorrow").await;
+    done(&fx, &thread, ModeKindData::Messages, false).await;
+    let (_, mutation_id) = done(&fx, &thread, ModeKindData::Todo, false).await;
+    assert!(modes(&membership(&fx, &thread).await).contains(&ModeKindData::Archive));
+    let changed = fx
+        .state
+        .store
+        .set_todos_state(
+            std::slice::from_ref(&todo),
+            &[TodoState::Done],
+            TodoState::Dismissed,
+            chrono::Utc::now(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(changed, std::slice::from_ref(&todo));
+    request(
+        &fx,
+        Request::UndoMutation {
+            mutation_id: mutation_id.unwrap(),
+        },
+    )
+    .await;
+    assert_eq!(todo_state(&fx, &todo).await, TodoState::Dismissed);
+    assert!(modes(&membership(&fx, &thread).await).contains(&ModeKindData::Archive));
+}
+
+#[tokio::test]
+async fn undo_only_restores_the_resolution_written_by_this_tick() {
+    use mxr_store::{CommitmentPrior, CommitmentStatus};
+    let fx = Fixture::new().await;
+    let thread = ThreadId::new();
+    let message = mail(&fx, &thread, ME, "Lease", Duration::hours(3)).await;
+    let id = fx.promise(&thread, &message.id, Duration::days(1)).await;
+    let prior = CommitmentPrior {
+        id: id.clone(),
+        account_id: fx.account.clone(),
+        status: CommitmentStatus::Open,
+        resolved_at: None,
+    };
+    let tick = chrono::Utc::now();
+    for (status, when, expected) in [
+        (CommitmentStatus::Expired, None, false),
+        (
+            CommitmentStatus::Resolved,
+            Some(tick + Duration::seconds(1)),
+            false,
+        ),
+        (CommitmentStatus::Resolved, Some(tick), true),
+    ] {
+        fx.state
+            .store
+            .set_contact_commitment_status(&fx.account, &id, status, when)
+            .await
+            .unwrap();
+        let changed = fx
+            .state
+            .store
+            .undo_ticked_commitment(&prior, Some(tick.timestamp()), tick.timestamp())
+            .await
+            .unwrap();
+        assert_eq!(changed, expected);
+        let saved = fx
+            .state
+            .store
+            .get_contact_commitment(&id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            saved.status,
+            if expected {
+                CommitmentStatus::Open
+            } else {
+                status
+            }
+        );
+    }
+}
+
+#[tokio::test]
 async fn automated_mail_is_in_updates_a_receipt_also_in_archive_and_archive_never_holds() {
     let fx = Fixture::new().await;
     let build = ThreadId::new();

@@ -81,7 +81,7 @@ pub(super) async fn ingest_sent_message(
     receipt: &SendReceipt,
     file_on_server: bool,
 ) -> Result<mxr_core::MessageId, String> {
-    let (provider_namespace, provider_id_value, sent_label_provider_ids): (
+    let (provider_namespace, mut provider_id_value, mut sent_label_provider_ids): (
         &str,
         String,
         Vec<String>,
@@ -100,11 +100,20 @@ pub(super) async fn ingest_sent_message(
                     .map_or_else(|| "SENT".to_string(), |(mailbox, _)| mailbox.to_string());
                 ("imap", mailbox_uid, vec![sent_folder])
             }
-            Ok(None) => (
-                "smtp-local",
-                receipt.rfc2822_message_id.clone(),
-                vec!["SENT".to_string()],
-            ),
+            Ok(None) => {
+                let imap = state
+                    .store
+                    .get_account(&draft.account_id)
+                    .await
+                    .map_err(|error| error.to_string())?
+                    .and_then(|account| account.sync_backend)
+                    .is_some_and(|backend| backend.provider_kind == mxr_core::ProviderKind::Imap);
+                (
+                    if imap { "imap" } else { "smtp-local" },
+                    receipt.rfc2822_message_id.clone(),
+                    vec!["SENT".to_string()],
+                )
+            }
             Err(error) => {
                 tracing::warn!(
                     %error,
@@ -132,6 +141,22 @@ pub(super) async fn ingest_sent_message(
             &provider_id_value,
         )
     };
+
+    if provider_namespace == "imap" && provider_id_value == receipt.rfc2822_message_id {
+        if let Some(stored) = state
+            .store
+            .get_envelope(&derived_id)
+            .await
+            .map_err(|error| error.to_string())?
+        {
+            if let Ok((folder, _)) =
+                mxr_provider_imap::folders::parse_provider_id(&stored.provider_id)
+            {
+                provider_id_value = stored.provider_id;
+                sent_label_provider_ids = vec![folder];
+            }
+        }
+    }
 
     let (sent_text, sent_html) = sent_body_parts(&draft.content);
 
@@ -199,21 +224,25 @@ pub(super) async fn ingest_sent_message(
         .await
         .map_err(|e| e.to_string())?;
 
-    let mut sent_label_ids = Vec::new();
-    for label_provider_id in &envelope.label_provider_ids {
-        if let Ok(Some(label)) = state
-            .store
-            .find_label_by_provider_id(&draft.account_id, label_provider_id)
-            .await
-        {
-            sent_label_ids.push(label.id);
-        }
-    }
+    let sent_label_ids = state
+        .store
+        .find_labels_by_provider_ids(&draft.account_id, &envelope.label_provider_ids)
+        .await
+        .map_err(|error| error.to_string())?;
     if !sent_label_ids.is_empty() {
-        let _ = state
+        state
             .store
             .set_message_labels(&stored_id, &sent_label_ids, mxr_core::EventSource::User)
-            .await;
+            .await
+            .map_err(|error| error.to_string())?;
+    } else {
+        envelope.label_provider_ids = state
+            .store
+            .get_envelope(&stored_id)
+            .await
+            .map_err(|error| error.to_string())?
+            .ok_or_else(|| "Sent message disappeared before indexing".to_string())?
+            .label_provider_ids;
     }
 
     let mut search_entries = vec![mxr_search::SearchIndexEntry {

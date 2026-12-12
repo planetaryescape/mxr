@@ -5329,7 +5329,8 @@ mod sent_append_tests {
         account_id: &AccountId,
         append_result: Option<String>,
     ) -> AppState {
-        let account = crate::test_fixtures::test_account_with_id(account_id.clone());
+        let mut account = crate::test_fixtures::test_account_with_id(account_id.clone());
+        account.sync_backend.as_mut().unwrap().provider_kind = mxr_core::ProviderKind::Imap;
         let provider = Arc::new(AppendSentProvider {
             account_id: account_id.clone(),
             append_result,
@@ -5374,6 +5375,88 @@ mod sent_append_tests {
             .expect("stored envelope");
         assert_eq!(envelope.provider_id, "Sent:42");
         assert_eq!(envelope.label_provider_ids, vec!["Sent".to_string()]);
+    }
+
+    #[tokio::test]
+    async fn append_without_uid_and_the_next_imap_sync_share_one_sent_row() {
+        let account_id = AccountId::new();
+        let state = state_with_append_result(&account_id, None).await;
+        let draft = sent_draft(&account_id);
+        let receipt = SendReceipt {
+            provider_message_id: None,
+            sent_at: Utc::now(),
+            rfc2822_message_id: "<append-no-uid@example.com>".into(),
+        };
+        let id = ingest_sent_message(&state, &draft, &from_addr(), &receipt, true)
+            .await
+            .unwrap();
+        let mut synced = state.store.get_envelope(&id).await.unwrap().unwrap();
+        synced.provider_id = "Sent:53".into();
+        synced.id = mxr_provider_imap::parse::derive_imap_message_id(
+            &account_id,
+            &synced.provider_id,
+            None,
+            synced.message_id_header.as_deref(),
+        );
+        state.store.upsert_envelope(&synced).await.unwrap();
+        assert_eq!(
+            state
+                .store
+                .list_envelopes_by_message_id_header(&account_id, &receipt.rfc2822_message_id)
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            state
+                .store
+                .get_envelope(&id)
+                .await
+                .unwrap()
+                .unwrap()
+                .provider_id,
+            "Sent:53"
+        );
+    }
+
+    #[tokio::test]
+    async fn sent_label_write_failure_stops_before_search_indexing() {
+        let account_id = AccountId::new();
+        let state = state_with_append_result(&account_id, Some("Sent:42".into())).await;
+        state
+            .store
+            .upsert_label(&crate::test_fixtures::test_label(
+                &account_id,
+                "SENT",
+                "Sent",
+            ))
+            .await
+            .unwrap();
+        sqlx::query("CREATE TRIGGER reject_sent_label BEFORE INSERT ON message_labels BEGIN SELECT RAISE(ABORT, 'sent label failure'); END")
+            .execute(state.store.writer()).await.unwrap();
+        let receipt = SendReceipt {
+            provider_message_id: None,
+            sent_at: Utc::now(),
+            rfc2822_message_id: "<label-failure@example.com>".into(),
+        };
+        let before = state.search.num_docs().await.unwrap();
+        let draft = sent_draft(&account_id);
+        let error = ingest_sent_message(&state, &draft, &from_addr(), &receipt, true)
+            .await
+            .unwrap_err();
+        assert!(error.contains("sent label failure"), "{error}");
+        assert_eq!(state.search.num_docs().await.unwrap(), before);
+        sqlx::query("DROP TRIGGER reject_sent_label")
+            .execute(state.store.writer())
+            .await
+            .unwrap();
+        let id = ingest_sent_message(&state, &draft, &from_addr(), &receipt, false)
+            .await
+            .unwrap();
+        let envelope = state.store.get_envelope(&id).await.unwrap().unwrap();
+        assert_eq!(envelope.provider_id, "Sent:42");
+        assert_eq!(envelope.label_provider_ids, ["Sent"]);
     }
 
     #[tokio::test]

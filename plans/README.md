@@ -1,8 +1,8 @@
-# Completed implementation plans
+# Implementation plans and status
 
-These plans record the July 2026 audit at `a57a53f5`. For current guidance, start with the [repository map](../docs/README.md).
+Plans 001–008 record the July 2026 audit at `a57a53f5`. For current guidance, start with the [repository map](../docs/README.md).
 
-**SHIPPED**: all 8 plans landed on main via PR #105 (squash) and released as
+Plans 001–008 landed on main via PR #105 (squash) and released as
 **v0.6.5** on 2026-07-05 (release PR #106). All three install channels
 verified (Homebrew, install.sh, cargo-from-tag). The per-plan branch/commit
 notes below refer to pre-merge review state.

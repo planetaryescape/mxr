@@ -12,6 +12,19 @@ or IPC request. Run `scripts/check_architecture_boundaries.sh --layers` to see
 where your crate fits. Keep rules deterministic, prefer plain text for reading
 and respect `$EDITOR` for terminal composition.
 
+### Run the two-file Linux CLI locally
+
+Cargo builds only the selected executable for `cargo run`. To try the Linux
+package layout, build both executables together and run the CLI directly.
+
+```sh
+cargo build --locked -p mxr --bins --features split-runtime
+target-cli/debug/mxr --version
+```
+
+Keep `mxr-runtime` beside `mxr`. For the default single executable, use
+`cargo run --locked -p mxr -- --version`.
+
 ## Required checks
 
 Run checks for the surface you changed. For Rust changes, update the floating
@@ -532,11 +545,20 @@ invariants. Check rendered links and anchors separately.
 
 [mxr.sh](https://mxr.sh) uses Cloudflare Pages Direct Upload. A push to
 `main` does not publish the site. Build from the merged commit and upload
-the assets from `site/dist` to the `mxr-mail` project. Set `MANIFEST` to the
-resulting JSON file mapping paths to uploaded content hashes. The deployment
-command requires that mapping and cannot upload a directory.
+the assets from `site/dist` to the `mxr-mail` project. The Cloudflare CLI
+requires a [manifest of uploaded files](https://developers.cloudflare.com/api/pages/deployments/methods/create/).
+The [upload helper](site/scripts/pages-assets.py) hashes the build, uploads
+missing assets and checks that Pages has every file before printing the manifest.
 
-```bash
+Use Node 24, `cf` and `uv`. Set `CLOUDFLARE_ACCOUNT_ID` and
+`CLOUDFLARE_API_TOKEN` in the deployment environment with Pages edit access.
+Omit `--upload` to inspect the hashes offline. The dry run below uploads
+files but leaves the current deployment in place.
+
+```sh
+set -e
+MANIFEST="$(mktemp)"
+uv run --with blake3 site/scripts/pages-assets.py --upload > "$MANIFEST"
 cf pages deployments create mxr-mail --branch main \
   --commit-hash "$(git rev-parse HEAD)" \
   --manifest "$(cat "${MANIFEST:?set MANIFEST to the uploaded asset map}")" --dry-run

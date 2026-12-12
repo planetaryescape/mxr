@@ -19,8 +19,8 @@ the [architecture map](../ARCHITECTURE.md) for code ownership.
 
 Public guides live in [the site source](../site/src/content/docs/) and appear
 on [mxr.sh](https://mxr.sh). For flags in an installed version, use
-`mxr COMMAND --help`. Edit [the CLI reference generator](../site/scripts/generate-cli-reference.mjs)
-to change generated examples. Regeneration overwrites edits to [generated CLI pages](../site/src/content/docs/reference/cli/).
+`mxr COMMAND --help`. Edit [the examples](../site/scripts/cli-reference-examples.json) or
+[the generator](../site/scripts/generate-cli-reference.mjs) to change generated examples. Regeneration overwrites edits to [generated CLI pages](../site/src/content/docs/reference/cli/).
 
 ## Find design decisions and historical evidence
 

@@ -12,10 +12,14 @@ work right now.
 
 ## Developers want to use their existing mail in their own tools
 
-A developer should be able to keep their provider, search synced mail
-offline and use the same mailbox from a shell, a custom client or an
-agent. Show one message across those tools. Then let the visitor run
-the example on sample mail before they connect a personal account.
+mxr is a local email runtime. The provider still receives mail. One daemon
+syncs each account into a local mailbox and indexes it for offline search.
+The CLI, agents and custom clients share that mailbox. The daemon sends
+changes back to the provider.
+
+Show developers how to use one message from the shell, an agent they
+already use and a client they can build. Let them try the example on
+sample mail before connecting a personal account.
 
 ## Check the first visit
 

@@ -34,7 +34,7 @@ After clearing the index, mxr tracks the highest message ID it has written. A hi
 
 ## Date-sorted searches collect the count and the page in one pass
 
-The updated build beat Notmuch on every median and p95 in all four fresh-index rounds. Each cell shows the median / p95 in milliseconds across 620 samples per tool per query. These runs include starting the CLI and reading its ID output. Each tool returned the same IDs on every run. Relevance ranking still uses a separate count.
+The updated build beat Notmuch on every median and p95 in all four fresh-index rounds. Each cell shows the median / p95 in milliseconds across 620 samples per tool per query (two fresh indexes × two rounds × 155 runs). These runs include starting the CLI and reading its ID output. Each tool returned the same IDs on every run. Relevance ranking still uses a separate count.
 
 | Query | Updated mxr | Notmuch |
 |---|---:|---:|
@@ -52,7 +52,7 @@ The goal was to beat Notmuch at the median and 95th percentile on all five queri
 
 We tested the Linux release features on `perf/full-cli-search` at `14daa4779`, based on `origin/main` at `366c98b3f`. The package reports 0.6.304. The published 0.6.304 release predates these changes. The machine had an AMD Ryzen 5 3600 and ran Notmuch 0.40.
 
-After building both indexes from scratch, we ran two rounds on those indexes. Each round rotated the starting query and tool, warmed each query twice per tool and timed 155 runs per query per tool. Each tool went first 75 to 80 times per query in each round. Each cell shows median / p95 in milliseconds, including process startup and reading stdout. The daemon stayed running. We compared up to 50 newest IDs across all folders, including Spam and Trash.
+After building both indexes from scratch, we ran two rounds on those indexes. Each round rotated the starting query and tool, warmed each query twice per tool and timed 155 runs per query per tool. Each tool went first 75 to 80 times per query in each round. Each cell shows median / p95 in milliseconds, including process startup and reading stdout. The daemon stayed running. We compared up to 50 newest IDs across the full exported message set. The export puts all messages in one Maildir and does not preserve folder placement.
 
 | Query | mxr run 1 | Notmuch run 1 | mxr run 2 | Notmuch run 2 |
 |---|---:|---:|---:|---:|
@@ -96,7 +96,7 @@ The test ran on Linux with an AMD Ryzen 5 3600, mxr 0.6.303 and Notmuch 0.40. Th
 | Sender and subject | 50 | 26.70 / 35.93 | 10.02 / 11.64 |
 | No matches | 0 | 14.08 / 15.62 | 6.01 / 7.26 |
 
-Each query ran twice to warm the indexes, then 31 times per tool in alternating order. Timing includes launching a CLI process and reading its output. The mxr daemon stayed running. Each tool returned the newest 50 message IDs or all matches if fewer. We included Spam and Trash in both tools. The benchmark rejects a comparison if the returned ID sets differ. The sender query avoids a tie at the 50th timestamp found in a trial run.
+Each query ran twice to warm the indexes, then 31 times per tool in alternating order. Timing includes launching a CLI process and reading its output. The mxr daemon stayed running. Each tool returned the newest 50 message IDs or all matches if fewer. We searched all exported messages. Notmuch received one Maildir without the original folder assignments. The benchmark rejects a comparison if the returned ID sets differ. The sender query avoids a tie at the 50th timestamp found in a trial run.
 
 The homepage uses the same failed-build filter with JSON output and default folder exclusions. This comparison uses IDs and all folders. Neither test measures a remote Gmail request or predicts how long a different search will take.
 

@@ -10,8 +10,9 @@ The performance gate runs separately with `npm run e2e:perf`.
 
 ## Running it
 
+Install the [Rust and Linux prerequisites](../../../CONTRIBUTING.md) first.
 Build the daemon with `cargo build --locked -p mxr` from the repository
-root. In `apps/web`, run `npm ci` and `npx playwright install chromium`
+root. In `apps/web`, run `npm ci` and `npx playwright install --with-deps chromium`
 before the first run. The fake mailbox needs no credentials.
 
 Use a disposable directory for `MXR_E2E_RUNTIME_DIR`. The

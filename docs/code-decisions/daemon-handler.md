@@ -25,7 +25,7 @@ Paths are relative to `crates/daemon/src/handler/`.
 ### A draft is safety-checked against a materialised text body, never an empty one
 **Chosen**: `--check` on a transient draft, and rows written before the alternative was materialised, get the text alternative built first. An unfilled gap (`[[?: ...]]`) is never overridden by a reviewed token. A custom Bcc is never made visible by the reply policy picking the same address for To or Cc. Per-message From is validated as an owned address like the send path.
 **Rejected**: running checks on an HTML-only draft, which would always report SAFE against an empty body; letting override tokens cover unfinished text.
-**Where**: draft_content.rs (draft checks and text body), mutations.rs (send validation and recipients).
+**Where**: draft_content.rs (content validation and text conversion), mutations.rs (safety checks, send validation and recipients).
 
 ### Replying ties to a thread through In-Reply-To when the client gives no ThreadId; send flusher refuses early
 **Chosen**: fall back to `In-Reply-To` for the thread. Refuse a send now when its provider cannot be found, because the flusher only looks the provider up when it fires. The draft mutex key is namespaced and never stored in the drafts table.

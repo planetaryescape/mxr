@@ -3266,7 +3266,7 @@ mod tests {
     ];
 
     #[tokio::test]
-    async fn cold_search_across_pages_returns_the_late_match_without_loading_a_graph() {
+    async fn cold_search_skips_invalid_headers_and_finds_a_later_body_without_a_graph() {
         let store = Arc::new(Store::in_memory().await.unwrap());
         let dir = tempdir().unwrap();
         let (mut engine, first, _) = engine_with_two_indexed_messages(&store, dir.path()).await;
@@ -3284,7 +3284,7 @@ mod tests {
                 c.message_id == first.id && c.source_kind == SemanticChunkSourceKind::Body
             })
             .unwrap();
-        let (mut chunks, vectors): (Vec<_>, Vec<_>) = (0..=INDEX_ROW_PAGE)
+        let (mut chunks, mut vectors): (Vec<_>, Vec<_>) = (0..=INDEX_ROW_PAGE)
             .map(|ordinal| {
                 let id = SemanticChunkId::new();
                 (
@@ -3306,6 +3306,12 @@ mod tests {
             .max_by_key(|c| c.id.0)
             .unwrap()
             .source_kind = SemanticChunkSourceKind::Body;
+        vectors
+            .iter_mut()
+            .min_by_key(|v| v.chunk_id.0)
+            .unwrap()
+            .vector
+            .clear();
         store
             .replace_semantic_chunks(&first.id, &chunks)
             .await
@@ -3321,6 +3327,11 @@ mod tests {
         assert_eq!(hits[0].message_id, first.id);
         assert!(engine.indexes.is_empty());
         assert!(engine.index_build.is_none());
+        let error = engine
+            .search("deployment", 1, &[SemanticChunkSourceKind::Header])
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("semantic vector width mismatch"));
     }
 
     #[tokio::test]

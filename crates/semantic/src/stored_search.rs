@@ -21,7 +21,7 @@ pub(super) async fn search_large_profile(
     let mut after = None;
     let mut hits = Vec::<SemanticHit>::new();
     loop {
-        let page = store
+        let mut page = store
             .list_semantic_index_rows_after(
                 &profile.id,
                 profile.dimensions,
@@ -38,6 +38,13 @@ pub(super) async fn search_large_profile(
             break;
         }
         after = page.last().map(|row| row.chunk_id.clone());
+        page.retain(|row| allowed.contains(&row.source_kind));
+        if page.is_empty() {
+            if last {
+                break;
+            }
+            continue;
+        }
         let query = query.to_vec();
         let allowed = allowed.to_vec();
         hits = tokio::task::spawn_blocking(move || -> Result<_> {

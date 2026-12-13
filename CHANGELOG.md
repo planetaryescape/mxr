@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.306](https://github.com/planetaryescape/mxr/compare/v0.6.305...v0.6.306) (2026-12-13)
+
+
+### Bug Fixes
+
+* make the programmable mail demo agree with search and batch previews ([#1200](https://github.com/planetaryescape/mxr/issues/1200)) ([9968108](https://github.com/planetaryescape/mxr/commit/996810802e8344b17b95149f0e2e2245131557e3))
+
 ## [0.6.305](https://github.com/planetaryescape/mxr/compare/v0.6.304...v0.6.305) (2026-12-12)
 
 

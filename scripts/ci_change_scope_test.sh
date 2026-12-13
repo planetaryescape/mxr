@@ -146,11 +146,13 @@ echo '{}' >docs/reference/tui-keymap.json
 commit_all 'TUI keymap reference change'
 assert_scope pull_request "$baseline" HEAD false true false false false
 
-reset_fixture
-mkdir -p site/scripts
-echo '{}' >site/scripts/cli-reference-examples.json
-commit_all 'CLI reference examples change'
-assert_scope pull_request "$baseline" HEAD true false false true false
+for examples in cli-reference-examples demo-search-examples; do
+  reset_fixture
+  mkdir -p site/scripts
+  echo '{}' >"site/scripts/$examples.json"
+  commit_all "$examples change"
+  assert_scope pull_request "$baseline" HEAD true false false true false
+done
 
 reset_fixture
 for workflow_file in .github/workflows/ci.yml .github/workflows/openapi-conformance.yml .github/workflows/release.yml; do

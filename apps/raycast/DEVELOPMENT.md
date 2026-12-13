@@ -1,0 +1,49 @@
+# Develop the Raycast extension
+
+Use Node.js 24 and npm. From the repo root, install the dependencies
+for the extension and the web app.
+
+```sh
+npm --prefix apps/web ci
+npm --prefix apps/raycast ci
+npm --prefix apps/raycast test
+npm --prefix apps/raycast run typecheck
+npm --prefix apps/raycast run lint
+```
+
+The tests use a stub bridge. The type check generates the preference
+types and builds the extension in `apps/raycast/dist`. Lint flags the
+lowercase name “mxr” in titles.
+On macOS, run `npm --prefix apps/raycast run dev` to import the commands
+into Raycast and rebuild as you edit. [Use sample mail](README.md#try-it-with-sample-mail)
+when testing commands.
+
+## Keep the clients in sync
+
+The extension imports bridge types from `apps/web/src/api/generated.ts`.
+It shares the web app’s quote folding, reply text regions and draft proofs.
+After a bridge change, regenerate the OpenAPI document and run
+`npm --prefix apps/web run gen:types`. After a change to
+`crates/keymap/keymap.toml`, run `UPDATE_KEYMAP=1 cargo test -p mxr-keymap`
+to refresh `src/keymap.generated.json`.
+
+## Prepare a Store update
+
+Raycast builds each extension on its own. The exporter copies the shared
+code, keeps the bridge types the extension uses and rewrites imports to
+work inside the extension. Run it from the repo root with a new directory
+outside the checkout.
+
+```sh
+node apps/raycast/scripts/export-store.mjs ../mxr-raycast
+cd ../mxr-raycast
+npm ci
+npm run lint
+npm run build -- -e dist -o ./dist
+```
+
+Tests and test dependencies stay in this repo. Compare the exported files with `extensions/mxr` in
+[raycast/extensions](https://github.com/raycast/extensions).
+Keep any changes made in the Store repo when updating the source here.
+Test the distribution build in Raycast before submitting a
+[Store update](https://developers.raycast.com/basics/publish-an-extension).

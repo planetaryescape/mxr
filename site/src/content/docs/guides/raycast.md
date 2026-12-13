@@ -10,18 +10,23 @@ two no-view commands (Copy Latest Code and Sync Now). Each mode command lists
 its mode the way the web app does, in the same sections, and acts with that
 mode's own verbs. Every row reads in Raycast and also opens in the web app.
 
-It is a client of the daemon, like the web app and the TUI. It reads and acts
-through the daemon's local HTTP bridge; nothing is stored in Raycast except
-its last copy of each list.
+The extension reads mail and sends your actions through the daemon’s local
+HTTP bridge. Raycast remembers your reading pane preference for each
+command. The extension keeps messages, lists and sign-in codes out of
+Raycast’s persistent cache.
 
 ## What you need
 
-- macOS, Raycast, Node.js 22 or later and npm.
+- macOS, [Raycast](https://www.raycast.com/) and [mxr](/getting-started/install/).
 - The mxr daemon running, with its HTTP bridge on (the default). Check with
   `mxr status`.
 
-The extension is private and not in the Raycast Store. Load it from a
-checkout:
+## Install from source
+
+The [Raycast Store submission](https://github.com/raycast/extensions/pull/35029)
+is under review. To use the extension now, install Node.js 24 and npm.
+From the root of a [local mxr checkout](https://github.com/planetaryescape/mxr),
+run these commands.
 
 ```bash
 cd apps/raycast
@@ -31,6 +36,18 @@ npm run dev
 
 `npm run dev` imports the commands into Raycast and rebuilds as the code
 changes. They stay in Raycast after you stop it.
+
+## Try sample mail
+
+1. Run `mxr demo --messages 2000 --no-tui`. If you already have a demo, check
+   `mxr demo status` first. Changing its size resets the sample mail.
+2. In Raycast, note the current **mxr data directory**. Run
+   `mxr demo status` and set the preference to the folder on the
+   `data` line. Raycast uses its own folder even when the CLI is in demo mode.
+3. Open **Inbox** and search for `from:notifications@github.com subject:failed`.
+   Press **⌘D** and use the arrows to read both GitHub alerts.
+4. When you finish, run `mxr demo stop` and restore the previous folder.
+   If the field was blank, clear it.
 
 ## What each command shows
 
@@ -86,9 +103,9 @@ quote matches the task. Use **Undo** on the confirmation toast to reopen it.
 
 The Inbox loads a page at a time as you scroll.
 
-A list opens with its last copy at once and asks the daemon again
-underneath, then every 20 seconds while it is open, so mail the daemon has
-synced shows without reopening the command. The Inbox pauses that once you
+A list asks the daemon for mail when you open it and every 20 seconds
+while it stays open. If the first request fails, **Try Again** reloads
+the list after you start mxr. The Inbox pauses refreshes once you
 scroll past its first page, since reloading starts it from the top again.
 When a list looks out of date, run Sync Now (⌘⇧S or in the ⌘K action panel).
 You can also run the standalone Sync Now command from Raycast without opening a
@@ -105,7 +122,8 @@ makes the next read build afresh, and a view built while a sync was still
 writing is replaced as soon as that write finishes, so a list never misses
 mail the daemon has stored. A view more than a minute old is also built
 afresh. The daemon renews active views before that expiry. Rebuild time
-depends on the view and the mailbox. The list shows its last copy meanwhile.
+depends on the view and the mailbox. An open list keeps showing its
+current results during a refresh.
 See [mode-response caching](/guides/observability/#why-a-second-mxr-now-is-instant).
 Reads never count as a Reading visit or mark Updates seen.
 
@@ -214,12 +232,14 @@ token.
 
 The extension reads the bridge port and token from the files the daemon
 writes in `~/Library/Application Support/mxr`. If your daemon uses another
-data directory, set it in the extension's preferences. If the token file is
-missing or out of date, the extension asks the daemon for it the way the web
-app does.
+data directory, set it in the extension's preferences. If that folder has
+no valid `bridge-port` file, the command stops and asks you to check the
+folder. If the token file is missing or out of date, the extension asks
+the daemon for it the way the web app does.
 
 ## See also
 
+- [Extension development](https://github.com/planetaryescape/mxr/blob/main/apps/raycast/DEVELOPMENT.md) for tests and Store builds
 - [Keybindings](/reference/keybindings/) for the shared shortcut definition across TUI, web, and Raycast
 - [Search](/guides/search/) for the query syntax supported in Inbox and mode commands
 - [Updates](/guides/updates/#copy-a-one-time-code) for one-time code detection rules

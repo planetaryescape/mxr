@@ -1,11 +1,11 @@
 import { ActionPanel, Icon, List } from "@raycast/api";
-import { useCachedPromise } from "@raycast/utils";
+import { usePromise } from "@raycast/utils";
 import { useState } from "react";
 import { PAGE_SIZE, getInbox, searchMail } from "./bridge/mail";
 import { AccountDropdown } from "./components/AccountDropdown";
 import { useAccountBadge } from "./components/accountBadge";
 import { useLiveRefresh } from "./components/live";
-import { MailRowItem } from "./components/MailRow";
+import { MailLoadError, MailRowItem } from "./components/MailRow";
 import { usePane, usePreview } from "./components/pane";
 import { SyncAction, useSyncNow } from "./components/SyncAction";
 import { web } from "./components/web";
@@ -15,23 +15,23 @@ export default function Inbox() {
   const [query, setQuery] = useState("");
   const q = query.trim();
 
-  const { data, isLoading, pagination, revalidate } = useCachedPromise(
+  const { data, error, isLoading, pagination, revalidate } = usePromise(
     (text: string, scope: string | undefined) =>
       async ({ cursor }: { page: number; cursor?: number }) => {
         const offset = cursor ?? 0;
         const result = text ? await searchMail(text, scope, offset) : await getInbox(scope, offset);
         return {
-          data: result.rows,
+          data: result.rows.map((row) => ({ row, text, scope })),
           hasMore: result.nextOffset !== undefined,
           cursor: result.nextOffset,
         };
       },
     [q, account],
-    { keepPreviousData: true },
   );
-  const rows = [...new Map((data ?? []).map((row) => [row.thread_id, row])).values()];
+  const matches = (data ?? []).filter(({ text, scope }) => text === q && scope === account);
+  const rows = [...new Map(matches.map(({ row }) => [row.thread_id, row])).values()];
   const badge = useAccountBadge(account);
-  useLiveRefresh(revalidate, (data?.length ?? 0) <= PAGE_SIZE);
+  useLiveRefresh(revalidate, matches.length <= PAGE_SIZE);
   const pane = usePane("inbox");
   const preview = usePreview(pane.showing ? pane.selected : undefined);
   const sync = useSyncNow(() => {
@@ -56,7 +56,10 @@ export default function Inbox() {
         </ActionPanel>
       }
     >
-      {!isLoading && rows.length === 0 && (
+      {error && !isLoading && rows.length === 0 && (
+        <MailLoadError error={error} retry={revalidate} />
+      )}
+      {!error && !isLoading && rows.length === 0 && (
         <List.EmptyView
           icon={q ? Icon.MagnifyingGlass : Icon.Tray}
           title={q ? "No mail matches" : "Inbox is empty"}

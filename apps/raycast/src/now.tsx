@@ -1,5 +1,5 @@
 import { Action, ActionPanel, Color, Icon, List } from "@raycast/api";
-import { useCachedPromise } from "@raycast/utils";
+import { useMailList } from "./components/useMailList";
 import { useState } from "react";
 import { getNow, markDone, tickOffTodo } from "./bridge/modes";
 import type { NowData } from "./bridge/types";
@@ -7,7 +7,7 @@ import { AccountDropdown } from "./components/AccountDropdown";
 import { senderFace } from "./components/faces";
 import { useAccountBadge } from "./components/accountBadge";
 import { useLiveRefresh } from "./components/live";
-import { SearchSection, useMailSearch } from "./components/MailRow";
+import { MailLoadError, SearchSection, useMailSearch } from "./components/MailRow";
 import { ReplyForm } from "./components/ReplyForm";
 import { SyncAction, useSyncNow } from "./components/SyncAction";
 import { ReadAction } from "./components/ThreadDetail";
@@ -19,9 +19,7 @@ import { keyFor } from "./components/keys";
 
 export default function Now() {
   const [account, setAccount] = useState<string>();
-  const { data, isLoading, revalidate } = useCachedPromise(getNow, [account], {
-    keepPreviousData: true,
-  });
+  const { data, error, isLoading, revalidate } = useMailList(getNow, [account]);
   const badge = useAccountBadge(account);
   useLiveRefresh(revalidate);
   const search = useMailSearch(account);
@@ -44,7 +42,6 @@ export default function Now() {
   return (
     <List
       isLoading={isLoading || search.isLoading || sync.syncing}
-      navigationTitle={now?.header ?? "Now"}
       searchBarPlaceholder="Filter Now and search all mail"
       searchBarAccessory={<AccountDropdown onChange={setAccount} />}
       actions={
@@ -54,6 +51,7 @@ export default function Now() {
       }
       {...search.listProps}
     >
+      {error && !data && <MailLoadError error={error} retry={revalidate} />}
       {now && now.item_count === 0 && !search.searching && (
         <List.EmptyView
           icon={Icon.CheckCircle}

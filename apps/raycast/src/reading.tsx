@@ -1,12 +1,13 @@
 import { Action, ActionPanel, Color, Icon, List } from "@raycast/api";
-import { getProgressIcon, useCachedPromise } from "@raycast/utils";
+import { getProgressIcon } from "@raycast/utils";
+import { useMailList } from "./components/useMailList";
 import { useState } from "react";
 import { getReading, markDone, saveForLater } from "./bridge/modes";
 import type { ReadingItem } from "./bridge/types";
 import { AccountDropdown } from "./components/AccountDropdown";
 import { useAccountBadge } from "./components/accountBadge";
 import { useLiveRefresh } from "./components/live";
-import { SearchSection, useMailSearch } from "./components/MailRow";
+import { MailLoadError, SearchSection, useMailSearch } from "./components/MailRow";
 import { senderFace } from "./components/faces";
 import { MailPane, PaneAction, searchRowThread, usePane, usePreview } from "./components/pane";
 import { ReadAction } from "./components/ThreadDetail";
@@ -19,9 +20,7 @@ const PROGRESS_BLUE = "#3b82f6";
 
 export default function Reading() {
   const [account, setAccount] = useState<string>();
-  const { data, isLoading, revalidate } = useCachedPromise(getReading, [account], {
-    keepPreviousData: true,
-  });
+  const { data, error, isLoading, revalidate } = useMailList(getReading, [account]);
   const webBase = useWebBase();
   const search = useMailSearch(account);
   const sync = useSyncNow(() => {
@@ -177,7 +176,6 @@ export default function Reading() {
       isLoading={isLoading || search.isLoading || sync.syncing}
       isShowingDetail={pane.showing && (threads.size > 0 || search.results.length > 0)}
       onSelectionChange={pane.select}
-      navigationTitle={data?.header ?? "Reading"}
       searchBarPlaceholder="Filter reading and search all mail"
       searchBarAccessory={<AccountDropdown onChange={setAccount} />}
       actions={
@@ -187,6 +185,7 @@ export default function Reading() {
       }
       {...search.listProps}
     >
+      {error && !data && <MailLoadError error={error} retry={revalidate} />}
       {data?.empty && !search.searching && (
         <List.EmptyView
           icon={Icon.Book}

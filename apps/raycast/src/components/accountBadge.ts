@@ -1,5 +1,5 @@
 import { Color, type List } from "@raycast/api";
-import { useCachedPromise } from "@raycast/utils";
+import { usePromise } from "@raycast/utils";
 import { type Account, getAccounts } from "../bridge/mail";
 
 const PALETTE = [
@@ -23,7 +23,7 @@ export interface AccountTag {
 }
 
 export function useAccountBadge(selected: string | undefined) {
-  const { data: accounts } = useCachedPromise(getAccounts, [], { keepPreviousData: true });
+  const { data: accounts } = usePromise(getAccounts, []);
   const tagOf = (accountId: string | null | undefined): AccountTag | undefined => {
     if (!accounts || !accountId) return undefined;
     const index = accounts.findIndex((account) => account.account_id === accountId);

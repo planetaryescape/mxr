@@ -6,10 +6,6 @@ import { join } from "node:path";
 const DEFAULT_PORT = 42829;
 const TIMEOUT_MS = 20_000;
 
-interface Preferences {
-  dataDirectory?: string;
-}
-
 export class BridgeError extends Error {
   constructor(
     message: string,
@@ -42,8 +38,17 @@ async function readTrimmed(path: string): Promise<string | undefined> {
 }
 
 export async function bridgeBase(): Promise<string> {
-  const port = Number(await readTrimmed(join(dataDirectory(), "bridge-port")));
-  return `http://127.0.0.1:${Number.isInteger(port) && port > 0 ? port : DEFAULT_PORT}`;
+  const value = await readTrimmed(join(dataDirectory(), "bridge-port"));
+  const port = Number(value);
+  if (value && /^\d+$/.test(value) && port > 0 && port <= 65535) {
+    return `http://127.0.0.1:${port}`;
+  }
+  if (getPreferenceValues<Preferences>().dataDirectory?.trim()) {
+    throw new BridgeError(
+      "Check the mxr data folder in Raycast settings and start mxr for that profile.",
+    );
+  }
+  return `http://127.0.0.1:${DEFAULT_PORT}`;
 }
 
 export async function webBase(): Promise<string> {

@@ -1,5 +1,5 @@
 import { Action, ActionPanel, Detail, Icon, Toast, showToast } from "@raycast/api";
-import { useCachedPromise } from "@raycast/utils";
+import { showFailureToast, usePromise } from "@raycast/utils";
 import { useEffect, useRef } from "react";
 import { type Address, type Thread, getCodes, getThread, setRead } from "../bridge/mail";
 import { type AccountTag, useAccountBadge } from "./accountBadge";
@@ -80,8 +80,8 @@ function Panel({ data, account }: { data: Thread; account?: AccountTag }) {
 export function ThreadDetail({ threadId, webPath, replyTo, onChange }: Props) {
   const webBase = useWebBase();
   const accounts = useAccountBadge(undefined);
-  const { data, isLoading, error, revalidate } = useCachedPromise(getThread, [threadId]);
-  const { data: codes, revalidate: revalidateCodes } = useCachedPromise(
+  const { data, isLoading, error, revalidate } = usePromise(getThread, [threadId]);
+  const { data: codes, revalidate: revalidateCodes } = usePromise(
     () => getCodes(undefined, 10),
     [],
     { onError: () => undefined },
@@ -93,21 +93,19 @@ export function ThreadDetail({ threadId, webPath, replyTo, onChange }: Props) {
   });
   const code = codes?.find((entry) => entry.thread_id === threadId && entry.current);
   const markedRead = useRef(false);
+  const pendingRead = useRef<Promise<void> | undefined>(undefined);
 
   const unread = data?.messages.filter((entry) => entry.unread).map((entry) => entry.id) ?? [];
   useEffect(() => {
     if (markedRead.current || unread.length === 0) return;
     const timer = setTimeout(() => {
+      if (markedRead.current) return;
       markedRead.current = true;
-      setRead(unread, true)
+      pendingRead.current = setRead(unread, true)
         .then(() => onChange?.())
-        .catch((failure) =>
-          showToast({
-            style: Toast.Style.Failure,
-            title: "Not marked read",
-            message: message(failure),
-          }),
-        );
+        .catch(async (failure) => {
+          await showFailureToast(failure, { title: "Not marked read" });
+        });
     }, READ_AFTER_MS);
     return () => clearTimeout(timer);
   }, [data?.thread.id]);
@@ -120,16 +118,13 @@ export function ThreadDetail({ threadId, webPath, replyTo, onChange }: Props) {
   const markUnread = async () => {
     if (!latest) return;
     try {
-      await setRead([latest.id], false);
       markedRead.current = true;
+      await pendingRead.current;
+      await setRead([latest.id], false);
       onChange?.();
       await showToast({ style: Toast.Style.Success, title: "Marked unread" });
     } catch (failure) {
-      await showToast({
-        style: Toast.Style.Failure,
-        title: "Not marked unread",
-        message: message(failure),
-      });
+      await showFailureToast(failure, { title: "Not marked unread" });
     }
   };
 

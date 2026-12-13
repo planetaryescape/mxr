@@ -1,12 +1,12 @@
 import { Action, ActionPanel, Color, Icon, List } from "@raycast/api";
-import { useCachedPromise } from "@raycast/utils";
+import { useMailList } from "./components/useMailList";
 import { useState } from "react";
 import { getMessages, markDone, type MessagesFilter } from "./bridge/modes";
 import type { MessagesRow } from "./bridge/types";
 import { AccountDropdown } from "./components/AccountDropdown";
 import { useAccountBadge } from "./components/accountBadge";
 import { useLiveRefresh } from "./components/live";
-import { SearchSection, UNREAD, useMailSearch } from "./components/MailRow";
+import { MailLoadError, SearchSection, UNREAD, useMailSearch } from "./components/MailRow";
 import { senderFace } from "./components/faces";
 import { MailPane, PaneAction, searchRowThread, usePane, usePreview } from "./components/pane";
 import { ReplyForm } from "./components/ReplyForm";
@@ -40,9 +40,7 @@ function rowId(band: string, row: MessagesRow): string {
 export default function Messages() {
   const [account, setAccount] = useState<string>();
   const [filter, setFilter] = useState<MessagesFilter>({});
-  const { data, isLoading, revalidate } = useCachedPromise(getMessages, [account, filter], {
-    keepPreviousData: false,
-  });
+  const { data, error, isLoading, revalidate } = useMailList(getMessages, [account, filter]);
   const label = filterLabel(filter);
   const narrowedEmpty =
     Boolean(label) && data !== undefined && (data.matched ?? data.row_count) === 0;
@@ -245,8 +243,9 @@ export default function Messages() {
       isLoading={isLoading || search.isLoading || sync.syncing}
       isShowingDetail={pane.showing && (topicThreads.size > 0 || search.results.length > 0)}
       onSelectionChange={pane.select}
-      navigationTitle={label ? `Messages · ${label}` : (data?.header ?? "Messages")}
-      searchBarPlaceholder="Filter people and search all mail"
+      searchBarPlaceholder={
+        label ? `Filter people · ${label}` : "Filter people and search all mail"
+      }
       searchBarAccessory={<AccountDropdown onChange={setAccount} />}
       actions={
         <ActionPanel>
@@ -256,7 +255,8 @@ export default function Messages() {
       }
       {...search.listProps}
     >
-      {hiddenByText && (
+      {error && !data && <MailLoadError error={error} retry={revalidate} />}
+      {hiddenByText && !search.error && (
         <List.EmptyView
           icon={Icon.MagnifyingGlass}
           title="No people match this search"

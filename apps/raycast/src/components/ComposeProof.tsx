@@ -9,9 +9,9 @@ import {
   useNavigation,
   showToast,
 } from "@raycast/api";
+import { showFailureToast } from "@raycast/utils";
 import { useState } from "react";
 import type { ComposeAssistProposal, ComposeModelChoice } from "../bridge/types";
-import { message } from "./previewed";
 import { escapeProofText, proposalMarkdown } from "./proofMarkdown";
 import { useWebBase, web } from "./web";
 
@@ -32,7 +32,6 @@ interface Props {
   ) => Promise<ComposeAssistProposal | undefined>;
 }
 
-const ACCEPT: Keyboard.Shortcut = { modifiers: [], key: "enter" };
 const KEEP_MINE: Keyboard.Shortcut = { modifiers: [], key: "escape" };
 const RETRY: Keyboard.Shortcut = { modifiers: ["cmd"], key: "r" };
 
@@ -57,11 +56,7 @@ export function ComposeProof({
       const next = await onRetry(proposal);
       if (next) setProposal(next);
     } catch (failure) {
-      await showToast({
-        style: Toast.Style.Failure,
-        title: "No new proof",
-        message: message(failure),
-      });
+      await showFailureToast(failure, { title: "No new proof" });
     } finally {
       setLoading(false);
     }
@@ -77,11 +72,7 @@ export function ComposeProof({
         return true;
       }
     } catch (failure) {
-      await showToast({
-        style: Toast.Style.Failure,
-        title: "No revised proof",
-        message: message(failure),
-      });
+      await showFailureToast(failure, { title: "No revised proof" });
     } finally {
       setLoading(false);
     }
@@ -151,7 +142,6 @@ export function ComposeProof({
           <Action
             title="Accept Proposal"
             icon={Icon.Checkmark}
-            shortcut={ACCEPT}
             onAction={() => {
               if (!loading) onAccept(proposal);
             }}
@@ -163,6 +153,7 @@ export function ComposeProof({
                 return (
                   <Action
                     key={choice.id}
+                    icon={choice.cloud ? Icon.Cloud : Icon.Desktop}
                     title={`${choice.label}${choice.cloud ? " · cloud" : " · this Mac"} · ${choice.sees}`}
                     onAction={async () => {
                       if (loading) return;
@@ -179,11 +170,7 @@ export function ComposeProof({
                         const next = await onRetryModel(proposal, choice.id);
                         if (next) setProposal(next);
                       } catch (failure) {
-                        await showToast({
-                          style: Toast.Style.Failure,
-                          title: "No new proof",
-                          message: message(failure),
-                        });
+                        await showFailureToast(failure, { title: "No new proof" });
                       } finally {
                         setLoading(false);
                       }
@@ -233,7 +220,14 @@ function ComposeRevisionForm({
         </ActionPanel>
       }
     >
-      <Form.TextField id="note" title="Note" value={note} onChange={setNote} autoFocus />
+      <Form.TextField
+        id="note"
+        title="Note"
+        placeholder="Make the reply shorter…"
+        value={note}
+        onChange={setNote}
+        autoFocus
+      />
     </Form>
   );
 }

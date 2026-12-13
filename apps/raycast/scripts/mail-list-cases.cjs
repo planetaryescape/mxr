@@ -1,0 +1,131 @@
+const assert = require("node:assert/strict");
+const { test } = require("node:test");
+const { createElement } = require("react");
+const { act } = require("react-test-renderer");
+const { waitForView } = require("./wait-for-view.cjs");
+const { default: Messages } = require("../src/messages.tsx");
+const { default: Inbox } = require("../src/inbox.tsx");
+const { default: Archive } = require("../src/archive.tsx");
+
+const items = (view) => view.root.findAllByType("List.Item");
+const list = (view) => view.root.findByType("List").props;
+const record = {
+  id: "r1",
+  account_id: "work",
+  kind: "invoice",
+  kind_label: "Invoice",
+  issuer: "Acme",
+};
+const ledger = { records: [record], matching: 1, total: 1 };
+
+module.exports = ({ bridge, mount, row }) => {
+  test("Messages hides read conversations while the Unread filter loads", async () => {
+    const next = Promise.withResolvers();
+    bridge(async (url) => {
+      assert.equal(url.pathname, "/api/v1/mail/people");
+      const unread = url.searchParams.has("unread");
+      if (unread) await next.promise;
+      const person = {
+        id: "1",
+        account_id: "work",
+        title: unread ? "Kim" : "Sam",
+        topics: [],
+        last_at: "2026-11-10T09:00:00Z",
+        unread,
+      };
+      return Response.json({
+        messages: { your_turn: [person], recent: [], quiet: [], pinned: [], row_count: 1 },
+      });
+    });
+    const view = await mount(createElement(Messages));
+    assert.equal(items(view)[0]?.props.title, "Sam");
+    const action = view.root.findAllByType("Action").find((node) => node.props.title === "Unread");
+    await act(async () => action.props.onAction());
+    try {
+      assert.equal(list(view).isLoading, true);
+      assert.equal(items(view).length, 0);
+    } finally {
+      next.resolve();
+    }
+    await waitForView(() => assert.equal(items(view)[0]?.props.title, "Kim"));
+  });
+
+  for (const [name, Command] of [
+    ["Inbox", Inbox],
+    ["Archive", Archive],
+  ]) {
+    test(`${name} hides the previous account's rows while switching accounts`, async () => {
+      const next = Promise.withResolvers();
+      bridge(async (url) => {
+        const home = url.searchParams.get("account") === "home";
+        if (home) await next.promise;
+        if (url.pathname === "/api/v1/mail/records") {
+          return Response.json({ ledger: home ? { records: [], matching: 0, total: 0 } : ledger });
+        }
+        assert.equal(url.pathname, "/api/v1/mail/mailbox");
+        const rows = home ? [] : [row("t1", "Work only")];
+        return Response.json({ mailbox: { groups: [{ rows }] } });
+      });
+      const view = await mount(createElement(Command));
+      assert.equal(items(view).length, 1);
+      await act(async () => list(view).searchBarAccessory.props.onChange("home"));
+      try {
+        assert.equal(list(view).isLoading, true);
+        assert.equal(items(view).length, 0);
+      } finally {
+        next.resolve();
+      }
+      await waitForView(() => assert.equal(list(view).isLoading, false));
+      assert.equal(items(view).length, 0);
+    });
+  }
+
+  for (const [name, Command] of [
+    ["Inbox", Inbox],
+    ["Archive", Archive],
+  ]) {
+    test(`${name} hides old search results until the new query returns`, async () => {
+      const next = Promise.withResolvers();
+      bridge(async (url) => {
+        if (url.pathname === "/api/v1/mail/records") return Response.json({ ledger });
+        if (url.pathname === "/api/v1/mail/mailbox")
+          return Response.json({ mailbox: { groups: [] } });
+        assert.equal(url.pathname, "/api/v1/mail/search");
+        const query = url.searchParams.get("q");
+        if (query === "February") await next.promise;
+        return Response.json({ groups: [{ rows: [row("t1", query)] }], total: 1 });
+      });
+      const view = await mount(createElement(Command));
+      await act(async () => list(view).onSearchTextChange("January"));
+      await waitForView(() => assert.equal(items(view)[0]?.props.subtitle, "January"));
+      await act(async () => list(view).onSearchTextChange("February"));
+      try {
+        assert.equal(list(view).isLoading, true);
+        assert.equal(items(view).length, 0);
+      } finally {
+        next.resolve();
+      }
+      await waitForView(() => assert.equal(items(view)[0]?.props.subtitle, "February"));
+    });
+  }
+
+  test("Archive keeps a failed all-mail search visible beside matching records and can retry", async () => {
+    let attempts = 0;
+    bridge((url) => {
+      if (url.pathname === "/api/v1/mail/records") return Response.json({ ledger });
+      assert.equal(url.pathname, "/api/v1/mail/search");
+      attempts++;
+      if (attempts === 1) throw new Error("Unavailable");
+      return Response.json({ groups: [{ rows: [row("t1", "Invoice copy")] }], total: 1 });
+    });
+    const view = await mount(createElement(Archive));
+    await act(async () => list(view).onSearchTextChange("invoice"));
+    await waitForView(() => assert.equal(list(view).isLoading, false));
+    assert.equal(items(view)[0]?.props.title, "Acme");
+    const error = items(view).find((node) => node.props.title === "Could not search all mail");
+    assert.ok(error, "show the failed search as a row");
+    await act(async () => error.findByProps({ title: "Try Again" }).props.onAction());
+    await waitForView(() => assert.equal(items(view)[1]?.props.subtitle, "Invoice copy"));
+    assert.equal(attempts, 2);
+  });
+};

@@ -1,9 +1,9 @@
-import { Action, ActionPanel, Color, Icon, List } from "@raycast/api";
+import { Action, ActionPanel, Color, Icon, List, openExtensionPreferences } from "@raycast/api";
 import type { AccountTag, useAccountBadge } from "./accountBadge";
 import { senderFace } from "./faces";
 import { MailPane, type Pane, PaneAction, type Preview, searchRowId } from "./pane";
 import { SyncAction, type SyncNow } from "./SyncAction";
-import { useCachedPromise } from "@raycast/utils";
+import { useMailList } from "./useMailList";
 import { useState } from "react";
 import { type MailRow, searchMail } from "../bridge/mail";
 import { ReplyForm } from "./ReplyForm";
@@ -113,18 +113,43 @@ export function MailRowItem({
   );
 }
 
+function RetryActions({ retry }: { retry: () => void }) {
+  return (
+    <ActionPanel>
+      <Action title="Try Again" icon={Icon.ArrowClockwise} onAction={retry} />
+      <Action
+        title="Open Extension Preferences"
+        icon={Icon.Gear}
+        onAction={openExtensionPreferences}
+      />
+    </ActionPanel>
+  );
+}
+
+export function MailLoadError({ error, retry }: { error: Error; retry: () => void }) {
+  return (
+    <List.EmptyView
+      title="Could not load mail"
+      description={error.message}
+      icon={Icon.ExclamationMark}
+      actions={<RetryActions retry={retry} />}
+    />
+  );
+}
+
 export function useMailSearch(account: string | undefined) {
   const [query, setQuery] = useState("");
   const q = query.trim();
   const searching = q.length >= MIN_QUERY;
-  const { data, isLoading, revalidate } = useCachedPromise(
+  const { data, error, isLoading, revalidate } = useMailList(
     (text: string, scope: string | undefined) => searchMail(text, scope, 0),
     [q, account],
-    { execute: searching, keepPreviousData: true },
+    searching,
   );
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   return {
     searching,
+    error: searching ? error : undefined,
     isLoading: searching && isLoading,
     revalidate,
     /** For the List: Raycast stops filtering and throttles the text. */
@@ -160,6 +185,14 @@ export function SearchSection({
       title="All Mail"
       subtitle={search.total === undefined ? undefined : `${search.total} found`}
     >
+      {search.error && (
+        <List.Item
+          title="Could not search all mail"
+          subtitle={search.error.message}
+          icon={Icon.ExclamationMark}
+          actions={<RetryActions retry={search.revalidate} />}
+        />
+      )}
       {search.results.map((row) => (
         <MailRowItem
           key={searchRowId(row.thread_id)}

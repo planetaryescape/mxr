@@ -10,6 +10,7 @@ import {
   showToast,
   useNavigation,
 } from "@raycast/api";
+import { showFailureToast, usePromise } from "@raycast/utils";
 import { useEffect, useRef, useState } from "react";
 import {
   type ReplyDraft,
@@ -25,7 +26,7 @@ import {
   startReply,
   writeBody,
 } from "../bridge/compose";
-import type { ComposeAssistProposal, ComposeModelChoice, SafetyReport } from "../bridge/types";
+import type { ComposeAssistProposal, SafetyReport } from "../bridge/types";
 import {
   joinTextRegion,
   splitTextRegion,
@@ -56,7 +57,7 @@ export function ReplyForm({ messageId, kind = "reply", to, onSent }: Props) {
   const [draft, setDraft] = useState<ReplyDraft>();
   const [body, setBody] = useState("");
   const [error, setError] = useState<string>();
-  const [modelChoices, setModelChoices] = useState<ComposeModelChoice[]>([]);
+  const { data: modelChoices = [] } = usePromise(composeModelChoices);
   const selectedModel = useRef<string | undefined>(undefined);
   const current = useRef<ReplyDraft>(undefined);
   const formGeneration = useRef(0);
@@ -67,20 +68,6 @@ export function ReplyForm({ messageId, kind = "reply", to, onSent }: Props) {
   const keepDraft = useRef(false);
   const proposalOpen = useRef(false);
   const assistRequests = useRef(new OwnedRequestGate());
-
-  useEffect(() => {
-    let current = true;
-    void composeModelChoices()
-      .then((choices) => {
-        if (current) setModelChoices(choices);
-      })
-      .catch(() => {
-        if (current) setModelChoices([]);
-      });
-    return () => {
-      current = false;
-    };
-  }, []);
 
   const editBody = (text: string) => {
     latestBody.current = text;
@@ -202,11 +189,7 @@ export function ReplyForm({ messageId, kind = "reply", to, onSent }: Props) {
       if (submissions.current.isCurrent(submission) && !closed.current) pop();
     } catch (failure) {
       if (submissions.current.isCurrent(submission) && !closed.current) {
-        await showToast({
-          style: Toast.Style.Failure,
-          title: "Reply not sent",
-          message: message(failure),
-        });
+        await showFailureToast(failure, { title: "Reply not sent" });
       }
     } finally {
       submissions.current.finish(submission);
@@ -469,11 +452,12 @@ export function ReplyForm({ messageId, kind = "reply", to, onSent }: Props) {
         <ActionPanel>
           <Action.SubmitForm title="Send Reply" icon={Icon.Envelope} onSubmit={submit} />
           <ActionPanel.Submenu title="Draft for Me" icon={Icon.Pencil}>
-            <Action title="Use Default Model" onAction={() => draftForMe()} />
+            <Action title="Use Default Model" icon={Icon.Gear} onAction={() => draftForMe()} />
             {modelChoices.map((choice) => {
               return (
                 <Action
                   key={choice.id}
+                  icon={choice.cloud ? Icon.Cloud : Icon.Desktop}
                   title={`${choice.label}${choice.cloud ? " · cloud" : " · this Mac"} · ${choice.sees}`}
                   onAction={() =>
                     choice.available
@@ -505,6 +489,7 @@ export function ReplyForm({ messageId, kind = "reply", to, onSent }: Props) {
       <Form.TextArea
         id="body"
         title="Reply"
+        placeholder="Write your reply…"
         value={body}
         onChange={editBody}
         enableMarkdown

@@ -1,4 +1,4 @@
-const { mkdtempSync, readFileSync, readdirSync, rmSync } = require("node:fs");
+const { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } = require("node:fs");
 const { tmpdir } = require("node:os");
 const { join } = require("node:path");
 const { after, afterEach, beforeEach, test } = require("node:test");
@@ -8,6 +8,7 @@ const React = require("react");
 const ts = require("typescript");
 
 const dataDirectory = mkdtempSync(join(tmpdir(), "mxr-reading-pane-tests-"));
+writeFileSync(join(dataDirectory, "bridge-port"), "42772");
 after(() => rmSync(dataDirectory, { recursive: true, force: true }));
 
 for (const extension of [".ts", ".tsx"]) {
@@ -137,6 +138,7 @@ console.error = (...args) => {
 };
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const { act, create } = require("react-test-renderer");
+const { waitForView } = require("./wait-for-view.cjs");
 
 const { default: Inbox } = require("../src/inbox.tsx");
 const { default: Messages } = require("../src/messages.tsx");
@@ -145,6 +147,7 @@ const { default: Reading } = require("../src/reading.tsx");
 const { default: Todo } = require("../src/todo.tsx");
 const { fullDate, when: formatArrival } = require("../src/components/time.ts");
 const { ThreadDetail } = require("../src/components/ThreadDetail.tsx");
+const { bodyMarkdown } = require("../src/components/body.ts");
 const { senderFace } = require("../src/components/faces.ts");
 const { fileSize } = require("../src/components/threadFacts.ts");
 const { keyFor } = require("../src/components/keys.ts");
@@ -327,7 +330,14 @@ async function mount(element) {
     view = create(element);
   });
   mounted.push(view);
-  await settle();
+  return view;
+}
+
+async function mountList(Command) {
+  const view = await mount(React.createElement(Command));
+  await waitForView(() => {
+    assert.ok(view.root.findAllByType("List.Item").length, "expected sample mail in the list");
+  });
   return view;
 }
 
@@ -343,7 +353,7 @@ for (const [name, Command, rowId] of [
   ["Reading", Reading, "earlier-m1:0"],
 ]) {
   test(`${name}: the pane shows the newest message and leaves it unread`, async () => {
-    const view = await mount(React.createElement(Command));
+    const view = await mountList(Command);
     const list = () => view.root.findByType("List");
     await act(async () => list().props.onSelectionChange(rowId));
     await settle();
@@ -363,13 +373,45 @@ for (const [name, Command, rowId] of [
 
 test("opening the reader does mark the conversation read", async () => {
   await mount(React.createElement(ThreadDetail, { threadId: "t1", webPath: "/m/inbox/t1" }));
-  await settle(PAST_READ_DELAY_MS);
-  assert.equal(readRequests().length, 1);
+  await waitForView(() => assert.equal(readRequests().length, 1));
   assert.deepEqual(JSON.parse(readRequests()[0].body), { message_ids: ["m1"], read: true });
 });
 
+test("an explicit Mark as Unread wins over the pending read timer", async () => {
+  const view = await mount(
+    React.createElement(ThreadDetail, { threadId: "t1", webPath: "/m/inbox/t1" }),
+  );
+  const action = () =>
+    view.root.findAllByType("Action").find((a) => a.props.title === "Mark as Unread");
+  await waitForView(() => assert.ok(action()));
+  await act(async () => action().props.onAction());
+  await settle(PAST_READ_DELAY_MS);
+  assert.deepEqual(
+    readRequests().map(({ body }) => JSON.parse(body)),
+    [{ message_ids: ["m1"], read: false }],
+  );
+});
+
+test("image captions stay plain text in HTML-only mail", () => {
+  const rendered = bodyMarkdown({ text_html: '<p>Report</p><img alt="Chart [draft] *Q4*" />' });
+  assert.ok(rendered.includes(String.raw`Chart \[draft\] \*Q4\*`));
+});
+
+test("opening a conversation keeps its data out of the persistent Raycast cache", async () => {
+  const view = await mount(
+    React.createElement(ThreadDetail, { threadId: "t1", webPath: "/m/inbox/t1" }),
+  );
+  await waitForView(() =>
+    assert.match(view.root.findByType("Detail").props.markdown, /Quarterly report/),
+  );
+  assert.equal(
+    [...cacheNamespaces.values()].reduce((count, bucket) => count + bucket.store.size, 0),
+    0,
+  );
+});
+
 test("To Do shows when the source arrived and left the inbox alongside the action date", async () => {
-  const view = await mount(React.createElement(Todo));
+  const view = await mountList(Todo);
   const rows = view.root.findAllByType("List.Item");
   const rsvp = rows.find((row) => row.props.title === "RSVP to dinner");
   assert.equal(
@@ -392,7 +434,7 @@ test("To Do shows when the source arrived and left the inbox alongside the actio
 });
 
 test("To Do previews the quoted receipt before accepting completion and offers undo", async () => {
-  const view = await mount(React.createElement(Todo));
+  const view = await mountList(Todo);
   const bill = view.root
     .findAllByType("List.Item")
     .find((row) => row.props.title === payment.title);
@@ -422,7 +464,7 @@ test("To Do previews the quoted receipt before accepting completion and offers u
 });
 
 test("To Do skips confirmation when the completion is already accepted", async () => {
-  const view = await mount(React.createElement(Todo));
+  const view = await mountList(Todo);
   const review = view.root
     .findAllByType("Action")
     .find((action) => action.props.title === "Review Completion");

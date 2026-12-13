@@ -15,7 +15,7 @@ These are staged website releases under BK’s subsequent orchestrate authorisat
 | Evidence | Run S1: released/main/branch claim boundary | Implementing agent | Rung 1 |
 | First proof | Run S2 for the existing subscription/local-query example | Implementing agent | Rung 1 |
 | First-screen review | Q1–Q3 approved by BK after concrete comp | BK; resolved | Rung 1 implementation |
-| Hosting access | Inspect existing Vercel build/production path; ask BK only if access is actually missing | Implementing agent; BK only for inaccessible credentials/approval | Deployed acceptance |
+| Hosting access | Check the [Cloudflare Pages deployment](../../../CONTRIBUTING.md#deploy-the-site) and the live site | Implementing agent, with BK if access is missing | Deployed acceptance |
 
 No account, billing, API key or real mailbox connection is required to write the first comp or prove the local synthetic query. No estimated delivery dates are claimed. Session scope, model waits and review availability determine elapsed time.
 

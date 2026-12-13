@@ -480,8 +480,6 @@ jobs:
             bash ./scripts/publish_github_release.sh "${GITHUB_REF_NAME}" CHANGELOG_RELEASE.md
           fi
 
-  # Docs auto-deploy to Vercel on push (mxr-mail.vercel.app)
-
   # The tap update runs on Linux: a macOS runner that is cancelled before it gets
   # a machine (seen 2026-11-04) must not leave Homebrew a release behind.
   # It runs after github-release because the formula points at the published

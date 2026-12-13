@@ -151,7 +151,12 @@ npm --prefix site run validate
 npm --prefix site run build
 ```
 
-Post-deploy live checks (expect `0` for the obfuscation count and `HTTP/2 200` with both security headers):
+Compare the files on the deployment's `pages.dev` URL with `site/dist`.
+On `mxr.sh`, Cloudflare strips the two [email obfuscation comments](https://developers.cloudflare.com/waf/tools/scrape-shield/email-address-obfuscation/).
+When comparing HTML on that domain, remove only that pair from the expected bytes.
+Check the custom 404 page by requesting a missing path.
+
+The first check should print `0`. The second should show `HTTP/2 200` and both security headers.
 
 ```bash
 curl -s https://mxr.sh/ | awk '/email-protection/{c++} END{print c+0}'

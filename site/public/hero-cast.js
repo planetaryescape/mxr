@@ -235,6 +235,8 @@
       var proofKicker = proofCard.querySelector('[data-wb-proof-kicker]');
       var proofSummary = proofCard.querySelector('[data-wb-proof-summary]');
       var proofList = proofCard.querySelector('[data-wb-proof-list]');
+      var initialHeading = proofKicker && proofKicker.textContent;
+      var initialSummary = proofSummary && proofSummary.textContent;
       var proofExact = proofCard.querySelector('[data-wb-proof-exact]');
       applyBtn = proofCard.querySelector('[data-wb-proof-action="apply"]');
       rejectBtn = proofCard.querySelector('[data-wb-proof-action="reject"]');
@@ -246,8 +248,8 @@
         var activeEl = document.activeElement;
         if (state === 'apply') {
           var moveFocusToReset = activeEl === applyBtn || activeEl === rejectBtn || activeEl === exactBtn;
-          proofKicker.textContent = 'Applied · 14 build notices archived';
-          proofSummary.textContent = 'Submitted the frozen preview selection. Provider sync queued.';
+          proofKicker.textContent = 'Applied · Build notices archived';
+          proofSummary.textContent = 'The preview moved the selected messages out of the sample inbox.';
           if (proofList) proofList.hidden = true;
           if (proofExact) proofExact.hidden = true;
           if (applyBtn) applyBtn.hidden = true;
@@ -261,11 +263,11 @@
             resetBtn.textContent = 'Reset preview';
             if (moveFocusToReset) resetBtn.focus();
           }
-          if (statusEl) statusEl.textContent = 'Archived 14 build notices · click Reset preview to replay';
+          if (statusEl) statusEl.textContent = 'Build notices archived · reset to try again';
         } else if (state === 'reject') {
           var moveFocusOnReject = activeEl === applyBtn || activeEl === rejectBtn || activeEl === exactBtn;
           proofKicker.textContent = 'Sent back · 0 messages changed';
-          proofSummary.textContent = 'Proof dismissed. All 14 CI notices stay untouched in your inbox.';
+          proofSummary.textContent = 'The build notices stayed in the sample inbox.';
           if (proofList) proofList.hidden = true;
           if (proofExact) proofExact.hidden = true;
           if (applyBtn) applyBtn.hidden = true;
@@ -282,8 +284,8 @@
           if (statusEl) statusEl.textContent = 'Sent back · nothing changed';
         } else {
           var moveFocusToApply = activeEl === resetBtn;
-          proofKicker.textContent = 'Proof · 14 matching build notices';
-          proofSummary.textContent = 'All are CI notifications older than a day. No person is waiting on you.';
+          proofKicker.textContent = initialHeading;
+          proofSummary.textContent = initialSummary;
           if (proofList) proofList.hidden = false;
           if (proofExact) proofExact.hidden = true;
           if (applyBtn) applyBtn.hidden = false;
@@ -346,25 +348,16 @@
 
   var searchDemo = document.querySelector('[data-search-demo]');
   if (searchDemo) {
-    var presetBtns = Array.from(searchDemo.querySelectorAll('[data-search-preset]'));
-    var presetPanels = Array.from(searchDemo.querySelectorAll('[data-search-panel]'));
-    var cmdEl = searchDemo.querySelector('[data-search-cmd-text]');
-
-    presetBtns.forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        var id = btn.dataset.searchPreset;
-        presetBtns.forEach(function (b) {
-          var active = b === btn;
-          b.classList.toggle('active', active);
-          b.setAttribute('aria-pressed', active ? 'true' : 'false');
-        });
-        presetPanels.forEach(function (panel) {
-          panel.hidden = panel.dataset.searchPanel !== id;
-        });
-        if (cmdEl && btn.dataset.searchQuery) {
-          cmdEl.textContent = btn.dataset.searchQuery;
-        }
+    function syncExample() {
+      var checked = searchDemo.querySelector('[data-search-preset]:checked');
+      if (!checked) return;
+      document.querySelectorAll('[data-run-example]').forEach(function (example) {
+        example.hidden = example.dataset.runExample !== checked.value;
       });
-    });
+    }
+
+    searchDemo.addEventListener('change', syncExample);
+    window.addEventListener('pageshow', syncExample);
+    syncExample();
   }
 })();

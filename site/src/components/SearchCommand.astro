@@ -1,0 +1,25 @@
+---
+interface Props {
+  id: string;
+  query: string;
+  options: string;
+  save?: boolean;
+}
+
+const { id, query, options, save } = Astro.props;
+---
+
+<code id={save ? `write-${id}` : `print-${id}`}><b>mxr</b> search <em>'{query}'</em>{options && ` ${options}`}{' --format json '}<span>| <b>jq</b> -r <em>'.results[].subject'</em></span>{save && ` > ${id}.txt`}</code>
+
+<style>
+  code {
+    font: inherit;
+    font-variation-settings: inherit;
+    overflow-wrap: anywhere;
+    color: inherit;
+    user-select: all;
+  }
+  span { display: inline-block; max-width: 100%; }
+  b { font-variation-settings: var(--rec-mono-em); color: var(--command, var(--signal)); }
+  em { font-style: normal; color: var(--argument, var(--quiet)); }
+</style>

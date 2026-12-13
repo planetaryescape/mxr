@@ -1,16 +1,19 @@
 ---
+import examples from '../../scripts/demo-search-examples.json';
+
+const { query, subjects: [subject] } = examples[0];
 const routes = [
   {
     name: 'Shell',
-    input: "mxr search 'from:notifications@github.com subject:failed' --format json",
-    output: '"subject": "[acme/api] Run failed: CI - main (9f8e7d6)"',
-    href: '#install',
-    link: 'Run the query with jq',
+    input: `mxr search '${query}' --format json`,
+    output: `"subject": "${subject}"`,
+    href: '/reference/cli/search/',
+    link: 'See the search options',
   },
   {
     name: 'Raycast',
-    input: 'GET /api/v1/mail/search?q=subject%3Afailed',
-    output: 'GitHub  /  [acme/api] Run failed: CI - main (9f8e7d6)',
+    input: `await searchMail("${query}", undefined, 0)`,
+    output: `GitHub  /  ${subject}`,
     href: 'https://github.com/planetaryescape/mxr/blob/main/apps/raycast/src/bridge/mail.ts',
     link: 'Read the Raycast client source',
   },
@@ -35,7 +38,7 @@ const routes = [
       <circle cx="71" cy="13" r="10" fill="#ffd166" stroke="#071522" stroke-width="2"/>
       <path d="M71 7v7m0 2v2" stroke="#071522" stroke-width="2.5"/>
     </svg>
-    <div><small>GitHub · sample email</small><strong>[acme/api] Run failed: CI - main (9f8e7d6)</strong></div>
+    <div><small>GitHub · sample email</small><strong>{subject}</strong></div>
   </div>
   <div class="wires" aria-hidden="true">
     <svg viewBox="0 0 600 88" preserveAspectRatio="none">
@@ -74,14 +77,20 @@ const routes = [
     align-items: center;
     justify-content: center;
     gap: 1rem;
-    border-block: 1px solid var(--rule);
-    padding: 1rem 0;
+    border: 2px solid #071b30;
+    background: #fff9e9;
+    box-shadow: .22rem .26rem 0 #071b30;
+    border-radius: .55rem;
+    width: fit-content;
+    max-width: 100%;
+    margin: 0 auto;
+    padding: .85rem 1.5rem .85rem 1.1rem;
   }
   .message svg { flex-shrink: 0; }
-  small { color: var(--paper-mute); font-size: .86em; }
+  small { color: #36546a; font-size: .9em; }
   strong {
     display: block;
-    color: var(--paper);
+    color: #071b30;
     font: 1.05rem/1.4 var(--font-body);
     font-variation-settings: var(--rec-headline);
   }
@@ -108,8 +117,10 @@ const routes = [
     border: 1px solid var(--rule);
     background: var(--ink-soft);
   }
+  label:first-child { border-top-left-radius: .65rem; }
+  label:last-child { border-top-right-radius: .65rem; }
   label:hover { color: var(--signal); }
-  label:has(:focus-visible) { outline: 3px solid var(--ink); outline-offset: -5px; }
+  label:has(:focus-visible) { outline: 3px solid var(--paper); outline-offset: 3px; z-index: 1; }
   label:has(:checked) { background: var(--signal); border-color: var(--signal); color: var(--ink); }
   .routes:has([value="0"]:checked) .line0,
   .routes:has([value="1"]:checked) .line1,
@@ -121,7 +132,8 @@ const routes = [
     border: 1px solid var(--rule);
     border-top: 0;
     gap: .5rem;
-    min-height: 10.2rem;
+    border-radius: 0 0 .65rem .65rem;
+    min-height: 9.5rem;
     overflow-wrap: anywhere;
     color: var(--paper-soft);
   }
@@ -129,10 +141,12 @@ const routes = [
   .routes:has([value="1"]:checked) .result1,
   .routes:has([value="2"]:checked) .result2 { display: grid; grid-template-rows: auto 1fr auto; }
   code, samp { font: inherit; font-variation-settings: inherit; }
-  .routes .result code { color: var(--quiet); background: none; padding: 0; white-space: normal; }
+  .routes .result code { color: var(--quiet); background: none; border: none; padding: 0; white-space: normal; user-select: all; }
   a { color: var(--signal); text-decoration: underline; text-underline-offset: .25em; justify-self: start; }
   @media (max-width: 520px) {
+    .message { padding: .82rem .7rem; gap: .75rem; }
     .message svg { width: 3.25rem; }
+    .message strong { font-size: .96rem; }
     .wires { height: 4rem; }
     .result { min-height: 12.2rem; }
   }

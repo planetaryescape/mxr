@@ -478,24 +478,6 @@ main:has(.mail-story) .content-panel > .sl-container {
   color: var(--paper-mute);
 }
 
-.hero-cast-motion {
-  flex: 0 0 auto;
-  font-family: var(--font-mono);
-  font-variation-settings: var(--rec-meta);
-  font-size: 0.7rem;
-  letter-spacing: 0.06em;
-  background: transparent;
-  border: 1px solid var(--rule);
-  border-radius: 6px;
-  color: var(--paper-mute);
-  padding: 0.22rem 0.65rem;
-  cursor: pointer;
-  transition: color 0.15s ease, border-color 0.15s ease;
-}
-
-.hero-cast-motion:hover { color: var(--signal); border-color: var(--signal); }
-.hero-cast-motion:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
-
 .hero-cast-radio {
   position: absolute;
   width: 1px;
@@ -519,11 +501,11 @@ main:has(.mail-story) .content-panel > .sl-container {
   align-items: center;
   font-family: var(--font-mono);
   font-variation-settings: var(--rec-mono-em);
-  font-size: 0.72rem;
-  letter-spacing: 0.04em;
-  color: var(--paper-mute);
+  font-size: .86rem;
+  min-height: 2.75rem;
+  color: var(--paper-soft);
   background: transparent;
-  padding: 0.22rem 0.64rem;
+  padding: .35rem 1.2rem;
   border-right: 1px solid var(--rule);
   transition: color 0.15s ease, background 0.15s ease;
   user-select: none;
@@ -534,17 +516,13 @@ main:has(.mail-story) .content-panel > .sl-container {
 .hero-cast-tab:hover { color: var(--paper); background: var(--ink-fold); }
 
 #cast-app:checked ~ .hero-cast-bar .tab-app,
-#cast-cli:checked ~ .hero-cast-bar .tab-cli,
-#cast-tui:checked ~ .hero-cast-bar .tab-tui,
-#cast-agent:checked ~ .hero-cast-bar .tab-agent {
+#cast-tui:checked ~ .hero-cast-bar .tab-tui {
   color: var(--ink);
   background: var(--signal);
 }
 
 #cast-app:focus-visible ~ .hero-cast-bar .tab-app,
-#cast-cli:focus-visible ~ .hero-cast-bar .tab-cli,
-#cast-tui:focus-visible ~ .hero-cast-bar .tab-tui,
-#cast-agent:focus-visible ~ .hero-cast-bar .tab-agent {
+#cast-tui:focus-visible ~ .hero-cast-bar .tab-tui {
   outline: 2px solid var(--signal-deep);
   outline-offset: -2px;
 }
@@ -569,9 +547,7 @@ main:has(.mail-story) .content-panel > .sl-container {
 }
 
 #cast-app:checked ~ .hero-cast-panes .pane-app { display: block; }
-#cast-cli:checked ~ .hero-cast-panes .pane-cli { display: block; }
 #cast-tui:checked ~ .hero-cast-panes .pane-tui { display: block; }
-#cast-agent:checked ~ .hero-cast-panes .pane-agent { display: block; }
 
 .mxr-workbench {
   border: 1px solid var(--rule);
@@ -1138,21 +1114,9 @@ main:has(.mail-story) .content-panel > .sl-container {
   text-overflow: ellipsis;
 }
 
-.hero-cast-video,
-.hero-cast img {
-  display: block;
-  width: 100%;
-  height: auto;
-  border: 1px solid var(--rule);
-  border-radius: 0 0 10px 10px;
-  background: var(--ink);
-}
-
 @media (max-width: 640px) {
   .hero-cast-meta, .hero-cast-dots { display: none; }
-  .story-intro h2 { text-wrap: pretty; }
   .story-intro p { font-size: 1.025rem; }
-  .hero-cast-motion { margin-left: auto; }
   .wb-body { grid-template-columns: 1fr; min-height: 0; }
   .wb-sidebar {
     border-right: 0;

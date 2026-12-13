@@ -1,77 +1,175 @@
 ---
-import { homepage_json as timing } from '../../../docs/research/local-mail-search-2026-12-12-v0.6.305.json';
+import gmail from '../../../docs/research/gmail-search-2026-12-13.json';
+import { homepage_json as demo } from '../../../docs/research/local-mail-search-2026-12-12-v0.6.305.json';
 
-const { samples_ms, median_ms, p95_ms, messages, runs } = timing;
-const ceiling = Math.ceil(Math.max(...samples_ms) / 5) * 5;
+const { messages, threads } = gmail;
+const comparisons = [
+  {
+    id: 'messages',
+    label: 'Gmail messages',
+    client: 'mxr CLI',
+    median: messages.mxr_cli.median_ms,
+    extra: [{ name: 'mxr MCP', ms: messages.mxr_mcp.median_ms }],
+    gog: messages.gog.median_ms,
+    detail: `Same ${gmail.limit} message IDs in all ${messages.matching_sets} searches. mxr MCP also returned snippets.`,
+    href: '/guides/search/#gmail-message-search',
+  },
+  {
+    id: 'threads',
+    label: 'Gmail threads',
+    client: 'Gmail MCP',
+    median: threads.gmail_mcp.median_ms,
+    extra: [],
+    gog: threads.gog.median_ms,
+    detail: `Same ${gmail.limit} thread IDs in ${threads.matching_sets} searches. Both clients query Gmail over the network.`,
+    href: '/guides/search/#gmail-thread-search',
+  },
+];
+const ceiling = Math.ceil(Math.max(...demo.samples_ms) / 5) * 5;
 const chartY = (ms: number) => (100 * (1 - ms / ceiling)).toFixed(2);
 ---
 
-<figure class="timing">
-  <figcaption>
-    <strong>{median_ms.toFixed(2)}<span> ms</span></strong>
-    <span>Median search time across <br />{messages.toLocaleString('en-US')} sample emails</span>
-  </figcaption>
-  <div class="plot">
-    <svg viewBox={`0 0 ${runs * 4} 100`} preserveAspectRatio="none" role="img" aria-label={`Time for each of ${runs} searches. Median ${median_ms.toFixed(2)} milliseconds. 95th percentile ${p95_ms.toFixed(2)} milliseconds.`}>
-      {samples_ms.map((ms, i) => (
-        <line x1={4*i+2} x2={4*i+2} y1={chartY(ms)} y2="100" stroke-width="2.6" stroke="var(--signal)"><title>Run {i+1} · {ms.toFixed(2)} ms</title></line>
-      ))}
-      <line x1="0" x2="100%" y1={chartY(median_ms)} y2={chartY(median_ms)} stroke="var(--paper)" stroke-width="1.5" stroke-dasharray="5 4" />
-    </svg>
-    <span>{ceiling} ms</span>
-    <span>0</span>
+<div class="timing not-content">
+  <div class="choices" role="radiogroup" aria-label="Search benchmarks">
+    {comparisons.map(({ id, label }, i) => (
+      <label><input type="radio" name="benchmark" value={id} checked={i === 0} />{label}</label>
+    ))}
+    <label><input type="radio" name="benchmark" value="demo" />200k demo</label>
   </div>
-  <div class="method">
-    <span>Failed builds · {runs} warm CLI runs · Linux</span>
-    <a href="/guides/search/#local-search-timing">How we measured →</a>
-  </div>
-</figure>
+  {comparisons.map(({ id, client, median, extra, gog, detail, href }) => (
+    <figure class={id}>
+      <figcaption>
+        <strong>{median.toFixed(1)}<span> ms</span></strong>
+        <span>{client} median<br />gog took <b>{(gog / median).toFixed(1)}×</b> as long.</span>
+      </figcaption>
+      <div class="bars" role="group" aria-label="Median search time in milliseconds. Shorter is faster.">
+        {[{ name: client, ms: median }, ...extra, { name: 'gog', ms: gog }].map(({ name, ms }) => (
+          <div>
+            <span>{name}</span>
+            <span class="track" aria-hidden="true"><i style={`width: ${100 * ms / gog}%`}></i></span>
+            <span>{ms.toFixed(1)} ms</span>
+          </div>
+        ))}
+      </div>
+      <div class="method">
+        <span>{detail}</span>
+        <a href={href}>How we measured →</a>
+      </div>
+    </figure>
+  ))}
+  <figure class="demo">
+    <figcaption>
+      <strong>{demo.median_ms.toFixed(2)}<span> ms</span></strong>
+      <span>mxr CLI median<br />{demo.messages.toLocaleString('en-US')} sample emails</span>
+    </figcaption>
+    <div class="plot">
+      <svg viewBox={`0 0 ${demo.runs * 4} 100`} preserveAspectRatio="none" role="img" aria-label={`Time for each of ${demo.runs} searches. Median ${demo.median_ms.toFixed(2)} milliseconds. 95th percentile ${demo.p95_ms.toFixed(2)} milliseconds.`}>
+        {demo.samples_ms.map((ms, i) => (
+          <line x1={4*i+2} x2={4*i+2} y1={chartY(ms)} y2="100" stroke-width="2.6" stroke="var(--signal)"><title>Run {i+1} · {ms.toFixed(2)} ms</title></line>
+        ))}
+        <line x1="0" x2="100%" y1={chartY(demo.median_ms)} y2={chartY(demo.median_ms)} stroke="var(--paper)" stroke-width="1.5" stroke-dasharray="5 4" />
+      </svg>
+      <span>{ceiling} ms</span>
+      <span>0</span>
+    </div>
+    <div class="method">
+      <span>Failed builds · {demo.runs} warm CLI runs · Linux</span>
+      <a href="/guides/search/#local-search-timing">How we measured →</a>
+    </div>
+  </figure>
+</div>
 
 <style>
-  figure {
-    margin: 0;
+  .timing {
+    min-width: 0;
     font-family: var(--font-mono);
     font-variation-settings: var(--rec-meta);
+    font-variant-numeric: tabular-nums;
+    container-type: inline-size;
   }
+  .choices {
+    display: grid;
+    grid-template-columns: 1.3fr 1.2fr 1fr;
+    border-bottom: 1px solid var(--rule);
+  }
+  label {
+    position: relative;
+    display: grid;
+    place-items: center;
+    text-align: center;
+    min-height: 44px;
+    cursor: pointer;
+    color: var(--paper-soft);
+    border-bottom: 2px solid transparent;
+    font-size: clamp(.74rem, 2.8cqi, .92rem);
+    line-height: 1.2;
+    padding: .4rem .2rem;
+  }
+  input { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+  label:hover, label:has(:checked) { color: var(--signal); }
+  label:has(:checked) { border-color: currentColor; }
+  label:has(:focus-visible) { outline: 2px solid var(--signal); }
+  figure { display: none; margin: 1.35rem 0 0; }
+  .timing:has([value="messages"]:checked) .messages,
+  .timing:has([value="threads"]:checked) .threads,
+  .timing:has([value="demo"]:checked) .demo { display: block; }
   figcaption {
     display: flex;
-    gap: .65rem 1.4rem;
+    gap: .5rem 1.5rem;
     align-items: center;
     flex-wrap: wrap;
     color: var(--paper);
   }
-  figcaption > span { line-height: 1.45; font-size: clamp(.85rem, 1.23vw, 1rem); }
+  figcaption > span { line-height: 1.55; font-size: clamp(.85rem, 3.1cqi, 1rem); }
+  b { color: var(--quiet); font-variation-settings: var(--rec-mono-em); }
   strong {
-    font: clamp(3.25rem, 6vw, 5.5rem)/1 var(--font-display);
+    font: clamp(3rem, 13cqi, 5rem)/1 var(--font-display);
     font-variation-settings: var(--rec-display);
     color: var(--signal);
     letter-spacing: -.055em;
-    font-variant-numeric: tabular-nums;
   }
   strong span { font-size: .65em; }
-  .plot {
-    margin-block: 1.2rem .8rem;
-    position: relative;
-    padding-right: 3.7rem;
+  .plot, .bars {
+    margin-block: 1.15rem;
     border-block: 1px solid var(--rule);
-    height: clamp(5rem, 8vw, 7rem);
-    color: var(--paper-mute);
   }
+  .bars {
+    display: grid;
+    align-content: center;
+    min-height: 6rem;
+    padding-block: .9rem;
+    gap: .65rem;
+    font-size: clamp(.75rem, 3.1cqi, .96rem);
+  }
+  .bars > div {
+    display: grid;
+    grid-template-columns: 6em minmax(0,1fr) 5.6em;
+    align-items: center;
+    gap: .5rem;
+    color: var(--paper);
+  }
+  .bars > div:last-child { color: var(--paper-soft); }
+  .bars > div > :last-child { text-align: right; }
+  .track { background: var(--ink-fold); height: .75rem; }
+  .track i { display: block; height: 100%; background: var(--signal); }
+  .bars > div:last-child i { background: var(--paper-mute); }
+  .plot { position: relative; height: 6rem; padding-right: 3.7rem; color: var(--paper-mute); }
   svg { display: block; width: 100%; height: 100%; }
   line:has(title):hover { stroke: var(--quiet); stroke-width: 4; }
   .plot span { position: absolute; right: 0; top: 0; font-size: .75rem; }
   .plot span:last-child { top: auto; bottom: 0; }
   .method {
     display: flex;
+    align-items: baseline;
     justify-content: space-between;
     flex-wrap: wrap;
-    font-size: clamp(.76rem, .96vw, .9rem);
-    gap: .65rem;
+    font-size: clamp(.78rem, 2.5cqi, .9rem);
+    gap: .45rem 1rem;
+    line-height: 1.5;
     color: var(--paper-soft);
   }
-  @media (max-width: 480px) {
-    figcaption { gap: .3rem 1rem; }
-    figcaption br { display: none; }
-    figcaption > span { max-width: 100%; }
+  .method span { flex: 1 1 17rem; }
+  @container (width < 26rem) {
+    figcaption { display: grid; gap: .5rem; }
   }
 </style>

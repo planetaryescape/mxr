@@ -3,6 +3,57 @@ title: Search workflow
 description: Search local mail, page through results and preview actions on every match.
 ---
 
+## Gmail message search
+
+On one synced Gmail account, the mxr CLI finished first in 499 of 500
+searches against [gog](https://gogcli.sh/). Both clients found the same
+set of ten message IDs in every round. At the median, gog took **5.9 times
+as long**. The median time saved per pair was 301.4 ms.
+
+| Client | What it returned | Median | 95th percentile |
+| --- | --- | ---: | ---: |
+| mxr CLI | Local message IDs | 62.7 ms | 172.4 ms |
+| gog CLI | Gmail message IDs | 371.4 ms | 692.8 ms |
+| mxr MCP | Message details including IDs | 55.3 ms | 202.4 ms |
+
+We ran five queries 100 times each on an Apple M3 Max with mxr v0.6.306
+and gog v0.34.1 on 13 December 2026. The account held over 100,000
+messages. We rotated the order of the clients. Each CLI run started a
+new process. The MCP sessions stayed open.
+
+We used `mxr search` with `--limit 10 --sort date --format ids` and
+`gog api call` with Gmail’s [messages.list](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/list),
+requesting only IDs. After timing each search, we mapped mxr’s local
+IDs to Gmail IDs and compared the first page. We also checked
+`mxr_search` over MCP. Its IDs matched the other two clients in all
+500 rounds. We did not compare result order or later pages.
+
+mxr used a warm local index and a running daemon. gog fetched results
+over the network. These numbers measure search after sync. They exclude
+initial sync, indexing and the time it takes new mail to reach the local
+index. Network conditions, queries and hardware affect the results.
+
+## Gmail thread search
+
+Gmail MCP’s [search_threads](https://developers.google.com/workspace/gmail/api/reference/mcp/tools_list/search_threads)
+returns conversations. A conversation can contain several messages, so
+we compared it with Gmail’s [threads.list](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.threads/list)
+through gog. Both clients queried Gmail over the network.
+
+| Client | What it returned | Median | 95th percentile |
+| --- | --- | ---: | ---: |
+| Gmail MCP | Thread IDs | 315.9 ms | 795.6 ms |
+| gog CLI | Thread IDs | 402.7 ms | 902.1 ms |
+
+Both clients returned the same ten thread IDs in all 357 completed
+rounds. Gmail MCP used `THREAD_VIEW_IDS_ONLY` and finished first 296 times.
+Google returned HTTP 429 on 17 attempts. The daily quota ran out before
+we could finish the other 143 rounds or measure new MCP sessions.
+The table excludes failed attempts and retry delays.
+
+The [benchmark totals](https://github.com/planetaryescape/mxr/blob/main/docs/research/gmail-search-2026-12-13.json)
+omit private queries, addresses and IDs.
+
 ## Local search timing
 
 ```sh

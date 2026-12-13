@@ -1,0 +1,41 @@
+{
+  "date": "2026-12-13",
+  "hardware": "Apple M3 Max",
+  "mxr": "0.6.306",
+  "gog": "0.34.1",
+  "queries": 5,
+  "limit": 10,
+  "messages": {
+    "rounds": 500,
+    "matching_sets": 500,
+    "faster_than_gog": 499,
+    "median_saving_ms": 301.384,
+    "mxr_cli": {
+      "median_ms": 62.702,
+      "p95_ms": 172.441
+    },
+    "mxr_mcp": {
+      "median_ms": 55.314,
+      "p95_ms": 202.421
+    },
+    "gog": {
+      "median_ms": 371.414,
+      "p95_ms": 692.826
+    }
+  },
+  "threads": {
+    "rounds": 357,
+    "matching_sets": 357,
+    "faster_than_gog": 296,
+    "median_saving_ms": 79.991,
+    "quota_errors": 17,
+    "gmail_mcp": {
+      "median_ms": 315.86,
+      "p95_ms": 795.573
+    },
+    "gog": {
+      "median_ms": 402.742,
+      "p95_ms": 902.08
+    }
+  }
+}

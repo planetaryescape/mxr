@@ -10,17 +10,20 @@ hero:
 ---
 
 import examples from '../../../scripts/demo-search-examples.json';
+import gmail from '../../../../docs/research/gmail-search-2026-12-13.json';
 import MailRoutes from '../../components/MailRoutes.astro';
 import SearchTiming from '../../components/SearchTiming.astro';
 import RunDemo from '../../components/RunDemo.astro';
+import TuiPreview from '../../components/previews/TuiPreview.astro';
 
 <div class="mail-story not-content">
 
 <section id="local" aria-labelledby="local-title">
   <div class="story-intro">
     <h2 id="local-title">Work with email like files.</h2>
-    <p>Pipe JSON into <code>jq</code> to save a list of failed builds or feed receipts into a script. Your search runs locally, even with Wi-Fi off.</p>
-    <a href="/guides/recipes/">Shell recipes →</a>
+    <p>Search offline. Pipe the results into a script. Save the subjects to a file.</p>
+    <p>On one synced Gmail account, the mxr CLI finished ahead of <a href="https://gogcli.sh/">gog</a> in {gmail.messages.faster_than_gog} of {gmail.messages.rounds} searches.</p>
+    <a href="/guides/search/#gmail-message-search">Compare CLI and MCP results →</a>
   </div>
   <SearchTiming />
 </section>
@@ -28,9 +31,9 @@ import RunDemo from '../../components/RunDemo.astro';
 <section id="tools" aria-labelledby="tools-title">
   <div class="story-intro">
     <h2 id="tools-title">One mailbox, many clients.</h2>
-    <p>Your editor and terminal share a local Git repo. With mxr, a script, a Raycast extension and an agent share the same local mailbox.</p>
+    <p>Your editor and terminal share a Git repo. With mxr, your shell, Raycast and an agent share a local mailbox.</p>
     <a href="/reference/bridge/">Build a client →</a>
-    <a href="/getting-started/agent-quick-start/">Connect an agent →</a>
+    <a href="/reference/mcp/">Explore the MCP tools →</a>
   </div>
   <MailRoutes />
 </section>
@@ -38,26 +41,21 @@ import RunDemo from '../../components/RunDemo.astro';
 <section id="clients" aria-labelledby="clients-title">
   <div class="story-intro">
     <h2 id="clients-title">Separate people from alerts.</h2>
-    <p>Find conversations in Messages, build alerts in Updates and newsletters in Reading. Try each view in the Mac app preview.</p>
+    <p>Find conversations in Messages and build alerts in Updates. Try the Mac app, then use <kbd>j</kbd> and <kbd>k</kbd> to read the alerts in the terminal.</p>
     <a href="/guides/email-modes/">Explore the five email modes →</a>
-    <a href="/videos/">Watch more demos →</a>
+    <a href="/reference/tui/">Explore the terminal UI →</a>
   </div>
 
 <div class="hero-cast not-content" role="region" aria-label="mxr product previews with sample mail">
   <input type="radio" name="hero-cast-tab" id="cast-app" class="hero-cast-radio" aria-label="Mac app preview" checked />
-  <input type="radio" name="hero-cast-tab" id="cast-tui" class="hero-cast-radio" aria-label="TUI demo" />
-  <input type="radio" name="hero-cast-tab" id="cast-cli" class="hero-cast-radio" aria-label="CLI recording" />
-  <input type="radio" name="hero-cast-tab" id="cast-agent" class="hero-cast-radio" aria-label="Agent recording" />
+  <input type="radio" name="hero-cast-tab" id="cast-tui" class="hero-cast-radio" aria-label="TUI preview" />
   <div class="hero-cast-bar">
     <span class="hero-cast-dots" aria-hidden="true"><i></i><i></i><i></i></span>
     <span class="hero-cast-tabs">
       <label for="cast-app" class="hero-cast-tab tab-app">Mac app</label>
       <label for="cast-tui" class="hero-cast-tab tab-tui">TUI</label>
-      <label for="cast-cli" class="hero-cast-tab tab-cli">CLI</label>
-      <label for="cast-agent" class="hero-cast-tab tab-agent">Agent</label>
     </span>
     <span class="hero-cast-meta">sample mail</span>
-    <button class="hero-cast-motion" type="button" aria-label="Pause demo" hidden>pause</button>
   </div>
   <div class="hero-cast-panes">
     <div class="hero-cast-pane pane-app">
@@ -295,22 +293,7 @@ import RunDemo from '../../components/RunDemo.astro';
       </div>
     </div>
     <div class="hero-cast-pane pane-tui">
-      <video class="hero-cast-video" loop muted playsinline preload="none" data-poster="/mxr-tui-poster.jpg" data-src="/mxr-tui.webm" aria-label="mxr TUI demo recording" aria-describedby="cast-tui-desc">
-        <img data-src="/mxr-tui-poster.jpg" alt="mxr TUI: keyboard-driven inbox with sidebar, full-index search, and the rules and accounts screens" />
-      </video>
-      <p id="cast-tui-desc" class="sr-only">A keyboard-driven inbox filling the terminal, with a mailbox sidebar, a search across the whole index, and the rules and accounts screens.</p>
-    </div>
-    <div class="hero-cast-pane pane-cli">
-      <video class="hero-cast-video" loop muted playsinline preload="none" data-poster="/mxr-demo-poster.jpg" data-src="/mxr-demo.webm" aria-label="mxr CLI demo recording" aria-describedby="cast-cli-desc">
-        <img data-src="/mxr-demo-poster.jpg" alt="mxr CLI: search a synthetic mailbox, pipe JSON output to jq, and inspect subscription candidates ranked by current READ state" />
-      </video>
-      <p id="cast-cli-desc" class="sr-only">A terminal session using a seeded synthetic mailbox. mxr searches mail, pipes JSON through jq, and lists subscription candidates whose counts use messages currently marked READ, not tracked opens.</p>
-    </div>
-    <div class="hero-cast-pane pane-agent">
-      <video class="hero-cast-video" loop muted playsinline preload="none" data-poster="/mxr-agent-poster.jpg" data-src="/mxr-agent.webm" aria-label="agent demo recording" aria-describedby="cast-agent-desc">
-        <img data-src="/mxr-agent-poster.jpg" alt="An agent driving mxr: composing mxr search and jq pipelines to find phishing senders in the inbox and reporting which to be careful with" />
-      </video>
-      <p id="cast-agent-desc" class="sr-only">An agent works the same inbox. It writes mxr search and jq pipelines to find the senders behind phishing attempts, then says which ones to be careful with.</p>
+      <TuiPreview />
     </div>
   </div>
 </div>
@@ -331,4 +314,4 @@ import RunDemo from '../../components/RunDemo.astro';
 </div>
 
 <script src="/install-copy.js" defer is:inline></script>
-<script src="/hero-cast.js?v=2" defer is:inline></script>
+<script src="/hero-cast.js?v=3" defer is:inline></script>

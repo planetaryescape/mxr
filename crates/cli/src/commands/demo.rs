@@ -1802,8 +1802,8 @@ mod tests {
                     super::wait_for_seeded_count(2_000, TEST_HANG_GUARD),
                 )
                 .await
-                .unwrap()
-                .unwrap();
+                .expect("demo readiness timed out")
+                .expect("demo readiness check failed");
                 assert_eq!(count, 2_000);
             },
         );

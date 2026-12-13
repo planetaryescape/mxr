@@ -157,7 +157,7 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn command_words_keep_spaces_in_executable_paths() {
+    fn command_words_keep_spaces_in_executable_paths() -> std::io::Result<()> {
         use std::io::{Read, Write};
         use std::os::unix::process::CommandExt;
         use std::process::{Command, Stdio};
@@ -167,19 +167,18 @@ mod tests {
             .arg0(launcher)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child.stdin.as_mut().unwrap().write_all(b"x").unwrap();
+            .spawn()?;
+        child.stdin.as_mut().expect("piped stdin").write_all(b"x")?;
         let mut echoed = [0];
         child
             .stdout
             .as_mut()
-            .unwrap()
-            .read_exact(&mut echoed)
-            .unwrap();
+            .expect("piped stdout")
+            .read_exact(&mut echoed)?;
         let args = command_words(child.id());
-        child.wait().unwrap();
-        assert_eq!(args.unwrap(), [launcher]);
+        assert!(child.wait()?.success());
+        assert_eq!(args, Some(vec![launcher.to_owned()]));
+        Ok(())
     }
 
     #[test]

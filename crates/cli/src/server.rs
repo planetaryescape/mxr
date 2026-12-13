@@ -1306,7 +1306,7 @@ mod tests {
         let install = tempfile::Builder::new()
             .prefix("mxr install ")
             .tempdir()
-            .unwrap();
+            .expect("installation directory with spaces");
         let ours = decoy_binary(&install);
         let neighbour = decoy_binary(&temp);
         let command = |exe: &std::path::Path, instance: &str| {

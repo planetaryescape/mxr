@@ -122,6 +122,7 @@ mod recovery;
 mod relationship_watchlist;
 mod remote_authority;
 mod reply_pairs;
+mod rethread;
 mod rules;
 mod scheduled_sends;
 mod screener;
@@ -222,6 +223,7 @@ pub use records::{
     RecordQuery, RecordRun, RecordSenderRule, RecordSource, SenderIssuer, RECORD_CHECKED_FIELDS,
 };
 pub use relationship_watchlist::{CadenceDriftRow, RelationshipWatchEntry};
+pub use rethread::ThreadingRow;
 pub use rules::{
     row_to_rule_json, row_to_rule_log_json, RuleLogInput, RuleRecordInput, RuleTreatmentInput,
 };
@@ -250,7 +252,7 @@ pub use todo_resolution::{
 };
 pub use todo_resolution_queue::{TodoResolutionInput, TodoResolutionWork};
 pub use todos::{TodoCatchup, TodoRecord, TodoState, TodoUpsert};
-pub use updates::{SourceLetGo, UpdateFactRow, UpdateSourceRow};
+pub use updates::{SourceLetGo, UpdateFactInput, UpdateFactRow, UpdateSourceRow};
 pub use voice_samples::{MyReplySample, MySentSample};
 
 /// Bind parameters per `IN (...)` query. SQLite's default limit is 32,766;

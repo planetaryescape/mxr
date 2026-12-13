@@ -135,7 +135,7 @@ impl SyncEngine {
     /// its last recount. Local flag changes, which no provider reports back,
     /// move the change feed too.
     async fn recount_labels_if_changed(&self, account_id: &AccountId) -> Result<(), MxrError> {
-        let changes = self.store.changes_landed(LABEL_COUNT_LAND_WAIT).await;
+        let changes = self.store.label_inputs_landed(LABEL_COUNT_LAND_WAIT).await;
         let counted_from = self
             .label_counts_from
             .lock()
@@ -925,28 +925,31 @@ impl SyncEngine {
         account_id: &AccountId,
     ) -> Result<HashSet<ThreadId>, MxrError> {
         tracing::debug!(account = %account_id, "rethreading account");
-        let envelopes = self
+        let rows = self
             .store
-            .list_envelopes_by_account(account_id, 10_000, 0)
+            .list_threading_rows_by_account(account_id, 10_000)
             .await
             .map_err(|e| MxrError::Store(e.to_string()))?;
 
-        let by_threading_id: HashMap<String, usize> = envelopes
+        let (stored, threading_input): (Vec<(MessageId, ThreadId)>, Vec<ThreadingMessage>) = rows
+            .into_iter()
+            .map(|row| {
+                let input = ThreadingMessage {
+                    id: row.id.to_string(),
+                    message_id: row.message_id_header,
+                    in_reply_to: row.in_reply_to,
+                    references: row.references,
+                    date: row.date,
+                    subject: row.subject,
+                };
+                ((row.id, row.thread_id), input)
+            })
+            .unzip();
+
+        let by_threading_id: HashMap<&str, usize> = threading_input
             .iter()
             .enumerate()
-            .map(|(index, envelope)| (envelope.id.to_string(), index))
-            .collect();
-
-        let threading_input: Vec<ThreadingMessage> = envelopes
-            .iter()
-            .map(|envelope| ThreadingMessage {
-                id: envelope.id.to_string(),
-                message_id: envelope.message_id_header.clone(),
-                in_reply_to: envelope.in_reply_to.clone(),
-                references: envelope.references.clone(),
-                date: envelope.date,
-                subject: envelope.subject.clone(),
-            })
+            .map(|(index, message)| (message.id.as_str(), index))
             .collect();
 
         let mut touched: HashSet<ThreadId> = HashSet::new();
@@ -955,7 +958,7 @@ impl SyncEngine {
             let member_indices: Vec<usize> = thread
                 .messages
                 .iter()
-                .filter_map(|message_id| by_threading_id.get(message_id).copied())
+                .filter_map(|message_id| by_threading_id.get(message_id.as_str()).copied())
                 .collect();
 
             let Some(first_member_index) = member_indices.first() else {
@@ -963,19 +966,18 @@ impl SyncEngine {
             };
 
             let canonical_thread_index = by_threading_id
-                .get(&thread.root_message_id)
+                .get(thread.root_message_id.as_str())
                 .copied()
                 .unwrap_or(*first_member_index);
-            let canonical_thread_id = envelopes[canonical_thread_index].thread_id.clone();
+            let canonical_thread_id = &stored[canonical_thread_index].1;
 
             for member_index in member_indices {
-                let member = &envelopes[member_index];
-                if member.thread_id != canonical_thread_id {
-                    touched.insert(member.thread_id.clone());
+                let (message_id, thread_id) = &stored[member_index];
+                if thread_id != canonical_thread_id {
+                    touched.insert(thread_id.clone());
                     touched.insert(canonical_thread_id.clone());
-                    let message_id = member.id.clone();
                     self.store
-                        .update_message_thread_id(&message_id, &canonical_thread_id)
+                        .update_message_thread_id(message_id, canonical_thread_id)
                         .await
                         .map_err(|e| MxrError::Store(e.to_string()))?;
                 }

@@ -421,9 +421,9 @@ async fn undo_puts_a_let_go_digest_back_line_for_line() {
 }
 
 #[tokio::test]
-async fn warm_persists_facts_across_body_batches_and_refreshes_arrived_bodies() {
+async fn digest_persists_facts_across_body_batches_and_refreshes_arrived_bodies() {
     let fx = Fixture::new().await;
-    let (cut, _now) = clock();
+    let (cut, now) = clock();
     let total = 75usize;
     let mut ids = Vec::with_capacity(total);
     for idx in 0..total {
@@ -458,7 +458,7 @@ async fn warm_persists_facts_across_body_batches_and_refreshes_arrived_bodies() 
         ids.push(msg.id);
     }
 
-    assert!(updates::warm(&fx.state).await);
+    digest(&fx, now).await;
     let cached = fx.state.store.update_facts_for(&ids).await.unwrap();
     assert_eq!(cached.len(), total);
     let first_fact: mxr_updates::Fact = serde_json::from_str(&cached[&ids[0]].fact_json).unwrap();
@@ -480,7 +480,7 @@ async fn warm_persists_facts_across_body_batches_and_refreshes_arrived_bodies() 
         .await
         .unwrap();
 
-    assert!(updates::warm(&fx.state).await);
+    digest(&fx, now).await;
     let refreshed = fx
         .state
         .store
@@ -490,4 +490,68 @@ async fn warm_persists_facts_across_body_batches_and_refreshes_arrived_bodies() 
     let refreshed_fact: mxr_updates::Fact =
         serde_json::from_str(&refreshed[&ids[0]].fact_json).unwrap();
     assert!(refreshed_fact.body_read);
+}
+
+#[tokio::test]
+async fn a_late_body_caches_expiry_from_the_verified_arrival() {
+    let fx = Fixture::new().await;
+    let (cut, _) = clock();
+    let mail = update(
+        &fx,
+        &ThreadId::new(),
+        "security@bank.example",
+        "MFA Login Authentication",
+        cut - Duration::hours(1),
+    )
+    .await;
+    let store = &fx.state.store;
+    sqlx::query("DELETE FROM bodies WHERE message_id = ?")
+        .bind(mail.id.as_str())
+        .execute(store.writer())
+        .await
+        .unwrap();
+    let message = store.place_message(&mail.id).await.unwrap().unwrap();
+    let first = updates::facts_for(&fx.state, &[&message], &utc())
+        .await
+        .unwrap();
+    assert!(!first[&mail.id].body_read);
+    let received = DateTime::from_timestamp(cut.timestamp(), 0).unwrap();
+    store
+        .apply_sync_upserts(&mut [mxr_store::SyncUpsert {
+            envelope: mail.clone(),
+            direction: MessageDirection::Inbound,
+            label_ids: vec![],
+            body: mxr_core::MessageBody {
+                message_id: mail.id.clone(),
+                text_plain: Some(
+                    "Your one-time passcode is 882308. It is valid for 5 minutes.".into(),
+                ),
+                text_html: None,
+                attachments: Vec::new(),
+                fetched_at: received,
+                metadata: Default::default(),
+            },
+            arrival: mxr_core::ArrivalEvidence {
+                received_at: Some(received),
+                sender: mxr_core::SenderCheck::Verified {
+                    host: "bank.example".into(),
+                },
+                message_fingerprint: None,
+                is_live: false,
+            },
+        }])
+        .await
+        .unwrap();
+    let refreshed = updates::facts_for(&fx.state, &[&message], &utc())
+        .await
+        .unwrap();
+    let expected = Some(received + Duration::minutes(5));
+    assert_eq!(refreshed[&mail.id].code_expires, expected);
+    let cached = store
+        .update_facts_for(std::slice::from_ref(&mail.id))
+        .await
+        .unwrap();
+    let fact: mxr_updates::Fact = serde_json::from_str(&cached[&mail.id].fact_json).unwrap();
+    assert!(fact.body_read);
+    assert_eq!(fact.code_expires, expected);
 }

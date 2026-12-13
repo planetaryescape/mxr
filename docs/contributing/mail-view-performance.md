@@ -42,13 +42,13 @@ Record each layer separately when you compare optimized binaries on the same sna
 | Upgrade | Schema before and after, and the one-time projection backfill time |
 | Startup | Whether normal maintenance has completed |
 | Persisted facts | Whether the asks, recipient and thread projections already exist |
-| Decoded facts | Whether the To do loop's first pass has prepared in-memory thread history |
+| Decoded facts | Whether a previous request loaded thread history into memory |
 | Response | Whether the exact view or a reusable Attention response already exists |
 | Client | Whether the browser kept its query data and mounted panes |
 
-The To do loop prepares decoded history facts on its first pass, about 20 seconds after the daemon starts. The log line `updates facts warmed` follows that step. A first All response after that pass can reuse those facts even when no complete All response exists. Your turn and Unread can reuse a fresh Attention response. Neither case is a cold read. A first All timing taken before that pass is not a warm read. The script does not clear caches or restart a daemon.
+Sync prepares Updates facts as messages arrive. Opening Updates fills in missing or stale facts, including history from earlier versions. Time that first request separately from a repeat. A previous view can also warm thread history. Your turn and Unread can reuse a fresh Attention response. The script does not clear caches or restart a daemon.
 
-To measure an independent first response, restart only an isolated daemon that you own. Wait for its normal maintenance to finish, including the To do loop's first pass, then request All before any other view. Measure a projection miss separately. Keep tracing off for acceptance timings, name the build profile and avoid concurrent heavy work. The [release audit](../research/mail-view-performance-2026-10-26.md) shows how a passing installed sweep and slower cold reads can both be true.
+To measure an independent first response, restart only an isolated daemon that you own. Once the daemon is ready, request All before any other view. Record whether background maintenance was running. Measure a projection miss separately. Keep tracing off for acceptance timings, name the build profile and avoid concurrent heavy work. The [release audit](../research/mail-view-performance-2026-10-26.md) shows how a passing installed sweep and slower cold reads can both be true.
 
 ## Verify freshness and output separately
 

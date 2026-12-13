@@ -244,7 +244,8 @@ DROP TRIGGER contacts_dirty_reply_pair_delete;
 DROP INDEX idx_reply_pairs_contact_refresh;
 DROP TABLE contacts_dirty;";
 
-const PRE_SEMANTIC_EMBEDDING_PAGE: &str = "DROP INDEX idx_semantic_embedding_page;
+const PRE_SEMANTIC_EMBEDDING_PAGE: &str = "DROP INDEX idx_assessment_sender_revision;
+DROP INDEX idx_semantic_embedding_page;
 CREATE INDEX idx_semantic_embeddings_profile_id
     ON semantic_embeddings(profile_id);";
 
@@ -304,7 +305,7 @@ pub async fn inspect(bundle: &Path) -> BackupResult<BackupManifest> {
     plain_file(&bundle.join("manifest.json"))?;
     let manifest: BackupManifest =
         serde_json::from_slice(&std::fs::read(bundle.join("manifest.json"))?)?;
-    if manifest.format_version != 1 || !(81..=123).contains(&manifest.schema_version) {
+    if manifest.format_version != 1 || !(81..=124).contains(&manifest.schema_version) {
         return Err("Unsupported backup format or schema".into());
     }
     let mut names = BTreeSet::new();
@@ -373,7 +374,11 @@ pub async fn inspect(bundle: &Path) -> BackupResult<BackupManifest> {
         .execute(expected.writer())
         .await?;
     }
-    if manifest.schema_version < 123 {
+    if manifest.schema_version == 123 {
+        sqlx::raw_sql("DROP INDEX idx_assessment_sender_revision")
+            .execute(expected.writer())
+            .await?;
+    } else if manifest.schema_version < 123 {
         sqlx::raw_sql(PRE_SEMANTIC_EMBEDDING_PAGE)
             .execute(expected.writer())
             .await?;
@@ -735,7 +740,7 @@ pub async fn populate(source: &Path, stage: &Path) -> BackupResult<BackupManifes
     let version: i64 = sqlx::query_scalar("SELECT MAX(version) FROM source.schema_migrations")
         .fetch_one(&mut *connection)
         .await?;
-    if !(80..=123).contains(&version) {
+    if !(80..=124).contains(&version) {
         return Err("Unsupported source schema; upgrade before backup".into());
     }
     for required in [

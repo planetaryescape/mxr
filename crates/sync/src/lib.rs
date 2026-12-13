@@ -495,6 +495,7 @@ mod tests {
         account_id: AccountId,
         messages: Vec<SyncedMessage>,
         expunged: Vec<String>,
+        native_threading: bool,
     }
 
     #[async_trait::async_trait]
@@ -509,7 +510,7 @@ mod tests {
             SyncCapabilities {
                 sync: SyncCaps {
                     delta: true,
-                    native_threading: true,
+                    native_threading: self.native_threading,
                 },
                 ..Default::default()
             }
@@ -592,6 +593,7 @@ mod tests {
                 })
                 .collect(),
             expunged: vec!["gone".to_string(), "alone".to_string()],
+            native_threading: true,
         };
         engine.sync_account_with_outcome(&provider).await.unwrap();
 
@@ -621,6 +623,69 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec!["test@example.com"]
         );
+    }
+
+    #[tokio::test]
+    async fn a_delete_only_pass_rethreads_the_mail_that_is_left_without_the_deleted_root() {
+        let store = Arc::new(Store::in_memory().await.unwrap());
+        let account_id = AccountId::new();
+        store
+            .insert_account(&test_account(account_id.clone()))
+            .await
+            .unwrap();
+        let engine = SyncEngine::new(store.clone(), in_memory_search());
+        let now = chrono::Utc::now();
+        let message = |name: &str, parent: Option<&str>, age_minutes: i64| Envelope {
+            message_id_header: Some(format!("<{name}@example.com>")),
+            in_reply_to: parent.map(|parent| format!("<{parent}@example.com>")),
+            date: now - chrono::Duration::minutes(age_minutes),
+            ..make_test_envelope(&account_id, name, vec![])
+        };
+        let root = message("root", None, 4);
+        let first = message("first", Some("root"), 3);
+        let second = message("second", Some("root"), 2);
+        let nested = message("nested", Some("first"), 1);
+        let provider = ExpungingProvider {
+            account_id: account_id.clone(),
+            messages: [&root, &first, &second, &nested]
+                .into_iter()
+                .map(|envelope| SyncedMessage {
+                    envelope: envelope.clone(),
+                    body: make_empty_body(&envelope.id),
+                    arrival: Default::default(),
+                })
+                .collect(),
+            expunged: vec!["root".to_string()],
+            native_threading: false,
+        };
+        engine.sync_account_with_outcome(&provider).await.unwrap();
+        for envelope in [&first, &second, &nested] {
+            let stored = store.get_envelope(&envelope.id).await.unwrap().unwrap();
+            assert_eq!(stored.thread_id, root.thread_id);
+            store
+                .update_message_thread_id(&envelope.id, &envelope.thread_id)
+                .await
+                .unwrap();
+        }
+
+        let outcome = engine.sync_account_with_outcome(&provider).await.unwrap();
+
+        assert!(store.get_envelope(&root.id).await.unwrap().is_none());
+        let changed: std::collections::HashMap<_, _> = outcome
+            .threads_changed
+            .into_iter()
+            .map(|thread| (thread.id, thread.message_ids))
+            .collect();
+        assert_eq!(
+            changed,
+            std::collections::HashMap::from([
+                (root.thread_id, vec![]),
+                (first.thread_id, vec![first.id.clone(), nested.id.clone()]),
+                (nested.thread_id, vec![]),
+            ])
+        );
+        let second_stored = store.get_envelope(&second.id).await.unwrap().unwrap();
+        assert_eq!(second_stored.thread_id, second.thread_id);
     }
 
     #[tokio::test]

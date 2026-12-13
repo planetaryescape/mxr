@@ -1,0 +1,77 @@
+---
+import { homepage_json as timing } from '../../../docs/research/local-mail-search-2026-12-12-v0.6.305.json';
+
+const { samples_ms, median_ms, p95_ms, messages, runs } = timing;
+const ceiling = Math.ceil(Math.max(...samples_ms) / 5) * 5;
+const chartY = (ms: number) => (100 * (1 - ms / ceiling)).toFixed(2);
+---
+
+<figure class="timing">
+  <figcaption>
+    <strong>{median_ms.toFixed(2)}<span> ms</span></strong>
+    <span>Median search time across <br />{messages.toLocaleString('en-US')} sample emails</span>
+  </figcaption>
+  <div class="plot">
+    <svg viewBox={`0 0 ${runs * 4} 100`} preserveAspectRatio="none" role="img" aria-label={`Time for each of ${runs} searches. Median ${median_ms.toFixed(2)} milliseconds. 95th percentile ${p95_ms.toFixed(2)} milliseconds.`}>
+      {samples_ms.map((ms, i) => (
+        <line x1={4*i+2} x2={4*i+2} y1={chartY(ms)} y2="100" stroke-width="2.6" stroke="var(--signal)"><title>Run {i+1} · {ms.toFixed(2)} ms</title></line>
+      ))}
+      <line x1="0" x2="100%" y1={chartY(median_ms)} y2={chartY(median_ms)} stroke="var(--paper)" stroke-width="1.5" stroke-dasharray="5 4" />
+    </svg>
+    <span>{ceiling} ms</span>
+    <span>0</span>
+  </div>
+  <div class="method">
+    <span>Failed builds · {runs} warm CLI runs · Linux</span>
+    <a href="/guides/search/#local-search-timing">How we measured →</a>
+  </div>
+</figure>
+
+<style>
+  figure {
+    margin: 0;
+    font-family: var(--font-mono);
+    font-variation-settings: var(--rec-meta);
+  }
+  figcaption {
+    display: flex;
+    gap: .65rem 1.4rem;
+    align-items: center;
+    flex-wrap: wrap;
+    color: var(--paper);
+  }
+  figcaption > span { line-height: 1.45; font-size: clamp(.85rem, 1.23vw, 1rem); }
+  strong {
+    font: clamp(3.25rem, 6vw, 5.5rem)/1 var(--font-display);
+    font-variation-settings: var(--rec-display);
+    color: var(--signal);
+    letter-spacing: -.055em;
+    font-variant-numeric: tabular-nums;
+  }
+  strong span { font-size: .65em; }
+  .plot {
+    margin-block: 1.2rem .8rem;
+    position: relative;
+    padding-right: 3.7rem;
+    border-block: 1px solid var(--rule);
+    height: clamp(5rem, 8vw, 7rem);
+    color: var(--paper-mute);
+  }
+  svg { display: block; width: 100%; height: 100%; }
+  line:has(title):hover { stroke: var(--quiet); stroke-width: 4; }
+  .plot span { position: absolute; right: 0; top: 0; font-size: .75rem; }
+  .plot span:last-child { top: auto; bottom: 0; }
+  .method {
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    font-size: clamp(.76rem, .96vw, .9rem);
+    gap: .65rem;
+    color: var(--paper-soft);
+  }
+  @media (max-width: 480px) {
+    figcaption { gap: .3rem 1rem; }
+    figcaption br { display: none; }
+    figcaption > span { max-width: 100%; }
+  }
+</style>

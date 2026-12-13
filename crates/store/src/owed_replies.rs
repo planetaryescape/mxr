@@ -33,16 +33,9 @@ pub struct OwedReplyRow {
     pub overdue_score: f64,
 }
 
-/// Latest unanswered inbound message per thread, scored and ranked in
-/// SQL so only the returned page is read into Rust. Every candidate is
-/// scored, so the per-thread work stays inside `idx_messages_owed` and the
-/// table row is read only for the returned page (see `scale_tests`).
-///
-/// Parameters: ?1 account, ?2 earliest latest-inbound time (the `within`
-/// window) or NULL, ?3 latest latest-inbound time (the `older than`
-/// floor) or NULL, ?4 now (unix seconds), ?5 the expected days when no
-/// contact has a cadence, ?6 the limit.
-const OWED_REPLIES_SQL: &str = r#"WITH inbound_latest AS (
+macro_rules! owed_candidates_sql {
+    () => {
+        r#"WITH inbound_latest AS (
         SELECT
             thread_id,
             MAX(date) AS latest_inbound_at
@@ -108,7 +101,15 @@ const OWED_REPLIES_SQL: &str = r#"WITH inbound_latest AS (
             )
           AND COALESCE(contacts.is_list_sender, 0) = 0
           AND COALESCE(screener_decisions.disposition, '') != 'deny'
-    ),
+    )"#
+    };
+}
+
+const OWED_THREAD_IDS_SQL: &str = concat!(owed_candidates_sql!(), " SELECT thread_id FROM scored");
+
+const OWED_REPLIES_SQL: &str = concat!(
+    owed_candidates_sql!(),
+    r#",
     ranked AS (
         SELECT *, waiting_days / expected_days AS overdue_score
         FROM scored
@@ -131,9 +132,27 @@ const OWED_REPLIES_SQL: &str = r#"WITH inbound_latest AS (
     JOIN messages m ON m.rowid = ranked.msg_rowid
     -- The join does not keep the subquery's order.
     ORDER BY ranked.overdue_score DESC, ranked.date DESC, ranked.thread_id, ranked.msg_rowid
-    "#;
+    "#
+);
 
 impl super::Store {
+    pub async fn list_owed_thread_ids(
+        &self,
+        account_id: &AccountId,
+    ) -> Result<Vec<ThreadId>, sqlx::Error> {
+        let started_at = Instant::now();
+        let ids = sqlx::query_scalar::<_, String>(OWED_THREAD_IDS_SQL)
+            .bind(account_id.as_str())
+            .bind(None::<i64>)
+            .bind(None::<i64>)
+            .bind(Utc::now().timestamp())
+            .bind(DEFAULT_EXPECTED_DAYS)
+            .fetch_all(self.reader())
+            .await?;
+        trace_query("owed_replies.thread_ids", started_at, ids.len());
+        ids.into_iter().map(|id| decode_id(&id)).collect()
+    }
+
     /// Compute owed-reply rows for `account_id`.
     ///
     /// * `older_than_days` — return only rows that have been waiting

@@ -1,0 +1,32 @@
+[
+  {
+    "id": "builds",
+    "label": "Builds",
+    "query": "from:notifications@github.com subject:failed",
+    "options": "",
+    "subjects": [
+      "[acme/api] Run failed: CI - main (9f8e7d6)",
+      "[acme/api] Run failed: CI - main (a1b2c3d)"
+    ]
+  },
+  {
+    "id": "owed",
+    "label": "Replies owed",
+    "query": "from:cal@signal.example is:owed-reply",
+    "options": "--account 'Demo Work' --limit 2",
+    "subjects": [
+      "Re: Flight options for the Portland demo day",
+      "Re: Interview panel for Staff Engineer candidate"
+    ]
+  },
+  {
+    "id": "receipts",
+    "label": "Receipts",
+    "query": "subject:receipt",
+    "options": "--account 'Demo Work' --limit 2",
+    "subjects": [
+      "Receipt for reservation MXR-57514",
+      "Your receipt for booking MXR-83408"
+    ]
+  }
+]

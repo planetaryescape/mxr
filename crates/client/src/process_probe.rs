@@ -33,25 +33,20 @@ pub fn start_time(pid: u32) -> Option<String> {
     (!trimmed.is_empty()).then(|| trimmed.to_string())
 }
 
-/// The command line of `pid`, split on whitespace.
-///
-/// Only ever used to ask structural questions ("is `argv[1]` `daemon`?"), never
-/// to recover a value that might contain a space.
-///
-/// `-ww` because procps truncates to the terminal width — 80 columns when
-/// stdout is a pipe, which it always is here. A deep exe path (a worktree, a
-/// long `$HOME`) pushes the flags off the end, and a command line cut mid-flag
-/// reads as a daemon that is not ours.
+#[cfg(target_os = "linux")]
+pub fn command_words(pid: u32) -> Option<Vec<String>> {
+    let raw = std::fs::read_to_string(format!("/proc/{pid}/cmdline")).ok()?;
+    let words: Vec<String> = raw.split_terminator('\0').map(str::to_owned).collect();
+    (!words.is_empty()).then_some(words)
+}
+
+#[cfg(not(target_os = "linux"))]
 pub fn command_words(pid: u32) -> Option<Vec<String>> {
     let raw = ps(&["-ww", "-o", "command=", "-p", &pid.to_string()])?;
     let words: Vec<String> = raw.split_whitespace().map(ToString::to_string).collect();
     (!words.is_empty()).then_some(words)
 }
 
-/// Every `<pid> <command line>` pair `ps` reports.
-///
-/// `-ww` for the same reason as [`command_words`]: a truncated command line
-/// loses the flags the scan matches on.
 pub fn all_command_lines() -> Option<Vec<(u32, String)>> {
     let raw = ps(&["-eww", "-o", "pid=,command="])?;
     Some(parse_pid_command_lines(&raw))
@@ -159,6 +154,32 @@ pub fn exe_is(exe: &str, expected: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn command_words_keep_spaces_in_executable_paths() -> std::io::Result<()> {
+        use std::io::{Read, Write};
+        use std::os::unix::process::CommandExt;
+        use std::process::{Command, Stdio};
+
+        let launcher = "/tmp/mxr space/bin/mxr";
+        let mut child = Command::new("/bin/cat")
+            .arg0(launcher)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()?;
+        child.stdin.as_mut().expect("piped stdin").write_all(b"x")?;
+        let mut echoed = [0];
+        child
+            .stdout
+            .as_mut()
+            .expect("piped stdout")
+            .read_exact(&mut echoed)?;
+        let args = command_words(child.id());
+        assert!(child.wait()?.success());
+        assert_eq!(args, Some(vec![launcher.to_owned()]));
+        Ok(())
+    }
 
     #[test]
     fn environment_entries_keep_values_that_contain_spaces() {

@@ -294,6 +294,31 @@ fn demo_seeds_a_usable_mailbox_and_stops_cleanly() {
         "cat should open a demo message; got: {cat:#}"
     );
 
+    #[derive(serde::Deserialize)]
+    struct SearchExample {
+        query: String,
+        options: String,
+        subjects: Vec<String>,
+    }
+
+    let examples: Vec<SearchExample> = serde_json::from_str(include_str!(
+        "../../../../site/scripts/demo-search-examples.json"
+    ))
+    .expect("homepage search examples");
+    assert!(!examples.is_empty());
+    for example in examples {
+        let options = shell_words::split(&example.options).expect("homepage search options");
+        let mut args = vec!["search", &example.query];
+        args.extend(options.iter().map(String::as_str));
+        args.extend(["--format", "json"]);
+        let page = run_json_with_env(&bin, &env, &args);
+        let subjects = search_results(&page, &example.query)
+            .iter()
+            .map(|row| row["subject"].as_str().expect("demo message subject"))
+            .collect::<Vec<_>>();
+        assert_eq!(subjects, example.subjects, "homepage search {args:?}");
+    }
+
     let snippets = run_with_env(&bin, &env, &["snippets", "list"]);
     assert!(
         snippets.stdout.contains("thanks"),

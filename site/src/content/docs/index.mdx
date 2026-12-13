@@ -6,39 +6,51 @@ hero:
   title: |
     Make your email
     <span class="hero-accent">programmable.</span>
-  image:
-    html: '<img src="/programmable-mail.svg" alt="" width="640" height="540" fetchpriority="high" />'
-  tagline: "mxr syncs Gmail, Outlook and IMAP to your computer. Search offline, script replies or build your own client with the local API."
-  actions:
-    - text: Try the demo
-      link: "#demo"
-      icon: down-arrow
-    - text: Install mxr
-      link: "#install"
-      variant: secondary
+  tagline: "mxr syncs Gmail, Outlook and IMAP to your computer. Search offline with the CLI or build on the local API."
 ---
 
+import examples from '../../../scripts/demo-search-examples.json';
 import MailRoutes from '../../components/MailRoutes.astro';
+import SearchTiming from '../../components/SearchTiming.astro';
+import RunDemo from '../../components/RunDemo.astro';
 
 <div class="mail-story not-content">
 
-<section id="demo" aria-labelledby="demo-title">
+<section id="local" aria-labelledby="local-title">
   <div class="story-intro">
-    <h2 id="demo-title">Work with email like files.</h2>
-    <p>Search years of mail offline, right on your computer. Pipe the JSON into <code>jq</code> and save the subjects to a file.</p>
+    <h2 id="local-title">Work with email like files.</h2>
+    <p>Pipe JSON into <code>jq</code> to save a list of failed builds or feed receipts into a script. Your search runs locally, even with Wi-Fi off.</p>
     <a href="/guides/recipes/">Shell recipes →</a>
   </div>
+  <SearchTiming />
+</section>
 
-<div class="hero-cast not-content" aria-label="mxr product previews with sample mail">
-  <input type="radio" name="hero-cast-tab" id="cast-shell" class="hero-cast-radio" aria-label="Search sample mail" checked />
-  <input type="radio" name="hero-cast-tab" id="cast-app" class="hero-cast-radio" aria-label="Mac app preview" />
+<section id="tools" aria-labelledby="tools-title">
+  <div class="story-intro">
+    <h2 id="tools-title">One mailbox, many clients.</h2>
+    <p>Your editor and terminal share a local Git repo. With mxr, a script, a Raycast extension and an agent share the same local mailbox.</p>
+    <a href="/reference/bridge/">Build a client →</a>
+    <a href="/getting-started/agent-quick-start/">Connect an agent →</a>
+  </div>
+  <MailRoutes />
+</section>
+
+<section id="clients" aria-labelledby="clients-title">
+  <div class="story-intro">
+    <h2 id="clients-title">Separate people from alerts.</h2>
+    <p>Find conversations in Messages, build alerts in Updates and newsletters in Reading. Try each view in the Mac app preview.</p>
+    <a href="/guides/email-modes/">Explore the five email modes →</a>
+    <a href="/videos/">Watch more demos →</a>
+  </div>
+
+<div class="hero-cast not-content" role="region" aria-label="mxr product previews with sample mail">
+  <input type="radio" name="hero-cast-tab" id="cast-app" class="hero-cast-radio" aria-label="Mac app preview" checked />
   <input type="radio" name="hero-cast-tab" id="cast-tui" class="hero-cast-radio" aria-label="TUI demo" />
   <input type="radio" name="hero-cast-tab" id="cast-cli" class="hero-cast-radio" aria-label="CLI recording" />
   <input type="radio" name="hero-cast-tab" id="cast-agent" class="hero-cast-radio" aria-label="Agent recording" />
   <div class="hero-cast-bar">
     <span class="hero-cast-dots" aria-hidden="true"><i></i><i></i><i></i></span>
     <span class="hero-cast-tabs">
-      <label for="cast-shell" class="hero-cast-tab tab-shell">Search</label>
       <label for="cast-app" class="hero-cast-tab tab-app">Mac app</label>
       <label for="cast-tui" class="hero-cast-tab tab-tui">TUI</label>
       <label for="cast-cli" class="hero-cast-tab tab-cli">CLI</label>
@@ -48,68 +60,6 @@ import MailRoutes from '../../components/MailRoutes.astro';
     <button class="hero-cast-motion" type="button" aria-label="Pause demo" hidden>pause</button>
   </div>
   <div class="hero-cast-panes">
-    <div class="hero-cast-pane pane-shell search-section" data-search-demo>
-
-<div class="search-presets not-content" role="group" aria-label="Example local search queries">
-  <button type="button" class="search-preset active" aria-pressed="true" data-search-preset="builds" data-search-query={`"from:notifications@github.com subject:failed"`}>Builds</button>
-  <button type="button" class="search-preset" aria-pressed="false" data-search-preset="owed" data-search-query={`"is:owed-reply older_than:2d"`}>Replies owed</button>
-  <button type="button" class="search-preset" aria-pressed="false" data-search-preset="receipts" data-search-query={`"subject:invoice OR subject:receipt after:2026-01-01"`}>Receipts</button>
-</div>
-
-<div class="search-event">
-  <span class="search-prompt">$</span>
-  <span><span class="search-cmd">mxr search </span><span class="search-string" data-search-cmd-text>{`"from:notifications@github.com subject:failed"`}</span><span class="build-pipe">{` --format json | jq -r '.results[].subject' > builds.txt`}</span></span>
-</div>
-
-<div class="search-results not-content" data-search-panel="builds">
-  <span class="output-name">builds.txt</span>
-  <samp>[acme/api] Run failed: CI - main (9f8e7d6)<br />[acme/api] Run failed: CI - main (a1b2c3d)</samp>
-  <a class="search-timing" href="/guides/search/#local-search-timing">15 ms median search · 200,000 sample emails →</a>
-</div>
-
-<div class="search-results not-content" data-search-panel="owed" hidden>
-  <div class="search-row">
-    <span class="search-date">2026-10-15</span>
-    <span class="search-from">Samir Patel</span>
-    <span class="search-subject">Re: Contract renewal v3 · redlines attached</span>
-    <span class="search-attach">PDF</span>
-  </div>
-  <div class="search-row">
-    <span class="search-date">2026-10-14</span>
-    <span class="search-from">Ruth Vega</span>
-    <span class="search-subject">Pricing copy sign-off before Thursday release</span>
-    <span class="search-attach">TXT</span>
-  </div>
-  <div class="search-row">
-    <span class="search-date">2026-10-13</span>
-    <span class="search-from">David Osei</span>
-    <span class="search-subject">Completion statement and wire timing</span>
-    <span class="search-attach">PDF</span>
-  </div>
-</div>
-
-<div class="search-results not-content" data-search-panel="receipts" hidden>
-  <div class="search-row">
-    <span class="search-date">2026-10-16</span>
-    <span class="search-from">Camden Council</span>
-    <span class="search-subject">Council tax payment receipt · £142.00</span>
-    <span class="search-attach">PDF</span>
-  </div>
-  <div class="search-row">
-    <span class="search-date">2026-10-16</span>
-    <span class="search-from">Spotify</span>
-    <span class="search-subject">Spotify Premium monthly receipt · £11.99</span>
-    <span class="search-attach">HTML</span>
-  </div>
-  <div class="search-row">
-    <span class="search-date">2026-10-15</span>
-    <span class="search-from">TAP Air Portugal</span>
-    <span class="search-subject">Your booking is confirmed · LHR to LIS (K7QX2M)</span>
-    <span class="search-attach">PDF</span>
-  </div>
-</div>
-
-    </div>
     <div class="hero-cast-pane pane-app">
       <div class="mxr-workbench" role="region" data-mxr-workbench aria-label="Interactive illustrative preview of the mxr Mac app">
         <div class="wb-topbar">
@@ -118,8 +68,8 @@ import MailRoutes from '../../components/MailRoutes.astro';
           <span class="wb-status"><span class="wb-dot" aria-hidden="true"></span>Local sync</span>
         </div>
         <div class="wb-body">
-          <div class="wb-sidebar" role="tablist" aria-label="Preview modes" aria-orientation="vertical">
-            <div class="wb-nav-group">
+          <div class="wb-sidebar">
+            <div role="tablist" class="wb-nav-group" aria-label="Preview modes" aria-orientation="vertical">
               <button type="button" role="tab" id="wb-tab-now" aria-controls="wb-panel-now" class="wb-nav-btn active" aria-selected="true" tabindex="0" data-wb-tab="now" data-wb-query="Search 50,000 messages locally..." data-wb-hint="Enter open · r reply · e done here · ? keys">
                 <span>Now</span><span class="wb-count" data-wb-now-count>5</span>
               </button>
@@ -129,10 +79,16 @@ import MailRoutes from '../../components/MailRoutes.astro';
               <button type="button" role="tab" id="wb-tab-todo" aria-controls="wb-panel-todo" class="wb-nav-btn" aria-selected="false" tabindex="-1" data-wb-tab="todo" data-wb-query="is:todo due:7d" data-wb-hint="e mark done · s snooze · o open thread">
                 <span>To do</span><span class="wb-count">2</span>
               </button>
+              <button type="button" role="tab" id="wb-tab-updates" aria-controls="wb-panel-updates" class="wb-nav-btn" aria-selected="false" tabindex="-1" data-wb-tab="updates" data-wb-query="Build alerts and other notifications" data-wb-hint="mxr updates">
+                <span>Updates</span><span class="wb-count">6</span>
+              </button>
+              <button type="button" role="tab" id="wb-tab-reading" aria-controls="wb-panel-reading" class="wb-nav-btn" aria-selected="false" tabindex="-1" data-wb-tab="reading" data-wb-query="Newsletters you chose" data-wb-hint="mxr reading">
+                <span>Reading</span><span class="wb-count">3</span>
+              </button>
               <button type="button" role="tab" id="wb-tab-archive" aria-controls="wb-panel-archive" class="wb-nav-btn" aria-selected="false" tabindex="-1" data-wb-tab="archive" data-wb-query="/ lisbon booking ref" data-wb-hint="/ ask · y copy ref · Enter open PDF">
                 <span>Archive</span><span class="wb-count">30</span>
               </button>
-              <button type="button" role="tab" id="wb-tab-assistant" aria-controls="wb-panel-assistant" class="wb-nav-btn" aria-selected="false" tabindex="-1" data-wb-tab="assistant" data-wb-query="Archive CI failure notices older than a day" data-wb-hint="y apply proof · n send back · x exact call">
+              <button type="button" role="tab" id="wb-tab-assistant" aria-controls="wb-panel-assistant" class="wb-nav-btn" aria-selected="false" tabindex="-1" data-wb-tab="assistant" data-wb-query="Archive failed GitHub builds" data-wb-hint="y apply proof · n send back · x exact call">
                 <span>Assistant</span><span class="wb-badge-dot" aria-hidden="true"></span>
               </button>
             </div>
@@ -254,6 +210,27 @@ import MailRoutes from '../../components/MailRoutes.astro';
               </div>
             </div>
 
+            <div class="wb-view" id="wb-panel-updates" data-wb-view="updates" role="tabpanel" aria-labelledby="wb-tab-updates" hidden>
+              <div class="wb-view-title">This morning’s digest</div>
+              <div class="wb-view-sub">6 need a look, 11 changed, 31 routine.</div>
+              <div class="wb-group-label">GitHub</div>
+              {examples[0].subjects.map((subject) => <div class="wb-row"><span class="wb-subject">{subject}</span></div>)}
+              <div class="wb-group-label">Google</div>
+              <div class="wb-row"><span class="wb-subject">New sign-in from Chrome</span></div>
+              <a href="/guides/updates/">How Updates groups mail →</a>
+            </div>
+
+            <div class="wb-view" id="wb-panel-reading" data-wb-view="reading" role="tabpanel" aria-labelledby="wb-tab-reading" hidden>
+              <div class="wb-view-title">Reading</div>
+              <div class="wb-view-sub">Newsletters you chose, collected in an edition.</div>
+              <div class="wb-group-label">Since you were last here</div>
+              <div class="wb-row"><span class="wb-subject">Ten queries you should know</span></div>
+              <div class="wb-row"><span class="wb-subject">Six things worth your time</span></div>
+              <div class="wb-group-label">Earlier this week</div>
+              <div class="wb-row"><span class="wb-subject">Capacity planning without a spreadsheet</span></div>
+              <a href="/guides/reading/">How Reading chooses newsletters →</a>
+            </div>
+
             <div class="wb-view" id="wb-panel-archive" data-wb-view="archive" role="tabpanel" aria-labelledby="wb-tab-archive" hidden>
               <div class="wb-view-head">
                 <div>
@@ -288,26 +265,24 @@ import MailRoutes from '../../components/MailRoutes.astro';
               <div class="wb-view-head">
                 <div>
                   <div class="wb-view-title">Proof before apply</div>
-                  <div class="wb-view-sub">Search for CI failure emails and archive them.</div>
+                  <div class="wb-view-sub">Archive the GitHub build failures.</div>
                 </div>
               </div>
               <div class="wb-proof-card" data-wb-proof-card>
-                <div class="wb-answer-kicker" data-wb-proof-kicker>Proof · 14 matching build notices</div>
-                <div class="wb-snippet" data-wb-proof-summary>All are CI notifications older than a day. No person is waiting on you.</div>
+                <div class="wb-answer-kicker" data-wb-proof-kicker aria-live="polite">Preview · {examples[0].subjects.length} matching build notices</div>
+                <div class="wb-snippet" data-wb-proof-summary>Only the messages below will leave the inbox.</div>
                 <div class="wb-proof-list" data-wb-proof-list>
-                  <div><span>GitHub Actions</span><span>CI failed on main: build-linux</span></div>
-                  <div><span>GitHub Actions</span><span>CI failed on feat/web: e2e</span></div>
-                  <div><span>Buildkite</span><span>Nightly pipeline failed</span></div>
+                  {examples[0].subjects.map((subject) => <div><span>GitHub</span><span>{subject}</span></div>)}
                 </div>
                 <div class="wb-proof-exact" data-wb-proof-exact hidden>
-                  <code>{`mxr archive --search "from:ci@github.com older_than:1d" --all --dry-run`}</code>
-                  <code>{`mxr archive --search "from:ci@github.com older_than:1d" --all --preview-token TOKEN`}</code>
+                  <code>{`mxr archive --search '${examples[0].query}' --all --dry-run`}</code>
+                  <code>{`mxr archive --search '${examples[0].query}' --all --preview-token TOKEN`}</code>
                 </div>
                 <div class="wb-proof-actions">
                   <button type="button" class="wb-pill wb-pill-accent wb-pill-btn" data-wb-proof-action="apply">Apply (y)</button>
                   <button type="button" class="wb-pill wb-pill-btn" data-wb-proof-action="reject">Send back (n)</button>
                   <button type="button" class="wb-pill wb-pill-btn" data-wb-proof-action="exact" aria-expanded="false">Exact call (x)</button>
-                  <button type="button" class="wb-pill wb-pill-btn" data-wb-proof-action="reset" hidden>Undo</button>
+                  <button type="button" class="wb-pill wb-pill-btn" data-wb-proof-action="reset" hidden>Reset preview</button>
                 </div>
               </div>
             </div>
@@ -341,50 +316,19 @@ import MailRoutes from '../../components/MailRoutes.astro';
 </div>
 </section>
 
-<section id="tools" aria-labelledby="tools-title">
-  <div class="story-intro">
-    <h2 id="tools-title">One mailbox, many clients.</h2>
-    <p>Your editor and terminal share a local Git repo. With mxr, your scripts, desktop apps and agents share a local mailbox.</p>
-    <a href="/reference/bridge/">Build a client →</a>
-    <a href="/getting-started/agent-quick-start/">Connect an agent →</a>
-  </div>
-
-  <MailRoutes />
-</section>
-
 <section id="install" aria-labelledby="install-title">
   <div class="story-intro">
-    <h2 id="install-title">Run it locally.</h2>
-    <p>Install the CLI with Homebrew on macOS or Linux. Try 2,000 sample messages before you connect an account.</p>
+    <img class="install-letter" src="/programmable-mail.svg" width="640" height="540" alt="" loading="lazy" />
+    <h2 id="install-title">Try it on your computer.</h2>
+    <p>Start with 2,000 sample emails. You can run the whole example without connecting an account.</p>
     <a href="/getting-started/install/">All install options →</a>
     <a href="/getting-started/quick-start/">Connect your email →</a>
     <p class="mac-download">Mac app · <a href="https://github.com/planetaryescape/mxr/releases/latest/download/mxr-desktop-aarch64.dmg">Apple silicon (.dmg)</a> · <a href="https://github.com/planetaryescape/mxr/releases/latest/download/mxr-desktop-x86_64.dmg">Intel Mac (.dmg)</a></p>
   </div>
-  <div class="local-example">
-    <div class="shell-line">
-      <code id="install-cmd">brew install planetaryescape/mxr/mxr</code>
-      <button class="run-copy" type="button" data-copy-target="install-cmd" aria-label="Copy Homebrew install command">copy</button>
-    </div>
-    <p>Changing the sample size resets an existing demo.</p>
-  <div class="shell-line">
-    <code id="seed-mail">{`mxr demo --messages 2000 --no-tui`}</code>
-    <button type="button" class="run-copy" data-copy-target="seed-mail" aria-label="Copy demo command">copy</button>
-  </div>
-  <p>Find failed builds with <a href="https://jqlang.org/">jq</a>.</p>
-  <div class="shell-line">
-    <code id="search-mail">{`mxr search 'from:notifications@github.com subject:failed' --format json | jq -r '.results[].subject'`}</code>
-    <button type="button" class="run-copy" data-copy-target="search-mail" aria-label="Copy GitHub search with jq">copy</button>
-  </div>
-  <samp>[acme/api] Run failed: CI - main (9f8e7d6)<br />[acme/api] Run failed: CI - main (a1b2c3d)</samp>
-  <p>Leave the demo before connecting an account.</p>
-    <div class="shell-line">
-      <code id="stop-cmd">mxr demo stop</code>
-      <button type="button" class="run-copy" data-copy-target="stop-cmd" aria-label="Copy stop demo command">copy</button>
-    </div>
-  </div>
+  <RunDemo />
 </section>
 
 </div>
 
 <script src="/install-copy.js" defer is:inline></script>
-<script src="/hero-cast.js" defer is:inline></script>
+<script src="/hero-cast.js?v=2" defer is:inline></script>

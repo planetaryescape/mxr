@@ -57,7 +57,7 @@ const COMMAND_EXAMPLES = {
     examples: [
       "mxr search 'from:alice@example.com is:unread' --format json",
       "mxr search 'has:attachment subject:invoice' --format ids | mxr label receipts --dry-run",
-      "mxr search 'is:owed-reply' --format ids   # threads you're the bottleneck on",
+      "mxr search 'is:owed-reply' --format ids",
     ],
   },
   cat: {
@@ -65,12 +65,12 @@ const COMMAND_EXAMPLES = {
     examples: ["mxr cat MESSAGE_ID --view reader", "mxr cat --search 'from:boss@example.com is:unread' --first"],
   },
   thread: {
-    use: 'Read the whole conversation around a message or thread.',
-    examples: ["mxr thread MESSAGE_ID --format json", "mxr thread --search 'subject:launch' --first"],
+    use: 'Read a conversation by thread ID or find one with a search.',
+    examples: ["mxr thread THREAD_ID --format json", "mxr thread --search 'subject:launch' --first"],
   },
   archive: {
     use: 'Clear mail from the inbox without deleting it. Always dry-run bulk queries first.',
-    examples: ["mxr archive MESSAGE_ID", "mxr archive --search 'label:newsletters older_than:30d' --dry-run"],
+    examples: ["mxr archive MESSAGE_ID --dry-run --format json", "mxr archive --search 'label:newsletters older_than:30d' --all --dry-run --format json"],
   },
   'archive-operation': {
     use: 'Query a retained mailbox Archive operation or resume its undispatched items with the same operation ID. Unknown effects are never repeated. Supported formats are table, json, jsonl, and ids; CSV is rejected.',
@@ -86,11 +86,11 @@ const COMMAND_EXAMPLES = {
   },
   trash: {
     use: 'Move mail to trash after previewing the target set.',
-    examples: ["mxr trash MESSAGE_ID --dry-run", "mxr trash --search 'from:spam@example.com' --yes"],
+    examples: ["mxr trash MESSAGE_ID --dry-run", "mxr trash --search 'from:spam@example.com' --dry-run --format json"],
   },
   spam: {
     use: 'Report unwanted mail as spam through the provider-backed mutation path.',
-    examples: ["mxr spam MESSAGE_ID --dry-run", "mxr spam --search 'from:spam@bad.example' --yes"],
+    examples: ["mxr spam MESSAGE_ID --dry-run", "mxr spam --search 'from:spam@bad.example' --dry-run --format json"],
   },
   star: {
     use: 'Mark important messages for follow-up.',
@@ -101,7 +101,7 @@ const COMMAND_EXAMPLES = {
   unread: { use: 'Put messages back into an unread workflow.', examples: ["mxr unread MESSAGE_ID"] },
   label: {
     use: 'Apply a label/folder to messages, including piped IDs from search.',
-    examples: ["mxr label receipts MESSAGE_ID", "mxr search 'from:billing@example.com' --format ids | mxr label receipts --yes"],
+    examples: ["mxr label Receipts MESSAGE_ID --dry-run", "mxr label Receipts --search 'from:billing@example.com' --all --dry-run --format json"],
   },
   unlabel: { use: 'Remove a label from messages.', examples: ["mxr unlabel receipts MESSAGE_ID"] },
   move: { use: 'Move messages to a folder-like label.', examples: ["mxr move Archive MESSAGE_ID"] },
@@ -139,14 +139,6 @@ const COMMAND_EXAMPLES = {
   forward: {
     use: `Forward a message with optional context. \`--yes\` prints the operation ID and recovery query to stderr before sending; query it after an uncertain response instead of rerunning, which creates a new draft. \`--draft\` saves the forward as a draft. ${SAVED_DRAFT_OWNER_GUIDANCE}`,
     examples: ["mxr forward MESSAGE_ID --to teammate@example.com", "mxr forward MESSAGE_ID --to teammate@example.com --body 'FYI' --draft   # saves, never sends"],
-  },
-  drafts: {
-    use: 'List and edit drafts, preview linked deletion, or create/update one linked provider draft.',
-    examples: [
-      "mxr drafts --format json",
-      "mxr drafts delete DRAFT_ID --dry-run",
-      "mxr drafts push DRAFT_ID --dry-run",
-    ],
   },
   send: {
     use: 'Preview a saved draft, then send or schedule the reviewed revision. Keep the `expected_workspace` JSON from that original preview and pass it unchanged, shell-quoted, with `--expected-workspace` on send, schedule and outcome queries. For an immediate send, keep the preview operation ID and query it with `mxr send-outcome` after a lost response; `unknown` is not permission to retry. The scheduler assigns a separate identity: query its latest outcome with `mxr send-outcome "draft:DRAFT_ID" --account ACCOUNT_ID --expected-workspace \'<OWNER_JSON_FROM_SCHEDULE_PREVIEW>\'`. Add `--check` to run the [pre-send safety pipeline](/guides/pre-send-safety/) without sending; exit 2 on Blocker. Use `--override-safety <TOKEN>` with the reviewed revision, original workspace and operation ID to bypass a Blocker the previous `--check` minted.',
@@ -205,34 +197,7 @@ const COMMAND_EXAMPLES = {
   },
   notify: { use: 'Feed unread counts into status bars.', examples: ["mxr notify", "mxr notify --watch --format jsonl"] },
   labels: { use: 'List and manage labels/folders.', examples: ["mxr labels", "mxr labels create receipts --dry-run"] },
-  saved: {
-    use: 'Name searches you run every day. Saved searches appear in the TUI sidebar and the command palette.',
-    examples: [
-      "mxr saved add today 'is:unread newer_than:1d'",
-      "mxr saved add owed 'is:owed-reply'   # threads you owe a reply on",
-      "mxr saved run today --format ids",
-    ],
-  },
   rules: { use: 'Create deterministic filing/mutation rules and dry-run them before enabling.', examples: ["mxr rules validate --when 'from:billing@example.com' --then 'label:receipts'", "mxr rules dry-run --all --after 2026-01-01"] },
-  snippets: {
-    use: "Manage stock reply snippets. Bodies may reference built-in tokens: `{first_name}` / `{full_name}` (resolved from the draft's `to:`), `{thread_subject}` (the draft subject with `Re:` / `Fwd:` stripped), and `{today}` / `{date}` / `{year}` (local time at expansion).",
-    examples: [
-      "mxr snippets set hi 'Hi {first_name},'",
-      "mxr snippets set followup 'Following up on {thread_subject} ({today}).'",
-      "mxr snippets list --format json",
-      "mxr snippets remove hi",
-    ],
-  },
-  deliveries: {
-    use: "Track packages and shipments detected in your mail. Detection runs automatically on sync (a local heuristic plus optional LLM confirmation); these commands browse and manage the results. See [Deliveries](/guides/deliveries/).",
-    examples: [
-      "mxr deliveries list",
-      "mxr deliveries list --filter delivered --format json",
-      "mxr deliveries scan --since-days 90 --dry-run",
-      "mxr deliveries resolve DELIVERY_ID",
-    ],
-  },
-  replies: { use: 'Manage the reply-later queue.', examples: ["mxr replies list --format ids", "mxr replies add MESSAGE_ID"] },
   remind: { use: 'Set reminders on outbound messages when you need a reply.', examples: ["mxr remind SENT_MESSAGE_ID --when 'friday 10am'"] },
   sender: { use: 'Inspect one sender before replying, unsubscribing, or writing an agent prompt.', examples: ["mxr sender alice@example.com --format json"] },
   senders: {
@@ -245,12 +210,11 @@ const COMMAND_EXAMPLES = {
   },
   screener: { use: 'Decide where first-time senders should go.', examples: ["mxr screener queue", "mxr screener feed newsletter@example.com --label feeds"] },
   summarize: { use: 'Summarize long threads through the configured LLM.', examples: ["mxr summarize THREAD_ID", "mxr summarize --search 'from:team@example.com newer_than:7d' --limit 5"] },
-  'draft-assist': { use: 'Generate a draft body grounded in a thread, then review before sending.', examples: ["mxr draft-assist THREAD_ID 'Polite follow-up with next steps'", "mxr draft-assist --search 'from:sarah@example.com newer_than:14d' --first '1:1 agenda'"] },
   subscriptions: { use: 'Find mailing-list candidates for unsubscribe review. The rank is a local READ-state proxy, not a distinct-open count; it sorts the bounded set returned by the query. Set `--account` to choose an account; when omitted, mxr uses the configured default account when present.', examples: ["mxr subscriptions --account personal --limit 200 --rank --format json"] },
   storage: { use: 'Find large senders, MIME types, labels, or individual messages consuming disk.', examples: ["mxr storage --by sender --limit 20", "mxr storage --by message --format ids | mxr archive --dry-run"] },
   contacts: { use: 'Surface relationship asymmetry or decay.', examples: ["mxr contacts asymmetry --limit 20", "mxr contacts decay --threshold-days 45"] },
   'response-time': { use: 'Measure reply latency with a counterparty or account.', examples: ["mxr response-time --theirs --counterparty alice@example.com --format json"] },
-  stale: { use: 'Find threads where someone owes a reply.', examples: ["mxr stale --theirs --older-than-days 7", "mxr stale --mine --format ids | mxr snooze --until tomorrow --dry-run"] },
+  stale: { use: 'Find threads where someone owes a reply. `--format ids` prints thread IDs for `mxr thread`.', examples: ["mxr stale --theirs --older-than-days 7", "mxr stale --mine --format ids | xargs -I{} mxr thread {}"] },
   owed: {
     use: "List the replies you owe: the desk's You owe lane in full for one account (people you have written to, mail still in the inbox), most overdue against your usual reply time first. `--all` lists the raw set instead, every thread whose latest inbound has no later reply from you, which is what `is:owed-reply` matches in search. See the [desk reference](/reference/desk-and-places/#lanes).",
     examples: [

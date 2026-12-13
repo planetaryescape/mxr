@@ -15,7 +15,7 @@ fn curated_reference_examples_parse_without_executing_commands() {
     .expect("curated reference examples");
     assert_eq!(
         entries.len(),
-        19,
+        25,
         "keep the selected command-page scope explicit"
     );
     for (command, entry) in entries {

@@ -530,6 +530,21 @@ fn cli_journey_reply_later_flag_persists_across_daemon_restart() {
         in_queue_before,
         "flagged message must be visible in the reply queue before restart; got: {queue_before:#}"
     );
+    let ids = run_status_only(
+        &instance,
+        &data_dir,
+        &config_dir,
+        &["replies", "--format", "ids"],
+    );
+    assert_eq!(
+        ids.stdout.lines().collect::<Vec<_>>(),
+        queue_before
+            .as_array()
+            .expect("reply queue")
+            .iter()
+            .map(|message| message["id"].as_str().expect("message ID"))
+            .collect::<Vec<_>>()
+    );
 
     std::process::Command::new("kill")
         .arg(original_pid.to_string())

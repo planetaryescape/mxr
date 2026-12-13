@@ -464,39 +464,16 @@ fn command_runs_a_daemon(words: &[String]) -> bool {
     words.get(1).is_some_and(|word| word == "daemon")
 }
 
-/// Whether a `daemon` command line spells out an instance name that is not
-/// ours.
-///
-/// Evidence, not proof: `--instance` is a marker autostart passes so a process
-/// can be recognised in `ps` (`cli/mod.rs`), and the daemon discards it — the
-/// profile comes from the inherited environment. So a name that disagrees does
-/// not *prove* a different profile; it is the one thing on a command line that
-/// points that way, and on the pid-file path with no identity record there is
-/// nothing else to weigh at all.
-///
-/// Used only where a wrong answer has somewhere to fall back to: it rules a
-/// pid out of *verification*, after which the `ps` scan can still adopt the
-/// daemon by canonical executable and full environment. The pre-signal
-/// re-check does not consult it — see `DaemonEvidence::PidFile`.
-///
-/// Both spellings clap accepts are read, because a name that goes unnoticed
-/// here misses toward signalling a neighbour. The scan path
-/// (`daemon_command_exe`) reads only the spaced form on purpose: its default
-/// is the opposite one — distrust unless proven — so a spelling it misses
-/// declines to adopt, which is the safe answer there.
-///
-/// An instance name containing whitespace is not compared at all: `ps` output
-/// is split on whitespace, so the name cannot be reassembled, and half of it
-/// would compare unequal to all of it. (Truncation would do the same, which is
-/// why both `ps` probes pass `-ww`.)
 fn command_names_another_instance(words: &[String], instance: &str) -> bool {
-    if instance.split_whitespace().count() != 1 {
+    if !cfg!(target_os = "linux") && instance.split_whitespace().count() != 1 {
         return false;
     }
     words.iter().enumerate().any(|(index, word)| {
         let named = match word.strip_prefix("--instance=") {
             Some(named) => Some(named),
-            None if word == "--instance" => words.get(index + 1).map(String::as_str),
+            None if word == "--instance" => {
+                return words.get(index + 1).is_none_or(|name| name != instance)
+            }
             None => None,
         };
         named.is_some_and(|named| named != instance)
@@ -517,8 +494,17 @@ fn fallback_live_daemon_pid_without_pid_file() -> Option<u32> {
     let current_exe = std::fs::canonicalize(std::env::current_exe().ok()?).ok()?;
     let current_instance = mxr_config::app_instance_name();
 
+    let commands = mxr_client::process_probe::all_command_lines()?
+        .into_iter()
+        .filter(|(_, command)| command.split_whitespace().any(|word| word == "daemon"));
+    #[cfg(target_os = "linux")]
+    let commands =
+        commands.filter_map(|(pid, _)| Some((pid, mxr_client::process_probe::command_words(pid)?)));
+    #[cfg(not(target_os = "linux"))]
+    let commands =
+        commands.map(|(pid, line)| (pid, line.split_whitespace().map(str::to_owned).collect()));
     let candidates = scan_daemon_processes(
-        &mxr_client::process_probe::all_command_lines()?,
+        commands,
         std::process::id(),
         &current_exe,
         &current_instance,
@@ -550,41 +536,29 @@ fn fallback_live_daemon_pid_without_pid_file() -> Option<u32> {
 /// with `--foreground` is still recoverable; the profile check that follows is
 /// what establishes identity.
 fn scan_daemon_processes(
-    command_lines: &[(u32, String)],
+    command_lines: impl IntoIterator<Item = (u32, Vec<String>)>,
     our_pid: u32,
     our_exe: &Path,
     instance: &str,
 ) -> Vec<u32> {
+    let launcher = crate::service_manager::current_launcher(our_exe);
     command_lines
-        .iter()
-        .filter(|(pid, command)| {
-            *pid != our_pid
-                && daemon_command_exe(command, instance)
-                    .is_some_and(|exe| mxr_client::process_probe::exe_is(exe, our_exe))
+        .into_iter()
+        .filter_map(|(pid, words)| {
+            if pid == our_pid
+                || !command_runs_a_daemon(&words)
+                || command_names_another_instance(&words, instance)
+            {
+                return None;
+            }
+            let exe = words.first()?;
+            let matches = mxr_client::process_probe::exe_is(exe, our_exe)
+                || launcher
+                    .as_ref()
+                    .is_some_and(|launcher| mxr_client::process_probe::exe_is(exe, launcher));
+            matches.then_some(pid)
         })
-        .map(|(pid, _)| *pid)
         .collect()
-}
-
-/// The executable named by a command line, if that command line runs the
-/// `daemon` subcommand and does not name a *different* instance.
-///
-/// A daemon started without `--instance` takes its instance from the
-/// environment, which the profile check compares in full — so the flag being
-/// absent is not a reason to skip the process.
-fn daemon_command_exe<'a>(command: &'a str, instance: &str) -> Option<&'a str> {
-    let mut words = command.split_whitespace();
-    let exe = words.next()?;
-    if words.next() != Some("daemon") {
-        return None;
-    }
-    let mut words = words.peekable();
-    while let Some(word) = words.next() {
-        if word == "--instance" && words.peek() != Some(&instance) {
-            return None;
-        }
-    }
-    Some(exe)
 }
 
 /// Environment variables that select which mxr profile a process resolves:
@@ -1329,25 +1303,38 @@ mod tests {
         use super::scan_daemon_processes;
 
         let temp = tempfile::TempDir::new().expect("temp dir");
-        let ours = std::fs::canonicalize(std::env::current_exe().expect("current exe"))
-            .expect("canonical exe");
+        let install = tempfile::Builder::new()
+            .prefix("mxr install ")
+            .tempdir()
+            .expect("installation directory with spaces");
+        let ours = decoy_binary(&install);
         let neighbour = decoy_binary(&temp);
-        let ours_display = ours.display();
-        let neighbour_display = neighbour.display();
-
-        let command_lines = vec![
+        let command = |exe: &std::path::Path, instance: &str| {
+            vec![
+                exe.display().to_string(),
+                "daemon".to_string(),
+                "--instance".to_string(),
+                instance.to_string(),
+            ]
+        };
+        let command_lines = [
+            (100, command(&neighbour, "mxr-dev")),
+            (200, command(&ours, "mxr-dev")),
+            (300, command(&ours, "mxr-demo")),
+            (400, command(std::path::Path::new("mxr"), "mxr-dev")),
+            (500, vec![ours.display().to_string(), "tui".to_string()]),
             (
-                100,
-                format!("{neighbour_display} daemon --instance mxr-dev"),
+                600,
+                vec![
+                    ours.display().to_string(),
+                    "daemon".to_string(),
+                    "--instance=mxr-demo".to_string(),
+                ],
             ),
-            (200, format!("{ours_display} daemon --instance mxr-dev")),
-            (300, format!("{ours_display} daemon --instance mxr-demo")),
-            (400, "mxr daemon --instance mxr-dev".to_string()),
-            (500, format!("{ours_display} tui")),
         ];
 
         assert_eq!(
-            scan_daemon_processes(&command_lines, 999, &ours, "mxr-dev"),
+            scan_daemon_processes(command_lines, 999, &ours, "mxr-dev"),
             vec![200],
             "only this binary, run as a daemon for this instance, may be adopted"
         );

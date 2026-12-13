@@ -1,9 +1,12 @@
+use crate::id_set::IdSetQuery;
 use crate::schema::MxrSchema;
 use crate::{
-    parse_query, DateBound, DateValue, FilterKind, ParseError, QueryField, QueryNode, RelativeUnit,
-    SizeOp, FILTER_OWED_REPLY, FILTER_REPLY_LATER,
+    is_owed_reply_filter, parse_query, DateBound, DateValue, FilterKind, ParseError, QueryField,
+    QueryNode, RelativeUnit, SizeOp, FILTER_REPLY_LATER,
 };
 use chrono::{Datelike, Local, NaiveDate};
+use mxr_core::{AccountId, MessageId, ThreadId};
+use std::collections::HashSet;
 use std::ops::Bound;
 use tantivy::query::{
     AllQuery, BooleanQuery, BoostQuery, Occur, PhraseQuery, Query, RangeQuery, TermQuery,
@@ -11,10 +14,18 @@ use tantivy::query::{
 use tantivy::schema::{Field, IndexRecordOption};
 use tantivy::Term;
 
-pub struct QueryBuilder {
+#[derive(Default)]
+pub struct OwedReplyScope {
+    pub threads: HashSet<ThreadId>,
+    pub live_messages: Vec<MessageId>,
+}
+
+pub struct QueryBuilder<'a> {
     /// [`MxrSchema::default_text_fields`], which prose queries search.
     prose_fields: Vec<(Field, f32)>,
     account_id: Field,
+    thread_id: Field,
+    owed_threads: Option<&'a HashSet<ThreadId>>,
     subject: Field,
     from_name: Field,
     from_email: Field,
@@ -51,11 +62,13 @@ pub struct QueryBuilder {
 /// paragraph adds noise to the ranking, not signal.
 pub const MAX_PROSE_WORDS: usize = 32;
 
-impl QueryBuilder {
+impl<'a> QueryBuilder<'a> {
     pub fn new(schema: &MxrSchema) -> Self {
         Self {
             prose_fields: schema.default_text_fields(),
             account_id: schema.account_id,
+            thread_id: schema.thread_id,
+            owed_threads: None,
             subject: schema.subject,
             from_name: schema.from_name,
             from_email: schema.from_email,
@@ -87,6 +100,28 @@ impl QueryBuilder {
             date: schema.date,
             size_bytes: schema.size_bytes,
         }
+    }
+
+    pub fn build_scoped(
+        node: &QueryNode,
+        account_id: Option<&AccountId>,
+        owed: Option<&'a OwedReplyScope>,
+    ) -> Box<dyn Query> {
+        let schema = MxrSchema::build();
+        let mut builder = Self::new(&schema);
+        builder.owed_threads = owed.map(|scope| &scope.threads);
+        let query = match account_id {
+            Some(id) => builder.build_in_account(node, &id.as_str()),
+            None => builder.build(node),
+        };
+        let Some(scope) = owed else {
+            return query;
+        };
+        let live = scope.live_messages.iter().map(MessageId::as_str);
+        Box::new(BooleanQuery::intersection(vec![
+            query,
+            Box::new(IdSetQuery::new(schema.message_id, live)),
+        ]))
     }
 
     pub fn build(&self, node: &QueryNode) -> Box<dyn Query> {
@@ -380,7 +415,14 @@ impl QueryBuilder {
                 let term = Term::from_field_bool(self.has_link, false);
                 Box::new(TermQuery::new(term, IndexRecordOption::Basic))
             }
-            FilterKind::Custom(name) if name == FILTER_OWED_REPLY => Box::new(AllQuery),
+            FilterKind::Custom(name) if is_owed_reply_filter(name) => {
+                let ids = self
+                    .owed_threads
+                    .into_iter()
+                    .flatten()
+                    .map(ThreadId::as_str);
+                Box::new(IdSetQuery::new(self.thread_id, ids))
+            }
 
             FilterKind::Custom(_) => Box::new(AllQuery),
 

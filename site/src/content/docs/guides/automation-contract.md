@@ -3,16 +3,25 @@ title: Automation contract
 description: What's safe to script. Which commands return JSON, which support --dry-run, which accept piped IDs from stdin. The machine-readable surface, plainly stated.
 ---
 
-mxr is built to be scripted, but commands differ in which automation primitives they support. This page describes the common patterns; check the command reference before composing a pipeline or agent action.
+If a script reads mxr output, pass `--format` explicitly. For example,
+`mxr search` prints a table in a terminal and JSON in a pipe.
 
-When in doubt, the [auto-generated CLI reference](/reference/cli/) is the source of truth. The tables below summarise the patterns.
+```bash
+mxr search 'is:unread' --format json | jq -r '.results[].subject'
+mxr replies --format ids
+mxr saved --format ids run 'Owed replies'
+```
+
+The last example uses a saved search in the [demo](/getting-started/quick-start/).
+For `saved`, `drafts`, `deliveries`, `replies` and `snippets`, put
+`--format` before the subcommand.
 
 ## The four primitives
 
-1. **`--format <FORMAT>`** — `table` (default) for humans, `json|jsonl|csv|ids` for machines. The generated CLI reference lists the exact values per command.
-2. **`--dry-run`** previews a command's supported changes without mutating provider state. Many core mail mutations and selected lifecycle commands support it; check the generated CLI reference for each command.
-3. **`--yes`** — skip confirmation prompts on commands that ask before mutating. Required when stdin is not a TTY.
-4. **stdin IDs** — pass message IDs on stdin, one per line. Equivalent to listing them as positional args. Available on most mutations; not all.
+1. Use `--format` to choose the output. Check the command's supported formats before you pipe its output to another tool.
+2. Use `--dry-run` to preview a change when the command supports it.
+3. For a command that asks for confirmation, `--yes` skips the prompt. For an `--all` job, pass the [preview token](/guides/recipes/#act-on-every-match-of-a-search) to act on the exact selection you reviewed.
+4. For mutations that read message IDs on stdin, pass one per line. `mxr search --format ids` prints message IDs. `mxr thread --format ids` prints thread IDs.
 
 Most mail-facing commands also accept **`--account <selector>`**. Use it
 to restrict a read, search, list, draft, delivery, invite, saved-search
@@ -32,32 +41,34 @@ commands. See [For agents](/guides/for-agents/) for the client and OS boundary.
 
 ## Reads (commands that return data)
 
-These are the common automation-oriented read surfaces. Exact formats live in the generated [CLI reference](/reference/cli/). JSON shapes per command live in [JSON output schemas](/reference/json-output/).
+Check the [CLI reference](/reference/cli/) for the command syntax and [JSON output schemas](/reference/json-output/) for field names.
 
 | Command | Returns | Pipeable formats |
 |---|---|---|
 | `mxr search` | envelopes (matching messages) | json, jsonl, csv, ids, table |
 | `mxr count` | scalar count | json, jsonl, table/text |
-| `mxr cat` | full message body | json, jsonl, table (and the `--view` modes for body rendering) |
-| `mxr thread` | thread + messages | json, jsonl, table |
+| `mxr cat` | full message body | json, jsonl, csv, ids, table (use `--view` for body rendering) |
+| `mxr thread` | thread and messages | json, jsonl, csv, ids, table |
 | `mxr thread-preview` | up to 100 threads' subject, latest sender, date, snippet, counts, attachments (no bodies) | json, jsonl, csv, ids, table |
-| `mxr headers` | RFC 822 headers | json, jsonl, table |
+| `mxr headers` | RFC 822 headers | json, jsonl, csv, ids, table |
 | `mxr labels` | labels with counts | json, jsonl, csv, ids, table |
 | `mxr saved list` / `mxr saved run <name>` | saved searches / matches | json, jsonl, csv, ids, table |
 | `mxr drafts list` | drafts | json, jsonl, csv, ids, table |
-| `mxr replies list` | reply-later queue | json, jsonl, table |
+| `mxr replies list` | reply-later queue | json, jsonl, ids, table |
 | `mxr snippets list` | snippets | json, jsonl, table |
-| `mxr storage` / `mxr stale` / `mxr response-time` / `mxr contacts` / `mxr subscriptions` / `mxr wrapped` | analytics summaries | json, jsonl, csv, table |
+| `mxr stale` | stale threads (`ids` prints thread IDs) | json, jsonl, csv, ids, table |
+| `mxr storage` / `mxr response-time` / `mxr contacts` | analytics summaries | json, jsonl, csv, ids, table |
+| `mxr subscriptions` / `mxr wrapped` | subscriptions or mail summary | json, jsonl, table |
 | `mxr status` | daemon health | json, jsonl, table |
 | `mxr serve status` / `mxr serve pair list` / `mxr serve clients` | local host pairing authority and registrations | json (default), jsonl |
 | `mxr connect --status` | selected target and pending deregistration | json (default), jsonl |
 | `mxr sync --status` | sync state per account | json, jsonl, table |
-| `mxr events` / `mxr history` / `mxr logs` | streaming event/log records | json, jsonl, csv, table |
+| `mxr events` / `mxr history` / `mxr logs` | event or log records | json, jsonl, table/text |
 | `mxr notify` | unread summary | json, jsonl, text |
 | `mxr accounts` | runtime account inventory | json, jsonl, csv, ids, table |
-| `mxr config show` | resolved config | json, jsonl, csv, ids, table |
+| `mxr config show` | resolved config | json, TOML with `--format table` |
 | `mxr config get` | one config value | text |
-| `mxr attachments list` | attachments for a message | table/text |
+| `mxr attachments list` | attachments for a message (`ids` prints attachment IDs) | json, jsonl, csv, ids, table |
 | `mxr export` | thread export | markdown, json, mbox, llm |
 
 Account-scoped reads:

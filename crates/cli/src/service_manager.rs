@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -65,7 +65,20 @@ pub(crate) fn service_restart_runs(pid: u32, current_exe: &Path) -> Option<bool>
     }
     let service_binary = std::fs::canonicalize(program).ok()?;
     let current_binary = std::fs::canonicalize(current_exe).ok()?;
-    Some(service_binary == current_binary)
+    Some(
+        service_binary == current_binary
+            || current_launcher(&current_binary).as_ref() == Some(&service_binary),
+    )
+}
+
+pub(crate) fn current_launcher(exe: &Path) -> Option<PathBuf> {
+    let command = PathBuf::from(std::env::args_os().next()?);
+    (cfg!(target_os = "linux") && is_split_launcher(&command, exe)).then_some(command)
+}
+
+fn is_split_launcher(command: &Path, exe: &Path) -> bool {
+    exe.file_name().is_some_and(|name| name == "mxr-runtime")
+        && command == exe.with_file_name("mxr")
 }
 
 fn systemd_owner(pid: u32) -> Option<ServiceOwner> {
@@ -223,6 +236,17 @@ mod tests {
             Some("sh.mxr.daemon".into())
         );
         assert_eq!(launchd_label_for_pid(list, 9999), None);
+    }
+
+    #[test]
+    fn the_runtime_only_recognizes_its_own_launcher() {
+        let runtime = Path::new("/opt/bin/mxr-runtime");
+        let launcher = Path::new("/opt/bin/mxr");
+        assert!(is_split_launcher(launcher, runtime));
+        assert!(!is_split_launcher(Path::new("/other/bin/mxr"), runtime));
+        assert!(!is_split_launcher(Path::new("mxr"), runtime));
+        assert!(!is_split_launcher(launcher, Path::new("/opt/bin/other")));
+        assert!(!is_split_launcher(runtime, runtime));
     }
 
     #[test]

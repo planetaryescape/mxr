@@ -309,6 +309,7 @@ mod tests {
             ("is:starred", "is:starred"),
             ("has:attachment", "has:attachment"),
             ("is:owed-reply", "is:owed-reply"),
+            ("is:owed", "is:owed"),
             ("in:trash", "is:trash"),
             ("after:2024-01-01", "after:2024-01-01"),
             ("older_than:5d", "older_than:5d"),

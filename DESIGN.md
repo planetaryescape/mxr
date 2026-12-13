@@ -124,30 +124,35 @@ loading a second family.
 
 ## Landing page
 
-The hero pairs “Make your email programmable” with a terminal in an open
-envelope. Explain where mail lives and what a developer can build. Give
-visitors two choices, to try sample mail or install mxr. Keep commands
-and product previews below the hero.
+Show what a developer can do with mail before they install mxr.
+Keep “Make your email programmable.” and explain that mxr syncs
+existing accounts to the computer. The terminal inside the envelope
+shows a search, a JSON pipeline and the file it writes. The sample
+works on the page without an account. Show the Homebrew command
+beside it on wider screens. On phones, put the command in the
+walkthrough so the result stays in view.
 
-Use an 84rem container. Alternate the text and example columns so the
-three sections read as a sequence. At 900px and below, stack each
-example under its introduction.
+Keep the page within 84rem. Alternate text and examples on desktop.
+Stack the hero at 960px and the other sections at 900px.
 
-1. Let visitors search sample mail before they install anything. Open with
-   a local search for failed GitHub builds. Show how a Unix pipeline
-   turns JSON into a file of subjects. Offer overdue replies and receipts as
-   other queries. Keep the Mac preview and recordings in separate tabs.
-2. Use Git as a comparison for how clients share local data. Keep the
-   comparison to that one idea. Follow the latest failure through the
-   shell, Raycast and an agent.
-   Each example should identify the same commit. Link to the client
-   source and the agent setup guide.
-3. Let developers reproduce the search locally with 2,000 sample messages.
-   Separate the Homebrew CLI command from the Mac downloads. Show
-   `mxr demo stop` before account setup.
+1. Show how working with email resembles working with files.
+   Link the timing for the failed-build query to the search guide.
+   Plot the recorded samples. Include the workload, number of runs
+   and cache state. The timer stops before `jq`.
+2. Use a local Git repo to explain how clients share mail.
+   Trace one failed build through the shell, Raycast and an agent.
+3. Show where that build lands in Updates. Keep the Mac preview
+   separate from the TUI, CLI and agent recordings.
+4. Let visitors try the selected query on 2,000 sample messages.
+   Keep Mac downloads separate from the CLI install. Warn that
+   changing the sample size resets the demo. Show `mxr demo stop`
+   before account setup.
 
-If the sample provider changes, run the query in an isolated demo profile
-and check the subjects in all three sections.
+The homepage and the daemon integration test share
+`site/scripts/demo-search-examples.json`. If the sample provider
+changes, run each pipeline against an isolated demo and compare
+the file with the displayed subjects. A new performance claim
+needs measurements of the same query and output format.
 
 ### Docs, API explorer & legal pages
 

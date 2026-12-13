@@ -73,30 +73,36 @@ Current lifecycle split:
 
 ### Sync loop timing
 
-```rust
-async fn sync_loop(store: Store, providers: Vec<Box<dyn MailSyncProvider>>) {
-    let mut interval = tokio::time::interval(Duration::from_secs(60)); // configurable
-    loop {
-        interval.tick().await;
-        for provider in &providers {
-            if let Err(e) = sync_account(&store, provider).await {
-                tracing::error!(account = %provider.account_id(), "Sync failed: {}", e);
-                // Store error in sync_log, notify TUI
-            }
-        }
-    }
-}
-```
+Each account has its own [poll loop](../../crates/daemon/src/loops.rs).
+All loops read the same `[general] sync_interval` in seconds. It defaults to
+60. The daemon's `MXR_SYNC_INTERVAL` environment variable overrides the file.
+The loop waits at least 30 seconds after a normal pass. A 3-second pass
+and a 60-second wait put the next start about 63 seconds after the first.
 
-Default: sync every 60 seconds. Configurable per-account. The TUI can also trigger immediate sync via `mxr sync` or a keybinding.
+A provider with more pages can continue immediately until the loop hits
+its cap. IMAP IDLE can wake the loop early. On Linux and macOS, the
+[wait](../../crates/daemon/src/loops/sync_wait.rs) counts time asleep for
+both polling and retries when the platform clock is available. The daemon
+checks elapsed time in steps of at most two seconds. Only a due poll or
+retry needs a provider request. The fallback uses the Tokio timer.
 
 ### Error handling
 
-Sync errors should NOT crash the daemon. They should:
-- Be logged in `sync_log` with the error message
-- Be reported to connected TUI clients (show a status indicator)
-- Be retried on the next sync cycle
-- Escalate to user notification if errors persist (e.g., auth expired, needs re-auth)
+After an ordinary error, the loop doubles the previous delay, with a
+30-second minimum and a 5-minute maximum. For a rate limit it adds ten
+seconds to the provider's retry delay and clamps the result to 30 seconds
+through one hour. A successful pass resets the delay.
+
+Inspect the [account status](../../crates/daemon/src/handler/freshness.rs)
+before requesting another pass. If the account is paused, check its retry
+time. Otherwise, replace `work` with the account name and wait for it to
+go idle. The default 60-second timeout limits the client's wait. The daemon
+can keep syncing after the client exits.
+
+```sh
+mxr status --freshness --account work
+mxr sync --account work --wait --format json
+```
 
 ### Conflict resolution
 

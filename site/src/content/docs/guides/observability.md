@@ -42,19 +42,50 @@ If that target cannot be reached, the diagnostic command fails without switching
 
 ### Is my mail current?
 
-`mxr status --freshness` answers the quick "is new mail reaching me?" check: when the newest message arrived (any mailbox, any mode), each account's last good sync, the last sync error with its kind and retry time, and the last arrivals with the mode each one went to.
+Run this on the computer that syncs your mail. If you use a paired client,
+the daemon host is the machine that needs to be awake.
 
-```bash
+```sh
 mxr status --freshness
-# Latest mail 5m ago (09:37)
-# Sync: Gmail paused: rate limited, retrying 09:50
-# Last arrivals:
-#   09:37  GitHub  Build passed  → Updates · automated
-
-mxr status --freshness --account work --limit 20 --format json
 ```
 
-With several accounts, the default scope shows the freshest mail and the worst sync state. The web app shows the same two signals in its status bar on every page, and the TUI shows them in its status line. The bridge serves it at `GET /api/v1/mail/freshness`.
+The summary combines the newest received mail across accounts with the
+worst sync status. Those can come from different accounts. To check just
+one, replace `work` with its name.
+
+```sh
+mxr status --freshness --account work --format json |
+  jq '.accounts[] | {health, last_sync_ok_at, newest_message_at, sync_in_progress, last_sync_error}'
+```
+
+- If `last_sync_ok_at` is recent and `newest_message_at` is old, the
+  account may just be quiet. The message date tells you when the mail
+  was dated. It cannot tell you when mxr indexed it.
+- If you see `paused`, check `last_sync_error.retry_at` when present.
+  For `failing`, read `last_sync_error.message` before retrying.
+- If you see `stale`, the last success is older than both 15 minutes
+  and five [configured poll intervals](/reference/config/#general).
+  Check whether the host slept or lost its connection.
+
+By default each account waits 60 seconds after a normal sync finishes.
+The minimum is 30 seconds. On Linux and macOS, mxr checks for overdue
+polls and retries after wake. A retry that still has time left keeps
+waiting. Shortening the interval cannot fetch mail while the host sleeps.
+
+If the host is online and the account is ready, request a sync. Wait for
+the account to go idle, then check the last success and recent arrivals.
+
+```sh
+mxr sync --account work --wait --format json
+mxr status --freshness --account work --limit 20
+```
+
+If the wait times out after 60 seconds, the sync can still finish. Check
+`sync_in_progress` before starting another one. If the message appears in
+arrivals, check its mode and [search that account](/guides/search/#account-scoped-search).
+
+The web status bar and TUI status line show the summary. Clients can
+request it from `GET /api/v1/mail/freshness`.
 
 ### Is sync slow, or failing?
 

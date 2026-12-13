@@ -19,6 +19,8 @@ def api(path, token, data=None):
         payload = json.load(response)
     if not payload["success"]:
         raise RuntimeError(f"Cloudflare rejected {path}")
+    if path in {"pages/assets/upload", "pages/assets/upsert-hashes"}:
+        return None
     return payload["result"]
 
 

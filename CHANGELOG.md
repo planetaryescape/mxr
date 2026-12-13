@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.307](https://github.com/planetaryescape/mxr/compare/v0.6.306...v0.6.307) (2026-12-13)
+
+
+### Bug Fixes
+
+* count time asleep toward mail sync and retry deadlines ([#1203](https://github.com/planetaryescape/mxr/issues/1203)) ([86afd2c](https://github.com/planetaryescape/mxr/commit/86afd2c561d6d92e30352d740e830f7f31baa04e))
+
 ## [0.6.306](https://github.com/planetaryescape/mxr/compare/v0.6.305...v0.6.306) (2026-12-13)
 
 

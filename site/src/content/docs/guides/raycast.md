@@ -1,19 +1,16 @@
 ---
 title: Raycast
-description: Run Now, Inbox, the five modes, Copy Latest Code, and Sync Now from Raycast against the local mxr daemon.
+description: Check mail with three Raycast widgets and use nine commands to read, reply and sync through the local mxr daemon.
 ---
 
-Use the mxr Raycast extension to read, search, reply, copy one-time codes, and
-sync mail from Raycast without opening a full mailbox window. It provides seven
-list commands (Now, Inbox, Messages, To Do, Updates, Reading, and Archive) and
-two no-view commands (Copy Latest Code and Sync Now). Each mode command lists
-its mode the way the web app does, in the same sections, and acts with that
-mode's own verbs. Every row reads in Raycast and also opens in the web app.
+Open Raycast to see who’s waiting on you and which tasks are due. Use the
+[widgets](#add-widgets-to-root-search) for a quick check or run a
+[command](#what-each-command-shows) to read, reply, search or sync.
 
 The extension reads mail and sends your actions through the daemon’s local
 HTTP bridge. Raycast remembers your reading pane preference for each
-command. The extension keeps messages, lists and sign-in codes out of
-Raycast’s persistent cache.
+command. The commands keep messages, lists and sign-in codes out of
+Raycast’s persistent cache. Raycast saves the last card for each widget.
 
 ## What you need
 
@@ -34,7 +31,7 @@ npm ci
 npm run dev
 ```
 
-`npm run dev` imports the commands into Raycast and rebuilds as the code
+`npm run dev` imports the commands and widgets into Raycast and rebuilds as the code
 changes. They stay in Raycast after you stop it.
 
 ## Try sample mail
@@ -48,6 +45,32 @@ changes. They stay in Raycast after you stop it.
    Press **⌘D** and use the arrows to read both GitHub alerts.
 4. When you finish, run `mxr demo stop` and restore the previous folder.
    If the field was blank, clear it.
+
+## Add widgets to Root Search
+
+In Raycast 2.16 or later, run **Manage Widgets**. Under **Add Widgets**,
+pick one or more widgets and click **Done**. Open Raycast with the search bar
+empty to see them.
+
+| Widget | What it shows | When you click a row |
+| --- | --- | --- |
+| Mail Overview | Counts for people waiting on you, tasks due soon and messages in the latest digest | Raycast opens Messages, To Do or Updates |
+| Your Turn | Up to three conversations from Now and when they arrived | Now selects the conversation |
+| Due Soon | When to act on up to three tasks from Now | Now selects the task |
+
+Click a row or select the widget and press **⌘1**, **⌘2** or **⌘3**.
+Selecting a row leaves unread mail unread and tasks open.
+
+The widgets read [Now](/guides/your-day/) across all accounts when you open
+Raycast. While the cards stay visible, they check the daemon every 20 seconds.
+To check again, select a widget and press **⌘K** then **Refresh**. If mail
+is unavailable, start mxr, check the data folder and choose **Retry**.
+
+[Raycast saves the last card to disk](https://developers.raycast.com/widgets/lifecycle#caching).
+By default, the cards hide names, subjects and task titles. To show sender
+names in **Your Turn** or task titles in **Due Soon**, press **⌘K**, choose
+**Configure Widget** and turn on the detail you want. Raycast saves any
+details you show. [See all three widgets with sample mail](https://github.com/planetaryescape/mxr/blob/main/apps/raycast/media/widgets.jpg).
 
 ## What each command shows
 

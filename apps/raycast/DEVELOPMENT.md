@@ -14,9 +14,12 @@ npm --prefix apps/raycast run lint
 The tests use a stub bridge. The type check generates the preference
 types and builds the extension in `apps/raycast/dist`. Lint flags the
 lowercase name “mxr” in titles.
-On macOS, run `npm --prefix apps/raycast run dev` to import the commands
+On macOS, run `npm --prefix apps/raycast run dev` to import the commands and widgets
 into Raycast and rebuild as you edit. [Use sample mail](README.md#try-it-with-sample-mail)
-when testing commands.
+when testing. In **Manage Widgets**, check the cards with details hidden and
+shown. From Root Search, pick the second conversation in **Your Turn** and
+check that **Now** selects it. With the demo stopped, check that **Retry**
+works after you restart it.
 
 ## Keep the clients in sync
 

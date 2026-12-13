@@ -58,6 +58,7 @@ for (const file of [
   "media/now.jpg",
   "media/search.jpg",
   "media/actions.jpg",
+  "media/widgets.jpg",
   ...globSync("metadata/*.png", { cwd: app }),
   "package-lock.json",
   "src/keymap.generated.json",

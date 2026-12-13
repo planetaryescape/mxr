@@ -1,0 +1,82 @@
+---
+import { query, subjects } from './builds';
+
+const formats = [
+  { name: 'JSON', id: 'json', pipe: " | jq '[.results[].subject]'", output: JSON.stringify(subjects, null, 2) },
+  { name: 'Subjects', id: 'subjects', pipe: " | jq -r '.results[].subject'", output: subjects.join('\n') },
+  { name: 'Count', id: 'count', pipe: " | jq '.results | length'", output: String(subjects.length) },
+];
+---
+
+<div class="shell">
+  <div class="formats" role="radiogroup" aria-label="Format the search results">
+    {formats.map(({ id, name }, i) => (
+      <label><input type="radio" name="output" value={id} checked={i === 1} />{name}</label>
+    ))}
+  </div>
+  {formats.map(({ id, pipe, output }) => (
+    <div class={id}>
+      <div class="line">
+        <span aria-hidden="true">$</span>
+        <code id={`cli-${id}`}><b>mxr</b> search <em>'{query}'</em> --format json{pipe}</code>
+      </div>
+      <samp>{output}</samp>
+      <div class="foot">
+        <span>{subjects.length} messages · piped to jq</span>
+        <button type="button" data-copy-target={`cli-${id}`}>Copy command</button>
+      </div>
+    </div>
+  ))}
+</div>
+
+<style>
+  .shell { padding: 1rem clamp(.85rem,4cqi,1.65rem); display: flex; flex-direction: column; gap: 1rem; }
+  .formats { display: flex; align-items: center; gap: .25rem; }
+  input { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; }
+  label {
+    cursor: pointer;
+    display: grid;
+    min-height: 2.6rem;
+    padding-inline: clamp(.45rem,2.2cqi,.95rem);
+    place-items: center;
+    border-radius: .4rem;
+    font-size: .93em;
+  }
+  label:has(:checked) { background: var(--signal-soft); color: var(--signal); }
+  label:hover, button:hover { color: var(--paper); }
+  label:has(:focus-visible), button:focus-visible { outline: 2px solid var(--signal); }
+  .shell > div:not(.formats) { display: none; }
+  .shell:has([value="json"]:checked) .json,
+  .shell:has([value="subjects"]:checked) .subjects,
+  .shell:has([value="count"]:checked) .count {
+    flex: 1;
+    display: flex;
+    gap: 1.2rem;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .line { display: grid; grid-template-columns: auto minmax(0,1fr); gap: .6em; color: var(--signal); }
+  code, samp { white-space: pre-wrap; font: inherit; overflow-wrap: anywhere; }
+  .shell .line code { color: var(--paper); background: none; border: 0; padding: 0; user-select: all; }
+  em { font-style: normal; color: var(--quiet); }
+  b, samp { color: var(--signal); }
+  samp { line-height: 1.7; }
+  .foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .5rem;
+    justify-content: space-between;
+    margin-top: auto;
+    font-size: .9em;
+  }
+  button {
+    border: none;
+    color: var(--signal);
+    cursor: pointer;
+    background: none;
+    padding: 0;
+    min-height: 2.6rem;
+    font: inherit;
+  }
+</style>

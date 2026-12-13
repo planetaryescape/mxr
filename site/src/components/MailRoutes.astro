@@ -1,33 +1,17 @@
 ---
-import examples from '../../scripts/demo-search-examples.json';
+import CliPreview from './previews/CliPreview.astro';
+import RaycastPreview from './previews/RaycastPreview.astro';
+import AgentPreview from './previews/AgentPreview.astro';
+import { builds } from './previews/builds';
 
-const { query, subjects: [subject] } = examples[0];
 const routes = [
-  {
-    name: 'Shell',
-    input: `mxr search '${query}' --format json`,
-    output: `"subject": "${subject}"`,
-    href: '/reference/cli/search/',
-    link: 'See the search options',
-  },
-  {
-    name: 'Raycast',
-    input: `await searchMail("${query}", undefined, 0)`,
-    output: `GitHub  /  ${subject}`,
-    href: 'https://github.com/planetaryescape/mxr/blob/main/apps/raycast/src/bridge/mail.ts',
-    link: 'Read the Raycast client source',
-  },
-  {
-    name: 'Agent',
-    input: 'Which commit is in the latest CI failure email?',
-    output: 'The latest failure email names 9f8e7d6 on acme/api’s main branch.',
-    href: '/getting-started/agent-quick-start/',
-    link: 'Connect an agent over MCP',
-  },
+  { name: 'CLI', Preview: CliPreview, link: 'Shell recipes', href: '/guides/recipes/', hint: 'Choose what to print.' },
+  { name: 'Raycast', Preview: RaycastPreview, link: 'Set up Raycast', href: '/guides/raycast/', hint: 'Pick a result or open Actions.' },
+  { name: 'Agent', Preview: AgentPreview, link: 'Connect an agent', href: '/getting-started/agent-quick-start/', hint: 'Inspect the call or ask a follow-up.' },
 ];
 ---
 <fieldset class="routes not-content">
-  <legend>Try the same sample email in three tools</legend>
+  <legend>Try the same build alerts in three tools</legend>
   <div class="message">
     <svg viewBox="0 0 84 72" aria-hidden="true" width="78">
       <path d="M4 30 42 4 80 30v36H4z" fill="#0b3a4b" stroke="#57d5ff" stroke-width="2"/>
@@ -38,7 +22,7 @@ const routes = [
       <circle cx="71" cy="13" r="10" fill="#ffd166" stroke="#071522" stroke-width="2"/>
       <path d="M71 7v7m0 2v2" stroke="#071522" stroke-width="2.5"/>
     </svg>
-    <div><small>GitHub · sample email</small><strong>{subject}</strong></div>
+    <div><small>GitHub · sample email</small><strong>{builds[0].subject}</strong></div>
   </div>
   <div class="wires" aria-hidden="true">
     <svg viewBox="0 0 600 88" preserveAspectRatio="none">
@@ -48,13 +32,12 @@ const routes = [
     <span><img src="/favicon.svg" alt="" width="30" height="30"/>mxr</span>
   </div>
   <div class="choices">
-    {routes.map(({name},i) => <label><input type="radio" name="mail-route" value={i} checked={i===0}/>{name}</label>)}
+    {routes.map(({name},i) => <label><input type="radio" name="mail-route" value={i} checked={name==='Raycast'}/>{name}</label>)}
   </div>
-  {routes.map(({input,output,href,link},i) => (
-    <div class={'result result'+i}>
-      <code>{input}</code>
-      <samp>{output}</samp>
-      <a href={href}>{link} →</a>
+  {routes.map(({name, Preview, hint, href, link},i) => (
+    <div class={'result result'+i} role="region" aria-label={`${name} preview with sample mail`}>
+      <Preview />
+      <div class="caption"><span>{hint}</span><a href={href}>{link} →</a></div>
     </div>
   ))}
 </fieldset>
@@ -127,27 +110,39 @@ const routes = [
   .routes:has([value="2"]:checked) .line2 { stroke: var(--signal); stroke-width: 3; }
   .result {
     display: none;
-    padding: 1.1rem;
+    min-width: 0;
     background: var(--ink-elev);
     border: 1px solid var(--rule);
     border-top: 0;
-    gap: .5rem;
     border-radius: 0 0 .65rem .65rem;
-    min-height: 9.5rem;
     overflow-wrap: anywhere;
     color: var(--paper-soft);
+    container-type: inline-size;
+    box-shadow: 0 18px 46px #020a1226;
   }
   .routes:has([value="0"]:checked) .result0,
   .routes:has([value="1"]:checked) .result1,
-  .routes:has([value="2"]:checked) .result2 { display: grid; grid-template-rows: auto 1fr auto; }
-  code, samp { font: inherit; font-variation-settings: inherit; }
-  .routes .result code { color: var(--quiet); background: none; border: none; padding: 0; white-space: normal; user-select: all; }
-  a { color: var(--signal); text-decoration: underline; text-underline-offset: .25em; justify-self: start; }
+  .routes:has([value="2"]:checked) .result2 {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(23rem, 1fr) auto;
+  }
+  .caption {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: .35rem 1rem;
+    justify-content: space-between;
+    border-top: 1px solid var(--rule);
+    padding: .8rem 1rem;
+    font-size: .92em;
+    font-variation-settings: var(--rec-meta);
+  }
+  .caption a { color: var(--signal); text-decoration: underline; text-underline-offset: .25em; }
   @media (max-width: 520px) {
     .message { padding: .82rem .7rem; gap: .75rem; }
     .message svg { width: 3.25rem; }
     .message strong { font-size: .96rem; }
     .wires { height: 4rem; }
-    .result { min-height: 12.2rem; }
   }
 </style>

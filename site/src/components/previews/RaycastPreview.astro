@@ -1,0 +1,299 @@
+---
+import { Icon } from '@astrojs/starlight/components';
+import inbox from '../../../../apps/raycast/assets/command-inbox.png';
+import { builds, query } from './builds';
+---
+
+<div class="desktop">
+  <section class="raycast" data-raycast data-view="results" data-pane="true" aria-label="Raycast with mxr sample mail">
+    <div class="bar">
+      <button type="button" data-back aria-label="Back to Raycast commands"><Icon name="left-caret" size="1.4rem" /></button>
+      <span class="query">{query}</span>
+      <span class="scope"><Icon name="email" /> All Accounts</span>
+      <span class="launcher-query"><Icon name="magnifier" />mxr inbox</span>
+    </div>
+    <div class="commands">
+      <span>Commands</span>
+      <button type="button" data-launch>
+        <img src={inbox.src} alt="" width="26" height="26" /> Inbox <span>mxr</span>
+        <small>Command</small>
+      </button>
+    </div>
+    <div class="results">
+      <div class="rows" role="group" aria-label="GitHub search results">
+        <span>Search Results</span>
+        {builds.map(({ commit, subject, time }, i) => (
+          <button type="button" data-mail aria-pressed={i === 0 ? 'true' : 'false'} aria-label={subject}>
+            <i aria-hidden="true">G</i>
+            <span>GitHub</span>
+            <span class="subject">{subject}</span>
+            <small class="commit">{commit}</small>
+            <time>{time}</time>
+          </button>
+        ))}
+      </div>
+      <div class="reader" aria-live="polite" aria-atomic="true">
+        {builds.map(({ subject, time, body, run }, i) => (
+          <article hidden={i !== 0}>
+            <strong>{subject}</strong>
+            <p>{body}</p>
+            <p>View workflow run <span class="url">#{run}</span></p>
+            <dl>
+              <div><dt>From</dt><dd><i>G</i>GitHub</dd></div>
+              <div><dt>To</dt><dd>Alex Demo</dd></div>
+              <div><dt>Received</dt><dd>Today at {time}</dd></div>
+              <div><dt>Account</dt><dd><span>personal</span></dd></div>
+              <div><dt>Conversation</dt><dd><span data-state>Unread</span></dd></div>
+            </dl>
+          </article>
+        ))}
+      </div>
+    </div>
+    <div class="bottom">
+      <span class="brand"><img width="17" height="17" src="/raycast-logo-dark.svg" alt="Raycast" /><span data-command>Inbox</span></span>
+      <button class="open" data-launch type="button">Open Command <kbd>↵</kbd></button>
+      <button class="return" data-return type="button">Back to Inbox <kbd>Esc</kbd></button>
+      <button class="read" data-read type="button">Read <kbd>↵</kbd></button>
+      <details>
+        <summary>Actions <kbd>⌘</kbd><kbd>K</kbd></summary>
+        <div class="menu">
+          <button type="button" data-read><Icon name="open-book" />Read <kbd>↵</kbd></button>
+          <button type="button" data-toggle><Icon name="window" /><span>Hide Reading Pane</span><kbd>⌘</kbd><kbd>D</kbd></button>
+        </div>
+      </details>
+    </div>
+  </section>
+</div>
+
+<script>
+  for (const root of document.querySelectorAll<HTMLElement>('[data-raycast]')) {
+    const rows = [...root.querySelectorAll<HTMLButtonElement>('[data-mail]')];
+    const messages = [...root.querySelectorAll<HTMLElement>('article')];
+    const back = root.querySelector<HTMLButtonElement>('[data-back]')!;
+    const actions = root.querySelector('details')!;
+    const toggle = root.querySelector<HTMLButtonElement>('[data-toggle]')!;
+    const command = root.querySelector('[data-command]')!;
+    let selected = 0;
+
+    function select(i: number) {
+      selected = i;
+      rows.forEach((row, j) => {
+        row.setAttribute('aria-pressed', String(i === j));
+        messages[j].hidden = i !== j;
+      });
+    }
+
+    function navigate(view: 'commands' | 'results' | 'reader') {
+      actions.open = false;
+      root.dataset.view = view;
+      back.setAttribute('aria-label', view === 'reader' ? 'Back to Inbox' : 'Back to Raycast commands');
+      command.textContent = view === 'commands' ? 'Raycast' : 'Inbox';
+      if (view === 'reader') {
+        messages[selected].querySelector('[data-state]')!.textContent = 'Read';
+        back.focus({ preventScroll: true });
+      } else if (view === 'commands') {
+        root.querySelector<HTMLButtonElement>('[data-launch]')!.focus({ preventScroll: true });
+      } else {
+        rows[selected].focus({ preventScroll: true });
+      }
+    }
+
+    function togglePane() {
+      const show = root.dataset.pane !== 'true';
+      root.dataset.pane = String(show);
+      toggle.querySelector('span')!.textContent = show ? 'Hide Reading Pane' : 'Show Reading Pane';
+      navigate('results');
+    }
+
+    back.addEventListener('click', () => navigate(root.dataset.view === 'reader' ? 'results' : 'commands'));
+    root.querySelector('[data-return]')!.addEventListener('click', () => navigate('results'));
+    root.querySelectorAll('[data-launch]').forEach(btn => btn.addEventListener('click', () => navigate('results')));
+    root.querySelectorAll('[data-read]').forEach(btn => btn.addEventListener('click', () => navigate('reader')));
+    toggle.addEventListener('click', togglePane);
+    rows.forEach((row, i) => row.addEventListener('click', () => {
+      actions.open = false;
+      select(i);
+      if (root.dataset.pane === 'false') navigate('reader');
+    }));
+    actions.addEventListener('focusout', e => {
+      if (e.relatedTarget instanceof Node && !actions.contains(e.relatedTarget)) actions.open = false;
+    });
+    root.addEventListener('keydown', e => {
+      if (e.key === 'Escape') {
+        if (actions.open) {
+          actions.open = false;
+          actions.querySelector('summary')!.focus();
+        } else if (root.dataset.view !== 'commands') {
+          back.click();
+        }
+        return;
+      }
+      if (root.dataset.view !== 'results') return;
+      if ((e.metaKey || e.ctrlKey) && ['k', 'd'].includes(e.key.toLowerCase())) {
+        e.preventDefault();
+        if (e.key.toLowerCase() === 'd') togglePane();
+        else {
+          actions.open = !actions.open;
+          if (actions.open) actions.querySelector('button')!.focus();
+          else rows[selected].focus({ preventScroll: true });
+        }
+        return;
+      }
+      if (actions.open || !(e.target instanceof HTMLButtonElement)) return;
+      const index = rows.indexOf(e.target);
+      if (index < 0) return;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        select(Math.max(0, Math.min(index + (e.key === 'ArrowDown' ? 1 : -1), rows.length - 1)));
+        rows[selected].focus({ preventScroll: true });
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        select(index);
+        navigate('reader');
+      }
+    });
+  }
+</script>
+
+<style>
+  .desktop {
+    display: grid;
+    padding: clamp(.6rem,4.5cqi,2rem);
+    background:
+      radial-gradient(ellipse at 78% 105%, #fe756c 0%, #b93244 20%, transparent 56%),
+      linear-gradient(125deg, #275674, #16253b 38%, #432c48 78%, #713544);
+  }
+  .raycast {
+    color-scheme: dark;
+    color: #f6f6f8;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    min-height: clamp(19rem, 59cqi, 23rem);
+    min-width: 0;
+    border-radius: 1.25rem;
+    border: 1px solid #ffffff30;
+    box-shadow: 0 16px 28px -10px #080710b0, 0 0 0 1px #09091744;
+    background: linear-gradient(130deg,#333942fa,#292931fc 55%,#392d35f9);
+    font: 500 clamp(.8rem, 2.3cqi, .92rem)/1.35 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+    letter-spacing: -.015em;
+    text-align: left;
+  }
+  .bar, .bottom, .brand, button, summary, .scope, .launcher-query, dd {
+    display: flex;
+    align-items: center;
+    gap: .42rem;
+  }
+  .bar { min-height: 3.3rem; padding: .35rem .9rem .35rem .4rem; border-bottom: 1px solid #ffffff14; }
+  .query { overflow-wrap: anywhere; }
+  .scope, .rows > span, .commands > span, time, small, dt { color: #c0c2ca; font-size: .86em; }
+  .scope { margin-left: auto; white-space: nowrap; }
+  .scope :global(svg) { flex-shrink: 0; }
+  .launcher-query { font-size: 1.18em; padding-left: .5rem; }
+  .launcher-query::after { content: ''; height: 1.2em; border-right: 1.5px solid #f6f6f8; }
+  button, summary {
+    text-align: left;
+    cursor: pointer;
+    color: inherit;
+    font: inherit;
+    border: 0;
+    border-radius: .5rem;
+    padding: .5rem;
+    min-height: 2.5rem;
+    background: transparent;
+  }
+  button:hover, summary:hover { background: #ffffff12; }
+  button:focus-visible, summary:focus-visible { outline: 2px solid #8ddafa; outline-offset: -2px; }
+  .results, .commands { flex: 1; min-width: 0; }
+  .results { display: grid; grid-template-columns: 36% minmax(0,1fr); }
+  .commands, .rows { padding: .85rem .45rem; min-width: 0; }
+  .commands button, .rows button { width: 100%; }
+  .commands button, .rows button[aria-pressed=true] { background: #ffffff20; }
+  .commands > span, .rows > span { display: block; margin: 0 0 .3rem .45rem; }
+  .commands small, time { margin-left: auto; }
+  .commands button > span { color: #c0c2ca; }
+  i {
+    font: 600 .75em/1 system-ui, sans-serif;
+    background: linear-gradient(120deg,#ff9a8f,#ae253a);
+    display: inline-grid;
+    place-items: center;
+    flex-shrink: 0;
+    width: 1.9em;
+    height: 1.9em;
+    border-radius: 50%;
+    color: white;
+  }
+  .commit { font: 400 .8em/1.3 ui-monospace, monospace; }
+  .subject, .rows time { display: none; }
+  .reader { display: flex; flex-direction: column; border-left: 1px solid #ffffff16; padding: 1rem; }
+  article { flex: 1; display: flex; flex-direction: column; gap: .5rem; }
+  strong { font-size: 1.11em; font-weight: 640; text-wrap: pretty; }
+  .reader p { margin: 0; font-size: .94em; }
+  .url { color: #ffa39e; }
+  dl { font-size: .86em; margin: auto 0 0; padding-top: .4rem; }
+  dl div { display: flex; align-items: center; justify-content: space-between; min-height: 1.65rem; gap: .5rem; padding: .12rem .5rem; border-radius: .35rem; }
+  dl div:nth-child(odd) { background: #ffffff09; }
+  dt { font-size: 1em; }
+  dd { margin: 0; }
+  dd span { background: #67c8ff2b; color: #a8ddff; border-radius: .32rem; padding: .12em .55em; }
+  .bottom {
+    font-size: .92em;
+    padding: .35rem .55rem;
+    border-top: 1px solid #ffffff15;
+    gap: .1rem;
+    background: #ffffff05;
+    border-radius: 0 0 1.25rem 1.25rem;
+  }
+  .brand { margin-right: auto; padding-inline: .45rem; }
+  .bottom button, summary { gap: .3rem; padding-inline: .55rem; }
+  summary { list-style: none; }
+  summary::-webkit-details-marker { display: none; }
+  kbd {
+    padding: .1rem .28rem;
+    min-width: 1.4em;
+    color: #f5f6f8;
+    background: #ffffff19;
+    border-radius: .29rem;
+    text-align: center;
+    font: inherit;
+    font-size: .92em;
+    border: none;
+    box-shadow: none;
+  }
+  .menu {
+    position: absolute;
+    bottom: 3.4rem;
+    right: .55rem;
+    min-width: min(15rem, calc(100% - 1.1rem));
+    padding: .35rem;
+    background: #414147;
+    border: 1px solid #fff2;
+    border-radius: .8rem;
+    box-shadow: 0 8px 35px #07080ab0;
+  }
+  .menu button { width: 100%; }
+  .menu kbd:first-of-type { margin-left: auto; }
+  [data-view=reader] .results, [data-pane=false] .results { grid-template-columns: minmax(0,1fr); }
+  [data-pane=false] .rows .subject, [data-pane=false] .rows time { display: block; }
+  [data-view=reader] .reader { border: 0; }
+  [data-view=reader] strong { font-size: 1.4em; }
+  [hidden], .raycast:not([data-view=commands]) :is(.commands,.launcher-query,.open),
+  [data-view=commands] :is(.results,.query,.scope,[data-back]),
+  [data-view=reader] :is(.rows,.query,.scope),
+  .raycast:not([data-view=reader]) .return,
+  .raycast:not([data-view=results]) :is(.read,details),
+  [data-view=results][data-pane=false] :is(.reader,.commit) { display: none; }
+  @container (width < 32rem) {
+    .scope { display: none; }
+    .results { grid-template-columns: minmax(0,1fr); }
+    .rows { padding: .45rem; }
+    .rows > span { display: none; }
+    .rows time { display: inline; }
+    .reader { border-top: 1px solid #fff2; border-left: none; padding: .8rem; }
+    dl div:nth-child(1), dl div:nth-child(2), dl div:nth-child(3) { display: none; }
+    .bottom { padding-inline: .25rem; }
+    .bottom button, summary { padding-inline: .36rem; }
+    [data-pane=false] .rows button { flex-wrap: wrap; }
+    [data-pane=false] .rows .subject { order: 1; width: 100%; }
+  }
+</style>

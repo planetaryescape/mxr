@@ -1,0 +1,86 @@
+---
+import { Icon } from '@astrojs/starlight/components';
+import { builds, query } from './builds';
+
+const [latest, earlier] = builds;
+---
+
+<div class="agent" role="region" aria-label="Example conversation with a local agent using mxr over MCP">
+  <div class="prompt">Which commits failed CI on main?</div>
+  <details>
+    <summary>
+      <Icon name="right-caret" /><b>mxr_search</b>
+      <span>{builds.length} messages</span>
+    </summary>
+    <code>{JSON.stringify({ query, limit: 2 }, null, 2)}</code>
+    {builds.map(({ subject }) => <samp>{subject}</samp>)}
+  </details>
+  <p>CI failed twice on <b>acme/api</b>. The latest alert names <code>{latest.commit}</code>. The earlier one names <code>{earlier.commit}</code>.</p>
+  <details class="followup">
+    <summary><Icon name="comment" />Which run should I check first?<Icon name="right-caret" /></summary>
+    <div class="tool"><Icon name="approve-check" /><b>mxr_read_message</b><span>1 email</span></div>
+    <p>Start with <b>run {latest.run}</b>. The latest email links to that run. It doesn’t say which step failed.</p>
+    <blockquote>{latest.body}<br /><span>{latest.url}</span></blockquote>
+  </details>
+</div>
+
+<style>
+  .agent {
+    padding: clamp(1rem,4cqi,1.65rem);
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1rem;
+    color: var(--paper);
+  }
+  .prompt, p, blockquote {
+    font: 1rem/1.55 var(--font-body);
+    font-variation-settings: var(--rec-body);
+    margin: 0;
+  }
+  .prompt {
+    align-self: flex-end;
+    padding: .65rem 1rem;
+    border-radius: 1rem 1rem .2rem 1rem;
+    background: var(--signal-soft);
+    color: var(--signal-deep);
+  }
+  b { font-variation-settings: var(--rec-mono-em); }
+  p b { font-variation-settings: var(--rec-headline); }
+  .agent code, samp, blockquote span {
+    font-family: var(--font-mono);
+    font-variation-settings: var(--rec-meta);
+    font-size: .9em;
+    color: var(--quiet);
+  }
+  details { width: 100%; }
+  summary, .tool {
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+    padding: .65rem .75rem;
+    min-height: 2.75rem;
+    list-style: none;
+    font-size: .94em;
+    color: var(--signal);
+    background: var(--ink-soft);
+    border-radius: .5rem;
+  }
+  summary { cursor: pointer; }
+  summary:hover { background: var(--ink-fold); }
+  summary::-webkit-details-marker { display: none; }
+  summary:focus-visible { outline: 2px solid var(--signal); }
+  summary :global(svg), .tool :global(svg) { flex-shrink: 0; }
+  details[open] > summary :global(svg:last-child),
+  details:not(.followup)[open] > summary :global(svg) { transform: rotate(90deg); }
+  summary span, .tool span { color: var(--paper-soft); margin-left: auto; font-size: .92em; }
+  .agent details > code, samp { display: block; white-space: pre-wrap; padding: .35rem .6rem; margin: 0; }
+  .agent details > code { margin-block: .65rem; }
+  samp { color: var(--paper-soft); }
+  .followup { margin-top: auto; }
+  .followup summary { width: fit-content; background: none; border: 1px solid var(--rule); }
+  .followup summary:hover { border-color: var(--signal); }
+  .followup[open] summary { margin-left: auto; }
+  .tool, .followup p, blockquote { margin-top: 1rem; }
+  blockquote { border-left: 2px solid var(--signal); padding-left: .8rem; color: var(--paper-soft); font-size: .92rem; }
+</style>

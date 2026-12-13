@@ -429,7 +429,7 @@ which = { workspace = true }
 yup-oauth2 = { workspace = true }
 parking_lot = { workspace = true }
 image = { workspace = true }
-nix = { workspace = true, features = ["signal", "process", "user", "fs"] }
+nix = { workspace = true, features = ["signal", "process", "user", "fs", "time"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

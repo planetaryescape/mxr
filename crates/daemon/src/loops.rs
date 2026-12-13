@@ -7,6 +7,8 @@
     )
 )]
 
+mod sync_wait;
+
 use crate::state::AppState;
 use mxr_core::id::AccountId;
 use mxr_core::types::SyncCursor;
@@ -905,7 +907,7 @@ async fn sync_loop_for_account(
                 base_interval
             };
             tokio::select! {
-                _ = tokio::time::sleep(Duration::from_secs(wait)) => {}
+                _ = sync_wait::until_due(Duration::from_secs(wait)) => {}
                 _ = idle_notify.notified() => {
                     tracing::debug!(account = %account_id, "sync loop woken by IDLE notification");
                 }

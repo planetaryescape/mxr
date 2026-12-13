@@ -209,3 +209,21 @@ async fn owed_query_plan_uses_the_owed_index_without_scans() {
         "no automatic index or GROUP BY sort: {plan:#?}"
     );
 }
+
+#[tokio::test]
+async fn owed_thread_ids_cover_the_full_ranked_set() {
+    use std::collections::HashSet;
+
+    let store = Store::in_memory().await.unwrap();
+    let account_id = seed_mailbox(&store, 12_000, Utc::now().timestamp()).await;
+    let ranked = store
+        .list_owed_replies(&account_id, None, None, u32::MAX)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|row| row.thread_id)
+        .collect::<HashSet<_>>();
+    assert!(ranked.len() > 5_000);
+    let ids = store.list_owed_thread_ids(&account_id).await.unwrap();
+    assert_eq!(ids.into_iter().collect::<HashSet<_>>(), ranked);
+}

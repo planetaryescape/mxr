@@ -1,10 +1,10 @@
-use super::search_execute::{compile_query, owed_thread_ids, CompiledQuery, INCOMPLETE_NOTICE};
+use super::search_execute::{compile_query, CompiledQuery, INCOMPLETE_NOTICE};
 use super::search_fallback::{needs_full_index, SearchError};
 use crate::handler::HandlerError;
 use crate::state::AppState;
 use mxr_core::id::{AccountId, MessageId, ThreadId};
 use mxr_protocol::SearchDegradedReason;
-use mxr_search::{IndexAvailability, MxrSchema, QueryBuilder, ResolveTarget};
+use mxr_search::{IndexAvailability, QueryBuilder, ResolveTarget};
 use std::collections::{HashMap, HashSet};
 
 const WHAT: &str = "Acting on every search match";
@@ -47,26 +47,14 @@ async fn resolve(
         }
     };
 
-    let (target, needs_owed_filter) = match compile_query(state, query).await? {
-        CompiledQuery::Structured {
-            ast,
-            needs_owed_filter,
-        } => {
-            let schema = MxrSchema::build();
-            let builder = QueryBuilder::new(&schema);
-            let compiled = match account_id {
-                Some(account_id) => builder.build_in_account(&ast, &account_id.as_str()),
-                None => builder.build(&ast),
-            };
-            (ResolveTarget::Ast(compiled), needs_owed_filter)
+    let target = match compile_query(state, query, account_id).await? {
+        CompiledQuery::Structured { ast, owed_threads } => {
+            ResolveTarget::Ast(QueryBuilder::build_scoped(&ast, account_id, &owed_threads))
         }
-        CompiledQuery::TextFallback { .. } => (
-            ResolveTarget::Text {
-                query: query.to_string(),
-                account_id: account_id.map(AccountId::as_str),
-            },
-            false,
-        ),
+        CompiledQuery::TextFallback { .. } => ResolveTarget::Text {
+            query: query.to_string(),
+            account_id: account_id.map(AccountId::as_str),
+        },
     };
 
     let hits = state.search.resolve_date_desc(target).await.map_err(|e| {
@@ -94,7 +82,7 @@ async fn resolve(
         });
     }
 
-    let mut live: Vec<(MessageId, AccountId, ThreadId, ThreadId)> = Vec::with_capacity(hits.len());
+    let mut live: Vec<(MessageId, AccountId, ThreadId)> = Vec::with_capacity(hits.len());
     for chunk in hits.chunks(2_000) {
         let ids: Vec<MessageId> = chunk.iter().map(|hit| hit.message_id.clone()).collect();
         let homes: HashMap<MessageId, (AccountId, ThreadId)> = state
@@ -110,30 +98,9 @@ async fn resolve(
                 continue;
             };
             if visible.contains(account) {
-                live.push((
-                    hit.message_id.clone(),
-                    account.clone(),
-                    thread.clone(),
-                    hit.thread_id.clone(),
-                ));
+                live.push((hit.message_id.clone(), account.clone(), thread.clone()));
             }
         }
-    }
-
-    if needs_owed_filter {
-        let accounts: Vec<String> = live
-            .iter()
-            .map(|(_, account, _, _)| account.as_str())
-            .collect::<HashSet<_>>()
-            .into_iter()
-            .collect();
-        let (owed, failures) = owed_thread_ids(state, &accounts, u32::MAX).await;
-        if let Some((account, error)) = failures.into_iter().next() {
-            return Err(SearchError::Other(format!(
-                "could not work out which threads are owed a reply in account {account}: {error}"
-            )));
-        }
-        live.retain(|(_, _, _, indexed_thread)| owed.contains(&indexed_thread.as_str()));
     }
 
     let mut seen = HashSet::with_capacity(live.len());
@@ -141,7 +108,7 @@ async fn resolve(
     let mut thread_ids = Vec::new();
     let mut per_account: Vec<(AccountId, u32)> = Vec::new();
     let mut ids = Vec::with_capacity(live.len());
-    for (message_id, account, thread, _) in live {
+    for (message_id, account, thread) in live {
         if !seen.insert(message_id.clone()) {
             continue;
         }

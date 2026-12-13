@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.6.308](https://github.com/planetaryescape/mxr/compare/v0.6.307...v0.6.308) (2026-12-13)
+
+
+### Performance
+
+* skip redundant mailbox scans and bound assessment and writing profile memory ([#1197](https://github.com/planetaryescape/mxr/issues/1197)) ([0c68280](https://github.com/planetaryescape/mxr/commit/0c682806502dd678583b8b902142ea840e4d9c19))
+
+
+### Documentation
+
+* try mxr clients on the same mail and compare Gmail search times ([#1206](https://github.com/planetaryescape/mxr/issues/1206)) ([63417c5](https://github.com/planetaryescape/mxr/commit/63417c5b7b4bce282c955ddde8238ff86b66da8a))
+
 ## [0.6.307](https://github.com/planetaryescape/mxr/compare/v0.6.306...v0.6.307) (2026-12-13)
 
 

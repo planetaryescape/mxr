@@ -92,6 +92,23 @@ module.exports = ({ bridge, mount, mounted, raycast, toasts }) => {
     assert.doesNotMatch(JSON.stringify(view.toJSON()), /Ada|private|Lin\b/i);
   });
 
+  test("the overview waits for the first scan before showing a zero count", async () => {
+    const partial = { ...now, due_soon: clear.due_soon };
+    let complete = false;
+    bridge(async () => Response.json({ now: { ...partial, first_run: { complete } } }));
+    const view = await render(Overview);
+    await ready(view);
+    const counts = () => items(view).map((item) => item.props.accessories[0].text);
+    assert.deepEqual(counts(), ["14", "Sorting", "32"]);
+    complete = true;
+    const refresh = root(view)
+      .findAllByType("Action")
+      .find((action) => action.props.title === "Refresh");
+    await act(async () => refresh.props.onAction());
+    await ready(view);
+    assert.deepEqual(counts(), ["14", "0", "32"]);
+  });
+
   for (const [Card, preference, title, id] of [
     [YourTurn, "showNames", "Lin", "t2"],
     [DueSoon, "showTaskTitles", task.todo.title, task.todo.id],

@@ -546,7 +546,7 @@ invariants. Check rendered links and anchors separately.
 [mxr.sh](https://mxr.sh) uses Cloudflare Pages Direct Upload. A push to
 `main` does not publish the site. Build from the merged commit and upload
 the assets from `site/dist` to the `mxr-mail` project. The Cloudflare CLI
-requires a [manifest of uploaded files](https://developers.cloudflare.com/api/pages/deployments/methods/create/).
+requires a [manifest of uploaded files](https://developers.cloudflare.com/api/resources/pages/subresources/projects/subresources/deployments/methods/create/).
 The [upload helper](site/scripts/pages-assets.py) hashes the build, uploads
 missing assets and checks that Pages has every file before printing the manifest.
 
@@ -560,10 +560,11 @@ set -e
 MANIFEST="$(mktemp)"
 uv run --with blake3 site/scripts/pages-assets.py --upload > "$MANIFEST"
 cf pages deployments create mxr-mail --branch main \
-  --commit-hash "$(git rev-parse HEAD)" \
+  --commit-hash "$(git rev-parse HEAD)" --file site/dist/_headers \
   --manifest "$(cat "${MANIFEST:?set MANIFEST to the uploaded asset map}")" --dry-run
 ```
 
+The manifest excludes `_headers`. The `--file` flag passes it as a separate part of the upload.
 Check the project, commit and manifest before removing `--dry-run`. Verify
 the changed pages, links and response headers on [mxr.sh](https://mxr.sh).
 

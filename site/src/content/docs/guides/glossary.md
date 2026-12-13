@@ -314,7 +314,7 @@ profile fallbacks may return no citations. See [archive intelligence](/guides/ar
 
 ## Process state
 
-**Sync**: pulling new mail and applying remote changes locally. Triggered automatically every `[general] sync_interval` seconds, or on demand with `mxr sync`.
+**Sync**: pulling new mail and applying remote changes locally. Each account normally waits `[general] sync_interval` seconds after a pass (default 60, minimum 30). Use `mxr sync` to request a pass or [check the last successful sync](/guides/observability/#is-my-mail-current).
 
 **Indexing**: populating Tantivy from new SQLite records. Always runs as part of sync; lexical search is fresh as soon as a sync batch commits. Semantic chunks are persisted but not embedded unless `[search.semantic] enabled = true`.
 

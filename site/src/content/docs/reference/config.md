@@ -233,11 +233,17 @@ use_tls = true
 |-----|------|---------|---------|
 | `editor` | string | `$EDITOR` | Used by `mxr compose`, `mxr config edit`, and the TUI compose flow |
 | `default_account` | string | first enabled | Account selected when commands omit `--account` |
-| `sync_interval` | integer (seconds) | `60` | How often the daemon polls each account |
+| `sync_interval` | integer (seconds) | `60` | Delay between completed syncs and the next poll, with a minimum of 30 seconds |
 | `hook_timeout` | integer (seconds) | `30` | Max wall-time for a shell hook |
 | `attachment_dir` | path | `<data_dir>/attachments` | Internal cache for opened/inline attachments |
 | `download_dir` | path | platform downloads dir | Default destination for user-initiated attachment saves |
 | `safety_policy` | enum | `full` | Daemon-wide guardrail — see below |
+
+The daemon cannot fetch mail while the computer sleeps. On macOS and Linux,
+sleep counts toward the next poll or retry. If a poll is overdue when the
+computer wakes, the daemon checks it within two seconds of resuming. The
+network and provider still need to be available. Failed syncs use a separate
+retry delay. IMAP IDLE notifications can trigger an earlier sync.
 
 ### `safety_policy`
 

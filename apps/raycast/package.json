@@ -2,10 +2,10 @@
   "$schema": "https://www.raycast.com/schemas/extension.json",
   "name": "mxr",
   "title": "mxr",
-  "description": "Work through your mail by mode: Now, Messages, To do, Updates, Reading and Archive, from the local mxr daemon.",
+  "description": "Search email, read threads, reply and track tasks in Raycast. Requires the mxr Mac app or CLI running locally.",
   "icon": "extension-icon.png",
   "author": "bhekanik",
-  "access": "private",
+  "access": "public",
   "license": "MIT",
   "platforms": [
     "macOS"
@@ -19,7 +19,7 @@
       "name": "now",
       "title": "Now",
       "subtitle": "mxr",
-      "description": "Who is waiting on you, what is due, the Updates card and a Reading pick.",
+      "description": "See who needs a reply, which tasks are due and what to read next.",
       "mode": "view",
       "icon": "command-now.png"
     },
@@ -27,7 +27,7 @@
       "name": "inbox",
       "title": "Inbox",
       "subtitle": "mxr",
-      "description": "Every conversation in the inbox, and a search of all mail with mxr's query language.",
+      "description": "Search your mail, read conversations and reply from your inbox.",
       "mode": "view",
       "keywords": [
         "search",
@@ -71,7 +71,7 @@
       "name": "messages",
       "title": "Messages",
       "subtitle": "mxr",
-      "description": "People and their conversations, your turn first.",
+      "description": "Find conversations with people who are waiting for your reply.",
       "mode": "view",
       "icon": "command-messages.png"
     },
@@ -79,7 +79,7 @@
       "name": "todo",
       "title": "To Do",
       "subtitle": "mxr",
-      "description": "Instructions from your mail on a runway: now, coming up, whenever.",
+      "description": "See tasks from email by due date and mark them complete.",
       "mode": "view",
       "icon": "command-todo.png"
     },
@@ -87,7 +87,7 @@
       "name": "updates",
       "title": "Updates",
       "subtitle": "mxr",
-      "description": "The briefing from automated mail: needs a look, changed, routine.",
+      "description": "Check alerts, delivery updates and automated messages.",
       "mode": "view",
       "icon": "command-updates.png"
     },
@@ -95,7 +95,7 @@
       "name": "reading",
       "title": "Reading",
       "subtitle": "mxr",
-      "description": "Newsletters you chose, as an edition.",
+      "description": "Read newsletters and save them for later.",
       "mode": "view",
       "icon": "command-reading.png"
     },
@@ -103,7 +103,7 @@
       "name": "archive",
       "title": "Archive",
       "subtitle": "mxr",
-      "description": "Records filed from your mail: receipts, bookings, documents.",
+      "description": "Find receipts, bookings and documents in your mail.",
       "mode": "view",
       "icon": "command-archive.png"
     }
@@ -112,24 +112,24 @@
     {
       "name": "dataDirectory",
       "title": "mxr data directory",
-      "description": "Where the daemon writes bridge-port and bridge-token. Leave empty for ~/Library/Application Support/mxr.",
+      "description": "Choose a custom mxr data folder. Leave blank to use the default folder in Application Support.",
       "type": "directory",
       "required": false
     }
   ],
   "dependencies": {
-    "@raycast/api": "^2.8.0",
-    "@raycast/utils": "^2.3.2",
+    "@raycast/api": "^2.15.1",
+    "@raycast/utils": "^2.3.3",
     "turndown": "^7.2.4"
   },
   "devDependencies": {
     "@raycast/eslint-config": "^2.2.0",
-    "@types/node": "22.19.17",
-    "@types/react": "19.0.10",
+    "@types/node": "26.6.5",
+    "@types/react": "19.3.0",
     "@types/turndown": "^5.0.6",
     "eslint": "^10.12.0",
     "prettier": "^3.9.10",
-    "react-test-renderer": "19.0.0",
+    "react-test-renderer": "19.3.1",
     "typescript": "^5.9.3"
   },
   "scripts": {
@@ -138,7 +138,7 @@
     "lint": "ray lint",
     "test": "node --test scripts/*.test.cjs",
     "fix-lint": "ray lint --fix",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "ray build -I -e dist -o ./dist"
   },
   "allowScripts": {
     "esbuild@0.28.2": true

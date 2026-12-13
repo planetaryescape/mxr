@@ -1,4 +1,4 @@
-const { mkdtempSync, readFileSync, rmSync } = require("node:fs");
+const { mkdtempSync, readFileSync, rmSync, writeFileSync } = require("node:fs");
 const { tmpdir } = require("node:os");
 const { join } = require("node:path");
 const { after, beforeEach, test } = require("node:test");
@@ -7,6 +7,7 @@ const assert = require("node:assert/strict");
 const Module = require("node:module");
 const ts = require("typescript");
 const dataDirectory = mkdtempSync(join(tmpdir(), "mxr-copy-code-tests-"));
+writeFileSync(join(dataDirectory, "bridge-port"), "42772");
 const originalFetch = global.fetch;
 const copies = [];
 const hud = [];

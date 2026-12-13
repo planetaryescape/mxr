@@ -1,12 +1,12 @@
 import { Action, ActionPanel, Color, Icon, List } from "@raycast/api";
-import { useCachedPromise } from "@raycast/utils";
+import { usePromise } from "@raycast/utils";
 import { useState } from "react";
 import { getUpdates, letGoDigest, markDone } from "./bridge/modes";
 import type { UpdateLine, UpdatesDigest } from "./bridge/types";
 import { AccountDropdown } from "./components/AccountDropdown";
 import { useAccountBadge } from "./components/accountBadge";
 import { useLiveRefresh } from "./components/live";
-import { SearchSection, useMailSearch } from "./components/MailRow";
+import { MailLoadError, SearchSection, useMailSearch } from "./components/MailRow";
 import { senderFace } from "./components/faces";
 import { MailPane, PaneAction, searchRowThread, usePane, usePreview } from "./components/pane";
 import { ReadAction } from "./components/ThreadDetail";
@@ -18,9 +18,7 @@ import { keyFor } from "./components/keys";
 
 export default function Updates() {
   const [account, setAccount] = useState<string>();
-  const { data, isLoading, revalidate } = useCachedPromise(getUpdates, [account], {
-    keepPreviousData: true,
-  });
+  const { data, error, isLoading, revalidate } = usePromise(getUpdates, [account]);
   const webBase = useWebBase();
   const search = useMailSearch(account);
   const sync = useSyncNow(() => {
@@ -180,7 +178,6 @@ export default function Updates() {
       isLoading={isLoading || search.isLoading || sync.syncing}
       isShowingDetail={pane.showing && (lines.length > 0 || search.results.length > 0)}
       onSelectionChange={pane.select}
-      navigationTitle={data?.header ?? "Updates"}
       searchBarPlaceholder="Filter updates and search all mail"
       searchBarAccessory={<AccountDropdown onChange={setAccount} />}
       actions={
@@ -190,6 +187,7 @@ export default function Updates() {
       }
       {...search.listProps}
     >
+      {error && !data && <MailLoadError error={error} retry={revalidate} />}
       {data?.empty_state && !search.searching && (
         <List.EmptyView
           icon={Icon.Bell}

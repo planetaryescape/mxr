@@ -18,7 +18,7 @@ turndown.addRule("no-remote-images", {
     const alt = (node as unknown as { getAttribute(name: string): string | null })
       .getAttribute("alt")
       ?.trim();
-    return alt ? `[${alt}]` : "";
+    return alt ? inline(alt) : "";
   },
 });
 

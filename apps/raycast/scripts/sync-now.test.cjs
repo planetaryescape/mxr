@@ -1,4 +1,4 @@
-const { mkdtempSync, readFileSync, rmSync } = require("node:fs");
+const { mkdtempSync, readFileSync, rmSync, writeFileSync } = require("node:fs");
 const { tmpdir } = require("node:os");
 const { join } = require("node:path");
 const { after, afterEach, beforeEach, test } = require("node:test");
@@ -9,6 +9,7 @@ const React = require("react");
 const ts = require("typescript");
 
 const dataDirectory = mkdtempSync(join(tmpdir(), "mxr-sync-now-tests-"));
+writeFileSync(join(dataDirectory, "bridge-port"), "42772");
 after(() => rmSync(dataDirectory, { recursive: true, force: true }));
 
 for (const extension of [".ts", ".tsx"]) {
@@ -148,6 +149,7 @@ console.error = (...args) => {
 };
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const { act, create } = require("react-test-renderer");
+const { waitForView } = require("./wait-for-view.cjs");
 
 const { default: Inbox } = require("../src/inbox.tsx");
 const { default: Now } = require("../src/now.tsx");
@@ -191,15 +193,20 @@ afterEach(async () => {
   global.fetch = originalFetch;
 });
 
-const settle = (ms = 50) => act(() => new Promise((resolve) => setTimeout(resolve, ms)));
-
 async function mount(element) {
   let view;
   await act(async () => {
     view = create(element);
   });
   mounted.push(view);
-  await settle();
+  await waitForView(() => {
+    assert.ok(syncActions(view).length, "Sync Now is available");
+    assert.equal(
+      view.root.findAll((node) => node.props.isLoading === true).length,
+      0,
+      "initial load finished",
+    );
+  });
   return view;
 }
 
@@ -220,6 +227,44 @@ function bridge(handler) {
 
 const syncActions = (view) =>
   view.root.findAll((node) => node.type === "Action" && node.props.title === "Sync Now");
+
+test("a custom data folder without a valid port never contacts the default mailbox", async () => {
+  const port = join(dataDirectory, "bridge-port");
+  const urls = [];
+  global.fetch = async (url) => {
+    urls.push(url);
+    throw new Error("unexpected request");
+  };
+  try {
+    rmSync(port);
+    await assert.rejects(syncMailNow(), /data folder/);
+    writeFileSync(port, "65536");
+    await assert.rejects(syncMailNow(), /data folder/);
+    assert.deepEqual(urls, []);
+  } finally {
+    writeFileSync(port, "42772");
+  }
+});
+
+test("a mailbox that fails to load shows an error and can retry without reopening", async () => {
+  let offline = true;
+  bridge((url) => {
+    assert.equal(url.pathname, "/api/v1/mail/mailbox");
+    if (offline) throw new Error("Unavailable");
+    const rows = [row("t1", "Back online")];
+    return Response.json({ mailbox: { groups: [{ rows }], counts: { total: 1 } } });
+  });
+  const view = await mount(React.createElement(Inbox));
+  const failure = view.root.findByType("List.EmptyView");
+  assert.equal(failure.props.title, "Could not load mail");
+  assert.match(failure.props.description, /mxr is not running/);
+  offline = false;
+  await act(async () => failure.findByProps({ title: "Try Again" }).props.onAction());
+  await waitForView(() =>
+    assert.equal(view.root.findAllByType("List.Item")[0]?.props.subtitle, "Back online"),
+  );
+  assert.ok([...cacheNamespaces.values()].every((bucket) => !bucket.store.size));
+});
 
 test("Inbox Sync Now triggers global sync, polls until done, and refreshes new mail", async () => {
   let synced = false;
@@ -263,16 +308,16 @@ test("Inbox Sync Now triggers global sync, polls until done, and refreshes new m
     action.props.onAction();
     action.props.onAction();
   });
-  await settle(350);
-
-  assert.equal(syncCalls, 1, "a second press while syncing does not start a duplicate sync");
-  assert.equal(statusPolls, 2);
-  assert.deepEqual(
-    view.root.findAllByType("List.Item").map((item) => item.props.subtitle),
-    ["Fresh arrival", "Older mail"],
-  );
-  assert.equal(toasts.at(-1).style, "Success");
-  assert.equal(toasts.at(-1).title, "Mail synced");
+  await waitForView(() => {
+    assert.equal(syncCalls, 1, "a second press while syncing does not start a duplicate sync");
+    assert.equal(statusPolls, 2);
+    assert.deepEqual(
+      view.root.findAllByType("List.Item").map((item) => item.props.subtitle),
+      ["Fresh arrival", "Older mail"],
+    );
+    assert.equal(toasts.at(-1).style, "Success");
+    assert.equal(toasts.at(-1).title, "Mail synced");
+  });
 });
 
 test("an empty Inbox still offers Sync Now and loads mail after sync", async () => {
@@ -300,13 +345,13 @@ test("an empty Inbox still offers Sync Now and loads mail after sync", async () 
     (node) => node.type === "Action" && node.props.title === "Sync Now",
   );
   await act(async () => action.props.onAction());
-  await settle();
-
-  assert.deepEqual(
-    view.root.findAllByType("List.Item").map((item) => item.props.subtitle),
-    ["First message"],
-  );
-  assert.equal(toasts.at(-1).title, "Mail synced");
+  await waitForView(() => {
+    assert.deepEqual(
+      view.root.findAllByType("List.Item").map((item) => item.props.subtitle),
+      ["First message"],
+    );
+    assert.equal(toasts.at(-1).title, "Mail synced");
+  });
 });
 
 test("partial sync refreshes finished accounts immediately and reports the failing account", async () => {
@@ -340,12 +385,12 @@ test("partial sync refreshes finished accounts immediately and reports the faili
   const view = await mount(React.createElement(Inbox));
   const before = inboxFetches;
   await act(async () => syncActions(view)[0].props.onAction());
-  await settle(350);
-
-  assert.ok(inboxFetches >= before + 2, "revalidates after fast account and again at end");
-  assert.equal(toasts.at(-1).style, "Failure");
-  assert.equal(toasts.at(-1).title, "Some accounts could not sync");
-  assert.match(toasts.at(-1).message, /Personal: Auth expired/);
+  await waitForView(() => {
+    assert.ok(inboxFetches >= before + 2, "revalidates after fast account and again at end");
+    assert.equal(toasts.at(-1).style, "Failure");
+    assert.equal(toasts.at(-1).title, "Some accounts could not sync");
+    assert.match(toasts.at(-1).message, /Personal: Auth expired/);
+  });
 });
 
 test("old daemon 404 tells the user to update mxr", async () => {
@@ -363,11 +408,11 @@ test("old daemon 404 tells the user to update mxr", async () => {
 
   const view = await mount(React.createElement(Inbox));
   await act(async () => syncActions(view)[0].props.onAction());
-  await settle();
-
-  assert.equal(toasts.at(-1).style, "Failure");
-  assert.equal(toasts.at(-1).title, "Sync failed");
-  assert.match(toasts.at(-1).message, /Update mxr to the latest version/);
+  await waitForView(() => {
+    assert.equal(toasts.at(-1).style, "Failure");
+    assert.equal(toasts.at(-1).title, "Sync failed");
+    assert.match(toasts.at(-1).message, /Update mxr to the latest version/);
+  });
 });
 
 test("syncMailNow reports still_running instead of failing when sync outlives the wait", async () => {
@@ -456,10 +501,10 @@ test("Sync Now in the thread reader refreshes the thread and its one-time codes"
   await act(async () => {
     void syncActions(view)[0].props.onAction();
   });
-  await settle(150);
-
-  assert.ok(requests.thread > before.thread, "thread reloads after sync");
-  assert.ok(requests.codes > before.codes, "one-time codes reload after sync");
+  await waitForView(() => {
+    assert.ok(requests.thread > before.thread, "thread reloads after sync");
+    assert.ok(requests.codes > before.codes, "one-time codes reload after sync");
+  });
 });
 
 test("one account's failed status poll keeps the other accounts' results", async () => {
@@ -512,11 +557,11 @@ test("a failed sync still reloads the view, since a failed account can store mai
   await act(async () => {
     void syncActions(view)[0].props.onAction();
   });
-  await settle(150);
-
-  assert.ok(mailboxRequests > before, "the list reloads after a failed sync");
-  assert.equal(toasts.at(-1).title, "Sync failed");
-  assert.equal(toasts.at(-1).message, "Work: index failed");
+  await waitForView(() => {
+    assert.ok(mailboxRequests > before, "the list reloads after a failed sync");
+    assert.equal(toasts.at(-1).title, "Sync failed");
+    assert.equal(toasts.at(-1).message, "Work: index failed");
+  });
 });
 
 test("Sync Now reloads the open reading pane in the view that ran it", async () => {
@@ -552,16 +597,17 @@ test("Sync Now reloads the open reading pane in the view that ran it", async () 
     (node) => node.type === "Action" && /Reading Pane$/.test(node.props.title ?? ""),
   );
   await act(async () => paneAction.props.onAction());
-  await settle(150);
+  await waitForView(() =>
+    assert.ok(threadRequests > 0, "the open pane loads the selected conversation"),
+  );
   const before = threadRequests;
-  assert.ok(before > 0, "the open pane loads the selected conversation");
 
   await act(async () => {
     void syncActions(view)[0].props.onAction();
   });
-  await settle(150);
-
-  assert.ok(threadRequests > before, "the open pane reloads after sync");
+  await waitForView(() => {
+    assert.ok(threadRequests > before, "the open pane reloads after sync");
+  });
 });
 
 test("unmounting a view while syncing aborts polling cleanly", async () => {
@@ -589,13 +635,11 @@ test("unmounting a view while syncing aborts polling cleanly", async () => {
   await act(async () => {
     void syncActions(view)[0].props.onAction();
   });
-  await settle(20);
+  await waitForView(() => assert.equal(statusPolls, 1));
   await act(async () => view.unmount());
   mounted.pop();
-  await settle(20);
-
+  await waitForView(() => assert.equal(toasts.at(-1).hidden, true));
   assert.equal(statusPolls, 1);
-  assert.equal(toasts.at(-1).hidden, true);
 });
 
 test("every mode view and ThreadDetail exposes Sync Now with the mail.sync shortcut", async () => {

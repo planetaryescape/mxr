@@ -30,7 +30,7 @@ const { data } = Astro.locals.starlightRoute.entry;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.07fr);
     align-items: center;
     gap: clamp(1.5rem, 3vw, 3rem);
-    padding-block: clamp(2rem, 5vw, 5.5rem) clamp(2rem, 4vw, 5rem);
+    padding-block: clamp(.5rem, 16svh - 7rem, 5rem);
   }
   .intro {
     display: grid;
@@ -63,8 +63,8 @@ const { data } = Astro.locals.starlightRoute.entry;
   .install {
     display: flex;
     align-items: center;
-    gap: .75rem;
-    padding: .35rem .35rem .35rem 1rem;
+    gap: .65em;
+    padding: .35rem .35rem .35rem .9em;
     border: 1px solid var(--rule);
     border-radius: .55rem;
     background: var(--ink-elev);
@@ -80,7 +80,7 @@ const { data } = Astro.locals.starlightRoute.entry;
     user-select: all;
   }
   button {
-    min-width: 5.8em;
+    min-width: 5.4em;
     min-height: 2.65rem;
     padding-inline: .8em;
     border-radius: .35rem;

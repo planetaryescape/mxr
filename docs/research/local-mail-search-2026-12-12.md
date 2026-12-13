@@ -19,6 +19,30 @@ mxr demo stop
 python3 scripts/benchmark-mail-search.py "$profile/data/mxr-demo/mxr.db" > results.json
 ```
 
+## Linux release 0.6.305
+
+We checked the [Linux archive from the release build](https://github.com/planetaryescape/mxr/actions/runs/48957265172) for `v0.6.305` at `17ea73836` and ran `bin/mxr` with its sibling `mxr-runtime`. The archive's SHA-256 was `3e07a9437c3cbbb020cd045c6892921869930a730b354e0cdec856a6ab0f436b`. Both tools indexed all 200,000 synthetic messages on an AMD Ryzen 5 3600. In this run, `notmuch new` took 94.09 seconds. Starting the mxr daemon with a populated store and an empty search index took 29.91 seconds through the first successful count. We measured one rebuild per tool, with Notmuch first. These timings exclude mail sync and preparation of both inputs.
+
+```sh
+python3 scripts/benchmark-mail-search.py /path/to/mxr-demo/mxr.db --interleave --runs 155
+```
+
+The two rounds rotated the starting query and tool. Every run returned the same set of up to 50 newest message IDs for each query. Each cell shows the median and p95 in milliseconds across 310 samples per tool per query. Both rounds also favoured mxr on both measures for each query.
+
+| Query | mxr 0.6.305 | Notmuch 0.40 |
+|---|---:|---:|
+| Failed GitHub builds | 3.96 / 4.85 | 5.90 / 7.00 |
+| Sender | 5.16 / 6.06 | 16.58 / 18.42 |
+| Subject | 5.08 / 6.00 | 11.23 / 12.74 |
+| Sender and subject | 5.21 / 6.32 | 9.91 / 11.42 |
+| No matches | 3.71 / 4.33 | 5.75 / 6.78 |
+
+We timed the homepage command separately on a fresh index built from the same store. After two warm-ups, we started a new CLI process and captured stdout and stderr on each run. Across 155 runs, the two results stayed the same. Reading the JSON took 6.45 ms at the median and 12.13 ms at p95, including process startup. The [samples](local-mail-search-2026-12-12-v0.6.305.json) keep the JSON timings separate from the ID comparison.
+
+```sh
+mxr search 'from:notifications@github.com subject:failed' --format json
+```
+
 ## Rebuilding got faster in both orders
 
 We compared the packaged Linux CLI on `perf/full-cli-search` at `4d56d2166` with `perf/index-latency` at `cbec1a193`. We used the release features below for both builds. The [raw measurements](local-mail-search-2026-12-12-rebuild.json) include a separate baseline run, both build orders and the older index.

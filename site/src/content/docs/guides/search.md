@@ -1,6 +1,6 @@
 ---
 title: Search workflow
-description: Use search as the primary navigation model in mxr.
+description: Search local mail, page through results and preview actions on every match.
 ---
 
 ## Local search timing
@@ -9,16 +9,18 @@ description: Use search as the primary navigation model in mxr.
 mxr search 'from:notifications@github.com subject:failed' --format json
 ```
 
-This search returned two messages in a median of **15.14 ms** across 31 runs.
-The local index held 200,000 synthetic messages across two accounts.
-The default search excluded 5,630 messages in Spam.
+This query returned two messages in **6.45 ms at the median** and
+**12.13 ms at the 95th percentile**. We timed 155 runs of the Linux
+`v0.6.305` CLI on an AMD Ryzen 5 3600. The local index held 200,000
+synthetic messages in two accounts.
 
-We ran mxr 0.6.302 on Linux with an AMD Ryzen 5 3600. After indexing
-finished, we checked the count with `mxr count 'in:anywhere after:1990-01-01' --quiet`
-and ran the query twice to warm the cache. Each timed run started a fresh
-CLI process against the running daemon and read its JSON output. The
-measurement excludes sync, indexing and the downstream `jq` command.
-Other queries, hardware and cold starts can give different results.
+We checked the indexed count with `mxr count 'in:anywhere after:1990-01-01' --quiet`,
+then ran the query twice to warm the cache. Each timed run started a new
+CLI process against the running daemon and read its JSON output.
+The timing excludes sync, indexing and `jq`. Cold starts, other queries
+and different hardware can give different results.
+
+[Inspect the measurements and the separate ID benchmark](https://github.com/planetaryescape/mxr/blob/main/docs/research/local-mail-search-2026-12-12.md#linux-release-06305).
 
 ## Ask Archive for a receipt or a reference
 
@@ -40,16 +42,19 @@ only find inside an earlier message in the thread still matches.
 `has:youtube`, `has:link` and the other `has:` filters still read the raw
 message, so they keep finding links inside HTML.
 
-After you upgrade, the first start rebuilds the search index once, from the local
-store, because the indexed text changed. Until the rebuild finishes, search
-answers from a limited local search, and the result says so. If that rebuild
-fails, search stays limited and says the last rebuild failed. Run
-`mxr doctor --reindex` or restart the daemon to retry.
+At startup, mxr rebuilds the index if its text format has changed or if
+the number of indexed messages differs from the count in a nonempty store.
+During a rebuild, mxr reports when it uses limited search. If the rebuild
+fails, restart the daemon or retry from the local store.
+
+```bash
+mxr doctor --reindex
+```
 
 ## Common patterns
 
 ```bash
-mxr search "from:alice@example.com unread"
+mxr search "from:alice@example.com is:unread"
 mxr search "label:work has:attachment"
 mxr search "subject:\"quarterly review\" after:2026-01-01"
 mxr search "unsubscribe"
@@ -57,27 +62,28 @@ mxr search "label:inbox" --format ids
 mxr search "adrian in:inbox" --limit 1000
 mxr search "{from:amy@example.com from:david@example.com} subject:(dinner movie)"
 mxr search "holiday AROUND 10 vacation"
-mxr search "body:house of cards" --mode hybrid --explain
+mxr search "body:\"house of cards\"" --mode hybrid --explain
 mxr search "is:owed-reply"
 mxr search "has:calendar newer_than:30d"
 mxr search "is:unread" --account work
 ```
 
-The `is:` filter has the usual suspects (`unread`, `read`, `starred`,
-`draft`, `sent`, `trash`, `spam`, `answered`, `inbox`, `archived`,
-`reply-later`) and one computed lens worth knowing about. `is:answered`
-matches IMAP `\Answered` flags and also derives answered state across all
-providers from non-draft sent replies using `In-Reply-To`, or `References`
-only when no normalized `In-Reply-To` header is present. On native-threading
-providers (Gmail API), thread order is used only when both reply headers are
-absent:
+Use `is:answered` for replies. It matches the IMAP `\Answered` flag and
+replies in sent mail. mxr checks `In-Reply-To` first, then `References`.
+For providers with native threads, such as Gmail, it uses message order
+when neither header is available.
 
-- **`is:owed-reply`** (alias `is:owed`) — threads where the latest
-  message is inbound, no later outbound exists, the sender isn't a
-  newsletter/list, and the screener hasn't denied them. Same result
-  set as `mxr owed --all`, so the TUI sidebar can show it as a saved
-  search. `mxr owed` without `--all` narrows it to the desk's You owe
-  lane: people you have written to, mail still in the inbox.
+`is:owed-reply` and `is:owed` find messages in threads where the latest
+inbound mail has no later reply from you. mxr excludes mailing lists and
+senders you denied in the screener. A thread can have several matching
+messages. The usual spam and trash filters still apply.
+Use [`mxr owed --all`](/guides/forgotten-work/) to rank unanswered
+threads, or `mxr owed` for the shorter You owe list on your desk.
+
+```bash
+mxr count 'is:owed-reply'
+mxr search 'is:owed-reply newer_than:14d' --format json
+```
 
 Gmail-style operators are parsed by the `mail-query` crate, then executed
 against mxr's local index. The important practical consequence: syntax
@@ -109,13 +115,15 @@ bottom of store-backed newest-first lists instead of pinning to the top.
 
 ## Search modes
 
-- `lexical`: exact BM25/Tantivy retrieval
-- `hybrid`: lexical + dense retrieval + RRF
-- `semantic`: dense retrieval only
+The default `lexical` mode searches the local text index. With semantic
+search enabled, `semantic` ranks by meaning and `hybrid` combines that
+ranking with text matches. If semantic search cannot run or finds no
+candidates, mxr can fall back to text matches. Use `--explain` to check
+which mode ran. Embeddings stay local. Semantic indexing skips OCR.
 
-Semantic search is optional. It is an `mxr-platform` feature layered on top of the mail runtime, not a requirement for normal mail sync/read/send.
-
-Embeddings stay local. OCR is not used for semantic indexing.
+```bash
+mxr search 'release checklist' --mode hybrid --explain --format json
+```
 
 ## Account-scoped search
 
@@ -176,7 +184,7 @@ The Search page gives you:
 Examples:
 
 ```bash
-mxr search "body:house of cards" --mode hybrid --explain
+mxr search "body:\"house of cards\"" --mode hybrid --explain
 mxr search "subject:house of cards" --mode hybrid --explain
 mxr search "filename:house of cards" --mode hybrid --explain
 ```
@@ -230,32 +238,53 @@ Search is full-corpus by design. It searches beyond the currently loaded mailbox
 
 ## Saved searches
 
-Saved searches are not a secondary convenience. They are persistent inbox lenses and appear in:
-
-- The sidebar
-- Command palette
-- CLI via `mxr saved`
-
-Common flow:
+Save a query to reuse it in the sidebar, command palette or CLI.
 
 ```bash
-mxr saved add urgent "label:inbox unread from:boss@example.com"
+mxr saved add urgent "label:inbox is:unread from:boss@example.com"
 mxr saved list
 mxr saved run urgent
 ```
 
+## Page through results
+
+```bash
+mxr search 'subject:receipt' --limit 10 --format json \
+  | jq '.results[].subject, .paging.next_offset'
+```
+
+The last line is `.paging.next_offset`. If it is `null`, you have reached
+the end. Otherwise pass that number as `--offset` and keep the same
+query, account, limit and sort order. Each page reflects the
+mailbox when the command runs. `--format ids` also prints just one page.
+
+## Preview every match
+
+```bash
+mxr archive --search 'label:receipts older_than:30d' --all --dry-run --format json
+```
+
+Check `selected_messages`, `selected_threads` and the account counts.
+The sample shows up to 20 messages. The [bulk action recipe](/guides/recipes/#act-on-every-match-of-a-search)
+shows how to use the preview token to archive exactly those matches.
+You cannot undo an `--all` job.
+
 ## In real life
 
-- **Quick "did I miss anything important today":** `mxr search 'is:unread label:inbox newer_than:1d' --format json | jq '.results | group_by(.from) | map({sender: .[0].from, count: length})'`
-- **Find that one PDF you were sent last quarter:** `mxr search 'has:attachment filename:pricing.pdf older_than:90d' --mode hybrid`
-- **Bulk-archive every receipt 30 days old:** `mxr search 'label:receipts older_than:30d' --format ids | mxr archive --yes`
-- **Build a digest before a 1:1:** `mxr search 'from:sarah@example.com newer_than:7d' --format json | jq -r '.results[].subject'`
-- **Pull only real conversations, hide newsletters:** `mxr search 'is:unread has:link-none'` — strips link-heavy promotional/transactional mail in one filter.
-- **Triage the newsletter pile in bulk:** `mxr search 'has:link-heavy older_than:7d' --format ids | mxr archive --yes` — auto-archives newsletter-shaped mail older than a week.
-- **Find a shared doc someone sent you:** `mxr search 'from:alice@example.com has:link newer_than:14d'` — `has:link` excludes trackers/unsubscribe URLs, so it surfaces real link-bearing replies.
-- **Work the owed-reply backlog:** `mxr search 'is:owed-reply' --format ids | mxr remind --when 'friday 16:00'` — pin a Friday-afternoon nudge on every thread you owe a reply on.
-- **Owed within the last two weeks only:** `mxr search 'is:owed-reply newer_than:14d'` — skip ancient threads you've implicitly already ignored.
-- **Review recent meeting invites:** `mxr search 'has:calendar newer_than:30d' --format ids | xargs -I{} mxr invite show {}` — inspect invite details before deciding whether to RSVP.
+Group unread mail by sender or list the subjects you want to discuss in a meeting.
+
+```bash
+mxr search 'is:unread label:inbox newer_than:1d' --group-by from --format json
+mxr search 'from:sarah@example.com newer_than:7d' --format json | jq -r '.results[].subject'
+```
+
+Find an attachment, a shared link or a recent meeting invite.
+
+```bash
+mxr search 'has:attachment filename:pricing.pdf older_than:90d'
+mxr search 'from:alice@example.com has:link newer_than:14d'
+mxr search 'has:calendar newer_than:30d' --format ids | xargs -I{} mxr invite show {}
+```
 
 ## Agent prompts that work
 

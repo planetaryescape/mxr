@@ -75,17 +75,24 @@ The web composer resumes one unsent reply per account and conversation. Opening
 Reply all on an existing reply keeps its current audience until you change it
 explicitly. The audience preview preserves custom recipients and Bcc.
 
-The same operations are available from the CLI:
+To preview a reply, put `--format json` before `reply`. If the preview
+looks right, repeat the command without `--dry-run` to save the draft.
 
 ```bash
-mxr drafts reply MESSAGE_ID --dry-run --format json
-mxr drafts reply MESSAGE_ID --format json
-mxr drafts audience DRAFT_ID --all --expected-revision REVISION --dry-run --format json
-mxr drafts audience DRAFT_ID --all --expected-revision REVISION --format json
+mxr drafts --format json reply MESSAGE_ID --dry-run
+mxr drafts --format json reply MESSAGE_ID
 ```
 
-Use the returned revision for the next change. A stale revision is rejected;
-none of these commands sends the reply.
+To switch to Reply all, use the saved draft's ID and revision. Check
+the recipients before you apply the change. If someone edits the draft
+in the meantime, mxr rejects the stale revision.
+
+```bash
+mxr drafts --format json audience DRAFT_ID --all --expected-revision REVISION --dry-run
+mxr drafts --format json audience DRAFT_ID --all --expected-revision REVISION
+```
+
+Neither step sends mail.
 
 ## Local and synced provider drafts
 

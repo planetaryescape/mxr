@@ -12,7 +12,7 @@ and [jq](https://jqlang.org/) for the search. You can also
 No email account is required. Changing the sample size resets an existing demo.
 
 ```bash
-brew install planetaryescape/mxr/mxr
+brew install planetaryescape/mxr/mxr jq
 mxr demo --messages 2000 --no-tui
 ```
 

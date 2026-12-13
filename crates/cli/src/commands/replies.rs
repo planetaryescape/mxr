@@ -35,6 +35,11 @@ pub async fn run(
                 OutputFormat::Jsonl => {
                     println!("{}", jsonl(&messages)?);
                 }
+                OutputFormat::Ids => {
+                    for message in &messages {
+                        println!("{}", message.id);
+                    }
+                }
                 _ => {
                     if messages.is_empty() {
                         println!("Reply-later queue is empty");

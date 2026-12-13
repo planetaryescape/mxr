@@ -81,7 +81,7 @@ For newly promoted snippets, copy from rendered docs into the isolated profile a
 
 Use the current site's actual deployment pipeline. Record the deployment URL, source SHA and the release/binary version whose behaviour is described. Repeat the critical entry and next-step paths on that deployment, including Markdown and social-image URLs. If deployment protection blocks inspection, say what source/build checks passed and keep deployed acceptance pending.
 
-Do not mark a rung complete because Vercel or npm returned success. It is complete when its reader outcome and design gate are observed. No public deployment is part of the present planning task.
+Before marking a rung complete, try the reader's task on the live site and check the design criteria. The planning task itself requires no public deployment.
 
 Unresolved questions: Q7 proposes the review method; S1–S5 define the pending evidence checks.
 

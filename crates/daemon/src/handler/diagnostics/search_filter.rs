@@ -10,15 +10,13 @@ use chrono::Datelike;
 use mxr_core::types::{system_labels, SemanticChunkSourceKind};
 use mxr_search::ast::{DateBound, DateValue, FilterKind, QueryField, QueryNode, SizeOp};
 
-pub(super) fn ast_contains_owed_reply(node: &QueryNode) -> bool {
+pub(super) fn has_custom_filter(node: &QueryNode, accepts: fn(&str) -> bool) -> bool {
     match node {
-        QueryNode::Filter(FilterKind::Custom(name)) if name == mxr_search::FILTER_OWED_REPLY => {
-            true
-        }
+        QueryNode::Filter(FilterKind::Custom(name)) => accepts(name),
         QueryNode::And(left, right) | QueryNode::Or(left, right) => {
-            ast_contains_owed_reply(left) || ast_contains_owed_reply(right)
+            has_custom_filter(left, accepts) || has_custom_filter(right, accepts)
         }
-        QueryNode::Not(inner) => ast_contains_owed_reply(inner),
+        QueryNode::Not(inner) => has_custom_filter(inner, accepts),
         _ => false,
     }
 }
@@ -152,7 +150,17 @@ pub(super) struct SemanticQueryPlan {
     pub source_kinds: Vec<SemanticChunkSourceKind>,
 }
 
-pub(super) fn matches_structured_filters(node: &QueryNode, envelope: &mxr_core::Envelope) -> bool {
+#[derive(Clone, Copy, Default)]
+pub(super) struct ReplyState {
+    pub owed: bool,
+    pub later: bool,
+}
+
+pub(super) fn matches_structured_filters(
+    node: &QueryNode,
+    envelope: &mxr_core::Envelope,
+    replies: ReplyState,
+) -> bool {
     match node {
         QueryNode::Text(_)
         | QueryNode::Exact(_)
@@ -182,7 +190,7 @@ pub(super) fn matches_structured_filters(node: &QueryNode, envelope: &mxr_core::
                 .any(|addr| address_matches(&addr.email, addr.name.as_deref(), value)),
             _ => true,
         },
-        QueryNode::Filter(filter) => matches_filter(filter, envelope),
+        QueryNode::Filter(filter) => matches_filter(filter, envelope, replies),
         QueryNode::Label(label) => envelope
             .label_provider_ids
             .iter()
@@ -190,14 +198,14 @@ pub(super) fn matches_structured_filters(node: &QueryNode, envelope: &mxr_core::
         QueryNode::DateRange { bound, date } => matches_date(bound, date, envelope),
         QueryNode::Size { op, bytes } => matches_size(op, *bytes, envelope.size_bytes),
         QueryNode::And(left, right) => {
-            matches_structured_filters(left, envelope)
-                && matches_structured_filters(right, envelope)
+            matches_structured_filters(left, envelope, replies)
+                && matches_structured_filters(right, envelope, replies)
         }
         QueryNode::Or(left, right) => {
-            matches_structured_filters(left, envelope)
-                || matches_structured_filters(right, envelope)
+            matches_structured_filters(left, envelope, replies)
+                || matches_structured_filters(right, envelope, replies)
         }
-        QueryNode::Not(inner) => !matches_structured_filters(inner, envelope),
+        QueryNode::Not(inner) => !matches_structured_filters(inner, envelope, replies),
         _ => true,
     }
 }
@@ -211,7 +219,7 @@ fn address_matches(email: &str, name: Option<&str>, value: &str) -> bool {
             .contains(&needle)
 }
 
-fn matches_filter(filter: &FilterKind, envelope: &mxr_core::Envelope) -> bool {
+fn matches_filter(filter: &FilterKind, envelope: &mxr_core::Envelope, replies: ReplyState) -> bool {
     match filter {
         FilterKind::Unread => !envelope.flags.contains(mxr_core::MessageFlags::READ),
         FilterKind::Read => envelope.flags.contains(mxr_core::MessageFlags::READ),
@@ -257,12 +265,12 @@ fn matches_filter(filter: &FilterKind, envelope: &mxr_core::Envelope) -> bool {
             matches!(envelope.link_density(), mxr_core::types::LinkDensity::Heavy)
         }
         FilterKind::NoLinks => envelope.link_count == 0,
-        FilterKind::Custom(name)
-            if name == mxr_search::FILTER_OWED_REPLY || name == mxr_search::FILTER_REPLY_LATER =>
-        {
-            true
-        }
-        FilterKind::Custom(_) => true,
+        FilterKind::Custom(name) if mxr_search::is_owed_reply_filter(name) => replies.owed,
+        FilterKind::Custom(name) if name == mxr_search::FILTER_REPLY_LATER => replies.later,
+        FilterKind::Custom(name) if name.starts_with('$') => envelope
+            .keywords
+            .iter()
+            .any(|keyword| keyword.to_lowercase() == *name),
         _ => true,
     }
 }
@@ -517,7 +525,7 @@ mod tests {
                 flags,
                 ..crate::test_fixtures::TestEnvelopeBuilder::new().build()
             };
-            if matches_structured_filters(&ast, &envelope) {
+            if matches_structured_filters(&ast, &envelope, ReplyState::default()) {
                 reached.push(name);
             }
         }

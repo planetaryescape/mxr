@@ -1,0 +1,58 @@
+---
+import examples from '../../scripts/demo-search-examples.json';
+import SearchCommand from './SearchCommand.astro';
+---
+
+<ol class="local-example not-content">
+  <li>
+    Install the CLI and <a href="https://jqlang.org/">jq</a> with Homebrew on macOS or Linux.
+    <div class="shell-line">
+      <code id="install-cmd">brew install planetaryescape/mxr/mxr jq</code>
+      <button class="run-copy" type="button" data-copy-target="install-cmd" aria-label="Copy Homebrew install command">copy</button>
+    </div>
+  </li>
+  <li>
+    Start the demo. Changing its size resets an existing demo.
+    <div class="shell-line">
+      <code id="seed-mail">mxr demo --messages 2000 --no-tui</code>
+      <button type="button" class="run-copy" data-copy-target="seed-mail" aria-label="Copy demo command">copy</button>
+    </div>
+  </li>
+  <li>
+    Print the subjects from <a href="#demo">your sample search</a>.
+    {examples.map(({ id, query, options, subjects }, index) => (
+      <div data-run-example={id} hidden={index !== 0}>
+        <div class="shell-line">
+          <SearchCommand {id} {query} {options} />
+          <button type="button" class="run-copy" data-copy-target={`print-${id}`} aria-label="Copy search with jq">copy</button>
+        </div>
+        <samp>{subjects.join('\n')}</samp>
+      </div>
+    ))}
+  </li>
+  <li>
+    Stop the demo before you connect an account.
+    <div class="shell-line">
+      <code id="stop-cmd">mxr demo stop</code>
+      <button type="button" class="run-copy" data-copy-target="stop-cmd" aria-label="Copy command to stop demo">copy</button>
+    </div>
+  </li>
+</ol>
+
+<style>
+  .local-example {
+    list-style: decimal-leading-zero;
+    padding-left: clamp(3.1rem, 4.1vw, 4.1rem);
+    margin: 0;
+  }
+  li {
+    font-size: clamp(.88rem, 1.14vw, .99rem);
+    color: var(--paper-soft);
+    padding-left: .4rem;
+    line-height: 1.55;
+  }
+  li + li { padding-top: 1rem; border-top: 1px solid var(--rule-soft); }
+  li::marker { color: var(--signal); font: .84rem var(--font-mono); }
+  .shell-line { color: var(--paper); margin-top: .65rem; }
+  samp { display: block; white-space: pre-wrap; margin-top: .5rem; }
+</style>

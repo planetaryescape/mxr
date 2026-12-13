@@ -37,13 +37,23 @@ brew trust planetaryescape/mxr
 
 ### Install script (macOS / Linux)
 
-Download the latest release archive, check its SHA-256 checksum, and install `mxr` and `mxr-mailmerge` into `~/.local/bin`:
+The script downloads the latest archive, checks its SHA-256 checksum and installs the CLI in `~/.local/bin`.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/planetaryescape/mxr/main/install.sh | bash
 ```
 
-Pass a version tag as the first argument (`bash -s -- vX.Y.Z`) or set `MXR_INSTALL_DIR` to change the target directory. The script installs `mxr` and `mxr-mailmerge` without `mxr-chime-player`. If you want notification chimes, install the Mac app, use Homebrew, or copy `mxr-chime-player` from the release archive.
+On macOS the script installs `mxr` and `mxr-mailmerge`. On Linux it also
+installs `mxr-runtime`. Keep it beside `mxr` when you move or upgrade the CLI.
+For notification sounds, install the Mac app, use Homebrew or copy
+`mxr-chime-player` from the release archive.
+
+To choose a release, pass its tag with `bash -s -- vX.Y.Z`. To choose a
+directory, set `MXR_INSTALL_DIR` for the script.
+
+```bash
+mxr --version
+```
 
 ### Pre-built binaries
 

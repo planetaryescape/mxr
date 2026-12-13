@@ -49,7 +49,9 @@ site/
     openapi.json
     og.png
   scripts/
+    demo-search-examples.json
     generate-cli-reference.mjs
+    pages-assets.py
     dump-openapi-spec.sh
     validate-docs.mjs
     generate-llms-txt.mjs
@@ -58,6 +60,12 @@ site/
     components/
       Head.astro
       Header.astro
+      MailHero.astro
+      SearchDemo.astro
+      SearchCommand.astro
+      SearchTiming.astro
+      MailRoutes.astro
+      RunDemo.astro
       Footer.astro
       VideoGallery.astro
     layouts/
@@ -121,34 +129,14 @@ Sidebar groups defined in `site/astro.config.mjs`:
 
 ---
 
-## Deployment
+## Production requires a separate upload
 
-**Host**: Cloudflare Pages (`mxr-mail` Direct Upload project, `source: null`,
-production branch `main`). The site originally launched on Vercel; `site/vercel.json`
-remains in the repo as historical config, and production now deploys from local
-builds to Cloudflare Pages.
+Cloudflare Pages serves [mxr.sh](https://mxr.sh) from the `mxr-mail`
+Direct Upload project. After merging changes to `site/` or CLI help
+snapshots, follow the [deployment steps](../../CONTRIBUTING.md#deploy-the-site)
+from the merged commit. Check the rendered examples and headers on the live domain.
 
-**Build and deploy**:
-
-```bash
-cd site
-npm run build
-npx wrangler pages deploy dist --project-name mxr-mail --branch main \
-  --commit-hash "$(git rev-parse HEAD)" --commit-dirty=false
-```
-
-Run `wrangler pages deploy` from inside `site/` (where `site/package.json` lives)
-so Wrangler does not walk up to a parent `package.json` and create `~/.wrangler/tmp`.
-Cloudflare's `cf` CLI (v1.0.0-rc.5) rejects legacy Pages directory uploads and
-directs operators to `wrangler pages deploy`.
-
-**Deploy trigger**: Manual Direct Upload after merging `site/` or CLI help
-snapshot (`crates/daemon/tests/integration/snapshots`) changes to `main`. Verify
-changed pages, raw HTML, response headers, and download links live on `https://mxr.sh` after each deploy.
-
-**Cloudflare edge headers and HTML directives**:
-
-- `site/public/_headers` sets `Cache-Control: public, max-age=31536000, immutable` on `/_astro/*`, explicit non-overlapping rules on root media and scripts (avoiding `/*.js` wildcards that overlap `/_astro/*`), and `X-Content-Type-Options: nosniff` plus `Referrer-Policy: strict-origin-when-cross-origin` on `/*`. `wrangler pages deploy` uploads `_headers` automatically.
+- `site/public/_headers` sets `Cache-Control: public, max-age=31536000, immutable` on `/_astro/*`, explicit non-overlapping rules on root media and scripts (avoiding `/*.js` wildcards that overlap `/_astro/*`), and `X-Content-Type-Options: nosniff` plus `Referrer-Policy: strict-origin-when-cross-origin` on `/*`. Pass `--file site/dist/_headers` to `cf pages deployments create`.
 - `site/src/components/Header.astro`, `site/src/components/Footer.astro`, and `site/src/layouts/legal.astro` emit Cloudflare `<!--email_off-->` and `<!--/email_off-->` directives so Cloudflare Email Address Obfuscation does not rewrite example email addresses inside CLI commands or inject `email-decode.min.js`.
 - `site/src/components/Head.astro` and `site/src/layouts/legal.astro` preload `recursive-latin-full-normal.woff2`, paired with the metric-matched `Recursive Fallback` `@font-face` in `site/src/styles/custom.css` to keep mobile CLS at zero.
 

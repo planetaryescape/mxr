@@ -47,9 +47,18 @@ mxr status --format json
 
 The service and clients must resolve to the same config, data and runtime
 directories. With autostart off, a reachable compatible daemon remains usable.
-If it is unavailable or built for an incompatible protocol, mxr tells you to
+If the daemon is unavailable or its build differs from the client, mxr tells you to
 inspect or restart the systemd service; it does not spawn or replace the
 process.
+
+After a Linux upgrade, keep `mxr` and `mxr-runtime` together if you
+installed the pair from the release archive. With autostart off, restart
+the service yourself and check `daemon_version` and `daemon_build_id`.
+
+```sh
+systemctl --user restart mxr.service
+mxr status --format json
+```
 
 A client without `MXR_DAEMON_AUTOSTART=off` also leaves a running service
 daemon to systemd. When the service runs the same `mxr` binary on an older

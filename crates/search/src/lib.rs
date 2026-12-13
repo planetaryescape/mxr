@@ -1,4 +1,5 @@
 mod content_version;
+mod id_set;
 mod index;
 pub mod query_builder;
 mod schema;
@@ -30,22 +31,17 @@ pub use service::{
 };
 
 pub const FILTER_OWED_REPLY: &str = "owed-reply";
+const FILTER_OWED: &str = "owed";
 
 pub const FILTER_REPLY_LATER: &str = "reply-later";
 
-/// Parse an mxr query string, with mxr-specific custom filters
-/// (`is:owed-reply`, `is:reply-later`) pre-registered so they parse
-/// through `FilterKind::Custom(...)` instead of returning
-/// `ParseError::UnknownFilter`.
-///
-/// Phase E: also scans `input` for `is:$<keyword>` tokens and
-/// dynamically registers each so the parser accepts any IMAP-style
-/// keyword without needing an upstream `mail-query` schema change.
-/// The downstream query builder dispatches `FilterKind::Custom(name)`
-/// where `name.starts_with('$')` to the Tantivy keywords field.
+pub fn is_owed_reply_filter(name: &str) -> bool {
+    matches!(name, FILTER_OWED_REPLY | FILTER_OWED)
+}
+
 pub fn parse_query(input: &str) -> Result<QueryNode, ParseError> {
     let mut options = ParserOptions::new();
-    options.register_custom_filters([FILTER_OWED_REPLY, FILTER_REPLY_LATER]);
+    options.register_custom_filters([FILTER_OWED_REPLY, FILTER_OWED, FILTER_REPLY_LATER]);
     let mut keyword_atoms: Vec<String> = Vec::new();
     let mut rest = input;
     while let Some(idx) = rest.find("is:$") {

@@ -6,7 +6,7 @@ use chrono::{Datelike, TimeZone};
 use futures::FutureExt as _;
 use mxr_config::{AccountConfig, SendProviderConfig, SyncProviderConfig};
 use mxr_core::id::AccountId;
-use mxr_core::types::SemanticProfileStatus;
+use mxr_core::types::{SearchMode, SemanticProfileStatus};
 use mxr_protocol::{AccountSyncStatus, IpcErrorKind, Request, Response, ResponseData};
 use mxr_rules::{Conditions, FieldCondition, Rule, RuleAction, RuleId, StringMatch};
 use std::path::PathBuf;
@@ -643,8 +643,7 @@ async fn wait_for_demo_sync(
             }
 
             let completed_new_sync = status.last_success_at != before.last_success_at
-                || (attempted_since && status.last_synced_count > 0)
-                || (expected_messages > 0 && messages >= expected_messages);
+                || (attempted_since && status.last_synced_count > 0);
             if completed_new_sync && !status.sync_in_progress {
                 return Ok(());
             }
@@ -697,14 +696,32 @@ fn seeded_progress_line(count: usize, expected: usize) -> String {
     }
 }
 
-/// Wait until the store holds `expected` messages, then report the count.
-///
-/// The per-account waits above return when each account reports itself
-/// quiescent, but a paging provider can leave the last page still committing,
-/// and the daemon's own sync loop may still be walking pages it queued before
-/// the demo asked. Rather than compare the count once and fail the demo on a
-/// mailbox that is merely mid-flight, keep watching while it climbs and only
-/// give up when it stops moving short of the target.
+async fn fetch_seeded_count(client: &mut IpcClient, expected: usize) -> CountPoll {
+    let stored = match fetch_message_count(client).await {
+        CountPoll::Count(n) if expected > 0 && n >= expected => n,
+        other => return other,
+    };
+    let request = Request::Count {
+        query: "in:anywhere".to_string(),
+        account_id: None,
+        mode: Some(SearchMode::Lexical),
+    };
+    match client.request(request).await {
+        Ok(Response::Ok {
+            data: ResponseData::Count { count },
+        }) => CountPoll::Count(stored.min(count as usize)),
+        Ok(Response::Error { code, .. }) if code == "search_index_unavailable" => {
+            CountPoll::Degraded
+        }
+        Ok(Response::Error { message, kind, .. }) => CountPoll::Rejected(kind, message),
+        Ok(other) => CountPoll::Rejected(
+            IpcErrorKind::Internal,
+            format!("Unexpected search count response: {other:?}"),
+        ),
+        Err(error) => CountPoll::Disconnected(error),
+    }
+}
+
 async fn wait_for_seeded_count(expected: usize, stall_timeout: Duration) -> anyhow::Result<usize> {
     let mut client = IpcClient::connect().await?;
     let progress = ProgressPrinter::new(false);
@@ -712,15 +729,16 @@ async fn wait_for_seeded_count(expected: usize, stall_timeout: Duration) -> anyh
     let mut count = 0usize;
     let mut last_failure = String::new();
     loop {
-        match fetch_message_count(&mut client).await {
+        match fetch_seeded_count(&mut client, expected).await {
             CountPoll::Count(reading) => {
                 if expected == 0 || reading >= expected {
                     return Ok(reading);
                 }
                 count = reading;
+                last_failure.clear();
                 progress.note(&seeded_progress_line(count, expected));
             }
-            CountPoll::Degraded => last_failure = "degraded status snapshot".to_string(),
+            CountPoll::Degraded => last_failure = "mailbox or search index unavailable".to_string(),
             CountPoll::Rejected(kind, message) => {
                 return Err(daemon_response_error(
                     format!("demo message count query failed: {message}"),
@@ -1753,6 +1771,45 @@ mod tests {
         }
     }
 
+    #[test]
+    fn seed_wait_checks_lexical_results_before_reporting_ready() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let polls = Arc::new(AtomicUsize::new(0));
+        let seen = Arc::clone(&polls);
+        with_fake_daemon(
+            move |request| match request {
+                Request::GetStatus => Some(Response::Ok {
+                    data: status_with(2_000, false),
+                }),
+                Request::Count {
+                    query,
+                    account_id: None,
+                    mode: Some(mxr_core::types::SearchMode::Lexical),
+                } if query == "in:anywhere" => {
+                    let n = seen.fetch_add(1, Ordering::Relaxed);
+                    Some(Response::Ok {
+                        data: ResponseData::Count {
+                            count: if n == 0 { 1_998 } else { 2_000 },
+                        },
+                    })
+                }
+                _ => None,
+            },
+            || async {
+                let count = tokio::time::timeout(
+                    TEST_HANG_GUARD,
+                    super::wait_for_seeded_count(2_000, TEST_HANG_GUARD),
+                )
+                .await
+                .expect("demo readiness timed out")
+                .expect("demo readiness check failed");
+                assert_eq!(count, 2_000);
+            },
+        );
+        assert_eq!(polls.load(Ordering::Relaxed), 2);
+    }
+
     /// The sync wait used to `continue` straight past the stall accounting on a
     /// transport failure. Against a daemon that accepts every connection but
     /// answers no request, the reconnect kept succeeding and the wait never
@@ -1789,20 +1846,8 @@ mod tests {
         );
     }
 
-    /// A seed whose rows are already stored must not keep waiting for the
-    /// pass's post-sync analysis. The analysis runs per message (asks and
-    /// assessments) while `sync_in_progress` stays true, so on a loaded host
-    /// the demo's seed window grew to minutes even though every message had
-    /// committed. Reaching the requested count is the finish line; the count
-    /// is a landed commit, and `wait_for_seeded_count` still confirms it.
-    /// A seed whose rows are already stored must not keep waiting for the
-    /// pass's post-sync analysis. The analysis runs per message (asks and
-    /// assessments) while `sync_in_progress` stays true, so on a loaded host
-    /// the demo's seed window grew to minutes even though every message had
-    /// committed. Reaching the requested count is the finish line; the count
-    /// is a landed commit, and `wait_for_seeded_count` still confirms it.
     #[test]
-    fn seed_wait_returns_once_every_message_is_stored_even_while_the_pass_finishes() {
+    fn account_wait_can_finish_before_post_sync_analysis() {
         with_fake_daemon(
             |request| match request {
                 Request::GetSyncStatus { .. } => {

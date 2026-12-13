@@ -45,7 +45,9 @@ Use `mxr COMMAND --help` to check the flags in the installed version. Pronounce 
 
 ## Output formats
 
-`--format` is honored on read/list/status commands. Default is `table`.
+Choose the output format explicitly in a script. For example, `mxr search`
+prints a table in a terminal and JSON in a pipe. For `saved`, `drafts`,
+`deliveries`, `replies` and `snippets`, put `--format` before the subcommand.
 
 | Format  | Description |
 |---------|-------------|
@@ -53,7 +55,7 @@ Use `mxr COMMAND --help` to check the flags in the installed version. Pronounce 
 | `json`  | Single JSON payload |
 | `jsonl` | One JSON object per line (good for streams, `events`, `history`, search) |
 | `csv`   | CSV |
-| `ids`   | One ID per line — pipe straight into mutations |
+| `ids`   | One ID per line. Check the ID type before you pipe it into another command. |
 
 Available on (non-exhaustive): `search`, `count`, `cat`, `thread`, `status`, `saved run`, `snoozed`, `replies list`, `screener list`, `contacts asymmetry|decay`, `subscriptions`, `storage`, `response-time`, `stale`, `wrapped`, `events`, `history`, `notify`, `logs`, `drafts list`, `sync --status`, `accounts`, `labels`, `rules list`, `summarize`, `draft-assist`, `attachments list`.
 
@@ -431,10 +433,14 @@ Follow-up reminder on an outbound message — fires only if no reply arrives.
 ```
 
 ### `mxr replies [SUBCOMMAND]`
-Reply-later queue.
+This queue contains messages the user flagged for later. To find
+unanswered threads, use `mxr search 'is:owed-reply'`. For the ranked
+queue of replies the user owes, run `mxr owed`.
 ```
 mxr replies               # list (default)
 mxr replies list
+mxr replies --format ids
+mxr replies walk
 mxr replies add <message_id>
 mxr replies remove <message_id>
 ```
@@ -443,22 +449,25 @@ mxr replies remove <message_id>
 
 ## Screener (sender triage)
 
-Local-only consent metadata for unknown senders. Never round-trips to the provider.
+Inspect the queue before you change a sender decision. Put `--account`
+and `--format` before the subcommand. For senders older than 14 days
+or in other folders, include `--all-senders`.
 
 ```
-mxr screener                          # queue (default)
-mxr screener queue [--limit N]
+mxr screener --format json queue
+mxr screener --format json queue --all-senders --limit 20
 mxr screener list
-mxr screener allow <email> [--label X]            # Into inbox
-mxr screener deny <email>                          # Auto-trash + read on ingest
-mxr screener feed <email> [--label X]              # Skip inbox, route to feed
-mxr screener paper-trail <email> [--label X]       # Archive on ingest
-mxr screener clear <email>                         # Drop the decision
-
-# Global options
---account <NAME>          Restrict to a specific account
---format <FORMAT>
+mxr screener allow EMAIL
+mxr screener deny EMAIL
+mxr screener feed EMAIL
+mxr screener paper-trail EMAIL
+mxr screener clear EMAIL
 ```
+
+These decisions are local. For new mail, `deny` marks the message read
+and moves it from Inbox to Trash in mxr. `feed` and `paper-trail` keep
+the sender off the desk. To add a local label, append `--label NAME`
+to `allow`, `deny`, `feed` or `paper-trail`.
 
 ---
 
@@ -468,8 +477,8 @@ mxr screener clear <email>                         # Drop the decision
 
 ```
 mxr snippets                          # list (default)
-mxr snippets list
-mxr snippets set <name> "<body>" [--vars var1,var2]   # {var_name} placeholders
+mxr snippets --format json list
+mxr snippets set update "The {project} review is on {day}." --vars project,day
 mxr snippets remove <name>
 ```
 
@@ -540,8 +549,8 @@ mxr semantic disable
 mxr semantic reindex                  # Resumable; skips what is already embedded
 mxr semantic reindex --force          # Re-embed everything (corrupt/half-migrated index)
 mxr semantic profile list
-mxr semantic profile install <name>
-mxr semantic profile use <name>       # Switch + rebuild index
+mxr semantic profile install multilingual-e5-small
+mxr semantic profile use multilingual-e5-small
 ```
 
 Use modes via `mxr search --mode hybrid` (RRF: lexical + dense) or `--mode semantic`.
@@ -562,10 +571,10 @@ Per-sender aggregates: volume, response cadence, open threads.
 ### `mxr contacts <SUBCOMMAND>`
 Materialized contacts table.
 ```
-mxr contacts [--format FMT] asymmetry [--min-inbound 3] [--limit 50] [--account NAME]
+mxr contacts --format json asymmetry --min-inbound 3 --limit 50 --account NAME
   # Rank by reply imbalance (|inbound - outbound| / max)
 
-mxr contacts decay [--threshold-days 30] [--max-lookback-days 1095] [--limit 50] [--account NAME]
+mxr contacts --format json decay --threshold-days 30 --max-lookback-days 1095 --limit 50 --account NAME
   # Contacts where last inbound is older than last outbound by > threshold-days
 
 mxr contacts refresh
@@ -629,8 +638,9 @@ Year-in-review: volume, time patterns, top contacts, reply discipline, storage, 
 ```
 mxr saved                                                   # list (default)
 mxr saved list
-mxr saved add <name> "<query>" [--mode lexical|hybrid|semantic]
+mxr saved add owed 'is:owed-reply' --mode lexical
 mxr saved run <name>
+mxr saved --format ids run owed
 mxr saved delete <name>
 --format <FORMAT>
 ```
@@ -640,12 +650,14 @@ mxr saved delete <name>
 ## Attachments
 
 ```
-mxr attachments list [MESSAGE_ID] [--search QUERY] [--first] [--limit N] [--format FMT]
-mxr attachments download <MESSAGE_ID> [INDEX] [--dir PATH]
-  # INDEX is 1-based; omit for all
-mxr attachments open <MESSAGE_ID> [INDEX]
-  # Open with system handler
+mxr attachments list MESSAGE_ID --format json
+mxr attachments list --search 'has:attachment' --first --format json
+mxr attachments download MESSAGE_ID 1 --dir ./evidence
+mxr attachments open MESSAGE_ID 1
 ```
+
+The index starts at 1. Omit it to download all attachments. `open`
+uses the system viewer.
 
 ---
 
@@ -657,12 +669,14 @@ Deterministic-first rule engine. Rules are data: inspectable, replayable, idempo
 mxr rules                             # list (default)
 mxr rules list
 mxr rules show <name>
-mxr rules add <name> --when '<CONDITION>' --then '<ACTION>' [--priority 100]
+mxr rules add NAME --when 'from:billing@example.com' --then 'label:receipts' --priority 100
 mxr rules edit <name>                 # Opens in $EDITOR
 mxr rules validate --when '<COND>' --then '<ACTION>'
-mxr rules enable <name> / disable <name>
+mxr rules enable NAME
+mxr rules disable NAME
 mxr rules delete <name>
-mxr rules dry-run [<name>] [--all] [--after <ts>]
+mxr rules dry-run NAME
+mxr rules dry-run --all --after 2026-01-01
 mxr rules history
 --format <FORMAT>
 ```
@@ -768,10 +782,14 @@ until `mxr demo stop`. Changing the message count or seed version rebuilds the d
 --no-tui                  Seed and sync without opening the TUI
 --reset                   Wipe the profile first (same as `reset` then start)
 
-mxr demo status           Is demo active? where are its files?
-mxr demo stop             Leave demo mode; shut the demo daemon down
-mxr demo reset            Wipe demo config + data so the next run re-seeds
+mxr demo status
+mxr demo stop
+mxr demo reset
 ```
+
+`status` shows the active profile and its files. `stop` shuts down
+the demo daemon. `reset` deletes the demo configuration and data.
+
 Seeding a large mailbox takes minutes. The CLI waits on the daemon with no
 wall-clock deadline and prints progress; it gives up only if nothing advances
 for ten minutes. The demo is marked active as soon as the mailbox is seeded —
@@ -914,8 +932,10 @@ Reverse a recent destructive mutation. ~60s window.
 
 ```
 mxr version
-mxr completions <bash|zsh|fish|powershell|elvish>
+mxr completions zsh
 ```
+
+Other shells include `bash`, `fish`, `powershell` and `elvish`.
 
 ---
 
@@ -923,7 +943,7 @@ mxr completions <bash|zsh|fish|powershell|elvish>
 
 1. Preview destructive and batch operations with `--dry-run`. Show the selection to the user before committing.
 2. Commit only the reviewed IDs, retained archive operation or `--all` preview token. A new search can include mail that arrived after review.
-3. **`--format ids` is your friend.** When you do need IDs (e.g., to pass to `cat` or `thread` or `attachments`), this is the cheapest form.
+3. `mxr search "QUERY" --format ids` prints one page of message IDs for `cat` or `attachments list`. For `thread`, get thread IDs with `mxr thread --search "QUERY" --format ids`.
 4. **`mxr undo` is short-lived.** Capture the mutation ID from any destructive output if you might need it.
 5. **`draft-assist` never sends.** Output is stdout. Review the text before saving it with `mxr reply MESSAGE_ID --draft --body-stdin`.
 6. **Reader mode is default for `cat`.** Use `--raw` or `--html` only if you specifically need them.

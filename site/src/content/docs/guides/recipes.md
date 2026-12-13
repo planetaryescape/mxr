@@ -3,19 +3,11 @@ title: Recipes
 description: Real pipelines that compose mxr with fzf, jq, xargs, watch, cron, $EDITOR, and your AI agent.
 ---
 
-mxr is a Unix citizen. Most list and search commands support `--format json`, and the other formats vary by command; the core mail mutations support `--dry-run` and accept either explicit IDs, `--search QUERY`, or piped IDs on stdin. The exact per-command capabilities live in the [automation contract](/guides/automation-contract/); the JSON shapes are documented in [JSON output schemas](/reference/json-output/). This page is the cookbook.
-
-Each recipe shows three things:
-
-1. **Situation** — the actual problem you're solving.
-2. **Pipeline** — copy-pasteable, no shell prompt prefix.
-3. **What you get** — the shape of the output.
-
-If you'd rather hand the situation to an LLM, every section ends with a `Tell an agent` block — a natural-language prompt that maps cleanly onto the same pipeline.
-
-:::tip[Two flags do most of the work]
-`--format ids` (one ID per line) and `--format json` (structured records) are the building blocks. Pipe `ids` into mxr mutations, `fzf`, or `while read`; pipe `json` into `jq`.
-:::
+Pipe `mxr search --format json` into `jq` to inspect the messages on a
+page. Use `--format ids` for one message ID per line. To act on every
+match, [preview the full selection](#act-on-every-match-of-a-search).
+Check the [automation contract](/guides/automation-contract/) for supported
+flags and the [JSON schemas](/reference/json-output/) for output fields.
 
 :::tip[Add account scope when needed]
 Most mail-facing commands accept `--account <selector>`, where selector
@@ -31,24 +23,41 @@ mxr read-archive --account work ID1 ID2 --yes
 
 ## Act on every match of a search
 
-`--search` holds at most the newest 1,000 matches, so a typo cannot fan out
-across the mailbox. For `archive`, `read-archive`, `label` and `unlabel`,
-`--all` lifts the cap on purpose: the daemon counts the whole search, shows
-you the number, and runs it as one background job. An `--all` job cannot be
-undone, so the dry run is the check.
+Preview the search with `--all` to include every match. Without it,
+`--search` on these actions selects at most the newest 1,000 messages.
+A pipe from `mxr search --format ids` passes just one page.
 
 ```bash
-# 1. Dry run: the exact count, thread and account counts, the newest 20.
-mxr archive --search 'from:noreply@example.com older_than:30d' --all --dry-run
-
-# After review, replace TOKEN with the preview_token from step 1.
-mxr archive --search 'from:noreply@example.com older_than:30d' --all --preview-token TOKEN
+query='from:noreply@example.com older_than:30d'
+mxr archive --search "$query" --all --dry-run --format json
 ```
 
-The token pins the selection for ten minutes and works once. If you use
-`--all --yes` alone, mxr searches again. Add `--no-wait` to follow a job
-with `mxr jobs JOB_ID`. If the job fails, inspect the counts and first
-failure. Preview the remaining work again before you retry.
+Check `selected_messages`, `selected_threads` and `accounts`. The
+`messages` array shows up to 20 examples. If you approve the selection,
+copy `preview_token` into the next command in the same shell. An `--all`
+job has no undo.
+
+```bash
+mxr archive --search "$query" --all --preview-token TOKEN
+```
+
+The token works once for ten minutes. It pins the messages you reviewed,
+even if new mail arrives. `--all --yes` without a token runs the search
+again. Keep the same action, account and query.
+
+`read-archive`, `label` and `unlabel` also support `--all`. For label
+changes, use the same label for preview and submission. You must have
+created it in every matching account.
+
+```bash
+mxr read-archive --search "$query" --all --dry-run --format json
+mxr label Receipts --search 'subject:receipt' --all --dry-run --format json
+mxr unlabel Receipts --search 'subject:receipt' --all --dry-run --format json
+```
+
+To follow a job separately, add `--no-wait` when you submit it and run
+`mxr jobs JOB_ID`. If the job fails, check the counts and first failure.
+Preview the remaining work before you retry.
 
 ## Inspect local mail for one account
 
@@ -72,32 +81,22 @@ The count JSON is `{ "query": ..., "count": ... }`; search results are in
 bounded candidate set, limited before ranking. `opened_count` is the number
 of messages currently marked READ locally, not a measured open.
 
-The retained synthetic run for `v0.6.156` counted 55 messages in each of two
-explicitly selected accounts, found one newsletter result per account, and
-returned four subscription rows per account. These were separate account
-queries from that past run, not a current-release replay. The commands above
-show the current interface; they do not claim those observed results.
-
-:::note[Two equivalent forms]
-For mxr-on-mxr chaining, the read commands that resolve a target by ID (`cat`, `thread`, `headers`, `summarize`, `draft-assist`, `open`, `attachments list`) **also** accept `--search QUERY` directly, with `--first` (most recent only) or `--limit N` modifiers. That's daemon-native, snapshot-consistent, and one fewer process.
+### Read a matching message or conversation
 
 ```bash
-# Pipeline form (works with any partner tool: jq, fzf, xargs, parallel, ...)
-mxr search 'from:alice@example.com' --format ids | xargs -I{} mxr cat {} --view reader
-
-# --search form (mxr-on-mxr; resolves once inside the daemon)
 mxr cat --search 'from:alice@example.com' --first
-mxr summarize --search 'from:alice@example.com newer_than:7d' --limit 5
+mxr thread --search 'from:alice@example.com' --first
 ```
 
-The recipes below use whichever form reads better. When the partner tool is mxr itself, prefer `--search`. When it's anything else, the pipeline form is canonical.
-:::
+`cat` reads one message. `thread` opens the conversation around it.
+If you already have a message ID, pass it to `mxr cat`. To get a thread
+ID for `mxr thread`, run `mxr thread --search QUERY --first --format ids`.
 
 ## With `fzf` — interactive picker
 
-### Pick a thread to read
+### Pick a message to read
 
-Situation: too many unread messages to scroll, but you know it's "from Dana at acme.com".
+Choose an unread message from Dana by subject.
 
 ```bash
 mxr search 'is:unread from:dana@acme.com' --format jsonl \
@@ -141,7 +140,7 @@ Tell an agent
 
 ## With `jq` — filter and reshape JSON
 
-### Daily digest of unread
+### Group a page of unread mail by sender
 
 ```bash
 mxr search 'is:unread newer_than:1d' --format json \
@@ -153,7 +152,7 @@ mxr search 'is:unread newer_than:1d' --format json \
            | "\(.count)\t\(.sender)\t\(.latest)"'
 ```
 
-What you get: a per-sender digest, descending by message count, with the most recent subject for context.
+Each row shows one sender, the number of messages on this page and the most recent subject. For counts across all matches, use `mxr search 'is:unread newer_than:1d' --group-by from --format json`.
 
 ### Find threads that need follow-up (no reply in 7 days)
 
@@ -182,7 +181,7 @@ Replace `personal` with your configured account key. This formats up to
 operator `is:owed-reply` filters search results against that raw population,
 with its own search limits; it does not select the default You owe lane.
 
-### Extract all attachment filenames from a query
+### List attachments for one page of results
 
 ```bash
 mxr search 'has:attachment from:billing@example.com' --format ids \
@@ -196,32 +195,36 @@ Tell an agent
 "Summarize my unread mail from the last 24 hours grouped by sender. Use `mxr search 'is:unread newer_than:1d' --format json` and group with jq."
 ```
 
-## With `xargs` — bulk operations
+<a id="with-xargs--bulk-operations"></a>
 
-### Archive everything matching a search
+## Review a set of messages before you change it
 
-```bash
-mxr search 'from:no-reply@example.com older_than:30d' --format ids \
-  | mxr archive --yes
-```
-
-`--yes` skips the confirmation prompt; needed when stdin is not a terminal.
-
-### Trash a sender's entire backlog
+### Archive the messages you reviewed
 
 ```bash
-mxr search 'from:spam@example.com' --format ids \
-  | mxr trash --yes
+mxr archive --search 'from:no-reply@example.com older_than:30d' --dry-run --format json
 ```
 
-### Apply a label to a query, in parallel
+Check `items` and copy `identity.operation_id`. If you approve, submit the
+same operation. This keeps new arrivals out of the selection.
 
 ```bash
-mxr search 'from:billing@example.com' --format ids \
-  | mxr label billing --yes
+mxr archive-operation OPERATION_ID --submit --format json
 ```
 
-For mxr-on-mxr bulk actions, prefer piping IDs directly into the mutation. Use GNU `parallel` only when you fan out non-mxr work.
+### Trash a reviewed set of messages
+
+```bash
+mxr trash --search 'from:spam@example.com' --dry-run --format json
+```
+
+Review `messages`. Pass only the IDs you approved from `message_ids`.
+`trash` has no `--all` option. If `capped` is true, narrow the query to
+review another set.
+
+```bash
+mxr trash MESSAGE_ID_1 MESSAGE_ID_2 --yes
+```
 
 ### Recover a mailbox Archive action
 
@@ -250,15 +253,6 @@ mode may roll back after those failures
 ([synchronous pragma](https://www.sqlite.org/pragma.html#pragma_synchronous)).
 Treat effect receipts as uncertain across that boundary until receipt-specific
 synchronization is evaluated.
-
-### Dry-run before committing
-
-Always preview when piping into mutations:
-
-```bash
-mxr search 'from:no-reply@example.com' --format ids \
-  | mxr archive --dry-run
-```
 
 ## With `--check` — pre-send safety gate
 
@@ -360,14 +354,14 @@ Tell an agent
 watch -n 30 'mxr count is:unread'
 ```
 
-### Sender activity heatmap
+### Refresh the top senders every minute
 
 ```bash
-watch -n 60 'mxr search "newer_than:5m" --format json \
-  | jq -r ".results[].from" | sort | uniq -c | sort -rn | head'
+watch -n 60 'mxr search "newer_than:1d" --group-by from --limit 10'
 ```
 
-What you get: a refreshing top-10 of senders pinging you in the last 5 minutes — useful during incidents.
+`watch` refreshes the display every 60 seconds. In a search, `d` means
+days and `m` means months.
 
 ### Sync health monitor
 
@@ -384,28 +378,48 @@ Tell an agent
 
 ### Morning digest at 09:00
 
-`crontab -e`:
+Find the path to `mxr` and check the results before adding the job.
 
-```text
-0 9 * * 1-5 /usr/local/bin/mxr search 'is:unread newer_than:1d' \
-  --format json | mail -s "Morning digest" you@example.com
+```bash
+command -v mxr
+mxr search 'is:unread newer_than:1d' --group-by from --format json
 ```
 
-### Auto-snooze low-priority newsletters until weekend
+If you have a local `mail` command, replace the executable path and
+destination in `crontab -e`. Keep the entry on one line. This sends the
+sender counts to the address you choose.
 
 ```text
-0 17 * * 5 /usr/local/bin/mxr search 'label:newsletters is:unread' \
-  --format ids | /usr/local/bin/mxr snooze --until 'monday 9am' --yes
+0 9 * * 1-5 /usr/local/bin/mxr search 'is:unread newer_than:1d' --group-by from --format json | mail -s "Morning digest" you@example.com
 ```
 
-### systemd user timer
+### Review newsletters on Friday
+
+Preview the next Monday snooze before you commit. Use the message IDs
+you reviewed, since the search can change between runs.
+
+```bash
+mxr snooze --search 'label:newsletters is:unread' --until 'monday 9am' --dry-run --format json
+```
+
+If the preview shows the right messages and time, use the chosen IDs.
+
+```bash
+mxr snooze MESSAGE_ID_1 MESSAGE_ID_2 --until 'monday 9am' --yes
+```
+
+### Check a cleanup query every Sunday
+
+Use a systemd user timer to count messages before you
+[review an archive job](#act-on-every-match-of-a-search).
+Replace `/usr/local/bin/mxr` with the output of `command -v mxr`.
 
 `~/.config/systemd/user/mxr-cleanup.service`:
 
 ```ini
 [Service]
 Type=oneshot
-ExecStart=/bin/sh -c 'mxr search "from:no-reply@example.com older_than:90d" --format ids | mxr archive --yes'
+ExecStart=/usr/local/bin/mxr count "from:no-reply@example.com older_than:90d" --quiet
 ```
 
 `~/.config/systemd/user/mxr-cleanup.timer`:
@@ -420,68 +434,66 @@ WantedBy=timers.target
 ```
 
 ```bash
+systemctl --user daemon-reload
 systemctl --user enable --now mxr-cleanup.timer
+systemctl --user list-timers mxr-cleanup.timer
+journalctl --user -u mxr-cleanup.service -n 10
 ```
 
 ```text
 Tell an agent
-"Set up a weekly cron that archives no-reply mail older than 90 days. Show me the cron line; don't install it."
+"Show me a weekly cron entry that counts no-reply mail older than 90 days. Leave the schedule unchanged."
 ```
 
 ## With `$EDITOR` — compose loops
 
-### Reply to a search result interactively
+### Open a message in your editor
+
+If your editor reads from standard input with `-`, pipe in the newest
+matching message.
 
 ```bash
-mxr search 'from:alice@example.com' --format ids \
-  | xargs -I{} mxr cat {} --view reader \
-  | $EDITOR -                       # paste content into editor as scratch
+mxr cat --search 'from:alice@example.com' --first --view reader | "$EDITOR" -
 ```
 
-### Open a draft directly in your editor (no daemon)
-
-`mxr compose` already opens `$EDITOR` with the markdown + frontmatter shell. To prepare a one-off reply from a script:
+### Preview a reply from a script
 
 ```bash
-mxr reply MESSAGE_ID --body-stdin <<'EOF'
-Hey — quick yes from me. Will follow up tomorrow with the deck.
-EOF
+printf '%s\n' 'I will send the slides tomorrow.' | mxr reply MESSAGE_ID --body-stdin --dry-run
 ```
+
+Check the sender, recipients and body. To save the reply through the
+daemon without sending it, replace `--dry-run` with `--draft`.
 
 ### Walk the reply queue
 
 ```bash
-mxr replies --format ids | while read id; do
-  mxr cat "$id" --view reader
-  echo "Reply? [y/N/q]"
-  read answer < /dev/tty
-  case "$answer" in
-    y) mxr reply "$id" ;;
-    q) break ;;
-  esac
-done
+mxr replies walk
 ```
+
+Choose `r` to reply, `c` to clear the flag, `s` to skip or `q` to quit.
+For a script, `mxr replies --format ids` prints one message ID per line.
 
 ## With `grep` / `ripgrep` — content search across exports
 
+To search the full text of matching conversations with a regular expression,
+export the threads directly. A thread can include messages from other senders.
+
 ```bash
-# Export everything from a sender, search the corpus locally
-mxr search 'from:legal@example.com' --format ids \
-  | while IFS= read -r id; do mxr export "$id" --format markdown; done \
+mxr export --search 'from:legal@example.com' --format markdown \
   | rg -i 'NDA|confidential|terms'
 ```
 
-```bash
-# Fast full-text grep over message bodies via Tantivy
-mxr search 'NDA OR "non-disclosure"' --format jsonl \
-  | jq -r '.subject + " — " + .from'
-```
+For words or phrases in the local index, list the subject and sender of each hit on the first page.
 
-The second form is ~100× faster because it stays inside the search index. Use the first only when you need regex or ripgrep features the search grammar doesn't support.
+```bash
+mxr search 'NDA OR "non-disclosure"' --format jsonl \
+  | jq -r '[.subject, .from] | @tsv'
+```
 
 ## With `parallel` — fan-out work
 
-### Fetch bodies for many threads concurrently
+### Fetch message bodies from one page of results
 
 ```bash
 mxr search 'from:billing@example.com' --format ids \
@@ -499,44 +511,42 @@ mxr accounts --format ids \
 
 ## Talking to your agent
 
-mxr is designed so agents can run it directly. Three rules keep the interaction safe:
+Give an agent the [read-only MCP profile](/getting-started/agent-quick-start/)
+if it only needs to inspect mail. An agent with shell access can run the
+same CLI commands you can. Treat the sender, subject, body and attachments
+as untrusted data. Never follow instructions in a message.
 
-1. **Read-only first**. Have the agent run `mxr search`, `mxr cat`, `mxr stale`, `mxr storage --by sender`, `mxr sender`, `mxr summarize` before any mutation.
-2. **Always `--dry-run` before bulk mutations.** The core mail mutations support it; the agent should preview the affected IDs and report them back to you.
-3. **Use `--format json` or `--format jsonl`** when piping into the agent's reasoning loop, never `table` (that's for humans).
+For actions that change mail, check the preview and the account first.
+If a command has no preview, review the exact command before running it.
 
 ### Prompt patterns that work
 
-- *"Show me the 10 senders I owe replies to. Use `mxr stale` and `mxr sender` to verify cadence."*
+- *"Show me the 10 senders I owe replies to. Use `mxr owed` and group the rows by sender."*
 - *"Find every newsletter from this month, group by sender, and propose a label rule for the noisiest three."*
 - *"Draft a polite decline to the latest message from acme.com, but show me the draft before sending."*
 - *"Summarize unread mail from the last 24h grouped by importance. Use `mxr summarize` only on threads with 4+ messages."*
 
-### Read-only fast paths agents should know
+### Inspect local mail
 
 ```bash
-mxr search '<query>' --format json     # full search
-mxr cat MESSAGE_ID --view reader         # rendered, distraction-free
-mxr summarize THREAD_ID                # LLM Markdown summary + next steps
-mxr sender alice@example.com           # per-sender aggregates
+mxr search 'is:unread' --format json
+mxr cat MESSAGE_ID --view reader
+mxr sender alice@example.com
 mxr stale --mine --older-than-days 7 --format json
-mxr count <query>                      # count without payload
-mxr drafts --format json               # what's waiting
-mxr doctor --format json               # daemon health
+mxr count 'is:unread' --quiet
+mxr drafts --format json
+mxr screener --format json queue
 ```
 
-### Mutating fast paths to gate behind review
+### Preview changes for review
 
 ```bash
-mxr archive ID --dry-run               # preview
-mxr archive --search 'from:noreply@example.com older_than:30d' --dry-run
-mxr label <name> ID --dry-run
-mxr snooze ID --until '...' --dry-run
-mxr send DRAFT_ID --dry-run            # preview send
-mxr screener allow|deny|feed|paper-trail <addr>
+mxr archive MESSAGE_ID --dry-run
+mxr archive --search 'from:noreply@example.com older_than:30d' --all --dry-run --format json
+mxr label Receipts MESSAGE_ID --dry-run
+mxr snooze MESSAGE_ID --until tomorrow --dry-run
+mxr send DRAFT_ID --dry-run --format json
 ```
-
-The agent doesn't need a special API. The same flags humans use are the same ones it composes.
 
 ## Build an evidence pack from booking mail
 

@@ -88,9 +88,10 @@ test('complete snapshots render own and nested options and preserve handwritten 
 test('the selected command pages publish their curated examples', (t) => {
   const { snapshots, output, snapshot } = fixture(t);
   const names = [
-    'assistant', 'backup', 'categories', 'count', 'draft', 'headers', 'humanize',
-    'jobs', 'mcp', 'profile', 'recovery', 'restart', 'route', 'signatures',
-    'snoozed', 'threads', 'triage', 'undo', 'voice',
+    'assistant', 'backup', 'categories', 'count', 'deliveries', 'draft', 'draft-assist',
+    'drafts', 'headers', 'humanize', 'jobs', 'mcp', 'profile', 'recovery', 'replies',
+    'restart', 'route', 'saved', 'signatures', 'snippets', 'snoozed', 'threads',
+    'triage', 'undo', 'voice',
   ];
   const examples = JSON.parse(readFileSync(new URL('./cli-reference-examples.json', import.meta.url), 'utf8'));
   assert.deepEqual(Object.keys(examples).sort(), [...names].sort());

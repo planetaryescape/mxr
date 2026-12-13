@@ -52,10 +52,15 @@ In normal use you don't need this: `mxr`, `mxr sync`, and friends auto-start a b
 ## Verify local data
 
 ```bash
-mxr search "label:inbox" --format ids
 mxr labels
-mxr thread THREAD_ID
+mxr search 'label:inbox' --limit 5 --format json
+mxr thread --search 'label:inbox' --first
 ```
+
+The last command opens the most recent matching conversation. If the
+inbox is empty, pick another label from `mxr labels`. For scripts,
+`mxr search --format ids` prints message IDs. To get thread IDs, use
+`mxr thread --search 'label:inbox' --format ids`.
 
 ## What happens after sync finishes
 

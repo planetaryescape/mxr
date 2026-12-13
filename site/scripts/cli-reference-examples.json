@@ -31,6 +31,15 @@
       "mxr count 'newer_than:7d' --group-by from --format json"
     ]
   },
+  "deliveries": {
+    "use": "Track packages that mxr finds in your mail. Check [Deliveries](/guides/deliveries/) for detection settings.",
+    "examples": [
+      "mxr deliveries list",
+      "mxr deliveries --format json list --filter delivered",
+      "mxr deliveries scan --since-days 90 --dry-run",
+      "mxr deliveries resolve DELIVERY_ID"
+    ]
+  },
   "draft": {
     "use": "Get a suggested revision of an existing local draft from your configured LLM, or measure drafting with `eval`. `refine` prints the suggestion without replacing the draft or sending it; `eval` saves and sends nothing. See [check how close drafts get](/guides/llm-features/#check-how-close-drafts-get).",
     "examples": [
@@ -38,6 +47,23 @@
       "mxr draft refine DRAFT_ID --add-context 'The deadline is Friday'",
       "mxr draft eval --limit 20",
       "mxr draft eval --set quick"
+    ]
+  },
+  "draft-assist": {
+    "use": "Give the model a thread and instructions. Review the suggested reply before you send it.",
+    "examples": [
+      "mxr draft-assist THREAD_ID 'Polite follow-up with next steps'",
+      "mxr draft-assist --search 'from:sarah@example.com newer_than:14d' --first --instruct '1:1 agenda'"
+    ]
+  },
+  "drafts": {
+    "use": "List and edit drafts. Preview a reply, a change of recipients, a deletion or a push to your provider. Replace `1` with the current revision of your draft.",
+    "examples": [
+      "mxr drafts --format json",
+      "mxr drafts --format json reply MESSAGE_ID --dry-run",
+      "mxr drafts --format json audience DRAFT_ID --all --expected-revision 1 --dry-run",
+      "mxr drafts delete DRAFT_ID --dry-run",
+      "mxr drafts push DRAFT_ID --dry-run"
     ]
   },
   "headers": {
@@ -81,6 +107,13 @@
       "mxr recovery activate --expected-workspace '<OWNER_JSON_FROM_STATUS>' --format json"
     ]
   },
+  "replies": {
+    "use": "List messages you flagged to reply later. For unanswered threads, use `mxr search 'is:owed-reply'`.",
+    "examples": [
+      "mxr replies --format ids",
+      "mxr replies add MESSAGE_ID"
+    ]
+  },
   "restart": {
     "use": "Restart the daemon with the installed binary after an upgrade, then check its status.",
     "examples": [
@@ -94,11 +127,28 @@
       "mxr route --search 'label:review from:billing@example.com' --from-queue review --to receipts --dry-run --format json"
     ]
   },
+  "saved": {
+    "use": "Name searches you run every day. Saved searches appear in the TUI sidebar and the command palette.",
+    "examples": [
+      "mxr saved add today 'is:unread newer_than:1d'",
+      "mxr saved add owed 'is:owed-reply'",
+      "mxr saved --format ids run today"
+    ]
+  },
   "signatures": {
     "use": "Inspect available signatures and scoped defaults before choosing one for outgoing mail.",
     "examples": [
       "mxr signatures --format json list",
       "mxr signatures --format json defaults"
+    ]
+  },
+  "snippets": {
+    "use": "Save text you use often. Use `{first_name}` or `{full_name}` for the recipient, `{thread_subject}` for the subject without reply or forward prefixes, and `{today}`, `{date}` or `{year}` for the local date or year.",
+    "examples": [
+      "mxr snippets set hi 'Hi {first_name},'",
+      "mxr snippets set followup 'Following up on {thread_subject} ({today}).'",
+      "mxr snippets --format json list",
+      "mxr snippets remove hi"
     ]
   },
   "snoozed": {

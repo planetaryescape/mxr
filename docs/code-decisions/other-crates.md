@@ -112,6 +112,14 @@ Paths are relative to the repository root.
 **Rejected**: failing on index open errors; indexing keywords tokenised or case-preserved.
 **Where**: crates/search/src/index.rs, schema.rs, query_builder.rs.
 
+### Large owed-reply filters scan the index dictionary once
+
+An owed-reply search checks both thread IDs and live message IDs before it takes a page. Checking just the page would let a deleted message later in the index inflate the count. The batch preview uses the same query.
+
+For each ID field, `IdSetQuery` compares the number of distinct IDs to the number of terms across index segments. At one third or more, it scans the dictionary and collects matching documents in a Tantivy bitset. Building a second lookup structure for almost every indexed ID cost more than scanning the existing one. In a 200,000-message demo, the scan won at one third and lost at one fifth. The threshold affects the cost only.
+
+Small sets and relevance scoring use Tantivy’s `TermSetQuery`. The [comparison test](../../crates/search/src/id_set.rs) checks both paths against that query with duplicate IDs, missing IDs and a deletion across two segments.
+
 ### Search service: one atomic word for rebuild count and epoch, heavy work off the async workers
 **Chosen**: rebuilds in progress (low bits) and an epoch (high bits) share one word, so a reader sees both in one load; the incomplete flag is set before the rebuild count so a reader that sees the count also sees the index as incomplete. A query that straddled a rebuild must not pass as clean. Indexing, committing and full-match scans run on the blocking pool, because they are CPU-bound and take seconds to minutes on large indexes. A stopped worker outranks a rebuild. A chunk commit still runs when the batch only removed documents, since those deletes are uncommitted.
 **Rejected**: running index work inline (parks a tokio worker for the whole run); separate counters.

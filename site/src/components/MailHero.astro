@@ -1,0 +1,128 @@
+---
+import DefaultHero from '@astrojs/starlight/components/Hero.astro';
+import { Icon } from '@astrojs/starlight/components';
+import SearchDemo from './SearchDemo.astro';
+
+const { data } = Astro.locals.starlightRoute.entry;
+---
+
+{Astro.url.pathname === '/' ? (
+  <div class="mail-hero">
+    <div class="intro">
+      <h1 id="_top" data-page-title set:html={data.hero?.title ?? data.title} />
+      <p>{data.hero?.tagline}</p>
+      <div class="install">
+        <code id="brew-cmd">brew install planetaryescape/mxr/mxr jq</code>
+        <button type="button" data-copy-target="brew-cmd" aria-label="Copy Homebrew command for mxr and jq">Copy</button>
+      </div>
+      <div class="next">
+        <a href="#install">Run it locally <Icon name="down-arrow" /></a>
+        <a href="/getting-started/install/">Install mxr <Icon name="right-arrow" /></a>
+      </div>
+    </div>
+    <SearchDemo />
+  </div>
+) : <DefaultHero />}
+
+<style>
+  .mail-hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.07fr);
+    align-items: center;
+    gap: clamp(1.5rem, 3vw, 3rem);
+    padding-block: clamp(.5rem, 16svh - 7rem, 5rem);
+  }
+  .intro {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+    gap: clamp(1rem, 1.5vw, 1.5rem);
+  }
+  h1 {
+    font-family: var(--font-display);
+    font-variation-settings: var(--rec-display);
+    font-size: clamp(2.6rem, 4.95vw, 4.55rem);
+    line-height: 1.04;
+    letter-spacing: -.052em;
+    color: var(--paper);
+    margin: 0;
+  }
+  h1 :global(.hero-accent) {
+    display: block;
+    color: var(--signal);
+    font-variation-settings: var(--rec-display-italic);
+  }
+  p {
+    max-width: 39ch;
+    font: clamp(1.02rem, 1.42vw, 1.25rem)/1.5 var(--font-body);
+    font-variation-settings: 'CASL' 0, 'wght' 440;
+    text-wrap: pretty;
+    margin: 0 0 .55rem;
+    color: var(--paper-soft);
+  }
+  .install {
+    display: flex;
+    align-items: center;
+    gap: .65em;
+    padding: .35rem .35rem .35rem .9em;
+    border: 1px solid var(--rule);
+    border-radius: .55rem;
+    background: var(--ink-elev);
+    max-width: 100%;
+    font: clamp(.75rem, 1.04vw, .94rem)/1.55 var(--font-mono);
+    font-variation-settings: var(--rec-mono);
+  }
+  .install::before { content: '$'; color: var(--signal); }
+  code {
+    font: inherit;
+    color: var(--paper);
+    overflow-wrap: anywhere;
+    user-select: all;
+  }
+  button {
+    min-width: 5.4em;
+    min-height: 2.65rem;
+    padding-inline: .8em;
+    border-radius: .35rem;
+    background: var(--signal);
+    color: var(--ink);
+    border: 0;
+    font: inherit;
+    font-variation-settings: var(--rec-mono-em);
+    cursor: pointer;
+  }
+  button:hover, .copied { background: var(--paper); }
+  .next, a { display: flex; align-items: center; }
+  .next { flex-wrap: wrap; gap: 0 1.6rem; }
+  a {
+    font-size: clamp(.87rem, 1.23vw, 1.03rem);
+    font-variation-settings: var(--rec-headline);
+    color: var(--signal);
+    gap: .35rem;
+    text-decoration: none;
+    min-height: 2.5rem;
+  }
+  a + a { color: var(--paper-soft); }
+  a:hover { text-decoration: underline; text-underline-offset: .25em; }
+  @media (max-width: 960px) {
+    .mail-hero { grid-template-columns: minmax(0, 1fr); padding-block: 1.25rem; gap: 1.1rem; }
+    .intro { justify-items: center; text-align: center; gap: 1rem; }
+    h1 { font-size: clamp(1.85rem, 10.35vw, 4.1rem); }
+    p { margin: 0; }
+    .next { justify-content: center; }
+    .install { text-align: left; }
+  }
+  @media (max-width: 540px) {
+    .mail-hero { padding-block: .6rem .25rem; }
+    .intro { gap: .75rem; }
+    p { font-size: 1rem; }
+    .next { gap: 0 1.35rem; }
+    .next a:first-child { padding-inline: 1rem; background: var(--signal); color: var(--ink); border-radius: .4rem; }
+    .install { display: none; }
+  }
+  @media (max-width: 380px) and (max-height: 680px) {
+    .mail-hero { padding-top: 0; gap: .65rem; }
+    .intro { gap: .55rem; }
+    p { font-size: .94rem; line-height: 1.4; }
+  }
+</style>

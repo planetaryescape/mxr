@@ -1,0 +1,220 @@
+---
+import { Icon } from '@astrojs/starlight/components';
+import examples from '../../scripts/demo-search-examples.json';
+import SearchCommand from './SearchCommand.astro';
+
+const icons = ['code-branch', 'email', 'document'] as const;
+---
+
+<section id="demo" class="delivery" aria-label="Search sample mail" data-search-demo>
+  <svg class="flight" viewBox="0 0 600 170" fill="none" stroke="#071b30" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <defs>
+      <g id="note" stroke-width="3">
+        <rect x="2" y="4" width="63" height="43" rx="4" fill="#081c30" />
+        <rect width="63" height="43" rx="4" fill="#fff9e9" />
+        <path d="m2 40 23-21m36 21L38 19M2 3l26 21q4 3 7 0L61 3" />
+      </g>
+    </defs>
+    <path d="M2 97C110 31 136 7 154 30S94 54 118 28C157-10 301 99 423 34S619 32 566 145" stroke="var(--paper-faint)" stroke-dasharray="4 8" stroke-width="2"/>
+    <path d="m7 73 13-8m-2-8 16-9m524-26 7-15m4 22 16-5" stroke="#38bcde" stroke-width="4" />
+    <use href="#note" transform="translate(26 37) rotate(-23) scale(.86)" />
+    <use href="#note" transform="translate(487 6) rotate(16)" />
+    <g fill="#ffd166" stroke-width="3">
+      <circle cx="222" cy="22" r="7" />
+      <circle cx="580" cy="118" r="9" />
+    </g>
+  </svg>
+
+  <svg class="back" viewBox="0 0 600 238" fill="#27bae8" stroke="#071b30" stroke-width="4" stroke-linejoin="round" aria-hidden="true">
+    <path d="M5 70 124 5H476L595 70V209Q595 222 580 222H20Q5 222 5 209Z"/>
+  </svg>
+
+  <fieldset class="terminal">
+    <legend>Choose a sample query</legend>
+    {examples.map(({ id, label, query, options, subjects }, i) => (
+      <div class="example">
+        <label>
+          <input type="radio" name="mail-query" checked={i === 0} value={id} aria-controls={`search-${id}`} data-search-preset={id} />
+          <Icon name={icons[i]} size="1.12em" />
+          {label}
+        </label>
+        <div class="content" id={`search-${id}`} data-search-panel={id}>
+          <div class="command">
+            <div class="search-event">
+              <SearchCommand {id} {query} {options} save />
+            </div>
+            <div class="controls">
+              <span>Sample mail</span>
+              <button type="button" data-copy-target={`write-${id}`} aria-label={`Copy command to save ${id}.txt`}>Copy command</button>
+            </div>
+          </div>
+          <div class="paper">
+            <span class="output-name">{id}.txt</span>
+            <samp>{subjects.join('\n')}</samp>
+          </div>
+        </div>
+      </div>
+    ))}
+  </fieldset>
+
+  <svg class="front" viewBox="0 0 600 238" stroke="#071b30" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+    <defs>
+      <pattern id="screenprint" width="6" height="6" patternUnits="userSpaceOnUse">
+        <circle cx="2" cy="2" r="1.1" fill="#15627d" stroke="none" />
+      </pattern>
+      <path id="pocket" d="M5 70 300 194 595 70v139q0 13-15 13H20q-15 0-15-13Z" />
+    </defs>
+    <use href="#pocket" transform="translate(3 7)" fill="#071b30" />
+    <use href="#pocket" fill="#27bae8" />
+    <use href="#pocket" fill="url(#screenprint)" />
+    <path d="M6 215 282 148q18-5 36 0l276 67q-3 7-14 7H20q-11 0-14-7Z" fill="#65dffd" />
+    <path d="m33 215 249-60q18-5 36 0l249 60" fill="none" stroke="#c5f9ff" />
+    <g transform="translate(300,173) rotate(-8)">
+      <path d="M3-37 43 3 3 43-37 3Z" fill="#071b30" />
+      <path d="M0-40 40 0 0 40-40 0Z" fill="#ffd166" />
+      <circle r="11" fill="#071b30" />
+    </g>
+    <path d="M30 193l45-11m-45 2 22-6m466 3 42 10" fill="none" stroke-width="3" />
+  </svg>
+</section>
+
+<style>
+  .delivery {
+    position: relative;
+    isolation: isolate;
+    display: flow-root;
+    width: 100%;
+    max-width: 41rem;
+    margin-inline: auto;
+    padding: 9% 6.5% 0;
+    font-family: var(--font-mono);
+    font-variation-settings: var(--rec-mono);
+    font-size: clamp(.81rem, 1.05vw, .97rem);
+    line-height: 1.6;
+    --command: #6ee5ff;
+    --argument: #ffdb8e;
+  }
+  .delivery > svg {
+    position: absolute;
+    width: 100%;
+    left: 0;
+    pointer-events: none;
+  }
+  .flight { top: 0; z-index: -1; }
+  .back { bottom: 0; z-index: -1; }
+  .front { bottom: 0; }
+  .terminal {
+    display: grid;
+    grid-template-columns: 1fr 1.3fr 1fr;
+    min-inline-size: 0;
+    padding: 0;
+    margin: 0;
+    border: 0;
+    border-radius: .9rem .9rem 0 0;
+    background: #0d2539;
+    color: #f4f9fc;
+    box-shadow: 0 0 0 2px #42617a, 0 0 0 5px #071b30;
+    margin-bottom: 5%;
+  }
+  .example { display: contents; }
+  legend, input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+    padding: 0;
+  }
+  label {
+    grid-row: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: .5em;
+    padding: .28rem 0;
+    min-height: 3.25rem;
+    font-size: .88em;
+    border-bottom: 2px solid #294963;
+    color: #bbcfdf;
+    cursor: pointer;
+    font-variation-settings: var(--rec-meta);
+  }
+  label:hover { color: #fff9e9; }
+  label:has(:checked) { border-color: var(--command); color: var(--command); }
+  label:has(:focus-visible) { outline: 2px solid #fff9e9; outline-offset: -5px; border-radius: .75rem; }
+  .content {
+    grid-area: 2 / 1 / 3 / -1;
+    display: grid;
+    gap: 0;
+    grid-template-columns: minmax(0, 1fr);
+    visibility: hidden;
+  }
+  label:has(:checked) + .content { visibility: visible; }
+  .command {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: .6rem;
+    padding: 1.25em 1.3em .75em;
+    background: #0b1f30;
+  }
+  .search-event { display: grid; gap: .6em; grid-template-columns: auto minmax(0, 1fr); }
+  .search-event::before { content: '$'; color: var(--command); }
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: .35rem;
+    color: #adc4d3;
+    font-size: .82em;
+  }
+  button {
+    font: inherit;
+    font-variation-settings: var(--rec-meta);
+    color: var(--command);
+    min-height: 2.5rem;
+    border: 0;
+    padding: .25rem 0 .25rem .5rem;
+    background: none;
+    cursor: pointer;
+  }
+  button:hover { text-decoration: underline; text-underline-offset: .25em; }
+  button:focus-visible { outline: 2px solid var(--command); outline-offset: 2px; }
+  .paper {
+    background: #fff9e9;
+    color: #0b263a;
+    padding: 1em 1.3em 24%;
+    border-top: 2px dashed #69869a;
+    overflow-wrap: anywhere;
+  }
+  .output-name {
+    display: inline-block;
+    color: #006083;
+    font-variation-settings: var(--rec-mono-em);
+    margin-bottom: .4em;
+  }
+  samp { display: block; font: inherit; font-size: .91em; white-space: pre-wrap; }
+  @media (prefers-reduced-motion: no-preference) {
+    .example:has(:checked) .paper { animation: deliver .22s ease-out; }
+    @keyframes deliver {
+      from { transform: translateY(.7rem); opacity: .5; }
+    }
+  }
+  @media (max-width: 960px) {
+    .delivery { font-size: .9rem; max-width: 36rem; padding: min(9%, 3rem) min(6.5%, 2.35rem) 0; }
+  }
+  @media (max-width: 540px) {
+    .delivery { font-size: clamp(.76rem, 3.4vw, .86rem); padding-inline: 4%; }
+    label { min-height: 2.8rem; font-size: .94em; }
+    .command { padding: .95em .95em .4em; gap: .3rem; }
+    .controls { font-size: .9em; }
+    .paper { padding: .68em .95em 30%; }
+    samp { font-size: .97em; line-height: 1.45; }
+    label :global(svg) { display: none; }
+  }
+  @media (max-width: 380px) and (max-height: 680px) {
+    .command { padding: .6rem .6rem .1rem; line-height: 1.42; }
+    .paper { padding-top: .45rem; }
+  }
+</style>

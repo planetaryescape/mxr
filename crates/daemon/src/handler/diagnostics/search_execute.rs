@@ -8,6 +8,7 @@ use super::{build_execution, ExecutionExplainInput, SearchExecution};
 use crate::state::AppState;
 use mxr_core::id::{AccountId, MessageId, ThreadId};
 use mxr_core::types::{Label, SearchMode, SortOrder};
+use mxr_search::query_builder::OwedReplyScope;
 use mxr_search::{ast::QueryNode, parse_query, QueryBuilder, SearchPage, SearchResult};
 use mxr_semantic::{should_use_semantic, SemanticHit};
 use std::collections::{HashMap, HashSet};
@@ -145,7 +146,7 @@ async fn answer_without_index(
 pub(super) enum CompiledQuery {
     Structured {
         ast: QueryNode,
-        owed_threads: HashSet<ThreadId>,
+        owed: Option<OwedReplyScope>,
     },
     /// The structured parser rejected the query; the index's free-text parser
     /// takes it instead.
@@ -166,12 +167,12 @@ pub(super) async fn compile_query(
                 ast
             };
             let ast = exclude_trash_and_spam_by_default(ast);
-            let owed_threads = if has_custom_filter(&ast, mxr_search::is_owed_reply_filter) {
-                owed_thread_ids(state, account_id).await?
+            let owed = if has_custom_filter(&ast, mxr_search::is_owed_reply_filter) {
+                Some(owed_reply_scope(state, account_id).await?)
             } else {
-                HashSet::new()
+                None
             };
-            Ok(CompiledQuery::Structured { ast, owed_threads })
+            Ok(CompiledQuery::Structured { ast, owed })
         }
         Err(error) => {
             if should_fallback_to_tantivy(query, &error) {
@@ -191,8 +192,8 @@ async fn execute_search_indexed(
     options: &SearchExecutionOptions,
 ) -> Result<SearchExecution, String> {
     let mut execution = match compile_query(state, query, options.account_id.as_ref()).await? {
-        CompiledQuery::Structured { ast, owed_threads } => {
-            execute_search_ast(state, &ast, options, &owed_threads).await?
+        CompiledQuery::Structured { ast, owed } => {
+            execute_search_ast(state, &ast, options, owed.as_ref()).await?
         }
         CompiledQuery::TextFallback { parse_error } => {
             let page = lexical_text_search(
@@ -272,16 +273,16 @@ async fn collect_labels_for_resolution(state: &AppState) -> Vec<Label> {
     labels
 }
 
-async fn owed_thread_ids(
+async fn owed_reply_scope(
     state: &AppState,
     account_id: Option<&AccountId>,
-) -> Result<HashSet<ThreadId>, String> {
+) -> Result<OwedReplyScope, String> {
     let accounts = state
         .store
         .list_cached_mail_accounts()
         .await
         .map_err(|error| error.to_string())?;
-    let mut threads = HashSet::new();
+    let mut scope = OwedReplyScope::default();
     for account in accounts {
         if account_id.is_some_and(|id| id != &account.id) {
             continue;
@@ -296,9 +297,16 @@ async fn owed_thread_ids(
                     account.id
                 )
             })?;
-        threads.extend(ids);
+        scope.threads.extend(ids);
+        scope.live_messages.extend(
+            state
+                .store
+                .list_message_ids_by_account(&account.id)
+                .await
+                .map_err(|error| error.to_string())?,
+        );
     }
-    Ok(threads)
+    Ok(scope)
 }
 
 async fn filter_to_cached_mail_accounts(
@@ -342,7 +350,7 @@ async fn execute_search_ast(
     state: &AppState,
     ast: &QueryNode,
     options: &SearchExecutionOptions,
-    owed_threads: &HashSet<ThreadId>,
+    owed: Option<&OwedReplyScope>,
 ) -> Result<SearchExecution, String> {
     let requested_window = options
         .limit
@@ -372,7 +380,7 @@ async fn execute_search_ast(
         } else {
             SortOrder::Relevance
         },
-        owed_threads,
+        owed,
     )
     .await?;
     let lexical_results = lexical_page.results.clone();
@@ -533,7 +541,7 @@ async fn execute_search_ast(
         ast,
         options.account_id.as_ref(),
         semantic_hits,
-        owed_threads,
+        owed.map(|scope| &scope.threads),
     )
     .await?;
     if options.mode == SearchMode::Semantic {
@@ -620,10 +628,10 @@ pub(super) async fn lexical_search(
     limit: usize,
     offset: usize,
     sort: SortOrder,
-    owed_threads: &HashSet<ThreadId>,
+    owed: Option<&OwedReplyScope>,
 ) -> Result<SearchPage, String> {
     live_lexical_page(state, limit, offset, sort, |raw_limit, raw_offset, sort| {
-        let tantivy_query = QueryBuilder::build_scoped(ast, account_id, owed_threads);
+        let tantivy_query = QueryBuilder::build_scoped(ast, account_id, owed);
         async move {
             state
                 .search
@@ -747,7 +755,7 @@ pub(super) async fn filter_dense_hits(
     ast: &QueryNode,
     account_id: Option<&AccountId>,
     hits: Vec<SemanticHit>,
-    owed_threads: &HashSet<ThreadId>,
+    owed_threads: Option<&HashSet<ThreadId>>,
 ) -> Result<Vec<SearchResult>, String> {
     if hits.is_empty() {
         return Ok(Vec::new());
@@ -785,7 +793,7 @@ pub(super) async fn filter_dense_hits(
             continue;
         }
         let replies = ReplyState {
-            owed: owed_threads.contains(&envelope.thread_id),
+            owed: owed_threads.is_some_and(|ids| ids.contains(&envelope.thread_id)),
             later: reply_later.contains(&envelope.id),
         };
         if !matches_structured_filters(ast, envelope, replies) {
@@ -1112,6 +1120,31 @@ mod owed_reply_filter_tests {
     }
 
     #[tokio::test]
+    async fn owed_count_excludes_a_stale_hit_beyond_the_first_page() {
+        let (state, _fake) = AppState::in_memory_with_fake().await.unwrap();
+        let account = state.store.list_accounts().await.unwrap()[0].id.clone();
+        let owed = seed_owed_and_answered(&state, &account, 3, 0).await;
+        let thread = owed.iter().next().unwrap().parse().unwrap();
+        let stale = envelope_inbound(&account, &thread, "former@example.com", 30);
+        index_envelope(&state, &stale).await;
+
+        let first = owed_page(&state, 1, 0).await;
+        let all = owed_page(&state, 100, 0).await;
+        let selected = super::super::search_resolve::resolve_search_selection(
+            &state,
+            "is:owed",
+            Some(&account),
+        )
+        .await
+        .unwrap();
+        assert_eq!(selected.ids.len(), 3);
+        assert_eq!(all.total, selected.ids.len());
+        assert_eq!(first.total, all.total);
+        assert_eq!(first.results.len(), 1);
+        assert_eq!(first.next_offset, Some(1));
+    }
+
+    #[tokio::test]
     async fn lexical_owed_pages_continue_without_gaps_or_repeats() {
         let (state, _fake) = AppState::in_memory_with_fake().await.unwrap();
         let account_id = state.store.list_accounts().await.unwrap()[0].id.clone();
@@ -1224,7 +1257,7 @@ mod owed_reply_filter_tests {
                 &parse_query(query).unwrap(),
                 Some(&account),
                 hits,
-                &HashSet::new(),
+                None,
             )
             .await
             .unwrap();

@@ -48,8 +48,8 @@ async fn resolve(
     };
 
     let target = match compile_query(state, query, account_id).await? {
-        CompiledQuery::Structured { ast, owed_threads } => {
-            ResolveTarget::Ast(QueryBuilder::build_scoped(&ast, account_id, &owed_threads))
+        CompiledQuery::Structured { ast, owed } => {
+            ResolveTarget::Ast(QueryBuilder::build_scoped(&ast, account_id, owed.as_ref()))
         }
         CompiledQuery::TextFallback { .. } => ResolveTarget::Text {
             query: query.to_string(),

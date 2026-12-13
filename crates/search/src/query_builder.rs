@@ -4,7 +4,7 @@ use crate::{
     QueryNode, RelativeUnit, SizeOp, FILTER_REPLY_LATER,
 };
 use chrono::{Datelike, Local, NaiveDate};
-use mxr_core::{AccountId, ThreadId};
+use mxr_core::{AccountId, MessageId, ThreadId};
 use std::collections::HashSet;
 use std::ops::Bound;
 use tantivy::query::{
@@ -13,6 +13,12 @@ use tantivy::query::{
 };
 use tantivy::schema::{Field, IndexRecordOption};
 use tantivy::Term;
+
+#[derive(Default)]
+pub struct OwedReplyScope {
+    pub threads: HashSet<ThreadId>,
+    pub live_messages: Vec<MessageId>,
+}
 
 pub struct QueryBuilder<'a> {
     /// [`MxrSchema::default_text_fields`], which prose queries search.
@@ -99,14 +105,26 @@ impl<'a> QueryBuilder<'a> {
     pub fn build_scoped(
         node: &QueryNode,
         account_id: Option<&AccountId>,
-        owed_threads: &'a HashSet<ThreadId>,
+        owed: Option<&'a OwedReplyScope>,
     ) -> Box<dyn Query> {
-        let mut builder = Self::new(&MxrSchema::build());
-        builder.owed_threads = Some(owed_threads);
-        match account_id {
+        let schema = MxrSchema::build();
+        let mut builder = Self::new(&schema);
+        builder.owed_threads = owed.map(|scope| &scope.threads);
+        let query = match account_id {
             Some(id) => builder.build_in_account(node, &id.as_str()),
             None => builder.build(node),
-        }
+        };
+        let Some(scope) = owed else {
+            return query;
+        };
+        let live = scope
+            .live_messages
+            .iter()
+            .map(|id| Term::from_field_text(schema.message_id, &id.as_str()));
+        Box::new(BooleanQuery::intersection(vec![
+            query,
+            Box::new(TermSetQuery::new(live)),
+        ]))
     }
 
     pub fn build(&self, node: &QueryNode) -> Box<dyn Query> {

@@ -1,4 +1,5 @@
 mod content_version;
+mod id_set;
 mod index;
 pub mod query_builder;
 mod schema;

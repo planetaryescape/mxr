@@ -1,3 +1,4 @@
+use crate::id_set::IdSetQuery;
 use crate::schema::MxrSchema;
 use crate::{
     is_owed_reply_filter, parse_query, DateBound, DateValue, FilterKind, ParseError, QueryField,
@@ -9,7 +10,6 @@ use std::collections::HashSet;
 use std::ops::Bound;
 use tantivy::query::{
     AllQuery, BooleanQuery, BoostQuery, Occur, PhraseQuery, Query, RangeQuery, TermQuery,
-    TermSetQuery,
 };
 use tantivy::schema::{Field, IndexRecordOption};
 use tantivy::Term;
@@ -117,13 +117,10 @@ impl<'a> QueryBuilder<'a> {
         let Some(scope) = owed else {
             return query;
         };
-        let live = scope
-            .live_messages
-            .iter()
-            .map(|id| Term::from_field_text(schema.message_id, &id.as_str()));
+        let live = scope.live_messages.iter().map(MessageId::as_str);
         Box::new(BooleanQuery::intersection(vec![
             query,
-            Box::new(TermSetQuery::new(live)),
+            Box::new(IdSetQuery::new(schema.message_id, live)),
         ]))
     }
 
@@ -419,12 +416,12 @@ impl<'a> QueryBuilder<'a> {
                 Box::new(TermQuery::new(term, IndexRecordOption::Basic))
             }
             FilterKind::Custom(name) if is_owed_reply_filter(name) => {
-                let terms = self
+                let ids = self
                     .owed_threads
                     .into_iter()
                     .flatten()
-                    .map(|id| Term::from_field_text(self.thread_id, &id.as_str()));
-                Box::new(TermSetQuery::new(terms))
+                    .map(ThreadId::as_str);
+                Box::new(IdSetQuery::new(self.thread_id, ids))
             }
 
             FilterKind::Custom(_) => Box::new(AllQuery),

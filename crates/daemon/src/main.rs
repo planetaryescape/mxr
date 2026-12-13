@@ -14,10 +14,11 @@ fn main() -> anyhow::Result<std::process::ExitCode> {
     use std::process::Command;
 
     let args: Vec<String> = std::env::args().collect();
-    let runtime = std::env::current_exe()?.with_file_name("mxr-runtime");
+    let launcher = std::env::current_exe()?;
+    let runtime = launcher.with_file_name("mxr-runtime");
     let dispatch = || {
         let error = Command::new(&runtime)
-            .arg0(&args[0])
+            .arg0(&launcher)
             .args(&args[1..])
             .exec();
         Err(anyhow::anyhow!(

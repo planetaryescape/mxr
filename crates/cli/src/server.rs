@@ -555,12 +555,17 @@ fn scan_daemon_processes(
     our_exe: &Path,
     instance: &str,
 ) -> Vec<u32> {
+    let launcher = crate::service_manager::current_launcher(our_exe);
     command_lines
         .iter()
         .filter(|(pid, command)| {
             *pid != our_pid
-                && daemon_command_exe(command, instance)
-                    .is_some_and(|exe| mxr_client::process_probe::exe_is(exe, our_exe))
+                && daemon_command_exe(command, instance).is_some_and(|exe| {
+                    mxr_client::process_probe::exe_is(exe, our_exe)
+                        || launcher.as_ref().is_some_and(|launcher| {
+                            mxr_client::process_probe::exe_is(exe, launcher)
+                        })
+                })
         })
         .map(|(pid, _)| *pid)
         .collect()

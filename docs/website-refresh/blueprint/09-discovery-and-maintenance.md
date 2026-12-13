@@ -42,7 +42,7 @@ No bespoke animation or new recording framework is required. Existing source/tap
 
 The audit baseline is a named main commit, not proof of what a visitor installs. Before each rung, verify the release/tag and artifact version used in examples and compare newly promoted claims. The supplied feature branch must not silently become the public default. When a claim is main-only, wait for release or label it in the appropriate development context; do not fill the public guide with roadmap promises.
 
-Use the existing Vercel project/build configuration for website delivery; do not create a new project. Before public deployment, inspect the existing site's actual production branch and deploy mechanism. If it is protected, source/build evidence does not count as a deployed-page check. The implementer records that limitation. A docs-only change does not require inventing a binary release, changelog entry or manual tag. (D-WEB-018, D-WEB-024)
+For the current site, follow the [Cloudflare Pages deployment steps](../../../CONTRIBUTING.md#deploy-the-site). Check the changed pages on [mxr.sh](https://mxr.sh/). If you lack access, record which live checks you could not run. A docs-only change needs no binary release, changelog entry or tag. (D-WEB-018, D-WEB-024)
 
 ## Keep the documentation contract maintainable
 

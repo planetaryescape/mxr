@@ -41,13 +41,13 @@ changes. They stay in Raycast after you stop it.
 
 1. Run `mxr demo --messages 2000 --no-tui`. If you already have a demo, check
    `mxr demo status` first. Changing its size resets the sample mail.
-2. Run `mxr demo status`. In Raycast, set **mxr data directory** to the
-   folder on the `data` line. Raycast uses its own folder setting even
-   when the CLI is in demo mode.
+2. In Raycast, note the current **mxr data directory**. Run
+   `mxr demo status` and set the preference to the folder on the
+   `data` line. Raycast uses its own folder even when the CLI is in demo mode.
 3. Open **Inbox** and search for `from:notifications@github.com subject:failed`.
    Press **⌘D** and use the arrows to read both GitHub alerts.
-4. When you finish, run `mxr demo stop` and clear **mxr data directory**
-   to use your usual mailbox.
+4. When you finish, run `mxr demo stop` and restore the previous folder.
+   If the field was blank, clear it.
 
 ## What each command shows
 

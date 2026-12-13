@@ -228,6 +228,8 @@ function bridge(handler) {
 const syncActions = (view) =>
   view.root.findAll((node) => node.type === "Action" && node.props.title === "Sync Now");
 
+require("./mail-list-cases.cjs")({ bridge, mount, row });
+
 test("a custom data folder without a valid port never contacts the default mailbox", async () => {
   const port = join(dataDirectory, "bridge-port");
   const urls = [];

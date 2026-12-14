@@ -153,7 +153,7 @@
   "preferences": [
     {
       "name": "dataDirectory",
-      "title": "mxr data directory",
+      "title": "mxr Data Directory",
       "description": "Choose a custom mxr data folder. Leave blank to use the default folder in Application Support.",
       "type": "directory",
       "required": false

@@ -44,10 +44,13 @@ static LD_JSON: Lazy<Regex> = Lazy::new(|| {
         .expect("valid ld+json regex")
 });
 
-/// Parse the first meaningful `ParcelDelivery`/`Order` JSON-LD block from an
-/// HTML body, if any.
+/// Parse a meaningful `ParcelDelivery` JSON-LD block from an HTML body, if
+/// any, and only then fall back to the first meaningful `Order` block. A
+/// page can carry an `Order` before the shipment it belongs to, and the
+/// `Order` alone cannot stand in for the delivery.
 pub fn extract(html: Option<&str>) -> Option<SchemaExtract> {
     let html = html?;
+    let mut order: Option<SchemaExtract> = None;
     for cap in LD_JSON.captures_iter(html) {
         let raw = match cap.get(1) {
             Some(m) => m.as_str().trim(),
@@ -60,11 +63,15 @@ pub fn extract(html: Option<&str>) -> Option<SchemaExtract> {
             continue;
         }
         let extracted = build(&value);
-        if extracted.is_meaningful() {
+        if !extracted.is_meaningful() {
+            continue;
+        }
+        if extracted.names_delivery {
             return Some(extracted);
         }
+        order.get_or_insert(extracted);
     }
-    None
+    order
 }
 
 fn build(v: &Value) -> SchemaExtract {
@@ -247,5 +254,23 @@ mod tests {
         assert!(got.eta_until.is_some());
         assert_eq!(got.items.len(), 1);
         assert_eq!(got.items[0].name, "Blue Widget");
+    }
+
+    #[test]
+    fn a_parcel_delivery_wins_over_an_order_that_comes_first() {
+        let html = r#"
+          <html><head>
+          <script type="application/ld+json">
+          { "@type": "Order", "orderNumber": "48210",
+            "merchant": { "@type": "Organization", "name": "Acme" } }
+          </script>
+          <script type="application/ld+json">
+          { "@type": "ParcelDelivery", "trackingNumber": "1Z999AA10123456784",
+            "orderStatus": "https://schema.org/OrderInTransit" }
+          </script>
+          </head><body>hi</body></html>"#;
+        let got = extract(Some(html)).expect("schema parsed");
+        assert!(got.names_delivery);
+        assert_eq!(got.tracking_number.as_deref(), Some("1Z999AA10123456784"));
     }
 }

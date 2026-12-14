@@ -77,7 +77,7 @@ grep -H . /sys/fs/btrfs/*/commit_stats
 systemctl list-units --state=activating
 ```
 
-A high `full avg10` means that most work on the host waits for the disk. On btrfs, `max_commit_ms` is the longest commit since boot. Compare it with the longest insert in the log. The last command lists running one-shot jobs, such as a trim or a backup.
+A high `full avg10` means that most work on the host waits for the disk. The second command needs btrfs and Linux 6.0 or later. `max_commit_ms` is the longest finished commit since the filesystem was mounted. Compare it with the longest insert in the log after the stall ends. During a stall, read `cur_commit_ms` where the file has it. The last command lists running one-shot jobs, such as a trim or a backup.
 
 On 14 December 2026 one insert took 461.1 seconds and `max_commit_ms` was 461,492. A weekly `fstrim` had run for four hours on a QLC drive. The stalls ended in the second that it stopped. A minimum extent of 16 MB brought the next trim down to 10 seconds.
 

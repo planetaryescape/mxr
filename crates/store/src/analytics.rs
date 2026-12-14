@@ -106,9 +106,9 @@ impl super::Store {
     ) -> Result<u32, sqlx::Error> {
         let started_at = Instant::now();
         let rows: Vec<(String, String, String, i64)> = sqlx::query_as(
-            r#"SELECT id, account_id, from_email, flags
-               FROM messages
-               WHERE direction = 'unknown'"#,
+            r#"SELECT m.id, m.account_id, m.from_email, m.flags
+               FROM accounts own
+               CROSS JOIN messages m ON m.account_id = own.id AND m.direction = 'unknown'"#,
         )
         .fetch_all(self.reader())
         .await?;

@@ -6,6 +6,13 @@ use sha2::{Digest, Sha256};
 use sqlx::Row;
 use std::collections::HashMap;
 
+const DIRTY_THREAD_SIZES: &str = "SELECT i.thread_id, COALESCE((
+    SELECT SUM(COALESCE(octet_length(b.text_plain), 0) + COALESCE(octet_length(b.text_html), 0))
+    FROM messages m JOIN bodies b ON b.message_id = m.id
+    WHERE m.account_id = i.account_id AND m.thread_id = i.thread_id
+ ), 0)";
+const DIRTY_THREAD_PAGE: &str = "(i.dirty = 1 OR i.effective_revision > i.revision)
+    AND i.thread_id > COALESCE(?2, '') ORDER BY i.thread_id LIMIT 100";
 const ACKNOWLEDGE_BATCH: &str = "WITH expected AS MATERIALIZED (SELECT key, value FROM json_each(?2)) UPDATE assessment_thread_inputs SET dirty = 0, revision = expected.value FROM expected WHERE account_id = ?1 AND thread_id = expected.key AND (dirty != 0 OR revision != expected.value)";
 
 impl super::Store {
@@ -106,21 +113,58 @@ impl super::Store {
         account: &AccountId,
         after: Option<&str>,
     ) -> Result<Vec<ThreadId>, sqlx::Error> {
-        const PAGE_BODY_BYTES: i64 = 1024 * 1024;
-        let mut rows = sqlx::query_as::<_, (String, i64)>(
-            "SELECT i.thread_id, COALESCE((
-                SELECT SUM(COALESCE(octet_length(b.text_plain), 0) + COALESCE(octet_length(b.text_html), 0))
-                FROM messages m JOIN bodies b ON b.message_id = m.id
-                WHERE m.account_id = i.account_id AND m.thread_id = i.thread_id
-             ), 0)
-             FROM assessment_effective_thread_inputs i
-             WHERE i.account_id = ?1 AND (i.dirty = 1 OR i.effective_revision > i.revision)
-               AND i.thread_id > COALESCE(?2, '')
-             ORDER BY i.thread_id LIMIT 100",
+        self.dirty_assessment_page(
+            format!("{DIRTY_THREAD_SIZES} FROM assessment_effective_thread_inputs i WHERE i.account_id = ?1 AND {DIRTY_THREAD_PAGE}"),
+            account,
+            after,
+            None,
         )
-        .bind(account.as_str())
-        .bind(after)
-        .fetch(self.reader());
+        .await
+    }
+
+    pub async fn dirty_assessment_threads_since(
+        &self,
+        account: &AccountId,
+        after: Option<&str>,
+        settled_revision: i64,
+    ) -> Result<Vec<ThreadId>, sqlx::Error> {
+        self.dirty_assessment_page(
+            format!(
+                "WITH changed AS MATERIALIZED (
+                    SELECT thread_id FROM assessment_thread_inputs
+                    WHERE account_id = ?1 AND dirty = 1 AND thread_id > COALESCE(?2, '')
+                    UNION
+                    SELECT m.thread_id FROM assessment_sender_inputs s
+                    CROSS JOIN messages m ON m.account_id = s.account_id AND lower(m.from_email) = +s.email
+                    WHERE s.account_id = ?1 AND s.revision > ?3 AND m.direction != 'outbound'
+                      AND m.thread_id > COALESCE(?2, '')
+                 )
+                 {DIRTY_THREAD_SIZES} FROM changed c
+                 CROSS JOIN assessment_effective_thread_inputs i ON i.account_id = ?1 AND i.thread_id = c.thread_id
+                 WHERE {DIRTY_THREAD_PAGE}"
+            ),
+            account,
+            after,
+            Some(settled_revision),
+        )
+        .await
+    }
+
+    async fn dirty_assessment_page(
+        &self,
+        sql: String,
+        account: &AccountId,
+        after: Option<&str>,
+        settled_revision: Option<i64>,
+    ) -> Result<Vec<ThreadId>, sqlx::Error> {
+        const PAGE_BODY_BYTES: i64 = 1024 * 1024;
+        let mut query = sqlx::query_as::<_, (String, i64)>(sqlx::AssertSqlSafe(sql))
+            .bind(account.as_str())
+            .bind(after);
+        if let Some(revision) = settled_revision {
+            query = query.bind(revision);
+        }
+        let mut rows = query.fetch(self.reader());
         let mut page = Vec::new();
         let mut remaining = PAGE_BODY_BYTES;
         while let Some((id, bytes)) = rows.try_next().await? {

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.314](https://github.com/planetaryescape/mxr/compare/v0.6.313...v0.6.314) (2026-12-14)
+
+
+### Performance
+
+* stop new mail scanning every thread and message ([#1222](https://github.com/planetaryescape/mxr/issues/1222)) ([588136a](https://github.com/planetaryescape/mxr/commit/588136abc122b4309ca94bdc6198e3a2148f9ee9))
+
 ## [0.6.313](https://github.com/planetaryescape/mxr/compare/v0.6.312...v0.6.313) (2026-12-14)
 
 

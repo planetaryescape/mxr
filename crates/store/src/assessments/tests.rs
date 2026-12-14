@@ -74,8 +74,127 @@ async fn settled_accounts_check_both_dirty_threads_and_new_sender_revisions() {
             .dirty_assessment_threads(&account.id, None)
             .await
             .unwrap(),
+        vec![mail.thread_id.clone()]
+    );
+    assert_eq!(
+        store
+            .dirty_assessment_threads_since(&account.id, None, settled)
+            .await
+            .unwrap(),
         vec![mail.thread_id]
     );
+    assert!(store
+        .dirty_assessment_threads_since(&account.id, None, settled + 1)
+        .await
+        .unwrap()
+        .is_empty());
+}
+
+async fn mail_from(
+    store: &Store,
+    owner: &AccountId,
+    from: &str,
+    direction: MessageDirection,
+) -> ThreadId {
+    let mut mail = TestEnvelopeBuilder::new().account_id(owner.clone()).build();
+    mail.provider_id = mail.id.as_str();
+    mail.from.email = from.into();
+    store
+        .upsert_envelope_with_direction(&mail, direction)
+        .await
+        .unwrap();
+    mail.thread_id
+}
+
+#[tokio::test]
+async fn threads_changed_since_a_settled_revision_match_the_full_scan_page_by_page() {
+    let store = Store::in_memory().await.unwrap();
+    let account = test_account();
+    store.insert_account(&account).await.unwrap();
+    let mut other = test_account();
+    other.email = "other@example.com".into();
+    other.name = "Other".into();
+    store.insert_account(&other).await.unwrap();
+    for _ in 0..120 {
+        mail_from(
+            &store,
+            &account.id,
+            "Busy@Example.com",
+            MessageDirection::Inbound,
+        )
+        .await;
+    }
+    mail_from(
+        &store,
+        &account.id,
+        "quiet@example.com",
+        MessageDirection::Inbound,
+    )
+    .await;
+    mail_from(
+        &store,
+        &account.id,
+        "busy@example.com",
+        MessageDirection::Outbound,
+    )
+    .await;
+    mail_from(
+        &store,
+        &other.id,
+        "busy@example.com",
+        MessageDirection::Inbound,
+    )
+    .await;
+    acknowledge_all(&store, &account.id).await;
+    acknowledge_all(&store, &other.id).await;
+    let settled = store.assessment_input_revision().await.unwrap();
+    assert!(store
+        .dirty_assessment_threads_since(&account.id, None, settled)
+        .await
+        .unwrap()
+        .is_empty());
+
+    let arrived = mail_from(
+        &store,
+        &account.id,
+        "busy@example.com",
+        MessageDirection::Inbound,
+    )
+    .await;
+    let sent = mail_from(
+        &store,
+        &account.id,
+        "quiet@example.com",
+        MessageDirection::Outbound,
+    )
+    .await;
+
+    let mut after: Option<String> = None;
+    let mut pages = 0;
+    let mut seen = Vec::new();
+    loop {
+        let full = store
+            .dirty_assessment_threads(&account.id, after.as_deref())
+            .await
+            .unwrap();
+        let since = store
+            .dirty_assessment_threads_since(&account.id, after.as_deref(), settled)
+            .await
+            .unwrap();
+        assert_eq!(since, full);
+        let Some(last) = full.last() else { break };
+        after = Some(last.as_str());
+        seen.extend(full);
+        pages += 1;
+    }
+    assert_eq!(pages, 2);
+    assert_eq!(seen.len(), 123);
+    assert!(seen.contains(&arrived) && seen.contains(&sent));
+    assert!(store
+        .dirty_assessment_threads_since(&other.id, None, settled)
+        .await
+        .unwrap()
+        .is_empty());
 }
 
 #[tokio::test]

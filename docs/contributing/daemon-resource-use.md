@@ -92,3 +92,20 @@ Three queries account for the reads. The table shows pages of 4 KiB per run on t
 | Recount labels on the 112,000-message account | After a message write in any account | 286,120 | 6,095 |
 
 The first and last held SQLite's only writer while they ran. The "before" values for the first two come from the running daemon. The others come from the same database copied and read by the store code. The [decision log](../code-decisions/README.md) gives the reason for each change.
+
+## What one new message costs
+
+The steps that follow a sync were run on a copy of the mailbox above, with one new message in the 112,000-message account. The table shows MB read through `read` calls.
+
+| Work | v0.6.312 | After |
+| --- | ---: | ---: |
+| Find the threads to assess again | 579 | 0.1 |
+| Repair analytics data | 186 | 60 |
+| Plan the Reading list for the whole inbox | 192 | 192 |
+| Rebuild the relationship profile of the sender | 52–123 | 52–123 |
+| Recount labels | 25 | 25 |
+| Other steps | 15 | 15 |
+
+A new message also makes the daemon assess every thread from the same sender again. On the copy, 206 threads cost 190 MB. On the running daemon, 313 threads from one sender cost about 3 GB, because each assessment was rewritten and some are several megabytes. [The open issue](../issues/new-mail-reassesses-every-thread-from-the-sender.md) records the measurements.
+
+The first new message after a start also runs the List-Id repair. It reads every stored body, 6.6 GB on this mailbox.

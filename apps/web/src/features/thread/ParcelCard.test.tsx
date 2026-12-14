@@ -87,6 +87,18 @@ describe("the parcel in an open email", () => {
     );
   });
 
+  it("links to the courier's page when only a tracking link is known", async () => {
+    apiFetchMock.mockResolvedValue({
+      deliveries: [parcel({ tracking_number: null, tracking_url: "https://track.example/2" })],
+    });
+    open("m1");
+    expect(await screen.findByRole("link", { name: "Track" })).toHaveAttribute(
+      "href",
+      "https://track.example/2",
+    );
+    expect(screen.queryByRole("button", { name: "Copy tracking number" })).toBeNull();
+  });
+
   it("names the courier once when the courier sent the email", async () => {
     apiFetchMock.mockResolvedValue({ deliveries: [parcel({ merchant: "Evri", carrier: "evri" })] });
     open("m1");
@@ -108,10 +120,15 @@ describe("the words for the arrival", () => {
   it.each([
     [{}, new RegExp(`^Expected .*17.*, ${two} to ${four}$`)],
     [{ eta_from: null }, new RegExp(`^Expected .*17.*, by ${four}$`)],
+    [{ eta_until: null }, new RegExp(`^Expected from .*17.*, ${two}$`)],
     [{ eta_from: null, eta_until: local(17, 23, 59, 59) }, /^Expected [^:]*17[^:]*$/],
     [
       { eta_from: local(17, 0), eta_until: local(19, 23, 59, 59) },
       /^Expected .*17.* to .*19[^:]*$/,
+    ],
+    [
+      { eta_from: local(17, 14), eta_until: local(19, 23, 59, 59) },
+      new RegExp(`^Expected from .*17.*, ${two} to .*19[^:]*$`),
     ],
     [{ delivered_at: local(16, 12) }, /^[^:]*16[^:]*$/],
   ])("%j", (changes, wanted) => {

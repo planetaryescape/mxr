@@ -71,10 +71,17 @@ export function deliveryDay(delivery: Delivery): string | null {
   const from = moment(delivery.eta_from);
   const until = moment(delivery.eta_until);
   if (!from && !until) return null;
-  if (!until) return `Expected from ${dayFormat.format(from!)}`;
+  const fromTime = from && from.getTime() > startOfDay(from) ? formatTime(from) : null;
+  if (!until) {
+    return fromTime
+      ? `Expected from ${dayFormat.format(from!)}, ${fromTime}`
+      : `Expected from ${dayFormat.format(from!)}`;
+  }
   const last = dayFormat.format(until);
   if (from && startOfDay(from) < startOfDay(until)) {
-    return `Expected ${dayFormat.format(from)} to ${last}`;
+    return fromTime
+      ? `Expected from ${dayFormat.format(from)}, ${fromTime} to ${last}`
+      : `Expected ${dayFormat.format(from)} to ${last}`;
   }
   if (isEndOfDay(until)) {
     return from && from.getTime() > startOfDay(from)

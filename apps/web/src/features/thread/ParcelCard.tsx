@@ -49,12 +49,14 @@ export function ParcelCard({ messageId }: { messageId: string }) {
           </p>
         ) : null}
       </div>
-      {tracking ? (
+      {tracking || link ? (
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" variant="outline" onClick={() => copyNumber(tracking)}>
-            <Copy className="mr-1.5 size-3.5" aria-hidden />
-            Copy tracking number
-          </Button>
+          {tracking ? (
+            <Button size="sm" variant="outline" onClick={() => copyNumber(tracking)}>
+              <Copy className="mr-1.5 size-3.5" aria-hidden />
+              Copy tracking number
+            </Button>
+          ) : null}
           {link ? (
             <Button size="sm" asChild>
               <a href={link} target="_blank" rel="noreferrer">

@@ -125,7 +125,9 @@ fn plain(text: &str) -> String {
     low
 }
 
-pub(crate) fn is_unspaced(c: char) -> bool {
+/// Whether `c` belongs to a script that puts no spaces between words: Chinese,
+/// Japanese, Korean or Thai.
+pub fn is_unspaced(c: char) -> bool {
     matches!(c, '\u{3040}'..='\u{30ff}' | '\u{3400}'..='\u{9fff}' | '\u{ac00}'..='\u{d7af}' | '\u{e00}'..='\u{e7f}')
 }
 

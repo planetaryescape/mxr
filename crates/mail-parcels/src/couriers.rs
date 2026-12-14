@@ -1,3 +1,4 @@
+use crate::bare;
 use regex::Regex;
 use std::sync::LazyLock;
 
@@ -75,10 +76,24 @@ const COURIERS: &[(&str, &str)] = &[
     ("Linear Logistics", r"linear logistics"),
 ];
 
+/// How a text names the couriers whose names are also common words or short
+/// codes. The case of the letters counts here.
+const IN_TEXT: &[(&str, &str)] = &[
+    ("InPost", r"In ?Post|INPOST"),
+    ("UPS", r"UPS"),
+    ("GLS", r"GLS"),
+    ("An Post", r"An Post|AN POST"),
+    ("TNT", r"TNT"),
+    ("Bring", r"Bring Parcels|Posten Bring"),
+    ("DX", r"DX(?: Express| Delivery| Freight)?"),
+    ("APC Overnight", r"APC(?: Overnight)?"),
+    ("DSV", r"DSV"),
+];
+
 const FORMATS: &[(&str, &str)] = &[
     ("Royal Mail", r"^[A-Z]{2}[0-9]{9}GB$"),
     ("UPS", r"^1Z[0-9A-Z]{16}$"),
-    ("Yodel", r"^(?:JD|JJD)00[0-9]{14,16}$"),
+    ("Yodel", r"^JD00[0-9]{14,16}$"),
     (
         "Evri",
         r"^(?:[A-Z][0-9]{4}[A-Z][0-9]{10}|[HT][0-9A-Z]{5}[0-9]{10})$",
@@ -92,18 +107,33 @@ const FORMATS: &[(&str, &str)] = &[
     ("SF Express", r"^SF[0-9]{12,13}$"),
 ];
 
-static NAMES: LazyLock<Vec<(&str, Regex)>> = LazyLock::new(|| {
+static SENDERS: LazyLock<Vec<(&'static str, Regex)>> = LazyLock::new(|| {
+    COURIERS
+        .iter()
+        .map(|(name, pattern)| (*name, whole("(?i)", pattern)))
+        .collect()
+});
+
+static NAMES: LazyLock<Vec<(&'static str, Regex)>> = LazyLock::new(|| {
     COURIERS
         .iter()
         .map(|(name, pattern)| {
-            let whole = format!(r"(?i)(?:^|[^\p{{L}}\p{{N}}])(?:{pattern})(?:$|[^\p{{L}}\p{{N}}])");
-            let found = Regex::new(&whole).expect("invariant: the courier patterns are valid");
+            let strict = IN_TEXT.iter().find(|(strict, _)| strict == name);
+            let found =
+                strict.map_or_else(|| whole("(?i)", pattern), |(_, pattern)| whole("", pattern));
             (*name, found)
         })
         .collect()
 });
 
-static SHAPES: LazyLock<Vec<(&str, Regex)>> = LazyLock::new(|| {
+fn whole(case: &str, pattern: &str) -> Regex {
+    Regex::new(&format!(
+        r"{case}(?:^|[^\p{{L}}\p{{N}}])(?:{pattern})(?:$|[^\p{{L}}\p{{N}}])"
+    ))
+    .expect("invariant: the courier patterns are valid")
+}
+
+static SHAPES: LazyLock<Vec<(&'static str, Regex)>> = LazyLock::new(|| {
     FORMATS
         .iter()
         .map(|(name, pattern)| {
@@ -113,23 +143,61 @@ static SHAPES: LazyLock<Vec<(&str, Regex)>> = LazyLock::new(|| {
         .collect()
 });
 
-/// The first courier that `text` names, and where.
-pub(crate) fn named(text: &str) -> Option<(usize, &'static str)> {
-    NAMES
+/// The form of number that DHL and Yodel share.
+static SHARED: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^JJD00[0-9]{14,16}$").expect("invariant: the shared pattern is valid")
+});
+
+/// The courier that sends the email.
+pub(crate) fn sending(sender: &str) -> Option<&'static str> {
+    first(&SENDERS, sender)
+}
+
+/// The first courier that `text` names.
+pub(crate) fn named(text: &str) -> Option<&'static str> {
+    first(&NAMES, text)
+}
+
+fn first(names: &[(&'static str, Regex)], text: &str) -> Option<&'static str> {
+    names
         .iter()
         .filter_map(|(name, pattern)| Some((pattern.find(text)?.start(), *name)))
         .min_by_key(|(at, _)| *at)
+        .map(|(_, name)| name)
 }
 
 /// The courier whose tracking numbers look like `number`.
 pub(crate) fn from_number(number: &str) -> Option<&'static str> {
-    let bare: String = number
-        .chars()
-        .filter(char::is_ascii_alphanumeric)
-        .collect::<String>()
-        .to_ascii_uppercase();
+    let bare = bare(number);
     SHAPES
         .iter()
         .find(|(_, pattern)| pattern.is_match(&bare))
         .map(|(name, _)| *name)
+}
+
+/// Whether `number` has the form of a courier's tracking number.
+pub(crate) fn is_tracking(number: &str) -> bool {
+    from_number(number).is_some() || SHARED.is_match(&bare(number))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_text_names_a_courier_only_by_its_own_name() {
+        for (text, wanted) in [
+            ("We will bring your lamp and put a card in post", None),
+            ("Visit our pop-ups this week", None),
+            ("Sent with UPS today", Some("UPS")),
+            ("Collect it from an InPost locker", Some("InPost")),
+            ("dhl will deliver it", Some("DHL")),
+        ] {
+            assert_eq!(named(text), wanted, "{text}");
+        }
+        assert_eq!(sending("Bring bring.example"), Some("Bring"));
+        assert_eq!(from_number("JJD0002233445566778"), None);
+        assert!(is_tracking("JJD0002233445566778"));
+        assert_eq!(sending("Tracking ups.example"), Some("UPS"));
+    }
 }

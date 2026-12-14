@@ -1737,6 +1737,6 @@ BK, 2026-12-01: "Decide for me on the findings left and make the decisions and i
 
 **Considered**: A longer list of shops and couriers; a language model for each email; weights from the owner's own labelled mail.
 
-**Why**: The old rules knew a few couriers and shops. On 9,675 email layouts of one person, 2,691 of them about a parcel, they found 23.9% and gave the right stage in 66.4%. The crate finds 91.6%, is right in 92.8% of what it shows, and gives the right stage in 86.3%. Weights that also learned from the owner's mail found 93.3% with 90.2% of the stages right. That gain did not justify a public file with a private source.
+**Why**: The old rules knew a few couriers and shops. On 9,675 email layouts of one person, 2,691 of them about a parcel, they found 23.9% and gave the right stage in 66.4%. The crate finds 91.6%, is right in 92.9% of what it shows, and gives the right stage in 86.5%. Weights that also learned from the owner's mail found 93.3% with 90.2% of the stages right. That gain did not justify a public file with a private source.
 
 **Trade-offs accepted**: About one parcel in seven shows a wrong stage, most often a neighbour of the right one, until the next email corrects it. Arrival days are read in English and in digits only. The figures come from mail that was read while the signs were chosen, so another mailbox can score lower. See [the open issue](../issues/parcel-arrival-words-not-read.md).

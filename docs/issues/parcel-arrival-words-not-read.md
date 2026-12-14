@@ -11,5 +11,5 @@ Two forms give a delivery with no arrival day:
   English words and dates in digits only. It finds the parcel and its stage in
   about 30 languages.
 
-Start in `crates/mail-parcels/src/arrival.rs` and in the arrival step of
-`crates/deliveries/src/parcel.rs`.
+Start in `crates/mail-parcels/src/arrival.rs`, which finds the words, and in
+`crates/deliveries/src/arrival.rs`, which turns them into a date.

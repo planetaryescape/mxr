@@ -15,6 +15,7 @@
 //!
 //! The crate is provider-agnostic and does no network I/O in Stage 1.
 
+mod arrival;
 pub mod data;
 pub mod extract;
 pub mod heuristics;
@@ -24,7 +25,6 @@ pub mod schema_org;
 pub mod tracking;
 
 use chrono::{DateTime, Utc};
-use mxr_core::natural_time::TimePrefs;
 use mxr_store::DeliveryItem;
 use serde::{Deserialize, Serialize};
 
@@ -83,17 +83,19 @@ impl DeliveryStatus {
         })
     }
 
-    /// Monotonic ordering for advancement. Terminal states rank highest so a
-    /// late, stale email cannot regress a delivered/returned/expired parcel.
+    /// Monotonic ordering for advancement. The four stages at the door share a
+    /// rank, so the latest of them stands: a parcel can be missed after it was
+    /// out for delivery, and go out again. Final stages rank highest, and only
+    /// an arrival outranks every other one.
     pub fn rank(self) -> u8 {
         match self {
             Self::Ordered => 10,
             Self::InfoReceived => 20,
             Self::InTransit => 30,
-            Self::Exception => 35,
+            Self::Exception => 40,
             Self::AttemptFail => 40,
-            Self::AvailableForPickup => 45,
-            Self::OutForDelivery => 50,
+            Self::AvailableForPickup => 40,
+            Self::OutForDelivery => 40,
             Self::Returned => 90,
             Self::Expired => 95,
             Self::Cancelled => 96,
@@ -153,7 +155,6 @@ pub struct DetectInput<'a> {
     pub has_unsubscribe: bool,
     /// When the email was sent: "Thursday" in it means the Thursday after that.
     pub received_at: DateTime<Utc>,
-    pub time_prefs: TimePrefs,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -180,6 +181,11 @@ pub struct DeliverySignal {
 impl DeliverySignal {
     pub fn primary_tracking_number(&self) -> Option<String> {
         self.tracking_numbers.first().map(|t| t.number.clone())
+    }
+
+    /// The correlation key that the shop and its order number give.
+    pub fn order_key(&self) -> Option<String> {
+        compute_dedup_key(None, self.merchant.as_deref(), self.order_number.as_deref())
     }
 }
 
@@ -233,7 +239,10 @@ pub fn detect(input: &DetectInput) -> DeliverySignal {
         .as_ref()
         .and_then(|s| s.carrier.clone())
         .or_else(|| parcel.as_ref()?.courier.map(data::normalize_carrier))
-        .or_else(|| tracking.first().map(|t| t.carrier.clone()))
+        .or_else(|| {
+            let carrier = &tracking.first()?.carrier;
+            (!carrier.is_empty()).then(|| carrier.clone())
+        })
         .or_else(|| assessment.carrier_from_sender.map(str::to_string));
 
     let tracking_number = schema
@@ -243,22 +252,19 @@ pub fn detect(input: &DetectInput) -> DeliverySignal {
     let order_number = schema
         .as_ref()
         .and_then(|s| s.order_number.clone())
-        .or_else(|| parcel.as_ref()?.order.clone())
+        .or_else(|| parcel::order(parcel.as_ref()?))
         .or_else(|| assessment.order_number.clone());
     let merchant = schema
         .as_ref()
         .and_then(|s| s.merchant.clone())
         .or_else(|| assessment.merchant.clone());
-    let (read_from, read_until) = parcel
-        .as_ref()
-        .and_then(|parcel| parcel.arrival.as_ref())
-        .map_or((None, None), |arrival| parcel::arrives(arrival, input));
-    let eta_from = schema.as_ref().and_then(|s| s.eta_from).or(read_from);
-    let eta_until = schema
-        .as_ref()
-        .and_then(|s| s.eta_until)
-        .or(read_until)
-        .or(assessment.eta_until);
+    let in_schema = schema.as_ref().map(|s| (s.eta_from, s.eta_until));
+    let in_words = parcel.as_ref().map(|parcel| parcel::arrives(parcel, input));
+    let (eta_from, eta_until) = [in_schema, in_words]
+        .into_iter()
+        .flatten()
+        .find(|arrival| *arrival != (None, None))
+        .unwrap_or((None, assessment.eta_until));
     let items = schema.as_ref().map(|s| s.items.clone()).unwrap_or_default();
 
     let dedup_key = compute_dedup_key(
@@ -357,7 +363,6 @@ mod tests {
             has_unsubscribe: false,
             texts: &[],
             received_at: DateTime::UNIX_EPOCH,
-            time_prefs: mxr_core::natural_time::TimePrefs::default(),
         }
     }
 
@@ -461,6 +466,66 @@ mod tests {
             let sig = detect(&input("Northside", "northside.example", subject, body));
             assert_ne!(sig.decision, Decision::Create, "{subject}");
         }
+    }
+
+    #[test]
+    fn a_courier_number_that_passes_its_check_counts_when_nothing_names_it() {
+        let sig = detect(&input(
+            "Northside Lamps",
+            "northsidelamps.example",
+            "Your order is on its way",
+            "Good news, we posted your lamp today.\nOrder number: 48210\n\
+             https://www.ups.com/track?tracknum=1Z5R89390357567127",
+        ));
+        assert_eq!(
+            sig.primary_tracking_number().as_deref(),
+            Some("1Z5R89390357567127")
+        );
+        assert_eq!(sig.carrier.as_deref(), Some("ups"));
+    }
+
+    #[test]
+    fn a_courier_that_the_email_does_not_name_stays_open() {
+        let sig = detect(&input(
+            "Northside Lamps",
+            "northsidelamps.example",
+            "Your order is on its way",
+            "Good news, we posted your lamp today.\nOrder number: 48210\n\
+             Tracking number: 155002721266",
+        ));
+        assert_eq!(
+            sig.primary_tracking_number().as_deref(),
+            Some("155002721266")
+        );
+        assert_eq!(sig.carrier, None);
+    }
+
+    #[test]
+    fn a_short_number_belongs_to_its_shop() {
+        let key = |shop: &str| {
+            detect(&input(
+                shop,
+                "shop.example",
+                "Your order has shipped",
+                "Good news, we shipped your order.\nShipment number: 1001",
+            ))
+            .dedup_key
+        };
+        assert_eq!(key("Northside").as_deref(), Some("northside|1001"));
+        assert_eq!(key("Southside").as_deref(), Some("southside|1001"));
+    }
+
+    #[test]
+    fn the_last_day_to_collect_is_not_an_arrival() {
+        let sig = detect(&input(
+            "Northside Lamps",
+            "northsidelamps.example",
+            "Your parcel is ready to collect",
+            "Your parcel is ready to collect from Corner Shop.\n\
+             Collect it by Friday 9 January.\nOrder number: 48210",
+        ));
+        assert_eq!(sig.stage, Some(DeliveryStatus::AvailableForPickup));
+        assert_eq!((sig.eta_from, sig.eta_until), (None, None));
     }
 
     #[test]

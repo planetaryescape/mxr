@@ -221,9 +221,14 @@ fn print_table(deliveries: &[DeliveryData]) {
             .as_deref()
             .or(d.carrier.as_deref())
             .unwrap_or("?");
-        let eta = d
-            .eta_until
-            .map_or_else(|| "—".to_string(), |e| e.format("%Y-%m-%d").to_string());
+        let eta = d.eta_until.map_or_else(
+            || "—".to_string(),
+            |e| {
+                e.with_timezone(&chrono::Local)
+                    .format("%Y-%m-%d")
+                    .to_string()
+            },
+        );
         let tracking = d.tracking_number.as_deref().unwrap_or("—");
         println!(
             "  {:<16} {:<16} eta {:<10} {:<24} [{}]",

@@ -99,7 +99,7 @@ pub(crate) fn observe(sender: &str, subject: &str, text: &str, values: &[Value])
     if first.is_none() {
         out.push("=first none".into());
     }
-    if couriers::named(sender).is_some() {
+    if couriers::sending(sender).is_some() {
         out.push("=from a courier".into());
     }
     if couriers::named(subject).is_some() {
@@ -110,7 +110,7 @@ pub(crate) fn observe(sender: &str, subject: &str, text: &str, values: &[Value])
     }
     if values
         .iter()
-        .any(|value| couriers::from_number(&value.value).is_some())
+        .any(|value| couriers::is_tracking(&value.value))
     {
         out.push("=known number".into());
     }

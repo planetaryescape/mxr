@@ -22,6 +22,12 @@
 //! assert_eq!(parcel.courier, Some("Royal Mail"));
 //! ```
 
+macro_rules! month {
+    () => {
+        r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
+    };
+}
+
 mod arrival;
 mod couriers;
 mod cues;
@@ -39,6 +45,9 @@ use weights::BUCKETS;
 
 const READ: usize = 8_000;
 const READ_SUBJECT: usize = 500;
+/// A text shorter than this is a line such as "View in your browser". The next
+/// text says what the email is about.
+const ENOUGH: usize = 40;
 const SHOW: f32 = 0.7;
 const SHOW_NUMBER: f32 = 0.0;
 
@@ -136,10 +145,13 @@ impl Stage {
 /// groceries, goods that the reader sends back, or goods that the reader sends
 /// to somebody else.
 pub fn find_parcel(email: &Email) -> Option<Parcel> {
-    let mut texts = email.texts.iter().filter(|text| !text.trim().is_empty());
-    let first = Read::new(email, texts.next().copied().unwrap_or_default());
-    let kinds = odds(&weights::kinds(&first.signs));
-    let odds = kinds[0];
+    let mut texts = email.texts.iter().copied();
+    let first = texts
+        .find(|text| text.trim().len() >= ENOUGH)
+        .or_else(|| email.texts.iter().copied().max_by_key(|text| text.len()))
+        .unwrap_or_default();
+    let first = Read::new(email, first);
+    let odds = first.odds();
     if odds < SHOW {
         return None;
     }
@@ -152,7 +164,7 @@ pub fn find_parcel(email: &Email) -> Option<Parcel> {
         named,
         ..
     } = first;
-    for text in texts {
+    for text in texts.filter(|text| !text.trim().is_empty()) {
         let more = Read::new(email, text);
         tracking.keep_best(more.tracking);
         order.keep_best(more.order);
@@ -160,9 +172,8 @@ pub fn find_parcel(email: &Email) -> Option<Parcel> {
         hours.keep_best(more.hours);
     }
     let tracking = tracking.shown().map(|number| bare(&number));
-    let courier = tracking
-        .as_deref()
-        .and_then(couriers::from_number)
+    let courier = couriers::sending(email.sender)
+        .or_else(|| couriers::from_number(tracking.as_deref()?))
         .or(named);
     let stage = Stage::ALL[stage];
     let arrival = day
@@ -189,6 +200,11 @@ struct Read {
 }
 
 impl Read {
+    /// How sure it is that the email is about a parcel.
+    fn odds(&self) -> f32 {
+        odds(&weights::kinds(&self.signs))[0]
+    }
+
     fn new(email: &Email, text: &str) -> Self {
         let (joined, subject_end) = joined(email.subject, text);
         let values = values::find(&joined);
@@ -198,9 +214,7 @@ impl Read {
             &joined[subject_end..],
             &values,
         ));
-        let named = couriers::named(email.sender)
-            .or_else(|| couriers::named(&joined))
-            .map(|(_, name)| name);
+        let named = couriers::named(&joined);
         let days = Page::new(&WHEN_CUES, &joined, subject_end, arrival::find(&joined));
         let (mut day, mut hours) = (Best::default(), Best::default());
         for value in &days.values {
@@ -298,6 +312,42 @@ fn seen(text: &str) -> String {
                 | '\u{2060}'..='\u{206f}' | '\u{feff}')
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn read(sender: &str, texts: &[&str]) -> Parcel {
+        find_parcel(&Email {
+            sender,
+            subject: "Your parcel is on its way",
+            texts,
+        })
+        .expect("a parcel")
+    }
+
+    #[test]
+    fn the_plain_text_is_read_when_the_page_has_one_short_line() {
+        let parcel = read(
+            "Northside Lamps northside.example",
+            &[
+                "View this email in your browser",
+                "Good news, we posted your lamp today.\nOrder number: 48210\n\
+                 Tracking number: AB123456789GB",
+            ],
+        );
+        assert_eq!(parcel.order.as_deref(), Some("48210"));
+        assert_eq!(parcel.tracking.as_deref(), Some("AB123456789GB"));
+    }
+
+    #[test]
+    fn the_courier_that_sends_the_email_comes_before_the_form_of_the_number() {
+        let text = "Your parcel is on its way to you.\nTracking number: JJD0002233445566778";
+        assert_eq!(read("DHL dhl.example", &[text]).courier, Some("DHL"));
+        assert_eq!(read("Yodel yodel.example", &[text]).courier, Some("Yodel"));
+        assert_eq!(read("Northside northside.example", &[text]).courier, None);
+    }
 }
 
 #[cfg(doctest)]

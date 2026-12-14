@@ -14,7 +14,7 @@ pub(crate) fn observe(page: &Page<'_>, value: &Value) -> Vec<String> {
         "=start {}",
         &value.value[..1.min(value.value.len())]
     ));
-    if couriers::from_number(&value.value).is_some() {
+    if couriers::is_tracking(&value.value) {
         out.push("=known number".into());
     }
     out

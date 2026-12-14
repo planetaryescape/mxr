@@ -50,7 +50,7 @@ It returns `None`, or a `Parcel` with:
 | `stage` | What the email says is true now: `Ordered`, `Preparing`, `Moving`, `Today`, `Missed`, `Collect`, `Delivered`, `Problem`, `Back` or `Cancelled`. |
 | `tracking` | The tracking number, in capitals and without spaces. |
 | `order` | The shop's order number, as the email shows it. |
-| `courier` | The company that carries it, from its name or the form of the tracking number. |
+| `courier` | The company that carries it: the sender if that is a courier, or else the form of the tracking number, or else the name in the text. |
 | `arrival` | The words that say the day and the hours, such as "tomorrow" and "10:30am". Read them from the day the email was sent. |
 | `odds` | How sure it is that the email is about a parcel, from 0.7 to 1. |
 
@@ -67,14 +67,14 @@ while looking at this mail, so expect a little less on other mail.
 | | Rules it replaces | This crate |
 |---|---|---|
 | Parcel emails it finds | 23.9% | 91.6% |
-| Times it is right when it shows a parcel | 85.9% | 92.8% |
-| Right stage | 66.4% | 86.3% |
-| Tracking numbers it finds | 39.7% | 94.5% |
-| Order numbers it finds | 14.5% | 85.8% |
+| Times it is right when it shows a parcel | 85.9% | 92.9% |
+| Right stage | 66.4% | 86.5% |
+| Tracking numbers it finds | 39.7% | 94.7% |
+| Order numbers it finds | 14.5% | 85.4% |
 
 It finds the arrival day in 87.5% of the emails that give one, and is right
 93.0% of the time. Some layouts repeat many times. Counted by email, it finds
-84.9% of the parcel emails and is right 91.0% of the time.
+86.1% of the parcel emails and is right 91.3% of the time.
 
 On 480 invented emails in about 30 languages that the fit never saw, it finds
 91% of the parcels, is right 93% of the time and gives the right stage in 84%.
@@ -89,7 +89,9 @@ Most wrong stages are between neighbours, such as `Preparing` and `Moving`.
 - It gives one parcel for each email, with the first tracking number.
 - It reads arrival days in English and as numbers only. It finds parcels in
   about 30 languages.
-- It reads the first 8,000 characters of each text.
+- It reads the first 8,000 characters of each text. The first text of 40 bytes or
+  more decides whether the email is about a parcel. The other texts only add
+  numbers and days.
 
 ## Change the weights
 

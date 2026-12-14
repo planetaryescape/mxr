@@ -68,6 +68,12 @@ const ROLE_NOISE: &[&str] = &[
     "do-not-reply",
 ];
 
+/// Labels under a country's domain that many companies share: "acme.co.uk".
+const SHARED_LABELS: &[&str] = &[
+    "ac", "co", "com", "edu", "gen", "gob", "gov", "ind", "ltd", "me", "ne", "net", "nom", "or",
+    "org", "plc", "web",
+];
+
 pub fn assess(input: &DetectInput) -> Assessment {
     let subject_l = input.subject.to_lowercase();
     let body_l = input.body_text.to_lowercase();
@@ -222,14 +228,16 @@ fn merchant_from_sender(name: &str, domain: &str, sender: SenderClass) -> Option
     domain_root(domain)
 }
 
-/// The second-level label of a domain, capitalized ("shop.acme.co.uk"→"Acme").
+/// The label that a company registers, capitalized ("shop.acme.co.uk"→"Acme").
 fn domain_root(domain: &str) -> Option<String> {
-    let parts: Vec<&str> = domain.trim_start_matches("www.").split('.').collect();
-    let label = if parts.len() >= 2 {
-        parts[parts.len() - 2]
-    } else {
-        parts.first().copied().unwrap_or("")
-    };
+    let mut parts: Vec<&str> = domain.trim_start_matches("www.").split('.').collect();
+    if parts.len() >= 2 {
+        let country = parts.pop().is_some_and(|last| last.len() == 2);
+        if country && parts.len() >= 2 && parts.last().is_some_and(|l| SHARED_LABELS.contains(l)) {
+            parts.pop();
+        }
+    }
+    let label = parts.last().copied().unwrap_or("");
     if label.is_empty() {
         return None;
     }
@@ -266,7 +274,6 @@ mod tests {
             has_unsubscribe: false,
             texts: &[],
             received_at: DateTime::UNIX_EPOCH,
-            time_prefs: mxr_core::natural_time::TimePrefs::default(),
         }
     }
 
@@ -294,5 +301,18 @@ mod tests {
         ));
         assert_eq!(a.order_number.as_deref(), Some("AB-12345"));
         assert_eq!(a.merchant.as_deref(), Some("Acme Store"));
+    }
+
+    #[test]
+    fn a_shop_is_named_by_the_label_it_registers() {
+        for (domain, wanted) in [
+            ("shop.acme.co.uk", "Acme"),
+            ("acme.com.au", "Acme"),
+            ("mail.acme.com", "Acme"),
+            ("acme.de", "Acme"),
+            ("co.uk", "Co"),
+        ] {
+            assert_eq!(domain_root(domain).as_deref(), Some(wanted), "{domain}");
+        }
     }
 }

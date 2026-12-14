@@ -7,11 +7,6 @@ const MOST: usize = 200;
 pub(crate) const HOURS: &str = "hours";
 const RANGE: &str = "range";
 
-macro_rules! month {
-    () => {
-        r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
-    };
-}
 macro_rules! number {
     () => {
         r"[0-3]?[0-9](?:st|nd|rd|th)?"

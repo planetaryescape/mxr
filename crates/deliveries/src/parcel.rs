@@ -1,10 +1,14 @@
 //! What the `mail-parcels` crate reads, in the words of this crate.
 
+use crate::arrival::{moments, Moments};
 use crate::data::normalize_carrier;
 use crate::{DeliveryStatus, DetectInput, ValidatedTracking};
-use chrono::{DateTime, Local, Utc};
-use mail_parcels::{find_parcel, Arrival, Email, Parcel, Stage};
-use mxr_core::natural_time::due_words;
+use mail_parcels::{find_parcel, Email, Parcel, Stage};
+
+/// A shorter number is the shop's own, and another shop can use it too.
+const COURIER_LENGTH: usize = 8;
+/// Courier numbers from this length on have no other use in an email.
+const SURE_LENGTH: usize = 16;
 
 pub(crate) fn find(input: &DetectInput) -> Option<Parcel> {
     let body = [input.body_text];
@@ -34,11 +38,30 @@ pub(crate) fn status(stage: Stage) -> DeliveryStatus {
     }
 }
 
+/// The number that the shop knows the parcel by.
+pub(crate) fn order(parcel: &Parcel) -> Option<String> {
+    let short = |number: &String| number.len() < COURIER_LENGTH;
+    parcel
+        .order
+        .clone()
+        .or_else(|| parcel.tracking.clone().filter(short))
+}
+
 /// The parcel's tracking number, with the link of the courier when the number
-/// passes the courier's own check.
+/// passes the courier's own check. Where the parcel names none, a checked
+/// number counts if no order number could pass the check by chance.
 pub(crate) fn tracking(parcel: &Parcel, checked: Vec<ValidatedTracking>) -> Vec<ValidatedTracking> {
-    let Some(number) = &parcel.tracking else {
-        return Vec::new();
+    let number = parcel.tracking.as_ref();
+    let Some(number) = number.filter(|number| number.len() >= COURIER_LENGTH) else {
+        return checked
+            .into_iter()
+            .filter(|checked| {
+                let sure = checked.number.len() >= SURE_LENGTH
+                    || checked.number.contains(|c: char| c.is_ascii_alphabetic());
+                sure && parcel.order.as_ref() != Some(&checked.number)
+            })
+            .take(1)
+            .collect();
     };
     let known = checked
         .into_iter()
@@ -50,23 +73,12 @@ pub(crate) fn tracking(parcel: &Parcel, checked: Vec<ValidatedTracking>) -> Vec<
     })]
 }
 
-/// The first and the last moment that the email's own words give for the
-/// arrival.
-pub(crate) fn arrives(
-    arrival: &Arrival,
-    input: &DetectInput,
-) -> (Option<DateTime<Utc>>, Option<DateTime<Utc>>) {
-    let sent = input.received_at.with_timezone(&Local);
-    let moment = |day: &str, time: Option<&String>| {
-        let words = time.map_or_else(|| day.to_owned(), |time| format!("{day} {time}"));
-        let found = due_words(&words, &words, &sent, &input.time_prefs)?;
-        found.resolution.map(|resolution| resolution.at)
-    };
-    let from = (arrival.last_day.is_some() || arrival.from.is_some())
-        .then(|| moment(&arrival.day, arrival.from.as_ref()))
-        .flatten();
-    let last = arrival.last_day.as_ref().unwrap_or(&arrival.day);
-    let until =
-        moment(last, arrival.until.as_ref()).filter(|until| from.is_none_or(|from| *until >= from));
-    (from, until)
+/// When the parcel arrives, while that is still to come.
+pub(crate) fn arrives(parcel: &Parcel, input: &DetectInput) -> Moments {
+    match (&parcel.arrival, parcel.stage) {
+        (None, _) | (_, Stage::Collect | Stage::Delivered | Stage::Back | Stage::Cancelled) => {
+            (None, None)
+        }
+        (Some(arrival), _) => moments(arrival, input.received_at),
+    }
 }

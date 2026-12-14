@@ -4,10 +4,10 @@ const STAGES: usize = 10;
 const NUMBERS: usize = 2;
 const SCALE: f32 = 40.0;
 
-const KIND_BIAS: [i32; KINDS] = [31, -88, -118, -60, 236];
-const STAGE_BIAS: [i32; STAGES] = [66, 2, 15, 16, -47, 11, 78, -25, -90, -28];
+const KIND_BIAS: [i32; KINDS] = [32, -88, -119, -61, 236];
+const STAGE_BIAS: [i32; STAGES] = [67, 2, 15, 16, -47, 12, 79, -24, -90, -28];
 const TIME_BIAS: [i32; 1] = [-193];
-const NUMBER_BIAS: [i32; NUMBERS] = [-260, -329];
+const NUMBER_BIAS: [i32; NUMBERS] = [-259, -331];
 
 static KIND: &[u8; BUCKETS * KINDS] = include_bytes!("kinds.bin");
 static STAGE: &[u8; BUCKETS * STAGES] = include_bytes!("stages.bin");

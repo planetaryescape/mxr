@@ -11,7 +11,7 @@ mod lexicon;
 mod page;
 mod visible;
 
-pub use lexicon::{Cues, Found, Lexicon, Phrases};
+pub use lexicon::{is_unspaced, Cues, Found, Lexicon, Phrases};
 pub use page::{opening, words, Page, Value};
 pub use visible::page_text;
 

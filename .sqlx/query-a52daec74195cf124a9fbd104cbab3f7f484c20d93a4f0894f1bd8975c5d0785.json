@@ -1,0 +1,266 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id as \"id!\", account_id as \"account_id!\",\n                      dedup_key as \"dedup_key!\", merchant, carrier,\n                      tracking_number, tracking_url, order_number,\n                      status as \"status!\", eta_from, eta_until, delivered_at,\n                      items_json as \"items_json!\", confidence as \"confidence!: f64\",\n                      source as \"source!\", thread_id,\n                      last_event_at as \"last_event_at!\",\n                      created_at as \"created_at!\", updated_at as \"updated_at!\",\n                      resolved_at, dismissed_at\n               FROM deliveries\n               WHERE account_id = ? AND trim(order_number) = ? COLLATE NOCASE\n               ORDER BY last_event_at DESC",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "deliveries",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "account_id!",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "deliveries",
+            "name": "account_id"
+          }
+        }
+      },
+      {
+        "name": "dedup_key!",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "deliveries",
+            "name": "dedup_key"
+          }
+        }
+      },
+      {
+        "name": "merchant",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "deliveries",
+            "name": "merchant"
+          }
+        }
+      },
+      {
+        "name": "carrier",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "deliveries",
+            "name": "carrier"
+          }
+        }
+      },
+      {
+        "name": "tracking_number",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "deliveries",
+            "name": "tracking_number"
+          }
+        }
+      },
+      {
+        "name": "tracking_url",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "deliveries",
+            "name": "tracking_url"
+          }
+        }
+      },
+      {
+        "name": "order_number",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "deliveries",
+            "name": "order_number"
+          }
+        }
+      },
+      {
+        "name": "status!",
+        "ordinal": 8,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "deliveries",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "name": "eta_from",
+        "ordinal": 9,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "deliveries",
+            "name": "eta_from"
+          }
+        }
+      },
+      {
+        "name": "eta_until",
+        "ordinal": 10,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "deliveries",
+            "name": "eta_until"
+          }
+        }
+      },
+      {
+        "name": "delivered_at",
+        "ordinal": 11,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "deliveries",
+            "name": "delivered_at"
+          }
+        }
+      },
+      {
+        "name": "items_json!",
+        "ordinal": 12,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "deliveries",
+            "name": "items_json"
+          }
+        }
+      },
+      {
+        "name": "confidence!: f64",
+        "ordinal": 13,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "deliveries",
+            "name": "confidence"
+          }
+        }
+      },
+      {
+        "name": "source!",
+        "ordinal": 14,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "deliveries",
+            "name": "source"
+          }
+        }
+      },
+      {
+        "name": "thread_id",
+        "ordinal": 15,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "deliveries",
+            "name": "thread_id"
+          }
+        }
+      },
+      {
+        "name": "last_event_at!",
+        "ordinal": 16,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "deliveries",
+            "name": "last_event_at"
+          }
+        }
+      },
+      {
+        "name": "created_at!",
+        "ordinal": 17,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "deliveries",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "name": "updated_at!",
+        "ordinal": 18,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "deliveries",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "name": "resolved_at",
+        "ordinal": 19,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "deliveries",
+            "name": "resolved_at"
+          }
+        }
+      },
+      {
+        "name": "dismissed_at",
+        "ordinal": 20,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "deliveries",
+            "name": "dismissed_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "a52daec74195cf124a9fbd104cbab3f7f484c20d93a4f0894f1bd8975c5d0785"
+}

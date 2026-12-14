@@ -4,7 +4,7 @@ Use these steps to check whether a settled daemon stays within its budget. Run t
 
 ## Compare a settled daemon with this budget
 
-The budget applies to a mailbox of about 120,000 messages after initial sync, averaged over at least one hour, with semantic search off.
+The budget applies to a mailbox of about 120,000 messages after initial sync, over at least one hour, with semantic search off.
 
 | Measure | Budget | v0.6.308 after 17 hours |
 | --- | --- | --- |
@@ -18,16 +18,28 @@ Add `VmSwap` to `RssAnon`. Resident memory alone looks small on a host that has 
 
 The measured daemon had 122,282 messages in a 13 GB database, two Gmail API accounts and one IMAP account. [Issue 1123](https://github.com/planetaryescape/mxr/issues/1123) recorded 6.1 GB of anonymous and swapped memory and 23% of one core on v0.6.241 with 113,343 messages. The two hosts and account types differ, so compare the order of magnitude only.
 
-## Take two samples
+## Sample the daemon for an hour
+
+`mxr status` names the daemon that answers your client, however it was started.
 
 ```sh
-pid=$(pgrep -f 'mxr.* daemon --foreground' | head -1)
-grep -E 'VmHWM|RssAnon|VmSwap|Threads' "/proc/$pid/status"
-grep -E 'rchar|syscr' "/proc/$pid/io"
-ps -o etime,time -p "$pid"
+pid=$(mxr status --format json | jq .daemon_pid)
+for _ in $(seq 61); do
+  date +%T
+  grep -E 'VmHWM|RssAnon|VmSwap|Threads' "/proc/$pid/status"
+  grep -E 'rchar|syscr' "/proc/$pid/io"
+  ps -o time= -p "$pid"
+  sleep 60
+done > daemon-samples.txt
 ```
 
-Wait an hour without opening a client, then run the commands again. Divide the differences by the elapsed time. `rchar` counts SQLite pages served from the page cache as well as disk reads, so it shows repeated scans that `read_bytes` hides.
+Do not open a client during that hour. The counters need different arithmetic:
+
+- CPU time, `rchar` and `syscr` only increase. Subtract the first sample from the last and divide by the elapsed time.
+- `RssAnon`, `VmSwap` and `Threads` are values at one moment. Report the mean and the maximum of the samples.
+- `VmHWM` is the peak since the daemon started. Compare the last sample with the budget.
+
+`rchar` counts SQLite pages served from the page cache as well as disk reads, so it shows repeated scans that `read_bytes` hides.
 
 ## Find a repeated scan
 
@@ -43,7 +55,17 @@ for _ in $(seq 120); do
 done
 ```
 
-Match the time of each burst to the sync entries in the daemon log, or to the loop offsets in [`loops.rs`](../../crates/daemon/src/loops.rs). Then run the suspected query on a private copy of the database with `PRAGMA cache_size = -2048` and compare its read count. Delete the copy when you finish because it contains mail.
+Match the time of each burst to the sync entries in the daemon log, or to the loop offsets in [`loops.rs`](../../crates/daemon/src/loops.rs). Then count the reads of the suspected query on a private copy of the database. Put the query in `query.sql`. The cache size matches a daemon reader, and the filter keeps mail out of the output.
+
+```sh
+sqlite3 copy.db <<'SQL' | grep 'Page cache misses'
+PRAGMA cache_size = -2048;
+.stats on
+.read query.sql
+SQL
+```
+
+Each miss is one page read. For the reply query below, this printed 14,284 against bursts of 14,288. Delete the copy when you finish because it contains mail.
 
 ## What v0.6.308 repeated
 

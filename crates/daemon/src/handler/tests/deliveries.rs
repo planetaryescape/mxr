@@ -1,13 +1,21 @@
 use super::desk::{request, Fixture, ME};
 use super::*;
+use crate::handler::deliveries::rescan_put_off;
 use chrono::Duration;
-use mxr_core::id::ThreadId;
+use mxr_core::id::{MessageId, ThreadId};
 use mxr_core::types::MessageDirection;
-use mxr_protocol::{DeliveryData, DeliveryScanSummary};
+use mxr_protocol::{DaemonEvent, DeliveryData, DeliveryScanSummary};
 
 const SHOP: &str = "orders@northsidelamps.example";
 
-async fn mail(fx: &Fixture, thread: &ThreadId, from: &str, subject: &str, text: &str, age: i64) {
+async fn mail(
+    fx: &Fixture,
+    thread: &ThreadId,
+    from: &str,
+    subject: &str,
+    text: &str,
+    age: i64,
+) -> MessageId {
     let to = if from == ME { SHOP } else { ME };
     let mut envelope = fx
         .message(thread, from, to, Duration::hours(age), None)
@@ -31,6 +39,7 @@ async fn mail(fx: &Fixture, thread: &ThreadId, from: &str, subject: &str, text: 
         })
         .await
         .unwrap();
+    envelope.id
 }
 
 async fn scan(fx: &Fixture) -> DeliveryScanSummary {
@@ -93,4 +102,32 @@ async fn one_order_is_one_delivery_and_the_readers_reply_is_none() {
         assert_eq!(age.num_hours(), 24);
         assert_eq!(found.message_ids.len(), 2);
     }
+}
+
+#[tokio::test]
+async fn a_parcel_written_by_a_deferred_rescan_reaches_the_open_clients() {
+    let fx = Fixture::new().await;
+    let thread = ThreadId::new();
+    let id = mail(
+        &fx,
+        &thread,
+        SHOP,
+        "Your order is on its way",
+        "Order number: 48210\nTracking number: AB123456789GB",
+        3,
+    )
+    .await;
+    let mut events = fx.state.event_tx.subscribe();
+
+    let summary = rescan_put_off(&fx.state, &[id]).await;
+    assert_eq!(summary.created, 1);
+
+    let mut changed = false;
+    while let Ok(message) = events.try_recv() {
+        changed |= matches!(
+            message.payload,
+            IpcPayload::Event(DaemonEvent::ModesChanged { .. })
+        );
+    }
+    assert!(changed, "clients refresh the parcel without a reload");
 }

@@ -1,3 +1,4 @@
+use super::arrival_placement::modes_changed;
 use super::desk::self_matcher;
 use super::HandlerResult;
 use crate::state::AppState;
@@ -11,6 +12,7 @@ use mxr_llm::{BackfillHeldJob, LlmFeature};
 use mxr_protocol::{DeliveryData, DeliveryItemData, DeliveryScanSummary, ResponseData};
 use mxr_reader::{clean, ReaderConfig};
 use mxr_store::{Delivery, DeliveryListFilter};
+use std::collections::HashSet;
 
 const PARCEL_TEXT_MAX: usize = 32_000;
 
@@ -98,16 +100,22 @@ pub(crate) async fn scan_messages(
     state: &AppState,
     message_ids: &[MessageId],
 ) -> DeliveryScanSummary {
-    scan_synced(state, message_ids, LlmScope::LiveOnly).await
+    scan_synced(state, message_ids, LlmScope::LiveOnly).await.0
 }
 
 /// Scan again mail an endpoint outage put off. Each was already allowed to
-/// reach the model, by arriving live or by an explicit scan.
+/// reach the model, by arriving live or by an explicit scan. A parcel this
+/// run writes reaches the open clients even though no arrival was placed,
+/// so the modes are announced as changed.
 pub(crate) async fn rescan_put_off(
     state: &AppState,
     message_ids: &[MessageId],
 ) -> DeliveryScanSummary {
-    scan_synced(state, message_ids, LlmScope::Any).await
+    let (summary, changed) = scan_synced(state, message_ids, LlmScope::Any).await;
+    for account_id in &changed {
+        modes_changed(state, account_id);
+    }
+    summary
 }
 
 /// Which mail a scan may send to the model.
@@ -121,22 +129,28 @@ async fn scan_synced(
     state: &AppState,
     message_ids: &[MessageId],
     scope: LlmScope,
-) -> DeliveryScanSummary {
+) -> (DeliveryScanSummary, HashSet<AccountId>) {
     let cfg = state.config_snapshot();
     let mut summary = DeliveryScanSummary::default();
+    let mut changed = HashSet::new();
     if !cfg.deliveries.enabled || message_ids.is_empty() {
-        return summary;
+        return (summary, changed);
     }
     let llm_enabled = cfg.llm.enabled;
     for message_id in message_ids {
         match scan_one(state, message_id, llm_enabled, false, false, scope).await {
-            Ok(outcome) => summary_add(&mut summary, outcome),
+            Ok(outcome) => {
+                if let Some(account_id) = outcome.changed_account.clone() {
+                    changed.insert(account_id);
+                }
+                summary_add(&mut summary, outcome);
+            }
             Err(error) => {
                 tracing::warn!(message = %message_id, %error, "delivery scan failed");
             }
         }
     }
-    summary
+    (summary, changed)
 }
 
 async fn scan_recent(
@@ -175,6 +189,7 @@ struct ScanOutcome {
     updated: u32,
     shortlisted: u32,
     model_calls: u32,
+    changed_account: Option<AccountId>,
 }
 
 async fn scan_one(
@@ -305,8 +320,14 @@ async fn scan_one(
                 .await
                 .map_err(|e| e.to_string())?
                 {
-                    ApplyOutcome::Created(_) => outcome.created = 1,
-                    ApplyOutcome::Updated(_) => outcome.updated = 1,
+                    ApplyOutcome::Created(_) => {
+                        outcome.created = 1;
+                        outcome.changed_account = Some(envelope.account_id.clone());
+                    }
+                    ApplyOutcome::Updated(_) => {
+                        outcome.updated = 1;
+                        outcome.changed_account = Some(envelope.account_id.clone());
+                    }
                     ApplyOutcome::Skipped => {}
                 }
             }

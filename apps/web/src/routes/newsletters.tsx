@@ -10,7 +10,7 @@ export interface ReadingRouteParams {
   row?: string;
 }
 
-export const Route = createFileRoute("/reading")({
+export const Route = createFileRoute("/newsletters")({
   validateSearch: (search: Record<string, unknown>): ReadingRouteParams => ({
     view: optionalEnum(search.view, READING_VIEWS),
     row: optionalString(search.row),

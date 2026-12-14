@@ -1803,7 +1803,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Move one email to a mode (X), or with sender set the sender's mode (P); To do and Archive add it there (dry_run previews) */
+        /** Move one email to a mode (X), or with sender set the sender's mode (P); Todos and Records add it there (dry_run previews) */
         post: operations["mail_message_move"];
         delete?: never;
         options?: never;
@@ -2074,7 +2074,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Now: People, Due soon, one Updates card and an evening Reading pick, at most three items each */
+        /** Now: People, Due soon, one Notices card and an evening newsletter pick, at most three items each */
         get: operations["mail_now"];
         put?: never;
         post?: never;
@@ -2210,7 +2210,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List a place (Reading or Paper trail) as bundles by sender */
+        /** List a place (Newsletters or Notices) as bundles by sender */
         get: operations["mail_place_list"];
         put?: never;
         post?: never;
@@ -2261,7 +2261,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Reading's edition: bands since your last visit, earlier and fading, ranked by what you read, with Later and the sources */
+        /** Newsletters' edition: bands since your last visit, earlier and fading, ranked by what you read, with Later and the sources */
         get: operations["mail_reading_edition"];
         put?: never;
         post?: never;
@@ -2295,10 +2295,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Every Reading highlight, with the same as one Markdown document */
+        /** Every newsletter highlight, with the same as one Markdown document */
         get: operations["mail_reading_highlights_get"];
         put?: never;
-        /** Save a passage from a Reading item, with an optional note */
+        /** Save a passage from a newsletter item, with an optional note */
         post: operations["mail_reading_highlights_post"];
         delete?: never;
         options?: never;
@@ -2347,7 +2347,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** One Reading item for the reader: text, saved article, highlights and minutes left. Never fetches */
+        /** One newsletter item for the reader: text, saved article, highlights and minutes left. Never fetches */
         get: operations["mail_reading_item"];
         put?: never;
         post?: never;
@@ -2366,7 +2366,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Fetch and save the article a Reading item links to, contacting its site; private addresses are refused */
+        /** Fetch and save the article a newsletter item links to, contacting its site; private addresses are refused */
         post: operations["mail_reading_article"];
         delete?: never;
         options?: never;
@@ -2383,7 +2383,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Send a Reading item to Marginalia, or find it there if sent before; dry_run contacts nothing */
+        /** Send a newsletter item to Marginalia, or find it there if sent before; dry_run contacts nothing */
         post: operations["mail_reading_marginalia_send"];
         delete?: never;
         options?: never;
@@ -2400,7 +2400,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Put Reading items on Later or take them off (dry_run previews) */
+        /** Put newsletter items on Later or take them off (dry_run previews) */
         post: operations["mail_reading_later"];
         delete?: never;
         options?: never;
@@ -2452,7 +2452,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Per-source Reading settings: the sender's own layout, or no more unsubscribe offers */
+        /** Per-source Newsletters settings: the sender's own layout, or no more unsubscribe offers */
         post: operations["mail_reading_sources"];
         delete?: never;
         options?: never;
@@ -2467,7 +2467,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Archive's ledger: records by month with counts, totals, facets and what is coming up */
+        /** Records' ledger: records by month with counts, totals, facets and what is coming up */
         get: operations["mail_records_ledger"];
         put?: never;
         post?: never;
@@ -2789,7 +2789,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Mark the opened To do or Updates row revision seen, without completing it */
+        /** Mark the opened Todos or Notices row revision seen, without completing it */
         post: operations["mail_row_seen"];
         delete?: never;
         options?: never;
@@ -3010,7 +3010,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Move a sender to people, Reading, Paper trail or screened out, or back to automatic */
+        /** Move a sender to people, Newsletters, Notices or screened out, or back to automatic */
         post: operations["mail_sender_kind"];
         delete?: never;
         options?: never;
@@ -3401,7 +3401,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The To do runway: Now, Coming up by week, Later, Whenever and Done this week */
+        /** The Todos runway: Now, Coming up by week, Later, Whenever and Done this week */
         get: operations["mail_todos_runway"];
         put?: never;
         /** Make a to-do from a message yourself (dry_run previews) */
@@ -3624,7 +3624,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The Updates digest: one line per source in Needs a look, Changed and Routine, at the latest cut or a past one, plus what arrived since */
+        /** The Notices digest: one line per source in Needs a look, Changed and Routine, at the latest cut or a past one, plus what arrived since */
         get: operations["mail_updates_digest"];
         put?: never;
         post?: never;
@@ -3643,7 +3643,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Let go of a digest or one of its sources: exactly the cut's updates leave Updates, archived only when no other mode holds them (dry_run previews; selection_token pins the run to the preview) */
+        /** Let go of a digest or one of its sources: exactly the cut's updates leave Notices, archived only when no other mode holds them (dry_run previews; selection_token pins the run to the preview) */
         post: operations["mail_updates_let_go"];
         delete?: never;
         options?: never;
@@ -3660,7 +3660,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Tune an Updates source: every digest, changes only, muted or breakthrough (dry_run previews) */
+        /** Tune a Notices source: every digest, changes only, muted or breakthrough (dry_run previews) */
         post: operations["mail_updates_source"];
         delete?: never;
         options?: never;
@@ -5262,7 +5262,7 @@ export interface components {
             arrived_in: components["schemas"]["ArrivalBucketData"];
             /** @description Where it is now, after any correction. */
             bucket: components["schemas"]["ArrivalBucketData"];
-            /** @description The chip: "→ Updates · automated sender". */
+            /** @description The chip: "→ Notices · automated sender". */
             chip: string;
             /** Format: date-time */
             date: string;
@@ -5301,7 +5301,7 @@ export interface components {
         };
         /** @description Returned by `Request::GetArrivals`: the line on Now. */
         ArrivalsData: {
-            /** @description To do and Archive, shown as "also" and never added. */
+            /** @description Todos and Records, shown as "also" and never added. */
             also?: components["schemas"]["ArrivalCountData"][];
             classification_report?:
                 components["schemas"]["ClassifyReportData"] | null;
@@ -5317,8 +5317,8 @@ export interface components {
             /** Format: date-time */
             latest_at?: string | null;
             /**
-             * @description "Since 08:12: 50 arrived. 8 Messages · 10 Updates · 31 Reading · 1
-             *     spam. Also 2 in To do." or "Nothing new since 08:12. Latest mail 2h
+             * @description "Since 08:12: 50 arrived. 8 Messages · 10 Notices · 31 Newsletters · 1
+             *     spam. Also 2 in Todos." or "Nothing new since 08:12. Latest mail 2h
              *     ago."
              */
             line: string;
@@ -5490,7 +5490,7 @@ export interface components {
             | "interrupted";
         AssistantConversationData: {
             /**
-             * @description Reversible changes (archive, move, star, read, Reading later,
+             * @description Reversible changes (archive, move, star, read, Newsletters later,
              *     categories, to-do state) run without asking. Sending, deleting, trash, spam and rules always ask. Set
              *     only by the user (`SetAssistantAutoApprove`).
              */
@@ -9186,7 +9186,7 @@ export interface components {
             dry_run?: boolean;
             sender?: components["schemas"]["ModeDoneSenderData"] | null;
             thread_ids?: string[];
-            /** @description To do only: tick off just these rows. */
+            /** @description Todos only: tick off just these rows. */
             todo_ids?: string[];
         };
         /** @description What done in one mode did to one thread, or with `dry_run` would do. */
@@ -9198,13 +9198,13 @@ export interface components {
              */
             archived?: number;
             /**
-             * @description The handoff toast: "Done in Messages. Still in To do (due Wed)." or
+             * @description The handoff toast: "Done in Messages. Still in Todos (due Wed)." or
              *     "Done. Archived in Gmail."
              */
             copy: string;
             /** @description Why this thread was not done. The others still are. */
             error?: string | null;
-            /** @description Messages, Updates, Reading: the mode's done mark was written. */
+            /** @description Messages, Notices, Newsletters: the mode's done mark was written. */
             marked?: boolean;
             /**
              * Format: int32
@@ -9217,7 +9217,7 @@ export interface components {
             /** @description Modes still holding the thread after this. */
             still_in?: components["schemas"]["ModeKindData"][];
             thread_id: components["schemas"]["ThreadId"];
-            /** @description To do: the rows ticked off. */
+            /** @description Todos: the rows ticked off. */
             todos_ticked?: string[];
         };
         /** @description Every thread of one sender's in a mode, for done on a sender's row. */
@@ -9257,7 +9257,7 @@ export interface components {
             lands_here: string;
             /** @description The id clients and `mxr modes explain` use: "todo". */
             mode: string;
-            /** @description "To do". */
+            /** @description "Todos". */
             name: string;
             /** @description The empty state before anything has ever landed here. */
             never_had_any: string;
@@ -9291,7 +9291,7 @@ export interface components {
         /** @description One mode holding a thread, and why. */
         ModeMembershipData: {
             /**
-             * @description The line other modes show: "Also in To do: Sign the lease, act by
+             * @description The line other modes show: "Also in Todos: Sign the lease, act by
              *     Mon 13 Oct · due Wed 15 Oct".
              */
             also_in: string;
@@ -9300,7 +9300,7 @@ export interface components {
             /** @description "g x". */
             key: string;
             mode: components["schemas"]["ModeKindData"];
-            /** @description "To do". */
+            /** @description "Todos". */
             name: string;
             /** @description "Here because: Sam wrote to you and you've written to them (rule)." */
             reason: string;
@@ -9309,7 +9309,7 @@ export interface components {
              *     "automated", "newsletter", "copied", "task", "record".
              */
             tag?: string | null;
-            /** @description To do: the open rows holding the thread. */
+            /** @description Todos: the open rows holding the thread. */
             todo_ids?: string[];
         };
         /** @description One model a client can choose. */
@@ -9355,14 +9355,14 @@ export interface components {
             account_id: components["schemas"]["AccountId"];
             /**
              * @description "Always for this sender? (P)": asked once after a per-email move to
-             *     Messages, Updates or Reading.
+             *     Messages, Notices or Newsletters.
              */
             ask_sender?: string | null;
-            /** @description To do and Archive add the email there: the to-do or record made. */
+            /** @description Todos and Records add the email there: the to-do or record made. */
             aspect_id?: string | null;
             /**
-             * @description "Moved to Reading." / "All mail from maya@example.com goes to
-             *     Reading." / "Would move to Reading."
+             * @description "Moved to Newsletters." / "All mail from maya@example.com goes to
+             *     Newsletters." / "Would move to Newsletters."
              */
             copy: string;
             /**
@@ -9471,11 +9471,11 @@ export interface components {
         NotSureData: {
             account_id: components["schemas"]["AccountId"];
             /**
-             * @description The answers, one key each: Messages, To do, Updates, Reading,
-             *     Archive.
+             * @description The answers, one key each: Messages, Todos, Notices, Newsletters,
+             *     Records.
              */
             choices: components["schemas"]["MoveChoiceData"][];
-            /** @description "Maya Ortiz copied you on "Q4 plan". Updates for now." */
+            /** @description "Maya Ortiz copied you on "Q4 plan". Notices for now." */
             line: string;
             message_id: components["schemas"]["MessageId"];
             /** @description Where it is for now. */
@@ -9555,7 +9555,7 @@ export interface components {
         /** @description Returned by `Request::GetNow`. */
         NowData: {
             /**
-             * @description Archive records with a moment soon (a trip in 72 hours, a ticket
+             * @description Records with a moment soon (a trip in 72 hours, a ticket
              *     today, a return window closing, a warranty ending), soonest first,
              *     at most three. One line on Now, never a badge.
              */
@@ -9584,7 +9584,7 @@ export interface components {
              * @description When the next to-do surfaces, for the low tide scene.
              */
             next_at?: string | null;
-            /** @description "Not now: Reading 6 this week", while the pick isn't showing. */
+            /** @description "Not now: Newsletters 6 this week", while the pick isn't showing. */
             not_now?: string | null;
             /**
              * @description The sections, in their fixed order. An empty one is omitted by
@@ -9594,7 +9594,7 @@ export interface components {
             reading?: components["schemas"]["NowReadingPickData"] | null;
             updates?: components["schemas"]["NowUpdatesCardData"] | null;
         };
-        /** @description Due soon: To do's Now band, by act-by. */
+        /** @description Due soon: Todos' Now band, by act-by. */
         NowDueData: {
             more_line?: string | null;
             todos: components["schemas"]["NowTodoData"][];
@@ -9652,7 +9652,7 @@ export interface components {
             /** @description "act by Wed 7 Oct · due Fri 9 Oct" */
             why: string;
         };
-        /** @description One source on the Updates card. */
+        /** @description One source on the Notices card. */
         NowUpdateSourceData: {
             /** Format: int32 */
             count: number;
@@ -9660,7 +9660,7 @@ export interface components {
             sender_name?: string | null;
         };
         /**
-         * @description The Updates card: the latest digest as one item, whatever the count:
+         * @description The Notices card: the latest digest as one item, whatever the count:
          *     its headline, up to three lines that need a look or changed, and how
          *     much routine waits behind them.
          */
@@ -9670,7 +9670,7 @@ export interface components {
             early: boolean;
             /** @description "1 needs a look, 2 changed. 23 routine from 9 sources." */
             headline?: string;
-            /** @description "Let go of 31 updates from 12 sources; 2 also in To do stay there." */
+            /** @description "Let go of 31 updates from 12 sources; 2 also in Todos stay there." */
             let_go_line?: string | null;
             /** @description "23 updates from 9 sources. Most from GitHub, Vercel and Stripe." */
             line: string;
@@ -9678,7 +9678,7 @@ export interface components {
             lines?: components["schemas"]["UpdateLineData"][];
             /** Format: int32 */
             message_count: number;
-            /** @description "+23 routine", when routine or further lines wait in Updates. */
+            /** @description "+23 routine", when routine or further lines wait in Notices. */
             more_line?: string | null;
             /** @description Pass to `LetGoDigest` so the card lets go of what it showed. */
             selection_token?: string;
@@ -9718,7 +9718,7 @@ export interface components {
             /** @description "accounts.acme.example", from the address. */
             sender_host: string;
             /**
-             * @description "Acme", as Updates names the source. Shown with `sender_host`: the
+             * @description "Acme", as Notices names the source. Shown with `sender_host`: the
              *     name is the sender's choice, the host is where the mail came from.
              */
             sender_name: string;
@@ -9921,7 +9921,7 @@ export interface components {
             /**
              * Format: int32
              * @description What the entry holds now, for a quiet count. Absent where a count
-             *     means nothing (Archive, Inbox).
+             *     means nothing (Records, Inbox).
              */
             count?: number | null;
             /**
@@ -10007,7 +10007,7 @@ export interface components {
             empty?: components["schemas"]["ReadingEmptyData"] | null;
             /**
              * Format: int32
-             * @description Items that expired since the last edition: done in Reading, never
+             * @description Items that expired since the last edition: done in Newsletters, never
              *     archived at the provider.
              */
             expired_now: number;
@@ -10020,7 +10020,7 @@ export interface components {
              *     first band when this is set and later bands have items.
              */
             last_visit_at?: string | null;
-            /** @description The shelf, newest first. Its count is the only one Reading shows. */
+            /** @description The shelf, newest first. Its count is the only one Newsletters shows. */
             later: components["schemas"]["ReadingItemData"][];
             /** Format: int32 */
             later_count: number;
@@ -10039,7 +10039,7 @@ export interface components {
         ReadingEmptyData: {
             /** @description "Nothing new since Tuesday. Later has 4 things saved." */
             line: string;
-            /** @description Nothing has ever landed in Reading. */
+            /** @description Nothing has ever landed in Newsletters. */
             never_had_any: boolean;
         };
         /** @description Body of `POST /api/v1/mail/reading/engagement`. */
@@ -10183,7 +10183,7 @@ export interface components {
             source: string;
             /**
              * Format: date-time
-             * @description The source email left the inbox outside mxr; this item stays in Reading.
+             * @description The source email left the inbox outside mxr; this item stays in Newsletters.
              */
             source_filed_at?: string | null;
             /** @description The issue's first real paragraph, or the link's blurb. */
@@ -10470,7 +10470,7 @@ export interface components {
             /** @description file | dismiss | restore | set_field | sender */
             action: string;
             dry_run: boolean;
-            /** @description The toast: "Filed in Archive.", never "Archived". */
+            /** @description The toast: "Filed in Records.", never "Archived". */
             message: string;
             /**
              * @description The records changed, or that would change, as they are (or would
@@ -14919,7 +14919,7 @@ export interface components {
                   outcome: components["schemas"]["MoveOutcomeData"];
               }
             | {
-                  /** @description "Moved back to Reading." or "Already undone." */
+                  /** @description "Moved back to Newsletters." or "Already undone." */
                   copy: string;
                   /** Format: int64 */
                   correction_id: number;
@@ -15412,7 +15412,7 @@ export interface components {
         ScreenerChoiceData: {
             /** @description What `SetSenderKind` stores. */
             kind: components["schemas"]["SenderKindData"];
-            /** @description "Messages", "Updates", "Reading", "Block". */
+            /** @description "Messages", "Notices", "Newsletters", "Block". */
             label: string;
         };
         ScreenerDecisionData: {
@@ -16310,8 +16310,8 @@ export interface components {
              */
             done_in?: components["schemas"]["ModeKindData"][];
             /**
-             * @description The modes keeping it in the provider's inbox: Inbox's "held by To
-             *     do" chip. Archive never holds.
+             * @description The modes keeping it in the provider's inbox: Inbox's "held by
+             *     Todos" chip. Records never holds.
              */
             held_by?: components["schemas"]["ModeKindData"][];
             /** @description Any message of the thread is in the provider's inbox. */
@@ -17104,8 +17104,8 @@ export interface components {
             /** @description The open to-do this line already went to. */
             todo_id?: string | null;
             /**
-             * @description A sign-in alert, failed payment or delivery problem not yet in To
-             *     do: "Suggested to-do: new sign-in alert (rule). t adds it." mxr
+             * @description A sign-in alert, failed payment or delivery problem not yet in
+             *     Todos: "Suggested to-do: new sign-in alert (rule). t adds it." mxr
              *     makes it automatically only with verified receiver evidence.
              */
             todo_suggestion?: string | null;
@@ -17215,7 +17215,7 @@ export interface components {
         UpdatesCutData: {
             /** Format: date-time */
             at: string;
-            /** @description Every cut of the day, from `updates.cuts`: ["08:00", "16:30"]. */
+            /** @description Every cut of the day, from `notices.cuts`: ["08:00", "16:30"]. */
             cuts: string[];
             /** @description "08:00" in your zone. */
             label: string;
@@ -17252,7 +17252,7 @@ export interface components {
             hidden_line?: string | null;
             /**
              * @description What letting go of this digest would do: "Let go of 31 updates from
-             *     12 sources; 2 also in To do stay there."
+             *     12 sources; 2 also in Todos stay there."
              */
             let_go_line?: string | null;
             /**
@@ -17271,7 +17271,7 @@ export interface components {
             source_count: number;
             /**
              * Format: int32
-             * @description Sources seen in this account's Updates, and how many are muted.
+             * @description Sources seen in this account's Notices, and how many are muted.
              */
             source_total: number;
         };
@@ -17303,12 +17303,12 @@ export interface components {
             hidden_count: number;
             /**
              * Format: int32
-             * @description Threads To do also holds: they stay in the inbox.
+             * @description Threads Todos also holds: they stay in the inbox.
              */
             in_todo_count: number;
             /** @description One per thread, as `SetModeDone` reports it. */
             items: components["schemas"]["ModeDoneOutcomeData"][];
-            /** @description "Let go of 31 updates from 12 sources; 2 also in To do stay there." */
+            /** @description "Let go of 31 updates from 12 sources; 2 also in Todos stay there." */
             line: string;
             /** Format: int32 */
             message_count: number;
@@ -22249,7 +22249,7 @@ export interface operations {
             query?: {
                 /** @description Account id; omitted covers every account */
                 account?: string;
-                /** @description Record that Reading was opened */
+                /** @description Record that Newsletters was opened */
                 mark_visit?: boolean;
             };
             header?: never;
@@ -24495,7 +24495,7 @@ export interface operations {
             query?: {
                 /** @description Account id; omitted covers every account */
                 account?: string;
-                /** @description Record that To do was opened, so the expired count starts again */
+                /** @description Record that Todos was opened, so the expired count starts again */
                 mark_seen?: boolean;
             };
             header?: never;
@@ -24962,7 +24962,7 @@ export interface operations {
                 account?: string;
                 /** @description A past cut, RFC3339; the latest when omitted */
                 cut?: string;
-                /** @description Record that Updates was opened */
+                /** @description Record that Notices was opened */
                 mark_seen?: boolean;
                 /** @description List every update past its window */
                 expired?: boolean;

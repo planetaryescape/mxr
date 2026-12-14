@@ -3,7 +3,7 @@ import { describe, expect, test } from "vitest";
 import { todoFixture } from "./testing";
 import { primaryAction, rowParty } from "./todoRows";
 
-describe("a To do row", () => {
+describe("a Todos row", () => {
   test("a row about a link opens its email, never the link", () => {
     const action = primaryAction(todoFixture());
     expect(action).toEqual({

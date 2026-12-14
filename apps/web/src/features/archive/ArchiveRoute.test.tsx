@@ -152,11 +152,11 @@ afterEach(() => {
   HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
 });
 
-describe("Archive actions while subscriptions are displayed", () => {
+describe("Records actions while subscriptions are displayed", () => {
   test("record actions cannot mutate or export the hidden ledger selection", async () => {
     const hiddenRecord = recordFixture({ id: "hidden-ledger-record", title: "Hidden ledger row" });
     mocks.ledger.current = {
-      header: "Archive has one record",
+      header: "Records has one record",
       records: [hiddenRecord],
       months: [],
       matching: 1,

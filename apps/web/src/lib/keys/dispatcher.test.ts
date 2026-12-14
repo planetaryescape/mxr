@@ -124,7 +124,7 @@ describe("installKeyDispatcher", () => {
     });
   });
 
-  test("To do shortcuts do not consume ordinary text typed into fields", () => {
+  test("Todos shortcuts do not consume ordinary text typed into fields", () => {
     registry.defineMany(todoActions.map(fromDefinition));
     const done = vi.fn<() => void>();
     setController("todo", { done });

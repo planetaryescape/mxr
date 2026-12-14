@@ -11,7 +11,7 @@ export interface TodoRouteParams {
   source?: string;
 }
 
-export const Route = createFileRoute("/todo")({
+export const Route = createFileRoute("/todos")({
   validateSearch: (search: Record<string, unknown>): TodoRouteParams => ({
     view: optionalEnum(search.view, TODO_VIEWS),
     row: optionalString(search.row),

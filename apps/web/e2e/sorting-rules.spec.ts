@@ -47,7 +47,7 @@ test("sorting draft preview, apply and a preserved personal correction share dae
     await page.getByLabel("Account", { exact: true }).selectOption(account);
     await page.getByLabel("Name", { exact: true }).fill(name);
     await page.getByLabel("When a message matches").fill(form.condition);
-    await page.getByRole("button", { name: "Sort into Reading", exact: true }).click();
+    await page.getByRole("button", { name: "Sort into Newsletters", exact: true }).click();
     await expect(page.getByText(/historical placements remain/)).toBeVisible();
     const applyButton = page.getByRole("button", { name: /^Apply to 1 message$/ });
     await expect(applyButton).toBeEnabled();

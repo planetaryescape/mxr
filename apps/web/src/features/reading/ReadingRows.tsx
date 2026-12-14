@@ -25,7 +25,7 @@ export interface RowHandlers {
 function readLink(key: string, handlers: RowHandlers, label: string) {
   return (content: ReactNode, className: string) => (
     <a
-      href={`/reading/item/${encodeURIComponent(key)}`}
+      href={`/newsletters/item/${encodeURIComponent(key)}`}
       aria-label={label}
       onFocus={() => handlers.onFocus(key)}
       onClick={(event) => {

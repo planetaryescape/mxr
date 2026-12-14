@@ -254,7 +254,7 @@ export function PersonPane(props: PersonPaneProps) {
                 testId="make-todo"
                 onClick={props.onTodo}
                 icon={<ListTodo className="size-3.5" aria-hidden />}
-                label="To do"
+                label="Todos"
                 chip="t"
               />
             </div>

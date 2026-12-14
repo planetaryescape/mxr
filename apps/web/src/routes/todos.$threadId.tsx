@@ -11,7 +11,7 @@ export interface TodoThreadSearch {
 
 const text = (value: unknown) => (typeof value === "string" && value ? value : undefined);
 
-export const Route = createFileRoute("/todo/$threadId")({
+export const Route = createFileRoute("/todos/$threadId")({
   validateSearch: (search: Record<string, unknown>): TodoThreadSearch => ({
     link: text(search.link),
     mid: text(search.mid),

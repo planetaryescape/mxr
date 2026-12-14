@@ -223,7 +223,7 @@ export async function restoreTodos(todos: readonly Todo[]): Promise<void> {
       todos.map((todo) => todo.id),
       "undo",
     );
-    toast.success(change.changed.length > 0 ? titled(change, "Back in To do") : change.summary);
+    toast.success(change.changed.length > 0 ? titled(change, "Back in Todos") : change.summary);
   } catch (error) {
     toast.error("Couldn't restore it", { description: errorText(error) });
   } finally {

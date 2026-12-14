@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 
 import { ThreadPane } from "@/features/thread/ThreadPane";
 
-export const Route = createFileRoute("/updates/$threadId")({
+export const Route = createFileRoute("/notices/$threadId")({
   component: OpenThread,
 });
 

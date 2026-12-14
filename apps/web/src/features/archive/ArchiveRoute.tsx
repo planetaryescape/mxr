@@ -96,8 +96,8 @@ export function ArchiveRoute() {
   const threadIds = useCallback(() => ids.current, []);
   return (
     <PlaceLayout
-      basePath="/archive"
-      label="Archive"
+      basePath="/records"
+      label="Records"
       threadIds={threadIds}
       keepSearch={ARCHIVE_LIST_SEARCH}
     >
@@ -117,7 +117,7 @@ function useDebounced(value: string, ms: number): string {
 
 function ArchiveView({ onThreads }: { onThreads: (ids: string[]) => void }) {
   const account = useUiPrefs((s) => s.accountScope);
-  const search = useSearch({ from: "/archive" });
+  const search = useSearch({ from: "/records" });
   const replaceSearch = useReplaceSearch();
   const filterKey = JSON.stringify(filterFromSearch(search));
   const filter = useMemo(() => JSON.parse(filterKey) as RecordFilter, [filterKey]);
@@ -160,7 +160,7 @@ function ArchiveView({ onThreads }: { onThreads: (ids: string[]) => void }) {
       ) : ledger.isError ? (
         <PageError
           framed
-          title="Couldn't load Archive"
+          title="Couldn't load Records"
           error={ledger.error}
           onRetry={() => void ledger.refetch()}
         />
@@ -203,7 +203,7 @@ function ArchiveHeader({ ledger, guide }: { ledger?: RecordLedger; guide?: ModeG
     <>
       <PageFrame
         width="wide"
-        title="Archive"
+        title="Records"
         purpose={
           guide?.header ??
           ledger?.header ??
@@ -575,7 +575,7 @@ function Ledger({
           onClick={() => setCardOpen(false)}
           className="mx-3 mt-3 inline-flex min-h-10 items-center gap-1.5 rounded-md px-2 text-sm text-muted-foreground hover:bg-accent"
         >
-          <ArrowLeft aria-hidden className="size-4" /> Archive
+          <ArrowLeft aria-hidden className="size-4" /> Records
         </button>
         <RecordCard
           emailButton
@@ -615,7 +615,7 @@ function Ledger({
               }}
             >
               <label htmlFor={inputId} className="sr-only">
-                Ask Archive
+                Ask Records
               </label>
               <div className="relative">
                 <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 font-mono text-xs text-muted-foreground">

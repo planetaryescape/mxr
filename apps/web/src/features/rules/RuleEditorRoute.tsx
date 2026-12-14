@@ -43,6 +43,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { UNDO_WINDOW_MS, undoDeadline } from "@/features/mail-actions/mailUndo";
 import { fetchCategories, shellKey, undoMutation } from "@/features/mailbox/api";
+import { MODE_NAMES } from "@/features/arrivals/types";
 import { fetchAccounts } from "@/features/accounts/api";
 import { fetchSearch } from "@/features/search/api";
 import { formatRelative, plural } from "@/lib/format";
@@ -56,10 +57,14 @@ const emptyRule: RuleForm = {
   enabled: true,
 };
 
+const SORTING_PRESETS: Record<string, string> = {
+  "treatment:messages": `Sort into ${MODE_NAMES.messages}`,
+  "treatment:updates": `Sort into ${MODE_NAMES.updates}`,
+  "treatment:reading": `Sort into ${MODE_NAMES.reading}`,
+};
+
 const ACTION_PRESETS = [
-  "treatment:messages",
-  "treatment:updates",
-  "treatment:reading",
+  ...Object.keys(SORTING_PRESETS),
   "archive",
   "mark-read,archive",
   "label:Receipts",
@@ -435,9 +440,7 @@ function RuleEditor({ id, saved }: { id: string; saved: RuleForm | null }) {
                     className="font-mono"
                     onClick={() => setForm({ ...form, action })}
                   >
-                    {action.startsWith("treatment:")
-                      ? `Sort into ${action.slice(10).replace(/^./, (letter) => letter.toUpperCase())}`
-                      : action}
+                    {SORTING_PRESETS[action] ?? action}
                   </Button>
                 ))}
               </div>

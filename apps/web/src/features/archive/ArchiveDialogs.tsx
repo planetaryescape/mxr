@@ -307,7 +307,7 @@ export function PassToModeDialog({
         <DialogHeader>
           <DialogTitle>Pass to a mode</DialogTitle>
           <DialogDescription className="truncate">
-            {subject ? `"${subject}". ` : ""}Archive: file it as a record.
+            {subject ? `"${subject}". ` : ""}File it in Records.
           </DialogDescription>
         </DialogHeader>
         {preview.isLoading ? (
@@ -347,7 +347,7 @@ export function PassToModeDialog({
               void fileMessage(messageId);
             }}
           >
-            File in Archive
+            File in Records
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -454,7 +454,7 @@
 
 /*
  * Phones: no sidebar and no status bar. Five tabs sit at the bottom, Now,
- * Messages, To do, Reading and Find (Archive, search and Inbox); Updates
+ * Messages, Todos, Newsletters and Find (Records, search and Inbox); Notices
  * opens from Now's card, since its rhythm is a few looks a day.
  */
 .app-shell-tabs {
@@ -787,7 +787,7 @@ svg.low-tide {
   transition: opacity var(--motion-duration-slow) var(--motion-ease) !important;
 }
 
-/* Reading (blueprint 22, phase 5). Fading items step back by colour, not
+/* Newsletters (blueprint 22, phase 5). Fading items step back by colour, not
    opacity, so their text keeps AA contrast in both schemes. */
 .reading-fading .type-body {
   color: var(--text-3);

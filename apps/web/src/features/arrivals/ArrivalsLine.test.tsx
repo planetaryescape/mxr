@@ -47,7 +47,7 @@ describe("Not sure", () => {
     arrivals({
       not_sure: [
         notSure(),
-        notSure({ message_id: "msg-2", line: "Sam copied you. Updates for now." }),
+        notSure({ message_id: "msg-2", line: "Sam copied you. Notices for now." }),
       ],
       not_sure_line: "2 emails I wasn't sure about. Where should these go?",
       not_sure_hint: "Two of mxr's rules disagreed about this one.",

@@ -382,7 +382,7 @@ function NowBody({ now }: { now: Now }) {
                   {now.due_soon.more_line ? (
                     <>
                       {" · "}
-                      <Link to="/todo" data-testid="now-more" className={MORE_LINK}>
+                      <Link to="/todos" data-testid="now-more" className={MORE_LINK}>
                         {now.due_soon.more_line}
                       </Link>
                     </>
@@ -405,7 +405,7 @@ function NowBody({ now }: { now: Now }) {
             {card ? (
               <section aria-labelledby="now-updates" data-testid="now-section-updates">
                 <SectionHeading id="now-updates" className="mx-5 mb-1 mt-4">
-                  Updates
+                  Notices
                 </SectionHeading>
                 <ul className="grid grid-cols-[minmax(0,1fr)]">
                   <UpdatesRow item={card} onLetGo={letGoDigest} {...rowState(card)} />
@@ -430,7 +430,7 @@ function NowBody({ now }: { now: Now }) {
         </ModeColumns>
         {now.not_now ? (
           <p data-testid="now-not-now" className="type-meta mx-5 mt-5 text-text-3">
-            <Link to="/reading" className="hover:text-text-1 hover:underline">
+            <Link to="/newsletters" className="hover:text-text-1 hover:underline">
               {now.not_now}
             </Link>
           </p>

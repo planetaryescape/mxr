@@ -72,15 +72,15 @@ const DECISIONS: {
 }[] = [
   { disposition: "allow", label: "Allow", key: "a", Icon: Check },
   { disposition: "deny", label: "Deny", key: "d", Icon: Ban },
-  { disposition: "feed", label: "Feed", key: "f", Icon: Rss },
-  { disposition: "paper_trail", label: "Paper trail", key: "p", Icon: Receipt },
+  { disposition: "feed", label: "Newsletters", key: "f", Icon: Rss },
+  { disposition: "paper_trail", label: "Notices", key: "p", Icon: Receipt },
 ];
 
 const DISPOSITION_LABELS: Record<ScreenerDisposition, string> = {
   allow: "Allowed",
   deny: "Denied",
-  feed: "Feed",
-  paper_trail: "Paper trail",
+  feed: "Newsletters",
+  paper_trail: "Notices",
   unknown: "Unknown",
 };
 
@@ -382,7 +382,7 @@ function ScreenerDecisions({ accountId }: { accountId: string }) {
     return (
       <PageEmpty
         title="No decisions yet"
-        body="Senders you allow, deny, feed or paper-trail are listed here, so you can undo a call."
+        body="Senders you allow, deny or send to Newsletters or Notices are listed here, so you can undo a call."
       />
     );
 

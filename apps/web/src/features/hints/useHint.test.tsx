@@ -18,7 +18,7 @@ vi.mock("@/api/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/client")>()),
   apiFetch: (path: string, opts?: FetchOpts) => apiFetch(path, opts),
 }));
-let pathname = "/todo";
+let pathname = "/todos";
 vi.mock("@tanstack/react-router", () => ({
   useRouterState: ({ select }: { select: (s: { location: { pathname: string } }) => string }) =>
     select({ location: { pathname } }),
@@ -61,7 +61,7 @@ function press() {
 }
 
 beforeEach(() => {
-  pathname = "/todo";
+  pathname = "/todos";
   qc = new QueryClient();
   setActiveQueryClient(qc);
   qc.setQueryData(modeGuideKey("todo"), guide("todo", [hint("todo.runway"), hint("todo.catchup")]));

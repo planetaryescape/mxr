@@ -8,7 +8,7 @@ export interface ReadingItemParams {
   at?: "highlights";
 }
 
-export const Route = createFileRoute("/reading/item/$itemKey")({
+export const Route = createFileRoute("/newsletters/item/$itemKey")({
   validateSearch: (search: Record<string, unknown>): ReadingItemParams => ({
     as: optionalEnum(search.as, ["issue", "article"] as const),
     at: optionalEnum(search.at, ["highlights"] as const),

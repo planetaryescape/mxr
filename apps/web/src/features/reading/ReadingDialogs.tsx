@@ -207,7 +207,7 @@ export function LetGoAllDialog({
         <DialogHeader>
           <DialogTitle>Let go of {plural(threadIds.length, "item")}?</DialogTitle>
           <DialogDescription>
-            They leave Reading. Anything on Later stays there.
+            They leave Newsletters. Anything on Later stays there.
             {archived > 0
               ? ` ${plural(archived, "conversation")} no other mode holds will be archived in ${provider} too.`
               : ""}

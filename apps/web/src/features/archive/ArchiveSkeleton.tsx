@@ -15,7 +15,7 @@ export function ArchiveSkeleton({ shown }: { shown: boolean }) {
   const split = !singlePane && !params.threadId;
   const pane = useSplitPane("archive-card", CARD_PANE_SIZE, { active: split });
   return (
-    <Skeleton shown={shown} label="Loading Archive" className="flex min-h-0 flex-1 overflow-hidden">
+    <Skeleton shown={shown} label="Loading Records" className="flex min-h-0 flex-1 overflow-hidden">
       <ModeFrame width="wide" className="flex min-h-0 flex-1">
         <ResizablePanelGroup className="min-h-0 flex-1" {...pane.groupProps}>
           <ResizablePanel

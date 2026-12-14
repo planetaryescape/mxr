@@ -231,7 +231,7 @@ export function MakeTodoDialog({
               Cancel
             </Button>
             <Button type="submit" size="sm" disabled={!title.trim()}>
-              Add to To do
+              Add to Todos
             </Button>
           </DialogFooter>
         </form>

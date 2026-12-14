@@ -8,7 +8,7 @@ export interface UpdatesRouteParams {
   peek?: string;
 }
 
-export const Route = createFileRoute("/updates")({
+export const Route = createFileRoute("/notices")({
   validateSearch: (search: Record<string, unknown>): UpdatesRouteParams => ({
     row: optionalString(search.row),
     peek: optionalString(search.peek),

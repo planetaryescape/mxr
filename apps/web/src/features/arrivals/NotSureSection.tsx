@@ -114,7 +114,7 @@ const nowKeys = (): ReadonlyMap<string, (question: NotSure) => void> =>
 
 function doneWithEmail(question: NotSure) {
   if (question.mode === "archive") {
-    toast.info("Archive has no done: records stay filed.");
+    toast.info("Records has no done: records stay filed.");
     return;
   }
   void markModeDone(question.mode, [question.thread_id]);

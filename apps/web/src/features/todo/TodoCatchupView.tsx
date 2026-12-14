@@ -20,9 +20,9 @@ import { openCount, rowParty } from "./todoRows";
 import { decideCatchup, restoreTodos, useTodoHidden } from "./todoVerbs";
 
 const todoTabs = {
-  runway: () => getRuntimeNavigate().navigate("/todo"),
-  catchup: () => getRuntimeNavigate().navigate("/todo?view=catchup"),
-  expired: () => getRuntimeNavigate().navigate("/todo?view=expired"),
+  runway: () => getRuntimeNavigate().navigate("/todos"),
+  catchup: () => getRuntimeNavigate().navigate("/todos?view=catchup"),
+  expired: () => getRuntimeNavigate().navigate("/todos?view=expired"),
 };
 
 function useCursor(rows: readonly Todo[]) {
@@ -48,8 +48,8 @@ function useScrollIntoView(index: number) {
 
 function BackLink() {
   return (
-    <Link to="/todo" className="text-xs text-muted-foreground hover:text-foreground">
-      Back to To do
+    <Link to="/todos" className="text-xs text-muted-foreground hover:text-foreground">
+      Back to Todos
     </Link>
   );
 }
@@ -118,7 +118,7 @@ export function TodoCatchupView({ runway }: { runway: TodoRunway | undefined }) 
     keep: () => current && void decideCatchup(account, [current], "keep"),
     letGo: () => current && void decideCatchup(account, [current], "let_go"),
     letGoAll: () => rows.length > 0 && openMailDialog({ kind: "todo-let-go-all", account }),
-    back: () => getRuntimeNavigate().navigate("/todo"),
+    back: () => getRuntimeNavigate().navigate("/todos"),
     ...todoTabs,
   });
 
@@ -133,7 +133,7 @@ export function TodoCatchupView({ runway }: { runway: TodoRunway | undefined }) 
         >
           <h2 className="text-md font-semibold">Your last two weeks, sorted</h2>
           <p className="mt-1 grid grid-cols-[5rem_minmax(0,1fr)] gap-x-3 text-sm @2xl:grid-cols-[5rem_minmax(0,16rem)_minmax(0,1fr)]">
-            <span className="font-medium">To do</span>
+            <span className="font-medium">Todos</span>
             <span data-testid="first-run-counts">
               {plural(open, "thing")}, {now} to act on now
             </span>
@@ -207,7 +207,7 @@ export function TodoCatchupView({ runway }: { runway: TodoRunway | undefined }) 
         {catchup.data && catchup.data.overflow_count > 0 ? (
           <p className="mx-5 pb-4 text-xs text-muted-foreground">
             {plural(catchup.data.overflow_count, "more")} didn't fit and{" "}
-            <Link to="/todo" search={{ view: "expired" }} className="underline underline-offset-4">
+            <Link to="/todos" search={{ view: "expired" }} className="underline underline-offset-4">
               are in the Expired list
             </Link>
             .
@@ -232,7 +232,7 @@ export function TodoExpiredView() {
     up: () => move(-1),
     ...listMotions(move),
     restore: () => current && void restoreTodos([current]),
-    back: () => getRuntimeNavigate().navigate("/todo"),
+    back: () => getRuntimeNavigate().navigate("/todos"),
     ...todoTabs,
   });
 
@@ -243,7 +243,7 @@ export function TodoExpiredView() {
           <div className="min-w-0 flex-1">
             <h2 className="text-md font-semibold">Expired</h2>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              Past their window, or let go in the catch-up. Restore puts one back in To do, and it
+              Past their window, or let go in the catch-up. Restore puts one back in Todos, and it
               stays until you act.
             </p>
           </div>

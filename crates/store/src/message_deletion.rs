@@ -11,8 +11,10 @@
 
 use crate::decode_id;
 use crate::message::{is_inbox_provider_id, replace_message_labels_tx, union_location_labels_tx};
+use futures::TryStreamExt;
 use mxr_core::id::{AccountId, MessageId, ThreadId};
 use mxr_core::types::EventSource;
+use std::collections::HashSet;
 
 /// How a table that refers to messages without a cascading foreign key
 /// follows a message delete. Only the schema test reads it; the variants and
@@ -154,7 +156,46 @@ pub struct DeletedMessages {
     pub retained_thread_ids: Vec<ThreadId>,
 }
 
+const RETAINED_MESSAGES_SQL: &str = "SELECT m.id, m.thread_id
+    FROM temp.mxr_affected_messages a
+    CROSS JOIN messages m ON m.id = a.id
+    WHERE EXISTS (
+        SELECT 1 FROM message_provider_locations l
+        WHERE l.message_id = m.id
+    )";
+
+const MARK_DELETING_SQL: &str = "INSERT OR IGNORE INTO temp.mxr_deleting (id, thread_id)
+    SELECT m.id, m.thread_id
+    FROM temp.mxr_affected_messages a
+    CROSS JOIN messages m ON m.id = a.id
+    WHERE NOT EXISTS (
+        SELECT 1 FROM message_provider_locations l
+        WHERE l.message_id = m.id
+    )";
+
 impl super::Store {
+    async fn stored_among(
+        &self,
+        account_id: &AccountId,
+        provider_ids: &[String],
+    ) -> Result<Vec<String>, sqlx::Error> {
+        let reported: HashSet<&str> = provider_ids.iter().map(String::as_str).collect();
+        let mut rows = sqlx::query_scalar::<_, String>(
+            "SELECT provider_id FROM messages WHERE account_id = ?1
+             UNION
+             SELECT provider_id FROM message_provider_locations WHERE account_id = ?1",
+        )
+        .bind(account_id.as_str())
+        .fetch(self.reader());
+        let mut stored = Vec::new();
+        while let Some(provider_id) = rows.try_next().await? {
+            if reported.contains(provider_id.as_str()) {
+                stored.push(provider_id);
+            }
+        }
+        Ok(stored)
+    }
+
     pub async fn delete_messages_and_derived(
         &self,
         account_id: &AccountId,
@@ -163,6 +204,16 @@ impl super::Store {
         if provider_ids.is_empty() {
             return Ok(DeletedMessages::default());
         }
+        let stored;
+        let provider_ids = if provider_ids.len() > crate::SQLITE_BIND_CHUNK {
+            stored = self.stored_among(account_id, provider_ids).await?;
+            if stored.is_empty() {
+                return Ok(DeletedMessages::default());
+            }
+            stored.as_slice()
+        } else {
+            provider_ids
+        };
 
         let account = account_id.as_str();
         let mut tx = self.writer().begin_with("BEGIN IMMEDIATE").await?;
@@ -193,17 +244,9 @@ impl super::Store {
                 .await?;
         }
 
-        let retained_rows: Vec<(String, String)> = sqlx::query_as(
-            "SELECT m.id, m.thread_id
-             FROM messages m
-             JOIN temp.mxr_affected_messages a ON a.id = m.id
-             WHERE EXISTS (
-                 SELECT 1 FROM message_provider_locations l
-                 WHERE l.message_id = m.id
-             )",
-        )
-        .fetch_all(&mut *tx)
-        .await?;
+        let retained_rows: Vec<(String, String)> = sqlx::query_as(RETAINED_MESSAGES_SQL)
+            .fetch_all(&mut *tx)
+            .await?;
 
         let mut retained_message_ids = Vec::with_capacity(retained_rows.len());
         let mut retained_thread_ids = Vec::new();
@@ -246,18 +289,7 @@ impl super::Store {
             }
         }
 
-        sqlx::query(
-            "INSERT OR IGNORE INTO temp.mxr_deleting (id, thread_id)
-             SELECT m.id, m.thread_id
-             FROM messages m
-             JOIN temp.mxr_affected_messages a ON a.id = m.id
-             WHERE NOT EXISTS (
-                 SELECT 1 FROM message_provider_locations l
-                 WHERE l.message_id = m.id
-             )",
-        )
-        .execute(&mut *tx)
-        .await?;
+        sqlx::query(MARK_DELETING_SQL).execute(&mut *tx).await?;
 
         let message_ids = sqlx::query_scalar::<_, String>("SELECT id FROM temp.mxr_deleting")
             .fetch_all(&mut *tx)
@@ -1068,6 +1100,98 @@ mod tests {
             ids(&store, "SELECT provider_id FROM messages").await,
             set(&["kept"])
         );
+    }
+
+    fn absent_uids(count: usize) -> Vec<String> {
+        (0..count).map(|uid| format!("INBOX:{uid}")).collect()
+    }
+
+    #[tokio::test]
+    async fn a_long_list_of_ids_the_store_never_held_does_not_take_the_writer() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::new(&directory.path().join("mail.db")).await.unwrap();
+        let account = test_account();
+        store.insert_account(&account).await.unwrap();
+
+        let held_writer = store.writer().begin_with("BEGIN IMMEDIATE").await.unwrap();
+        let deleted = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            store.delete_messages_and_derived(
+                &account.id,
+                &absent_uids(crate::SQLITE_BIND_CHUNK * 3),
+            ),
+        )
+        .await
+        .expect("nothing to delete must not wait for the writer")
+        .unwrap();
+        held_writer.rollback().await.unwrap();
+
+        assert_eq!(deleted, DeletedMessages::default());
+    }
+
+    #[tokio::test]
+    async fn a_long_list_still_deletes_the_stored_messages_in_it() {
+        let store = Store::in_memory().await.unwrap();
+        let account = test_account();
+        store.insert_account(&account).await.unwrap();
+        for provider_id in ["kept", "gone", "moved"] {
+            inbound(
+                &store,
+                &account.id,
+                provider_id,
+                &ThreadId::new(),
+                "alice@example.com",
+            )
+            .await;
+        }
+        exec(
+            &store,
+            "DELETE FROM message_provider_locations
+             WHERE message_id = (SELECT id FROM messages WHERE provider_id = ?)",
+            &["moved"],
+        )
+        .await;
+        exec(
+            &store,
+            "INSERT INTO message_provider_locations (account_id, provider_id, message_id)
+             SELECT account_id, 'moved-copy', id FROM messages WHERE provider_id = ?",
+            &["moved"],
+        )
+        .await;
+        let mut reported = absent_uids(crate::SQLITE_BIND_CHUNK * 3);
+        reported.extend(["gone".to_string(), "moved-copy".to_string()]);
+
+        let deleted = store
+            .delete_messages_and_derived(&account.id, &reported)
+            .await
+            .unwrap();
+
+        assert_eq!(deleted.message_ids.len(), 2);
+        assert_eq!(
+            ids(&store, "SELECT provider_id FROM messages").await,
+            set(&["kept"])
+        );
+    }
+
+    #[tokio::test]
+    async fn the_delete_joins_start_from_the_affected_messages() {
+        let store = Store::in_memory().await.unwrap();
+        let mut tx = store.writer().begin().await.unwrap();
+        for table in [
+            "CREATE TEMP TABLE mxr_affected_messages (id TEXT PRIMARY KEY)",
+            "CREATE TEMP TABLE mxr_deleting (id TEXT PRIMARY KEY, thread_id TEXT NOT NULL)",
+        ] {
+            sqlx::query(table).execute(&mut *tx).await.unwrap();
+        }
+        for statement in [RETAINED_MESSAGES_SQL, MARK_DELETING_SQL] {
+            let query = format!("EXPLAIN QUERY PLAN {statement}");
+            let plan: Vec<(i64, i64, i64, String)> = sqlx::query_as(sqlx::AssertSqlSafe(query))
+                .fetch_all(&mut *tx)
+                .await
+                .unwrap();
+            assert!(plan[0].3.starts_with("SCAN a"), "{plan:?}");
+            assert!(plan[1].3.starts_with("SEARCH m"), "{plan:?}");
+        }
     }
 
     /// Fails when a table refers to messages (a foreign key, a message or

@@ -4271,6 +4271,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "mail-parcels"
+version = "0.6.311"
+dependencies = [
+ "mail-signs",
+ "regex",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "mail-parser"
 version = "0.9.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4904,6 +4914,7 @@ dependencies = [
  "anyhow",
  "async-trait",
  "chrono",
+ "mail-parcels",
  "mxr-core",
  "mxr-llm",
  "mxr-store",

@@ -9,14 +9,14 @@ mxr watches incoming mail for shipping notifications, collapses the many emails 
 
 Three stages, all local-first:
 
-1. **Heuristic shortlist** — a deterministic, offline pass over each new message: carrier/merchant senders, shipping subject lines, schema.org `ParcelDelivery`/`Order` markup, and **checksum-validated** tracking numbers (UPS, FedEx, USPS, DHL, Amazon, S10 international, …).
-2. **LLM confirm + extract** (optional) — shortlisted-but-uncertain candidates go to your configured [LLM](/guides/llm-features/) to confirm it's really a shipment and pull out merchant, carrier, items, and ETA. An ETA comes only from words the email itself uses (such as "arriving Thursday"), resolved against the day the email was sent, so the model never writes a date. Any tracking number the model returns is re-checked against the checksum library before it's trusted.
-3. **Lifecycle** — emails are correlated (by tracking number, then merchant + order number) into one delivery whose status only ever advances. A "delivered" email resolves it automatically.
+1. **Find the parcel** — an offline pass over each new message. It weighs the words of the email and decides whether it is about a parcel on its way to you, from any shop or courier and in about 30 languages. It reads the stage, the tracking number, the order number, the courier and the arrival day. `ParcelDelivery`/`Order` markup wins where the email has it. An advert, a digital purchase, a hot meal, groceries, a return and a parcel that you send are not deliveries.
+2. **LLM confirm + extract** (optional) — an email that the first stage turned down, but that still has the signs of a shipment, goes to your configured [LLM](/guides/llm-features/) to confirm it's really a shipment and pull out merchant, carrier, items, and ETA. An ETA comes only from words the email itself uses (such as "arriving Thursday"), resolved against the day the email was sent, so the model never writes a date. Any tracking number the model returns is re-checked against the checksum library before it's trusted.
+3. **Lifecycle** — emails are correlated (by tracking number, then merchant + order number) into one delivery whose status only ever advances. A "delivered" email resolves it automatically, and a cancelled order leaves the active list after a day.
 
-It optimizes for precision: a string that merely *looks* like a tracking number inside an unrelated email (a finance code, a hosting receipt) won't create a delivery on its own — it needs a real shipping signal or LLM confirmation.
+A string that merely *looks* like a tracking number inside an unrelated email (a finance code, a hosting receipt) won't create a delivery on its own. A parcel email with no tracking number and no order number doesn't create one either, because later emails could not be joined to it.
 
 :::note[Detection is on by default]
-Set `[deliveries].enabled = false` in your [config](/reference/config/) to turn it off. The LLM step only runs when an LLM is [configured](/guides/llm-features/); without one, detection falls back to heuristics plus checksum-valid tracking numbers. When the model's endpoint is out, a shortlisted email uses that heuristic result and is checked by the model once the endpoint answers again (see [background work during an outage](/guides/llm-features/#background-work-waits-out-an-endpoint-outage)).
+Set `[deliveries].enabled = false` in your [config](/reference/config/) to turn it off. The LLM step only runs when an LLM is [configured](/guides/llm-features/); without one, the first stage decides alone. When the model's endpoint is out, a shortlisted email waits and is checked by the model once the endpoint answers again (see [background work during an outage](/guides/llm-features/#background-work-waits-out-an-endpoint-outage)).
 :::
 
 ## See what's arriving
@@ -87,9 +87,9 @@ See [Updates](/guides/updates/).
 
 ## Backfill existing mail
 
-The heuristic checks every synced message, including the mail your first sync
+The first stage checks every synced message, including the mail your first sync
 downloaded. The model confirms only mail that arrived after that first sync,
-so a shortlisted parcel email from your backfill keeps its heuristic result.
+so an email from your backfill that only the model could confirm creates nothing.
 To have the model check older mail, scan it, previewing first:
 
 ```bash

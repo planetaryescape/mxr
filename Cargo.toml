@@ -78,6 +78,7 @@ members = [
     "crates/humanizer",
     "crates/llm",
     "crates/mail-codes",
+    "crates/mail-parcels",
     "crates/mail-signs",
     "crates/mail-parse",
     "crates/mailmerge",
@@ -149,6 +150,7 @@ significant_drop_in_scrutinee = "warn"
 
 [workspace.dependencies]
 mail-codes = { path = "crates/mail-codes" }
+mail-parcels = { path = "crates/mail-parcels" }
 mail-signs = { path = "crates/mail-signs" }
 mxr-cli = { path = "crates/cli", version = "0.6.0" }
 mxr-client = { path = "crates/client", version = "0.6.0" }

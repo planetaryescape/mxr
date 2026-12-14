@@ -3,7 +3,9 @@
 //! weight for each sign can then say what the value is.
 //!
 //! [`mail-codes`](https://github.com/planetaryescape/mxr/tree/main/crates/mail-codes)
-//! finds sign-in codes with it.
+//! finds sign-in codes with it, and
+//! [`mail-parcels`](https://github.com/planetaryescape/mxr/tree/main/crates/mail-parcels)
+//! finds tracking and order numbers.
 
 mod lexicon;
 mod page;

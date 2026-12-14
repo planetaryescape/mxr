@@ -251,7 +251,9 @@ mod tests {
             .store
             .insert_body(&mxr_core::types::MessageBody {
                 message_id: id.clone(),
-                text_plain: Some("We received your order.".into()),
+                text_plain: Some(
+                    "Your download is ready. Thank you for buying the digital edition.".into(),
+                ),
                 text_html: None,
                 attachments: Vec::new(),
                 fetched_at: chrono::Utc::now(),

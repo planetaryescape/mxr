@@ -264,6 +264,9 @@ mod tests {
             link_count: 1,
             body_word_count: 80,
             has_unsubscribe: false,
+            texts: &[],
+            received_at: DateTime::UNIX_EPOCH,
+            time_prefs: mxr_core::natural_time::TimePrefs::default(),
         }
     }
 

@@ -30,7 +30,7 @@ impl BackfillThenLive {
                 ))
                 .sender_address("Acme Store", "orders@mail.acme.com")
                 .recipient_address(Some("User"), ME),
-            "We received your order.",
+            "Your download is ready. Thank you for buying the digital edition.",
         )
     }
 

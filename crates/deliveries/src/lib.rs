@@ -1,9 +1,10 @@
 //! Package/delivery detection and lifecycle for mxr.
 //!
 //! Pipeline:
-//!   1. [`detect`] — a deterministic, fully-local heuristic. Classifies the
-//!      sender, scans subject/body for lifecycle keywords, reads schema.org
-//!      JSON-LD when present, and extracts checksum-validated tracking numbers.
+//!   1. [`detect`] — deterministic and fully local. The `mail-parcels` crate
+//!      says whether the email is about a parcel, its stage, its numbers and
+//!      when it arrives; schema.org JSON-LD wins where an email has it.
+//!      Keyword rules shortlist for the LLM what `mail-parcels` turned down.
 //!      Returns a [`DeliverySignal`] with a create / shortlist-for-LLM / reject
 //!      decision and as many fields as it can fill without a model.
 //!   2. `extract` (Phase 4) — optional local-LLM confirm+enrich for shortlisted
@@ -18,10 +19,12 @@ pub mod data;
 pub mod extract;
 pub mod heuristics;
 pub mod lifecycle;
+mod parcel;
 pub mod schema_org;
 pub mod tracking;
 
 use chrono::{DateTime, Utc};
+use mxr_core::natural_time::TimePrefs;
 use mxr_store::DeliveryItem;
 use serde::{Deserialize, Serialize};
 
@@ -43,6 +46,7 @@ pub enum DeliveryStatus {
     Exception,
     Returned,
     Expired,
+    Cancelled,
 }
 
 impl DeliveryStatus {
@@ -58,6 +62,7 @@ impl DeliveryStatus {
             Self::Exception => "exception",
             Self::Returned => "returned",
             Self::Expired => "expired",
+            Self::Cancelled => "cancelled",
         }
     }
 
@@ -73,6 +78,7 @@ impl DeliveryStatus {
             "exception" => Self::Exception,
             "returned" => Self::Returned,
             "expired" => Self::Expired,
+            "cancelled" => Self::Cancelled,
             _ => return None,
         })
     }
@@ -90,12 +96,16 @@ impl DeliveryStatus {
             Self::OutForDelivery => 50,
             Self::Returned => 90,
             Self::Expired => 95,
+            Self::Cancelled => 96,
             Self::Delivered => 100,
         }
     }
 
     pub fn is_terminal(self) -> bool {
-        matches!(self, Self::Delivered | Self::Returned | Self::Expired)
+        matches!(
+            self,
+            Self::Delivered | Self::Returned | Self::Expired | Self::Cancelled
+        )
     }
 }
 
@@ -133,11 +143,17 @@ pub struct DetectInput<'a> {
     pub from_domain: &'a str,
     pub subject: &'a str,
     pub body_text: &'a str,
+    /// Every text the email has: the visible text of its page, then its plain
+    /// text. Empty means `body_text`.
+    pub texts: &'a [&'a str],
     /// Raw HTML body, for schema.org JSON-LD only.
     pub body_html: Option<&'a str>,
     pub link_count: u32,
     pub body_word_count: u32,
     pub has_unsubscribe: bool,
+    /// When the email was sent: "Thursday" in it means the Thursday after that.
+    pub received_at: DateTime<Utc>,
+    pub time_prefs: TimePrefs,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -172,7 +188,12 @@ pub fn detect(input: &DetectInput) -> DeliverySignal {
     let schema = schema_org::extract(input.body_html);
 
     let combined = format!("{}\n{}", input.subject, input.body_text);
-    let tracking = tracking::extract(&combined);
+    let parcel = parcel::find(input);
+    let checked = tracking::extract(&combined);
+    let tracking = match &parcel {
+        Some(parcel) => parcel::tracking(parcel, checked),
+        None => checked,
+    };
 
     let mut score = assessment.score;
     let mut signals = assessment.signals.clone();
@@ -199,6 +220,7 @@ pub fn detect(input: &DetectInput) -> DeliverySignal {
     let stage = schema
         .as_ref()
         .and_then(|s| s.status)
+        .or_else(|| parcel.as_ref().map(|parcel| parcel::status(parcel.stage)))
         .or(assessment.subject_stage)
         .or(assessment.body_stage)
         .or(if valid_tracking {
@@ -210,6 +232,7 @@ pub fn detect(input: &DetectInput) -> DeliverySignal {
     let carrier = schema
         .as_ref()
         .and_then(|s| s.carrier.clone())
+        .or_else(|| parcel.as_ref()?.courier.map(data::normalize_carrier))
         .or_else(|| tracking.first().map(|t| t.carrier.clone()))
         .or_else(|| assessment.carrier_from_sender.map(str::to_string));
 
@@ -220,15 +243,21 @@ pub fn detect(input: &DetectInput) -> DeliverySignal {
     let order_number = schema
         .as_ref()
         .and_then(|s| s.order_number.clone())
+        .or_else(|| parcel.as_ref()?.order.clone())
         .or_else(|| assessment.order_number.clone());
     let merchant = schema
         .as_ref()
         .and_then(|s| s.merchant.clone())
         .or_else(|| assessment.merchant.clone());
-    let eta_from = schema.as_ref().and_then(|s| s.eta_from);
+    let (read_from, read_until) = parcel
+        .as_ref()
+        .and_then(|parcel| parcel.arrival.as_ref())
+        .map_or((None, None), |arrival| parcel::arrives(arrival, input));
+    let eta_from = schema.as_ref().and_then(|s| s.eta_from).or(read_from);
     let eta_until = schema
         .as_ref()
         .and_then(|s| s.eta_until)
+        .or(read_until)
         .or(assessment.eta_until);
     let items = schema.as_ref().map(|s| s.items.clone()).unwrap_or_default();
 
@@ -238,39 +267,26 @@ pub fn detect(input: &DetectInput) -> DeliverySignal {
         order_number.as_deref(),
     );
 
-    let confidence = score.clamp(0.0, 1.0);
+    let confidence = parcel
+        .as_ref()
+        .map_or_else(|| score.clamp(0.0, 1.0), |parcel| parcel.odds);
     let known_sender = matches!(
         assessment.sender,
         heuristics::SenderClass::Carrier | heuristics::SenderClass::Ecommerce
     );
     let carrier_sender = assessment.sender == heuristics::SenderClass::Carrier;
-
-    let create = schema_present
-        || (carrier_sender && valid_tracking)
-        || (score >= 0.8 && (valid_tracking || carrier_sender));
-    let shortlist = score >= 0.5 || (stage.is_some() && (order_number.is_some() || known_sender));
-    let raw = if create {
+    let is_parcel = parcel.is_some() || schema_present && !assessment.post_delivery_noise;
+    let shortlist = score >= 0.5
+        || carrier_sender && valid_tracking
+        || (stage.is_some() && (order_number.is_some() || known_sender));
+    let decision = if is_parcel && dedup_key.is_some() {
         Decision::Create
-    } else if shortlist {
+    } else if is_parcel && known_sender
+        || !is_parcel && shortlist && !assessment.post_delivery_noise
+    {
         Decision::ShortlistLlm
     } else {
         Decision::Reject
-    };
-
-    let corroborated = is_corroborated(&signals);
-
-    let decision = if assessment.post_delivery_noise {
-        Decision::Reject
-    } else if raw == Decision::Create && dedup_key.is_none() {
-        if known_sender {
-            Decision::ShortlistLlm
-        } else {
-            Decision::Reject
-        }
-    } else if raw == Decision::Create && !schema_present && !corroborated {
-        Decision::ShortlistLlm
-    } else {
-        raw
     };
 
     let source = if schema_present {
@@ -293,25 +309,9 @@ pub fn detect(input: &DetectInput) -> DeliverySignal {
         eta_until,
         items,
         dedup_key,
-        post_delivery_noise: assessment.post_delivery_noise,
+        post_delivery_noise: assessment.post_delivery_noise && parcel.is_none(),
         matched_signals: signals,
     }
-}
-
-/// Signals that establish a real shipping context (vs. a bare tracking-number
-/// match). A delivery should not be created from a tracking number alone.
-pub const CORROBORATING_SIGNALS: &[&str] = &[
-    "carrier_sender",
-    "ecommerce_sender",
-    "shipping_stage_subject",
-    "order_confirmation_subject",
-    "info_received_subject",
-    "body_stage",
-    "schema_org",
-];
-
-pub fn is_corroborated(signals: &[&str]) -> bool {
-    signals.iter().any(|s| CORROBORATING_SIGNALS.contains(s))
 }
 
 /// Correlation key: the tracking number when known, else "merchant|order".
@@ -338,6 +338,7 @@ pub fn compute_dedup_key(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono::{Local, TimeZone};
 
     fn input<'a>(
         name: &'a str,
@@ -354,6 +355,9 @@ mod tests {
             link_count: 1,
             body_word_count: 80,
             has_unsubscribe: false,
+            texts: &[],
+            received_at: DateTime::UNIX_EPOCH,
+            time_prefs: mxr_core::natural_time::TimePrefs::default(),
         }
     }
 
@@ -393,6 +397,81 @@ mod tests {
             "Flash sale: 50% off everything + free shipping",
             "Shop now, limited time.",
         ));
+        assert_eq!(sig.decision, Decision::Reject);
+    }
+
+    #[test]
+    fn a_shop_that_no_list_knows_creates_a_delivery_with_its_arrival_days() {
+        let sent = Local
+            .with_ymd_and_hms(2026, 3, 9, 9, 0, 0)
+            .single()
+            .expect("a valid moment");
+        let sig = detect(&DetectInput {
+            received_at: sent.with_timezone(&Utc),
+            ..input(
+                "Northside Lamps",
+                "northsidelamps.example",
+                "Your order is on its way",
+                "Good news, we posted your lamp today.\n\
+                 It should arrive between Thursday 12 March and Saturday 14 March.\n\
+                 Order number: 48210",
+            )
+        });
+        assert_eq!(sig.decision, Decision::Create);
+        assert_eq!(sig.stage, Some(DeliveryStatus::InTransit));
+        assert_eq!(sig.order_number.as_deref(), Some("48210"));
+        assert!(sig.tracking_numbers.is_empty());
+        let day = |at: Option<DateTime<Utc>>| {
+            at.expect("an arrival day")
+                .with_timezone(&Local)
+                .date_naive()
+        };
+        assert_eq!(day(sig.eta_from).to_string(), "2026-03-12");
+        assert_eq!(day(sig.eta_until).to_string(), "2026-03-14");
+    }
+
+    #[test]
+    fn a_cancelled_order_is_cancelled_and_ends() {
+        let sig = detect(&input(
+            "Northside Lamps",
+            "northsidelamps.example",
+            "Your order has been cancelled",
+            "We have cancelled your order 48210 because the lamp is out of stock.\n\
+             You will get your money back in five days.\n\
+             Order number: 48210",
+        ));
+        assert_eq!(sig.decision, Decision::Create);
+        assert_eq!(sig.stage, Some(DeliveryStatus::Cancelled));
+        assert!(DeliveryStatus::Cancelled.is_terminal());
+    }
+
+    #[test]
+    fn a_review_request_and_a_digital_order_create_nothing() {
+        for (subject, body) in [
+            (
+                "How was your lamp?",
+                "Your order 48210 was delivered last week. Tell us what you think and leave a review.",
+            ),
+            (
+                "Thank you for your order",
+                "Your licence key is below. Download the app and enter the key to start.\n\
+                 Order number: 48210\nPro licence, 1 year: £29.00",
+            ),
+        ] {
+            let sig = detect(&input("Northside", "northside.example", subject, body));
+            assert_ne!(sig.decision, Decision::Create, "{subject}");
+        }
+    }
+
+    #[test]
+    fn a_parcel_with_no_number_to_follow_creates_nothing() {
+        let sig = detect(&input(
+            "Northside Lamps",
+            "northsidelamps.example",
+            "Your parcel is on its way",
+            "We posted your lamp today. It should arrive tomorrow.",
+        ));
+        assert_eq!(sig.dedup_key, None);
         assert_eq!(sig.decision, Decision::Reject);
     }
 }

@@ -1,6 +1,7 @@
 use super::HandlerResult;
 use crate::state::AppState;
 use chrono::{Duration, Utc};
+use mail_signs::page_text;
 use mxr_core::id::{AccountId, DeliveryId, MessageId};
 use mxr_core::types::{MessageFlags, UnsubscribeMethod};
 use mxr_deliveries::lifecycle::ApplyOutcome;
@@ -9,6 +10,8 @@ use mxr_llm::{BackfillHeldJob, LlmFeature};
 use mxr_protocol::{DeliveryData, DeliveryItemData, DeliveryScanSummary, ResponseData};
 use mxr_reader::{clean, ReaderConfig};
 use mxr_store::{Delivery, DeliveryListFilter};
+
+const PARCEL_TEXT_MAX: usize = 32_000;
 
 pub(super) async fn list_deliveries(
     state: &AppState,
@@ -206,15 +209,25 @@ async fn scan_one(
     let from_domain = domain_of(&envelope.from.email);
     let from_name = envelope.from.name.as_deref().unwrap_or("");
 
+    let html = body.as_ref().and_then(|b| b.text_html.as_deref());
+    let page = html.map(|html| page_text(html, PARCEL_TEXT_MAX));
+    let texts: Vec<&str> = page
+        .as_deref()
+        .into_iter()
+        .chain(body.as_ref().and_then(|b| b.text_plain.as_deref()))
+        .collect();
     let mut signal = detect(&DetectInput {
         from_name,
         from_domain: &from_domain,
         subject: &envelope.subject,
         body_text: &cleaned,
-        body_html: body.as_ref().and_then(|b| b.text_html.as_deref()),
+        texts: &texts,
+        body_html: html,
         link_count: envelope.link_count,
         body_word_count: envelope.body_word_count,
         has_unsubscribe: !matches!(envelope.unsubscribe, UnsubscribeMethod::None),
+        received_at: envelope.date,
+        time_prefs: state.snooze_time_prefs(),
     });
 
     if signal.decision == Decision::ShortlistLlm {
@@ -255,7 +268,7 @@ async fn scan_one(
             outcome.model_calls = u32::from(enriched.sent);
         }
         if signal.decision == Decision::ShortlistLlm {
-            signal.decision = degrade(&signal);
+            signal.decision = Decision::Reject;
         }
     }
 
@@ -289,16 +302,6 @@ async fn scan_one(
         Decision::Reject => {}
     }
     Ok(outcome)
-}
-
-fn degrade(signal: &DeliverySignal) -> Decision {
-    if signal.primary_tracking_number().is_some()
-        && mxr_deliveries::is_corroborated(&signal.matched_signals)
-    {
-        Decision::Create
-    } else {
-        Decision::Reject
-    }
 }
 
 async fn lookup_exists(

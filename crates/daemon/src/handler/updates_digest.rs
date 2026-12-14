@@ -717,6 +717,9 @@ pub(super) fn parcel_quiet_since(delivery: &Delivery) -> Option<DateTime<Utc>> {
     if delivery.delivered_at.is_some() {
         return None;
     }
+    if DeliveryStatus::parse(&delivery.status) == Some(DeliveryStatus::Cancelled) {
+        return Some(delivery.last_event_at + Duration::days(PARCEL_DELIVERED_DAYS));
+    }
     Some(delivery.eta_until.map_or_else(
         || delivery.last_event_at + Duration::days(PARCEL_QUIET_NO_ETA_DAYS),
         |eta| eta.max(delivery.last_event_at) + Duration::days(PARCEL_QUIET_PAST_ETA_DAYS),
@@ -747,6 +750,7 @@ fn parcel_label(status: DeliveryStatus) -> &'static str {
         DeliveryStatus::Exception => "delivery problem",
         DeliveryStatus::Returned => "returned to sender",
         DeliveryStatus::Expired => "tracking expired",
+        DeliveryStatus::Cancelled => "cancelled",
     }
 }
 
@@ -777,6 +781,15 @@ where
         (UpdateSectionData::Changed, "good", "delivered")
     } else if status == DeliveryStatus::Expired {
         return None;
+    } else if status == DeliveryStatus::Cancelled {
+        if quiet_since.is_some_and(|quiet| quiet <= now) {
+            return None;
+        }
+        (
+            UpdateSectionData::Changed,
+            "cancelled",
+            parcel_label(status),
+        )
     } else if let Some(quiet) = quiet_since.filter(|quiet| *quiet <= now) {
         if quiet <= previous_cut {
             return None;

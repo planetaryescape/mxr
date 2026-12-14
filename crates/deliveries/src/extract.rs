@@ -235,7 +235,8 @@ fn merge(
     }
     let when = |words: Option<&str>| resolve_when(words, text, received_at, prefs);
     if base.eta_from.is_none() {
-        base.eta_from = when(llm.eta_from.as_deref());
+        base.eta_from = when(llm.eta_from.as_deref())
+            .filter(|from| base.eta_until.is_none_or(|until| *from <= until));
     }
     if base.eta_until.is_none() {
         base.eta_until = when(llm.eta_until.as_deref())
@@ -409,6 +410,34 @@ mod tests {
             NaiveDate::from_ymd_opt(2024, 3, 7).expect("valid date")
         );
         assert_eq!(merged.eta_until, None);
+    }
+
+    #[test]
+    fn a_window_that_already_began_does_not_start_after_it_ends() {
+        let local = |hour, minute| {
+            Local
+                .with_ymd_and_hms(2024, 3, 5, hour, minute, 0)
+                .single()
+                .expect("a valid moment")
+                .with_timezone(&Utc)
+        };
+        let until = local(22, 0);
+        let window = |sent| {
+            let base = DeliverySignal {
+                eta_until: Some(until),
+                ..base_signal()
+            };
+            let merged = merge(
+                base,
+                llm_when(Some("5 pm"), Some("10 pm")),
+                "Arriving today 5 pm - 10 pm",
+                sent,
+                TimePrefs::default(),
+            );
+            (merged.eta_from, merged.eta_until)
+        };
+        assert_eq!(window(local(13, 39)), (Some(local(17, 0)), Some(until)));
+        assert_eq!(window(local(17, 8)), (None, Some(until)));
     }
 
     fn base_signal() -> DeliverySignal {

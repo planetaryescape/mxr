@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.317](https://github.com/planetaryescape/mxr/compare/v0.6.316...v0.6.317) (2026-12-14)
+
+
+### Features
+
+* show the parcel in its email, with its arrival hours and a copy button ([#1223](https://github.com/planetaryescape/mxr/issues/1223)) ([b8145ce](https://github.com/planetaryescape/mxr/commit/b8145ce2145bbd80f81a7f98e16f7d66b45596a3))
+
 ## [0.6.316](https://github.com/planetaryescape/mxr/compare/v0.6.315...v0.6.316) (2026-12-14)
 
 

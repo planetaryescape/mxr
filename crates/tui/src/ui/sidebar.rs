@@ -121,10 +121,10 @@ impl RailItem {
         match self {
             Self::Now => "Now",
             Self::Messages => "Messages",
-            Self::Todo => "To do",
-            Self::Updates => "Updates",
-            Self::Reading => "Reading",
-            Self::Archive => "Archive",
+            Self::Todo => "Todos",
+            Self::Updates => "Notices",
+            Self::Reading => "Newsletters",
+            Self::Archive => "Records",
         }
     }
 

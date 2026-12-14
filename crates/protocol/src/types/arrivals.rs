@@ -21,7 +21,7 @@ pub mod arrivals_copy {
     /// The most "Not sure" questions Now asks in one day.
     pub const NOT_SURE_DAILY_CAP: usize = 3;
     /// The hint on the first Not-sure item (contextual, never a card).
-    pub const NOT_SURE_HINT: &str = "The rules disagreed or left its purpose unknown. X sends it where it belongs: m Messages, x To do, u Updates, r Reading, e Archive.";
+    pub const NOT_SURE_HINT: &str = "The rules disagreed or left its purpose unknown. X sends it where it belongs: m Messages, x Todos, u Notices, r Newsletters, e Records.";
     /// The hint on the first move's toast.
     pub const MOVE_HINT: &str =
         "X moves just this email. P sends everything from this sender there from now on.";
@@ -34,9 +34,13 @@ pub mod arrivals_copy {
 #[serde(rename_all = "snake_case")]
 pub enum ArrivalBucketData {
     Messages,
+    #[serde(alias = "todos")]
     Todo,
+    #[serde(alias = "notices")]
     Updates,
+    #[serde(alias = "newsletters")]
     Reading,
+    #[serde(alias = "records")]
     Archive,
     ScreenedOut,
     Spam,
@@ -141,10 +145,10 @@ pub struct NotSureData {
     pub subject: String,
     /// Where it is for now.
     pub mode: ModeKindData,
-    /// "Maya Ortiz copied you on "Q4 plan". Updates for now."
+    /// "Maya Ortiz copied you on "Q4 plan". Notices for now."
     pub line: String,
-    /// The answers, one key each: Messages, To do, Updates, Reading,
-    /// Archive.
+    /// The answers, one key each: Messages, Todos, Notices, Newsletters,
+    /// Records.
     pub choices: Vec<MoveChoiceData>,
 }
 
@@ -190,11 +194,11 @@ pub struct ArrivalsData {
     pub total: u32,
     /// Non-zero counts in the line's order. They sum to `total`.
     pub counts: Vec<ArrivalCountData>,
-    /// To do and Archive, shown as "also" and never added.
+    /// Todos and Records, shown as "also" and never added.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub also: Vec<ArrivalCountData>,
-    /// "Since 08:12: 50 arrived. 8 Messages · 10 Updates · 31 Reading · 1
-    /// spam. Also 2 in To do." or "Nothing new since 08:12. Latest mail 2h
+    /// "Since 08:12: 50 arrived. 8 Messages · 10 Notices · 31 Newsletters · 1
+    /// spam. Also 2 in Todos." or "Nothing new since 08:12. Latest mail 2h
     /// ago."
     pub line: String,
     /// When nothing on Now waits: "Clear. All 50 emails since 08:12 are
@@ -240,7 +244,7 @@ pub struct ArrivalItemData {
     /// "has List-Unsubscribe".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
-    /// The chip: "→ Updates · automated sender".
+    /// The chip: "→ Notices · automated sender".
     pub chip: String,
     /// Moved by you, this email only.
     #[serde(default)]
@@ -281,11 +285,11 @@ pub struct MoveOutcomeData {
     /// The sender's mode was set, for this and all their mail.
     pub sender: bool,
     pub dry_run: bool,
-    /// "Moved to Reading." / "All mail from maya@example.com goes to
-    /// Reading." / "Would move to Reading."
+    /// "Moved to Newsletters." / "All mail from maya@example.com goes to
+    /// Newsletters." / "Would move to Newsletters."
     pub copy: String,
     /// "Always for this sender? (P)": asked once after a per-email move to
-    /// Messages, Updates or Reading.
+    /// Messages, Notices or Newsletters.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ask_sender: Option<String>,
     /// The hint the first move's toast carries until the user has seen it.
@@ -295,7 +299,7 @@ pub struct MoveOutcomeData {
     /// changed nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub correction_id: Option<i64>,
-    /// To do and Archive add the email there: the to-do or record made.
+    /// Todos and Records add the email there: the to-do or record made.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aspect_id: Option<String>,
 }

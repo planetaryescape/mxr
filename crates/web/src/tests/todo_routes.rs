@@ -1,4 +1,4 @@
-//! Bridge tests for To do: each route forwards exactly the daemon request
+//! Bridge tests for Todos: each route forwards exactly the daemon request
 //! it names, with the protocol's defaults, and bad input never reaches the
 //! daemon.
 

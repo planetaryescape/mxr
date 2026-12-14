@@ -1,4 +1,4 @@
-//! Mail that gives the demo's To do something to show, and something it
+//! Mail that gives the demo's Todos something to show, and something it
 //! must not show.
 //!
 //! * Camden Council's council tax bill, due in five days, with schema.org

@@ -101,7 +101,7 @@ fn connected(state: &AppState) -> Option<(String, MarginaliaClient)> {
 fn require_connected(state: &AppState) -> Result<MarginaliaClient, HandlerError> {
     connected(state).map(|(_, client)| client).ok_or_else(|| {
         HandlerError::InvalidRequest(
-            "Marginalia isn't connected: connect it with its address and a token from its Account page, Connected apps (mxr reading marginalia connect)"
+            "Marginalia isn't connected: connect it with its address and a token from its Account page, Connected apps (mxr newsletters marginalia connect)"
                 .into(),
         )
     })
@@ -228,7 +228,7 @@ pub(in crate::handler) async fn send(state: &AppState, key: &str, dry_run: bool)
     let row = rows
         .iter()
         .find(|row| row.idx == idx)
-        .ok_or_else(|| HandlerError::Message(format!("No Reading item {key}")))?;
+        .ok_or_else(|| HandlerError::Message(format!("No newsletter item {key}")))?;
     let key = item_key(&issue.id, idx);
 
     if let Some(sent) = state.store.reading_marginalia(&issue.id, idx).await? {

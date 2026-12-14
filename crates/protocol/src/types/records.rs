@@ -1,4 +1,4 @@
-//! Archive: records built from mail, and the answer box over them.
+//! Records: records built from mail, and the answer box over them.
 //!
 //! A record is one thing (a receipt, an order, a booking, a bill), not one
 //! email. The daemon files records from rules and schema.org, keeps where
@@ -12,24 +12,24 @@ use serde::{Deserialize, Serialize};
 
 use super::ArchiveAnswerData;
 
-/// The words Archive teaches itself with (D118, the #284 copy). One table,
+/// The words Records teaches itself with (D118, the #284 copy). One table,
 /// so the CLI, TUI, web and agents say the same thing.
 pub mod archive_copy {
     pub const HEADER: &str = "Receipts, orders, bookings and documents. Ask for what you need.";
     pub const NEVER_HAD_ANY: &str = "Receipts, orders, bookings, bills and documents are filed here as records, one card per thing, not per email. Type what you remember, like \"lisbon booking\", and it answers with the field.";
-    pub const ADD_ONE_KEYS: &str = "Press `T` on any email and pick Archive to file it yourself.";
+    pub const ADD_ONE_KEYS: &str = "Press `T` on any email and pick Records to file it yourself.";
     pub const ADD_ONE_CLI: &str = "`mxr records file MESSAGE_ID` files one yourself.";
-    /// Archive has no done: records stay.
+    /// Records has no done: records stay.
     pub const CLEAR_FOR_NOW: &str = "Records stay. Ask for one, or browse by month.";
     /// The full explanation `?` leads with. Nothing shows it unasked.
-    pub const ABOUT: &str = "Archive keeps records built from your mail: one card per order, trip or bill, and it answers in the field you asked for, like a booking reference. Archiving an email in Gmail is a different thing, and the toast always says which one happened.";
+    pub const ABOUT: &str = "One card per order, trip or bill, built from your mail. Ask a question and it answers with the field you need, like a booking reference.";
     pub const LANDS_HERE: &str = "Receipts, orders, bookings, bills, tickets, contracts and warranties, filed from your mail without you sorting anything. Receipts that come every month or year show as subscriptions, with the next charge and what they cost a year.";
     pub const FIRST_RUN_LINE: &str = "Receipts, orders, bookings";
     /// The toast after a record is filed: never "Archived", which is the
     /// provider's word.
-    pub const FILED: &str = "Filed in Archive.";
-    pub const NOT_A_RECORD: &str = "Not a record. Removed from Archive; the email is untouched.";
-    pub const RESTORED: &str = "Back in Archive.";
+    pub const FILED: &str = "Filed in Records.";
+    pub const NOT_A_RECORD: &str = "Not a record. Removed from Records; the email is untouched.";
+    pub const RESTORED: &str = "Back in Records.";
 
     /// "No record matches "lisbon booking". Searching all mail instead."
     pub fn no_match(query: &str) -> String {
@@ -524,7 +524,7 @@ pub struct RecordChangeData {
     /// The records changed, or that would change, as they are (or would
     /// be) after.
     pub records: Vec<RecordData>,
-    /// The toast: "Filed in Archive.", never "Archived".
+    /// The toast: "Filed in Records.", never "Archived".
     pub message: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub undo: Option<RecordUndoData>,

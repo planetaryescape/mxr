@@ -33,7 +33,7 @@ fn reading_app() -> App {
     let page = &app.mailbox.reading_page;
     assert!(
         page.pending_refresh && page.pending_mark_visit,
-        "opening Reading fetches the edition as a visit"
+        "opening Newsletters fetches the edition as a visit"
     );
     app.set_reading_edition(
         edition(),
@@ -56,7 +56,7 @@ fn outcome(thread_id: ThreadId) -> ModeDoneOutcomeData {
         archived: 0,
         marked_read: 0,
         provider: "Gmail".into(),
-        copy: "Done in Reading.".into(),
+        copy: "Done in Newsletters.".into(),
         error: None,
     }
 }

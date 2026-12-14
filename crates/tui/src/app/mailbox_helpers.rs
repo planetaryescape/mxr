@@ -138,8 +138,8 @@ impl App {
         let pretty = match disposition {
             mxr_protocol::ScreenerDispositionData::Allow => "allow",
             mxr_protocol::ScreenerDispositionData::Deny => "deny",
-            mxr_protocol::ScreenerDispositionData::Feed => "feed",
-            mxr_protocol::ScreenerDispositionData::PaperTrail => "paper-trail",
+            mxr_protocol::ScreenerDispositionData::Feed => "Newsletters",
+            mxr_protocol::ScreenerDispositionData::PaperTrail => "Notices",
             mxr_protocol::ScreenerDispositionData::Unknown => "unknown",
         };
         self.status_message = Some(format!("Screener: {pretty} {}", removed.sender_email));

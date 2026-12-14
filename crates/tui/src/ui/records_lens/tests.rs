@@ -294,10 +294,7 @@ fn the_ledger_groups_records_by_month_with_counts_and_totals() {
     for width in [80u16] {
         let rendered = render_at(&page, width);
         insta::assert_snapshot!(format!("records_lens_ledger_{width}"), rendered);
-        assert!(
-            rendered.contains("Archive  3 records"),
-            "{width}\n{rendered}"
-        );
+        assert!(rendered.contains("Records  3"), "{width}\n{rendered}");
         assert!(rendered.contains("2025 \u{b7} March"), "{width}");
         assert!(rendered.contains("2 records"), "{width}");
         assert!(rendered.contains("\u{a3}1,249.00"), "{width}");

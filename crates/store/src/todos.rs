@@ -1,4 +1,4 @@
-//! To do rows: one per thing the user has to act on, with a date.
+//! Todos rows: one per thing the user has to act on, with a date.
 //!
 //! The store keeps rows and claims; what a row means (kinds, lead times,
 //! windows, the first run) lives in the `mxr-todo` crate, which calls these
@@ -688,7 +688,7 @@ impl super::Store {
         Ok(reopened)
     }
 
-    /// Open rows on these threads: what holds a thread in To do.
+    /// Open rows on these threads: what holds a thread in Todos.
     pub async fn open_todos_for_threads(
         &self,
         account_id: &AccountId,

@@ -2,12 +2,12 @@
 source: crates/daemon/tests/integration/cli_help.rs
 expression: stdout
 ---
-Calm the exact To do or Updates revision you opened. Get the row id, account_id and seen_revision from `todo` or `updates --format json`
+Calm the exact Todos or Notices revision you opened. Get the row id, account_id and seen_revision from `mxr todos` or `mxr notices` with `--format json`
 
 Usage: mxr modes seen [OPTIONS] --account <ACCOUNT> --revision <REVISION> <MODE> <ROW_ID>
 
 Arguments:
-  <MODE>    [possible values: todo, updates]
+  <MODE>    [possible values: todos, notices]
   <ROW_ID>
 
 Options:

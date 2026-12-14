@@ -1,4 +1,4 @@
-//! Highlights as Markdown, for `mxr reading export --markdown`: grouped by
+//! Highlights as Markdown, for `mxr newsletters export --markdown`: grouped by
 //! the item they came from, oldest first, each with its source and link so
 //! a note in another tool can find its way back.
 
@@ -32,7 +32,7 @@ pub fn to_markdown(highlights: &[HighlightExport]) -> String {
             )),
         }
     }
-    let mut out = String::from("# Reading highlights\n");
+    let mut out = String::from("# Newsletter highlights\n");
     for (title, source, url, items) in groups {
         out.push_str(&format!("\n## {}\n\n", one_line(title)));
         let first = items
@@ -102,7 +102,7 @@ mod tests {
             },
         ];
         let markdown = to_markdown(&highlights);
-        let expected = "# Reading highlights
+        let expected = "# Newsletter highlights
 
 ## One SQLite file per device
 

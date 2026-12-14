@@ -165,10 +165,10 @@ pub(crate) struct ModeDoneBody {
     /// Preview only: the same plan, nothing changed.
     #[serde(default)]
     dry_run: bool,
-    /// To do only: tick off just these rows.
+    /// Todos only: tick off just these rows.
     #[serde(default)]
     todo_ids: Vec<String>,
-    /// Updates or Reading: every thread of this sender's there.
+    /// Notices or Newsletters: every thread of this sender's there.
     #[serde(default)]
     sender: Option<ModeDoneSenderData>,
 }

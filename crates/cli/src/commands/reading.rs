@@ -1,4 +1,4 @@
-//! `mxr reading`: newsletters you chose, as an edition you visit.
+//! `mxr newsletters`: newsletters you chose, as an edition you visit.
 //!
 //! The daemon builds the edition, the reader text and every preview; this
 //! prints them for people, or passes the JSON through for scripts and
@@ -323,7 +323,7 @@ fn band_text(out: &mut String, band: &ReadingBandGroupData, marks: &AccountMarks
 
 fn edition_text(edition: &ReadingEditionData, marks: &AccountMarks) -> String {
     let mut out = String::new();
-    let _ = writeln!(out, "Reading  {}", edition.header);
+    let _ = writeln!(out, "Newsletters  {}", edition.header);
     let _ = writeln!(out, "Later {}\n", edition.later_count);
     if let Some(empty) = &edition.empty {
         let _ = writeln!(out, "{}\n", empty.line);
@@ -337,13 +337,13 @@ fn edition_text(edition: &ReadingEditionData, marks: &AccountMarks) -> String {
     if edition.expired_now > 0 {
         let _ = writeln!(
             out,
-            "{} faded since the last edition: done in Reading, still in your mail.",
+            "{} faded since the last edition: done in Newsletters, still in your mail.",
             edition.expired_now
         );
     }
     let _ = writeln!(
         out,
-        "mxr reading open ITEM to read · later --add ITEM · let-go ITEM · sources"
+        "mxr newsletters open ITEM to read · later --add ITEM · let-go ITEM · sources"
     );
     terminal_block(&out)
 }
@@ -364,7 +364,7 @@ fn render_later(
         _ => {
             let mut out = format!("Later {}  Later never fades.\n\n", edition.later_count);
             if edition.later.is_empty() {
-                out.push_str("Nothing saved. b in the app, or mxr reading later --add ITEM.\n");
+                out.push_str("Nothing saved. b in the app, or mxr newsletters later --add ITEM.\n");
             }
             for item in &edition.later {
                 item_block(&mut out, item, marks);
@@ -801,7 +801,7 @@ fn status_text(status: &MarginaliaStatusData) -> String {
             "Marginalia is connected at {url}. {} item(s) sent.\n",
             status.sent
         ),
-        _ => "Marginalia isn't connected. mxr reading marginalia connect --url https://…\n"
+        _ => "Marginalia isn't connected. mxr newsletters marginalia connect --url https://…\n"
             .to_string(),
     }
 }

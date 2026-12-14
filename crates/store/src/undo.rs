@@ -33,7 +33,7 @@ pub enum UndoableMutationKind {
     /// (`DeskUndo`), plus labels and read state when the last mode let go
     /// and the thread was archived.
     ModeDone,
-    /// A Reading highlight removed or re-noted (`DeskUndo::highlights`);
+    /// A newsletter highlight removed or re-noted (`DeskUndo::highlights`);
     /// no message changes.
     Highlight,
 }
@@ -90,12 +90,12 @@ pub struct DeskUndo {
     pub todos_ticked: Vec<TodoTickPrior>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ticked_at: Option<i64>,
-    /// Reading highlights removed, or whose note was edited.
+    /// Newsletter highlights removed, or whose note was edited.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub highlights: Vec<HighlightPrior>,
 }
 
-/// A Reading highlight before a removal or note edit, to put back.
+/// A newsletter highlight before a removal or note edit, to put back.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HighlightPrior {
     pub row: crate::ReadingHighlightRow,

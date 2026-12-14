@@ -777,7 +777,7 @@ pub(super) async fn handle(
             Box::pin(marginalia::sync(state, item_key.as_deref())).await
         }
         _ => Err(HandlerError::from(format!(
-            "not a Reading request: {}",
+            "not a Newsletters request: {}",
             super::request_kind(req)
         ))),
     }

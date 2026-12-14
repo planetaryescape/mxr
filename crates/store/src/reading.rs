@@ -1,4 +1,4 @@
-//! Reading's storage (`066_reading.sql`): the extraction cache, what you
+//! Newsletters' storage (`066_reading.sql`): the extraction cache, what you
 //! did with each item (Later, engagement), fetched articles, highlights,
 //! per-source choices and the visit that bounds "Since you were last here".
 //!
@@ -98,7 +98,7 @@ pub struct ReadingHighlightRow {
     pub paragraph: Option<u32>,
 }
 
-/// A Reading item sent to Marginalia (`086_reading_marginalia.sql`).
+/// A newsletter item sent to Marginalia (`086_reading_marginalia.sql`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReadingMarginaliaRow {
     pub message_id: MessageId,
@@ -159,7 +159,7 @@ pub struct ReadingEngagementReport {
     pub progress: f64,
 }
 
-/// When Reading was opened: the first time (engagement counts from
+/// When Newsletters was opened: the first time (engagement counts from
 /// there), the end of the previous visit, and the latest open.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ReadingVisitRow {
@@ -1075,7 +1075,7 @@ impl super::Store {
         Ok(())
     }
 
-    /// When Reading was opened in `account_id`.
+    /// When Newsletters was opened in `account_id`.
     pub async fn reading_visit(
         &self,
         account_id: &AccountId,

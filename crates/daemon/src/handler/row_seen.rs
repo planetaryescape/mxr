@@ -65,7 +65,7 @@ pub(super) async fn mark(
         ModeKindData::Updates => "updates",
         _ => {
             return Err(HandlerError::InvalidRequest(
-                "Only To do and Updates have row seen state".into(),
+                "Only Todos and Notices have row seen state".into(),
             ))
         }
     };

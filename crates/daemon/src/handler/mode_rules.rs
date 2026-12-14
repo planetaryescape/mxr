@@ -51,8 +51,8 @@ pub(super) fn screener_question(
     let mode = mode_for_kind(landed)?;
     let label = |kind: SenderKindData| match kind {
         SenderKindData::People => "Messages",
-        SenderKindData::Reading => "Reading",
-        SenderKindData::PaperTrail => "Updates",
+        SenderKindData::Reading => "Newsletters",
+        SenderKindData::PaperTrail => "Notices",
         SenderKindData::ScreenedOut => "Block",
     };
     let mut choices = vec![landed];
@@ -198,7 +198,7 @@ pub(super) fn handoff_copy(handoff: &Handoff<'_>) -> String {
         mode => format!("Done in {}.", mode.name()),
     });
     if handoff.filed {
-        parts.push("Filed in Archive.".to_string());
+        parts.push("Filed in Records.".to_string());
     }
     if !handoff.still_in.is_empty() {
         let held: Vec<String> = handoff
@@ -371,10 +371,10 @@ mod tests {
         let account = AccountId::new();
         let question =
             screener_question(&account, "New@Example.com", SenderKindData::PaperTrail).unwrap();
-        assert_eq!(question.question, "New sender. Keep in Updates?");
+        assert_eq!(question.question, "New sender. Keep in Notices?");
         assert_eq!(question.sender_email, "new@example.com");
         let labels: Vec<&str> = question.choices.iter().map(|c| c.label.as_str()).collect();
-        assert_eq!(labels, ["Updates", "Messages", "Reading", "Block"]);
+        assert_eq!(labels, ["Notices", "Messages", "Newsletters", "Block"]);
         assert!(screener_question(&account, "x@y", SenderKindData::ScreenedOut).is_none());
     }
 }

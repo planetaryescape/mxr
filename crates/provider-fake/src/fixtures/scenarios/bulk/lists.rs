@@ -1,5 +1,5 @@
 //! Families of mail from lists: newsletters and promotions. Both carry an
-//! unsubscribe, and both are Reading.
+//! unsubscribe, and both are Newsletters.
 //!
 //! Visible phrasings only. The held-out ones live in `scenarios/held_out.rs`.
 
@@ -43,7 +43,7 @@ pub(super) static NEWSLETTER: Family = Family {
     archived_every: None,
     turns: &[Turn::them(
         "bulk-newsletter-issue",
-        "An issue of a newsletter with an unsubscribe: Reading",
+        "An issue of a newsletter with an unsubscribe: Newsletters",
         READING,
     )],
     sent_replies: NO_SENT,
@@ -105,7 +105,7 @@ pub(super) static PROMOTION: Family = Family {
     )
     .reviewed(
         &["home"],
-        "twins.rs labels a promotion with List-Unsubscribe as Reading (marketing-with-an-amount). Blueprint 22 lists a sale or offer among Updates' facts with a seven-day window and never a record. Home is a judgement call between the two; labelled Reading to match the twin.",
+        "twins.rs labels a promotion with List-Unsubscribe as Newsletters (marketing-with-an-amount). Blueprint 22 lists a sale or offer among Notices' facts with a seven-day window and never a record. Home is a judgement call between the two; labelled Newsletters to match the twin.",
     )],
     sent_replies: NO_SENT,
     variants: &[

@@ -49,12 +49,12 @@ fn parse_action(value: &str) -> anyhow::Result<RuleAction> {
     }
     if let Some(value) = strip_action_prefix(trimmed, "treatment:") {
         let mode = value;
-        let treatment = match mode.to_ascii_lowercase().as_str() {
-            "messages" => mxr_rules::Treatment::Messages,
-            "updates" => mxr_rules::Treatment::Updates,
-            "reading" => mxr_rules::Treatment::Reading,
+        let treatment = match ModeKindData::parse(mode) {
+            Some(ModeKindData::Messages) => mxr_rules::Treatment::Messages,
+            Some(ModeKindData::Updates) => mxr_rules::Treatment::Updates,
+            Some(ModeKindData::Reading) => mxr_rules::Treatment::Reading,
             _ => {
-                anyhow::bail!("Invalid treatment: {mode}; choose messages, updates or reading");
+                anyhow::bail!("Invalid treatment: {mode}; choose messages, notices or newsletters");
             }
         };
         return Ok(RuleAction::SetTreatment { treatment });
@@ -700,6 +700,24 @@ mod tests {
             actions[2],
             RuleAction::AddLabel { ref label } if label == "Follow Up"
         ));
+    }
+
+    #[test]
+    fn a_sorting_action_takes_the_old_and_new_mode_names() {
+        for (spelling, treatment) in [
+            ("messages", mxr_rules::Treatment::Messages),
+            ("updates", mxr_rules::Treatment::Updates),
+            ("Notices", mxr_rules::Treatment::Updates),
+            ("reading", mxr_rules::Treatment::Reading),
+            ("newsletters", mxr_rules::Treatment::Reading),
+        ] {
+            let actions = parse_actions(&format!("treatment:{spelling}")).unwrap();
+            assert!(
+                matches!(actions.as_slice(), [RuleAction::SetTreatment { treatment: set }] if *set == treatment),
+                "{spelling}"
+            );
+        }
+        assert!(parse_actions("treatment:records").is_err());
     }
 
     #[test]

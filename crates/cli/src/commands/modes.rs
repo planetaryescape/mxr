@@ -291,7 +291,7 @@ async fn done(
 ) -> anyhow::Result<()> {
     let mode = ModeKindData::parse(args.mode).ok_or_else(|| {
         anyhow::anyhow!(
-            "no mode \"{}\": use messages, todo, updates or reading",
+            "no mode \"{}\": use messages, todos, notices or newsletters",
             args.mode
         )
     })?;

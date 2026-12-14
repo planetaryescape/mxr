@@ -223,7 +223,7 @@ pub enum UndoAction {
     },
     /// Catch-up rows kept or let go: back in the batch, undecided.
     Catchup(Vec<String>),
-    /// An Archive change, reversed as the daemon's `RecordUndoData` says:
+    /// An Records change, reversed as the daemon's `RecordUndoData` says:
     /// restore or dismiss records, or drop the fields you set.
     Records(mxr_protocol::RecordUndoData),
     UpdateSource {
@@ -231,7 +231,7 @@ pub enum UndoAction {
         source_key: String,
         prior: mxr_protocol::UpdateSourceSettingData,
     },
-    /// A pin on an Updates line: restore exactly the previous value.
+    /// A pin on a Notices line: restore exactly the previous value.
     UpdatesPin { message_id: MessageId, pinned: bool },
     /// A move of an email or a sender (`MoveMessage`): put back exactly
     /// as it was (`UndoMove`).

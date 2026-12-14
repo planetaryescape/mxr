@@ -524,7 +524,7 @@ fn no_need_to_reply(b: &mut Builder) {
         .twin_of("colleague-asks", "an FYI to a group that says no need to reply")
         .review(
             &["who", "home"],
-            "A person's FYI with no ask to a group is information, so its home is Updates (the copied rule), though the sender stays a person. Today's code treats FYI framing as machine-like (amended D119); whether Who should say person or machine here is the open call."),
+            "A person's FYI with no ask to a group is information, so its home is Notices (the copied rule), though the sender stays a person. Today's code treats FYI framing as machine-like (amended D119); whether Who should say person or machine here is the open call."),
     );
 }
 
@@ -832,7 +832,7 @@ fn invite_or_invite_reply(b: &mut Builder) {
         .asks(vec![Item::asks(AskKind::Attend, "Lena Hart").due(Due::AfterSent(179))])
         .review(
             &["todo"],
-            "Invites have a home in Updates (blueprint 32). Whether an invitation that asks for an RSVP is a to-do is a policy call; labelled yes because an RSVP is a to-do kind."),
+            "Invites have a home in Notices (blueprint 32). Whether an invitation that asks for an RSVP is a to-do is a policy call; labelled yes because an RSVP is a to-do kind."),
     );
     let kofi = addr("Kofi Adeyemi", "kofi@moorfield.example");
     let reply = b.inbound(
@@ -1241,7 +1241,7 @@ fn application_ack_or_recruiter_reply(b: &mut Builder) {
         .twin_of("recruiter-reply-with-opt-out", "a system's acknowledgement, not a person's reply")
         .review(
             &["who", "home"],
-            "A transactional acknowledgement is a notification (Updates), not a newsletter, even with List-Unsubscribe. Today's code reads the header as a list."),
+            "A transactional acknowledgement is a notification (Notices), not a newsletter, even with List-Unsubscribe. Today's code reads the header as a list."),
     );
 }
 

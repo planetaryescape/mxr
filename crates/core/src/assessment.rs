@@ -1,6 +1,6 @@
 //! One stored answer about an inbound email. Live attention state belongs to projections.
 use crate::{AccountId, MessageId};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 pub const CLASSIFIER_POLICY_VERSION: &str = "r3-1";
 
@@ -8,6 +8,7 @@ pub const CLASSIFIER_POLICY_VERSION: &str = "r3-1";
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct AssessmentClaim {
     pub rule: String,
+    #[serde(deserialize_with = "reason_in_current_names")]
     pub reason: String,
     pub source: String,
     pub evidence: Vec<String>,
@@ -49,6 +50,22 @@ impl MailAssessment {
     }
 }
 
+/// Stored reasons keep the mode names of the day they were written. This
+/// gives the same sentence with the names the modes have now.
+pub fn in_current_mode_names(reason: String) -> String {
+    match reason.as_str() {
+        "you moved this sender to Paper trail" => "you moved this sender to Notices".into(),
+        "you moved this sender to Reading" => "you moved this sender to Newsletters".into(),
+        "No rule decided; Updates for now" => "No rule decided; Notices for now".into(),
+        "No rule decided; Reading for now" => "No rule decided; Newsletters for now".into(),
+        _ => reason,
+    }
+}
+
+fn reason_in_current_names<'de, D: Deserializer<'de>>(source: D) -> Result<String, D::Error> {
+    String::deserialize(source).map(in_current_mode_names)
+}
+
 /// Canonical observations useful for finding missing classifier distinctions.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -63,4 +80,33 @@ pub struct AssessmentFacts {
     pub body_cached: bool,
     pub recipients: usize,
     pub addressed: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_stored_reason_reads_with_the_current_mode_names() {
+        for (stored, shown) in [
+            (
+                "you moved this sender to Paper trail",
+                "you moved this sender to Notices",
+            ),
+            (
+                "No rule decided; Reading for now",
+                "No rule decided; Newsletters for now",
+            ),
+            ("sorted by rule: Reading", "sorted by rule: Reading"),
+        ] {
+            let claim: AssessmentClaim = serde_json::from_value(serde_json::json!({
+                "rule": "decision",
+                "reason": stored,
+                "source": "you",
+                "evidence": [],
+            }))
+            .expect("a stored claim");
+            assert_eq!(claim.reason, shown);
+        }
+    }
 }

@@ -489,7 +489,7 @@ impl App {
                 dry_run: false,
             },
             MutationEffect::Records(String::new()),
-            "Taking it out of Archive...".into(),
+            "Taking it out of Records...".into(),
         );
     }
 
@@ -580,7 +580,7 @@ impl App {
                         dry_run: false,
                     },
                     MutationEffect::Records(String::new()),
-                    "Filing in Archive...".into(),
+                    "Filing in Records...".into(),
                 );
             }
             KeyCode::Enter | KeyCode::Char('a') if menu.preview.is_none() => {
@@ -716,7 +716,7 @@ impl App {
                     page.answer = None;
                 } else {
                     page.pending_answer = Some(query);
-                    self.status_message = Some("Asking Archive…".into());
+                    self.status_message = Some("Asking Records…".into());
                 }
             }
             KeyCode::Backspace => {

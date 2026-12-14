@@ -1,4 +1,4 @@
-//! To do: things email asked you to do, as a runway ordered by when to act.
+//! Todos: things email asked you to do, as a runway ordered by when to act.
 //!
 //! The daemon detects rows with rules (no model), places them with a fixed
 //! lead-time table and relevancy windows, and serves the runway's bands
@@ -9,16 +9,16 @@
 use mxr_core::id::*;
 use serde::{Deserialize, Serialize};
 
-/// The words To do teaches itself with (D118). One table, so the CLI, TUI,
+/// The words Todos teaches itself with (D118). One table, so the CLI, TUI,
 /// web and agents say the same thing.
 pub mod todo_copy {
-    /// Under the mode's name, and the first line of `mxr todo --help`.
+    /// Under the mode's name, and the first line of `mxr todos --help`.
     pub const HEADER: &str = "Things email asked you to do, ordered by when to act.";
     /// The empty state before anything has ever landed here.
     pub const NEVER_HAD_ANY: &str = "When an email asks you to pay, sign, reply by a date or confirm something, it shows up here as one line: what to do and when to act.";
     /// How to add one by hand, per client.
     pub const ADD_ONE_KEYS: &str = "Press `t` on any email to add one yourself.";
-    pub const ADD_ONE_CLI: &str = "`mxr todo add --from MESSAGE_ID` adds one yourself.";
+    pub const ADD_ONE_CLI: &str = "`mxr todos add --from MESSAGE_ID` adds one yourself.";
     /// The empty state once everything is done, before the next item's
     /// line: "Nothing needs you. Next: renew car insurance shows up Mon 19
     /// Oct."
@@ -27,7 +27,7 @@ pub mod todo_copy {
     pub const ABOUT: &str = "Each row is one thing to do, written as what to do, not the email's subject. Act by the first date; e ticks it off, Space peeks at why it is here and o opens the email it came from.";
     /// The first run's summary card title.
     pub const FIRST_RUN_TITLE: &str = "Your last two weeks, sorted";
-    /// The first run's summary line for To do, after the counts.
+    /// The first run's summary line for Todos, after the counts.
     pub const FIRST_RUN_LINE: &str = "What email asked you to do";
     /// Why the catch-up exists, shown once with it.
     pub const CATCH_UP_WHY: &str = "These are from before mxr sorted your mail, so they're shown once instead of all landing in Now. Keep what still needs you; let go of the rest.";

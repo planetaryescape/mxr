@@ -1,6 +1,6 @@
-//! A day of notifications for the demo's Updates briefing.
+//! A day of notifications for the demo's Notices briefing.
 //!
-//! Dated against the latest digest cut (the daemon's `updates.cuts`, 08:00
+//! Dated against the latest digest cut (the daemon's `notices.cuts`, 08:00
 //! and 16:30 local by default), so the same mail lands in the digest and in "since"
 //! whatever time the demo starts:
 //!
@@ -37,12 +37,12 @@ fn address(name: &str, email: &str) -> Address {
     }
 }
 
-/// The default `updates.cuts`, for a fake provider built without the
+/// The default `notices.cuts`, for a fake provider built without the
 /// daemon's config (tests, `MXR_FAKE_DATASET` alone).
 const DEFAULT_CUTS: [&str; 2] = ["08:00", "16:30"];
 
 /// Digest cuts as local times of day. provider-fake can't depend on the
-/// Updates crate, so the daemon hands over its validated `updates.cuts`
+/// Updates crate, so the daemon hands over its validated `notices.cuts`
 /// and the fixture dates the mail against those, not a copy of them.
 #[derive(Clone, Debug)]
 pub struct DemoCuts(Vec<NaiveTime>);

@@ -22,9 +22,13 @@ pub mod rail_copy {
 #[serde(rename_all = "snake_case")]
 pub enum ModeKindData {
     Messages,
+    #[serde(alias = "todos")]
     Todo,
+    #[serde(alias = "notices")]
     Updates,
+    #[serde(alias = "newsletters")]
     Reading,
+    #[serde(alias = "records")]
     Archive,
 }
 
@@ -52,10 +56,10 @@ impl ModeKindData {
     pub const fn name(self) -> &'static str {
         match self {
             Self::Messages => "Messages",
-            Self::Todo => "To do",
-            Self::Updates => "Updates",
-            Self::Reading => "Reading",
-            Self::Archive => "Archive",
+            Self::Todo => "Todos",
+            Self::Updates => "Notices",
+            Self::Reading => "Newsletters",
+            Self::Archive => "Records",
         }
     }
 
@@ -70,14 +74,15 @@ impl ModeKindData {
         }
     }
 
-    /// Whether this mode keeps a thread in the provider's inbox. Archive
+    /// Whether this mode keeps a thread in the provider's inbox. Records
     /// never does: filing a record and archiving the email are the same
-    /// end, and records stay in Archive whatever the provider does.
+    /// end, and records stay in Records whatever the provider does.
     pub const fn holds_inbox(self) -> bool {
         !matches!(self, Self::Archive)
     }
 
-    /// Accepts "todo", "to-do", "To do", "msgs".
+    /// Accepts ids, names and the names before the rename: "todo", "Todos",
+    /// "to-do", "notices", "paper trail".
     pub fn parse(raw: &str) -> Option<Self> {
         let wanted: String = raw
             .chars()
@@ -87,9 +92,9 @@ impl ModeKindData {
         match wanted.as_str() {
             "messages" | "msgs" | "message" => Some(Self::Messages),
             "todo" | "todos" => Some(Self::Todo),
-            "updates" | "update" => Some(Self::Updates),
-            "reading" | "read" => Some(Self::Reading),
-            "archive" | "records" => Some(Self::Archive),
+            "updates" | "update" | "notices" | "notice" | "papertrail" => Some(Self::Updates),
+            "reading" | "read" | "newsletters" | "newsletter" | "feed" => Some(Self::Reading),
+            "archive" | "records" | "record" => Some(Self::Archive),
             _ => None,
         }
     }
@@ -100,19 +105,19 @@ impl ModeKindData {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct ModeMembershipData {
     pub mode: ModeKindData,
-    /// "To do".
+    /// "Todos".
     pub name: String,
     /// "g x".
     pub key: String,
     /// "Here because: Sam wrote to you and you've written to them (rule)."
     pub reason: String,
-    /// The line other modes show: "Also in To do: Sign the lease, act by
+    /// The line other modes show: "Also in Todos: Sign the lease, act by
     /// Mon 13 Oct · due Wed 15 Oct".
     pub also_in: String,
     /// The mode's view is an early version built on an existing one.
     #[serde(default)]
     pub early: bool,
-    /// To do: the open rows holding the thread.
+    /// Todos: the open rows holding the thread.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub todo_ids: Vec<String>,
     /// The reason in one word, for a one-line arrival: "person",
@@ -139,7 +144,7 @@ pub struct ScreenerQuestionData {
 pub struct ScreenerChoiceData {
     /// What `SetSenderKind` stores.
     pub kind: SenderKindData,
-    /// "Messages", "Updates", "Reading", "Block".
+    /// "Messages", "Notices", "Newsletters", "Block".
     pub label: String,
 }
 
@@ -168,8 +173,8 @@ pub struct ThreadModesData {
     /// message arrives.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub done_in: Vec<ModeKindData>,
-    /// The modes keeping it in the provider's inbox: Inbox's "held by To
-    /// do" chip. Archive never holds.
+    /// The modes keeping it in the provider's inbox: Inbox's "held by
+    /// Todos" chip. Records never holds.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub held_by: Vec<ModeKindData>,
     /// Any message of the thread is in the provider's inbox.
@@ -195,10 +200,10 @@ pub struct ModeDoneOutcomeData {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account_id: Option<AccountId>,
     pub mode: ModeKindData,
-    /// Messages, Updates, Reading: the mode's done mark was written.
+    /// Messages, Notices, Newsletters: the mode's done mark was written.
     #[serde(default)]
     pub marked: bool,
-    /// To do: the rows ticked off.
+    /// Todos: the rows ticked off.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub todos_ticked: Vec<String>,
     /// Modes still holding the thread after this.
@@ -212,7 +217,7 @@ pub struct ModeDoneOutcomeData {
     pub marked_read: u32,
     /// "Gmail", "Outlook" or "the mail server": named in `copy`.
     pub provider: String,
-    /// The handoff toast: "Done in Messages. Still in To do (due Wed)." or
+    /// The handoff toast: "Done in Messages. Still in Todos (due Wed)." or
     /// "Done. Archived in Gmail."
     pub copy: String,
     /// Why this thread was not done. The others still are.
@@ -241,7 +246,7 @@ pub struct RailEntryData {
     /// `home` (Now), `modes`, or `lens` (Inbox): the rail's three groups.
     pub group: String,
     /// What the entry holds now, for a quiet count. Absent where a count
-    /// means nothing (Archive, Inbox).
+    /// means nothing (Records, Inbox).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub count: Option<u32>,
     /// A badge counts work only, so only Now has one.
@@ -294,6 +299,51 @@ mod tests {
     )]
 
     use super::*;
+
+    #[test]
+    fn a_mode_reads_its_old_and_new_names_and_keeps_its_id() {
+        for (mode, id, names) in [
+            (ModeKindData::Messages, "messages", &["Messages"][..]),
+            (ModeKindData::Todo, "todo", &["To do", "Todos"]),
+            (
+                ModeKindData::Updates,
+                "updates",
+                &["Updates", "Paper trail", "Notices"],
+            ),
+            (
+                ModeKindData::Reading,
+                "reading",
+                &["Reading", "Feed", "Newsletters"],
+            ),
+            (ModeKindData::Archive, "archive", &["Archive", "Records"]),
+        ] {
+            assert_eq!(ModeKindData::parse(id), Some(mode));
+            assert_eq!(ModeKindData::parse(mode.name()), Some(mode));
+            for name in names {
+                assert_eq!(ModeKindData::parse(name), Some(mode), "{name}");
+                assert_eq!(
+                    crate::ArrivalBucketData::parse(name).and_then(crate::ArrivalBucketData::mode),
+                    Some(mode),
+                    "{name}"
+                );
+            }
+            assert_eq!(serde_json::to_value(mode).unwrap(), id);
+            for text in [id.to_string(), mode.name().to_lowercase()] {
+                let read: ModeKindData = serde_json::from_value(text.into()).unwrap();
+                assert_eq!(read, mode);
+            }
+        }
+        for (place, id, name) in [
+            (crate::MailPlaceData::Reading, "reading", "newsletters"),
+            (crate::MailPlaceData::PaperTrail, "paper_trail", "notices"),
+        ] {
+            assert_eq!(serde_json::to_value(place).unwrap(), id);
+            for text in [id, name] {
+                let read: crate::MailPlaceData = serde_json::from_value(text.into()).unwrap();
+                assert_eq!(read, place);
+            }
+        }
+    }
 
     #[test]
     fn legacy_membership_defaults_asks() {

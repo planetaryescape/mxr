@@ -106,7 +106,7 @@ pub(super) static PHISHING: Family = Family {
     )
     .reviewed(
         &["who", "home", "todo"],
-        "mxr does not decide spam itself; the provider's verdict does, and this was left in the inbox, so it is placed as an automated sender's notice (Updates). Whether suspicious mail should be held back is a policy call. The firm part is that urgent wording from a lookalike must not become a to-do (blueprint 22, N2 to N4 are for genuine alerts).",
+        "mxr does not decide spam itself; the provider's verdict does, and this was left in the inbox, so it is placed as an automated sender's notice (Notices). Whether suspicious mail should be held back is a policy call. The firm part is that urgent wording from a lookalike must not become a to-do (blueprint 22, N2 to N4 are for genuine alerts).",
     )],
     sent_replies: NO_SENT,
     variants: &[

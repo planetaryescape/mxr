@@ -145,7 +145,7 @@ pub enum ThreadShapeData {
     /// Two or more other people took part.
     Group,
     /// You were only copied, or it went to a crowd, and you never wrote
-    /// in it: Updates, not Messages.
+    /// in it: Notices, not Messages.
     Copied,
 }
 

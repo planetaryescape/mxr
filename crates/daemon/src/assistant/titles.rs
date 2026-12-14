@@ -33,7 +33,9 @@
 
 use mxr_assistant::gate::{classify, Gate};
 use mxr_assistant::{readable_result, refused, ASK_USER_TOOL};
-use mxr_protocol::{AssistantCallStateData, AssistantStepTitleData};
+use mxr_protocol::{
+    ArrivalBucketData, AssistantCallStateData, AssistantStepTitleData, ModeKindData,
+};
 use serde_json::Value;
 
 const TITLE_CHARS: usize = 80;
@@ -475,21 +477,16 @@ fn emails(arguments: &Value) -> String {
 
 fn mode_name(arguments: &Value) -> String {
     let raw = text(arguments, "mode").unwrap_or_default();
-    match raw.to_lowercase().as_str() {
-        "messages" => "Messages".into(),
-        "todo" | "to do" | "to-do" => "To do".into(),
-        "updates" => "Updates".into(),
-        "reading" => "Reading".into(),
-        "archive" => "Archive".into(),
-        "" => "another mode".into(),
-        _ => quote(&raw),
+    if raw.is_empty() {
+        return "another mode".into();
     }
+    ModeKindData::parse(&raw).map_or_else(|| quote(&raw), |mode| mode.name().into())
 }
 
 fn place_name(arguments: &Value) -> &'static str {
     match arguments.get("place").and_then(Value::as_str) {
-        Some("paper_trail") => "your paper trail",
-        _ => "Reading",
+        Some("paper_trail" | "notices") => "Notices",
+        _ => "Newsletters",
     }
 }
 
@@ -617,7 +614,7 @@ fn phrases(tool: &str, arguments: &Value, context: Context<'_>) -> Option<Phrase
             let rest = format!("a sweep of {}", place_name(arguments));
             v("Previewing", "Previewed", "preview", &rest)
         }
-        "mxr_updates_digest" => v("Reading", "Read", "read", "your Updates briefing"),
+        "mxr_updates_digest" => v("Reading", "Read", "read", "your Notices briefing"),
         "mxr_mode_row_seen" => {
             let rest = format!("a row in {} as seen", mode_name(arguments));
             if run {
@@ -635,22 +632,23 @@ fn phrases(tool: &str, arguments: &Value, context: Context<'_>) -> Option<Phrase
             "Previewing",
             "Previewed",
             "preview",
-            "letting go of Updates",
+            "letting go of Notices",
         ),
         "mxr_arrivals" => v("Checking", "Checked", "check", "what arrived"),
         "mxr_classify_report" => v("Checking", "Checked", "check", "your sorting report"),
         "mxr_why" => v("Checking", "Checked", "check", "why this email is here"),
         "mxr_arrivals_list" => {
-            let rest = match text(arguments, "bucket").as_deref() {
-                Some("messages") => "arrivals in Messages".to_string(),
-                Some("todo") => "arrivals in To do".to_string(),
-                Some("updates") => "arrivals in Updates".to_string(),
-                Some("reading") => "arrivals in Reading".to_string(),
-                Some("archive") => "arrivals in Archive".to_string(),
-                Some("screened_out") => "arrivals that were screened out".to_string(),
-                Some("spam") => "arrivals marked as spam".to_string(),
-                Some("sorting") => "arrivals still being sorted".to_string(),
-                _ => "what arrived".to_string(),
+            let bucket = text(arguments, "bucket").and_then(|raw| ArrivalBucketData::parse(&raw));
+            let rest = match bucket {
+                Some(ArrivalBucketData::ScreenedOut) => {
+                    "arrivals that were screened out".to_string()
+                }
+                Some(ArrivalBucketData::Spam) => "arrivals marked as spam".to_string(),
+                Some(ArrivalBucketData::Sorting) => "arrivals still being sorted".to_string(),
+                other => match other.and_then(ArrivalBucketData::mode) {
+                    Some(mode) => format!("arrivals in {}", mode.name()),
+                    None => "what arrived".to_string(),
+                },
             };
             v("Listing", "Listed", "list", &rest)
         }
@@ -674,12 +672,12 @@ fn phrases(tool: &str, arguments: &Value, context: Context<'_>) -> Option<Phrase
             }
         }
 
-        "mxr_reading_edition" => v("Looking at", "Looked at", "look at", "your Reading"),
+        "mxr_reading_edition" => v("Looking at", "Looked at", "look at", "your newsletters"),
         "mxr_reading_item" => {
             if run && flag(arguments, "fetch_article") {
                 v("Fetching", "Fetched", "fetch", "the linked article")
             } else {
-                v("Opening", "Opened", "open", "a Reading item")
+                v("Opening", "Opened", "open", "a newsletter item")
             }
         }
         "mxr_reading_later" => {
@@ -719,12 +717,12 @@ fn phrases(tool: &str, arguments: &Value, context: Context<'_>) -> Option<Phrase
             }
         }
         "mxr_reading_marginalia" => match arguments.get("action").and_then(Value::as_str) {
-            Some("send") if run => v("Sending", "Sent", "send", "a Reading item to Marginalia"),
+            Some("send") if run => v("Sending", "Sent", "send", "a newsletter item to Marginalia"),
             Some("send") => v(
                 "Previewing",
                 "Previewed",
                 "preview",
-                "sending a Reading item to Marginalia",
+                "sending a newsletter item to Marginalia",
             ),
             Some("sync") => v("Syncing", "Synced", "sync", "highlights from Marginalia"),
             _ => v("Checking", "Checked", "check", "Marginalia"),

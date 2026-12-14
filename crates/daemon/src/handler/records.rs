@@ -1529,7 +1529,7 @@ pub(super) async fn dismiss(
             "Would mark {} not a record. The emails stay as they are.",
             plural(n, "record")
         ),
-        (true, false, n) => format!("{} back in Archive.", plural(n, "record")),
+        (true, false, n) => format!("{} back in Records.", plural(n, "record")),
         (true, true, n) => format!("Would bring back {}.", plural(n, "record")),
     };
     let undo = (!dry_run && !records.is_empty()).then(|| RecordUndoData {
@@ -1546,7 +1546,7 @@ pub(super) async fn dismiss(
     ))
 }
 
-pub(super) const ALREADY_FILED: &str = "Already in Archive";
+pub(super) const ALREADY_FILED: &str = "Already in Records";
 
 pub(super) async fn file(
     state: &AppState,
@@ -1579,7 +1579,7 @@ pub(super) async fn file(
             "You marked this not a record; filing it brings it back: {}.",
             describe(&data)
         ),
-        (true, false, true) => format!("Would file in Archive: {}.", describe(&data)),
+        (true, false, true) => format!("Would file in Records: {}.", describe(&data)),
         (false, _, true) => archive_copy::FILED.to_string(),
         (_, _, false) => format!("{ALREADY_FILED}: {}.", describe(&data)),
     };
@@ -1634,16 +1634,16 @@ pub(super) async fn set_sender(
         .await?;
     let message = match (verdict, dry_run) {
         (Some("always"), true) => format!(
-            "Would file mail from {sender} in Archive from now on, starting with {} already here.",
+            "Would file mail from {sender} in Records from now on, starting with {} already here.",
             plural(from_sender.len(), "email")
         ),
-        (Some("always"), false) => format!("Filing mail from {sender} in Archive from now on."),
+        (Some("always"), false) => format!("Filing mail from {sender} in Records from now on."),
         (Some(_), true) => format!(
-            "Would stop filing mail from {sender} and take {} out of Archive. The emails stay as they are.",
+            "Would stop filing mail from {sender} and take {} out of Records. The emails stay as they are.",
             plural(filed_ids.len(), "record")
         ),
         (Some(_), false) => format!(
-            "Mail from {sender} is never filed. {} out of Archive; the emails are untouched.",
+            "Mail from {sender} is never filed. {} out of Records; the emails are untouched.",
             plural(filed_ids.len(), "record")
         ),
         (None, true) => format!("Would let the rules decide for {sender} again."),

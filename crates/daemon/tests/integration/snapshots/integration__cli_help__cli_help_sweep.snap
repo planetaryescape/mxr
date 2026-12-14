@@ -2,12 +2,12 @@
 source: crates/daemon/tests/integration/cli_help.rs
 expression: stdout
 ---
-Archive everything unpinned in Reading or Paper trail, or in one sender's bundle there. Preview with --dry-run, then archive with --yes; `mxr undo` reverses it
+Archive everything unpinned in Newsletters or Notices, or in one sender's bundle there. Preview with --dry-run, then archive with --yes; `mxr undo` reverses it
 
 Usage: mxr sweep [OPTIONS] <PLACE>
 
 Arguments:
-  <PLACE>  [possible values: reading, paper-trail]
+  <PLACE>  [possible values: newsletters, notices]
 
 Options:
       --sender <SENDER>    Only this sender's bundle

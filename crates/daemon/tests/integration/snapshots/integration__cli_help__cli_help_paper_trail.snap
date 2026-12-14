@@ -2,7 +2,7 @@
 source: crates/daemon/tests/integration/cli_help.rs
 expression: stdout
 ---
-Paper trail: receipts, notifications and other automated mail in your inbox, grouped by sender, each with the reason it is here
+Notices grouped by sender: receipts, notifications and other automated mail in your inbox, each with the reason it is here
 
 Usage: mxr paper-trail [OPTIONS]
 

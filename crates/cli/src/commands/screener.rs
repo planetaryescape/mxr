@@ -119,8 +119,8 @@ async fn set(
     let label = match disposition {
         ScreenerDispositionData::Allow => "allow",
         ScreenerDispositionData::Deny => "deny",
-        ScreenerDispositionData::Feed => "feed",
-        ScreenerDispositionData::PaperTrail => "paper_trail",
+        ScreenerDispositionData::Feed => "Newsletters",
+        ScreenerDispositionData::PaperTrail => "Notices",
         ScreenerDispositionData::Unknown => "unknown",
     };
     ack_or_bail(resp, &format!("Set {sender_email} → {label}"))
@@ -177,8 +177,8 @@ fn render_decisions(resp: Response, format: Option<OutputFormat>) -> anyhow::Res
                         let disp = match d.disposition {
                             ScreenerDispositionData::Allow => "allow",
                             ScreenerDispositionData::Deny => "deny",
-                            ScreenerDispositionData::Feed => "feed",
-                            ScreenerDispositionData::PaperTrail => "paper_trail",
+                            ScreenerDispositionData::Feed => "Newsletters",
+                            ScreenerDispositionData::PaperTrail => "Notices",
                             ScreenerDispositionData::Unknown => "unknown",
                         };
                         println!("  {}: {disp}{label_suffix}", d.sender_email);

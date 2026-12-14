@@ -86,7 +86,7 @@ impl Who {
     }
 }
 
-/// The mode an email lands in. Always one of these; To do and Archive are
+/// The mode an email lands in. Always one of these; Todos and Records are
 /// aspects added on top (`Expect::todo`, `Expect::record`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Home {

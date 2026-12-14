@@ -214,7 +214,7 @@ pub(super) fn let_go_line(
     }
     if in_todo > 0 {
         line.push_str(&format!(
-            "; {} also in To do {} there",
+            "; {} also in Todos {} there",
             in_todo,
             if in_todo == 1 { "stays" } else { "stay" }
         ));
@@ -896,7 +896,7 @@ where
         auto_todo: None,
         todo_title: parcel_todo_title(&name),
         why: format!(
-            "Here because: a parcel with a tracking state ({}). Leaves Updates when it ends.",
+            "Here because: a parcel with a tracking state ({}). Leaves Notices when it ends.",
             delivery.source
         ),
         setting: UpdateSourceSettingData::EveryDigest,

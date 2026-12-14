@@ -15,7 +15,7 @@ pub use assistant_args::*;
 pub use mutation_args::*;
 pub use search_args::*;
 
-use clap::{Parser, Subcommand, ValueEnum};
+use clap::{builder::PossibleValue, Parser, Subcommand, ValueEnum};
 use std::path::PathBuf;
 
 #[derive(Parser)]
@@ -805,7 +805,7 @@ pub enum Command {
         format: Option<OutputFormat>,
     },
     /// Move one email to a mode (X), or with --sender all of its sender's
-    /// mail (P). To do and Archive add the email there. Undo with `mxr
+    /// mail (P). Todos and Records add the email there. Undo with `mxr
     /// corrections undo <id>`.
     ///
     /// Named `reclassify`, not `move`: `move` already means moving a
@@ -814,10 +814,10 @@ pub enum Command {
     Move {
         /// The email's message id.
         message_id: String,
-        /// messages, todo, updates, reading or archive.
+        /// messages, todos, notices, newsletters or records.
         mode: String,
         /// Set the sender's mode for this and all their mail (Messages,
-        /// Updates or Reading).
+        /// Notices or Newsletters).
         #[arg(long)]
         sender: bool,
         /// Say what would move, and change nothing.
@@ -863,9 +863,10 @@ pub enum Command {
         #[arg(long)]
         format: Option<OutputFormat>,
     },
-    /// Reading: newsletters you chose, as an edition. Read when you like.
+    /// Newsletters you chose, as an edition. Read when you like.
     /// Newest since your last visit first, the sources you read most on
     /// top, and nothing owed: items fade unless you keep them on Later.
+    #[command(name = "newsletters", visible_alias = "reading")]
     Reading {
         #[command(subcommand)]
         action: Option<ReadingAction>,
@@ -875,13 +876,13 @@ pub enum Command {
         #[arg(long, global = true)]
         format: Option<OutputFormat>,
     },
-    /// Paper trail: receipts, notifications and other automated mail in your
-    /// inbox, grouped by sender, each with the reason it is here.
+    /// Notices grouped by sender: receipts, notifications and other
+    /// automated mail in your inbox, each with the reason it is here.
     PaperTrail {
         #[command(flatten)]
         args: PlaceArgs,
     },
-    /// Archive everything unpinned in Reading or Paper trail, or in one
+    /// Archive everything unpinned in Newsletters or Notices, or in one
     /// sender's bundle there. Preview with --dry-run, then archive with
     /// --yes; `mxr undo` reverses it.
     Sweep {
@@ -916,7 +917,7 @@ pub enum Command {
         #[arg(long)]
         format: Option<OutputFormat>,
     },
-    /// Why a message is where it is: people, Reading, Paper trail or
+    /// Why a message is where it is: people, Newsletters, Notices or
     /// screened out, and the rule that decided it.
     Why {
         message_id: String,
@@ -960,6 +961,8 @@ pub enum Command {
         format: Option<OutputFormat>,
     },
     #[command(
+        name = "todos",
+        visible_alias = "todo",
         about = mxr_protocol::todo_copy::HEADER,
         long_about = TODO_LONG_ABOUT
     )]
@@ -986,6 +989,8 @@ pub enum Command {
         format: Option<OutputFormat>,
     },
     #[command(
+        name = "notices",
+        visible_alias = "updates",
         about = mxr_protocol::updates_copy::HEADER,
         long_about = UPDATES_LONG_ABOUT
     )]
@@ -1013,7 +1018,7 @@ pub enum Command {
         /// Only this client's keys.
         #[arg(long, global = true)]
         client: Option<KeyClientArg>,
-        /// Only keys live in this place: a TUI context or web scope, such as todo.
+        /// Only keys live in this place: a TUI context or web scope, such as todos.
         #[arg(long, global = true)]
         context: Option<String>,
         #[arg(long, global = true)]
@@ -2329,13 +2334,13 @@ pub enum ScreenerAction {
         #[arg(long)]
         label: Option<String>,
     },
-    /// Put this sender in Reading (kept off the desk)
+    /// Put this sender in Newsletters (kept off the desk)
     Feed {
         sender_email: String,
         #[arg(long)]
         label: Option<String>,
     },
-    /// Put this sender in Paper trail (kept off the desk)
+    /// Put this sender in Notices (kept off the desk)
     PaperTrail {
         sender_email: String,
         #[arg(long)]
@@ -2874,13 +2879,13 @@ pub enum TodoMicrosoftAction {
 
 const UPDATES_LONG_ABOUT: &str = "Notifications gathered twice a day. Read the digest, then let go.
 
-Automated mail is gathered into a digest at fixed cuts, 08:00 and 16:30 by default (`updates.cuts` in config, one to four times). Each source is one line with its latest fact, the numbers it quotes and, where the previous message of the same kind quoted the same unit, the change, computed by code. Lines sort into Needs a look, Changed and Routine. Parcels, builds and incidents show where they are now. A new sign-in, a failed payment or a delivery problem can create a to-do only with a verified receiving verdict, trusted receipt and independent prior-source history. Current live adapters cannot attest that boundary, so alerts remain suggestions with an explanation. Automatic alert creation is controlled by `updates.auto_todo_alerts` (default on). One-time codes, sign-in alerts and offers expire and never show past their window.
+Automated mail is gathered into a digest at fixed cuts, 08:00 and 16:30 by default (`notices.cuts` in config, one to four times). Each source is one line with its latest fact, the numbers it quotes and, where the previous message of the same kind quoted the same unit, the change, computed by code. Lines sort into Needs a look, Changed and Routine. Parcels, builds and incidents show where they are now. A new sign-in, a failed payment or a delivery problem can create a to-do only with a verified receiving verdict, trusted receipt and independent prior-source history. Current live adapters cannot attest that boundary, so alerts remain suggestions with an explanation. Automatic alert creation is controlled by `notices.auto_todo_alerts` (default on). One-time codes, sign-in alerts and offers expire and never show past their window.
 
 With no subcommand, prints the latest digest and what arrived since.";
 
 #[derive(Debug, Clone, Subcommand)]
 pub enum UpdatesAction {
-    /// Let go of the digest: every update in the cut leaves Updates, and
+    /// Let go of the digest: every update in the cut leaves Notices, and
     /// what no other mode holds is archived at your provider. Prints the
     /// preview, then lets go of exactly that set; mail that arrives after
     /// the cut stays. Prints an undo id for `mxr undo`.
@@ -2913,7 +2918,7 @@ pub enum UpdatesAction {
 
 const ARRIVALS_LONG_ABOUT: &str = "Where every email that arrived went, counted once each.
 
-The same line as Now: every inbound email first seen since Now was last opened (at most 24 hours back), counted by the mode it is in. The counts sum to the total; To do and Archive are \"also\" and never added. `mxr arrivals list --mode reading` lists the emails behind a count. Reading the line here never starts a visit to Now.
+The same line as Now: every inbound email first seen since Now was last opened (at most 24 hours back), counted by the mode it is in. The counts sum to the total; Todos and Records are \"also\" and never added. `mxr arrivals list --mode newsletters` lists the emails behind a count. Reading the line here never starts a visit to Now.
 
 People you've written to always reach Messages when the mail is addressed to you, whatever list it came through.";
 
@@ -2930,7 +2935,7 @@ Examples:
 
 const NOW_LONG_ABOUT: &str = "The few things that need you now, from every mode.
 
-Four sections in a fixed order, at most three items each: People (whose turn it is, from Messages), Due soon (To do's Now band, by act-by), one Updates card, and one thing to read after 17:00. Each section says how many more are in its mode. `mxr desk` still lists every lane in full.";
+Four sections in a fixed order, at most three items each: People (whose turn it is, from Messages), Due soon (Todos' Now band, by act-by), one Notices card, and one thing to read after 17:00. Each section says how many more are in its mode. `mxr desk` still lists every lane in full.";
 
 const MESSAGES_LONG_ABOUT: &str = "Conversations that need your attention, one row per person. Reply or mark done.
 
@@ -3065,10 +3070,14 @@ pub enum KeyClientArg {
 
 #[derive(Debug, Clone, Subcommand)]
 pub enum ModesAction {
-    /// Calm the exact To do or Updates revision you opened. Get the row id,
-    /// account_id and seen_revision from `todo` or `updates --format json`.
+    /// Calm the exact Todos or Notices revision you opened. Get the row id,
+    /// account_id and seen_revision from `mxr todos` or `mxr notices` with
+    /// `--format json`.
     Seen {
-        #[arg(value_parser = ["todo", "updates"])]
+        #[arg(value_parser = [
+            PossibleValue::new("todos").alias("todo"),
+            PossibleValue::new("notices").alias("updates"),
+        ])]
         mode: String,
         row_id: String,
         #[arg(long)]
@@ -3081,7 +3090,7 @@ pub enum ModesAction {
     /// What a mode is for, what lands there, how it works, its keys and
     /// its hints. Every mode that has shipped when none is named.
     Explain {
-        /// The mode, such as todo.
+        /// The mode, such as todos.
         mode: Option<String>,
     },
     /// Dismiss a hint in every client, as Esc or acting on its element
@@ -3110,7 +3119,7 @@ pub enum ModesAction {
         thread: Option<String>,
     },
     /// Done here: the conversations leave one mode until someone writes
-    /// again (in To do, their open to-dos are ticked off, or only those
+    /// again (in Todos, their open to-dos are ticked off, or only those
     /// named with --todo). When no other mode holds a conversation it is
     /// archived at your provider too, unless `modes.archive_on_last_done`
     /// is off. Prints what happened and an undo id for `mxr undo`.
@@ -3118,13 +3127,13 @@ pub enum ModesAction {
         /// Thread ids, as `mxr now --format ids` prints them.
         #[arg(required_unless_present = "sender")]
         thread_ids: Vec<String>,
-        /// The mode to be done in: messages, todo, updates or reading.
+        /// The mode to be done in: messages, todos, notices or newsletters.
         #[arg(long)]
         mode: String,
-        /// To do only: tick off just this to-do (repeat for more).
+        /// Todos only: tick off just this to-do (repeat for more).
         #[arg(long = "todo", value_name = "TODO_ID")]
         todo_ids: Vec<String>,
-        /// Updates or Reading: every conversation of this sender's there.
+        /// Notices or Newsletters: every conversation of this sender's there.
         #[arg(long, value_name = "EMAIL", requires = "account")]
         sender: Option<String>,
         /// The sender's account, with --sender.
@@ -3138,7 +3147,7 @@ pub enum ModesAction {
 
 const RECORDS_LONG_ABOUT: &str = "Receipts, orders, bookings and documents. Ask for what you need.
 
-Archive keeps records built from your mail: one per order, trip or bill, not one per email. An order's confirmation, dispatch and delivery are one record; bookings whose dates overlap form a trip; a run of bills from one issuer is a series. Records are filed from schema.org markup (checked) and from labelled lines in the email (amounts and dates unchecked until you confirm them), from to-dos you tick off, from delivered parcels and by hand. Every field says where it came from. Filing in Archive never archives anything in your mail provider.
+One record per order, trip or bill, built from your mail, not one per email. An order's confirmation, dispatch and delivery are one record; bookings whose dates overlap form a trip; a run of bills from one issuer is a series. Records are filed from schema.org markup (checked) and from labelled lines in the email (amounts and dates unchecked until you confirm them), from to-dos you tick off, from delivered parcels and by hand. Every field says where it came from.
 
 With no subcommand, prints the ledger: one row per record, grouped by month with counts and totals, newest first.";
 
@@ -3260,7 +3269,7 @@ pub enum RecordsAction {
         #[arg(long)]
         dry_run: bool,
     },
-    /// Not a record: take records out of Archive. The emails are untouched
+    /// Not a record: take these out of Records. The emails are untouched
     /// and they are never filed again.
     Dismiss {
         #[arg(value_name = "RECORD_ID", required = true)]
@@ -3558,7 +3567,7 @@ pub enum ReadingAction {
         #[arg(long, requires = "article")]
         refresh: bool,
     },
-    /// Let go of items in Reading, or of everything in the edition with
+    /// Let go of items in Newsletters, or of everything in the edition with
     /// --all. Preview with --dry-run; `mxr undo` reverses it.
     LetGo {
         #[arg(value_name = "ITEM")]
@@ -3583,7 +3592,7 @@ pub enum ReadingAction {
         paragraph: Option<u32>,
     },
     /// Change the note on a highlight you made, by its id (shown by
-    /// `reading open` and in `reading export --format json`). A blank TEXT
+    /// `newsletters open` and in `newsletters export --format json`). A blank TEXT
     /// clears the note. Preview with --dry-run; `mxr undo` restores the old
     /// note. Highlights made in Marginalia are changed there.
     Note {
@@ -3606,7 +3615,7 @@ pub enum ReadingAction {
         #[arg(long)]
         markdown: bool,
     },
-    /// Every source in Reading, best read first, with its fade window and
+    /// Every source in Newsletters, best read first, with its fade window and
     /// the evidence for unsubscribing.
     Sources,
     /// Marginalia, a reading app: send an item there to read it with
@@ -3615,7 +3624,7 @@ pub enum ReadingAction {
         #[command(subcommand)]
         action: MarginaliaAction,
     },
-    /// Reading's inbox mail grouped by sender, as before the edition.
+    /// Newsletters' inbox mail grouped by sender, as before the edition.
     Senders {
         /// Only this sender's bundle.
         #[arg(long)]
@@ -3693,7 +3702,7 @@ pub struct BulkAllArgs {
     pub preview_token: Option<String>,
 }
 
-/// Listing options shared by `mxr reading` and `mxr paper-trail`.
+/// Listing options of `mxr paper-trail`.
 #[derive(Debug, Clone, clap::Args)]
 pub struct PlaceArgs {
     /// Limit to one account; the default covers every account.
@@ -3718,7 +3727,9 @@ pub struct PlaceArgs {
 /// A place for mail that isn't from people.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum PlaceArg {
+    #[value(name = "newsletters", alias = "reading")]
     Reading,
+    #[value(name = "notices", aliases = ["paper-trail", "updates"])]
     PaperTrail,
 }
 
@@ -3726,7 +3737,9 @@ pub enum PlaceArg {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum SenderKindArg {
     People,
+    #[value(name = "newsletters", alias = "reading")]
     Reading,
+    #[value(name = "notices", aliases = ["paper-trail", "updates"])]
     PaperTrail,
     ScreenedOut,
     Auto,
@@ -3734,7 +3747,7 @@ pub enum SenderKindArg {
 
 #[derive(Debug, Clone, Subcommand)]
 pub enum SenderAction {
-    /// Move a sender to people, Reading, Paper trail or screened out, for
+    /// Move a sender to people, Newsletters, Notices or screened out, for
     /// their mail now and later; `auto` hands it back to the automatic
     /// rules.
     Kind {
@@ -4187,7 +4200,7 @@ pub enum BriefingAction {
     /// from people that have no gist yet are queued for the model in the
     /// order given; `mxr events --type gist` shows each as it lands. With
     /// `--automated`, receipts, alerts and other automated mail (what
-    /// Updates shows) are queued too, each written as the one fact it
+    /// Notices shows) are queued too, each written as the one fact it
     /// reports.
     Gists {
         #[arg(required = true, num_args = 1..=100)]

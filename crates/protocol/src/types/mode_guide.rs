@@ -11,7 +11,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{archive_copy, messages_copy, now_copy, reading_copy, todo_copy, updates_copy};
+use super::{
+    archive_copy, messages_copy, now_copy, reading_copy, todo_copy, updates_copy, ModeKindData,
+};
 
 /// One key and the verb it does in this mode: "e tick off".
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -50,7 +52,7 @@ pub struct HintData {
 pub struct ModeGuideData {
     /// The id clients and `mxr modes explain` use: "todo".
     pub mode: String,
-    /// "To do".
+    /// "Todos".
     pub name: String,
     /// Under the mode's name, always visible: the job and its verb.
     pub header: String,
@@ -203,12 +205,12 @@ pub const fn done_here_hint(action: &'static str) -> HintCopy {
     HintCopy {
         id: "done_here",
         anchor: "The toast after the first e (done here) on a conversation",
-        text: "Done here ({key}) only clears this mode; it stays in To do until done there.",
+        text: "Done here ({key}) only clears this mode; it stays in Todos until done there.",
         key: (action, "done here"),
     }
 }
 
-/// The digest's let go, wherever its button is: Now's Updates card today.
+/// The digest's let go, wherever its button is: Now's Notices card today.
 /// Each mode passes its own let-go action (`now.let-go-digest`,
 /// `updates.let-go-all`); the id is shared, as for the done-here hint.
 pub const fn let_go_digest_hint(action: &'static str) -> HintCopy {
@@ -220,7 +222,7 @@ pub const fn let_go_digest_hint(action: &'static str) -> HintCopy {
     }
 }
 
-/// To do's keys, in the order help lists them.
+/// Todos' keys, in the order help lists them.
 const TODO_KEYS: &[(&str, &str)] = &[
     ("todo.primary", "do it"),
     ("todo.done", "tick off"),
@@ -236,7 +238,7 @@ const TODO_KEYS: &[(&str, &str)] = &[
 
 pub const TODO_GUIDE: ModeGuideCopy = ModeGuideCopy {
     mode: "todo",
-    name: "To do",
+    name: "Todos",
     header: todo_copy::HEADER,
     never_had_any: todo_copy::NEVER_HAD_ANY,
     add_one: todo_copy::ADD_ONE_KEYS,
@@ -349,7 +351,7 @@ pub const MESSAGES_GUIDE: ModeGuideCopy = ModeGuideCopy {
     ],
 };
 
-/// Archive's keys. Archive has no done: records stay, so `e` opens the
+/// Records' keys. Records has no done: records stay, so `e` opens the
 /// email the record came from, as `o` does.
 const ARCHIVE_KEYS: &[(&str, &str)] = &[
     ("archive.ask", "ask"),
@@ -368,7 +370,7 @@ const ARCHIVE_KEYS: &[(&str, &str)] = &[
 
 pub const ARCHIVE_GUIDE: ModeGuideCopy = ModeGuideCopy {
     mode: "archive",
-    name: "Archive",
+    name: "Records",
     header: archive_copy::HEADER,
     never_had_any: archive_copy::NEVER_HAD_ANY,
     add_one: archive_copy::ADD_ONE_KEYS,
@@ -395,7 +397,7 @@ pub const ARCHIVE_GUIDE: ModeGuideCopy = ModeGuideCopy {
     ],
 };
 
-/// Updates' keys: the digest is let go in one key, a source in another.
+/// Notices' keys: the digest is let go in one key, a source in another.
 const UPDATES_KEYS: &[(&str, &str)] = &[
     ("updates.let-go-all", "let go of digest"),
     ("updates.let-go-source", "let go of this source"),
@@ -411,7 +413,7 @@ const UPDATES_KEYS: &[(&str, &str)] = &[
 
 pub const UPDATES_GUIDE: ModeGuideCopy = ModeGuideCopy {
     mode: "updates",
-    name: "Updates",
+    name: "Notices",
     header: updates_copy::HEADER,
     never_had_any: updates_copy::NEVER_HAD_ANY,
     add_one: "",
@@ -425,7 +427,7 @@ pub const UPDATES_GUIDE: ModeGuideCopy = ModeGuideCopy {
         HintCopy {
             id: "updates.suggestion",
             anchor: "The first suggested to-do in Needs a look",
-            text: "Nothing becomes a to-do on its own; {key} adds this one to To do.",
+            text: "Nothing becomes a to-do on its own; {key} adds this one to Todos.",
             key: ("updates.needs-me", "this needs me"),
         },
         HintCopy {
@@ -438,7 +440,7 @@ pub const UPDATES_GUIDE: ModeGuideCopy = ModeGuideCopy {
     ],
 };
 
-/// Reading's keys, per the blueprint's one key map.
+/// Newsletters' keys, per the blueprint's one key map.
 const READING_KEYS: &[(&str, &str)] = &[
     ("reading.read", "read"),
     ("reading.later", "later"),
@@ -455,7 +457,7 @@ const READING_KEYS: &[(&str, &str)] = &[
 
 pub const READING_GUIDE: ModeGuideCopy = ModeGuideCopy {
     mode: "reading",
-    name: "Reading",
+    name: "Newsletters",
     header: reading_copy::HEADER,
     never_had_any: reading_copy::NEVER_HAD_ANY,
     add_one: "",
@@ -496,14 +498,15 @@ pub const MODE_GUIDES: &[ModeGuideCopy] = &[
     ARCHIVE_GUIDE,
 ];
 
-/// The guide for a mode id. Accepts "todo", "to-do" and "to do".
+/// The guide for a mode's id or name, old or new: "todo", "Todos", "to do".
 pub fn mode_guide(mode: &str) -> Option<&'static ModeGuideCopy> {
     let wanted: String = mode
         .chars()
         .filter(char::is_ascii_alphanumeric)
         .map(|c| c.to_ascii_lowercase())
         .collect();
-    MODE_GUIDES.iter().find(|guide| guide.mode == wanted)
+    let id = ModeKindData::parse(mode).map_or(wanted.as_str(), |mode| mode.id());
+    MODE_GUIDES.iter().find(|guide| guide.mode == id)
 }
 
 /// The prefix of a "Next time" hint's id. When an action that has a key
@@ -531,14 +534,18 @@ mod tests {
 
     #[test]
     fn mode_ids_resolve_loosely() {
-        for id in ["todo", "to-do", "To do", " TODO "] {
-            assert_eq!(mode_guide(id).map(|g| g.mode), Some("todo"), "{id}");
+        for (id, spellings) in [
+            ("now", &["Now"][..]),
+            ("messages", &["messages", "Messages"]),
+            ("todo", &["todo", "to-do", "To do", " TODO ", "Todos"]),
+            ("updates", &["updates", "Updates", "Paper trail", "Notices"]),
+            ("reading", &["reading", "Reading", "Newsletters"]),
+            ("archive", &["archive", "Archive", "Records"]),
+        ] {
+            for spelling in spellings {
+                assert_eq!(mode_guide(spelling).map(|g| g.mode), Some(id), "{spelling}");
+            }
         }
-        assert_eq!(mode_guide("Now").map(|g| g.mode), Some("now"));
-        assert_eq!(mode_guide("messages").map(|g| g.mode), Some("messages"));
-        assert_eq!(mode_guide("Archive").map(|g| g.mode), Some("archive"));
-        assert_eq!(mode_guide("Updates").map(|g| g.mode), Some("updates"));
-        assert_eq!(mode_guide("Reading").map(|g| g.mode), Some("reading"));
-        assert!(mode_guide("paper trail").is_none());
+        assert!(mode_guide("spam").is_none());
     }
 }

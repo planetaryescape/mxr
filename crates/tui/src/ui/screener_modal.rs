@@ -16,7 +16,7 @@ pub fn draw(frame: &mut Frame, area: Rect, state: &ScreenerModalState, theme: &T
     let modal_area = centered_rect(MODAL_WIDTH_PERCENT, MODAL_HEIGHT_PERCENT, area);
     Clear.render(modal_area, frame.buffer_mut());
 
-    let title = " Screener — a:allow d:deny f:feed p:paper-trail · Esc close ";
+    let title = " Screener — a:allow d:deny f:Newsletters p:Notices · Esc close ";
     let block = Block::default()
         .title(title)
         .borders(Borders::ALL)

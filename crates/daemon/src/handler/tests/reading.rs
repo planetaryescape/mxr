@@ -166,7 +166,7 @@ async fn opening_reading_records_a_visit_per_account_and_not_while_activity_is_p
         .reading_visit(&fx.account)
         .await
         .expect("visit");
-    assert!(mine.last_seen.is_some(), "opening Reading is a visit");
+    assert!(mine.last_seen.is_some(), "opening Newsletters is a visit");
     let theirs = fx
         .state
         .store

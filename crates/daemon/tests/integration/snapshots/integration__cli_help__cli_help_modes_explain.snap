@@ -7,7 +7,7 @@ What a mode is for, what lands there, how it works, its keys and its hints. Ever
 Usage: mxr modes explain [OPTIONS] [MODE]
 
 Arguments:
-  [MODE]  The mode, such as todo
+  [MODE]  The mode, such as todos
 
 Options:
       --format <FORMAT>  [possible values: table, json, jsonl, csv, ids]

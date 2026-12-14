@@ -406,10 +406,7 @@ fn ledger_body(view: &RecordsView<'_>, width: usize, theme: &crate::theme::Theme
     };
     body.lines.push(Line::from(vec![
         Span::styled(
-            format!(
-                " Archive  {total} {}   ",
-                if total == 1 { "record" } else { "records" }
-            ),
+            format!(" Records  {total}   "),
             Style::default()
                 .fg(theme.text_primary)
                 .add_modifier(Modifier::BOLD),
@@ -424,7 +421,7 @@ fn ledger_body(view: &RecordsView<'_>, width: usize, theme: &crate::theme::Theme
         ),
     ]));
     let Some(ledger) = &page.ledger else {
-        body.text("Loading Archive…", muted);
+        body.text("Loading Records…", muted);
         return body;
     };
     if let Some(first_run) = &ledger.first_run {
@@ -624,7 +621,7 @@ pub fn draw(frame: &mut Frame, area: Rect, view: &RecordsView<'_>, theme: &crate
             guide.header.as_str()
         });
     let block = Block::bordered()
-        .title(format!(" Archive \u{2500} {} ", one_line(header)))
+        .title(format!(" Records \u{2500} {} ", one_line(header)))
         .border_type(BorderType::Rounded)
         .border_style(theme.border_style(is_focused));
     let inner = block.inner(area);
@@ -946,7 +943,7 @@ pub fn draw_overlays(
         match &menu.preview {
             None => {
                 lines.push(Line::from(Span::styled(
-                    "  a  Archive: file as a record",
+                    "  a  Records: file as a record",
                     Style::default().fg(theme.text_primary),
                 )));
                 lines.push(Line::from(""));
@@ -971,7 +968,7 @@ pub fn draw_overlays(
                 }
                 lines.push(Line::from(""));
                 lines.push(Line::from(Span::styled(
-                    "Enter file in Archive  Esc cancel",
+                    "Enter file in Records  Esc cancel",
                     Style::default().fg(theme.text_muted),
                 )));
             }

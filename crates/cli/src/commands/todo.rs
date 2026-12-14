@@ -1,4 +1,4 @@
-//! `mxr todo`: things email asked you to do, ordered by when to act.
+//! `mxr todos`: things email asked you to do, ordered by when to act.
 //!
 //! The daemon builds the runway, the labels and the why lines; this prints
 //! them as a table, or passes the JSON through for scripts and agents.
@@ -280,7 +280,7 @@ async fn microsoft(
             if matches!(format, OutputFormat::Json | OutputFormat::Jsonl) {
                 print_json(&status, format)?;
             } else if status.installed {
-                println!("ms-todo is installed. Link a task with `mxr todo microsoft link TODO_ID --dry-run`.");
+                println!("ms-todo is installed. Link a task with `mxr todos microsoft link TODO_ID --dry-run`.");
             } else {
                 println!("{}\n{}", status.hint, status.install_url);
             }
@@ -455,7 +455,7 @@ async fn list_state(
                 out.push_str(&block);
             }
             if state == TodoStateData::Expired && !todos.is_empty() {
-                out.push_str("\nRestore one with `mxr todo undo ID`.\n");
+                out.push_str("\nRestore one with `mxr todos undo ID`.\n");
             }
             print!("{}", terminal_block(&out));
             Ok(())
@@ -600,7 +600,7 @@ fn push_row(out: &mut String, todo: &TodoData, indent: &str, marks: &AccountMark
 
 fn runway_text(runway: &TodoRunwayData, marks: &AccountMarks) -> String {
     let mut out = String::new();
-    let _ = writeln!(out, "To do: {}", runway.header);
+    let _ = writeln!(out, "Todos: {}", runway.header);
     if !runway.first_run.complete {
         let _ = writeln!(
             out,
@@ -661,7 +661,7 @@ fn runway_text(runway: &TodoRunwayData, marks: &AccountMarks) -> String {
     if runway.catchup_count > 0 {
         let _ = writeln!(
             out,
-            "\nCatch up: {} {} from before mxr sorted your mail might still need you. `mxr todo catchup` shows them once.",
+            "\nCatch up: {} {} from before mxr sorted your mail might still need you. `mxr todos catchup` shows them once.",
             runway.catchup_count,
             if runway.catchup_count == 1 { "thing" } else { "things" }
         );
@@ -669,7 +669,7 @@ fn runway_text(runway: &TodoRunwayData, marks: &AccountMarks) -> String {
     if runway.expired_since_last_looked > 0 {
         let _ = writeln!(
             out,
-            "\n{} expired since you last looked: `mxr todo list --expired`.",
+            "\n{} expired since you last looked: `mxr todos list --expired`.",
             runway.expired_since_last_looked
         );
     }
@@ -698,7 +698,7 @@ fn catchup_text(
     let _ = writeln!(out, "{}", todo_copy::FIRST_RUN_TITLE);
     let _ = writeln!(
         out,
-        "To do   {open} {}, {} to act on now   {}",
+        "Todos   {open} {}, {} to act on now   {}",
         if open == 1 { "thing" } else { "things" },
         runway.now.len(),
         todo_copy::FIRST_RUN_LINE
@@ -717,12 +717,12 @@ fn catchup_text(
     if catchup.overflow_count > 0 {
         let _ = writeln!(
             out,
-            "\n{} more didn't fit and are in the Expired list: `mxr todo list --expired`.",
+            "\n{} more didn't fit and are in the Expired list: `mxr todos list --expired`.",
             catchup.overflow_count
         );
     }
     out.push_str(
-        "\nKeep: mxr todo catchup --keep ID...   Let go: mxr todo catchup --let-go ID...   All: mxr todo catchup --let-go-all --dry-run\n",
+        "\nKeep: mxr todos catchup --keep ID...   Let go: mxr todos catchup --let-go ID...   All: mxr todos catchup --let-go-all --dry-run\n",
     );
     out
 }
@@ -764,7 +764,7 @@ fn why_text(todo: &TodoData) -> String {
         let unchecked = if field.checked {
             ""
         } else {
-            "\n                  unchecked: confirm it with `mxr todo edit`"
+            "\n                  unchecked: confirm it with `mxr todos edit`"
         };
         let _ = writeln!(
             out,

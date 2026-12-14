@@ -1,7 +1,7 @@
 //! Relevancy windows for updates (blueprint 22, "Items have a relevancy
 //! window"). The end comes from words the message quotes, else the
 //! table's default; never from a model. An update past its window never
-//! enters a cut and never breaks through to To do.
+//! enters a cut and never breaks through to Todos.
 
 use chrono::{DateTime, Datelike, Duration, NaiveTime, TimeZone, Utc, Weekday};
 use once_cell::sync::Lazy;

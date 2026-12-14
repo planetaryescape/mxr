@@ -1,4 +1,4 @@
-//! Reading and Paper trail: list a place, say why a message is where it is,
+//! Newsletters and Notices: list a place, say why a message is where it is,
 //! move a sender to a kind, pin exceptions, and sweep. Thin passthroughs to
 //! the daemon, which owns every rule and the sweep's selection.
 

@@ -455,7 +455,7 @@ fn runway_body(view: &TodoView<'_>, width: usize, theme: &crate::theme::Theme) -
         }
     }
     let Some(runway) = &page.runway else {
-        body.text("Loading To do…", muted);
+        body.text("Loading Todos…", muted);
         return body;
     };
     if !runway.might_need_you.is_empty() {
@@ -678,7 +678,7 @@ pub fn draw(frame: &mut Frame, area: Rect, view: &TodoView<'_>, theme: &crate::t
         |g| g.header.as_str(),
     );
     let block = Block::bordered()
-        .title(format!(" To do \u{2500} {} ", one_line(header)))
+        .title(format!(" Todos \u{2500} {} ", one_line(header)))
         .border_type(BorderType::Rounded)
         .border_style(theme.border_style(is_focused));
     let inner = block.inner(area);
@@ -878,7 +878,7 @@ pub fn draw_prompt(
         ),
         TodoPromptKind::Create { .. } => (
             " Make a to-do ",
-            "What to do, starting with the verb. It lands in To do (g x).",
+            "What to do, starting with the verb. It lands in Todos (g x).",
             "Reply to Priya \u{b7} Send the signed form \u{b7} Pay the invoice",
         ),
     };
@@ -1214,7 +1214,7 @@ pub(crate) mod tests {
         runway.expired_since_last_looked = 3;
         let rendered = render(&page(runway, true), 0);
         insta::assert_snapshot!("todo_lens_runway", rendered);
-        assert!(rendered.contains("To do \u{2500} Things email asked you to do"));
+        assert!(rendered.contains("Todos \u{2500} Things email asked you to do"));
         assert!(rendered.contains("NOW"));
         assert!(rendered.contains("COMING UP"));
         assert!(rendered.contains("wk of 12 Oct"));

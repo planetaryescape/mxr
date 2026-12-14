@@ -79,7 +79,7 @@ pub struct AssistantConversationData {
     pub last_error_detail: Option<String>,
     pub created_at: i64,
     pub updated_at: i64,
-    /// Reversible changes (archive, move, star, read, Reading later,
+    /// Reversible changes (archive, move, star, read, Newsletters later,
     /// categories, to-do state) run without asking. Sending, deleting, trash, spam and rules always ask. Set
     /// only by the user (`SetAssistantAutoApprove`).
     #[serde(default)]

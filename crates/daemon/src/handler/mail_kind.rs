@@ -693,8 +693,8 @@ fn reason(signals: &KindSignals<'_>, classification: Classification) -> String {
         KindRuleData::Fallback => "No rule decided".into(),
         KindRuleData::Decision => match classification.kind {
             SenderKind::Person => "you marked this sender as a person",
-            SenderKind::List => "you moved this sender to Reading",
-            SenderKind::Automated => "you moved this sender to Paper trail",
+            SenderKind::List => "you moved this sender to Newsletters",
+            SenderKind::Automated => "you moved this sender to Notices",
             SenderKind::Denied => "you screened this sender out",
         }
         .to_string(),
@@ -1094,12 +1094,12 @@ mod tests {
             (
                 ScreenerDisposition::Feed,
                 SenderKindData::Reading,
-                "you moved this sender to Reading",
+                "you moved this sender to Newsletters",
             ),
             (
                 ScreenerDisposition::PaperTrail,
                 SenderKindData::PaperTrail,
-                "you moved this sender to Paper trail",
+                "you moved this sender to Notices",
             ),
             (
                 ScreenerDisposition::Deny,

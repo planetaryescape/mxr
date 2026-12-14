@@ -1,4 +1,4 @@
-//! Mail that gives the demo's Archive records to file, group and answer
+//! Mail that gives the demo's Records something to file, group and answer
 //! about.
 //!
 //! * Dell: an order confirmation with schema.org `Order` markup and its

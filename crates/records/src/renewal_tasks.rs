@@ -1,4 +1,4 @@
-//! Annual renewal reviews, inferred from Archive's charge history.
+//! Annual renewal reviews, inferred from Records' charge history.
 //!
 //! The latest merged charge identifies the cycle, not the subscription's
 //! oldest charge or its mutable title, amount or estimated renewal date.

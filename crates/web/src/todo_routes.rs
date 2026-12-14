@@ -1,4 +1,4 @@
-//! To do: the runway, one row with its provenance, the catch-up, and the
+//! Todos: the runway, one row with its provenance, the catch-up, and the
 //! mutations. Thin passthroughs to the daemon, which owns detection, the
 //! bands, the labels and every preview's selection.
 
@@ -32,7 +32,7 @@ struct RunwayQuery {
     /// Omitted: every account.
     #[serde(default, alias = "account_id")]
     account: Option<String>,
-    /// Record that To do was opened, so "expired since you last looked"
+    /// Record that Todos was opened, so "expired since you last looked"
     /// counts from now.
     #[serde(default)]
     mark_seen: bool,

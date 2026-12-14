@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.312](https://github.com/planetaryescape/mxr/compare/v0.6.311...v0.6.312) (2026-12-14)
+
+
+### Features
+
+* find sign-in codes that no rule names, with a Copy button in the email ([#1217](https://github.com/planetaryescape/mxr/issues/1217)) ([4addb11](https://github.com/planetaryescape/mxr/commit/4addb1140b0e9eed469017d3afd024802d9934d0))
+
 ## [0.6.311](https://github.com/planetaryescape/mxr/compare/v0.6.310...v0.6.311) (2026-12-14)
 
 

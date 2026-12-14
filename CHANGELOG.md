@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.310](https://github.com/planetaryescape/mxr/compare/v0.6.309...v0.6.310) (2026-12-14)
+
+
+### Features
+
+* sync mail when Raycast opens ([#1212](https://github.com/planetaryescape/mxr/issues/1212)) ([71e4f6c](https://github.com/planetaryescape/mxr/commit/71e4f6c3aed2bef5006516577ed12804b8261f3b))
+
 ## [0.6.309](https://github.com/planetaryescape/mxr/compare/v0.6.308...v0.6.309) (2026-12-14)
 
 

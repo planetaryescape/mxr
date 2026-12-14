@@ -1,13 +1,17 @@
 # 22. Email is five apps, and each one shows an email its own way
 
-Email is five apps sharing one inbox: Messages, To do, Updates, Reading and
-Archive. Sorting mail into five lists would give five good categorisations
+Email is five apps sharing one inbox: Messages, Todos, Notices, Newsletters
+and Records. Sorting mail into five lists would give five good categorisations
 that still look like a mail client. An email is data, so each mode decides
 what unit it shows, what it pulls out of the message, which actions sit up
 front, when the user is finished, and even which part of the email it
-indexes for search. Messages shows people, To do shows instructions on a
-runway, Updates shows a briefing by source, Reading shows readable items,
-and Archive shows records. None of them shows a list of subject lines.
+indexes for search. Messages shows people, Todos shows instructions on a
+runway, Notices shows a briefing by source, Newsletters shows readable items,
+and Records shows records. None of them shows a list of subject lines.
+
+Four modes had other names until December 2026 (D203): Todos was To do,
+Notices was Updates, Newsletters was Reading and Records was Archive. The
+plan below was written with the old names and keeps them.
 
 Code references are at `3da0c119` (v0.6.47) unless marked. Settled choices
 are D107 to D119 in [15-decision-log.md](15-decision-log.md); D112 amends
@@ -41,10 +45,10 @@ why below.
 |---|---|---|---|---|
 | Now | At most ten items in four fixed sections | Act in the item's mode | Opened first, each session | "Clear. The next to-do surfaces Mon 09:00." |
 | Messages | A person, with their topics (threads) inside | Reply, got it, done here | On arrival, two or three visits a day | "Nobody is waiting on you." |
-| To do | An instruction (verb + object) on a runway to its act-by date | Do it (one labelled button), tick off | Once a morning, a weekly look ahead on Mondays | "Nothing needs you. Next: renew car insurance shows up Mon 19 Oct." |
-| Updates | A source line in a briefing; a tracker for things with state | Let go of the digest | Two fixed cuts a day (08:00, 16:30) | "Nothing new since 08:00. Next digest at 16:30." |
-| Reading | A readable item (an issue, or each link in a digest) | Read, later, let go | When the user chooses; no notifications | "Nothing new since Tuesday. Later has 4 things saved." |
-| Archive | A record (receipt, order, booking, invoice, trip) | Ask, copy, open the document | On demand, plus "coming up" when a record's date nears | None: records stay |
+| Todos (`todo`) | An instruction (verb + object) on a runway to its act-by date | Do it (one labelled button), tick off | Once a morning, a weekly look ahead on Mondays | "Nothing needs you. Next: renew car insurance shows up Mon 19 Oct." |
+| Notices (`updates`) | A source line in a briefing; a tracker for things with state | Let go of the digest | Two fixed cuts a day (08:00, 16:30) | "Nothing new since 08:00. Next digest at 16:30." |
+| Newsletters (`reading`) | A readable item (an issue, or each link in a digest) | Read, later, let go | When the user chooses; no notifications | "Nothing new since Tuesday. Later has 4 things saved." |
+| Records (`archive`) | A record (receipt, order, booking, invoice, trip) | Ask, copy, open the document | On demand, plus "coming up" when a record's date nears | None: records stay |
 
 Inbox stays as the everything view in arrival order. It is a lens, not a
 mode, and holds nothing the modes don't. The split matches what field

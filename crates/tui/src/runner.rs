@@ -2423,7 +2423,7 @@ pub async fn run() -> anyhow::Result<()> {
             {
                 app.mailbox.todo_page.microsoft_busy = false;
                 app.status_message = Some(
-                    "Could not queue the Microsoft To Do request; reopen To do to try again."
+                    "Could not queue the Microsoft To Do request; reopen Todos to try again."
                         .into(),
                 );
             }
@@ -4662,7 +4662,7 @@ pub async fn run() -> anyhow::Result<()> {
                             app.set_reading_edition(edition, guide);
                         }
                         AsyncResult::ReadingEdition(Err(e)) => {
-                            app.status_message = Some(format!("Couldn't load Reading: {e}"));
+                            app.status_message = Some(format!("Couldn't load Newsletters: {e}"));
                         }
                         AsyncResult::ReadingItem(key, Ok(detail)) => {
                             app.set_reading_item(&key, *detail);
@@ -4696,13 +4696,13 @@ pub async fn run() -> anyhow::Result<()> {
                             app.set_updates_digest(digest, guide);
                         }
                         AsyncResult::Updates(Err(e)) => {
-                            app.status_message = Some(format!("Couldn't load Updates: {e}"));
+                            app.status_message = Some(format!("Couldn't load Notices: {e}"));
                         }
                         AsyncResult::TodoRunway(Ok((runway, guide))) => {
                             app.set_todo_runway(runway, guide);
                         }
                         AsyncResult::TodoRunway(Err(e)) => {
-                            app.status_message = Some(format!("Couldn't load To do: {e}"));
+                            app.status_message = Some(format!("Couldn't load Todos: {e}"));
                         }
                         AsyncResult::TodoExpired(Ok(todos)) => app.set_todo_expired(todos),
                         AsyncResult::MicrosoftTodo(Ok(answer)) => app.microsoft_todo_answer(*answer),
@@ -4752,7 +4752,7 @@ pub async fn run() -> anyhow::Result<()> {
                             app.set_records_ledger(ledger, guide);
                         }
                         AsyncResult::RecordsLedger(Err(e)) => {
-                            app.status_message = Some(format!("Couldn't load Archive: {e}"));
+                            app.status_message = Some(format!("Couldn't load Records: {e}"));
                         }
                         AsyncResult::RecordsAnswer(Ok(answer)) => {
                             app.status_message = None;
@@ -4773,7 +4773,7 @@ pub async fn run() -> anyhow::Result<()> {
                         | AsyncResult::RecordSubscriptions(Err(e))
                         | AsyncResult::RecordsExport(Err(e))
                         | AsyncResult::RecordFilePreview(Err(e)) => {
-                            app.status_message = Some(format!("Archive: {e}"));
+                            app.status_message = Some(format!("Records: {e}"));
                         }
                         AsyncResult::RecordEnvelopeOpened(Ok(envelope)) => {
                             app.open_record_envelope(envelope);
@@ -5550,7 +5550,7 @@ pub(crate) fn records_undo(change: &mxr_protocol::RecordChangeData) -> Option<ap
         return None;
     }
     let verb_past = match change.action.as_str() {
-        "dismiss" => "Took out of Archive",
+        "dismiss" => "Took out of Records",
         "restore" => "Brought back",
         "file" => "Filed",
         _ => "Changed",
@@ -5570,7 +5570,7 @@ async fn records_call<T>(
 ) -> Result<T, MxrError> {
     match ipc_call(bg, request).await {
         Ok(Response::Ok { data }) => {
-            extract(data).ok_or_else(|| MxrError::Ipc("unexpected answer from Archive".into()))
+            extract(data).ok_or_else(|| MxrError::Ipc("unexpected answer from Records".into()))
         }
         Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
         Err(e) => Err(e),

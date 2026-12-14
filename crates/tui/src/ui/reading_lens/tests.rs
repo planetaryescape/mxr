@@ -241,7 +241,7 @@ fn the_let_go_preview_lists_exactly_the_previewed_issues() {
         items: Vec::new(),
     });
     let rendered = render(&confirm, 0, 120);
-    assert!(rendered.contains("Let go of 2 in Reading?"));
+    assert!(rendered.contains("Let go of 2 in Newsletters?"));
     assert!(rendered.contains("The quiet death"));
     assert!(rendered.contains("Six things worth"));
 }

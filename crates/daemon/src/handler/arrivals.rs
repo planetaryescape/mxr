@@ -312,8 +312,8 @@ where
         bucket,
         count,
         label: match bucket {
-            ArrivalBucketData::Todo => format!("{count} in To do"),
-            _ => format!("{count} in Archive"),
+            ArrivalBucketData::Todo => format!("{count} in Todos"),
+            _ => format!("{count} in Records"),
         },
     })
     .collect();
@@ -714,7 +714,7 @@ pub(super) async fn move_message(state: &AppState, request: MoveRequest<'_>) -> 
     if sender {
         let kind = sender_kind_for(mode).ok_or_else(|| {
             HandlerError::InvalidRequest(
-                "A sender's mail can go to Messages, Updates or Reading.".into(),
+                "A sender's mail can go to Messages, Notices or Newsletters.".into(),
             )
         })?;
         if dry_run {
@@ -857,7 +857,7 @@ pub(super) async fn move_message(state: &AppState, request: MoveRequest<'_>) -> 
                 .is_some()
             {
                 return Ok(moved(outcome(
-                    "Already in To do.".to_string(),
+                    "Already in Todos.".to_string(),
                     None,
                     None,
                     None,
@@ -879,7 +879,7 @@ pub(super) async fn move_message(state: &AppState, request: MoveRequest<'_>) -> 
                     dry_run,
                     aspect_id: todo_id,
                     correction: correction("email"),
-                    copy: ("Would add to To do.", "Added to To do."),
+                    copy: ("Would add to Todos.", "Added to Todos."),
                 },
             )
             .await
@@ -891,7 +891,7 @@ pub(super) async fn move_message(state: &AppState, request: MoveRequest<'_>) -> 
                 ResponseData::RecordChange { change } => {
                     if change.message.starts_with(super::records::ALREADY_FILED) {
                         return Ok(moved(outcome(
-                            "Already in Archive.".to_string(),
+                            "Already in Records.".to_string(),
                             None,
                             None,
                             None,
@@ -909,7 +909,7 @@ pub(super) async fn move_message(state: &AppState, request: MoveRequest<'_>) -> 
                     dry_run,
                     aspect_id: record_id,
                     correction: correction("email"),
-                    copy: ("Would file in Archive.", "Filed in Archive."),
+                    copy: ("Would file in Records.", "Filed in Records."),
                 },
             )
             .await

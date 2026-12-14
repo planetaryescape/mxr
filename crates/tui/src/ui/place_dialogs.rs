@@ -24,7 +24,7 @@ pub fn draw_sweep_confirm(
     frame.render_widget(Clear, popup);
     let block = Block::bordered()
         .title(format!(
-            " Sweep {} in Updates ",
+            " Sweep {} in Notices ",
             one_line(&confirm.target.sender_email)
         ))
         .border_type(BorderType::Rounded)
@@ -111,8 +111,8 @@ pub fn draw_sweep_confirm(
 
 pub const SENDER_KIND_CHOICES: [(char, Option<SenderKindData>, &str); 5] = [
     ('m', Some(SenderKindData::People), "People: on the desk"),
-    ('r', Some(SenderKindData::Reading), "Reading"),
-    ('u', Some(SenderKindData::PaperTrail), "Updates"),
+    ('r', Some(SenderKindData::Reading), "Newsletters"),
+    ('u', Some(SenderKindData::PaperTrail), "Notices"),
     ('d', Some(SenderKindData::ScreenedOut), "Screened out"),
     ('a', None, "Automatic: let the rules decide"),
 ];
@@ -216,7 +216,7 @@ mod tests {
         });
         assert_eq!(rendered.to_lowercase().matches("here because:").count(), 1);
         assert!(rendered.contains("Here because: you subscribed."));
-        assert!(rendered.contains("u  Updates"));
+        assert!(rendered.contains("u  Notices"));
         assert!(rendered.contains("j/k move, Enter picks, Esc closes."));
     }
 

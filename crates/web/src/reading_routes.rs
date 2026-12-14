@@ -1,4 +1,4 @@
-//! Reading over the bridge: the edition, one item for the reader, Later,
+//! Newsletters over the bridge: the edition, one item for the reader, Later,
 //! engagement, the article fetch, highlights and per-source settings. Thin
 //! passthroughs to the daemon, which owns the extraction, the bands, the
 //! fetch guards and every preview.
@@ -15,7 +15,7 @@ struct EditionQuery {
     /// Omitted: every account.
     #[serde(default, alias = "account_id")]
     account: Option<String>,
-    /// Record that Reading was opened, so the next visit's "since you were
+    /// Record that Newsletters was opened, so the next visit's "since you were
     /// last here" starts from this one.
     #[serde(default)]
     mark_visit: bool,

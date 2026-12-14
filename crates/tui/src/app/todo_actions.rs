@@ -578,7 +578,7 @@ impl App {
                         time_zone: None,
                         dry_run: false,
                     },
-                    "Added to To do (g x)".to_string(),
+                    "Added to Todos (g x)".to_string(),
                 )
             }
         };

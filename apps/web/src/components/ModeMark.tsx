@@ -26,10 +26,10 @@ export const MODE_GLYPHS = {
 const MODE_NAMES = {
   now: "Now",
   messages: "Messages",
-  todo: "To do",
-  updates: "Updates",
-  reading: "Reading",
-  archive: "Archive",
+  todo: "Todos",
+  updates: "Notices",
+  reading: "Newsletters",
+  archive: "Records",
   inbox: "Inbox",
 } satisfies Record<ModeGlyphId, string>;
 

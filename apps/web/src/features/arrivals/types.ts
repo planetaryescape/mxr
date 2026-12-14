@@ -131,10 +131,10 @@ export function modeForKey(key: string): ModeId | undefined {
 
 export const MODE_NAMES = {
   messages: "Messages",
-  todo: "To do",
-  updates: "Updates",
-  reading: "Reading",
-  archive: "Archive",
+  todo: "Todos",
+  updates: "Notices",
+  reading: "Newsletters",
+  archive: "Records",
 } as const satisfies Record<ModeId, string>;
 
 export function isMode(bucket: ArrivalBucket): bucket is ModeId {

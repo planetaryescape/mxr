@@ -2,8 +2,8 @@
 source: crates/tui/src/ui/records_lens/tests.rs
 expression: rendered
 ---
-"╭ Archive ─ Receipts, orders, bookings and documents. Ask for what you need. ──╮"
-"│ Archive  3 records   / ask: "lisbon booking ref"                             │"
+"╭ Records ─ Receipts, orders, bookings and documents. Ask for what you need. ──╮"
+"│ Records  3   / ask: "lisbon booking ref"                                     │"
 "│                                                                              │"
 "│  Coming up                                                                   │"
 "│    Lisbon, June 2025 · in 3 days                                             │"

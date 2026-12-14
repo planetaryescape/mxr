@@ -1,4 +1,4 @@
-//! Links as Reading shows and fetches them: tracking parameters stripped,
+//! Links as Newsletters shows and fetches them: tracking parameters stripped,
 //! a redirect that names its target unwrapped, and click trackers marked so
 //! the domain shown is never mistaken for the article's.
 

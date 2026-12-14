@@ -109,7 +109,7 @@
    * A list stops at 72rem so a row's date and actions stay within a short
    * eye movement of its text; the reader keeps the 980px column it had
    * (a 600px HTML email plus avatar gutter and card padding); a wide page
-   * (Now, Archive) grows to 112rem and splits into two columns.
+   * (Now, Records) grows to 112rem and splits into two columns.
    */
   --frame-list: 72rem;
   --frame-reader: 61.25rem;

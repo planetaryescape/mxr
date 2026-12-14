@@ -1,7 +1,7 @@
 # Provider filing and mode state
 
 Use this reference when changing sync label writes or the candidate reads behind
-Updates and Reading. The public [mode guide](../../site/src/content/docs/guides/email-modes.md)
+Notices and Newsletters. The public [mode guide](../../site/src/content/docs/guides/email-modes.md)
 owns the user workflow; the [JSON reference](../../site/src/content/docs/reference/json-output.md#source-filing-evidence)
 owns `source_filed_at`. This contract was checked at `v0.6.199`.
 
@@ -9,13 +9,13 @@ owns `source_filed_at`. This contract was checked at `v0.6.199`.
 
 Provider inbox membership, mode completion and row attention are separate state.
 A sync-observed inbox removal does not write a mode done mark or complete a task.
-Updates and Reading can retain an eligible source outside the inbox, subject to
-their existing done, snooze, source and expiry rules. Reading's Later shelf has
+Notices and Newsletters can retain an eligible source outside the inbox, subject to
+their existing done, snooze, source and expiry rules. Newsletters' Later shelf has
 its own saved membership.
 
 `source_filed_at` is observation time. The label means mxr saw the source leave
 the inbox; it does not establish when the provider changed it or who acted.
-Arrival/source dates and task deadlines keep their own fields. Updates labels
+Arrival/source dates and task deadlines keep their own fields. Notices labels
 the newest email in a folded line, even when an older email supplies the fact.
 Parcel trackers have no single source email to label.
 
@@ -64,11 +64,11 @@ scripts/cargo-test -p mxr-tui --lib filed_
 The store tests cover stale local-archive evidence, bulk sync, unchanged replay,
 account scope and pre-archived history. The daemon tests prove retained items
 reach the digest/edition and that explicit let-go still clears them. TUI tests
-keep the marker visible with long content and on Reading's Later shelf.
+keep the marker visible with long content and on Newsletters' Later shelf.
 These fixtures do not establish behavior against a live personal mailbox.
 
 ## See also
 
 - [Email mode model](../blueprint/22-email-modes.md)
-- [Updates guide](../../site/src/content/docs/guides/updates.md)
-- [Reading guide](../../site/src/content/docs/guides/reading.md)
+- [Notices guide](../../site/src/content/docs/guides/notices.md)
+- [Newsletters guide](../../site/src/content/docs/guides/newsletters.md)

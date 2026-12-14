@@ -98,7 +98,7 @@ export function ReadingReader({ itemKey }: { itemKey: string }) {
         framed
         title="Couldn't open this item"
         subject="this item"
-        error={item.error ?? new BridgeRequestError(404, "Reading item not found")}
+        error={item.error ?? new BridgeRequestError(404, "Newsletter item not found")}
         onRetry={() => void item.refetch()}
       />
     );
@@ -147,7 +147,7 @@ function Reader({ detail }: { detail: ReadingDetail }) {
   const back = useCallback(
     () =>
       void navigate({
-        to: "/reading",
+        to: "/newsletters",
         search: (prev) => ({ ...pickSearch(prev, READING_LIST_SEARCH), row: item.item_key }),
       }),
     [item.item_key, navigate],
@@ -179,7 +179,7 @@ function Reader({ detail }: { detail: ReadingDetail }) {
     const following = entries[at + 1];
     if (following)
       void navigate({
-        to: "/reading/item/$itemKey",
+        to: "/newsletters/item/$itemKey",
         params: { itemKey: following.key },
         search: (prev) => ({ ...pickSearch(prev, READING_LIST_SEARCH), row: following.key }),
       });
@@ -250,14 +250,14 @@ function Reader({ detail }: { detail: ReadingDetail }) {
     },
     edition: () =>
       void navigate({
-        to: "/reading",
+        to: "/newsletters",
         search: (prev) => ({
           ...pickSearch(prev, READING_LIST_SEARCH),
           view: undefined,
           row: item.item_key,
         }),
       }),
-    laterShelf: () => void navigate({ to: "/reading", search: { view: "later" } }),
+    laterShelf: () => void navigate({ to: "/newsletters", search: { view: "later" } }),
     highlights: showHighlights,
     later: () =>
       openMailDialog({
@@ -295,7 +295,7 @@ function Reader({ detail }: { detail: ReadingDetail }) {
     highlight,
     unsubscribe: () => setUnsubscribing(true),
     openEmail: () =>
-      void navigate({ to: "/reading/$threadId", params: { threadId: item.thread_id } }),
+      void navigate({ to: "/newsletters/$threadId", params: { threadId: item.thread_id } }),
     marginalia: openMarginalia,
     back,
   });
@@ -312,9 +312,9 @@ function Reader({ detail }: { detail: ReadingDetail }) {
         <ReaderToolbar wrap width="reading">
           <ToolButton
             icon={ArrowLeft}
-            label="Reading"
+            label="Newsletters"
             keys={shownShortcut("reading.reader-back")}
-            hint="Back to Reading"
+            hint="Back to Newsletters"
             onClick={back}
           />
           {hasArticle ? (
@@ -774,7 +774,10 @@ function IssueLinks({ detail }: { detail: ReadingDetail }) {
             <button
               type="button"
               onClick={() =>
-                void navigate({ to: "/reading/item/$itemKey", params: { itemKey: link.item_key } })
+                void navigate({
+                  to: "/newsletters/item/$itemKey",
+                  params: { itemKey: link.item_key },
+                })
               }
               className="text-left hover:underline hover:underline-offset-4"
             >

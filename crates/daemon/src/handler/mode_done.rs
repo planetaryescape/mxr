@@ -97,12 +97,12 @@ pub(super) async fn set_mode_done(state: &AppState, request: DoneRequest<'_>) ->
     } = request;
     if mode == ModeKindData::Archive {
         return Err(HandlerError::InvalidRequest(
-            "Archive has no done: records stay filed.".into(),
+            "Records has no done: records stay filed.".into(),
         ));
     }
     if !todo_ids.is_empty() && mode != ModeKindData::Todo {
         return Err(HandlerError::InvalidRequest(
-            "todo_ids only go with To do".into(),
+            "todo_ids only go with Todos".into(),
         ));
     }
     let mut thread_ids = request.thread_ids.to_vec();
@@ -187,7 +187,7 @@ async fn sender_threads(
         ModeKindData::Reading => SenderKindData::Reading,
         _ => {
             return Err(HandlerError::InvalidRequest(
-                "done for a sender is for Updates and Reading".into(),
+                "done for a sender is for Notices and Newsletters".into(),
             ))
         }
     };

@@ -192,13 +192,13 @@ async fn now_caps_each_section_at_three_and_says_how_many_more() {
     assert_eq!(data.due_soon.total, 4);
     assert_eq!(
         data.due_soon.more_line.as_deref(),
-        Some("and 1 more in To do")
+        Some("and 1 more in Todos")
     );
     assert_eq!(
         data.due_soon.todos[0].why, data.due_soon.todos[0].todo.when_label,
         "a to-do's reason is its window in words, with no mode prefix"
     );
-    let card = data.updates.as_ref().expect("one Updates card");
+    let card = data.updates.as_ref().expect("one Notices card");
     assert_eq!(card.message_count, 4);
     assert_eq!(card.source_count, 4);
     assert_eq!(card.top_sources.len(), 3, "the card names three sources");

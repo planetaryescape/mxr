@@ -150,7 +150,7 @@ fn edition_body(view: &ReadingLensView<'_>, width: usize, theme: &crate::theme::
     let muted = Style::default().fg(theme.text_muted);
     let secondary = Style::default().fg(theme.text_secondary);
     let Some(edition) = &page.edition else {
-        body.text("Loading Reading\u{2026}", muted);
+        body.text("Loading Newsletters\u{2026}", muted);
         return body;
     };
     if page.later_shelf {
@@ -628,7 +628,7 @@ pub fn draw(
         .as_ref()
         .map_or(0, |edition| edition.later_count);
     let block = Block::bordered()
-        .title(format!(" Reading \u{2500} {} ", one_line(header)))
+        .title(format!(" Newsletters \u{2500} {} ", one_line(header)))
         .title(
             Line::from(format!(" Later {later} "))
                 .right_aligned()
@@ -746,7 +746,7 @@ fn draw_confirm(
                 .collect();
             let archived = items.iter().filter(|item| item.archived > 0).count();
             let mut lines = vec![Line::from(Span::styled(
-                format!("Let go of {} in Reading?", thread_ids.len()),
+                format!("Let go of {} in Newsletters?", thread_ids.len()),
                 Style::default().fg(theme.text_primary),
             ))];
             lines.push(Line::from(""));

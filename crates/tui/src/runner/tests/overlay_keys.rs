@@ -190,8 +190,8 @@ fn move_menu(app: &mut App, sender_only: bool, new_sender: bool) {
             question: "New sender. Keep in Messages?".into(),
             choices: [
                 (SenderKindData::People, "Messages"),
-                (SenderKindData::PaperTrail, "Updates"),
-                (SenderKindData::Reading, "Reading"),
+                (SenderKindData::PaperTrail, "Notices"),
+                (SenderKindData::Reading, "Newsletters"),
                 (SenderKindData::ScreenedOut, "Block"),
             ]
             .into_iter()

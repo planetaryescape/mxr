@@ -13,10 +13,10 @@ type RailResponse = Extract<Schemas["ResponseData"], { kind: "Rail" }>;
 export const RAIL_PATHS: Record<string, string> = {
   now: "/now",
   messages: "/messages",
-  todo: "/todo",
-  updates: "/updates",
-  reading: "/reading",
-  archive: "/archive",
+  todo: "/todos",
+  updates: "/notices",
+  reading: "/newsletters",
+  archive: "/records",
   inbox: "/m/inbox",
 };
 

@@ -118,13 +118,13 @@ YOUR TURN
 
 Sorting follows this email's evidence, not a permanent sender identity.
 List headers and no-reply or automatically generated messages keep their
-Reading or Updates destination even after you have written to the sender.
+Newsletters or Notices destination even after you have written to the sender.
 Your per-email move, sender choice or custom sorting rule still wins.
 
-Cached document fields can also place an email in Updates without list
+Cached document fields can also place an email in Notices without list
 headers: a document reference and date, an order reference or amount, plus
 purchase or document-delivery framing. An invoice subject alone is not enough.
-Team FYIs and report deliveries without a directed request go to Updates;
+Team FYIs and report deliveries without a directed request go to Notices;
 a supported request naming you can stay in Messages. Human billing and support
 answers can settle Waiting on without creating another reply obligation.
 An owned directed request can remain conversational alongside document fields
@@ -164,7 +164,7 @@ mxr judges each thread's shape from who took part:
 - Two or more other people took part: its own row, keyed by the thread,
   so it stays one row however the CC list changes.
 - You were only copied and never wrote in it, or it went to more than 10
-  people: it goes to Updates, not Messages, and Updates lists it with the
+  people: it goes to Notices, not Messages, and Notices lists it with the
   reason "copied". A crowd thread stays in Messages while someone has
   replied to you in it, with you in To, and you haven't answered yet. A
   positively directed request can also keep a crowd thread in Messages.
@@ -279,7 +279,7 @@ emoji reaction. Because it sends mail on one key, mxr guards it:
   again, so check Sent. Once you've written after their message, there is
   nothing left to acknowledge.
 - It works only on a conversation in Messages. A thread you were only
-  copied on, or one sent to a crowd, is in Updates, and Got it refuses it.
+  copied on, or one sent to a crowd, is in Notices, and Got it refuses it.
 
 ## Keys
 

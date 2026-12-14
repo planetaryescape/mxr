@@ -1,4 +1,4 @@
-//! Archive: the ledger, a record's card, the answer box, corrections,
+//! Records: the ledger, a record's card, the answer box, corrections,
 //! filing and the export. Thin passthroughs to the daemon, which owns
 //! detection, the ledger's months and totals and every preview's
 //! selection.

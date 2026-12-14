@@ -41,7 +41,7 @@ import TuiPreview from '../../components/previews/TuiPreview.astro';
 <section id="clients" aria-labelledby="clients-title">
   <div class="story-intro">
     <h2 id="clients-title">Separate people from alerts.</h2>
-    <p>Find conversations in Messages and build alerts in Updates. Try the Mac app, then use <kbd>j</kbd> and <kbd>k</kbd> to read the alerts in the terminal.</p>
+    <p>Find conversations in Messages and build alerts in Notices. Try the Mac app, then use <kbd>j</kbd> and <kbd>k</kbd> to read the alerts in the terminal.</p>
     <a href="/guides/email-modes/">Explore the five email modes →</a>
     <a href="/reference/tui/">Explore the terminal UI →</a>
   </div>
@@ -75,16 +75,16 @@ import TuiPreview from '../../components/previews/TuiPreview.astro';
                 <span>Messages</span><span class="wb-count">12</span>
               </button>
               <button type="button" role="tab" id="wb-tab-todo" aria-controls="wb-panel-todo" class="wb-nav-btn" aria-selected="false" tabindex="-1" data-wb-tab="todo" data-wb-query="is:todo due:7d" data-wb-hint="e mark done · s snooze · o open thread">
-                <span>To do</span><span class="wb-count">2</span>
+                <span>Todos</span><span class="wb-count">2</span>
               </button>
-              <button type="button" role="tab" id="wb-tab-updates" aria-controls="wb-panel-updates" class="wb-nav-btn" aria-selected="false" tabindex="-1" data-wb-tab="updates" data-wb-query="Build alerts and other notifications" data-wb-hint="mxr updates">
-                <span>Updates</span><span class="wb-count">6</span>
+              <button type="button" role="tab" id="wb-tab-updates" aria-controls="wb-panel-updates" class="wb-nav-btn" aria-selected="false" tabindex="-1" data-wb-tab="updates" data-wb-query="Build alerts and other notifications" data-wb-hint="mxr notices">
+                <span>Notices</span><span class="wb-count">6</span>
               </button>
-              <button type="button" role="tab" id="wb-tab-reading" aria-controls="wb-panel-reading" class="wb-nav-btn" aria-selected="false" tabindex="-1" data-wb-tab="reading" data-wb-query="Newsletters you chose" data-wb-hint="mxr reading">
-                <span>Reading</span><span class="wb-count">3</span>
+              <button type="button" role="tab" id="wb-tab-reading" aria-controls="wb-panel-reading" class="wb-nav-btn" aria-selected="false" tabindex="-1" data-wb-tab="reading" data-wb-query="Newsletters you chose" data-wb-hint="mxr newsletters">
+                <span>Newsletters</span><span class="wb-count">3</span>
               </button>
               <button type="button" role="tab" id="wb-tab-archive" aria-controls="wb-panel-archive" class="wb-nav-btn" aria-selected="false" tabindex="-1" data-wb-tab="archive" data-wb-query="/ lisbon booking ref" data-wb-hint="/ ask · y copy ref · Enter open PDF">
-                <span>Archive</span><span class="wb-count">30</span>
+                <span>Records</span><span class="wb-count">30</span>
               </button>
               <button type="button" role="tab" id="wb-tab-assistant" aria-controls="wb-panel-assistant" class="wb-nav-btn" aria-selected="false" tabindex="-1" data-wb-tab="assistant" data-wb-query="Archive failed GitHub builds" data-wb-hint="y apply proof · n send back · x exact call">
                 <span>Assistant</span><span class="wb-badge-dot" aria-hidden="true"></span>
@@ -145,7 +145,7 @@ import TuiPreview from '../../components/previews/TuiPreview.astro';
                   <span class="wb-time">due Sun</span>
                 </div>
               </div>
-              <div class="wb-briefing">Updates: 6 need a look, 11 changed, 31 routine from 16 sources</div>
+              <div class="wb-briefing">Notices: 6 need a look, 11 changed, 31 routine from 16 sources</div>
             </div>
 
             <div class="wb-view" id="wb-panel-messages" data-wb-view="messages" role="tabpanel" aria-labelledby="wb-tab-messages" hidden>
@@ -181,7 +181,7 @@ import TuiPreview from '../../components/previews/TuiPreview.astro';
             <div class="wb-view" id="wb-panel-todo" data-wb-view="todo" role="tabpanel" aria-labelledby="wb-tab-todo" hidden>
               <div class="wb-view-head">
                 <div>
-                  <div class="wb-view-title">To do</div>
+                  <div class="wb-view-title">Todos</div>
                   <div class="wb-view-sub">Actionable requests ordered by when they are due.</div>
                 </div>
               </div>
@@ -204,7 +204,7 @@ import TuiPreview from '../../components/previews/TuiPreview.astro';
                   <span class="wb-subject">Confirm Eurostar seat for Brussels</span>
                   <span class="wb-time">next Tue</span>
                 </div>
-                <div class="wb-snippet">Boarding pass cached locally in Archive for offline travel.</div>
+                <div class="wb-snippet">Boarding pass cached locally in Records for offline travel.</div>
               </div>
             </div>
 
@@ -215,24 +215,24 @@ import TuiPreview from '../../components/previews/TuiPreview.astro';
               {examples[0].subjects.map((subject) => <div class="wb-row"><span class="wb-subject">{subject}</span></div>)}
               <div class="wb-group-label">Google</div>
               <div class="wb-row"><span class="wb-subject">New sign-in from Chrome</span></div>
-              <a href="/guides/updates/">How Updates groups mail →</a>
+              <a href="/guides/notices/">How Notices groups mail →</a>
             </div>
 
             <div class="wb-view" id="wb-panel-reading" data-wb-view="reading" role="tabpanel" aria-labelledby="wb-tab-reading" hidden>
-              <div class="wb-view-title">Reading</div>
+              <div class="wb-view-title">Newsletters</div>
               <div class="wb-view-sub">Newsletters you chose, collected in an edition.</div>
               <div class="wb-group-label">Since you were last here</div>
               <div class="wb-row"><span class="wb-subject">Ten queries you should know</span></div>
               <div class="wb-row"><span class="wb-subject">Six things worth your time</span></div>
               <div class="wb-group-label">Earlier this week</div>
               <div class="wb-row"><span class="wb-subject">Capacity planning without a spreadsheet</span></div>
-              <a href="/guides/reading/">How Reading chooses newsletters →</a>
+              <a href="/guides/newsletters/">How mxr picks newsletters →</a>
             </div>
 
             <div class="wb-view" id="wb-panel-archive" data-wb-view="archive" role="tabpanel" aria-labelledby="wb-tab-archive" hidden>
               <div class="wb-view-head">
                 <div>
-                  <div class="wb-view-title">Archive</div>
+                  <div class="wb-view-title">Records</div>
                   <div class="wb-view-sub">Receipts, orders, bookings, and documents stored locally.</div>
                 </div>
               </div>

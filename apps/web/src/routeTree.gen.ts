@@ -13,7 +13,6 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AccountsRouteImport } from './routes/accounts'
 import { Route as ActivityRouteImport } from './routes/activity'
 import { Route as AnalyticsRouteImport } from './routes/analytics'
-import { Route as ArchiveRouteImport } from './routes/archive'
 import { Route as ArrivalsRouteImport } from './routes/arrivals'
 import { Route as DeliveriesRouteImport } from './routes/deliveries'
 import { Route as DeskRouteImport } from './routes/desk'
@@ -23,30 +22,33 @@ import { Route as FocusRouteImport } from './routes/focus'
 import { Route as InvitesRouteImport } from './routes/invites'
 import { Route as JobsRouteImport } from './routes/jobs'
 import { Route as MessagesRouteImport } from './routes/messages'
+import { Route as NewslettersRouteImport } from './routes/newsletters'
+import { Route as NoticesRouteImport } from './routes/notices'
 import { Route as NowRouteImport } from './routes/now'
 import { Route as OnboardingRouteImport } from './routes/onboarding'
 import { Route as OwedRouteImport } from './routes/owed'
-import { Route as PaperTrailRouteImport } from './routes/paper-trail'
-import { Route as ReadingRouteImport } from './routes/reading'
+import { Route as RecordsRouteImport } from './routes/records'
 import { Route as ReplyQueueRouteImport } from './routes/reply-queue'
 import { Route as RulesRouteImport } from './routes/rules'
 import { Route as ScreenerRouteImport } from './routes/screener'
 import { Route as SearchRouteImport } from './routes/search'
 import { Route as SnoozedRouteImport } from './routes/snoozed'
 import { Route as SubscriptionsRouteImport } from './routes/subscriptions'
-import { Route as TodoRouteImport } from './routes/todo'
-import { Route as UpdatesRouteImport } from './routes/updates'
+import { Route as TodosRouteImport } from './routes/todos'
 import { Route as AccountsKeyRouteImport } from './routes/accounts.$key'
 import { Route as AnalyticsDashboardRouteImport } from './routes/analytics.$dashboard'
-import { Route as ArchiveThreadIdRouteImport } from './routes/archive.$threadId'
+import { Route as ArchiveSplatRouteImport } from './routes/archive.$'
 import { Route as ComposeDraftIdRouteImport } from './routes/compose.$draftId'
 import { Route as ComposeNewRouteImport } from './routes/compose.new'
 import { Route as DeskThreadIdRouteImport } from './routes/desk.$threadId'
 import { Route as MMailboxRouteImport } from './routes/m.$mailbox'
 import { Route as MessagesThreadIdRouteImport } from './routes/messages.$threadId'
+import { Route as NewslettersThreadIdRouteImport } from './routes/newsletters.$threadId'
+import { Route as NoticesThreadIdRouteImport } from './routes/notices.$threadId'
 import { Route as OwedThreadIdRouteImport } from './routes/owed.$threadId'
-import { Route as PaperTrailThreadIdRouteImport } from './routes/paper-trail.$threadId'
-import { Route as ReadingThreadIdRouteImport } from './routes/reading.$threadId'
+import { Route as PaperTrailSplatRouteImport } from './routes/paper-trail.$'
+import { Route as ReadingSplatRouteImport } from './routes/reading.$'
+import { Route as RecordsThreadIdRouteImport } from './routes/records.$threadId'
 import { Route as ReplyQueueThreadIdRouteImport } from './routes/reply-queue.$threadId'
 import { Route as RulesIdRouteImport } from './routes/rules.$id'
 import { Route as SearchThreadIdRouteImport } from './routes/search.$threadId'
@@ -54,13 +56,14 @@ import { Route as SenderAddressRouteImport } from './routes/sender.$address'
 import { Route as SettingsIndexRouteImport } from './routes/settings.index'
 import { Route as SettingsSectionRouteImport } from './routes/settings.$section'
 import { Route as SnoozedThreadIdRouteImport } from './routes/snoozed.$threadId'
-import { Route as TodoThreadIdRouteImport } from './routes/todo.$threadId'
-import { Route as UpdatesThreadIdRouteImport } from './routes/updates.$threadId'
+import { Route as TodoSplatRouteImport } from './routes/todo.$'
+import { Route as TodosThreadIdRouteImport } from './routes/todos.$threadId'
+import { Route as UpdatesSplatRouteImport } from './routes/updates.$'
 import { Route as MMailboxThreadIdRouteImport } from './routes/m.$mailbox.$threadId'
 import { Route as MCategoryCategoryIdRouteImport } from './routes/m.category.$categoryId'
 import { Route as MLabelNameRouteImport } from './routes/m.label.$name'
 import { Route as MSavedSlugRouteImport } from './routes/m.saved.$slug'
-import { Route as ReadingItemItemKeyRouteImport } from './routes/reading.item.$itemKey'
+import { Route as NewslettersItemItemKeyRouteImport } from './routes/newsletters.item.$itemKey'
 import { Route as MCategoryCategoryIdThreadIdRouteImport } from './routes/m.category.$categoryId.$threadId'
 import { Route as MLabelNameThreadIdRouteImport } from './routes/m.label.$name.$threadId'
 import { Route as MSavedSlugThreadIdRouteImport } from './routes/m.saved.$slug.$threadId'
@@ -83,11 +86,6 @@ const ActivityRoute = ActivityRouteImport.update({
 const AnalyticsRoute = AnalyticsRouteImport.update({
   id: '/analytics',
   path: '/analytics',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ArchiveRoute = ArchiveRouteImport.update({
-  id: '/archive',
-  path: '/archive',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ArrivalsRoute = ArrivalsRouteImport.update({
@@ -135,6 +133,16 @@ const MessagesRoute = MessagesRouteImport.update({
   path: '/messages',
   getParentRoute: () => rootRouteImport,
 } as any)
+const NewslettersRoute = NewslettersRouteImport.update({
+  id: '/newsletters',
+  path: '/newsletters',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const NoticesRoute = NoticesRouteImport.update({
+  id: '/notices',
+  path: '/notices',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const NowRoute = NowRouteImport.update({
   id: '/now',
   path: '/now',
@@ -150,14 +158,9 @@ const OwedRoute = OwedRouteImport.update({
   path: '/owed',
   getParentRoute: () => rootRouteImport,
 } as any)
-const PaperTrailRoute = PaperTrailRouteImport.update({
-  id: '/paper-trail',
-  path: '/paper-trail',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ReadingRoute = ReadingRouteImport.update({
-  id: '/reading',
-  path: '/reading',
+const RecordsRoute = RecordsRouteImport.update({
+  id: '/records',
+  path: '/records',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ReplyQueueRoute = ReplyQueueRouteImport.update({
@@ -190,14 +193,9 @@ const SubscriptionsRoute = SubscriptionsRouteImport.update({
   path: '/subscriptions',
   getParentRoute: () => rootRouteImport,
 } as any)
-const TodoRoute = TodoRouteImport.update({
-  id: '/todo',
-  path: '/todo',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const UpdatesRoute = UpdatesRouteImport.update({
-  id: '/updates',
-  path: '/updates',
+const TodosRoute = TodosRouteImport.update({
+  id: '/todos',
+  path: '/todos',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AccountsKeyRoute = AccountsKeyRouteImport.update({
@@ -210,10 +208,10 @@ const AnalyticsDashboardRoute = AnalyticsDashboardRouteImport.update({
   path: '/$dashboard',
   getParentRoute: () => AnalyticsRoute,
 } as any)
-const ArchiveThreadIdRoute = ArchiveThreadIdRouteImport.update({
-  id: '/$threadId',
-  path: '/$threadId',
-  getParentRoute: () => ArchiveRoute,
+const ArchiveSplatRoute = ArchiveSplatRouteImport.update({
+  id: '/archive/$',
+  path: '/archive/$',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const ComposeDraftIdRoute = ComposeDraftIdRouteImport.update({
   id: '/compose/$draftId',
@@ -240,20 +238,35 @@ const MessagesThreadIdRoute = MessagesThreadIdRouteImport.update({
   path: '/$threadId',
   getParentRoute: () => MessagesRoute,
 } as any)
+const NewslettersThreadIdRoute = NewslettersThreadIdRouteImport.update({
+  id: '/$threadId',
+  path: '/$threadId',
+  getParentRoute: () => NewslettersRoute,
+} as any)
+const NoticesThreadIdRoute = NoticesThreadIdRouteImport.update({
+  id: '/$threadId',
+  path: '/$threadId',
+  getParentRoute: () => NoticesRoute,
+} as any)
 const OwedThreadIdRoute = OwedThreadIdRouteImport.update({
   id: '/$threadId',
   path: '/$threadId',
   getParentRoute: () => OwedRoute,
 } as any)
-const PaperTrailThreadIdRoute = PaperTrailThreadIdRouteImport.update({
-  id: '/$threadId',
-  path: '/$threadId',
-  getParentRoute: () => PaperTrailRoute,
+const PaperTrailSplatRoute = PaperTrailSplatRouteImport.update({
+  id: '/paper-trail/$',
+  path: '/paper-trail/$',
+  getParentRoute: () => rootRouteImport,
 } as any)
-const ReadingThreadIdRoute = ReadingThreadIdRouteImport.update({
+const ReadingSplatRoute = ReadingSplatRouteImport.update({
+  id: '/reading/$',
+  path: '/reading/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RecordsThreadIdRoute = RecordsThreadIdRouteImport.update({
   id: '/$threadId',
   path: '/$threadId',
-  getParentRoute: () => ReadingRoute,
+  getParentRoute: () => RecordsRoute,
 } as any)
 const ReplyQueueThreadIdRoute = ReplyQueueThreadIdRouteImport.update({
   id: '/$threadId',
@@ -290,15 +303,20 @@ const SnoozedThreadIdRoute = SnoozedThreadIdRouteImport.update({
   path: '/$threadId',
   getParentRoute: () => SnoozedRoute,
 } as any)
-const TodoThreadIdRoute = TodoThreadIdRouteImport.update({
-  id: '/$threadId',
-  path: '/$threadId',
-  getParentRoute: () => TodoRoute,
+const TodoSplatRoute = TodoSplatRouteImport.update({
+  id: '/todo/$',
+  path: '/todo/$',
+  getParentRoute: () => rootRouteImport,
 } as any)
-const UpdatesThreadIdRoute = UpdatesThreadIdRouteImport.update({
+const TodosThreadIdRoute = TodosThreadIdRouteImport.update({
   id: '/$threadId',
   path: '/$threadId',
-  getParentRoute: () => UpdatesRoute,
+  getParentRoute: () => TodosRoute,
+} as any)
+const UpdatesSplatRoute = UpdatesSplatRouteImport.update({
+  id: '/updates/$',
+  path: '/updates/$',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const MMailboxThreadIdRoute = MMailboxThreadIdRouteImport.update({
   id: '/$threadId',
@@ -320,10 +338,10 @@ const MSavedSlugRoute = MSavedSlugRouteImport.update({
   path: '/m/saved/$slug',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ReadingItemItemKeyRoute = ReadingItemItemKeyRouteImport.update({
+const NewslettersItemItemKeyRoute = NewslettersItemItemKeyRouteImport.update({
   id: '/item/$itemKey',
   path: '/item/$itemKey',
-  getParentRoute: () => ReadingRoute,
+  getParentRoute: () => NewslettersRoute,
 } as any)
 const MCategoryCategoryIdThreadIdRoute =
   MCategoryCategoryIdThreadIdRouteImport.update({
@@ -347,7 +365,6 @@ export interface FileRoutesByFullPath {
   '/accounts': typeof AccountsRouteWithChildren
   '/activity': typeof ActivityRoute
   '/analytics': typeof AnalyticsRouteWithChildren
-  '/archive': typeof ArchiveRouteWithChildren
   '/arrivals': typeof ArrivalsRoute
   '/deliveries': typeof DeliveriesRoute
   '/desk': typeof DeskRouteWithChildren
@@ -357,44 +374,48 @@ export interface FileRoutesByFullPath {
   '/invites': typeof InvitesRoute
   '/jobs': typeof JobsRoute
   '/messages': typeof MessagesRouteWithChildren
+  '/newsletters': typeof NewslettersRouteWithChildren
+  '/notices': typeof NoticesRouteWithChildren
   '/now': typeof NowRoute
   '/onboarding': typeof OnboardingRoute
   '/owed': typeof OwedRouteWithChildren
-  '/paper-trail': typeof PaperTrailRouteWithChildren
-  '/reading': typeof ReadingRouteWithChildren
+  '/records': typeof RecordsRouteWithChildren
   '/reply-queue': typeof ReplyQueueRouteWithChildren
   '/rules': typeof RulesRouteWithChildren
   '/screener': typeof ScreenerRoute
   '/search': typeof SearchRouteWithChildren
   '/snoozed': typeof SnoozedRouteWithChildren
   '/subscriptions': typeof SubscriptionsRoute
-  '/todo': typeof TodoRouteWithChildren
-  '/updates': typeof UpdatesRouteWithChildren
+  '/todos': typeof TodosRouteWithChildren
   '/accounts/$key': typeof AccountsKeyRoute
   '/analytics/$dashboard': typeof AnalyticsDashboardRoute
-  '/archive/$threadId': typeof ArchiveThreadIdRoute
+  '/archive/$': typeof ArchiveSplatRoute
   '/compose/$draftId': typeof ComposeDraftIdRoute
   '/compose/new': typeof ComposeNewRoute
   '/desk/$threadId': typeof DeskThreadIdRoute
   '/m/$mailbox': typeof MMailboxRouteWithChildren
   '/messages/$threadId': typeof MessagesThreadIdRoute
+  '/newsletters/$threadId': typeof NewslettersThreadIdRoute
+  '/notices/$threadId': typeof NoticesThreadIdRoute
   '/owed/$threadId': typeof OwedThreadIdRoute
-  '/paper-trail/$threadId': typeof PaperTrailThreadIdRoute
-  '/reading/$threadId': typeof ReadingThreadIdRoute
+  '/paper-trail/$': typeof PaperTrailSplatRoute
+  '/reading/$': typeof ReadingSplatRoute
+  '/records/$threadId': typeof RecordsThreadIdRoute
   '/reply-queue/$threadId': typeof ReplyQueueThreadIdRoute
   '/rules/$id': typeof RulesIdRoute
   '/search/$threadId': typeof SearchThreadIdRoute
   '/sender/$address': typeof SenderAddressRoute
   '/settings/$section': typeof SettingsSectionRoute
   '/snoozed/$threadId': typeof SnoozedThreadIdRoute
-  '/todo/$threadId': typeof TodoThreadIdRoute
-  '/updates/$threadId': typeof UpdatesThreadIdRoute
+  '/todo/$': typeof TodoSplatRoute
+  '/todos/$threadId': typeof TodosThreadIdRoute
+  '/updates/$': typeof UpdatesSplatRoute
   '/settings/': typeof SettingsIndexRoute
   '/m/$mailbox/$threadId': typeof MMailboxThreadIdRoute
   '/m/category/$categoryId': typeof MCategoryCategoryIdRouteWithChildren
   '/m/label/$name': typeof MLabelNameRouteWithChildren
   '/m/saved/$slug': typeof MSavedSlugRouteWithChildren
-  '/reading/item/$itemKey': typeof ReadingItemItemKeyRoute
+  '/newsletters/item/$itemKey': typeof NewslettersItemItemKeyRoute
   '/m/category/$categoryId/$threadId': typeof MCategoryCategoryIdThreadIdRoute
   '/m/label/$name/$threadId': typeof MLabelNameThreadIdRoute
   '/m/saved/$slug/$threadId': typeof MSavedSlugThreadIdRoute
@@ -404,7 +425,6 @@ export interface FileRoutesByTo {
   '/accounts': typeof AccountsRouteWithChildren
   '/activity': typeof ActivityRoute
   '/analytics': typeof AnalyticsRouteWithChildren
-  '/archive': typeof ArchiveRouteWithChildren
   '/arrivals': typeof ArrivalsRoute
   '/deliveries': typeof DeliveriesRoute
   '/desk': typeof DeskRouteWithChildren
@@ -414,44 +434,48 @@ export interface FileRoutesByTo {
   '/invites': typeof InvitesRoute
   '/jobs': typeof JobsRoute
   '/messages': typeof MessagesRouteWithChildren
+  '/newsletters': typeof NewslettersRouteWithChildren
+  '/notices': typeof NoticesRouteWithChildren
   '/now': typeof NowRoute
   '/onboarding': typeof OnboardingRoute
   '/owed': typeof OwedRouteWithChildren
-  '/paper-trail': typeof PaperTrailRouteWithChildren
-  '/reading': typeof ReadingRouteWithChildren
+  '/records': typeof RecordsRouteWithChildren
   '/reply-queue': typeof ReplyQueueRouteWithChildren
   '/rules': typeof RulesRouteWithChildren
   '/screener': typeof ScreenerRoute
   '/search': typeof SearchRouteWithChildren
   '/snoozed': typeof SnoozedRouteWithChildren
   '/subscriptions': typeof SubscriptionsRoute
-  '/todo': typeof TodoRouteWithChildren
-  '/updates': typeof UpdatesRouteWithChildren
+  '/todos': typeof TodosRouteWithChildren
   '/accounts/$key': typeof AccountsKeyRoute
   '/analytics/$dashboard': typeof AnalyticsDashboardRoute
-  '/archive/$threadId': typeof ArchiveThreadIdRoute
+  '/archive/$': typeof ArchiveSplatRoute
   '/compose/$draftId': typeof ComposeDraftIdRoute
   '/compose/new': typeof ComposeNewRoute
   '/desk/$threadId': typeof DeskThreadIdRoute
   '/m/$mailbox': typeof MMailboxRouteWithChildren
   '/messages/$threadId': typeof MessagesThreadIdRoute
+  '/newsletters/$threadId': typeof NewslettersThreadIdRoute
+  '/notices/$threadId': typeof NoticesThreadIdRoute
   '/owed/$threadId': typeof OwedThreadIdRoute
-  '/paper-trail/$threadId': typeof PaperTrailThreadIdRoute
-  '/reading/$threadId': typeof ReadingThreadIdRoute
+  '/paper-trail/$': typeof PaperTrailSplatRoute
+  '/reading/$': typeof ReadingSplatRoute
+  '/records/$threadId': typeof RecordsThreadIdRoute
   '/reply-queue/$threadId': typeof ReplyQueueThreadIdRoute
   '/rules/$id': typeof RulesIdRoute
   '/search/$threadId': typeof SearchThreadIdRoute
   '/sender/$address': typeof SenderAddressRoute
   '/settings/$section': typeof SettingsSectionRoute
   '/snoozed/$threadId': typeof SnoozedThreadIdRoute
-  '/todo/$threadId': typeof TodoThreadIdRoute
-  '/updates/$threadId': typeof UpdatesThreadIdRoute
+  '/todo/$': typeof TodoSplatRoute
+  '/todos/$threadId': typeof TodosThreadIdRoute
+  '/updates/$': typeof UpdatesSplatRoute
   '/settings': typeof SettingsIndexRoute
   '/m/$mailbox/$threadId': typeof MMailboxThreadIdRoute
   '/m/category/$categoryId': typeof MCategoryCategoryIdRouteWithChildren
   '/m/label/$name': typeof MLabelNameRouteWithChildren
   '/m/saved/$slug': typeof MSavedSlugRouteWithChildren
-  '/reading/item/$itemKey': typeof ReadingItemItemKeyRoute
+  '/newsletters/item/$itemKey': typeof NewslettersItemItemKeyRoute
   '/m/category/$categoryId/$threadId': typeof MCategoryCategoryIdThreadIdRoute
   '/m/label/$name/$threadId': typeof MLabelNameThreadIdRoute
   '/m/saved/$slug/$threadId': typeof MSavedSlugThreadIdRoute
@@ -462,7 +486,6 @@ export interface FileRoutesById {
   '/accounts': typeof AccountsRouteWithChildren
   '/activity': typeof ActivityRoute
   '/analytics': typeof AnalyticsRouteWithChildren
-  '/archive': typeof ArchiveRouteWithChildren
   '/arrivals': typeof ArrivalsRoute
   '/deliveries': typeof DeliveriesRoute
   '/desk': typeof DeskRouteWithChildren
@@ -472,44 +495,48 @@ export interface FileRoutesById {
   '/invites': typeof InvitesRoute
   '/jobs': typeof JobsRoute
   '/messages': typeof MessagesRouteWithChildren
+  '/newsletters': typeof NewslettersRouteWithChildren
+  '/notices': typeof NoticesRouteWithChildren
   '/now': typeof NowRoute
   '/onboarding': typeof OnboardingRoute
   '/owed': typeof OwedRouteWithChildren
-  '/paper-trail': typeof PaperTrailRouteWithChildren
-  '/reading': typeof ReadingRouteWithChildren
+  '/records': typeof RecordsRouteWithChildren
   '/reply-queue': typeof ReplyQueueRouteWithChildren
   '/rules': typeof RulesRouteWithChildren
   '/screener': typeof ScreenerRoute
   '/search': typeof SearchRouteWithChildren
   '/snoozed': typeof SnoozedRouteWithChildren
   '/subscriptions': typeof SubscriptionsRoute
-  '/todo': typeof TodoRouteWithChildren
-  '/updates': typeof UpdatesRouteWithChildren
+  '/todos': typeof TodosRouteWithChildren
   '/accounts/$key': typeof AccountsKeyRoute
   '/analytics/$dashboard': typeof AnalyticsDashboardRoute
-  '/archive/$threadId': typeof ArchiveThreadIdRoute
+  '/archive/$': typeof ArchiveSplatRoute
   '/compose/$draftId': typeof ComposeDraftIdRoute
   '/compose/new': typeof ComposeNewRoute
   '/desk/$threadId': typeof DeskThreadIdRoute
   '/m/$mailbox': typeof MMailboxRouteWithChildren
   '/messages/$threadId': typeof MessagesThreadIdRoute
+  '/newsletters/$threadId': typeof NewslettersThreadIdRoute
+  '/notices/$threadId': typeof NoticesThreadIdRoute
   '/owed/$threadId': typeof OwedThreadIdRoute
-  '/paper-trail/$threadId': typeof PaperTrailThreadIdRoute
-  '/reading/$threadId': typeof ReadingThreadIdRoute
+  '/paper-trail/$': typeof PaperTrailSplatRoute
+  '/reading/$': typeof ReadingSplatRoute
+  '/records/$threadId': typeof RecordsThreadIdRoute
   '/reply-queue/$threadId': typeof ReplyQueueThreadIdRoute
   '/rules/$id': typeof RulesIdRoute
   '/search/$threadId': typeof SearchThreadIdRoute
   '/sender/$address': typeof SenderAddressRoute
   '/settings/$section': typeof SettingsSectionRoute
   '/snoozed/$threadId': typeof SnoozedThreadIdRoute
-  '/todo/$threadId': typeof TodoThreadIdRoute
-  '/updates/$threadId': typeof UpdatesThreadIdRoute
+  '/todo/$': typeof TodoSplatRoute
+  '/todos/$threadId': typeof TodosThreadIdRoute
+  '/updates/$': typeof UpdatesSplatRoute
   '/settings/': typeof SettingsIndexRoute
   '/m/$mailbox/$threadId': typeof MMailboxThreadIdRoute
   '/m/category/$categoryId': typeof MCategoryCategoryIdRouteWithChildren
   '/m/label/$name': typeof MLabelNameRouteWithChildren
   '/m/saved/$slug': typeof MSavedSlugRouteWithChildren
-  '/reading/item/$itemKey': typeof ReadingItemItemKeyRoute
+  '/newsletters/item/$itemKey': typeof NewslettersItemItemKeyRoute
   '/m/category/$categoryId/$threadId': typeof MCategoryCategoryIdThreadIdRoute
   '/m/label/$name/$threadId': typeof MLabelNameThreadIdRoute
   '/m/saved/$slug/$threadId': typeof MSavedSlugThreadIdRoute
@@ -521,7 +548,6 @@ export interface FileRouteTypes {
     | '/accounts'
     | '/activity'
     | '/analytics'
-    | '/archive'
     | '/arrivals'
     | '/deliveries'
     | '/desk'
@@ -531,44 +557,48 @@ export interface FileRouteTypes {
     | '/invites'
     | '/jobs'
     | '/messages'
+    | '/newsletters'
+    | '/notices'
     | '/now'
     | '/onboarding'
     | '/owed'
-    | '/paper-trail'
-    | '/reading'
+    | '/records'
     | '/reply-queue'
     | '/rules'
     | '/screener'
     | '/search'
     | '/snoozed'
     | '/subscriptions'
-    | '/todo'
-    | '/updates'
+    | '/todos'
     | '/accounts/$key'
     | '/analytics/$dashboard'
-    | '/archive/$threadId'
+    | '/archive/$'
     | '/compose/$draftId'
     | '/compose/new'
     | '/desk/$threadId'
     | '/m/$mailbox'
     | '/messages/$threadId'
+    | '/newsletters/$threadId'
+    | '/notices/$threadId'
     | '/owed/$threadId'
-    | '/paper-trail/$threadId'
-    | '/reading/$threadId'
+    | '/paper-trail/$'
+    | '/reading/$'
+    | '/records/$threadId'
     | '/reply-queue/$threadId'
     | '/rules/$id'
     | '/search/$threadId'
     | '/sender/$address'
     | '/settings/$section'
     | '/snoozed/$threadId'
-    | '/todo/$threadId'
-    | '/updates/$threadId'
+    | '/todo/$'
+    | '/todos/$threadId'
+    | '/updates/$'
     | '/settings/'
     | '/m/$mailbox/$threadId'
     | '/m/category/$categoryId'
     | '/m/label/$name'
     | '/m/saved/$slug'
-    | '/reading/item/$itemKey'
+    | '/newsletters/item/$itemKey'
     | '/m/category/$categoryId/$threadId'
     | '/m/label/$name/$threadId'
     | '/m/saved/$slug/$threadId'
@@ -578,7 +608,6 @@ export interface FileRouteTypes {
     | '/accounts'
     | '/activity'
     | '/analytics'
-    | '/archive'
     | '/arrivals'
     | '/deliveries'
     | '/desk'
@@ -588,44 +617,48 @@ export interface FileRouteTypes {
     | '/invites'
     | '/jobs'
     | '/messages'
+    | '/newsletters'
+    | '/notices'
     | '/now'
     | '/onboarding'
     | '/owed'
-    | '/paper-trail'
-    | '/reading'
+    | '/records'
     | '/reply-queue'
     | '/rules'
     | '/screener'
     | '/search'
     | '/snoozed'
     | '/subscriptions'
-    | '/todo'
-    | '/updates'
+    | '/todos'
     | '/accounts/$key'
     | '/analytics/$dashboard'
-    | '/archive/$threadId'
+    | '/archive/$'
     | '/compose/$draftId'
     | '/compose/new'
     | '/desk/$threadId'
     | '/m/$mailbox'
     | '/messages/$threadId'
+    | '/newsletters/$threadId'
+    | '/notices/$threadId'
     | '/owed/$threadId'
-    | '/paper-trail/$threadId'
-    | '/reading/$threadId'
+    | '/paper-trail/$'
+    | '/reading/$'
+    | '/records/$threadId'
     | '/reply-queue/$threadId'
     | '/rules/$id'
     | '/search/$threadId'
     | '/sender/$address'
     | '/settings/$section'
     | '/snoozed/$threadId'
-    | '/todo/$threadId'
-    | '/updates/$threadId'
+    | '/todo/$'
+    | '/todos/$threadId'
+    | '/updates/$'
     | '/settings'
     | '/m/$mailbox/$threadId'
     | '/m/category/$categoryId'
     | '/m/label/$name'
     | '/m/saved/$slug'
-    | '/reading/item/$itemKey'
+    | '/newsletters/item/$itemKey'
     | '/m/category/$categoryId/$threadId'
     | '/m/label/$name/$threadId'
     | '/m/saved/$slug/$threadId'
@@ -635,7 +668,6 @@ export interface FileRouteTypes {
     | '/accounts'
     | '/activity'
     | '/analytics'
-    | '/archive'
     | '/arrivals'
     | '/deliveries'
     | '/desk'
@@ -645,44 +677,48 @@ export interface FileRouteTypes {
     | '/invites'
     | '/jobs'
     | '/messages'
+    | '/newsletters'
+    | '/notices'
     | '/now'
     | '/onboarding'
     | '/owed'
-    | '/paper-trail'
-    | '/reading'
+    | '/records'
     | '/reply-queue'
     | '/rules'
     | '/screener'
     | '/search'
     | '/snoozed'
     | '/subscriptions'
-    | '/todo'
-    | '/updates'
+    | '/todos'
     | '/accounts/$key'
     | '/analytics/$dashboard'
-    | '/archive/$threadId'
+    | '/archive/$'
     | '/compose/$draftId'
     | '/compose/new'
     | '/desk/$threadId'
     | '/m/$mailbox'
     | '/messages/$threadId'
+    | '/newsletters/$threadId'
+    | '/notices/$threadId'
     | '/owed/$threadId'
-    | '/paper-trail/$threadId'
-    | '/reading/$threadId'
+    | '/paper-trail/$'
+    | '/reading/$'
+    | '/records/$threadId'
     | '/reply-queue/$threadId'
     | '/rules/$id'
     | '/search/$threadId'
     | '/sender/$address'
     | '/settings/$section'
     | '/snoozed/$threadId'
-    | '/todo/$threadId'
-    | '/updates/$threadId'
+    | '/todo/$'
+    | '/todos/$threadId'
+    | '/updates/$'
     | '/settings/'
     | '/m/$mailbox/$threadId'
     | '/m/category/$categoryId'
     | '/m/label/$name'
     | '/m/saved/$slug'
-    | '/reading/item/$itemKey'
+    | '/newsletters/item/$itemKey'
     | '/m/category/$categoryId/$threadId'
     | '/m/label/$name/$threadId'
     | '/m/saved/$slug/$threadId'
@@ -693,7 +729,6 @@ export interface RootRouteChildren {
   AccountsRoute: typeof AccountsRouteWithChildren
   ActivityRoute: typeof ActivityRoute
   AnalyticsRoute: typeof AnalyticsRouteWithChildren
-  ArchiveRoute: typeof ArchiveRouteWithChildren
   ArrivalsRoute: typeof ArrivalsRoute
   DeliveriesRoute: typeof DeliveriesRoute
   DeskRoute: typeof DeskRouteWithChildren
@@ -703,24 +738,29 @@ export interface RootRouteChildren {
   InvitesRoute: typeof InvitesRoute
   JobsRoute: typeof JobsRoute
   MessagesRoute: typeof MessagesRouteWithChildren
+  NewslettersRoute: typeof NewslettersRouteWithChildren
+  NoticesRoute: typeof NoticesRouteWithChildren
   NowRoute: typeof NowRoute
   OnboardingRoute: typeof OnboardingRoute
   OwedRoute: typeof OwedRouteWithChildren
-  PaperTrailRoute: typeof PaperTrailRouteWithChildren
-  ReadingRoute: typeof ReadingRouteWithChildren
+  RecordsRoute: typeof RecordsRouteWithChildren
   ReplyQueueRoute: typeof ReplyQueueRouteWithChildren
   RulesRoute: typeof RulesRouteWithChildren
   ScreenerRoute: typeof ScreenerRoute
   SearchRoute: typeof SearchRouteWithChildren
   SnoozedRoute: typeof SnoozedRouteWithChildren
   SubscriptionsRoute: typeof SubscriptionsRoute
-  TodoRoute: typeof TodoRouteWithChildren
-  UpdatesRoute: typeof UpdatesRouteWithChildren
+  TodosRoute: typeof TodosRouteWithChildren
+  ArchiveSplatRoute: typeof ArchiveSplatRoute
   ComposeDraftIdRoute: typeof ComposeDraftIdRoute
   ComposeNewRoute: typeof ComposeNewRoute
   MMailboxRoute: typeof MMailboxRouteWithChildren
+  PaperTrailSplatRoute: typeof PaperTrailSplatRoute
+  ReadingSplatRoute: typeof ReadingSplatRoute
   SenderAddressRoute: typeof SenderAddressRoute
   SettingsSectionRoute: typeof SettingsSectionRoute
+  TodoSplatRoute: typeof TodoSplatRoute
+  UpdatesSplatRoute: typeof UpdatesSplatRoute
   SettingsIndexRoute: typeof SettingsIndexRoute
   MCategoryCategoryIdRoute: typeof MCategoryCategoryIdRouteWithChildren
   MLabelNameRoute: typeof MLabelNameRouteWithChildren
@@ -755,13 +795,6 @@ declare module '@tanstack/react-router' {
       path: '/analytics'
       fullPath: '/analytics'
       preLoaderRoute: typeof AnalyticsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/archive': {
-      id: '/archive'
-      path: '/archive'
-      fullPath: '/archive'
-      preLoaderRoute: typeof ArchiveRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/arrivals': {
@@ -827,6 +860,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof MessagesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/newsletters': {
+      id: '/newsletters'
+      path: '/newsletters'
+      fullPath: '/newsletters'
+      preLoaderRoute: typeof NewslettersRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/notices': {
+      id: '/notices'
+      path: '/notices'
+      fullPath: '/notices'
+      preLoaderRoute: typeof NoticesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/now': {
       id: '/now'
       path: '/now'
@@ -848,18 +895,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OwedRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/paper-trail': {
-      id: '/paper-trail'
-      path: '/paper-trail'
-      fullPath: '/paper-trail'
-      preLoaderRoute: typeof PaperTrailRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/reading': {
-      id: '/reading'
-      path: '/reading'
-      fullPath: '/reading'
-      preLoaderRoute: typeof ReadingRouteImport
+    '/records': {
+      id: '/records'
+      path: '/records'
+      fullPath: '/records'
+      preLoaderRoute: typeof RecordsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/reply-queue': {
@@ -904,18 +944,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SubscriptionsRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/todo': {
-      id: '/todo'
-      path: '/todo'
-      fullPath: '/todo'
-      preLoaderRoute: typeof TodoRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/updates': {
-      id: '/updates'
-      path: '/updates'
-      fullPath: '/updates'
-      preLoaderRoute: typeof UpdatesRouteImport
+    '/todos': {
+      id: '/todos'
+      path: '/todos'
+      fullPath: '/todos'
+      preLoaderRoute: typeof TodosRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/accounts/$key': {
@@ -932,12 +965,12 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AnalyticsDashboardRouteImport
       parentRoute: typeof AnalyticsRoute
     }
-    '/archive/$threadId': {
-      id: '/archive/$threadId'
-      path: '/$threadId'
-      fullPath: '/archive/$threadId'
-      preLoaderRoute: typeof ArchiveThreadIdRouteImport
-      parentRoute: typeof ArchiveRoute
+    '/archive/$': {
+      id: '/archive/$'
+      path: '/archive/$'
+      fullPath: '/archive/$'
+      preLoaderRoute: typeof ArchiveSplatRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/compose/$draftId': {
       id: '/compose/$draftId'
@@ -974,6 +1007,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof MessagesThreadIdRouteImport
       parentRoute: typeof MessagesRoute
     }
+    '/newsletters/$threadId': {
+      id: '/newsletters/$threadId'
+      path: '/$threadId'
+      fullPath: '/newsletters/$threadId'
+      preLoaderRoute: typeof NewslettersThreadIdRouteImport
+      parentRoute: typeof NewslettersRoute
+    }
+    '/notices/$threadId': {
+      id: '/notices/$threadId'
+      path: '/$threadId'
+      fullPath: '/notices/$threadId'
+      preLoaderRoute: typeof NoticesThreadIdRouteImport
+      parentRoute: typeof NoticesRoute
+    }
     '/owed/$threadId': {
       id: '/owed/$threadId'
       path: '/$threadId'
@@ -981,19 +1028,26 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OwedThreadIdRouteImport
       parentRoute: typeof OwedRoute
     }
-    '/paper-trail/$threadId': {
-      id: '/paper-trail/$threadId'
-      path: '/$threadId'
-      fullPath: '/paper-trail/$threadId'
-      preLoaderRoute: typeof PaperTrailThreadIdRouteImport
-      parentRoute: typeof PaperTrailRoute
+    '/paper-trail/$': {
+      id: '/paper-trail/$'
+      path: '/paper-trail/$'
+      fullPath: '/paper-trail/$'
+      preLoaderRoute: typeof PaperTrailSplatRouteImport
+      parentRoute: typeof rootRouteImport
     }
-    '/reading/$threadId': {
-      id: '/reading/$threadId'
+    '/reading/$': {
+      id: '/reading/$'
+      path: '/reading/$'
+      fullPath: '/reading/$'
+      preLoaderRoute: typeof ReadingSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/records/$threadId': {
+      id: '/records/$threadId'
       path: '/$threadId'
-      fullPath: '/reading/$threadId'
-      preLoaderRoute: typeof ReadingThreadIdRouteImport
-      parentRoute: typeof ReadingRoute
+      fullPath: '/records/$threadId'
+      preLoaderRoute: typeof RecordsThreadIdRouteImport
+      parentRoute: typeof RecordsRoute
     }
     '/reply-queue/$threadId': {
       id: '/reply-queue/$threadId'
@@ -1044,19 +1098,26 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SnoozedThreadIdRouteImport
       parentRoute: typeof SnoozedRoute
     }
-    '/todo/$threadId': {
-      id: '/todo/$threadId'
-      path: '/$threadId'
-      fullPath: '/todo/$threadId'
-      preLoaderRoute: typeof TodoThreadIdRouteImport
-      parentRoute: typeof TodoRoute
+    '/todo/$': {
+      id: '/todo/$'
+      path: '/todo/$'
+      fullPath: '/todo/$'
+      preLoaderRoute: typeof TodoSplatRouteImport
+      parentRoute: typeof rootRouteImport
     }
-    '/updates/$threadId': {
-      id: '/updates/$threadId'
+    '/todos/$threadId': {
+      id: '/todos/$threadId'
       path: '/$threadId'
-      fullPath: '/updates/$threadId'
-      preLoaderRoute: typeof UpdatesThreadIdRouteImport
-      parentRoute: typeof UpdatesRoute
+      fullPath: '/todos/$threadId'
+      preLoaderRoute: typeof TodosThreadIdRouteImport
+      parentRoute: typeof TodosRoute
+    }
+    '/updates/$': {
+      id: '/updates/$'
+      path: '/updates/$'
+      fullPath: '/updates/$'
+      preLoaderRoute: typeof UpdatesSplatRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/m/$mailbox/$threadId': {
       id: '/m/$mailbox/$threadId'
@@ -1086,12 +1147,12 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof MSavedSlugRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/reading/item/$itemKey': {
-      id: '/reading/item/$itemKey'
+    '/newsletters/item/$itemKey': {
+      id: '/newsletters/item/$itemKey'
       path: '/item/$itemKey'
-      fullPath: '/reading/item/$itemKey'
-      preLoaderRoute: typeof ReadingItemItemKeyRouteImport
-      parentRoute: typeof ReadingRoute
+      fullPath: '/newsletters/item/$itemKey'
+      preLoaderRoute: typeof NewslettersItemItemKeyRouteImport
+      parentRoute: typeof NewslettersRoute
     }
     '/m/category/$categoryId/$threadId': {
       id: '/m/category/$categoryId/$threadId'
@@ -1141,17 +1202,6 @@ const AnalyticsRouteWithChildren = AnalyticsRoute._addFileChildren(
   AnalyticsRouteChildren,
 )
 
-interface ArchiveRouteChildren {
-  ArchiveThreadIdRoute: typeof ArchiveThreadIdRoute
-}
-
-const ArchiveRouteChildren: ArchiveRouteChildren = {
-  ArchiveThreadIdRoute: ArchiveThreadIdRoute,
-}
-
-const ArchiveRouteWithChildren =
-  ArchiveRoute._addFileChildren(ArchiveRouteChildren)
-
 interface DeskRouteChildren {
   DeskThreadIdRoute: typeof DeskThreadIdRoute
 }
@@ -1174,6 +1224,31 @@ const MessagesRouteWithChildren = MessagesRoute._addFileChildren(
   MessagesRouteChildren,
 )
 
+interface NewslettersRouteChildren {
+  NewslettersThreadIdRoute: typeof NewslettersThreadIdRoute
+  NewslettersItemItemKeyRoute: typeof NewslettersItemItemKeyRoute
+}
+
+const NewslettersRouteChildren: NewslettersRouteChildren = {
+  NewslettersThreadIdRoute: NewslettersThreadIdRoute,
+  NewslettersItemItemKeyRoute: NewslettersItemItemKeyRoute,
+}
+
+const NewslettersRouteWithChildren = NewslettersRoute._addFileChildren(
+  NewslettersRouteChildren,
+)
+
+interface NoticesRouteChildren {
+  NoticesThreadIdRoute: typeof NoticesThreadIdRoute
+}
+
+const NoticesRouteChildren: NoticesRouteChildren = {
+  NoticesThreadIdRoute: NoticesThreadIdRoute,
+}
+
+const NoticesRouteWithChildren =
+  NoticesRoute._addFileChildren(NoticesRouteChildren)
+
 interface OwedRouteChildren {
   OwedThreadIdRoute: typeof OwedThreadIdRoute
 }
@@ -1184,30 +1259,16 @@ const OwedRouteChildren: OwedRouteChildren = {
 
 const OwedRouteWithChildren = OwedRoute._addFileChildren(OwedRouteChildren)
 
-interface PaperTrailRouteChildren {
-  PaperTrailThreadIdRoute: typeof PaperTrailThreadIdRoute
+interface RecordsRouteChildren {
+  RecordsThreadIdRoute: typeof RecordsThreadIdRoute
 }
 
-const PaperTrailRouteChildren: PaperTrailRouteChildren = {
-  PaperTrailThreadIdRoute: PaperTrailThreadIdRoute,
+const RecordsRouteChildren: RecordsRouteChildren = {
+  RecordsThreadIdRoute: RecordsThreadIdRoute,
 }
 
-const PaperTrailRouteWithChildren = PaperTrailRoute._addFileChildren(
-  PaperTrailRouteChildren,
-)
-
-interface ReadingRouteChildren {
-  ReadingThreadIdRoute: typeof ReadingThreadIdRoute
-  ReadingItemItemKeyRoute: typeof ReadingItemItemKeyRoute
-}
-
-const ReadingRouteChildren: ReadingRouteChildren = {
-  ReadingThreadIdRoute: ReadingThreadIdRoute,
-  ReadingItemItemKeyRoute: ReadingItemItemKeyRoute,
-}
-
-const ReadingRouteWithChildren =
-  ReadingRoute._addFileChildren(ReadingRouteChildren)
+const RecordsRouteWithChildren =
+  RecordsRoute._addFileChildren(RecordsRouteChildren)
 
 interface ReplyQueueRouteChildren {
   ReplyQueueThreadIdRoute: typeof ReplyQueueThreadIdRoute
@@ -1253,26 +1314,15 @@ const SnoozedRouteChildren: SnoozedRouteChildren = {
 const SnoozedRouteWithChildren =
   SnoozedRoute._addFileChildren(SnoozedRouteChildren)
 
-interface TodoRouteChildren {
-  TodoThreadIdRoute: typeof TodoThreadIdRoute
+interface TodosRouteChildren {
+  TodosThreadIdRoute: typeof TodosThreadIdRoute
 }
 
-const TodoRouteChildren: TodoRouteChildren = {
-  TodoThreadIdRoute: TodoThreadIdRoute,
+const TodosRouteChildren: TodosRouteChildren = {
+  TodosThreadIdRoute: TodosThreadIdRoute,
 }
 
-const TodoRouteWithChildren = TodoRoute._addFileChildren(TodoRouteChildren)
-
-interface UpdatesRouteChildren {
-  UpdatesThreadIdRoute: typeof UpdatesThreadIdRoute
-}
-
-const UpdatesRouteChildren: UpdatesRouteChildren = {
-  UpdatesThreadIdRoute: UpdatesThreadIdRoute,
-}
-
-const UpdatesRouteWithChildren =
-  UpdatesRoute._addFileChildren(UpdatesRouteChildren)
+const TodosRouteWithChildren = TodosRoute._addFileChildren(TodosRouteChildren)
 
 interface MMailboxRouteChildren {
   MMailboxThreadIdRoute: typeof MMailboxThreadIdRoute
@@ -1326,7 +1376,6 @@ const rootRouteChildren: RootRouteChildren = {
   AccountsRoute: AccountsRouteWithChildren,
   ActivityRoute: ActivityRoute,
   AnalyticsRoute: AnalyticsRouteWithChildren,
-  ArchiveRoute: ArchiveRouteWithChildren,
   ArrivalsRoute: ArrivalsRoute,
   DeliveriesRoute: DeliveriesRoute,
   DeskRoute: DeskRouteWithChildren,
@@ -1336,24 +1385,29 @@ const rootRouteChildren: RootRouteChildren = {
   InvitesRoute: InvitesRoute,
   JobsRoute: JobsRoute,
   MessagesRoute: MessagesRouteWithChildren,
+  NewslettersRoute: NewslettersRouteWithChildren,
+  NoticesRoute: NoticesRouteWithChildren,
   NowRoute: NowRoute,
   OnboardingRoute: OnboardingRoute,
   OwedRoute: OwedRouteWithChildren,
-  PaperTrailRoute: PaperTrailRouteWithChildren,
-  ReadingRoute: ReadingRouteWithChildren,
+  RecordsRoute: RecordsRouteWithChildren,
   ReplyQueueRoute: ReplyQueueRouteWithChildren,
   RulesRoute: RulesRouteWithChildren,
   ScreenerRoute: ScreenerRoute,
   SearchRoute: SearchRouteWithChildren,
   SnoozedRoute: SnoozedRouteWithChildren,
   SubscriptionsRoute: SubscriptionsRoute,
-  TodoRoute: TodoRouteWithChildren,
-  UpdatesRoute: UpdatesRouteWithChildren,
+  TodosRoute: TodosRouteWithChildren,
+  ArchiveSplatRoute: ArchiveSplatRoute,
   ComposeDraftIdRoute: ComposeDraftIdRoute,
   ComposeNewRoute: ComposeNewRoute,
   MMailboxRoute: MMailboxRouteWithChildren,
+  PaperTrailSplatRoute: PaperTrailSplatRoute,
+  ReadingSplatRoute: ReadingSplatRoute,
   SenderAddressRoute: SenderAddressRoute,
   SettingsSectionRoute: SettingsSectionRoute,
+  TodoSplatRoute: TodoSplatRoute,
+  UpdatesSplatRoute: UpdatesSplatRoute,
   SettingsIndexRoute: SettingsIndexRoute,
   MCategoryCategoryIdRoute: MCategoryCategoryIdRouteWithChildren,
   MLabelNameRoute: MLabelNameRouteWithChildren,

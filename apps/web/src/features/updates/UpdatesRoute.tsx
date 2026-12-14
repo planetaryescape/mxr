@@ -84,8 +84,8 @@ export function UpdatesRoute() {
   }, [digest.data]);
   return (
     <PlaceLayout
-      basePath="/updates"
-      label="Updates"
+      basePath="/notices"
+      label="Notices"
       threadIds={threadIds}
       keepSearch={UPDATES_LIST_SEARCH}
     >
@@ -104,7 +104,7 @@ function Briefing({ status }: { status: ReturnType<typeof useDigest> }) {
   const data = status.data;
   const subtitle =
     guide.data?.header ?? (phase === "ready" ? data?.header : undefined) ?? DEFAULT_SUBTITLE;
-  const plainHeader = <PageFrame title="Updates" purpose={subtitle} />;
+  const plainHeader = <PageFrame title="Notices" purpose={subtitle} />;
   if (phase !== "ready") {
     return (
       <>
@@ -119,7 +119,7 @@ function Briefing({ status }: { status: ReturnType<typeof useDigest> }) {
         {plainHeader}
         <PageError
           framed
-          title="Couldn't load Updates"
+          title="Couldn't load Notices"
           error={status.error}
           onRetry={() => void status.refetch()}
         />
@@ -443,7 +443,7 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
   return (
     <>
       <PageFrame
-        title="Updates"
+        title="Notices"
         purpose={subtitle}
         freshness={cutLabel(digest)}
         primary={

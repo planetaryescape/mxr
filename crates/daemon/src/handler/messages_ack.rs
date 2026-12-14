@@ -277,10 +277,10 @@ async fn check_recipient(
     match senders.screener.get(recipient) {
         Some(ScreenerDisposition::Deny) => return Err(not_a_person("you screened it out")),
         Some(ScreenerDisposition::Feed) => {
-            return Err(not_a_person("you put it in Reading, as a mailing list"))
+            return Err(not_a_person("you put it in Newsletters, as a mailing list"))
         }
         Some(ScreenerDisposition::PaperTrail) => {
-            return Err(not_a_person("you put it in Updates, as automated mail"))
+            return Err(not_a_person("you put it in Notices, as automated mail"))
         }
         _ => {}
     }

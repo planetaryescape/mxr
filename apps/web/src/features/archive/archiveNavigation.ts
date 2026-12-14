@@ -28,7 +28,7 @@ export function useArchiveResumeSearch(): ArchiveSearch | undefined {
   const remember = useArchiveNavigation((state) => state.remember);
   const recorded = useRef({ account, search: JSON.stringify(location.search) });
   useEffect(() => {
-    if (location.pathname === "/archive" || location.pathname.startsWith("/archive/")) {
+    if (location.pathname === "/records" || location.pathname.startsWith("/records/")) {
       const currentSearch = JSON.stringify(location.search);
       if (account !== recorded.current.account && currentSearch === recorded.current.search) return;
       recorded.current = { account, search: currentSearch };
@@ -41,5 +41,5 @@ export function useArchiveResumeSearch(): ArchiveSearch | undefined {
 export function archiveResumeHref(): string {
   const account = useUiPrefs.getState().accountScope;
   const search = useArchiveNavigation.getState().searches[account ?? "all"];
-  return `/archive${defaultStringifySearch(search ?? {})}`;
+  return `/records${defaultStringifySearch(search ?? {})}`;
 }

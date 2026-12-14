@@ -94,7 +94,7 @@ port = ${bridgePort}
 token_path = ${JSON.stringify(tokenPath)}
 
 # One daily cut a minute before the daemon starts: the fake provider dates
-# the Updates mail around it, and the ~25 minute run can't reach another cut
+# the Notices mail around it, and the ~25 minute run can't reach another cut
 # (the defaults, 08:00 and 16:30, change the digest mid-run).
 [updates]
 cuts = [${JSON.stringify(startupCut())}]

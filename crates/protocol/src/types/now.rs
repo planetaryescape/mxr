@@ -1,6 +1,6 @@
 //! Now: the front page (blueprint 22, "Now shows at most ten things in
-//! four fixed sections"). People, Due soon, one Updates card and an
-//! evening Reading pick, in that order, at most three items each. The
+//! four fixed sections"). People, Due soon, one Notices card and an
+//! evening newsletter pick, in that order, at most three items each. The
 //! caps live in the daemon so every client shows the same Now.
 
 use mxr_core::id::*;
@@ -67,7 +67,7 @@ pub struct NowTodoData {
     pub why: String,
 }
 
-/// Due soon: To do's Now band, by act-by.
+/// Due soon: Todos' Now band, by act-by.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct NowDueData {
@@ -77,7 +77,7 @@ pub struct NowDueData {
     pub more_line: Option<String>,
 }
 
-/// One source on the Updates card.
+/// One source on the Notices card.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct NowUpdateSourceData {
@@ -87,7 +87,7 @@ pub struct NowUpdateSourceData {
     pub count: u32,
 }
 
-/// The Updates card: the latest digest as one item, whatever the count:
+/// The Notices card: the latest digest as one item, whatever the count:
 /// its headline, up to three lines that need a look or changed, and how
 /// much routine waits behind them.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -117,13 +117,13 @@ pub struct NowUpdatesCardData {
     /// Up to three lines: Needs a look first, then Changed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub lines: Vec<UpdateLineData>,
-    /// "+23 routine", when routine or further lines wait in Updates.
+    /// "+23 routine", when routine or further lines wait in Notices.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub more_line: Option<String>,
     /// Pass to `LetGoDigest` so the card lets go of what it showed.
     #[serde(default)]
     pub selection_token: String,
-    /// "Let go of 31 updates from 12 sources; 2 also in To do stay there."
+    /// "Let go of 31 updates from 12 sources; 2 also in Todos stay there."
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub let_go_line: Option<String>,
 }
@@ -162,7 +162,7 @@ pub struct NowData {
     /// From 17:00 local time only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reading: Option<NowReadingPickData>,
-    /// "Not now: Reading 6 this week", while the pick isn't showing.
+    /// "Not now: Newsletters 6 this week", while the pick isn't showing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub not_now: Option<String>,
     /// Items shown across all sections: never more than ten.
@@ -176,7 +176,7 @@ pub struct NowData {
     pub next_at: Option<chrono::DateTime<chrono::Utc>>,
     /// The newest-first first run, for "Sorting your mail" while it runs.
     pub first_run: TodoFirstRunData,
-    /// Archive records with a moment soon (a trip in 72 hours, a ticket
+    /// Records with a moment soon (a trip in 72 hours, a ticket
     /// today, a return window closing, a warranty ending), soonest first,
     /// at most three. One line on Now, never a badge.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

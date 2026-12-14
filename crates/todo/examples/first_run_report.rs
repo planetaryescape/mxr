@@ -1,4 +1,4 @@
-//! Runs To do's first run over a copy of a real mailbox and prints counts
+//! Runs Todos' first run over a copy of a real mailbox and prints counts
 //! and timings only: never a title, amount, due phrase or address.
 //!
 //! ```text

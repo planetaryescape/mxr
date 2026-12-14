@@ -63,31 +63,31 @@ const SECTIONS: { title: string; intro: string; match: (action: Action) => boole
     intro: "On a lit new sender, `X` then `M`, `U`, `R` or `D` answers its question.",
     match: (action) => inScope(action, "messages") || inScope(action, "messages-filters"),
   },
-  { title: "To do", intro: "", match: (action) => inScope(action, "todo") },
+  { title: "Todos", intro: "", match: (action) => inScope(action, "todo") },
   {
-    title: "To do: catch-up",
-    intro: `The first run's older undated tasks: keep each one, or let it go to the Expired list. \`${definedShortcut("todo.catchup")}\` on To do opens it.`,
+    title: "Todos: catch-up",
+    intro: `The first run's older undated tasks: keep each one, or let it go to the Expired list. \`${definedShortcut("todo.catchup")}\` on Todos opens it.`,
     match: (action) => inScope(action, "catchup"),
   },
   {
-    title: "To do: Expired list",
-    intro: `Tasks that expired or were let go. \`${definedShortcut("todo.expired")}\` on To do opens it.`,
+    title: "Todos: Expired list",
+    intro: `Tasks that expired or were let go. \`${definedShortcut("todo.expired")}\` on Todos opens it.`,
     match: (action) => inScope(action, "expired"),
   },
-  { title: "Updates", intro: "", match: (action) => inScope(action, "updates") },
+  { title: "Notices", intro: "", match: (action) => inScope(action, "updates") },
   {
-    title: "Reading edition",
+    title: "Newsletters edition",
     intro:
       "Newsletters as an edition. `b`, `e`, `D` and `A` work on the item or link under the cursor; `D` and `A` preview first.",
     match: (action) => inScope(action, "reading"),
   },
   {
-    title: "Reading reader",
+    title: "Newsletters reader",
     intro:
       "One item in a 66-character column. The article is fetched only on `L` or the Article tab.",
     match: (action) => inScope(action, "reading-reader"),
   },
-  { title: "Archive", intro: "", match: (action) => inScope(action, "archive") },
+  { title: "Records", intro: "", match: (action) => inScope(action, "archive") },
   {
     title: "Arrivals",
     intro:
@@ -150,7 +150,7 @@ const OVERLAYS: { scope: string; title: string; intro: string }[] = [
   {
     scope: "sender-kind-picker",
     title: "Move sender to",
-    intro: "`P` in Reading. Either case picks.",
+    intro: "`P` in Newsletters. Either case picks.",
   },
   {
     scope: "not-now",
@@ -179,12 +179,12 @@ const OVERLAYS: { scope: string; title: string; intro: string }[] = [
   {
     scope: "sweep-confirm",
     title: "Sweep preview",
-    intro: "Preview a sender sweep from Updates.",
+    intro: "Preview a sender sweep from Notices.",
   },
   {
     scope: "let-go-preview",
     title: "Let go preview",
-    intro: "Letting go of everything in To do's catch-up or in Updates.",
+    intro: "Letting go of everything in Todos' catch-up or in Notices.",
   },
   {
     scope: "send-confirm",

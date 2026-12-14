@@ -1,5 +1,5 @@
-//! `mxr now`: the front page. People, Due soon, the Updates card and the
-//! evening Reading pick, as the daemon capped them, so the CLI shows the
+//! `mxr now`: the front page. People, Due soon, the Notices card and the
+//! evening newsletter pick, as the daemon capped them, so the CLI shows the
 //! same Now as the web app and the TUI.
 
 use crate::cli::OutputFormat;
@@ -215,7 +215,7 @@ fn table(now: &NowData, marks: &AccountMarks) -> String {
         }
     }
     if let Some(pick) = &now.reading {
-        section_title(&mut out, "READING", Some("for tonight"));
+        section_title(&mut out, "NEWSLETTERS", Some("for tonight"));
         let from = pick.sender_name.as_deref().unwrap_or(&pick.sender_email);
         let _ = writeln!(
             out,

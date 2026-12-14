@@ -57,17 +57,17 @@ export function itemTarget(item: NowItem, { email = false } = {}): ItemTarget {
     case "todo": {
       const row = { row: item.todo.todo.id };
       return item.threadId
-        ? { to: `/todo/${encodeURIComponent(item.threadId)}`, search: row }
-        : { to: "/todo", search: row };
+        ? { to: `/todos/${encodeURIComponent(item.threadId)}`, search: row }
+        : { to: "/todos", search: row };
     }
     case "updates": {
       const first = item.card.lines?.[0];
-      return first ? { to: "/updates", search: { row: first.id } } : { to: "/updates" };
+      return first ? { to: "/notices", search: { row: first.id } } : { to: "/notices" };
     }
     case "reading": {
-      if (email) return { to: `/reading/${encodeURIComponent(item.threadId)}` };
+      if (email) return { to: `/newsletters/${encodeURIComponent(item.threadId)}` };
       const key = issueItemKey(item.pick.message_id);
-      return { to: `/reading/item/${encodeURIComponent(key)}`, search: { row: key } };
+      return { to: `/newsletters/item/${encodeURIComponent(key)}`, search: { row: key } };
     }
   }
 }

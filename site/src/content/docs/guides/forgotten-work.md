@@ -13,14 +13,14 @@ mxr cat MESSAGE_ID
 Stored asks track promises and requests in received and sent mail without a model. The owed-reply lens separately ranks unanswered directed requests against your usual reply cadence. Both use synced local mail.
 
 :::tip[The one-line mental model]
-Sent-mail asks use stored deterministic rules for owner promises and requests. Reply-only asks feed Your turn. Optional draft safety proposals are a separate feature; they do not decide automatic To do rows.
+Sent-mail asks use stored deterministic rules for owner promises and requests. Reply-only asks feed Your turn. Optional draft safety proposals are a separate feature; they do not decide automatic Todos rows.
 :::
 
 <span id="commitments-promises-you-made"></span>
 
 ## Track promises and requests
 
-After sync or an accepted send, stored asks project confirmed promises and requests into the commitment ledger. An owner promise is `yours`; a correspondent promise or an outgoing request is `theirs`. Waiting on uses these stored answers. Reply-only asks feed Your turn, while actionable instructions belong in [To do](/guides/todo/).
+After sync or an accepted send, stored asks project confirmed promises and requests into the commitment ledger. An owner promise is `yours`; a correspondent promise or an outgoing request is `theirs`. Waiting on uses these stored answers. Reply-only asks feed Your turn, while actionable instructions belong in [Todos](/guides/todos/).
 
 Draft safety hints are separate. Preview them before sending:
 
@@ -168,7 +168,7 @@ ARCHIVE, DELEGATE."
 - [Pre-send safety](/guides/pre-send-safety/): where the commitment candidates are extracted
 - [Automated follow-ups](/guides/automated-followups/): reminders and send-later for the *outbound* side
 - [Search workflow](/guides/search/): the `is:owed-reply` operator
-- [To do](/guides/todo/): inspect and correct tasks from stored asks
+- [Todos](/guides/todos/): inspect and correct tasks from stored asks
 - [LLM features](/guides/llm-features/): configure optional model-backed draft proposals
 - [Review later evidence](/guides/todo-resolution/): completion checks after new mail arrives
 - [CLI: `mxr commitments`](/reference/cli/commitments/), [`mxr owed`](/reference/cli/owed/), [`mxr send`](/reference/cli/send/)

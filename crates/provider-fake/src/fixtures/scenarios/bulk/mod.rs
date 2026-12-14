@@ -54,15 +54,15 @@ pub(crate) const fn expect(who: Who, home: Home, record: bool) -> Expect {
     Expect::new(who, home, record)
 }
 
-/// A machine's notice: Updates, nothing to do, nothing to keep.
+/// A machine's notice: Notices, nothing to do, nothing to keep.
 pub(crate) const NOTICE: Expect = expect(Who::Machine, Home::Updates, false);
-/// A machine's receipt, order, booking or bill: Updates, kept as a record.
+/// A machine's receipt, order, booking or bill: Notices, kept as a record.
 pub(crate) const FILED: Expect = expect(Who::Machine, Home::Updates, true);
-/// A newsletter: Reading.
+/// A newsletter: Newsletters.
 pub(crate) const READING: Expect = expect(Who::List, Home::Reading, false);
 /// A person's conversation with you.
 pub(crate) const CONVERSATION: Expect = expect(Who::Person, Home::Messages, false);
-/// A person's thread you were only copied on: Updates (the copied rule).
+/// A person's thread you were only copied on: Notices (the copied rule).
 pub(crate) const COPIED: Expect = expect(Who::Person, Home::Updates, false);
 
 /// Who writes a message of a thread.

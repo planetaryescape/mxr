@@ -209,7 +209,7 @@ mod tests {
             arrived_in: ArrivalBucketData::Reading,
             bucket: ArrivalBucketData::Reading,
             reason: Some("has List-Unsubscribe".into()),
-            chip: "→ Reading · has List-Unsubscribe".into(),
+            chip: "→ Newsletters · has List-Unsubscribe".into(),
             moved: false,
             not_sure: false,
             unread: true,
@@ -246,13 +246,13 @@ mod tests {
         let rendered = render(&menu());
         for line in [
             "m  Messages",
-            "x  To do",
-            "u  Updates",
-            "r  Reading",
-            "e  Archive",
+            "x  Todos",
+            "u  Notices",
+            "r  Newsletters",
+            "e  Records",
             "M  Messages: all their mail",
-            "U  Updates: all their mail",
-            "R  Reading: all their mail",
+            "U  Notices: all their mail",
+            "R  Newsletters: all their mail",
         ] {
             assert!(rendered.contains(line), "{line}\n{rendered}");
         }
@@ -261,8 +261,8 @@ mod tests {
             ..menu()
         };
         let rendered = render(&sender);
-        assert!(!rendered.contains("To do"), "{rendered}");
-        assert!(!rendered.contains("Archive"), "{rendered}");
+        assert!(!rendered.contains("Todos"), "{rendered}");
+        assert!(!rendered.contains("Records"), "{rendered}");
         assert!(rendered.contains("M  Messages"), "{rendered}");
     }
 
@@ -290,10 +290,10 @@ mod tests {
                 &crate::theme::Theme::default(),
             );
         });
-        assert!(rendered.contains("Arrived in Reading"), "{rendered}");
+        assert!(rendered.contains("Arrived in Newsletters"), "{rendered}");
         assert!(rendered.contains("2 emails"), "{rendered}");
         assert!(rendered.contains("Issue 41"), "{rendered}");
-        assert!(rendered.contains("→ Reading"), "{rendered}");
+        assert!(rendered.contains("→ Newsletters"), "{rendered}");
         assert!(!rendered.contains('\u{1b}'));
         assert!(!rendered.contains('\u{202e}'));
     }

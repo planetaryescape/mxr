@@ -941,7 +941,7 @@ pub fn map_request(
         | Request::ExportRecords { .. } => {
             skip_activity!(
                 "records",
-                "Archive requests are not in the activity catalog yet"
+                "Records requests are not in the activity catalog yet"
             );
         }
         Request::SendTodoToMicrosoft {
@@ -974,7 +974,7 @@ pub fn map_request(
         | Request::CreateTodo { .. }
         | Request::GetTodoCatchup { .. }
         | Request::SetTodoCatchup { .. } => {
-            skip_activity!("todo", "To do requests are not in the activity catalog yet");
+            skip_activity!("todo", "Todos requests are not in the activity catalog yet");
         }
         Request::GetNow { .. }
         | Request::GetRail { .. }

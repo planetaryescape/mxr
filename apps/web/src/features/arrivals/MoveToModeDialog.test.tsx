@@ -28,7 +28,7 @@ describe("the move picker's keys", () => {
       />,
     );
     expect(
-      screen.getAllByRole("button", { name: /Messages|To do|Updates|Reading|Archive/ }),
+      screen.getAllByRole("button", { name: /Messages|Todos|Notices|Newsletters|Records/ }),
     ).toHaveLength(8);
     expect(screen.getByTestId("move-sender-choice-reading")).toHaveTextContent("R");
     fireEvent.keyDown(screen.getByTestId("move-to-mode-dialog"), { key: "u" });

@@ -1,5 +1,5 @@
 //! Digest cuts: the fixed times a day the briefing is gathered, 08:00 and
-//! 16:30 by default, one to four (blueprint 22, Updates' rhythm). A cut
+//! 16:30 by default, one to four (blueprint 22, Notices' rhythm). A cut
 //! is a stable set: everything that arrived by the cut and wasn't let go.
 //! Mail after the latest cut waits in the "since" section.
 
@@ -41,7 +41,7 @@ impl Cuts {
     pub fn parse(values: &[String]) -> Result<Self, CutError> {
         if values.is_empty() || values.len() > MAX_CUTS {
             return Err(CutError(format!(
-                "updates.cuts takes 1 to {MAX_CUTS} times, like [\"08:00\", \"16:30\"]; got {}",
+                "notices.cuts takes 1 to {MAX_CUTS} times, like [\"08:00\", \"16:30\"]; got {}",
                 values.len()
             )));
         }
@@ -49,11 +49,11 @@ impl Cuts {
         for value in values {
             let time = NaiveTime::parse_from_str(value.trim(), "%H:%M").map_err(|_| {
                 CutError(format!(
-                    "updates.cuts: \"{value}\" is not a time like 08:00"
+                    "notices.cuts: \"{value}\" is not a time like 08:00"
                 ))
             })?;
             if times.contains(&time) {
-                return Err(CutError(format!("updates.cuts: {value} is listed twice")));
+                return Err(CutError(format!("notices.cuts: {value} is listed twice")));
             }
             times.push(time);
         }

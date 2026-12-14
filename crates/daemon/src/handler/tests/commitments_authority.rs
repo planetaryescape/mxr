@@ -255,7 +255,7 @@ async fn promoted_and_recorded_promises_stay_visible_without_reviving_model_hist
     let undated = fx.state.store.get_todo(&todo.id).await.unwrap().unwrap();
     assert_eq!(
         undated.due_at, None,
-        "downgraded model date stops driving To do"
+        "downgraded model date stops driving Todos"
     );
     assert_eq!(undated.state, mxr_store::TodoState::Open);
     let manual = now + Duration::days(42);

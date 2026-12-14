@@ -45,7 +45,7 @@ export function NowSkeleton({ shown }: { shown: boolean }) {
             <Rows count={3} lead="checkbox" />
           </div>
           <div className="min-w-0">
-            <SectionHeading className="mx-5 mb-1 mt-4">Updates</SectionHeading>
+            <SectionHeading className="mx-5 mb-1 mt-4">Notices</SectionHeading>
             <Rows count={1} lead="source" />
             <SectionHeading className="mx-5 mb-1 mt-4">For tonight</SectionHeading>
             <Rows count={1} lead="source" />
@@ -58,7 +58,7 @@ export function NowSkeleton({ shown }: { shown: boolean }) {
 
 export function TodoSkeleton({ shown }: { shown: boolean }) {
   return (
-    <Skeleton shown={shown} label="Loading To do" className="min-h-0 flex-1 overflow-hidden pb-6">
+    <Skeleton shown={shown} label="Loading Todos" className="min-h-0 flex-1 overflow-hidden pb-6">
       <ModeFrame>
         <Summary headline />
         <SectionHeading className="mx-5 mb-1 mt-4">Now</SectionHeading>
@@ -78,7 +78,7 @@ export function TodoSkeleton({ shown }: { shown: boolean }) {
 
 export function UpdatesSkeleton({ shown }: { shown: boolean }) {
   return (
-    <Skeleton shown={shown} label="Loading Updates" className="min-h-0 flex-1 overflow-hidden pb-6">
+    <Skeleton shown={shown} label="Loading Notices" className="min-h-0 flex-1 overflow-hidden pb-6">
       <ModeFrame>
         <Summary />
         <SectionHeading className="mx-5 mb-1 mt-4">Needs a look</SectionHeading>
@@ -95,7 +95,7 @@ export function ReadingSkeleton({ shown, later = false }: { shown: boolean; late
   return (
     <Skeleton
       shown={shown}
-      label={later ? "Loading Later" : "Loading Reading"}
+      label={later ? "Loading Later" : "Loading Newsletters"}
       className="min-h-0 flex-1 overflow-hidden pb-10"
     >
       <ModeFrame>

@@ -1,10 +1,10 @@
 ---
-title: Open Reading items in Marginalia
-description: Send a newsletter or article from Reading to Marginalia, read it with Marginalia's tools, and get the highlights you make there back in mxr.
+title: Open Newsletters items in Marginalia
+description: Send a newsletter or article from Newsletters to Marginalia, read it with Marginalia's tools, and get the highlights you make there back in mxr.
 ---
 
 [Marginalia](https://github.com/planetaryescape/marginalia) is a reading app
-with themes, margin notes, a reading companion and highlights. mxr's Reading
+with themes, margin notes, a reading companion and highlights. mxr's Newsletters
 is where your newsletters arrive. When you want Marginalia's tools for an
 item, press `O`: mxr sends the item there and opens it. Highlights you make
 in Marginalia come back to the same item in mxr, where search and the
@@ -29,18 +29,18 @@ From the command line, the token is read from a hidden prompt, or from
 standard input when you pipe it in:
 
 ```bash
-mxr reading marginalia connect --url https://reader.example.com
-printf '%s' "$MARGINALIA_TOKEN" | mxr reading marginalia connect --url https://reader.example.com
+mxr newsletters marginalia connect --url https://reader.example.com
+printf '%s' "$MARGINALIA_TOKEN" | mxr newsletters marginalia connect --url https://reader.example.com
 ```
 
 mxr checks the token with Marginalia before saving it. The address goes in
-config as `reading.marginalia_url`; the token goes in mxr's secrets file,
+config as `newsletters.marginalia_url`; the token goes in mxr's secrets file,
 never in config or logs. Only `https` addresses are accepted, apart from
 `http://localhost` for a copy of Marginalia on your own machine.
 
 ```bash
-mxr reading marginalia status
-mxr reading marginalia disconnect
+mxr newsletters marginalia status
+mxr newsletters marginalia disconnect
 ```
 
 Disconnecting removes the token. What you already sent stays in Marginalia.
@@ -62,12 +62,12 @@ Preview a send from the command line. A dry run names the text and where it
 would go, and contacts nothing:
 
 ```bash
-mxr reading marginalia send ITEM --dry-run
-mxr reading marginalia send ITEM --open
+mxr newsletters marginalia send ITEM --dry-run
+mxr newsletters marginalia send ITEM --open
 ```
 
 An item is sent once. Pressing `O` again opens the same article in
-Marginalia; `mxr reading open ITEM --format json` shows it under
+Marginalia; `mxr newsletters open ITEM --format json` shows it under
 `item.marginalia`.
 
 ## Highlights come back
@@ -82,12 +82,12 @@ Highlights you make in Marginalia are read back into mxr:
 - when you ask:
 
 ```bash
-mxr reading marginalia sync
-mxr reading marginalia sync ITEM
+mxr newsletters marginalia sync
+mxr newsletters marginalia sync ITEM
 ```
 
 They appear in the reader marked "Made in Marginalia; change it there", read-only in mxr (a change here would be undone by the next read), and in
-`mxr reading export`. A highlight deleted in Marginalia is removed from mxr
+`mxr newsletters export`. A highlight deleted in Marginalia is removed from mxr
 at the next read. Highlights you make in mxr are never changed by this, and
 nothing you do in mxr changes Marginalia.
 

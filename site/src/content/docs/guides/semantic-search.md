@@ -30,7 +30,7 @@ mxr prepares semantic chunks from:
 - Office docs
 - spreadsheets
 - PDFs with extractable text
-- passages you [highlighted in Reading](/guides/reading/#highlight-what-you-want-to-keep), one chunk each with its note, so a search finds the passage you kept rather than the window it fell in
+- passages you [highlighted in Newsletters](/guides/newsletters/#highlight-what-you-want-to-keep), one chunk each with its note, so a search finds the passage you kept rather than the window it fell in
 
 The cleaned body now also drops quoted history marked by Gmail, Apple Mail
 and Outlook in HTML mail, so a reply's chunks hold what it said rather than
@@ -50,11 +50,11 @@ mxr does **not** use OCR for:
 If PDF text extraction fails, that PDF is skipped for semantic text extraction.
 
 Attachments are indexed once they are on disk, which for most mail means
-once you open them. Archive is the exception: mxr downloads the PDFs of
-emails filed as [records](/guides/archive/) ahead of time, within
+once you open them. Records is the exception: mxr downloads the PDFs of
+emails filed as [records](/guides/records/) ahead of time, within
 `records.pdf_budget_mb` (512 MB by default), so their text is indexed.
 
-### Archive's emails get one more chunk
+### Records' emails get one more chunk
 
 An email that is a record's source gets a field chunk beside its header:
 the record's kind, issuer, what it is, its reference and its place
@@ -201,7 +201,7 @@ Current dense source intent:
 
 - unfielded text: all chunk kinds
 - `subject:`: header chunks
-- `body:`: body chunks and Reading highlights
+- `body:`: body chunks and Newsletters highlights
 - `filename:`: attachment-origin chunks
 
 Lexical search still handles literal field matching. Dense retrieval broadens recall inside the intended source area.

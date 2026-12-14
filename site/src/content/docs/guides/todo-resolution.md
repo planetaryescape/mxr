@@ -18,8 +18,8 @@ Local rules catch clear completion confirmations. A later email that proposes a 
 ## Review a quoted message
 
 ```bash
-mxr todo --format json
-mxr todo resolve TODO_ID SUGGESTION_ID preview
+mxr todos --format json
+mxr todos resolve TODO_ID SUGGESTION_ID preview
 ```
 
 Use the `resolution.id` from the task's JSON as `SUGGESTION_ID`. Read the quoted sentence and open the source email before deciding. A completion offer proposes to tick off the task; a date offer proposes the new deadline and words from the later email.
@@ -28,24 +28,24 @@ Use the `resolution.id` from the task's JSON as `SUGGESTION_ID`. Read the quoted
 
 ```bash
 # Preview the selected completion or date change without applying it.
-mxr todo resolve TODO_ID SUGGESTION_ID accept --dry-run
+mxr todos resolve TODO_ID SUGGESTION_ID accept --dry-run
 
 # Apply only after reviewing the source and preview.
-mxr todo resolve TODO_ID SUGGESTION_ID accept
+mxr todos resolve TODO_ID SUGGESTION_ID accept
 
 # Keep the task unchanged and dismiss this offer.
-mxr todo resolve TODO_ID SUGGESTION_ID dismiss
+mxr todos resolve TODO_ID SUGGESTION_ID dismiss
 ```
 
 Accept updates only the named task. Dismissal leaves its fields alone and retains the decision so the same evidence does not keep returning.
 
-## Use the To do screen
+## Use the Todos screen
 
 ```bash
 mxr
 ```
 
-Open To do with `g x`, select the row marked **Looks resolved**, and press `,` to preview it (`,` corrects what mxr read, and a waiting resolution comes first). While the preview is open, press `o` to open that exact source email. In the preview, Enter accepts, `x` dismisses, and Esc cancels. After an accepted change, `u` undoes it if the task has not changed since acceptance.
+Open Todos with `g x`, select the row marked **Looks resolved**, and press `,` to preview it (`,` corrects what mxr read, and a waiting resolution comes first). While the preview is open, press `o` to open that exact source email. In the preview, Enter accepts, `x` dismisses, and Esc cancels. After an accepted change, `u` undoes it if the task has not changed since acceptance.
 
 ## Review it on the web
 
@@ -53,21 +53,21 @@ Open To do with `g x`, select the row marked **Looks resolved**, and press `,` t
 mxr web
 ```
 
-In To do, use **Source email** to inspect the cited message, then **Review** to see the proposed change. Choose **Accept and complete** or **Accept new date**, or dismiss the offer. If you have made no other changes since accepting the offer, press `u` within 60 seconds to undo it. You can also use **Undo** on the accepted row while the task still matches the saved snapshot. The row action works after a reload.
+In Todos, use **Source email** to inspect the cited message, then **Review** to see the proposed change. Choose **Accept and complete** or **Accept new date**, or dismiss the offer. If you have made no other changes since accepting the offer, press `u` within 60 seconds to undo it. You can also use **Undo** on the accepted row while the task still matches the saved snapshot. The row action works after a reload.
 
 ## Use the MCP tool
 
 ```bash
-mxr todo --format json
+mxr todos --format json
 ```
 
-Call `mxr_todo_resolve` with the task and suggestion IDs. `action` is `accept`, `dismiss` or `undo`; omit `confirm` or set it to `false` to request that action's preview, and set `confirm` to `true` only after reviewing it. The [`MCP reference`](/reference/mcp/#todo-resolution) lists the tool alongside the other To do calls.
+Call `mxr_todo_resolve` with the task and suggestion IDs. `action` is `accept`, `dismiss` or `undo`; omit `confirm` or set it to `false` to request that action's preview, and set `confirm` to `true` only after reviewing it. The [`MCP reference`](/reference/mcp/#todo-resolution) lists the tool alongside the other Todos calls.
 
 ## When an offer has not appeared
 
 ```bash
 mxr llm status --format json
-mxr todo why TODO_ID --format json
+mxr todos why TODO_ID --format json
 ```
 
 Check that the task is still open and that the later email concerns the same
@@ -92,8 +92,8 @@ its processors. You can always complete or edit the task yourself.
 ## When a review becomes stale
 
 ```bash
-mxr todo --format json
-mxr todo resolve TODO_ID CURRENT_SUGGESTION_ID preview
+mxr todos --format json
+mxr todos resolve TODO_ID CURRENT_SUGGESTION_ID preview
 ```
 
 Refresh the task and use its current `resolution.id`. Preview, acceptance and
@@ -104,6 +104,6 @@ offer appears, inspect the source and complete or edit the task yourself.
 
 ## See also
 
-- [Act on To dos](/guides/todo/)
-- [To do commands](/reference/cli/todo/)
+- [Act on to-dos](/guides/todos/)
+- [Todos commands](/reference/cli/todos/)
 - [MCP reference](/reference/mcp/#todo-resolution)

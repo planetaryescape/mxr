@@ -176,15 +176,15 @@ export default function Now({ launchContext }: LaunchProps<{ launchContext: { it
           ))}
       </List.Section>
       {now?.updates && keep(now.updates.headline, now.updates.title, now.updates.line) && (
-        <List.Section title="Updates">
+        <List.Section title="Notices">
           <List.Item
             icon={Icon.Bell}
-            title={now.updates.headline ?? now.updates.title ?? "Updates"}
+            title={now.updates.headline ?? now.updates.title ?? "Notices"}
             subtitle={now.updates.line}
             accessories={now.updates.cut_label ? [{ text: now.updates.cut_label }] : []}
             actions={
               <ActionPanel>
-                <Action.Push title="Show Updates" icon={Icon.List} target={<Updates />} />
+                <Action.Push title="Show Notices" icon={Icon.List} target={<Updates />} />
                 {open(web.mode("updates"))}
                 <ActionPanel.Section>
                   <SyncAction sync={sync} />
@@ -196,7 +196,7 @@ export default function Now({ launchContext }: LaunchProps<{ launchContext: { it
       )}
       {now?.reading &&
         keep(now.reading.subject, now.reading.sender_name, now.reading.sender_email) && (
-          <List.Section title="Reading">
+          <List.Section title="Newsletters">
             <List.Item
               icon={senderFace(now.reading.sender_name, now.reading.sender_email)}
               title={now.reading.subject}

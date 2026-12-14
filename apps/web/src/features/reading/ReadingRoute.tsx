@@ -105,8 +105,8 @@ export function ReadingRoute({ view }: { view?: "later" }) {
   );
   return (
     <PlaceLayout
-      basePath="/reading"
-      label="Reading"
+      basePath="/newsletters"
+      label="Newsletters"
       threadIds={threadIds}
       keepSearch={READING_LIST_SEARCH}
       wideReader
@@ -149,7 +149,7 @@ function Edition({ status, view }: { status: ReturnType<typeof useEdition>; view
       ) : status.isError ? (
         <PageError
           framed
-          title="Couldn't load Reading"
+          title="Couldn't load Newsletters"
           error={status.error}
           onRetry={() => void status.refetch()}
         />
@@ -198,16 +198,16 @@ function EditionHeader({
   const anything = (edition?.bands.length ?? 0) > 0;
   return (
     <PageFrame
-      title={view === "later" ? "Later" : "Reading"}
+      title={view === "later" ? "Later" : "Newsletters"}
       purpose={
         view === "later"
           ? "What you kept to read. It never fades."
           : (guide?.header ?? edition?.header ?? "")
       }
       tabs={
-        <nav aria-label="Reading views" className="-mb-px flex h-8 gap-6">
+        <nav aria-label="Newsletters views" className="-mb-px flex h-8 gap-6">
           <Link
-            to="/reading"
+            to="/newsletters"
             title={withKey("Edition", "reading.edition")}
             aria-keyshortcuts={shownShortcut("reading.edition")}
             aria-current={view === "later" ? undefined : "page"}
@@ -216,7 +216,7 @@ function EditionHeader({
             Edition
           </Link>
           <Link
-            to="/reading"
+            to="/newsletters"
             search={{ view: "later" }}
             title={withKey("Later", "reading.later-shelf")}
             aria-keyshortcuts={shownShortcut("reading.later-shelf")}
@@ -318,7 +318,7 @@ function Bands({
     (key: string, at?: "highlights") => {
       setActivePane("reader");
       void navigate({
-        to: "/reading/item/$itemKey",
+        to: "/newsletters/item/$itemKey",
         params: { itemKey: key },
         search: (prev) => ({ ...pickSearch(prev, READING_LIST_SEARCH), row: key, at }),
       });
@@ -507,14 +507,14 @@ function Bands({
       const item = itemOf(current);
       if (!item) return;
       setActivePane("reader");
-      void navigate({ to: "/reading/$threadId", params: { threadId: item.thread_id } });
+      void navigate({ to: "/newsletters/$threadId", params: { threadId: item.thread_id } });
     },
     moveSender: () => {
       const item = itemOf(current);
       if (item) void openMoveSenderFor(item.message_id, item.source);
     },
-    edition: () => void navigate({ to: "/reading", search: {} }),
-    laterShelf: () => void navigate({ to: "/reading", search: { view: "later" } }),
+    edition: () => void navigate({ to: "/newsletters", search: {} }),
+    laterShelf: () => void navigate({ to: "/newsletters", search: { view: "later" } }),
     highlights: () => {
       if (current) read(current.key, "highlights");
     },
@@ -563,7 +563,7 @@ function Bands({
           action={
             edition.later_count > 0 ? (
               <Link
-                to="/reading"
+                to="/newsletters"
                 search={{ view: "later" }}
                 className="text-sm underline decoration-border-strong underline-offset-4 hover:decoration-primary"
               >

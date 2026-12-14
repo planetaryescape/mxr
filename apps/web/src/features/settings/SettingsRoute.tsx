@@ -67,7 +67,7 @@ const SECTIONS: SectionDef[] = [
   {
     id: "marginalia",
     label: "Marginalia",
-    description: "The reading app Reading items open in with M.",
+    description: "The reading app newsletter items open in with M.",
     icon: BookOpenText,
     render: () => <MarginaliaSection />,
   },

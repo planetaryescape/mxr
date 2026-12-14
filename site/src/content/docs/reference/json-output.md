@@ -227,16 +227,16 @@ If `opened_count == message_count`, every message in that sender bucket is read
 locally. That can come from the `mxr read` command, another mail client,
 provider-side read state, filters, or bulk mark-read actions.
 
-## Reading edition
+## Newsletters edition
 
-`mxr reading --format json` (or `edition --peek --format json`, which
+`mxr newsletters --format json` (or `edition --peek --format json`, which
 doesn't count as a visit) prints the edition. Each item is a readable item,
-not a message; its `item_key` feeds `mxr reading open`, `later --add` and
+not a message; its `item_key` feeds `mxr newsletters open`, `later --add` and
 `let-go`.
 
 ```json
 {
-  "header": "Newsletters you chose, as an edition. Read when you like.",
+  "header": "The ones you chose, as an edition. Read when you like.",
   "bands": [
     {
       "band": "since_last_visit",
@@ -275,12 +275,12 @@ not a message; its `item_key` feeds `mxr reading open`, `later --add` and
 `digest`, `teaser` or `notice`. A digest's links sit in `links`, each with
 its own `item_key`, `domain` and `tracked` (the link goes through a click
 tracker, so `domain` is the tracker's). There is no unread field anywhere
-in Reading. `--format jsonl` prints one item per line and `--format ids`
+in Newsletters. `--format jsonl` prints one item per line and `--format ids`
 the item keys.
 
 ## Source filing evidence
 
-To do rows, Updates lines and Reading items may include `source_filed_at`, an
+Todos rows, Notices lines and Newsletters items may include `source_filed_at`, an
 RFC3339 timestamp. It records when mxr observed the source email leave the
 provider inbox through sync, while that removal is still the latest relevant
 inbox transition. It does not record task completion, a mode done mark, or the
@@ -289,9 +289,9 @@ removed the email or whether a person or automation did it.
 
 | Surface | Source described | Other dates with separate meanings |
 |---|---|---|
-| To do row | `source_message_id` | `source_date` is the source email's stored date; `act_by_at` and `due_at` describe the task. |
-| Updates line | `latest_message_id`, even when `fact_message_id` is older | `latest_at` is the newest email's date, not its filing date. Parcel tracker lines have no filing timestamp. |
-| Reading item | `message_id`, in the edition or Later shelf | `arrived_at` is the source email's date; `expires_at` is its edition expiry and is absent on Later. |
+| Todos row | `source_message_id` | `source_date` is the source email's stored date; `act_by_at` and `due_at` describe the task. |
+| Notices line | `latest_message_id`, even when `fact_message_id` is older | `latest_at` is the newest email's date, not its filing date. Parcel tracker lines have no filing timestamp. |
+| Newsletters item | `message_id`, in the edition or Later shelf | `arrived_at` is the source email's date; `expires_at` is its edition expiry and is absent on Later. |
 
 The optional field is omitted when there is no current qualifying evidence.
 Older daemons also omit it. Absence is not proof of inbox membership: mail
@@ -299,27 +299,27 @@ first discovered already archived has no observed removal, and a later local
 archive supersedes an earlier sync event. A return to the inbox clears the
 marker. None of these cases should be interpreted as "finished".
 
-Updates and Reading retain eligible externally filed mail, subject to their
-normal mode rules. Inspect Reading items with filing evidence without recording
+Notices and Newsletters retain eligible externally filed mail, subject to their
+normal mode rules. Inspect Newsletters items with filing evidence without recording
 a visit:
 
 ```bash
-mxr reading edition --peek --format json \
+mxr newsletters edition --peek --format json \
   | jq '[.bands[].items[], .later[]]
         | map(select(.source_filed_at != null)
               | {item_key, message_id, arrived_at, source_filed_at, on_later})'
 ```
 
 `[]` means no returned item has this marker. For digest lines, use the
-[Updates example](/guides/updates/#each-source-is-one-line-sorted-by-what-it-asks-of-you).
+[Notices example](/guides/notices/#each-source-is-one-line-sorted-by-what-it-asks-of-you).
 
-## To do and Updates row attention
+## Todos and Notices row attention
 
 Inspect the row metadata with:
 
 ```bash
-mxr todo --format json
-mxr updates --format json
+mxr todos --format json
+mxr notices --format json
 ```
 
 These fields describe local row attention, not the source email's READ flag:
@@ -331,15 +331,15 @@ These fields describe local row attention, not the source email's READ flag:
 | `unread` | optional boolean | `true` means this revision is unseen; `false` means it was acknowledged. Absence is unknown, not a seen receipt. |
 | `seen_revision` | optional string | Opaque 64-character hexadecimal content revision; pass it unchanged as `revision`. |
 
-The same metadata appears on To do runway, catch-up, detail and change rows,
-Updates lines, and those rows nested in Now. Older payloads can omit the
+The same metadata appears on Todos runway, catch-up, detail and change rows,
+Notices lines, and those rows nested in Now. Older payloads can omit the
 optional fields. Do not derive a revision from a timestamp or source read flag.
 
 Acknowledgment is a separate operation:
 
 ```bash
-mxr modes seen todo TODO_ID --account ACCOUNT_ID --revision SEEN_REVISION --dry-run --format json
-mxr modes seen todo TODO_ID --account ACCOUNT_ID --revision SEEN_REVISION --format json
+mxr modes seen todos TODO_ID --account ACCOUNT_ID --revision SEEN_REVISION --dry-run --format json
+mxr modes seen todos TODO_ID --account ACCOUNT_ID --revision SEEN_REVISION --format json
 ```
 
 The preview returns `{"seen":false,"dry_run":true}`; applying returns
@@ -802,7 +802,7 @@ the exact `text` and `html` parts, `from`, `to`, `subject`, `built_from`,
 `countdown_seconds`, `preview_token` and `preview_expires_at`;
 `sent_message_id` is set only after a real send.
 
-## Archive records
+## Records
 
 `mxr records --format json` prints the ledger: `total` (every record),
 `matching` (records the filter kept), `records` (this page, newest first),
@@ -917,12 +917,12 @@ would write, from the same rows:
 
 `mxr records fix`, `dismiss`, `file` and `sender` print a change:
 `{dry_run, action, records, message, undo?}`, where `message` is the toast
-("Filed in Archive.") and `undo` says how to reverse it (`restore`,
+("Filed in Records.") and `undo` says how to reverse it (`restore`,
 `dismiss`, `clear_fields` or `sender`, with `record_ids` and `fields`).
 
-## `mxr updates`
+## `mxr notices`
 
-`mxr updates --format json` prints the digest at the latest cut:
+`mxr notices --format json` prints the digest at the latest cut:
 
 ```json
 {
@@ -934,7 +934,7 @@ would write, from the same rows:
   "source_count": 12,
   "needs_a_look": [ { "source_name": "Google", "fact": "Security alert: New sign-in from Chrome on Windows",
                       "signal": "needs_you", "count": 1, "time_label": "14:30",
-                      "todo_id": "todo_63be0b7c784d4adcb86d4c5b9e7c79b7", "in_todo": "already in To do" } ],
+                      "todo_id": "todo_63be0b7c784d4adcb86d4c5b9e7c79b7", "in_todo": "already in Todos" } ],
   "changed": [ { "source_key": "strava.com", "fact": "Your week in running: 21.3 km over 3 runs",
                  "numbers": [ { "raw": "21.3 km", "value": 21.3, "unit": "km" },
                               { "raw": "3 runs", "value": 3.0, "unit": "run" } ],
@@ -943,7 +943,7 @@ would write, from the same rows:
   "routine": [ { "source_key": "vercel.com", "fact": "Deployment succeeded for acme-web", "count": 4 } ],
   "since": { "label": "arriving for 08:00", "message_count": 17, "source_count": 3, "lines": [] },
   "selection_token": "cb3d3cd1e8b7ff66",
-  "let_go_line": "Let go of 213 updates from 13 sources, 42 of them not shown (tuned or expired); 6 also in To do stay there."
+  "let_go_line": "Let go of 213 updates from 13 sources, 42 of them not shown (tuned or expired); 6 also in Todos stay there."
 }
 ```
 
@@ -964,7 +964,7 @@ prints thread ids.
 A line from an email that gives a one-time code also carries `code`
 (`"482913"`), while the code is in its window.
 
-`mxr updates let-go --format json` returns `dry_run`, `line`,
+`mxr notices let-go --format json` returns `dry_run`, `line`,
 `message_count`, `source_count`, `hidden_count`, `in_todo_count`,
 `thread_ids`, `message_ids`, `selection_token`, one `items` outcome per
 thread (as `mxr modes done`) and `mutation_id` for `mxr undo`.
@@ -992,19 +992,19 @@ Spam:
 ```
 
 `sender_name` is the name the sender chose; show `sender_host` beside it.
-`expires_at` is the code's own lifetime, not the email's Updates window.
+`expires_at` is the code's own lifetime, not the email's Notices window.
 Mail dated more than five minutes ahead of this machine's clock is left
 out. `--all` prints an array of the last day's codes, newest first, with
 `current: false` on expired ones. `--format ids` prints the code alone.
 With no current code it exits non-zero. The bridge serves the same list
 at `GET /api/v1/mail/codes` (`account`, `limit`).
 
-## To do resolution evidence
+## Todos resolution evidence
 
-A task with a later-message offer includes `resolution` in its `mxr todo --format json` row. The offer identifies the exact source and quote, and includes the proposed action and optional new deadline. A missing `resolution` means there is no current offer.
+A task with a later-message offer includes `resolution` in its `mxr todos --format json` row. The offer identifies the exact source and quote, and includes the proposed action and optional new deadline. A missing `resolution` means there is no current offer.
 
 ```bash
-mxr todo --format json
+mxr todos --format json
 ```
 
 ```json
@@ -1025,7 +1025,7 @@ mxr todo --format json
 }
 ```
 
-`action` is `complete` or `revise_date`; status is `pending`, `accepted`, `dismissed`, `undone` or `superseded`. The row is a suggestion only: `mxr todo resolve TODO_ID SUGGESTION_ID preview` validates and previews it, while `accept` applies it. See [Review later evidence](/guides/todo-resolution/) for the full review and undo flow.
+`action` is `complete` or `revise_date`; status is `pending`, `accepted`, `dismissed`, `undone` or `superseded`. The row is a suggestion only: `mxr todos resolve TODO_ID SUGGESTION_ID preview` validates and previews it, while `accept` applies it. See [Review later evidence](/guides/todo-resolution/) for the full review and undo flow.
 
 ## Common `jq` patterns
 

@@ -349,8 +349,8 @@ const threadRequests = () => requests.filter(({ path }) => path === "/api/v1/mai
 for (const [name, Command, rowId] of [
   ["Inbox", Inbox, "t1"],
   ["Messages", Messages, "turn-a1-person:ada@example.test"],
-  ["Updates", Updates, "u1"],
-  ["Reading", Reading, "earlier-m1:0"],
+  ["Notices", Updates, "u1"],
+  ["Newsletters", Reading, "earlier-m1:0"],
 ]) {
   test(`${name}: the pane shows the newest message and leaves it unread`, async () => {
     const view = await mountList(Command);
@@ -410,7 +410,7 @@ test("opening a conversation keeps its data out of the persistent Raycast cache"
   );
 });
 
-test("To Do shows when the source arrived and left the inbox alongside the action date", async () => {
+test("Todos shows when the source arrived and left the inbox alongside the action date", async () => {
   const view = await mountList(Todo);
   const rows = view.root.findAllByType("List.Item");
   const rsvp = rows.find((row) => row.props.title === "RSVP to dinner");
@@ -433,7 +433,7 @@ test("To Do shows when the source arrived and left the inbox alongside the actio
   );
 });
 
-test("To Do previews the quoted receipt before accepting completion and offers undo", async () => {
+test("Todos previews the quoted receipt before accepting completion and offers undo", async () => {
   const view = await mountList(Todo);
   const bill = view.root
     .findAllByType("List.Item")
@@ -463,7 +463,7 @@ test("To Do previews the quoted receipt before accepting completion and offers u
   ]);
 });
 
-test("To Do skips confirmation when the completion is already accepted", async () => {
+test("Todos skips confirmation when the completion is already accepted", async () => {
   const view = await mountList(Todo);
   const review = view.root
     .findAllByType("Action")

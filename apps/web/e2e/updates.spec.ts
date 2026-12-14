@@ -62,7 +62,7 @@ test("let go of all acts on exactly the previewed cut, and u puts it back", asyn
 
   const full = (await bridge<DigestAnswer>(page, "/api/v1/mail/updates")).digest.message_count;
   await openApp(page, "/paper-trail");
-  await expect(page).toHaveURL(/\/updates\/?$/);
+  await expect(page).toHaveURL(/\/notices\/?$/);
   await expect(page.getByTestId("update-line").first()).toBeVisible({ timeout: 30_000 });
   const firstRow = page.locator('[data-testid="update-line"][data-unread="true"]').first();
   const rowId = await firstRow.getAttribute("data-line-id");

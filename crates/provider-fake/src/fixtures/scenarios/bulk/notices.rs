@@ -1,5 +1,5 @@
 //! Families of notices from machines: a booking with its reminders, a service
-//! alert and an account's security notice. Their messages are Updates; a
+//! alert and an account's security notice. Their messages are Notices; a
 //! booking is also kept as a record.
 //!
 //! Visible phrasings only. The held-out ones live in `scenarios/held_out.rs`.

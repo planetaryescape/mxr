@@ -247,7 +247,7 @@ async fn let_go_acts_on_exactly_the_previewed_cut() {
     assert!(shared_outcome.marked);
     assert_eq!(
         shared_outcome.archived, 0,
-        "Updates still holds the later run"
+        "Notices still holds the later run"
     );
 
     let after = digest(&fx, now).await;
@@ -332,10 +332,10 @@ async fn a_sign_in_alert_leads_needs_a_look_as_a_suggestion_and_t_makes_the_to_d
         .iter()
         .find(|line| line.message_ids.contains(&alert.id))
         .unwrap();
-    assert_eq!(line.in_todo.as_deref(), Some("already in To do"));
+    assert_eq!(line.in_todo.as_deref(), Some("already in Todos"));
     assert!(line.todo_suggestion.is_none());
     let preview = let_go(&fx, now, None, true).await.unwrap();
-    assert!(preview.line.contains("also in To do"), "{}", preview.line);
+    assert!(preview.line.contains("also in Todos"), "{}", preview.line);
 }
 
 #[tokio::test]

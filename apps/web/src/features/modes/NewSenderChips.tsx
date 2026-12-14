@@ -27,13 +27,13 @@ export const newSenderAnswers = (): readonly SenderAnswer[] => [
   {
     kind: "paper_trail",
     key: optionLetter("new-sender-picker.paper-trail"),
-    label: "Updates",
+    label: "Notices",
     Glyph: Bell,
   },
   {
     kind: "reading",
     key: optionLetter("new-sender-picker.reading"),
-    label: "Reading",
+    label: "Newsletters",
     Glyph: Newspaper,
   },
   {

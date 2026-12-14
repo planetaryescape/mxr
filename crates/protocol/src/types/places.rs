@@ -1,5 +1,5 @@
-//! Mail kinds and the places they live: Reading (newsletters and lists) and
-//! Paper trail (receipts, notifications, automated mail), grouped by sender.
+//! Mail kinds and the places they live: Newsletters (newsletters and lists) and
+//! Notices (receipts, notifications, automated mail), grouped by sender.
 
 use mxr_core::id::*;
 use serde::{Deserialize, Serialize};
@@ -10,8 +10,10 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "snake_case")]
 pub enum MailPlaceData {
     /// Newsletters and mailing lists.
+    #[serde(alias = "newsletters")]
     Reading,
     /// Receipts, notifications and other automated mail.
+    #[serde(alias = "notices")]
     PaperTrail,
 }
 
@@ -22,7 +24,9 @@ pub enum MailPlaceData {
 pub enum SenderKindData {
     /// A person: their mail belongs on the desk.
     People,
+    #[serde(alias = "newsletters")]
     Reading,
+    #[serde(alias = "notices")]
     PaperTrail,
     /// Screened out: kept off the desk and every place.
     ScreenedOut,
@@ -75,7 +79,7 @@ pub enum KindRuleData {
     /// None of the above: a person.
     Person,
     /// A person wrote, but you were only copied (or it went to a crowd)
-    /// and it isn't your turn: the thread is in Updates, not Messages.
+    /// and it isn't your turn: the thread is in Notices, not Messages.
     Copied,
     /// Never sorted away (D119, N1): addressed to you by someone you've
     /// written to, over any list or no-reply rule.

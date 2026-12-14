@@ -14,19 +14,19 @@ hidden). Everything else lives in a More menu and the command palette
 | Assistant | Top bar | Discoverability: the sidebar is closed until opened, and `@` or `⌘.` alone hides it from anyone who hasn't read the keys. Opens and closes the assistant. |
 | Compose | Top bar | Frequency, and the only way in for someone who doesn't know `c`. |
 | Sync now | Status bar | Discoverability: shows sync state and progress; the one manual sync. |
-| Latest mail (freshness) | Status bar; topbar on a phone | Frequency: the quick "is my mail current?" glance from any page. Opens the last arrivals and where each went. A failing or stale sync adds a warning link to the account's sync details. While a row on Now or Messages is lit, the sync words give way to "Here because: <reason>" (and a new sender's "1 Messages · 2 Updates · 3 Reading · 4 Block"); a failing sync keeps its warning. |
+| Latest mail (freshness) | Status bar; topbar on a phone | Frequency: the quick "is my mail current?" glance from any page. Opens the last arrivals and where each went. A failing or stale sync adds a warning link to the account's sync details. While a row on Now or Messages is lit, the sync words give way to "Here because: <reason>" (and a new sender's "1 Messages · 2 Notices · 3 Newsletters · 4 Block"); a failing sync keeps its warning. |
 | keys (`?`) | Status bar | Discoverability: the way into every key. |
 | Key strip | Status bar | Discoverability: the page's three to five main verbs (`usePageKeys`), or the registry's live keys on a page that names none. Not buttons. Whole verbs drop from the end when space is short, and the reason shortens first. Hidden under `(pointer: coarse)`. |
 
 ### The rail
 
 The rail is dimmer than the page: labels in the second text tier, icons in the
-third, the page you are on on the lamp. It holds Now, Messages, To do,
-Updates, Reading, Archive and Inbox, then four folded groups: Mail (Starred,
+third, the page you are on on the lamp. It holds Now, Messages, Todos,
+Notices, Newsletters, Records and Inbox, then four folded groups: Mail (Starred,
 Sent, Drafts, Snoozed, Reply later, All Mail, Spam, Trash), Views (Waiting on,
 Owed replies, Screener, Subscriptions, Invites, Deliveries), Tools (Search,
 Analytics, Rules, Accounts, Activity, Jobs, Diagnostics, Settings) and Labels,
-each with a 6px square of its colour. Only Now, Messages and To do carry a
+each with a 6px square of its colour. Only Now, Messages and Todos carry a
 count (and the Screener, while senders wait). Its items are fixed: a stopped
 daemon never adds, removes or moves one.
 
@@ -39,10 +39,10 @@ daemon never adds, removes or moves one.
 
 ### The phone
 
-Five tabs: Now, Messages, To do, Reading and More. More opens a sheet (on the
-overlay ink over a scrim) with Updates, Archive, Inbox and the rail's four
+Five tabs: Now, Messages, Todos, Newsletters and More. More opens a sheet (on the
+overlay ink over a scrim) with Notices, Records, Inbox and the rail's four
 groups, so every destination is reachable. The lit tab always matches the page:
-Updates, Archive, Inbox, a conversation in the inbox, every tool page and
+Notices, Records, Inbox, a conversation in the inbox, every tool page and
 Settings light More. The sheet traps focus, closes on Esc and on any
 navigation, and the page's keys stay under it while it is open. The top bar's
 search is the only search field.
@@ -55,7 +55,7 @@ beyond the one action it names.
 
 | State | What it shows | The one action |
 |---|---|---|
-| Empty | Top-aligned in the content column: a heading for what isn't here, one line naming the next useful place ("Next: 3 in To do"). A mode may use its 24px glyph; no other icon. | The action that fills the page, if there is one (Check for mail). |
+| Empty | Top-aligned in the content column: a heading for what isn't here, one line naming the next useful place ("Next: 3 in Todos"). A mode may use its 24px glyph; no other icon. | The action that fills the page, if there is one (Check for mail). |
 | Loading | The page's own `Row`s with placeholder bars, drawn only after 150 ms. | None. |
 | Error | A heading in plain words, a line saying what still works, and the raw error under Details. | Try again (a retry can help), Copy start command (mxr isn't running), Copy update command (protocol mismatch), Open token settings (this browser isn't recognised), Go to Inbox (a bad or unknown id). Never Try again for a lookup that can't succeed. |
 | Offline | Cached content stays. One banner under the top bar: "mxr isn't running. Showing what was loaded at 21:04." The rail keeps every item. | Copy start command (`mxr restart`). |
@@ -124,9 +124,9 @@ and acted on with the same keys as a list.
 Reply sits at the end of the thread (the reply field), where reading ends,
 not in the toolbar.
 
-One toolbar style (W6): the conversation reader and the Reading reader use the
+One toolbar style (W6): the conversation reader and the Newsletters reader use the
 same quiet button (`ToolButton`, no border, secondary text, key in the tooltip).
-Reading's toolbar sits in the reading column, starting where the title does:
+Newsletters' toolbar sits in the reading column, starting where the title does:
 Later, Let go and Highlight keep their words; Original, Marginalia and
 Unsubscribe are icons named in their tooltip, so the bar fits one row. On
 phones every label drops to an icon. The reading measure is 66ch in both.
@@ -148,24 +148,24 @@ The gist, the AI overview and AI drafts carry the model mark (`gemma4 · local`)
 | Leave | Shows Esc; the way out of a mode. |
 | Send and next, Skip, Done (no reply needed), Snooze, Send and remind, Draft in your voice | Discoverability: focus mode is a mode with its own keys, each shown on its button. |
 
-## To do, Updates, Reading, Archive
+## Todos, Notices, Newsletters, Records
 
 | Control | Where | Reason |
 |---|---|---|
-| Let go of all | Page header of Reading, and of Updates while it has a digest | Frequency: letting go of the lot is what the page is for. Previews first. Its key (A) is in the tooltip, not on the button. |
-| Row checkbox (16px) | Start of every To do row | Frequency, and the only pointer way to tick off. `Space` does the same on the lit row. |
-| Lit row's verbs | The trail of the lit row, and under a pointer hover | Discoverability: the keys that work on this row, as "key verb". They replace the time and marks on the same line, so no row changes height. To do: Space done, o email, v details. Updates: Space peek, e let go, t to-do, o email, a ⋯ menu. Reading: Enter read, b later, e let go, D unsubscribe when offered. Archive: o email, Enter document. |
+| Let go of all | Page header of Newsletters, and of Notices while it has a digest | Frequency: letting go of the lot is what the page is for. Previews first. Its key (A) is in the tooltip, not on the button. |
+| Row checkbox (16px) | Start of every Todos row | Frequency, and the only pointer way to tick off. `Space` does the same on the lit row. |
+| Lit row's verbs | The trail of the lit row, and under a pointer hover | Discoverability: the keys that work on this row, as "key verb". They replace the time and marks on the same line, so no row changes height. Todos: Space done, o email, v details. Notices: Space peek, e let go, t to-do, o email, a ⋯ menu. Newsletters: Enter read, b later, e let go, D unsubscribe when offered. Archive: o email, Enter document. |
 
-**Removed in W3:** the key legends under To do, Updates, Reading, Archive and the
-Inbox; every chip inside a button (To do's catch-up and expired lists, Reading's
-Let go of all, Updates' Let go of all); the hover key hints on unlit Updates
-and Reading rows; To do's bordered "Open email" button, its runway bar and its
+**Removed in W3:** the key legends under Todos, Notices, Newsletters, Records and the
+Inbox; every chip inside a button (Todos' catch-up and expired lists, Newsletters'
+Let go of all, Notices' Let go of all); the hover key hints on unlit Notices
+and Newsletters rows; Todos' bordered "Open email" button, its runway bar and its
 provenance chip (the lit row's `o email`, the window in words and one
-"unchecked" word replace them); Updates' headline and cut line (one count,
-"31 updates from 12 sources"); Archive's round kind pills and its `[` `]` year
-chips; Reading's card and its unsubscribe sentence. **Moved:** Archive's kind
-filter is a segmented control; the Reading reader's toolbar is quiet buttons
-with their keys in tooltips; Updates' more actions stay in a ⋯ menu on the lit
+"unchecked" word replace them); Notices' headline and cut line (one count,
+"31 updates from 12 sources"); Records's round kind pills and its `[` `]` year
+chips; Newsletters' card and its unsubscribe sentence. **Moved:** Records's kind
+filter is a segmented control; the Newsletters reader's toolbar is quiet buttons
+with their keys in tooltips; Notices' more actions stay in a ⋯ menu on the lit
 row. Per-sender Sweep, Move sender and Unsubscribe show next to what they act on.
 
 ## Toasts

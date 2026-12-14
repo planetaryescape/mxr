@@ -85,9 +85,10 @@ pub async fn run(
             _ => None,
         },
     )?;
+    let context = context.as_deref().map(mxr_keymap::context_id);
     let rows = match action {
-        None => list(&keymap, client, context.as_deref()),
-        Some(KeysAction::Explain { key }) => explain(&keymap, &key, client, context.as_deref()),
+        None => list(&keymap, client, context),
+        Some(KeysAction::Explain { key }) => explain(&keymap, &key, client, context),
         Some(KeysAction::Check { file }) => return check(file, format),
         Some(KeysAction::Set { .. } | KeysAction::Reset { .. } | KeysAction::SingleKeys { .. }) => {
             unreachable!("changes return above")

@@ -18,8 +18,8 @@ pub use reading_demo::{demo_article_html, DEMO_ARTICLE_WAL};
 
 /// The provider id of the demo's sent message that promises the signed
 /// engagement form, which `mxr demo` keeps as an undated promise. Seeded
-/// messages are numbered from 1: the shipping mail, then the To do mail.
-/// Only the generated demo carries the To do mail; the hand-written
+/// messages are numbered from 1: the shipping mail, then the Todos mail.
+/// Only the generated demo carries the Todos mail; the hand-written
 /// 50-message showcase keeps its own mix.
 pub fn todo_demo_promise_provider_id() -> String {
     format!(
@@ -37,7 +37,7 @@ fn reading_demo_provider_id(position: usize) -> String {
     format!("demo-msg-{}", first + position + 1)
 }
 
-/// The Reading demo's issues the demo command marks as read to the end.
+/// The Newsletters demo's issues the demo command marks as read to the end.
 pub fn reading_demo_finished_provider_ids() -> Vec<String> {
     reading_demo::READING_DEMO_FINISHED
         .map(reading_demo_provider_id)
@@ -675,7 +675,7 @@ pub(crate) struct DemoFixtureStream {
     /// Pinned once so every page shares one "now" and message dates stay
     /// consistent across pages of the same sync.
     now: chrono::DateTime<Utc>,
-    /// The daemon's digest cuts, so the Updates mail sits around the cut
+    /// The daemon's digest cuts, so the Notices mail sits around the cut
     /// the digest will actually use.
     cuts: DemoCuts,
     self_addr: Address,
@@ -870,9 +870,9 @@ pub const fn curated_head_len() -> usize {
         + subscriptions_demo::SUBSCRIPTIONS_DEMO_MESSAGE_COUNT
 }
 
-/// Shipping mail, then To do mail, then the modes' landlord and new
-/// sender, then Messages' people, then the mail Archive files as
-/// records, Reading, and Updates, then the receipts that recur as
+/// Shipping mail, then Todos mail, then the modes' landlord and new
+/// sender, then Messages' people, then the mail Records files as
+/// records, Newsletters, and Notices, then the receipts that recur as
 /// subscriptions: the seeded messages at the head of the personal account.
 /// The scenario set labels these, so this order is part of the demo's
 /// contract.

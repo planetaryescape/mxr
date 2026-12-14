@@ -1,6 +1,6 @@
 use assert_cmd::Command;
-use clap::Parser;
-use mxr_cli::cli::Cli;
+use clap::{CommandFactory, Parser, ValueEnum};
+use mxr_cli::cli::{Cli, PlaceArg, SenderKindArg};
 use std::collections::BTreeMap;
 
 #[test]
@@ -55,6 +55,61 @@ fn direct_queries_accept_the_same_options_and_defer_help_and_errors() {
         );
     }
     assert!(mxr_cli::query::parse(&["status".to_owned()]).is_none());
+}
+
+#[test]
+fn the_old_and_new_mode_names_run_the_same_command() {
+    for (old, new) in [
+        ("todo list --expired", "todos list --expired"),
+        ("todo microsoft status", "todos microsoft status"),
+        ("updates let-go --dry-run", "notices let-go --dry-run"),
+        ("updates --expired", "notices --expired"),
+        ("reading later --add ITEM", "newsletters later --add ITEM"),
+        ("reading export --markdown", "newsletters export --markdown"),
+    ] {
+        assert!(command_path(new).is_some(), "{new}");
+        assert_eq!(command_path(old), command_path(new));
+    }
+    for (old, new) in [("reading", "newsletters"), ("paper-trail", "notices")] {
+        assert_eq!(canonical::<PlaceArg>(old).as_deref(), Some(new));
+        assert_eq!(canonical::<PlaceArg>(new).as_deref(), Some(new));
+        assert_eq!(canonical::<SenderKindArg>(old).as_deref(), Some(new));
+        assert_eq!(canonical::<SenderKindArg>(new).as_deref(), Some(new));
+    }
+    for mode in ["todo", "todos", "updates", "notices"] {
+        assert!(
+            Cli::try_parse_from([
+                "mxr",
+                "modes",
+                "seen",
+                mode,
+                "row",
+                "--account",
+                "a1",
+                "--revision",
+                "r1"
+            ])
+            .is_ok(),
+            "{mode}"
+        );
+    }
+}
+
+fn command_path(line: &str) -> Option<Vec<String>> {
+    let words = std::iter::once("mxr").chain(line.split(' '));
+    let matches = Cli::command().try_get_matches_from(words).ok()?;
+    let mut path = Vec::new();
+    let mut at = &matches;
+    while let Some((name, inner)) = at.subcommand() {
+        path.push(name.to_owned());
+        at = inner;
+    }
+    Some(path)
+}
+
+fn canonical<T: ValueEnum>(name: &str) -> Option<String> {
+    let value = T::from_str(name, false).ok()?.to_possible_value()?;
+    Some(value.get_name().to_owned())
 }
 
 fn assert_help_snapshot(name: &str, args: &[&str]) {
@@ -411,35 +466,38 @@ fn help_cases() -> &'static [(&'static str, &'static [&'static str])] {
             "cli_help_snippets_remove",
             &["snippets", "remove", "--help"],
         ),
-        ("cli_help_todo", &["todo", "--help"]),
-        ("cli_help_todo_microsoft", &["todo", "microsoft", "--help"]),
+        ("cli_help_todos", &["todos", "--help"]),
         (
-            "cli_help_todo_microsoft_status",
-            &["todo", "microsoft", "status", "--help"],
+            "cli_help_todos_microsoft",
+            &["todos", "microsoft", "--help"],
         ),
         (
-            "cli_help_todo_microsoft_link",
-            &["todo", "microsoft", "link", "--help"],
+            "cli_help_todos_microsoft_status",
+            &["todos", "microsoft", "status", "--help"],
         ),
         (
-            "cli_help_todo_microsoft_sync",
-            &["todo", "microsoft", "sync", "--help"],
+            "cli_help_todos_microsoft_link",
+            &["todos", "microsoft", "link", "--help"],
         ),
-        ("cli_help_todo_list", &["todo", "list", "--help"]),
-        ("cli_help_todo_why", &["todo", "why", "--help"]),
-        ("cli_help_todo_resolve", &["todo", "resolve", "--help"]),
-        ("cli_help_todo_done", &["todo", "done", "--help"]),
-        ("cli_help_todo_undo", &["todo", "undo", "--help"]),
-        ("cli_help_todo_correct", &["todo", "correct", "--help"]),
         (
-            "cli_help_todo_undo_correction",
-            &["todo", "undo-correction", "--help"],
+            "cli_help_todos_microsoft_sync",
+            &["todos", "microsoft", "sync", "--help"],
         ),
-        ("cli_help_todo_dismiss", &["todo", "dismiss", "--help"]),
-        ("cli_help_todo_snooze", &["todo", "snooze", "--help"]),
-        ("cli_help_todo_edit", &["todo", "edit", "--help"]),
-        ("cli_help_todo_add", &["todo", "add", "--help"]),
-        ("cli_help_todo_catchup", &["todo", "catchup", "--help"]),
+        ("cli_help_todos_list", &["todos", "list", "--help"]),
+        ("cli_help_todos_why", &["todos", "why", "--help"]),
+        ("cli_help_todos_resolve", &["todos", "resolve", "--help"]),
+        ("cli_help_todos_done", &["todos", "done", "--help"]),
+        ("cli_help_todos_undo", &["todos", "undo", "--help"]),
+        ("cli_help_todos_correct", &["todos", "correct", "--help"]),
+        (
+            "cli_help_todos_undo_correction",
+            &["todos", "undo-correction", "--help"],
+        ),
+        ("cli_help_todos_dismiss", &["todos", "dismiss", "--help"]),
+        ("cli_help_todos_snooze", &["todos", "snooze", "--help"]),
+        ("cli_help_todos_edit", &["todos", "edit", "--help"]),
+        ("cli_help_todos_add", &["todos", "add", "--help"]),
+        ("cli_help_todos_catchup", &["todos", "catchup", "--help"]),
         ("cli_help_arrivals", &["arrivals", "--help"]),
         ("cli_help_arrivals_list", &["arrivals", "list", "--help"]),
         ("cli_help_reclassify", &["reclassify", "--help"]),
@@ -487,13 +545,13 @@ fn help_cases() -> &'static [(&'static str, &'static [&'static str])] {
         ("cli_help_messages_ack", &["messages", "ack", "--help"]),
         ("cli_help_messages_merge", &["messages", "merge", "--help"]),
         ("cli_help_messages_split", &["messages", "split", "--help"]),
-        ("cli_help_updates", &["updates", "--help"]),
+        ("cli_help_notices", &["notices", "--help"]),
         (
-            "cli_help_updates_alert_audit",
-            &["updates", "alert-audit", "--help"],
+            "cli_help_notices_alert_audit",
+            &["notices", "alert-audit", "--help"],
         ),
-        ("cli_help_updates_let_go", &["updates", "let-go", "--help"]),
-        ("cli_help_updates_source", &["updates", "source", "--help"]),
+        ("cli_help_notices_let_go", &["notices", "let-go", "--help"]),
+        ("cli_help_notices_source", &["notices", "source", "--help"]),
         ("cli_help_deliveries", &["deliveries", "--help"]),
         (
             "cli_help_deliveries_list",
@@ -564,47 +622,62 @@ fn help_cases() -> &'static [(&'static str, &'static [&'static str])] {
         ("cli_help_desk_restore", &["desk", "restore", "--help"]),
         ("cli_help_desk_done", &["desk", "done", "--help"]),
         ("cli_help_desk_later", &["desk", "later", "--help"]),
-        ("cli_help_reading", &["reading", "--help"]),
+        ("cli_help_newsletters", &["newsletters", "--help"]),
         (
-            "cli_help_reading_edition",
-            &["reading", "edition", "--help"],
-        ),
-        ("cli_help_reading_later", &["reading", "later", "--help"]),
-        ("cli_help_reading_open", &["reading", "open", "--help"]),
-        ("cli_help_reading_let_go", &["reading", "let-go", "--help"]),
-        (
-            "cli_help_reading_highlight",
-            &["reading", "highlight", "--help"],
-        ),
-        ("cli_help_reading_note", &["reading", "note", "--help"]),
-        (
-            "cli_help_reading_unhighlight",
-            &["reading", "unhighlight", "--help"],
-        ),
-        ("cli_help_reading_export", &["reading", "export", "--help"]),
-        (
-            "cli_help_reading_sources",
-            &["reading", "sources", "--help"],
+            "cli_help_newsletters_edition",
+            &["newsletters", "edition", "--help"],
         ),
         (
-            "cli_help_reading_senders",
-            &["reading", "senders", "--help"],
+            "cli_help_newsletters_later",
+            &["newsletters", "later", "--help"],
         ),
         (
-            "cli_help_reading_marginalia",
-            &["reading", "marginalia", "--help"],
+            "cli_help_newsletters_open",
+            &["newsletters", "open", "--help"],
         ),
         (
-            "cli_help_reading_marginalia_connect",
-            &["reading", "marginalia", "connect", "--help"],
+            "cli_help_newsletters_let_go",
+            &["newsletters", "let-go", "--help"],
         ),
         (
-            "cli_help_reading_marginalia_send",
-            &["reading", "marginalia", "send", "--help"],
+            "cli_help_newsletters_highlight",
+            &["newsletters", "highlight", "--help"],
         ),
         (
-            "cli_help_reading_marginalia_sync",
-            &["reading", "marginalia", "sync", "--help"],
+            "cli_help_newsletters_note",
+            &["newsletters", "note", "--help"],
+        ),
+        (
+            "cli_help_newsletters_unhighlight",
+            &["newsletters", "unhighlight", "--help"],
+        ),
+        (
+            "cli_help_newsletters_export",
+            &["newsletters", "export", "--help"],
+        ),
+        (
+            "cli_help_newsletters_sources",
+            &["newsletters", "sources", "--help"],
+        ),
+        (
+            "cli_help_newsletters_senders",
+            &["newsletters", "senders", "--help"],
+        ),
+        (
+            "cli_help_newsletters_marginalia",
+            &["newsletters", "marginalia", "--help"],
+        ),
+        (
+            "cli_help_newsletters_marginalia_connect",
+            &["newsletters", "marginalia", "connect", "--help"],
+        ),
+        (
+            "cli_help_newsletters_marginalia_send",
+            &["newsletters", "marginalia", "send", "--help"],
+        ),
+        (
+            "cli_help_newsletters_marginalia_sync",
+            &["newsletters", "marginalia", "sync", "--help"],
         ),
         ("cli_help_paper_trail", &["paper-trail", "--help"]),
         ("cli_help_sweep", &["sweep", "--help"]),
@@ -757,12 +830,12 @@ fn help_cases() -> &'static [(&'static str, &'static [&'static str])] {
             &["relationships", "rebuild", "--help"],
         ),
         (
-            "cli_help_reading_marginalia_disconnect",
-            &["reading", "marginalia", "disconnect", "--help"],
+            "cli_help_newsletters_marginalia_disconnect",
+            &["newsletters", "marginalia", "disconnect", "--help"],
         ),
         (
-            "cli_help_reading_marginalia_status",
-            &["reading", "marginalia", "status", "--help"],
+            "cli_help_newsletters_marginalia_status",
+            &["newsletters", "marginalia", "status", "--help"],
         ),
         (
             "cli_help_records_subscriptions",

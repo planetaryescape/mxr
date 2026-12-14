@@ -56,7 +56,7 @@ See [Architecture](/guides/architecture/) for why this split matters.
 
 **Snooze**: hide a thread until a time. Returns to inbox at the specified moment. Set with `mxr snooze --until '<time>'` (see [time phrases](/reference/time-phrases/)) or a time in the `b` (Not now) picker.
 
-**Screener**: Hey-borrowed term for triaging unknown senders into Allow / Deny / Feed / Paper Trail. Anyone you have written to is never in the queue. Allow gives the sender Messages visibility, not automatic reply debt. A directed request can enter New from people until you write to them. Feed sends their mail to Reading; Paper Trail retains the older sender-bundle destination. These are sender decisions, not extra email modes. CLI: `mxr screener`.
+**Screener**: Hey-borrowed term for triaging unknown senders into Allow / Deny / Newsletters / Notices. Anyone you have written to is never in the queue. Allow gives the sender Messages visibility, not automatic reply debt. A directed request can enter New from people until you write to them. Newsletters and Notices send their mail to that mode. These are sender decisions, not extra email modes. CLI: `mxr screener`.
 
 **Owed reply**: an unanswered directed request from someone you have written to, or an explicit reply-later reminder that has returned: the desk's You owe lane. Informational mail and acknowledgements do not create a reply obligation. mxr ranks requests by `waiting_days / expected_days`, where `expected_days` is your usual reply time. Reachable via `mxr owed`, the desk, or the TUI sidebar (Owed). The raw set (every thread whose latest message is inbound with no later reply, automated and archived mail included) is `mxr owed --all` or `mxr search 'is:owed-reply'`. See the [search guide](/guides/search/#common-patterns).
 
@@ -74,7 +74,7 @@ See [Architecture](/guides/architecture/) for why this split matters.
 
 **Focus & reply**: a web workflow that shows everyone you owe a reply one conversation at a time, with the reply beside it. See [Reply to everyone you owe](/guides/focus-and-reply/).
 
-**Paper trail**: a retained compatibility name for the older sender-bundle view and its CLI command. The current workflow uses the five modes: Updates groups notifications, while Archive holds sourced records. See [Reading and Paper trail](/guides/reading-and-paper-trail/).
+**Paper trail**: the old name for Notices. `mxr paper-trail` still lists automated mail by sender. See [Newsletters and Notices](/guides/newsletters-and-notices/).
 
 **Sender kind**: where a sender's mail goes, set once with `mxr sender kind` or Move sender: people, reading, paper-trail, screened-out, or auto (the rules decide). Stored as the sender's screener decision. `mxr why MESSAGE_ID` says which rule placed a message.
 
@@ -94,9 +94,9 @@ completion actions. Terms marked **(planned)** describe future work, not
 current behavior.
 
 **Mode**: one of the five jobs email does, each with its own view, unit and
-verbs: Messages, To do, Updates, Reading and Archive. One email can be in
-several modes at once; `mxr modes why` says which and why. Messages, To do,
-Updates, Reading and Archive are built.
+verbs: Messages, Todos, Notices, Newsletters and Records. One email can be in
+several modes at once; `mxr modes why` says which and why. Messages, Todos,
+Notices, Newsletters and Records are built.
 
 **Messages**: the mode for people you are in conversation with (`mxr
 messages`, `g m`). One row per person, merged across their addresses, with
@@ -108,7 +108,7 @@ feeds Now's People. A turn nobody took goes quiet after three times your
 usual interval with them, at least a week.
 
 **Copied thread**: a thread you were only copied on, or one sent to more
-than 10 people, that you never wrote in. It goes to Updates, not Messages.
+than 10 people, that you never wrote in. It goes to Notices, not Messages.
 
 **New text**: what a message says that its thread didn't already, with
 quoted history and signature removed. Marked "trimmed" when anything was
@@ -121,19 +121,19 @@ ack`).
 **Merge (people)**: making several addresses one person, always by hand.
 mxr suggests a merge when two addresses you've written to share a name.
 
-**To do**: the mode for things you must act on, each titled as an
+**Todos**: the mode for things you must act on, each titled as an
 instruction ("Pay council tax") with a due date and an act-by date
-(`mxr todo`, `g x`).
+(`mxr todos`, `g x`).
 
-**Updates**: the mode for notifications (`mxr updates`, `g u`), read as a
+**Notices**: the mode for notifications (`mxr notices`, `g u`), read as a
 briefing by source at fixed cuts and let go in one key. See
-[Read Updates as a briefing](/guides/updates/).
+[Read Notices as a briefing](/guides/notices/).
 
-**Digest**: Updates' batch: everything that arrived by the latest cut and
+**Digest**: Notices' batch: everything that arrived by the latest cut and
 wasn't let go, one line per source in Needs a look, Changed and Routine.
 
 **Cut**: a fixed time of day the digest is gathered, 08:00 and 16:30 by
-default (`updates.cuts`, one to four times). Mail after the cut waits in
+default (`notices.cuts`, one to four times). Mail after the cut waits in
 "arriving for" until the next one.
 
 **Source line**: one line in the digest for everything one source sent, its
@@ -141,41 +141,39 @@ latest fact per kind of message, with the numbers it quoted and the change
 code computed against the previous message of that kind.
 
 **Tracker**: a thing with a state shown where it is now: a parcel, a build
-or an incident. A tracker that ends well leaves Updates on its own; one that
+or an incident. A tracker that ends well leaves Notices on its own; one that
 ends badly moves to Needs a look.
 
 **Suggested to-do**: an update that leads Needs a look with a highlighted
 line saying why: a new sign-in, a failed payment, a delivery problem, or
 any message from a source tuned to `breakthrough`. `t` adds it, and the line
-then shows "already in To do". An alert also explains why automatic
+then shows "already in Todos". An alert also explains why automatic
 creation was held. Current live providers do not supply the receiving
 verdict mxr requires for automatic alert creation.
 
-**Reading**: the mode for newsletters and posts you chose (`mxr reading`,
-`g r`), shown as an [edition](/guides/reading/): readable items in three
+**Newsletters**: the mode for newsletters and posts you chose (`mxr newsletters`,
+`g r`), shown as an [edition](/guides/newsletters/): readable items in three
 bands, ranked by what you read, with no unread count.
 
-**Edition**: Reading's front page: since you were last here, earlier this
+**Edition**: Newsletters' front page: since you were last here, earlier this
 week and fading. A digest's links are items of their own and a teaser's
 item is its article.
 
-**Fade**: how long a Reading item stays: twice its source's usual gap
-between issues, from 2 to 14 days. Fading is done in Reading only; the
+**Fade**: how long a Newsletters item stays: twice its source's usual gap
+between issues, from 2 to 14 days. Fading is done in Newsletters only; the
 email stays in your inbox and in search.
 
-**Later**: Reading's shelf of items you chose to keep. It never fades, and
-its count is the only one Reading shows. `b` in the apps, `mxr reading
+**Later**: Newsletters' shelf of items you chose to keep. It never fades, and
+its count is the only one Newsletters shows. `b` in the apps, `mxr newsletters
 later` on the command line.
 
 **Highlight**: a passage saved from the reader with `"`, or made in
 [Marginalia](/guides/marginalia/) and read back. Found by search and
-exported with `mxr reading export --markdown`.
+exported with `mxr newsletters export --markdown`.
 
-**Archive** (mode): records such as receipts, orders and bookings, with an
-answer box that returns the field you asked for (`mxr records`, `g e`). Not
-the same as the archive action, which removes mail from your provider's
-inbox: toasts say "Filed in Archive" for a record and "Archived in Gmail"
-for the provider action. See [Archive](/guides/archive/).
+**Records** (mode): records such as receipts, orders and bookings, with an
+answer box that returns the field you asked for (`mxr records`, `g e`). The
+**Archive** action is separate: it removes mail from your provider's inbox. See [Records](/guides/records/).
 
 **Now**: the front page across the modes, at most ten items in four fixed
 sections (`mxr now`, `g h`). See [Start from Now](/guides/now/).
@@ -191,8 +189,8 @@ it done there, so it never vanishes from every mode.
 the five modes.
 
 **Handoff**: passing an item from one mode to the next, such as making a
-to-do from a message (`t`), filing an email in Archive (`X` then `e`), or a ticked-off
-bill or a delivered parcel's order filing itself in Archive. The toast names
+to-do from a message (`t`), filing an email in Records (`X` then `e`), or a ticked-off
+bill or a delivered parcel's order filing itself in Records. The toast names
 where the item went.
 
 **Done here**: finishing an item in one mode without clearing it from the
@@ -218,29 +216,29 @@ configuration key or model path.
 mail. It is not a shipped configuration key or model path. See the
 [LLM features guide](/guides/llm-features/#model-tiers-for-email-modes-are-planned).
 
-**Index recipe**: what each mode indexes for semantic search. Archive's
+**Index recipe**: what each mode indexes for semantic search. Records'
 ships: one field chunk per record email plus its PDF text. The other modes'
-recipes, such as one fact per Updates message, are planned.
+recipes, such as one fact per Notices message, are planned.
 
-**Let go**: Updates' and Reading's word for done. In Reading it is `e`, or
+**Let go**: Notices' and Newsletters' word for done. In Newsletters it is `e`, or
 `E` for everything in the edition, which acts on exactly the set its
-preview listed. Letting go of an Updates digest does the same
-(`mxr updates let-go`).
+preview listed. Letting go of a Notices digest does the same
+(`mxr notices let-go`).
 
 **Act-by date**: the last day you can act and still meet a due
 date, such as three working days before a bill paid by bank transfer.
-To do surfaces an item ahead of its act-by date, not its due date.
+Todos surfaces an item ahead of its act-by date, not its due date.
 
-**Record**: Archive's unit, built from one or more emails: an order's
+**Record**: Records' unit, built from one or more emails: an order's
 confirmation, dispatch and delivery are one record. Kinds: receipt, order,
 booking, invoice, statement, ticket, contract, warranty and account.
 
-**Trip** and **series**: records grouped by Archive. A trip is bookings
+**Trip** and **series**: records grouped by Records. A trip is bookings
 whose dates overlap or come within a day of each other; a series is
 statements from one issuer in at least three different months.
 
 **Subscription**: receipts or invoices from one issuer for one product that
-come at a steady cadence (weekly, monthly, quarterly or yearly). Archive
+come at a steady cadence (weekly, monthly, quarterly or yearly). Records
 works it out from the records, with the next charge, the yearly cost, price
 changes and whether it is active, overdue or ended.
 

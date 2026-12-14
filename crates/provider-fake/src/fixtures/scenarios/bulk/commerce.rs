@@ -1,5 +1,5 @@
 //! Families of mail about money: an order with its dispatch and delivery, and
-//! a bill. Their messages are Updates and are kept as records; a bill with an
+//! a bill. Their messages are Notices and are kept as records; a bill with an
 //! open deadline also makes a to-do.
 //!
 //! Visible phrasings only. The held-out ones live in `scenarios/held_out.rs`.

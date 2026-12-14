@@ -270,8 +270,8 @@ where
                 if fallback {
                     placement.reason = match placement.mode.as_str() {
                         "messages" => "No rule decided; Messages for now",
-                        "reading" => "No rule decided; Reading for now",
-                        _ => "No rule decided; Updates for now",
+                        "reading" => "No rule decided; Newsletters for now",
+                        _ => "No rule decided; Notices for now",
                     }
                     .into();
                 }

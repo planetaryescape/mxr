@@ -184,7 +184,7 @@ export const TodoRow = memo(function TodoRow({
     <NowRow
       item={item}
       state={state}
-      label={`Open in To do: ${todo.title}, ${todo.when_label}. ${item.todo.why}`}
+      label={`Open in Todos: ${todo.title}, ${todo.when_label}. ${item.todo.why}`}
       leadControl
       lead={
         <Tip label={withKey("Tick off", "now.done")}>
@@ -244,7 +244,7 @@ export const UpdatesRow = memo(function UpdatesRow({
     <NowRow
       item={item}
       state={state}
-      label={`Open Updates: ${card.headline || card.line}`}
+      label={`Open Notices: ${card.headline || card.line}`}
       lead={<Bell aria-hidden className="size-4 shrink-0 text-text-3" strokeWidth={1.75} />}
       primary={<span data-testid="now-updates-line">{card.headline || card.line}</span>}
       secondary={
@@ -279,7 +279,7 @@ export const UpdatesRow = memo(function UpdatesRow({
           <RowVerb
             keys={shownShortcut("nav.updates")}
             label="open"
-            ariaLabel={withKey("Open Updates", "nav.updates")}
+            ariaLabel={withKey("Open Notices", "nav.updates")}
             testId="now-open-updates"
             onClick={() => state.onOpen(item)}
           />
@@ -309,7 +309,7 @@ export const ReadingRow = memo(function ReadingRow({
     <NowRow
       item={item}
       state={state}
-      label={`Open in Reading: ${pick.subject}, from ${from}. ${pick.why}`}
+      label={`Open in Newsletters: ${pick.subject}, from ${from}. ${pick.why}`}
       lead={<Newspaper aria-hidden className="size-4 shrink-0 text-text-3" strokeWidth={1.75} />}
       primary={pick.subject}
       secondary={from}

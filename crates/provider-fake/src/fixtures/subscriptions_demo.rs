@@ -1,4 +1,4 @@
-//! Receipts that recur, so the demo's Archive has subscriptions to show.
+//! Receipts that recur, so the demo's Records has subscriptions to show.
 //!
 //! * Spotify Premium: four monthly receipts at £11.99, active, and one
 //!   gift card from Spotify that is a one-off.

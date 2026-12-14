@@ -109,7 +109,7 @@ fn cached_headerless_document_has_one_purpose_across_cli_json_surfaces() {
         .unwrap()
         .iter()
         .find(|item| item["message_id"] == message_id)
-        .expect("the document is listed in Updates arrivals");
+        .expect("the document is listed in Notices arrivals");
     assert_eq!(arrived["bucket"], "updates");
     assert!(arrived["reason"]
         .as_str()

@@ -95,13 +95,16 @@ changes the wait in seconds; `0` turns it off.
 [deliveries]
 [modes]
 [messages]
-[todo]
+[todos]
 [records]
-[updates]
-[reading]
+[notices]
+[newsletters]
 
 [accounts.work]
 ```
+
+The old section names `[todo]`, `[updates]` and `[reading]` still work. mxr keeps
+the name your file uses.
 
 ### Annotated example
 
@@ -574,7 +577,7 @@ important_days = 365
 - `track_search_queries` — keep search query text verbatim. Default `true`. Flip off for high-sensitivity work.
 - `retention.ephemeral_days` / `standard_days` / `important_days` — daily prune sweep hard-deletes rows older than this. Defaults 30 / 90 / 365.
 
-Restart the daemon after changing enablement or metadata controls. They apply to new entries, including nested metadata from direct recorder calls, not existing rows. Disabled or paused recording also stops Reading engagement; saving Later items and highlights still works.
+Restart the daemon after changing enablement or metadata controls. They apply to new entries, including nested metadata from direct recorder calls, not existing rows. Disabled or paused recording also stops Newsletters engagement; saving Later items and highlights still works.
 
 Verify it's wired:
 
@@ -955,23 +958,23 @@ large_thread_recipients = 10
 recent_days = 30
 ```
 
-Threads with more than `large_thread_recipients` recipients go to Updates
+Threads with more than `large_thread_recipients` recipients go to Notices
 unless you wrote in the thread and a later reply is addressed to you.
 `recent_days` bounds the Recent/Quiet window; conversations whose turn it
 is and ones brought back by your timers can be older. Explicit corrections
 still take precedence. See [Messages](/guides/messages/).
 
-## `todo`
+## `todos`
 
 ```toml
-[todo]
+[todos]
 enabled = true
 catchup_days = 14
 ```
 
 `enabled` controls automatic task detection. `catchup_days` sets the
 first-run window for older undated work offered in the bounded catch-up.
-Use `mxr todo catchup` to review it. See [To do](/guides/todo/).
+Use `mxr todos catchup` to review it. See [Todos](/guides/todos/).
 
 ## `records`
 
@@ -988,18 +991,18 @@ pdf_max_file_mb = 15
 offline reading and text extraction. `pdf_budget_mb` limits the total
 prefetch budget; PDFs larger than `pdf_max_file_mb` wait until you open
 them. Detection is local rules/schema.org processing, not smart-tier model
-extraction. See [Archive](/guides/archive/).
+extraction. See [Records](/guides/records/).
 
 Edit these sections in `mxr config edit`, then restart the daemon with
 `mxr restart`. The CLI's `config set` command does not expose every TOML key.
 
-## `updates`
+## `notices`
 
-When the [Updates](/guides/updates/) digest is gathered each day, in your
+When the [Notices](/guides/notices/) digest is gathered each day, in your
 local time.
 
 ```toml
-[updates]
+[notices]
 cuts = ["08:00", "16:30"]
 auto_todo_alerts = true
 ```
@@ -1009,7 +1012,7 @@ auto_todo_alerts = true
   unread inbox arrival outside backfill. Current live adapters cannot
   attest to that evidence and hold creation with an explanation. `false`
   disables this path; manual `t` remains available. See
-  [Updates](/guides/updates/#alert-suggestions-explain-why-no-automatic-to-do-was-created).
+  [Notices](/guides/notices/#alert-suggestions-explain-why-no-automatic-to-do-was-created).
 
 - `cuts`: one to four `HH:MM` times, each once. Default `["08:00", "16:30"]`.
   The digest holds what arrived by the latest cut; mail after it waits for
@@ -1018,17 +1021,17 @@ auto_todo_alerts = true
   logs a warning.
 
 ```bash
-mxr updates --format json | jq '.cut'   # the cut in use, and every cut of the day
+mxr notices --format json | jq '.cut'   # the cut in use, and every cut of the day
 ```
 
-## `reading`
+## `newsletters`
 
-Where Reading items open with `O`: [Marginalia](/guides/marginalia/). Set
-by `mxr reading marginalia connect` or **Settings → Marginalia**, which
+Where Newsletters items open with `O`: [Marginalia](/guides/marginalia/). Set
+by `mxr newsletters marginalia connect` or **Settings → Marginalia**, which
 check the token with Marginalia first.
 
 ```toml
-[reading]
+[newsletters]
 marginalia_url = "https://reader.example.com/"
 ```
 
@@ -1093,16 +1096,16 @@ Use `[mail_list]` for lists, `[message_view]` for a reader containing one messag
 
 Remapping an action removes its old shortcuts in that context. To keep an alias, list it explicitly too (for example, both `"e" = "archive"` and `";" = "archive"`). Other actions keep their defaults unless you reuse their key. To disable a key without replacing it, set its action to `""`.
 
-These sections cover the mail list and the reader, not the modes: remapping `archive` here leaves `e` meaning Done in Now and To do. A chord also reserves its prefix: `"ra" = "archive"` replaces the single-key `r` reply shortcut. Avoid overlapping user bindings such as `"w"` and `"wq"`; the TUI ignores that context's overrides rather than choosing an ambiguous action.
+These sections cover the mail list and the reader, not the modes: remapping `archive` here leaves `e` meaning Done in Now and Todos. A chord also reserves its prefix: `"ra" = "archive"` replaces the single-key `r` reply shortcut. Avoid overlapping user bindings such as `"w"` and `"wq"`; the TUI ignores that context's overrides rather than choosing an ambiguous action.
 
 ### Remapping a mode's keys
 
-Now, Messages, To do (with `[catchup]` and `[expired]`), Updates, Reading and Archive each have a section of their own. Keys are spelled the way `mxr keys` prints them (`x`, `g x`, `Ctrl+d`, `Escape`), and each names an action id from `mxr keys --client tui --context <mode>`:
+Now, Messages, Todos (with `[catchup]` and `[expired]`), Notices, Newsletters and Records each have a section of their own. Keys are spelled the way `mxr keys` prints them (`x`, `g x`, `Ctrl+d`, `Escape`), and each names an action id from `mxr keys --client tui --context <mode>`. The old section names `[todo]`, `[updates]`, `[reading]` and `[archive]` still work:
 
 ```toml
-[todo]
-"x" = "todo.done"      # tick off with x; e no longer does it in To do
-"Z" = ""               # unbind Z in To do
+[todos]
+"x" = "todo.done"      # tick off with x; e no longer does it in Todos
+"Z" = ""               # unbind Z in Todos
 "d d" = "todo.edit"    # a sequence of your own
 
 [now]
@@ -1141,14 +1144,14 @@ Help, the command palette and mail-pane hints show the effective bindings for th
 - Gmail browser-auth accounts may exist at runtime without being editable config-backed entries.
 - IMAP/SMTP entries are the main editable config-backed account type.
 
-### Receiver authentication for structured To do fields
+### Receiver authentication for structured Todos fields
 
-`todo.trusted_authentication_services` maps exact account IDs to trusted receiver
+`todos.trusted_authentication_services` maps exact account IDs to trusted receiver
 `authserv-id` values and defaults to `{}`. Edit it with `mxr config edit` and
 restart the daemon. For example:
 
 ```toml
-[todo.trusted_authentication_services]
+[todos.trusted_authentication_services]
 "ACCOUNT_ID" = ["mx.example.net"]
 ```
 

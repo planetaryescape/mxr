@@ -47,22 +47,22 @@ Commands:
   code                The one-time code from your latest sign-in email, ready to paste
   now                 The few things that need you now, from every mode.
   arrivals            Where every email that arrived went, counted once each
-  reclassify          Move one email to a mode (X), or with --sender all of its sender's mail (P). To do and Archive add the email there. Undo with `mxr corrections undo <id>`
+  reclassify          Move one email to a mode (X), or with --sender all of its sender's mail (P). Todos and Records add the email there. Undo with `mxr corrections undo <id>`
   corrections         Every move, sender mode and Not-sure answer, newest first
   desk                What needs you, not what arrived: replies you owe, promises coming due, threads waiting on someone, and new mail from people, each with the reason it is there. Everything else is summarised as counts
-  reading             Reading: newsletters you chose, as an edition. Read when you like. Newest since your last visit first, the sources you read most on top, and nothing owed: items fade unless you keep them on Later
-  paper-trail         Paper trail: receipts, notifications and other automated mail in your inbox, grouped by sender, each with the reason it is here
-  sweep               Archive everything unpinned in Reading or Paper trail, or in one sender's bundle there. Preview with --dry-run, then archive with --yes; `mxr undo` reverses it
+  newsletters         Newsletters you chose, as an edition. Read when you like. Newest since your last visit first, the sources you read most on top, and nothing owed: items fade unless you keep them on Later [alias: reading]
+  paper-trail         Notices grouped by sender: receipts, notifications and other automated mail in your inbox, each with the reason it is here
+  sweep               Archive everything unpinned in Newsletters or Notices, or in one sender's bundle there. Preview with --dry-run, then archive with --yes; `mxr undo` reverses it
   pin                 Pin messages so a sweep leaves them where they are. Pins are local to this machine
   unpin               Unpin messages: the next sweep takes them too
-  why                 Why a message is where it is: people, Reading, Paper trail or screened out, and the rule that decided it
+  why                 Why a message is where it is: people, Newsletters, Notices or screened out, and the rule that decided it
   commitments         List, find, keep or resolve commitments: promises made in mail
   voice               Show or rebuild the account-level user voice profile
   humanize            Score or rewrite text using the deterministic humanizer gate
   snippets            Manage compose snippets (`;name` expansions)
-  todo                Things email asked you to do, ordered by when to act.
+  todos               Things email asked you to do, ordered by when to act. [alias: todo]
   records             Receipts, orders, bookings and documents. Ask for what you need.
-  updates             Notifications gathered twice a day. Read the digest, then let go.
+  notices             Notifications gathered twice a day. Read the digest, then let go. [alias: updates]
   keys                Every keyboard shortcut in the TUI and the web app, from one definition
   modes               How each mode explains itself: its job, empty states, keys and hints
   deliveries          Track packages and deliveries detected in your mail

@@ -4,11 +4,11 @@ description: The desk's lanes and Done rules, how mail is placed, and the JSON e
 ---
 
 This page lists the rules behind the [desk](/guides/now/) and the two
-places, [Reading and Paper trail](/guides/reading-and-paper-trail/), and the
+places, [Newsletters and Notices](/guides/newsletters-and-notices/), and the
 output of their commands. For keys, see the
 [keybindings reference](/reference/keybindings/). For flags, see the generated
 pages for [`mxr desk`](/reference/cli/desk/),
-[`mxr reading`](/reference/cli/reading/),
+[`mxr newsletters`](/reference/cli/newsletters/),
 [`mxr paper-trail`](/reference/cli/paper-trail/),
 [`mxr sweep`](/reference/cli/sweep/), [`mxr why`](/reference/cli/why/),
 [`mxr sender`](/reference/cli/sender/) and [`mxr pin`](/reference/cli/pin/).
@@ -77,8 +77,8 @@ The desk's `elsewhere` counts are not unread counts:
 
 | Key | Counts |
 |---|---|
-| `reading` | Reading mail that arrived in the inbox in the last 7 days, read or not. |
-| `paper_trail` | Paper trail mail from the last 7 days, deliveries and invites excluded. |
+| `reading` | Newsletters that arrived in the inbox in the last 7 days, read or not. |
+| `paper_trail` | Notices mail from the last 7 days, deliveries and invites excluded. |
 | `deliveries` | Active deliveries. |
 | `invites` | Upcoming invites you have not answered. |
 | `screener` | Senders first seen in the last 14 days with no decision yet, for `screener_account`. Anyone you have written to is never counted. |
@@ -180,7 +180,7 @@ settles it:
 | 3 | You chose a place for this sender with `mxr sender kind` or Move sender. | Your choice | `decision` |
 | 4 | One of your sorting rules matches. | The rule's choice | `custom_rule` |
 | 5 | A delivery update or a calendar invite. | Neither: they have their own pages | `delivery`, `invite` |
-| 6 | mxr weighs the signs in the message. | Messages, Paper trail or Reading | The sign that counted most |
+| 6 | mxr weighs the signs in the message. | Messages, Notices or Newsletters | The sign that counted most |
 
 A sender choice that is newer than the move in step 2 replaces it.
 
@@ -188,7 +188,7 @@ A sender choice that is newer than the move in step 2 replaces it.
 
 Step 6 looks for signs in the headers, the address, the sender's name, the
 subject and the first part of the text the sender wrote. Each sign adds
-weight to Messages, Paper trail or Reading. The wording adds weight too, in
+weight to Messages, Notices or Newsletters. The wording adds weight too, in
 English, German, French, Spanish, Italian, Portuguese, Dutch and other
 languages. mxr then picks the place where a mistake costs least: it is worse
 to hide a person's message than to show you a newsletter.
@@ -198,20 +198,20 @@ to hide a person's message than to show you a newsletter.
 | A personal mail app or address, a signature, a greeting that names you, a question to you | Messages | `person` |
 | An address you have written to | Messages | `written_to` |
 | A reply in a conversation you are part of | Messages | `person` |
-| A notifying address, such as `notifications@`, `alerts@` or `receipts@` | Paper trail | `automated_address` |
-| A notifying subdomain, such as `alerts.example.com` | Paper trail | `automated_domain` |
-| A `no-reply@` address | Paper trail | `no_reply_address` |
-| `Auto-Submitted`, a work tool's own headers, or a bulk mail service | Paper trail | `bulk_sender` |
-| A card or bank alert in the subject | Paper trail | `transaction_alert` |
-| A role address, such as `info@`, or an organisation's name as the sender | Paper trail | `role_address` |
-| The same subject patterns from this sender each time | Paper trail | `templated_sender` |
-| An order, a code, a booking, a bill, an offer or an issue in the text | Paper trail or Reading | `content` |
-| A newsletter address or subdomain | Reading | `newsletter_address`, `newsletter_domain` |
-| A `List-Id` header, or a list tag in the subject | Reading | `list_id` |
-| A `List-Unsubscribe` header | Reading, when nothing says it is a notice | `list_unsubscribe` |
+| A notifying address, such as `notifications@`, `alerts@` or `receipts@` | Notices | `automated_address` |
+| A notifying subdomain, such as `alerts.example.com` | Notices | `automated_domain` |
+| A `no-reply@` address | Notices | `no_reply_address` |
+| `Auto-Submitted`, a work tool's own headers, or a bulk mail service | Notices | `bulk_sender` |
+| A card or bank alert in the subject | Notices | `transaction_alert` |
+| A role address, such as `info@`, or an organisation's name as the sender | Notices | `role_address` |
+| The same subject patterns from this sender each time | Notices | `templated_sender` |
+| An order, a code, a booking, a bill, an offer or an issue in the text | Notices or Newsletters | `content` |
+| A newsletter address or subdomain | Newsletters | `newsletter_address`, `newsletter_domain` |
+| A `List-Id` header, or a list tag in the subject | Newsletters | `list_id` |
+| A `List-Unsubscribe` header | Newsletters, when nothing says it is a notice | `list_unsubscribe` |
 
 One sign rarely decides. Shops and banks add `List-Unsubscribe` to receipts,
-so a receipt with that header still goes to Paper trail.
+so a receipt with that header still goes to Notices.
 
 Some signs keep a message out of Messages:
 
@@ -257,8 +257,8 @@ Screener's **Decisions** tab lists it too:
 | `mxr sender kind` | Screener decision | Where their mail goes |
 |---|---|---|
 | `people` | allow | The desk. |
-| `reading` | feed | Reading. |
-| `paper-trail` | paper-trail | Paper trail. |
+| `newsletters` | feed | Newsletters. |
+| `notices` | paper-trail | Notices. |
 | `screened-out` | deny | Nowhere. New inbound mail is trashed and marked read as it syncs. |
 | `auto` | (cleared) | The placement rules decide again. |
 
@@ -277,7 +277,7 @@ v0.6.38 archived on arrival for feed and paper-trail senders stays archived.
 - A token works once, for the sweep it came from, and expires after 10
   minutes. An expired token archives nothing.
 - Use `mxr sweep` for a whole place. To sweep one sender from the TUI or
-  web app, open [Updates](/guides/updates/#pin-an-email-before-sweeping-its-sender).
+  web app, open [Notices](/guides/notices/#pin-an-email-before-sweeping-its-sender).
 - `--dry-run` and `--yes` cannot be combined. Without either, `mxr sweep`
   asks on a terminal and refuses elsewhere.
 - Pins are local to this machine. They are not provider stars.
@@ -373,7 +373,7 @@ Trimmed to one row:
 A real run has the `mutation_id` to pass to `mxr undo`. An item can also
 carry `resolved_commitment_id` (Due) and `error` (it could not be put away).
 
-### `mxr reading` and `mxr paper-trail --format json`
+### `mxr newsletters` and `mxr paper-trail --format json`
 
 ```json
 {

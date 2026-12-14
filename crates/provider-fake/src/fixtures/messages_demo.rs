@@ -9,7 +9,7 @@
 //! * Jon Bell asked a one-line question: a compact message.
 //! * Iris Chen wrote and you answered "Thanks, on it.": Recent.
 //! * Iris also wrote to Ruth with you only copied: that thread is in
-//!   Updates, not Messages.
+//!   Notices, not Messages.
 
 use super::{build_demo_msg, DemoMessage};
 use chrono::{DateTime, Duration, Utc};

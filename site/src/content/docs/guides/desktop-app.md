@@ -80,7 +80,7 @@ Open tabs and retained drafts stay attached to their original workspace.
 
 - **View** includes Command palette (⌘K), Show or hide the assistant (⌘.),
   Keyboard help and Enter Full Screen.
-- **Go** includes Go to Now, To do, Go to Inbox, Go to Trash, Rules,
+- **Go** includes Go to Now, Todos, Go to Inbox, Go to Trash, Rules,
   Settings and Diagnostics.
 - **Message** includes Reply, Reply all, Forward, Archive, Not now…, Move to…, Move
   to label…, Star or unstar, Mark read, Mark unread and Move to Trash.

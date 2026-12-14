@@ -121,8 +121,8 @@ Model availability reflects the host. Remote status omits its endpoint addresses
 Use the same preview and confirmation flows as you do locally. For example, preview a mode move before committing it:
 
 ```sh
-mxr reclassify MESSAGE_ID reading --dry-run --format json
-mxr reclassify MESSAGE_ID reading --format json
+mxr reclassify MESSAGE_ID newsletters --dry-run --format json
+mxr reclassify MESSAGE_ID newsletters --format json
 ```
 
 ## Save, preview and send a plain-text reply

@@ -30,10 +30,10 @@ const NAV_ACTIONS: Readonly<Record<string, string>> = {
 const FALLBACK: Pick<RailEntry, "id" | "name" | "key" | "group">[] = [
   { id: "now", name: "Now", key: "", group: "home" },
   { id: "messages", name: "Messages", key: "", group: "modes" },
-  { id: "todo", name: "To do", key: "", group: "modes" },
-  { id: "updates", name: "Updates", key: "", group: "modes" },
-  { id: "reading", name: "Reading", key: "", group: "modes" },
-  { id: "archive", name: "Archive", key: "", group: "modes" },
+  { id: "todo", name: "Todos", key: "", group: "modes" },
+  { id: "updates", name: "Notices", key: "", group: "modes" },
+  { id: "reading", name: "Newsletters", key: "", group: "modes" },
+  { id: "archive", name: "Records", key: "", group: "modes" },
   { id: "inbox", name: "Inbox", key: "", group: "lens" },
 ];
 

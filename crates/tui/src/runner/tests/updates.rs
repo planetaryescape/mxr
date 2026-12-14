@@ -27,7 +27,7 @@ fn updates_app() -> App {
     assert_eq!(app.mailbox.mailbox_view, MailboxView::Updates);
     assert!(
         app.mailbox.updates_page.pending_refresh && app.mailbox.pending_rail_refresh,
-        "opening Updates fetches the digest, its guide and the rail"
+        "opening Notices fetches the digest, its guide and the rail"
     );
     let seen = chrono::Utc::now();
     app.set_updates_digest(

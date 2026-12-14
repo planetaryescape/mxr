@@ -1,6 +1,6 @@
 //! Records with a moment: a trip starting in the next 72 hours, a ticket
 //! today, a return window closing in 3 days, a warranty ending within 30
-//! days. They show in Archive's "Coming up" strip and as one line on Now,
+//! days. They show in Records' "Coming up" strip and as one line on Now,
 //! the way a Wallet pass surfaces on its date. Return windows and
 //! warranties never become to-dos by themselves: most pass on purpose.
 

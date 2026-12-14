@@ -1,5 +1,5 @@
 //! One newsletter email as readable items, by rules and no model (blueprint
-//! 22, Reading; research reading.md §4).
+//! 22, Newsletters; research reading.md §4).
 //!
 //! The HTML is walked once into paragraphs and links. Hidden preheaders,
 //! the masthead and the footer are dropped. What is left decides the shape:

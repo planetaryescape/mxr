@@ -1,4 +1,4 @@
-//! Bridge tests for Reading and Paper trail: each route forwards exactly
+//! Bridge tests for Newsletters and Notices: each route forwards exactly
 //! the daemon request it names, with the protocol's defaults.
 
 use super::*;

@@ -9,8 +9,8 @@ It shows at most ten things, in four sections that never change order:
 
 - **People**: whose turn it is with you, from Messages. Never the people you
   are waiting on.
-- **Due soon**: To do's Now band, overdue first, then by act-by date.
-- **Updates**: one card for the latest digest (cut at 08:00 and 16:30):
+- **Due soon**: Todos' Now band, overdue first, then by act-by date.
+- **Notices**: one card for the latest digest (cut at 08:00 and 16:30):
   its headline, up to three lines that need a look or changed, and how much
   routine waits behind them.
 - **For tonight**: from 17:00, one issue to read, from the newsletter you read
@@ -27,7 +27,7 @@ numbers add up. A section with nothing in it disappears. When all four are
 empty, Now says "Clear" until another item surfaces. The caps live in the
 daemon, so the web app, the TUI and `mxr now` show the same ten things.
 
-Open [Archive](/guides/archive/) when you need a filed receipt, booking or
+Open [Records](/guides/records/) when you need a filed receipt, booking or
 reference. Records remain available there without adding work to Now.
 
 In the web app, expand the `Since … arrived` line to see where mail went,
@@ -61,10 +61,10 @@ DUE SOON
 UPDATES  16:30 digest  (+11 more, 149 routine)
   8 need a look, 6 changed. 149 routine from 5 sources.
   GitHub acme/api       Run failed: CI - main (9f8e7d6)
-  Google                Security alert: New sign-in from Chrome on Windows  (already in To do)
-  Stripe                Payout of R 4,210.00 failed: bank declined  (already in To do)
+  Google                Security alert: New sign-in from Chrome on Windows  (already in Todos)
+  Stripe                Payout of R 4,210.00 failed: bank declined  (already in Todos)
 
-Not now: Reading 5 this week
+Not now: Newsletters 5 this week
 ```
 
 That is the demo mailbox on a Saturday morning. Every row says which mode it
@@ -79,11 +79,11 @@ sorting questions, and check the weekly track record. The details account
 for every email that arrived since you last opened Now (at most 24 hours back):
 
 ```text
-Since 08:12: 50 arrived. 8 Messages · 10 Updates · 31 Reading · 1 spam. Also 2 in To do.
+Since 08:12: 50 arrived. 8 Messages · 10 Notices · 31 Newsletters · 1 spam. Also 2 in Todos.
 ```
 
 The counts sum to the total: each email is counted once, in the mode it is
-in now, and Spam and screened-out senders are counted too. To do and Archive
+in now, and Spam and screened-out senders are counted too. Todos and Records
 are "also", never added, because an email there is still in its own mode.
 An email that fits two modes counts once, in the mode it fits best.
 A count of zero is left out. Each count opens exactly those emails, newest
@@ -101,7 +101,7 @@ line's window:
 
 ```bash
 mxr arrivals
-mxr arrivals list --mode reading
+mxr arrivals list --mode newsletters
 ```
 
 Your sorting choices win. Otherwise this email's list and automation evidence
@@ -116,38 +116,38 @@ The stored-assessment details require changes made after
 `v0.6.158`; that release does not include them.
 
 Unknown purpose still has a home marked **Not sure**: Messages for possible
-personal mail, Updates for machine mail. Expand the arrivals line for provisional-placement counts. Run
+personal mail, Notices for machine mail. Expand the arrivals line for provisional-placement counts. Run
 `mxr classify report --format json` for bounded clusters of observed facts. The report reads
 stored answers only and names missing or stale assessments while reconciliation is pending.
 
 ## Move an email to where it belongs
 
 `X` moves the email under the cursor to another mode, on any row in Now,
-Messages, Updates, Reading and Inbox, and in the reader. Pick the mode with
+Messages, Notices, Newsletters and Inbox, and in the reader. Pick the mode with
 one key:
 
 | Key | Moves it to |
 |---|---|
 | `m` | Messages |
-| `x` | To do (adds a to-do from it) |
-| `u` | Updates |
-| `r` | Reading |
-| `e` | Archive (files the email's evidence as a record) |
+| `x` | Todos (adds a to-do from it) |
+| `u` | Notices |
+| `r` | Newsletters |
+| `e` | Records (files the email's evidence as a record) |
 
 The move takes effect at once in every client, and the toast asks once:
-"Moved to Reading. Always for this sender? (P)". `P` sends everything from
+"Moved to Newsletters. Always for this sender? (P)". `P` sends everything from
 that sender to the mode from now on; `u` or **Undo** puts the email back. In
-the picker, a capital `M`, `U` or `R` moves the sender straight away. To do
-and Archive keep their own `X` (not a to-do, not a record).
+the picker, a capital `M`, `U` or `R` moves the sender straight away. Todos
+and Records keep their own `X` (not a to-do, not a record).
 
 A sender's mode always wins over a move made before it, and a move made
 after it wins for that one email. Inbox rows name the mode each email went
-to, with the reason on hover or focus: "→ Updates · automated sender".
+to, with the reason on hover or focus: "→ Notices · automated sender".
 
 ```bash
-mxr reclassify MESSAGE_ID reading --dry-run
-mxr reclassify MESSAGE_ID reading
-mxr reclassify MESSAGE_ID updates --sender
+mxr reclassify MESSAGE_ID newsletters --dry-run
+mxr reclassify MESSAGE_ID newsletters
+mxr reclassify MESSAGE_ID notices --sender
 mxr corrections            # every move, newest first
 mxr corrections undo 12
 ```
@@ -160,7 +160,7 @@ from someone you've written to that only copied you:
 
 ```text
 2 emails I wasn't sure about. Where should these go?
-Sam Okafor copied you on "Boiler service at the flat". Updates for now.
+Sam Okafor copied you on "Boiler service at the flat". Notices for now.
 ```
 
 `X` answers it: `m`, `x`, `u`, `r` or `e` sends it to that mode, and `Enter`
@@ -175,20 +175,20 @@ emails you moved; mail you never opened isn't checked.
 | Key | What it does |
 |---|---|
 | `j` / `k` | Next and previous row |
-| `Enter` | Open the row in its own mode, on that row: a person in Messages, a to-do in To do, the card's first line in Updates, the pick in Reading's reader |
+| `Enter` | Open the row in its own mode, on that row: a person in Messages, a to-do in Todos, the card's first line in Notices, the pick in Newsletters' reader |
 | `e` | Done here, in the row's mode |
 | `r` | Reply to a person |
 | `a` | Reply all to a person |
 | `f` | Forward a person's email |
 | `o` | Open the email |
-| `E` | Let go of the Updates card, after a preview |
+| `E` | Let go of the Notices card, after a preview |
 | `X` | Move this email to another mode |
 | `P` | Move everything from this sender to a mode |
 | `u` | Undo |
 | `?` | What Now is for, then its keys |
 
 `r`, `a` and `f` work on a person's row, where the conversation is. A to-do,
-the Updates card and the reading pick are not conversations: `o` opens the
+the Notices card and the reading pick are not conversations: `o` opens the
 email first, and the reader's `r`, `a` and `f` work there.
 
 Done here takes the conversation out of that one mode until a new message
@@ -197,47 +197,47 @@ provider only when no mode holds it any more. The toast says which happened
 every time:
 
 ```text
-Done in Messages. Still in To do (due Mon).
+Done in Messages. Still in Todos (due Mon).
 Done. Archived in Gmail.
 ```
 
 `u` or the toast's **Undo** puts it back. To keep mail in the inbox even when
 the last mode lets go, set `modes.archive_on_last_done = false`. The desk's
-own Done at `/desk` follows the same rule: it never archives an email To do
+own Done at `/desk` follows the same rule: it never archives an email Todos
 still holds.
 
-In To do, `e` ticks off that one to-do. Another to-do on the same email stays
+In Todos, `e` ticks off that one to-do. Another to-do on the same email stays
 open, and the email stays in the inbox until the last one is ticked off. In
-Updates, `e` lets go of one source in the digest.
+Notices, `e` lets go of one source in the digest.
 
-On the web To do page, press `e` to tick off the lit row. When the left
+On the web Todos page, press `e` to tick off the lit row. When the left
 checkbox has focus, `Space` ticks it off or reopens it. When another button or
 link has focus, `Space` activates that control. Otherwise, press `Space` to see
 the lit row's explanation, arrival time and field evidence. You can also choose
 **details** on the row.
 
 ```bash
-mxr modes done THREAD_ID --mode todo --todo TODO_ID --dry-run
-mxr modes done --mode updates --sender notifications@github.com --account ACCOUNT_ID --dry-run
+mxr modes done THREAD_ID --mode todos --todo TODO_ID --dry-run
+mxr modes done --mode notices --sender notifications@github.com --account ACCOUNT_ID --dry-run
 ```
 
-`E` on the Updates card previews what letting go of the digest does ("Let go
-of 11 updates from 4 sources; 1 also in To do stays there.") and lets go of
+`E` on the Notices card previews what letting go of the digest does ("Let go
+of 11 updates from 4 sources; 1 also in Todos stays there.") and lets go of
 exactly that set when you confirm. See
-[Updates](/guides/updates/#let-go-of-the-digest-in-one-key).
+[Notices](/guides/notices/#let-go-of-the-digest-in-one-key).
 
 ## See which other modes hold an email
 
 One email can be in several modes: the landlord who asks "are you around
-Thursday?" and sends a lease to sign by Monday is in Messages and To do. On
+Thursday?" and sends a lease to sign by Monday is in Messages and Todos. On
 Now and in Messages, a row shows a small glyph for each other mode that
 holds it (the same glyph the sidebar uses for that mode), and hovering a
-glyph says why: "In To do: Sign the document from Sam Okafor, act by Mon 5
+glyph says why: "In Todos: Sign the document from Sam Okafor, act by Mon 5
 Oct". The reader and the person's page keep the sentence, in that mode's
 words:
 
 ```text
-Also in To do: Sign the document from Sam Okafor, act by Mon 5 Oct  g x
+Also in Todos: Sign the document from Sam Okafor, act by Mon 5 Oct  g x
 ```
 
 The `g` key opens that mode. From the command line:
@@ -251,13 +251,13 @@ mxr modes why MESSAGE_ID          # or --thread THREAD_ID
 When a person writes to you for the first time, their row carries a `new`
 mark. Put the lamp on it (`j`, or a click) and the row's actions give way to
 four glyph buttons, one per answer; hover a glyph for its name. On the
-keyboard, `X` opens the move picker, where `M` Messages, `U` Updates,
-`R` Reading and `D` Block answer for the sender (`P` opens just those four).
+keyboard, `X` opens the move picker, where `M` Messages, `U` Notices,
+`R` Newsletters and `D` Block answer for the sender (`P` opens just those four).
 The status bar spells it out while the row is lit: "New sender: X then
-M Messages · U Updates · R Reading · D Block". Answering moves the sender for
+M Messages · U Notices · R Newsletters · D Block". Answering moves the sender for
 their future mail too, and undo puts it back. The digits `1` to `4` that used
-to answer say where answering went until 0.6.197. Automated senders are never asked: their mail goes to Updates or
-Reading, and the row's why line names the rule. The
+to answer say where answering went until 0.6.197. Automated senders are never asked: their mail goes to Notices or
+Newsletters, and the row's why line names the rule. The
 [Screener](/guides/triage-flow/) page, under More, has a queue of the new
 senders its badge counts and a tab of every sender you have decided on.
 
@@ -269,20 +269,20 @@ The sidebar lists Now, the five modes and Inbox, with their keys:
 |---|---|---|
 | Now | `g h` | The front page; its badge counts people whose turn it is and things to act on |
 | Messages | `g m` | People and groups, with their conversations inside. The count is the people waiting on you, the same as Now |
-| To do | `g x` | Things email asked you to do, by when to act |
-| Updates | `g u` | Notifications as a briefing by source, twice a day |
-| Reading | `g r` | Newsletters as an [edition](/guides/reading/), with a Later shelf. No count: nothing in it is owed |
-| Archive | `g e` | Filed receipts, orders, bookings, bills and documents |
+| Todos | `g x` | Things email asked you to do, by when to act |
+| Notices | `g u` | Notifications as a briefing by source, twice a day |
+| Newsletters | `g r` | Newsletters as an [edition](/guides/newsletters/), with a Later shelf. No count: nothing in it is owed |
+| Records | `g e` | Filed receipts, orders, bookings, bills and documents |
 | Inbox | `g i` | Everything, newest first |
 
 Screener, Waiting on, Subscriptions, Snoozed and Reply later are in the rail's
 Views and Mail groups. Subscriptions no longer has a `g` key; `g u` opens
-Updates.
+Notices.
 `mxr modes rail` prints the same list with counts.
 
-On a phone the web app shows five tabs instead: Now, Messages, To do,
-Reading and More. More opens a sheet with Updates, Archive, Inbox and
-every other page. Updates also opens from the card on Now.
+On a phone the web app shows five tabs instead: Now, Messages, Todos,
+Newsletters and More. More opens a sheet with Notices, Records, Inbox and
+every other page. Notices also opens from the card on Now.
 
 ## The desk's lanes, and Messages
 
@@ -296,7 +296,7 @@ and shares Messages' rule for whose turn it is:
 - **New from people**: a directed request from a possible person you have not written to before.
 
 A thread you were only copied on, or one sent to more than 10 people, that
-you never wrote in is nobody's turn: it is in Updates. A turn nobody took
+you never wrote in is nobody's turn: it is in Notices. A turn nobody took
 goes quiet after three times your usual interval with that person, at least
 a week. The exact lane rules are in the
 [reference](/reference/desk-and-places/#lanes).
@@ -334,7 +334,7 @@ New from people 7
   Cal Brooks              Spring upgrade offer for your workspace · wrote to you      11h
   and 4 more (--limit to see them)
 
-Everything else: Reading 6 · Paper trail 3 · Deliveries 2 · Screener 27
+Everything else: Newsletters 6 · Notices 3 · Deliveries 2 · Screener 27
 ```
 
 That output is from `mxr desk --limit 3` against the demo mailbox. Each row
@@ -343,8 +343,8 @@ shows the counterparty, the subject, the reason, how long it has been, and
 least two past replies). A row that is past its usual time is flagged
 overdue; the web app colours its age.
 
-The **Everything else** line counts what arrived this week in Reading and
-Paper trail, active deliveries, open invites and new senders in the
+The **Everything else** line counts what arrived this week in Newsletters and
+Notices, active deliveries, open invites and new senders in the
 screener. None of those are unread counts.
 
 In the web app, the greeting counts the work ("Saturday morning. 3 replies,
@@ -364,7 +364,7 @@ Lines come from the cache at once. Missing ones are written in the
 background for the rows on screen first and appear as each is ready; the
 desk keeps a line's space under every row, so nothing moves. Pointing at a
 line names the model that wrote it. Newsletters and mailing lists never go
-to the model, and automated mail only on [Updates](/guides/updates/#a-model-can-say-what-the-email-says). With no model the rows look as they always did.
+to the model, and automated mail only on [Notices](/guides/notices/#a-model-can-say-what-the-email-says). With no model the rows look as they always did.
 
 A local model writes a line every few seconds (about 3 s each with gemma4 on
 Ollama), so a screen of rows fills in over a minute or so the first time,
@@ -559,15 +559,15 @@ mxr cat "$(mxr desk --format json | jq -r '.owed.rows[0].message_id')"
 ## Make the inbox your home instead
 
 In the web app, set **Settings > Appearance > Home** to **Inbox**. The
-arrival-order inbox shows everything, Updates and Reading mail included,
+arrival-order inbox shows everything, Notices and Newsletters mail included,
 and Now stays one key away (`g h`).
 
 ## When a conversation is not where you expect
 
 - **Not on the desk at all:** run `mxr why MESSAGE_ID`. A newsletter or
-  notification goes to Reading or Updates, and a screened-out sender
+  notification goes to Newsletters or Notices, and a screened-out sender
   never shows. To count a sender as a person, move them to People
-  ([move a sender](/guides/reading-and-paper-trail/#move-a-sender-for-good)).
+  ([move a sender](/guides/newsletters-and-notices/#move-a-sender-for-good)).
 - **Gone after you archived it:** You owe and New from people show only
   while the conversation is in the inbox. Undo, or move it back and wait for
   the next message.

@@ -179,7 +179,7 @@ where
                 .iter()
                 .filter(|item| item.message.date >= week)
                 .count();
-            (issues > 0).then(|| format!("Not now: Reading {issues} this week"))
+            (issues > 0).then(|| format!("Not now: Newsletters {issues} this week"))
         })
         .flatten();
 

@@ -132,7 +132,7 @@ export function markNotRecord(record: RecordData) {
   return withUndo(
     "record-dismiss",
     () => dismissRecords([record.id]),
-    "Couldn't take it out of Archive",
+    "Couldn't take it out of Records",
   );
 }
 
@@ -168,7 +168,7 @@ export function previewFile(messageId: string) {
 
 export function fileMessage(messageId: string) {
   if (refuseWhileDaemonDown("file it")) return;
-  return withUndo("record-file", () => fileRecord(messageId, false), "Couldn't file it in Archive");
+  return withUndo("record-file", () => fileRecord(messageId, false), "Couldn't file it in Records");
 }
 
 export function previewExport(account: string | null, filter: RecordFilter) {

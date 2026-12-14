@@ -29,7 +29,7 @@ fn todo_app(hints_seen: bool) -> App {
     assert_eq!(app.mailbox.mailbox_view, MailboxView::Todo);
     assert!(
         app.mailbox.todo_page.pending_refresh,
-        "opening To do fetches the runway and its guide"
+        "opening Todos fetches the runway and its guide"
     );
     let loaded = page(
         runway(vec![council_tax(), todo("todo_9", "Send the form")], vec![]),

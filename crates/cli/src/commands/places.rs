@@ -1,4 +1,4 @@
-//! `mxr reading`, `mxr paper-trail`, `mxr sweep`, `mxr pin`/`unpin`,
+//! `mxr newsletters`, `mxr paper-trail`, `mxr sweep`, `mxr pin`/`unpin`,
 //! `mxr why` and `mxr sender kind`: mail that isn't from people, where it
 //! lives, why, and how to clear it.
 
@@ -25,17 +25,26 @@ const fn place_data(place: PlaceArg) -> MailPlaceData {
 
 const fn place_title(place: MailPlaceData) -> &'static str {
     match place {
-        MailPlaceData::Reading => "Reading",
-        MailPlaceData::PaperTrail => "Paper trail",
+        MailPlaceData::Reading => "Newsletters",
+        MailPlaceData::PaperTrail => "Notices",
     }
 }
 
-pub(crate) const fn kind_label(kind: SenderKindData) -> &'static str {
+const fn kind_label(kind: SenderKindData) -> &'static str {
     match kind {
         SenderKindData::People => "people",
         SenderKindData::Reading => "reading",
         SenderKindData::PaperTrail => "paper-trail",
         SenderKindData::ScreenedOut => "screened-out",
+    }
+}
+
+const fn kind_name(kind: SenderKindData) -> &'static str {
+    match kind {
+        SenderKindData::People => "people",
+        SenderKindData::Reading => "Newsletters",
+        SenderKindData::PaperTrail => "Notices",
+        SenderKindData::ScreenedOut => "screened out",
     }
 }
 
@@ -414,13 +423,14 @@ pub async fn why(message_id: String, format: Option<OutputFormat>) -> anyhow::Re
             println!(
                 "{}: {} ({})",
                 terminal_text(sender_email),
-                kind_label(mail_kind.kind),
+                kind_name(mail_kind.kind),
                 terminal_text(&mail_kind.reason)
             );
             if let Some(also) = assessment.as_ref().and_then(|stored| stored.also.as_ref()) {
                 println!(
                     "also in {} ({})",
-                    terminal_text(&also.home),
+                    ModeKindData::parse(&also.home)
+                        .map_or_else(|| terminal_text(&also.home), |mode| mode.name().into()),
                     terminal_text(&also.reason)
                 );
             }
@@ -467,8 +477,8 @@ pub async fn sender_action(action: SenderAction) -> anyhow::Result<()> {
         OutputFormat::Json => println!("{}", serde_json::to_string_pretty(&data)?),
         OutputFormat::Jsonl => println!("{}", serde_json::to_string(&data)?),
         _ => {
-            let now = sender_kind.map_or("automatic", kind_label);
-            let before = previous.map_or("automatic", kind_label);
+            let now = sender_kind.map_or("automatic", kind_name);
+            let before = previous.map_or("automatic", kind_name);
             println!(
                 "{} is now {now} (was {before}).",
                 terminal_text(sender_email)

@@ -24,7 +24,7 @@ export function PlaceLayout({
   keepSearch = NO_KEYS,
   children,
 }: {
-  basePath: "/reading" | "/updates" | "/todo" | "/archive";
+  basePath: "/newsletters" | "/notices" | "/todos" | "/records";
   label: string;
   threadIds: () => string[];
   wideReader?: boolean;

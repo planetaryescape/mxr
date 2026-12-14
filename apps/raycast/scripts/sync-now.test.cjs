@@ -697,10 +697,10 @@ test("every mode view and ThreadDetail exposes Sync Now with the mail.sync short
   for (const [name, element] of [
     ["Now", React.createElement(Now)],
     ["Messages", React.createElement(Messages)],
-    ["To Do", React.createElement(Todo)],
-    ["Updates", React.createElement(Updates)],
-    ["Reading", React.createElement(Reading)],
-    ["Archive", React.createElement(Archive)],
+    ["Todos", React.createElement(Todo)],
+    ["Notices", React.createElement(Updates)],
+    ["Newsletters", React.createElement(Reading)],
+    ["Records", React.createElement(Archive)],
     ["ThreadDetail", React.createElement(ThreadDetail, { threadId: "t1", webPath: "/m/inbox/t1" })],
   ]) {
     cacheNamespaces.clear();

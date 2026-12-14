@@ -17,7 +17,7 @@ pub(in crate::handler) async fn fetch_article(
     let row = rows
         .iter()
         .find(|row| row.idx == idx)
-        .ok_or_else(|| HandlerError::Message(format!("No Reading item {key}")))?;
+        .ok_or_else(|| HandlerError::Message(format!("No newsletter item {key}")))?;
     let Some(url) = row.url.clone() else {
         return Err(HandlerError::InvalidRequest(
             "this item has no linked article: the issue is the whole piece".into(),

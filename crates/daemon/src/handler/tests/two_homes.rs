@@ -210,12 +210,12 @@ async fn choosing_the_first_mode_takes_the_email_out_of_the_second() {
         let fx = Fixture::new().await;
         let mail = receipt(&fx, ModeKindData::Reading).await;
         let moved = move_to(&fx, &mail, ModeKindData::Updates, source).await;
-        assert_eq!(moved.copy, "Now only in Updates.");
+        assert_eq!(moved.copy, "Now only in Notices.");
         let held = membership(&fx, &mail.thread_id).await;
         let modes: Vec<_> = held.modes.iter().map(|entry| entry.mode).collect();
         assert_eq!(modes, [ModeKindData::Updates]);
         let again = move_to(&fx, &mail, ModeKindData::Updates, None).await;
-        assert_eq!(again.copy, "Already in Updates.");
+        assert_eq!(again.copy, "Already in Notices.");
     }
 }
 

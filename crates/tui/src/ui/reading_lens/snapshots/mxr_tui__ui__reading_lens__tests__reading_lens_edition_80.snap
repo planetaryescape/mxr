@@ -2,7 +2,7 @@
 source: crates/tui/src/ui/reading_lens/tests.rs
 expression: rendered
 ---
-"╭ Reading ─ Newsletters you chose, as an edition. Read when you like.  Later 2 ╮"
+"╭ Newsletters ─ The ones you chose, as an edition. Read when you like. Later 2 ╮"
 "│                                                                              │"
 "│  SINCE YOU WERE LAST HERE                                                    │"
 "│▌ The quiet death of the three-pane layout                                    │"

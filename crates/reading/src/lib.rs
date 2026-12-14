@@ -1,4 +1,4 @@
-//! Reading (blueprint 22, phase 5): newsletters as an edition you visit,
+//! Newsletters (blueprint 22, phase 5): newsletters as an edition you visit,
 //! not a pile you owe.
 //!
 //! Plain data in, plain data out; the daemon reads the store and calls in.

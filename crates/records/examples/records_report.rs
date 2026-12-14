@@ -1,4 +1,4 @@
-//! Files Archive's records over a copy of a real mailbox and prints counts
+//! Files Records' records over a copy of a real mailbox and prints counts
 //! and timings only: never an issuer, title, amount or reference.
 //!
 //! ```text

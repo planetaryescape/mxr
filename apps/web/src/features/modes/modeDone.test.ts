@@ -49,7 +49,7 @@ describe("done here when nothing was done", () => {
   });
 });
 
-describe("named To do completion in flight", () => {
+describe("named Todos completion in flight", () => {
   beforeEach(() => {
     fetchMock.mockReset();
     useUndo.getState().clear();

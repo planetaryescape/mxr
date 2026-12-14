@@ -721,12 +721,14 @@ fn render_config(
     existing: Option<&str>,
     path: &Path,
 ) -> Result<String, ConfigError> {
-    let fresh = serialize_document(config, path)?;
+    let mut fresh = serialize_document(config, path)?;
     let Some(document) = existing.and_then(|text| text.parse::<toml_edit::DocumentMut>().ok())
     else {
         return Ok(fresh.to_string());
     };
-    let defaults = serialize_document(&MxrConfig::default(), path)?;
+    let mut defaults = serialize_document(&MxrConfig::default(), path)?;
+    keep_section_names(&document, &mut fresh);
+    keep_section_names(&document, &mut defaults);
 
     let mut complete = document.clone();
     merge_table(complete.as_table_mut(), fresh.as_table(), None);
@@ -744,6 +746,24 @@ fn render_config(
     } else {
         tracing::warn!("config save kept default values: leaving them out would change the config");
         Ok(complete)
+    }
+}
+
+const SECTION_NAMES: [(&str, &str); 3] = [
+    ("todo", "todos"),
+    ("updates", "notices"),
+    ("reading", "newsletters"),
+];
+
+/// A section the file holds under its other name is saved under that name,
+/// so its layout and comments survive and no section appears twice.
+fn keep_section_names(existing: &toml_edit::DocumentMut, rendered: &mut toml_edit::DocumentMut) {
+    for (saved_as, other_name) in SECTION_NAMES {
+        if existing.contains_key(other_name) {
+            if let Some(section) = rendered.remove(saved_as) {
+                rendered.insert(other_name, section);
+            }
+        }
     }
 }
 
@@ -1049,6 +1069,36 @@ mod write_tests {
         assert!(saved.contains("# the editor I use"), "{saved}");
         assert!(saved.contains("sync_interval = 120"), "{saved}");
         assert!(saved.contains("editor = \"nvim\""), "{saved}");
+    }
+
+    #[test]
+    fn mode_sections_load_and_save_under_their_old_and_new_names() {
+        let dir = tempfile::tempdir().expect("config fixture");
+        for (todo, updates, reading) in [
+            ("todo", "updates", "reading"),
+            ("todos", "notices", "newsletters"),
+        ] {
+            let path = dir.path().join(format!("{todo}.toml"));
+            let text = format!(
+                "# mine\n[{todo}]\ncatchup_days = 3\n\n[{updates}]\nauto_todo_alerts = false\n\n[{reading}]\nmarginalia_url = \"https://reader.example.com\"\n"
+            );
+            std::fs::write(&path, &text).expect("config fixture");
+
+            let mut config = load_config_file_as_written(&path).expect("config fixture");
+            assert_eq!(config.todo.catchup_days, 3, "{todo}");
+            assert!(!config.updates.auto_todo_alerts, "{updates}");
+            assert_eq!(
+                config.reading.marginalia_url.as_deref(),
+                Some("https://reader.example.com"),
+                "{reading}"
+            );
+
+            config.todo.catchup_days = 5;
+            save_config_to_path(&config, &path).expect("config fixture");
+
+            let saved = std::fs::read_to_string(&path).expect("config fixture");
+            assert_eq!(saved, text.replace("= 3", "= 5"));
+        }
     }
 
     #[test]

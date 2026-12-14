@@ -29,10 +29,10 @@ interface Crumb {
 const PAGE_TITLES: Record<string, string> = {
   now: "Now",
   messages: "Messages",
-  updates: "Updates",
-  archive: "Archive",
+  notices: "Notices",
+  records: "Records",
   desk: "Desk",
-  todo: "To do",
+  todos: "Todos",
   search: "Search",
   drafts: "Drafts",
   "reply-queue": "Reply later",
@@ -40,9 +40,8 @@ const PAGE_TITLES: Record<string, string> = {
   focus: "Focus & reply",
   snoozed: "Snoozed",
   screener: "Screener",
-  reading: "Reading",
+  newsletters: "Newsletters",
   arrivals: "Arrivals",
-  "paper-trail": "Paper trail",
   subscriptions: "Subscriptions",
   analytics: "Analytics",
   rules: "Rules",
@@ -58,18 +57,10 @@ const PAGE_TITLES: Record<string, string> = {
   compose: "Compose",
 };
 
-const THREAD_PLACES = new Set([
-  "search",
-  "desk",
-  "messages",
-  "todo",
-  "updates",
-  "reading",
-  "paper-trail",
-]);
+const THREAD_PLACES = new Set(["search", "desk", "messages", "todos", "notices", "newsletters"]);
 
 function threadIdInPath(parts: string[]): string | undefined {
-  if (parts[0] === "reading" && parts[1] === "item") return undefined;
+  if (parts[0] === "newsletters" && parts[1] === "item") return undefined;
   if (parts[0] === "m") return parts[1] === "label" || parts[1] === "saved" ? parts[3] : parts[2];
   if (THREAD_PLACES.has(parts[0] ?? "")) return parts[1];
   return undefined;
@@ -117,7 +108,7 @@ function useBreadcrumb(path: string, search: string): Crumb[] {
   if (THREAD_PLACES.has(parts[0] ?? "")) {
     const crumbs: Crumb[] = [{ label: title, to: `/${parts[0]}` }];
     if (openThreadId) crumbs.push({ label: subject });
-    if (parts[0] === "reading" && parts[1] === "item") crumbs.push({ label: "Reader" });
+    if (parts[0] === "newsletters" && parts[1] === "item") crumbs.push({ label: "Reader" });
     return crumbs;
   }
   if (parts[0] === "settings" && parts[1] === "all") return [{ label: "Settings" }];

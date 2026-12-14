@@ -1,4 +1,4 @@
-//! `mxr updates`: notifications as a briefing by source, gathered at fixed
+//! `mxr notices`: notifications as a briefing by source, gathered at fixed
 //! cuts and let go in one command.
 //!
 //! The daemon builds the digest, its lines and why lines; this prints them
@@ -339,7 +339,7 @@ fn table(digest: &UpdatesDigestData, marks: &AccountMarks) -> String {
             if let Some(suggestion) = &line.suggestion {
                 let _ = writeln!(
                     out,
-                    "    {} `mxr updates source {} muted`",
+                    "    {} `mxr notices source {} muted`",
                     terminal_text(suggestion),
                     terminal_text(&line.source_key)
                 );
@@ -368,7 +368,7 @@ fn table(digest: &UpdatesDigestData, marks: &AccountMarks) -> String {
         );
     }
     if let Some(expired) = &digest.expired_line {
-        let _ = writeln!(out, "\n{expired} `mxr updates --expired` lists them.");
+        let _ = writeln!(out, "\n{expired} `mxr notices --expired` lists them.");
     }
     for expired in &digest.expired {
         let _ = writeln!(
@@ -383,7 +383,7 @@ fn table(digest: &UpdatesDigestData, marks: &AccountMarks) -> String {
         );
     }
     if let Some(let_go) = &digest.let_go_line {
-        let _ = writeln!(out, "\n{} `mxr updates let-go`", terminal_text(let_go));
+        let _ = writeln!(out, "\n{} `mxr notices let-go`", terminal_text(let_go));
     }
     out
 }
@@ -434,7 +434,7 @@ fn render_source(change: &UpdateSourceChangeData, format: OutputFormat) -> anyho
                 String::new()
             } else {
                 format!(
-                    " Undo with: mxr updates source {} {}",
+                    " Undo with: mxr notices source {} {}",
                     change.source_key,
                     change.prior.as_str().replace('_', "-")
                 )

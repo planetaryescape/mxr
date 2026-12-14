@@ -1,4 +1,5 @@
 use crate::state::AppState;
+use mxr_protocol::ModeKindData;
 use mxr_rules::{Conditions, FieldCondition, Rule, RuleAction, StringMatch};
 use mxr_search::parse_query;
 
@@ -265,13 +266,13 @@ fn parse_rule_action_string(value: &str) -> Result<RuleAction, String> {
     }
     if let Some(value) = strip_action_prefix(trimmed, "treatment:") {
         let mode = value;
-        let treatment = match mode.to_ascii_lowercase().as_str() {
-            "messages" => mxr_rules::Treatment::Messages,
-            "updates" => mxr_rules::Treatment::Updates,
-            "reading" => mxr_rules::Treatment::Reading,
+        let treatment = match ModeKindData::parse(mode) {
+            Some(ModeKindData::Messages) => mxr_rules::Treatment::Messages,
+            Some(ModeKindData::Updates) => mxr_rules::Treatment::Updates,
+            Some(ModeKindData::Reading) => mxr_rules::Treatment::Reading,
             _ => {
                 return Err(format!(
-                    "Invalid treatment: {mode}; choose messages, updates or reading"
+                    "Invalid treatment: {mode}; choose messages, notices or newsletters"
                 ));
             }
         };

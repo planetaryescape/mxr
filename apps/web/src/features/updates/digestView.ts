@@ -123,7 +123,7 @@ export function tuneToast(sourceName: string, setting: UpdateSetting): string {
   const effect: Record<UpdateSetting, string> = {
     every_digest: "in every digest",
     changes_only: "only when something changes",
-    muted: "muted, its mail stays in Archive and search",
+    muted: "muted, its mail stays in Records and search",
     breakthrough: "always first, with a suggested to-do",
   };
   return `${sourceName}: ${effect[setting]}.`;

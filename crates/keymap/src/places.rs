@@ -1,3 +1,15 @@
+/// The context a mode's name stands for: "todos" is `todo`. Any other name
+/// is its own.
+pub fn context_id(name: &str) -> &str {
+    match name {
+        "todos" => "todo",
+        "notices" => "updates",
+        "newsletters" => "reading",
+        "records" => "archive",
+        _ => name,
+    }
+}
+
 /// The title of a TUI context or screen, as help and the keybindings page
 /// head its keys. `None` for a place with no keys of its own.
 pub fn place_title(place: &str) -> Option<&'static str> {
@@ -8,13 +20,13 @@ pub fn place_title(place: &str) -> Option<&'static str> {
         "screener" => "Screener queue",
         "now" => "Now",
         "messages" => "Messages",
-        "todo" => "To do",
-        "catchup" => "To do: catch-up",
-        "expired" => "To do: Expired",
-        "updates" => "Updates",
-        "reading" => "Reading",
-        "reading-reader" => "Reading: the issue",
-        "archive" => "Archive",
+        "todo" => "Todos",
+        "catchup" => "Todos: catch-up",
+        "expired" => "Todos: Expired",
+        "updates" => "Notices",
+        "reading" => "Newsletters",
+        "reading-reader" => "Newsletters: the issue",
+        "archive" => "Records",
         "focus" => "Focus & reply",
         "invites" => "Calendar invites",
         "search" => "Search results",
@@ -80,9 +92,9 @@ pub fn place_title(place: &str) -> Option<&'static str> {
         "saved-search-form" => "Saved search form",
         "messages-filter" => "Messages filter",
         "draft-options" => "Draft in my voice",
-        "records-prompt" => "Archive: fix a field",
-        "pass-menu" => "Archive: file this email",
-        "todo-prompt" => "To do: write a to-do",
+        "records-prompt" => "Records: fix a field",
+        "pass-menu" => "Records: file this email",
+        "todo-prompt" => "Todos: write a to-do",
         "arrivals-list" => "Arrivals",
         "resume-draft" => "Unsaved account form",
         "account-mode-switch" => "Account form: switch type",

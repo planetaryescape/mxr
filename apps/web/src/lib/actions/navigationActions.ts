@@ -79,7 +79,7 @@ export const navigationActions: ActionBehavior[] = [
   { id: "mail.undo", icon: Undo2, run: undoLast },
   { id: "nav.now", icon: MODE_GLYPHS.now, run: go("/now") },
   { id: "nav.messages", icon: MODE_GLYPHS.messages, run: go("/messages") },
-  { id: "nav.updates", icon: MODE_GLYPHS.updates, run: go("/updates") },
+  { id: "nav.updates", icon: MODE_GLYPHS.updates, run: go("/notices") },
   {
     id: "nav.archive-mode",
     icon: MODE_GLYPHS.archive,
@@ -110,7 +110,7 @@ export const navigationActions: ActionBehavior[] = [
   { id: "nav.reply-queue", icon: Reply, run: go("/reply-queue") },
   { id: "nav.owed", icon: Hourglass, run: go("/owed") },
   { id: "nav.invites", icon: CalendarDays, run: go("/invites") },
-  { id: "nav.reading", icon: MODE_GLYPHS.reading, run: go("/reading") },
+  { id: "nav.reading", icon: MODE_GLYPHS.reading, run: go("/newsletters") },
   { id: "nav.subscriptions", icon: MailX, run: go("/subscriptions") },
   { id: "nav.screener", icon: Shield, run: go("/screener") },
   { id: "nav.jobs", icon: ListTodo, run: go("/jobs") },

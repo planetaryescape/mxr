@@ -541,6 +541,19 @@ fn classify_sync_error(account: &str, err: &str) -> mxr_protocol::DoctorFinding 
                 ),
             ],
         )
+    } else if lower.starts_with("store error:")
+        && !(lower.contains("locked") || lower.contains("busy"))
+    {
+        (
+            DoctorFindingCategory::Storage,
+            vec![
+                "mxr could not use its local database. Check that the disk has free space and is not busy with a backup, trim or large copy.".into(),
+                format!(
+                    "mxr sync --account {} --wait --wait-timeout-secs 120",
+                    shell_words::quote(account)
+                ),
+            ],
+        )
     } else if crate::loops::classify_sync_error(err) == "network" {
         (
             DoctorFindingCategory::Network,
@@ -875,6 +888,9 @@ mod tests {
             ("gmail token 429", "Rate limited — retry after 120s", Kind::RateLimited, DoctorFindingCategory::Sync, false),
             ("gmail 403 usage limit with reason", "Rate limited by Gmail messages.get (rateLimitExceeded: Rate Limit Exceeded; 412 requests in the last hour) — retry after 1234s", Kind::RateLimited, DoctorFindingCategory::Sync, false),
             ("gmail cache write", "Provider error: Local token cache write failed: Permission denied (os error 13)", Kind::Store, DoctorFindingCategory::Storage, false),
+            ("store pool timeout", "Store error: pool timed out while waiting for an open connection", Kind::Store, DoctorFindingCategory::Storage, false),
+            ("store disk full", "Store error: error returned from database: (code: 13) database or disk is full", Kind::Store, DoctorFindingCategory::Storage, false),
+            ("store locked", "Store error: error returned from database: (code: 5) database is locked", Kind::Store, DoctorFindingCategory::SqliteLock, false),
             ("imap rejected credentials", "Provider error: Authentication failed: No Response: [AUTHENTICATIONFAILED] Invalid credentials (Failure)", Kind::Auth, DoctorFindingCategory::OAuth, true),
             ("imap login connection reset", "Provider error: Authentication failed: Connection reset by peer (os error 54)", Kind::Offline, DoctorFindingCategory::Network, false),
             ("imap login tls", "Provider error: Authentication failed: TLS handshake failed", Kind::Offline, DoctorFindingCategory::Network, false),

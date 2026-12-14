@@ -145,12 +145,12 @@ impl Stage {
 /// groceries, goods that the reader sends back, or goods that the reader sends
 /// to somebody else.
 pub fn find_parcel(email: &Email) -> Option<Parcel> {
-    let mut texts = email.texts.iter().copied();
-    let first = texts
-        .find(|text| text.trim().len() >= ENOUGH)
-        .or_else(|| email.texts.iter().copied().max_by_key(|text| text.len()))
-        .unwrap_or_default();
-    let first = Read::new(email, first);
+    let texts = email.texts;
+    let chosen = texts
+        .iter()
+        .position(|text| text.trim().len() >= ENOUGH)
+        .or_else(|| (0..texts.len()).max_by_key(|index| texts[*index].len()));
+    let first = Read::new(email, chosen.map_or("", |index| texts[index]));
     let odds = first.odds();
     if odds < SHOW {
         return None;
@@ -164,7 +164,10 @@ pub fn find_parcel(email: &Email) -> Option<Parcel> {
         named,
         ..
     } = first;
-    for text in texts.filter(|text| !text.trim().is_empty()) {
+    for (index, text) in texts.iter().enumerate() {
+        if Some(index) == chosen || text.trim().is_empty() {
+            continue;
+        }
         let more = Read::new(email, text);
         tracking.keep_best(more.tracking);
         order.keep_best(more.order);
@@ -339,6 +342,18 @@ mod tests {
         );
         assert_eq!(parcel.order.as_deref(), Some("48210"));
         assert_eq!(parcel.tracking.as_deref(), Some("AB123456789GB"));
+    }
+
+    #[test]
+    fn a_short_first_line_still_gives_its_number() {
+        let parcel = read(
+            "Northside Lamps northside.example",
+            &[
+                "Order number: 48210",
+                "Good news, we posted your lamp today and it is on its way to you.",
+            ],
+        );
+        assert_eq!(parcel.order.as_deref(), Some("48210"));
     }
 
     #[test]

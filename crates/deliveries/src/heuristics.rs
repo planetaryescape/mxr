@@ -3,6 +3,7 @@
 //! and schema.org signals to decide create / shortlist-for-LLM / reject and to
 //! fill fields without a model.
 
+use crate::arrival::end_of;
 use crate::data::{
     self, carrier_from_domain, ECOMMERCE_DOMAINS, PROMO_KEYWORDS, REVIEW_KEYWORDS, STAGE_KEYWORDS,
     SUBSCRIPTION_KEYWORDS,
@@ -161,7 +162,7 @@ pub fn assess(input: &DetectInput) -> Assessment {
         .captures(input.body_text)
         .or_else(|| ETA_ISO.captures(input.subject))
         .and_then(|c| c.get(1))
-        .and_then(|m| parse_iso_eod(m.as_str()));
+        .and_then(|m| end_of(m.as_str()));
 
     Assessment {
         score,
@@ -244,13 +245,6 @@ fn domain_root(domain: &str) -> Option<String> {
     let mut chars = label.chars();
     let first = chars.next()?;
     Some(first.to_uppercase().collect::<String>() + chars.as_str())
-}
-
-fn parse_iso_eod(s: &str) -> Option<DateTime<Utc>> {
-    chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d")
-        .ok()
-        .and_then(|d| d.and_hms_opt(23, 59, 59))
-        .map(|ndt| DateTime::<Utc>::from_naive_utc_and_offset(ndt, Utc))
 }
 
 #[cfg(test)]

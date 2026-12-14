@@ -189,9 +189,13 @@ pub fn merge_into(
 }
 
 /// Whether a delivery at `current` moves to `stage`. A parcel that a later
-/// email shows on its way was not cancelled after all.
+/// email shows on its way was not cancelled after all, in whatever order the
+/// two are scanned.
 fn follows(stage: DeliveryStatus, current: DeliveryStatus, latest: bool) -> bool {
     if !latest {
+        if stage == DeliveryStatus::Cancelled {
+            return current.rank() < DeliveryStatus::InTransit.rank();
+        }
         return stage.rank() > current.rank();
     }
     let current = match current {
@@ -379,7 +383,7 @@ mod tests {
                 .collect();
             let [found] = stored(&emails).await.try_into().expect("one delivery");
             assert_eq!(found.status, wanted.as_str(), "{stages:?}");
-            if stages.len() == 2 && !stages.contains(&Cancelled) {
+            if stages.len() == 2 {
                 emails.reverse();
                 let [found] = stored(&emails).await.try_into().expect("one delivery");
                 assert_eq!(found.status, wanted.as_str(), "{stages:?}, newest first");

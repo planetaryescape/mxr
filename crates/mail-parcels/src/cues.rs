@@ -160,7 +160,10 @@ const STAGES: &[(&str, &[&str])] = &[
             "yolda",
             "отправлен*",
             "в пути",
-            "передан* в доставку",
+            "передан в доставку",
+            "передана в доставку",
+            "передано в доставку",
+            "переданы в доставку",
             "відправлен*",
             "у дорозі",
             "skickat*",
@@ -372,10 +375,15 @@ const STAGES: &[(&str, &[&str])] = &[
             "klar til afhentning",
             "klar til henting",
             "noudettavissa",
-            "připraven* k vyzvednutí",
+            "připraven k vyzvednutí",
+            "připravena k vyzvednutí",
+            "připraveno k vyzvednutí",
+            "připraveny k vyzvednutí",
             "gata de ridicare",
             "átvehető",
-            "έτοιμ* για παραλαβή",
+            "έτοιμο για παραλαβή",
+            "έτοιμη για παραλαβή",
+            "έτοιμα για παραλαβή",
             "sẵn sàng để lấy",
             "siap diambil",
             "جاهز للاستلام",
@@ -537,7 +545,10 @@ const STAGES: &[(&str, &[&str])] = &[
             "devolvido ao remetente",
             "retour afzender",
             "zwrot do nadawcy",
-            "возвращен* отправителю",
+            "возвращен отправителю",
+            "возвращена отправителю",
+            "возвращено отправителю",
+            "возвращены отправителю",
             "差出人に返送",
             "退回寄件人",
             "반송",
@@ -1221,3 +1232,17 @@ const NAMES_A_VALUE: &[&str] = &["tracking", "order", "customer", "product", "ph
 pub(crate) static STAGE_CUES: LazyLock<Lexicon> = LazyLock::new(|| Lexicon::new(STAGES, &[]));
 pub(crate) static THING_CUES: LazyLock<Lexicon> =
     LazyLock::new(|| Lexicon::new(THINGS, NAMES_A_VALUE));
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_star_stands_only_at_the_end_of_a_phrase() {
+        for (_, phrases) in STAGES.iter().chain(THINGS) {
+            for phrase in *phrases {
+                assert!(!phrase.trim_end_matches('*').contains('*'), "{phrase}");
+            }
+        }
+    }
+}

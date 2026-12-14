@@ -126,11 +126,13 @@ static NAMES: LazyLock<Vec<(&'static str, Regex)>> = LazyLock::new(|| {
         .collect()
 });
 
+/// What can stand next to a name: no letter or digit, except in the scripts
+/// that put no space between words.
+const EDGE: &str = r"[^\p{L}\p{N}]|[\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}\p{Thai}]";
+
 fn whole(case: &str, pattern: &str) -> Regex {
-    Regex::new(&format!(
-        r"{case}(?:^|[^\p{{L}}\p{{N}}])(?:{pattern})(?:$|[^\p{{L}}\p{{N}}])"
-    ))
-    .expect("invariant: the courier patterns are valid")
+    Regex::new(&format!("{case}(?:^|{EDGE})(?:{pattern})(?:$|{EDGE})"))
+        .expect("invariant: the courier patterns are valid")
 }
 
 static SHAPES: LazyLock<Vec<(&'static str, Regex)>> = LazyLock::new(|| {
@@ -192,6 +194,10 @@ mod tests {
             ("Sent with UPS today", Some("UPS")),
             ("Collect it from an InPost locker", Some("InPost")),
             ("dhl will deliver it", Some("DHL")),
+            ("荷物は佐川急便でお届けします", Some("Sagawa")),
+            ("包裹已由顺丰速运揽收", Some("SF Express")),
+            ("CJ대한통운으로 발송", Some("CJ Logistics")),
+            ("DHLでお届け", Some("DHL")),
         ] {
             assert_eq!(named(text), wanted, "{text}");
         }

@@ -67,17 +67,17 @@ while looking at this mail, so expect a little less on other mail.
 | | Rules it replaces | This crate |
 |---|---|---|
 | Parcel emails it finds | 23.9% | 91.6% |
-| Times it is right when it shows a parcel | 85.9% | 92.9% |
-| Right stage | 66.4% | 86.5% |
+| Times it is right when it shows a parcel | 85.9% | 92.7% |
+| Right stage | 66.4% | 87.1% |
 | Tracking numbers it finds | 39.7% | 94.7% |
-| Order numbers it finds | 14.5% | 85.4% |
+| Order numbers it finds | 14.5% | 85.7% |
 
-It finds the arrival day in 87.5% of the emails that give one, and is right
-93.0% of the time. Some layouts repeat many times. Counted by email, it finds
-86.1% of the parcel emails and is right 91.3% of the time.
+It finds the arrival day in 89.1% of the emails that give one, and is right
+92.0% of the time. Some layouts repeat many times. Counted by email, it finds
+85.8% of the parcel emails and is right 92.1% of the time.
 
 On 480 invented emails in about 30 languages that the fit never saw, it finds
-91% of the parcels, is right 93% of the time and gives the right stage in 84%.
+91% of the parcels, is right 94% of the time and gives the right stage in 85%.
 
 Most wrong stages are between neighbours, such as `Preparing` and `Moving`.
 

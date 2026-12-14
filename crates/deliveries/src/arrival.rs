@@ -44,6 +44,12 @@ fn at(day: NaiveDate, time: NaiveTime) -> Option<DateTime<Utc>> {
     Some(moment.with_timezone(&Utc))
 }
 
+/// The last moment, where the reader is, of a day such as "2026-05-12".
+pub(crate) fn end_of(day: &str) -> Option<DateTime<Utc>> {
+    let day = NaiveDate::parse_from_str(day, "%Y-%m-%d").ok()?;
+    at(day, end_of_day())
+}
+
 fn end_of_day() -> NaiveTime {
     NaiveTime::from_hms_opt(23, 59, 59).unwrap_or(NaiveTime::MIN)
 }

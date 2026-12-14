@@ -28,6 +28,7 @@ SOURCE = HERE.parent / "src"
 EMAILS = HERE / "emails"
 BUCKETS = 1 << 15
 SCALE = 40
+SHOW = 0.7
 KINDS = "pmrsn"
 STAGES = [
     "ordered",
@@ -265,7 +266,7 @@ def fit(emails, use):
 def grade(emails, scores, which):
     kinds, stages, numbers, times = scores
     raised = np.exp(kinds - kinds.max(1, keepdims=True))
-    parcel = raised[:, 0] / raised.sum(1) >= 0.5
+    parcel = raised[:, 0] / raised.sum(1) >= SHOW
     asked, right = collections.Counter(), collections.Counter()
 
     def count(name, is_right):

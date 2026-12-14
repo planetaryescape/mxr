@@ -27,10 +27,11 @@ mod weights;
 
 use cues::LEXICON;
 pub use mail_signs::page_text;
-use mail_signs::{Page, Value};
+use mail_signs::{opening, Page};
 use weights::{BIAS, WEIGHTS};
 
 const READ: usize = 6_000;
+const READ_SUBJECT: usize = 500;
 const SCALE: f32 = 10.0;
 const SHOW: f32 = 3.0;
 
@@ -43,6 +44,9 @@ pub struct Found {
     /// The odds, from 0 to 1, that this is the code. Below about 0.95
     /// [`find_code`] returns nothing.
     pub odds: f32,
+    /// Which of the texts holds it, from 0. An email can give it in the
+    /// subject alone, and then there is none.
+    pub text: Option<usize>,
 }
 
 /// Finds the code to type or paste now, if the email gives one.
@@ -54,21 +58,20 @@ pub struct Found {
 /// It returns nothing for an order number, a booking reference, a voucher, a
 /// meeting passcode, or an email that only talks about codes.
 pub fn find_code(subject: &str, texts: &[&str]) -> Option<Found> {
-    let mut best: Option<(f32, Value)> = None;
-    for text in texts.iter().filter(|text| !text.trim().is_empty()) {
-        consider(subject, text, &mut best);
+    let mut best: Option<(f32, Found)> = None;
+    for (at, text) in texts.iter().enumerate() {
+        if !text.trim().is_empty() {
+            consider(subject, text, at, &mut best);
+        }
     }
     if best.is_none() {
-        consider(subject, "", &mut best);
+        consider(subject, "", 0, &mut best);
     }
     best.filter(|(score, _)| *score >= SHOW)
-        .map(|(score, candidate)| Found {
-            code: candidate.value,
-            odds: 1.0 / (1.0 + (-score).exp()),
-        })
+        .map(|(_, found)| found)
 }
 
-fn consider(subject: &str, text: &str, best: &mut Option<(f32, Value)>) {
+fn consider(subject: &str, text: &str, at: usize, best: &mut Option<(f32, Found)>) {
     let (text, subject_end) = joined(subject, text);
     let page = Page::new(&LEXICON, &text, subject_end, candidates::find(&text));
     for candidate in &page.values {
@@ -78,16 +81,17 @@ fn consider(subject: &str, text: &str, best: &mut Option<(f32, Value)>) {
             .sum::<i32>();
         let score = (total + BIAS) as f32 / SCALE;
         if best.as_ref().is_none_or(|(highest, _)| score > *highest) {
-            *best = Some((score, candidate.clone()));
+            let found = Found {
+                code: candidate.value.clone(),
+                odds: 1.0 / (1.0 + (-score).exp()),
+                text: (candidate.at.start >= subject_end).then_some(at),
+            };
+            *best = Some((score, found));
         }
     }
 }
 
 fn joined(subject: &str, text: &str) -> (String, usize) {
-    let end = text
-        .char_indices()
-        .nth(READ)
-        .map_or(text.len(), |(at, _)| at);
-    let subject = subject.replace(['\r', '\n'], " ");
-    (format!("{subject}\n{}", &text[..end]), subject.len())
+    let subject = opening(subject, READ_SUBJECT).replace(['\r', '\n'], " ");
+    (format!("{subject}\n{}", opening(text, READ)), subject.len())
 }

@@ -148,9 +148,8 @@ fn hidden(name: &str, tag: &str) -> bool {
     declares("display", &|value| value.starts_with("none"))
         || declares("visibility", &|value| value.starts_with("hidden"))
         || declares("opacity", &is_zero)
-        || declares("max-height", &is_zero)
         || (declares("overflow", &|value| value.starts_with("hidden"))
-            && declares("height", &is_zero))
+            && (declares("height", &is_zero) || declares("max-height", &is_zero)))
         || (declares("font-size", &is_zero) && !RESIZED_INSIDE.contains(&name))
 }
 
@@ -158,23 +157,60 @@ fn after_element<'a>(html: &'a str, name: &str) -> &'a str {
     let mut rest = html;
     let mut depth = 1usize;
     while let Some(start) = rest.find('<') {
-        let tag = &rest[start + 1..];
-        let Some(end) = tag.find('>') else {
+        let found = &rest[start..];
+        if let Some(comment) = found.strip_prefix("<!--") {
+            rest = after_comment(comment);
+            continue;
+        }
+        let tag = &found[1..];
+        let Some(end) = tag_end(tag) else {
             return "";
         };
-        if tag_name(&tag[..end]) == name {
-            if tag.starts_with('/') {
-                depth -= 1;
-            } else if !tag[..end].ends_with('/') {
-                depth += 1;
-            }
-        }
+        let inner = tag_name(&tag[..end]);
+        let closing = tag.starts_with('/');
         rest = &tag[end + 1..];
+        if inner == name && closing {
+            depth -= 1;
+        } else if name == "p" && inner != "br" && BLOCKS.contains(&inner.as_str()) {
+            return found;
+        } else if inner == name && !tag[..end].ends_with('/') {
+            depth += 1;
+        } else if !closing && SKIPPED.contains(&inner.as_str()) {
+            rest = after_raw(rest, &inner);
+        }
         if depth == 0 {
             return rest;
         }
     }
     ""
+}
+
+fn after_comment(comment: &str) -> &str {
+    comment.find("-->").map_or("", |end| &comment[end + 3..])
+}
+
+fn after_raw<'a>(html: &'a str, name: &str) -> &'a str {
+    find_ignoring_case(html, &format!("</{name}"))
+        .and_then(|start| html[start..].find('>').map(|end| &html[start + end + 1..]))
+        .unwrap_or("")
+}
+
+fn tag_end(tag: &str) -> Option<usize> {
+    let mut quote = None;
+    let mut last = b' ';
+    for (at, byte) in tag.bytes().enumerate() {
+        match quote {
+            Some(open) if byte == open => quote = None,
+            Some(_) => {}
+            None if byte == b'>' => return Some(at),
+            None if matches!(byte, b'"' | b'\'') && last == b'=' => quote = Some(byte),
+            None => {}
+        }
+        if !byte.is_ascii_whitespace() {
+            last = byte;
+        }
+    }
+    tag.find('>')
 }
 
 /// The text that a reader of `html` sees, up to about `limit` bytes. Styles,
@@ -185,10 +221,10 @@ pub fn page_text(html: &str, limit: usize) -> String {
     while !rest.is_empty() && out.len() < limit {
         if rest.starts_with('<') {
             if let Some(comment) = rest.strip_prefix("<!--") {
-                rest = comment.find("-->").map_or("", |end| &comment[end + 3..]);
+                rest = after_comment(comment);
                 continue;
             }
-            let Some(end) = rest.find('>') else {
+            let Some(end) = tag_end(&rest[1..]).map(|end| end + 1) else {
                 break;
             };
             let name = tag_name(&rest[1..end]);
@@ -201,9 +237,7 @@ pub fn page_text(html: &str, limit: usize) -> String {
                 continue;
             }
             if !closing && SKIPPED.contains(&name.as_str()) {
-                rest = find_ignoring_case(rest, &format!("</{name}"))
-                    .and_then(|start| rest[start..].find('>').map(|end| &rest[start + end + 1..]))
-                    .unwrap_or("");
+                rest = after_raw(rest, &name);
             } else if BLOCKS.contains(&name.as_str()) && !out.is_empty() && !out.ends_with('\n') {
                 out.truncate(out.trim_end_matches(' ').len());
                 out.push('\n');
@@ -270,6 +304,11 @@ mod tests {
             "<div class=preview style=display:none;font-size:1px>a friend</div>Sale",
             "<p class = \"a\" hidden>a friend</p>Sale",
             "<div style=\"overflow: hidden; height: 0px\">a friend</div>Sale",
+            "<div style=\"max-height:0;overflow:hidden\">a friend</div>Sale",
+            "<p hidden>a friend<p>Sale</p>",
+            "<div><p hidden>a friend</div>Sale",
+            "<p title=\"a > b\" hidden>a friend</p>Sale",
+            "<div hidden><!-- </div> -->a friend<style>i:after{content:'</div>'}</style></div>Sale",
         ] {
             assert_eq!(page_text(concealed, 100), "Sale", "{concealed}");
         }
@@ -281,6 +320,9 @@ mod tests {
             "<p class=\"hidden-xs\">kept</p>",
             "<p style=\"line-height:0;overflow:hidden\">kept</p>",
             "<p style=\"height:0\">kept</p>",
+            "<div style=\"max-height:0\">kept</div>",
+            "<p title=\"a > b\">kept</p>",
+            "<p title=\"never closed>kept</p>",
             "<p style=\"border: hidden !important\">kept</p>",
             "<p alt=\"a hidden place\">kept</p>",
         ] {

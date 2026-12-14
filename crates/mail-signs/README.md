@@ -43,6 +43,7 @@ assert!(bucket(&signs[0], 1 << 16) < 1 << 16);
 - **`Page`** takes the subject and the text as one string, and the place where
   the subject ends. Keep the line breaks.
 - **`bucket`** gives the place of a sign in a table of weights.
+- **`opening`** gives the first part of a long text and does not split a number.
 - **`page_text`** gives the text that a reader sees in an HTML page, without
   hidden parts, styles and scripts.
 

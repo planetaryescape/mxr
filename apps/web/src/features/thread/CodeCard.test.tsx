@@ -81,6 +81,15 @@ describe("the code in an open email", () => {
     expect(await screen.findByText(/expired at/)).toBeInTheDocument();
   });
 
+  it("says that the code has expired while the email stays open", async () => {
+    apiFetchMock.mockResolvedValue({ kind: "OneTimeCodes", codes: [codeRow("157392")] });
+    open();
+    expect(await screen.findByText(/expires at/)).toBeInTheDocument();
+    vi.setSystemTime(new Date("2026-12-14T10:08:01Z"));
+    fireEvent(document, new Event("visibilitychange"));
+    expect(await screen.findByText(/expired at/)).toBeInTheDocument();
+  });
+
   it("shows nothing for an email that gives no code", async () => {
     apiFetchMock.mockResolvedValue({ kind: "OneTimeCodes", codes: [codeRow("157392")] });
     const { container } = open("another");

@@ -67,24 +67,37 @@ impl<'a> Page<'a> {
     }
 }
 
+/// The first `limit` characters of `text`. A word or number that the limit
+/// would split is left out.
+pub fn opening(text: &str, limit: usize) -> &str {
+    let Some((end, next)) = text.char_indices().nth(limit) else {
+        return text;
+    };
+    let joins = |c: char| (c.is_alphanumeric() && !is_unspaced(c)) || matches!(c, '-' | '_');
+    if joins(next) {
+        text[..end].trim_end_matches(joins)
+    } else {
+        &text[..end]
+    }
+}
+
 /// The words of `text` in small letters. Every number becomes one "0", and the
 /// signs `: % £ $ € #` stay.
 pub fn words(text: &str) -> Vec<String> {
     let mut found = Vec::new();
     let mut word = String::new();
     for c in text.chars().chain([' ']) {
-        if c.is_alphabetic() || (c == '\'' && !word.is_empty()) {
-            if is_unspaced(c) {
-                found.push(c.to_string());
-            } else {
-                word.extend(c.to_lowercase());
-            }
+        let unspaced = is_unspaced(c) && c.is_alphabetic();
+        if !unspaced && (c.is_alphabetic() || (c == '\'' && !word.is_empty())) {
+            word.extend(c.to_lowercase());
             continue;
         }
         if !word.is_empty() {
             found.push(std::mem::take(&mut word));
         }
-        if c.is_ascii_digit() {
+        if unspaced {
+            found.push(c.to_string());
+        } else if c.is_ascii_digit() {
             if found.last().is_none_or(|last| last != "0") {
                 found.push("0".into());
             }

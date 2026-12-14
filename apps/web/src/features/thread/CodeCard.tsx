@@ -2,6 +2,7 @@ import { Copy } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { formatTime } from "@/lib/format";
+import { useClockLabel } from "@/lib/minuteClock";
 import { codeSender } from "@/features/updates/LatestCode";
 import { copyCode } from "@/features/updates/copyCode";
 import { useMessageCode } from "@/features/updates/api";
@@ -11,9 +12,12 @@ const MOST_BOXES = 10;
 
 export function CodeCard({ messageId, date }: { messageId: string; date: string }) {
   const code = useMessageCode(messageId, date);
+  const state = useClockLabel((now) =>
+    code && Date.parse(code.expires_at) <= now.getTime() ? "expired" : "valid",
+  );
   if (!code) return null;
   const expires = new Date(code.expires_at);
-  const expired = expires.getTime() <= Date.now();
+  const expired = state === "expired";
   return (
     <section
       aria-label="Code from this email"

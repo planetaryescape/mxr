@@ -6,6 +6,9 @@ use std::sync::LazyLock;
 const LONGEST: usize = 64;
 const SHORTEST: usize = 4;
 const SHORTEST_NUMBER: usize = 3;
+const MOST: usize = 200;
+
+const JOINED_BEFORE: &[&str] = &["ngu", "yi", "ngo", "nge"];
 
 static TOKEN: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
@@ -52,6 +55,9 @@ pub(crate) fn find(text: &str) -> Vec<Value> {
     let mut found = Vec::new();
     let mut from = 0;
     while let Some(token) = TOKEN.find_at(text, from) {
+        if found.len() == MOST {
+            break;
+        }
         let token = glued(token.as_str())
             .and_then(|end| NUMBER.find_at(&text[..token.start() + end], token.start()))
             .or_else(|| {
@@ -107,8 +113,7 @@ fn glued(token: &str) -> Option<usize> {
 
 fn prefix(token: &str) -> Option<usize> {
     let (word, number) = token.split_once('-')?;
-    let joined = word.len() > 1
-        && word.bytes().all(|b| b.is_ascii_lowercase())
+    let joined = JOINED_BEFORE.contains(&word)
         && number.len() >= SHORTEST
         && number.bytes().all(|b| b.is_ascii_digit());
     joined.then_some(word.len() + 1)
@@ -209,6 +214,7 @@ mod tests {
             ("Your one-time code:086254Please keep it", "086254"),
             ("Your code is 297", "297"),
             ("Ikhodi ngu-326203", "326203"),
+            ("Your code is abc-482913", "abc-482913"),
             (
                 "Login code is drane-iorpa-glaes-aloa",
                 "drane-iorpa-glaes-aloa",

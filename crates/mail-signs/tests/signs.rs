@@ -1,4 +1,4 @@
-use mail_signs::{words, Lexicon, Page, Value};
+use mail_signs::{opening, words, Lexicon, Page, Value};
 use std::sync::LazyLock;
 
 static PHRASES: LazyLock<Lexicon> = LazyLock::new(|| {
@@ -75,4 +75,18 @@ fn every_number_is_the_same_word() {
         words("It's £12 for 3: 注文"),
         ["it's", "£", "0", "for", "0", ":", "注", "文"]
     );
+}
+
+#[test]
+fn words_keep_their_order_where_scripts_meet() {
+    assert_eq!(words("Acmeのcode 12"), ["acme", "の", "code", "0"]);
+}
+
+#[test]
+fn a_long_text_is_cut_before_the_number_that_the_limit_splits() {
+    assert_eq!(opening("code 123456", 8), "code ");
+    assert_eq!(opening("code 123-456", 9), "code ");
+    assert_eq!(opening("code 123 456", 8), "code 123");
+    assert_eq!(opening("code 123456", 11), "code 123456");
+    assert_eq!(opening("確認コード", 2), "確認");
 }

@@ -39,6 +39,7 @@ It returns `None`, or a `Found` with:
 |---|---|
 | `code` | The code to copy. The spaces that only group the characters are gone, and the hyphens stay. |
 | `odds` | How sure it is, from 0.95 to 1. |
+| `text` | Which of your texts holds it, from 0. It is empty when only the subject gives the code. |
 
 ## How well it works
 
@@ -49,7 +50,7 @@ at this mail, so expect a little less on other mail.
 
 | | Rules it replaces | This crate |
 |---|---|---|
-| Codes it finds | 78.5% | 94.1% |
+| Codes it finds | 78.5% | 94.2% |
 | Times it is right when it shows a code | 75.9% | 97.8% |
 
 It misses most codes that are long strings from a link, and some codes of four

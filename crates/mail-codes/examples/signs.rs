@@ -18,5 +18,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         serde_json::to_writer(&mut out, &found)?;
         out.write_all(b"\n")?;
     }
+    out.flush()?;
     Ok(())
 }

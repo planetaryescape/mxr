@@ -54,3 +54,20 @@ fn every_case_still_holds() {
         .collect();
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
+
+#[test]
+fn a_code_that_the_reading_limit_splits_is_not_shown() {
+    let text = format!(
+        "{}Your verification code is 1234567890123456",
+        "\n".repeat(5_968)
+    );
+    assert_eq!(find_code("Your verification code", &[&text]), None);
+}
+
+#[test]
+fn the_answer_says_which_text_holds_the_code() {
+    let code = "Your sign-in code is 882308. It is valid for 5 minutes.";
+    let found = |subject, texts: &[&str]| find_code(subject, texts).map(|found| found.text);
+    assert_eq!(found("Sign in", &["Hello there.", code]), Some(Some(1)));
+    assert_eq!(found("882308 is your sign-in code", &[]), Some(None));
+}

@@ -1727,6 +1727,6 @@ BK, 2026-12-01: "Decide for me on the findings left and make the decisions and i
 
 **Considered**: More rules around the word "code"; a language model for each email; weights from the owner's own mail.
 
-**Why**: The rules needed the email to say "code" or "PIN", and many senders do not. On 18,128 real emails of one person, 606 of them with a code, the rules found 78.5% of the codes and were right in 75.9% of what they showed. The crate finds 94.1% and is right in 97.8%. A wrong code in a Copy button costs more than no button, so the crate says nothing when it is less than 95% sure. Invented mail was enough to pass these figures, so a public file needs no private source.
+**Why**: The rules needed the email to say "code" or "PIN", and many senders do not. On 18,128 real emails of one person, 606 of them with a code, the rules found 78.5% of the codes and were right in 75.9% of what they showed. The crate finds 94.2% and is right in 97.8%. A wrong code in a Copy button costs more than no button, so the crate says nothing when it is less than 95% sure. Invented mail was enough to pass these figures, so a public file needs no private source.
 
 **Trade-offs accepted**: It misses most codes that are long strings from a link. On invented emails in about 30 languages it finds 78% and is right in 98%. The real figures come from mail that was read while the signs were chosen, so another mailbox can score lower.

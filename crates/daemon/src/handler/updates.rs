@@ -24,7 +24,7 @@ pub(super) const MODE: &str = "updates";
 const HISTORY_DAYS: i64 = 365;
 const HISTORY_PER_SENDER: u32 = 20;
 const FACTS_BODY_BATCH: usize = 4;
-const CODE_TEXT_MAX: usize = 12_000;
+const CODE_TEXT_MAX: usize = 24_000;
 const FACTS_WRITE_BATCH: usize = 64;
 const HISTORY_SENDER_BATCH: usize = 100;
 

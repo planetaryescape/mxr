@@ -281,18 +281,20 @@ pub fn derive<Tz: TimeZone>(input: &FactInput<'_>, tz: &Tz) -> Fact {
         [] => &body_or_snippet[..],
         texts => texts,
     };
-    let code = find_code(input.subject, texts).map(|found| found.code);
+    let found = find_code(input.subject, texts);
     let window = window(
         &cleaned,
         body_line.as_deref().unwrap_or_default(),
         input.date,
         tz,
     );
-    let code_life = code.as_ref().map(|_| {
-        let text = format!("{cleaned}\n{}", texts.join("\n"));
+    let code_life = found.as_ref().map(|found| {
+        let beside = found.text.map_or("", |at| texts[at]);
+        let text = format!("{cleaned}\n{beside}\n{}", texts.join("\n"));
         code_window(&text, input.date)
     });
     let code_expires = code_life.as_ref().map(|life| life.until);
+    let code = found.map(|found| found.code);
     let window = match window {
         Some(w) if w.kind == WindowKind::Code => code_life.or(Some(w)),
         Some(w) => Some(w),
@@ -425,6 +427,21 @@ mod tests {
         let date = DateTime::UNIX_EPOCH + Duration::days(20_000);
         assert_eq!(alert.code_expires, Some(date + Duration::minutes(5)));
         assert_eq!(alert_window.until, date + Duration::days(2));
+
+        let both = derive_utc(&FactInput {
+            texts: &[
+                "Your session is valid for 2 hours.",
+                "Your one-time passcode is 882308. It is valid for 5 minutes.",
+            ],
+            ..input(
+                "security@bank.example",
+                Some("Bank"),
+                "MFA Login Authentication",
+                None,
+            )
+        });
+        assert_eq!(both.code.as_deref(), Some("882308"));
+        assert_eq!(both.code_expires, Some(date + Duration::minutes(5)));
 
         let none = derive_utc(&input(
             "deals@shop.example",

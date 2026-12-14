@@ -10,7 +10,7 @@ mod page;
 mod visible;
 
 pub use lexicon::{Cues, Found, Lexicon, Phrases};
-pub use page::{words, Page, Value};
+pub use page::{opening, words, Page, Value};
 pub use visible::page_text;
 
 /// The place of a sign in a table of `buckets` weights (FNV-1a).

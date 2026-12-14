@@ -400,7 +400,9 @@ pub(crate) async fn reconcile_account_at(
         tokio::task::yield_now().await;
     }
     let mut after = None;
-    while let Some(last) = reconcile_dirty_page_at(state, account, after.as_deref(), now).await? {
+    while let Some(last) =
+        reconcile_dirty_page_at(state, account, after.as_deref(), None, now).await?
+    {
         after = Some(last);
     }
     Ok(())
@@ -489,9 +491,13 @@ pub(crate) async fn reconciler_loop(
         let mut did_work = false;
         let mut all_clean = true;
         for account in accounts {
-            let settled = match (settled_at.get(&account.id), revision) {
-                (Some(&previous), Some(current)) if previous == current => true,
-                (Some(&previous), Some(current)) if previous < current => matches!(
+            let since = match (settled_at.get(&account.id), revision) {
+                (Some(&previous), Some(current)) if previous <= current => Some(previous),
+                _ => None,
+            };
+            let settled = match (since, revision) {
+                (Some(previous), Some(current)) if previous == current => true,
+                (Some(previous), Some(_)) => matches!(
                     state
                         .store
                         .assessment_changes_since(&account.id, previous)
@@ -513,7 +519,14 @@ pub(crate) async fn reconciler_loop(
                             (replayed == 100).then(String::new)
                         })
                 } else {
-                    reconcile_dirty_page(&state, &account.id, after.as_deref()).await
+                    reconcile_dirty_page_at(
+                        &state,
+                        &account.id,
+                        after.as_deref(),
+                        since,
+                        chrono::Utc::now(),
+                    )
+                    .await
                 };
                 match result {
                     Ok(Some(last)) => {
@@ -605,22 +618,32 @@ async fn replay_projections_at(
     Ok((acknowledged, projected))
 }
 
+#[cfg(test)]
 pub(super) async fn reconcile_dirty_page(
     state: &AppState,
     account: &AccountId,
     after: Option<&str>,
 ) -> Result<Option<String>, HandlerError> {
-    reconcile_dirty_page_at(state, account, after, chrono::Utc::now()).await
+    reconcile_dirty_page_at(state, account, after, None, chrono::Utc::now()).await
 }
 
 async fn reconcile_dirty_page_at(
     state: &AppState,
     account: &AccountId,
     after: Option<&str>,
+    settled_revision: Option<i64>,
     now: chrono::DateTime<chrono::Utc>,
 ) -> Result<Option<String>, HandlerError> {
     let replayed = replay_projections_at(state, account, now).await?.0;
-    let threads = state.store.dirty_assessment_threads(account, after).await?;
+    let threads = match settled_revision {
+        Some(revision) => {
+            state
+                .store
+                .dirty_assessment_threads_since(account, after, revision)
+                .await?
+        }
+        None => state.store.dirty_assessment_threads(account, after).await?,
+    };
     let Some(last) = threads.last().map(mxr_core::ThreadId::as_str) else {
         return Ok((replayed == 100).then(|| after.unwrap_or_default().to_string()));
     };

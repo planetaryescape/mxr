@@ -317,6 +317,11 @@ Paths are relative to the repository root.
 **Rejected**: Looking up every message behind every label. The recount runs after a message write in any account and holds the writer. The existing index on `flags` was also rejected, because a small account would then read the unread mail of every account.
 **Where**: crates/store/src/label.rs `RECOUNT_LABELS_SQL`; crates/store/migrations/125_unread_messages.sql
 
+### The unknown-direction repair reads the direction index for each account
+**Chosen**: The repair joins `accounts` to `messages`, so SQLite uses the index on account, direction and date. With no unknown rows in a database of 122k messages, it reads 9 pages, down from 30,549.
+**Rejected**: Filtering on `direction = 'unknown'` alone. No index starts with direction, so the query read the whole table after each sync that brought mail. A partial index was also rejected, because every message belongs to a stored account and the existing index answers the question.
+**Where**: crates/store/src/analytics.rs `reclassify_unknown_directions`
+
 ### Contacts refresh aggregates on a reader, writes in chunks, and prunes against the messages table
 **Chosen**: Message and reply-pair changes queue affected addresses in the same transaction. A refresh takes the newest queue entry as its cutoff and reads those addresses on a reader connection. The unary `+` on the queued email lets SQLite use the `lower(from_email)` and `lower(counterparty_email)` expression indexes. The refresh writes results in chunks, then clears the queue through the cutoff. An edit during a refresh stays queued for the next run. Only one refresh runs at a time. Before pruning a contact, the writer checks whether any mail still names it. Sync keeps its trailing-edge debounce. An explicit rebuild queues every contact address.
 **Rejected**: Scanning all mail on each refresh took a reader connection away from interactive queries. A single large write blocked other writers.

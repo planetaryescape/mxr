@@ -1,7 +1,8 @@
 //! schema.org structured-data fast-path. When a shipping email embeds JSON-LD
-//! (`ParcelDelivery` / `Order`), it is ground truth: we read fields directly
-//! and skip the LLM. Adoption is uneven across merchants, so this is purely
-//! opportunistic — absence is the common case, not an error.
+//! (`ParcelDelivery` / `Order`), we read fields directly. A `ParcelDelivery` is
+//! ground truth and skips the LLM. An `Order` alone is not: shops use it for
+//! courses and subscriptions too. Adoption is uneven across merchants, so this
+//! is purely opportunistic — absence is the common case, not an error.
 
 use crate::arrival::end_of;
 use crate::data::normalize_carrier;
@@ -23,6 +24,8 @@ pub struct SchemaExtract {
     pub eta_from: Option<DateTime<Utc>>,
     pub eta_until: Option<DateTime<Utc>>,
     pub items: Vec<DeliveryItem>,
+    /// The block names a delivery, not only an order.
+    pub names_delivery: bool,
 }
 
 impl SchemaExtract {
@@ -53,7 +56,7 @@ pub fn extract(html: Option<&str>) -> Option<SchemaExtract> {
         let Ok(value) = serde_json::from_str::<Value>(raw) else {
             continue;
         };
-        if !mentions_shipment(&value) {
+        if !mentions(&value, &["ParcelDelivery", "Order"]) {
             continue;
         }
         let extracted = build(&value);
@@ -79,6 +82,7 @@ fn build(v: &Value) -> SchemaExtract {
         eta_from: find_str(v, "expectedArrivalFrom").and_then(|s| parse_dt(&s)),
         eta_until: find_str(v, "expectedArrivalUntil").and_then(|s| parse_dt(&s)),
         items: collect_items(v),
+        names_delivery: mentions(v, &["ParcelDelivery"]),
     }
 }
 
@@ -103,19 +107,15 @@ fn parse_dt(s: &str) -> Option<DateTime<Utc>> {
     end_of(s)
 }
 
-/// Recursively detect any `@type` of ParcelDelivery / Order in the document
-/// (handles `@graph`, arrays, and nested objects).
-fn mentions_shipment(v: &Value) -> bool {
+/// Recursively detect any `@type` of `wanted` in the document (handles
+/// `@graph`, arrays, and nested objects).
+fn mentions(v: &Value, wanted: &[&str]) -> bool {
     match v {
         Value::Object(map) => {
-            if let Some(t) = map.get("@type") {
-                if type_matches(t, &["ParcelDelivery", "Order"]) {
-                    return true;
-                }
-            }
-            map.values().any(mentions_shipment)
+            map.get("@type").is_some_and(|t| type_matches(t, wanted))
+                || map.values().any(|value| mentions(value, wanted))
         }
-        Value::Array(items) => items.iter().any(mentions_shipment),
+        Value::Array(items) => items.iter().any(|item| mentions(item, wanted)),
         _ => false,
     }
 }

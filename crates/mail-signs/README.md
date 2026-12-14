@@ -6,7 +6,7 @@ the phrases near it, and the other values on the page.
 Use it to build a finder for one kind of value. Your crate says which pieces of
 text could be the value. This crate gives the signs of each piece. A weight for
 each sign then says which piece is the value. `mail-codes` finds sign-in codes
-this way.
+this way, and `mail-parcels` finds tracking and order numbers.
 
 It calls no service, reads no clock and keeps no state.
 

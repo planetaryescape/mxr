@@ -1,14 +1,18 @@
+use super::desk::self_matcher;
 use super::HandlerResult;
 use crate::state::AppState;
 use chrono::{Duration, Utc};
+use mail_signs::page_text;
 use mxr_core::id::{AccountId, DeliveryId, MessageId};
-use mxr_core::types::{MessageFlags, UnsubscribeMethod};
+use mxr_core::types::{Envelope, MessageDirection, MessageFlags, UnsubscribeMethod};
 use mxr_deliveries::lifecycle::ApplyOutcome;
-use mxr_deliveries::{detect, extract, lifecycle, Decision, DeliverySignal, DetectInput};
+use mxr_deliveries::{detect, extract, lifecycle, Decision, DetectInput};
 use mxr_llm::{BackfillHeldJob, LlmFeature};
 use mxr_protocol::{DeliveryData, DeliveryItemData, DeliveryScanSummary, ResponseData};
 use mxr_reader::{clean, ReaderConfig};
 use mxr_store::{Delivery, DeliveryListFilter};
+
+const PARCEL_TEXT_MAX: usize = 32_000;
 
 pub(super) async fn list_deliveries(
     state: &AppState,
@@ -146,7 +150,7 @@ async fn scan_recent(
         dry_run,
         ..Default::default()
     };
-    for message_id in &ids {
+    for message_id in ids.iter().rev() {
         match scan_one(state, message_id, llm_enabled, dry_run, true, LlmScope::Any).await {
             Ok(outcome) => summary_add(&mut summary, outcome),
             Err(error) => {
@@ -188,6 +192,7 @@ async fn scan_one(
     if envelope
         .flags
         .intersects(MessageFlags::SPAM | MessageFlags::TRASH)
+        || sent_by_reader(state, &envelope).await?
     {
         return Ok(outcome);
     }
@@ -206,15 +211,24 @@ async fn scan_one(
     let from_domain = domain_of(&envelope.from.email);
     let from_name = envelope.from.name.as_deref().unwrap_or("");
 
+    let html = body.as_ref().and_then(|b| b.text_html.as_deref());
+    let page = html.map(|html| page_text(html, PARCEL_TEXT_MAX));
+    let texts: Vec<&str> = page
+        .as_deref()
+        .into_iter()
+        .chain(body.as_ref().and_then(|b| b.text_plain.as_deref()))
+        .collect();
     let mut signal = detect(&DetectInput {
         from_name,
         from_domain: &from_domain,
         subject: &envelope.subject,
         body_text: &cleaned,
-        body_html: body.as_ref().and_then(|b| b.text_html.as_deref()),
+        texts: &texts,
+        body_html: html,
         link_count: envelope.link_count,
         body_word_count: envelope.body_word_count,
         has_unsubscribe: !matches!(envelope.unsubscribe, UnsubscribeMethod::None),
+        received_at: envelope.date,
     });
 
     if signal.decision == Decision::ShortlistLlm {
@@ -255,14 +269,18 @@ async fn scan_one(
             outcome.model_calls = u32::from(enriched.sent);
         }
         if signal.decision == Decision::ShortlistLlm {
-            signal.decision = degrade(&signal);
+            signal.decision = Decision::Reject;
         }
     }
 
     match signal.decision {
         Decision::Create => {
             if dry_run {
-                if lookup_exists(state, &envelope.account_id, &signal).await? {
+                if lifecycle::find(&state.store, &envelope.account_id, &signal)
+                    .await
+                    .map_err(|e| e.to_string())?
+                    .is_some()
+                {
                     outcome.updated = 1;
                 } else {
                     outcome.created = 1;
@@ -274,6 +292,7 @@ async fn scan_one(
                     message_id,
                     Some(&envelope.thread_id),
                     &signal,
+                    envelope.date,
                     Utc::now(),
                 )
                 .await
@@ -291,30 +310,23 @@ async fn scan_one(
     Ok(outcome)
 }
 
-fn degrade(signal: &DeliverySignal) -> Decision {
-    if signal.primary_tracking_number().is_some()
-        && mxr_deliveries::is_corroborated(&signal.matched_signals)
-    {
-        Decision::Create
-    } else {
-        Decision::Reject
-    }
-}
-
-async fn lookup_exists(
-    state: &AppState,
-    account_id: &AccountId,
-    signal: &DeliverySignal,
-) -> Result<bool, String> {
-    let Some(key) = signal.dedup_key.as_deref() else {
-        return Ok(false);
-    };
-    Ok(state
+/// The reader's reply to a shop quotes the parcel, and is not about it.
+async fn sent_by_reader(state: &AppState, envelope: &Envelope) -> Result<bool, String> {
+    let stored = state
         .store
-        .get_delivery_by_dedup(account_id, key)
+        .list_message_directions_by_ids(std::slice::from_ref(&envelope.id))
         .await
-        .map_err(|e| e.to_string())?
-        .is_some())
+        .map_err(|e| e.to_string())?;
+    let direction = match stored.get(&envelope.id) {
+        Some(known) if *known != MessageDirection::Unknown => *known,
+        _ => {
+            let is_self = self_matcher(state, &envelope.account_id)
+                .await
+                .map_err(|e| e.to_string())?;
+            MessageDirection::for_message(is_self(&envelope.from.email), envelope.flags)
+        }
+    };
+    Ok(direction == MessageDirection::Outbound)
 }
 
 fn summary_add(summary: &mut DeliveryScanSummary, outcome: ScanOutcome) {

@@ -28,6 +28,7 @@ ROOT = Path.cwd()
 ALLOW = {
     # Other projects use these without mxr, so they may name no mxr crate.
     "mail-codes": {"mail-signs"},
+    "mail-parcels": {"mail-signs"},
     "mail-signs": set(),
     "mxr": {
         "mail-signs",
@@ -108,7 +109,7 @@ ALLOW = {
     "mxr-compose": {"mxr-core", "mxr-mail-parse", "mxr-outbound"},
     "mxr-composer": {"mxr-compose", "mxr-humanizer", "mxr-llm", "mxr-protocol"},
     "mxr-config": {"mxr-core"},
-    "mxr-deliveries": {"mxr-core", "mxr-llm", "mxr-store"},
+    "mxr-deliveries": {"mail-parcels", "mxr-core", "mxr-llm", "mxr-store"},
     "mxr-export": {"mxr-core", "mxr-reader"},
     # Runs untrusted HTML parsing in a child process. Every crate that parses
     # mail HTML defines its parses against it, so it names no other mxr crate.

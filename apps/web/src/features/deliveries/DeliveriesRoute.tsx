@@ -33,9 +33,10 @@ const STATUS_LABELS: Record<string, string> = {
   exception: "Exception",
   returned: "Returned",
   expired: "Expired",
+  cancelled: "Cancelled",
 };
 
-const ATTENTION = new Set(["exception", "attempt_fail", "returned", "expired"]);
+const ATTENTION = new Set(["exception", "attempt_fail", "returned", "expired", "cancelled"]);
 
 const dayFormat = new Intl.DateTimeFormat(undefined, {
   weekday: "short",

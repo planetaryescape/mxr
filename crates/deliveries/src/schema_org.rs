@@ -3,6 +3,7 @@
 //! and skip the LLM. Adoption is uneven across merchants, so this is purely
 //! opportunistic — absence is the common case, not an error.
 
+use crate::arrival::end_of;
 use crate::data::normalize_carrier;
 use crate::DeliveryStatus;
 use chrono::{DateTime, Utc};
@@ -99,10 +100,7 @@ fn parse_dt(s: &str) -> Option<DateTime<Utc>> {
     if let Ok(dt) = DateTime::parse_from_rfc3339(s) {
         return Some(dt.with_timezone(&Utc));
     }
-    chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d")
-        .ok()
-        .and_then(|d| d.and_hms_opt(23, 59, 59))
-        .map(|ndt| DateTime::<Utc>::from_naive_utc_and_offset(ndt, Utc))
+    end_of(s)
 }
 
 /// Recursively detect any `@type` of ParcelDelivery / Order in the document

@@ -53,9 +53,19 @@ Paths are relative to the repository root.
 **Where**: crates/config/src/secret_store.rs, `SecretStore::set` serialize and `read` parse paths.
 
 ### Deliveries: a tracking-number string alone never creates a delivery
-**Chosen**: `detect` creates only when the signal is corroborated by a shipping context (carrier or merchant sender, shipping subject, schema.org, or another corroborating signal). Amazon TBA is the exception: the checksum library validates it with high precision, so it is trusted regardless of sender. A post-delivery review or survey email never creates or resurrects a delivery, and a Create needs a dedup key; otherwise the LLM tries to recover identifiers. The decision ladder favours precision over recall.
-**Rejected**: creating from any checksum-valid number, because loose carrier formats (for example DHL eCommerce) match unrelated strings.
-**Where**: crates/deliveries/src/lib.rs, `detect`, `CORROBORATING_SIGNALS`.
+**Chosen**: `detect` creates a delivery when the `mail-parcels` crate says the email is about a parcel for the reader (D202), or schema.org markup does, and there is a tracking number, or an order number with a merchant, to key it by. A number alone gives nothing: the crate weighs the whole email first. The keyword rules stay as a net. What they shortlist and the crate turned down goes to the LLM when there is one, and so does a parcel email from a known sender with no key. A post-delivery review or survey email never creates or resurrects a delivery. With no LLM, a shortlisted email creates nothing.
+**Rejected**: creating from any checksum-valid number, because loose carrier formats (for example DHL eCommerce) match unrelated strings; a list of known shops, because most parcels come from shops that no list has.
+**Where**: crates/deliveries/src/lib.rs, `detect`; crates/deliveries/src/parcel.rs.
+
+### The day of an arrival is read from the day of the email, or not at all
+**Chosen**: `mxr-deliveries` has its own small reader for the arrival words. A named day is the first such day from the send day on, so "Thursday" in an email of that Thursday is the same day. A day before the send day, and a date such as 04/05 with two likely readings, give nothing.
+**Rejected**: `due_words` from `mxr-core`. It reads a named day as the next one after today, moves a past date to the next year, and drops words that it cannot read, so "12/03/2026, 10:30" became today at 10:30. That is right for reminders and wrong here.
+**Where**: crates/deliveries/src/arrival.rs.
+
+### The send time of an email orders the steps of a delivery
+**Chosen**: each step has the time its email was sent. The four stages at the door share a rank, and the latest email decides between them. An older email can only move a delivery to a higher rank. Delivered outranks every other stage, and a later email about a moving parcel undoes a cancellation.
+**Rejected**: the time of the scan, because a scan of old mail runs in any order and would put every old parcel at today; a fixed rank for each stage, because a parcel can be missed and then go out again.
+**Where**: crates/deliveries/src/lifecycle.rs, `follows`; crates/deliveries/src/lib.rs, `rank`.
 
 ### Deliveries: deterministic and schema fields win over the LLM
 **Chosen**: `merge` in `extract.rs` lets schema.org and deterministic fields stand and the LLM only fills gaps. A tracking number from the LLM is re-validated by checksum before it is adopted.

@@ -115,6 +115,7 @@ fn status_label(status: &str) -> &str {
         "exception" => "Exception",
         "returned" => "Returned",
         "expired" => "Expired",
+        "cancelled" => "Cancelled",
         other => other,
     }
 }

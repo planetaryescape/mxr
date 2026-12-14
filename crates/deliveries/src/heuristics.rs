@@ -3,6 +3,7 @@
 //! and schema.org signals to decide create / shortlist-for-LLM / reject and to
 //! fill fields without a model.
 
+use crate::arrival::end_of;
 use crate::data::{
     self, carrier_from_domain, ECOMMERCE_DOMAINS, PROMO_KEYWORDS, REVIEW_KEYWORDS, STAGE_KEYWORDS,
     SUBSCRIPTION_KEYWORDS,
@@ -66,6 +67,12 @@ const ROLE_NOISE: &[&str] = &[
     "mailer",
     "auto",
     "do-not-reply",
+];
+
+/// Labels under a country's domain that many companies share: "acme.co.uk".
+const SHARED_LABELS: &[&str] = &[
+    "ac", "co", "com", "edu", "gen", "gob", "gov", "ind", "ltd", "me", "ne", "net", "nom", "or",
+    "org", "plc", "web",
 ];
 
 pub fn assess(input: &DetectInput) -> Assessment {
@@ -155,7 +162,7 @@ pub fn assess(input: &DetectInput) -> Assessment {
         .captures(input.body_text)
         .or_else(|| ETA_ISO.captures(input.subject))
         .and_then(|c| c.get(1))
-        .and_then(|m| parse_iso_eod(m.as_str()));
+        .and_then(|m| end_of(m.as_str()));
 
     Assessment {
         score,
@@ -222,27 +229,22 @@ fn merchant_from_sender(name: &str, domain: &str, sender: SenderClass) -> Option
     domain_root(domain)
 }
 
-/// The second-level label of a domain, capitalized ("shop.acme.co.uk"→"Acme").
+/// The label that a company registers, capitalized ("shop.acme.co.uk"→"Acme").
 fn domain_root(domain: &str) -> Option<String> {
-    let parts: Vec<&str> = domain.trim_start_matches("www.").split('.').collect();
-    let label = if parts.len() >= 2 {
-        parts[parts.len() - 2]
-    } else {
-        parts.first().copied().unwrap_or("")
-    };
+    let mut parts: Vec<&str> = domain.trim_start_matches("www.").split('.').collect();
+    if parts.len() >= 2 {
+        let country = parts.pop().is_some_and(|last| last.len() == 2);
+        if country && parts.len() >= 2 && parts.last().is_some_and(|l| SHARED_LABELS.contains(l)) {
+            parts.pop();
+        }
+    }
+    let label = parts.last().copied().unwrap_or("");
     if label.is_empty() {
         return None;
     }
     let mut chars = label.chars();
     let first = chars.next()?;
     Some(first.to_uppercase().collect::<String>() + chars.as_str())
-}
-
-fn parse_iso_eod(s: &str) -> Option<DateTime<Utc>> {
-    chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d")
-        .ok()
-        .and_then(|d| d.and_hms_opt(23, 59, 59))
-        .map(|ndt| DateTime::<Utc>::from_naive_utc_and_offset(ndt, Utc))
 }
 
 #[cfg(test)]
@@ -264,6 +266,8 @@ mod tests {
             link_count: 1,
             body_word_count: 80,
             has_unsubscribe: false,
+            texts: &[],
+            received_at: DateTime::UNIX_EPOCH,
         }
     }
 
@@ -291,5 +295,18 @@ mod tests {
         ));
         assert_eq!(a.order_number.as_deref(), Some("AB-12345"));
         assert_eq!(a.merchant.as_deref(), Some("Acme Store"));
+    }
+
+    #[test]
+    fn a_shop_is_named_by_the_label_it_registers() {
+        for (domain, wanted) in [
+            ("shop.acme.co.uk", "Acme"),
+            ("acme.com.au", "Acme"),
+            ("mail.acme.com", "Acme"),
+            ("acme.de", "Acme"),
+            ("co.uk", "Co"),
+        ] {
+            assert_eq!(domain_root(domain).as_deref(), Some(wanted), "{domain}");
+        }
     }
 }

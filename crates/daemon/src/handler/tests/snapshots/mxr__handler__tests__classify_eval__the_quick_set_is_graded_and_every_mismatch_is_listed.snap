@@ -3,8 +3,8 @@ source: crates/daemon/src/handler/tests/classify_eval.rs
 expression: "report(&summary, &mismatches)"
 ---
 label schema v3; 185 labelled in the set, 185 in the mailbox, 0 not placed
-who     159/182  87.4%
-home    160/182  87.9%
+who     160/182  87.9%
+home    161/182  88.5%
 record  171/182  94.0%
 
 asks graded on 185 emails
@@ -91,7 +91,7 @@ zone             authored+forwarded+subject+unattributed emails      2 expected 
 zone             authored+quoted+signature+subject+unattributed emails      1 expected     0 found     0 tp     0 fp     0 fn     0 precision      - recall      -
 zone             authored+subject+unattributed      emails    181 expected    35 found    35 tp    35 fp     0 fn     0 precision 100.0% recall 100.0%
 
-57 mismatches
+55 mismatches
 application-auto-ack demo-msg-148 who: expected machine, got list [label to check]
 application-auto-ack demo-msg-148 home: expected updates, got reading [label to check]
 calendar-invite demo-msg-128 due: expected 7 days 11 hours after it was sent, got none [label to check]
@@ -107,8 +107,6 @@ invoice-in-euros demo-msg-182 home: expected updates, got messages
 municipal-account-in-rand demo-msg-195 record: expected yes, got no [label to check]
 payment-failed demo-msg-132 record: expected no, got yes
 positive-balance-due demo-msg-170 record: expected yes, got no
-receipt-asks-for-an-address demo-msg-111 who: expected machine, got person [label to check]
-receipt-asks-for-an-address demo-msg-111 home: expected updates, got messages [label to check]
 receipt-with-unsubscribe-header demo-msg-142 who: expected machine, got list
 receipt-with-unsubscribe-header demo-msg-142 home: expected updates, got reading
 records-event-tickets demo-msg-38 who: expected machine, got person

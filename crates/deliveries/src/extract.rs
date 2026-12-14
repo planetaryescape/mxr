@@ -20,7 +20,7 @@ use serde::Deserialize;
 const SYSTEM_PROMPT: &str = "You classify and extract package-delivery details from a single email. \
 Output STRICT JSON and nothing else, with this schema:\n\
 {\"is_shipment_related\": bool, \
-\"status\": \"ordered|info_received|in_transit|out_for_delivery|attempt_fail|available_for_pickup|delivered|exception|returned|expired|null\", \
+\"status\": \"ordered|info_received|in_transit|out_for_delivery|attempt_fail|available_for_pickup|delivered|exception|returned|expired|cancelled|null\", \
 \"merchant\": str|null, \"carrier\": str|null, \"tracking_number\": str|null, \
 \"tracking_url\": str|null, \"order_number\": str|null, \
 \"items\": [{\"name\": str, \"quantity\": int|null}], \

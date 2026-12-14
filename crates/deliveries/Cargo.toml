@@ -12,6 +12,7 @@ publish = false
 workspace = true
 
 [dependencies]
+mail-parcels = { workspace = true }
 mxr-core = { workspace = true }
 mxr-llm = { workspace = true }
 mxr-store = { workspace = true }

@@ -175,7 +175,15 @@ async fn delivery_scan_makes_exactly_the_calls_its_dry_run_predicted() {
     for (number, days) in [("10001", 2), ("10002", 20)] {
         let subject = format!("Order #AB-{number} confirmation — thanks for your order");
         let from = ("Acme Store", "orders@mail.acme.com");
-        mail(&fx, from, ME, &subject, "We received your order.", days).await;
+        mail(
+            &fx,
+            from,
+            ME,
+            &subject,
+            "Your download is ready. Thank you for buying the digital edition.",
+            days,
+        )
+        .await;
     }
 
     let scan = |dry_run| Request::ScanDeliveries {

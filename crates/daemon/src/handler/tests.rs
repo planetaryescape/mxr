@@ -786,6 +786,7 @@ mod commitments_authority;
 mod compose_assist;
 mod compose_eval;
 mod deferral;
+mod deliveries;
 mod desk;
 mod desk_done;
 mod draft_attachment_resources;

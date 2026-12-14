@@ -269,6 +269,38 @@ impl super::Store {
         }
     }
 
+    /// The deliveries of one order number within an account, newest first. Two
+    /// shops can use the same number, so the caller also compares the shop.
+    pub async fn deliveries_by_order(
+        &self,
+        account_id: &AccountId,
+        order_number: &str,
+    ) -> Result<Vec<Delivery>, sqlx::Error> {
+        let aid = account_id.as_str();
+        let order_number = order_number.trim();
+        let started_at = std::time::Instant::now();
+        let rows = sqlx::query!(
+            r#"SELECT id as "id!", account_id as "account_id!",
+                      dedup_key as "dedup_key!", merchant, carrier,
+                      tracking_number, tracking_url, order_number,
+                      status as "status!", eta_from, eta_until, delivered_at,
+                      items_json as "items_json!", confidence as "confidence!: f64",
+                      source as "source!", thread_id,
+                      last_event_at as "last_event_at!",
+                      created_at as "created_at!", updated_at as "updated_at!",
+                      resolved_at, dismissed_at
+               FROM deliveries
+               WHERE account_id = ? AND trim(order_number) = ? COLLATE NOCASE
+               ORDER BY last_event_at DESC"#,
+            aid,
+            order_number,
+        )
+        .fetch_all(self.reader())
+        .await?;
+        trace_lookup("deliveries.by_order", started_at, !rows.is_empty());
+        rows.into_iter().map(|r| delivery_from_row!(r)).collect()
+    }
+
     /// List deliveries across all accounts for the given filter, newest first.
     pub async fn list_deliveries(
         &self,
@@ -543,6 +575,30 @@ mod tests {
             resolved_at: None,
             dismissed_at: None,
         }
+    }
+
+    #[tokio::test]
+    async fn an_order_number_finds_its_deliveries_newest_first() {
+        let store = Store::in_memory().await.unwrap();
+        let (account_id, _) = seed(&store).await;
+        let older = sample(&account_id, "k1", "ordered");
+        let newer = Delivery {
+            last_event_at: anchor() + Duration::days(1),
+            ..sample(&account_id, "k2", "in_transit")
+        };
+        let other = Delivery {
+            order_number: Some("B-200".into()),
+            ..sample(&account_id, "k3", "ordered")
+        };
+        for d in [&older, &newer, &other] {
+            store.insert_delivery(d).await.unwrap();
+        }
+        let found = store
+            .deliveries_by_order(&account_id, " a-100 ")
+            .await
+            .unwrap();
+        let ids: Vec<_> = found.into_iter().map(|d| d.id).collect();
+        assert_eq!(ids, [newer.id, older.id]);
     }
 
     #[tokio::test]

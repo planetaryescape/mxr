@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.6.309](https://github.com/planetaryescape/mxr/compare/v0.6.308...v0.6.309) (2026-12-14)
+
+
+### Features
+
+* add three mail widgets to Raycast ([#1209](https://github.com/planetaryescape/mxr/issues/1209)) ([c32e936](https://github.com/planetaryescape/mxr/commit/c32e936945d17a9116df236a6c567cfba3fca3e4))
+
+
+### Bug Fixes
+
+* wait for the first scan before showing zero in Mail Overview ([#1210](https://github.com/planetaryescape/mxr/issues/1210)) ([cebb0d4](https://github.com/planetaryescape/mxr/commit/cebb0d4179fcbd040d69a4d5265b384665678fc6))
+
+
+### Performance
+
+* stop idle syncs scanning the whole mailbox ([#1211](https://github.com/planetaryescape/mxr/issues/1211)) ([3ac0b12](https://github.com/planetaryescape/mxr/commit/3ac0b12f9baaccd0b25794c2954cd4b167facf49))
+
+
+### Documentation
+
+* diagnose missing mail and explain when sync resumes ([#1208](https://github.com/planetaryescape/mxr/issues/1208)) ([71f659e](https://github.com/planetaryescape/mxr/commit/71f659e610110b370b48606d26136ca930f8e1da))
+
 ## [0.6.308](https://github.com/planetaryescape/mxr/compare/v0.6.307...v0.6.308) (2026-12-13)
 
 

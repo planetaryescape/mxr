@@ -64,6 +64,10 @@ Selecting a row leaves unread mail unread and tasks open.
 For a reply or a new sender, **Your Turn** shows when their message arrived.
 If you’re waiting for a reply, it shows when you last wrote.
 
+During the first scan, an empty widget says **Sorting mail**. As results
+arrive, **Mail Overview** shows counts for some rows and **Sorting** for
+the rest. A zero means mxr finished the scan and found no matches for that row.
+
 The widgets read [Now](/guides/your-day/) across all accounts when you open
 Raycast. While the cards stay visible, they check the daemon every 20 seconds.
 To check again, select a widget and press **⌘K** then **Refresh**. If mail
@@ -193,9 +197,10 @@ finishes syncing. Raycast waits up to 30 seconds. If the refresh takes
 longer, run the command again while mxr finishes syncing.
 
 mxr finds codes by the same rules as `mxr code`. See
-[Notices](/guides/notices/#copy-a-one-time-code) for what counts. An
-Notices line with a code shows it and offers Copy Code first, and reading
-a sign-in email offers Copy Code while the code still works. Keep mxr up to date so this command can refresh mail before reading codes.
+[Notices](/guides/notices/#copy-a-one-time-code) for what counts. In Notices,
+a row with a code shows it and offers Copy Code first. When you read a
+sign-in email, you can use Copy Code while the code still works.
+Keep mxr up to date so this command can refresh mail before reading codes.
 
 ## Search and filter by account
 

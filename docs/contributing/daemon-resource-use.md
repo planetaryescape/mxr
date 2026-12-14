@@ -1,0 +1,80 @@
+# Measure background memory, CPU and reads
+
+Use these steps to check whether a settled daemon stays within its budget. Run them against a release build on Linux. They read counters from `/proc` and do not change the daemon or its mail.
+
+## Compare a settled daemon with this budget
+
+The budget applies to a mailbox of about 120,000 messages after initial sync, over at least one hour, with semantic search off.
+
+| Measure | Budget | v0.6.308 after 17 hours |
+| --- | --- | --- |
+| `RssAnon` + `VmSwap` | 300 MB | 206 MB |
+| `VmHWM` | 512 MB | 213 MB |
+| CPU time / elapsed time | 1% of one core | 1.1% |
+| Bytes read through `read` calls | 1 MB/s | 5.4 MB/s |
+| Threads | 20 | 13–15 |
+
+Add `VmSwap` to `RssAnon`. Resident memory alone looks small on a host that has swapped the daemon out.
+
+The measured daemon had 122,282 messages in a 13 GB database, two Gmail API accounts and one IMAP account. [Issue 1123](https://github.com/planetaryescape/mxr/issues/1123) recorded 6.1 GB of anonymous and swapped memory and 23% of one core on v0.6.241 with 113,343 messages. The two hosts and account types differ, so compare the order of magnitude only.
+
+## Sample the daemon for an hour
+
+`mxr status` names the daemon that answers your client, however it was started.
+
+```sh
+pid=$(mxr status --format json | jq .daemon_pid)
+for _ in $(seq 61); do
+  date +%T
+  grep -E 'VmHWM|RssAnon|VmSwap|Threads' "/proc/$pid/status"
+  grep -E 'rchar|syscr' "/proc/$pid/io"
+  ps -o time= -p "$pid"
+  sleep 60
+done > daemon-samples.txt
+```
+
+Do not open a client during that hour. The counters need different arithmetic:
+
+- CPU time, `rchar` and `syscr` only increase. Subtract the first sample from the last and divide by the elapsed time.
+- `RssAnon`, `VmSwap` and `Threads` are values at one moment. Report the mean and the maximum of the samples.
+- `VmHWM` is the peak since the daemon started. Compare the last sample with the budget.
+
+`rchar` counts SQLite pages served from the page cache as well as disk reads, so it shows repeated scans that `read_bytes` hides.
+
+## Find a repeated scan
+
+Sample `syscr` each second for two minutes. A background query that repeats without new work reads the same number of pages each time.
+
+```sh
+last=0
+for _ in $(seq 120); do
+  now=$(awk '/syscr/ {print $2}' "/proc/$pid/io")
+  [ "$last" -gt 0 ] && [ $((now - last)) -gt 1000 ] && echo "$(date +%T) $((now - last)) reads"
+  last=$now
+  sleep 1
+done
+```
+
+Match the time of each burst to the sync entries in the daemon log, or to the loop offsets in [`loops.rs`](../../crates/daemon/src/loops.rs). Then count the reads of the suspected query on a private copy of the database. Put the query in `query.sql`. The cache size matches a daemon reader, and the filter keeps mail out of the output.
+
+```sh
+sqlite3 copy.db <<'SQL' | grep 'Page cache misses'
+PRAGMA cache_size = -2048;
+.stats on
+.read query.sql
+SQL
+```
+
+Each miss is one page read. For the reply query below, this printed 14,284 against bursts of 14,288. Delete the copy when you finish because it contains mail.
+
+## What v0.6.308 repeated
+
+Three queries account for the reads. The table shows pages of 4 KiB per run on the mailbox above.
+
+| Work | When it ran | Before | After |
+| --- | --- | ---: | ---: |
+| Delete UIDs that the IMAP server no longer has | Each IMAP sync | 31,387 | 164–318 |
+| Link replies to parents that arrived late | Every minute | 14,288 | 0 until a commit lands |
+| Recount labels on the 112,000-message account | After a message write in any account | 286,120 | 6,095 |
+
+The first and last held SQLite's only writer while they ran. The "before" values for the first two come from the running daemon. The others come from the same database copied and read by the store code. The [decision log](../code-decisions/README.md) gives the reason for each change.

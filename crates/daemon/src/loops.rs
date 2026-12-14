@@ -1787,6 +1787,7 @@ pub async fn reply_pair_reconciler_loop(
         tokio::time::Instant::now() + Duration::from_secs(60),
         Duration::from_secs(60),
     );
+    let mut reconciled_from = None;
     loop {
         tokio::select! {
             _ = ticker.tick() => {}
@@ -1798,9 +1799,9 @@ pub async fn reply_pair_reconciler_loop(
                 continue;
             }
         }
-        match state.store.reconcile_reply_pair_pending().await {
-            Ok(0) => {}
-            Ok(n) => {
+        match reconcile_changed_reply_pairs(&state.store, &mut reconciled_from).await {
+            Ok(None | Some(0)) => {}
+            Ok(Some(n)) => {
                 tracing::debug!(resolved = n, "reply-pair reconciler migrated rows");
             }
             Err(e) => {
@@ -1808,6 +1809,19 @@ pub async fn reply_pair_reconciler_loop(
             }
         }
     }
+}
+
+async fn reconcile_changed_reply_pairs(
+    store: &mxr_store::Store,
+    reconciled_from: &mut Option<u64>,
+) -> Result<Option<u32>, sqlx::Error> {
+    let changes = store.changes_landed(Duration::from_secs(5)).await;
+    if changes.is_some() && changes == *reconciled_from {
+        return Ok(None);
+    }
+    let resolved = store.reconcile_reply_pair_pending().await?;
+    *reconciled_from = changes;
+    Ok(Some(resolved))
 }
 
 pub async fn contacts_refresher_loop(state: Arc<AppState>, mut shutdown_rx: watch::Receiver<bool>) {
@@ -3088,6 +3102,56 @@ mod tests {
         assert!(
             refresh_queued_contacts(&state).await.unwrap().is_none(),
             "the refresh's own writes queue nothing"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_reply_pair_reconciler_runs_again_only_after_mail_changes() {
+        let state = AppState::in_memory().await.unwrap();
+        let store = &state.store;
+        let account = crate::test_fixtures::test_account();
+        store.insert_account(&account).await.unwrap();
+        let mut reply = crate::test_fixtures::TestEnvelopeBuilder::new()
+            .account_id(account.id.clone())
+            .build();
+        reply.in_reply_to = Some("<parent@example.com>".into());
+        store
+            .upsert_envelope_with_direction(&reply, mxr_core::MessageDirection::Inbound)
+            .await
+            .unwrap();
+        store.enqueue_reply_pair_pending(&reply).await.unwrap();
+
+        let mut reconciled_from = None;
+        assert_eq!(
+            reconcile_changed_reply_pairs(store, &mut reconciled_from)
+                .await
+                .unwrap(),
+            Some(0),
+            "the first pass runs and finds no parent"
+        );
+        assert_eq!(
+            reconcile_changed_reply_pairs(store, &mut reconciled_from)
+                .await
+                .unwrap(),
+            None,
+            "nothing changed"
+        );
+
+        let mut parent = crate::test_fixtures::TestEnvelopeBuilder::new()
+            .account_id(account.id.clone())
+            .build();
+        parent.provider_id = "late-parent".into();
+        parent.message_id_header = Some("<parent@example.com>".into());
+        store
+            .upsert_envelope_with_direction(&parent, mxr_core::MessageDirection::Outbound)
+            .await
+            .unwrap();
+        assert_eq!(
+            reconcile_changed_reply_pairs(store, &mut reconciled_from)
+                .await
+                .unwrap(),
+            Some(1),
+            "the parent arrived"
         );
     }
 

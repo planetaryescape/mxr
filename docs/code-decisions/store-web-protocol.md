@@ -292,6 +292,11 @@ Paths are relative to the repository root.
 **Rejected**: Leaving derived text behind: model text and evidence would outlive the mail.
 **Where**: crates/store/src/message_deletion.rs `module`; crates/store/src/message_deletion.rs `delete_messages_and_derived`; crates/store/src/message_deletion.rs `super::Store`
 
+### A delete costs what it deletes, not the size of the mailbox
+**Chosen**: An IMAP server without QRESYNC makes every sync report each absent UID as deleted, including UIDs mxr never stored. For a list longer than one bind chunk, the store first reads the account's stored ids and keeps only the matches. With no match it returns without opening a write transaction. `CROSS JOIN` makes the joins start from the affected ids.
+**Rejected**: Sending the whole list into the write transaction. On a mailbox with 122k messages and 13,829 absent UIDs, SQLite scanned `messages` twice on each sync with the writer held, because the temporary table has no statistics. Remembering absent UIDs in the provider was also rejected, because a sync that fails after the provider reports a deletion would lose it.
+**Where**: crates/store/src/message_deletion.rs `stored_among`, `RETAINED_MESSAGES_SQL`, `MARK_DELETING_SQL`
+
 ### File and index cleanup owed to a deleted message survives a crash and is cancelled if the id returns
 **Chosen**: The cleanup is recorded with the delete; storing a message whose id was deleted before (an IMAP UID reused) removes the pending entry under the cleanup lock.
 **Rejected**: Cleanup in memory only: a failed pass or crash loses it. Without the cancel, cleanup would hit a live message's files.
@@ -306,6 +311,11 @@ Paths are relative to the repository root.
 **Chosen**: Sync upserts every label every pass, so identical rewrites are skipped; ON CONFLICT never overwrites counts.
 **Rejected**: Rewriting each pass: cached mode views would count changes and the WAL would grow.
 **Where**: crates/store/src/label.rs `upsert_label`; crates/store/src/label.rs `list_labels_by_account`; crates/store/src/label.rs `find_labels_by_provider_ids`
+
+### A label recount reads unread messages once, from a partial index
+**Chosen**: Migration 125 indexes unread messages by account. The recount groups their labels in one pass and takes totals from the label index. On an account with 112k messages, page reads fell from 1,172 MB to 25 MB.
+**Rejected**: Looking up every message behind every label. The recount runs after a message write in any account and holds the writer. The existing index on `flags` was also rejected, because a small account would then read the unread mail of every account.
+**Where**: crates/store/src/label.rs `RECOUNT_LABELS_SQL`; crates/store/migrations/125_unread_messages.sql
 
 ### Contacts refresh aggregates on a reader, writes in chunks, and prunes against the messages table
 **Chosen**: Message and reply-pair changes queue affected addresses in the same transaction. A refresh takes the newest queue entry as its cutoff and reads those addresses on a reader connection. The unary `+` on the queued email lets SQLite use the `lower(from_email)` and `lower(counterparty_email)` expression indexes. The refresh writes results in chunks, then clears the queue through the cutoff. An edit during a refresh stays queued for the next run. Only one refresh runs at a time. Before pruning a contact, the writer checks whether any mail still names it. Sync keeps its trailing-edge debounce. An explicit rebuild queues every contact address.

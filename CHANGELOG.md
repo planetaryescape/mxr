@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.315](https://github.com/planetaryescape/mxr/compare/v0.6.314...v0.6.315) (2026-12-14)
+
+
+### Features
+
+* sort mail by weighing its signs, and show it in each mode it fits ([#1221](https://github.com/planetaryescape/mxr/issues/1221)) ([edb00a4](https://github.com/planetaryescape/mxr/commit/edb00a42671a16f2045833df3b99517a70ba15a6))
+
 ## [0.6.314](https://github.com/planetaryescape/mxr/compare/v0.6.313...v0.6.314) (2026-12-14)
 
 

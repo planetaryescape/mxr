@@ -55,7 +55,7 @@ No uncertain row becomes a Now task.
 ## Home and asks commit together
 
 `asks-r2c-18` covers received and sent messages in the existing assessment
-storage envelope. `r2-1` remains the inbound home policy. Home-version
+storage envelope. `r3-1` is the inbound home policy. Home-version
 reports exclude the reserved asks namespace, and outbound asks cannot
 create a home. Both facets share one generation CAS, transaction and dirty
 acknowledgement. A shared read takes both facets from one SQLite snapshot.

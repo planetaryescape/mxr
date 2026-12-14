@@ -57,7 +57,7 @@ shows one sender's bundle and `--account NAME` one account.
 ## Check why a message is here
 
 Every bundle and every issue says why it is there ("here because: has
-List-Unsubscribe"). The rules are fixed and local; no model decides. To ask
+List-Unsubscribe"). mxr weighs signs in each email on your machine. To ask
 about one message:
 
 ```bash
@@ -68,7 +68,7 @@ mxr why cc2cbc75-87a9-5c63-b941-aa63ec3607fb
 uptime@alerts.demo.mxr.local: paper-trail (automated sending domain)
 ```
 
-The full list of rules, in the order they apply, is in the
+The full list of signs is in the
 [placement rules reference](/reference/desk-and-places/#placement-rules).
 
 ## Move a sender for good

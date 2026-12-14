@@ -307,8 +307,21 @@ async fn get_desk_assigns_lanes_dedupes_and_explains_pace() {
     newsletter.unsubscribe = UnsubscribeMethod::OneClick {
         url: "https://lists.example.com/unsubscribe".into(),
     };
+    newsletter.subject = "Issue 42: the launch".into();
     fx.store_envelope(&newsletter, MessageDirection::Inbound)
         .await;
+    fx.state
+        .store
+        .insert_body(&mxr_core::MessageBody {
+            message_id: newsletter.id.clone(),
+            text_plain: Some("In this issue: the launch plan.".into()),
+            text_html: None,
+            attachments: vec![],
+            fetched_at: fx.now,
+            metadata: Default::default(),
+        })
+        .await
+        .unwrap();
 
     let ResponseData::Desk {
         owed: owed_lane,

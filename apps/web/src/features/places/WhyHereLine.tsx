@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Newspaper, Receipt, ShieldOff } from "lucide-react";
 
 import { messageKindQuery, type SenderKind } from "./api";
-import { KIND_LABELS, whyHere } from "./placeCopy";
+import { alsoHere, KIND_LABELS, whyHere } from "./placeCopy";
 import { openMoveSenderForKind } from "./placeVerbs";
 
 const ICONS: Partial<Record<SenderKind, typeof Newspaper>> = {
@@ -20,7 +20,9 @@ export function WhyHereLine({
 }) {
   const kind = useQuery(messageKindQuery(messageId));
   const data = kind.data;
-  if (!data || data.mail_kind.kind === "people") return null;
+  if (!data) return null;
+  const also = alsoHere(data.assessment?.also);
+  if (data.mail_kind.kind === "people" && !also) return null;
   const Icon = ICONS[data.mail_kind.kind] ?? Receipt;
   return (
     <p
@@ -29,7 +31,7 @@ export function WhyHereLine({
     >
       <span className="inline-flex items-center gap-1.5">
         <Icon aria-hidden className="size-3.5 shrink-0" />
-        {KIND_LABELS[data.mail_kind.kind]}. {whyHere(data.mail_kind)}
+        {KIND_LABELS[data.mail_kind.kind]}. {whyHere(data.mail_kind)} {also}
       </span>
       <button
         type="button"

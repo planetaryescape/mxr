@@ -157,6 +157,7 @@ async fn rejected_asks_roll_back_home_and_dirty_acknowledgement_together() {
         policy_version: CLASSIFIER_POLICY_VERSION.into(),
         input_fingerprint: "home".into(),
         home: "messages".into(),
+        also: None,
         who: "person".into(),
         facts: AssessmentFacts {
             sender_shape: "person".into(),

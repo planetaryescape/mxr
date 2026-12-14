@@ -305,7 +305,7 @@ version rows remain available for explicit comparisons.
 
 The asks facet uses a separate `asks-r2c-17` policy in the
 assessment table. Its records include sent mail; home assessments remain
-inbound-only under `r2-1`. Inspect the stored facet and pending message IDs
+inbound-only under `r3-1`. Inspect the stored facet and pending message IDs
 in `mxr modes why MESSAGE_ID --format json`. To do, Your turn, Waiting on and relationship commitments read the stored
 answer; item projection retries persist across restart. See the
 [implementation contract](docs/implementation/r2c-asks/README.md) before
@@ -325,6 +325,16 @@ of the mail you read while changing a judge, in
 falls behind the overall figure, the change taught a judge the generator's
 wording, not the mail. Do not read `held_out.rs` while you change a judge, and
 do not tune against it.
+
+### Change what sorts mail into Messages, Updates and Reading
+
+The `mail-judge` crate weighs named signs and wording. A
+script fits the weights to invented emails, so do not edit `weights.rs` or
+`words.bin` by hand. [Its training guide](crates/mail-judge/training/README.md) has the
+steps: change a sign or a phrase, cross-validate, write the weights, run the
+tests. The test
+`mail_by_an_author_the_fit_never_saw_is_sorted_above_the_floors` grades the
+result on emails that the fit never sees.
 
 ### Where the labels live
 

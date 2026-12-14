@@ -24,6 +24,12 @@ pub(crate) const CONVERSATION_THREADS: &str = "SELECT thread_id FROM messages
                  AND home.policy_version NOT LIKE 'asks-%'
                  AND json_extract(home.assessment_json, '$.home') = 'messages'
                  AND m.date >= ?3 AND m.date <= ?4
+             UNION SELECT m.thread_id FROM mail_assessments home
+             CROSS JOIN messages m ON m.id = home.message_id AND m.account_id = home.account_id
+             WHERE home.account_id = ?1 AND home.policy_version = ?5
+                 AND home.policy_version NOT LIKE 'asks-%'
+                 AND json_extract(home.assessment_json, '$.also.home') = 'messages'
+                 AND m.date >= ?3 AND m.date <= ?4
              UNION SELECT m.thread_id FROM messages m INDEXED BY idx_messages_conversation_inputs
               LEFT JOIN mail_assessments home ON home.message_id = m.id
                   AND home.policy_version = ?5 AND home.account_id = m.account_id
@@ -677,6 +683,9 @@ fn desk_messages_sql(active_threads: &str, evidence_mode: Evidence) -> String {
                     'raw_headers', substr(json_extract(metadata_json, '$.raw_headers'), 1, 131072))
                     FROM bodies WHERE message_id = m.id) END AS evidence_metadata,
                 CASE WHEN {gate} THEN (SELECT substr(text_plain, 1, 8192) FROM bodies WHERE message_id = m.id) END AS evidence_text,
+                CASE WHEN {gate} THEN {page} END AS evidence_page,
+                CASE WHEN {gate} THEN {files} END AS evidence_files,
+                {same_domain} AS evidence_same_domain,
                 CASE WHEN {gate} THEN COALESCE(
                     (SELECT substr(pb.text_plain, 1, 8192) FROM messages previous JOIN bodies pb ON pb.message_id = previous.id
                         WHERE previous.account_id = m.account_id AND previous.thread_id = m.thread_id
@@ -687,11 +696,14 @@ fn desk_messages_sql(active_threads: &str, evidence_mode: Evidence) -> String {
                     (SELECT substr(pb.text_plain, 1, 8192) FROM messages previous JOIN bodies pb ON pb.message_id = previous.id
                         WHERE previous.account_id = m.account_id AND previous.thread_id = m.thread_id
                         AND (previous.date < m.date OR (previous.date = m.date AND previous.id < m.id))
-                          ORDER BY previous.date DESC, previous.id DESC LIMIT 1)) END AS evidence_previous_text"#
+                          ORDER BY previous.date DESC, previous.id DESC LIMIT 1)) END AS evidence_previous_text"#,
+            page = crate::body::EVIDENCE_PAGE,
+            files = crate::body::EVIDENCE_FILES,
+            same_domain = crate::body::EVIDENCE_SAME_DOMAIN
         )
     } else {
         "0 AS evidence_thread_correspondence, NULL AS evidence_metadata,
-         NULL AS evidence_text, NULL AS evidence_previous_text"
+         NULL AS evidence_page, NULL AS evidence_files, 0 AS evidence_same_domain, NULL AS evidence_text, NULL AS evidence_previous_text"
             .to_string()
     };
     format!(

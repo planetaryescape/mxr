@@ -178,7 +178,7 @@ pub(super) async fn prepare(
                 .collect();
             let fingerprint = mxr_store::assessment_fingerprint(&serde_json::json!({
                 "policy": ASKS_POLICY_VERSION,
-                "message": [message.id, message.from, message.to, message.cc, message.bcc, message.subject, message.date, body, message.evidence.bulk, message.evidence.auto_generated, message.list_id],
+                "message": [message.id, message.from, message.to, message.cc, message.bcc, message.subject, message.date, body, message.evidence.headers.bulk, message.evidence.headers.auto_generated, message.list_id],
                 "owner": [owned, names.as_ref(), owner_addresses],
                 "predecessor": predecessor.map(|p| (&p.id, &p.from, previous_body)),
                 "owner_replied_afterwards": replied,
@@ -199,8 +199,8 @@ pub(super) async fn prepare(
                 to: &message.to,
                 cc: &message.cc,
                 bcc: &message.bcc,
-                list_mail: message.list_id.is_some() || message.evidence.list_id.is_some(),
-                bulk: message.evidence.bulk,
+                list_mail: message.list_id.is_some() || message.evidence.headers.list_id.is_some(),
+                bulk: message.evidence.headers.bulk,
                 owner_names: names,
                 owner_addresses: &owner_addresses,
                 is_owner,

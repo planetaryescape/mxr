@@ -162,6 +162,13 @@ impl AccountKinds {
             .map(mail_kind::describe_assessment)
     }
 
+    pub(super) fn homes(&self, message: &PlaceMessage) -> Vec<MailKindData> {
+        self.assessments
+            .get(&message.id)
+            .map(|assessment| mail_kind::describe_homes(assessment).collect())
+            .unwrap_or_default()
+    }
+
     pub(super) fn classification(&self, message: &PlaceMessage) -> mail_kind::Classification {
         self.assessments.get(&message.id).map_or_else(
             || mail_kind::classify(&self.signals(message)),
@@ -183,14 +190,15 @@ impl AccountKinds {
                 self.is_self(email)
             }),
             email: &message.from_email,
+            from_name: message.from_name.as_deref().unwrap_or_default(),
             subject: &message.subject,
             has_list_id: message
                 .list_id
                 .as_deref()
                 .and_then(mxr_core::mail_evidence::normalize_list_id)
                 .is_some()
-                || message.evidence.list_id.is_some(),
-            has_unsubscribe: message.evidence.unsubscribe
+                || message.evidence.headers.list_id.is_some(),
+            has_unsubscribe: message.evidence.headers.unsubscribe
                 || !matches!(message.unsubscribe, UnsubscribeMethod::None),
             is_delivery: message.is_delivery,
             is_invite: message.is_invite,
@@ -198,6 +206,9 @@ impl AccountKinds {
             decision: self.decisions.get(&key).copied(),
             written_to: self.written_to.contains(&key),
             addressed: super::desk_lanes::addressed_to_you(&message.to, &|email: &str| {
+                self.is_self(email)
+            }),
+            copied: super::desk_lanes::addressed_to_you(&message.cc, &|email: &str| {
                 self.is_self(email)
             }),
             moved: self.moves.get(&message.id).copied(),
@@ -218,11 +229,55 @@ impl AccountKinds {
 pub(super) struct Placed {
     pub message: PlaceMessage,
     pub kind: MailKindData,
+    pub in_messages: bool,
 }
 
 pub(super) struct PlacedInbox {
     pub mail: Vec<Placed>,
     pub people_threads: HashMap<AccountId, Vec<mxr_core::ThreadId>>,
+}
+
+async fn placed_here_and_elsewhere(
+    state: &AppState,
+    accounts: &[AccountId],
+    place: MailPlaceData,
+    sender_email: Option<&str>,
+) -> Result<(Vec<Placed>, HashSet<MessageId>), HandlerError> {
+    let mut placed = placed_inbox(state, accounts, sender_email).await?;
+    placed.retain(|item| item.message.in_inbox);
+    let modes = [ModeKindData::Updates, ModeKindData::Reading];
+    let placed = without_done(state, accounts, &modes, placed).await?;
+    let mut read = HashMap::new();
+    for account in accounts {
+        read.insert(
+            account.clone(),
+            state
+                .store
+                .mode_done_marks(
+                    account,
+                    mark_name(ModeKindData::Messages).unwrap_or_default(),
+                )
+                .await?,
+        );
+    }
+    let in_messages = |item: &Placed| {
+        item.in_messages
+            && !read
+                .get(&item.message.account_id)
+                .and_then(|marks| marks.get(&item.message.thread_id))
+                .is_some_and(|mark| mark.saw(item.message.date, &item.message.id))
+    };
+    let kind = place_kind(place);
+    let elsewhere = placed
+        .iter()
+        .filter(|item| item.kind.kind != kind || in_messages(item))
+        .map(|item| item.message.id.clone())
+        .collect();
+    let here = placed
+        .into_iter()
+        .filter(|item| item.kind.kind == kind)
+        .collect();
+    Ok((here, elsewhere))
 }
 
 async fn place_messages(
@@ -329,26 +384,27 @@ pub(super) async fn scan_inbox(
                 {
                     continue;
                 }
-                let classification = kinds.classification(&message);
-                if message.in_inbox
-                    && classification.kind.to_data() == SenderKindData::People
-                    && seen_people.insert(message.thread_id.clone())
+                let homes = kinds.homes(&message);
+                let in_messages = homes.iter().any(|home| home.kind == SenderKindData::People);
+                if message.in_inbox && in_messages && seen_people.insert(message.thread_id.clone())
                 {
                     people_threads.push(message.thread_id.clone());
                 }
                 if kinds.released.contains(&message.id) {
                     continue;
                 }
-                if !matches!(
-                    classification.kind.to_data(),
-                    SenderKindData::Reading | SenderKindData::PaperTrail
-                ) {
-                    continue;
+                for kind in homes.into_iter().filter(|home| {
+                    matches!(
+                        home.kind,
+                        SenderKindData::Reading | SenderKindData::PaperTrail
+                    )
+                }) {
+                    placed.push(Placed {
+                        message: message.clone(),
+                        kind,
+                        in_messages,
+                    });
                 }
-                let Some(kind) = kinds.description(&message) else {
-                    continue;
-                };
-                placed.push(Placed { message, kind });
             }
             Ok::<_, HandlerError>((account_id, placed, people_threads))
         })
@@ -819,15 +875,18 @@ pub(super) async fn sweep_selection(
     allowed: Option<&HashSet<MessageId>>,
 ) -> Result<SweepSelection, HandlerError> {
     let accounts = scoped_accounts(state, scope.account_id.as_ref()).await?;
-    let mut placed =
-        place_messages(state, &accounts, scope.place, scope.sender_email.as_deref()).await?;
-    placed.retain(|item| item.message.in_inbox);
+    let (placed, elsewhere) =
+        placed_here_and_elsewhere(state, &accounts, scope.place, scope.sender_email.as_deref())
+            .await?;
     let (pinned, mut selected): (Vec<&Placed>, Vec<&Placed>) =
         placed.iter().partition(|item| item.message.pinned);
     if let Some(allowed) = allowed {
         selected.retain(|item| allowed.contains(&item.message.id));
     }
     let pinned_excluded = pinned.len() as u32;
+    let in_place = selected.len();
+    selected.retain(|item| !elsewhere.contains(&item.message.id));
+    let elsewhere_excluded = (in_place - selected.len()) as u32;
     selected.sort_by(|a, b| newest_first(a, b));
 
     let mut senders: HashMap<(AccountId, String), SweepSenderData> = HashMap::new();
@@ -858,6 +917,7 @@ pub(super) async fn sweep_selection(
         sender_email: scope.sender_email.clone(),
         count: selected.len() as u32,
         pinned_excluded,
+        elsewhere_excluded,
         senders,
         sample_subjects: selected
             .iter()

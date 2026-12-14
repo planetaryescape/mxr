@@ -148,7 +148,16 @@ async fn default_is_attention_only_and_all_conversations_keeps_history() {
         .unwrap();
     fx.message(&sent_only, ME, JON, Duration::days(1), None)
         .await;
-    let notice = fx.message(&fyi, RUTH, ME, Duration::hours(2), None).await;
+    let notice = mail(
+        &fx,
+        &fyi,
+        ("Ruth Adeyemi", RUTH),
+        &[ME],
+        &[],
+        "Re: Launch plan",
+        Duration::hours(2),
+    )
+    .await;
     body(
         &fx,
         &notice.id,

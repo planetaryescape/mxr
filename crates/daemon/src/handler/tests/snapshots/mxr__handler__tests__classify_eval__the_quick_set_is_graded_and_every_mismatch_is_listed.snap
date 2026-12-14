@@ -3,8 +3,8 @@ source: crates/daemon/src/handler/tests/classify_eval.rs
 expression: "report(&summary, &mismatches)"
 ---
 label schema v3; 185 labelled in the set, 185 in the mailbox, 0 not placed
-who     160/182  87.9%
-home    161/182  88.5%
+who     177/182  97.3%
+home    176/182  96.7%
 record  171/182  94.0%
 
 asks graded on 185 emails
@@ -91,57 +91,25 @@ zone             authored+forwarded+subject+unattributed emails      2 expected 
 zone             authored+quoted+signature+subject+unattributed emails      1 expected     0 found     0 tp     0 fp     0 fn     0 precision      - recall      -
 zone             authored+subject+unattributed      emails    181 expected    35 found    35 tp    35 fp     0 fn     0 precision 100.0% recall 100.0%
 
-55 mismatches
-application-auto-ack demo-msg-148 who: expected machine, got list [label to check]
-application-auto-ack demo-msg-148 home: expected updates, got reading [label to check]
+23 mismatches
 calendar-invite demo-msg-128 due: expected 7 days 11 hours after it was sent, got none [label to check]
-colleague-fyi-no-need-to-reply demo-msg-113 who: expected person, got machine [label to check]
-direct-parking-charge demo-msg-178 who: expected machine, got person
-direct-parking-charge demo-msg-178 home: expected updates, got messages
+colleague-fyi-no-need-to-reply demo-msg-113 home: expected updates, got messages [label to check]
 direct-parking-charge demo-msg-178 record: expected yes, got no [label to check]
 final-reminder-money-owed demo-msg-172 record: expected yes, got no
-forwarded-letter-to-someone-else demo-msg-177 who: expected person, got machine
-forwarded-letter-to-someone-else demo-msg-177 home: expected messages, got updates
-invoice-in-euros demo-msg-182 who: expected machine, got person
-invoice-in-euros demo-msg-182 home: expected updates, got messages
+final-reminder-sale demo-msg-171 who: expected list, got machine
+final-reminder-sale demo-msg-171 home: expected reading, got updates
+modes-landlord-newsletter demo-msg-20 who: expected list, got person [label to check]
+modes-landlord-newsletter demo-msg-20 home: expected reading, got messages [label to check]
 municipal-account-in-rand demo-msg-195 record: expected yes, got no [label to check]
 payment-failed demo-msg-132 record: expected no, got yes
 positive-balance-due demo-msg-170 record: expected yes, got no
-receipt-with-unsubscribe-header demo-msg-142 who: expected machine, got list
-receipt-with-unsubscribe-header demo-msg-142 home: expected updates, got reading
-records-event-tickets demo-msg-38 who: expected machine, got person
-records-event-tickets demo-msg-38 home: expected updates, got messages
-service-charge-first-account demo-msg-179 who: expected machine, got person
-service-charge-first-account demo-msg-179 home: expected updates, got messages
 service-charge-first-account demo-msg-179 record: expected yes, got no [label to check]
-service-charge-second-account demo-msg-180 who: expected machine, got person
-service-charge-second-account demo-msg-180 home: expected updates, got messages
 service-charge-second-account demo-msg-180 record: expected yes, got no [label to check]
 sign-completed demo-msg-154 who: expected machine, got person
 sign-completed demo-msg-154 home: expected updates, got messages
-sign-request demo-msg-153 who: expected machine, got person
-sign-request demo-msg-153 home: expected updates, got messages
-subscriptions-disney-cancellation demo-msg-106 who: expected machine, got person
-subscriptions-disney-cancellation demo-msg-106 home: expected updates, got messages
-subscriptions-disney-receipt demo-msg-103 who: expected machine, got person
-subscriptions-disney-receipt demo-msg-103 home: expected updates, got messages
-subscriptions-disney-receipt demo-msg-104 who: expected machine, got person
-subscriptions-disney-receipt demo-msg-104 home: expected updates, got messages
-subscriptions-disney-receipt demo-msg-105 who: expected machine, got person
-subscriptions-disney-receipt demo-msg-105 home: expected updates, got messages
-todo-bill-with-due-date demo-msg-9 who: expected machine, got person
-todo-bill-with-due-date demo-msg-9 home: expected updates, got messages
-todo-council-statement demo-msg-6 who: expected machine, got person
-todo-council-statement demo-msg-6 home: expected updates, got messages
 todo-council-statement demo-msg-6 record: expected yes, got no [label to check]
-todo-council-statement demo-msg-7 who: expected machine, got person
-todo-council-statement demo-msg-7 home: expected updates, got messages
 todo-council-statement demo-msg-7 record: expected yes, got no [label to check]
-todo-council-statement demo-msg-8 who: expected machine, got person
-todo-council-statement demo-msg-8 home: expected updates, got messages
 todo-council-statement demo-msg-8 record: expected yes, got no [label to check]
-todo-document-to-sign demo-msg-16 who: expected machine, got person
-todo-document-to-sign demo-msg-16 home: expected updates, got messages
 todo-statement-ready demo-msg-13 record: expected no, got yes [label to check]
 vet-balance-now-payable demo-msg-199 who: expected machine, got person
 vet-balance-now-payable demo-msg-199 home: expected updates, got messages

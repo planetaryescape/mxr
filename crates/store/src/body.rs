@@ -5,6 +5,18 @@ use sqlx::Row;
 
 type CachedBodyTexts = std::collections::HashMap<MessageId, (Option<String>, Option<String>)>;
 
+const EVIDENCE_TEXT_LIMIT: usize = 8192;
+
+pub(crate) const EVIDENCE_PAGE: &str = "(SELECT substr(text_html, 1, 131072) FROM bodies
+        WHERE message_id = m.id AND trim(COALESCE(text_plain, ''), char(9, 10, 13, 32)) = '')";
+
+pub(crate) const EVIDENCE_FILES: &str = "(SELECT json_group_array(filename) FROM attachments
+        WHERE message_id = m.id AND disposition <> 'inline')";
+
+pub(crate) const EVIDENCE_SAME_DOMAIN: &str = "EXISTS (SELECT 1 FROM account_addresses own
+        WHERE own.account_id = m.account_id
+          AND lower(substr(own.email, instr(own.email, '@'))) = lower(substr(m.from_email, instr(m.from_email, '@'))))";
+
 pub(crate) fn evidence_from_row(
     row: &sqlx::sqlite::SqliteRow,
 ) -> Result<mxr_core::mail_evidence::MailEvidence, sqlx::Error> {
@@ -16,11 +28,21 @@ pub(crate) fn evidence_from_row(
         .unwrap_or_default();
     let mut evidence =
         mxr_core::mail_evidence::MailEvidence::cached(&metadata, row.try_get("evidence_text")?);
-    evidence.is_reply |= row
+    evidence.headers.is_reply |= row
         .try_get::<Option<String>, _>("evidence_reply")?
         .is_some_and(|id| mxr_core::mail_evidence::has_reply_reference(&id));
     evidence.thread_correspondence = row.try_get("evidence_thread_correspondence")?;
     evidence.previous_text = row.try_get("evidence_previous_text")?;
+    evidence.page_text = row
+        .try_get::<Option<String>, _>("evidence_page")?
+        .map(|page| mxr_core::mail_evidence::page_text(&page, EVIDENCE_TEXT_LIMIT));
+    evidence.files = row
+        .try_get::<Option<String>, _>("evidence_files")?
+        .as_deref()
+        .map(decode_json)
+        .transpose()?
+        .unwrap_or_default();
+    evidence.same_domain = row.try_get("evidence_same_domain")?;
     Ok(evidence)
 }
 
@@ -207,7 +229,9 @@ pub(crate) async fn insert_body_tx(
     let fetched_at = body.fetched_at.timestamp();
     let mid = body.message_id.as_str();
     let mut metadata = body.metadata.clone();
-    metadata.list_id = mxr_core::mail_evidence::MailEvidence::cached(&metadata, None).list_id;
+    metadata.list_id = mxr_core::mail_evidence::MailEvidence::cached(&metadata, None)
+        .headers
+        .list_id;
     let metadata_json = encode_json(&metadata)?;
 
     sqlx::query(

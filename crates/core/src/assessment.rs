@@ -2,7 +2,7 @@
 use crate::{AccountId, MessageId};
 use serde::{Deserialize, Serialize};
 
-pub const CLASSIFIER_POLICY_VERSION: &str = "r2-1";
+pub const CLASSIFIER_POLICY_VERSION: &str = "r3-1";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -20,6 +20,10 @@ pub struct MailAssessment {
     pub account_id: AccountId,
     pub policy_version: String,
     pub home: String,
+    /// Another mode this email fits too, such as a receipt that is also an
+    /// offer. It is in both, and done in one leaves it in the other.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub also: Option<SecondHome>,
     pub facts: AssessmentFacts,
     pub who: String,
     pub deciding: AssessmentClaim,
@@ -29,6 +33,20 @@ pub struct MailAssessment {
     pub pending_body: bool,
     /// Digest of the canonical observed inputs, never mail content.
     pub input_fingerprint: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct SecondHome {
+    pub home: String,
+    pub rule: String,
+    pub reason: String,
+}
+
+impl MailAssessment {
+    pub fn sits_in(&self, mode: &str) -> bool {
+        self.home == mode || self.also.as_ref().is_some_and(|also| also.home == mode)
+    }
 }
 
 /// Canonical observations useful for finding missing classifier distinctions.

@@ -10,7 +10,7 @@ use mxr_core::{
     assessment::{AssessmentClaim, MailAssessment, CLASSIFIER_POLICY_VERSION},
     AccountId, MessageId,
 };
-use mxr_protocol::{KindRuleData, SenderKindData};
+use mxr_protocol::SenderKindData;
 use mxr_store::DeskMessage;
 use std::collections::HashMap;
 
@@ -52,8 +52,8 @@ fn input_fingerprint(
             serde_json::json!({
                 "message": [m.id, m.seq, m.thread_id, m.direction, m.date, m.from, m.to, m.cc, m.bcc,
                     m.subject, m.list_id, m.unsubscribe, m.trashed, m.flags.bits() & (mxr_core::MessageFlags::SPAM | mxr_core::MessageFlags::TRASH).bits(), m.is_delivery, m.is_invite],
-                "evidence": [e.list_id, e.previous_text, e.text, e.unsubscribe, e.auto_generated,
-                    e.bulk, e.is_reply, e.thread_correspondence],
+                "evidence": [e.headers, e.previous_text, e.written_text(), e.same_domain,
+                    e.thread_correspondence],
                 "sender": [signals.sender.wrote_to, signals.sender.templated,
                     signals.written_to, format!("{:?}", signals.decision), format!("{:?}", signals.moved),
                     format!("{:?}", signals.treatment)],
@@ -240,7 +240,9 @@ where
                     continue;
                 }
                 let signals = senders.signals(message, &is_self);
-                let who = mail_kind::describe(&signals);
+                let judged = mail_kind::classify(&signals);
+                let who = mail_kind::describe_classified(&signals, judged);
+                let second = mail_kind::second_home(&signals, judged);
                 let mut placement = arrival_placement::place_message(
                     message,
                     thread,
@@ -261,23 +263,26 @@ where
                     "custom_rule" => "teaching_rule",
                     _ => "rule",
                 };
-                let fallback = source == "rule"
-                    && placement.rule != "copied"
-                    && mail_kind::unknown_purpose(&signals)
-                    && !matches!(placement.mode.as_str(), "reading" | "screened_out")
-                    && !message.is_delivery
-                    && !message.is_invite;
+                let fallback = source == "rule" && placement.rule != "copied" && !judged.sure;
                 if fallback && placement.not_sure.is_none() {
                     placement.not_sure = Some("fallback".into());
                 }
                 if fallback {
-                    placement.reason = if placement.mode == "messages" {
-                        "No rule decided; Messages for now"
-                    } else {
-                        "No rule decided; Updates for now"
+                    placement.reason = match placement.mode.as_str() {
+                        "messages" => "No rule decided; Messages for now",
+                        "reading" => "No rule decided; Reading for now",
+                        _ => "No rule decided; Updates for now",
                     }
                     .into();
                 }
+                let crowd = message.to.len() + message.cc.len() > shape.large_thread_recipients
+                    && !mail_kind::needs_reply(message, &is_self);
+                let also = second.filter(|second| {
+                    source == "rule"
+                        && placement.rule != "copied"
+                        && second.home != placement.mode
+                        && !(crowd && second.home == "messages")
+                });
                 let deciding = AssessmentClaim {
                     rule: if fallback {
                         "fallback".into()
@@ -297,7 +302,7 @@ where
                 };
                 let overridden = if deciding.reason != who.reason {
                     vec![AssessmentClaim {
-                        rule: placement_rule(who.rule),
+                        rule: mail_kind::rule_name(who.rule),
                         reason: who.reason,
                         source: "who".into(),
                         evidence: vec![format!("message:{}:sender_and_purpose", message.id)],
@@ -311,6 +316,7 @@ where
                     policy_version: CLASSIFIER_POLICY_VERSION.into(),
                     facts: mail_kind::observed_facts(&signals),
                     home: placement.mode,
+                    also,
                     who: match who.kind {
                         SenderKindData::People => "person",
                         SenderKindData::Reading => "list",
@@ -322,7 +328,7 @@ where
                     overridden,
                     not_sure: placement.not_sure,
                     fallback,
-                    pending_body: message.evidence.text.is_none(),
+                    pending_body: message.evidence.written_text().is_none(),
                     input_fingerprint: fingerprint.clone(),
                 };
                 answers.push(assessment);
@@ -400,13 +406,6 @@ pub(crate) async fn reconcile_account_at(
         after = Some(last);
     }
     Ok(())
-}
-
-fn placement_rule(rule: KindRuleData) -> String {
-    serde_json::to_value(rule)
-        .ok()
-        .and_then(|value| value.as_str().map(str::to_string))
-        .unwrap_or_else(|| "person".into())
 }
 
 pub(crate) fn context_key(recipients: usize, timezone_token: Option<&str>) -> String {

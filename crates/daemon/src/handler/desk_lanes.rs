@@ -155,6 +155,13 @@ impl AccountInputs<'_> {
         signals
     }
 
+    fn is_in(&self, message: &DeskMessage, kind: SenderKind) -> bool {
+        self.assessments.get(&message.id).map_or_else(
+            || self.sender_kind(message) == kind,
+            |assessment| mail_kind::sits_in(assessment, kind),
+        )
+    }
+
     pub(super) fn sender_kind(&self, message: &DeskMessage) -> SenderKind {
         if let Some(home) = self.assessments.get(&message.id) {
             return mail_kind::stored_classification(home).kind;
@@ -171,17 +178,17 @@ impl AccountInputs<'_> {
             .iter()
             .filter_map(|m| self.assessments.get(&m.id))
             .collect();
-        if !assessed.is_empty() && !assessed.iter().any(|a| a.home == "messages") {
+        if !assessed.is_empty() && !assessed.iter().any(|a| a.sits_in("messages")) {
             return if assessed.iter().any(|a| a.deciding.rule == "copied") {
                 Shape::Copied
             } else {
                 Shape::NotConversation
             };
         }
-        let person_sender = |m: &DeskMessage| self.sender_kind(m) == SenderKind::Person;
+        let person_sender = |m: &DeskMessage| self.is_in(m, SenderKind::Person);
         let human_address = |email: &str| self.human_address(email);
         let kept = |m: &DeskMessage| mail_kind::kept_in_messages(&self.signals(m));
-        let geometry = if assessed.iter().any(|a| a.home == "messages") {
+        let geometry = if assessed.iter().any(|a| a.sits_in("messages")) {
             super::conversation_shape::conversation_geometry
         } else {
             conversation_shape
@@ -221,14 +228,15 @@ pub(super) fn desk_signals<'a>(
         reply_request: mail_kind::needs_reply(message, is_self),
         recipients: message.to.len() + message.cc.len(),
         email: &message.from.email,
+        from_name: message.from.name.as_deref().unwrap_or_default(),
         subject: &message.subject,
         has_list_id: message
             .list_id
             .as_deref()
             .and_then(mxr_core::mail_evidence::normalize_list_id)
             .is_some()
-            || message.evidence.list_id.is_some(),
-        has_unsubscribe: message.evidence.unsubscribe
+            || message.evidence.headers.list_id.is_some(),
+        has_unsubscribe: message.evidence.headers.unsubscribe
             || !matches!(message.unsubscribe, UnsubscribeMethod::None),
         is_delivery: message.is_delivery,
         is_invite: message.is_invite,
@@ -236,6 +244,7 @@ pub(super) fn desk_signals<'a>(
         decision,
         written_to: contact.is_some_and(|c| c.total_outbound > 0),
         addressed: addressed_to_you(&message.to, is_self),
+        copied: addressed_to_you(&message.cc, is_self),
         moved,
         treatment: None,
     }
@@ -290,17 +299,17 @@ pub(super) fn thread_lanes(inputs: &AccountInputs<'_>) -> ThreadLanes {
             {
                 continue;
             }
-            match inputs.sender_kind(message) {
-                SenderKind::List => {
-                    lanes.elsewhere.reading += 1;
-                }
-                SenderKind::Automated if !message.is_delivery && !message.is_invite => {
-                    lanes.elsewhere.paper_trail += 1;
-                }
-                SenderKind::Person => {
-                    lanes.last_from_people_at = lanes.last_from_people_at.max(Some(message.date));
-                }
-                _ => {}
+            if inputs.is_in(message, SenderKind::List) {
+                lanes.elsewhere.reading += 1;
+            }
+            if inputs.is_in(message, SenderKind::Automated)
+                && !message.is_delivery
+                && !message.is_invite
+            {
+                lanes.elsewhere.paper_trail += 1;
+            }
+            if inputs.is_in(message, SenderKind::Person) {
+                lanes.last_from_people_at = lanes.last_from_people_at.max(Some(message.date));
             }
         }
         for message in thread {
@@ -422,7 +431,7 @@ fn thread_row(
     {
         return waiting_row(inputs, conversation, latest, latest_inbound.is_some());
     }
-    if inbound.trashed || !in_inbox || inputs.sender_kind(inbound) != SenderKind::Person {
+    if inbound.trashed || !in_inbox || !inputs.is_in(inbound, SenderKind::Person) {
         return None;
     }
     if inputs.shape(conversation.all) == Shape::Copied {
@@ -921,7 +930,7 @@ mod tests {
                         cc: &message.cc,
                         bcc: &message.bcc,
                         list_mail: message.list_id.is_some(),
-                        bulk: message.evidence.bulk,
+                        bulk: message.evidence.headers.bulk,
                         owner_names: &[],
                         owner_addresses: &[ME.into()],
                         is_owner: &is_self,
@@ -1040,6 +1049,8 @@ mod tests {
         snoozed_msg.snoozed = true;
         let mut list_msg = message(&newsletter, "weekly@lists.example.com", ME, 2);
         list_msg.list_id = Some("<weekly.lists.example.com>".into());
+        list_msg.subject = "Issue 42: the launch".into();
+        list_msg.evidence.text = Some("In this issue: the launch plan.".into());
         let robot_msg = message(&robot, "no-reply@shop.example.com", ME, 2);
         let lanes = lanes(&[archived_msg, snoozed_msg, list_msg, robot_msg], &[]);
         assert!(lanes.rows.is_empty(), "{:?}", lanes.rows);

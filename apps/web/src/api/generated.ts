@@ -8377,6 +8377,7 @@ export interface components {
             | "role_address"
             | "bulk_sender"
             | "templated_sender"
+            | "content"
             | "list_sender"
             | "person"
             | "copied"
@@ -8678,6 +8679,7 @@ export interface components {
         };
         MailAssessment: {
             account_id: components["schemas"]["AccountId"];
+            also?: components["schemas"]["SecondHome"] | null;
             deciding: components["schemas"]["AssessmentClaim"];
             facts: components["schemas"]["AssessmentFacts"];
             fallback: boolean;
@@ -15542,6 +15544,11 @@ export interface components {
             score: number;
             thread_id: components["schemas"]["ThreadId"];
         };
+        SecondHome: {
+            home: string;
+            reason: string;
+            rule: string;
+        };
         /** @description How many messages of a selection one account holds. */
         SelectionAccountData: {
             account_id: components["schemas"]["AccountId"];
@@ -15991,6 +15998,11 @@ export interface components {
              * @description Messages that will be (or were) archived.
              */
             count: number;
+            /**
+             * Format: int32
+             * @description Messages left where they are because another mode still holds them.
+             */
+            elsewhere_excluded?: number;
             /**
              * Format: int32
              * @description Pinned messages left where they are.

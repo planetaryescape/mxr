@@ -226,7 +226,7 @@ async fn places_bundle_mail_by_sender_and_say_why() {
         fx.inbound(
             &fx.account,
             ROBOT,
-            &format!("Receipt {index}"),
+            &format!("Your receipt for order 104{index}"),
             Duration::hours(hours),
             true,
         )
@@ -242,7 +242,7 @@ async fn places_bundle_mail_by_sender_and_say_why() {
     .await;
 
     let (reading, reading_total) = fx.place(MailPlaceData::Reading, None).await;
-    assert_eq!(reading_total, 2);
+    assert_eq!(reading_total, 2, "{reading:?}");
     let weekly = bundle(&reading, NEWSLETTER).expect("newsletter bundle");
     assert_eq!(weekly.message_count, 2);
     assert_eq!(weekly.unread_count, 2);
@@ -265,8 +265,8 @@ async fn places_bundle_mail_by_sender_and_say_why() {
     let shop = &paper[0];
     assert_eq!(shop.sender_email, ROBOT);
     assert_eq!(shop.message_count, 3);
-    assert_eq!(shop.kind.rule, KindRuleData::Fallback);
-    assert_eq!(shop.kind.reason, "No rule decided; Updates for now");
+    assert_eq!(shop.kind.rule, KindRuleData::AutomatedAddress);
+    assert_eq!(shop.kind.reason, "automated sender, has List-Unsubscribe");
 }
 
 #[tokio::test]

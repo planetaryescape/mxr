@@ -763,7 +763,22 @@ pub(super) async fn move_message(state: &AppState, request: MoveRequest<'_>) -> 
     match mode {
         ModeKindData::Messages | ModeKindData::Updates | ModeKindData::Reading => {
             let to = ArrivalBucketData::from_mode(mode);
-            if from == to {
+            let in_two = state
+                .store
+                .assessments_for_messages(
+                    &account_id,
+                    mxr_core::assessment::CLASSIFIER_POLICY_VERSION,
+                    std::slice::from_ref(message_id),
+                )
+                .await?
+                .get(message_id)
+                .is_some_and(|stored| stored.also.is_some());
+            let moved_copy = if from == to {
+                format!("Now only in {}.", mode.name())
+            } else {
+                format!("Moved to {}.", mode.name())
+            };
+            if from == to && !in_two {
                 if source == "not_sure" && !dry_run {
                     state.store.ensure_arrival(message_id).await?;
                     let id = state.store.insert_correction(&correction("email")).await?;
@@ -784,7 +799,11 @@ pub(super) async fn move_message(state: &AppState, request: MoveRequest<'_>) -> 
             }
             if dry_run {
                 return Ok(moved(outcome(
-                    format!("Would move to {}.", mode.name()),
+                    if from == to {
+                        format!("Would keep only in {}.", mode.name())
+                    } else {
+                        format!("Would move to {}.", mode.name())
+                    },
                     None,
                     None,
                     None,
@@ -813,7 +832,7 @@ pub(super) async fn move_message(state: &AppState, request: MoveRequest<'_>) -> 
                 .await?;
             modes_changed(state, &account_id);
             Ok(moved(outcome(
-                format!("Moved to {}.", mode.name()),
+                moved_copy,
                 Some(format!(
                     "{} ({})",
                     arrivals_copy::ALWAYS_FOR_SENDER,

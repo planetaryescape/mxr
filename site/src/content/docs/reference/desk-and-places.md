@@ -170,42 +170,81 @@ later, yours for waiting.
 
 ## Placement rules
 
-Every message in the inbox that is not from a person goes to Reading or
-Paper trail. The first rule that matches wins:
+mxr decides for each message, in this order. The first step that applies
+settles it:
 
-| # | Rule | Place | `rule` |
+| # | Step | Place | `rule` |
 |---|---|---|---|
-| 1 | You moved this sender with `mxr sender kind` or Move sender. | Your choice | `decision` |
-| 2 | A delivery update or a calendar invite. | Neither: they have their own pages | `delivery`, `invite` |
-| 3 | A notifying local part: `notifications@`, `alerts@`, `receipts@`, bank alert senders such as `incontact@` and `statements@`, and similar, matched anywhere in the local part. | Paper trail | `automated_address` |
-| 4 | A newsletter local part: `newsletter@`, `digest@` and similar. | Reading | `newsletter_address` |
-| 5 | A notifying subdomain, such as `alerts.example.com`. | Paper trail | `automated_domain` |
-| 6 | A newsletter subdomain, such as `news.`, `updates.` or `marketing.`. | Reading | `newsletter_domain` |
-| 7 | A `List-Id` header, then a `List-Unsubscribe` header. Opt-out-only delivery can remain personal with positive human reply evidence in an ATS/support conversation; a new request is not required for a response. Actual List-Id, auto-generated and no-reply evidence still prevent a personal interpretation. | Reading unless supported personal reply | `list_id`, `list_unsubscribe` |
-| 8 | A bank or card alert: the subject combines an amount (`R437.77`, `£12.50`) with a masked card or account number (`card..6131`). Replies never count; money words and amounts alone do not prove automation. | Paper trail | `transaction_alert` |
-| 9 | A `no-reply@` address with no list headers. | Paper trail | `no_reply_address` |
-| 10 | This message declares `Auto-Submitted: auto-generated` or `auto-replied`. | Paper trail | `bulk_sender` (legacy wire name) |
-| 11 | A role address you have never written to, unless this message has reply headers or a supported request directed to you; or repeated subject templates combined with this message's bulk precedence. Earlier decisive list, machine and no-reply rules still win. | Paper trail | `role_address`, `templated_sender` |
-| 12 | Anything else. | Possible personal mail: Messages, not necessarily Your turn | `person` |
+| 1 | You screened this sender out. | Nowhere | `decision` |
+| 2 | You moved this message. | Your choice | `moved` |
+| 3 | You chose a place for this sender with `mxr sender kind` or Move sender. | Your choice | `decision` |
+| 4 | One of your sorting rules matches. | The rule's choice | `custom_rule` |
+| 5 | A delivery update or a calendar invite. | Neither: they have their own pages | `delivery`, `invite` |
+| 6 | mxr weighs the signs in the message. | Messages, Paper trail or Reading | The sign that counted most |
 
-Correspondence history supports a personal interpretation but never erases
-this email's list, no-reply or auto-generated evidence. Delivery infrastructure
-alone does not prove automation. A human invoice discussion remains personal;
-the word "invoice" alone is not a filter. Per-email moves (unless superseded by
-a newer sender choice), sender choices, then custom sorting rules take precedence
-over these automatic rules. See [Messages](/guides/messages/#which-threads-land-here)
-for conservative attention detection and its limitations.
+A sender choice that is newer than the move in step 2 replaces it.
 
-Reply headers plus a directed request can outweigh an address/domain hint
-(for example, a human reply from a billing desk). They do not outweigh an
-actual List-Id, no-reply address or auto-generated declaration.
+### The signs mxr weighs
 
-Subdomain rules look at subdomain labels only, so `news.com` itself does not
-match rule 6. A notifying address that also carries `List-Unsubscribe`
-(GitHub notifications do) stays in Paper trail. A `no-reply@` sender with
-list headers is marketing, so rule 7 sends it to Reading. The rules run per
-message, so one sender can appear in both places. `mxr why MESSAGE_ID` prints
-the place and the rule.
+Step 6 looks for signs in the headers, the address, the sender's name, the
+subject and the first part of the text the sender wrote. Each sign adds
+weight to Messages, Paper trail or Reading. The wording adds weight too, in
+English, German, French, Spanish, Italian, Portuguese, Dutch and other
+languages. mxr then picks the place where a mistake costs least: it is worse
+to hide a person's message than to show you a newsletter.
+
+| Sign | Counts toward | `rule` |
+|---|---|---|
+| A personal mail app or address, a signature, a greeting that names you, a question to you | Messages | `person` |
+| An address you have written to | Messages | `written_to` |
+| A reply in a conversation you are part of | Messages | `person` |
+| A notifying address, such as `notifications@`, `alerts@` or `receipts@` | Paper trail | `automated_address` |
+| A notifying subdomain, such as `alerts.example.com` | Paper trail | `automated_domain` |
+| A `no-reply@` address | Paper trail | `no_reply_address` |
+| `Auto-Submitted`, a work tool's own headers, or a bulk mail service | Paper trail | `bulk_sender` |
+| A card or bank alert in the subject | Paper trail | `transaction_alert` |
+| A role address, such as `info@`, or an organisation's name as the sender | Paper trail | `role_address` |
+| The same subject patterns from this sender each time | Paper trail | `templated_sender` |
+| An order, a code, a booking, a bill, an offer or an issue in the text | Paper trail or Reading | `content` |
+| A newsletter address or subdomain | Reading | `newsletter_address`, `newsletter_domain` |
+| A `List-Id` header, or a list tag in the subject | Reading | `list_id` |
+| A `List-Unsubscribe` header | Reading, when nothing says it is a notice | `list_unsubscribe` |
+
+One sign rarely decides. Shops and banks add `List-Unsubscribe` to receipts,
+so a receipt with that header still goes to Paper trail.
+
+Some signs keep a message out of Messages:
+
+- An automatic reply, such as an out-of-office note.
+- `Auto-Submitted`, a `no-reply@` or notifying address, or a work tool's own
+  headers.
+- A `List-Id` from outside your organisation, unless a friend with a
+  personal address wrote it.
+- `List-Unsubscribe`, unless the message answers yours, comes from your
+  organisation or has a person's signature.
+- A role address with no readable text.
+
+People also write through hiring, ticket and sales tools, which add some of
+these headers. So when the opening is in the first person and also asks
+something, uses familiar words or carries the sender's signature, the message
+can still go to Messages. An automatic reply and a mailing list from outside
+your organisation never do.
+
+When no place is clearly ahead, mxr still picks one, marks the message
+**Not sure** and gives the reason "No rule decided". `rule` is then
+`fallback`. `mxr why MESSAGE_ID` prints the place, the rule and the reason.
+
+### A message can be in two places
+
+Some messages fit two places: a receipt with an offer in it is a notice and
+an advert. mxr then shows the message in both. Each place gives its own
+reason, and done in one place leaves the message in the other. mxr archives it
+on your mail server when you are done in both. When you move the message, it is
+in the place you chose and no other.
+
+Signs belong to a message, not to a sender, so one sender's mail can appear
+in more than one place. Your moves, sender choices and rules always win over
+the signs.
 
 Both places are views over the inbox. Snoozed mail, mail you sent, deliveries
 and invites are never in a place.
@@ -412,6 +451,7 @@ A preview (`--dry-run`):
     "sender_email": "pager@alerts.demo.mxr.local",
     "count": 1,
     "pinned_excluded": 0,
+    "elsewhere_excluded": 0,
     "preview_token": "<preview-token>",
     "sample_subjects": ["Launch checklist for Project Aurora"],
     "senders": [

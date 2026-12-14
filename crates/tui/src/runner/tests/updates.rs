@@ -236,6 +236,7 @@ pub(super) fn sender_sweep_preview() -> App {
             sender_email: Some(sender_email),
             count: 143,
             pinned_excluded: 1,
+            elsewhere_excluded: 0,
             senders: vec![],
             sample_subjects: vec!["Receipt".into()],
             preview_token: Some("tok".into()),

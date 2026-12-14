@@ -7,7 +7,7 @@ use chrono::Utc;
 use mxr_core::id::{AccountId, MessageId};
 use mxr_protocol::{
     ReadingArticleData, ReadingHighlightData, ReadingItemDetailData, ReadingLaterOutcomeData,
-    ReadingParagraphData, ResponseData,
+    ReadingParagraphData, ResponseData, SenderKindData,
 };
 use mxr_reading::export::{to_markdown, HighlightExport};
 use mxr_reading::{pace, Paragraph, ParagraphKind};
@@ -73,7 +73,11 @@ pub(super) async fn load_item(
     if let Some(message) = state.store.place_message(&message_id).await? {
         let kinds =
             AccountKinds::load(state, &issue.account_id, std::slice::from_ref(&message)).await?;
-        issue.kind = kinds.description(&message);
+        issue.kind = kinds
+            .homes(&message)
+            .into_iter()
+            .find(|home| home.kind == SenderKindData::Reading)
+            .or_else(|| kinds.description(&message));
     }
     let rows = ensure_items(state, &[&issue])
         .await?

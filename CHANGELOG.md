@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.313](https://github.com/planetaryescape/mxr/compare/v0.6.312...v0.6.313) (2026-12-14)
+
+
+### Features
+
+* find parcels from any shop, in about 30 languages, with their stage and numbers ([#1218](https://github.com/planetaryescape/mxr/issues/1218)) ([2ec1d81](https://github.com/planetaryescape/mxr/commit/2ec1d81190c01863ad27a54050af833666ba0d32))
+
 ## [0.6.312](https://github.com/planetaryescape/mxr/compare/v0.6.311...v0.6.312) (2026-12-14)
 
 

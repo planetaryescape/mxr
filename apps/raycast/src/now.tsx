@@ -135,14 +135,16 @@ export default function Now({ launchContext }: LaunchProps<{ launchContext: { it
       </List.Section>
       <List.Section title="Due Soon" subtitle={now?.due_soon.more_line ?? undefined}>
         {now?.due_soon.todos
-          .filter(({ todo }) => keep(todo.title, todo.when_label))
+          .filter(({ todo }) =>
+            keep(todo.title, todo.person_label, todo.counterparty, todo.when_label),
+          )
           .map(({ todo, why }) => (
             <List.Item
               key={`todo-${todo.id}`}
               id={todo.id}
               icon={todo.overdue ? { source: Icon.Alarm, tintColor: Color.Red } : Icon.Circle}
               title={todo.title}
-              subtitle={todo.when_label ?? undefined}
+              subtitle={todo.person_label ?? todo.counterparty ?? undefined}
               accessories={[...badge(todo.account_id), { text: why }]}
               actions={
                 <ActionPanel>

@@ -17,7 +17,13 @@ const person = (id, name) => ({
   why: "Private reason",
 });
 const task = {
-  todo: { id: "todo_123", title: "Send private proposal", when_label: "act by Tuesday" },
+  todo: {
+    id: "todo_123",
+    title: "Send private proposal",
+    person_label: "Ada asked",
+    when_label: "act by Tuesday",
+  },
+  why: "act by Tuesday",
 };
 const now = {
   first_run: { complete: true },
@@ -136,10 +142,12 @@ module.exports = ({ bridge, mount, mounted, raycast, toasts }) => {
       });
       const command = await mount(createElement(Now, { launchContext: launchOptions.context }));
       assert.equal(command.root.findByType("List").props.selectedItemId, id);
-      assert.equal(
-        command.root.findAllByType("List.Item").filter((row) => row.props.id === id).length,
-        1,
-      );
+      const rows = command.root.findAllByType("List.Item").filter((row) => row.props.id === id);
+      assert.equal(rows.length, 1);
+      if (Card === DueSoon) {
+        assert.equal(rows[0].props.subtitle, task.todo.person_label);
+        assert.equal(rows[0].props.accessories.at(-1).text, task.todo.when_label);
+      }
     });
   }
 

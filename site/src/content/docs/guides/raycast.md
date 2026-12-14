@@ -38,7 +38,7 @@ changes. They stay in Raycast after you stop it.
 
 1. Run `mxr demo --messages 2000 --no-tui`. If you already have a demo, check
    `mxr demo status` first. Changing its size resets the sample mail.
-2. In Raycast, note the current **mxr data directory**. Run
+2. In Raycast, note the current **mxr Data Directory**. Run
    `mxr demo status` and set the preference to the folder on the
    `data` line. Raycast uses its own folder even when the CLI is in demo mode.
 3. Open **Inbox** and search for `from:notifications@github.com subject:failed`.
@@ -246,11 +246,11 @@ form changes while a proof is being prepared, that proof cannot be accepted.
 Send Reply runs the same pre-send safety check the daemon enforces on every
 send:
 
-- A clean reply is handed to the daemon to send ten seconds later, and the
-  toast offers Undo Send. The daemon owns that wait, so closing Raycast does
-  not lose the reply. Its scheduled-send loop runs every minute, so the reply
-  goes out within about a minute. Undo stops it and keeps it in mxr as a
-  draft; once the daemon has started sending, Undo says it is too late.
+- If the check finds no issues, Raycast schedules the reply for 10 seconds
+  from now. The daemon checks for scheduled replies once a minute, so the
+  reply can go out later. You can close Raycast while you wait. Choose
+  **Undo Send** in the notification to keep the reply as a draft. Once the
+  daemon starts sending, you can no longer undo it.
 - Warnings are listed before the reply is scheduled.
 - A reply the check would block is only sent if you choose Send Anyway. That
   send goes immediately, because a scheduled send is checked again when it

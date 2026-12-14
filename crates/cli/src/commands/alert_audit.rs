@@ -259,6 +259,7 @@ mod tests {
                 subject: "Your payment failed",
                 body: None,
                 snippet: "",
+                texts: &[],
                 from_email: "notifications@stripe.com",
                 from_name: None,
                 list_id: None,

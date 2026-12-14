@@ -179,7 +179,7 @@ impl super::Store {
             let wanted = encode_json(&chunk.iter().map(MessageId::as_str).collect::<Vec<_>>())?;
             let mut rows = sqlx::query(
                 "SELECT wanted.value AS id, b.message_id IS NOT NULL AS has_body, b.text_plain,
-                        CASE WHEN b.text_plain IS NULL THEN b.text_html END AS text_html, a.received_at
+                        b.text_html, a.received_at
                  FROM json_each(?1) wanted
                  LEFT JOIN bodies b ON b.message_id = wanted.value
                  LEFT JOIN message_arrivals a ON a.message_id = wanted.value",
@@ -391,7 +391,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn update_body_queries_check_presence_and_skip_html_when_plain_exists() {
+    async fn update_body_queries_check_presence_and_return_the_text_and_the_page() {
         let store = Store::in_memory().await.unwrap();
         let account = crate::test_fixtures::test_account();
         store.insert_account(&account).await.unwrap();
@@ -414,7 +414,7 @@ mod tests {
             .insert_body(&mxr_core::types::MessageBody {
                 message_id: plain_msg.id.clone(),
                 text_plain: Some("plain body".into()),
-                text_html: Some("<p>large html ignored</p>".into()),
+                text_html: Some("<p>page body</p>".into()),
                 attachments: Vec::new(),
                 fetched_at: Utc::now(),
                 metadata: mxr_core::types::MessageMetadata::default(),
@@ -477,7 +477,10 @@ mod tests {
 
         assert_eq!(
             inputs[&plain_msg.id].body.as_ref(),
-            Some(&(Some("plain body".to_string()), None))
+            Some(&(
+                Some("plain body".to_string()),
+                Some("<p>page body</p>".to_string())
+            ))
         );
         assert_eq!(
             inputs[&html_only_msg.id].body.as_ref(),

@@ -18,18 +18,18 @@ async fn mail(
     fx.store_envelope(&envelope, MessageDirection::Inbound)
         .await;
     if let Some(text) = body {
-        add_body(fx, &envelope.id, text).await;
+        add_body(fx, &envelope.id, text, None).await;
     }
     envelope.id
 }
 
-async fn add_body(fx: &Fixture, id: &MessageId, text: &str) {
+async fn add_body(fx: &Fixture, id: &MessageId, text: &str, html: Option<&str>) {
     fx.state
         .store
         .insert_body(&MessageBody {
             message_id: id.clone(),
             text_plain: Some(text.to_string()),
-            text_html: None,
+            text_html: html.map(str::to_string),
             attachments: vec![],
             fetched_at: Utc::now(),
             metadata: MessageMetadata::default(),
@@ -103,5 +103,32 @@ async fn a_code_only_the_body_gives_is_found_and_a_promo_is_not() {
     assert_eq!(
         codes[0].expires_at - codes[0].received_at,
         Duration::minutes(5)
+    );
+}
+
+#[tokio::test]
+async fn a_code_that_only_the_page_shows_is_found_with_its_lifetime() {
+    let fx = Fixture::new().await;
+    let id = mail(
+        &fx,
+        "hello@northside.example",
+        "Sign in to Northside",
+        Duration::minutes(1),
+        None,
+    )
+    .await;
+    add_body(
+        &fx,
+        &id,
+        "Your email app cannot show this page.",
+        Some("<p>Enter this to finish signing in:</p><h1>157 392</h1><p>It expires in 20 minutes.</p>"),
+    )
+    .await;
+    let codes = codes(&fx).await;
+    assert_eq!(codes.len(), 1, "{codes:?}");
+    assert_eq!(codes[0].code, "157392");
+    assert_eq!(
+        codes[0].expires_at - codes[0].received_at,
+        Duration::minutes(20)
     );
 }

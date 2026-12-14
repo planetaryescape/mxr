@@ -329,12 +329,14 @@ it, or press `y`: `y` copies the lit line's code, else that newest one. In
 the TUI, `y` does the same, asking the daemon for the newest code when the
 line has none.
 
-mxr uses rules to find the code in the subject or near the top of the body.
-A code can contain numbers and mixed-case letters. For example, mxr
-finds `v7R-pQ8` in "Enter v7R-pQ8 to verify your email address." It also
-finds a code on its own line after "Your login code is:". A
-promo, gift or discount code, a booking PIN, a bank's branch code or a
-card's last four digits is never one. A code lasts the lifetime its email
+mxr finds the code in the subject or in the body, from the words around it
+and its form. It does this on your device. A code can be digits, letters or
+both, and the email does not have to call it a code. For example, mxr finds
+`v7R-pQ8` in "Enter v7R-pQ8 to verify your email address.", and `157 392`
+alone on a line below "Enter this to finish signing in:". An order number, a
+promo or gift code, a booking reference, a meeting passcode and a card's last
+four digits are not sign-in codes, and mxr leaves them out. It can still miss
+a code or pick a wrong number, so check the email when a code does not work. A code lasts the lifetime its email
 states, else 10 minutes; a sign-in alert that carries one still stays two
 days in Updates. Mail dated in the future (a sender's clock or a trick) is
 not taken as the latest code.

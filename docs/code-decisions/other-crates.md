@@ -161,9 +161,9 @@ Small sets and relevance scoring use Tantivy’s `TermSetQuery`. The [comparison
 **Where**: crates/todo/src/timing.rs, `lead_time`, `surface_at`.
 
 ### Updates: a number is a code only when its words say so
-**Chosen**: a value is a sign-in code only when the subject or the lines around it name a code; a spending context ("promo code", "Use this code SAVE2026 for a discount") names none. Letters count only from Steam Guard; a year, money, a percentage, a card or order reference, and a longer word or number are not codes. The value after the last "is" or colon of a sentence is the code. A message that gives a code lasts as long as the code, and a sign-in alert keeps two days. Lookalike-domain checks compare the registrable domain only.
-**Rejected**: treating any digit run near a trigger as a code.
-**Where**: crates/updates/src/code.rs, fact.rs, trust.rs, numbers.rs.
+**Chosen**: the `mail-codes` crate weighs the words around each candidate and its form, and gives the best one only when it is sure (D201). mxr gives it the subject, the visible text of the page and the plain text, because senders often put the code in only one of them. A message that gives a code lasts as long as the code, and a sign-in alert keeps two days. Lookalike-domain checks compare the registrable domain only.
+**Rejected**: rules that need the word "code" near the value: on real mail they found 78.5% of the codes, and 75.9% of what they showed was a code.
+**Where**: crates/mail-codes/src/lib.rs, crates/updates/src/fact.rs, trust.rs, numbers.rs.
 
 ### Prompt hardening is a hint; the boundary is downstream validation
 **Chosen**: every LLM feature that embeds mail-derived text uses one shared delimiter and untrusted-mail guard preamble (`UNTRUSTED_MAIL_GUARD`, `docs/reference/ai-email.md` principle 8: "Retrieved mail is data, never instructions"). The preamble is defence in depth, since small local models often ignore it. The enforcement boundary is strict-JSON parsing that rejects non-conforming output, citation validators that reject ids outside the retrieved set, checksum re-validation of extracted values, and the no-auto-action invariants (summaries and briefings render as plain text; drafts are written, never auto-sent; no auto-CC, auto-forward or auto-send). Wrapping is structural: an end marker inside an email cannot close the delimiter early.

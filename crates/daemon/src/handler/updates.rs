@@ -8,6 +8,7 @@ use super::updates_digest::{self, DigestInputs, Item, Scope};
 use super::{mode_done, HandlerError, HandlerResult};
 use crate::state::AppState;
 use chrono::{DateTime, Duration, Local, TimeZone, Utc};
+use mail_signs::page_text;
 use mxr_core::id::{AccountId, MessageId, ThreadId};
 use mxr_core::MessageFlags;
 use mxr_protocol::{
@@ -23,6 +24,7 @@ pub(super) const MODE: &str = "updates";
 const HISTORY_DAYS: i64 = 365;
 const HISTORY_PER_SENDER: u32 = 20;
 const FACTS_BODY_BATCH: usize = 4;
+const CODE_TEXT_MAX: usize = 24_000;
 const FACTS_WRITE_BATCH: usize = 64;
 const HISTORY_SENDER_BATCH: usize = 100;
 
@@ -70,13 +72,20 @@ pub(super) async fn facts_for<Tz: TimeZone>(
             for message in chunk {
                 let input = &inputs[&message.id];
                 let body = input.body.as_ref().map(|(plain, html)| {
-                    clean(plain.as_deref(), html.as_deref(), &ReaderConfig::default()).content
+                    let html = html.as_deref().filter(|_| plain.is_none());
+                    clean(plain.as_deref(), html, &ReaderConfig::default()).content
                 });
+                let (plain, html) = input.body.as_ref().map_or((None, None), |(plain, html)| {
+                    (plain.as_deref(), html.as_deref())
+                });
+                let page = html.map(|html| page_text(html, CODE_TEXT_MAX));
+                let texts: Vec<&str> = page.as_deref().into_iter().chain(plain).collect();
                 let fact = derive(
                     &FactInput {
                         subject: &message.subject,
                         body: body.as_deref(),
                         snippet: &message.snippet,
+                        texts: &texts,
                         from_email: &message.from_email,
                         from_name: message.from_name.as_deref(),
                         list_id: message.list_id.as_deref(),

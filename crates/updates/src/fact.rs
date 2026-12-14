@@ -4,11 +4,11 @@
 //! the fast tier arrives in phase 7.
 
 use chrono::{DateTime, TimeZone, Utc};
+use mail_codes::find_code;
 use once_cell::sync::Lazy;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
-use crate::code::one_time_code;
 use crate::numbers::{extract_numbers, Quoted};
 use crate::source::{source_key, source_name};
 use crate::template::{clean_subject, template_key};
@@ -24,6 +24,10 @@ pub struct FactInput<'a> {
     pub subject: &'a str,
     pub body: Option<&'a str>,
     pub snippet: &'a str,
+    /// Every text of the email, to find a sign-in code in: its page and its
+    /// plain text. A sender often puts the code in only one of them. Empty
+    /// means `body`, or the snippet.
+    pub texts: &'a [&'a str],
     pub from_email: &'a str,
     pub from_name: Option<&'a str>,
     pub list_id: Option<&'a str>,
@@ -272,18 +276,25 @@ pub fn derive<Tz: TimeZone>(input: &FactInput<'_>, tz: &Tz) -> Fact {
         Some(line) => format!("{cleaned}\n{line}"),
         None => cleaned.clone(),
     };
-    let code = one_time_code(input.subject, input.body.or(Some(input.snippet)));
+    let body_or_snippet = [input.body.unwrap_or(input.snippet)];
+    let texts = match input.texts {
+        [] => &body_or_snippet[..],
+        texts => texts,
+    };
+    let found = find_code(input.subject, texts);
     let window = window(
         &cleaned,
         body_line.as_deref().unwrap_or_default(),
         input.date,
         tz,
     );
-    let code_life = code.as_ref().map(|_| {
-        let text = format!("{cleaned}\n{}", input.body.unwrap_or(input.snippet));
+    let code_life = found.as_ref().map(|found| {
+        let beside = found.text.map_or("", |at| texts[at]);
+        let text = format!("{cleaned}\n{beside}\n{}", texts.join("\n"));
         code_window(&text, input.date)
     });
     let code_expires = code_life.as_ref().map(|life| life.until);
+    let code = found.map(|found| found.code);
     let window = match window {
         Some(w) if w.kind == WindowKind::Code => code_life.or(Some(w)),
         Some(w) => Some(w),
@@ -377,6 +388,7 @@ mod tests {
             subject,
             body,
             snippet: "",
+            texts: &[],
             from_email: from,
             from_name: name,
             list_id: None,
@@ -415,6 +427,21 @@ mod tests {
         let date = DateTime::UNIX_EPOCH + Duration::days(20_000);
         assert_eq!(alert.code_expires, Some(date + Duration::minutes(5)));
         assert_eq!(alert_window.until, date + Duration::days(2));
+
+        let both = derive_utc(&FactInput {
+            texts: &[
+                "Your session is valid for 2 hours.",
+                "Your one-time passcode is 882308. It is valid for 5 minutes.",
+            ],
+            ..input(
+                "security@bank.example",
+                Some("Bank"),
+                "MFA Login Authentication",
+                None,
+            )
+        });
+        assert_eq!(both.code.as_deref(), Some("882308"));
+        assert_eq!(both.code_expires, Some(date + Duration::minutes(5)));
 
         let none = derive_utc(&input(
             "deals@shop.example",

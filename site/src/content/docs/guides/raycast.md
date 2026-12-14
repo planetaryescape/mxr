@@ -75,6 +75,20 @@ in **Your Turn** or task titles in **Due Soon**, press **⌘K**, choose
 **Configure Widget** and turn on the detail you want. Raycast saves any
 details you show. [See all three widgets with sample mail](https://github.com/planetaryescape/mxr/blob/main/apps/raycast/media/widgets.jpg).
 
+## Opening Raycast syncs your mail
+
+When you open Raycast, the daemon starts a sync for every enabled account.
+You do not need a widget, and the daemon does not read your Raycast shortcut.
+
+- The extension must be installed. The daemon looks for it every five minutes.
+- The daemon starts one sync at most every ten seconds.
+- An account that waits after a failed sync keeps its wait. **Sync Now** tries
+  it at once.
+
+The daemon asks macOS once a second which windows are on the screen. It uses
+only the app name, the window number and the window level. macOS asks for no
+permission for this, and the daemon cannot see window titles or your keys.
+
 ## What each command shows
 
 | Command | Sections | Actions |

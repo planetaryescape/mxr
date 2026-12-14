@@ -218,6 +218,11 @@ pub async fn run_daemon_with_overrides(bridge_overrides: BridgeOverrides) -> any
         state.register_background_task("pending_forgets_loop", forgets_handle);
 
         loops::spawn_sync_loops(state.clone());
+        #[cfg(target_os = "macos")]
+        state.register_background_task(
+            "raycast_loop",
+            tokio::spawn(loops::raycast_loop(state.clone(), state.shutdown_receiver())),
+        );
         let startup_handle = spawn_startup_maintenance(state.clone());
         state.register_startup_maintenance(startup_handle);
 

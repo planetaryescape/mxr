@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.311](https://github.com/planetaryescape/mxr/compare/v0.6.310...v0.6.311) (2026-12-14)
+
+
+### Bug Fixes
+
+* stop calling a local database failure offline ([#1215](https://github.com/planetaryescape/mxr/issues/1215)) ([5110f96](https://github.com/planetaryescape/mxr/commit/5110f9640db3ba8add13b137f12b49c641a04e2d))
+
 ## [0.6.310](https://github.com/planetaryescape/mxr/compare/v0.6.309...v0.6.310) (2026-12-14)
 
 

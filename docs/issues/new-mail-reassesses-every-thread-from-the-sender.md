@@ -1,6 +1,6 @@
 # New mail reassesses every thread from the sender
 
-Status: fixed in [#1233](https://github.com/planetaryescape/mxr/pull/1230). Measured on 14 December 2026 on a mailbox of 122,310 messages in a 13 GB database.
+Status: fixed in [#1230](https://github.com/planetaryescape/mxr/pull/1230). Measured on 14 December 2026 on a mailbox of 122,310 messages in a 13 GB database.
 
 ## What happened
 

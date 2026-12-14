@@ -52,7 +52,7 @@ module.exports = ({ bridge, mount, row }) => {
 
   for (const [name, Command] of [
     ["Inbox", Inbox],
-    ["Archive", Archive],
+    ["Records", Archive],
   ]) {
     test(`${name} hides the previous account's rows while switching accounts`, async () => {
       const next = Promise.withResolvers();
@@ -82,7 +82,7 @@ module.exports = ({ bridge, mount, row }) => {
 
   for (const [name, Command] of [
     ["Inbox", Inbox],
-    ["Archive", Archive],
+    ["Records", Archive],
   ]) {
     test(`${name} hides old search results until the new query returns`, async () => {
       const next = Promise.withResolvers();
@@ -109,7 +109,7 @@ module.exports = ({ bridge, mount, row }) => {
     });
   }
 
-  test("Archive keeps a failed all-mail search visible beside matching records and can retry", async () => {
+  test("Records keeps a failed all-mail search visible beside matching records and can retry", async () => {
     let attempts = 0;
     bridge((url) => {
       if (url.pathname === "/api/v1/mail/records") return Response.json({ ledger });

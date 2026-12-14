@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.316](https://github.com/planetaryescape/mxr/compare/v0.6.315...v0.6.316) (2026-12-14)
+
+
+### Features
+
+* name each mode after what it holds ([#1226](https://github.com/planetaryescape/mxr/issues/1226)) ([df95a88](https://github.com/planetaryescape/mxr/commit/df95a88fbd705a2576e5a5c7c7d758b91de4439e))
+
 ## [0.6.315](https://github.com/planetaryescape/mxr/compare/v0.6.314...v0.6.315) (2026-12-14)
 
 

@@ -70,7 +70,7 @@ classify_path() {
     crates/daemon/src/handler/assessments.rs|crates/daemon/src/handler/ask_assessments.rs|crates/daemon/src/handler/arrivals.rs|crates/daemon/src/handler/mail_kind.rs|crates/daemon/src/handler/conversation_shape.rs|crates/daemon/src/handler/mode_rules.rs|crates/daemon/src/handler/desk_lanes.rs)
       classifier=true
       ;;
-    crates/mail-signs/*|crates/mail-codes/*|crates/mail-parcels/*)
+    crates/mail-judge/*|crates/mail-signs/*|crates/mail-codes/*|crates/mail-parcels/*|crates/core/src/mail_evidence.rs)
       classifier=true
       ;;
     crates/daemon/src/handler/tests/classify_eval_*|crates/daemon/src/handler/tests/snapshots/mxr__handler__tests__classify_eval_full__*)

@@ -367,6 +367,10 @@ async fn sender_history_is_read_from_the_indexes_alone() {
             "m USING COVERING INDEX idx_assessment_thread_senders (account_id=? AND thread_id=?)",
         ),
         (
+            desk.clone(),
+            "home USING COVERING INDEX idx_mail_assessments_second_home (account_id=? AND policy_version=? AND <expr>=?)",
+        ),
+        (
             desk,
             "m USING COVERING INDEX idx_assessment_sender (account_id=? AND <expr>=?)",
         ),

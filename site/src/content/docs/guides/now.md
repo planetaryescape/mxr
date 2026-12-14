@@ -85,6 +85,7 @@ Since 08:12: 50 arrived. 8 Messages · 10 Updates · 31 Reading · 1 spam. Also 
 The counts sum to the total: each email is counted once, in the mode it is
 in now, and Spam and screened-out senders are counted too. To do and Archive
 are "also", never added, because an email there is still in its own mode.
+An email that fits two modes counts once, in the mode it fits best.
 A count of zero is left out. Each count opens exactly those emails, newest
 first, so checking that nothing went missing is one click from the claim.
 When Now has nothing waiting, the line becomes the end state:

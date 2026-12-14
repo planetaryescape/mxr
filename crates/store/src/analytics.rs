@@ -163,7 +163,7 @@ impl super::Store {
                 cursor.clone_from(&id);
                 let metadata: MessageMetadata = crate::decode_json(&json)?;
                 let evidence = mxr_core::mail_evidence::MailEvidence::cached(&metadata, None);
-                let Some(list_id) = evidence.list_id else {
+                let Some(list_id) = evidence.headers.list_id else {
                     continue;
                 };
                 if metadata.list_id.as_ref() == Some(&list_id) && indexed.as_ref() == Some(&list_id)

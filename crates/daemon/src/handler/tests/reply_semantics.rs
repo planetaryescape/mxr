@@ -207,8 +207,8 @@ async fn observe(
         serde_json::json!({
             "source": mail.id, "policy": answer.policy_version, "fingerprint": answer.input_fingerprint,
         "stored_revision": stored_revision, "effective_revision": effective_revision,
-        "reply_capable": reply_capable, "auto_generated": message.evidence.auto_generated,
-        "bulk": message.evidence.bulk, "is_reply": message.evidence.is_reply,
+        "reply_capable": reply_capable, "auto_generated": message.evidence.headers.auto_generated,
+        "bulk": message.evidence.headers.bulk, "is_reply": message.evidence.headers.is_reply,
         "thread_correspondence": message.evidence.thread_correspondence,
             "context": answer.context_token, "home": entry.home.map(|home| home.home),
             "role": answer.facts.recipient_role, "owner_authored": answer.facts.owner_authored,

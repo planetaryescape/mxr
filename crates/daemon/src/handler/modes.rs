@@ -4,7 +4,7 @@ use super::desk_lanes::{
     SCREENER_NEW_SENDER_DAYS,
 };
 use super::desk_timers::DeskTimers;
-use super::mail_kind::{self, KindSignals};
+use super::mail_kind;
 pub(super) use super::mode_marks::{mark_name, messages_dismissals, MEMBERSHIP_MAX_THREADS};
 use super::mode_rules::{
     mark_covers, membership, messages_membership, quiet_membership, screener_question,
@@ -38,14 +38,6 @@ pub(super) struct Placement {
     pub messages: Vec<DeskMessage>,
     pub todos: Vec<TodoRecord>,
     pub provider: Option<mxr_core::types::ProviderKind>,
-}
-
-pub(super) fn signals<'a>(
-    message: &'a DeskMessage,
-    senders: &'a Senders,
-    is_self: &dyn Fn(&str) -> bool,
-) -> KindSignals<'a> {
-    senders.signals(message, is_self)
 }
 
 pub(super) async fn place_threads(
@@ -297,10 +289,9 @@ fn place_one(inputs: &PlaceInputs<'_>) -> ThreadModesData {
         {
             continue;
         }
-        let kind = mail_kind::classify(&signals(message, inputs.senders, inputs.is_self))
-            .kind
-            .to_data();
-        by_kind.entry(kind).or_default().push(message);
+        for home in homes(inputs, message) {
+            by_kind.entry(home.kind).or_default().push(message);
+        }
     }
     for (mode, kind) in [
         (ModeKindData::Updates, SenderKindData::PaperTrail),
@@ -323,7 +314,9 @@ fn place_one(inputs: &PlaceInputs<'_>) -> ThreadModesData {
         let Some(latest) = held.iter().max_by_key(|m| (m.date, m.seq)) else {
             continue;
         };
-        let described = mail_kind::describe(&signals(latest, inputs.senders, inputs.is_self));
+        let Some(described) = homes(inputs, latest).find(|home| home.kind == kind) else {
+            continue;
+        };
         let source = if described.corrected { "you" } else { "rule" };
         let sender = latest
             .from
@@ -371,12 +364,13 @@ fn place_one(inputs: &PlaceInputs<'_>) -> ThreadModesData {
     }
 
     for entry in &mut modes {
-        if let Some(assessment) = thread
-            .iter()
-            .rev()
-            .filter_map(|m| inputs.senders.assessments.get(&m.id))
-            .find(|a| a.home == entry.mode.id())
-        {
+        let assessed = || {
+            thread
+                .iter()
+                .rev()
+                .filter_map(|m| inputs.senders.assessments.get(&m.id))
+        };
+        if let Some(assessment) = assessed().find(|a| a.home == entry.mode.id()) {
             let source = if assessment.not_sure.is_some() {
                 "Not sure"
             } else if assessment.deciding.source == "you" {
@@ -385,6 +379,11 @@ fn place_one(inputs: &PlaceInputs<'_>) -> ThreadModesData {
                 "rule"
             };
             entry.reason = format!("Here because: {} ({source}).", assessment.deciding.reason);
+        } else if let Some(also) = assessed()
+            .filter_map(|a| a.also.as_ref())
+            .find(|also| also.home == entry.mode.id())
+        {
+            entry.reason = format!("Here too because: {} (rule).", also.reason);
         }
     }
     modes.sort_by_key(|entry| entry.mode);
@@ -438,6 +437,18 @@ fn place_one(inputs: &PlaceInputs<'_>) -> ThreadModesData {
     }
 }
 
+fn homes<'a>(
+    inputs: &PlaceInputs<'a>,
+    message: &DeskMessage,
+) -> impl Iterator<Item = mxr_protocol::MailKindData> + 'a {
+    inputs
+        .senders
+        .assessments
+        .get(&message.id)
+        .into_iter()
+        .flat_map(mail_kind::describe_homes)
+}
+
 fn quiet<'a>(inputs: &PlaceInputs<'a>) -> Option<&'a DeskMessage> {
     let thread = inputs.thread;
     if inputs.put_away.is_some_and(|mark| mark.covers(thread)) {
@@ -446,10 +457,9 @@ fn quiet<'a>(inputs: &PlaceInputs<'a>) -> Option<&'a DeskMessage> {
     thread
         .iter()
         .filter(|m| m.in_inbox && !m.trashed && !m.snoozed && !is_outbound(m, inputs.is_self))
-        .filter(|m| inputs.senders.assessments.contains_key(&m.id))
         .filter(|m| {
-            mail_kind::classify(&signals(m, inputs.senders, inputs.is_self)).kind
-                == mail_kind::SenderKind::Person
+            let assessment = inputs.senders.assessments.get(&m.id);
+            assessment.is_some_and(|assessment| assessment.sits_in("messages"))
         })
         .max_by_key(|m| (m.date, m.seq))
 }

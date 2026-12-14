@@ -28,9 +28,11 @@ ROOT = Path.cwd()
 ALLOW = {
     # Other projects use these without mxr, so they may name no mxr crate.
     "mail-codes": {"mail-signs"},
+    "mail-judge": {"mail-signs"},
     "mail-parcels": {"mail-signs"},
     "mail-signs": set(),
     "mxr": {
+        "mail-judge",
         "mail-signs",
         "mxr-assistant",
         "mxr-cli",
@@ -77,7 +79,7 @@ ALLOW = {
     "mxr-assistant": {"mxr-llm"},
     "mxr-chime-player": {"mxr-config"},
     "mxr-client": {"mxr-config", "mxr-core", "mxr-protocol", "mxr-transport"},
-    "mxr-core": set(),
+    "mxr-core": {"mail-judge"},
     # The command line. It reaches the daemon over IPC, and its in-process
     # needs through the DaemonHost trait the `mxr` binary implements, so it
     # never names the `mxr` package: a daemon edit must not rebuild it.

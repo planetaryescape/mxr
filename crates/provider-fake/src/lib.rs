@@ -302,6 +302,24 @@ impl FakeProvider {
         )
     }
 
+    pub fn with_mail(
+        account_id: AccountId,
+        mail: Vec<(Envelope, MessageBody)>,
+        labels: Vec<Label>,
+    ) -> Self {
+        let mut messages = Vec::with_capacity(mail.len());
+        let mut bodies = HashMap::with_capacity(mail.len());
+        for (envelope, body) in mail {
+            bodies.insert(envelope.provider_id.clone(), body);
+            messages.push(envelope);
+        }
+        Self::with_dataset(
+            account_id,
+            Dataset::Materialised { messages, bodies },
+            labels,
+        )
+    }
+
     /// Build a provider backed by the generated demo dataset, without
     /// reading `MXR_FAKE_DATASET` / `MXR_FAKE_MESSAGE_COUNT`.
     pub fn with_demo_dataset(account_id: AccountId, message_count: usize) -> Self {

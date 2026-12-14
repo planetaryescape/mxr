@@ -19351,6 +19351,7 @@
           "role_address",
           "bulk_sender",
           "templated_sender",
+          "content",
           "list_sender",
           "person",
           "copied",
@@ -20200,6 +20201,17 @@
         "properties": {
           "account_id": {
             "$ref": "#/components/schemas/AccountId"
+          },
+          "also": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SecondHome",
+                "description": "Another mode this email fits too, such as a receipt that is also an\noffer. It is in both, and done in one leaves it in the other."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "deciding": {
             "$ref": "#/components/schemas/AssessmentClaim"
@@ -43623,6 +43635,25 @@
           }
         }
       },
+      "SecondHome": {
+        "type": "object",
+        "required": [
+          "home",
+          "rule",
+          "reason"
+        ],
+        "properties": {
+          "home": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "rule": {
+            "type": "string"
+          }
+        }
+      },
       "SelectionAccountData": {
         "type": "object",
         "description": "How many messages of a selection one account holds.",
@@ -44948,6 +44979,12 @@
             "type": "integer",
             "format": "int32",
             "description": "Messages that will be (or were) archived.",
+            "minimum": 0
+          },
+          "elsewhere_excluded": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Messages left where they are because another mode still holds them.",
             "minimum": 0
           },
           "pinned_excluded": {

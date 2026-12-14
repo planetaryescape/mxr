@@ -32,13 +32,18 @@ pub fn draw_sweep_confirm(
     frame.render_widget(block, popup);
 
     let mut lines = vec![Line::from(format!(
-        "Archive {}{}.",
+        "Archive {}{}{}.",
         plural(preview.count, "message", "messages"),
         if preview.pinned_excluded > 0 {
             format!(
                 "; {} stays",
                 plural(preview.pinned_excluded, "pinned message", "pinned messages")
             )
+        } else {
+            String::new()
+        },
+        if preview.elsewhere_excluded > 0 {
+            format!("; {} in another mode stays", preview.elsewhere_excluded)
         } else {
             String::new()
         }
@@ -224,6 +229,7 @@ mod tests {
                 sender_email: Some("receipts@shop.example".into()),
                 count: 13,
                 pinned_excluded: 1,
+                elsewhere_excluded: 2,
                 senders: vec![],
                 sample_subjects: vec!["Receipt 14".into()],
                 preview_token: Some("tok".into()),
@@ -240,7 +246,8 @@ mod tests {
             );
         });
         assert!(
-            rendered.contains("Archive 13 messages; 1 pinned message stays."),
+            rendered
+                .contains("Archive 13 messages; 1 pinned message stays; 2 in another mode stays."),
             "{rendered}"
         );
         assert!(rendered.contains("Receipt 14"));

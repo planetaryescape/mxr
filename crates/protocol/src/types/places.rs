@@ -68,6 +68,8 @@ pub enum KindRuleData {
     /// A sender you have never written to whose latest subjects are a few
     /// templates repeated.
     TemplatedSender,
+    /// What the email says decided it: an order, a code, an offer, an issue.
+    Content,
     /// The sender is known to write to lists.
     ListSender,
     /// None of the above: a person.
@@ -154,6 +156,9 @@ pub struct SweepPreviewData {
     pub count: u32,
     /// Pinned messages left where they are.
     pub pinned_excluded: u32,
+    /// Messages left where they are because another mode still holds them.
+    #[serde(default)]
+    pub elsewhere_excluded: u32,
     /// Largest first.
     pub senders: Vec<SweepSenderData>,
     /// Up to five subjects, newest first.

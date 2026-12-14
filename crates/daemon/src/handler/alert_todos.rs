@@ -89,7 +89,7 @@ pub(super) async fn assess(
         in_inbox: message.in_inbox,
         is_live: arrival.as_ref().is_some_and(|arrival| arrival.is_live),
         unread: !message.flags.contains(MessageFlags::READ),
-        list_mail: message.list_id.is_some() || message.evidence.list_id.is_some(),
+        list_mail: message.list_id.is_some() || message.evidence.headers.list_id.is_some(),
         window_until: alert.window_until,
         history,
         established: &established,

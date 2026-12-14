@@ -67,6 +67,20 @@ SQL
 
 Each miss is one page read. For the reply query below, this printed 14,284 against bursts of 14,288. Delete the copy when you finish because it contains mail.
 
+## Check for a stalled disk
+
+A daemon can wait minutes for one small write when the disk is stalled. The log shows `slow statement` for a single-row insert and `pool timed out while waiting for an open connection`. SQLite waits 30 seconds at most for a lock, so a longer insert points to the disk.
+
+```sh
+cat /proc/pressure/io
+grep -H . /sys/fs/btrfs/*/commit_stats
+systemctl list-units --state=activating
+```
+
+A high `full avg10` means that most work on the host waits for the disk. On btrfs, `max_commit_ms` is the longest commit since boot. Compare it with the longest insert in the log. The last command lists running one-shot jobs, such as a trim or a backup.
+
+On 14 December 2026 one insert took 461.1 seconds and `max_commit_ms` was 461,492. A weekly `fstrim` had run for four hours on a QLC drive. The stalls ended in the second that it stopped. A minimum extent of 16 MB brought the next trim down to 10 seconds.
+
 ## What v0.6.308 repeated
 
 Three queries account for the reads. The table shows pages of 4 KiB per run on the mailbox above.

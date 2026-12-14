@@ -7,7 +7,12 @@
     )
 )]
 
+#[cfg(any(target_os = "macos", test))]
+mod raycast;
 mod sync_wait;
+
+#[cfg(target_os = "macos")]
+pub use raycast::raycast_loop;
 
 use crate::state::AppState;
 use mxr_core::id::AccountId;

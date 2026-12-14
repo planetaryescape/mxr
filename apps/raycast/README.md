@@ -45,6 +45,10 @@ Raycast saves the last card to disk. **Your Turn** hides names and **Due Soon** 
 
 ![All three widgets in Raycast with names and task titles enabled for sample mail](media/widgets.jpg)
 
+## Opening Raycast syncs your mail
+
+When you open Raycast, mxr starts a sync. You do not need a widget or a command for this. mxr checks for the extension every five minutes, so wait that long after you first install it. mxr checks once a second whether the Raycast window is open, and it starts one sync at most every ten seconds. macOS asks for no extra permission.
+
 ## Pick a command
 
 ![Now shows who needs a reply, what is due and which updates need a look](media/now.jpg)

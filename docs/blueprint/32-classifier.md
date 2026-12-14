@@ -253,6 +253,10 @@ On 400 real emails that the fit did not see, graded once on 14 December 2026
 through the whole pipeline, the mode is right for 97.5% (the rules it replaced:
 76.4%). Emails wrongly in Messages fell from 44 to 6 of 382, and mxr decides
 94.0% of the emails itself instead of 51.8%. All of that mail is one person's.
+On the full set of 38,747 generated emails, the home is right for 99.8% (before:
+94.6%) and the sender for 99.4% (before: 92.4%). It has one new mistake there:
+69 surveys that write like a person go to Messages, and 21 of them count as
+"reply owed".
 [The crate's README](../../crates/mail-judge/README.md#how-well-it-works) has
 the figures for each pile.
 

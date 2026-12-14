@@ -17,7 +17,9 @@ pub fn draw_sweep_confirm(
         return;
     };
     let preview = &confirm.preview;
-    let height = u16::try_from(preview.sample_subjects.len()).unwrap_or(5) + 10;
+    let height = u16::try_from(preview.sample_subjects.len()).unwrap_or(5)
+        + 10
+        + u16::from(preview.elsewhere_excluded > 0);
     let popup = centered_rect_fixed_height(64, height, area);
     frame.render_widget(Clear, popup);
     let block = Block::bordered()
@@ -32,7 +34,7 @@ pub fn draw_sweep_confirm(
     frame.render_widget(block, popup);
 
     let mut lines = vec![Line::from(format!(
-        "Archive {}{}{}.",
+        "Archive {}{}.",
         plural(preview.count, "message", "messages"),
         if preview.pinned_excluded > 0 {
             format!(
@@ -41,13 +43,14 @@ pub fn draw_sweep_confirm(
             )
         } else {
             String::new()
-        },
-        if preview.elsewhere_excluded > 0 {
-            format!("; {} in another mode stays", preview.elsewhere_excluded)
-        } else {
-            String::new()
         }
     ))];
+    if preview.elsewhere_excluded > 0 {
+        lines.push(Line::from(format!(
+            "{} until you are done in the other mode too.",
+            plural(preview.elsewhere_excluded, "message stays", "messages stay")
+        )));
+    }
     let subject_width = (inner.width as usize).saturating_sub(2);
     let account_prefix = "Account: ";
     let account_width = (inner.width as usize).saturating_sub(Line::from(account_prefix).width());
@@ -246,8 +249,11 @@ mod tests {
             );
         });
         assert!(
-            rendered
-                .contains("Archive 13 messages; 1 pinned message stays; 2 in another mode stays."),
+            rendered.contains("Archive 13 messages; 1 pinned message stays."),
+            "{rendered}"
+        );
+        assert!(
+            rendered.contains("2 messages stay until you are done in the other mode too."),
             "{rendered}"
         );
         assert!(rendered.contains("Receipt 14"));

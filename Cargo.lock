@@ -4272,7 +4272,7 @@ dependencies = [
 
 [[package]]
 name = "mail-judge"
-version = "0.6.311"
+version = "0.6.312"
 dependencies = [
  "aho-corasick",
  "mail-parser 1.0.4",

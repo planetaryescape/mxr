@@ -1,7 +1,7 @@
 use crate::cues::{self, CueCounts};
 use crate::notices::billing_document;
-use mail_signs::page_text;
 use crate::words::{self, WordScores};
+use mail_signs::page_text;
 use regex::Regex;
 use std::sync::LazyLock;
 

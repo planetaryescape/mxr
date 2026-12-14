@@ -318,8 +318,8 @@ fn render_sweep(
                 }
                 if preview.elsewhere_excluded > 0 {
                     out.push_str(&format!(
-                        "; {} stays until you are done in its other mode too",
-                        plural(preview.elsewhere_excluded, "message", "messages")
+                        "; {} until you are done in the other mode too",
+                        plural(preview.elsewhere_excluded, "message stays", "messages stay")
                     ));
                 }
                 out.push_str(".\n");

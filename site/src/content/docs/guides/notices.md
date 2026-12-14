@@ -1,22 +1,22 @@
 ---
-title: Read Updates as a briefing, then let it go
-description: Read notifications twice a day as one line per source, hand what needs you to To do, and let go of the whole digest in one key.
+title: Read Notices as a briefing, then let it go
+description: Read notifications twice a day as one line per source, hand what needs you to Todos, and let go of the whole digest in one key.
 ---
 
-Updates gathers notifications from services and apps into a digest at
+Notices gathers notifications from services and apps into a digest at
 fixed times, 08:00 and 16:30 by default. You read one line per source,
 see what changed, and let go of the whole digest in one key. Press `t` on a line that needs action, such as a failed payment, to add it
-to To do. Qualifying verified alerts create automatically, with the authenticated
+to Todos. Qualifying verified alerts create automatically, with the authenticated
 domain in the title and reason. Other alerts explain why they stayed suggestions.
 
 ```bash
-mxr updates                  # the latest digest and what arrived since
-mxr updates let-go --dry-run # what letting go would do
-mxr updates let-go           # let go of exactly that set
+mxr notices                  # the latest digest and what arrived since
+mxr notices let-go --dry-run # what letting go would do
+mxr notices let-go           # let go of exactly that set
 ```
 
-In the web app press `g u`, or open the Updates card on Now. In the TUI,
-pick **Updates** in the sidebar.
+In the web app press `g u`, or open the Notices card on Now. In the TUI,
+pick **Notices** in the sidebar.
 
 Press `Space` to peek at a line, or `o` to open its email. Either marks that
 line seen: bold and bright becomes normal-weight grey, without letting go
@@ -31,11 +31,11 @@ Close and reopen it to acknowledge that new revision. A background refresh
 alone never acknowledges it.
 
 To acknowledge a line from a script, copy its `id`, `account_id` and
-`seen_revision` from `mxr updates --format json`:
+`seen_revision` from `mxr notices --format json`:
 
 ```bash
-mxr modes seen updates ROW_ID --account ACCOUNT_ID --revision SEEN_REVISION --dry-run --format json
-mxr modes seen updates ROW_ID --account ACCOUNT_ID --revision SEEN_REVISION --format json
+mxr modes seen notices ROW_ID --account ACCOUNT_ID --revision SEEN_REVISION --dry-run --format json
+mxr modes seen notices ROW_ID --account ACCOUNT_ID --revision SEEN_REVISION --format json
 ```
 
 An acknowledgment of an older revision never calms newer content. Keep the
@@ -43,10 +43,10 @@ revision you inspected rather than substituting one from a later fetch.
 [MCP clients](/reference/mcp/#acknowledge-an-inspected-row) use
 `mxr_mode_row_seen`; it previews unless `confirm` is true.
 
-Delivery updates and calendar invites have an Updates home too. Their existing
+Delivery updates and calendar invites have a Notices home too. Their existing
 specialist views remain available. `mxr why MESSAGE_ID --format json` names the
 stored deciding claim; Inbox chips and arrivals use the same answer. A done
-mark, snooze or expired item still controls whether it is open in Updates.
+mark, snooze or expired item still controls whether it is open in Notices.
 The stored-assessment details require changes made after
 `v0.6.158`; that release does not include them.
 
@@ -78,25 +78,25 @@ acting. Unsupported signatures, absent evidence and stale mail stay suggestions.
 Automatic alert creation defaults on. To switch it off:
 
 ```toml
-[updates]
+[notices]
 auto_todo_alerts = false
 ```
 
-`mxr updates alert-audit --format json` prints local counts from stored evidence.
+`mxr notices alert-audit --format json` prints local counts from stored evidence.
 It opens read-only, starts no daemon, sends nothing and emits no mail content.
 It cannot grade false positives without your labels or recover missing evidence.
 
 ## Each source is one line, sorted by what it asks of you
 
-Updates starts with automated inbox mail and retains eligible mail whose
+Notices starts with automated inbox mail and retains eligible mail whose
 inbox removal mxr observed through sync. These are the same senders the
-classifier puts in Updates, such as `notifications@github.com` or a
+classifier puts in Notices, such as `notifications@github.com` or a
 `no-reply` address. Thirty emails from twelve senders read as twelve
 lines, in three sections that never change order. If sync observes an archive
 in Gmail or another client, the update stays here with a labelled
 "left the inbox · observed" date, showing when mxr observed the change (the archive
 may have happened earlier). This is a server location, not a completion signal;
-let go in Updates when you are finished. The line's filing marker follows its newest
+let go in Notices when you are finished. The line's filing marker follows its newest
 email, so an older archived message never labels newer inbox mail as filed.
 Parcel tracker rows describe the delivery, not one email, and have no such date.
 The marker clears if that newest email returns to the inbox. Existing expiry,
@@ -106,7 +106,7 @@ first discovered already archived.
 Inspect the eligible digest and post-cut lines without acknowledging them:
 
 ```bash
-mxr updates --format json \
+mxr notices --format json \
   | jq '[.needs_a_look[], .changed[], .routine[], .since.lines[]]
         | map(select(.source_filed_at != null)
               | {id, source_name, latest_message_id, source_filed_at})'
@@ -187,35 +187,35 @@ one instead of stacking. Mail that arrives after the cut sits below the
 digest, quiet and uncounted, as "arriving for 16:30", until the next cut.
 
 ```bash
-mxr updates --cut 08:00                    # the 08:00 cut, today or yesterday
-mxr updates --cut 2026-10-07T08:00:00Z     # or RFC3339
+mxr notices --cut 08:00                    # the 08:00 cut, today or yesterday
+mxr notices --cut 2026-10-07T08:00:00Z     # or RFC3339
 ```
 
-To change the times, set `updates.cuts` in your config to one to four
-times. See the [config reference](/reference/config/#updates).
+To change the times, set `notices.cuts` in your config to one to four
+times. See the [config reference](/reference/config/#notices).
 
 ```toml
-[updates]
+[notices]
 cuts = ["07:30", "12:00", "18:00"]
 ```
 
 ## Let go of the digest in one key
 
-Letting go takes every update in the cut out of Updates. Shown or hidden,
+Letting go takes every update in the cut out of Notices. Shown or hidden,
 the whole cut goes, and nothing that arrived after it. A conversation no
 other mode holds is archived at your provider, the same rule as
-[done here](/guides/now/#act-on-a-row-in-its-own-mode); one that To do
+[done here](/guides/now/#act-on-a-row-in-its-own-mode); one that Todos
 still holds stays in the inbox.
 
 Preview first:
 
 ```bash
-mxr updates let-go --dry-run
+mxr notices let-go --dry-run
 ```
 
 The preview says how many updates from how many sources, how many of
 those the digest wasn't showing (tuned away or past their window), and how
-many To do keeps. Without `--dry-run`, `mxr updates let-go` previews and
+many Todos keeps. Without `--dry-run`, `mxr notices let-go` previews and
 then lets go of exactly the set it previewed, and prints an id for
 `mxr undo`. If mail landed in the cut between the two, it refuses and asks
 you to preview again.
@@ -223,7 +223,7 @@ you to preview again.
 To let go of one source only:
 
 ```bash
-mxr updates let-go --source github.com/acme/api --dry-run
+mxr notices let-go --source github.com/acme/api --dry-run
 ```
 
 The keys:
@@ -241,17 +241,17 @@ The keys:
 | `o` | Open the email itself |
 | `s` | Pin or unpin the latest email behind this line |
 | `u` | Undo |
-| `?` | What Updates is for, then its keys |
+| `?` | What Notices is for, then its keys |
 
 ## Pin an email before sweeping its sender
 
-In Updates, `s` pins the selected line's latest email. The pin is local and
+In Notices, `s` pins the selected line's latest email. The pin is local and
 survives reloads; changes made in the CLI, terminal or web app appear when
 the digest refreshes. It protects that email from a sweep, rather than
 pinning every future email from the sender.
 
-To sweep the sender, choose **Sweep this sender out of Updates** in the
-palette (**Sweep this sender out of Updates**). It previews first,
+To sweep the sender, choose **Sweep this sender out of Notices** in the
+palette (**Sweep this sender out of Notices**). It previews first,
 applies to that line's account,
 leaves pinned emails in place and asks before archiving. Cancel to leave
 the mail untouched, or use `u` after applying to undo it. Parcel trackers
@@ -263,7 +263,7 @@ they fit; otherwise, it favors the address.
 ## Alert suggestions explain why no automatic to-do was created
 
 A new sign-in, failed payment or delivery problem leads Needs a look.
-Press `t` or use the button to add it to To do. The suggestion shows the
+Press `t` or use the button to add it to Todos. The suggestion shows the
 sender's domain beside its display name and explains why automatic
 creation was held.
 
@@ -278,12 +278,12 @@ The automatic-alert decision requires genuine receiver evidence,
 independent earlier mail from the exact domain and a fresh unread inbox
 arrival outside backfill. Its title names the authenticated domain; its
 claim permits one task per account, domain, alert kind and local day.
-`[updates] auto_todo_alerts` defaults on; `false` disables this path without
+`[notices] auto_todo_alerts` defaults on; `false` disables this path without
 changing manual `t`.
 
 ```sh
-mxr updates --format json
-mxr updates alert-audit --format json
+mxr notices --format json
+mxr notices alert-audit --format json
 ```
 
 Alert lines carry `auto_todo` with `state`, `reason_code` and `reason_text`.
@@ -314,15 +314,15 @@ An update past its window never enters a digest.
 It stays in your inbox and in search. List them:
 
 ```bash
-mxr updates --expired
+mxr notices --expired
 ```
 
-The digest also says how many expired since you last opened Updates.
+The digest also says how many expired since you last opened Notices.
 
 ## Copy a one-time code
 
 A code you just asked for arrives between cuts, before any digest line
-shows it, so Updates puts the newest one still in its window at the top
+shows it, so Notices puts the newest one still in its window at the top
 of the web app's briefing, with the sender's host beside its name ("Google
 (accounts.google.com)") so a borrowed brand shows before you paste. Click
 it, or press `y`: `y` copies the lit line's code, else that newest one. In
@@ -338,7 +338,7 @@ promo or gift code, a booking reference, a meeting passcode and a card's last
 four digits are not sign-in codes, and mxr leaves them out. It can still miss
 a code or pick a wrong number, so check the email when a code does not work. A code lasts the lifetime its email
 states, else 10 minutes; a sign-in alert that carries one still stays two
-days in Updates. Mail dated in the future (a sender's clock or a trick) is
+days in Notices. Mail dated in the future (a sender's clock or a trick) is
 not taken as the latest code.
 
 From the command line, `mxr code` prints the newest code still in its
@@ -356,15 +356,15 @@ expired.
 ## Tune a source
 
 ```bash
-mxr updates source github.com/acme/api changes-only --dry-run
-mxr updates source notifications@strava.com muted
+mxr notices source github.com/acme/api changes-only --dry-run
+mxr notices source notifications@strava.com muted
 ```
 
 | Setting | The source's mail |
 |---|---|
 | `every-digest` | In every digest (the default) |
 | `changes-only` | Only when something changed or needs a look |
-| `muted` | Never in the digest; still in your inbox, Archive and search |
+| `muted` | Never in the digest; still in your inbox, Records and search |
 | `breakthrough` | Every message leads Needs a look with a suggested to-do |
 
 A source is named by the key the digest prints (the sender's domain, plus
@@ -377,14 +377,14 @@ sooner than a month later.
 
 ## Script it
 
-`mxr updates --format json` prints the whole digest: the cut, the three
+`mxr notices --format json` prints the whole digest: the cut, the three
 sections, `since`, and `selection_token`. `--format jsonl` prints one line
 per source line with a `section` field (`needs_a_look`, `changed`,
-`routine`, `since`). See [JSON output](/reference/json-output/#mxr-updates).
+`routine`, `since`). See [JSON output](/reference/json-output/#mxr-notices).
 
 ```bash
 # Facts that need a look, with their source.
-mxr updates --format jsonl | jq -r 'select(.section == "needs_a_look") | "\(.source_name): \(.fact)"'
+mxr notices --format jsonl | jq -r 'select(.section == "needs_a_look") | "\(.source_name): \(.fact)"'
 ```
 
 Agents can read the digest and preview a let go over MCP with
@@ -393,12 +393,12 @@ with you.
 
 ## When something is not where you expect
 
-- **A notification isn't in Updates:** run `mxr why MESSAGE_ID`. A sender
+- **A notification isn't in Notices:** run `mxr why MESSAGE_ID`. A sender
   the rules call a person goes to Messages; move it with
-  `mxr sender kind ADDRESS paper-trail`.
+  `mxr sender kind ADDRESS notices`.
 - **A source shows nothing:** it may be muted or changes-only. The digest
   says how many updates tuning hid.
 - **A parcel vanished:** delivered parcels leave a day after delivery, and
   a parcel with no news goes quiet. See [Deliveries](/guides/deliveries/).
-- **A code isn't there:** it expired. `mxr updates --expired` lists it, and
+- **A code isn't there:** it expired. `mxr notices --expired` lists it, and
   `mxr code --all` lists the last day's codes.

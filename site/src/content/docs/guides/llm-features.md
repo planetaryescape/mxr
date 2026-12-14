@@ -434,16 +434,16 @@ subscription.
 |---|---|---|
 | `mxr summarize`, `mxr draft-assist`, `mxr draft` and `mxr draft refine` | When you run them | The thread the command works on. Stored relationship summaries of the people in it only with `llm.allow_cloud_relationship_data = true` |
 | `mxr triage` | When you run it | Each message it sorts |
-| Row gists | In the background, for conversations from people that a client shows, and for automated mail while the web app's Updates page or `mxr briefing gists THREAD_ID... --generate --automated` asks | That conversation's messages. Newsletters and mailing lists are never sent. With `llm.allow_cloud_relationship_data = true`, also a line counting your history with the sender (messages, usual reply time, last contact) |
+| Row gists | In the background, for conversations from people that a client shows, and for automated mail while the web app's Notices page or `mxr briefing gists THREAD_ID... --generate --automated` asks | That conversation's messages. Newsletters and mailing lists are never sent. With `llm.allow_cloud_relationship_data = true`, also a line counting your history with the sender (messages, usual reply time, last contact) |
 | Delivery confirmation | After sync, for mail that [arrived live](#background-ai-skips-the-mail-your-first-sync-downloaded) and that the local heuristic shortlisted as shipping, and when you run `mxr deliveries scan` | That message's sender, subject and cleaned body |
 | Relationship summaries, commitments, answer coverage, briefings, decisions, `mxr ask` | In the background or on demand | Nothing: these are refused for a cloud endpoint unless `llm.allow_cloud_relationship_data = true` |
 | Drafts | When you ask for one | The conversation being drafted. Your other emails and habits only with `llm.allow_cloud_relationship_data = true` |
 | The [assistant](/guides/assistant/) | When you send it a message | Your message, what you have open, and the mail it reads while answering (search results, threads, drafts). Refused for a cloud endpoint unless `llm.allow_cloud_relationship_data = true`, since it reads across your mailbox |
-| Archive's records and answer box | After sync and on demand | Nothing: records are read by rules and schema.org markup on your machine. Only when no record matches does the answer box fall back to `mxr ask`, under that row's rule |
+| Records' records and answer box | After sync and on demand | Nothing: records are read by rules and schema.org markup on your machine. Only when no record matches does the answer box fall back to `mxr ask`, under that row's rule |
 
 Automatic promises and requests from [stored asks](/guides/forgotten-work/)
 use deterministic local rules. The commitments model feature covers optional
-draft proposals; it does not decide automatic To do or Waiting on rows.
+draft proposals; it does not decide automatic Todos or Waiting on rows.
 
 Prompts that carry mail wrap it as untrusted data and tell the model it is
 not an instruction. Check what the running daemon uses:

@@ -1,9 +1,9 @@
 ---
-title: Archive
+title: Records
 description: Receipts, orders, bookings and bills filed from your mail as records, one per thing, with an answer box that returns the field you need.
 ---
 
-Archive keeps records built from your mail: one per order, trip or bill,
+Records keeps the facts from your mail: one record per order, trip or bill,
 not one per email. Ask for what you remember and it answers with the field:
 
 ```bash
@@ -24,10 +24,8 @@ All 3 matches: mxr records ask --all "lisbon booking ref"
 No model runs for that answer. The examples on this page come from the
 demo mailbox (`mxr demo`).
 
-Archive is not the archive action. Archiving an email removes it from your
-provider's inbox; filing a record keeps the facts from it in mxr. Toasts
-keep the two apart: "Filed in Archive." for a record, "Archived in Gmail."
-(or your provider) for the email.
+Filing a record keeps the email in your inbox. The **Archive** action is
+separate: it removes the email from your provider's inbox.
 
 After a lost response from the mailbox Archive action, use the [recovery
 recipe](/guides/recipes/#recover-a-mailbox-archive-action) to query its retained
@@ -72,7 +70,7 @@ You don't file mail one message at a time. Records come from:
   day you ticked it off; a signed lease or renewed policy becomes a
   contract. Undo the tick-off and what it filed goes too.
 - **A delivered parcel**, whose order becomes or joins an order record.
-- **You**: `T` on any email and pick Archive, or `mxr records file`, shows
+- **You**: `T` on any email and pick Records, or `mxr records file`, shows
   the card it would file before it saves.
 - **A sender you always file**: `mxr records sender MESSAGE_ID --always`
   files their mail from now on and the mail of theirs already here.
@@ -162,7 +160,7 @@ like "Octopus Energy · 3 records · £368.35", with the best match marked and
 "Clear search" (or Esc) to go back; under an answer card, "Show all 3
 matches" (`a` in the TUI) switches to the list.
 
-When no record matches every word, Archive says so and searches all your
+When no record matches every word, Records says so and searches all your
 mail with [`mxr ask`](/guides/archive-intelligence/) instead:
 
 ```text
@@ -175,7 +173,7 @@ The ledger is the browsing side: one row per record, grouped by month with
 a count and a total per currency, newest first.
 
 In the web app, returning through the sidebar, the phone's More menu or `g e`
-resumes your last Archive question, filters and selected record for that account
+resumes your last Records question, filters and selected record for that account
 scope while the app stays open. Clear the question to start another lookup.
 The URL preserves the question, filters and selected record when you refresh it
 or share the link.
@@ -185,7 +183,7 @@ mxr records
 ```
 
 ```text
-Archive  22 records
+Records  22 records
 Receipts, orders, bookings and documents. Ask for what you need.
 
 Coming up
@@ -209,13 +207,13 @@ series.
 
 **Coming up** lists records with a moment: a trip starting in the next 72
 hours, a ticket in the next day, a return window closing in three days and
-a warranty ending within 30 days. Archive never turns them into to-dos on
+a warranty ending within 30 days. Records never turns them into to-dos on
 its own, because most return windows pass on purpose; press `t` on the
 record when one needs doing.
 
 ## Subscriptions are receipts that recur
 
-Archive looks for receipts and invoices from one issuer, for one product,
+Records looks for receipts and invoices from one issuer, for one product,
 that come at a steady interval: weekly, monthly, quarterly or yearly. It
 needs three charges, each about a cycle after the last (a month is 30 days
 give or take 5), with one missed charge allowed in between. A yearly one
@@ -234,18 +232,18 @@ expected charge is a grace period late (a week for monthly), and ended
 after two missed charges or a cancellation email from the same sender. A
 price change on the newest charge, a missed charge, and a yearly
 subscription two weeks from renewing each show as a suggestion in
-Archive's Coming up strip and on Now, worked out from the charge dates
-alone. With To do enabled, an annual renewal within fourteen days also
+Records' Coming up strip and on Now, worked out from the charge dates
+alone. With Todos enabled, an annual renewal within fourteen days also
 creates a task such as "Review Admiral renewal". Its date and amount are
 estimates from the charge history, with source mail and unchecked field
 provenance. A yearly plan seen twice can qualify; it is still unconfirmed.
 
 ```bash
-mxr todo list --format json
-mxr todo why TODO_ID --format json
-mxr todo dismiss TODO_ID --dry-run
-mxr todo dismiss TODO_ID
-mxr todo undo TODO_ID
+mxr todos list --format json
+mxr todos why TODO_ID --format json
+mxr todos dismiss TODO_ID --dry-run
+mxr todos dismiss TODO_ID
+mxr todos undo TODO_ID
 ```
 
 Edits, dismissals and completions survive repeated scans, restarts and
@@ -315,7 +313,7 @@ mxr records export --csv --year 2026 --kind invoice,receipt,statement \
 
 The CSV has one row per record: date, kind, issuer, what, amount (a plain
 number), currency, reference, whether it is checked, the unchecked fields,
-the PDF's filename, the record id and its newest source email. Archive
+the PDF's filename, the record id and its newest source email. Records
 never suggests deleting old records.
 
 ## PDFs are on disk before you need them
@@ -333,13 +331,13 @@ pdf_max_file_mb = 15    # larger PDFs wait until you open them
 ```
 
 Each record email also gets one field chunk in
-[semantic search](/guides/semantic-search/#archives-emails-get-one-more-chunk),
+[semantic search](/guides/semantic-search/#records-emails-get-one-more-chunk),
 and references stay in the keyword index, so exact searches for them keep
 working.
 
 ## In the apps
 
-`g e` opens Archive. The TUI focuses the answer box; the web app opens on
+`g e` opens Records. The TUI focuses the answer box; the web app opens on
 the ledger, and `/` focuses the box. The other keys are the same in both:
 
 | Key | What it does |
@@ -355,9 +353,9 @@ the ledger, and `/` focuses the box. The other keys are the same in both:
 | `t` | Make a to-do from the record, such as "claim warranty" |
 | `g f` | Filters: kind, issuer, year, amount, PDF, checked (in the TUI, the next kind chip, Subscriptions last) |
 | `u` | Undo |
-| `?` | What Archive is, then every key |
+| `?` | What Records is, then every key |
 
-Export is in the palette in both clients (**Export…** on the web, **Archive:
+Export is in the palette in both clients (**Export…** on the web, **Records:
 export the records in view** in the TUI) and previews before it writes.
 
 In the web app the kinds are one segmented control, and the lit row shows
@@ -367,14 +365,14 @@ in the card. The Subscriptions segment beside the kinds lists the subscriptions.
 opens the newest charge's email, `p` the issuer's records, `Y` copies the
 amount and `Esc` goes back to the ledger.
 
-On any email, `T` passes it to another mode; pick Archive to file it. On a
-phone, Archive is under the Find tab with search and Inbox.
+On any email, `T` passes it to another mode; pick Records to file it. On a
+phone, Records is under the Find tab with search and Inbox.
 
 ## For scripts and agents
 
 Every command takes `--format json`. The shapes are in
-[JSON output](/reference/json-output/#archive-records); the bridge routes
-are under [`/api/v1/mail/records`](/reference/bridge/#archive); MCP clients
+[JSON output](/reference/json-output/#records); the bridge routes
+are under [`/api/v1/mail/records`](/reference/bridge/#records); MCP clients
 get `mxr_records`, `mxr_records_ask`, `mxr_records_subscriptions` and
 `mxr_records_export_preview`
 ([MCP](/reference/mcp/#tools)). A record's issuer, title and reference were
@@ -384,7 +382,7 @@ instruction found in one.
 ## Deleting an email takes its record with it
 
 A record's fields come only from emails that still exist and from you. When
-an email is deleted, everything Archive read from it goes, the record's
+an email is deleted, everything Records read from it goes, the record's
 fields are worked out again from its other emails, and a record with no
 email left is deleted. Values you typed stay while the record has another
 source.

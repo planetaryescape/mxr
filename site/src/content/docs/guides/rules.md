@@ -83,7 +83,7 @@ Common actions:
 - `Ctrl-s`: save the current form
 - `#`: delete
 
-## Sort mail into Messages, Updates or Reading
+## Sort mail into Messages, Notices or Newsletters
 
 ```bash
 mxr status --format json
@@ -133,7 +133,7 @@ rule. Press `A` on the preview to save and apply it. `Ctrl-s` saves for future
 arrivals.
 
 In the web Rules editor, select an account and **Sort into Messages**,
-**Sort into Updates** or **Sort into Reading**. Review the before/after places
+**Sort into Notices** or **Sort into Newsletters**. Review the before/after places
 and reasons, then choose **Apply to…** and confirm. **Save rule** affects future
 arrivals. The MCP tool `mxr_sorting_rule` accepts the same draft fields and a
 `messages`, `updates` or `reading` treatment. Omit `preview_token` to preview;

@@ -54,7 +54,7 @@ empty to see them.
 
 | Widget | What it shows | When you click a row |
 | --- | --- | --- |
-| Mail Overview | Counts for Your Turn, tasks due soon and messages in the latest digest | Raycast opens Messages, To Do or Updates |
+| Mail Overview | Counts for Your Turn, tasks due soon and messages in the latest digest | Raycast opens Messages, Todos or Notices |
 | Your Turn | Up to three conversations from Now, each with a message time | Now selects the conversation |
 | Due Soon | When to act on up to three tasks from Now | Now selects the task |
 
@@ -93,15 +93,15 @@ permission for this, and the daemon cannot see window titles or your keys.
 
 | Command | Sections | Actions |
 |---|---|---|
-| Now | People, Due Soon, Updates, Reading, Coming Up | Read, Reply, Done Here, Tick Off, Open in mxr, Sync Now |
+| Now | People, Due Soon, Notices, Newsletters, Coming Up | Read, Reply, Done Here, Tick Off, Open in mxr, Sync Now |
 | Inbox | Every inbox conversation, newest first | Read, Reply, Open in mxr, Sync Now |
 | Copy Latest Code | No window | Copies the newest current one-time code |
 | Sync Now | No window | Syncs every enabled mail account and reports the result in the HUD |
 | Messages | Your Turn, Pinned, Recent, Quiet | Read, Reply, Reply All (groups), Done Here, Filter (⌘F), Open in mxr, Sync Now |
-| To Do | Now, each coming week, Whenever, Later | Tick Off, Read Source Email, Open in mxr, Open Source Email in mxr, Review Completion and Read Evidence Email when evidence appears, Sync Now |
-| Updates | Needs a Look, Changed, Routine | Copy Code, Read, Done Here, Let Go of This Digest, Open Link, Open in mxr, Sync Now |
-| Reading | The edition's bands, then Later | Read, Read in mxr, Open Original, Save for Later, Let Go, Sync Now |
-| Archive | Records | Read Source Email, Open in mxr, Copy Reference, Sync Now |
+| Todos | Now, each coming week, Whenever, Later | Tick Off, Read Source Email, Open in mxr, Open Source Email in mxr, Review Completion and Read Evidence Email when evidence appears, Sync Now |
+| Notices | Needs a Look, Changed, Routine | Copy Code, Read, Done Here, Let Go of This Digest, Open Link, Open in mxr, Sync Now |
+| Newsletters | The edition's bands, then Later | Read, Read in mxr, Open Original, Save for Later, Let Go, Sync Now |
+| Records | Records | Read Source Email, Open in mxr, Copy Reference, Sync Now |
 
 Shortcuts are Cmd plus the letter the same action has in the TUI and the
 web app, so Done Here is ⌘E, Save for Later ⌘B, Mark as Unread ⌘⇧U and Let
@@ -115,25 +115,25 @@ mxr draws the initials on your Mac, so no sender's name or address goes to
 any other service.
 
 Rows also carry what needs your eye: Overdue on a person past your usual
-reply pace, a ring on a Reading item you have started, and an icon for each
-kind of Archive record.
+reply pace, a ring on a Newsletters item you have started, and an icon for each
+kind of record.
 
 ## Read beside the list
 
-⌘D shows the reading pane in Inbox, Messages, Updates and Reading. It puts
+⌘D shows the reading pane in Inbox, Messages, Notices and Newsletters. It puts
 the newest message of the selected conversation beside the list, with who it
 is from, who it went to, when it arrived and which account it is in. Press ⌘D
 again to hide it. Each command remembers whether its pane is open.
 
 The pane marks nothing read, so you can look through mail and leave it unread.
 It loads only the selected conversation, and Raycast keeps no copy of it. An
-Updates line with no email behind it, such as a parcel tracker, shows only
+Notices line with no email behind it, such as a parcel tracker, shows only
 its summary.
 
 Rows show when mail arrived: the time today, "Yesterday 14:32", the weekday
 within a week, then the date. The tooltip has the full date.
 
-In To Do, the received date sits beside the task's timing label. If mxr sees
+In Todos, the received date sits beside the task's timing label. If mxr sees
 the source email leave your inbox, the row also shows when mxr saw it.
 Use **Tick Off** to close a task you finished.
 
@@ -165,7 +165,7 @@ afresh. The daemon renews active views before that expiry. Rebuild time
 depends on the view and the mailbox. An open list keeps showing its
 current results during a refresh.
 See [mode-response caching](/guides/observability/#why-a-second-mxr-now-is-instant).
-Reads never count as a Reading visit or mark Updates seen.
+Reads never count as a Newsletters visit or mark Notices seen.
 
 ## Read a conversation
 
@@ -193,8 +193,8 @@ finishes syncing. Raycast waits up to 30 seconds. If the refresh takes
 longer, run the command again while mxr finishes syncing.
 
 mxr finds codes by the same rules as `mxr code`. See
-[Updates](/guides/updates/#copy-a-one-time-code) for what counts. An
-Updates line with a code shows it and offers Copy Code first, and reading
+[Notices](/guides/notices/#copy-a-one-time-code) for what counts. An
+Notices line with a code shows it and offers Copy Code first, and reading
 a sign-in email offers Copy Code while the code still works. Keep mxr up to date so this command can refresh mail before reading codes.
 
 ## Search and filter by account
@@ -264,7 +264,7 @@ and opens it in the web composer.
 ## Open in mxr
 
 Open in mxr opens the web app the daemon serves on its bridge port, at the
-same place: a conversation, a person, a to-do, a Reading item or a mode. The
+same place: a conversation, a person, a to-do, a Newsletters item or a mode. The
 page signs itself in from the daemon on this machine, so the link carries no
 token.
 
@@ -282,6 +282,6 @@ the daemon for it the way the web app does.
 - [Extension development](https://github.com/planetaryescape/mxr/blob/main/apps/raycast/DEVELOPMENT.md) for tests and Store builds
 - [Keybindings](/reference/keybindings/) for the shared shortcut definition across TUI, web, and Raycast
 - [Search](/guides/search/) for the query syntax supported in Inbox and mode commands
-- [Updates](/guides/updates/#copy-a-one-time-code) for one-time code detection rules
+- [Notices](/guides/notices/#copy-a-one-time-code) for one-time code detection rules
 - [Compose](/guides/compose/) for Draft for Me proofs and scheduled-send safety checks
 - [Observability](/guides/observability/#why-a-second-mxr-now-is-instant) for how mode-response caching refreshes after sync

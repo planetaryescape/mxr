@@ -152,7 +152,7 @@ Most read/list/status/mutation surfaces accept `--format json`; the generated [C
 
 ## What's next
 
-- [Work through your day](/guides/your-day/): Now, Messages, To do, Updates, Reading and Archive.
+- [Work through your day](/guides/your-day/): Now, Messages, Todos, Notices, Newsletters and Records.
 - [Configure rules](/guides/rules/) for declarative filing.
 - [Write a saved search](/guides/search/) for your daily inbox lens.
 - [Install the mxr skill](/guides/agent-skill/) for agents with shell access.

@@ -19,9 +19,9 @@ it is a starting view, not a sixth mode.
 ```bash
 mxr now            # people waiting on you and tasks due soon
 mxr messages       # people and groups, with their topics
-mxr todo           # tasks ordered by when to act
-mxr updates        # notifications grouped into a briefing
-mxr reading        # newsletters as an edition
+mxr todos         # tasks ordered by when to act
+mxr notices       # notifications grouped into a briefing
+mxr newsletters   # newsletters as an edition
 mxr records        # receipts, orders, bookings and bills
 mxr modes explain  # what each shipped mode does and its keys
 ```
@@ -31,23 +31,23 @@ mxr modes explain  # what each shipped mode does and its keys
 | Mode | What it holds | What you do there | Completion |
 |---|---|---|---|
 | [Messages](/guides/messages/) | People you are in conversation with | Read the request, reply, acknowledge or mark its topic done | Done clears that topic in Messages; a later message can bring it back |
-| [To do](/guides/todo/) | Dated actions with a source email | Check the evidence, act, schedule or complete one task | Completing a row ticks that task; other tasks remain open |
-| [Updates](/guides/updates/) | Source-grouped notifications | Glance, open the source email, make a task when needed, then let go | A preview selects the digest messages to mark done in Updates |
-| [Reading](/guides/reading/) | Newsletters and posts you chose | Read, save to Later, unsubscribe or let go | Let go or expiry clears an item from Reading; Later stays saved |
-| [Archive](/guides/archive/) | Sourced records: receipts, orders, bookings, invoices | Retrieve a field and follow it to its source email or document | Records stay filed; Archive has no done action |
+| [Todos](/guides/todos/) | Dated actions with a source email | Check the evidence, act, schedule or complete one task | Completing a row ticks that task; other tasks remain open |
+| [Notices](/guides/notices/) | Source-grouped notifications | Glance, open the source email, make a task when needed, then let go | A preview selects the digest messages to mark done in Notices |
+| [Newsletters](/guides/newsletters/) | Newsletters and posts you chose | Read, save to Later, unsubscribe or let go | Let go or expiry clears an item from Newsletters; Later stays saved |
+| [Records](/guides/records/) | Sourced records: receipts, orders, bookings, invoices | Retrieve a field and follow it to its source email or document | Records stay filed; Records has no done action |
 
 **Inbox** stays as the everything view, in arrival order. It is not a sixth
 mode. The mode answers what an email is for; Inbox shows what arrived.
 
 Each view keeps its own object and action. Use Now to choose a person in Messages, a
-task in To do, the Updates briefing, or a reading item.
-Use Archive when you need a filed record and its source.
+task in Todos, the Notices briefing, or a reading item.
+Use Records when you need a filed record and its source.
 
 ## A conversation can belong to several modes
 
 A conversation can contain a reply to write, an open task and a filed record.
 Each mode tracks its own work. Finishing in Messages leaves an open to-do
-alone. Archive keeps filed records without holding their email in the inbox.
+alone. Records keeps filed records without holding their email in the inbox.
 
 Inspect membership and preview what finishing in one mode would do:
 
@@ -59,37 +59,37 @@ mxr modes done THREAD_ID --mode messages --dry-run
 When the last inbox-holding mode lets go, mxr may archive the conversation at
 the provider. This is enabled by default through
 `modes.archive_on_last_done`; the preview shows the provider effect before
-you apply `mxr modes done THREAD_ID --mode messages`. Archive records do not
+you apply `mxr modes done THREAD_ID --mode messages`. Filed records do not
 hold an email in the inbox and filing a record does not perform this action.
 
 An inbox removal observed by sync is evidence, not a mode decision. It does
-not complete a task or mark Updates or Reading done. Those modes retain
+not complete a task or mark Notices or Newsletters done. Those modes retain
 eligible items; their own let-go, snooze and expiry rules still apply. Mail
-first discovered already archived is not added to Updates or Reading just
+first discovered already archived is not added to Notices or Newsletters just
 because it is outside the inbox.
 
-Updates and Reading label retained mail "left the inbox · observed <day>".
+Notices and Newsletters label retained mail "left the inbox · observed <day>".
 The date is when mxr observed the change, not necessarily when the provider
-archived it. To do keeps its arrival and deadline dates separate from its
+archived it. Todos keeps its arrival and deadline dates separate from its
 "left the inbox" marker. Returning the source to the inbox clears the marker.
 Inspect the [filing fields](/reference/json-output/#source-filing-evidence)
 without marking the work done:
 
 ```bash
-mxr updates --format json
-mxr reading edition --peek --format json
-mxr todo --format json
+mxr notices --format json
+mxr newsletters edition --peek --format json
+mxr todos --format json
 ```
 
 ## Sorting rules and categories serve different jobs
 
 Each inbound email has one stored home and deciding reason. Messages,
-Updates, Reading, the Inbox chip and arrivals read that answer. Your moves
+Notices, Newsletters, the Inbox chip and arrivals read that answer. Your moves
 and sender choices take precedence over teaching rules and built-in rules;
 Spam, Trash and blocked senders stay outside those homes.
 
 When no rule decides, possible personal mail goes to Messages and machine
-mail goes to Updates, marked **Not sure**. A missing body remains pending.
+mail goes to Notices, marked **Not sure**. A missing body remains pending.
 Open `mxr why MESSAGE_ID --format json` for the stored assessment and evidence,
 or `mxr classify report --format json` for bounded fallback counts and clusters.
 The stored-assessment details require changes made after
@@ -105,13 +105,13 @@ placement before correcting it:
 
 ```bash
 mxr why MESSAGE_ID --format json
-mxr reclassify MESSAGE_ID reading --dry-run
-mxr reclassify MESSAGE_ID reading
-mxr arrivals list --mode reading --format json
+mxr reclassify MESSAGE_ID newsletters --dry-run
+mxr reclassify MESSAGE_ID newsletters
+mxr arrivals list --mode newsletters --format json
 mxr corrections --format json
 ```
 
-Use `--sender` with Messages, Updates or Reading when the choice should apply
+Use `--sender` with Messages, Notices or Newsletters when the choice should apply
 to that sender's mail. [Rules](/guides/rules/) can automate placement with a
 preview of their effect.
 
@@ -161,7 +161,7 @@ subscriptions-disney-receipt  demo-msg-103  who  expected machine  got person  (
 
 Each email gets four questions. **who** asks whether a person, a list, a
 machine or a screened-out sender wrote it. **home** asks which mode it lands in.
-**todo** and **record** ask whether a to-do or an Archive record was made from
+**todo** and **record** ask whether a to-do or a record was made from
 it. A mismatch names the scenario, the demo message id, the question, the
 expected and actual answers, and the rule that decided. `[label is a judgement
 call]` marks a label that may be the label's fault rather than the classifier's.
@@ -194,7 +194,7 @@ The modes plan splits model work by how hard it is:
   default.
 - A **smart tier** pulls out the fields that need care: the amount and
   deadline of a bill, the fields of a receipt, what a person asked you. It
-  only sees mail already placed in To do, Archive or Messages. It can use a
+  only sees mail already placed in Todos, Records or Messages. It can use a
   cloud model you set up with your own API key, or stay local.
 - When the smart model can't find an answer that code can check, the task
   can step up to a stronger model you name, instead of every call paying
@@ -216,16 +216,16 @@ mxr llm status --format json
 ## Each mode will search the part of the email it cares about (planned)
 
 Today semantic search uses header chunks and overlapping windows of the
-cleaned body and attachment text, plus saved highlights. Archive also adds
+cleaned body and attachment text, plus saved highlights. Records also adds
 a chunk of record fields, with PDF text when the attachment is cached.
 Embedding runs on your machine.
 [Semantic search](/guides/semantic-search/) covers how to run it.
 
 The plan gives each mode its own recipe. Messages indexes each message's
-new text without the quoted history. To do indexes one line per task.
-Updates indexes one fact per message and folds repeats. Reading embeds
-articles only when you read them. Archive indexes record fields and
-leaves reference numbers to exact keyword search. Archive's recipe ships:
+new text without the quoted history. Todos indexes one line per task.
+Notices indexes one fact per message and folds repeats. Newsletters embeds
+articles only when you read them. Records indexes record fields and
+leaves reference numbers to exact keyword search. Records' recipe ships:
 a record's emails get one field chunk beside the header, plus their PDF
 text. The other recipes replace today's chunking only if a retrieval test
 on real mail shows they find things at least as well.
@@ -240,12 +240,12 @@ mxr semantic status
 
 | Mode | Status today | Shipped features that already serve it | Planned |
 |---|---|---|---|
-| Now | Built | [Now](/guides/now/) (`mxr now`, `g h`): People, Due soon, the Updates card and an evening Reading pick, at most ten things; first-run progress, arrivals (`mxr arrivals`), corrections (`mxr corrections`), the rail (`mxr modes rail`), done here per mode (`mxr modes done`) and "Also in" (`mxr modes why`) | Background classification by your model and a model-history horizon |
+| Now | Built | [Now](/guides/now/) (`mxr now`, `g h`): People, Due soon, the Notices card and an evening Newsletters pick, at most ten things; first-run progress, arrivals (`mxr arrivals`), corrections (`mxr corrections`), the rail (`mxr modes rail`), done here per mode (`mxr modes done`) and "Also in" (`mxr modes why`) | Background classification by your model and a model-history horizon |
 | Messages | Built (`g m`) | [Messages](/guides/messages/) (`mxr messages`): people as rows with their topics inside, Your turn by closeness and pace, Got it (`mxr messages ack`), thread-aware quote stripping, manual merges with a suggestion; [Focus & reply](/guides/focus-and-reply/) | Incoming Gmail reactions as a mark on the message; the Messages index recipe once the retrieval eval favours it |
-| To do | Built (`g x`) | [To do](/guides/todo/) (`mxr todo`): bills, renewals, forms and promises with act-by dates; add and edit tasks, review the first-run catch-up (`mxr todo catchup`), [review later evidence](/guides/todo-resolution/), and optionally [link Microsoft tasks](/guides/todo/#link-a-task-with-microsoft-to-do); [calendar invites](/guides/calendar-invites/) (`mxr invites`) | An accuracy-gated rail badge; the planned `mxr modes eval` command is not available yet |
-| Updates | Built (`g u`) | [Updates](/guides/updates/) (`mxr updates`): one line per source at the 08:00 and 16:30 cuts, code-computed changes, parcels, builds and incidents as trackers, let go in one key (`mxr updates let-go`); a new sign-in, failed payment or delivery problem leads Needs a look as a suggested to-do that `t` adds, and explains why automatic creation was held when receiver evidence is unavailable; [deliveries](/guides/deliveries/) (`mxr deliveries`) | One fact per message in the semantic index, and model-written facts for generic subjects (phase 7) |
-| Reading | Built (`g r`) | [Reading](/guides/reading/) (`mxr reading`): an edition banded since your last visit, earlier and fading, a 66-character reader with the linked article on request, a Later shelf, let go with `e` and `E`, [unsubscribe](/guides/unsubscribe/) with evidence, highlights you can edit and remove, and [Marginalia](/guides/marginalia/) on `O` | Section-aware search chunks and lazy embedding for whole issues |
-| Archive | Built (`g e`) | [Archive](/guides/archive/) (`mxr records`): receipts, orders, bookings, bills and documents as records, an answer box with [`mxr ask`](/guides/archive-intelligence/) fallback, CSV/PDF export, recurring subscriptions (`mxr records subscriptions`), renewal reviews, coming-up moments and record-field search chunks | Record fields read by the smart tier, and learned templates per issuer |
+| Todos | Built (`g x`) | [Todos](/guides/todos/) (`mxr todos`): bills, renewals, forms and promises with act-by dates; add and edit tasks, review the first-run catch-up (`mxr todos catchup`), [review later evidence](/guides/todo-resolution/), and optionally [link Microsoft tasks](/guides/todos/#link-a-task-with-microsoft-to-do); [calendar invites](/guides/calendar-invites/) (`mxr invites`) | An accuracy-gated rail badge; the planned `mxr modes eval` command is not available yet |
+| Notices | Built (`g u`) | [Notices](/guides/notices/) (`mxr notices`): one line per source at the 08:00 and 16:30 cuts, code-computed changes, parcels, builds and incidents as trackers, let go in one key (`mxr notices let-go`); a new sign-in, failed payment or delivery problem leads Needs a look as a suggested to-do that `t` adds, and explains why automatic creation was held when receiver evidence is unavailable; [deliveries](/guides/deliveries/) (`mxr deliveries`) | One fact per message in the semantic index, and model-written facts for generic subjects (phase 7) |
+| Newsletters | Built (`g r`) | [Newsletters](/guides/newsletters/) (`mxr newsletters`): an edition banded since your last visit, earlier and fading, a 66-character reader with the linked article on request, a Later shelf, let go with `e` and `E`, [unsubscribe](/guides/unsubscribe/) with evidence, highlights you can edit and remove, and [Marginalia](/guides/marginalia/) on `O` | Section-aware search chunks and lazy embedding for whole issues |
+| Records | Built (`g e`) | [Records](/guides/records/) (`mxr records`): receipts, orders, bookings, bills and documents as records, an answer box with [`mxr ask`](/guides/archive-intelligence/) fallback, CSV/PDF export, recurring subscriptions (`mxr records subscriptions`), renewal reviews, coming-up moments and record-field search chunks | Record fields read by the smart tier, and learned templates per issuer |
 
 Classification by your own model is phase 7. Phase numbers come from the
 plan and can change; this page changes when each phase ships.
@@ -265,7 +265,7 @@ deliberately. Moving a message to Trash is not a provider deletion.
 ## Find a mode's explanation again
 
 ```bash
-mxr modes explain todo --format json
+mxr modes explain todos --format json
 mxr modes hint todo.runway --show
 ```
 
@@ -288,6 +288,6 @@ without `--show`, it dismisses that hint across clients. Use the mode's
 - [Work through your day](/guides/your-day/): today's workflow, start to
   finish
 - [Clear the desk](/guides/now/)
-- [Clear Reading and Paper trail](/guides/reading-and-paper-trail/)
-- [Archive](/guides/archive/)
+- [Clear Newsletters and Notices](/guides/newsletters-and-notices/)
+- [Records](/guides/records/)
 - [Glossary](/guides/glossary/#email-modes)

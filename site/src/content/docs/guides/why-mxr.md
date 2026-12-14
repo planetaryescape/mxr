@@ -34,7 +34,7 @@ opens.
 
 On top of that store, mxr treats email as five jobs: conversations with
 people, things to do, updates to glance at, reading you chose, and records
-to keep. Each job has its own view: Messages, To do, Updates, Reading and Archive.
+to keep. Each job has its own view: Messages, Todos, Notices, Newsletters and Records.
 Now brings together the work that needs you. Inspect placement with
 `mxr why MESSAGE_ID`; [Email is five apps at once](/guides/email-modes/)
 explains membership, sorting and personal categories.

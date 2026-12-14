@@ -1,24 +1,24 @@
 ---
-title: Act on To dos
+title: Act on to-dos
 description: Review task dates, finish work, and schedule what can wait.
 ---
 
-Open To do to act on what an email asks you to do. Rows show an action title,
+Open Todos to act on what an email asks you to do. Rows show an action title,
 who asked or what you promised, the source quote, and any extracted amount
 or dates. Calendar requests identify the invite as their source.
 
 ```bash
-mxr todo
-mxr todo --format json
+mxr todos
+mxr todos --format json
 ```
 
 Verified alerts can also create tasks automatically under the
-[Updates trust gates](/guides/updates/#verified-alerts-create-a-to-do-once).
+[Notices trust gates](/guides/notices/#verified-alerts-create-a-to-do-once).
 Their title and reason name the authenticated domain. Verification identifies
 the origin and receiver handling age; it does not prove the alert's truth
 or a new SMTP delivery. An automatic alert uses authenticated receiver
 handling time as its source time. The source quote, normal task controls and undo
-remain available. Set `updates.auto_todo_alerts = false` to keep these as suggestions.
+remain available. Set `notices.auto_todo_alerts = false` to keep these as suggestions.
 
 The open web runway refreshes when a sync finishes, including when it was empty.
 Reopening a completed task also refreshes Now and the navigation counts.
@@ -56,18 +56,18 @@ does not reset its seen state.
 For scripts, copy `id`, `account_id` and `seen_revision` from the task's JSON:
 
 ```bash
-mxr modes seen todo TODO_ID --account ACCOUNT_ID --revision SEEN_REVISION --dry-run --format json
-mxr modes seen todo TODO_ID --account ACCOUNT_ID --revision SEEN_REVISION --format json
+mxr modes seen todos TODO_ID --account ACCOUNT_ID --revision SEEN_REVISION --dry-run --format json
+mxr modes seen todos TODO_ID --account ACCOUNT_ID --revision SEEN_REVISION --format json
 ```
 
 The preview changes nothing; the second command records only that revision
 as seen. Neither command ticks the task off or marks its email read.
 Keep the revision you inspected; do not substitute a newer one after a
-refetch. See [row attention fields](/reference/json-output/#to-do-and-updates-row-attention)
+refetch. See [row attention fields](/reference/json-output/#todos-and-notices-row-attention)
 for the receipt and optional-field contract.
 
 ```bash
-mxr todo why TODO_ID --format json
+mxr todos why TODO_ID --format json
 ```
 
 Inspect where the title, amount, payment method and dates came from. Press
@@ -84,10 +84,10 @@ On the web, the peek shows the reason and next step above the field sources.
 Expand **Field sources** to check each field's source and any unchecked
 values. Repeated evidence appears once. Raw assessment fingerprints and
 policy/unit identifiers are under **Diagnostics**; the TUI's peek leaves them
-out, and they remain available in `mxr todo why TODO_ID --format json`.
+out, and they remain available in `mxr todos why TODO_ID --format json`.
 
 Bills, failed payments, sign or verification requests, promises and annual
-renewal reviews can become tasks automatically. An alert in Updates offers
+renewal reviews can become tasks automatically. An alert in Notices offers
 `t` to create a task when you choose; it does not automatically create one
 merely because it appears in `Needs a look`.
 
@@ -110,10 +110,10 @@ The asking quote stays unchanged. Undo restores
 the prior task; if you edited it again, mxr keeps the newer work.
 
 ```bash
-mxr todo correct TODO_ID not-mine --dry-run --format json
-mxr todo correct TODO_ID not-mine --format json
-mxr todo undo-correction TODO_ID CORRECTION_ID --dry-run --format json
-mxr todo undo-correction TODO_ID CORRECTION_ID --format json
+mxr todos correct TODO_ID not-mine --dry-run --format json
+mxr todos correct TODO_ID not-mine --format json
+mxr todos undo-correction TODO_ID CORRECTION_ID --dry-run --format json
+mxr todos undo-correction TODO_ID CORRECTION_ID --format json
 ```
 
 Use the `correction_undo` token from the correction response. Automatic
@@ -126,10 +126,10 @@ need you** from the palette (`:`) to review those source emails. They do not ent
 ## Add or correct a task yourself
 
 ```bash
-mxr todo add --from MESSAGE_ID --title "Send the signed form" --due "in 2d" --dry-run
-mxr todo add --from MESSAGE_ID --title "Send the signed form" --due "in 2d"
-mxr todo edit TODO_ID 'title=Send the completed form' 'due=in 3d' --dry-run
-mxr todo edit TODO_ID 'title=Send the completed form' 'due=in 3d'
+mxr todos add --from MESSAGE_ID --title "Send the signed form" --due "in 2d" --dry-run
+mxr todos add --from MESSAGE_ID --title "Send the signed form" --due "in 2d"
+mxr todos edit TODO_ID 'title=Send the completed form' 'due=in 3d' --dry-run
+mxr todos edit TODO_ID 'title=Send the completed form' 'due=in 3d'
 ```
 
 Use a source message ID from search or the reader for `--from`. The title
@@ -146,15 +146,15 @@ use the exact one. Check the preview before applying either change.
 ## Review the first-run catch-up
 
 ```bash
-mxr todo catchup --format json
-mxr todo catchup --keep TODO_ID --dry-run
-mxr todo catchup --keep TODO_ID
-mxr todo catchup --let-go TODO_ID --dry-run
-mxr todo catchup --let-go TODO_ID
+mxr todos catchup --format json
+mxr todos catchup --keep TODO_ID --dry-run
+mxr todos catchup --keep TODO_ID
+mxr todos catchup --let-go TODO_ID --dry-run
+mxr todos catchup --let-go TODO_ID
 ```
 
 The first run offers older undated tasks in a bounded catch-up rather than
-putting every historical task on your runway. To do's tabs are digits in
+putting every historical task on your runway. Todos' tabs are digits in
 both clients: `1` the runway, `2` the catch-up, `3` the Expired list. Keep the ones that still
 matter, or let them go to the Expired list without archiving their email.
 Use `--undecide TODO_ID` to return a decision to this review, previewing it
@@ -164,8 +164,8 @@ batch before `--let-go-all` applies it.
 ## Tick off finished work
 
 ```bash
-mxr todo done TODO_ID --dry-run
-mxr todo done TODO_ID
+mxr todos done TODO_ID --dry-run
+mxr todos done TODO_ID
 ```
 
 On the web, use the checkbox on the left, or light the row and press
@@ -176,29 +176,29 @@ ordinary typing in a text input or composer as task actions.
 To reopen a task you completed by mistake:
 
 ```bash
-mxr todo undo TODO_ID --dry-run
-mxr todo undo TODO_ID
+mxr todos undo TODO_ID --dry-run
+mxr todos undo TODO_ID
 ```
 
 ## Bring a task back later
 
 ```bash
-mxr todo snooze TODO_ID "in 3d" --dry-run
-mxr todo snooze TODO_ID "in 3d"
+mxr todos snooze TODO_ID "in 3d" --dry-run
+mxr todos snooze TODO_ID "in 3d"
 ```
 
 Scheduling changes when the task appears; it leaves the due date intact.
 In the TUI and on the web, press `b` (Not now) and pick a time to schedule
 the selected task. Use
-`mxr todo snooze TODO_ID --clear --dry-run` to preview returning to the date
+`mxr todos snooze TODO_ID --clear --dry-run` to preview returning to the date
 mxr calculated, then repeat without `--dry-run` to apply it.
 
 ## Link a task with Microsoft To Do
 
 ```bash
-mxr todo microsoft status --format json
-mxr todo microsoft link TODO_ID --dry-run --format json
-mxr todo microsoft link TODO_ID --fingerprint REVIEWED_FINGERPRINT --format json
+mxr todos microsoft status --format json
+mxr todos microsoft link TODO_ID --dry-run --format json
+mxr todos microsoft link TODO_ID --fingerprint REVIEWED_FINGERPRINT --format json
 ```
 
 Install the optional [ms-todo CLI](https://github.com/planetaryescape/ms-todo#installation)
@@ -210,7 +210,7 @@ daemon's PATH. Open a row's **details**, choose **Microsoft To Do**, review the
 title, dates and outgoing context, then choose **Link and sync both ways**.
 Without the CLI, details offers an installation hint instead.
 
-In the TUI, select a task, open the palette (`:`) and choose **To do: send to
+In the TUI, select a task, open the palette (`:`) and choose **Todos: send to
 Microsoft To Do** to preview the link, then press `Enter` to confirm it (`Esc`
 cancels). It only works when the CLI is installed.
 Only tasks you explicitly link participate; Mixer does not import your other
@@ -238,8 +238,8 @@ preview, not the full email or its attachments. Mixer-specific amounts and field
 provenance remain in Mixer.
 
 ```bash
-mxr todo microsoft sync TODO_ID --dry-run --format json
-mxr todo microsoft sync TODO_ID --format json
+mxr todos microsoft sync TODO_ID --dry-run --format json
+mxr todos microsoft sync TODO_ID --format json
 ```
 
 Omit `TODO_ID` to check every linked task; with `--account`, only that account
@@ -266,7 +266,7 @@ the Mixer task is not deleted.
 ## Review later evidence separately
 
 ```bash
-mxr todo resolve TODO_ID SUGGESTION_ID preview
+mxr todos resolve TODO_ID SUGGESTION_ID preview
 ```
 
 Use `resolution.id` from a task's JSON as `SUGGESTION_ID`. A later email can
@@ -277,16 +277,16 @@ dismiss or undo that offer.
 
 ## See also
 
-- [To do command reference](/reference/cli/todo/)
-- [Annual renewal reviews](/guides/archive/#subscriptions-are-receipts-that-recur)
-- [Keyboard reference](/reference/keybindings/#to-do)
+- [Todos command reference](/reference/cli/todos/)
+- [Annual renewal reviews](/guides/records/#subscriptions-are-receipts-that-recur)
+- [Keyboard reference](/reference/keybindings/#todos)
 - [Review later evidence](/guides/todo-resolution/)
 
 ## Structured bill fields need receiver trust
 
 By default, mxr does not use email markup to supply a bill’s amount or deadline.
 A mail administrator can enable receiver-reported authentication for one account
-through `mxr config edit`, using `[todo.trusted_authentication_services]` and the
+through `mxr config edit`, using `[todos.trusted_authentication_services]` and the
 account ID as the key. Configure an authserv-id only after confirming that the
 receiving server strips forged reports claiming that ID, then restart mxr.
 Raw authentication headers alone are insufficient. A receiver-reported aligned

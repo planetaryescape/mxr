@@ -229,7 +229,7 @@ mxr trash MESSAGE_ID_1 MESSAGE_ID_2 --yes
 ### Recover a mailbox Archive action
 
 After a lost response from `mxr archive`, query its retained operation before
-acting again. This is the provider Inbox action, not filing an Archive record
+acting again. This is the provider Inbox action, not filing a record
 or using the desk's **Done** action.
 
 ```bash

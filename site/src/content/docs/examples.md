@@ -10,7 +10,7 @@ For multi-step pipelines (fzf, jq, xargs, cron) see [Recipes](/guides/recipes/);
 ## Choose a workflow
 
 - [Analyse local mail](/guides/recipes/#inspect-local-mail-for-one-account) with one account selector, structured search results and bounded subscription candidates.
-- [Retrieve a fact in Archive](/guides/archive/) and follow it to the supporting email or document.
+- [Retrieve a fact in Records](/guides/records/) and follow it to the supporting email or document.
 - [Prepare and review a shared draft](/getting-started/agent-quick-start/) with synthetic mail and your existing agent.
 - [Inspect attachments from booking mail](/guides/recipes/#build-an-evidence-pack-from-booking-mail) using the existing source-check workflow.
 - [Choose a job from Now and the five modes](/guides/email-modes/) for your own mail workflow.
@@ -88,16 +88,16 @@ Sweep newsletters and receipts out of the way, or rank them by how little you re
 
 ```bash
 mxr paper-trail                                              # receipts and notifications, by sender
-mxr sweep paper-trail --dry-run                              # what a sweep would archive
-mxr sweep paper-trail --yes
-mxr sender kind digest@news.example.com reading              # move a sender for good
+mxr sweep notices --dry-run                              # what a sweep would archive
+mxr sweep notices --yes
+mxr sender kind digest@news.example.com newsletters           # move a sender for good
 mxr subscriptions --rank --format json                       # candidates ranked by current READ state
 mxr unsubscribe newsletter@example.com --dry-run
 mxr unsubscribe newsletter@example.com --yes
 mxr archive --search "from:noreply@example.com older_than:30d" --dry-run
 ```
 
-Full guide → [Clear Reading and Paper trail](/guides/reading-and-paper-trail/) · [Unsubscribe](/guides/unsubscribe/)
+Full guide → [Clear Newsletters and Notices](/guides/newsletters-and-notices/) · [Unsubscribe](/guides/unsubscribe/)
 
 ## Never drop a thread
 

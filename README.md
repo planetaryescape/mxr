@@ -52,8 +52,8 @@ The extension needs no Gmail, Outlook or IMAP integration of its own.
 | Work through your own inbox | [Connect an account](https://mxr.sh/getting-started/quick-start/) and [use the five modes](https://mxr.sh/guides/email-modes/) |
 
 The terminal, web and Mac clients share the daemon's mailbox. Messages
-groups conversations by person. To Do collects tasks. Updates groups
-notifications. Reading and Archive keep newsletters and records in reach.
+groups conversations by person. Todos collects tasks. Notices groups
+notifications. Newsletters and Records keep your reading and receipts in reach.
 Each client has its own permissions.
 
 Local search covers what has synced so far. Sending, syncing changes and

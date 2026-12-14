@@ -90,7 +90,7 @@ The one line the desk and inbox rows show, for several conversations.
 Answers from the cache without calling a model; `--generate` queues the
 missing ones from people (in the order given) for a background writer, and
 `mxr events --type gist` prints each as it lands. `--generate --automated`
-also queues automated senders' mail, which is what [Updates](/guides/updates/)
+also queues automated senders' mail, which is what [Notices](/guides/notices/)
 asks for.
 
 ```bash

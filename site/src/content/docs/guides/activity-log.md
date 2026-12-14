@@ -141,7 +141,7 @@ track_link_clicks = false
 
 Restart the daemon after changing these controls. This example keeps actions, counts and opaque IDs without subjects, email handles, search text or URL metadata. Sender-address targets are omitted too; folder destinations and rule names remain. Set `enabled = false` instead to stop all new activity rows, including administrative markers.
 
-These controls affect new rows only. To remove old context, use the dry-run and tombstone commands below. Disabling or pausing recording also stops Reading engagement, but you can still save Later items and highlights. Link-click tracking is off by default; no current producer emits `link.click` rows, so enabling it does not add browser tracking.
+These controls affect new rows only. To remove old context, use the dry-run and tombstone commands below. Disabling or pausing recording also stops Newsletters engagement, but you can still save Later items and highlights. Link-click tracking is off by default; no current producer emits `link.click` rows, so enabling it does not add browser tracking.
 
 ### Hard kill (env var)
 

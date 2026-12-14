@@ -87,7 +87,7 @@ Compose opens the editor you already use. mxr handles parsing, reply headers, ma
 
 The deterministic asks facet covers received and sent mail. It stores
 who acts, what they were asked to do, document state and authored source
-spans. To do, reply turns, waits and relationship commitments project that
+spans. Todos, reply turns, waits and relationship commitments project that
 answer. Home placement remains an inbound-only facet; both facets commit
 under the same thread-generation check. Missing or stale asks stay pending.
 No model decides this facet.
@@ -96,7 +96,7 @@ Inspect the stored answer and a task projected from it:
 
 ```bash
 mxr modes why MESSAGE_ID --format json
-mxr todo why TODO_ID --format json
+mxr todos why TODO_ID --format json
 ```
 
 An answer is current only for its account, classifier policy, observed input
@@ -111,7 +111,7 @@ cannot consume newer work. Evaluation distinguishes unsettled projection from
 a settled answer with a missing task. Current-answer reads do not run a
 replacement judge.
 
-[Task corrections](/guides/todo/#correct-ownership-or-details) retain their reason and
+[Task corrections](/guides/todos/#correct-ownership-or-details) retain their reason and
 before/after state separately from the authored source quote. A later accepted
 promise date can update the date and its derived timing while preserving a
 corrected title or kind. If you edited the due date directly on the task, that

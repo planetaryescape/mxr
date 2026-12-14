@@ -1,23 +1,24 @@
 ---
-title: Reading and Paper trail compatibility
-description: Use the retained Paper trail sender-bundle commands and find current Reading, Updates and Archive workflows.
+title: Newsletters and Notices by sender
+description: List, move, pin and sweep newsletters and automated mail by sender.
 ---
 
 Use `mxr paper-trail` to list automated mail by sender. The TUI and web
-app open [Updates](/guides/updates/) for notifications and
-[Reading](/guides/reading/) for newsletters. The old `/paper-trail` URL
-and saved TUI shortcuts open Updates.
+app open [Notices](/guides/notices/) for notifications and
+[Newsletters](/guides/newsletters/) for newsletters. Older versions called Notices
+"Paper trail" and "Updates", and Newsletters "Reading". The old web addresses,
+CLI names and saved shortcuts still work.
 
 | Place | What is in it | How it reads |
 |---|---|---|
-| **Reading** | Newsletters and mailing lists. | An [edition](/guides/reading/): readable items banded by your last visit, ranked by what you read. Nothing counts as unread. |
-| **Paper trail** | Receipts, notifications, alerts and other automated mail. | One line per sender: how many, the newest subject, how long ago. Open a line to see its messages. |
+| **Newsletters** | Newsletters and mailing lists. | An [edition](/guides/newsletters/): readable items banded by your last visit, ranked by what you read. Nothing counts as unread. |
+| **Notices** | Receipts, notifications, alerts and other automated mail. | One line per sender: how many, the newest subject, how long ago. Open a line to see its messages. |
 
 Receipts, orders, bookings and bills that mxr recognises are also filed
-as records in [Archive](/guides/archive/), which keeps them after you sweep
+as records in [Records](/guides/records/), which keeps them after you sweep
 their emails and answers with the field you need, like an order number.
 
-Notifications now have their own mode. [Updates](/guides/updates/) reads
+Notifications now have their own mode. [Notices](/guides/notices/) reads
 automated mail as a briefing: one line per source, what changed first,
 gathered at the configured cuts and let go after review. `mxr paper-trail`
 and `mxr sweep` still address the older sender-bundle view.
@@ -36,7 +37,7 @@ mxr paper-trail --messages 2
 ```
 
 ```text
-Paper trail · 3 messages from 3 senders
+Notices · 3 messages from 3 senders
 
 Uptime Robot                       1  2026-09-28
   here because: automated sending domain
@@ -51,7 +52,7 @@ Build Watch                        1  2026-09-27
     Pricing page copy review                                          e6de11f8-127a-58f6-8ce6-d828078395bd
 ```
 
-`mxr reading senders` prints the same shape for Reading. `--sender ADDRESS`
+`mxr newsletters senders` prints the same shape for Newsletters. `--sender ADDRESS`
 shows one sender's bundle and `--account NAME` one account.
 
 ## Check why a message is here
@@ -65,7 +66,7 @@ mxr why cc2cbc75-87a9-5c63-b941-aa63ec3607fb
 ```
 
 ```text
-uptime@alerts.demo.mxr.local: paper-trail (automated sending domain)
+uptime@alerts.demo.mxr.local: Notices (automated sending domain)
 ```
 
 The full list of signs is in the
@@ -74,24 +75,24 @@ The full list of signs is in the
 ## Move a sender for good
 
 Run `mxr sender kind` to change where future mail from a sender goes.
-You can also move a sender from Reading in the TUI or web app.
+You can also move a sender from Newsletters in the TUI or web app.
 
 | Kind | Where their mail goes |
 |---|---|
 | **People** | The desk, like anyone you write to. |
-| **Reading** | The feed. |
-| **Paper trail** | The bundles. |
+| **Newsletters** (`newsletters`) | Newsletters. |
+| **Notices** (`notices`) | Notices. |
 | **Screened out** | Nowhere. New mail from them is trashed and marked read as it arrives. |
 | **Automatic** | The rules decide again. |
 
 From the command line:
 
 ```bash
-mxr sender kind uptime@alerts.demo.mxr.local reading
+mxr sender kind uptime@alerts.demo.mxr.local newsletters
 ```
 
 ```text
-uptime@alerts.demo.mxr.local is now reading (was automatic).
+uptime@alerts.demo.mxr.local is now Newsletters (was automatic).
 ```
 
 ```bash
@@ -99,13 +100,13 @@ mxr why cc2cbc75-87a9-5c63-b941-aa63ec3607fb
 ```
 
 ```text
-uptime@alerts.demo.mxr.local: reading (you moved this sender to Reading)
+uptime@alerts.demo.mxr.local: Newsletters (you moved this sender to Newsletters)
 ```
 
 `mxr sender kind ADDRESS auto` hands the sender back to the rules.
 
 The move applies to their inbox mail at once and to their mail from then on:
-move a newsletter to People and it leaves Reading and appears on the desk.
+move a newsletter to People and it leaves Newsletters and appears on the desk.
 Undo in the web app or TUI puts back the kind they had before. Kinds are
 stored as the sender's [screener decision](/guides/triage-flow/), so the
 Screener's **Decisions** tab lists them too.
@@ -135,11 +136,11 @@ A sweep archives everything unpinned in one sender's bundle, or in the whole
 place. Always preview first:
 
 ```bash
-mxr sweep paper-trail --dry-run
+mxr sweep notices --dry-run
 ```
 
 ```text
-Would archive 2 messages from Paper trail; 1 pinned message stays.
+Would archive 2 messages from Notices; 1 pinned message stays.
   Build Watch                        1
   Pager Relay                        1
     Launch checklist for Project Aurora
@@ -149,11 +150,11 @@ Would archive 2 messages from Paper trail; 1 pinned message stays.
 Then sweep:
 
 ```bash
-mxr sweep paper-trail --yes
+mxr sweep notices --yes
 ```
 
 ```text
-Archived 2 messages from Paper trail; 1 pinned message stays.
+Archived 2 messages from Notices; 1 pinned message stays.
   Build Watch                        1
   Pager Relay                        1
     Launch checklist for Project Aurora
@@ -165,7 +166,7 @@ Undo with:
 Add `--sender ADDRESS` to sweep one bundle. Without `--yes` or `--dry-run`,
 `mxr sweep` shows the preview and asks; outside a terminal it refuses.
 
-To sweep one sender from the TUI or web app, open [Updates](/guides/updates/#pin-an-email-before-sweeping-its-sender).
+To sweep one sender from the TUI or web app, open [Notices](/guides/notices/#pin-an-email-before-sweeping-its-sender).
 
 What a sweep archives:
 

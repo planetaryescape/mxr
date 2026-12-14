@@ -28,11 +28,11 @@ There is no mxr-operated service in that list. Six other things can reach the ne
 - The semantic search model weights, downloaded once from Hugging Face unless `search.semantic.auto_download_models = false`. Embedding runs on your CPU after that.
 - Remote images in HTML mail, unless `render.html_remote_content = false` (the web app has its own Remote images toggle).
 - The unsubscribe endpoint a sender chose, when you run `mxr unsubscribe`.
-- [Marginalia](/guides/marginalia/), once you connect it. `O` on an item, or `mxr reading marginalia send`, sends the item's text there. Marginalia may embed its opening text with the embedding provider your library is set up with. Sync then reads highlights back from it. Nothing is sent until you press `O` or run `send`.
-- The site a newsletter links to, when you fetch its article in [Reading](/guides/reading/#fetch-the-linked-article-only-when-you-ask) (`L`, the reader's Article tab, `b` on a link, `O` on a digest link whose article isn't saved, or `mxr reading open ITEM --article`). The client names the site first. The fetch refuses this machine and private networks by name and by every resolved address, checks each redirect, uses no proxy and stops at 5 MB. Nothing fetches an article on its own.
+- [Marginalia](/guides/marginalia/), once you connect it. `O` on an item, or `mxr newsletters marginalia send`, sends the item's text there. Marginalia may embed its opening text with the embedding provider your library is set up with. Sync then reads highlights back from it. Nothing is sent until you press `O` or run `send`.
+- The site a newsletter links to, when you fetch its article in [Newsletters](/guides/newsletters/#fetch-the-linked-article-only-when-you-ask) (`L`, the reader's Article tab, `b` on a link, `O` on a digest link whose article isn't saved, or `mxr newsletters open ITEM --article`). The client names the site first. The fetch refuses this machine and private networks by name and by every resolved address, checks each redirect, uses no proxy and stops at 5 MB. Nothing fetches an article on its own.
 
 The daemon also downloads one kind of attachment before you open it: the PDFs of
-emails [Archive](/guides/archive/) filed as records, from your own provider,
+emails [Records](/guides/records/) filed as records, from your own provider,
 newest first, up to `records.pdf_budget_mb` (512 MB) in total and skipping
 any PDF over `records.pdf_max_file_mb` (15 MB). They go to the same
 attachment cache as the files you open, so they open offline and their text
@@ -41,7 +41,7 @@ you open them.
 
 Records themselves are local rows in SQLite, read from your mail by rules
 and schema.org markup on your machine; no model sees them. The activity log
-records no record fields: Archive's requests are not written to it.
+records no record fields: Records' requests are not written to it.
 
 [For agents](/guides/for-agents/#what-stays-local-what-doesnt) has the config that turns the last three off.
 
@@ -49,7 +49,7 @@ records no record fields: Archive's requests are not written to it.
 
 `[llm] enabled` defaults to `false`, and the default endpoint is a model server on `localhost`. With a local endpoint and a model it serves, prompts stay on your machine: mxr calls a loopback endpoint directly, ignoring `HTTP_PROXY`, and never follows a redirect from an LLM endpoint. Two settings send prompts elsewhere even with a local `base_url`. A Claude, GPT or OpenRouter-style model name goes to that hosted provider (the [routing table](/reference/config/#llm) lists them). And `[llm.fallback]` sends the features that don't carry your wider history to a hosted model while the local endpoint is out. Only `localhost`, `127.x.x.x` and `::1` count as local: a server on your home network or tailnet counts as cloud.
 
-A cloud endpoint receives the mail each feature works on, and that is mail other people wrote to you. Use a provider whose API data terms cover that mail, with an API key you supply: in the environment variable named by `api_key_env`, or for routed models stored with `mxr llm key set` (piped in, kept in `secrets.toml` at mode 0600 and never in `config.toml`) or read from `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or `OPENROUTER_API_KEY`. Claude models go to Anthropic and OpenRouter, and GPT models to OpenAI and OpenRouter unless `base_url` is a server of your own off this machine. These models always count as cloud. mxr ships no key and runs no relay. Besides the commands you run and the threads you open, two background jobs reach a cloud endpoint without a separate opt-in: row gists for conversations from people that a client shows (and for automated mail while the web app's Updates page is open), and confirmation of mail the delivery heuristic shortlisted. Features that carry your wider history (relationship summaries, commitments, answer coverage, briefings, decisions, `mxr ask` and the [assistant](/guides/assistant/)) are refused on a cloud endpoint, and kept off `[llm.fallback]`, unless you set `llm.allow_cloud_relationship_data = true`. Assistant conversations, including the mail text it read, are kept in your local database, left out of portable backups, and deleted with `mxr assistant delete`. Apart from saving new drafts, every change the assistant makes waits for your approval unless you let a conversation run reversible changes (archive, read, star, moves) on its own; sending, deleting, trash, spam and rules always ask. [LLM features](/guides/llm-features/#know-what-each-request-sends-and-where) lists what each request sends.
+A cloud endpoint receives the mail each feature works on, and that is mail other people wrote to you. Use a provider whose API data terms cover that mail, with an API key you supply: in the environment variable named by `api_key_env`, or for routed models stored with `mxr llm key set` (piped in, kept in `secrets.toml` at mode 0600 and never in `config.toml`) or read from `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or `OPENROUTER_API_KEY`. Claude models go to Anthropic and OpenRouter, and GPT models to OpenAI and OpenRouter unless `base_url` is a server of your own off this machine. These models always count as cloud. mxr ships no key and runs no relay. Besides the commands you run and the threads you open, two background jobs reach a cloud endpoint without a separate opt-in: row gists for conversations from people that a client shows (and for automated mail while the web app's Notices page is open), and confirmation of mail the delivery heuristic shortlisted. Features that carry your wider history (relationship summaries, commitments, answer coverage, briefings, decisions, `mxr ask` and the [assistant](/guides/assistant/)) are refused on a cloud endpoint, and kept off `[llm.fallback]`, unless you set `llm.allow_cloud_relationship_data = true`. Assistant conversations, including the mail text it read, are kept in your local database, left out of portable backups, and deleted with `mxr assistant delete`. Apart from saving new drafts, every change the assistant makes waits for your approval unless you let a conversation run reversible changes (archive, read, star, moves) on its own; sending, deleting, trash, spam and rules always ask. [LLM features](/guides/llm-features/#know-what-each-request-sends-and-where) lists what each request sends.
 
 ```bash
 mxr llm status --format json
@@ -79,9 +79,9 @@ does not lose track of files and index entries that still need removing.
 | Thread summaries, row gists, recipient briefings and affected relationship summaries | Invalidated; later requests can rebuild them from remaining mail |
 | Extracted promises | Removed when their source message is deleted |
 | Decisions and deliveries | Lose the deleted evidence; removed when no evidence remains |
-| Archive records | Lose fields from that source; recomputed from remaining sources, or deleted with their last source |
+| Records | Lose fields from that source; recomputed from remaining sources, or deleted with their last source |
 | Automatically detected tasks | Removed with their source; tasks you made, edited or scheduled remain, with copied evidence and source pointers cleared |
-| Reading items and their dependent data | Removed with their source message |
+| Newsletters items and their dependent data | Removed with their source message |
 | Semantic chunks and embeddings in SQLite | Removed with the message |
 | Keyword and in-memory semantic index entries, managed attachment cache files | Cleaned by sync and the durable cleanup queue |
 

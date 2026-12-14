@@ -1,9 +1,9 @@
 ---
 title: Read newsletters as an edition
-description: Reading turns your newsletters into an edition you visit, a reader set like a book page, and a Later shelf. Nothing in it is owed.
+description: Your newsletters as an edition you visit, a reader set like a book page, and a Later shelf. Nothing in it is owed.
 ---
 
-Reading is where newsletters, digests and posts you subscribed to land. It
+This is where newsletters, digests and posts you subscribed to land. It
 is a front page you visit when you like, not a pile you owe: there is no
 unread count, the sources you read most come first, and items fade on their
 own unless you keep them.
@@ -12,12 +12,12 @@ Archiving the email in Gmail or another client does not mean you finished
 reading. When sync observes that change, an eligible item stays in the edition
 or on Later and shows "left the inbox" with the date mxr observed the change,
 not necessarily the date it was archived. The marker clears if the email returns
-to the inbox. Reading's own let-go, Later and expiry rules still apply; mail
+to the inbox. Newsletters' own let-go, Later and expiry rules still apply; mail
 that was already archived before mxr observed it is not pulled into the edition.
 
 The unit is a readable item, not an email:
 
-| The email | What Reading shows |
+| The email | What Newsletters shows |
 |---|---|
 | One essay | One item: its headline, source, minutes and first paragraph |
 | A digest of links | The issue, with each link as its own item and blurb |
@@ -29,7 +29,7 @@ the source's name, emoji). The first paragraph skips the "View in browser"
 line, the greeting and the sponsor. All of this is rules on your machine;
 no model reads your newsletters.
 
-Reading, arrivals and Inbox chips share one stored home assessment. Inspect its
+Newsletters, arrivals and Inbox chips share one stored home assessment. Inspect its
 rule, source and evidence with `mxr why MESSAGE_ID --format json`. New cached
 body evidence, sender teaching and rule changes refresh that answer; your
 Later and done state remain separate.
@@ -38,15 +38,15 @@ The stored-assessment details require changes made after
 
 ## Open the edition
 
-In the web app pick **Reading** in the rail or press `g r`; in the TUI it is
-**Reading** in the sidebar, also `g r`. From the command line:
+In the web app pick **Newsletters** in the rail or press `g r`; in the TUI it is
+**Newsletters** in the sidebar, also `g r`. From the command line:
 
 ```bash
-mxr reading
+mxr newsletters
 ```
 
 ```text
-Reading  Newsletters you chose, as an edition. Read when you like.
+Newsletters  The ones you chose, as an edition. Read when you like.
 Later 4
 
 SINCE YOU WERE LAST HERE
@@ -76,7 +76,7 @@ FADING  Goes within a day, unless you keep it with b.
     You opened 0 of the last 11 issues. D to unsubscribe in the app, or mxr unsubscribe.
     0199dc33-9e8f-7a6b-8c5d-4e3f2a1b0c9d:0
 
-mxr reading open ITEM to read · later --add ITEM · let-go ITEM · sources
+mxr newsletters open ITEM to read · later --add ITEM · let-go ITEM · sources
 ```
 
 The edition has three bands:
@@ -93,7 +93,7 @@ Inside a band, the sources you finish most come first; a source with three
 issues or fewer keeps one of the lead slots, so a new subscription is never
 buried.
 
-`mxr reading edition --peek` looks without counting as a visit, which is
+`mxr newsletters edition --peek` looks without counting as a visit, which is
 what an agent or a script should use. Every item carries its key
 (`<message id>:<index>`); `--format json` prints the whole edition and
 `--format ids` just the keys.
@@ -103,15 +103,15 @@ what an agent or a script should use. Every item carries its key
 An item stays for twice its source's usual gap between issues, between 2
 and 14 days: a daily lasts two days, a weekly a fortnight. A source with
 one issue so far gets a week. In its last day it moves to **Fading**, and
-then it is done in Reading.
+then it is done in Newsletters.
 
 Fading is local. The email stays in your inbox and in search; mxr never
 archives it at Gmail or your mail server because an item faded. When no
-other mode holds it, it is simply out of every mode. `mxr reading sources`
+other mode holds it, it is simply out of every mode. `mxr newsletters sources`
 lists each source's window:
 
 ```bash
-mxr reading sources
+mxr newsletters sources
 ```
 
 ```text
@@ -133,7 +133,7 @@ Growth Digest  <hello@growth.example>
 Press `Enter` on an item, or from the command line:
 
 ```bash
-mxr reading open ITEM
+mxr newsletters open ITEM
 ```
 
 The reader is a single column about the width of a book page, with the time
@@ -161,8 +161,8 @@ left open overnight can't skew it.
 ## Fetch the linked article, only when you ask
 
 A digest link or a teaser points at an article on someone else's site. The
-reader's **Article** tab, `L`, or `mxr reading open ITEM --article` fetches
-it. So does `O` (or `mxr reading marginalia send`) on a digest link whose
+reader's **Article** tab, `L`, or `mxr newsletters open ITEM --article` fetches
+it. So does `O` (or `mxr newsletters marginalia send`) on a digest link whose
 article isn't saved, because Marginalia needs the article first. Nothing else
 fetches one. The client names the site before it
 contacts it ("Fetching from sqlite.org"), because the fetch tells that site
@@ -190,7 +190,7 @@ yourself.
 ## Keep things on Later
 
 `b` (Not now) opens a picker whose first choice, **Later**, puts an item on
-the Later shelf, the one shelf in Reading with a count; `Enter` picks it. A
+the Later shelf, the one shelf in Newsletters with a count; `Enter` picks it. A
 time from the same picker snoozes the item's email instead. `2` opens
 Later, and `1` comes back to the edition.
 Putting a link on Later also fetches its article, so it is there on a
@@ -198,15 +198,15 @@ plane. Later never fades. Something on it for more than 30 days asks once,
 "Still want it?", and keeping it stops the question.
 
 ```bash
-mxr reading later --add ITEM --dry-run
-mxr reading later --add ITEM
-mxr reading later
-mxr reading later --remove ITEM
+mxr newsletters later --add ITEM --dry-run
+mxr newsletters later --add ITEM
+mxr newsletters later
+mxr newsletters later --remove ITEM
 ```
 
 ## Let go
 
-`e` lets go of an item: it is done in Reading. When no other mode holds the
+`e` lets go of an item: it is done in Newsletters. When no other mode holds the
 email, it is archived at your provider, the toast says so, and `u` undoes
 it. This is the same done as every mode ([Email is five apps](/guides/email-modes/)).
 
@@ -214,8 +214,8 @@ it. This is the same done as every mode ([Email is five apps](/guides/email-mode
 and what it lets go of is exactly that list:
 
 ```bash
-mxr reading let-go --all --dry-run
-mxr reading let-go --all
+mxr newsletters let-go --all --dry-run
+mxr newsletters let-go --all
 ```
 
 ## Unsubscribe with evidence
@@ -232,7 +232,7 @@ its items carry a quiet "Unsubscribe?" offer. Dismiss it and it doesn't
 come back for that source.
 
 The counts only cover what mxr saw: issues that arrived after you first
-opened Reading, and opens in mxr. mxr doesn't use your provider's read
+opened Newsletters, and opens in mxr. mxr doesn't use your provider's read
 flag, because letting go marks mail read there and would count a skipped
 issue as opened.
 
@@ -272,12 +272,12 @@ Markdown, grouped by item with the source and the link. From the CLI, the id
 that `reading open` and `reading export --format json` show names a highlight:
 
 ```bash
-mxr reading highlight ITEM "A delete is the absence of a row" --note "for the talk"
-mxr reading highlight ITEM "the same words" --paragraph 4   # the paragraph to mark, counting from 0
-mxr reading note HIGHLIGHT_ID "for the essay"          # a blank note clears it
-mxr reading unhighlight HIGHLIGHT_ID --dry-run          # names what it would remove
-mxr reading unhighlight HIGHLIGHT_ID                    # then `mxr undo ID` restores it
-mxr reading export --markdown > reading-highlights.md
+mxr newsletters highlight ITEM "A delete is the absence of a row" --note "for the talk"
+mxr newsletters highlight ITEM "the same words" --paragraph 4   # the paragraph to mark, counting from 0
+mxr newsletters note HIGHLIGHT_ID "for the essay"          # a blank note clears it
+mxr newsletters unhighlight HIGHLIGHT_ID --dry-run          # names what it would remove
+mxr newsletters unhighlight HIGHLIGHT_ID                    # then `mxr undo ID` restores it
+mxr newsletters export --markdown > reading-highlights.md
 ```
 
 Highlights are stored with the email they came from. Deleting the email
@@ -292,11 +292,11 @@ Marginalia come back to the item here.
 
 ## What it learns about you, and how to turn it off
 
-To rank sources and back the unsubscribe evidence, Reading keeps a little
+To rank sources and back the unsubscribe evidence, Newsletters keeps a little
 local engagement for each item: that you opened it, the seconds you spent,
 how far you scrolled and whether you finished. It never leaves your
 machine. `MXR_ACTIVITY=off` turns it off together with the
-[activity log](/guides/activity-log/); Reading then ranks by recency and
+[activity log](/guides/activity-log/); Newsletters then ranks by recency and
 makes no unsubscribe offers.
 
 ## Keys
@@ -314,7 +314,7 @@ makes no unsubscribe offers.
 | `1` `2` `3` | The tabs: the edition, Later, the open item's highlights |
 | `o` | Open the email itself |
 | `O` | Open in Marginalia, sending it the first time |
-| `?` | Help, starting with Reading |
+| `?` | Help, starting with Newsletters |
 
 On the web, issues are rows: the title, the dek under it, the source and
 reading time on the right. The lit row shows `Enter` read, `b` later and
@@ -324,4 +324,4 @@ keys in tooltips.
 
 On a phone, swipe a row right to put it on Later and left to let it go.
 
-The old grouping by sender is still there: `mxr reading senders`.
+The old grouping by sender is still there: `mxr newsletters senders`.

@@ -390,3 +390,219 @@ async fn settled_account_reconciles_a_sender_change_after_another_account_change
     assert_current(&state, &[first, second]).await;
     reconciler.stop().await;
 }
+
+async fn stored_rows(state: &AppState, mail: &Envelope) -> Vec<String> {
+    sqlx::query_scalar(
+        "SELECT json_array(policy_version, input_fingerprint, input_revision)
+         FROM mail_assessments WHERE message_id = ? ORDER BY policy_version",
+    )
+    .bind(mail.id.as_str())
+    .fetch_all(state.store.reader())
+    .await
+    .unwrap()
+}
+
+async fn more_from_the_sender(state: &AppState, first: &Envelope, subject: &str) -> Envelope {
+    let mut mail = first.clone();
+    mail.id = mxr_core::MessageId::new();
+    mail.thread_id = mxr_core::ThreadId::new();
+    mail.provider_id = mail.id.as_str();
+    mail.message_id_header = Some(format!("<{}@example.test>", mail.id.as_str()));
+    mail.subject = subject.into();
+    state
+        .store
+        .upsert_envelope_with_direction(&mail, MessageDirection::Inbound)
+        .await
+        .unwrap();
+    state
+        .store
+        .insert_body(&MessageBody {
+            message_id: mail.id.clone(),
+            text_plain: Some("Please sign the agreement.".into()),
+            text_html: None,
+            attachments: vec![],
+            fetched_at: mail.date,
+            metadata: Default::default(),
+        })
+        .await
+        .unwrap();
+    mail
+}
+
+async fn sender_facts(state: &AppState, mail: &Envelope) -> String {
+    crate::handler::sender_context::sender_fact_digests(
+        state,
+        &mail.account_id,
+        &[mxr_store::UnsettledSender {
+            email: mail.from.email.to_ascii_lowercase(),
+            revision: 7,
+        }],
+    )
+    .await
+    .unwrap()
+    .remove(0)
+    .2
+}
+
+#[tokio::test]
+async fn new_mail_from_a_known_sender_leaves_its_other_threads_alone() {
+    let state = AppState::in_memory_with_fake_config(mxr_config::MxrConfig::default())
+        .await
+        .unwrap()
+        .0;
+    let first = seed(&state).await;
+    let before = stored_rows(&state, &first).await;
+    assert!(!before.is_empty());
+
+    let second = more_from_the_sender(&state, &first, "Second agreement").await;
+    assert!(
+        state
+            .store
+            .asks_for_messages(&first.account_id, std::slice::from_ref(&first.id))
+            .await
+            .unwrap()
+            .is_empty(),
+        "an unchecked sender change keeps the stored answers out of views"
+    );
+    assessments::reconcile_messages(&state, &first.account_id, std::slice::from_ref(&second.id))
+        .await
+        .unwrap();
+
+    assert_eq!(stored_rows(&state, &first).await, before);
+    assert_current(&state, &[first, second]).await;
+}
+
+#[tokio::test]
+async fn the_reconciler_assesses_a_senders_threads_again_only_when_its_facts_change() {
+    let state = Arc::new(
+        AppState::in_memory_with_fake_config(mxr_config::MxrConfig::default())
+            .await
+            .unwrap()
+            .0,
+    );
+    let first = seed(&state).await;
+    let reconciler = Reconciler::start(state.clone(), None);
+    reconciler.tick().await;
+    reconciler.tick().await;
+    let before = stored_rows(&state, &first).await;
+
+    let mut tx = state.store.writer().begin().await.unwrap();
+    sqlx::query("UPDATE assessment_inputs SET revision = revision + 1 WHERE id = 1")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE assessment_sender_inputs SET revision = (SELECT revision FROM assessment_inputs WHERE id = 1) WHERE account_id = ?1 AND email = lower(?2)")
+        .bind(first.account_id.as_str()).bind(&first.from.email).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    reconciler.tick().await;
+    reconciler.tick().await;
+    assert_eq!(stored_rows(&state, &first).await, before);
+    assert_current(&state, std::slice::from_ref(&first)).await;
+
+    let mut sent = first.clone();
+    sent.id = mxr_core::MessageId::new();
+    sent.thread_id = mxr_core::ThreadId::new();
+    sent.provider_id = sent.id.as_str();
+    sent.message_id_header = Some("<written-to-the-sender@example.test>".into());
+    sent.from.email = state
+        .store
+        .get_account(&first.account_id)
+        .await
+        .unwrap()
+        .unwrap()
+        .email;
+    sent.to = vec![first.from.clone()];
+    state
+        .store
+        .upsert_envelope_with_direction(&sent, MessageDirection::Outbound)
+        .await
+        .unwrap();
+    reconciler.tick().await;
+    reconciler.tick().await;
+    reconciler.stop().await;
+
+    assert_ne!(stored_rows(&state, &first).await, before);
+    let home = state
+        .store
+        .assessments_for_messages(
+            &first.account_id,
+            mxr_core::assessment::CLASSIFIER_POLICY_VERSION,
+            std::slice::from_ref(&first.id),
+        )
+        .await
+        .unwrap();
+    assert!(home[&first.id].facts.written_to);
+    assert_current(&state, std::slice::from_ref(&first)).await;
+}
+
+#[tokio::test]
+async fn a_sender_spelt_two_ways_has_its_threads_assessed_again() {
+    let state = AppState::in_memory_with_fake_config(mxr_config::MxrConfig::default())
+        .await
+        .unwrap()
+        .0;
+    let first = seed(&state).await;
+    state.store.refresh_contacts().await.unwrap();
+    assessments::reconcile_account(&state, &first.account_id)
+        .await
+        .unwrap();
+    let before = stored_rows(&state, &first).await;
+    assert_eq!(sender_facts(&state, &first).await, "1:0:0:0");
+
+    let mut shouted = first.clone();
+    shouted.from.email = first.from.email.to_ascii_uppercase();
+    let second = more_from_the_sender(&state, &shouted, "Second agreement").await;
+    assert_eq!(sender_facts(&state, &first).await, "1:spellings:7");
+    assessments::reconcile_messages(&state, &first.account_id, std::slice::from_ref(&second.id))
+        .await
+        .unwrap();
+    assessments::reconcile_account(&state, &first.account_id)
+        .await
+        .unwrap();
+
+    assert_ne!(stored_rows(&state, &first).await, before);
+    assert_current(&state, std::slice::from_ref(&first)).await;
+}
+
+#[tokio::test]
+async fn sender_facts_follow_what_the_classifier_reads() {
+    let state = AppState::in_memory_with_fake_config(mxr_config::MxrConfig::default())
+        .await
+        .unwrap()
+        .0;
+    let first = seed(&state).await;
+    assert_eq!(sender_facts(&state, &first).await, "1:0:0:0");
+
+    for number in 1001..1006 {
+        more_from_the_sender(&state, &first, &format!("Invoice {number}")).await;
+    }
+    assert_eq!(
+        sender_facts(&state, &first).await,
+        "1:0:0:0",
+        "history is read only for a sender with a contact row"
+    );
+    state.store.refresh_contacts().await.unwrap();
+    assert_eq!(sender_facts(&state, &first).await, "1:0:1:0");
+
+    let mut sent = first.clone();
+    sent.id = mxr_core::MessageId::new();
+    sent.thread_id = mxr_core::ThreadId::new();
+    sent.provider_id = sent.id.as_str();
+    sent.message_id_header = Some("<facts-written-to@example.test>".into());
+    sent.from.email = state
+        .store
+        .get_account(&first.account_id)
+        .await
+        .unwrap()
+        .unwrap()
+        .email;
+    sent.to = vec![first.from.clone()];
+    state
+        .store
+        .upsert_envelope_with_direction(&sent, MessageDirection::Outbound)
+        .await
+        .unwrap();
+    assert_eq!(sender_facts(&state, &first).await, "1:0:1:1");
+    state.store.refresh_contacts().await.unwrap();
+    assert_eq!(sender_facts(&state, &first).await, "1:1:0:1");
+}

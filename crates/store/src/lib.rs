@@ -176,7 +176,7 @@ pub use arrival_ledger::{
     ArrivalCounts, ArrivalPlacement, ArrivalRow, Correction, NewCorrection, PendingArrival,
 };
 pub use arrivals::Arrival;
-pub use assessments::assessment_fingerprint;
+pub use assessments::{assessment_fingerprint, UnsettledSender};
 pub use assistant::{AssistantConversationRow, AssistantMessageRow};
 pub use auto_reminders::{DeskReminder, ReminderState, ReplyCandidate, TakenTimers};
 pub use calendar::CalendarInviteRecord;

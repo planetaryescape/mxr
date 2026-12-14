@@ -13,9 +13,137 @@ const DIRTY_THREAD_SIZES: &str = "SELECT i.thread_id, COALESCE((
  ), 0)";
 const DIRTY_THREAD_PAGE: &str = "(i.dirty = 1 OR i.effective_revision > i.revision)
     AND i.thread_id > COALESCE(?2, '') ORDER BY i.thread_id LIMIT 100";
+const CHECKED_SENDERS: &str = "WITH checked AS MATERIALIZED (
+    SELECT json_extract(value, '$[0]') AS email, json_extract(value, '$[1]') AS revision,
+        json_extract(value, '$[2]') AS facts
+    FROM json_each(?2)
+ )";
+const UNSETTLED_SENDERS: &str = "SELECT email, revision
+    FROM assessment_sender_inputs INDEXED BY idx_assessment_sender_unsettled
+    WHERE account_id = ?1
+        AND (facts IS NULL OR facts_revision IS NULL OR revision > facts_revision)
+    ORDER BY (facts_revision IS NOT NULL AND revision <= facts_revision), email
+    LIMIT ?2";
+const UNSETTLED_THREAD_SENDERS: &str =
+    "SELECT DISTINCT s.email, s.revision FROM json_each(?2) wanted
+    CROSS JOIN messages m ON m.account_id = ?1 AND m.thread_id = wanted.value
+    CROSS JOIN assessment_sender_inputs s
+        ON s.account_id = m.account_id AND s.email = lower(m.from_email)
+    WHERE m.direction != 'outbound'
+        AND (s.facts_revision IS NULL OR s.revision > s.facts_revision)";
+const SENDER_SPELLINGS: &str =
+    "SELECT DISTINCT wanted.value, m.from_email FROM json_each(?2) wanted
+    CROSS JOIN messages m INDEXED BY idx_assessment_sender
+        ON m.account_id = ?1 AND lower(m.from_email) = wanted.value
+    WHERE m.direction != 'outbound'";
 const ACKNOWLEDGE_BATCH: &str = "WITH expected AS MATERIALIZED (SELECT key, value FROM json_each(?2)) UPDATE assessment_thread_inputs SET dirty = 0, revision = expected.value FROM expected WHERE account_id = ?1 AND thread_id = expected.key AND (dirty != 0 OR revision != expected.value)";
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnsettledSender {
+    pub email: String,
+    pub revision: i64,
+}
+
+fn unsettled_senders(rows: Vec<(String, i64)>) -> Vec<UnsettledSender> {
+    rows.into_iter()
+        .map(|(email, revision)| UnsettledSender { email, revision })
+        .collect()
+}
+
 impl super::Store {
+    pub async fn unsettled_assessment_senders(
+        &self,
+        account: &AccountId,
+        limit: u32,
+    ) -> Result<Vec<UnsettledSender>, sqlx::Error> {
+        sqlx::query_as(UNSETTLED_SENDERS)
+            .bind(account.as_str())
+            .bind(limit)
+            .fetch_all(self.reader())
+            .await
+            .map(unsettled_senders)
+    }
+
+    pub async fn unsettled_thread_senders(
+        &self,
+        account: &AccountId,
+        threads: &[ThreadId],
+    ) -> Result<Vec<UnsettledSender>, sqlx::Error> {
+        sqlx::query_as(UNSETTLED_THREAD_SENDERS)
+            .bind(account.as_str())
+            .bind(encode_json(&threads)?)
+            .fetch_all(self.reader())
+            .await
+            .map(unsettled_senders)
+    }
+
+    pub async fn sender_spellings(
+        &self,
+        account: &AccountId,
+        emails: &[String],
+    ) -> Result<HashMap<String, Vec<String>>, sqlx::Error> {
+        if emails.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let rows: Vec<(String, String)> = sqlx::query_as(SENDER_SPELLINGS)
+            .bind(account.as_str())
+            .bind(encode_json(&emails)?)
+            .fetch_all(self.reader())
+            .await?;
+        let mut spellings: HashMap<String, Vec<String>> = HashMap::new();
+        for (email, spelling) in rows {
+            spellings.entry(email).or_default().push(spelling);
+        }
+        Ok(spellings)
+    }
+
+    pub async fn settle_assessment_senders(
+        &self,
+        account: &AccountId,
+        checked: &[(String, i64, String)],
+    ) -> Result<u64, sqlx::Error> {
+        if checked.is_empty() {
+            return Ok(0);
+        }
+        let checked = encode_json(&checked)?;
+        let mut tx = self.writer().begin_with("BEGIN IMMEDIATE").await?;
+        let restored = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "{CHECKED_SENDERS} UPDATE assessment_sender_inputs
+             SET revision = assessment_sender_inputs.facts_revision
+             FROM checked
+             WHERE assessment_sender_inputs.account_id = ?1
+                 AND assessment_sender_inputs.email = checked.email
+                 AND assessment_sender_inputs.revision = checked.revision
+                 AND assessment_sender_inputs.facts = checked.facts
+                 AND assessment_sender_inputs.facts_revision < assessment_sender_inputs.revision"
+        )))
+        .bind(account.as_str())
+        .bind(&checked)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        let recorded = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "{CHECKED_SENDERS} UPDATE assessment_sender_inputs
+             SET facts_revision = assessment_sender_inputs.revision, facts = checked.facts
+             FROM checked
+             WHERE assessment_sender_inputs.account_id = ?1
+                 AND assessment_sender_inputs.email = checked.email
+                 AND assessment_sender_inputs.revision = checked.revision
+                 AND (assessment_sender_inputs.facts IS NOT checked.facts
+                     OR assessment_sender_inputs.facts_revision IS NULL)"
+        )))
+        .bind(account.as_str())
+        .bind(&checked)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        tx.commit().await?;
+        if restored > 0 {
+            self.change_feed().record();
+        }
+        Ok(restored + recorded)
+    }
+
     pub async fn assessment_thread_revisions(
         &self,
         account: &AccountId,

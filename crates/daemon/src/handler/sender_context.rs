@@ -43,6 +43,73 @@ pub(super) async fn attach_histories<'a>(
     Ok(())
 }
 
+const SENDER_FACTS_VERSION: u8 = 1;
+
+pub(super) async fn sender_fact_digests(
+    state: &AppState,
+    account_id: &AccountId,
+    senders: &[mxr_store::UnsettledSender],
+) -> Result<Vec<(String, i64, String)>, super::HandlerError> {
+    let emails: Vec<String> = senders.iter().map(|sender| sender.email.clone()).collect();
+    let mut contacts: HashMap<String, DeskContact> = state
+        .store
+        .desk_contacts(account_id, &emails)
+        .await?
+        .into_iter()
+        .map(|contact| (contact.email.to_ascii_lowercase(), contact))
+        .collect();
+    let never_written: Vec<String> = emails
+        .iter()
+        .filter(|email| {
+            contacts
+                .get(*email)
+                .is_some_and(|contact| contact.total_outbound == 0)
+        })
+        .cloned()
+        .collect();
+    let spellings = state
+        .store
+        .sender_spellings(account_id, &never_written)
+        .await?;
+    let spelt_one_way: Vec<String> = spellings
+        .values()
+        .filter(|spelt| spelt.len() == 1)
+        .flatten()
+        .cloned()
+        .collect();
+    attach_histories(
+        state,
+        account_id,
+        &mut contacts,
+        spelt_one_way.iter().map(String::as_str),
+    )
+    .await?;
+    let written_to = state
+        .store
+        .addresses_written_to(account_id, &emails)
+        .await?;
+    Ok(senders
+        .iter()
+        .map(|sender| {
+            let facts = mail_kind::SenderFacts::of(contacts.get(&sender.email));
+            let digest = if spellings
+                .get(&sender.email)
+                .is_some_and(|spelt| spelt.len() > 1)
+            {
+                format!("{SENDER_FACTS_VERSION}:spellings:{}", sender.revision)
+            } else {
+                format!(
+                    "{SENDER_FACTS_VERSION}:{}:{}:{}",
+                    u8::from(facts.wrote_to),
+                    u8::from(facts.templated),
+                    u8::from(facts.wrote_to || written_to.contains(&sender.email)),
+                )
+            };
+            (sender.email.clone(), sender.revision, digest)
+        })
+        .collect())
+}
+
 pub(super) struct Senders {
     pub asks: HashMap<MessageId, mxr_store::AskSummary>,
     pub assessments: HashMap<MessageId, mxr_core::assessment::MailAssessment>,

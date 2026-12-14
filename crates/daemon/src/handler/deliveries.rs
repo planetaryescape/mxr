@@ -21,6 +21,7 @@ pub(super) async fn list_deliveries(
 ) -> HandlerResult {
     let wanted = parse_filter(filter);
     let rows = state.store.list_deliveries(wanted).await?;
+    let mut linked = state.store.all_delivery_message_ids().await?;
     let now = Utc::now();
     let deliveries = rows
         .into_iter()
@@ -29,7 +30,13 @@ pub(super) async fn list_deliveries(
             wanted != DeliveryListFilter::Active
                 || super::updates_digest::parcel_quiet_since(row).is_none_or(|quiet| quiet > now)
         })
-        .map(to_data)
+        .map(|row| {
+            let message_ids = linked.remove(&row.id).unwrap_or_default();
+            DeliveryData {
+                message_ids,
+                ..to_data(row)
+            }
+        })
         .collect();
     Ok(ResponseData::Deliveries { deliveries })
 }

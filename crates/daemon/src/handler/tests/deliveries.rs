@@ -91,5 +91,6 @@ async fn one_order_is_one_delivery_and_the_readers_reply_is_none() {
         assert_eq!(found.tracking_number.as_deref(), Some("AB123456789GB"));
         let age = chrono::Utc::now() - found.delivered_at.expect("a time of delivery");
         assert_eq!(age.num_hours(), 24);
+        assert_eq!(found.message_ids.len(), 2);
     }
 }

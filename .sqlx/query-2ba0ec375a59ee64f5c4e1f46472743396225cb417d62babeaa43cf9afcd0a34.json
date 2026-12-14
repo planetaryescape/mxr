@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT delivery_id as \"delivery_id!\", message_id as \"message_id!\"\n               FROM delivery_messages\n               ORDER BY detected_at ASC",
+  "describe": {
+    "columns": [
+      {
+        "name": "delivery_id!",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "delivery_messages",
+            "name": "delivery_id"
+          }
+        }
+      },
+      {
+        "name": "message_id!",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "delivery_messages",
+            "name": "message_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "2ba0ec375a59ee64f5c4e1f46472743396225cb417d62babeaa43cf9afcd0a34"
+}

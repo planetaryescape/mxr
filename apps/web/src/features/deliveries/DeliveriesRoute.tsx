@@ -4,7 +4,8 @@ import { Check, ExternalLink, Mail, Package, ScanSearch, X } from "lucide-react"
 import { useState } from "react";
 import { toast } from "sonner";
 
-import { fetchDeliveries, scanDeliveries, type Delivery, type DeliveryFilter } from "./api";
+import { fetchDeliveries, scanDeliveries, type DeliveryFilter } from "./api";
+import { carrierName, deliveryDay, deliveryTitle, statusLabel, statusTone } from "./describe";
 import { useCloseDelivery } from "./useCloseDelivery";
 import { Page, PageTabs } from "@/components/Page";
 import { PageEmpty, PageError, PageSkeleton } from "@/components/PageParts";
@@ -12,7 +13,6 @@ import { Row, RowVerb } from "@/components/Row";
 import { useLitRow } from "@/components/useLitRow";
 import { Button } from "@/components/ui/button";
 import { plural } from "@/lib/format";
-import { cn } from "@/lib/utils";
 import { useUiPrefs } from "@/state/uiPrefsStore";
 import { useHeldPending } from "@/hooks/useDelayedPending";
 
@@ -21,40 +21,6 @@ const FILTERS: { id: DeliveryFilter; label: string }[] = [
   { id: "delivered", label: "Delivered" },
   { id: "all", label: "All" },
 ];
-
-const STATUS_LABELS: Record<string, string> = {
-  ordered: "Ordered",
-  info_received: "Label created",
-  in_transit: "In transit",
-  out_for_delivery: "Out for delivery",
-  attempt_fail: "Delivery attempted",
-  available_for_pickup: "Ready for pickup",
-  delivered: "Delivered",
-  exception: "Exception",
-  returned: "Returned",
-  expired: "Expired",
-  cancelled: "Cancelled",
-};
-
-const ATTENTION = new Set(["exception", "attempt_fail", "returned", "expired", "cancelled"]);
-
-const dayFormat = new Intl.DateTimeFormat(undefined, {
-  weekday: "short",
-  month: "short",
-  day: "numeric",
-});
-
-function when(delivery: Delivery): string | null {
-  const value = delivery.delivered_at ?? delivery.eta_until ?? delivery.eta_from;
-  if (!value) return null;
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return null;
-  return `${delivery.delivered_at ? "Delivered" : "Expected"} ${dayFormat.format(date)}`;
-}
-
-function carrierName(carrier: string): string {
-  return carrier.length <= 4 ? carrier.toUpperCase() : carrier[0]!.toUpperCase() + carrier.slice(1);
-}
 
 export function DeliveriesRoute() {
   const account = useUiPrefs((s) => s.accountScope) ?? undefined;
@@ -135,13 +101,13 @@ export function DeliveriesRoute() {
       ) : (
         <ul aria-label="Deliveries">
           {rows.map((delivery) => {
-            const title =
-              delivery.merchant || (delivery.carrier ? carrierName(delivery.carrier) : "Package");
+            const title = deliveryTitle(delivery);
+            const carrier = delivery.carrier ? carrierName(delivery.carrier) : null;
             const items = delivery.items.map((item) => item.name).join(", ");
-            const eta = when(delivery);
+            const eta = deliveryDay(delivery);
             const detail = [
               items,
-              delivery.carrier && delivery.merchant ? carrierName(delivery.carrier) : null,
+              carrier === title ? null : carrier,
               delivery.order_number ? `order ${delivery.order_number}` : null,
               delivery.tracking_number,
             ]
@@ -157,19 +123,9 @@ export function DeliveriesRoute() {
                 primary={title}
                 secondary={detail || undefined}
                 trail={
-                  <>
-                    <span
-                      className={cn(
-                        ATTENTION.has(delivery.status)
-                          ? "text-cue"
-                          : delivery.status === "delivered"
-                            ? "text-ok"
-                            : "text-text-2",
-                      )}
-                    >
-                      {STATUS_LABELS[delivery.status] ?? delivery.status}
-                    </span>
-                  </>
+                  <span className={statusTone(delivery.status)}>
+                    {statusLabel(delivery.status)}
+                  </span>
                 }
                 time={eta ? <span>{eta}</span> : undefined}
                 verbs={

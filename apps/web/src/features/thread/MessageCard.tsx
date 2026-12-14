@@ -35,6 +35,7 @@ import { useInlineImages } from "./inlineImages";
 import { InviteCard } from "./InviteCard";
 import { MessageBody } from "./MessageBody";
 import { MessageText } from "./MessageText";
+import { ParcelCard } from "./ParcelCard";
 import { PrivacyLine } from "./privacy/PrivacyLine";
 import { Received } from "@/components/When";
 
@@ -183,6 +184,7 @@ export const MessageCard = forwardRef<HTMLElement, MessageCardProps>(function Me
 
       <div className="px-5 pb-6">
         <CodeCard messageId={message.id} date={message.date} />
+        <ParcelCard messageId={message.id} />
         {calendar ? <InviteCard messageId={message.id} metadata={calendar} /> : null}
         <MessageContent
           message={message}

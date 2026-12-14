@@ -15939,7 +15939,7 @@
             "items": {
               "$ref": "#/components/schemas/MessageId"
             },
-            "description": "Source message ids (provenance). Populated by GetDelivery."
+            "description": "Source message ids (provenance), oldest first."
           },
           "order_number": {
             "type": [

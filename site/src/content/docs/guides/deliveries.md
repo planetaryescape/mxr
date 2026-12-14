@@ -35,6 +35,10 @@ mxr deliveries list --filter all          # everything except dismissed
 mxr deliveries list --filter dismissed    # false positives you hid
 ```
 
+## See the parcel in its email
+
+In the web app, an email about a parcel shows a card above the text. The card gives the current status, the arrival day and hours, the courier, the tracking number and the order number. Press **Copy tracking number** to copy it. **Track** opens the courier's page when mxr knows its address. Every email of the parcel shows the same card, so an old "dispatched" email also says when the parcel was delivered.
+
 ## Inspect one delivery
 
 ```bash

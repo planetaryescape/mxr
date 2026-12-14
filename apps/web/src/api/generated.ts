@@ -7131,7 +7131,7 @@ export interface components {
             /** Format: date-time */
             last_event_at: string;
             merchant?: string | null;
-            /** @description Source message ids (provenance). Populated by GetDelivery. */
+            /** @description Source message ids (provenance), oldest first. */
             message_ids?: components["schemas"]["MessageId"][];
             order_number?: string | null;
             /** Format: date-time */

@@ -21,6 +21,7 @@ use crate::{
 use chrono::{DateTime, Utc};
 use mxr_core::id::{AccountId, DeliveryId, MessageId, ThreadId};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 
 /// One ordered/shipped item, schema.org- or LLM-derived. Stored as JSON in
 /// `deliveries.items_json`.
@@ -502,6 +503,27 @@ impl super::Store {
         .execute(self.writer())
         .await?;
         Ok(())
+    }
+
+    /// The source message IDs of every delivery, oldest first.
+    pub async fn all_delivery_message_ids(
+        &self,
+    ) -> Result<HashMap<DeliveryId, Vec<MessageId>>, sqlx::Error> {
+        let rows = sqlx::query!(
+            r#"SELECT delivery_id as "delivery_id!", message_id as "message_id!"
+               FROM delivery_messages
+               ORDER BY detected_at ASC"#,
+        )
+        .fetch_all(self.reader())
+        .await?;
+        let mut linked: HashMap<DeliveryId, Vec<MessageId>> = HashMap::new();
+        for row in rows {
+            linked
+                .entry(decode_id(&row.delivery_id)?)
+                .or_default()
+                .push(decode_id(&row.message_id)?);
+        }
+        Ok(linked)
     }
 
     /// Source message IDs linked to a delivery, oldest first.

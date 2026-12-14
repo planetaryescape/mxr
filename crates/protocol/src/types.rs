@@ -5859,7 +5859,7 @@ pub struct DeliveryData {
     pub resolved_at: Option<chrono::DateTime<chrono::Utc>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dismissed_at: Option<chrono::DateTime<chrono::Utc>>,
-    /// Source message ids (provenance). Populated by GetDelivery.
+    /// Source message ids (provenance), oldest first.
     #[serde(default)]
     pub message_ids: Vec<MessageId>,
 }

@@ -194,6 +194,11 @@ The recovery button lives in the top bar, above the area used for toasts. The di
 **Rejected**: Prefetching or auto-opening links.
 **Where**: `apps/web/src/features/reading/ReadingReader.tsx`; `thread/linkHighlight.ts`; `assistant/useLinkPreview.ts`
 
+### An open email finds its parcel in one shared list
+**Chosen**: `ParcelsProvider` holds one query for all parcels at the top of the app, as `AccountIdentitiesProvider` does for accounts. An email looks its id up in a map. The daemon sends `ModesChanged` after it scans new mail for parcels, so that event refreshes the list.
+**Rejected**: A query in each email. Most emails have no parcel, but each one paid for the query. That added 4 to 6 ms to the opening of a cached conversation and broke the 75 ms limit in CI.
+**Where**: `apps/web/src/features/deliveries/useParcels.tsx`; `apps/web/src/hooks/useDaemonEventInvalidation.ts`
+
 ### The hover preview is one state machine we own, as a Popover
 **Chosen**: `usePreviewOpen` decides when the card opens and closes; Esc anywhere cancels it. The link is the Popover anchor, so Radix adds no click handling.
 **Rejected**: A hover library, whose timers run separately for hover and focus, cannot be cancelled together and skip closing during a press.

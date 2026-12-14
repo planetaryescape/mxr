@@ -235,7 +235,8 @@ fn merge(
     }
     let when = |words: Option<&str>| resolve_when(words, text, received_at, prefs);
     if base.eta_from.is_none() {
-        base.eta_from = when(llm.eta_from.as_deref());
+        base.eta_from = when(llm.eta_from.as_deref())
+            .filter(|from| base.eta_until.is_none_or(|until| *from <= until));
     }
     if base.eta_until.is_none() {
         base.eta_until = when(llm.eta_until.as_deref())
@@ -253,11 +254,13 @@ fn merge(
             .collect();
     }
 
-    base.dedup_key = crate::compute_dedup_key(
-        base.primary_tracking_number().as_deref(),
-        base.merchant.as_deref(),
-        base.order_number.as_deref(),
-    );
+    if base.dedup_key.is_none() {
+        base.dedup_key = crate::compute_dedup_key(
+            base.primary_tracking_number().as_deref(),
+            base.merchant.as_deref(),
+            base.order_number.as_deref(),
+        );
+    }
     base
 }
 
@@ -411,6 +414,34 @@ mod tests {
         assert_eq!(merged.eta_until, None);
     }
 
+    #[test]
+    fn a_window_that_already_began_does_not_start_after_it_ends() {
+        let local = |hour, minute| {
+            Local
+                .with_ymd_and_hms(2024, 3, 5, hour, minute, 0)
+                .single()
+                .expect("a valid moment")
+                .with_timezone(&Utc)
+        };
+        let until = local(22, 0);
+        let window = |sent| {
+            let base = DeliverySignal {
+                eta_until: Some(until),
+                ..base_signal()
+            };
+            let merged = merge(
+                base,
+                llm_when(Some("5 pm"), Some("10 pm")),
+                "Arriving today 5 pm - 10 pm",
+                sent,
+                TimePrefs::default(),
+            );
+            (merged.eta_from, merged.eta_until)
+        };
+        assert_eq!(window(local(13, 39)), (Some(local(17, 0)), Some(until)));
+        assert_eq!(window(local(17, 8)), (None, Some(until)));
+    }
+
     fn base_signal() -> DeliverySignal {
         DeliverySignal {
             decision: Decision::ShortlistLlm,
@@ -452,6 +483,16 @@ mod tests {
             "checksum-invalid dropped"
         );
         assert_eq!(merged.dedup_key.as_deref(), Some("acme|a-9"));
+    }
+
+    #[test]
+    fn merge_keeps_the_key_the_detector_gave_the_parcel() {
+        let mut base = base_signal();
+        base.tracking_numbers = vec![];
+        base.order_number = Some("A-9".into());
+        base.dedup_key = Some("1Z999".into());
+        let merged = merge(base, llm_when(None, None), "", sent(), TimePrefs::default());
+        assert_eq!(merged.dedup_key.as_deref(), Some("1Z999"));
     }
 
     #[tokio::test]

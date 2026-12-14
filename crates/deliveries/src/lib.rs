@@ -281,7 +281,8 @@ pub fn detect(input: &DetectInput) -> DeliverySignal {
         heuristics::SenderClass::Carrier | heuristics::SenderClass::Ecommerce
     );
     let carrier_sender = assessment.sender == heuristics::SenderClass::Carrier;
-    let is_parcel = parcel.is_some() || schema_present && !assessment.post_delivery_noise;
+    let is_parcel = parcel.is_some()
+        || schema.as_ref().is_some_and(|s| s.names_delivery) && !assessment.post_delivery_noise;
     let shortlist = score >= 0.5
         || carrier_sender && valid_tracking
         || (stage.is_some() && (order_number.is_some() || known_sender));
@@ -392,6 +393,30 @@ mod tests {
         ));
         assert!(!sig.tracking_numbers.is_empty(), "tracking still detected");
         assert_eq!(sig.decision, Decision::ShortlistLlm, "not auto-created");
+    }
+
+    #[test]
+    fn order_markup_alone_does_not_make_a_course_a_parcel() {
+        let detect_with = |kind: &str, body: &str| {
+            let html = format!(
+                r#"<script type="application/ld+json">{{"@type":"{kind}","orderNumber":"66637950","orderStatus":"https://schema.org/OrderDelivered","merchant":{{"@type":"Organization","name":"Fernhill Courses"}}}}</script>"#
+            );
+            detect(&DetectInput {
+                body_html: Some(&html),
+                ..input(
+                    "Fernhill Courses",
+                    "fernhillcourses.example",
+                    "You are now enrolled in Watercolour for Beginners",
+                    body,
+                )
+            })
+            .decision
+        };
+        let course = "Welcome to the course. Start the first lesson when you are ready.";
+        assert_eq!(detect_with("Order", course), Decision::ShortlistLlm);
+        assert_eq!(detect_with("ParcelDelivery", course), Decision::Create);
+        let parcel = "We delivered your parcel today. Order number: 66637950";
+        assert_eq!(detect_with("Order", parcel), Decision::Create);
     }
 
     #[test]

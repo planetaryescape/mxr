@@ -71,6 +71,12 @@ describe("useDaemonEventInvalidation", () => {
     vi.clearAllMocks();
   });
 
+  test("placed mail refreshes the parcels, which the daemon scans first", () => {
+    const { emit, invalidatedKeys } = setup();
+    emit({ type: "ModesChanged", account_id: "synthetic" });
+    expect(invalidatedKeys()).toContain(JSON.stringify(["deliveries"]));
+  });
+
   test("approved-send events distinguish waiting, acceptance and action required", () => {
     const { emit, invalidatedKeys } = setup();
     const identity = {

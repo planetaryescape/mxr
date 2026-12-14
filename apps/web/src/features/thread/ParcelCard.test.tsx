@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Delivery } from "@/features/deliveries/api";
 import { carrierName, deliveryDay } from "@/features/deliveries/describe";
+import { ParcelsProvider } from "@/features/deliveries/useParcels";
 import { formatTime } from "@/lib/format";
 
 import { ParcelCard } from "./ParcelCard";
@@ -45,7 +46,9 @@ function open(messageId: string) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <ParcelCard messageId={messageId} />
+      <ParcelsProvider>
+        <ParcelCard messageId={messageId} />
+      </ParcelsProvider>
     </QueryClientProvider>,
   );
 }

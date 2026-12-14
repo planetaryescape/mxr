@@ -6,6 +6,7 @@ import { useEffect } from "react";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AccountIdentitiesProvider } from "@/features/accounts/useAccountIdentities";
+import { ParcelsProvider } from "@/features/deliveries/useParcels";
 import { useConnectionStatusBootstrap } from "@/hooks/useConnectionStatus";
 import { useDaemonEventInvalidation } from "@/hooks/useDaemonEventInvalidation";
 import { useProtocolCompatibilityBootstrap } from "@/hooks/useProtocolCompatibility";
@@ -51,7 +52,9 @@ export default function App() {
       <AccountIdentitiesProvider>
         <TooltipProvider delayDuration={300}>
           <RealtimeBootstrap />
-          <RouterProvider router={router} />
+          <ParcelsProvider>
+            <RouterProvider router={router} />
+          </ParcelsProvider>
           <Toaster position={toastPosition} />
           {/* Opt-in: the floating button covers the reader's corner in normal dev use. */}
           {import.meta.env.DEV && import.meta.env.VITE_MXR_DEVTOOLS === "1" ? (

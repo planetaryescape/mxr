@@ -1,20 +1,10 @@
-import { useQuery } from "@tanstack/react-query";
 import { Copy, ExternalLink } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
-import { fetchDeliveries, type Delivery } from "@/features/deliveries/api";
 import { carrierName, deliveryDay, statusLabel, statusTone } from "@/features/deliveries/describe";
+import { useMessageParcel } from "@/features/deliveries/useParcels";
 import { cn } from "@/lib/utils";
-
-function useMessageParcel(messageId: string): Delivery | undefined {
-  const deliveries = useQuery({
-    queryKey: ["deliveries", "all", "all"],
-    queryFn: () => fetchDeliveries("all"),
-    staleTime: 30_000,
-  });
-  return deliveries.data?.deliveries.find((delivery) => delivery.message_ids.includes(messageId));
-}
 
 function copyNumber(number: string): void {
   void navigator.clipboard

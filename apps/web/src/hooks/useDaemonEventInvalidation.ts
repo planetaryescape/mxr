@@ -57,8 +57,11 @@ export function useDaemonEventInvalidation(): void {
             invalidateMailQueriesSoon(qc);
             break;
           case "MessageUnsnoozed":
+            invalidateMailQueriesSoon(qc);
+            break;
           case "ModesChanged":
             invalidateMailQueriesSoon(qc);
+            void qc.invalidateQueries({ queryKey: ["deliveries"] });
             break;
           case "AccountAddressesChanged":
             invalidateMailQueriesSoon(qc);

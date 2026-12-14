@@ -4271,6 +4271,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "mail-judge"
+version = "0.6.314"
+dependencies = [
+ "aho-corasick",
+ "mail-parser 1.0.4",
+ "mail-signs",
+ "regex",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "mail-parcels"
 version = "0.6.314"
 dependencies = [
@@ -4615,6 +4627,7 @@ dependencies = [
  "keyring",
  "lettre",
  "libc",
+ "mail-judge",
  "mail-parser 1.0.4",
  "mail-signs",
  "mxr-assistant",
@@ -4899,6 +4912,7 @@ dependencies = [
  "bitflags 2.13.2",
  "chrono",
  "chrono-tz",
+ "mail-judge",
  "serde",
  "serde_bytes",
  "serde_json",

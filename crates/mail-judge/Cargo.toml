@@ -1,0 +1,35 @@
+[package]
+name = "mail-judge"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Sorts an email into messages, notices, newsletters, todos and records. Runs on the device, with reasons."
+readme = "README.md"
+keywords = ["email", "classifier", "mail", "newsletter", "triage"]
+categories = ["email", "text-processing"]
+publish = false
+exclude = ["training/", "tests/"]
+
+[lints]
+workspace = true
+
+[features]
+serde = ["dep:serde"]
+training = []
+
+[dependencies]
+aho-corasick = "1"
+mail-signs = { workspace = true }
+regex = { workspace = true }
+serde = { workspace = true, optional = true }
+
+[dev-dependencies]
+mail-parser = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[[test]]
+name = "held_out"
+required-features = ["training"]

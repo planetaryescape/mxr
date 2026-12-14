@@ -26,7 +26,11 @@ async fn mail(
     };
     envelope.to = to.iter().map(addr).collect();
     envelope.cc = cc.iter().map(addr).collect();
-    envelope.subject = format!("Note from {from}");
+    envelope.subject = if list {
+        "Issue 42: rye bread".into()
+    } else {
+        "About Thursday".into()
+    };
     if list {
         envelope.unsubscribe = UnsubscribeMethod::OneClick {
             url: "https://lists.example/unsub".into(),
@@ -42,7 +46,11 @@ async fn mail(
         fx,
         &envelope,
         "",
-        Some("Could you reply with your availability?"),
+        Some(if list {
+            "In this issue: three essays and a recipe."
+        } else {
+            "Could you reply with your availability?"
+        }),
     )
     .await;
     envelope
@@ -164,7 +172,7 @@ async fn message_purpose_and_attention_agree_without_rewriting_history() {
         &fx,
         &discussion,
         "In-Reply-To: <question@example.org>\r\nX-SES-Outgoing: delivery\r\n",
-        Some("Could you confirm the invoice reference?\nInvoice Number:AB12345\nDate of Issue:14.10.2026\n\nDear User,\nThank you for your recent purchase from Vendor.\nWeb order number: W12345678\nPlease find attached your billing document AB12345."),
+        Some("Could you confirm the invoice reference?\n\n> Invoice Number:AB12345\n> Date of Issue:14.10.2026\n>\n> Dear User,\n> Thank you for your recent purchase from Vendor.\n> Web order number: W12345678\n> Please find attached your billing document AB12345."),
     )
     .await;
     let mut invoice = inbound(&fx, "emea_invoicing@email.vendor.example", false).await;
@@ -199,7 +207,7 @@ async fn message_purpose_and_attention_agree_without_rewriting_history() {
     let recruiter = inbound(&fx, "recruiter@ats.example", false).await;
     cached_content(&fx, &recruiter,
         "In-Reply-To: <interview@example.org>\r\nList-Unsubscribe: <https://ats.example/optout>\r\nX-SES-Outgoing: delivery\r\n",
-        Some("Could you confirm the interview time?")).await;
+        Some("Hi,\n\nI spoke to the team today. Could you confirm the interview time?\n\nThanks,\nAna")).await;
     cached_content(
         &fx,
         &report,
@@ -249,7 +257,7 @@ async fn message_purpose_and_attention_agree_without_rewriting_history() {
             (&unknown, ArrivalBucketData::Messages),
             (&negative, ArrivalBucketData::Messages),
         ] {
-            assert_eq!(chip(&fx, &mail.id).await.0, bucket);
+            assert_eq!(chip(&fx, &mail.id).await.0, bucket, "{}", mail.from.email);
             assert!(list(&fx, &now, bucket).await.contains(&mail.id));
             let held = membership(&fx, &mail.thread_id).await;
             assert!(modes(&held).contains(&bucket.mode().unwrap()), "{held:?}");
@@ -980,7 +988,7 @@ async fn assessment_body_replacement_changes_stored_home_and_every_projection() 
         &fx,
         &mail,
         "",
-        Some("FYI: the report is ready. No action is required."),
+        Some("Your order 1040 has shipped. Track your parcel at the link below."),
     )
     .await;
     let held = membership(&fx, &mail.thread_id).await;

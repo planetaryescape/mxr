@@ -92,7 +92,7 @@ impl Senders {
             messages
                 .iter()
                 .filter(|m| m.direction != "outbound")
-                .filter(|m| observe_written_to || m.evidence.bulk)
+                .filter(|m| observe_written_to || m.evidence.headers.bulk)
                 .map(|m| m.from.email.as_str()),
         )
         .await?;

@@ -78,6 +78,7 @@ members = [
     "crates/humanizer",
     "crates/llm",
     "crates/mail-codes",
+    "crates/mail-judge",
     "crates/mail-parcels",
     "crates/mail-signs",
     "crates/mail-parse",
@@ -169,6 +170,7 @@ mxr-html-worker = { path = "crates/html-worker", version = "0.6.0" }
 mxr-humanizer = { path = "crates/humanizer", version = "0.6.0" }
 mxr-assistant = { path = "crates/assistant", version = "0.6.0" }
 mxr-llm = { path = "crates/llm", version = "0.6.0" }
+mail-judge = { path = "crates/mail-judge" }
 mxr-mail-parse = { path = "crates/mail-parse", version = "0.6.0", default-features = false }
 mxr-mcp = { path = "crates/mcp", version = "0.6.0" }
 mail-threading = "0.1.0"
@@ -351,6 +353,7 @@ utoipa-swagger-ui = { version = "10", features = ["axum", "vendored"] }
 
 [dependencies]
 libc = "0.2"
+mail-judge = { workspace = true }
 mail-signs = { workspace = true }
 mxr-cli = { workspace = true }
 mxr-client = { workspace = true }
@@ -449,6 +452,7 @@ objc2-core-graphics = { version = "0.3", default-features = false, features = ["
 tikv-jemallocator = { version = "0.8", features = ["background_threads", "unprefixed_malloc_on_supported_platforms"] }
 
 [dev-dependencies]
+mail-judge = { workspace = true, features = ["training"] }
 async-imap = { workspace = true }
 clap = { workspace = true }
 mxr-provider-gmail = { workspace = true, features = ["test-util"] }

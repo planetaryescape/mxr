@@ -702,9 +702,10 @@ impl super::Store {
                AND a.first_seen_at >= ?2 AND a.first_seen_at < ?3
                AND (a.not_sure IS NOT NULL OR EXISTS (
                    SELECT 1 FROM mail_assessments assessment WHERE assessment.message_id = a.message_id
-                   AND assessment.policy_version = 'r2-1' AND json_extract(assessment.assessment_json, '$.not_sure') IS NOT NULL))
+                   AND assessment.policy_version = '{policy}' AND json_extract(assessment.assessment_json, '$.not_sure') IS NOT NULL))
              ORDER BY a.first_seen_at, a.message_id",
-            row_columns()
+            row_columns(),
+            policy = mxr_core::assessment::CLASSIFIER_POLICY_VERSION
         );
         let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(account_ids_json(accounts)?)

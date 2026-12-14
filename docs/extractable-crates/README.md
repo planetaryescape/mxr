@@ -23,7 +23,8 @@ first wave has now shipped. Read the directory by status, not by old tier:
 - **`wont-do/`** — Candidates rejected against the publishing bar. Revisit only
   if the ecosystem or mxr's implementation materially changes.
 - **Active root-level candidate docs** — Work still worth investigating. Today
-  that is `07-sync-engine.md` and `16-mail-codes-and-mail-parcels.md`.
+  that is `07-sync-engine.md`, `15-mail-judge.md` and
+  `16-mail-codes-and-mail-parcels.md`.
 
 Before touching another package, read the extraction playbook:
 [`../extracted-crates/lessons/README.md`](../extracted-crates/lessons/README.md).
@@ -104,6 +105,7 @@ assumptions change.
 |---|---|---|---|
 | 00 | [Publishing strategy](./00-publishing-strategy.md) | **Read first** | Cross-cutting framework: port vs WASM, drift, shared corpus, effort estimates |
 | 07 | [sync-engine](./07-sync-engine.md) | **Investigate later** | Highest ecosystem impact but highest extraction risk; 2-3 day discovery before commit; do not start until mxr's sync surface stabilises |
+| 15 | [mail-judge](./15-mail-judge.md) | **In-repo crate, works without mxr** | Sorts an email into Messages, Notices, Newsletters, Todos and Records; publish after it has run on real mail in a release |
 | 16 | [mail-codes and mail-parcels](./16-mail-codes-and-mail-parcels.md) | **In-repo crates, work without mxr** | Find the sign-in code, or the parcel with its stage and numbers, in an email; publish after they have run on real mail in a release |
 
 > **Bar test for new candidates:** see

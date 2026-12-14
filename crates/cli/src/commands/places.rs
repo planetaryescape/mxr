@@ -316,6 +316,12 @@ fn render_sweep(
                         plural(preview.pinned_excluded, "pinned message", "pinned messages")
                     ));
                 }
+                if preview.elsewhere_excluded > 0 {
+                    out.push_str(&format!(
+                        "; {} until you are done in the other mode too",
+                        plural(preview.elsewhere_excluded, "message stays", "messages stay")
+                    ));
+                }
                 out.push_str(".\n");
                 for sender in preview.senders.iter().take(5) {
                     let who = sender
@@ -395,6 +401,7 @@ pub async fn why(message_id: String, format: Option<OutputFormat>) -> anyhow::Re
     let ResponseData::MessageKind {
         sender_email,
         mail_kind,
+        assessment,
         ..
     } = &data
     else {
@@ -403,12 +410,21 @@ pub async fn why(message_id: String, format: Option<OutputFormat>) -> anyhow::Re
     match resolve_format(format) {
         OutputFormat::Json => println!("{}", serde_json::to_string_pretty(&data)?),
         OutputFormat::Jsonl => println!("{}", serde_json::to_string(&data)?),
-        _ => println!(
-            "{}: {} ({})",
-            terminal_text(sender_email),
-            kind_label(mail_kind.kind),
-            terminal_text(&mail_kind.reason)
-        ),
+        _ => {
+            println!(
+                "{}: {} ({})",
+                terminal_text(sender_email),
+                kind_label(mail_kind.kind),
+                terminal_text(&mail_kind.reason)
+            );
+            if let Some(also) = assessment.as_ref().and_then(|stored| stored.also.as_ref()) {
+                println!(
+                    "also in {} ({})",
+                    terminal_text(&also.home),
+                    terminal_text(&also.reason)
+                );
+            }
+        }
     }
     Ok(())
 }

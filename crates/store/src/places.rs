@@ -326,7 +326,18 @@ fn place_columns(with_evidence: bool) -> String {
         "0 AS evidence_thread_correspondence, NULL AS evidence_metadata,
          NULL AS evidence_text, NULL AS evidence_previous_text"
     };
-    format!("{PLACE_COLUMNS}, {evidence}")
+    let (page, files, same_domain) = if with_evidence {
+        (
+            crate::body::EVIDENCE_PAGE,
+            crate::body::EVIDENCE_FILES,
+            crate::body::EVIDENCE_SAME_DOMAIN,
+        )
+    } else {
+        ("NULL", "NULL", "0")
+    };
+    format!(
+        "{PLACE_COLUMNS}, {page} AS evidence_page, {files} AS evidence_files, {same_domain} AS evidence_same_domain, {evidence}"
+    )
 }
 
 const NOT_TRASHED: &str = r#"(m.flags & ?2) = 0

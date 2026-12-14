@@ -61,6 +61,16 @@ export function whyHere(kind: Pick<MailKind, "reason">): string {
   return `Here because: ${kind.reason}.`;
 }
 
+const MODE_LABELS: Record<string, string> = {
+  messages: "Messages",
+  updates: "Updates",
+  reading: "Reading",
+};
+
+export function alsoHere(also: { home: string; reason: string } | null | undefined): string {
+  return also ? `Also in ${MODE_LABELS[also.home] ?? also.home}: ${also.reason}.` : "";
+}
+
 export function sweepTitle(preview: SweepPreview, senderLabel: string): string {
   if (preview.count === 0) return `Nothing to sweep from ${senderLabel}`;
   return `Archive ${plural(preview.count, "message")} from ${senderLabel}?`;
@@ -71,7 +81,12 @@ export function sweepNote(preview: SweepPreview): string {
     preview.pinned_excluded > 0
       ? `${plural(preview.pinned_excluded, "pinned message")} ${preview.pinned_excluded === 1 ? "stays" : "stay"}. `
       : "";
-  return `${stays}The sweep archives only the mail in this preview. You can undo for about a minute.`;
+  const elsewhere = preview.elsewhere_excluded ?? 0;
+  const held =
+    elsewhere > 0
+      ? `${plural(elsewhere, "message")} ${elsewhere === 1 ? "stays" : "stay"} until you are done in the other mode too. `
+      : "";
+  return `${stays}${held}The sweep archives only the mail in this preview. You can undo for about a minute.`;
 }
 
 export function correctionMessage(sender: string, kind: SenderKind | null): string {

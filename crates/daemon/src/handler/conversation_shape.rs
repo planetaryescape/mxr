@@ -60,7 +60,7 @@ pub(crate) fn human_address(
     screener: &std::collections::HashMap<String, mxr_store::ScreenerDisposition>,
 ) -> bool {
     let key = email.to_ascii_lowercase();
-    !super::mail_kind::no_reply_address(email)
+    !mail_judge::no_reply_address(email)
         && screener.get(&key) != Some(&mxr_store::ScreenerDisposition::Deny)
 }
 

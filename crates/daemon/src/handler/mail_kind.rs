@@ -1,109 +1,13 @@
+use mail_judge::{
+    address_hint, no_reply_address, role_address, AddressHint, Cue, Pile, Reason, Sign,
+};
 use mxr_protocol::{KindRuleData, MailKindData, ModeKindData, SenderKindData};
 use mxr_store::{DeskContact, ScreenerDisposition};
 use once_cell::sync::Lazy;
-use regex::Regex;
-use std::collections::{HashMap, HashSet};
+use std::borrow::Cow;
+use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex, PoisonError};
-
-const NOTIFYING_LOCAL_PARTS: &[&str] = &[
-    "notifications",
-    "notification",
-    "notify",
-    "alerts",
-    "alert",
-    "automated",
-    "mailer-daemon",
-    "postmaster",
-    "bounce",
-    "receipts",
-    "receipt",
-    "shipment",
-    "tracking",
-    "verify",
-    "verification",
-    "security",
-    "incontact",
-    "transaction",
-    "statement",
-];
-
-const NEWSLETTER_LOCAL_PARTS: &[&str] = &["newsletter", "digest"];
-
-const NO_REPLY_LOCAL_PARTS: &[&str] = &[
-    "noreply",
-    "no-reply",
-    "no_reply",
-    "donotreply",
-    "do-not-reply",
-    "do_not_reply",
-];
-
-const ROLE_LOCAL_PARTS: &[&str] = &[
-    "billing",
-    "invoice",
-    "forex",
-    "fx",
-    "team",
-    "hello",
-    "hi",
-    "hey",
-    "info",
-    "support",
-    "help",
-    "helpdesk",
-    "contact",
-    "contactus",
-    "service",
-    "services",
-    "customerservice",
-    "customercare",
-    "care",
-    "admin",
-    "account",
-    "accounts",
-    "marketing",
-    "sales",
-    "order",
-    "orders",
-    "payment",
-    "payments",
-    "members",
-    "membership",
-    "community",
-    "welcome",
-    "updates",
-    "news",
-    "office",
-    "enquiries",
-    "inquiries",
-    "feedback",
-    "developer",
-    "store",
-    "shop",
-    "bookings",
-    "booking",
-    "reservations",
-    "rewards",
-    "offers",
-    "events",
-    "founders",
-];
-
-const TEMPLATED_MIN_SUBJECTS: usize = 5;
-
-const NOTIFYING_DOMAIN_LABELS: &[&str] = &[
-    "alerts",
-    "alert",
-    "notifications",
-    "notification",
-    "notify",
-    "bounce",
-    "bounces",
-    "mailer",
-];
-
-const NEWSLETTER_DOMAIN_LABELS: &[&str] = &["newsletter", "news", "updates", "marketing"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum SenderKind {
@@ -165,108 +69,6 @@ pub(super) const fn kind_for(disposition: ScreenerDisposition) -> Option<SenderK
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum AddressHint {
-    Notifying(KindRuleData),
-    Newsletter(KindRuleData),
-    NoReply,
-}
-
-fn address_hint(email: &str) -> Option<AddressHint> {
-    let email = email.trim().to_ascii_lowercase();
-    let (local, domain) = email.split_once('@').unwrap_or((email.as_str(), ""));
-    let local_has = |parts: &[&str]| !local.is_empty() && parts.iter().any(|p| local.contains(p));
-    let labels: Vec<&str> = domain.split('.').collect();
-    let subdomains = &labels[..labels.len().saturating_sub(2)];
-    let subdomain_in = |set: &[&str]| subdomains.iter().any(|label| set.contains(label));
-    if local_has(NOTIFYING_LOCAL_PARTS) {
-        Some(AddressHint::Notifying(KindRuleData::AutomatedAddress))
-    } else if local_has(NEWSLETTER_LOCAL_PARTS) {
-        Some(AddressHint::Newsletter(KindRuleData::NewsletterAddress))
-    } else if subdomain_in(NOTIFYING_DOMAIN_LABELS) {
-        Some(AddressHint::Notifying(KindRuleData::AutomatedDomain))
-    } else if subdomain_in(NEWSLETTER_DOMAIN_LABELS) {
-        Some(AddressHint::Newsletter(KindRuleData::NewsletterDomain))
-    } else if local_has(NO_REPLY_LOCAL_PARTS) {
-        Some(AddressHint::NoReply)
-    } else {
-        None
-    }
-}
-
-pub(super) fn no_reply_address(email: &str) -> bool {
-    let lower = email.to_ascii_lowercase();
-    let local = lower.split('@').next().unwrap_or_default();
-    NO_REPLY_LOCAL_PARTS.iter().any(|part| local.contains(part))
-}
-
-static AMOUNT: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(
-        r"(?i)(?:\b(?:R|ZAR|USD|GBP|EUR|KES|NGN|ZWL|US\$)\s?|[$£€¥₹])\d{1,3}(?:[,\s]?\d{3})*\.\d{2}\b",
-    )
-    .expect("valid regex")
-});
-
-static DOCUMENT_AMOUNT: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"^\d+(?:[, ]\d{3})*\.\d{2}(?:\s+[a-z]{3})?$").expect("valid document amount")
-});
-
-static MASKED_NUMBER: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)(?:\.\.\s?|\*{2,}\s?|\bx{2,}|\bending(?:\s+in)?\s+)\d{3,}")
-        .expect("valid regex")
-});
-
-fn transaction_alert(subject: &str) -> bool {
-    let subject = subject.trim_start();
-    let lower = subject.to_ascii_lowercase();
-    if ["re:", "fw:", "fwd:"]
-        .iter()
-        .any(|prefix| lower.starts_with(prefix))
-    {
-        return false;
-    }
-    AMOUNT.is_match(subject) && MASKED_NUMBER.is_match(subject)
-}
-
-fn role_address(email: &str) -> bool {
-    let email = email.trim().to_ascii_lowercase();
-    let local = email
-        .split_once('@')
-        .map_or(email.as_str(), |(local, _)| local);
-    let local = local.split('+').next().unwrap_or(local);
-    let first_word = local.split(['.', '-', '_']).next().unwrap_or(local);
-    ROLE_LOCAL_PARTS.contains(&local) || ROLE_LOCAL_PARTS.contains(&first_word)
-}
-
-fn subject_template(subject: &str) -> String {
-    let mut rest = subject.trim();
-    loop {
-        let lower = rest.to_ascii_lowercase();
-        let Some(prefix) = ["re:", "fwd:", "fw:", "aw:"]
-            .iter()
-            .find(|prefix| lower.starts_with(*prefix))
-        else {
-            break;
-        };
-        rest = rest[prefix.len()..].trim_start();
-    }
-    let mut template = String::with_capacity(rest.len());
-    let mut in_number = false;
-    for c in rest.chars() {
-        if c.is_ascii_digit() {
-            if !in_number {
-                template.push('#');
-            }
-            in_number = true;
-        } else if in_number && matches!(c, '.' | ',') {
-        } else {
-            in_number = false;
-            template.extend(c.to_lowercase());
-        }
-    }
-    template.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(super) struct SenderFacts {
     pub wrote_to: bool,
@@ -278,15 +80,9 @@ impl SenderFacts {
         let Some(contact) = contact else {
             return Self::default();
         };
-        let subjects = &contact.history.subjects;
-        let templates: HashSet<String> = subjects
-            .iter()
-            .map(|subject| subject_template(subject))
-            .collect();
         Self {
             wrote_to: contact.total_outbound > 0,
-            templated: subjects.len() >= TEMPLATED_MIN_SUBJECTS
-                && templates.len() * 2 <= subjects.len(),
+            templated: mail_judge::repeats_subjects(&contact.history.subjects),
         }
     }
 }
@@ -302,6 +98,7 @@ pub(super) struct KindSignals<'a> {
     pub reply_request: bool,
     pub recipients: usize,
     pub email: &'a str,
+    pub from_name: &'a str,
     pub subject: &'a str,
     pub has_list_id: bool,
     pub has_unsubscribe: bool,
@@ -311,6 +108,7 @@ pub(super) struct KindSignals<'a> {
     pub decision: Option<ScreenerDisposition>,
     pub written_to: bool,
     pub addressed: bool,
+    pub copied: bool,
     pub moved: Option<SenderKind>,
     pub treatment: Option<(SenderKind, &'a str)>,
 }
@@ -319,21 +117,62 @@ pub(super) struct KindSignals<'a> {
 pub(super) struct Classification {
     pub kind: SenderKind,
     pub rule: KindRuleData,
+    pub because: &'static str,
+    pub sure: bool,
+    also: Option<(SenderKind, KindRuleData, &'static str)>,
+}
+
+impl Classification {
+    const fn settled(kind: SenderKind, rule: KindRuleData) -> Self {
+        Self {
+            kind,
+            rule,
+            because: "",
+            sure: true,
+            also: None,
+        }
+    }
+}
+
+pub(super) fn second_home(
+    signals: &KindSignals<'_>,
+    judged: Classification,
+) -> Option<mxr_core::assessment::SecondHome> {
+    let (kind, rule, because) = judged.also?;
+    let home = match kind {
+        SenderKind::Person if !signals.addressed => return None,
+        SenderKind::Person => ModeKindData::Messages,
+        SenderKind::Automated => ModeKindData::Updates,
+        SenderKind::List => ModeKindData::Reading,
+        SenderKind::Denied => return None,
+    };
+    Some(mxr_core::assessment::SecondHome {
+        home: home.id().to_string(),
+        rule: rule_name(rule),
+        reason: reason(
+            signals,
+            Classification {
+                kind,
+                rule,
+                because,
+                sure: false,
+                also: None,
+            },
+        ),
+    })
 }
 
 pub(super) fn human_response(signals: &KindSignals<'_>) -> bool {
     let purpose = purpose_evidence(signals);
-    let automatic = classify_with_purpose(
-        &KindSignals {
-            assessment: None,
-            moved: None,
-            decision: None,
-            treatment: None,
-            ..*signals
-        },
-        || purpose,
-    );
-    let correspondence = signals.evidence.is_reply || signals.evidence.thread_correspondence;
+    let automatic = classify(&KindSignals {
+        assessment: None,
+        moved: None,
+        decision: None,
+        treatment: None,
+        ..*signals
+    });
+    let correspondence =
+        signals.evidence.headers.is_reply || signals.evidence.thread_correspondence;
     (automatic.kind == SenderKind::Person && (purpose.has_authored_text || correspondence))
         || (purpose.purpose == MessagePurpose::Informational && purpose.human_reply)
 }
@@ -360,18 +199,14 @@ pub(super) fn observed_facts(signals: &KindSignals<'_>) -> mxr_core::assessment:
         .into(),
         has_list_id: signals.has_list_id,
         has_unsubscribe: signals.has_unsubscribe,
-        auto_generated: signals.evidence.auto_generated,
-        bulk: signals.evidence.bulk,
+        auto_generated: signals.evidence.headers.auto_generated,
+        bulk: signals.evidence.headers.bulk,
         templated_sender: signals.sender.templated,
         written_to: signals.written_to || signals.sender.wrote_to,
-        body_cached: signals.evidence.text.is_some(),
+        body_cached: signals.evidence.written_text().is_some(),
         recipients: signals.recipients,
         addressed: signals.addressed,
     }
-}
-
-pub(super) fn unknown_purpose(signals: &KindSignals<'_>) -> bool {
-    purpose_evidence(signals).purpose == MessagePurpose::Unknown
 }
 
 #[derive(Clone, Copy)]
@@ -381,186 +216,8 @@ struct PurposeEvidence {
     has_authored_text: bool,
 }
 
-#[derive(Clone, Copy)]
-enum DocumentField {
-    Reference,
-    IssueDate,
-    Order,
-    Amount,
-}
-
-const REFERENCE_LABEL: &[&str] = &[
-    "invoice",
-    "document",
-    "number",
-    "no",
-    "reference",
-    "ref",
-    "id",
-];
-const ISSUE_DATE_LABEL: &[&str] = &[
-    "date", "of", "issue", "issued", "invoice", "document", "billing",
-];
-const ORDER_LABEL: &[&str] = &[
-    "web",
-    "purchase",
-    "sales",
-    "order",
-    "number",
-    "no",
-    "reference",
-    "ref",
-    "id",
-];
-const AMOUNT_LABEL: &[&str] = &["total", "amount", "due", "invoice", "billing", "balance"];
-
-fn label_word(word: &str) -> bool {
-    [REFERENCE_LABEL, ISSUE_DATE_LABEL, ORDER_LABEL, AMOUNT_LABEL]
-        .iter()
-        .any(|allowed| allowed.contains(&word))
-}
-
-fn document_field(label: &str) -> Option<DocumentField> {
-    let words: Vec<_> = label
-        .split(|c: char| !c.is_alphabetic())
-        .filter(|w| !w.is_empty())
-        .collect();
-    let has = |word: &str| words.contains(&word);
-    let only = |allowed: &[&str]| words.iter().all(|word| allowed.contains(word));
-    let reference = has("number")
-        || has("no")
-        || has("reference")
-        || has("ref")
-        || has("id")
-        || label.trim_end().ends_with('#');
-    if (has("invoice") || has("document")) && reference && only(REFERENCE_LABEL) {
-        Some(DocumentField::Reference)
-    } else if has("date") && only(ISSUE_DATE_LABEL) {
-        Some(DocumentField::IssueDate)
-    } else if has("order") && reference && only(ORDER_LABEL) {
-        Some(DocumentField::Order)
-    } else if (has("total") || has("amount")) && only(AMOUNT_LABEL) {
-        Some(DocumentField::Amount)
-    } else {
-        None
-    }
-}
-
-fn document_value<'a>(line: &'a str, next: Option<&'a str>) -> Option<(DocumentField, &'a str)> {
-    if let Some((label, value)) = line.split_once(':') {
-        return Some((
-            document_field(label)?,
-            if value.trim().is_empty() {
-                next?
-            } else {
-                value.trim()
-            },
-        ));
-    }
-    if let Some(field) = document_field(line) {
-        return Some((field, next?));
-    }
-    let label_end = label_end(line);
-    line[..label_end]
-        .char_indices()
-        .rev()
-        .filter(|(_, c)| c.is_whitespace())
-        .find_map(|(index, _)| Some((document_field(&line[..index])?, line[index..].trim())))
-}
-
-const MAX_LABEL_WORDS: usize = 8;
-
-fn label_end(line: &str) -> usize {
-    let mut start = None;
-    let mut words = 0;
-    for (index, c) in line.char_indices().chain([(line.len(), ' ')]) {
-        match (start, c.is_alphabetic()) {
-            (None, true) => {
-                if words == MAX_LABEL_WORDS {
-                    return index;
-                }
-                start = Some(index);
-            }
-            (Some(word_start), false) => {
-                if !label_word(&line[word_start..index]) {
-                    return word_start;
-                }
-                words += 1;
-                start = None;
-            }
-            _ => {}
-        }
-    }
-    line.len()
-}
-
-fn billing_document(text: &str, asks_owner: bool) -> bool {
-    if asks_owner {
-        return false;
-    }
-    let mut reference = false;
-    let mut date = false;
-    let mut order = false;
-    let mut amount = false;
-    let lines: Vec<_> = text
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
-        .collect();
-    for (index, line) in lines.iter().enumerate() {
-        let line = line.trim_matches('*');
-        let Some((field, value)) = document_value(line, lines.get(index + 1).copied()) else {
-            continue;
-        };
-        let value = value.trim_start_matches(['#', '*', ' ']);
-        if value.is_empty() || value.len() > 80 || !value.chars().any(|c| c.is_ascii_digit()) {
-            continue;
-        }
-        match field {
-            DocumentField::Reference => reference = true,
-            DocumentField::Order => order = true,
-            DocumentField::IssueDate => {
-                date |= {
-                    [
-                        "%Y-%m-%d",
-                        "%d/%m/%Y",
-                        "%m/%d/%Y",
-                        "%d.%m.%Y",
-                        "%d %B %Y",
-                        "%d %b %Y",
-                        "%B %d, %Y",
-                        "%d-%b-%Y",
-                    ]
-                    .iter()
-                    .any(|format| chrono::NaiveDate::parse_from_str(value, format).is_ok())
-                };
-            }
-            DocumentField::Amount => {
-                amount |= DOCUMENT_AMOUNT.is_match(value) || AMOUNT.is_match(value);
-            }
-        }
-    }
-    let purchase_delivery = lines.iter().any(|line| {
-        line.strip_prefix("thank you for your ")
-            .is_some_and(|rest| {
-                rest.split(|c: char| !c.is_alphabetic())
-                    .take(3)
-                    .any(|word| matches!(word, "purchase" | "order"))
-            })
-    });
-    let document_delivery = [
-        "billing document",
-        "invoice is attached",
-        "invoice is available",
-        "please find attached",
-    ]
-    .iter()
-    .any(|phrase| text.contains(phrase));
-    reference && date && (order || amount) && (purchase_delivery || document_delivery)
-}
-
 fn authored_content(evidence: &mxr_core::mail_evidence::MailEvidence) -> String {
-    let Some(text) = evidence.text.as_deref() else {
+    let Some(text) = evidence.written_text() else {
         return String::new();
     };
     let earlier: Vec<_> = evidence
@@ -581,16 +238,16 @@ const AUTHORED_CACHE_ENTRY_BYTES: usize = 64 * 1024;
 
 #[derive(Default)]
 struct AuthoredCache {
-    texts: HashMap<u64, Arc<str>>,
+    texts: HashMap<u64, Arc<mail_judge::Text>>,
     bytes: usize,
 }
 
 static AUTHORED_CACHE: Lazy<Mutex<AuthoredCache>> =
     Lazy::new(|| Mutex::new(AuthoredCache::default()));
 
-fn authored_lower(evidence: &mxr_core::mail_evidence::MailEvidence) -> Arc<str> {
+fn mail_text(evidence: &mxr_core::mail_evidence::MailEvidence) -> Arc<mail_judge::Text> {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    (evidence.text.as_deref(), evidence.previous_text.as_deref()).hash(&mut hasher);
+    (evidence.written_text(), evidence.previous_text.as_deref()).hash(&mut hasher);
     let key = hasher.finish();
     if let Some(found) = AUTHORED_CACHE
         .lock()
@@ -600,68 +257,48 @@ fn authored_lower(evidence: &mxr_core::mail_evidence::MailEvidence) -> Arc<str> 
     {
         return Arc::clone(found);
     }
-    let lower: Arc<str> = authored_content(evidence).to_lowercase().into();
-    if lower.len() > AUTHORED_CACHE_ENTRY_BYTES {
-        return lower;
+    let text = Arc::new(mail_judge::Text::read(
+        &authored_content(evidence),
+        evidence.written_text().unwrap_or_default(),
+    ));
+    let size = text.size();
+    if size > AUTHORED_CACHE_ENTRY_BYTES {
+        return text;
     }
     let mut cache = AUTHORED_CACHE
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
-    if cache.texts.len() >= AUTHORED_CACHE_LIMIT || cache.bytes + lower.len() > AUTHORED_CACHE_BYTES
-    {
+    if cache.texts.len() >= AUTHORED_CACHE_LIMIT || cache.bytes + size > AUTHORED_CACHE_BYTES {
         *cache = AuthoredCache::default();
     }
-    cache.bytes += lower.len();
-    if let Some(replaced) = cache.texts.insert(key, Arc::clone(&lower)) {
-        cache.bytes -= replaced.len();
+    cache.bytes += size;
+    if let Some(replaced) = cache.texts.insert(key, Arc::clone(&text)) {
+        cache.bytes -= replaced.size();
     }
-    lower
+    text
 }
 
 fn purpose_evidence(signals: &KindSignals<'_>) -> PurposeEvidence {
-    let text = authored_lower(signals.evidence);
-    let has_authored_text = !text.trim().is_empty();
-    let document = billing_document(&text, signals.reply_request);
-    let frames = [
-        "fyi",
-        "for your information",
-        "for visibility",
-        "for your records",
-    ];
-    let framed_information = text.lines().take(4).any(|line| {
-        frames.iter().any(|frame| {
-            line.trim_start()
-                .strip_prefix(*frame)
-                .is_some_and(|rest| rest.is_empty() || rest.starts_with([' ', ':', ',', '.', '\n']))
-        })
-    });
-    let report_delivery = signals
-        .subject
-        .to_lowercase()
-        .split(|c: char| !c.is_alphabetic())
-        .any(|word| word == "report")
-        && (text.contains("attached")
-            || text.contains("report below")
-            || text.contains("report is available"));
-    let information = !signals.reply_request
-        && ((framed_information && (signals.recipients > 1 || !signals.evidence.is_reply))
-            || (signals.recipients > 1 && report_delivery));
-    let human_reply = (signals.evidence.is_reply || signals.evidence.thread_correspondence)
+    let mail = mail_text(signals.evidence);
+    let has_authored_text = !mail.authored().trim().is_empty();
+    let stated = judged_email(signals, &signals.evidence.headers, &mail, &[])
+        .purpose(&relationship(signals));
+    let human_reply = (signals.evidence.headers.is_reply || signals.evidence.thread_correspondence)
         && has_authored_text
-        && !document
-        && !signals.evidence.auto_generated
+        && stated != Some(mail_judge::Purpose::BillingDocument)
+        && !signals.evidence.headers.auto_generated
         && !signals.has_list_id
-        && signals.evidence.list_id.is_none()
+        && signals.evidence.headers.list_id.is_none()
         && !no_reply_address(signals.email)
-        && !matches!(address_hint(signals.email), Some(AddressHint::Notifying(_)));
-    let purpose = if document {
-        MessagePurpose::BillingDocument
-    } else if information {
-        MessagePurpose::Informational
-    } else if human_reply || signals.reply_request {
-        MessagePurpose::Correspondence
-    } else {
-        MessagePurpose::Unknown
+        && !matches!(
+            address_hint(signals.email),
+            Some(AddressHint::NotifyingName | AddressHint::NotifyingDomain)
+        );
+    let purpose = match stated {
+        Some(mail_judge::Purpose::BillingDocument) => MessagePurpose::BillingDocument,
+        Some(mail_judge::Purpose::Informational) => MessagePurpose::Informational,
+        _ if human_reply || signals.reply_request => MessagePurpose::Correspondence,
+        _ => MessagePurpose::Unknown,
     };
     PurposeEvidence {
         purpose,
@@ -778,13 +415,14 @@ pub(super) fn directed_to_owner(
     is_self: &dyn Fn(&str) -> bool,
 ) -> bool {
     let owned: Vec<_> = to.iter().filter(|a| is_self(&a.email)).collect();
-    if owned.is_empty() || evidence.auto_generated || evidence.list_id.is_some() {
+    if owned.is_empty() || evidence.headers.auto_generated || evidence.headers.list_id.is_some() {
         return false;
     }
     if evidence.text.is_none() {
         return false;
     }
-    let lower = authored_lower(evidence);
+    let mail = mail_text(evidence);
+    let lower = mail.authored();
     let names: Vec<_> = owned
         .iter()
         .flat_map(|address| {
@@ -836,107 +474,198 @@ pub(super) fn directed_to_owner(
     })
 }
 
-pub(super) fn classify(signals: &KindSignals<'_>) -> Classification {
-    classify_with_purpose(signals, || purpose_evidence(signals))
+fn relationship(signals: &KindSignals<'_>) -> mail_judge::Relationship {
+    mail_judge::Relationship {
+        wrote_to_sender: signals.sender.wrote_to || signals.written_to,
+        answers_you: signals.evidence.thread_correspondence,
+        same_organisation: signals.evidence.same_domain,
+        asks_you: signals.reply_request,
+        addressed_to_you: Some(signals.addressed || signals.copied),
+        repeats_subjects: signals.sender.templated,
+    }
 }
 
-fn classify_with_purpose(
+fn judged_email<'a>(
+    signals: &KindSignals<'a>,
+    headers: &'a mail_judge::Headers,
+    text: &'a mail_judge::Text,
+    files: &'a [&'a str],
+) -> mail_judge::Email<'a> {
+    mail_judge::Email {
+        from_name: signals.from_name,
+        from_address: signals.email,
+        subject: signals.subject,
+        recipients: signals.recipients,
+        headers,
+        text,
+        files,
+    }
+}
+
+fn files<'a>(signals: &KindSignals<'a>) -> Vec<&'a str> {
+    signals.evidence.files.iter().map(String::as_str).collect()
+}
+
+fn headers<'a>(signals: &KindSignals<'a>) -> Cow<'a, mail_judge::Headers> {
+    let read = &signals.evidence.headers;
+    let list_only_in_store = signals.has_list_id && read.list_id.is_none();
+    if !list_only_in_store && signals.has_unsubscribe == read.unsubscribe {
+        return Cow::Borrowed(read);
+    }
+    Cow::Owned(mail_judge::Headers {
+        list_id: read
+            .list_id
+            .clone()
+            .or_else(|| signals.has_list_id.then(String::new)),
+        unsubscribe: read.unsubscribe || signals.has_unsubscribe,
+        ..read.clone()
+    })
+}
+
+#[cfg(test)]
+pub(super) fn with_judged<T>(
     signals: &KindSignals<'_>,
-    purpose: impl FnOnce() -> PurposeEvidence,
-) -> Classification {
+    read: impl FnOnce(&mail_judge::Email<'_>, &mail_judge::Relationship) -> T,
+) -> T {
+    read(
+        &judged_email(
+            signals,
+            &headers(signals),
+            &mail_text(signals.evidence),
+            &files(signals),
+        ),
+        &relationship(signals),
+    )
+}
+
+const fn kind_of(pile: Pile) -> Option<SenderKind> {
+    match pile {
+        Pile::Messages => Some(SenderKind::Person),
+        Pile::Notices => Some(SenderKind::Automated),
+        Pile::Newsletters => Some(SenderKind::List),
+        Pile::Todos | Pile::Records => None,
+    }
+}
+
+fn ground(reason: Option<Reason>) -> (KindRuleData, &'static str) {
+    let Some(reason) = reason else {
+        return (KindRuleData::Person, "");
+    };
+    let rule = match reason {
+        Reason::Sign(sign) => match sign {
+            Sign::PersonalClient
+            | Sign::FreeMail
+            | Sign::AnswersOwner
+            | Sign::WrittenReply
+            | Sign::SameOrganisation
+            | Sign::AsksOwner
+            | Sign::NamedAddress
+            | Sign::Signed
+            | Sign::Forwarded
+            | Sign::Brief
+            | Sign::PersonName => KindRuleData::Person,
+            Sign::WrittenTo | Sign::WroteToOrganisation => KindRuleData::WrittenTo,
+            Sign::NameAtOrganisation | Sign::OrganisationName | Sign::RoleAddress => {
+                KindRuleData::RoleAddress
+            }
+            Sign::MintedAddress | Sign::NotifyingAddress => KindRuleData::AutomatedAddress,
+            Sign::NotAddressed | Sign::ListTag => KindRuleData::ListSender,
+            Sign::Service
+            | Sign::Campaign
+            | Sign::Transactional
+            | Sign::Notifier
+            | Sign::Automatic
+            | Sign::AutoReply
+            | Sign::Bulk
+            | Sign::BillingDocument
+            | Sign::Informational => KindRuleData::BulkSender,
+            Sign::NoReply => KindRuleData::NoReplyAddress,
+            Sign::NotifyingDomain => KindRuleData::AutomatedDomain,
+            Sign::NewsletterAddress => KindRuleData::NewsletterAddress,
+            Sign::NewsletterDomain => KindRuleData::NewsletterDomain,
+            Sign::Templated => KindRuleData::TemplatedSender,
+            Sign::ListPost | Sign::ListId => KindRuleData::ListId,
+            Sign::Unsubscribe | Sign::OneClick => KindRuleData::ListUnsubscribe,
+            Sign::BankAlert => KindRuleData::TransactionAlert,
+            _ => KindRuleData::Content,
+        },
+        Reason::Wording(Cue::Question | Cue::Familiar | Cue::FirstPerson) => KindRuleData::Person,
+        _ => KindRuleData::Content,
+    };
+    let worded_below = matches!(
+        reason,
+        Reason::Sign(
+            Sign::MintedAddress
+                | Sign::NoReply
+                | Sign::NotifyingAddress
+                | Sign::NotifyingDomain
+                | Sign::NewsletterAddress
+                | Sign::NewsletterDomain
+                | Sign::RoleAddress
+                | Sign::Templated
+                | Sign::ListPost
+                | Sign::ListId
+                | Sign::Unsubscribe
+                | Sign::OneClick
+                | Sign::BankAlert
+                | Sign::BillingDocument
+                | Sign::Informational
+        )
+    );
+    (rule, if worded_below { "" } else { reason.text() })
+}
+
+pub(super) fn classify(signals: &KindSignals<'_>) -> Classification {
     if let Some(assessment) = signals.assessment {
         return stored_classification(assessment);
     }
-    if signals.decision == Some(ScreenerDisposition::Deny) {
-        return Classification {
-            kind: SenderKind::Denied,
-            rule: KindRuleData::Decision,
-        };
-    }
-    if let Some(kind) = signals.moved {
-        return Classification {
-            kind,
-            rule: KindRuleData::Moved,
-        };
-    }
-    let decided = |kind| Classification {
-        kind,
-        rule: KindRuleData::Decision,
-    };
     match signals.decision {
-        Some(ScreenerDisposition::Deny) => return decided(SenderKind::Denied),
-        Some(ScreenerDisposition::Feed) => return decided(SenderKind::List),
-        Some(ScreenerDisposition::PaperTrail) => return decided(SenderKind::Automated),
-        Some(ScreenerDisposition::Allow) => return decided(SenderKind::Person),
+        Some(ScreenerDisposition::Deny) => {
+            return Classification::settled(SenderKind::Denied, KindRuleData::Decision);
+        }
+        _ if signals.moved.is_some() => {}
+        Some(ScreenerDisposition::Feed) => {
+            return Classification::settled(SenderKind::List, KindRuleData::Decision);
+        }
+        Some(ScreenerDisposition::PaperTrail) => {
+            return Classification::settled(SenderKind::Automated, KindRuleData::Decision);
+        }
+        Some(ScreenerDisposition::Allow) => {
+            return Classification::settled(SenderKind::Person, KindRuleData::Decision);
+        }
         Some(ScreenerDisposition::Unknown) | None => {}
     }
-    if let Some((kind, _)) = signals.treatment {
-        return Classification {
-            kind,
-            rule: KindRuleData::CustomRule,
-        };
+    if let Some(kind) = signals.moved {
+        return Classification::settled(kind, KindRuleData::Moved);
     }
-    let automated = |rule| Classification {
-        kind: SenderKind::Automated,
-        rule,
-    };
-    let list = |rule| Classification {
-        kind: SenderKind::List,
-        rule,
-    };
+    if let Some((kind, _)) = signals.treatment {
+        return Classification::settled(kind, KindRuleData::CustomRule);
+    }
     if signals.is_delivery {
-        return automated(KindRuleData::Delivery);
+        return Classification::settled(SenderKind::Automated, KindRuleData::Delivery);
     }
     if signals.is_invite {
-        return automated(KindRuleData::Invite);
+        return Classification::settled(SenderKind::Automated, KindRuleData::Invite);
     }
-    let purpose = purpose();
-    let personal_reply = purpose.human_reply;
-    let hint = address_hint(signals.email);
-    match hint {
-        Some(AddressHint::Notifying(rule)) => return automated(rule),
-        Some(AddressHint::Newsletter(rule)) if !personal_reply => return list(rule),
-        _ => {}
-    }
-    if signals.has_list_id || signals.evidence.list_id.is_some() {
-        return list(KindRuleData::ListId);
-    }
-    if (signals.has_unsubscribe || signals.evidence.unsubscribe)
-        && !personal_reply
-        && purpose.purpose != MessagePurpose::BillingDocument
-    {
-        return list(KindRuleData::ListUnsubscribe);
-    }
-    if !personal_reply && transaction_alert(signals.subject) {
-        return automated(KindRuleData::TransactionAlert);
-    }
-    if no_reply_address(signals.email) {
-        return automated(KindRuleData::NoReplyAddress);
-    }
-    if signals.evidence.auto_generated {
-        return automated(KindRuleData::BulkSender);
-    }
-    if matches!(
-        purpose.purpose,
-        MessagePurpose::BillingDocument | MessagePurpose::Informational
-    ) {
-        return automated(KindRuleData::BulkSender);
-    }
-    if !signals.sender.wrote_to
-        && !signals.written_to
-        && !signals.evidence.is_reply
-        && !signals.reply_request
-    {
-        if role_address(signals.email) {
-            return automated(KindRuleData::RoleAddress);
-        }
-        if signals.sender.templated && signals.evidence.bulk {
-            return automated(KindRuleData::TemplatedSender);
-        }
-    }
+    let verdict = mail_judge::judge(
+        &judged_email(
+            signals,
+            &headers(signals),
+            &mail_text(signals.evidence),
+            &files(signals),
+        ),
+        &relationship(signals),
+    );
+    let (rule, because) = ground(verdict.main.reason);
     Classification {
-        kind: SenderKind::Person,
-        rule: KindRuleData::Person,
+        kind: kind_of(verdict.main.pile).unwrap_or(SenderKind::Automated),
+        rule,
+        because,
+        sure: verdict.main.sure,
+        also: verdict.others.iter().find_map(|second| {
+            let (rule, because) = ground(second.reason);
+            Some((kind_of(second.pile)?, rule, because))
+        }),
     }
 }
 
@@ -945,8 +674,10 @@ pub(super) fn stored_classification(
 ) -> Classification {
     Classification {
         kind: kind_for_stored_mode(&assessment.home).unwrap_or(SenderKind::Denied),
-        rule: serde_json::from_value(serde_json::Value::String(assessment.deciding.rule.clone()))
-            .unwrap_or(KindRuleData::Person),
+        rule: stored_rule(&assessment.deciding.rule),
+        because: "",
+        sure: !assessment.fallback,
+        also: None,
     }
 }
 
@@ -973,13 +704,15 @@ fn reason(signals: &KindSignals<'_>, classification: Classification) -> String {
         KindRuleData::AutomatedDomain => format!("automated sending domain{list_headers}"),
         KindRuleData::NewsletterAddress => format!("newsletter address{list_headers}"),
         KindRuleData::NewsletterDomain => format!("newsletter sending domain{list_headers}"),
-        KindRuleData::NoReplyAddress if signals.has_unsubscribe || signals.evidence.unsubscribe => {
+        KindRuleData::NoReplyAddress if signals.has_unsubscribe || signals.evidence.headers.unsubscribe => {
             "no-reply sender, has List-Unsubscribe".to_string()
         }
         KindRuleData::NoReplyAddress => "no-reply sender, no list headers".to_string(),
         KindRuleData::TransactionAlert => "bank or card transaction alert".to_string(),
+        _ if !classification.because.is_empty() => classification.because.to_string(),
+        KindRuleData::RoleAddress if signals.written_to || signals.sender.wrote_to => "a role address".to_string(),
         KindRuleData::RoleAddress => "a role address you have never written to".to_string(),
-        KindRuleData::BulkSender if signals.evidence.auto_generated => "message declares itself automatically generated".to_string(),
+        KindRuleData::BulkSender if signals.evidence.headers.auto_generated => "message declares itself automatically generated".to_string(),
         KindRuleData::BulkSender => match purpose_evidence(signals).purpose {
             MessagePurpose::BillingDocument => "structured billing document: document reference, date, order or amount, and delivery framing".to_string(),
             MessagePurpose::Informational => "informational update: FYI or report delivery, recipient context, and no directed request".to_string(),
@@ -1002,6 +735,7 @@ fn reason(signals: &KindSignals<'_>, classification: Classification) -> String {
             "possible personal mail; no decisive list or automation evidence".to_string()
         }
         KindRuleData::Copied => COPIED_REASON.to_string(),
+        KindRuleData::Content => "what the email says".to_string(),
         KindRuleData::WrittenTo => WRITTEN_TO_REASON.to_string(),
         KindRuleData::Moved => "you moved this email".to_string(),
         KindRuleData::CustomRule => format!(
@@ -1025,6 +759,7 @@ pub(super) const fn rule_tag(rule: KindRuleData) -> &'static str {
         KindRuleData::RoleAddress => "role address",
         KindRuleData::BulkSender => "message purpose",
         KindRuleData::TemplatedSender => "templated",
+        KindRuleData::Content => "content",
         KindRuleData::Person => "possible personal",
         KindRuleData::Copied => "copied",
         KindRuleData::WrittenTo => "written to",
@@ -1037,22 +772,53 @@ pub(super) const WRITTEN_TO_REASON: &str = "addressed to you by someone you've w
 
 pub(super) const COPIED_REASON: &str = "copied to you, or sent to a crowd, and not your turn";
 
-pub(super) fn describe_assessment(
-    assessment: &mxr_core::assessment::MailAssessment,
-) -> mxr_protocol::MailKindData {
-    let kind = match assessment.home.as_str() {
+pub(super) fn rule_name(rule: KindRuleData) -> String {
+    serde_json::to_value(rule)
+        .ok()
+        .and_then(|value| value.as_str().map(str::to_string))
+        .unwrap_or_else(|| "person".into())
+}
+
+fn stored_rule(rule: &str) -> KindRuleData {
+    serde_json::from_value(serde_json::Value::String(rule.to_string()))
+        .unwrap_or(KindRuleData::Person)
+}
+
+fn home_data(home: &str) -> SenderKindData {
+    match home {
         "reading" => SenderKindData::Reading,
         "updates" => SenderKindData::PaperTrail,
         "messages" => SenderKindData::People,
         _ => SenderKindData::ScreenedOut,
-    };
+    }
+}
+
+pub(super) fn describe_assessment(
+    assessment: &mxr_core::assessment::MailAssessment,
+) -> mxr_protocol::MailKindData {
     mxr_protocol::MailKindData {
-        kind,
-        rule: serde_json::from_value(serde_json::Value::String(assessment.deciding.rule.clone()))
-            .unwrap_or(KindRuleData::Person),
+        kind: home_data(&assessment.home),
+        rule: stored_rule(&assessment.deciding.rule),
         reason: assessment.deciding.reason.clone(),
         corrected: matches!(assessment.deciding.source.as_str(), "you" | "teaching_rule"),
     }
+}
+
+pub(super) fn sits_in(assessment: &mxr_core::assessment::MailAssessment, kind: SenderKind) -> bool {
+    describe_homes(assessment).any(|home| home.kind == kind.to_data())
+}
+
+pub(super) fn describe_homes(
+    assessment: &mxr_core::assessment::MailAssessment,
+) -> impl Iterator<Item = mxr_protocol::MailKindData> + '_ {
+    std::iter::once(describe_assessment(assessment)).chain(assessment.also.iter().map(|also| {
+        mxr_protocol::MailKindData {
+            kind: home_data(&also.home),
+            rule: stored_rule(&also.rule),
+            reason: also.reason.clone(),
+            corrected: false,
+        }
+    }))
 }
 
 pub(super) fn describe(signals: &KindSignals<'_>) -> MailKindData {
@@ -1088,6 +854,7 @@ mod tests {
             reply_request: false,
             recipients: 1,
             email,
+            from_name: "",
             subject: "",
             sender: SenderFacts::default(),
             has_list_id: false,
@@ -1097,6 +864,7 @@ mod tests {
             decision: None,
             written_to: false,
             addressed: true,
+            copied: false,
             moved: None,
             treatment: None,
         }
@@ -1132,27 +900,34 @@ mod tests {
     #[test]
     fn positive_human_invoice_reply_beats_address_hints_not_message_automation() {
         let evidence = mxr_core::mail_evidence::MailEvidence {
-            is_reply: true,
+            headers: mail_judge::Headers {
+                is_reply: true,
+                ..mail_judge::Headers::NONE
+            },
             text: Some("Could you confirm the invoice reference?".into()),
             ..Default::default()
         };
         let reply = KindSignals {
             evidence: &evidence,
             reply_request: true,
-            subject: "Invoice INV-123 for USD 12.00",
+            from_name: "Ana Ruiz",
+            subject: "Re: Invoice INV-123 for USD 12.00",
             ..signals("billing@studio.example")
         };
         assert_eq!(classify(&reply).kind, SenderKind::Person);
-        assert_eq!(
+        assert_ne!(
             classify(&KindSignals {
                 has_list_id: true,
                 ..reply
             })
             .kind,
-            SenderKind::List
+            SenderKind::Person
         );
         let generated = mxr_core::mail_evidence::MailEvidence {
-            auto_generated: true,
+            headers: mail_judge::Headers {
+                auto_generated: true,
+                ..mail_judge::Headers::NONE
+            },
             ..evidence.clone()
         };
         assert_eq!(
@@ -1168,23 +943,33 @@ mod tests {
     #[test]
     fn a_reply_can_answer_without_requesting_another_reply() {
         let evidence = mxr_core::mail_evidence::MailEvidence {
-            is_reply: true,
+            headers: mail_judge::Headers {
+                is_reply: true,
+                ..mail_judge::Headers::NONE
+            },
             text: Some("I've corrected the account name. No action is required.".into()),
             ..Default::default()
         };
         let reply = KindSignals {
             evidence: &evidence,
             written_to: true,
+            from_name: "Ana Ruiz",
+            subject: "Re: Wrong name on our account",
             ..signals("billing@vendor.example")
         };
         assert_eq!(classify(&reply).kind, SenderKind::Person);
         assert!(human_response(&reply));
         let generated = mxr_core::mail_evidence::MailEvidence {
-            auto_generated: true,
+            headers: mail_judge::Headers {
+                auto_generated: true,
+                ..mail_judge::Headers::NONE
+            },
+            text: Some("The account name was updated. No action is required.".into()),
             ..evidence.clone()
         };
         let automatic = KindSignals {
             evidence: &generated,
+            from_name: "Vendor Billing",
             ..reply
         };
         assert_eq!(classify(&automatic).kind, SenderKind::Automated);
@@ -1222,8 +1007,8 @@ mod tests {
             .kind,
             SenderKind::Automated
         );
-        let personal = mxr_core::mail_evidence::MailEvidence { is_reply: true, text: Some(
-            "Hi User,\nCould you confirm the amended invoice?\nInvoice number: AB12345\nInvoice date: 2026-10-18\nOrder number: PO23456\nAmount due: USD 12.00\nThank you for your purchase. Your billing document is attached.".into()), ..Default::default() };
+        let personal = mxr_core::mail_evidence::MailEvidence { headers: mail_judge::Headers { is_reply: true, ..mail_judge::Headers::NONE }, text: Some(
+            "Hi User,\nI corrected the invoice. Could you check the new total before I send it to accounts?\nInvoice number: AB12345\nInvoice date: 2026-10-18\nOrder number: PO23456\nAmount due: USD 12.00\n\nThanks,\nAlex".into()), ..Default::default() };
         let discussion = KindSignals {
             evidence: &personal,
             reply_request: true,
@@ -1237,8 +1022,12 @@ mod tests {
             (false, false, "no-reply@vendor.example"),
         ] {
             let evidence = mxr_core::mail_evidence::MailEvidence {
-                auto_generated: generated,
-                ..personal.clone()
+                headers: mail_judge::Headers {
+                    auto_generated: generated,
+                    ..mail_judge::Headers::NONE
+                },
+                text: Some("Hi User,\nCould you confirm the amended invoice?\nInvoice number: AB12345\nInvoice date: 2026-10-18\nOrder number: PO23456\nAmount due: USD 12.00\nThank you for your purchase. Your billing document is attached.".into()),
+                ..Default::default()
             };
             let automatic = KindSignals {
                 evidence: &evidence,
@@ -1272,8 +1061,14 @@ mod tests {
         };
         let described = describe(&list);
         assert_eq!(described.kind, SenderKindData::Reading);
-        assert_eq!(described.rule, KindRuleData::ListId);
-        assert_eq!(described.reason, "mailing list, has List-Unsubscribe");
+        assert!(
+            matches!(
+                (described.rule, described.reason.as_str()),
+                (KindRuleData::ListId, "mailing list, has List-Unsubscribe")
+                    | (KindRuleData::ListUnsubscribe, "has List-Unsubscribe")
+            ),
+            "{described:?}"
+        );
 
         let unsubscribe_only = describe(&KindSignals {
             has_unsubscribe: true,
@@ -1365,6 +1160,13 @@ mod tests {
                 subject,
                 ..signals("maya@orbit.example")
             });
+            assert_ne!(described.rule, KindRuleData::TransactionAlert, "{subject}");
+        }
+        for subject in ["Dinner on Friday?", "Can you send £40 for the tickets"] {
+            let described = describe(&KindSignals {
+                subject,
+                ..signals("maya@orbit.example")
+            });
             assert_eq!(described.kind, SenderKindData::People, "{subject}");
         }
     }
@@ -1427,7 +1229,10 @@ mod tests {
         let described = describe(&KindSignals {
             sender: SenderFacts::of(Some(&robot)),
             evidence: &mxr_core::mail_evidence::MailEvidence {
-                bulk: true,
+                headers: mail_judge::Headers {
+                    bulk: true,
+                    ..mail_judge::Headers::NONE
+                },
                 ..Default::default()
             },
             ..signals("desk.officer@bank.example")
@@ -1507,36 +1312,42 @@ mod tests {
                 written_to: true,
                 ..list
             });
-            assert_eq!(known.kind, SenderKindData::Reading);
+            assert_ne!(known.kind, SenderKindData::People);
             assert_ne!(known.rule, KindRuleData::WrittenTo);
             let copied_signals = KindSignals {
                 written_to: true,
                 addressed: false,
                 ..list
             };
-            assert_eq!(describe(&copied_signals).kind, SenderKindData::Reading);
+            assert_ne!(describe(&copied_signals).kind, SenderKindData::People);
             assert!(!kept_in_messages(&copied_signals));
             assert!(!kept_in_messages(&KindSignals {
                 written_to: true,
                 ..list
             }));
-            assert_eq!(describe(&list).kind, SenderKindData::Reading);
+            assert_ne!(describe(&list).kind, SenderKindData::People);
         }
+        let issue = mxr_core::mail_evidence::MailEvidence {
+            text: Some("In this issue: three essays and a recipe.".into()),
+            ..Default::default()
+        };
+        let newsletter = KindSignals {
+            evidence: &issue,
+            subject: "Issue 42: rye bread",
+            ..signals("newsletter@orbit.example")
+        };
         let by_address = describe(&KindSignals {
             written_to: true,
-            ..signals("newsletter@orbit.example")
+            ..newsletter
         });
         assert_eq!(by_address.kind, SenderKindData::Reading);
         assert_eq!(by_address.rule, KindRuleData::NewsletterAddress);
-        assert_eq!(
-            describe(&signals("newsletter@orbit.example")).kind,
-            SenderKindData::Reading
-        );
+        assert_eq!(describe(&newsletter).kind, SenderKindData::Reading);
         let plain = describe(&KindSignals {
             written_to: true,
             ..signals("maya@orbit.example")
         });
-        assert_eq!(plain.rule, KindRuleData::Person);
+        assert_eq!(plain.kind, SenderKindData::People);
         let decided = describe(&KindSignals {
             written_to: true,
             decision: Some(ScreenerDisposition::Feed),

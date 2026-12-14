@@ -34,6 +34,27 @@ id = "generic-api-key"
   regexTarget = "secret"
   regexes = ['''^[A-Z0-9]{3,5}(?:-[A-Z0-9]{4,5}){2,3}$''']
 
+  [[rules.allowlists]]
+  description = "Product keys and two made-up tokens in the invented emails that fit mail-judge"
+  condition = "AND"
+  paths = ['''(^|/)crates/mail-judge/training/emails/[a-z-]+/[a-z0-9]+\.jsonl$''']
+  regexTarget = "secret"
+  regexes = [
+    '''^[A-Z0-9]{3,5}(?:-[A-Z0-9]{4,5}){2,4}$''',
+    '''^dbt_live_\.\.\.f31c$''',
+    '''^9f3a1c7be20d44$''',
+  ]
+
+[[rules]]
+id = "hubspot-api-key"
+
+  [[rules.allowlists]]
+  description = "Message ids in the invented emails that fit mail-judge"
+  condition = "AND"
+  paths = ['''(^|/)crates/mail-judge/training/emails/[a-z-]+/[a-z0-9]+\.jsonl$''']
+  regexTarget = "secret"
+  regexes = ['''^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$''']
+
 [[rules]]
 id = "private-key"
 

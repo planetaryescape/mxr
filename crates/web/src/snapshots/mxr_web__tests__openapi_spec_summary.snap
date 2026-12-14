@@ -540,6 +540,7 @@ expression: summary
     "SearchMode",
     "SearchPage",
     "SearchResultItem",
+    "SecondHome",
     "SelectionAccountData",
     "SelectionData",
     "SelectionPreviewData",

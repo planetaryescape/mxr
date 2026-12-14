@@ -633,7 +633,12 @@ pub(super) async fn scan(
             .filter(|m| {
                 !m.is_delivery && !m.is_invite && !kinds.is_outbound(m) && kinds.has_assessment(m)
             })
-            .filter(|m| kinds.classification(m).kind.to_data() == SenderKindData::PaperTrail)
+            .filter(|m| {
+                kinds
+                    .homes(m)
+                    .iter()
+                    .any(|home| home.kind == SenderKindData::PaperTrail)
+            })
             .collect();
         let facts = facts_for(state, &updates, &Local).await?;
         read += facts.len();

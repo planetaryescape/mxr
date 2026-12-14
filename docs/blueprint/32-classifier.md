@@ -130,7 +130,8 @@ email live in several modes without special cases.
 | Is it worth keeping? | a record kind and its fields, or no | a record in Archive |
 | Until when does it matter? | relevant-from, relevant-until, and where that came from | expiry in every mode; whether Now may show it |
 
-The home is always one of Messages, Updates or Reading. To do and Archive
+The home is one of Messages, Updates or Reading, and an email that fits two of
+them is in both (D200). To do and Archive
 are aspects added on top. Unknown is a real answer to every question and
 never silently turns into a claim: amended D119 established this for
 reply obligation, and here it holds for all five.
@@ -232,6 +233,35 @@ tables become Until-when. A model answers only where rules return
 unknown. A judge never reads another judge's answer, so nothing can be
 circular, and a missing input (an unfetched body) makes a claim pending,
 not false. Claims carry evidence, never scores.
+
+#### The who and home judge, as built, weighs signs (D199)
+
+Who sent an email and where it goes have one judge,
+the [`mail-judge`](../../crates/mail-judge/README.md) crate. It replaced a list of rules where
+the first match won. It looks for named signs in the headers, the address,
+the sender's name, the subject and the authored text, and each sign adds a
+whole-number weight to Messages, Updates and Reading. A table of word
+weights adds what the wording says. Some evidence bars Messages outright. The
+judge picks the home with the lowest expected cost, and abstains (the fallback
+places the email) when the odds of its pick are below 0.8. The crate also says whether an email leaves
+something to do and whether it is worth keeping; mxr does not read those two
+answers yet. The claim names the
+sign that counted most. "Claims carry evidence, never scores" still holds: the
+weights stay inside the judge.
+
+On 400 real emails that the fit did not see, graded once on 14 December 2026
+through the whole pipeline, the mode is right for 97.5% (the rules it replaced:
+76.4%). Emails wrongly in Messages fell from 44 to 6 of 382, and mxr decides
+94.0% of the emails itself instead of 51.8%. All of that mail is one person's.
+On the full set of 38,747 generated emails, the home is right for 99.8% (before:
+94.6%) and the sender for 99.4% (before: 92.4%). It has one new mistake there:
+69 surveys that write like a person go to Messages, and 21 of them count as
+"reply owed".
+[The crate's README](../../crates/mail-judge/README.md#how-well-it-works) has
+the figures for each pile.
+
+[Its training folder](../../crates/mail-judge/training/README.md) holds the invented
+emails, the labelling policy and the script that fits the weights.
 
 The What-it-asks judge is specified in [37](37-what-it-asks.md): units
 of authored text tagged with act, actor and state, rules that vote per
@@ -828,7 +858,7 @@ their own. The ladder, with status as of 21 October 2026:
 | R1b | have every one of the 50,000 demo emails graded in CI | scenario-first demo generator, held-out phrasings, full set | done (#638) |
 | R1c | see how often mxr finds what an email asks, per kind and field | label schema v2, per-kind and per-field metrics, twins, held-out template families, recorded model responses ([37](37-what-it-asks.md#r1c-measure-asks-by-kind-and-field)) | built |
 | R2 | see one home for every email everywhere, with the deciding reason | facts, judges for who and what-for, the resolver, the stored assessment, every projection reading it, fallback, `classify report` | implemented; stored home and deciding claim shared across projections |
-| R2b | stop organisations with person-like addresses landing in Messages | the redesign loop on the who judge | planned |
+| R2b | stop organisations with person-like addresses landing in Messages | one judge that weighs named signs and wording for who and home ([as built](#the-who-and-home-judge-as-built-weighs-signs-d199), D199) | implemented |
 | R2c | trust that every to-do is something an email asks you, with whose move it is | zones, owner identity, units, rules that vote, the document reading, item identity, the four-way correction ([37](37-what-it-asks.md#r2c-every-to-do-is-something-an-email-asks-you-with-whose-move-it-is)) | shipped in v0.6.163 (#702); the week of counts-only dogfooding on real mail is still to run |
 | R2d | have a model catch the asks rules can't tell | structured output, the language-model band, the cloud opt-in ([37](37-what-it-asks.md#r2d-a-model-answers-the-asks-rules-cant-tell)) | planned |
 | R2e | have asks found offline and on old mail | the local unit classifier through `ort` ([37](37-what-it-asks.md#r2e-mxr-understands-asks-offline-and-on-old-mail)) | planned |

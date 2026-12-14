@@ -17,7 +17,9 @@ pub fn draw_sweep_confirm(
         return;
     };
     let preview = &confirm.preview;
-    let height = u16::try_from(preview.sample_subjects.len()).unwrap_or(5) + 10;
+    let height = u16::try_from(preview.sample_subjects.len()).unwrap_or(5)
+        + 10
+        + u16::from(preview.elsewhere_excluded > 0);
     let popup = centered_rect_fixed_height(64, height, area);
     frame.render_widget(Clear, popup);
     let block = Block::bordered()
@@ -43,6 +45,12 @@ pub fn draw_sweep_confirm(
             String::new()
         }
     ))];
+    if preview.elsewhere_excluded > 0 {
+        lines.push(Line::from(format!(
+            "{} until you are done in the other mode too.",
+            plural(preview.elsewhere_excluded, "message stays", "messages stay")
+        )));
+    }
     let subject_width = (inner.width as usize).saturating_sub(2);
     let account_prefix = "Account: ";
     let account_width = (inner.width as usize).saturating_sub(Line::from(account_prefix).width());
@@ -224,6 +232,7 @@ mod tests {
                 sender_email: Some("receipts@shop.example".into()),
                 count: 13,
                 pinned_excluded: 1,
+                elsewhere_excluded: 2,
                 senders: vec![],
                 sample_subjects: vec!["Receipt 14".into()],
                 preview_token: Some("tok".into()),
@@ -241,6 +250,10 @@ mod tests {
         });
         assert!(
             rendered.contains("Archive 13 messages; 1 pinned message stays."),
+            "{rendered}"
+        );
+        assert!(
+            rendered.contains("2 messages stay until you are done in the other mode too."),
             "{rendered}"
         );
         assert!(rendered.contains("Receipt 14"));

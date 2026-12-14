@@ -29,6 +29,7 @@ import {
 } from "@/state/uiPrefsStore";
 
 import { AttachmentActions } from "./AttachmentActions";
+import { CodeCard } from "./CodeCard";
 import { splitHtmlQuote } from "./htmlQuote";
 import { useInlineImages } from "./inlineImages";
 import { InviteCard } from "./InviteCard";
@@ -181,6 +182,7 @@ export const MessageCard = forwardRef<HTMLElement, MessageCardProps>(function Me
       </header>
 
       <div className="px-5 pb-6">
+        <CodeCard messageId={message.id} date={message.date} />
         {calendar ? <InviteCard messageId={message.id} metadata={calendar} /> : null}
         <MessageContent
           message={message}

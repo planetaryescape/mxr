@@ -1,0 +1,18 @@
+[package]
+name = "mail-signs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "What stands around a value in an email: its line, the words near it, and phrases in many languages."
+readme = "README.md"
+keywords = ["email", "mail", "extraction", "text"]
+categories = ["email", "text-processing"]
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+aho-corasick = "1"

@@ -61,8 +61,8 @@ export function useDigest() {
   });
 }
 
-export async function fetchCodes(account: string | null): Promise<OneTimeCode[]> {
-  const query = new URLSearchParams({ limit: "5" });
+export async function fetchCodes(account: string | null, limit = 5): Promise<OneTimeCode[]> {
+  const query = new URLSearchParams({ limit: String(limit) });
   if (account) query.set("account", account);
   const answer = await apiFetch<{ kind?: unknown }>(`/api/v1/mail/codes?${query}`);
   return expectKind<Codes>(answer, "OneTimeCodes").codes;
@@ -78,6 +78,19 @@ export function useLatestCode() {
     select: (codes) =>
       codes.find((code) => code.current && Date.parse(code.expires_at) > Date.now()) ?? null,
   });
+}
+
+const CODES_REACH_BACK_MS = 24 * 60 * 60 * 1000;
+
+export function useMessageCode(messageId: string, date: string): OneTimeCode | null {
+  const recent = Date.now() - Date.parse(date) < CODES_REACH_BACK_MS;
+  const codes = useQuery({
+    queryKey: [...UPDATES_KEY, "codes", "recent"],
+    queryFn: () => fetchCodes(null, 50),
+    enabled: recent,
+    staleTime: 5_000,
+  });
+  return (recent && codes.data?.find((code) => code.message_id === messageId)) || null;
 }
 
 export interface LetGoInput {

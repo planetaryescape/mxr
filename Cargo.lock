@@ -4261,6 +4261,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "mail-codes"
+version = "0.6.311"
+dependencies = [
+ "mail-signs",
+ "regex",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "mail-parser"
 version = "0.9.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4287,6 +4297,13 @@ checksum = "6e05a960a2d5e1dce3f80a6fe729099ac13159b69da54adc2896bd7c0fc06163"
 dependencies = [
  "chrono",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "mail-signs"
+version = "0.6.311"
+dependencies = [
+ "aho-corasick",
 ]
 
 [[package]]
@@ -4589,6 +4606,7 @@ dependencies = [
  "lettre",
  "libc",
  "mail-parser 1.0.4",
+ "mail-signs",
  "mxr-assistant",
  "mxr-async-imap",
  "mxr-cli",
@@ -5475,6 +5493,7 @@ name = "mxr-updates"
 version = "0.6.311"
 dependencies = [
  "chrono",
+ "mail-codes",
  "once_cell",
  "psl",
  "regex",

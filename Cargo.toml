@@ -77,6 +77,8 @@ members = [
     "crates/html-worker",
     "crates/humanizer",
     "crates/llm",
+    "crates/mail-codes",
+    "crates/mail-signs",
     "crates/mail-parse",
     "crates/mailmerge",
     "crates/mcp",
@@ -146,6 +148,8 @@ derive_partial_eq_without_eq = "warn"
 significant_drop_in_scrutinee = "warn"
 
 [workspace.dependencies]
+mail-codes = { path = "crates/mail-codes" }
+mail-signs = { path = "crates/mail-signs" }
 mxr-cli = { path = "crates/cli", version = "0.6.0" }
 mxr-client = { path = "crates/client", version = "0.6.0" }
 mxr-compose = { path = "crates/compose", version = "0.6.0" }
@@ -345,6 +349,7 @@ utoipa-swagger-ui = { version = "10", features = ["axum", "vendored"] }
 
 [dependencies]
 libc = "0.2"
+mail-signs = { workspace = true }
 mxr-cli = { workspace = true }
 mxr-client = { workspace = true }
 mxr-compose = { workspace = true }

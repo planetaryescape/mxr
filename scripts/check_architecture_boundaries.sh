@@ -26,7 +26,11 @@ args = parser.parse_args()
 ROOT = Path.cwd()
 
 ALLOW = {
+    # Other projects use these without mxr, so they may name no mxr crate.
+    "mail-codes": {"mail-signs"},
+    "mail-signs": set(),
     "mxr": {
+        "mail-signs",
         "mxr-assistant",
         "mxr-cli",
         "mxr-client",
@@ -150,7 +154,7 @@ ALLOW = {
     "mxr-test-support": set(),
     "mxr-todo": {"mxr-core", "mxr-reader", "mxr-store"},
     "mxr-transport": set(),
-    "mxr-updates": set(),
+    "mxr-updates": {"mail-codes"},
     "mxr-tui": {
         "mxr-client",
         "mxr-compose",

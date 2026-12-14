@@ -13,6 +13,7 @@ workspace = true
 
 [dependencies]
 chrono = { workspace = true }
+mail-codes = { workspace = true }
 once_cell = { workspace = true }
 psl = { workspace = true }
 regex = { workspace = true }

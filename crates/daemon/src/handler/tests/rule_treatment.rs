@@ -1,5 +1,5 @@
 use super::desk::{request, Fixture, ME};
-use crate::handler::rule_treatment;
+use crate::handler::{rule_forms, rule_treatment};
 use chrono::Duration;
 use mxr_core::ThreadId;
 use mxr_protocol::{ModeKindData, Request, ResponseData, RuleFormData};
@@ -29,6 +29,26 @@ fn preview(data: ResponseData) -> serde_json::Value {
     match data {
         ResponseData::RuleTreatmentResult { preview } => serde_json::to_value(preview).unwrap(),
         other => panic!("Unexpected {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn a_sorting_rule_takes_either_mode_name_and_keeps_the_stored_one() {
+    let fx = Fixture::new().await;
+    for (typed, stored) in [
+        ("treatment:reading", "treatment:reading"),
+        ("treatment:newsletters", "treatment:reading"),
+        ("treatment:updates", "treatment:updates"),
+        ("treatment:Notices", "treatment:updates"),
+    ] {
+        let form = RuleFormData {
+            action: typed.into(),
+            ..form(&fx)
+        };
+        let rule = rule_forms::build_rule_from_form(&fx.state, &form)
+            .await
+            .unwrap();
+        assert_eq!(rule_forms::rule_to_form_data(&rule).unwrap().action, stored);
     }
 }
 

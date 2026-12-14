@@ -1,10 +1,11 @@
 //! A person's remaps for the modes: the `[now]`, `[todo]` and other mode
 //! sections of `keys.toml` (blueprint chapter 35, D170). Keys are spelled
 //! as `mxr keys` prints them and name an action id from the definition;
-//! an empty string unbinds the key.
+//! an empty string unbinds the key. A section takes the mode's name or its
+//! context: `[todos]` is `[todo]`.
 
 use crate::keys_file::{tui_key, ACTIONS_SECTION, SINGLE_KEYS_SETTING};
-use crate::{is_well_formed, Keymap};
+use crate::{context_id, is_well_formed, Keymap};
 use std::collections::BTreeMap;
 
 pub const MODE_SECTIONS: [&str; 8] = [
@@ -29,10 +30,13 @@ impl ModeRemaps {
     pub fn from_table(table: &toml::Table, keymap: &Keymap) -> (Self, Vec<String>) {
         let mut remaps = Self::default();
         let mut problems = Vec::new();
-        for section in MODE_SECTIONS {
-            let Some(value) = table.get(section) else {
-                continue;
-            };
+        let mode_tables = MODE_SECTIONS.into_iter().flat_map(|context| {
+            table
+                .iter()
+                .filter(move |(name, _)| context_id(name) == context)
+                .map(move |(name, value)| (context, name, value))
+        });
+        for (context, section, value) in mode_tables {
             let Some(entries) = value.as_table() else {
                 problems.push(format!("[{section}] must be a table of key = \"action\""));
                 continue;
@@ -85,7 +89,7 @@ impl ModeRemaps {
                     ));
                 }
                 if keys.get(key).is_some_and(Option::is_some)
-                    && keymap.tui_starts_sequence(section, key)
+                    && keymap.tui_starts_sequence(context, key)
                 {
                     problems.push(format!(
                         "[{section}] `{key}` starts default sequences such as `{key} …`; binding it alone hides them"
@@ -93,11 +97,15 @@ impl ModeRemaps {
                 }
             }
             if !keys.is_empty() {
-                remaps.by_context.insert(section.to_string(), keys);
+                remaps
+                    .by_context
+                    .entry(context.to_string())
+                    .or_default()
+                    .extend(keys);
             }
         }
         for name in table.keys() {
-            if !MODE_SECTIONS.contains(&name.as_str())
+            if !MODE_SECTIONS.contains(&context_id(name))
                 && ![
                     "mail_list",
                     "message_view",
@@ -108,8 +116,7 @@ impl ModeRemaps {
                 .contains(&name.as_str())
             {
                 problems.push(format!(
-                    "[{name}] is not a keys.toml section; use actions, mail_list, message_view, thread_view or a mode: {}",
-                    MODE_SECTIONS.join(", ")
+                    "[{name}] is not a keys.toml section; use actions, mail_list, message_view, thread_view or a mode: now, messages, todos, catchup, expired, notices, newsletters, records"
                 ));
             }
         }

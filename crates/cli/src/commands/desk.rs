@@ -354,8 +354,8 @@ fn table(desk: &ResponseData, gists: Option<&Gists>) -> String {
     }
     if let ResponseData::Desk { elsewhere, .. } = desk {
         let parts: Vec<String> = [
-            ("Reading", elsewhere.reading),
-            ("Paper trail", elsewhere.paper_trail),
+            ("Newsletters", elsewhere.reading),
+            ("Notices", elsewhere.paper_trail),
             ("Deliveries", elsewhere.deliveries),
             ("Invites", elsewhere.invites),
             ("Screener", elsewhere.screener),

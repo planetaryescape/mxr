@@ -11,7 +11,7 @@ Years of mail accumulate facts: prices agreed, deadlines slipped, vendors picked
 
 ## Records answer first, `mxr ask` answers the rest
 
-[Archive](/guides/archive/)'s answer box (`mxr records ask`, `/` in Archive)
+[Records](/guides/records/)'s answer box (`mxr records ask`, `/` in Records)
 looks for the answer in record fields first, with no model: "lisbon booking
 ref" returns the booking reference from the record. Only when no record
 matches every word does it fall back to `mxr ask` over all your mail, and

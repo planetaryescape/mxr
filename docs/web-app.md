@@ -157,12 +157,12 @@ exact origin, query string included.
 | `/search?q=…&mode=…` and `/search/<thread>?…` | Search results with the reader |
 | `/reply-queue/<thread?>`, `/owed/<thread?>`, `/snoozed/<thread?>` | Triage lists on the same list+reader component |
 | `/drafts`, `/screener`, `/invites`, `/subscriptions`, `/deliveries` | Triage pages |
-| `/now`, `/messages/<thread?>`, `/todo/<thread?>`, `/reading` and `/reading/<thread>` | The modes; `/reading/item/<key>` is an item's reader. |
-| `/updates` and `/updates/<thread>` | Updates: the digest as Needs a look, Changed and Routine, with since below; the reader opens beside it. `/paper-trail` redirects here, keeping the thread |
+| `/now`, `/messages/<thread?>`, `/todos/<thread?>`, `/newsletters` and `/newsletters/<thread>` | The modes; `/newsletters/item/<key>` is an item's reader. The old paths `/todo`, `/reading`, `/updates` and `/archive` redirect, keeping the thread, item and query string. |
+| `/notices` and `/notices/<thread>` | Notices: the digest as Needs a look, Changed and Routine, with since below; the reader opens beside it. `/paper-trail` redirects here, keeping the thread |
 | `/analytics/<dashboard>`, `/rules`, `/accounts`, `/diagnostics`, `/activity`, `/jobs`, `/settings/<section>` | Tools |
 | `/compose/new`, `/compose/<draft>` | Deep links that open the compose host |
 | `/sender/<address>` | Sender profile page |
-| `/archive` | Archive the mode: the answer box, the ledger of records by month and the record card. Not All Mail, which is `/m/archive` |
+| `/records` | The answer box, the ledger of records by month and the record card. Not All Mail, which is `/m/archive` |
 
 `features/mailbox/lenses.ts` turns the shell's sidebar items into typed lenses.
 An unknown lens renders "No label by that name"; it never falls back to another
@@ -355,12 +355,12 @@ for motion), implement the command in the view's controller, done.
 - Unsubscribe-and-archive shows the count from a `dry_run` of the same daemon
   request before it runs.
 
-## Updates
+## Notices
 
 `features/updates/` renders the digest as a notification reel.
 
 - A row is the source, its fact and at most one trailing value. `trailingItem`
-  (`digestView.ts`) picks it in a fixed order: already in To do, the To do
+  (`digestView.ts`) picks it in a fixed order: already in Todos, the Todos
   affordance, the computed change, the first amount the fact leaves out, then
   a routine count. Anything else waits for the peek.
 - The row's keys and More menu replace the trailing text while the row is
@@ -379,7 +379,7 @@ for motion), implement the command in the view's controller, done.
   the mail (`crates/daemon/src/handler/gist_numbers.rs`); a dropped gist leaves
   the rule's fact on the row.
 
-## Reading mode
+## Newsletters mode
 
 - `features/reading/`: the edition (`ReadingRoute.tsx`: bands, You left off
   here, lead cards, digest links, Later via `?view=later`), the reader
@@ -577,7 +577,7 @@ that commits either must emit it once per affected account.
   never cyan. Amber (`--warning`) means attention, and green (`--success`)
   success.
 - `components/Chip.tsx` is the one small label for a status or a membership
-  ("In To do", "from a rule", a label name): neutral by default, with
+  ("In Todos", "from a rule", a label name): neutral by default, with
   `attention` and `success` tones, one height, radius and size. Pass `asChild`
   to make a link or button look like one. `components/ui/badge.tsx` still
   serves Settings and Compose; new mode UI uses `Chip`.
@@ -605,10 +605,10 @@ background alone, with no leading-edge bar. Unread/unseen primary text is
 semibold `--text-1`; read/seen is normal-weight `--text-2`. `components/rowTone.ts` also supplies the catch-up
 row tone. An omitted attention field stays neutral rather than claiming seen.
 
-To do and Updates get `unread` and `seen_revision` from the daemon's exact
+Todos and Notices get `unread` and `seen_revision` from the daemon's exact
 account/mode/row/revision ledger, including rows without an email. Inbox
 and Messages still use message read flags. Opening an email from a mode,
-To do details, or an Updates peek calls `useMarkRowSeen`; moving the lit row
+Todos details, or a Notices peek calls `useMarkRowSeen`; moving the lit row
 or opening reply compose does not. Opening transitions own the acknowledgment:
 a new revision fetched while a view remains open must stay unseen until
 the user closes and reopens it. Do not add a revision-dependent effect
@@ -721,7 +721,7 @@ composer may import them, directly or through a shared dependency.
   Measured cold, back to back, on Fast 4G at 4× CPU against the 45k-message
   demo profile on a production build: Messages LCP 2.97 s → 2.89 s (1×:
   2.71 s → 2.63 s); the 80 ms is the entry's bytes, and the page is
-  data-bound, so the 2.5 s target is not reached yet. Reading stays
+  data-bound, so the 2.5 s target is not reached yet. Newsletters stays
   data-bound and unchanged within run-to-run noise: its reading query answers
   in about 4 s, so its LCP is 4.5–6 s whichever assets change.
   Raising either budget needs a measurement in the PR.
@@ -748,8 +748,8 @@ composer may import them, directly or through a shared dependency.
 - WebKit: the desktop shell renders with Safari's engine (WKWebView), so the
   suite also runs on Playwright's WebKit. The project is opt-in:
   `npm run e2e:webkit` runs the whole suite and `npm run e2e:webkit:engine`
-  the cross-engine subset (navigation, keys, compose, reader, Reading, motion,
-  one theme of the design gate, accessibility, Messages, To do, search,
+  the cross-engine subset (navigation, keys, compose, reader, Newsletters, motion,
+  one theme of the design gate, accessibility, Messages, Todos, search,
   onboarding and offline banner). `npm run e2e` stays Chromium-only. Install
   the browser with `npx playwright install webkit`. Five tests skip on WebKit
   because they drive the Chrome DevTools Protocol: the three `large-list`

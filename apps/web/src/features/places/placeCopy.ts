@@ -4,8 +4,8 @@ import { optionLetter } from "@/lib/keys/overlayKeys";
 
 export const KIND_LABELS: Record<SenderKind, string> = {
   people: "People",
-  reading: "Reading",
-  paper_trail: "Updates",
+  reading: "Newsletters",
+  paper_trail: "Notices",
   screened_out: "Screened out",
 };
 
@@ -25,9 +25,9 @@ export const kindOptions = (): readonly KindOption[] => [
   },
   {
     kind: "reading",
-    label: "Reading",
+    label: "Newsletters",
     key: optionLetter("sender-kind-picker.reading"),
-    hint: "Newsletters and lists, read as a feed",
+    hint: "Newsletters and lists, read when you like",
   },
   {
     kind: "paper_trail",
@@ -63,8 +63,8 @@ export function whyHere(kind: Pick<MailKind, "reason">): string {
 
 const MODE_LABELS: Record<string, string> = {
   messages: "Messages",
-  updates: "Updates",
-  reading: "Reading",
+  updates: "Notices",
+  reading: "Newsletters",
 };
 
 export function alsoHere(also: { home: string; reason: string } | null | undefined): string {

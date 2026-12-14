@@ -260,7 +260,7 @@
     },
     {
       "id": "nav.updates",
-      "label": "Go to Updates",
+      "label": "Go to Notices",
       "description": "Notifications gathered twice a day: read the digest, then let go",
       "group": "Navigate",
       "scopes": [
@@ -295,7 +295,7 @@
     },
     {
       "id": "nav.archive-mode",
-      "label": "Go to Archive",
+      "label": "Go to Records",
       "description": "Receipts, orders, bookings and documents, filed as records",
       "group": "Navigate",
       "scopes": [
@@ -945,7 +945,7 @@
     },
     {
       "id": "nav.reading",
-      "label": "Reading",
+      "label": "Newsletters",
       "description": "Newsletters you chose, as an edition; nothing here is owed",
       "group": "Triage",
       "scopes": [
@@ -2129,7 +2129,7 @@
       "id": "mail.make-todo",
       "label": "Make a to-do from this",
       "short_label": "To-do",
-      "description": "Add it to To do as one line: what to do, and when",
+      "description": "Add it to Todos as one line: what to do, and when",
       "group": "Mail",
       "scopes": [
         "list",
@@ -2161,7 +2161,7 @@
       "id": "mail.pass-to-mode",
       "label": "Pass to a mode…",
       "short_label": "Pass to",
-      "description": "File it in Archive as a record, after a preview of the card",
+      "description": "File it in Records, after a preview of the card",
       "group": "Mail",
       "scopes": [
         "list",
@@ -4182,7 +4182,7 @@
     },
     {
       "id": "screener.feed",
-      "label": "Send to feed",
+      "label": "Send to Newsletters",
       "group": "Triage",
       "scopes": [
         "screener"
@@ -4204,7 +4204,7 @@
     },
     {
       "id": "screener.paper-trail",
-      "label": "Send to paper trail",
+      "label": "Send to Notices",
       "group": "Triage",
       "scopes": [
         "screener"
@@ -4485,7 +4485,7 @@
     {
       "id": "reader.move-sender",
       "label": "Move sender to…",
-      "description": "People, Reading, Updates, Screened out or automatic, for their future mail too",
+      "description": "People, Newsletters, Notices, Screened out or automatic, for their future mail too",
       "group": "Triage",
       "scopes": [
         "reader"
@@ -4494,7 +4494,7 @@
     },
     {
       "id": "nav.todo",
-      "label": "To do",
+      "label": "Todos",
       "description": "Things email asked you to do, ordered by when to act",
       "group": "Navigate",
       "scopes": [
@@ -4986,7 +4986,7 @@
     },
     {
       "id": "todo.catchup-back",
-      "label": "Back to To do",
+      "label": "Back to Todos",
       "group": "Triage",
       "scopes": [
         "catchup"
@@ -5060,7 +5060,7 @@
     },
     {
       "id": "todo.restore",
-      "label": "Restore to To do",
+      "label": "Restore to Todos",
       "short_label": "Restore",
       "group": "Triage",
       "scopes": [
@@ -5084,7 +5084,7 @@
     },
     {
       "id": "todo.expired-back",
-      "label": "Back to To do",
+      "label": "Back to Todos",
       "group": "Triage",
       "scopes": [
         "expired"
@@ -5158,7 +5158,7 @@
     },
     {
       "id": "archive.ask",
-      "label": "Ask Archive",
+      "label": "Ask Records",
       "short_label": "Ask",
       "description": "Type what you remember; the answer is the field you asked for",
       "group": "Triage",
@@ -5743,7 +5743,7 @@
     {
       "id": "reading.move-sender",
       "label": "This sender here: move to…",
-      "description": "People, Reading, Updates, Screened out or automatic, for their future mail too",
+      "description": "People, Newsletters, Notices, Screened out or automatic, for their future mail too",
       "group": "Read",
       "scopes": [
         "reading"
@@ -6284,7 +6284,7 @@
     },
     {
       "id": "now.let-go-digest",
-      "label": "Let go of the Updates digest…",
+      "label": "Let go of the Notices digest…",
       "short_label": "Let go of digest",
       "group": "Triage",
       "scopes": [
@@ -6341,7 +6341,7 @@
     },
     {
       "id": "now.sender-2",
-      "label": "New sender: keep in Updates",
+      "label": "New sender: keep in Notices",
       "short_label": "New sender",
       "group": "Triage",
       "scopes": [
@@ -6351,7 +6351,7 @@
     },
     {
       "id": "now.sender-3",
-      "label": "New sender: keep in Reading",
+      "label": "New sender: keep in Newsletters",
       "short_label": "New sender",
       "group": "Triage",
       "scopes": [
@@ -6539,7 +6539,7 @@
     {
       "id": "messages.to-do",
       "label": "Make it a to-do…",
-      "short_label": "To do",
+      "short_label": "To-do",
       "group": "Triage",
       "scopes": [
         "messages"
@@ -6837,7 +6837,7 @@
     },
     {
       "id": "messages.sender-2",
-      "label": "New sender: keep in Updates",
+      "label": "New sender: keep in Notices",
       "short_label": "New sender",
       "group": "Triage",
       "scopes": [
@@ -6847,7 +6847,7 @@
     },
     {
       "id": "messages.sender-3",
-      "label": "New sender: keep in Reading",
+      "label": "New sender: keep in Newsletters",
       "short_label": "New sender",
       "group": "Triage",
       "scopes": [
@@ -7150,7 +7150,7 @@
     },
     {
       "id": "updates.sweep",
-      "label": "Sweep this sender out of Updates…",
+      "label": "Sweep this sender out of Notices…",
       "short_label": "Sweep sender",
       "group": "Triage",
       "scopes": [
@@ -7195,7 +7195,7 @@
       "id": "modes.move",
       "label": "Move to…",
       "short_label": "Move",
-      "description": "This email only: Messages, To do, Updates, Reading or Archive",
+      "description": "This email only: Messages, Todos, Notices, Newsletters or Records",
       "group": "Triage",
       "scopes": [
         "now",
@@ -7232,7 +7232,7 @@
       "id": "modes.move-sender",
       "label": "Send everything from this sender to…",
       "short_label": "Move sender",
-      "description": "Messages, Updates or Reading, for their mail from now on",
+      "description": "Messages, Notices or Newsletters, for their mail from now on",
       "group": "Triage",
       "scopes": [
         "now",
@@ -12659,7 +12659,7 @@
     },
     {
       "id": "move-picker.todo",
-      "label": "Move this email to To do",
+      "label": "Move this email to Todos",
       "group": "Move",
       "scopes": [
         "move-picker",
@@ -12683,7 +12683,7 @@
     },
     {
       "id": "move-picker.updates",
-      "label": "Move this email to Updates",
+      "label": "Move this email to Notices",
       "group": "Move",
       "scopes": [
         "move-picker",
@@ -12707,7 +12707,7 @@
     },
     {
       "id": "move-picker.reading",
-      "label": "Move this email to Reading",
+      "label": "Move this email to Newsletters",
       "group": "Move",
       "scopes": [
         "move-picker",
@@ -12731,7 +12731,7 @@
     },
     {
       "id": "move-picker.archive",
-      "label": "Move this email to Archive",
+      "label": "Move this email to Records",
       "group": "Move",
       "scopes": [
         "move-picker",
@@ -12802,7 +12802,7 @@
     },
     {
       "id": "move-picker.sender-updates",
-      "label": "Move the sender to Updates",
+      "label": "Move the sender to Notices",
       "group": "Move",
       "scopes": [
         "move-picker"
@@ -12824,7 +12824,7 @@
     },
     {
       "id": "move-picker-sender.updates",
-      "label": "Move the sender to Updates",
+      "label": "Move the sender to Notices",
       "description": "From P either case picks.",
       "group": "Move",
       "scopes": [
@@ -12849,7 +12849,7 @@
     },
     {
       "id": "move-picker.sender-reading",
-      "label": "Move the sender to Reading",
+      "label": "Move the sender to Newsletters",
       "group": "Move",
       "scopes": [
         "move-picker"
@@ -12871,7 +12871,7 @@
     },
     {
       "id": "move-picker-sender.reading",
-      "label": "Move the sender to Reading",
+      "label": "Move the sender to Newsletters",
       "description": "From P either case picks.",
       "group": "Move",
       "scopes": [
@@ -12919,7 +12919,7 @@
     },
     {
       "id": "new-sender-picker.paper-trail",
-      "label": "Answer: Paper trail",
+      "label": "Answer: Notices",
       "description": "A new sender's question; from P either case answers.",
       "group": "Move",
       "scopes": [
@@ -12942,7 +12942,7 @@
     },
     {
       "id": "new-sender-picker.reading",
-      "label": "Answer: Reading",
+      "label": "Answer: Newsletters",
       "description": "A new sender's question; from P either case answers.",
       "group": "Move",
       "scopes": [
@@ -13012,7 +13012,7 @@
     },
     {
       "id": "sender-kind-picker.reading",
-      "label": "Move the sender to Reading",
+      "label": "Move the sender to Newsletters",
       "group": "Move",
       "scopes": [
         "sender-kind-picker"
@@ -13036,7 +13036,7 @@
     },
     {
       "id": "sender-kind-picker.paper-trail",
-      "label": "Move the sender to Updates",
+      "label": "Move the sender to Notices",
       "group": "Move",
       "scopes": [
         "sender-kind-picker"
@@ -14317,7 +14317,7 @@
       "id": "pass-menu.file",
       "label": "See what filing would make",
       "group": "Mail",
-      "note": "The web files from the Archive page's own button",
+      "note": "The web files from the Records page's own button",
       "clients": [
         "tui"
       ],

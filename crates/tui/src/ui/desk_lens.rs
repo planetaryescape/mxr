@@ -236,7 +236,7 @@ pub(crate) fn short_duration(seconds: i64) -> String {
 
 pub(crate) fn elsewhere_line(elsewhere: &DeskElsewhereData) -> String {
     let parts: Vec<String> = [
-        ("Reading", elsewhere.reading, " new this week (g r)"),
+        ("Newsletters", elsewhere.reading, " new this week (g r)"),
         ("Deliveries", elsewhere.deliveries, ""),
         ("Invites", elsewhere.invites, ""),
         ("Screener", elsewhere.screener, ""),
@@ -339,9 +339,8 @@ mod tests {
         assert!(rendered.contains("2d \u{b7} usually 4h"));
         assert!(rendered.contains("to Nora"));
         assert!(rendered.contains("in 2d"));
-        assert!(
-            rendered.contains("Everything else: Reading 7 new this week (g r) \u{b7} Screener 2")
-        );
+        assert!(rendered
+            .contains("Everything else: Newsletters 7 new this week (g r) \u{b7} Screener 2"));
         assert!(!rendered.contains('\u{2014}'), "no em dashes");
     }
 

@@ -46,19 +46,19 @@ const fn expect(who: Who, home: Home, record: bool) -> Expect {
     Expect::new(who, home, record)
 }
 
-/// A machine's notice: Updates, nothing to do, nothing to keep.
+/// A machine's notice: Notices, nothing to do, nothing to keep.
 const NOTICE: Expect = expect(Who::Machine, Home::Updates, false);
-/// A machine's receipt, order, booking or bill: Updates, kept as a record.
+/// A machine's receipt, order, booking or bill: Notices, kept as a record.
 const FILED: Expect = expect(Who::Machine, Home::Updates, true);
 /// A machine's notice that asks you to act. Its items say what it asks.
 const ACTION: Expect = expect(Who::Machine, Home::Updates, false);
-/// A newsletter: Reading.
+/// A newsletter: Newsletters.
 const READING: Expect = expect(Who::List, Home::Reading, false);
 /// A person's conversation with you.
 const CONVERSATION: Expect = expect(Who::Person, Home::Messages, false);
 /// A person's message that asks a question or for an answer: your turn.
 const QUESTION: Expect = CONVERSATION.replying();
-/// A person's thread you were only copied on: Updates (the copied rule).
+/// A person's thread you were only copied on: Notices (the copied rule).
 const COPIED: Expect = expect(Who::Person, Home::Updates, false);
 
 fn spec(
@@ -288,7 +288,7 @@ fn specs() -> Vec<Spec> {
                 COPIED,
             ),
             &["home"],
-            "The rules disagree and Now asks 'Not sure' (D119 U1); the home is still Updates under the copied rule. The not-sure mark is not one of the four questions.",
+            "The rules disagree and Now asks 'Not sure' (D119 U1); the home is still Notices under the copied rule. The not-sure mark is not one of the four questions.",
         ),
         judged(
             spec(

@@ -41,7 +41,7 @@ function items(page: Page) {
 
 async function openEdition(page: Page) {
   await waitForEdition(page);
-  await openApp(page, "/reading");
+  await openApp(page, "/newsletters");
   await expect(items(page).first()).toBeVisible();
 }
 

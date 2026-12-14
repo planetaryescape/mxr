@@ -240,7 +240,7 @@ impl FakeProvider {
     }
 
     /// `new`, with the digest cuts the daemon is configured with, so the
-    /// demo's Updates mail is dated around the cut the digest uses.
+    /// demo's Notices mail is dated around the cut the digest uses.
     pub fn new_with_updates_cuts(account_id: AccountId, updates_cuts: &[String]) -> Self {
         let cuts = fixtures::DemoCuts::parse(updates_cuts);
         match crate::fixtures::demo_message_count_from_env() {

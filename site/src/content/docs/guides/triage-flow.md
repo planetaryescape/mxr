@@ -37,8 +37,8 @@ queue is for strangers: anyone you have written to is never in it.
   you write to them, it shows on the desk under New from people, not You
   owe.
 - `deny`: auto-trash + mark-read
-- `feed`: newsletters and lists. Their mail lives in [Reading](/guides/reading-and-paper-trail/), off the desk.
-- `paper-trail`: receipts and notifications. Their mail lives in [Paper trail](/guides/reading-and-paper-trail/), off the desk.
+- `feed`: newsletters and lists. Their mail lives in [Newsletters](/guides/newsletters-and-notices/), off the desk.
+- `paper-trail`: receipts and notifications. Their mail lives in [Notices](/guides/newsletters-and-notices/), off the desk.
 
 ```bash
 mxr screener queue                 # the new senders the Screener count counts

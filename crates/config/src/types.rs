@@ -30,11 +30,14 @@ pub struct MxrConfig {
     pub activity: ActivityConfig,
     pub deliveries: DeliveriesConfig,
     pub notifications: NotificationConfig,
+    #[serde(alias = "todos")]
     pub todo: TodoConfig,
     pub modes: ModesConfig,
     pub messages: MessagesConfig,
     pub records: RecordsConfig,
+    #[serde(alias = "notices")]
     pub updates: UpdatesConfig,
+    #[serde(alias = "newsletters")]
     pub reading: ReadingConfig,
     pub safety: SafetyConfig,
 }
@@ -122,7 +125,7 @@ impl Default for ModesConfig {
 #[serde(default)]
 pub struct MessagesConfig {
     /// A thread with more recipients than this on one message, that you
-    /// never wrote in, is copied: it goes to Updates, not Messages.
+    /// never wrote in, is copied: it goes to Notices, not Messages.
     pub large_thread_recipients: usize,
     pub recent_days: u32,
 }

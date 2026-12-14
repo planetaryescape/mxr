@@ -272,7 +272,7 @@ fn place_one(inputs: &PlaceInputs<'_>) -> ThreadModesData {
         let mut entry = membership(
             ModeKindData::Todo,
             shown.why.clone(),
-            format!("Also in To do: {}, {}", shown.title, shown.when_label),
+            format!("Also in Todos: {}, {}", shown.title, shown.when_label),
             is_early(ModeKindData::Todo),
             "task",
         );
@@ -351,7 +351,7 @@ fn place_one(inputs: &PlaceInputs<'_>) -> ThreadModesData {
                 }
             ),
             format!(
-                "Also in Archive: {}",
+                "Also in Records: {}",
                 if what.is_empty() {
                     record.kind.clone()
                 } else {

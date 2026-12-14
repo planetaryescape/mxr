@@ -598,8 +598,8 @@ async fn the_line_sums_with_spam_aspects_and_mail_archived_after_it_arrived() {
         .starts_with(&format!("Since {}: 4 arrived. ", after.since_label)));
     assert!(after
         .line
-        .contains("1 Messages · 1 Updates · 1 Reading · 1 spam."));
-    assert!(after.line.ends_with("Also 1 in To do."));
+        .contains("1 Messages · 1 Notices · 1 Newsletters · 1 spam."));
+    assert!(after.line.ends_with("Also 1 in Todos."));
     assert_eq!(
         after.clear_line.as_deref(),
         Some(
@@ -721,7 +721,7 @@ async fn a_move_takes_effect_everywhere_at_once_and_undo_puts_it_back() {
         .unwrap()
         .ends_with("you moved 1."));
 
-    assert_eq!(undo(&fx, correction).await, "Moved back to Reading.");
+    assert_eq!(undo(&fx, correction).await, "Moved back to Newsletters.");
     assert_eq!(undo(&fx, correction).await, "Already undone.");
     let back = line(&fx).await;
     assert_eq!(count(&back, ArrivalBucketData::Reading), 1);
@@ -744,7 +744,7 @@ async fn a_sender_move_beats_earlier_email_moves_and_a_later_email_move_beats_it
     let sender = move_to(&fx, &b.id, ModeKindData::Updates, true).await;
     assert_eq!(
         sender.copy,
-        "All mail from editor@weekly.example goes to Updates."
+        "All mail from editor@weekly.example goes to Notices."
     );
     assert_eq!(chip(&fx, &a.id).await.0, ArrivalBucketData::Updates);
     assert_eq!(chip(&fx, &b.id).await.0, ArrivalBucketData::Updates);
@@ -771,14 +771,14 @@ async fn to_do_and_archive_add_the_email_there_and_undo_takes_it_back() {
     let receipt = inbound(&fx, "no-reply@shop.example", false).await;
     line(&fx).await;
     let todo = move_to(&fx, &receipt.id, ModeKindData::Todo, false).await;
-    assert_eq!(todo.copy, "Added to To do.");
+    assert_eq!(todo.copy, "Added to Todos.");
     assert!(todo.ask_sender.is_none());
     let todo_id = todo.aspect_id.clone().expect("the to-do made");
     let after = line(&fx).await;
     assert_eq!(
         count(&after, ArrivalBucketData::Updates),
         1,
-        "To do is an aspect"
+        "Todos is an aspect"
     );
     assert_eq!(after.also[0].bucket, ArrivalBucketData::Todo);
     undo(&fx, todo.correction_id.unwrap()).await;
@@ -807,7 +807,7 @@ async fn a_dry_run_changes_nothing_and_a_sender_move_needs_a_kind_mode() {
         ResponseData::MessageMoved { outcome } => outcome,
         other => panic!("{other:?}"),
     };
-    assert_eq!(preview.copy, "Would move to Updates.");
+    assert_eq!(preview.copy, "Would move to Notices.");
     assert!(preview.correction_id.is_none());
     assert_eq!(
         chip(&fx, &newsletter.id).await.0,
@@ -900,7 +900,7 @@ async fn not_sure_asks_at_most_three_a_day_by_the_local_day() {
     );
 
     let kept = move_with(&fx, &ids[1], ModeKindData::Updates, false, Some("not_sure")).await;
-    assert_eq!(kept.copy, "Kept in Updates.");
+    assert_eq!(kept.copy, "Kept in Notices.");
     assert!(kept.correction_id.is_some(), "keeping it is an answer");
     let after = arrivals_at(&fx.state, None, false, None, now, &tz)
         .await

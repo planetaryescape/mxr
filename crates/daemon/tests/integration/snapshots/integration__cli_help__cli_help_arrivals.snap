@@ -4,7 +4,7 @@ expression: stdout
 ---
 Where every email that arrived went, counted once each.
 
-The same line as Now: every inbound email first seen since Now was last opened (at most 24 hours back), counted by the mode it is in. The counts sum to the total; To do and Archive are "also" and never added. `mxr arrivals list --mode reading` lists the emails behind a count. Reading the line here never starts a visit to Now.
+The same line as Now: every inbound email first seen since Now was last opened (at most 24 hours back), counted by the mode it is in. The counts sum to the total; Todos and Records are "also" and never added. `mxr arrivals list --mode newsletters` lists the emails behind a count. Reading the line here never starts a visit to Now.
 
 People you've written to always reach Messages when the mail is addressed to you, whatever list it came through.
 

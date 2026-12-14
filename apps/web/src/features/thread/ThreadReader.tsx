@@ -547,7 +547,7 @@ export function ThreadReader({
               data-testid="todo-link-note"
               className="mx-5 mt-4 border-l-2 border-primary pl-3 text-sm text-foreground/90"
             >
-              From To do: {link.title}. The link it is about is marked below
+              From Todos: {link.title}. The link it is about is marked below
               {link.domain ? `, and goes to ${link.domain}` : ""}. Check it before you follow it.
             </p>
           ) : null}

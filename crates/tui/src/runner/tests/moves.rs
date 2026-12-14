@@ -56,7 +56,7 @@ fn question(subject: &str) -> NotSureData {
         sender_name: Some("Maya Ortiz".into()),
         subject: subject.into(),
         mode: ModeKindData::Updates,
-        line: format!("Maya Ortiz copied you on \"{subject}\". Updates for now."),
+        line: format!("Maya Ortiz copied you on \"{subject}\". Notices for now."),
         choices: MoveChoiceData::all(),
     }
 }
@@ -79,12 +79,12 @@ pub(crate) fn arrivals(not_sure: Vec<NotSureData>) -> ArrivalsData {
             ArrivalCountData {
                 bucket: ArrivalBucketData::Updates,
                 count: 10,
-                label: "10 Updates".into(),
+                label: "10 Notices".into(),
             },
             ArrivalCountData {
                 bucket: ArrivalBucketData::Reading,
                 count: 31,
-                label: "31 Reading".into(),
+                label: "31 Newsletters".into(),
             },
             ArrivalCountData {
                 bucket: ArrivalBucketData::Spam,
@@ -95,9 +95,9 @@ pub(crate) fn arrivals(not_sure: Vec<NotSureData>) -> ArrivalsData {
         also: vec![ArrivalCountData {
             bucket: ArrivalBucketData::Todo,
             count: 2,
-            label: "2 in To do".into(),
+            label: "2 in Todos".into(),
         }],
-        line: "Since 08:12: 50 arrived. 8 Messages · 10 Updates · 31 Reading · 1 spam. Also 2 in To do."
+        line: "Since 08:12: 50 arrived. 8 Messages · 10 Notices · 31 Newsletters · 1 spam. Also 2 in Todos."
             .into(),
         clear_line: Some("Clear. All 50 emails since 08:12 are accounted for.".into()),
         latest_at: Some(now),

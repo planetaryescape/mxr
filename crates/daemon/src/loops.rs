@@ -1088,7 +1088,7 @@ pub(crate) async fn post_sync_fanout(
 }
 
 /// The post-sync work that decides what new mail is: rules, deliveries,
-/// to-dos, records, Reading, Updates facts and where each arrival went. It is
+/// to-dos, records, Newsletters, Notices facts and where each arrival went. It is
 /// the second half of [`post_sync_fanout`], split out so `mxr classify eval
 /// --set full` can run exactly this over a 50,000-message demo. The indexing
 /// and profile building before it decide nothing the eval grades and are most
@@ -2564,7 +2564,7 @@ pub async fn auto_reminders_loop(state: Arc<AppState>, mut shutdown_rx: watch::R
 }
 
 /// Optional linked-task reconciliation has its own budget and shutdown handle:
-/// an unavailable Microsoft CLI must never block email or To do detection.
+/// an unavailable Microsoft CLI must never block email or Todos detection.
 pub async fn microsoft_todo_loop(state: Arc<AppState>, mut shutdown_rx: watch::Receiver<bool>) {
     let mut wait = Duration::from_secs(60);
     loop {
@@ -2598,7 +2598,7 @@ pub async fn todo_loop(state: Arc<AppState>, mut shutdown_rx: watch::Receiver<bo
             () = tokio::time::sleep(wait) => {}
             changed = shutdown_rx.changed() => {
                 if changed.is_ok() && *shutdown_rx.borrow_and_update() {
-                    tracing::info!("To do loop exiting: shutdown requested");
+                    tracing::info!("Todos loop exiting: shutdown requested");
                     break;
                 }
                 continue;
@@ -2620,7 +2620,7 @@ pub async fn todo_loop(state: Arc<AppState>, mut shutdown_rx: watch::Receiver<bo
     }
 }
 
-/// Archive's background work: the first run over history in steps,
+/// Records' background work: the first run over history in steps,
 /// delivered orders, and the PDF prefetch within its budget. Comes back
 /// every 30 seconds while a first run is going, every 5 minutes after.
 pub async fn records_loop(state: Arc<AppState>, mut shutdown_rx: watch::Receiver<bool>) {

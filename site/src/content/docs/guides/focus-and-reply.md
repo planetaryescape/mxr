@@ -220,4 +220,4 @@ mxr replies --format json
 mxr reply MESSAGE_ID --body "On it." --yes
 ```
 
-Next: [clear Reading and Paper trail](/guides/reading-and-paper-trail/).
+Next: [clear Newsletters and Notices](/guides/newsletters-and-notices/).

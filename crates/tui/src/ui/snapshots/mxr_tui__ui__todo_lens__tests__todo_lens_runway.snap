@@ -2,7 +2,7 @@
 source: crates/tui/src/ui/todo_lens.rs
 expression: rendered
 ---
-"╭ To do ─ Things email asked you to do, ordered by when to act. ───────────────────────────────────────────────────────╮"
+"╭ Todos ─ Things email asked you to do, ordered by when to act. ───────────────────────────────────────────────────────╮"
 "│  2 things need you. Pay council tax first, act by Wed.                                                               │"
 "│                                                                                                                      │"
 "│  NOW                                                                                                                 │"

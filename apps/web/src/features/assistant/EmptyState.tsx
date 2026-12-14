@@ -8,7 +8,7 @@ export function suggestionsFor(view: string): string[] {
     messages: "Summarise who's waiting on me in Messages",
     todo: "What is due this week, and what can wait?",
     updates: "Summarise today's updates",
-    reading: "What is worth reading first on my Reading list?",
+    reading: "What is worth reading first in Newsletters?",
     archive: "Find the emails I'd most regret losing",
   };
   const general = [

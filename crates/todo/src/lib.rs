@@ -1,4 +1,4 @@
-//! To do: email shown as the thing you have to do, with a date.
+//! Todos: email shown as the thing you have to do, with a date.
 //!
 //! Automatic tasks project the persisted deterministic asks facet. Owner
 //! requests and promises share the same facts, tags and exact source quote;

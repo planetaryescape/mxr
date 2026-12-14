@@ -93,7 +93,7 @@ const todoMembership: ThreadModes = {
   thread_id: "thread-1",
   subject: "Contract renewal",
   in_inbox: true,
-  modes: [{ mode: "todo", name: "To do", key: "g t", also_in: "Also in To do", reason: "" }],
+  modes: [{ mode: "todo", name: "Todos", key: "g t", also_in: "Also in Todos", reason: "" }],
 };
 
 function renderPane(queryClient = createQueryClient()) {
@@ -138,7 +138,7 @@ describe("ThreadPane", () => {
 
     await replies.release(MEMBERSHIP, { threads: [todoMembership] });
     const alsoIn = screen.getByTestId("also-in");
-    expect(alsoIn).toHaveTextContent("Also in To do");
+    expect(alsoIn).toHaveTextContent("Also in Todos");
     expect(alsoIn.closest("header")).not.toBeNull();
   });
 
@@ -164,7 +164,7 @@ describe("ThreadPane", () => {
     expect(screen.getByTestId("thread-message")).toBe(message);
 
     const alsoIn = screen.getByTestId("also-in");
-    expect(alsoIn).toHaveTextContent("Also in To do");
+    expect(alsoIn).toHaveTextContent("Also in Todos");
     expect(alsoIn.closest("header")).not.toBeNull();
 
     const chip = screen.getByTestId("thread-context-chip");

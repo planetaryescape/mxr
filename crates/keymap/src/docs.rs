@@ -29,7 +29,7 @@ pub(crate) const PLACES: &[(&str, &str)] = &[
         "messages",
         "People as rows with their topics inside. See [Messages](/guides/messages/).",
     ),
-    ("todo", "See [Act on To dos](/guides/todo/)."),
+    ("todo", "See [Todos](/guides/todos/)."),
     (
         "catchup",
         "The first run's older undated tasks: keep each one, or let it go to the Expired list.",
@@ -41,7 +41,7 @@ pub(crate) const PLACES: &[(&str, &str)] = &[
     ),
     (
         "reading",
-        "The [edition](/guides/reading/). Mail keys such as archive, star and reply don't apply here.",
+        "The [edition](/guides/newsletters/). Mail keys such as archive, star and reply don't apply here.",
     ),
     ("reading-reader", "One item from the edition, open."),
     ("archive", "The records lens, with the answer box focused."),
@@ -104,7 +104,7 @@ pub(crate) const OVERLAYS: &[(&str, &str)] = &[
         "new-sender-picker",
         "`X` or `P` on a new sender: a capital answers its question (from `P`, either case does).",
     ),
-    ("sender-kind-picker", "`P` in Reading. Either case picks."),
+    ("sender-kind-picker", "`P` in Newsletters. Either case picks."),
     ("not-now", "`b` opens it on Later; the digits pick the presets."),
     (
         "not-now-custom",
@@ -116,7 +116,7 @@ pub(crate) const OVERLAYS: &[(&str, &str)] = &[
         "Deleting a saved search, rule, category, draft or assistant conversation, and cancelling a scheduled send. It opens on Keep, so a bare `Enter` changes nothing.",
     ),
     ("bulk-confirm", "A batch action over many conversations shows them first."),
-    ("sweep-confirm", "Choose Sweep this sender out of Updates in the palette to preview the sweep."),
+    ("sweep-confirm", "Choose Sweep this sender out of Notices in the palette to preview the sweep."),
     (
         "reply-later",
         "Letters type when to bring it back; with nothing typed, `Enter` flags it for reply later.",

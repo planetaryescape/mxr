@@ -14,7 +14,7 @@ Help and the command palette show your effective shortcuts.
 
 Every default in both clients comes from one definition. `mxr keys` lists
 it, and `mxr keys explain <key> --context <place>` says what a key does
-there, for example `mxr keys explain e --context todo`. The Raycast
+there, for example `mxr keys explain e --context todos`. The Raycast
 extension reads the same definition: its shortcuts are Cmd plus the web app's
 letter, except where Raycast keeps its own key. ⌘D shows Raycast's reading
 pane, which the other clients don't have. See [Raycast](/guides/raycast/#what-each-command-shows).
@@ -57,7 +57,7 @@ help modal (`?`).
   focuses the selected tab or first filter. The key is shown beside the controls.
 - Once a tab or segmented choice has focus, arrow keys move between choices;
   `Home` and `End` jump to the ends. `Tab` leaves the group. Settings and
-  Reading section links keep normal link behavior: arrows move focus, `Enter` opens.
+  Newsletters section links keep normal link behavior: arrows move focus, `Enter` opens.
 - In Messages, `f` cycles the four views without focusing the controls.
   In mail lists and the email reader, `f` still means Forward.
 
@@ -69,8 +69,8 @@ for the TUI, the action the dispatcher runs:
 
 ```bash
 mxr keys explain e                       # what e does in every place
-mxr keys explain e --context todo        # what e does in To do
-mxr keys --client tui --context todo     # every key live in To do
+mxr keys explain e --context todos       # what e does in Todos
+mxr keys --client tui --context todos    # every key live in Todos
 mxr keys --client web --format json      # the web app's keys, for a script
 ```
 
@@ -82,7 +82,7 @@ tui  compose-assist-proof  e  compose.proof.accept-edit  Accept proof and edit  
 tui  list                  e  mail.archive               Archive  (Archive)
 tui  messages              e  messages.done              Done here  (MessagesDone)
 tui  now                   e  now.done                   Done here  (NowDone)
-tui  place                 e  place.done                 Done here: let go of this in Updates or Reading  (Archive)
+tui  place                 e  place.done                 Done here: let go of this in Notices or Newsletters  (Archive)
 tui  reader                e  mail.archive               Archive  (Archive)
 tui  reading               e  reading.let-go             Let go  (ReadingLetGo)
 tui  reading-reader        e  reading.let-go             Let go  (ReadingLetGo)
@@ -94,7 +94,7 @@ tui  updates               e  updates.let-go-source      Let go of this source  
 ```
 
 `--client` is `tui` or `web`. `--context` takes a TUI context or a web scope
-such as `todo`, and a place with no keys prints `No keys match.` Use the action
+such as `todos`, and a place with no keys prints `No keys match.` Use the action
 ids from this listing as the right-hand side of a remap in
 [`keys.toml`](/reference/config/#remapping-a-modes-keys).
 
@@ -178,9 +178,9 @@ with your `keys.toml` remaps.
 - Some actions have no key and are in the command palette (`:`): draft
   assist, a new draft for this sender, commitments, the voice profile,
   **Edit config**, **Export as Markdown**, **Send to Microsoft To Do** and
-  **Sync the linked Microsoft To Do task** in To do, **Sweep this sender out of
-  Updates**, and Archive's export of the records in view.
-- In To do, `,` reviews a waiting resolution before it edits fields.
+  **Sync the linked Microsoft To Do task** in Todos, **Sweep this sender out of
+  Notices**, and Records' export of the records in view.
+- In Todos, `,` reviews a waiting resolution before it edits fields.
   [Review later evidence](/guides/todo-resolution/) lists the preview's own
   keys.
 - With single-key shortcuts off (`single_keys = false` in `keys.toml`, or
@@ -188,7 +188,7 @@ with your `keys.toml` remaps.
   the mail panes, the modes and the tool screens; text fields and open menus
   keep their letters. `Ctrl-k` opens the palette, and help's title says the
   switch is off.
-- On any conversation, `X` then `e` files it in Archive. **Pass to a mode** in
+- On any conversation, `X` then `e` files it in Records. **Pass to a mode** in
   the palette shows the card it would file first, and `Enter` files it.
 
 <!-- tui-keys:start (generated from crates/keymap/keymap.toml; run UPDATE_KEYMAP=1 cargo test -p mxr-keymap) -->
@@ -203,8 +203,8 @@ In the mail list, the reader, the sidebar and every mode.
 | `?` | Keyboard help |
 | `g h` | Go to Now |
 | `g m` | Go to Messages |
-| `g u` | Go to Updates |
-| `g e` | Go to Archive |
+| `g u` | Go to Notices |
+| `g e` | Go to Records |
 | `g w` | Waiting on |
 | `g i`, `g 0` | Go to Inbox |
 | `g s` | Go to Starred |
@@ -222,13 +222,13 @@ In the mail list, the reader, the sidebar and every mode.
 | `g q` | Reply later |
 | `g o` | Owed replies |
 | `g v` | Calendar invites |
-| `g r` | Reading |
+| `g r` | Newsletters |
 | `g S` | Screener |
 | `g R` | Rules |
 | `g D` | Diagnostics |
 | `g P` | Deliveries |
 | `g F` | Focus & reply |
-| `g x` | To do |
+| `g x` | Todos |
 | `@` | Show or hide the assistant |
 | `* t` | Pattern select thread |
 | `g 1` … `g 9` | Open saved search 1 to 9, in sidebar order |
@@ -390,7 +390,7 @@ The front page the TUI opens on. Acting on a row does it in that row's own mode.
 | `f` | Forward |
 | `t` | Make it a to-do |
 | `o` | Open the email |
-| `E` | Let go of the Updates digest… |
+| `E` | Let go of the Notices digest… |
 | `Esc` | Dismiss the hint |
 | `X` | Move to… |
 | `P` | Send everything from this sender to… |
@@ -431,9 +431,9 @@ People as rows with their topics inside. See [Messages](/guides/messages/).
 | `P` | Send everything from this sender to… |
 | `q` | Quit view |
 
-### To do
+### Todos
 
-See [Act on To dos](/guides/todo/).
+See [Todos](/guides/todos/).
 
 | Key | Action |
 |-----|--------|
@@ -460,7 +460,7 @@ See [Act on To dos](/guides/todo/).
 | `Esc` | Dismiss the hint |
 | `q` | Quit view |
 
-### To do: catch-up
+### Todos: catch-up
 
 The first run's older undated tasks: keep each one, or let it go to the Expired list.
 
@@ -482,9 +482,9 @@ The first run's older undated tasks: keep each one, or let it go to the Expired 
 | `Enter` | Keep: it still needs me |
 | `e` | Let go of this one |
 | `E` | Let go of all… |
-| `Esc`, `q` | Back to To do |
+| `Esc`, `q` | Back to Todos |
 
-### To do: Expired
+### Todos: Expired
 
 Tasks that expired or were let go.
 
@@ -502,10 +502,10 @@ Tasks that expired or were let go.
 | `2` | Catch-up |
 | `↓`, `j` | Next |
 | `↑`, `k` | Previous |
-| `Enter`, `u` | Restore to To do |
-| `Esc`, `q` | Back to To do |
+| `Enter`, `u` | Restore to Todos |
+| `Esc`, `q` | Back to Todos |
 
-### Updates
+### Notices
 
 The briefing: the latest digest, one line per source, with what arrived since below the cut.
 
@@ -535,9 +535,9 @@ The briefing: the latest digest, one line per source, with what arrived since be
 | `X` | Move to… |
 | `q` | Quit view |
 
-### Reading
+### Newsletters
 
-The [edition](/guides/reading/). Mail keys such as archive, star and reply don't apply here.
+The [edition](/guides/newsletters/). Mail keys such as archive, star and reply don't apply here.
 
 | Key | Action |
 |-----|--------|
@@ -569,7 +569,7 @@ The [edition](/guides/reading/). Mail keys such as archive, star and reply don't
 | `X` | Move to… |
 | `q` | Quit view |
 
-### Reading: the issue
+### Newsletters: the issue
 
 One item from the edition, open.
 
@@ -600,7 +600,7 @@ One item from the edition, open.
 | `←`, `Esc`, `q` | Back to the edition |
 | `X` | Move to… |
 
-### Archive
+### Records
 
 The records lens, with the answer box focused.
 
@@ -615,7 +615,7 @@ The records lens, with the answer box focused.
 | `←`, `h` | Go to sidebar |
 | `↓`, `j` | Next record |
 | `↑`, `k` | Previous record |
-| `/` | Ask Archive |
+| `/` | Ask Records |
 | `y` | Copy the reference |
 | `Y` | Copy the amount |
 | `Enter` | Open the document |
@@ -655,8 +655,8 @@ New senders waiting for a decision.
 |-----|--------|
 | `a` | Allow sender |
 | `d` | Deny sender |
-| `f` | Send to feed |
-| `p` | Send to paper trail |
+| `f` | Send to Newsletters |
+| `p` | Send to Notices |
 | `↓`, `j` | Next sender |
 | `↑`, `k` | Previous sender |
 | `Esc`, `q` | Close screener modal |
@@ -1064,13 +1064,13 @@ An open overlay takes every key until it closes. Each one closes with `Esc` with
 | `k`, `↑` | Move up |
 | `Enter` | Run the highlighted option |
 | `m` | Move this email to Messages |
-| `x` | Move this email to To do |
-| `u` | Move this email to Updates |
-| `r` | Move this email to Reading |
-| `e` | Move this email to Archive |
+| `x` | Move this email to Todos |
+| `u` | Move this email to Notices |
+| `r` | Move this email to Newsletters |
+| `e` | Move this email to Records |
 | `M` | Move the sender to Messages |
-| `U` | Move the sender to Updates |
-| `R` | Move the sender to Reading |
+| `U` | Move the sender to Notices |
+| `R` | Move the sender to Newsletters |
 
 #### Move the sender to
 
@@ -1083,8 +1083,8 @@ An open overlay takes every key until it closes. Each one closes with `Esc` with
 | `k`, `↑` | Move up |
 | `Enter` | Run the highlighted option |
 | `m`, `M` | Move the sender to Messages |
-| `u`, `U` | Move the sender to Updates |
-| `r`, `R` | Move the sender to Reading |
+| `u`, `U` | Move the sender to Notices |
+| `r`, `R` | Move the sender to Newsletters |
 
 #### Move to: a new sender
 
@@ -1097,18 +1097,18 @@ An open overlay takes every key until it closes. Each one closes with `Esc` with
 | `k`, `↑` | Move up |
 | `Enter` | Run the highlighted option |
 | `m` | Move this email to Messages |
-| `x` | Move this email to To do |
-| `u` | Move this email to Updates |
-| `r` | Move this email to Reading |
-| `e` | Move this email to Archive |
+| `x` | Move this email to Todos |
+| `u` | Move this email to Notices |
+| `r` | Move this email to Newsletters |
+| `e` | Move this email to Records |
 | `M` | Answer: People |
-| `U` | Answer: Paper trail |
-| `R` | Answer: Reading |
+| `U` | Answer: Notices |
+| `R` | Answer: Newsletters |
 | `D` | Answer: Screened out |
 
 #### Move sender to
 
-`P` in Reading. Either case picks.
+`P` in Newsletters. Either case picks.
 
 | Key | Action |
 |-----|--------|
@@ -1117,8 +1117,8 @@ An open overlay takes every key until it closes. Each one closes with `Esc` with
 | `k`, `↑` | Move up |
 | `Enter` | Run the highlighted option |
 | `m`, `M` | Move the sender to People |
-| `r`, `R` | Move the sender to Reading |
-| `u`, `U` | Move the sender to Updates |
+| `r`, `R` | Move the sender to Newsletters |
+| `u`, `U` | Move the sender to Notices |
 | `d`, `D` | Move the sender to Screened out |
 | `a`, `A` | Automatic: let the rules decide |
 
@@ -1189,7 +1189,7 @@ A batch action over many conversations shows them first.
 
 #### Sweep preview
 
-Choose Sweep this sender out of Updates in the palette to preview the sweep.
+Choose Sweep this sender out of Notices in the palette to preview the sweep.
 
 | Key | Action |
 |-----|--------|
@@ -1451,7 +1451,7 @@ Letters type into the field.
 | `Shift+Tab` | Previous field |
 | `←`, `→` | Next or previous choice |
 
-#### To do: write a to-do
+#### Todos: write a to-do
 
 Letters type the to-do, or `field=value` to fix one.
 
@@ -1460,7 +1460,7 @@ Letters type the to-do, or `field=value` to fix one.
 | `Esc` | Close |
 | `Enter` | Run the highlighted option |
 
-#### Archive: fix a field
+#### Records: fix a field
 
 Letters type `field=value`.
 
@@ -1469,7 +1469,7 @@ Letters type `field=value`.
 | `Esc` | Close |
 | `Enter` | Run the highlighted option |
 
-#### Archive: file this email
+#### Records: file this email
 
 Pass to a mode, from the palette.
 
@@ -1636,8 +1636,8 @@ assistant is `@` as well as `⌘.`, and Summarize folded into the briefing
 (`B`).
 
 The next wave moved these: Export
-(`E`, in the mail list and Archive) and Updates' sender sweep (`S`) are in the
-palette; Archive's mark checked (`v`) is in the `,` dialog; To do's details
+(`E`, in the mail list and Records) and Notices' sender sweep (`S`) are in the
+palette; Records' mark checked (`v`) is in the `,` dialog; Todos' details
 (`v`) is in the palette and on the row; Focus skips with `j` (was `s`); the
 sidebar folds a section with `Enter` on its header (was `[` and `]`) and
 jumps between sections with `{` and `}`; and the assistant's history deletes
@@ -1647,7 +1647,7 @@ Until 0.6.200: the Screener decides with its letters, `a` `d` `f` `p`, in
 both clients (the digits `1` to `4` say so).
 
 Until 0.6.204: in the Unsubscribe dialog, "and archive their mail" is `e`,
-Archive's letter, in both clients; `a` says so.
+Records' letter, in both clients; `a` says so.
 :::
 
 <!-- web-keys:start (generated from the action registry; run UPDATE_KEY_DOCS=1 npm test) -->
@@ -1674,8 +1674,8 @@ Work on every page except while typing in a field or compose.
 | `g 1` … `g 9` | Open saved search 1 to 9 | In sidebar order, as the TUI's tab strip |
 | `g h` | Go to Now |  |
 | `g m` | Go to Messages |  |
-| `g u` | Go to Updates |  |
-| `g e` | Go to Archive |  |
+| `g u` | Go to Notices |  |
+| `g e` | Go to Records |  |
 | `g w` | Waiting on | Waiting on lives in Messages in the TUI, so g w opens that |
 | `g i`, `g 0` | Go to Inbox |  |
 | `g s` | Go to Starred |  |
@@ -1693,13 +1693,13 @@ Work on every page except while typing in a field or compose.
 | `g q` | Reply later |  |
 | `g o` | Owed replies |  |
 | `g v` | Calendar invites |  |
-| `g r` | Reading |  |
+| `g r` | Newsletters |  |
 | `g S` | Screener |  |
 | `g R` | Rules |  |
 | `g D` | Diagnostics |  |
 | `g P` | Deliveries |  |
 | `g F` | Focus & reply |  |
-| `g x` | To do |  |
+| `g x` | Todos |  |
 
 ### Mail actions
 
@@ -1851,8 +1851,8 @@ On tool and settings pages, focus tabs and filters with `g f`; arrow keys then c
 |-----|--------|------|
 | `a` | Allow sender |  |
 | `d` | Deny sender |  |
-| `f` | Send to feed |  |
-| `p` | Send to paper trail |  |
+| `f` | Send to Newsletters |  |
+| `p` | Send to Notices |  |
 | `j`, `ArrowDown` | Next sender |  |
 | `k`, `ArrowUp` | Previous sender |  |
 
@@ -1890,7 +1890,7 @@ On a lit new sender, `X` then `M`, `U`, `R` or `D` answers its question.
 | `f` | Forward |  |
 | `t` | Make it a to-do |  |
 | `o` | Open the email |  |
-| `E` | Let go of the Updates digest… | Previews the daemon's dry run first; undo afterwards |
+| `E` | Let go of the Notices digest… | Previews the daemon's dry run first; undo afterwards |
 | `Esc` | Dismiss the hint |  |
 | `P` | Send everything from this sender to… |  |
 
@@ -1926,7 +1926,7 @@ On a lit new sender, `X` then `M`, `U`, `R` or `D` answers its question.
 | `Esc` | Dismiss the hint, or back to the people |  |
 | `P` | Send everything from this sender to… |  |
 
-### To do
+### Todos
 
 | Key | Action | Note |
 |-----|--------|------|
@@ -1949,9 +1949,9 @@ On a lit new sender, `X` then `M`, `U`, `R` or `D` answers its question.
 | `2` | Catch-up |  |
 | `Esc` | Dismiss the hint |  |
 
-### To do: catch-up
+### Todos: catch-up
 
-The first run's older undated tasks: keep each one, or let it go to the Expired list. `2` on To do opens it.
+The first run's older undated tasks: keep each one, or let it go to the Expired list. `2` on Todos opens it.
 
 | Key | Action | Note |
 |-----|--------|------|
@@ -1967,11 +1967,11 @@ The first run's older undated tasks: keep each one, or let it go to the Expired 
 | `Enter` | Keep: it still needs me |  |
 | `e` | Let go of this one |  |
 | `E` | Let go of all… | Previews the daemon's dry run first; undo afterwards |
-| `Esc` | Back to To do |  |
+| `Esc` | Back to Todos |  |
 
-### To do: Expired list
+### Todos: Expired list
 
-Tasks that expired or were let go. `3` on To do opens it.
+Tasks that expired or were let go. `3` on Todos opens it.
 
 | Key | Action | Note |
 |-----|--------|------|
@@ -1984,10 +1984,10 @@ Tasks that expired or were let go. `3` on To do opens it.
 | `2` | Catch-up |  |
 | `j`, `ArrowDown` | Next |  |
 | `k`, `ArrowUp` | Previous |  |
-| `Enter` | Restore to To do |  |
-| `Esc` | Back to To do |  |
+| `Enter` | Restore to Todos |  |
+| `Esc` | Back to Todos |  |
 
-### Updates
+### Notices
 
 | Key | Action | Note |
 |-----|--------|------|
@@ -2010,7 +2010,7 @@ Tasks that expired or were let go. `3` on To do opens it.
 | `s` | Pin or unpin this source's latest email |  |
 | `Esc` | Dismiss the hint |  |
 
-### Reading edition
+### Newsletters edition
 
 Newsletters as an edition. `b`, `e`, `D` and `A` work on the item or link under the cursor; `D` and `A` preview first.
 
@@ -2038,7 +2038,7 @@ Newsletters as an edition. `b`, `e`, `D` and `A` work on the item or link under 
 | `O` | Open in Marginalia |  |
 | `Esc` | Dismiss the hint |  |
 
-### Reading reader
+### Newsletters reader
 
 One item in a 66-character column. The article is fetched only on `L` or the Article tab.
 
@@ -2060,7 +2060,7 @@ One item in a 66-character column. The article is fetched only on `L` or the Art
 | `O` | Open in Marginalia |  |
 | `Esc` | Back to the edition |  |
 
-### Archive
+### Records
 
 | Key | Action | Note |
 |-----|--------|------|
@@ -2071,7 +2071,7 @@ One item in a 66-character column. The article is fetched only on `L` or the Art
 | `h`, `ArrowLeft` | Go to sidebar |  |
 | `j`, `ArrowDown` | Next record |  |
 | `k`, `ArrowUp` | Previous record |  |
-| `/` | Ask Archive |  |
+| `/` | Ask Records |  |
 | `y` | Copy the reference |  |
 | `Y` | Copy the amount |  |
 | `Enter` | Open the document |  |
@@ -2221,13 +2221,13 @@ Letters type into its filter, and `Enter` ticks or unticks a category; Preview s
 | `k`, `ArrowUp` | Move up |  |
 | `Enter` | Run the highlighted option | The browser's own key |
 | `m` | Move this email to Messages |  |
-| `x` | Move this email to To do |  |
-| `u` | Move this email to Updates |  |
-| `r` | Move this email to Reading |  |
-| `e` | Move this email to Archive |  |
+| `x` | Move this email to Todos |  |
+| `u` | Move this email to Notices |  |
+| `r` | Move this email to Newsletters |  |
+| `e` | Move this email to Records |  |
 | `M` | Move the sender to Messages |  |
-| `U` | Move the sender to Updates |  |
-| `R` | Move the sender to Reading |  |
+| `U` | Move the sender to Notices |  |
+| `R` | Move the sender to Newsletters |  |
 
 #### Move the sender to
 
@@ -2240,8 +2240,8 @@ Letters type into its filter, and `Enter` ticks or unticks a category; Preview s
 | `k`, `ArrowUp` | Move up |  |
 | `Enter` | Run the highlighted option | The browser's own key |
 | `m`, `M` | Move the sender to Messages |  |
-| `u`, `U` | Move the sender to Updates |  |
-| `r`, `R` | Move the sender to Reading |  |
+| `u`, `U` | Move the sender to Notices |  |
+| `r`, `R` | Move the sender to Newsletters |  |
 
 #### Move to: a new sender
 
@@ -2254,18 +2254,18 @@ Letters type into its filter, and `Enter` ticks or unticks a category; Preview s
 | `k`, `ArrowUp` | Move up |  |
 | `Enter` | Run the highlighted option | The browser's own key |
 | `m` | Move this email to Messages |  |
-| `x` | Move this email to To do |  |
-| `u` | Move this email to Updates |  |
-| `r` | Move this email to Reading |  |
-| `e` | Move this email to Archive |  |
+| `x` | Move this email to Todos |  |
+| `u` | Move this email to Notices |  |
+| `r` | Move this email to Newsletters |  |
+| `e` | Move this email to Records |  |
 | `M` | Answer: People |  |
-| `U` | Answer: Paper trail |  |
-| `R` | Answer: Reading |  |
+| `U` | Answer: Notices |  |
+| `R` | Answer: Newsletters |  |
 | `D` | Answer: Screened out |  |
 
 #### Move sender to
 
-`P` in Reading. Either case picks.
+`P` in Newsletters. Either case picks.
 
 | Key | Action | Note |
 |-----|--------|------|
@@ -2274,8 +2274,8 @@ Letters type into its filter, and `Enter` ticks or unticks a category; Preview s
 | `k`, `ArrowUp` | Move up |  |
 | `Enter` | Run the highlighted option | The browser's own key |
 | `m`, `M` | Move the sender to People |  |
-| `r`, `R` | Move the sender to Reading |  |
-| `u`, `U` | Move the sender to Updates |  |
+| `r`, `R` | Move the sender to Newsletters |  |
+| `u`, `U` | Move the sender to Notices |  |
 | `d`, `D` | Move the sender to Screened out |  |
 | `a`, `A` | Automatic: let the rules decide |  |
 
@@ -2349,7 +2349,7 @@ A batch action over many conversations shows them first.
 
 #### Sweep preview
 
-Preview a sender sweep from Updates.
+Preview a sender sweep from Notices.
 
 | Key | Action | Note |
 |-----|--------|------|
@@ -2359,7 +2359,7 @@ Preview a sender sweep from Updates.
 
 #### Let go preview
 
-Letting go of everything in To do's catch-up or in Updates.
+Letting go of everything in Todos' catch-up or in Notices.
 
 | Key | Action | Note |
 |-----|--------|------|

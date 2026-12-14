@@ -18,8 +18,8 @@ interface Tab {
 export const TABS: Tab[] = [
   { key: "now", to: "/now", label: "Now", Icon: MODE_GLYPHS.now },
   { key: "messages", to: "/messages", label: "Messages", Icon: MODE_GLYPHS.messages },
-  { key: "todo", to: "/todo", label: "To do", Icon: MODE_GLYPHS.todo },
-  { key: "reading", to: "/reading", label: "Reading", Icon: MODE_GLYPHS.reading },
+  { key: "todo", to: "/todos", label: "Todos", Icon: MODE_GLYPHS.todo },
+  { key: "reading", to: "/newsletters", label: "Newsletters", Icon: MODE_GLYPHS.reading },
   { key: "more", to: "", label: "More", Icon: Ellipsis },
 ];
 

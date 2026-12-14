@@ -15,11 +15,11 @@ before rebuilding the index.
 [Compare Gmail searches](#gmail-message-search) or
 [check the local timing on 200,000 sample messages](#local-search-timing).
 
-## Ask Archive for a receipt or a reference
+## Ask Records for a receipt or a reference
 
 Search returns emails. When what you want is a fact from a receipt, order
 or booking (a booking reference, what you paid, the invoice PDF), ask
-[Archive](/guides/archive/) instead: it answers with the field from the
+[Records](/guides/records/) instead: it answers with the field from the
 record, one row per order rather than one per email, and searches all mail
 only when no record matches.
 
@@ -299,7 +299,7 @@ newer_than:7d' --format json` and `mxr summarize` for any thread with
 
 - [Labels and saved searches](/guides/labels-and-saved-searches/)
 - [Semantic search](/guides/semantic-search/)
-- [Archive](/guides/archive/): the answer box over records
+- [Records](/guides/records/): the answer box over records
 - [Recipes — fzf / jq](/guides/recipes/)
 - [CLI — `mxr search`](/reference/cli/search/)
 

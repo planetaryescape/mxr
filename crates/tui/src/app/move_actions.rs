@@ -240,7 +240,7 @@ impl App {
         let sender = sender || menu.sender_only;
         if sender && !sender_mode(mode) {
             self.status_message =
-                Some("A sender's mail can go to Messages, Updates or Reading".into());
+                Some("A sender's mail can go to Messages, Notices or Newsletters".into());
             return;
         }
         if menu.not_sure {

@@ -317,7 +317,7 @@ fn draw_form(
 
     let mut example_lines = vec![
         Line::from("Starter recipes"),
-        Line::from("from:editor@example.com → treatment:reading"),
+        Line::from("from:editor@example.com → treatment:newsletters"),
         Line::from("from:github.com → add-label:GitHub"),
         Line::from("label:newsletters → mark-read,archive"),
         Line::from("from:billing@ → shell:notify-send 'Bill'"),

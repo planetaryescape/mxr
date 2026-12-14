@@ -1,10 +1,10 @@
-//! Archive records: one row per receipt, order, booking, invoice,
+//! Records: one row per receipt, order, booking, invoice,
 //! statement, ticket, contract, warranty or account, built from one or more
 //! emails.
 //!
 //! The store keeps rows, field candidates and links; what a record means
 //! (kinds, detection, grouping, the answer box) lives in the `mxr-records`
-//! crate, which calls these primitives, as To do does. Queries are
+//! crate, which calls these primitives, as Todos does. Queries are
 //! unchecked (`sqlx::query`) so the tables need no offline cache entry.
 //!
 //! Every field value is a row in `record_fields` with its source, and the
@@ -1706,7 +1706,7 @@ impl super::Store {
     }
 
     /// One line of field text per message that is a record's source, for
-    /// Archive's index recipe: kind, issuer, title, reference, place.
+    /// Records' index recipe: kind, issuer, title, reference, place.
     pub async fn record_field_text_for_messages(
         &self,
         message_ids: &[MessageId],

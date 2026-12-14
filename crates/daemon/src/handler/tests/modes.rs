@@ -184,7 +184,7 @@ async fn the_landlords_email_is_in_messages_and_to_do_each_saying_why() {
     assert!(
         todo_entry
             .also_in
-            .starts_with("Also in To do: Sign the lease renewal, "),
+            .starts_with("Also in Todos: Sign the lease renewal, "),
         "{}",
         todo_entry.also_in
     );
@@ -220,7 +220,7 @@ async fn done_in_messages_leaves_the_to_do_and_gmail_and_the_preview_matches() {
     assert!(
         preview
             .copy
-            .starts_with("Done in Messages. Still in To do (due "),
+            .starts_with("Done in Messages. Still in Todos (due "),
         "{}",
         preview.copy
     );
@@ -232,7 +232,7 @@ async fn done_in_messages_leaves_the_to_do_and_gmail_and_the_preview_matches() {
     let (outcome, mutation_id) = done(&fx, &thread, ModeKindData::Messages, false).await;
     assert_eq!(outcome, preview, "the run matches its preview");
     assert!(mutation_id.is_some(), "the mark can be undone");
-    assert!(in_inbox(&fx, &ask.id).await, "To do still holds it");
+    assert!(in_inbox(&fx, &ask.id).await, "Todos still holds it");
     assert_eq!(todo_state(&fx, &todo).await, mxr_store::TodoState::Open);
     let after = membership(&fx, &thread).await;
     assert_eq!(modes(&after), [ModeKindData::Todo]);
@@ -270,7 +270,7 @@ async fn ticking_off_the_last_mode_archives_and_undo_puts_everything_back() {
     assert_eq!(preview.archived, 1, "Sam's message is the one in the inbox");
     assert_eq!(
         preview.copy,
-        "Ticked off. Filed in Archive. Archived on the mail server."
+        "Ticked off. Filed in Records. Archived on the mail server."
     );
     assert_eq!(todo_state(&fx, &todo).await, mxr_store::TodoState::Open);
     assert!(in_inbox(&fx, &ask.id).await);
@@ -282,7 +282,7 @@ async fn ticking_off_the_last_mode_archives_and_undo_puts_everything_back() {
     assert_eq!(
         modes(&membership(&fx, &thread).await),
         [ModeKindData::Archive],
-        "the filed contract stays in Archive"
+        "the filed contract stays in Records"
     );
 
     assert!(matches!(
@@ -586,7 +586,7 @@ async fn desk_done_never_archives_a_thread_to_do_still_holds() {
         panic!("expected DeskItemsResolved")
     };
     assert!(items[0].error.is_none(), "{:?}", items[0].error);
-    assert_eq!(items[0].archived, 0, "To do still holds the thread");
+    assert_eq!(items[0].archived, 0, "Todos still holds the thread");
     assert!(in_inbox(&fx, &ask.id).await);
     assert!(items[0].dismissed, "it still leaves the desk");
 }
@@ -621,7 +621,7 @@ async fn an_archive_made_elsewhere_keeps_the_thread_in_its_modes() {
     assert_eq!(
         modes(&after),
         [ModeKindData::Updates],
-        "an outside archive must not silently move the email out of Updates"
+        "an outside archive must not silently move the email out of Notices"
     );
     assert!(!after.in_inbox);
 

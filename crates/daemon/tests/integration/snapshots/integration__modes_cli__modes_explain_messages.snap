@@ -38,7 +38,7 @@ expression: "serde_json::to_string_pretty(&guide).unwrap()"
           "verb": "done here"
         },
         "seen": false,
-        "text": "Done here (e) only clears this mode; it stays in To do until done there."
+        "text": "Done here (e) only clears this mode; it stays in Todos until done there."
       }
     ],
     "keys": [

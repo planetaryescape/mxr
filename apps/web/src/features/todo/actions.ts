@@ -10,7 +10,7 @@ const move = (prefix: string): ActionBehavior[] => [
 ];
 
 export const todoActions: ActionBehavior[] = [
-  { id: "nav.todo", icon: MODE_GLYPHS.todo, run: () => getRuntimeNavigate().navigate("/todo") },
+  { id: "nav.todo", icon: MODE_GLYPHS.todo, run: () => getRuntimeNavigate().navigate("/todos") },
   ...move("todo"),
   { id: "todo.primary", command: "primary" },
   { id: "todo.done", command: "done", icon: Check },

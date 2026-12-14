@@ -200,7 +200,7 @@ impl App {
                 mode: ModeKindData::Archive,
                 ..
             } => {
-                self.status_message = Some("Archive has no done: records stay filed.".into());
+                self.status_message = Some("Records has no done: records stay filed.".into());
             }
             NowTarget::NotSure {
                 thread_id, mode, ..

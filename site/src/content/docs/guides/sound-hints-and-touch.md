@@ -19,11 +19,11 @@ promise you made follows it, if one is open.
   "Once per clearing" is remembered in this browser only.
 - Finishing a focus session with everyone answered shows the same scene
   ("Low tide. That's everyone.").
-- Paper trail or the reply queue shows a smaller version.
-- Now (when it has no items), Messages (when nobody is waiting on you), To do
-  (when nothing is due today or earlier), Updates (when the digest is let go)
-  and Reading (when nothing is left in its edition) show the small version
-  too, once per mode per day. Archive has none. With **Reduced** motion you
+- Notices or the reply queue shows a smaller version.
+- Now (when it has no items), Messages (when nobody is waiting on you), Todos
+  (when nothing is due today or earlier), Notices (when the digest is let go)
+  and Newsletters (when nothing is left in its edition) show the small version
+  too, once per mode per day. Records has none. With **Reduced** motion you
   get the words and no scene.
 - To make it a still picture, set **Settings > Appearance > Motion** to
   **Reduced**. The default, **Match the system**, follows your system's
@@ -106,11 +106,11 @@ The full list is in the [keybindings reference](/reference/keybindings/#web-app)
 ## Swipe rows on a touch screen
 
 On a touch screen, swipe rows in any mail list: the desk, the inbox, folders,
-labels, search results, the queues, and Paper trail. Reading has no swipe.
+labels, search results, the queues, and Notices. Newsletters has no swipe.
 
 | Swipe | What it does |
 |---|---|
-| Short, right | Archive. On the desk: Done. On a Paper trail sender: preview a sweep of that sender. |
+| Short, right | Archive. On the desk: Done. On a Notices sender: preview a sweep of that sender. |
 | Long, right | Move to Trash. Not on Waiting on rows. |
 | Left | Snooze, with the time field. |
 

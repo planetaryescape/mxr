@@ -1,5 +1,5 @@
 //! Where each field of a to-do came from. Stored as JSON in
-//! `todos.field_sources` and shown by `mxr todo why`.
+//! `todos.field_sources` and shown by `mxr todos why`.
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;

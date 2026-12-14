@@ -2,7 +2,7 @@
 source: crates/daemon/tests/integration/cli_help.rs
 expression: stdout
 ---
-Move one email to a mode (X), or with --sender all of its sender's mail (P). To do and Archive add the email there. Undo with `mxr corrections undo <id>`.
+Move one email to a mode (X), or with --sender all of its sender's mail (P). Todos and Records add the email there. Undo with `mxr corrections undo <id>`.
 
 Named `reclassify`, not `move`: `move` already means moving a message to a label/folder.
 
@@ -13,11 +13,11 @@ Arguments:
           The email's message id
 
   <MODE>
-          messages, todo, updates, reading or archive
+          messages, todos, notices, newsletters or records
 
 Options:
       --sender
-          Set the sender's mode for this and all their mail (Messages, Updates or Reading)
+          Set the sender's mode for this and all their mail (Messages, Notices or Newsletters)
 
       --dry-run
           Say what would move, and change nothing

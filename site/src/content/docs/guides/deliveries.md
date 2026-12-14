@@ -64,19 +64,19 @@ Both are single-row, non-destructive — the row and its provenance are retained
 mxr deliveries reopen DELIVERY_ID     # the delivery returns as it was
 ```
 
-Reopening a resolved delivery also takes back what the resolve filed in Archive: the record itself, or the delivery date when other mail shares that record. Reopening a dismissed one changes nothing in Archive. A resolved parcel whose own mail says it arrived cannot be reopened.
+Reopening a resolved delivery also takes back what the resolve filed in Records: the record itself, or the delivery date when other mail shares that record. Reopening a dismissed one changes nothing in Records. A resolved parcel whose own mail says it arrived cannot be reopened.
 
 ## A parcel with no news goes quiet and leaves the active list
 
 A parcel that stops sending news is not in transit forever. Seven days
 past its latest arrival date, or 14 days after its last event when it has
 no arrival date, it goes quiet: `--filter active` no longer lists it, and
-`--filter all` still does. Updates shows one "went quiet" line in the
+`--filter all` still does. Notices shows one "went quiet" line in the
 digest after it happens, then lets it go.
 
-## Parcels are trackers in Updates
+## Parcels are trackers in Notices
 
-[Updates](/guides/updates/) shows each parcel's current status, any available
+[Notices](/guides/notices/) shows each parcel's current status, any available
 item name and tracking or order reference, and its estimate. An earliest-only
 estimate is labelled "Expected from"; a latest-arrival estimate is labelled
 "Expected by". In the web app, Details reveals all available item records,
@@ -87,7 +87,7 @@ delivered parcel shows for a day, then leaves on its own. A delivery problem,
 a failed attempt or a return goes under Needs a look for a week. The line
 explains when mxr cannot verify the receiver's sender verdict; `t` adds the
 suggested to-do. Current live adapters hold automatic alert creation.
-See [Updates](/guides/updates/).
+See [Notices](/guides/notices/).
 
 ## Backfill existing mail
 
@@ -131,10 +131,10 @@ list its merchant, tracking number, and source email ids from
 `mxr deliveries get <id>`."
 ```
 
-## Delivered orders become records in Archive
+## Delivered orders become records in Records
 
 When a delivery reaches delivered, its order is filed in
-[Archive](/guides/archive/) as an order record, with the delivery date and
+[Records](/guides/records/) as an order record, with the delivery date and
 the delivery's emails as sources. If the shop's own emails already filed
 that order number, the delivery joins that record rather than adding a
 second one, so the confirmation, dispatch and delivery are one row. A

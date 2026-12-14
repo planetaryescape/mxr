@@ -1,4 +1,4 @@
-//! Updates: notifications as a briefing by source, gathered at fixed cuts
+//! Notices: notifications as a briefing by source, gathered at fixed cuts
 //! and let go in one key (blueprint 22, phase 4).
 //!
 //! The daemon reads every automated message into one fact line with the
@@ -12,18 +12,18 @@ use serde::{Deserialize, Serialize};
 
 use super::{DeliveryItemData, ModeDoneOutcomeData};
 
-/// The words Updates teaches itself with (D118, the #284 copy).
+/// The words Notices teaches itself with (D118, the #284 copy).
 pub mod updates_copy {
     pub const HEADER: &str = "Notifications gathered twice a day. Read the digest, then let go.";
     pub const NEVER_HAD_ANY: &str = "Notifications from services and apps land here and are gathered into a digest at 08:00 and 16:30. Anything that needs you, like a failed payment, shows first with a suggested to-do.";
     /// Filled by code: "Nothing new since 08:00. Next digest at 16:30."
     pub const CLEAR_FOR_NOW: &str = "Nothing new since {cut}. Next digest at {next}.";
-    pub const ABOUT: &str = "Updates gathers notifications into a digest at 08:00 and 16:30, one line per source, like your bank or GitHub, with what changed first. Anything that needs you sits at the top with a suggested to-do that t adds, so you can read this and let it go.";
+    pub const ABOUT: &str = "Notices gathers notifications into a digest at 08:00 and 16:30, one line per source, like your bank or GitHub, with what changed first. Anything that needs you sits at the top with a suggested to-do that t adds, so you can read this and let it go.";
     pub const LANDS_HERE: &str = "Notifications from services and apps: builds, parcels, sign-in alerts, statements, reports and receipts.";
     pub const WHY: &str = "Here because: {evidence} ({source}). In the {cut} digest.";
     pub const FIRST_RUN_LINE: &str = "Notifications, twice a day";
-    /// Marks a needs-you line already handed to To do.
-    pub const IN_TODO: &str = "already in To do";
+    /// Marks a needs-you line already handed to Todos.
+    pub const IN_TODO: &str = "already in Todos";
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -57,10 +57,10 @@ pub enum UpdateSourceSettingData {
     EveryDigest,
     /// Only when something changed or needs a look.
     ChangesOnly,
-    /// Never in the digest; mail still reaches Archive and search.
+    /// Never in the digest; mail still reaches Records and search.
     Muted,
     /// Every message sits at the top of Needs a look with a suggested
-    /// to-do; nothing goes to To do until you press `t`.
+    /// to-do; nothing goes to Todos until you press `t`.
     Breakthrough,
 }
 
@@ -102,7 +102,7 @@ impl UpdateSourceSettingData {
         match self {
             Self::EveryDigest => "in every digest",
             Self::ChangesOnly => "only when something changes",
-            Self::Muted => "muted, its mail stays in Archive and search",
+            Self::Muted => "muted, its mail stays in Records and search",
             Self::Breakthrough => "always at the top of Needs a look, with a suggested to-do",
         }
     }
@@ -262,8 +262,8 @@ pub struct UpdateLineData {
     /// What `t` prefills: "Check new sign-in to Google
     /// (accounts.google.com)", the sending host beside the display name.
     pub todo_title: String,
-    /// A sign-in alert, failed payment or delivery problem not yet in To
-    /// do: "Suggested to-do: new sign-in alert (rule). t adds it." mxr
+    /// A sign-in alert, failed payment or delivery problem not yet in
+    /// Todos: "Suggested to-do: new sign-in alert (rule). t adds it." mxr
     /// makes it automatically only with verified receiver evidence.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub todo_suggestion: Option<String>,
@@ -309,7 +309,7 @@ pub struct OneTimeCodeData {
     pub current: bool,
     pub expires_at: chrono::DateTime<chrono::Utc>,
     pub received_at: chrono::DateTime<chrono::Utc>,
-    /// "Acme", as Updates names the source. Shown with `sender_host`: the
+    /// "Acme", as Notices names the source. Shown with `sender_host`: the
     /// name is the sender's choice, the host is where the mail came from.
     pub sender_name: String,
     /// "accounts.acme.example", from the address.
@@ -333,7 +333,7 @@ pub struct UpdatesCutData {
     pub previous_at: chrono::DateTime<chrono::Utc>,
     pub next_at: chrono::DateTime<chrono::Utc>,
     pub next_label: String,
-    /// Every cut of the day, from `updates.cuts`: ["08:00", "16:30"].
+    /// Every cut of the day, from `notices.cuts`: ["08:00", "16:30"].
     pub cuts: Vec<String>,
 }
 
@@ -392,7 +392,7 @@ pub struct UpdatesDigestData {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub expired: Vec<UpdateExpiredData>,
     /// What letting go of this digest would do: "Let go of 31 updates from
-    /// 12 sources; 2 also in To do stay there."
+    /// 12 sources; 2 also in Todos stay there."
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub let_go_line: Option<String>,
     /// Pass back to `LetGoDigest` so it acts only on what was shown.
@@ -400,7 +400,7 @@ pub struct UpdatesDigestData {
     /// Set when the digest is empty: the never-had-any or the clear line.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub empty_state: Option<String>,
-    /// Sources seen in this account's Updates, and how many are muted.
+    /// Sources seen in this account's Notices, and how many are muted.
     pub source_total: u32,
     pub muted_total: u32,
 }
@@ -411,13 +411,13 @@ pub struct UpdatesDigestData {
 pub struct UpdatesLetGoData {
     pub dry_run: bool,
     pub cut_at: chrono::DateTime<chrono::Utc>,
-    /// "Let go of 31 updates from 12 sources; 2 also in To do stay there."
+    /// "Let go of 31 updates from 12 sources; 2 also in Todos stay there."
     pub line: String,
     pub message_count: u32,
     pub source_count: u32,
     /// Of those, hidden from the digest by tuning or past their window.
     pub hidden_count: u32,
-    /// Threads To do also holds: they stay in the inbox.
+    /// Threads Todos also holds: they stay in the inbox.
     pub in_todo_count: u32,
     pub thread_ids: Vec<ThreadId>,
     pub message_ids: Vec<MessageId>,

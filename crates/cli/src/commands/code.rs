@@ -1,5 +1,5 @@
 //! `mxr code`: the one-time code from the mail you just asked for, ready to
-//! paste. The daemon finds codes by rules, the same ones Updates uses.
+//! paste. The daemon finds codes by rules, the same ones Notices uses.
 
 use crate::cli::OutputFormat;
 use crate::commands::{expect_response, resolve_optional_account};

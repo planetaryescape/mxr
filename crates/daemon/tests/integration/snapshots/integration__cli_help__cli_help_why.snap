@@ -2,7 +2,7 @@
 source: crates/daemon/tests/integration/cli_help.rs
 expression: stdout
 ---
-Why a message is where it is: people, Reading, Paper trail or screened out, and the rule that decided it
+Why a message is where it is: people, Newsletters, Notices or screened out, and the rule that decided it
 
 Usage: mxr why [OPTIONS] <MESSAGE_ID>
 

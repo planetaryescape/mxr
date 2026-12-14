@@ -145,7 +145,7 @@ pub struct Visit {
 }
 
 impl Visit {
-    /// Opening Reading at `now`: a gap of `VISIT_GAP` starts a new visit,
+    /// Opening Newsletters at `now`: a gap of `VISIT_GAP` starts a new visit,
     /// whose boundary is where the last one ended.
     pub fn open(self, now: DateTime<Utc>) -> Self {
         match self.last_seen {

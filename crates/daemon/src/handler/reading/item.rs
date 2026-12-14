@@ -68,7 +68,7 @@ pub(super) async fn load_item(
         .store
         .get_envelope(&message_id)
         .await?
-        .ok_or_else(|| HandlerError::Message(format!("No message for Reading item {key}")))?;
+        .ok_or_else(|| HandlerError::Message(format!("No message for newsletter item {key}")))?;
     let mut issue = Issue::from_envelope(&envelope);
     if let Some(message) = state.store.place_message(&message_id).await? {
         let kinds =
@@ -85,7 +85,7 @@ pub(super) async fn load_item(
         .unwrap_or_default();
     if !rows.iter().any(|row| row.idx == idx) {
         return Err(HandlerError::Message(format!(
-            "No Reading item {key}: that issue has {} item(s)",
+            "No newsletter item {key}: that issue has {} item(s)",
             rows.len()
         )));
     }
@@ -103,7 +103,7 @@ pub(in crate::handler) async fn get_item(state: &AppState, key: &str) -> Handler
         .ok_or_else(|| HandlerError::from("the item's source could not be read".to_string()))?;
     let expires_at = Some(mxr_reading::fade::expires_at(issue.date, &source.window));
     let item = item_data(&issue, &rows, idx, Some(source), expires_at, &ctx)
-        .ok_or_else(|| HandlerError::Message(format!("No Reading item {key}")))?;
+        .ok_or_else(|| HandlerError::Message(format!("No newsletter item {key}")))?;
 
     let body = state.store.get_body(&issue.id).await?;
     let reader_issue = issue.clone();
@@ -266,7 +266,7 @@ pub(in crate::handler) async fn record_engagement(
         .store
         .get_envelope(&message_id)
         .await?
-        .ok_or_else(|| HandlerError::Message(format!("No message for Reading item {key}")))?;
+        .ok_or_else(|| HandlerError::Message(format!("No message for newsletter item {key}")))?;
     if !state.activity.is_enabled() || state.activity.pause_status().0 {
         return Ok(ResponseData::ReadingEngagement {
             item_key: item_key(&message_id, idx),

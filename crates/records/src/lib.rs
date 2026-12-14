@@ -1,4 +1,4 @@
-//! Archive: mail as records you ask questions of.
+//! Records: mail as records you ask questions of.
 //!
 //! A record is a receipt, order, booking, invoice, statement, ticket,
 //! contract, warranty or account, built from one or more emails. Rules and

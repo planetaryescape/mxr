@@ -53,7 +53,9 @@ pub enum RuleAction {
 #[serde(rename_all = "snake_case")]
 pub enum Treatment {
     Messages,
+    #[serde(alias = "notices")]
     Updates,
+    #[serde(alias = "newsletters")]
     Reading,
 }
 

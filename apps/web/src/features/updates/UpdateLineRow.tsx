@@ -240,7 +240,7 @@ export const UpdateLineRow = memo(function UpdateLineRow({
               label="to-do"
               className={PHONE_HIDDEN}
               ariaLabel={
-                line.todo_suggestion ? `Add to To do: ${line.todo_title}` : "This needs me: to-do"
+                line.todo_suggestion ? `Add to Todos: ${line.todo_title}` : "This needs me: to-do"
               }
               onClick={() => onNeedsMe(line)}
             />
@@ -284,7 +284,7 @@ export const UpdateLineRow = memo(function UpdateLineRow({
             >
               {canToDo ? (
                 <DropdownMenuItem onSelect={() => onNeedsMe(line)}>
-                  {line.todo_suggestion ? "Add to To do" : "This needs me"}
+                  {line.todo_suggestion ? "Add to Todos" : "This needs me"}
                 </DropdownMenuItem>
               ) : null}
               {link ? (
@@ -380,14 +380,14 @@ function TrailingValue({
           data-testid="update-todo-suggestion"
           size="xs"
           variant="ghost"
-          aria-label={`Add to To do: ${todoTitle}`}
+          aria-label={`Add to Todos: ${todoTitle}`}
           onClick={(event) => {
             event.stopPropagation();
             onNeedsMe();
           }}
           className="text-text-2 hover:text-text-1"
         >
-          Add to To do?
+          Add to Todos?
         </Button>
       );
     case "delta":

@@ -183,6 +183,26 @@ fn a_mode_section_remaps_keys_in_that_mode_only() {
     assert_eq!(remaps.key_for("todo", "todo.done"), Some("x"));
 }
 
+#[test]
+fn a_mode_section_takes_the_mode_s_old_and_new_name() {
+    for (context, name, action) in [
+        ("todo", "todos", "todo.done"),
+        ("updates", "notices", "updates.let-go-all"),
+        ("reading", "newsletters", "reading.later"),
+        ("archive", "records", "archive.ask"),
+    ] {
+        for section in [context, name] {
+            let (remaps, problems) = remaps(&format!("[{section}]\n\"x\" = \"{action}\"\n"));
+            assert_eq!(problems, Vec::<String>::new(), "{section}");
+            assert_eq!(remaps.lookup(context, "x"), Some(Some(action)), "{section}");
+        }
+    }
+
+    let (both, _) = remaps("[todo]\n\"x\" = \"todo.done\"\n[todos]\n\"z\" = \"todo.edit\"\n");
+    assert_eq!(both.lookup("todo", "x"), Some(Some("todo.done")));
+    assert_eq!(both.lookup("todo", "z"), Some(Some("todo.edit")));
+}
+
 const EXPIRING: &str = r#"
 [[action]]
 id = "todo.catchup"

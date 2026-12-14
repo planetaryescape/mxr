@@ -740,7 +740,7 @@ mod tests {
     fn a_plain_reply_that_quotes_listed_titles_gets_their_links_and_rows() {
         let conversation = AssistantConversationRow {
             id: "conv-1".into(),
-            title: "To do".into(),
+            title: "Todos".into(),
             status: "idle".into(),
             last_outcome: None,
             last_error: None,

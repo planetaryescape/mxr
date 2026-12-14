@@ -62,7 +62,7 @@ mxr drafts retry DRAFT_ID
 
 When you edit a draft in Apple Mail or Gmail, `mxr sync` detects the remote revision change and pulls the update back into the same local draft UUID.
 
-- If only the remote copy changed since the last sync, mxr updates the local draft automatically.
+- If only the remote copy changed since the last sync, mxr notices the local draft automatically.
 - If only the local copy changed, mxr pushes your local version on the next sync pass.
 - If both local and remote copies changed, mxr marks the draft `conflicted` and keeps both versions so nothing is overwritten silently.
 - If the remote copy was sent from Apple Mail or Gmail while local edits existed, mxr marks the draft `conflicted` and blocks sending from mxr until you resolve it.

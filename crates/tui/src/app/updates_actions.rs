@@ -10,7 +10,7 @@ pub(crate) const TUNE_CHOICES: [(UpdateSourceSettingData, &str); 4] = [
     (UpdateSourceSettingData::Muted, "mute"),
     (
         UpdateSourceSettingData::Breakthrough,
-        "breakthrough to To do",
+        "breakthrough to Todos",
     ),
 ];
 
@@ -218,7 +218,7 @@ impl App {
             return;
         };
         if is_tracker_line(&line) {
-            self.status_message = Some("Trackers leave Updates on their own when they end".into());
+            self.status_message = Some("Trackers leave Notices on their own when they end".into());
             return;
         }
         let page = &mut self.mailbox.updates_page;
@@ -235,7 +235,7 @@ impl App {
             return;
         };
         if line.todo_id.is_some() {
-            self.status_message = Some("Already in To do".into());
+            self.status_message = Some("Already in Todos".into());
             return;
         }
         let Some(message_id) = line
@@ -256,8 +256,8 @@ impl App {
                 time_zone: None,
                 dry_run: false,
             },
-            MutationEffect::ModeDone(format!("Added to To do: {title}. g x")),
-            "Adding to To do...".into(),
+            MutationEffect::ModeDone(format!("Added to Todos: {title}. g x")),
+            "Adding to Todos...".into(),
         );
     }
 

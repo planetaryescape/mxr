@@ -896,7 +896,7 @@ async fn seed_demo_surfaces() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Reading's history: the older Long Reads essays read to the end (so the
+/// Newsletters' history: the older Long Reads essays read to the end (so the
 /// source leads and the pace is measured), and one digest link on Later
 /// with its article saved. Engagement retires the first-encounter card, so
 /// it is shown again for the first look.
@@ -973,7 +973,7 @@ async fn seed_demo_contacts(client: &mut IpcClient) -> anyhow::Result<()> {
 }
 
 /// Keeps the demo's sent "I'll send you the signed engagement form" as an
-/// undated promise, so To do shows one. Idempotent: skipped when a to-do
+/// undated promise, so Todos shows one. Idempotent: skipped when a to-do
 /// for that message already exists in any state.
 async fn seed_demo_todos(client: &mut IpcClient) -> anyhow::Result<()> {
     use mxr_protocol::TodoStateData;

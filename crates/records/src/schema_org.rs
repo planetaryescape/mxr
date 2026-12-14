@@ -7,7 +7,7 @@
 //! and dates file as checked. Senders must register with Google to send it,
 //! so it comes mainly from large merchants and airlines; absence is the
 //! common case, not an error. A pending reservation is a to-do (confirm
-//! it), not a record, so it is left to To do.
+//! it), not a record, so it is left to Todos.
 
 use crate::fields::day_at;
 use crate::{RecordKind, Stage};

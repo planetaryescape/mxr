@@ -729,7 +729,7 @@ pub struct AppState {
     pub(crate) assistant: crate::assistant::AssistantRuntime,
     runtime: RwLock<ProviderRuntime>,
     draft_operation_locks: ParkingMutex<HashMap<mxr_core::DraftId, Arc<TokioMutex<()>>>>,
-    /// Held across a move to To do's open-to-do check and insert, so two
+    /// Held across a move to Todos' open-to-do check and insert, so two
     /// overlapping moves of one email cannot both pass the check.
     todo_move_locks: ParkingMutex<HashMap<mxr_core::MessageId, Arc<TokioMutex<()>>>>,
     attachment_materialization_locks:
@@ -1756,7 +1756,7 @@ impl AppState {
         lock.lock_owned().await
     }
 
-    /// Serialises moves of one email to To do. Entries nobody holds or waits on
+    /// Serialises moves of one email to Todos. Entries nobody holds or waits on
     /// are dropped on the way in, so the map does not grow with every email.
     pub async fn acquire_todo_move(&self, message_id: &mxr_core::MessageId) -> OwnedMutexGuard<()> {
         let lock = {

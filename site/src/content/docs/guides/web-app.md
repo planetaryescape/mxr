@@ -214,7 +214,7 @@ Set `MXR_BRIDGE_URL=http://127.0.0.1:9000` to override.
 
 Every page opens with the same header: a title, one line saying what the
 page is for, and at most one main button on the right. Anything else the page
-can do is in the **⋯** menu next to it, and a page with sections (Reading's
+can do is in the **⋯** menu next to it, and a page with sections (Newsletters'
 Edition and Later, every Settings section on a wide screen, Screener's Queue
 and Decisions) shows
 them as tabs under the title. The header keeps the same height from page to
@@ -250,10 +250,10 @@ text and control borders. mxr remembers this choice in this browser,
 separately from your mail account.
 
 The sidebar is the rail, set dimmer than the page so the page stays the
-brightest thing on screen. It lists Now, Messages, To do, Updates, Reading,
-Archive, then Inbox, each with its `g` key. Reading is the
-[edition](/guides/reading/), with no count on the rail. Only Now carries a
-badge (people whose turn it is and things to act on); To do and Messages show
+brightest thing on screen. It lists Now, Messages, Todos, Notices, Newsletters,
+Records, then Inbox, each with its `g` key. Newsletters is the
+[edition](/guides/newsletters/), with no count on the rail. Only Now carries a
+badge (people whose turn it is and things to act on); Todos and Messages show
 a quiet count, and the Screener shows how many senders wait while any do.
 
 Below Inbox are four groups, each folded until you open it:
@@ -276,16 +276,16 @@ only the modes and Inbox, each with its key in a tooltip; the **More places**
 button there opens the same list as the phone's More sheet. Unread mail still
 shows as bold rows, but no list carries an unread badge.
 
-Updates (`g u`) is the briefing: the latest digest in Needs a look,
+Notices (`g u`) is the briefing: the latest digest in Needs a look,
 Changed and Routine, one line per source, with what arrived since the cut
 below it. `E` lets go of the digest after a preview, `e` lets go of one
 source, `t` makes a to-do from a line, `P` tunes the source, `L` opens the
 line's link and `o` the email. **Let go of all** sits in the page header at
 every width; on a phone the sections stack under it. See
-[Read Updates as a briefing](/guides/updates/).
+[Read Notices as a briefing](/guides/notices/).
 
-Rows stay quiet until you are on them. On every list (Now, Messages, To do,
-Updates, Reading, Archive and the Inbox) one row is lit, a lighter surface
+Rows stay quiet until you are on them. On every list (Now, Messages, Todos,
+Notices, Newsletters, Records and the Inbox) one row is lit, a lighter surface
 with a thin cyan line on its leading edge. The first row is lit when a page
 opens, and a lit row opens nothing. `j` and `k` move it at once, a click moves
 it with a short fade. The lit row's keys ("r reply", "e done") take the
@@ -301,27 +301,27 @@ has no status bar, the reason is on the person's page. Unread rows have a thin
 bar in the margin and a heavier name, and the bar steps aside while the row
 is lit. A to-do's due date turns amber on the day it is due and after.
 
-The address bar keeps what you have selected: the row in To do, Updates,
-Reading and Now, Updates' open peek, Archive's filter, question, record and
+The address bar keeps what you have selected: the row in Todos, Notices,
+Newsletters and Now, Notices' open peek, Records' filter, question, record and
 subscription, the person and topic in Messages, the conversation on screen in
-Focus & reply, and Issue or Article in the Reading reader. Copy the URL to
+Focus & reply, and Issue or Article in the Newsletters reader. Copy the URL to
 send someone straight to it, or reload without losing your place. Moving the
 cursor replaces the address rather than adding to the back button's history.
 A link to an email Messages doesn't hold opens it in All Mail.
 
-The reader header shows the other modes holding a conversation inline beside its labels ("Also in To do: sign by Mon 5 Oct"), so mode details never push the messages down after the conversation opens. A row on Now or Messages shows a glyph per other mode instead, and a first-time person's row carries a `new` mark: light it, press `X`, then `M`, `U`, `R` or `D` (Messages, Updates, Reading, Block) to say where their mail belongs.
+The reader header shows the other modes holding a conversation inline beside its labels ("Also in Todos: sign by Mon 5 Oct"), so mode details never push the messages down after the conversation opens. A row on Now or Messages shows a glyph per other mode instead, and a first-time person's row carries a `new` mark: light it, press `X`, then `M`, `U`, `R` or `D` (Messages, Notices, Newsletters, Block) to say where their mail belongs.
 
 On a phone the sidebar gives way to five tabs at the bottom: Now, Messages,
-To do, Reading and More. **More** opens a sheet with Updates, Archive, Inbox
+Todos, Newsletters and More. **More** opens a sheet with Notices, Records, Inbox
 and the Mail, Views, Tools and Labels groups, so Settings, the Screener,
 Drafts, Snoozed and every label are a tap away. The lit tab always matches the
-page: Updates, Archive, the Inbox, a conversation in a label and every tool
+page: Notices, Records, the Inbox, a conversation in a label and every tool
 page light More. Escape or any tap on a link closes the sheet. Search is the
 field in the top bar; there is no second one.
 
-## Archive
+## Records
 
-**Archive** (`g e`) opens on its ledger. Press `/` for the answer box and
+**Records** (`g e`) opens on its ledger. Press `/` for the answer box and
 type what you remember, like "lisbon booking ref", and the answer card shows the field, where it came
 from and whether it is checked, with `y` to copy it, `Enter` for the PDF and
 `o` for the email. When no record matches, the card says so and shows what
@@ -333,15 +333,15 @@ its documents and the emails it came from. `,` fixes a field or marks the
 card checked, `X` says it isn't a record, `p` opens the issuer's page, `{` and
 `}` step through years, and **Export…** in the palette writes a CSV after its
 preview. On any
-conversation, `X` then `e` files it in Archive; **Pass to a mode** in the
+conversation, `X` then `e` files it in Records; **Pass to a mode** in the
 palette shows the card first. On a phone,
-Archive is in **More**, and a record's card opens full screen.
-See [Archive](/guides/archive/).
+Records is in **More**, and a record's card opens full screen.
+See [Records](/guides/records/).
 
 ### Recover a mailbox Archive action
 
 The mailbox Archive action removes messages from the provider Inbox. It is
-separate from filing a record in Archive or using **Done** on the desk. Press
+separate from filing a record in Records or using **Done** on the desk. Press
 `e`, or use the Archive button, swipe or hover action, and the conversation
 leaves the list at once. There is no confirmation dialog: the toast offers
 **Undo**, and a second Archive of a message that is still being archived does
@@ -366,7 +366,7 @@ reviewed operation again and continue its `pending` items. An
 `unknown` item may have reached the provider; query again and do not start a
 second Archive action for it.
 
-## Reading and triage
+## Newsletters and triage
 
 The web app works like the TUI: a list of conversations, a reader beside it,
 and the same keys. Press `?` anywhere for the keys that apply to the view
@@ -527,7 +527,7 @@ clears, lists refresh and live updates reconnect without a page reload.
 
 Every page shows one of three states instead of its own variety. An empty page
 sits at the top of the content, says what isn't there and, where there is
-somewhere better to go, names it ("Next: 3 in To do"). A loading page draws rows
+somewhere better to go, names it ("Next: 3 in Todos"). A loading page draws rows
 in the shape of its own list, but only after 150 ms, so a page that answers
 from cache never flashes one. A failed page says what happened in plain words,
 what still works, and offers the one action that can help: **Try again** for a
@@ -537,16 +537,16 @@ conversation or item that can't be found. The raw error is under **Details**.
 When mxr isn't running, the banner under the top bar carries **Copy start
 command**, and the page doesn't repeat it.
 
-An empty Messages with nobody listed uses the whole page, and Archive's empty
+An empty Messages with nobody listed uses the whole page, and Records' empty
 page links to the Inbox and says how to file an email by hand.
 
 ## Finishing a page, and what changes in front of you
 
 A done row folds away and the light is already on the next one. Press `e` once
 and you see the fold; press it repeatedly and the rows drop at once. When you
-put Now, Messages, To do, Updates or Reading to bed, a small shore settles where the list
+put Now, Messages, Todos, Notices or Newsletters to bed, a small shore settles where the list
 was, once per mode per day, followed by where the work is next ("Next: 3 in
-To do"). A change the assistant makes, or mail that arrives while the page is
+Todos"). A change the assistant makes, or mail that arrives while the page is
 open, shows on its rows as a thin underline that fades in under a second.
 
 A toast says what happened in a line, with **Undo** when the change can be
@@ -721,7 +721,7 @@ to re-save.
 
 The **Screener** page has a **Queue** tab of first-time senders and a
 **Decisions** tab where you can **Clear** an earlier call. Each sender row has
-**Allow**, **Deny**, **Feed** and **Paper trail**, shown on the lit row with
+**Allow**, **Deny**, **Newsletters** and **Notices**, shown on the lit row with
 `1` to `4` (the TUI's `a`, `d`, `f`, `p` work too) to decide for that sender
 ([screener keys](/reference/keybindings/#screener)). With more than one account, a
 picker above the list chooses which account's queue you are screening. The

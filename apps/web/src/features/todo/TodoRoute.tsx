@@ -76,7 +76,12 @@ export function TodoRoute({ view }: { view?: "catchup" | "expired" }) {
       .filter((id): id is string => Boolean(id));
   }, [runway.data]);
   return (
-    <PlaceLayout basePath="/todo" label="To do" threadIds={threadIds} keepSearch={TODO_LIST_SEARCH}>
+    <PlaceLayout
+      basePath="/todos"
+      label="Todos"
+      threadIds={threadIds}
+      keepSearch={TODO_LIST_SEARCH}
+    >
       {view === "catchup" ? (
         <TodoCatchupView runway={runway.data} />
       ) : view === "expired" ? (
@@ -106,7 +111,7 @@ function Runway({
       ) : status.isError ? (
         <PageError
           framed
-          title="Couldn't load To do"
+          title="Couldn't load Todos"
           error={status.error}
           onRetry={() => void status.refetch()}
         />
@@ -121,7 +126,7 @@ function TodoHeader({ runway, guide }: { runway?: TodoRunway; guide?: ModeGuide 
   return (
     <>
       <PageFrame
-        title="To do"
+        title="Todos"
         purpose={
           guide?.header ?? runway?.header ?? "Things email asked you to do, ordered by when to act."
         }
@@ -274,7 +279,7 @@ function Bands({
       markRowSeen(todo);
       setActivePane("reader");
       void navigate({
-        to: "/todo/$threadId",
+        to: "/todos/$threadId",
         params: { threadId },
         search: (prev) => ({
           ...pickSearch(prev, TODO_LIST_SEARCH),
@@ -299,7 +304,7 @@ function Bands({
         markRowSeen(todo);
         setActivePane("reader");
         void navigate({
-          to: "/todo/$threadId",
+          to: "/todos/$threadId",
           params: { threadId: todo.thread_id },
           search: (prev) => ({
             ...pickSearch(prev, TODO_LIST_SEARCH),
@@ -347,7 +352,7 @@ function Bands({
   const actionable = current && current.band !== "done" ? current.todo : undefined;
   const openView = (view: "catchup" | "expired") => {
     if (view === "catchup") catchupHint.dismiss();
-    getRuntimeNavigate().navigate(`/todo?view=${view}`);
+    getRuntimeNavigate().navigate(`/todos?view=${view}`);
   };
 
   useShortcutScope("todo", !params.threadId || activePane !== "reader");
@@ -436,7 +441,7 @@ function Bands({
         body={[runway.empty_state ?? guide?.never_had_any, guide?.add_one?.replaceAll("`", "")]
           .filter(Boolean)
           .join(" ")}
-        onOpenSource={(threadId) => navigate({ to: "/todo/$threadId", params: { threadId } })}
+        onOpenSource={(threadId) => navigate({ to: "/todos/$threadId", params: { threadId } })}
       />
     );
   }
@@ -458,7 +463,7 @@ function Bands({
               Catch up: {plural(runway.catchup_count, "thing")} from before mxr sorted your mail
               might still need you.{" "}
               <Link
-                to="/todo"
+                to="/todos"
                 search={{ view: "catchup" }}
                 onClick={catchupHint.dismiss}
                 className="underline decoration-border-strong underline-offset-4 hover:decoration-primary"
@@ -539,14 +544,14 @@ function Bands({
 
           <TodoUncertainty
             items={runway.might_need_you}
-            onOpenSource={(threadId) => navigate({ to: "/todo/$threadId", params: { threadId } })}
+            onOpenSource={(threadId) => navigate({ to: "/todos/$threadId", params: { threadId } })}
           />
 
           {expiredOnOpen > 0 ? (
             <p data-testid="expired-line" className="mx-5 mt-5 text-xs text-muted-foreground">
               {expiredOnOpen} expired since you last looked.{" "}
               <Link
-                to="/todo"
+                to="/todos"
                 search={{ view: "expired" }}
                 className="text-foreground underline decoration-border-strong underline-offset-4 hover:decoration-primary"
               >

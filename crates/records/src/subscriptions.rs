@@ -4,7 +4,7 @@
 //! Detection works the way bank apps do it (Plaid's recurring streams,
 //! Rocket Money, Monzo): group the payments by merchant and product, look
 //! for a steady interval, and only call it recurring after enough
-//! observations. Here the payments are Archive's receipts and invoices.
+//! observations. Here the payments are Records' receipts and invoices.
 //!
 //! * A charge's product comes from its title ([`product`]); a title that
 //!   names no product falls back to the amount, so two plans from one

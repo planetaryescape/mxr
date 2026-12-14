@@ -1762,3 +1762,13 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 **Why**: The old rules knew a few couriers and shops. On 9,675 email layouts of one person, 2,691 of them about a parcel, they found 23.9% and gave the right stage in 66.4%. The crate finds 91.6%, is right in 92.7% of what it shows, and gives the right stage in 87.1%. Weights that also learned from the owner's mail found 93.3% with 90.2% of the stages right. That gain did not justify a public file with a private source.
 
 **Trade-offs accepted**: About one parcel in eight shows a wrong stage, most often a neighbour of the right one, until the next email corrects it. Arrival days are read in English and in digits only. The figures come from mail that was read while the signs were chosen, so another mailbox can score lower. See [the open issue](../issues/parcel-arrival-words-not-read.md).
+
+## D203: Each mode is named after what it holds, and the stored ids do not change
+
+**Chosen**: The screens, the CLI, the TUI, Raycast and the docs call the five modes Messages, Todos, Notices, Newsletters and Records. To do became Todos. Updates, which older screens also called Paper trail, became Notices. Reading became Newsletters. Archive, the mode that keeps receipts, leases and contracts, became Records. The ids in the database, the JSON, the HTTP paths under `/api/v1/mail`, the action ids and the Raycast command names stay `messages`, `todo`, `updates`, `reading` and `archive`. Every place that reads a mode name takes the old and the new one: CLI commands and values, rules, config and `keys.toml` sections, MCP tools and web addresses. An old web address redirects and keeps its thread, item and query string. `mxr paper-trail`, `mxr screener feed` and `mxr screener paper-trail` keep their names. The **Archive** action keeps its name everywhere.
+
+**Considered**: Renaming the ids as well. That needs a migration and breaks saved rules, scripts and older clients, and nobody sees the ids. Removing the old names. That breaks shell history, bookmarks and config files for no gain.
+
+**Why**: The judge in `mail-judge` already used these names (D199). "Archive" meant both a place for records and the action that takes an email out of the inbox, so each screen had to explain the difference. "Updates" and "Reading" did not say what was in them, and "Paper trail" was a second name for the first.
+
+**Trade-offs accepted**: JSON and the API show an id that differs from the name on screen, such as `updates` for Notices. A saved rule prints its stored id, so `treatment:newsletters` reads back as `treatment:reading`. Earlier decisions, plans and build logs keep the old names.

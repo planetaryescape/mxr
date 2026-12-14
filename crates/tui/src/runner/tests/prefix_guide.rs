@@ -56,7 +56,7 @@ fn holding_g_for_300ms_lists_the_places() {
         for (key, label) in [
             ("i", "Go to Inbox"),
             ("h", "Go to Now"),
-            ("x", "To do"),
+            ("x", "Todos"),
             ("R", "Rules"),
         ] {
             assert!(

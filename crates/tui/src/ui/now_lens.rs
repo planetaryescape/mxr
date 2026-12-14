@@ -292,8 +292,8 @@ fn body_for(view: &NowView<'_>, now: &NowData, width: usize, theme: &crate::them
     if let Some(card) = &now.updates {
         body.blank();
         let title = match &view.updates_since {
-            Some(cut) => format!("Updates {cut} digest"),
-            None => "Updates".to_string(),
+            Some(cut) => format!("Notices {cut} digest"),
+            None => "Notices".to_string(),
         };
         body.lines
             .push(section(&title, card.more_line.as_deref(), width, theme));
@@ -615,7 +615,7 @@ pub(crate) mod tests {
             account_id: AccountId::new(),
             sender_email: "iris.chen@example.com".into(),
             question: "New sender. Keep in Messages?".into(),
-            choices: ["Messages", "Updates", "Reading", "Block"]
+            choices: ["Messages", "Notices", "Newsletters", "Block"]
                 .iter()
                 .zip([
                     SenderKindData::People,
@@ -664,7 +664,7 @@ pub(crate) mod tests {
                     })
                     .collect(),
                 total: 4,
-                more_line: Some("and 2 more in To do".into()),
+                more_line: Some("and 2 more in Todos".into()),
             },
             updates: Some(NowUpdatesCardData {
                 message_count: 23,
@@ -686,7 +686,7 @@ pub(crate) mod tests {
                         "New sign-in from Chrome on Windows",
                         1,
                     );
-                    google.in_todo = Some("already in To do".into());
+                    google.in_todo = Some("already in Todos".into());
                     vec![
                         google,
                         line(UpdateSectionData::Changed, "Strava", "21.3 km over 3 runs", 1),
@@ -697,7 +697,7 @@ pub(crate) mod tests {
                 let_go_line: Some("Let go of 26 updates from 12 sources.".into()),
             }),
             reading: None,
-            not_now: Some("Not now: Reading 6 this week".into()),
+            not_now: Some("Not now: Newsletters 6 this week".into()),
             item_count: 6,
             empty_state: None,
             next_at: None,
@@ -745,7 +745,7 @@ pub(crate) mod tests {
             let rendered = render_at(&page, width, 0);
             let people = rendered.find("People").expect("People section");
             let due = rendered.find("Due soon").expect("Due soon section");
-            let updates = rendered.find("Updates 08:00 digest").expect("Updates card");
+            let updates = rendered.find("Notices 08:00 digest").expect("Notices card");
             assert!(
                 people < due && due < updates,
                 "{width}: fixed order\n{rendered}"
@@ -756,15 +756,18 @@ pub(crate) mod tests {
                 rendered.contains("New sender. Keep in Messages?"),
                 "{width}"
             );
-            assert!(rendered.contains("Not now: Reading 6 this week"), "{width}");
+            assert!(
+                rendered.contains("Not now: Newsletters 6 this week"),
+                "{width}"
+            );
             insta::assert_snapshot!(format!("now_lens_populated_{width}"), rendered);
         }
         let wide = render_at(&page, 120, 0);
         assert!(wide.contains("and 8 more in Messages"), "{wide}");
-        assert!(wide.contains("and 2 more in To do"), "{wide}");
+        assert!(wide.contains("and 2 more in Todos"), "{wide}");
         assert!(!wide.contains("early version"), "{wide}");
         assert!(wide.contains("+23 routine"), "{wide}");
-        assert!(wide.contains("(already in To do)"), "{wide}");
+        assert!(wide.contains("(already in Todos)"), "{wide}");
         assert!(
             wide.contains("Here because: your turn since Wednesday"),
             "{wide}"

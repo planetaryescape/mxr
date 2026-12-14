@@ -2298,9 +2298,9 @@ pub enum Request {
         #[serde(default)]
         dry_run: bool,
     },
-    /// The To do runway: Now, Coming up by week, Later, Whenever and Done
+    /// The Todos runway: Now, Coming up by week, Later, Whenever and Done
     /// this week, with the headline, the empty state and the catch-up
-    /// count. `mark_seen` records that To do was opened, so the next
+    /// count. `mark_seen` records that Todos was opened, so the next
     /// "expired since you last looked" counts from now. Returns
     /// `ResponseData::TodoRunway`.
     GetTodoRunway {
@@ -2438,7 +2438,7 @@ pub enum Request {
         #[serde(default = "default_true")]
         seen: bool,
     },
-    /// Mark only the exact To do or Updates row revision that was opened or
+    /// Mark only the exact Todos or Notices row revision that was opened or
     /// peeked. Does not read the source email or complete/let go of the row.
     /// Returns `Ack`; dry runs validate without writing.
     SetModeRowSeen {
@@ -2449,8 +2449,8 @@ pub enum Request {
         #[serde(default)]
         dry_run: bool,
     },
-    /// Now, the front page: People, Due soon, one Updates card and an
-    /// evening Reading pick, at most three items each, with "and N more"
+    /// Now, the front page: People, Due soon, one Notices card and an
+    /// evening newsletter pick, at most three items each, with "and N more"
     /// lines and the clear state. Local reads only. Returns
     /// `ResponseData::Now`.
     GetNow {
@@ -2529,8 +2529,8 @@ pub enum Request {
         message_ids: Vec<MessageId>,
     },
     /// Move one email to a mode (`X`), or with `sender` set the sender's
-    /// mode for all their mail (`K`). Messages, Updates and Reading move
-    /// it; To do and Archive add it there (a to-do, a record). Takes effect
+    /// mode for all their mail (`K`). Messages, Notices and Newsletters move
+    /// it; Todos and Records add it there (a to-do, a record). Takes effect
     /// in every client at once and is stored as a correction. `source:
     /// "not_sure"` answers a Not-sure question. Returns
     /// `ResponseData::MessageMoved` with the id `UndoMove` takes.
@@ -2558,14 +2558,14 @@ pub enum Request {
         limit: u32,
     },
     /// Done here: the thread leaves `mode` until a new message arrives
-    /// (To do ticks its open rows off). When no other mode holds the
+    /// (Todos ticks its open rows off). When no other mode holds the
     /// thread and `modes.archive_on_last_done` is on, it is archived at
     /// the provider too. Each outcome carries the handoff copy. `dry_run`
     /// returns the same plan without changing anything; the real run
-    /// returns one `mutation_id` for `UndoMutation`. Archive has no done.
-    /// In To do, `todo_ids` ticks off only those rows; To do lets go of a
+    /// returns one `mutation_id` for `UndoMutation`. Records has no done.
+    /// In Todos, `todo_ids` ticks off only those rows; Todos lets go of a
     /// thread only once none of its to-dos is open. `sender` adds every
-    /// thread of that sender's in the mode (Updates or Reading), resolved
+    /// thread of that sender's in the mode (Notices or Newsletters), resolved
     /// here so the preview and the run cover the same set. Returns
     /// `ResponseData::ModeDone`.
     SetModeDone {
@@ -2654,7 +2654,7 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         account_id: Option<AccountId>,
     },
-    /// Archive's ledger: records newest first by transaction date, one page
+    /// Records' ledger: records newest first by transaction date, one page
     /// of `limit` from `offset`, with month counts and totals, facet counts
     /// and the "coming up" strip over every matching record. Local reads
     /// only. Returns `ResponseData::RecordLedger`.
@@ -2764,11 +2764,11 @@ pub enum Request {
         #[serde(default)]
         dry_run: bool,
     },
-    /// The edition: Reading's items in three bands (since your last visit,
+    /// The edition: Newsletters' items in three bands (since your last visit,
     /// earlier, fading), ranked inside by how much you read each source,
     /// plus Later and the sources. Items past their source's window are
-    /// marked done in Reading on the way (never archived at the provider).
-    /// `mark_visit` records that Reading was opened, so the next visit's
+    /// marked done in Newsletters on the way (never archived at the provider).
+    /// `mark_visit` records that Newsletters was opened, so the next visit's
     /// "since you were last here" starts from this one. Returns
     /// `ResponseData::ReadingEdition`.
     GetReadingEdition {
@@ -2992,11 +2992,11 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         limit: Option<u32>,
     },
-    /// The Updates briefing (blueprint 22, phase 4): everything that
+    /// The Notices briefing (blueprint 22, phase 4): everything that
     /// arrived by the cut (`cut`, else the latest one) and wasn't let go,
     /// one line per source in Needs a look, Changed and Routine, plus what
     /// arrived since. Rules only; deltas are computed, never written by a
-    /// model. `mark_seen` records that Updates was opened, so the expired
+    /// model. `mark_seen` records that Notices was opened, so the expired
     /// count starts again and the mute question counts as asked;
     /// `expired` lists every update past its window. Returns
     /// `ResponseData::UpdatesDigest`.
@@ -3010,7 +3010,7 @@ pub enum Request {
         #[serde(default)]
         expired: bool,
     },
-    /// Let go of a digest: every update in the cut leaves Updates, shown or
+    /// Let go of a digest: every update in the cut leaves Notices, shown or
     /// hidden by tuning or expiry, and nothing that arrived after it. A
     /// thread no other mode holds is archived at the provider when
     /// `modes.archive_on_last_done` is on. `source_key` lets go of one
@@ -3041,7 +3041,7 @@ pub enum Request {
         #[serde(default)]
         dry_run: bool,
     },
-    /// A place (Reading or Paper trail): inbox mail of that kind grouped by
+    /// A place (Newsletters or Notices): inbox mail of that kind grouped by
     /// sender, newest bundle first, each with the reason it is there.
     /// `account_id: None` covers every enabled account.
     ListPlace {
@@ -3070,7 +3070,7 @@ pub enum Request {
     },
     /// Move a sender to a kind for this and all future mail, or with
     /// `kind: None` return it to automatic. Stored as the sender's screener
-    /// decision (People: allow, Reading: feed, Paper trail: paper trail,
+    /// decision (People: allow, Newsletters: feed, Notices: paper_trail,
     /// Screened out: deny).
     SetSenderKind {
         account_id: AccountId,
@@ -3120,7 +3120,7 @@ pub enum Request {
     /// queued for a background writer, in the order given (put the rows on
     /// screen first); each gist arrives as `DaemonEvent::ThreadGistReady`.
     /// With `automated`, conversations from automated senders (receipts,
-    /// alerts: what Updates shows) are queued too, and written with the
+    /// alerts: what Notices shows) are queued too, and written with the
     /// notification prompt. A newer request goes ahead of older ones, and
     /// asking again for a queued conversation never queues it twice. At
     /// most 100 ids. Returns `ResponseData::ThreadGists`.
@@ -4808,7 +4808,7 @@ pub enum ResponseData {
     /// Returned by `Request::UndoMove`.
     MoveUndone {
         correction_id: i64,
-        /// "Moved back to Reading." or "Already undone."
+        /// "Moved back to Newsletters." or "Already undone."
         copy: String,
     },
     /// Returned by `Request::ListCorrections`.

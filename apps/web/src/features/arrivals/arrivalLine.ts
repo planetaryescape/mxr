@@ -38,10 +38,10 @@ export function shownLine(arrivals: Arrivals, nowWaiting: boolean): string {
 
 const BUCKET_NAMES = {
   messages: "Messages",
-  todo: "To do",
-  updates: "Updates",
-  reading: "Reading",
-  archive: "Archive",
+  todo: "Todos",
+  updates: "Notices",
+  reading: "Newsletters",
+  archive: "Records",
   screened_out: "Screened out",
   spam: "Spam",
   trash: "Trash",

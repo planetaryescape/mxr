@@ -1,4 +1,4 @@
-//! `mxr records`: Archive's records, the answer box and the export.
+//! `mxr records`: the ledger, the answer box and the export.
 //!
 //! The daemon files the records, builds the ledger, ranks answers and
 //! writes the CSV; this prints them as text, or passes the JSON through
@@ -390,7 +390,7 @@ fn row_line(record: &RecordData) -> String {
 }
 
 fn ledger_text(ledger: &RecordLedgerData) -> String {
-    let mut out = format!("Archive  {} records\n{}\n", ledger.total, ledger.header);
+    let mut out = format!("Records  {}\n{}\n", ledger.total, ledger.header);
     if let Some(first_run) = &ledger.first_run {
         let _ = writeln!(out, "{}", first_run.line);
     }

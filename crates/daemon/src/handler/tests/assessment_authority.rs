@@ -199,7 +199,7 @@ async fn settled_sender_views_reuse_facets_and_only_rebuild_changed_threads() {
             .unwrap();
             assert!(
                 kinds.has_assessment(&candidate),
-                "Now, Reading and Updates must also reuse settled verdicts"
+                "Now, Newsletters and Notices must also reuse settled verdicts"
             );
         })
         .await;

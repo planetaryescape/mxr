@@ -43,7 +43,7 @@ describe("moving an email", () => {
       body: { mode: "reading", sender: false, dry_run: false },
     });
     const [message, options] = toastMock.info.mock.calls[0]!;
-    expect(message).toBe("Moved to Reading. Always for this sender? (P)");
+    expect(message).toBe("Moved to Newsletters. Always for this sender? (P)");
     expect(options?.description).toMatch(/^X moves just this email/);
     expect(options?.action?.label).toBeTruthy();
     expect(options?.cancel?.label).toBe("Always for this sender");
@@ -56,14 +56,14 @@ describe("moving an email", () => {
     fetchMock.mockResolvedValueOnce({
       kind: "MoveUndone",
       correction_id: 7,
-      copy: "Moved back to Updates.",
+      copy: "Moved back to Notices.",
     });
     expect(runLatestUndo()).toBe("mail");
     await vi.waitFor(() =>
       expect(fetchMock).toHaveBeenLastCalledWith("/api/v1/mail/moves/7/undo", { method: "POST" }),
     );
     await vi.waitFor(() =>
-      expect(toastMock.success).toHaveBeenLastCalledWith("Moved back to Updates."),
+      expect(toastMock.success).toHaveBeenLastCalledWith("Moved back to Notices."),
     );
     expect(useUndo.getState().lastUndo).toBeNull();
     expect(useSenderAsk.getState().pending).toBeNull();

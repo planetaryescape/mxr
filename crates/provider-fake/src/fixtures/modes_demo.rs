@@ -2,7 +2,7 @@
 //!
 //! * You asked Sam Okafor, your landlord, about the lease renewal; he sent
 //!   it back to sign within two days and asked if you're around Thursday.
-//!   It's your turn in Messages and a sign to-do in To do, so done in
+//!   It's your turn in Messages and a sign to-do in Todos, so done in
 //!   Messages leaves the to-do open and the email in the inbox.
 //! * Noor Haddad writes for the first time: her row on Now asks once
 //!   where her mail belongs (D117).

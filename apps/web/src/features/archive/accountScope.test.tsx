@@ -30,7 +30,7 @@ afterEach(() => {
   act(() => useUiPrefs.setState({ accountScope: null }));
 });
 
-describe("Archive's queries across an account switch", () => {
+describe("Records' queries across an account switch", () => {
   test("the ledger never shows the previous account's records while the next loads", async () => {
     const pendingB = deferred<unknown>();
     apiFetch.mockImplementation((path) =>

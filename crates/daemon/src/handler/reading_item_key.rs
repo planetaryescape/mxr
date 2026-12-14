@@ -8,7 +8,7 @@ pub(super) fn item_key(message_id: &MessageId, idx: i64) -> String {
 pub(super) fn parse_item_key(key: &str) -> Result<(MessageId, i64), HandlerError> {
     let invalid = || {
         HandlerError::InvalidRequest(format!(
-            "\"{key}\" is not a Reading item; items look like <message id>:<index>"
+            "\"{key}\" is not a newsletter item; items look like <message id>:<index>"
         ))
     };
     let (message, idx) = key.trim().rsplit_once(':').ok_or_else(invalid)?;

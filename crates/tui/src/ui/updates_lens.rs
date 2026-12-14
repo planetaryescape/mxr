@@ -382,7 +382,7 @@ pub fn draw(frame: &mut Frame, area: Rect, view: &UpdatesView<'_>, theme: &crate
         })
         .unwrap_or(mxr_protocol::updates_copy::HEADER);
     let block = Block::bordered()
-        .title(format!(" Updates \u{2500} {} ", one_line(header)))
+        .title(format!(" Notices \u{2500} {} ", one_line(header)))
         .border_type(BorderType::Rounded)
         .border_style(theme.border_style(is_focused));
     let inner = block.inner(area);
@@ -396,7 +396,7 @@ pub fn draw(frame: &mut Frame, area: Rect, view: &UpdatesView<'_>, theme: &crate
                 lines: Vec::new(),
                 selected_line: 0,
             };
-            body.text("Loading Updates…", Style::default().fg(theme.text_muted));
+            body.text("Loading Notices…", Style::default().fg(theme.text_muted));
             body
         }
     };
@@ -619,7 +619,7 @@ pub(crate) mod tests {
         );
         google.time_label = Some("06:12".into());
         google.todo_id = Some("todo_1".into());
-        google.in_todo = Some("already in To do".into());
+        google.in_todo = Some("already in Todos".into());
         let mut stripe = line(
             UpdateSectionData::NeedsALook,
             "Stripe (stripe.com)",
@@ -707,7 +707,7 @@ pub(crate) mod tests {
             expired_count: 1,
             expired: Vec::new(),
             let_go_line: Some(
-                "Let go of 30 updates from 12 sources; 1 also in To do stays there.".into(),
+                "Let go of 30 updates from 12 sources; 1 also in Todos stays there.".into(),
             ),
             selection_token: "token".into(),
             empty_state: None,
@@ -757,7 +757,7 @@ pub(crate) mod tests {
         }
         let wide = render(&page, 120);
         assert!(wide.contains("up 12% on last week"), "{wide}");
-        assert!(wide.contains("already in To do"), "{wide}");
+        assert!(wide.contains("already in Todos"), "{wide}");
         assert!(wide.contains("since 08:00: 3 (Notion, GitHub 2)"), "{wide}");
     }
 }

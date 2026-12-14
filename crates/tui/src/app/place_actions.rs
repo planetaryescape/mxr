@@ -45,8 +45,8 @@ impl App {
         };
         let destination = match kind {
             Some(SenderKindData::People) => "people",
-            Some(SenderKindData::Reading) => "Reading",
-            Some(SenderKindData::PaperTrail) => "Updates",
+            Some(SenderKindData::Reading) => "Newsletters",
+            Some(SenderKindData::PaperTrail) => "Notices",
             Some(SenderKindData::ScreenedOut) => "screened out",
             None => "automatic sorting",
         };

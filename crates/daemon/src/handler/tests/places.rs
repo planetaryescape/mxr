@@ -374,9 +374,9 @@ async fn correcting_a_sender_moves_its_mail_and_future_mail_follows() {
         )
         .await;
     let (paper, _) = fx.place(MailPlaceData::PaperTrail, None).await;
-    let moved = bundle(&paper, NEWSLETTER).expect("moved to Paper trail");
+    let moved = bundle(&paper, NEWSLETTER).expect("moved to Notices");
     assert_eq!(moved.message_count, 2);
-    assert_eq!(moved.kind.reason, "you moved this sender to Paper trail");
+    assert_eq!(moved.kind.reason, "you moved this sender to Notices");
     assert!(moved.kind.corrected);
 
     match fx

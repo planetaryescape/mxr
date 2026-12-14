@@ -174,7 +174,9 @@ fn decode_row(row: &sqlx::sqlite::SqliteRow) -> Result<ArrivalRow, sqlx::Error> 
         first_seen_at: decode_timestamp(row.try_get("first_seen_at")?)?,
         mode: row.try_get("mode")?,
         rule: row.try_get("rule")?,
-        reason: row.try_get("reason")?,
+        reason: row
+            .try_get::<Option<String>, _>("reason")?
+            .map(mxr_core::assessment::in_current_mode_names),
         not_sure: row.try_get("not_sure")?,
         effective: row.try_get("effective")?,
         moved_to: row.try_get("moved_to")?,
@@ -474,7 +476,7 @@ impl super::Store {
 
     /// Whether a later move of this email still stands: undoing an older
     /// move then would throw the newer one away. Moves that only kept the
-    /// email where it was, and the To do and Archive aspects, don't count.
+    /// email where it was, and the Todos and Records aspects, don't count.
     pub async fn newer_email_move_stands(
         &self,
         message_id: &MessageId,

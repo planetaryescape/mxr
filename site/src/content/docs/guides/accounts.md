@@ -99,7 +99,7 @@ valid slots. The same values can be set in config; see
 [`accounts` in the config reference](/reference/config/#accounts).
 
 Mail tables from `mxr search`, `mxr threads`, `mxr messages`, `mxr now`,
-`mxr todo`, `mxr updates` and `mxr reading` show the tag, in an `ACCT` column
+`mxr todos`, `mxr notices` and `mxr newsletters` show the tag, in an `ACCT` column
 where the table has columns. The tag appears only when you have more than one
 enabled account and the command was not given `--account`. Scripts that read
 JSON or JSONL get `account_id` on each row, as before.

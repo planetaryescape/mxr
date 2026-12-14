@@ -93,8 +93,8 @@ the fact, because the classifier had one axis where mail has several.
 - **An assessment** is mxr's understanding of one email at one policy
   version. It is stored, and everything downstream reads it.
 - **Items** are the units each mode shows, built from assessments: a
-  conversation turn in Messages, an action in To do, a fact or tracker in
-  Updates, a readable in Reading, a record in Archive. Each carries the
+  conversation turn in Messages, an action in Todos, a fact or tracker in
+  Notices, a readable in Newsletters, a record in Records. Each carries the
   evidence attention needs.
 - **Projections** (modes, Inbox, the arrivals line, `mxr why`, Now) read
   assessments and items plus live state (in inbox, done, snoozed,
@@ -117,7 +117,7 @@ the fact, because the classifier had one axis where mail has several.
 
 ## Understanding answers five questions about every email
 
-An email isn't "a Reading email". It has a sender of some nature, a
+An email isn't "a Newsletters email". It has a sender of some nature, a
 purpose, possibly something it asks of you, possibly something worth
 keeping, and a time it stops mattering. Asking these separately lets one
 email live in several modes without special cases.
@@ -125,13 +125,13 @@ email live in several modes without special cases.
 | Question | Answers | Decides |
 |---|---|---|
 | Who sent it? | person, list, machine, screened out, unknown | the home, with the next question |
-| What is it for? | conversation, notification, content, document (can be several) | the home: conversation → Messages, notification → Updates, content → Reading |
-| What does it ask of you? | a reply; an action (verb, object, due words, amount); nothing; unknown | Your turn in Messages; a to-do in To do |
-| Is it worth keeping? | a record kind and its fields, or no | a record in Archive |
+| What is it for? | conversation, notification, content, document (can be several) | the home: conversation → Messages, notification → Notices, content → Newsletters |
+| What does it ask of you? | a reply; an action (verb, object, due words, amount); nothing; unknown | Your turn in Messages; a to-do in Todos |
+| Is it worth keeping? | a record kind and its fields, or no | a record in Records |
 | Until when does it matter? | relevant-from, relevant-until, and where that came from | expiry in every mode; whether Now may show it |
 
-The home is one of Messages, Updates or Reading, and an email that fits two of
-them is in both (D200). To do and Archive
+The home is one of Messages, Notices or Newsletters, and an email that fits two of
+them is in both (D200). Todos and Records
 are aspects added on top. Unknown is a real answer to every question and
 never silently turns into a claim: amended D119 established this for
 reply obligation, and here it holds for all five.
@@ -240,7 +240,7 @@ Who sent an email and where it goes have one judge,
 the [`mail-judge`](../../crates/mail-judge/README.md) crate. It replaced a list of rules where
 the first match won. It looks for named signs in the headers, the address,
 the sender's name, the subject and the authored text, and each sign adds a
-whole-number weight to Messages, Updates and Reading. A table of word
+whole-number weight to Messages, Notices and Newsletters. A table of word
 weights adds what the wording says. Some evidence bars Messages outright. The
 judge picks the home with the lowest expected cost, and abstains (the fallback
 places the email) when the odds of its pick are below 0.8. The crate also says whether an email leaves

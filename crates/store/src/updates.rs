@@ -1,4 +1,4 @@
-//! Updates' stores (blueprint 22, phase 4): the per-message fact cache and
+//! Notices' stores (blueprint 22, phase 4): the per-message fact cache and
 //! per-source tuning. The fact itself is JSON the daemon owns; the store
 //! keeps the columns it is looked up by.
 

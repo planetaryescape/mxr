@@ -1,4 +1,4 @@
-//! Raw reads behind Reading and Paper trail (`Request::ListPlace`,
+//! Raw reads behind Newsletters and Notices (`Request::ListPlace`,
 //! `Request::SweepPlace`) and the local pins that keep a message out of a
 //! sweep.
 //!
@@ -167,9 +167,9 @@ impl super::Store {
     }
 
     /// Recent mail from these senders anywhere but Trash and Spam, at most
-    /// `per_sender` each, newest first: the history Updates compares a
+    /// `per_sender` each, newest first: the history Notices compares a
     /// source's new mail with, inbox or not.
-    /// Reads envelope state only; Updates loads missing fact bodies separately.
+    /// Reads envelope state only; Notices loads missing fact bodies separately.
     pub async fn recent_from_senders(
         &self,
         account_id: &AccountId,

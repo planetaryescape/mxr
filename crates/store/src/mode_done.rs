@@ -1,4 +1,4 @@
-//! Per-mode done marks (`mode_done`): Messages, Updates and Reading each
+//! Per-mode done marks (`mode_done`): Messages, Notices and Newsletters each
 //! keep their own "done here" watermark per thread, read like
 //! `DeskDismissal`, so done in one mode never clears another and a message
 //! stored after the mark brings the thread back to that mode only.

@@ -1,4 +1,4 @@
-//! `mxr updates alert-audit`: replay the automatic alert to-do rule over the
+//! `mxr notices alert-audit`: replay the automatic alert to-do rule over the
 //! local store (blueprint 22, D193).
 //!
 //! Opens the database read-only without the daemon, so nothing is written and

@@ -828,10 +828,10 @@ fn mail_thread_previews() {}
 #[utoipa::path(
     get,
     path = "/api/v1/mail/todos",
-    summary = "The To do runway: Now, Coming up by week, Later, Whenever and Done this week",
+    summary = "The Todos runway: Now, Coming up by week, Later, Whenever and Done this week",
     params(
         ("account" = Option<String>, Query, description = "Account id; omitted covers every account"),
-        ("mark_seen" = Option<bool>, Query, description = "Record that To do was opened, so the expired count starts again"),
+        ("mark_seen" = Option<bool>, Query, description = "Record that Todos was opened, so the expired count starts again"),
     ),
     responses(
         (status = 200, description = "The `TodoRunway` variant", body = ResponseData),
@@ -995,7 +995,7 @@ fn mail_hint_seen() {}
 
 #[utoipa::path(
     post, path = "/api/v1/mail/rows/seen",
-    summary = "Mark the opened To do or Updates row revision seen, without completing it",
+    summary = "Mark the opened Todos or Notices row revision seen, without completing it",
     request_body = crate::mode_routes::RowSeenBody,
     responses((status = 200, description = "Ack", body = ResponseData),
         (status = 401, description = "Missing or invalid bridge token"))
@@ -1057,7 +1057,7 @@ fn mail_arrivals_modes() {}
 #[utoipa::path(
     post,
     path = "/api/v1/mail/messages/{message_id}/move",
-    summary = "Move one email to a mode (X), or with sender set the sender's mode (P); To do and Archive add it there (dry_run previews)",
+    summary = "Move one email to a mode (X), or with sender set the sender's mode (P); Todos and Records add it there (dry_run previews)",
     params(("message_id" = String, Path, description = "The email")),
     request_body = crate::arrival_routes::MoveBody,
     responses(
@@ -1128,7 +1128,7 @@ fn mail_classify_report() {}
 #[utoipa::path(
     get,
     path = "/api/v1/mail/now",
-    summary = "Now: People, Due soon, one Updates card and an evening Reading pick, at most three items each",
+    summary = "Now: People, Due soon, one Notices card and an evening newsletter pick, at most three items each",
     params(("account" = Option<String>, Query, description = "Account id; omitted covers every account")),
     responses(
         (status = 200, description = "The `Now` variant", body = ResponseData),
@@ -1305,7 +1305,7 @@ fn mail_people_merge_suggestions() {}
 #[utoipa::path(
     get,
     path = "/api/v1/mail/records",
-    summary = "Archive's ledger: records by month with counts, totals, facets and what is coming up",
+    summary = "Records' ledger: records by month with counts, totals, facets and what is coming up",
     params(
         ("account" = Option<String>, Query, description = "Account id; omitted covers every account"),
         ("kind" = Option<String>, Query, description = "Comma-separated kinds: receipt, order, booking, invoice, statement, ticket, contract, warranty, account"),
@@ -1449,10 +1449,10 @@ fn mail_records_export() {}
 #[utoipa::path(
     get,
     path = "/api/v1/mail/reading",
-    summary = "Reading's edition: bands since your last visit, earlier and fading, ranked by what you read, with Later and the sources",
+    summary = "Newsletters' edition: bands since your last visit, earlier and fading, ranked by what you read, with Later and the sources",
     params(
         ("account" = Option<String>, Query, description = "Account id; omitted covers every account"),
-        ("mark_visit" = Option<bool>, Query, description = "Record that Reading was opened"),
+        ("mark_visit" = Option<bool>, Query, description = "Record that Newsletters was opened"),
     ),
     responses(
         (status = 200, description = "The `ReadingEdition` variant", body = ResponseData),
@@ -1465,7 +1465,7 @@ fn mail_reading_edition() {}
 #[utoipa::path(
     get,
     path = "/api/v1/mail/reading/items/{item_key}",
-    summary = "One Reading item for the reader: text, saved article, highlights and minutes left. Never fetches",
+    summary = "One newsletter item for the reader: text, saved article, highlights and minutes left. Never fetches",
     params(("item_key" = String, Path, description = "`<message id>:<index>`, URL-encoded")),
     responses(
         (status = 200, description = "The `ReadingItem` variant", body = ResponseData),
@@ -1478,7 +1478,7 @@ fn mail_reading_item() {}
 #[utoipa::path(
     post,
     path = "/api/v1/mail/reading/later",
-    summary = "Put Reading items on Later or take them off (dry_run previews)",
+    summary = "Put newsletter items on Later or take them off (dry_run previews)",
     request_body = crate::reading_routes::ReadingLaterBody,
     responses(
         (status = 200, description = "The `ReadingLater` variant", body = ResponseData),
@@ -1504,7 +1504,7 @@ fn mail_reading_engagement() {}
 #[utoipa::path(
     post,
     path = "/api/v1/mail/reading/items/{item_key}/article",
-    summary = "Fetch and save the article a Reading item links to, contacting its site; private addresses are refused",
+    summary = "Fetch and save the article a newsletter item links to, contacting its site; private addresses are refused",
     params(("item_key" = String, Path, description = "`<message id>:<index>`, URL-encoded")),
     request_body = crate::reading_routes::ReadingArticleBody,
     responses(
@@ -1518,7 +1518,7 @@ fn mail_reading_article() {}
 #[utoipa::path(
     get,
     path = "/api/v1/mail/reading/highlights",
-    summary = "Every Reading highlight, with the same as one Markdown document",
+    summary = "Every newsletter highlight, with the same as one Markdown document",
     params(("account" = Option<String>, Query, description = "Account id; omitted covers every account")),
     responses(
         (status = 200, description = "The `ReadingHighlights` variant", body = ResponseData),
@@ -1531,7 +1531,7 @@ fn mail_reading_highlights_get() {}
 #[utoipa::path(
     post,
     path = "/api/v1/mail/reading/highlights",
-    summary = "Save a passage from a Reading item, with an optional note",
+    summary = "Save a passage from a newsletter item, with an optional note",
     request_body = crate::reading_routes::ReadingHighlightBody,
     responses(
         (status = 200, description = "The `ReadingHighlight` variant", body = ResponseData),
@@ -1572,7 +1572,7 @@ fn mail_reading_highlight_remove() {}
 #[utoipa::path(
     post,
     path = "/api/v1/mail/reading/sources",
-    summary = "Per-source Reading settings: the sender's own layout, or no more unsubscribe offers",
+    summary = "Per-source Newsletters settings: the sender's own layout, or no more unsubscribe offers",
     request_body = crate::reading_routes::ReadingSourceBody,
     responses(
         (status = 200, description = "The `ReadingSource` variant", body = ResponseData),
@@ -1610,7 +1610,7 @@ fn mail_reading_marginalia_post() {}
 #[utoipa::path(
     post,
     path = "/api/v1/mail/reading/items/{item_key}/marginalia",
-    summary = "Send a Reading item to Marginalia, or find it there if sent before; dry_run contacts nothing",
+    summary = "Send a newsletter item to Marginalia, or find it there if sent before; dry_run contacts nothing",
     params(("item_key" = String, Path, description = "`<message id>:<index>`")),
     request_body = crate::reading_routes::MarginaliaSendBody,
     responses(
@@ -1785,11 +1785,11 @@ fn mail_assistant_auto_approve() {}
 #[utoipa::path(
     get,
     path = "/api/v1/mail/updates",
-    summary = "The Updates digest: one line per source in Needs a look, Changed and Routine, at the latest cut or a past one, plus what arrived since",
+    summary = "The Notices digest: one line per source in Needs a look, Changed and Routine, at the latest cut or a past one, plus what arrived since",
     params(
         ("account" = Option<String>, Query, description = "Account id; omitted covers every account"),
         ("cut" = Option<String>, Query, description = "A past cut, RFC3339; the latest when omitted"),
-        ("mark_seen" = Option<bool>, Query, description = "Record that Updates was opened"),
+        ("mark_seen" = Option<bool>, Query, description = "Record that Notices was opened"),
         ("expired" = Option<bool>, Query, description = "List every update past its window"),
     ),
     responses(
@@ -1803,7 +1803,7 @@ fn mail_updates_digest() {}
 #[utoipa::path(
     post,
     path = "/api/v1/mail/updates/let-go",
-    summary = "Let go of a digest or one of its sources: exactly the cut's updates leave Updates, archived only when no other mode holds them (dry_run previews; selection_token pins the run to the preview)",
+    summary = "Let go of a digest or one of its sources: exactly the cut's updates leave Notices, archived only when no other mode holds them (dry_run previews; selection_token pins the run to the preview)",
     request_body = crate::updates_routes::UpdatesLetGoBody,
     responses(
         (status = 200, description = "The `UpdatesLetGo` variant, with the undo id", body = ResponseData),
@@ -1816,7 +1816,7 @@ fn mail_updates_let_go() {}
 #[utoipa::path(
     post,
     path = "/api/v1/mail/updates/sources",
-    summary = "Tune an Updates source: every digest, changes only, muted or breakthrough (dry_run previews)",
+    summary = "Tune a Notices source: every digest, changes only, muted or breakthrough (dry_run previews)",
     request_body = crate::updates_routes::UpdateSourceBody,
     responses(
         (status = 200, description = "The `UpdateSource` variant, with the prior setting for undo", body = ResponseData),
@@ -1873,11 +1873,11 @@ struct SenderKindBody {
     kind: Option<mxr_protocol::SenderKindData>,
 }
 
-/// Reading or Paper trail, bundled by sender, with the reason for each.
+/// Newsletters or Notices, bundled by sender, with the reason for each.
 #[utoipa::path(
     get,
     path = "/api/v1/mail/places/{place}",
-    summary = "List a place (Reading or Paper trail) as bundles by sender",
+    summary = "List a place (Newsletters or Notices) as bundles by sender",
     params(
         ("place" = String, Path, description = "`reading` or `paper-trail`"),
         ("account" = Option<String>, Query, description = "Account id; omitted covers every account"),
@@ -1943,7 +1943,7 @@ fn mail_messages_pin() {}
 #[utoipa::path(
     post,
     path = "/api/v1/mail/senders/kind",
-    summary = "Move a sender to people, Reading, Paper trail or screened out, or back to automatic",
+    summary = "Move a sender to people, Newsletters, Notices or screened out, or back to automatic",
     request_body = SenderKindBody,
     responses(
         (

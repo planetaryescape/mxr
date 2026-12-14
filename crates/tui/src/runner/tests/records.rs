@@ -34,7 +34,7 @@ fn archive_app() -> App {
     assert_eq!(app.mailbox.mailbox_view, MailboxView::ArchiveMode);
     assert!(
         app.mailbox.records_page.pending_refresh,
-        "opening Archive fetches the ledger and its guide"
+        "opening Records fetches the ledger and its guide"
     );
     let loaded = page(vec![dell(), apple()], true);
     app.set_records_ledger(loaded.ledger.unwrap(), loaded.guide);
@@ -186,7 +186,7 @@ fn pass_to_a_mode_previews_filing_then_files_it() {
         dry_run: true,
         action: "file".into(),
         records: vec![dell()],
-        message: "Would file in Archive: Dell, XPS 14 laptop.".into(),
+        message: "Would file in Records: Dell, XPS 14 laptop.".into(),
         undo: None,
     });
     press(&mut app, KeyCode::Enter);

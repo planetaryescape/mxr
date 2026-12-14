@@ -1,4 +1,4 @@
-//! Reading (blueprint 22, phase 5): newsletters as an edition you visit,
+//! Newsletters (blueprint 22, phase 5): newsletters as an edition you visit,
 //! a reader, and a Later shelf.
 //!
 //! The unit is a readable item, not a message: a single-essay issue, each
@@ -8,14 +8,14 @@
 use mxr_core::id::{AccountId, MessageId, ThreadId};
 use serde::{Deserialize, Serialize};
 
-/// Reading's words, from the blueprint's copy table (#284).
+/// Newsletters' words, from the blueprint's copy table (#284).
 pub mod reading_copy {
-    pub const HEADER: &str = "Newsletters you chose, as an edition. Read when you like.";
+    pub const HEADER: &str = "The ones you chose, as an edition. Read when you like.";
     pub const NEVER_HAD_ANY: &str = "Newsletters and posts you subscribed to land here, with the ones you read most first. Nothing here is owed: there's no unread count, and items fade unless you keep them.";
     /// Clear for now, before the "since" date and the Later count: "Nothing
     /// new since Tuesday. Later has 4 things saved."
     pub const CLEAR_FOR_NOW: &str = "Nothing new.";
-    pub const ABOUT: &str = "Reading is an edition of the newsletters you chose, with the sources you read most first. Nothing here is owed: items fade after a while unless you press b to keep them for later.";
+    pub const ABOUT: &str = "The newsletters you chose, as an edition, with the sources you read most first. Nothing here is owed: items fade after a while unless you press b to keep them for later.";
     pub const LANDS_HERE: &str =
         "Newsletters, digests and posts from writers: mail with an unsubscribe link that isn't a person or a notification.";
     pub const FIRST_RUN_LINE: &str = "Newsletters, when you like";
@@ -175,7 +175,7 @@ pub struct ReadingItemData {
     #[serde(default)]
     pub tracked: bool,
     pub arrived_at: chrono::DateTime<chrono::Utc>,
-    /// The source email left the inbox outside mxr; this item stays in Reading.
+    /// The source email left the inbox outside mxr; this item stays in Newsletters.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_filed_at: Option<chrono::DateTime<chrono::Utc>>,
     /// When it leaves the edition. Absent on Later, which never expires.
@@ -229,7 +229,7 @@ pub struct ReadingBandGroupData {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct ReadingEmptyData {
-    /// Nothing has ever landed in Reading.
+    /// Nothing has ever landed in Newsletters.
     pub never_had_any: bool,
     /// "Nothing new since Tuesday. Later has 4 things saved."
     pub line: String,
@@ -248,7 +248,7 @@ pub struct ReadingEditionData {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_visit_at: Option<chrono::DateTime<chrono::Utc>>,
     pub left_off_here: bool,
-    /// The shelf, newest first. Its count is the only one Reading shows.
+    /// The shelf, newest first. Its count is the only one Newsletters shows.
     pub later: Vec<ReadingItemData>,
     pub later_count: u32,
     /// Every source in the edition or on Later, best read first.
@@ -257,7 +257,7 @@ pub struct ReadingEditionData {
     /// from issues you finished (else 230).
     pub pace_wpm: u32,
     pub pace_measured: bool,
-    /// Items that expired since the last edition: done in Reading, never
+    /// Items that expired since the last edition: done in Newsletters, never
     /// archived at the provider.
     pub expired_now: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]

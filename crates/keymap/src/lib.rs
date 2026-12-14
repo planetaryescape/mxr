@@ -21,7 +21,7 @@ pub use keys_file::{
     KeysFile, Remapped, ACTIONS_SECTION, SINGLE_KEYS_SETTING, TUI_REMAP_CONTEXTS,
 };
 pub use parity::{tui_cannot_deliver, TuiPassThrough};
-pub use places::place_title;
+pub use places::{context_id, place_title};
 pub use remaps::{ModeRemaps, MODE_SECTIONS};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};

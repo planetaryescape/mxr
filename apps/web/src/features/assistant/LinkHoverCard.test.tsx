@@ -78,7 +78,7 @@ function answer(path: string) {
         {
           thread_id: "t-1234567",
           in_inbox: false,
-          modes: [{ mode: "todo", name: "To do" }],
+          modes: [{ mode: "todo", name: "Todos" }],
           account_id: "a",
           subject: "x",
         },

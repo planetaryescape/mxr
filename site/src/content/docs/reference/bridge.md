@@ -204,7 +204,7 @@ Search jobs support archive, read-and-archive and label changes. They have no un
 ### Retained mailbox Archive operations
 
 These routes implement the provider Inbox action, not filing a record in
-[Archive](/guides/archive/) or the desk's **Done** action. Get the workspace
+[Records](/guides/records/) or the desk's **Done** action. Get the workspace
 identity first. Preview retains the reviewed selection; submit must reuse that
 identity, review ID and mutation. Query is read-only. After a timeout, query
 the same identity; submitting it again resumes only `pending` items and never
@@ -261,7 +261,7 @@ draws them. Done here previews with `dry_run: true` and returns one
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| `GET` | `/mail/now` | Now: People, Due soon, the Updates card and the evening Reading pick (`?account=`) |
+| `GET` | `/mail/now` | Now: People, Due soon, the Notices card and the evening Newsletters pick (`?account=`) |
 | `GET` | `/mail/arrivals` | Now's arrivals line: every email first seen since Now was last opened, counted once by where it went, with Not-sure questions and the track record (`?account=&mark_seen=`; `mark_seen=true` when Now opens starts a visit) |
 | `GET` | `/mail/arrivals/list` | The emails behind one count, newest first (`?bucket=reading&since=&until=&limit=100&account=`); `since` and `until` default to the line's window |
 | `POST` | `/mail/arrivals/modes` | Where each of up to 200 emails went and where it is now, for Inbox's chips (`{message_ids}`) |
@@ -278,9 +278,9 @@ draws them. Done here previews with `dry_run: true` and returns one
 | `POST` | `/mail/threads/previews` | Subject, latest sender, date, snippet, message and unread counts and an attachment flag for up to 100 threads, with no bodies (`{thread_ids}`; unknown ids are left out) |
 | `GET` | `/mail/modes/membership` | Which modes hold one thread and why (`?thread_id=` or `?message_id=`). `limit` keeps per-message asks and assessments to the newest N messages; the reader asks for `0`, while no `limit` keeps the CLI's full evidence |
 | `POST` | `/mail/modes/membership` | The same for up to 100 threads (`{thread_ids, limit?}`) |
-| `POST` | `/mail/modes/{mode}/done` | Done here in `messages`, `todo`, `updates` or `reading` (`{thread_ids, dry_run, todo_ids?, sender?}`): `todo_ids` ticks off only those to-dos, `sender` (`{account_id, sender_email}`) covers all of that sender's threads in Updates or Reading; each outcome carries the toast copy |
+| `POST` | `/mail/modes/{mode}/done` | Done here in `messages`, `todo`, `updates` or `reading` (`{thread_ids, dry_run, todo_ids?, sender?}`): `todo_ids` ticks off only those to-dos, `sender` (`{account_id, sender_email}`) covers all of that sender's threads in Notices or Newsletters; each outcome carries the toast copy |
 | `GET` | `/mail/modes/guide` | How a mode explains itself (`?mode=now`) |
-| `POST` | `/mail/rows/seen` | Acknowledge one exact To do or Updates revision (`{account_id, mode, row_id, revision, dry_run?}`); `mode` is `todo` or `updates`; omitted `dry_run` writes |
+| `POST` | `/mail/rows/seen` | Acknowledge one exact Todos or Notices revision (`{account_id, mode, row_id, revision, dry_run?}`); `mode` is `todo` or `updates`; omitted `dry_run` writes |
 | `POST` | `/mail/hints/{hint}` | Dismiss a hint in every client, or show it again (`{seen}`) |
 
 ```bash
@@ -308,19 +308,19 @@ Replace the placeholders with the returned values, then repeat with
 an email's read flag. Repeating an acknowledgment is safe; acknowledging an
 old revision does not acknowledge a newer one.
 
-Runway, catch-up, individual task, task-change, Updates and Now responses
+Runway, catch-up, individual task, task-change, Notices and Now responses
 carry the same `unread` and `seen_revision` row metadata. Legacy payloads
-may omit them; see [row attention fields](/reference/json-output/#to-do-and-updates-row-attention).
+may omit them; see [row attention fields](/reference/json-output/#todos-and-notices-row-attention).
 
 The list endpoints' `mark_seen` parameter records a mode visit for counts
-such as "expired since you last looked"; Updates also records which source
+such as "expired since you last looked"; Notices also records which source
 suggestions were shown. It does not acknowledge individual row revisions.
 Use `/mail/rows/seen` only when the user opens a row's email or details/peek,
 never on selection or each list refresh.
 
-### To do
+### Todos
 
-All paths below are relative to `/api/v1`. Responses use the daemon's To do
+All paths below are relative to `/api/v1`. Responses use the daemon's Todos
 data. For each mutation, send `dry_run: true` first and review the returned
 preview before repeating with `dry_run: false`.
 
@@ -346,7 +346,7 @@ Sync returns `MicrosoftTodoSync`; each result has a state of `synced`, `changes`
 `conflict` or `paused`, a summary and, when available, `mixer`, `microsoft` and
 `merged` shared-field snapshots. A dry run reads the peer's cache without changing
 tasks or link receipts. Linking authorizes ongoing two-way sync only for that
-task. See [Link a task with Microsoft To Do](/guides/todo/#link-a-task-with-microsoft-to-do).
+task. See [Link a task with Microsoft To Do](/guides/todos/#link-a-task-with-microsoft-to-do).
 
 For resolution offers, `action` is `preview`, `accept`, `dismiss` or `undo`.
 The task ID and suggestion ID must identify the same current offer. Acceptance
@@ -361,7 +361,7 @@ curl -H "Authorization: Bearer $MXR_TOKEN" \
   "$MXR_BASE/api/v1/mail/todos/TODO_ID/resolution"
 ```
 
-### Archive
+### Records
 
 Records: receipts, orders, bookings, bills and documents built from mail.
 Each route is a passthrough to the daemon request it names. Mutations take
@@ -385,7 +385,7 @@ curl -H "Authorization: Bearer $MXR_TOKEN" \
   "$MXR_BASE/api/v1/mail/records/answer?q=lisbon%20booking%20ref"
 ```
 
-### Updates
+### Notices
 
 The daemon builds the digest, its sections and the let-go selection. Pass
 the digest's `selection_token` to `/mail/updates/let-go`; the run refuses
@@ -405,7 +405,7 @@ curl -X POST -H "Authorization: Bearer $MXR_TOKEN" \
   "$MXR_BASE/api/v1/mail/updates/let-go"
 ```
 
-### Reading
+### Newsletters
 
 The daemon cuts newsletters into items, bands and ranks them, and owns the
 article fetch's guards. Item keys are `<message id>:<index>`; URL-encode
@@ -420,7 +420,7 @@ The existing `/mail/actions/unsubscribe-purge` commit retains its clear-mail beh
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| `GET` | `/mail/reading` | The edition: bands, Later, sources (`?account=`, `?mark_visit=true` when the user opens Reading) |
+| `GET` | `/mail/reading` | The edition: bands, Later, sources (`?account=`, `?mark_visit=true` when the user opens Newsletters) |
 | `GET` | `/mail/reading/items/{item_key}` | One item for the reader: text, cleaned HTML, saved article, highlights, minutes left. Never fetches |
 | `POST` | `/mail/reading/later` | Put items on Later or take them off (`{item_keys, later, dry_run}`) |
 | `POST` | `/mail/reading/engagement` | Local engagement (`{item_key, opened, dwell_ms, progress}`); not written with `MXR_ACTIVITY=off` |

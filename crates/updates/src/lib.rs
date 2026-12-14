@@ -5,7 +5,7 @@
         reason = "unit tests unwrap to keep fixture failures direct"
     )
 )]
-//! Updates as a briefing by source (blueprint 22, phase 4).
+//! Notices as a briefing by source (blueprint 22, phase 4).
 //!
 //! Everything here is code, no model: a message becomes a source, a
 //! template, one fact line, the numbers it quotes, a signal and a

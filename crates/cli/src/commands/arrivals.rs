@@ -51,7 +51,7 @@ pub async fn run_arrivals(
                 .map(|raw| {
                     ArrivalBucketData::parse(raw).ok_or_else(|| {
                         anyhow::anyhow!(
-                            "unknown mode `{raw}`; use messages, todo, updates, reading, archive, screened_out, spam or sorting"
+                            "unknown mode `{raw}`; use messages, todos, notices, newsletters, records, screened_out, spam or sorting"
                         )
                     })
                 })
@@ -214,7 +214,9 @@ pub async fn run_move(
     format: Option<OutputFormat>,
 ) -> anyhow::Result<()> {
     let mode = ModeKindData::parse(&mode).ok_or_else(|| {
-        anyhow::anyhow!("unknown mode `{mode}`; use messages, todo, updates, reading or archive")
+        anyhow::anyhow!(
+            "unknown mode `{mode}`; use messages, todos, notices, newsletters or records"
+        )
     })?;
     let mut client = IpcClient::connect().await?;
     let outcome = expect_response(
@@ -266,7 +268,7 @@ fn render_move(outcome: &MoveOutcomeData, format: OutputFormat) -> anyhow::Resul
                         out,
                         "Always for this sender: mxr reclassify {} {} --sender",
                         outcome.message_id,
-                        outcome.to.id()
+                        outcome.to.name().to_ascii_lowercase()
                     );
                 }
             }
@@ -419,10 +421,10 @@ mod tests {
             counts: vec![ArrivalCountData {
                 bucket: ArrivalBucketData::Reading,
                 count: 3,
-                label: "3 Reading".into(),
+                label: "3 Newsletters".into(),
             }],
             also: Vec::new(),
-            line: "Since 08:12: 3 arrived. 3 Reading.".into(),
+            line: "Since 08:12: 3 arrived. 3 Newsletters.".into(),
             clear_line: None,
             latest_at: None,
             not_sure: Vec::new(),
@@ -449,7 +451,7 @@ mod tests {
             sender_name: None,
             subject: "Q4 plan".into(),
             mode: ModeKindData::Updates,
-            line: "Maya copied you on \"Q4 plan\". Updates for now.".into(),
+            line: "Maya copied you on \"Q4 plan\". Notices for now.".into(),
             choices: Vec::new(),
         }];
         let outcome = MoveOutcomeData {
@@ -461,7 +463,7 @@ mod tests {
             to: ModeKindData::Reading,
             sender: false,
             dry_run: false,
-            copy: "Moved to Reading.".into(),
+            copy: "Moved to Newsletters.".into(),
             ask_sender: Some("Always for this sender? (P)".into()),
             hint: None,
             correction_id: Some(7),
@@ -488,7 +490,7 @@ mod tests {
             commands.push(
                 command
                     .replace("<id>", &id.as_str())
-                    .replace("<mode>", "reading"),
+                    .replace("<mode>", "newsletters"),
             );
         }
         assert!(commands.len() >= 4, "found {commands:?}");

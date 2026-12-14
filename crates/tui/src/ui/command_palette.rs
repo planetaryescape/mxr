@@ -743,6 +743,6 @@ mod tests {
         assert_eq!(shortcut("todo.catchup").as_deref(), Some("2"));
         assert_eq!(shortcut("todo.expired").as_deref(), Some("3"));
         assert_eq!(shortcut("nav.inbox").as_deref(), Some("gi / g0"));
-        assert_eq!(shortcut("mail.reply"), None, "Reply is not a To do verb");
+        assert_eq!(shortcut("mail.reply"), None, "Reply is not a Todos verb");
     }
 }

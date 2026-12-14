@@ -1,4 +1,4 @@
-//! Updates over the bridge: the digest, letting go of it, and tuning a
+//! Notices over the bridge: the digest, letting go of it, and tuning a
 //! source. Thin passthroughs to the daemon, which owns the facts, the
 //! cut, the sections and the let-go selection.
 
@@ -18,7 +18,7 @@ struct DigestQuery {
     /// A past cut (RFC3339); the latest when omitted.
     #[serde(default)]
     cut: Option<chrono::DateTime<chrono::Utc>>,
-    /// Record that Updates was opened.
+    /// Record that Notices was opened.
     #[serde(default)]
     mark_seen: bool,
     /// List every update past its window.

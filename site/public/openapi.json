@@ -3824,7 +3824,7 @@
     "/api/v1/mail/messages/{message_id}/move": {
       "post": {
         "tags": [],
-        "summary": "Move one email to a mode (X), or with sender set the sender's mode (P); To do and Archive add it there (dry_run previews)",
+        "summary": "Move one email to a mode (X), or with sender set the sender's mode (P); Todos and Records add it there (dry_run previews)",
         "operationId": "mail_message_move",
         "parameters": [
           {
@@ -4226,7 +4226,7 @@
     "/api/v1/mail/now": {
       "get": {
         "tags": [],
-        "summary": "Now: People, Due soon, one Updates card and an evening Reading pick, at most three items each",
+        "summary": "Now: People, Due soon, one Notices card and an evening newsletter pick, at most three items each",
         "operationId": "mail_now",
         "parameters": [
           {
@@ -4534,7 +4534,7 @@
     "/api/v1/mail/places/{place}": {
       "get": {
         "tags": [],
-        "summary": "List a place (Reading or Paper trail) as bundles by sender",
+        "summary": "List a place (Newsletters or Notices) as bundles by sender",
         "operationId": "mail_place_list",
         "parameters": [
           {
@@ -4708,7 +4708,7 @@
     "/api/v1/mail/reading": {
       "get": {
         "tags": [],
-        "summary": "Reading's edition: bands since your last visit, earlier and fading, ranked by what you read, with Later and the sources",
+        "summary": "Newsletters' edition: bands since your last visit, earlier and fading, ranked by what you read, with Later and the sources",
         "operationId": "mail_reading_edition",
         "parameters": [
           {
@@ -4723,7 +4723,7 @@
           {
             "name": "mark_visit",
             "in": "query",
-            "description": "Record that Reading was opened",
+            "description": "Record that Newsletters was opened",
             "required": false,
             "schema": {
               "type": "boolean"
@@ -4782,7 +4782,7 @@
     "/api/v1/mail/reading/highlights": {
       "get": {
         "tags": [],
-        "summary": "Every Reading highlight, with the same as one Markdown document",
+        "summary": "Every newsletter highlight, with the same as one Markdown document",
         "operationId": "mail_reading_highlights_get",
         "parameters": [
           {
@@ -4813,7 +4813,7 @@
       },
       "post": {
         "tags": [],
-        "summary": "Save a passage from a Reading item, with an optional note",
+        "summary": "Save a passage from a newsletter item, with an optional note",
         "operationId": "mail_reading_highlights_post",
         "requestBody": {
           "content": {
@@ -4932,7 +4932,7 @@
     "/api/v1/mail/reading/items/{item_key}": {
       "get": {
         "tags": [],
-        "summary": "One Reading item for the reader: text, saved article, highlights and minutes left. Never fetches",
+        "summary": "One newsletter item for the reader: text, saved article, highlights and minutes left. Never fetches",
         "operationId": "mail_reading_item",
         "parameters": [
           {
@@ -4965,7 +4965,7 @@
     "/api/v1/mail/reading/items/{item_key}/article": {
       "post": {
         "tags": [],
-        "summary": "Fetch and save the article a Reading item links to, contacting its site; private addresses are refused",
+        "summary": "Fetch and save the article a newsletter item links to, contacting its site; private addresses are refused",
         "operationId": "mail_reading_article",
         "parameters": [
           {
@@ -5008,7 +5008,7 @@
     "/api/v1/mail/reading/items/{item_key}/marginalia": {
       "post": {
         "tags": [],
-        "summary": "Send a Reading item to Marginalia, or find it there if sent before; dry_run contacts nothing",
+        "summary": "Send a newsletter item to Marginalia, or find it there if sent before; dry_run contacts nothing",
         "operationId": "mail_reading_marginalia_send",
         "parameters": [
           {
@@ -5051,7 +5051,7 @@
     "/api/v1/mail/reading/later": {
       "post": {
         "tags": [],
-        "summary": "Put Reading items on Later or take them off (dry_run previews)",
+        "summary": "Put newsletter items on Later or take them off (dry_run previews)",
         "operationId": "mail_reading_later",
         "requestBody": {
           "content": {
@@ -5167,7 +5167,7 @@
     "/api/v1/mail/reading/sources": {
       "post": {
         "tags": [],
-        "summary": "Per-source Reading settings: the sender's own layout, or no more unsubscribe offers",
+        "summary": "Per-source Newsletters settings: the sender's own layout, or no more unsubscribe offers",
         "operationId": "mail_reading_sources",
         "requestBody": {
           "content": {
@@ -5199,7 +5199,7 @@
     "/api/v1/mail/records": {
       "get": {
         "tags": [],
-        "summary": "Archive's ledger: records by month with counts, totals, facets and what is coming up",
+        "summary": "Records' ledger: records by month with counts, totals, facets and what is coming up",
         "operationId": "mail_records_ledger",
         "parameters": [
           {
@@ -5933,7 +5933,7 @@
     "/api/v1/mail/rows/seen": {
       "post": {
         "tags": [],
-        "summary": "Mark the opened To do or Updates row revision seen, without completing it",
+        "summary": "Mark the opened Todos or Notices row revision seen, without completing it",
         "operationId": "mail_row_seen",
         "requestBody": {
           "content": {
@@ -6411,7 +6411,7 @@
     "/api/v1/mail/senders/kind": {
       "post": {
         "tags": [],
-        "summary": "Move a sender to people, Reading, Paper trail or screened out, or back to automatic",
+        "summary": "Move a sender to people, Newsletters, Notices or screened out, or back to automatic",
         "operationId": "mail_sender_kind",
         "requestBody": {
           "content": {
@@ -6910,7 +6910,7 @@
     "/api/v1/mail/todos": {
       "get": {
         "tags": [],
-        "summary": "The To do runway: Now, Coming up by week, Later, Whenever and Done this week",
+        "summary": "The Todos runway: Now, Coming up by week, Later, Whenever and Done this week",
         "operationId": "mail_todos_runway",
         "parameters": [
           {
@@ -6925,7 +6925,7 @@
           {
             "name": "mark_seen",
             "in": "query",
-            "description": "Record that To do was opened, so the expired count starts again",
+            "description": "Record that Todos was opened, so the expired count starts again",
             "required": false,
             "schema": {
               "type": "boolean"
@@ -7466,7 +7466,7 @@
     "/api/v1/mail/updates": {
       "get": {
         "tags": [],
-        "summary": "The Updates digest: one line per source in Needs a look, Changed and Routine, at the latest cut or a past one, plus what arrived since",
+        "summary": "The Notices digest: one line per source in Needs a look, Changed and Routine, at the latest cut or a past one, plus what arrived since",
         "operationId": "mail_updates_digest",
         "parameters": [
           {
@@ -7490,7 +7490,7 @@
           {
             "name": "mark_seen",
             "in": "query",
-            "description": "Record that Updates was opened",
+            "description": "Record that Notices was opened",
             "required": false,
             "schema": {
               "type": "boolean"
@@ -7526,7 +7526,7 @@
     "/api/v1/mail/updates/let-go": {
       "post": {
         "tags": [],
-        "summary": "Let go of a digest or one of its sources: exactly the cut's updates leave Updates, archived only when no other mode holds them (dry_run previews; selection_token pins the run to the preview)",
+        "summary": "Let go of a digest or one of its sources: exactly the cut's updates leave Notices, archived only when no other mode holds them (dry_run previews; selection_token pins the run to the preview)",
         "operationId": "mail_updates_let_go",
         "requestBody": {
           "content": {
@@ -7558,7 +7558,7 @@
     "/api/v1/mail/updates/sources": {
       "post": {
         "tags": [],
-        "summary": "Tune an Updates source: every digest, changes only, muted or breakthrough (dry_run previews)",
+        "summary": "Tune a Notices source: every digest, changes only, muted or breakthrough (dry_run previews)",
         "operationId": "mail_updates_source",
         "requestBody": {
           "content": {
@@ -10352,7 +10352,7 @@
           },
           "chip": {
             "type": "string",
-            "description": "The chip: \"→ Updates · automated sender\"."
+            "description": "The chip: \"→ Notices · automated sender\"."
           },
           "date": {
             "type": "string",
@@ -10476,7 +10476,7 @@
             "items": {
               "$ref": "#/components/schemas/ArrivalCountData"
             },
-            "description": "To do and Archive, shown as \"also\" and never added."
+            "description": "Todos and Records, shown as \"also\" and never added."
           },
           "classification_report": {
             "oneOf": [
@@ -10516,7 +10516,7 @@
           },
           "line": {
             "type": "string",
-            "description": "\"Since 08:12: 50 arrived. 8 Messages · 10 Updates · 31 Reading · 1\nspam. Also 2 in To do.\" or \"Nothing new since 08:12. Latest mail 2h\nago.\""
+            "description": "\"Since 08:12: 50 arrived. 8 Messages · 10 Notices · 31 Newsletters · 1\nspam. Also 2 in Todos.\" or \"Nothing new since 08:12. Latest mail 2h\nago.\""
           },
           "never_bury": {
             "type": "string",
@@ -11034,7 +11034,7 @@
         "properties": {
           "auto_approve": {
             "type": "boolean",
-            "description": "Reversible changes (archive, move, star, read, Reading later,\ncategories, to-do state) run without asking. Sending, deleting, trash, spam and rules always ask. Set\nonly by the user (`SetAssistantAutoApprove`)."
+            "description": "Reversible changes (archive, move, star, read, Newsletters later,\ncategories, to-do state) run without asking. Sending, deleting, trash, spam and rules always ask. Set\nonly by the user (`SetAssistantAutoApprove`)."
           },
           "created_at": {
             "type": "integer",
@@ -21702,7 +21702,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/ModeDoneSenderData",
-                "description": "Updates or Reading: every thread of this sender's there."
+                "description": "Notices or Newsletters: every thread of this sender's there."
               },
               {
                 "type": "null"
@@ -21720,7 +21720,7 @@
             "items": {
               "type": "string"
             },
-            "description": "To do only: tick off just these rows."
+            "description": "Todos only: tick off just these rows."
           }
         }
       },
@@ -21753,7 +21753,7 @@
           },
           "copy": {
             "type": "string",
-            "description": "The handoff toast: \"Done in Messages. Still in To do (due Wed).\" or\n\"Done. Archived in Gmail.\""
+            "description": "The handoff toast: \"Done in Messages. Still in Todos (due Wed).\" or\n\"Done. Archived in Gmail.\""
           },
           "error": {
             "type": [
@@ -21764,7 +21764,7 @@
           },
           "marked": {
             "type": "boolean",
-            "description": "Messages, Updates, Reading: the mode's done mark was written."
+            "description": "Messages, Notices, Newsletters: the mode's done mark was written."
           },
           "marked_read": {
             "type": "integer",
@@ -21794,7 +21794,7 @@
             "items": {
               "type": "string"
             },
-            "description": "To do: the rows ticked off."
+            "description": "Todos: the rows ticked off."
           }
         }
       },
@@ -21876,7 +21876,7 @@
           },
           "name": {
             "type": "string",
-            "description": "\"To do\"."
+            "description": "\"Todos\"."
           },
           "never_had_any": {
             "type": "string",
@@ -21954,7 +21954,7 @@
         "properties": {
           "also_in": {
             "type": "string",
-            "description": "The line other modes show: \"Also in To do: Sign the lease, act by\nMon 13 Oct · due Wed 15 Oct\"."
+            "description": "The line other modes show: \"Also in Todos: Sign the lease, act by\nMon 13 Oct · due Wed 15 Oct\"."
           },
           "early": {
             "type": "boolean",
@@ -21969,7 +21969,7 @@
           },
           "name": {
             "type": "string",
-            "description": "\"To do\"."
+            "description": "\"Todos\"."
           },
           "reason": {
             "type": "string",
@@ -21987,7 +21987,7 @@
             "items": {
               "type": "string"
             },
-            "description": "To do: the open rows holding the thread."
+            "description": "Todos: the open rows holding the thread."
           }
         }
       },
@@ -22101,18 +22101,18 @@
               "string",
               "null"
             ],
-            "description": "\"Always for this sender? (P)\": asked once after a per-email move to\nMessages, Updates or Reading."
+            "description": "\"Always for this sender? (P)\": asked once after a per-email move to\nMessages, Notices or Newsletters."
           },
           "aspect_id": {
             "type": [
               "string",
               "null"
             ],
-            "description": "To do and Archive add the email there: the to-do or record made."
+            "description": "Todos and Records add the email there: the to-do or record made."
           },
           "copy": {
             "type": "string",
-            "description": "\"Moved to Reading.\" / \"All mail from maya@example.com goes to\nReading.\" / \"Would move to Reading.\""
+            "description": "\"Moved to Newsletters.\" / \"All mail from maya@example.com goes to\nNewsletters.\" / \"Would move to Newsletters.\""
           },
           "correction_id": {
             "type": [
@@ -22458,11 +22458,11 @@
             "items": {
               "$ref": "#/components/schemas/MoveChoiceData"
             },
-            "description": "The answers, one key each: Messages, To do, Updates, Reading,\nArchive."
+            "description": "The answers, one key each: Messages, Todos, Notices, Newsletters,\nRecords."
           },
           "line": {
             "type": "string",
-            "description": "\"Maya Ortiz copied you on \"Q4 plan\". Updates for now.\""
+            "description": "\"Maya Ortiz copied you on \"Q4 plan\". Notices for now.\""
           },
           "message_id": {
             "$ref": "#/components/schemas/MessageId"
@@ -22705,7 +22705,7 @@
             "items": {
               "$ref": "#/components/schemas/RecordMomentData"
             },
-            "description": "Archive records with a moment soon (a trip in 72 hours, a ticket\ntoday, a return window closing, a warranty ending), soonest first,\nat most three. One line on Now, never a badge."
+            "description": "Records with a moment soon (a trip in 72 hours, a ticket\ntoday, a return window closing, a warranty ending), soonest first,\nat most three. One line on Now, never a badge."
           },
           "due_soon": {
             "$ref": "#/components/schemas/NowDueData"
@@ -22752,7 +22752,7 @@
               "string",
               "null"
             ],
-            "description": "\"Not now: Reading 6 this week\", while the pick isn't showing."
+            "description": "\"Not now: Newsletters 6 this week\", while the pick isn't showing."
           },
           "people": {
             "$ref": "#/components/schemas/NowPeopleData",
@@ -22783,7 +22783,7 @@
       },
       "NowDueData": {
         "type": "object",
-        "description": "Due soon: To do's Now band, by act-by.",
+        "description": "Due soon: Todos' Now band, by act-by.",
         "required": [
           "todos",
           "total"
@@ -22940,7 +22940,7 @@
       },
       "NowUpdateSourceData": {
         "type": "object",
-        "description": "One source on the Updates card.",
+        "description": "One source on the Notices card.",
         "required": [
           "sender_email",
           "count"
@@ -22964,7 +22964,7 @@
       },
       "NowUpdatesCardData": {
         "type": "object",
-        "description": "The Updates card: the latest digest as one item, whatever the count:\nits headline, up to three lines that need a look or changed, and how\nmuch routine waits behind them.",
+        "description": "The Notices card: the latest digest as one item, whatever the count:\nits headline, up to three lines that need a look or changed, and how\nmuch routine waits behind them.",
         "required": [
           "message_count",
           "source_count",
@@ -22991,7 +22991,7 @@
               "string",
               "null"
             ],
-            "description": "\"Let go of 31 updates from 12 sources; 2 also in To do stay there.\""
+            "description": "\"Let go of 31 updates from 12 sources; 2 also in Todos stay there.\""
           },
           "line": {
             "type": "string",
@@ -23014,7 +23014,7 @@
               "string",
               "null"
             ],
-            "description": "\"+23 routine\", when routine or further lines wait in Updates."
+            "description": "\"+23 routine\", when routine or further lines wait in Notices."
           },
           "selection_token": {
             "type": "string",
@@ -23098,7 +23098,7 @@
           },
           "sender_name": {
             "type": "string",
-            "description": "\"Acme\", as Updates names the source. Shown with `sender_host`: the\nname is the sender's choice, the host is where the mail came from."
+            "description": "\"Acme\", as Notices names the source. Shown with `sender_host`: the\nname is the sender's choice, the host is where the mail came from."
           },
           "subject": {
             "type": "string"
@@ -23692,7 +23692,7 @@
               "null"
             ],
             "format": "int32",
-            "description": "What the entry holds now, for a quiet count. Absent where a count\nmeans nothing (Archive, Inbox).",
+            "description": "What the entry holds now, for a quiet count. Absent where a count\nmeans nothing (Records, Inbox).",
             "minimum": 0
           },
           "early_note": {
@@ -23927,7 +23927,7 @@
           "expired_now": {
             "type": "integer",
             "format": "int32",
-            "description": "Items that expired since the last edition: done in Reading, never\narchived at the provider.",
+            "description": "Items that expired since the last edition: done in Newsletters, never\narchived at the provider.",
             "minimum": 0
           },
           "generated_at": {
@@ -23950,7 +23950,7 @@
             "items": {
               "$ref": "#/components/schemas/ReadingItemData"
             },
-            "description": "The shelf, newest first. Its count is the only one Reading shows."
+            "description": "The shelf, newest first. Its count is the only one Newsletters shows."
           },
           "later_count": {
             "type": "integer",
@@ -23992,7 +23992,7 @@
           },
           "never_had_any": {
             "type": "boolean",
-            "description": "Nothing has ever landed in Reading."
+            "description": "Nothing has ever landed in Newsletters."
           }
         }
       },
@@ -24364,7 +24364,7 @@
               "null"
             ],
             "format": "date-time",
-            "description": "The source email left the inbox outside mxr; this item stays in Reading."
+            "description": "The source email left the inbox outside mxr; this item stays in Newsletters."
           },
           "standfirst": {
             "type": [
@@ -25091,7 +25091,7 @@
           },
           "message": {
             "type": "string",
-            "description": "The toast: \"Filed in Archive.\", never \"Archived\"."
+            "description": "The toast: \"Filed in Records.\", never \"Archived\"."
           },
           "records": {
             "type": "array",
@@ -34567,7 +34567,7 @@
           },
           {
             "type": "object",
-            "description": "The To do runway: Now, Coming up by week, Later, Whenever and Done\nthis week, with the headline, the empty state and the catch-up\ncount. `mark_seen` records that To do was opened, so the next\n\"expired since you last looked\" counts from now. Returns\n`ResponseData::TodoRunway`.",
+            "description": "The Todos runway: Now, Coming up by week, Later, Whenever and Done\nthis week, with the headline, the empty state and the catch-up\ncount. `mark_seen` records that Todos was opened, so the next\n\"expired since you last looked\" counts from now. Returns\n`ResponseData::TodoRunway`.",
             "required": [
               "cmd"
             ],
@@ -35020,7 +35020,7 @@
           },
           {
             "type": "object",
-            "description": "Mark only the exact To do or Updates row revision that was opened or\npeeked. Does not read the source email or complete/let go of the row.\nReturns `Ack`; dry runs validate without writing.",
+            "description": "Mark only the exact Todos or Notices row revision that was opened or\npeeked. Does not read the source email or complete/let go of the row.\nReturns `Ack`; dry runs validate without writing.",
             "required": [
               "account_id",
               "mode",
@@ -35054,7 +35054,7 @@
           },
           {
             "type": "object",
-            "description": "Now, the front page: People, Due soon, one Updates card and an\nevening Reading pick, at most three items each, with \"and N more\"\nlines and the clear state. Local reads only. Returns\n`ResponseData::Now`.",
+            "description": "Now, the front page: People, Due soon, one Notices card and an\nevening newsletter pick, at most three items each, with \"and N more\"\nlines and the clear state. Local reads only. Returns\n`ResponseData::Now`.",
             "required": [
               "cmd"
             ],
@@ -35287,7 +35287,7 @@
           },
           {
             "type": "object",
-            "description": "Move one email to a mode (`X`), or with `sender` set the sender's\nmode for all their mail (`K`). Messages, Updates and Reading move\nit; To do and Archive add it there (a to-do, a record). Takes effect\nin every client at once and is stored as a correction. `source:\n\"not_sure\"` answers a Not-sure question. Returns\n`ResponseData::MessageMoved` with the id `UndoMove` takes.",
+            "description": "Move one email to a mode (`X`), or with `sender` set the sender's\nmode for all their mail (`K`). Messages, Notices and Newsletters move\nit; Todos and Records add it there (a to-do, a record). Takes effect\nin every client at once and is stored as a correction. `source:\n\"not_sure\"` answers a Not-sure question. Returns\n`ResponseData::MessageMoved` with the id `UndoMove` takes.",
             "required": [
               "message_id",
               "mode",
@@ -35372,7 +35372,7 @@
           },
           {
             "type": "object",
-            "description": "Done here: the thread leaves `mode` until a new message arrives\n(To do ticks its open rows off). When no other mode holds the\nthread and `modes.archive_on_last_done` is on, it is archived at\nthe provider too. Each outcome carries the handoff copy. `dry_run`\nreturns the same plan without changing anything; the real run\nreturns one `mutation_id` for `UndoMutation`. Archive has no done.\nIn To do, `todo_ids` ticks off only those rows; To do lets go of a\nthread only once none of its to-dos is open. `sender` adds every\nthread of that sender's in the mode (Updates or Reading), resolved\nhere so the preview and the run cover the same set. Returns\n`ResponseData::ModeDone`.",
+            "description": "Done here: the thread leaves `mode` until a new message arrives\n(Todos ticks its open rows off). When no other mode holds the\nthread and `modes.archive_on_last_done` is on, it is archived at\nthe provider too. Each outcome carries the handoff copy. `dry_run`\nreturns the same plan without changing anything; the real run\nreturns one `mutation_id` for `UndoMutation`. Records has no done.\nIn Todos, `todo_ids` ticks off only those rows; Todos lets go of a\nthread only once none of its to-dos is open. `sender` adds every\nthread of that sender's in the mode (Notices or Newsletters), resolved\nhere so the preview and the run cover the same set. Returns\n`ResponseData::ModeDone`.",
             "required": [
               "mode",
               "cmd"
@@ -35620,7 +35620,7 @@
           },
           {
             "type": "object",
-            "description": "Archive's ledger: records newest first by transaction date, one page\nof `limit` from `offset`, with month counts and totals, facet counts\nand the \"coming up\" strip over every matching record. Local reads\nonly. Returns `ResponseData::RecordLedger`.",
+            "description": "Records' ledger: records newest first by transaction date, one page\nof `limit` from `offset`, with month counts and totals, facet counts\nand the \"coming up\" strip over every matching record. Local reads\nonly. Returns `ResponseData::RecordLedger`.",
             "required": [
               "cmd"
             ],
@@ -35920,7 +35920,7 @@
           },
           {
             "type": "object",
-            "description": "The edition: Reading's items in three bands (since your last visit,\nearlier, fading), ranked inside by how much you read each source,\nplus Later and the sources. Items past their source's window are\nmarked done in Reading on the way (never archived at the provider).\n`mark_visit` records that Reading was opened, so the next visit's\n\"since you were last here\" starts from this one. Returns\n`ResponseData::ReadingEdition`.",
+            "description": "The edition: Newsletters' items in three bands (since your last visit,\nearlier, fading), ranked inside by how much you read each source,\nplus Later and the sources. Items past their source's window are\nmarked done in Newsletters on the way (never archived at the provider).\n`mark_visit` records that Newsletters was opened, so the next visit's\n\"since you were last here\" starts from this one. Returns\n`ResponseData::ReadingEdition`.",
             "required": [
               "cmd"
             ],
@@ -36571,7 +36571,7 @@
           },
           {
             "type": "object",
-            "description": "The Updates briefing (blueprint 22, phase 4): everything that\narrived by the cut (`cut`, else the latest one) and wasn't let go,\none line per source in Needs a look, Changed and Routine, plus what\narrived since. Rules only; deltas are computed, never written by a\nmodel. `mark_seen` records that Updates was opened, so the expired\ncount starts again and the mute question counts as asked;\n`expired` lists every update past its window. Returns\n`ResponseData::UpdatesDigest`.",
+            "description": "The Notices briefing (blueprint 22, phase 4): everything that\narrived by the cut (`cut`, else the latest one) and wasn't let go,\none line per source in Needs a look, Changed and Routine, plus what\narrived since. Rules only; deltas are computed, never written by a\nmodel. `mark_seen` records that Notices was opened, so the expired\ncount starts again and the mute question counts as asked;\n`expired` lists every update past its window. Returns\n`ResponseData::UpdatesDigest`.",
             "required": [
               "cmd"
             ],
@@ -36609,7 +36609,7 @@
           },
           {
             "type": "object",
-            "description": "Let go of a digest: every update in the cut leaves Updates, shown or\nhidden by tuning or expiry, and nothing that arrived after it. A\nthread no other mode holds is archived at the provider when\n`modes.archive_on_last_done` is on. `source_key` lets go of one\nsource only. `dry_run` returns the same selection; pass its\n`selection_token` back and the run refuses if the cut changed in\nbetween. Returns `ResponseData::UpdatesLetGo`.",
+            "description": "Let go of a digest: every update in the cut leaves Notices, shown or\nhidden by tuning or expiry, and nothing that arrived after it. A\nthread no other mode holds is archived at the provider when\n`modes.archive_on_last_done` is on. `source_key` lets go of one\nsource only. `dry_run` returns the same selection; pass its\n`selection_token` back and the run refuses if the cut changed in\nbetween. Returns `ResponseData::UpdatesLetGo`.",
             "required": [
               "cmd"
             ],
@@ -36692,7 +36692,7 @@
           },
           {
             "type": "object",
-            "description": "A place (Reading or Paper trail): inbox mail of that kind grouped by\nsender, newest bundle first, each with the reason it is there.\n`account_id: None` covers every enabled account.",
+            "description": "A place (Newsletters or Notices): inbox mail of that kind grouped by\nsender, newest bundle first, each with the reason it is there.\n`account_id: None` covers every enabled account.",
             "required": [
               "place",
               "cmd"
@@ -36770,7 +36770,7 @@
           },
           {
             "type": "object",
-            "description": "Move a sender to a kind for this and all future mail, or with\n`kind: None` return it to automatic. Stored as the sender's screener\ndecision (People: allow, Reading: feed, Paper trail: paper trail,\nScreened out: deny).",
+            "description": "Move a sender to a kind for this and all future mail, or with\n`kind: None` return it to automatic. Stored as the sender's screener\ndecision (People: allow, Newsletters: feed, Notices: paper_trail,\nScreened out: deny).",
             "required": [
               "account_id",
               "sender_email",
@@ -36899,7 +36899,7 @@
           },
           {
             "type": "object",
-            "description": "Gists for list rows, many conversations at once. Returns the cached\ngists that still match each conversation at once, without calling a\nmodel. With `generate`, conversations from people that have none are\nqueued for a background writer, in the order given (put the rows on\nscreen first); each gist arrives as `DaemonEvent::ThreadGistReady`.\nWith `automated`, conversations from automated senders (receipts,\nalerts: what Updates shows) are queued too, and written with the\nnotification prompt. A newer request goes ahead of older ones, and\nasking again for a queued conversation never queues it twice. At\nmost 100 ids. Returns `ResponseData::ThreadGists`.",
+            "description": "Gists for list rows, many conversations at once. Returns the cached\ngists that still match each conversation at once, without calling a\nmodel. With `generate`, conversations from people that have none are\nqueued for a background writer, in the order given (put the rows on\nscreen first); each gist arrives as `DaemonEvent::ThreadGistReady`.\nWith `automated`, conversations from automated senders (receipts,\nalerts: what Notices shows) are queued too, and written with the\nnotification prompt. A newer request goes ahead of older ones, and\nasking again for a queued conversation never queues it twice. At\nmost 100 ids. Returns `ResponseData::ThreadGists`.",
             "required": [
               "thread_ids",
               "cmd"
@@ -41465,7 +41465,7 @@
             "properties": {
               "copy": {
                 "type": "string",
-                "description": "\"Moved back to Reading.\" or \"Already undone.\""
+                "description": "\"Moved back to Newsletters.\" or \"Already undone.\""
               },
               "correction_id": {
                 "type": "integer",
@@ -43204,7 +43204,7 @@
           },
           "label": {
             "type": "string",
-            "description": "\"Messages\", \"Updates\", \"Reading\", \"Block\"."
+            "description": "\"Messages\", \"Notices\", \"Newsletters\", \"Block\"."
           }
         }
       },
@@ -45767,7 +45767,7 @@
             "items": {
               "$ref": "#/components/schemas/ModeKindData"
             },
-            "description": "The modes keeping it in the provider's inbox: Inbox's \"held by To\ndo\" chip. Archive never holds."
+            "description": "The modes keeping it in the provider's inbox: Inbox's \"held by\nTodos\" chip. Records never holds."
           },
           "in_inbox": {
             "type": "boolean",
@@ -47990,7 +47990,7 @@
               "string",
               "null"
             ],
-            "description": "A sign-in alert, failed payment or delivery problem not yet in To\ndo: \"Suggested to-do: new sign-in alert (rule). t adds it.\" mxr\nmakes it automatically only with verified receiver evidence."
+            "description": "A sign-in alert, failed payment or delivery problem not yet in\nTodos: \"Suggested to-do: new sign-in alert (rule). t adds it.\" mxr\nmakes it automatically only with verified receiver evidence."
           },
           "todo_title": {
             "type": "string",
@@ -48268,7 +48268,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Every cut of the day, from `updates.cuts`: [\"08:00\", \"16:30\"]."
+            "description": "Every cut of the day, from `notices.cuts`: [\"08:00\", \"16:30\"]."
           },
           "label": {
             "type": "string",
@@ -48370,7 +48370,7 @@
               "string",
               "null"
             ],
-            "description": "What letting go of this digest would do: \"Let go of 31 updates from\n12 sources; 2 also in To do stay there.\""
+            "description": "What letting go of this digest would do: \"Let go of 31 updates from\n12 sources; 2 also in Todos stay there.\""
           },
           "message_count": {
             "type": "integer",
@@ -48410,7 +48410,7 @@
           "source_total": {
             "type": "integer",
             "format": "int32",
-            "description": "Sources seen in this account's Updates, and how many are muted.",
+            "description": "Sources seen in this account's Notices, and how many are muted.",
             "minimum": 0
           }
         }
@@ -48487,7 +48487,7 @@
           "in_todo_count": {
             "type": "integer",
             "format": "int32",
-            "description": "Threads To do also holds: they stay in the inbox.",
+            "description": "Threads Todos also holds: they stay in the inbox.",
             "minimum": 0
           },
           "items": {
@@ -48499,7 +48499,7 @@
           },
           "line": {
             "type": "string",
-            "description": "\"Let go of 31 updates from 12 sources; 2 also in To do stay there.\""
+            "description": "\"Let go of 31 updates from 12 sources; 2 also in Todos stay there.\""
           },
           "message_count": {
             "type": "integer",

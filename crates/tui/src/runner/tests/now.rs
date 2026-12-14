@@ -72,7 +72,7 @@ fn e_on_a_person_is_done_in_messages_and_u_undoes_it() {
         &[outcome(
             thread.clone(),
             ModeKindData::Messages,
-            "Done in Messages. Still in To do (due Mon).",
+            "Done in Messages. Still in Todos (due Mon).",
         )],
         Some("mutation-1".into()),
         false,
@@ -80,7 +80,7 @@ fn e_on_a_person_is_done_in_messages_and_u_undoes_it() {
     assert!(matches!(
         effect,
         Ok(MutationEffect::ModeDone(ref copy))
-            if copy == "Done in Messages. Still in To do (due Mon). u to undo"
+            if copy == "Done in Messages. Still in Todos (due Mon). u to undo"
     ));
     app.set_pending_undo(undo.expect("an undo"));
     app.pending_mutation_queue.clear();
@@ -172,7 +172,7 @@ fn enter_opens_each_row_in_its_own_mode() {
     assert_eq!(
         app.mailbox.mailbox_view,
         MailboxView::Updates,
-        "the Updates card opens Updates"
+        "the Notices card opens Notices"
     );
 }
 

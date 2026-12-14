@@ -1,4 +1,4 @@
-//! Archive's subscriptions: receipts and invoices from one issuer for one
+//! Records' subscriptions: receipts and invoices from one issuer for one
 //! product that come at a steady cadence, with what they cost, when the
 //! next charge is due and how the price moved. Not the newsletters of
 //! `ListSubscriptions`, which are mail you subscribed to.

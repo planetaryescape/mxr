@@ -179,7 +179,7 @@ pub(super) static DATED_REQUEST: Family = Family {
         .asking(AskKind::Send, false)
         .reviewed(
             &["todo"],
-            "A colleague's request with a verb, an object and a date in their own words is an instruction, so it makes a to-do while the date is open (the landlord's lease in modes-landlord-reply is the same shape); chapter 37 puts a request for an action other than a reply in To do. The kind follows each phrasing's main verb (see `variant_ask`): a confirmation is a reply, so it is no item. No reply is owed in any phrasing, because your reply follows in the thread. Mail whose date had passed before it was found makes no to-do, as todo-event-already-over says.",
+            "A colleague's request with a verb, an object and a date in their own words is an instruction, so it makes a to-do while the date is open (the landlord's lease in modes-landlord-reply is the same shape); chapter 37 puts a request for an action other than a reply in Todos. The kind follows each phrasing's main verb (see `variant_ask`): a confirmation is a reply, so it is no item. No reply is owed in any phrasing, because your reply follows in the thread. Mail whose date had passed before it was found makes no to-do, as todo-event-already-over says.",
         ),
         Turn::you("bulk-dated-request-your-reply", "Your reply"),
         Turn::them(
@@ -391,7 +391,7 @@ pub(super) static COPIED_THREAD: Family = Family {
     ],
 };
 
-const COPIED_WHY: &str = "You are only copied, so the thread is not addressed to you. The copied rule puts it in Updates and Now asks 'Not sure' (D119 U1); the not-sure mark is not one of the four questions. Same call as messages-copied-only.";
+const COPIED_WHY: &str = "You are only copied, so the thread is not addressed to you. The copied rule puts it in Notices and Now asks 'Not sure' (D119 U1); the not-sure mark is not one of the four questions. Same call as messages-copied-only.";
 
 const COPIED_TURNS: [Turn; 5] = [
     Turn::them(

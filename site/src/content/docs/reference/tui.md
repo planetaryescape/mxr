@@ -77,10 +77,10 @@ Behavior:
 - An open message shows when it arrived in your local time, never UTC and
   never a day alone: `Today 14:02 · 2h ago` for today's mail, `Tue 21 Oct
   14:02` for earlier mail this year, and `Tue 21 Oct 2025 14:02` after that.
-  The same wording heads each message in Messages and Reading. List rows keep
+  The same wording heads each message in Messages and Newsletters. List rows keep
   the compact form.
-- The sidebar opens **Now**, **Messages**, **To do**, **Updates**, **Reading**,
-  **Archive** and **Inbox**. Additional views include Screener, Reply queue,
+- The sidebar opens **Now**, **Messages**, **Todos**, **Notices**, **Newsletters**,
+  **Records** and **Inbox**. Additional views include Screener, Reply queue,
   Waiting on, Snoozed and Subscriptions.
 
 In a list that mixes accounts, each email row shows its account as a coloured
@@ -91,13 +91,13 @@ the message came to.
 ## Now and the modes
 
 Press `gh` for [Now](/guides/now/), the front page of people waiting on you,
-tasks due soon, the Updates digest and an evening Reading pick. Open a row to
+tasks due soon, the Notices digest and an evening Newsletters pick. Open a row to
 continue in its mode: `Enter` on a person opens Messages on that
 conversation, and `r`, `a` and `f` reply, reply all and forward. `o` opens the
 email itself, full width, since the modes draw no reader beside their list;
 `Esc` comes back to the mode. `gm` opens [Messages](/guides/messages/), `gx`
-opens [To do](/guides/todo/), and `ge` opens [Archive](/guides/archive/). In
-To do, `Space` opens the lit row's details under it, as the web app's do: its
+opens [Todos](/guides/todos/), and `ge` opens [Records](/guides/records/). In
+Todos, `Space` opens the lit row's details under it, as the web app's do: its
 dates, why it is here, the email's first lines and where each field came
 from. `Space` again or `Esc` closes them.
 
@@ -116,11 +116,11 @@ voice; sending with a reminder is in the palette. `Esc` or `q` goes back to wher
 opened it ([Reply to everyone you owe](/guides/focus-and-reply/#in-the-tui)).
 The keys are in the [keybindings reference](/reference/keybindings/#focus--reply).
 
-## Updates
+## Notices
 
-**Updates** (`gu`) is the briefing lens: the latest digest in Needs a look,
+**Notices** (`gu`) is the briefing lens: the latest digest in Needs a look,
 Changed and Routine, one line per source, with what arrived after the cut
-below it ([Read Updates as a briefing](/guides/updates/)). `E` lets go of
+below it ([Read Notices as a briefing](/guides/notices/)). `E` lets go of
 the digest after a preview, `e` lets go of one source, `t` makes a to-do
 from a line, `P` tunes the source, `L` opens the line's link and `o` the
 email. `Space` opens the lit line's details under it, as the web app's peek
@@ -128,7 +128,7 @@ does: the whole fact when the row cuts it, when the latest email arrived and
 its first lines, why the update is here, the numbers the mail quoted, a
 tracker's state, a parcel's items and references, and where `L` and `o` go.
 `Space` again or `Esc` closes them. The keys are in the
-[keybindings reference](/reference/keybindings/#updates).
+[keybindings reference](/reference/keybindings/#notices).
 
 ## Snoozed
 
@@ -139,23 +139,23 @@ message and the list's keys act on the lit conversation. `w` wakes it now:
 every snoozed message in the conversation goes back to the inbox. `b` sends
 it away again. `mxr snoozed` and `mxr unsnooze` do the same from the CLI.
 
-## Reading and Updates
+## Newsletters and Notices
 
-Open the [Reading edition](/guides/reading/) with `g r`. Open the
-[Updates digest](/guides/updates/) with `g u`. A saved `open_paper_trail`
-shortcut now opens Updates. Use `open_updates` for new shortcut entries.
+Open the [Newsletters edition](/guides/newsletters/) with `g r`. Open the
+[Notices digest](/guides/notices/) with `g u`. A saved `open_paper_trail`
+shortcut now opens Notices. Use `open_notices` for new shortcut entries.
 If your `keys.toml` remaps a `place.*` action, remove that entry and use
-the [Updates key list](/reference/keybindings/#updates) to find its current action.
+the [Notices key list](/reference/keybindings/#notices) to find its current action.
 
-In Updates, `s` pins or unpins the latest email on the selected line. To preview a
-sender sweep, choose **Sweep this sender out of Updates** in the palette.
+In Notices, `s` pins or unpins the latest email on the selected line. To preview a
+sender sweep, choose **Sweep this sender out of Notices** in the palette.
 Press `u` after the sweep to undo it.
 
 
-## Archive
+## Records
 
-Archive (`ge`) is a records lens: receipts, orders, bookings, bills and
-documents, one row per record ([Archive](/guides/archive/)). The answer box
+Records (`ge`) is a list of records: receipts, orders, bookings, bills and
+documents, one row per record ([Records](/guides/records/)). The answer box
 sits at the top; `/` focuses it and `Enter` asks, and the answer card shows
 the field, where it came from and whether it is checked. Below it are the
 "Coming up" lines and the ledger by month, each month with its count and
@@ -166,14 +166,14 @@ record, or an answer appears, a one-line hint in the status line names its
 key, and `Esc` dismisses it for good. On a conversation, `X` then `e`
 files it as a record; **Pass to a mode** in the palette shows the card
 first. The keys are in the
-[keybindings reference](/reference/keybindings/#archive).
+[keybindings reference](/reference/keybindings/#records).
 
 Mailbox Archive is a separate provider action. Open the command palette with
 `:` and choose **Preview Archive selection** for the selected messages.
 The palette also lists query and submit commands for retained operation IDs.
 After a lost response, query the same ID. Submitting that ID can resume only
 `pending` items; an `unknown` effect is not repeated. This does not file a
-record in Archive or invoke the desk's **Done** action.
+record in Records or invoke the desk's **Done** action.
 
 ## Thread context
 
@@ -318,7 +318,7 @@ them too.
   then a **Custom…** entry that opens a text prompt with a live preview of
   the resolved time, using the same
   [time phrases](/reference/time-phrases/) as `mxr snooze --until`. Later is
-  the reply queue in mail and Messages and the Later shelf in Reading; a time
+  the reply queue in mail and Messages and the Later shelf in Newsletters; a time
   snoozes the email, takes a Messages conversation off until then, or
   schedules a to-do. `j` and `k`, the arrows, or `Ctrl-n` and `Ctrl-p` move,
   as in the web app's Not now. `Z` says where it went until 0.6.197.
@@ -372,8 +372,8 @@ them too.
 ## Discovery model
 
 - Hints: the first time the cursor reaches an element a mode explains
-  (Now's first why line, To do's first row, Messages' Got it, an
-  Archive answer), one sentence naming its key shows in the status line.
+  (Now's first why line, Todos' first row, Messages' Got it, an
+  Records answer), one sentence naming its key shows in the status line.
   `Esc` or using that key dismisses it in every client; `mxr modes hint ID
   --show` brings one back. There is no tour.
 - Command palette: broad action surface

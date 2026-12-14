@@ -214,7 +214,7 @@ export type PhoneTab = "now" | "messages" | "todo" | "reading" | "more";
 export function phoneTabFor(path: string, lane?: unknown): PhoneTab {
   if (under("/now", path)) return "now";
   if (under("/messages", path)) return lane === "theirs" ? "more" : "messages";
-  if (under("/todo", path)) return "todo";
-  if (under("/reading", path)) return "reading";
+  if (under("/todos", path)) return "todo";
+  if (under("/newsletters", path)) return "reading";
   return "more";
 }

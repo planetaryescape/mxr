@@ -156,7 +156,14 @@ export function ThreadDetail({ threadId, webPath, replyTo, onChange }: Props) {
                 title="Reply"
                 icon={Icon.Reply}
                 shortcut={keyFor("mail.reply")}
-                target={<ReplyForm messageId={answer.messageId} to={answer.to} onSent={onChange} />}
+                target={
+                  <ReplyForm
+                    threadId={threadId}
+                    messageId={answer.messageId}
+                    to={answer.to}
+                    onSent={onChange}
+                  />
+                }
               />
             )}
             {answer && (
@@ -166,6 +173,7 @@ export function ThreadDetail({ threadId, webPath, replyTo, onChange }: Props) {
                 shortcut={keyFor("mail.reply-all")}
                 target={
                   <ReplyForm
+                    threadId={threadId}
                     messageId={answer.messageId}
                     kind="reply_all"
                     to={answer.to}

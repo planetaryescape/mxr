@@ -231,10 +231,22 @@ on the toast, instead of being reported as done.
 
 ## Reply
 
-Reply opens a form with the recipients and subject filled in and an empty
-body, as the web composer does. Draft for Me (in the ⌘K action panel) opens a
-model submenu, then sends the text region in the form, with the exact reply or reply-all intent, to
-mxr's writing help. It opens a proof showing additions in bold, removals
+Press **⌘R** to reply or **⌘⇧R** to reply to everyone in a conversation.
+Start typing in the editor. The addresses, subject and a short extract from
+the selected message appear below your text. Use `**bold**` or `*italic*`
+to emphasise words.
+
+Press **⌘D** to preview your reply. Check the recipients and sending address
+on the right. The original message appears below your reply if it’s available
+on this Mac. The preview leaves it unread and keeps it out of the reply.
+Press **⌘D** again to keep writing. If the original is missing, choose
+**Reload Original Message** in **⌘K**. Your text stays in the editor.
+
+### Check a suggested draft
+
+Choose **Draft for Me** in **⌘K** and pick a model. Raycast sends your text
+and the choice of Reply or Reply All to mxr’s writing help.
+It opens a proof showing additions in bold, removals
 struck through and unanswered details in inline code. The metadata says which
 model ran, whether it used your writing history, which voice samples it used,
 which of your sentences changed and what details remain open. Each Voice
@@ -248,8 +260,9 @@ Revise with Note applies a note to the shown proof, and
 Escape keeps your text. Gaps block sending and cannot be overridden. If the
 form changes while a proof is being prepared, that proof cannot be accepted.
 
-Send Reply runs the same pre-send safety check the daemon enforces on every
-send:
+### Send or keep the reply
+
+Press **⌘↩** in the editor to send. The daemon checks the reply before it leaves your Mac.
 
 - If the check finds no issues, Raycast schedules the reply for 10 seconds
   from now. The daemon checks for scheduled replies once a minute, so the

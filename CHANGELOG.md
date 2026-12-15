@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.331](https://github.com/planetaryescape/mxr/compare/v0.6.330...v0.6.331) (2026-12-15)
+
+
+### Features
+
+* **mail-conformance:** expand conformance suite to 101 RFC-traced tests across 14 profiles ([#1261](https://github.com/planetaryescape/mxr/issues/1261)) ([12f4796](https://github.com/planetaryescape/mxr/commit/12f4796782d8f5d417f4fb11bc3111fa1a72a849))
+
 ## [0.6.330](https://github.com/planetaryescape/mxr/compare/v0.6.329...v0.6.330) (2026-12-15)
 
 

@@ -3,8 +3,8 @@ source: crates/daemon/src/handler/tests/classify_eval.rs
 expression: "report(&summary, &mismatches)"
 ---
 label schema v3; 185 labelled in the set, 185 in the mailbox, 0 not placed
-who     180/182  98.9%
-home    179/182  98.4%
+who     178/182  97.8%
+home    177/182  97.3%
 record  171/182  94.0%
 
 asks graded on 185 emails
@@ -91,7 +91,7 @@ zone             authored+forwarded+subject+unattributed emails      2 expected 
 zone             authored+quoted+signature+subject+unattributed emails      1 expected     0 found     0 tp     0 fp     0 fn     0 precision      - recall      -
 zone             authored+subject+unattributed      emails    181 expected    35 found    35 tp    35 fp     0 fn     0 precision 100.0% recall 100.0%
 
-17 mismatches
+21 mismatches
 calendar-invite demo-msg-128 due: expected 7 days 11 hours after it was sent, got none [label to check]
 colleague-fyi-no-need-to-reply demo-msg-113 home: expected updates, got messages [label to check]
 direct-parking-charge demo-msg-178 record: expected yes, got no [label to check]
@@ -109,3 +109,7 @@ todo-council-statement demo-msg-6 record: expected yes, got no [label to check]
 todo-council-statement demo-msg-7 record: expected yes, got no [label to check]
 todo-council-statement demo-msg-8 record: expected yes, got no [label to check]
 todo-statement-ready demo-msg-13 record: expected no, got yes [label to check]
+vet-balance-now-payable demo-msg-199 who: expected machine, got person
+vet-balance-now-payable demo-msg-199 home: expected updates, got messages
+vet-balance-paid-by-insurer demo-msg-200 who: expected machine, got person
+vet-balance-paid-by-insurer demo-msg-200 home: expected updates, got messages

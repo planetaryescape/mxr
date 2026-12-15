@@ -648,9 +648,7 @@ fn ground(reason: Option<Reason>) -> (KindRuleData, &'static str) {
                 KindRuleData::ListUnsubscribe
             }
             Sign::BankAlert => KindRuleData::TransactionAlert,
-            Sign::HeaderConflict | Sign::HtmlTemplate | Sign::FilterInjection => {
-                KindRuleData::BulkSender
-            }
+            Sign::HeaderConflict | Sign::HtmlTemplate => KindRuleData::BulkSender,
             _ => KindRuleData::Content,
         },
         Reason::Wording(Cue::Question | Cue::Familiar | Cue::FirstPerson) => KindRuleData::Person,

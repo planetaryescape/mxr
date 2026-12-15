@@ -1,25 +1,58 @@
-# mxr
+# [![mxr. Make your email programmable.](site/public/og.png)](https://mxr.sh/)
 
-mxr (say “Mixer”) syncs your existing email accounts to your computer and gives
-your scripts, apps and agents a local API for that mail. You keep your address
-and provider. mxr does not host mail or deliver it for your domain.
+<p align="center">
+  <a href="https://mxr.sh/#demo">Try it online</a> ·
+  <a href="https://mxr.sh/getting-started/install/">Install</a> ·
+  <a href="https://mxr.sh/#clients">Apps</a> ·
+  <a href="https://www.raycast.com/bhekanik/mxr">Raycast</a> ·
+  <a href="https://mxr.sh/reference/api-explorer/">API</a>
+</p>
 
-## Try it with sample mail
+mxr (say “Mixer”) syncs Gmail, Outlook and IMAP to your computer.
+Search across accounts offline, pipe results into scripts or build a client
+on the local API. You keep your address. Your provider still hosts your mail.
 
-On macOS or Linux, you need [Homebrew](https://brew.sh/) for this install
-and [jq](https://jqlang.org/) for the search. You can also
-[install a binary or the Mac app](https://mxr.sh/getting-started/install/).
-No email account is required. Changing the sample size resets an existing demo.
+## Find two failed builds in 2,000 sample messages
+
+Try mxr without connecting an account. This example uses
+[Homebrew](https://brew.sh/) on macOS or x86_64 Linux with glibc 2.39 or later.
+Changing the message count resets an existing demo.
 
 ```bash
-brew install planetaryescape/mxr/mxr jq
+brew install planetaryescape/mxr/mxr
 mxr demo --messages 2000 --no-tui
+mxr search 'subject:"Run failed"'
 ```
 
-When the demo is ready, use [jq](https://jqlang.org/) to list failed GitHub Actions runs.
+Look for two GitHub Actions alerts for `acme/api`. The builds for commits
+`9f8e7d6` and `a1b2c3d` both failed on `main`.
+
+<details>
+<summary>See which messages mxr would archive</summary>
+
+Pipe the matching message IDs into `mxr archive`. With `--dry-run`,
+both messages stay in the inbox.
 
 ```bash
-mxr search 'from:notifications@github.com subject:failed' --format json | jq -r '.results[].subject'
+mxr search 'subject:"Run failed"' \
+  --format ids |
+  mxr archive --dry-run
+```
+
+[Review a batch before you apply it](https://mxr.sh/guides/automation-contract/)
+
+</details>
+
+<details>
+<summary>Print just the subjects with jq</summary>
+
+Only this example needs [jq](https://jqlang.org/). It reads the
+[JSON output](https://mxr.sh/reference/json-output/) and prints one subject per line.
+
+```bash
+mxr search 'subject:"Run failed"' \
+  --format json |
+  jq -r '.results[].subject'
 ```
 
 ```text
@@ -27,45 +60,74 @@ mxr search 'from:notifications@github.com subject:failed' --format json | jq -r 
 [acme/api] Run failed: CI - main (a1b2c3d)
 ```
 
-Run `mxr` to read those messages in the terminal. Later commands use the demo
-profile until you stop it.
+</details>
+
+Run `mxr` to read the messages in your terminal. Press <kbd>q</kbd> to quit.
+The CLI uses sample mail until you stop the demo.
 
 ```bash
 mxr demo stop
 ```
 
-## Build something that reads your mail
+[Connect an account](https://mxr.sh/getting-started/quick-start/#2-add-your-account) ·
+[Downloads](https://mxr.sh/getting-started/install/#pre-built-binaries) ·
+[Troubleshooting](https://mxr.sh/troubleshooting/)
 
-The [Raycast extension](https://www.raycast.com/bhekanik/mxr) has a command called
-[Copy Latest Code](apps/raycast/src/copy-code.ts). It asks the
-[HTTP bridge](apps/raycast/src/bridge/mail.ts) for recent codes and copies
-a current one. The daemon handles provider sync and
-[code extraction](crates/daemon/src/handler/codes.rs).
-The extension needs no Gmail, Outlook or IMAP integration of its own.
+## mxr finished first in 499 of 500 searches
 
-| If you want to… | Start here |
+We ran five queries 100 times each on one Gmail account with over 100,000
+messages. The mxr CLI and [gog](https://gogcli.sh/) returned the same set
+of ten message IDs in every round.
+
+| CLI | Median | 95th percentile |
+| --- | ---: | ---: |
+| mxr | 62.7 ms | 172.4 ms |
+| gog | 371.4 ms | 692.8 ms |
+
+mxr searched a warm local index. gog called Gmail over the network.
+We timed mxr 0.6.306 and gog 0.34.1 on an Apple M3 Max after sync and indexing.
+
+[How we tested](https://mxr.sh/guides/search/#gmail-message-search) ·
+[Gmail MCP thread results](https://mxr.sh/guides/search/#gmail-thread-search) ·
+[Raw totals](docs/research/gmail-search-2026-12-13.json)
+
+## Read both alerts in Raycast
+
+[Open the demo inbox in Raycast](apps/raycast/README.md#try-it-with-sample-mail).
+Search for `from:notifications@github.com subject:failed` and press
+<kbd>⌘D</kbd> to read each alert beside the results.
+
+[![Raycast shows both GitHub alerts beside the failed run for commit 9f8e7d6.](apps/raycast/media/search.jpg)](apps/raycast/README.md#try-it-with-sample-mail)
+
+The [Raycast extension](https://www.raycast.com/bhekanik/mxr) uses the
+same local API you can build on. Its
+[Copy Latest Code](apps/raycast/src/copy-code.ts) command asks the
+[HTTP bridge](apps/raycast/src/bridge/mail.ts) for a current sign-in code.
+The mxr daemon syncs mail and [extracts the codes](crates/daemon/src/handler/codes.rs).
+
+## One mailbox for your apps and scripts
+
+The Mac app, web app and terminal share the same [five mail modes](https://mxr.sh/guides/email-modes/).
+Read conversations in Messages and check build alerts in Notices.
+Use Todos for deadlines, Newsletters for reading and Records for receipts.
+
+| What you want to do | Where to start |
 | --- | --- |
-| Search mail from a script | [Query syntax](https://mxr.sh/guides/search/) and [JSON output](https://mxr.sh/reference/json-output/) |
-| Write a client | [HTTP bridge](https://mxr.sh/reference/bridge/) and [API routes](https://mxr.sh/reference/api-explorer/) |
-| Let an agent prepare a reply | [Agent setup](https://mxr.sh/getting-started/agent-quick-start/), [MCP tools](https://mxr.sh/reference/mcp/) and [CLI skill](packaging/agent-skill/mxr/SKILL.md) |
-| Review a batch before applying it | [Automation contract](https://mxr.sh/guides/automation-contract/) |
-| Work through your own inbox | [Connect an account](https://mxr.sh/getting-started/quick-start/) and [use the five modes](https://mxr.sh/guides/email-modes/) |
+| See who needs a reply and which tasks are due | [Now](https://mxr.sh/guides/your-day/) and [Raycast widgets](https://mxr.sh/guides/raycast/#add-widgets-to-root-search) |
+| Find receipts or group alerts by sender | [Search syntax](https://mxr.sh/guides/search/) and [CLI options](https://mxr.sh/reference/cli/search/) |
+| Build a client for all your accounts | [HTTP bridge](https://mxr.sh/reference/bridge/) and [API explorer](https://mxr.sh/reference/api-explorer/) |
+| Let an agent draft a reply for review | [Agent setup](https://mxr.sh/getting-started/agent-quick-start/), [MCP tools](https://mxr.sh/reference/mcp/) and [CLI skill](packaging/agent-skill/mxr/SKILL.md) |
 
-The terminal, web and Mac clients share the daemon's mailbox. Messages
-groups conversations by person. Todos collects tasks. Notices groups
-notifications. Newsletters and Records keep your reading and receipts in reach.
-Each client has its own permissions.
-
-Local search covers what has synced so far. Sending, syncing changes and
-fetching uncached attachments need a connection. If you give an external
+You can search synced mail offline. Sending mail, syncing changes
+and fetching uncached attachments need a connection. If you give an external
 agent access, its host can receive mail content.
-Read about [privacy and storage](https://mxr.sh/guides/security-and-privacy/).
+[Read about privacy and storage](https://mxr.sh/guides/security-and-privacy/).
 
 ## Check a fresh clone
 
-You need Git, Node.js 24 or later and HTTPS access to GitHub. This check
-uses Node's built-in modules. It needs no package install, database, Docker,
-SSH key, mailbox credentials or `.env` file.
+You need Git, Node.js 24 or later and HTTPS access to GitHub. The check
+uses only Node's built-in modules. You can run it without a mailbox,
+a database, Docker, an SSH key or a `.env` file.
 
 ```bash
 git clone https://github.com/planetaryescape/mxr.git
@@ -73,21 +135,23 @@ cd mxr
 node scripts/check-readmes.mjs
 ```
 
-This verifies local documentation links and command targets. It does not
-build the product or run integration tests. For Rust, use the
-[build prerequisites and scoped tests](CONTRIBUTING.md). Cargo writes to
-`target-cli/` by default. The web app, Raycast extension and docs site
-each have their own npm lockfile. The [web app](apps/web/package.json)
-pulls [reader v0.1.3](https://github.com/planetaryescape/reader/tree/v0.1.3)
+This checks local documentation links and command targets. To build mxr
+or run tests, follow the [contributor guide](CONTRIBUTING.md).
+
+<details>
+<summary>Find your way around the source</summary>
+
+[Architecture](ARCHITECTURE.md) traces a request from client to provider.
+[Project docs](docs/README.md) separate current guides from design history.
+[Agent instructions](AGENTS.md) list development constraints.
+
+Cargo writes to `target-cli/` by default. The web app, Raycast extension
+and docs site each have their own npm lockfile. The
+[web app](apps/web/package.json) pulls
+[reader v0.1.3](https://github.com/planetaryescape/reader/tree/v0.1.3)
 from GitHub.
 
-## Find the right source
-
-- [Architecture](ARCHITECTURE.md) traces a request from client to provider.
-- [Project docs](docs/README.md) separate current guides from design history.
-- [Contributor guide](CONTRIBUTING.md) explains checks and pull requests.
-- [Agent instructions](AGENTS.md) list development constraints.
-- [Troubleshooting](https://mxr.sh/troubleshooting/) covers installation and sync.
+</details>
 
 ## License
 

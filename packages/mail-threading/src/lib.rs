@@ -105,19 +105,14 @@ pub fn thread_messages_with(messages: &[Message], options: &ThreadingOptions) ->
         }
     }
 
-    let mut public_roots = Vec::new();
     let mut root_ids = table
         .iter()
         .filter_map(|(id, container)| container.parent.is_none().then_some(id.clone()))
         .collect::<Vec<_>>();
     root_ids.sort_by(|left, right| compare_container_roots(&table, left, right));
 
-    for root_id in root_ids {
-        collect_public_roots(&table, &root_id, options.prune_phantoms, &mut public_roots);
-    }
-
     let mut threads = Vec::new();
-    for root_id in public_roots {
+    for root_id in root_ids {
         let mut thread_messages = Vec::new();
         collect_thread_messages(&table, &root_id, &mut thread_messages);
         thread_messages
@@ -125,11 +120,15 @@ pub fn thread_messages_with(messages: &[Message], options: &ThreadingOptions) ->
         thread_messages.dedup();
 
         if !thread_messages.is_empty() {
-            let root = table
-                .get(&root_id)
-                .and_then(|container| container.message.as_ref())
-                .map(|message| message.id.clone())
-                .unwrap_or(root_id);
+            let root = if options.prune_phantoms {
+                first_visible_root(&table, &root_id).unwrap_or_else(|| thread_messages[0].clone())
+            } else {
+                table
+                    .get(&root_id)
+                    .and_then(|container| container.message.as_ref())
+                    .map(|message| message.id.clone())
+                    .unwrap_or(root_id)
+            };
             threads.push(Thread {
                 root_message_id: root,
                 messages: thread_messages,
@@ -270,25 +269,19 @@ fn would_create_cycle(table: &HashMap<String, Container>, parent_id: &str, child
     false
 }
 
-fn collect_public_roots(
-    table: &HashMap<String, Container>,
-    id: &str,
-    prune_phantoms: bool,
-    out: &mut Vec<String>,
-) {
-    let Some(container) = table.get(id) else {
-        return;
-    };
-
-    if prune_phantoms && container.message.is_none() {
-        let mut children = container.children.clone();
-        children.sort_by(|left, right| compare_container_roots(table, left, right));
-        for child_id in children {
-            collect_public_roots(table, &child_id, prune_phantoms, out);
-        }
-    } else {
-        out.push(id.to_string());
+fn first_visible_root(table: &HashMap<String, Container>, id: &str) -> Option<String> {
+    let container = table.get(id)?;
+    if let Some(message) = &container.message {
+        return Some(message.id.clone());
     }
+    let mut children = container.children.clone();
+    children.sort_by(|left, right| compare_container_roots(table, left, right));
+    for child_id in children {
+        if let Some(found) = first_visible_root(table, &child_id) {
+            return Some(found);
+        }
+    }
+    None
 }
 
 fn collect_thread_messages(table: &HashMap<String, Container>, id: &str, out: &mut Vec<String>) {

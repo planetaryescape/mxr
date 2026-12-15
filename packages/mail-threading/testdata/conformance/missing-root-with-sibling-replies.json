@@ -1,0 +1,42 @@
+{
+  "name": "missing-root-with-sibling-replies",
+  "description": "Two sibling replies referencing the same missing parent stay grouped into one thread.",
+  "spec": {
+    "source": "RFC 5256 / JWZ",
+    "url": "https://www.jwz.org/doc/threading.html",
+    "behavior": "a root phantom container with multiple children groups its siblings instead of splitting them into separate threads"
+  },
+  "input": [
+    {
+      "id": "<sibling-b@example>",
+      "message_id": "<sibling-b@example>",
+      "in_reply_to": "<missing-root@example>",
+      "references": [
+        "<missing-root@example>"
+      ],
+      "subject": "Re: Phantom root topic",
+      "date": "2026-05-15T09:10:00Z"
+    },
+    {
+      "id": "<sibling-a@example>",
+      "message_id": "<sibling-a@example>",
+      "in_reply_to": "<missing-root@example>",
+      "references": [
+        "<missing-root@example>"
+      ],
+      "subject": "Re: Phantom root topic",
+      "date": "2026-05-15T09:05:00Z"
+    }
+  ],
+  "expected": {
+    "threads": [
+      {
+        "root": "<sibling-a@example>",
+        "messages": [
+          "<sibling-a@example>",
+          "<sibling-b@example>"
+        ]
+      }
+    ]
+  }
+}

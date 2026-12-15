@@ -734,6 +734,13 @@ async fn a_move_takes_effect_everywhere_at_once_and_undo_puts_it_back() {
 async fn a_sender_move_beats_earlier_email_moves_and_a_later_email_move_beats_it() {
     let fx = Fixture::new().await;
     let a = inbound(&fx, "editor@weekly.example", true).await;
+    cached_content(
+        &fx,
+        &a,
+        "List-Id: Weekly <digest.weekly.example>\r\n",
+        Some("In this issue: three essays and a recipe."),
+    )
+    .await;
     let b = inbound(&fx, "editor@weekly.example", true).await;
     line(&fx).await;
 
@@ -848,13 +855,14 @@ async fn a_dry_run_changes_nothing_and_a_sender_move_needs_a_kind_mode() {
 #[tokio::test]
 async fn not_sure_asks_at_most_three_a_day_by_the_local_day() {
     let fx = Fixture::new().await;
-    wrote_to(&fx, "maya@orbit.example").await;
     let mut ids = Vec::new();
-    for _ in 0..5 {
+    for i in 0..5 {
+        let sender = format!("maya{i}@orbit.example");
+        wrote_to(&fx, &sender).await;
         let copied = mail(
             &fx,
             &ThreadId::new(),
-            "maya@orbit.example",
+            &sender,
             &["ruth@keystone.example"],
             &[ME],
             false,

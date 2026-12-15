@@ -215,6 +215,7 @@ impl AccountKinds {
             treatment: self.treatments.get(&message.id).and_then(|(mode, name)| {
                 Some((mail_kind::kind_for_stored_mode(mode)?, name.as_str()))
             }),
+            corrections: &[],
         }
     }
 

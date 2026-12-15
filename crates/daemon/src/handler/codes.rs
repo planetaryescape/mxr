@@ -24,19 +24,33 @@ pub(super) async fn list(
         .await?;
     let messages: Vec<_> = recent.iter().collect();
     let facts = updates::facts_for(state, &messages, &Local).await?;
+    let coded_ids: Vec<_> = recent
+        .iter()
+        .filter(|message| facts.get(&message.id).is_some_and(|fact| fact.code.is_some()))
+        .map(|message| message.id.clone())
+        .collect();
+    let arrival_times = if coded_ids.is_empty() {
+        std::collections::HashMap::new()
+    } else {
+        state.store.arrival_received_times(&coded_ids).await?
+    };
     let mut codes: Vec<OneTimeCodeData> = recent
         .iter()
         .filter_map(|message| {
             let fact = facts.get(&message.id)?;
             let code = fact.code.clone()?;
+            let received_at = arrival_times
+                .get(&message.id)
+                .copied()
+                .unwrap_or(message.date);
             let expires_at = fact
                 .code_expires
-                .unwrap_or(message.date + Duration::minutes(10));
+                .unwrap_or(received_at + Duration::minutes(10));
             Some(OneTimeCodeData {
                 code,
                 current: expires_at > now,
                 expires_at,
-                received_at: message.date,
+                received_at,
                 sender_name: fact.source_name.clone(),
                 sender_host: fact.sender_host.clone(),
                 sender_email: message.from_email.to_ascii_lowercase(),

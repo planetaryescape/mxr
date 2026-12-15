@@ -113,6 +113,7 @@ pub fn build_new(
     now: DateTime<Utc>,
 ) -> Delivery {
     let delivered = stage == DeliveryStatus::Delivered;
+    let resolved = stage.is_terminal();
     Delivery {
         id: DeliveryId::new(),
         account_id: account_id.clone(),
@@ -133,7 +134,7 @@ pub fn build_new(
         last_event_at: at,
         created_at: now,
         updated_at: now,
-        resolved_at: delivered.then_some(now),
+        resolved_at: resolved.then_some(now),
         dismissed_at: None,
     }
 }
@@ -154,6 +155,10 @@ pub fn merge_into(
         if stage == DeliveryStatus::Delivered {
             d.delivered_at.get_or_insert(at);
             d.resolved_at.get_or_insert(now);
+        } else if stage.is_terminal() {
+            d.resolved_at.get_or_insert(now);
+        } else {
+            d.resolved_at = None;
         }
     }
 

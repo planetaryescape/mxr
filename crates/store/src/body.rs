@@ -7,8 +7,8 @@ type CachedBodyTexts = std::collections::HashMap<MessageId, (Option<String>, Opt
 
 const EVIDENCE_TEXT_LIMIT: usize = 8192;
 
-pub(crate) const EVIDENCE_PAGE: &str = "(SELECT substr(text_html, 1, 131072) FROM bodies
-        WHERE message_id = m.id AND trim(COALESCE(text_plain, ''), char(9, 10, 13, 32)) = '')";
+pub(crate) const EVIDENCE_PAGE: &str =
+    "(SELECT substr(text_html, 1, 131072) FROM bodies WHERE message_id = m.id)";
 
 pub(crate) const EVIDENCE_FILES: &str = "(SELECT json_group_array(filename) FROM attachments
         WHERE message_id = m.id AND disposition <> 'inline')";
@@ -33,9 +33,19 @@ pub(crate) fn evidence_from_row(
         .is_some_and(|id| mxr_core::mail_evidence::has_reply_reference(&id));
     evidence.thread_correspondence = row.try_get("evidence_thread_correspondence")?;
     evidence.previous_text = row.try_get("evidence_previous_text")?;
-    evidence.page_text = row
-        .try_get::<Option<String>, _>("evidence_page")?
-        .map(|page| mxr_core::mail_evidence::page_text(&page, EVIDENCE_TEXT_LIMIT));
+    let has_plain = evidence
+        .text
+        .as_deref()
+        .is_some_and(|text| !text.trim().is_empty());
+    if let Some(page) = row.try_get::<Option<String>, _>("evidence_page")? {
+        if has_plain {
+            evidence.html_page = Some(mxr_core::mail_evidence::page_read(&page, 0));
+        } else {
+            let parsed = mxr_core::mail_evidence::page_read(&page, EVIDENCE_TEXT_LIMIT);
+            evidence.page_text = Some(parsed.text.clone());
+            evidence.html_page = Some(parsed);
+        }
+    }
     evidence.files = row
         .try_get::<Option<String>, _>("evidence_files")?
         .as_deref()

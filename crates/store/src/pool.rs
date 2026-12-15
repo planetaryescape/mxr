@@ -1469,6 +1469,7 @@ const MIGRATIONS: &[Migration] = &[
         MigrationStep::AddColumn { table: "assessment_sender_inputs", column: "facts_revision", sql: "ALTER TABLE assessment_sender_inputs ADD COLUMN facts_revision INTEGER" },
         MigrationStep::AddColumn { table: "assessment_sender_inputs", column: "facts", sql: "ALTER TABLE assessment_sender_inputs ADD COLUMN facts TEXT" },
         MigrationStep::Sql(include_str!("../migrations/127_assessment_sender_facts.sql")),
+        MigrationStep::Sql(include_str!("../migrations/128_learned_corrections.sql")),
     ]) },
 ];
 

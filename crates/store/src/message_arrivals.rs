@@ -1,12 +1,15 @@
 //! Persist authenticated receiver handling evidence and replay-safe claims.
 //! The legacy received_at column means verified handling time, not SMTP receipt.
 
+use std::collections::HashMap;
+
 use chrono::{DateTime, Utc};
+use futures::TryStreamExt;
 use mxr_core::id::{AccountId, MessageId};
 use mxr_core::{ArrivalEvidence, SenderCheck, UnverifiedReason};
 use sqlx::{Row, SqliteConnection};
 
-use crate::{decode_optional_timestamp, Store};
+use crate::{decode_id, decode_optional_timestamp, encode_json, Store};
 
 /// The stored record for one message.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -382,6 +385,30 @@ impl Store {
         .fetch_optional(self.reader())
         .await?;
         Ok(found.is_some())
+    }
+
+    /// The verified arrival times recorded for these messages, when known.
+    pub async fn arrival_received_times(
+        &self,
+        message_ids: &[MessageId],
+    ) -> Result<HashMap<MessageId, DateTime<Utc>>, sqlx::Error> {
+        let mut out = HashMap::new();
+        for chunk in message_ids.chunks(crate::SQLITE_BIND_CHUNK) {
+            let wanted = encode_json(&chunk.iter().map(MessageId::as_str).collect::<Vec<_>>())?;
+            let mut rows = sqlx::query(
+                "SELECT message_id, received_at FROM message_arrivals
+                 WHERE message_id IN (SELECT value FROM json_each(?1))
+                   AND received_at IS NOT NULL",
+            )
+            .bind(wanted)
+            .fetch(self.reader());
+            while let Some(row) = rows.try_next().await? {
+                if let Some(received_at) = decode_optional_timestamp(row.try_get("received_at")?)? {
+                    out.insert(decode_id(row.try_get::<&str, _>("message_id")?)?, received_at);
+                }
+            }
+        }
+        Ok(out)
     }
 
     /// The emails that signalled a problem stage for this parcel, newest first.

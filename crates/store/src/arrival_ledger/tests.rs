@@ -217,6 +217,7 @@ async fn corrections_log_undo_once_and_count_only_real_moves() {
         prior_disposition: None,
         prior_decided_at: None,
         aspect_id: None,
+        profile_json: None,
     };
     assert!(!store
         .has_moves(std::slice::from_ref(&account))
@@ -291,6 +292,7 @@ async fn deleting_a_message_takes_its_arrival_and_keeps_the_correction_log() {
             prior_disposition: None,
             prior_decided_at: None,
             aspect_id: None,
+            profile_json: None,
         })
         .await
         .unwrap();

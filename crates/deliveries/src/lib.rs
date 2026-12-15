@@ -193,10 +193,21 @@ pub fn detect(input: &DetectInput) -> DeliverySignal {
     let assessment = heuristics::assess(input);
     let schema = schema_org::extract(input.body_html);
 
-    let combined = format!("{}\n{}", input.subject, input.body_text);
+    let best_body = if !input.body_text.trim().is_empty() {
+        input.body_text
+    } else {
+        input
+            .texts
+            .iter()
+            .copied()
+            .find(|text| !text.trim().is_empty())
+            .unwrap_or("")
+    };
+    let combined = format!("{}\n{}", input.subject, best_body);
     let parcel = parcel::find(input);
     let checked = tracking::extract(&combined);
-    let tracking = match &parcel {
+    let has_checked_tracking = !checked.is_empty();
+    let mut tracking = match &parcel {
         Some(parcel) => parcel::tracking(parcel, checked),
         None => checked,
     };
@@ -204,7 +215,28 @@ pub fn detect(input: &DetectInput) -> DeliverySignal {
     let mut score = assessment.score;
     let mut signals = assessment.signals.clone();
     let schema_present = schema.is_some();
-    let valid_tracking = !tracking.is_empty();
+    if let Some(number) = schema.as_ref().and_then(|s| s.tracking_number.as_ref()) {
+        if !tracking
+            .iter()
+            .any(|t| t.number.eq_ignore_ascii_case(number))
+        {
+            tracking.insert(
+                0,
+                ValidatedTracking {
+                    number: number.clone(),
+                    carrier: schema
+                        .as_ref()
+                        .and_then(|s| s.carrier.clone())
+                        .unwrap_or_default(),
+                    tracking_url: schema.as_ref().and_then(|s| s.tracking_url.clone()),
+                },
+            );
+        }
+    }
+    let valid_tracking = has_checked_tracking
+        || schema
+            .as_ref()
+            .is_some_and(|s| s.tracking_number.is_some());
     if schema_present {
         score += 1.0;
         signals.push("schema_org");
@@ -269,7 +301,7 @@ pub fn detect(input: &DetectInput) -> DeliverySignal {
 
     let dedup_key = compute_dedup_key(
         tracking_number.as_deref(),
-        merchant.as_deref(),
+        merchant.as_deref().or(carrier.as_deref()),
         order_number.as_deref(),
     );
 

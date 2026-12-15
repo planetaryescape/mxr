@@ -111,6 +111,7 @@ pub(super) struct KindSignals<'a> {
     pub copied: bool,
     pub moved: Option<SenderKind>,
     pub treatment: Option<(SenderKind, &'a str)>,
+    pub corrections: &'a [mail_judge::Correction],
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -288,7 +289,21 @@ pub(super) fn evict_idle_authored_cache() {
 
 fn mail_text(evidence: &mxr_core::mail_evidence::MailEvidence) -> Arc<mail_judge::Text> {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    (evidence.written_text(), evidence.previous_text.as_deref()).hash(&mut hasher);
+    let html_sig = evidence.html_page.as_ref().map(|page| {
+        (
+            page.links,
+            page.has_unsubscribe_link,
+            page.has_hidden_text,
+            page.layout_tables,
+            page.tracking_pixels,
+        )
+    });
+    (
+        evidence.written_text(),
+        evidence.previous_text.as_deref(),
+        html_sig,
+    )
+        .hash(&mut hasher);
     let key = hasher.finish();
     let cached = AUTHORED_CACHE
         .lock()
@@ -297,10 +312,12 @@ fn mail_text(evidence: &mxr_core::mail_evidence::MailEvidence) -> Arc<mail_judge
     if let Some(found) = cached {
         return found;
     }
-    let text = Arc::new(mail_judge::Text::read(
-        &authored_content(evidence),
-        evidence.written_text().unwrap_or_default(),
-    ));
+    let authored = authored_content(evidence);
+    let body = evidence.written_text().unwrap_or_default();
+    let text = Arc::new(match &evidence.html_page {
+        Some(html) => mail_judge::Text::read_html(&authored, body, html),
+        None => mail_judge::Text::read(&authored, body),
+    });
     AUTHORED_CACHE
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -448,7 +465,7 @@ pub(super) fn directed_to_owner(
     if owned.is_empty() || evidence.headers.auto_generated || evidence.headers.list_id.is_some() {
         return false;
     }
-    if evidence.text.is_none() {
+    if evidence.written_text().is_none() {
         return false;
     }
     let mail = mail_text(evidence);
@@ -552,6 +569,18 @@ fn headers<'a>(signals: &KindSignals<'a>) -> Cow<'a, mail_judge::Headers> {
     })
 }
 
+pub(super) fn profile(signals: &KindSignals<'_>) -> mail_judge::Profile {
+    mail_judge::profile(
+        &judged_email(
+            signals,
+            &headers(signals),
+            &mail_text(signals.evidence),
+            &files(signals),
+        ),
+        &relationship(signals),
+    )
+}
+
 #[cfg(test)]
 pub(super) fn with_judged<T>(
     signals: &KindSignals<'_>,
@@ -615,11 +644,17 @@ fn ground(reason: Option<Reason>) -> (KindRuleData, &'static str) {
             Sign::NewsletterDomain => KindRuleData::NewsletterDomain,
             Sign::Templated => KindRuleData::TemplatedSender,
             Sign::ListPost | Sign::ListId => KindRuleData::ListId,
-            Sign::Unsubscribe | Sign::OneClick => KindRuleData::ListUnsubscribe,
+            Sign::Unsubscribe | Sign::OneClick | Sign::HtmlUnsubscribe => {
+                KindRuleData::ListUnsubscribe
+            }
             Sign::BankAlert => KindRuleData::TransactionAlert,
+            Sign::HeaderConflict | Sign::HtmlTemplate | Sign::FilterInjection => {
+                KindRuleData::BulkSender
+            }
             _ => KindRuleData::Content,
         },
         Reason::Wording(Cue::Question | Cue::Familiar | Cue::FirstPerson) => KindRuleData::Person,
+        Reason::Learned => KindRuleData::Moved,
         _ => KindRuleData::Content,
     };
     let worded_below = matches!(
@@ -677,7 +712,7 @@ pub(super) fn classify(signals: &KindSignals<'_>) -> Classification {
     if signals.is_invite {
         return Classification::settled(SenderKind::Automated, KindRuleData::Invite);
     }
-    let verdict = mail_judge::judge(
+    let verdict = mail_judge::judge_with_corrections(
         &judged_email(
             signals,
             &headers(signals),
@@ -685,6 +720,7 @@ pub(super) fn classify(signals: &KindSignals<'_>) -> Classification {
             &files(signals),
         ),
         &relationship(signals),
+        signals.corrections,
     );
     let (rule, because) = ground(verdict.main.reason);
     Classification {
@@ -897,6 +933,7 @@ mod tests {
             copied: false,
             moved: None,
             treatment: None,
+            corrections: &[],
         }
     }
 

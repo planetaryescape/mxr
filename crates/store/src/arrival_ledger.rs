@@ -107,6 +107,8 @@ pub struct NewCorrection {
     /// When that decision was made, so undo can put it back unchanged.
     pub prior_decided_at: Option<DateTime<Utc>>,
     pub aspect_id: Option<String>,
+    /// Serialized `mail_judge::Profile` for scoped correction learning.
+    pub profile_json: Option<String>,
 }
 
 /// A stored correction.
@@ -209,13 +211,14 @@ fn decode_correction(row: &sqlx::sqlite::SqliteRow) -> Result<Correction, sqlx::
             prior_disposition: row.try_get("prior_disposition")?,
             prior_decided_at: decode_optional_timestamp(row.try_get("prior_decided_at")?)?,
             aspect_id: row.try_get("aspect_id")?,
+            profile_json: row.try_get("profile_json")?,
         },
     })
 }
 
 const CORRECTION_COLUMNS: &str = "id, account_id, scope, message_id, sender_email, from_mode,
     to_mode, rule, source, created_at, undone_at, prior_moved_to, prior_moved_at,
-    prior_disposition, prior_decided_at, aspect_id";
+    prior_disposition, prior_decided_at, aspect_id, profile_json";
 
 impl super::Store {
     /// Bounded, keyset-paged input for current-policy read projections. This
@@ -485,7 +488,8 @@ impl super::Store {
         let n: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM mode_corrections
              WHERE message_id = ?1 AND id > ?2 AND scope = 'email' AND undone_at IS NULL
-               AND from_mode != to_mode AND to_mode IN ('messages', 'updates', 'reading')",
+               AND (from_mode != to_mode OR source != 'not_sure')
+               AND to_mode IN ('messages', 'updates', 'reading')",
         )
         .bind(message_id.as_str())
         .bind(after_correction_id)
@@ -738,8 +742,8 @@ impl super::Store {
             "INSERT INTO mode_corrections
                  (account_id, scope, message_id, sender_email, from_mode, to_mode, rule, source,
                   created_at, prior_moved_to, prior_moved_at, prior_disposition,
-                  prior_decided_at, aspect_id)
-             VALUES (?1, ?2, ?3, lower(?4), ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+                  prior_decided_at, aspect_id, profile_json)
+             VALUES (?1, ?2, ?3, lower(?4), ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
         )
         .bind(correction.account_id.as_str())
         .bind(&correction.scope)
@@ -755,10 +759,41 @@ impl super::Store {
         .bind(&correction.prior_disposition)
         .bind(correction.prior_decided_at.map(|at| at.timestamp()))
         .bind(&correction.aspect_id)
+        .bind(&correction.profile_json)
         .execute(self.writer())
         .await?
         .last_insert_rowid();
         Ok(id)
+    }
+
+    /// Standing per-email corrections with a saved structural profile for
+    /// `account_id`, ordered oldest-first so newer corrections take precedence.
+    pub async fn active_learned_corrections(
+        &self,
+        account_id: &AccountId,
+        senders: &[String],
+    ) -> Result<Vec<(String, String, String)>, sqlx::Error> {
+        if senders.is_empty() {
+            return Ok(Vec::new());
+        }
+        sqlx::query_as(
+            "SELECT sender_email, to_mode, profile_json
+             FROM mode_corrections
+             WHERE account_id = ?1
+               AND scope = 'email'
+               AND undone_at IS NULL
+               AND profile_json IS NOT NULL
+               AND to_mode IN ('messages', 'updates', 'reading')
+               AND (
+                   sender_email IN (SELECT lower(value) FROM json_each(?2))
+                   OR json_extract(profile_json, '$.list_id') IS NOT NULL
+               )
+             ORDER BY id ASC",
+        )
+        .bind(account_id.as_str())
+        .bind(encode_json(&senders)?)
+        .fetch_all(self.reader())
+        .await
     }
 
     pub async fn get_correction(&self, id: i64) -> Result<Option<Correction>, sqlx::Error> {

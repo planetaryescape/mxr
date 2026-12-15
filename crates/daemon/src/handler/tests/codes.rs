@@ -132,3 +132,44 @@ async fn a_code_that_only_the_page_shows_is_found_with_its_lifetime() {
         Duration::minutes(20)
     );
 }
+
+#[tokio::test]
+async fn recorded_arrival_time_anchors_code_expiry_and_received_at() {
+    let fx = Fixture::new().await;
+    let id = mail(
+        &fx,
+        "security@bank.example",
+        "Your verification code is 774411",
+        Duration::minutes(25),
+        Some("Use 774411 to sign in. It is valid for 5 minutes."),
+    )
+    .await;
+    let arrived = Utc::now() - Duration::minutes(1);
+    fx.state
+        .store
+        .record_message_arrival(
+            &id,
+            &fx.account,
+            "security@bank.example",
+            &mxr_core::ArrivalEvidence {
+                received_at: Some(arrived),
+                sender: mxr_core::SenderCheck::Verified {
+                    host: "bank.example".into(),
+                },
+                is_live: true,
+                message_fingerprint: Some("fp-code-arrival".into()),
+            },
+            true,
+        )
+        .await
+        .unwrap();
+    let codes = codes(&fx).await;
+    assert_eq!(codes.len(), 1, "{codes:?}");
+    assert_eq!(codes[0].code, "774411");
+    assert!(codes[0].current);
+    assert_eq!(codes[0].received_at.timestamp(), arrived.timestamp());
+    assert_eq!(
+        codes[0].expires_at - codes[0].received_at,
+        Duration::minutes(5)
+    );
+}

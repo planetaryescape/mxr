@@ -36,7 +36,7 @@ mxr demo stop
 
 ## Build something that reads your mail
 
-The [Raycast extension](apps/raycast/README.md) has a command called
+The [Raycast extension](https://www.raycast.com/bhekanik/mxr) has a command called
 [Copy Latest Code](apps/raycast/src/copy-code.ts). It asks the
 [HTTP bridge](apps/raycast/src/bridge/mail.ts) for recent codes and copies
 a current one. The daemon handles provider sync and

@@ -399,17 +399,18 @@ as a snapshot diff: review it and accept it only when every changed answer is
 intended. The demo instance also seeds screener decisions and rules, so its
 numbers can differ slightly from the snapshot.
 
-The whole 50,000-message demo is one more test, marked `#[ignore]` so the
-workspace test jobs skip it. CI runs it in the "Classifier Eval (full set)"
-job when a pull request or a push to `main` changes the code that decides a
-graded answer (the demo generator, the detectors, the daemon's post-sync
-classification or the eval; the list is in `scripts/ci_change_scope.sh`), and
-on a manual CI run. Other changes skip it, including store, sync and
-dependency changes that could still move an answer; run it locally after one
-of those. It snapshots the summary: per-question accuracy,
-held-out accuracy, counts and the mismatch clusters (never one line per
-email). Run it locally only when you need to, because it takes a few minutes
-and a lot of CPU:
+The full evaluation generates 50,000 messages as of noon UTC on 14 December
+2026. Keep that date fixed. Changing it changes the days and months in the
+email text, which can change the classifier's answers.
+
+The test uses `#[ignore]` so the workspace jobs skip it. CI runs "Classifier
+Eval (full set)" on manual runs and when a pull request or a push to `main`
+changes the generator, detectors, post-sync classification, evaluation or
+the locked version of `mail-judge`, `mail-signs`, `mail-codes` or `mail-parcels`.
+See `scripts/ci_change_scope.sh` for the exact list. Run it locally after
+changes to the store, sync or other dependencies that can affect the answers.
+The snapshot records accuracy by question, held-out accuracy, counts and
+groups of mismatches. The full run takes several minutes.
 
 ```bash
 agent-work run -- scripts/cargo-test -p mxr --lib -- --ignored \

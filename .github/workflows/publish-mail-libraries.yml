@@ -12,8 +12,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: mail-signs
-            revision: 22f5316c9a0ec5a1ecba78ee057f6918983946da
+          - name: mail-judge
+            revision: ed53723e704b7710f6fd275f78d7515653744b29
+          - name: mail-codes
+            revision: 678e7e0c37b48380d4dd58d95cc005f5d2b8a539
+          - name: mail-parcels
+            revision: f6f571ce6d81518e0e333d3ec7636f9dd3a63cb3
     steps:
       - uses: actions/checkout@v7
         with:

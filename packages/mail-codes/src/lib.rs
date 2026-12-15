@@ -33,7 +33,7 @@ use weights::{BIAS, WEIGHTS};
 const READ: usize = 6_000;
 const READ_SUBJECT: usize = 500;
 const SCALE: f32 = 10.0;
-const SHOW: f32 = 3.0;
+const SHOW: f32 = 2.2;
 
 /// A code that an email gives its reader.
 #[derive(Debug, Clone, PartialEq)]
@@ -41,7 +41,7 @@ pub struct Found {
     /// The code to copy. Spaces that only group the characters are gone, and
     /// hyphens stay.
     pub code: String,
-    /// The odds, from 0 to 1, that this is the code. Below about 0.95
+    /// The odds, from 0 to 1, that this is the code. Below about 0.90
     /// [`find_code`] returns nothing.
     pub odds: f32,
     /// Which of the texts holds it, from 0. An email can give it in the
@@ -71,14 +71,43 @@ pub fn find_code(subject: &str, texts: &[&str]) -> Option<Found> {
         .map(|(_, found)| found)
 }
 
+/// Reads an explicit `OTP-Token` email header value, if present and well-formed.
+pub fn find_code_in_headers<S: AsRef<str>>(headers: &[(S, S)]) -> Option<Found> {
+    for (name, value) in headers {
+        if !name.as_ref().eq_ignore_ascii_case("otp-token") {
+            continue;
+        }
+        let code: String = value
+            .as_ref()
+            .trim()
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .collect();
+        let valid = (3..=32).contains(&code.len())
+            && code.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
+        if valid {
+            return Some(Found {
+                code,
+                odds: 1.0,
+                text: None,
+            });
+        }
+    }
+    None
+}
+
 fn consider(subject: &str, text: &str, at: usize, best: &mut Option<(f32, Found)>) {
     let (text, subject_end) = joined(subject, text);
-    let page = Page::new(&LEXICON, &text, subject_end, candidates::find(&text));
+    let values = candidates::find(&text);
+    if values.is_empty() {
+        return;
+    }
+    let page = Page::new(&LEXICON, &text, subject_end, values);
     for candidate in &page.values {
-        let total = signs::observe(&page, &text, candidate)
-            .iter()
-            .map(|sign| i32::from(WEIGHTS[signs::bucket(sign)] as i8))
-            .sum::<i32>();
+        let total: i32 = signs::buckets(&page, &text, candidate)
+            .into_iter()
+            .map(|bucket| i32::from(WEIGHTS[bucket] as i8))
+            .sum();
         let score = (total + BIAS) as f32 / SCALE;
         if best.as_ref().is_none_or(|(highest, _)| score > *highest) {
             let found = Found {

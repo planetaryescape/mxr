@@ -1,4 +1,5 @@
 use crate::Arrival;
+use aho_corasick::AhoCorasick;
 use mail_signs::{Lexicon, Value};
 use regex::Regex;
 use std::sync::LazyLock;
@@ -17,13 +18,14 @@ macro_rules! date {
         concat!(
             r"(?:(?:",
             number!(),
-            r"\.?(?: of)? ",
+            r"\.?(?: of| de)? ",
             month!(),
             r"\b|",
             month!(),
             r"\.? ",
             number!(),
             r"\b)(?:,? ?(?:19|20)[0-9]{2}\b)?",
+            r"|(?:19|20)[0-9]{2}年[01]?[0-9]月[0-3]?[0-9]日",
             r"|(?:19|20)[0-9]{2}-[01][0-9]-[0-3][0-9]",
             r"|[0-3]?[0-9][/.-][01]?[0-9](?:[/.-](?:20)?[0-9]{2})?)"
         )
@@ -31,7 +33,7 @@ macro_rules! date {
 }
 macro_rules! time {
     () => {
-        r"[0-2]?[0-9](?:[:.][0-5][0-9])? ?(?:[ap]\.?m\b\.?)?"
+        r"[0-2]?[0-9](?:[:.][0-5][0-9])? ?(?:[ap]\.?m\b\.?|uhr|h)?"
     };
 }
 
@@ -41,15 +43,30 @@ const DAYS: &[(&str, &str)] = &[
         concat!(
             r"(?i)\b(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?\b\.?(?:,? (?:the )?",
             date!(),
+            r"\b)?|\b(?:montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo|maandag|dinsdag|woensdag|donderdag|vrijdag|zaterdag|zondag|luned[iì]|marted[iì]|mercoled[iì]|gioved[iì]|venerd[iì]|sabato|domenica)\b\.?(?:,? (?:den |le |el )?",
+            date!(),
             r"\b)?"
         ),
     ),
-    ("date", concat!(r"(?i)\b", date!(), r"\b")),
-    ("today", r"(?i)\b(?:today|tonight)\b"),
-    ("tomorrow", r"(?i)\btomorrow\b"),
+    (
+        "date",
+        concat!(
+            r"(?i)\b",
+            date!(),
+            r"\b|(?:19|20)[0-9]{2}年[01]?[0-9]月[0-3]?[0-9]日"
+        ),
+    ),
+    (
+        "today",
+        r"(?i)\b(?:today|tonight|heute|aujourd'hui|hoy|vandaag|oggi|hoje)\b|本日|今日",
+    ),
+    (
+        "tomorrow",
+        r"(?i)\b(?:tomorrow|morgen|demain|ma[nñ]ana|domani|amanh[aã])\b|明日",
+    ),
     (
         "span",
-        r"(?i)\b(?:within |up to |in )?(?:[0-9]{1,2}|one|two|three|five|seven|ten)(?: ?(?:-|–|to|or) ?(?:[0-9]{1,2}|two|three|four|five|seven|ten))? (?:working |business )?(?:days?|weeks?)\b",
+        r"(?i)\b(?:within |up to |in )?(?:[0-9]{1,2}|one|two|three|five|seven|ten)(?: ?(?:-|–|to|or|bis|à|a) ?(?:[0-9]{1,2}|two|three|four|five|seven|ten))? (?:working |business )?(?:days?|weeks?|werktage?n?|tage?n?|jours?(?: ouvr[eé]s?)?|d[ií]as?(?: h[aá]biles?)?|werkdagen|dagen)\b",
     ),
     ("next", r"(?i)\bnext (?:working |business )?day\b"),
 ];
@@ -57,9 +74,9 @@ const DAYS: &[(&str, &str)] = &[
 const WINDOW: &str = concat!(
     r"(?i)\b(?:",
     time!(),
-    r"\*? ?(?:-|–|—|and|to|until|till) ?\*?",
+    r"\*? ?(?:-|–|—|and|to|until|till|und|bis|et|à|a|en|tot) ?\*?",
     time!(),
-    r"|(?:by|before|until|from|after) ",
+    r"|(?:by|before|until|from|after|bis|vor|ab|avant|jusqu'à|entre|voor|tot) ",
     time!(),
     r")"
 );
@@ -91,6 +108,15 @@ const CUES: &[(&str, &[&str])] = &[
             "eta",
             "will be there",
             "coming",
+            "voraussichtliche lieferung",
+            "zustellung",
+            "lieferdatum",
+            "livraison pr\u{e9}vue",
+            "entrega prevista",
+            "entrega estimada",
+            "bezorging",
+            "consegna prevista",
+            "お届け予定",
         ],
     ),
     (
@@ -195,9 +221,36 @@ pub(crate) fn find(text: &str) -> Vec<Value> {
     joined(text, apart(text))
 }
 
+static DAY_HINT: LazyLock<AhoCorasick> = LazyLock::new(|| {
+    AhoCorasick::builder()
+        .ascii_case_insensitive(true)
+        .build([
+            "mon", "tue", "wed", "thu", "fri", "sat", "sun", "today", "tonight", "tomorrow",
+            "next ", "heute", "morgen", "montag", "dienst", "mittw", "donner", "freit", "samst",
+            "sonnt", "aujourd", "demain", "lundi", "mardi", "mercr", "jeudi", "vendr", "samedi",
+            "diman", "hoy", "mañana", "manana", "lunes", "martes", "miérc", "mierc", "jueves",
+            "viern", "sábad", "sabad", "domin", "vandaag", "maand", "dinsd", "woens", "donde",
+            "vrijd", "zater", "zonda", "oggi", "domani", "luned", "marted", "mercol", "gioved",
+            "venerd", "sabato", "domen", "hoje", "amanh", "本日", "今日", "明日", "日",
+        ])
+        .expect("invariant: day hints can be indexed")
+});
+
 fn apart(text: &str) -> Vec<Value> {
+    let has_digit = text.bytes().any(|b| b.is_ascii_digit());
+    let has_day_word = DAY_HINT.is_match(text);
+    if !has_digit && !has_day_word {
+        return Vec::new();
+    }
     let mut found: Vec<Value> = PATTERNS
         .iter()
+        .filter(|(shape, _)| {
+            if matches!(*shape, "date" | "span" | HOURS) {
+                has_digit
+            } else {
+                has_day_word
+            }
+        })
         .flat_map(|(shape, pattern)| {
             pattern.find_iter(text).map(move |found| Value {
                 at: found.range(),
@@ -260,7 +313,7 @@ pub(crate) fn read(day: &str, hours: Option<String>) -> Arrival {
 /// anything.
 fn is_clock(hours: &str) -> bool {
     let low = hours.to_lowercase();
-    low.contains([':', '.']) || low.contains("am") || low.contains("pm")
+    low.contains([':', '.']) || low.contains("am") || low.contains("pm") || low.contains("uhr")
 }
 
 /// The first and the last time in a window such as "2pm - 4pm" or "by 10pm".
@@ -326,5 +379,24 @@ mod tests {
         assert_eq!(ends("2pm - 4:30pm"), (some("2pm"), some("4:30pm")));
         assert_eq!(ends("by 10pm"), (None, some("10pm")));
         assert_eq!(ends("from 3 pm"), (some("3 pm"), None));
+    }
+
+    #[test]
+    fn multilingual_dates_and_hours_are_found() {
+        assert_eq!(
+            found("Zustellung morgen zwischen 10:00 und 14:00 Uhr"),
+            [
+                ("tomorrow", "morgen".into()),
+                (HOURS, "10:00 und 14:00 Uhr".into()),
+            ]
+        );
+        assert_eq!(
+            found("Livraison prévue le 14 janvier 2027"),
+            [("date", "14 janvier 2027".into())]
+        );
+        assert_eq!(
+            found("お届け予定日: 2027年3月18日"),
+            [("date", "2027年3月18日".into())]
+        );
     }
 }

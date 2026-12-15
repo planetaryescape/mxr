@@ -64,9 +64,9 @@ dependencies = [
 
 [[package]]
 name = "mail-signs"
-version = "0.1.0"
+version = "0.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2c31fc2b8c26ef244f91549c49f2bcab597b2300e8b3c80fa429d90bd91f937a"
+checksum = "438262aa465a4a64d51c8b5ce34053f900ee42de37be91f8598a184b2e20b7df"
 dependencies = [
  "aho-corasick",
 ]

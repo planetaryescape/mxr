@@ -86,11 +86,11 @@ Most wrong stages are between neighbours, such as `Preparing` and `Moving`.
   not follow a link because this crate found a parcel.
 - It does not check a tracking number against the courier's rules.
 - It gives one parcel for each email, with the first tracking number.
-- It reads arrival days in English and as numbers only. It finds parcels in
-  about 30 languages.
-- It reads the first 8,000 characters of each text. The first text of 40 bytes or
-  more decides whether the email is about a parcel. The other texts only add
-  numbers and days.
+- It reads arrival days in English, German, French, Spanish, Dutch, Italian,
+  Portuguese, Japanese and numeric formats. It finds parcels in about 30
+  languages.
+- It reads the first 8,000 characters of each text. If the first text does not
+  reach the parcel threshold, it checks later texts before giving up.
 
 ## Change the weights
 

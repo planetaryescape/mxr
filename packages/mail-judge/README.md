@@ -86,6 +86,9 @@ Every field of `Email` and `Relationship` has a default.
 - **`files` takes the names of the attached files.** They help to find Records.
 - **`Relationship` holds what the email does not say**: whether you wrote to
   the sender before, and whether the conversation has an email from you.
+- **`judge_with_corrections`** applies prior user [`Correction`]s stored from
+  [`profile`] to comparable future mail from the same sender or mailing list,
+  while leaving unlike mail from that sender unchanged.
 - **Keep `Headers` and `Text`** if you judge an email again. To build them
   costs more than to judge.
 
@@ -111,8 +114,6 @@ suggest, not to decide. Your mail is different, so measure it on your own.
 ## What it does not do
 
 - It does not find spam or fraud. Judge an email only after your spam filter.
-- It does not learn from corrections. Keep your user's choices and apply them
-  first.
 - It knows phrases in 11 languages, and English best.
 - A new version can judge the same email differently. Judge stored email
   again after an upgrade.

@@ -76,6 +76,9 @@ signs! {
     DocumentFile => "has a document attached";
     NamedFile => "has a file attached that is named as a record";
     AsksInPerson => "a person asks you to act";
+    HeaderConflict => "conflicting sender and mail client headers";
+    HtmlTemplate => "formatted as an automated HTML email";
+    HtmlUnsubscribe => "contains an unsubscribe link in the message";
 }
 
 pub(crate) const FIXED: usize = Sign::ALL.len();
@@ -90,6 +93,8 @@ pub enum Reason {
     Sign(Sign),
     /// What the subject or the opening says.
     Wording(Cue),
+    /// Matched a previous user correction on comparable mail from this sender.
+    Learned,
 }
 
 impl Reason {
@@ -105,6 +110,7 @@ impl Reason {
         match self {
             Self::Sign(sign) => sign.reason(),
             Self::Wording(cue) => cue.reason(),
+            Self::Learned => "you moved similar mail from this sender",
         }
     }
 }
@@ -160,6 +166,10 @@ pub(crate) fn observe(email: &Email<'_>, you: &Relationship) -> Signs {
         hint,
         Some(AddressHint::NotifyingName | AddressHint::NotifyingDomain)
     );
+    let newsletter_hint = matches!(
+        hint,
+        Some(AddressHint::NewsletterName | AddressHint::NewsletterDomain)
+    );
     let list = headers.list_id.is_some();
     let wrote_to = you.wrote_to_sender;
     let addressed = you.addressed_to_you.unwrap_or(true);
@@ -170,25 +180,21 @@ pub(crate) fn observe(email: &Email<'_>, you: &Relationship) -> Signs {
             .iter()
             .any(|prefix| subject_lower.trim_start().starts_with(prefix));
     let automatic = headers.auto_generated || headers.auto_replied;
+    let service = headers.service.is_some() || headers.verp_return_path;
     let machine = automatic
         || headers.notifier.is_some()
         || no_reply
         || notifying
+        || newsletter_hint
         || list
         || headers.unsubscribe;
     let written = !text.is_blank();
-    let replies = headers.is_reply && !machine && written;
-    let subject = if forwards || (replies && you.answers_you) {
-        CueCounts::default()
-    } else {
-        cues::count_subject(&subject_lower)
-    };
     let domain = email
         .from_address
         .split_once('@')
         .map_or("", |(_, domain)| domain);
     let refuted = headers.sender_refuted;
-    let free_mail = free_mail(domain) && !role && !no_reply && !notifying;
+    let free_mail = free_mail(domain) && !role && !no_reply && !notifying && !newsletter_hint;
     let same_organisation = you.same_organisation && !free_mail && !refuted;
     let unaddressed = !addressed && !same_organisation;
     let outside_list = list && !same_organisation;
@@ -196,17 +202,104 @@ pub(crate) fn observe(email: &Email<'_>, you: &Relationship) -> Signs {
     let name = sender_name(email);
     let organisation = name == SenderName::Organisation || role;
     let signed = name != SenderName::Organisation && signed_by_sender(email, text.authored());
+    let bank_alert = transaction_alert(email.subject);
+    let html_automated =
+        text.html_template || (text.html_hidden && (text.html_unsubscribe || text.links >= 3));
+    let bulk_or_machine_header = service
+        || headers.campaign
+        || headers.bulk
+        || automatic
+        || headers.notifier.is_some()
+        || no_reply
+        || notifying
+        || newsletter_hint;
+    let client_conflict = headers.client_mismatch
+        || (headers.personal_client
+            && (bulk_or_machine_header
+                || (headers.one_click_unsubscribe
+                    && (organisation || !signed || text.html_unsubscribe))
+                || text.html_unsubscribe));
+    let reply_conflict = headers.is_reply
+        && !you.answers_you
+        && !wrote_to
+        && (headers.campaign
+            || headers.bulk
+            || headers.auto_replied
+            || newsletter_hint
+            || outside_list
+            || (headers.one_click_unsubscribe && (html_automated || text.html_unsubscribe)));
+    let header_conflict = client_conflict || reply_conflict;
+    let replies = headers.is_reply
+        && !machine
+        && !header_conflict
+        && !text.html_unsubscribe
+        && (you.answers_you
+            || wrote_to
+            || (written && !organisation && !service && !headers.campaign && !headers.bulk)
+            || (!written && !organisation && free_mail));
+    let subject = if forwards || (replies && you.answers_you) {
+        CueCounts::default()
+    } else {
+        cues::count_subject(&subject_lower)
+    };
+    let hard_commercial = text.whole.has(Cue::AutomatedNotice)
+        || text.whole.has(Cue::Offer)
+        || text.whole.has(Cue::Basket)
+        || text.whole.has(Cue::Issue)
+        || text.whole.has(Cue::Code)
+        || text.whole.has(Cue::Security)
+        || text.whole.has(Cue::AwayReply)
+        || text.whole.has(Cue::CalendarReply)
+        || subject.has(Cue::Code)
+        || subject.has(Cue::Security)
+        || subject.has(Cue::Offer)
+        || subject.has(Cue::Basket)
+        || subject.has(Cue::Issue)
+        || subject.has(Cue::AwayReply)
+        || subject.has(Cue::CalendarReply)
+        || text.billing
+        || bank_alert;
+    let non_personal_conflict = machine
+        || service
+        || headers.campaign
+        || headers.bulk
+        || hard_commercial
+        || text.reports
+        || text.total
+        || text.html_unsubscribe
+        || text.whole.has(Cue::Subscription)
+        || subject.has(Cue::Subscription)
+        || you.repeats_subjects;
     let silent_stranger = !written && !wrote_to && !headers.is_reply;
-    let by_hand = text.opening.has(Cue::FirstPerson)
+    let trusted_reply = you.answers_you && !refuted;
+    let by_hand = !header_conflict
+        && !hard_commercial
+        && !text.reports
+        && !text.total
+        && !text.html_unsubscribe
+        && text.opening.has(Cue::FirstPerson)
         && (text.opening.has(Cue::Question) || text.opening.has(Cue::Familiar) || signed);
-    let carried = by_hand
-        && (you.answers_you || text.opening.has(Cue::Relayed) || signed || !headers.unsubscribe);
+    let carried = trusted_reply
+        || (by_hand
+            && (text.opening.has(Cue::Relayed)
+                || signed
+                || (!headers.unsubscribe
+                    && !headers.campaign
+                    && !headers.bulk
+                    && !headers.one_click_unsubscribe)));
+    let flagged_conflict =
+        header_conflict && !same_organisation && !trusted_reply && non_personal_conflict;
     let barred = [
         (Sign::AutoReply, headers.auto_replied),
+        (Sign::HeaderConflict, flagged_conflict),
         (Sign::Automatic, headers.auto_generated && !carried),
         (Sign::NoReply, no_reply && !carried),
         (Sign::Notifier, headers.notifier.is_some() && !carried),
         (Sign::ListId, outside_list && !friend),
+        (
+            Sign::Campaign,
+            headers.campaign && !same_organisation && !trusted_reply,
+        ),
         (
             Sign::NotifyingAddress,
             !carried && hint == Some(AddressHint::NotifyingName),
@@ -217,15 +310,18 @@ pub(crate) fn observe(email: &Email<'_>, you: &Relationship) -> Signs {
         ),
         (
             Sign::NewsletterAddress,
-            !carried && hint == Some(AddressHint::NewsletterName),
+            !trusted_reply && !same_organisation && hint == Some(AddressHint::NewsletterName),
         ),
         (
             Sign::NewsletterDomain,
-            !carried && hint == Some(AddressHint::NewsletterDomain),
+            !trusted_reply && !same_organisation && hint == Some(AddressHint::NewsletterDomain),
         ),
         (
             Sign::Unsubscribe,
-            headers.unsubscribe && !same_organisation && !you.answers_you && !signed && !by_hand,
+            headers.unsubscribe
+                && !same_organisation
+                && !trusted_reply
+                && (flagged_conflict || hard_commercial || (!signed && !by_hand)),
         ),
         (Sign::RoleAddress, role && silent_stranger),
     ]
@@ -241,12 +337,23 @@ pub(crate) fn observe(email: &Email<'_>, you: &Relationship) -> Signs {
         barred,
     };
 
-    signs.mark(Sign::PersonalClient, headers.personal_client);
+    signs.mark(
+        Sign::PersonalClient,
+        headers.personal_client
+            && !header_conflict
+            && !text.html_unsubscribe
+            && !(!wrote_to
+                && !trusted_reply
+                && !same_organisation
+                && (text.reports
+                    || you.repeats_subjects
+                    || (role && text.whole.has(Cue::Subscription)))),
+    );
     signs.mark(Sign::FreeMail, free_mail && !refuted);
     let known = wrote_to && !refuted;
     signs.mark(Sign::WrittenTo, known && !organisation);
     signs.mark(Sign::WroteToOrganisation, known && organisation);
-    signs.mark(Sign::AnswersOwner, you.answers_you && written && !refuted);
+    signs.mark(Sign::AnswersOwner, trusted_reply);
     signs.mark(Sign::WrittenReply, replies);
     signs.mark(Sign::SameOrganisation, same_organisation);
     signs.mark(Sign::AsksOwner, you.asks_you);
@@ -257,9 +364,9 @@ pub(crate) fn observe(email: &Email<'_>, you: &Relationship) -> Signs {
     signs.mark(Sign::Signed, signed);
     signs.mark(
         Sign::Forwarded,
-        forwards && !headers.unsubscribe && !no_reply,
+        forwards && !headers.unsubscribe && !no_reply && !flagged_conflict,
     );
-    signs.mark(Sign::Brief, text.brief);
+    signs.mark(Sign::Brief, text.brief && !flagged_conflict);
     signs.mark(Sign::PersonName, name == SenderName::Person);
     signs.mark(
         Sign::NameAtOrganisation,
@@ -272,10 +379,7 @@ pub(crate) fn observe(email: &Email<'_>, you: &Relationship) -> Signs {
     );
     signs.mark(Sign::NotAddressed, unaddressed);
     signs.mark(Sign::ListTag, unaddressed && list_tag(&subject_lower));
-    signs.mark(
-        Sign::Service,
-        headers.service.is_some() || headers.verp_return_path,
-    );
+    signs.mark(Sign::Service, service);
     signs.mark(Sign::Campaign, headers.campaign);
     signs.mark(Sign::Transactional, headers.transactional_stream);
     signs.mark(Sign::Notifier, headers.notifier.is_some());
@@ -308,14 +412,14 @@ pub(crate) fn observe(email: &Email<'_>, you: &Relationship) -> Signs {
         headers.one_click_unsubscribe && !same_organisation,
     );
     signs.mark(Sign::Bulk, headers.bulk && !same_organisation);
-    signs.mark(Sign::BankAlert, transaction_alert(email.subject));
+    signs.mark(Sign::BankAlert, bank_alert);
     signs.mark(
         Sign::BillingDocument,
         purpose == Some(Purpose::BillingDocument),
     );
     signs.mark(Sign::Informational, purpose == Some(Purpose::Informational));
     signs.mark(Sign::LinkHeavy, text.links >= 3);
-    let discussed = you.asks_you && headers.is_reply;
+    let discussed = you.asks_you && replies;
     signs.mark(Sign::FieldList, text.reports && !discussed);
     signs.mark(Sign::SaysAutomatic, text.whole.has(Cue::AutomatedNotice));
     signs.mark(Sign::SaysSubscribed, text.whole.has(Cue::Subscription));
@@ -334,8 +438,11 @@ pub(crate) fn observe(email: &Email<'_>, you: &Relationship) -> Signs {
         .any(|cue| text.opening.has(*cue));
     signs.mark(
         Sign::AsksInPerson,
-        asks && !machine && (wrote_to || you.answers_you || signed),
+        asks && !machine && !flagged_conflict && (wrote_to || trusted_reply || signed),
     );
+    signs.mark(Sign::HeaderConflict, flagged_conflict);
+    signs.mark(Sign::HtmlTemplate, html_automated);
+    signs.mark(Sign::HtmlUnsubscribe, text.html_unsubscribe);
     for (index, cue) in Cue::ALL.into_iter().enumerate() {
         signs.counts[FIXED + index] = subject.of(cue).min(2);
         signs.counts[FIXED + Cue::ALL.len() + index] = text.opening.of(cue).min(3);

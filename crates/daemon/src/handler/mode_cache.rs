@@ -387,7 +387,7 @@ impl ModeCache {
             (due, entries.is_empty())
         };
         if emptied {
-            state.history_cache.evict_idle();
+            super::evict_idle_caches(state);
         }
         for (view, lock) in due {
             let Ok(_building) = lock.try_lock() else {

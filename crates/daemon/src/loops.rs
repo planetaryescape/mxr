@@ -1820,7 +1820,7 @@ async fn reconcile_changed_reply_pairs(
     store: &mxr_store::Store,
     reconciled_from: &mut Option<u64>,
 ) -> Result<Option<u32>, sqlx::Error> {
-    let changes = store.changes_landed(Duration::from_secs(5)).await;
+    let changes = store.reply_pair_inputs_landed(Duration::from_secs(5)).await;
     if changes.is_some() && changes == *reconciled_from {
         return Ok(None);
     }
@@ -2669,7 +2669,7 @@ pub async fn snooze_loop(state: Arc<AppState>, mut shutdown_rx: watch::Receiver<
         if state.is_restore_pending() {
             continue;
         }
-        state.history_cache.evict_idle();
+        crate::handler::evict_idle_caches(&state);
         let _ = mxr_html_worker::reap_idle();
         let _ = state.store.shrink_memory().await;
         match state.store.get_due_snoozes(chrono::Utc::now()).await {

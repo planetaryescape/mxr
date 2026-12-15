@@ -563,6 +563,11 @@ impl Store {
         self.landed_sequence(wait, ChangeFeed::label_inputs).await
     }
 
+    pub async fn reply_pair_inputs_landed(&self, wait: Duration) -> Option<u64> {
+        self.landed_sequence(wait, ChangeFeed::reply_pair_inputs)
+            .await
+    }
+
     async fn landed_sequence(&self, wait: Duration, read: fn(&ChangeFeed) -> u64) -> Option<u64> {
         let writer = if self.shared_connection {
             self.writer.acquire().await.ok()?

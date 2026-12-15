@@ -129,8 +129,12 @@ pub fn parse_message_metadata_from_raw(raw_message: &[u8]) -> Result<MessageMeta
 pub fn body_unsubscribe_from_html(html: &str) -> Option<UnsubscribeMethod> {
     static HREF_RE: OnceLock<Regex> = OnceLock::new();
     let re = HREF_RE.get_or_init(|| {
-        Regex::new(r#"(?is)href\s*=\s*["']([^"']*(unsubscribe|opt-out|preferences)[^"']*)["']"#)
-            .expect("body unsubscribe regex should compile")
+        regex::RegexBuilder::new(
+            r#"(?is)href\s*=\s*["']([^"']*(unsubscribe|opt-out|preferences)[^"']*)["']"#,
+        )
+        .dfa_size_limit(16 * 1024)
+        .build()
+        .expect("body unsubscribe regex should compile")
     });
     re.captures(html).and_then(|caps| {
         caps.get(1).map(|url| UnsubscribeMethod::BodyLink {

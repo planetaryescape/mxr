@@ -428,8 +428,7 @@ impl App {
         static REMOTE_IMAGE_RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
         REMOTE_IMAGE_RE
             .get_or_init(|| {
-                regex::Regex::new(r#"(?is)<img\b[^>]*\bsrc\s*=\s*["']https?://[^"']+["']"#)
-                    .expect("valid remote image regex")
+                crate::bounded_regex(r#"(?is)<img\b[^>]*\bsrc\s*=\s*["']https?://[^"']+["']"#)
             })
             .is_match(html)
     }

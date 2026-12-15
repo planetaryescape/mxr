@@ -38,3 +38,15 @@ pub mod sync_history;
 #[cfg(test)]
 pub(crate) mod test_fixtures;
 pub mod unsubscribe;
+
+pub(crate) const REGEX_DFA_SIZE_LIMIT: usize = 16 * 1024;
+
+pub(crate) fn try_bounded_regex(pattern: &str) -> Result<regex::Regex, regex::Error> {
+    regex::RegexBuilder::new(pattern)
+        .dfa_size_limit(REGEX_DFA_SIZE_LIMIT)
+        .build()
+}
+
+pub(crate) fn bounded_regex(pattern: &str) -> regex::Regex {
+    try_bounded_regex(pattern).expect("static regex pattern must compile")
+}

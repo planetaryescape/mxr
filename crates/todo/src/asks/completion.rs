@@ -3,21 +3,19 @@ use once_cell::sync::Lazy;
 use regex::Regex;
 
 static REQUIRED: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(
-    r"(?i)\b(?:the|your|this|our|my)\s+(?P<object>[\p{L}\p{N}][\p{L}\p{N} '’-]{0,100}?)\s+(?:must|needs to|is required to)\s+be\s+(?P<verb>completed|finished|submitted)\b"
-).expect("required completion")
+    crate::bounded_regex(
+        r"(?i)\b(?:the|your|this|our|my)\s+(?P<object>[\p{L}\p{N}][\p{L}\p{N} '’-]{0,100}?)\s+(?:must|needs to|is required to)\s+be\s+(?P<verb>completed|finished|submitted)\b",
+    )
 });
 static FOLLOWUP: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)^(?:please\s+)?(?:finish|complete|submit)\s+(?:it|this|that)\b")
-        .expect("completion continuation")
+    crate::bounded_regex(r"(?i)^(?:please\s+)?(?:finish|complete|submit)\s+(?:it|this|that)\b")
 });
 static DELIVERY: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(
-    r"(?i)^(?:send|provide|upload|return)\s+(?:(?:me|us)\s+)?(?:the|a|your|its)\s+(?:certificate|confirmation|proof|copy|results?)\b"
-).expect("completion evidence")
+    crate::bounded_regex(
+        r"(?i)^(?:send|provide|upload|return)\s+(?:(?:me|us)\s+)?(?:the|a|your|its)\s+(?:certificate|confirmation|proof|copy|results?)\b",
+    )
 });
-static LINK: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?i)\s+(?:and|then)\s+").expect("completion link"));
+static LINK: Lazy<Regex> = Lazy::new(|| crate::bounded_regex(r"(?i)\s+(?:and|then)\s+"));
 
 pub(super) fn required(text: &str) -> bool {
     REQUIRED.is_match(text)

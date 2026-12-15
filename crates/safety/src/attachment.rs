@@ -10,7 +10,7 @@ use once_cell::sync::Lazy;
 use regex::RegexSet;
 
 static POSITIVE: Lazy<RegexSet> = Lazy::new(|| {
-    RegexSet::new([
+    crate::bounded_regex_set([
         r"(?i)\bsee\s+attach(ed|ment)\b",
         r"(?i)\bplease\s+(find|see)\s+attach(ed|ment)\b",
         r"(?i)\bi['’]?ve\s+attached\b",
@@ -22,16 +22,14 @@ static POSITIVE: Lazy<RegexSet> = Lazy::new(|| {
         r"(?i)\benclosed\s+(is|are|please|herewith|for)\b",
         r"(?im)\battached\.?\s*$",
     ])
-    .expect("attachment regexes compile")
 });
 
 static NEGATIVE: Lazy<RegexSet> = Lazy::new(|| {
-    RegexSet::new([
+    crate::bounded_regex_set([
         r"(?i)\bnot\s+attach(ed|ment)\b",
         r"(?i)\bwithout\s+attachment\b",
         r"(?i)\bno\s+attachment\b",
     ])
-    .expect("attachment negative regexes compile")
 });
 
 pub fn check(draft: &Draft) -> Vec<DraftSafetyIssue> {

@@ -726,3 +726,65 @@ async fn sender_history_is_read_from_the_indexes_alone() {
         );
     }
 }
+
+#[tokio::test]
+async fn assessment_report_and_batch_lookups_avoid_account_scans() {
+    let store = Store::in_memory().await.unwrap();
+    let account = test_account();
+    store.insert_account(&account).await.unwrap();
+    for idx in 0..40 {
+        let mut message = TestEnvelopeBuilder::new()
+            .account_id(account.id.clone())
+            .build();
+        message.provider_id = format!("rep-{idx}");
+        store.upsert_envelope(&message).await.unwrap();
+        sqlx::query(
+            "INSERT INTO mail_assessments
+                (message_id, account_id, policy_version, input_fingerprint, input_revision, assessment_json)
+             VALUES (?1, ?2, 'old-policy', 'fp', 1, '{}')",
+        )
+        .bind(message.id.as_str())
+        .bind(account.id.as_str())
+        .execute(store.writer())
+        .await
+        .unwrap();
+    }
+    sqlx::raw_sql("ANALYZE")
+        .execute(store.writer())
+        .await
+        .unwrap();
+
+    let report_plan: Vec<(i64, i64, i64, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "EXPLAIN QUERY PLAN SELECT a.assessment_json FROM messages m LEFT JOIN mail_assessments a ON a.message_id = m.id AND +a.account_id = m.account_id AND a.policy_version = 'unseen-policy' WHERE +m.account_id IN (SELECT value FROM json_each('[\"{}\"]')) AND m.direction != 'outbound' ORDER BY m.date DESC, m.id DESC LIMIT 100",
+        account.id.as_str()
+    )))
+    .fetch_all(store.reader())
+    .await
+    .unwrap();
+    assert!(
+        report_plan
+            .iter()
+            .any(|(_, _, _, d)| d.contains("idx_messages_date_id")),
+        "expected date_id index scan: {report_plan:#?}"
+    );
+    assert!(
+        !report_plan
+            .iter()
+            .any(|(_, _, _, d)| d.contains("USE TEMP B-TREE FOR ORDER BY")),
+        "unexpected sort temp b-tree: {report_plan:#?}"
+    );
+
+    let batch_plan: Vec<(i64, i64, i64, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "EXPLAIN QUERY PLAN SELECT a.assessment_json FROM (SELECT DISTINCT value FROM json_each('[\"m1\"]')) wanted CROSS JOIN mail_assessments a ON a.message_id = wanted.value AND a.policy_version = 'unseen-policy' AND +a.account_id = '{}' ORDER BY a.message_id",
+        account.id.as_str()
+    )))
+    .fetch_all(store.reader())
+    .await
+    .unwrap();
+    assert!(
+        batch_plan
+            .iter()
+            .any(|(_, _, _, d)| d.contains("sqlite_autoindex_mail_assessments_1")),
+        "expected primary key lookup: {batch_plan:#?}"
+    );
+}

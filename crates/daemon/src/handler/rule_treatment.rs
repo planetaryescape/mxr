@@ -74,7 +74,7 @@ fn validate_conditions(c: &mxr_rules::Conditions) -> Result<(), HandlerError> {
             F::From { pattern } | F::To { pattern } | F::Cc { pattern } | F::Subject { pattern },
         ) => {
             if let StringMatch::Regex(pattern) = pattern {
-                regex::Regex::new(pattern).map_err(|e| e.to_string())?;
+                crate::try_bounded_regex(pattern).map_err(|e| e.to_string())?;
             }
         }
         C::Field(F::BodyContains { .. } | F::LinkDensity { .. }) => {

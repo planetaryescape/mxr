@@ -47,5 +47,14 @@ pub fn html_jobs() -> Vec<&'static dyn mxr_html_worker::AnyJob> {
     ui::rich_html::html_jobs()
 }
 
+pub(crate) const REGEX_DFA_SIZE_LIMIT: usize = 16 * 1024;
+
+pub(crate) fn bounded_regex(pattern: &str) -> regex::Regex {
+    regex::RegexBuilder::new(pattern)
+        .dfa_size_limit(REGEX_DFA_SIZE_LIMIT)
+        .build()
+        .expect("static regex pattern must compile")
+}
+
 #[cfg(test)]
 mod selected_daemon_tests;

@@ -12,10 +12,9 @@ use regex::Regex;
 use serde::Deserialize;
 
 pub(super) static COMMITMENT_PREFILTER: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(
+    crate::bounded_regex(
         r"(?i)\b(I['\u{2019}]ll|I\s+will|I\s+can|I['\u{2019}]ll\s+send|I['\u{2019}]ll\s+follow\s+up|I['\u{2019}]ll\s+get\s+back)\b",
     )
-    .expect("valid regex")
 });
 
 #[derive(Debug, Deserialize)]

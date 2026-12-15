@@ -374,7 +374,7 @@ fn rule_regex(pattern: &'static str) -> Option<Regex> {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .entry(pattern)
-        .or_insert_with(|| Regex::new(pattern).ok())
+        .or_insert_with(|| crate::try_bounded_regex(pattern).ok())
         .clone()
 }
 

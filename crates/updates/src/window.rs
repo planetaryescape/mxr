@@ -69,33 +69,39 @@ pub struct Window {
 }
 
 static CODE: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)\b((verification|security|login|log-?in|sign-?in|one-?time|confirmation|access|authentication|auth|2fa|otp)\s+(code|pin|passcode)|your\s+(code|passcode|otp)\s+(is|:)|\botp\b|one-?time\s+pass(word|code))")
-        .expect("valid code regex")
+    crate::bounded_regex(
+        r"(?i)\b((verification|security|login|log-?in|sign-?in|one-?time|confirmation|access|authentication|auth|2fa|otp)\s+(code|pin|passcode)|your\s+(code|passcode|otp)\s+(is|:)|\botp\b|one-?time\s+pass(word|code))",
+    )
 });
 
 static VERIFY: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)\b(verify|confirm)\s+(your\s+)?(email|e-mail|account|address|sign-?up|registration|subscription)\b")
-        .expect("valid verify regex")
+    crate::bounded_regex(
+        r"(?i)\b(verify|confirm)\s+(your\s+)?(email|e-mail|account|address|sign-?up|registration|subscription)\b",
+    )
 });
 
 static SIGN_IN: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)\b(new\s+(sign-?in|log-?in|login|device)|sign-?in\s+(attempt|alert|from|on|to)|unusual\s+(sign-?in|log-?in|login|activity)|suspicious\s+(activity|sign-?in|log-?in|login)|security\s+alert|someone\s+(signed|logged)\s+in|was\s+(this|that|it)\s+you\??|access(ed)?\s+from\s+a\s+new)")
-        .expect("valid sign-in regex")
+    crate::bounded_regex(
+        r"(?i)\b(new\s+(sign-?in|log-?in|login|device)|sign-?in\s+(attempt|alert|from|on|to)|unusual\s+(sign-?in|log-?in|login|activity)|suspicious\s+(activity|sign-?in|log-?in|login)|security\s+alert|someone\s+(signed|logged)\s+in|was\s+(this|that|it)\s+you\??|access(ed)?\s+from\s+a\s+new)",
+    )
 });
 
 static OFFER: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)(\b(sale|offer|deal|discount|promo(tion)?|coupon|voucher|flash\s+sale|black\s+friday)\b|\d+\s?%\s+off\b)")
-        .expect("valid offer regex")
+    crate::bounded_regex(
+        r"(?i)(\b(sale|offer|deal|discount|promo(tion)?|coupon|voucher|flash\s+sale|black\s+friday)\b|\d+\s?%\s+off\b)",
+    )
 });
 
 static LIFETIME: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)\b(?:valid|expires?|good|active|usable)\s+(?:for|in|within)\s+(?:the\s+next\s+)?(\d{1,3})\s+(minutes?|mins?|hours?|hrs?|days?)\b")
-        .expect("valid lifetime regex")
+    crate::bounded_regex(
+        r"(?i)\b(?:valid|expires?|good|active|usable)\s+(?:for|in|within)\s+(?:the\s+next\s+)?(\d{1,3})\s+(minutes?|mins?|hours?|hrs?|days?)\b",
+    )
 });
 
 static ENDS: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)\b(?:ends?|ending|closes?|expires?|last\s+day|until)\s+(?:on\s+|at\s+)?(today|tonight|midnight|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|in\s+(\d{1,2})\s+(hours?|days?))\b")
-        .expect("valid ends regex")
+    crate::bounded_regex(
+        r"(?i)\b(?:ends?|ending|closes?|expires?|last\s+day|until)\s+(?:on\s+|at\s+)?(today|tonight|midnight|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|in\s+(\d{1,2})\s+(hours?|days?))\b",
+    )
 });
 
 /// What kind of windowed update a message is. A sign-in alert wins over

@@ -20,13 +20,12 @@ pub struct Quoted {
 /// Money before the number, a unit after it. A number with neither is
 /// left alone: "3" alone can't be compared with anything.
 static NUMBER: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(
+    crate::bounded_regex(
         r"(?ix)
         (?P<cur>[£$€¥₹]|\bR\s?|\b(?:usd|gbp|eur|zar|cad|aud)\s?)?
         (?P<num>\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)
         (?P<unit>\s?%|\s?(?:usd|gbp|eur|zar)\b|\s?(?:km|kms|kilometres|kilometers|mi|miles|kg|kgs|lbs?|gb|mb|tb|ms|hrs?|hours|mins?|minutes|runs?|rides?|walks?|steps|visitors?|visits?|views?|pageviews|sign-?ups?|signups?|users?|subscribers?|followers?|orders?|deploys?|deployments?|builds?|issues?|commits?|stars?|downloads?|sessions?|clicks?|opens?|members?|messages?|calories|kcal|requests?|errors?|incidents?|tests?|points?)\b)?",
     )
-    .expect("valid number regex")
 });
 
 /// Digits glued to letters or a hash are ids, versions or times, not

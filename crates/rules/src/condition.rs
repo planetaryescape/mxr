@@ -119,7 +119,11 @@ fn compiled_regex(pattern: &str) -> Option<Arc<regex::Regex>> {
     if cache.len() >= REGEX_CACHE_CAPACITY {
         cache.clear();
     }
-    let compiled = regex::Regex::new(pattern).ok().map(Arc::new);
+    let compiled = regex::RegexBuilder::new(pattern)
+        .dfa_size_limit(16 * 1024)
+        .build()
+        .ok()
+        .map(Arc::new);
     cache.insert(pattern.to_string(), compiled.clone());
     compiled
 }

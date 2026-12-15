@@ -2,7 +2,7 @@ use once_cell::sync::Lazy;
 use regex::Regex;
 
 fn compile_regex(pattern: &str) -> Regex {
-    Regex::new(pattern).expect("boilerplate regex literals should compile")
+    crate::bounded_regex(pattern)
 }
 
 static BOILERPLATE_PATTERNS: Lazy<Vec<Regex>> = Lazy::new(|| {

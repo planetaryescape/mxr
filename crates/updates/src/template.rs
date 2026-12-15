@@ -7,13 +7,11 @@ use once_cell::sync::Lazy;
 use regex::Regex;
 
 static PREFIX: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)^\s*(?:(?:re|fwd?|aw|sv|notification|alert|reminder)\s*:\s*)+")
-        .expect("valid prefix regex")
+    crate::bounded_regex(r"(?i)^\s*(?:(?:re|fwd?|aw|sv|notification|alert|reminder)\s*:\s*)+")
 });
 
 /// A leading "[acme/api]" or "[Strava]" tag.
-static TAG: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"^\s*\[[^\]]{1,60}\]\s*").expect("valid tag regex"));
+static TAG: Lazy<Regex> = Lazy::new(|| crate::bounded_regex(r"^\s*\[[^\]]{1,60}\]\s*"));
 
 /// The subject a person would read: prefixes and leading tags gone, a
 /// brand prefix ("Strava: ") or suffix (" - Strava", " | Vercel") naming
@@ -96,12 +94,7 @@ static MASKS: Lazy<Vec<(Regex, &'static str)>> = Lazy::new(|| {
     ];
     rules
         .into_iter()
-        .map(|(pattern, mask)| {
-            (
-                Regex::new(&format!("(?i){pattern}")).expect("valid mask regex"),
-                mask,
-            )
-        })
+        .map(|(pattern, mask)| (crate::bounded_regex(&format!("(?i){pattern}")), mask))
         .collect()
 });
 

@@ -18,7 +18,7 @@ pub fn clip(value: &str, max: usize) -> String {
 /// Lines that say nothing about the update itself: greetings, view in
 /// browser, unsubscribe and legal footers, sign-offs.
 static BOILERPLATE: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(
+    crate::bounded_regex(
         r"(?ix)^(
             (hi|hello|hey|dear|greetings)\b[^.!?]{0,40}[,!:]?$
           | .*\b(view|read|open)\s+(this|it|the\s+email|in\s+(your\s+)?(web\s+)?browser|online)\b.*
@@ -34,7 +34,6 @@ static BOILERPLATE: Lazy<Regex> = Lazy::new(|| {
           | [^\p{L}\p{N}]*$
         )",
     )
-    .expect("valid boilerplate regex")
 });
 
 /// The first line of `body` that says something: not a greeting, footer,
@@ -50,19 +49,20 @@ pub fn first_informative_line(body: &str, max: usize) -> Option<String> {
         .map(|line| clip(line, max))
 }
 
-static URL: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r#"https?://[^\s<>"')\]]+"#).expect("valid url regex"));
+static URL: Lazy<Regex> = Lazy::new(|| crate::bounded_regex(r#"https?://[^\s<>"')\]]+"#));
 
 static LINK_CUE: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)\b(view|open|see|track|details|review|check|read|status|report|dashboard|order|build|run|incident|activity)\b")
-        .expect("valid link cue regex")
+    crate::bounded_regex(
+        r"(?i)\b(view|open|see|track|details|review|check|read|status|report|dashboard|order|build|run|incident|activity)\b",
+    )
 });
 
 /// Links that are never the update: unsubscribing, settings, legal and
 /// help pages, images and tracking pixels.
 static LINK_NOISE: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)(unsubscribe|preferences|opt-?out|privacy|terms|/help\b|support\.|/settings|\.(png|jpe?g|gif|svg)(\?|$)|/pixel|/open\?|/o/|mailto:)")
-        .expect("valid link noise regex")
+    crate::bounded_regex(
+        r"(?i)(unsubscribe|preferences|opt-?out|privacy|terms|/help\b|support\.|/settings|\.(png|jpe?g|gif|svg)(\?|$)|/pixel|/open\?|/o/|mailto:)",
+    )
 });
 
 /// The one link a source line opens: the first in the body on a line that

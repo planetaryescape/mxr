@@ -79,75 +79,87 @@ pub struct Detection {
 const BODY_CHARS: usize = 8_000;
 
 static PAID: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)\b(thank(s| you) for (your )?payment|payment (received|confirmation|confirmed|successful|complete|processed)|we('ve| have) received your payment|your receipt|receipt (for|from|#|number)|amount paid|paid on|has been paid|you('ve| have) paid|payment of [^.\n]{0,40}(was|has been) (received|processed|taken|successful)|refund(ed)?\b)")
-        .expect("valid paid regex")
+    crate::bounded_regex(
+        r"(?i)\b(thank(s| you) for (your )?payment|payment (received|confirmation|confirmed|successful|complete|processed)|we('ve| have) received your payment|your receipt|receipt (for|from|#|number)|amount paid|paid on|has been paid|you('ve| have) paid|payment of [^.\n]{0,40}(was|has been) (received|processed|taken|successful)|refund(ed)?\b)",
+    )
 });
 
 static AUTO: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)\b(direct debit|will be (collected|taken|debited|charged)|we('ll| will) (collect|take|charge|debit)|scheduled payment|upcoming payment|automatic(ally)? (payment|pay|charge[ds]?|renew(s|ed|al)?|collected|taken)|auto[- ]?(pay|renew(s|al)?)|card on file|no action (is )?(needed|required)|(you )?don'?t need to do anything|nothing (else )?(you need )?to do|standing order|recurring payment)")
-        .expect("valid auto regex")
+    crate::bounded_regex(
+        r"(?i)\b(direct debit|will be (collected|taken|debited|charged)|we('ll| will) (collect|take|charge|debit)|scheduled payment|upcoming payment|automatic(ally)? (payment|pay|charge[ds]?|renew(s|ed|al)?|collected|taken)|auto[- ]?(pay|renew(s|al)?)|card on file|no action (is )?(needed|required)|(you )?don'?t need to do anything|nothing (else )?(you need )?to do|standing order|recurring payment)",
+    )
 });
 
 static FAILED: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)\b(payment (has )?(failed|was declined|declined|was unsuccessful|unsuccessful|didn'?t go through|could not be (processed|taken|collected))|(can'?t|cannot|couldn'?t|could not|were unable to|we'?re unable to|unable to|had (some )?trouble) (process(ing)?|take|taking|collect(ing)?|charg(e|ing)) (your )?(latest |recent |last |most recent )?(payment|card|direct debit|subscription)|card (was|has been) declined|payment (method|details|card) (has )?expired|problem with your (payment|card|billing)|direct debit (was )?(unpaid|returned|cancelled|failed))")
-        .expect("valid failed regex")
+    crate::bounded_regex(
+        r"(?i)\b(payment (has )?(failed|was declined|declined|was unsuccessful|unsuccessful|didn'?t go through|could not be (processed|taken|collected))|(can'?t|cannot|couldn'?t|could not|were unable to|we'?re unable to|unable to|had (some )?trouble) (process(ing)?|take|taking|collect(ing)?|charg(e|ing)) (your )?(latest |recent |last |most recent )?(payment|card|direct debit|subscription)|card (was|has been) declined|payment (method|details|card) (has )?expired|problem with your (payment|card|billing)|direct debit (was )?(unpaid|returned|cancelled|failed))",
+    )
 });
 
 static FIX_ASK: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(
+    crate::bounded_regex(
         r"(?i)\b(update|fix) your (payment|billing|card)( method| details| information| info)?\b",
     )
-    .expect("valid fix regex")
 });
 
 static BILL: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)\b(your (\w+ ){0,3}?(bill|invoice)\b|invoice\s*(#|no\.?|number|ref)|new invoice|amount (due|owed|outstanding|to pay)|balance (due|outstanding|to pay)|total due|payment (is )?(due|overdue)|payment (reminder|request)|(is|now) (overdue|past due)|due date|pay (by|before|now|your bill|online)|please pay|minimum payment|final (notice|reminder)|reminder to pay|request for payment)")
-        .expect("valid bill regex")
+    crate::bounded_regex(
+        r"(?i)\b(your (\w+ ){0,3}?(bill|invoice)\b|invoice\s*(#|no\.?|number|ref)|new invoice|amount (due|owed|outstanding|to pay)|balance (due|outstanding|to pay)|total due|payment (is )?(due|overdue)|payment (reminder|request)|(is|now) (overdue|past due)|due date|pay (by|before|now|your bill|online)|please pay|minimum payment|final (notice|reminder)|reminder to pay|request for payment)",
+    )
 });
 
 static BANK_DETAILS: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)\b(sort code|account number|iban|bank transfer|bacs|routing number)\b")
-        .expect("valid bank regex")
+    crate::bounded_regex(
+        r"(?i)\b(sort code|account number|iban|bank transfer|bacs|routing number)\b",
+    )
 });
 
 static RENEWAL: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)\b(renew(al)? (now|today|by|before|date|notice|invitation|reminder|quote|is due|due)|due for renewal|time to renew|(is|are) due to (expire|renew|end)|(expire|expires|expiring|ends|lapses?) (on|soon|in)|renews on)\b")
-        .expect("valid renewal regex")
+    crate::bounded_regex(
+        r"(?i)\b(renew(al)? (now|today|by|before|date|notice|invitation|reminder|quote|is due|due)|due for renewal|time to renew|(is|are) due to (expire|renew|end)|(expire|expires|expiring|ends|lapses?) (on|soon|in)|renews on)\b",
+    )
 });
 
 static RENEWAL_OBJECT: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)\byour ((?:[a-z]+ ){0,3}?(insurance|policy|cover|mot|tv licen[cs]e|driving licen[cs]e|licen[cs]e|passport|visa|membership|domain|warranty|tenancy|lease|road tax|vehicle tax|breakdown cover|id card))\b")
-        .expect("valid renewal object regex")
+    crate::bounded_regex(
+        r"(?i)\byour ((?:[a-z]+ ){0,3}?(insurance|policy|cover|mot|tv licen[cs]e|driving licen[cs]e|licen[cs]e|passport|visa|membership|domain|warranty|tenancy|lease|road tax|vehicle tax|breakdown cover|id card))\b",
+    )
 });
 
 static PROMO: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)(\d+% off|save \d+%|\bsale\b|limited[- ]time|exclusive offer|special offer|discount code|promo code)")
-        .expect("valid promo regex")
+    crate::bounded_regex(
+        r"(?i)(\d+% off|save \d+%|\bsale\b|limited[- ]time|exclusive offer|special offer|discount code|promo code)",
+    )
 });
 
 static SIGN: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)\b(please (review and )?sign|ready (for your signature|to sign|for signing)|awaiting your signature|requires? your signature|signature (required|requested|needed)|sign (the|your|this) (document|contract|agreement|form|lease|letter|offer|nda)|please docusign|review and sign|complete with docusign)")
-        .expect("valid sign regex")
+    crate::bounded_regex(
+        r"(?i)\b(please (review and )?sign|ready (for your signature|to sign|for signing)|awaiting your signature|requires? your signature|signature (required|requested|needed)|sign (the|your|this) (document|contract|agreement|form|lease|letter|offer|nda)|please docusign|review and sign|complete with docusign)",
+    )
 });
 
 static SIGN_DONE: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)^(completed|signed|voided|declined)\b|has been (signed|completed)|signed by all|all parties have signed")
-        .expect("valid sign done regex")
+    crate::bounded_regex(
+        r"(?i)^(completed|signed|voided|declined)\b|has been (signed|completed)|signed by all|all parties have signed",
+    )
 });
 
 static VERIFY: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)\b(verify|confirm|activate|validate) (your |this |the )?(new )?(email( address)?|e-mail|account|identity|address|phone( number)?|mobile( number)?|registration|sign-?up|subscription|booking|reservation|attendance|appointment)\b")
-        .expect("valid verify regex")
+    crate::bounded_regex(
+        r"(?i)\b(verify|confirm|activate|validate) (your |this |the )?(new )?(email( address)?|e-mail|account|identity|address|phone( number)?|mobile( number)?|registration|sign-?up|subscription|booking|reservation|attendance|appointment)\b",
+    )
 });
 
 pub(crate) static SECURITY: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)\b((verification|security|one[- ]time|login|sign[- ]in|access|confirmation) code|passcode|\botp\b|new sign[- ]?in (to|from|on|detected)|sign[- ]in attempt|login attempt|was this you|password (reset|change)|reset your password)")
-        .expect("valid security regex")
+    crate::bounded_regex(
+        r"(?i)\b((verification|security|one[- ]time|login|sign[- ]in|access|confirmation) code|passcode|\botp\b|new sign[- ]?in (to|from|on|detected)|sign[- ]in attempt|login attempt|was this you|password (reset|change)|reset your password)",
+    )
 });
 
 static RSVP: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)\b(rsvp|please (let (us|me) know|confirm) (if|whether) you('ll| can| will| are able to)? ?(be able to )?(attend|come|make it|join)|kindly (reply|respond|confirm (your )?attendance)|will you (be )?(attending|joining|coming)|are you (able to )?(coming|attending|joining))")
-        .expect("valid rsvp regex")
+    crate::bounded_regex(
+        r"(?i)\b(rsvp|please (let (us|me) know|confirm) (if|whether) you('ll| can| will| are able to)? ?(be able to )?(attend|come|make it|join)|kindly (reply|respond|confirm (your )?attendance)|will you (be )?(attending|joining|coming)|are you (able to )?(coming|attending|joining))",
+    )
 });
 
 static BILL_DUE_SPECIFIC: Lazy<Regex> = Lazy::new(|| {
@@ -837,8 +849,9 @@ pub(crate) fn bill_thing(text: &str) -> Option<String> {
 }
 
 static SIGN_SUBJECT: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)^(?:re:\s*|fwd?:\s*)*(?:please\s+)?(?:docusign|sign|signature\s+(?:requested|required)|review\s+and\s+sign|action\s+required)\s*(?:on|for)?\s*:\s*(.+)$")
-        .expect("valid sign subject regex")
+    crate::bounded_regex(
+        r"(?i)^(?:re:\s*|fwd?:\s*)*(?:please\s+)?(?:docusign|sign|signature\s+(?:requested|required)|review\s+and\s+sign|action\s+required)\s*(?:on|for)?\s*:\s*(.+)$",
+    )
 });
 
 fn sign_object(subject: &str) -> Option<String> {
@@ -851,8 +864,9 @@ fn sign_object(subject: &str) -> Option<String> {
 }
 
 static EVENT_PREFIX: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)^(?:re:\s*|fwd?:\s*)*(?:rsvp|invitation|invite|you'?re invited(?: to)?|save the date|join us(?: for)?)\s*[:\-]?\s*")
-        .expect("valid event prefix regex")
+    crate::bounded_regex(
+        r"(?i)^(?:re:\s*|fwd?:\s*)*(?:rsvp|invitation|invite|you'?re invited(?: to)?|save the date|join us(?: for)?)\s*[:\-]?\s*",
+    )
 });
 
 fn event_title(subject: &str) -> String {

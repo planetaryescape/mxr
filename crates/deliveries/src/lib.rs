@@ -233,10 +233,8 @@ pub fn detect(input: &DetectInput) -> DeliverySignal {
             );
         }
     }
-    let valid_tracking = has_checked_tracking
-        || schema
-            .as_ref()
-            .is_some_and(|s| s.tracking_number.is_some());
+    let valid_tracking =
+        has_checked_tracking || schema.as_ref().is_some_and(|s| s.tracking_number.is_some());
     if schema_present {
         score += 1.0;
         signals.push("schema_org");

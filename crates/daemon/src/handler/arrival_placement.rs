@@ -32,7 +32,9 @@ pub(super) fn place_message(
     }
     let signals = senders.signals(message, is_self);
     let judged = mail_kind::classify(&signals);
-    place_classified(message, thread, senders, is_self, shape, spam, &signals, judged)
+    place_classified(
+        message, thread, senders, is_self, shape, spam, &signals, judged,
+    )
 }
 
 fn fast_placement(

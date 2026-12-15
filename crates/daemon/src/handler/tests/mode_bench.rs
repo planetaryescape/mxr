@@ -524,7 +524,12 @@ async fn one_correction_teaches_comparable_mail_without_touching_unlike_mail() {
      -> HashMap<String, (MessageId, mxr_core::assessment::MailAssessment)> {
         envelopes
             .iter()
-            .filter_map(|e| Some((e.provider_id.clone(), (e.id.clone(), stored.get(&e.id)?.clone()))))
+            .filter_map(|e| {
+                Some((
+                    e.provider_id.clone(),
+                    (e.id.clone(), stored.get(&e.id)?.clone()),
+                ))
+            })
             .collect()
     };
     let stored = state
@@ -575,16 +580,14 @@ async fn one_correction_teaches_comparable_mail_without_touching_unlike_mail() {
     for comparable in ["promo-2", "promo-3"] {
         assert_eq!(after[comparable].1.home, target_home, "{comparable}");
         assert_eq!(
-            after[comparable].1.deciding.reason,
-            "you moved similar mail from this sender",
+            after[comparable].1.deciding.reason, "you moved similar mail from this sender",
             "{comparable}"
         );
     }
     for unlike in ["receipt-1", "code-1"] {
         assert_eq!(after[unlike].1.home, "updates", "{unlike}");
         assert_ne!(
-            after[unlike].1.deciding.reason,
-            "you moved similar mail from this sender",
+            after[unlike].1.deciding.reason, "you moved similar mail from this sender",
             "{unlike}"
         );
     }

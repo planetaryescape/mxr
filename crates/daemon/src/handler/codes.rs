@@ -26,7 +26,11 @@ pub(super) async fn list(
     let facts = updates::facts_for(state, &messages, &Local).await?;
     let coded_ids: Vec<_> = recent
         .iter()
-        .filter(|message| facts.get(&message.id).is_some_and(|fact| fact.code.is_some()))
+        .filter(|message| {
+            facts
+                .get(&message.id)
+                .is_some_and(|fact| fact.code.is_some())
+        })
         .map(|message| message.id.clone())
         .collect();
     let arrival_times = if coded_ids.is_empty() {

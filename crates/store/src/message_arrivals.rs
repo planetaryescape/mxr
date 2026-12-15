@@ -404,7 +404,10 @@ impl Store {
             .fetch(self.reader());
             while let Some(row) = rows.try_next().await? {
                 if let Some(received_at) = decode_optional_timestamp(row.try_get("received_at")?)? {
-                    out.insert(decode_id(row.try_get::<&str, _>("message_id")?)?, received_at);
+                    out.insert(
+                        decode_id(row.try_get::<&str, _>("message_id")?)?,
+                        received_at,
+                    );
                 }
             }
         }

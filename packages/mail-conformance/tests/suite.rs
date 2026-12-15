@@ -1,9 +1,15 @@
 use mail_conformance::corpus::TEST_CATALOG;
+use mail_conformance::http_trap::HttpTrapHandle;
 use mail_conformance::imap_server::ImapServerHandle;
+use mail_conformance::jmap_server::JmapServerHandle;
 use mail_conformance::mailbox::ShadowMailboxStore;
-use mail_conformance::report::{format_comparison_markdown, format_junit, format_text};
+use mail_conformance::pop3_server::Pop3ServerHandle;
+use mail_conformance::report::{
+    format_comparison_markdown, format_junit, format_spec_matrix_markdown, format_text,
+};
 use mail_conformance::runner::{run_suite, RunOptions, TestOutcome, XfailManifest};
 use mail_conformance::smtp_server::SmtpServerHandle;
+use mail_conformance::tls::LoopbackTls;
 use std::path::PathBuf;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
@@ -130,7 +136,31 @@ async fn smtp_server_captures_wire_transaction_and_unstuffs_dots() {
     assert_eq!(txns.len(), 1);
     assert_eq!(txns[0].mail_from, "sender@test");
     assert_eq!(txns[0].rcpt_to, vec!["rcpt@test".to_string()]);
+    assert!(!txns[0].had_bare_lf);
     assert!(txns[0].raw_text().contains("\r\n.dotline\r\n"));
+}
+
+#[tokio::test]
+async fn auxiliary_loopback_servers_and_tls_start_cleanly() {
+    let tls = LoopbackTls::generate().expect("generate loopback tls");
+    assert_eq!(tls.cert_sha256.len(), 64);
+    assert!(tls.cert_pem.contains("BEGIN CERTIFICATE"));
+
+    let trap = HttpTrapHandle::start().await.expect("http trap");
+    assert!(trap.base_url().starts_with("http://127.0.0.1:"));
+    let https_trap = HttpTrapHandle::start_tls(tls).await.expect("https trap");
+    assert!(https_trap.base_url().starts_with("https://127.0.0.1:"));
+
+    let store = ShadowMailboxStore::new();
+    let pop3 = Pop3ServerHandle::start(store.clone()).await.expect("pop3");
+    assert!(pop3.port > 0);
+    let jmap = JmapServerHandle::start(store).await.expect("jmap");
+    assert!(jmap.session_url().ends_with("/.well-known/jmap"));
+
+    let matrix = format_spec_matrix_markdown();
+    assert!(matrix.contains("Total tests: 101"));
+    assert!(matrix.contains("core.initial_sync"));
+    assert!(matrix.contains("crypto.smime_wrapped_signature_boundary"));
 }
 
 #[tokio::test]
@@ -144,6 +174,7 @@ async fn python_reference_driver_passes_full_suite_and_renders_reports() {
         driver_command: cmd,
         app_name_override: None,
         profiles: Vec::new(),
+        level_filter: None,
         filter: None,
         xfails: XfailManifest::default(),
     })
@@ -163,10 +194,10 @@ async fn python_reference_driver_passes_full_suite_and_renders_reports() {
 
     let text = format_text(&report);
     assert!(text.contains("python-reference"));
-    assert!(text.contains("24 passed, 0 failed"));
+    assert!(text.contains(&format!("{} passed, 0 failed", TEST_CATALOG.len())));
 
     let json = serde_json::to_string_pretty(&report).expect("json report");
-    assert!(json.contains("\"passed\": 24"));
+    assert!(json.contains(&format!("\"passed\": {}", TEST_CATALOG.len())));
 
     let junit = format_junit(&report);
     assert!(junit.contains("<testsuite name=\"python-reference\""));

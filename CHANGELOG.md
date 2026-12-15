@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.6.319](https://github.com/planetaryescape/mxr/compare/v0.6.318...v0.6.319) (2026-12-15)
+
+
+### Features
+
+* give Raycast replies more room and a side-by-side preview ([87ac371](https://github.com/planetaryescape/mxr/commit/87ac371106ddd6eb7a9aeb633d0a6e453724bf8e))
+
+
+### Refactoring
+
+* use the four published mail libraries in mxr ([#1233](https://github.com/planetaryescape/mxr/issues/1233)) ([3ceaa79](https://github.com/planetaryescape/mxr/commit/3ceaa79479ec66bfd28d19a0eef10268ad6155a3))
+
+
+### Documentation
+
+* link to mxr in the Raycast Store ([37755b1](https://github.com/planetaryescape/mxr/commit/37755b1d60c410a1fea9d59099d9f35aece18550))
+
 ## [0.6.318](https://github.com/planetaryescape/mxr/compare/v0.6.317...v0.6.318) (2026-12-15)
 
 

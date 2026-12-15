@@ -1,0 +1,27 @@
+name: Publish extracted mail libraries
+on:
+  push:
+    branches: [feat/publish-mail-libraries]
+    paths: [.github/workflows/publish-mail-libraries.yml]
+permissions:
+  contents: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: mail-signs
+            revision: 22f5316c9a0ec5a1ecba78ee057f6918983946da
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: planetaryescape/${{ matrix.name }}
+          ref: ${{ matrix.revision }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo publish --locked --dry-run
+      - run: cargo publish --locked --no-verify --registry crates-io
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}

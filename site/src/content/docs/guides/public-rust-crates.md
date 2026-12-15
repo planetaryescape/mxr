@@ -15,6 +15,10 @@ cargo tree -p mxr-search -i mail-query
 cargo tree -p mxr-sync -i mail-threading
 cargo tree -p mxr-mail-parse -i list-unsubscribe
 cargo tree -p mxr-export -i mailbox-formats
+cargo tree -p mxr -i mail-signs
+cargo tree -p mxr -i mail-judge
+cargo tree -p mxr-updates -i mail-codes
+cargo tree -p mxr-deliveries -i mail-parcels
 ```
 
 What you get: the exact registry crate version currently wired into this mxr checkout.
@@ -41,10 +45,10 @@ version, confirm on crates.io as well.
 | [`mail-threading`](https://crates.io/crates/mail-threading) | RFC 5256 / JWZ client-side threading | [`packages/mail-threading`](https://github.com/planetaryescape/mxr/tree/main/packages/mail-threading) | `mxr-sync` |
 | [`list-unsubscribe`](https://crates.io/crates/list-unsubscribe) | RFC 2369 / RFC 8058 unsubscribe header parsing | [`packages/list-unsubscribe`](https://github.com/planetaryescape/mxr/tree/main/packages/list-unsubscribe) | `mxr-mail-parse` |
 | [`mailbox-formats`](https://crates.io/crates/mailbox-formats) | mbox variants and Maildir reader/writer | [`packages/mailbox-formats`](https://github.com/planetaryescape/mxr/tree/main/packages/mailbox-formats) | `mxr-export` |
-| [`mail-signs`](https://crates.io/crates/mail-signs) | Context words and phrases around values in email | [`packages/mail-signs`](https://github.com/planetaryescape/mxr/tree/main/packages/mail-signs) | `mail-judge`, `mail-codes`, `mail-parcels` |
-| [`mail-judge`](https://crates.io/crates/mail-judge) | On-device email classification with reasons | [`packages/mail-judge`](https://github.com/planetaryescape/mxr/tree/main/packages/mail-judge) | `mxr` |
-| [`mail-codes`](https://crates.io/crates/mail-codes) | On-device sign-in code extraction | [`packages/mail-codes`](https://github.com/planetaryescape/mxr/tree/main/packages/mail-codes) | `mxr` |
-| [`mail-parcels`](https://crates.io/crates/mail-parcels) | On-device parcel and tracking extraction | [`packages/mail-parcels`](https://github.com/planetaryescape/mxr/tree/main/packages/mail-parcels) | `mxr` |
+| [`mail-signs`](https://crates.io/crates/mail-signs) | Context words and phrases around values in email | [`packages/mail-signs`](https://github.com/planetaryescape/mxr/tree/main/packages/mail-signs) | `mxr`, `mail-judge`, `mail-codes`, `mail-parcels` |
+| [`mail-judge`](https://crates.io/crates/mail-judge) | On-device email classification with reasons | [`packages/mail-judge`](https://github.com/planetaryescape/mxr/tree/main/packages/mail-judge) | `mxr`, `mxr-core` |
+| [`mail-codes`](https://crates.io/crates/mail-codes) | On-device sign-in code extraction | [`packages/mail-codes`](https://github.com/planetaryescape/mxr/tree/main/packages/mail-codes) | `mxr-updates` |
+| [`mail-parcels`](https://crates.io/crates/mail-parcels) | On-device parcel and tracking extraction | [`packages/mail-parcels`](https://github.com/planetaryescape/mxr/tree/main/packages/mail-parcels) | `mxr-deliveries` |
 
 ## Use one directly
 
@@ -55,6 +59,10 @@ cargo add mail-query
 cargo add mail-threading
 cargo add list-unsubscribe
 cargo add mailbox-formats
+cargo add mail-signs
+cargo add mail-judge
+cargo add mail-codes
+cargo add mail-parcels
 ```
 
 What you get: the standalone package, not the mxr daemon, store, or provider model.
@@ -81,8 +89,8 @@ When one of these crates publishes a new patch, update package docs under
 the root `Cargo.toml`.
 
 ```bash
-rg -n "mail-query|mail-threading|list-unsubscribe|mailbox-formats" \
-  Cargo.toml Cargo.lock README.md docs site/src/content/docs
+rg -n "mail-query|mail-threading|list-unsubscribe|mailbox-formats|mail-signs|mail-judge|mail-codes|mail-parcels" \
+  Cargo.toml crates/*/Cargo.toml packages/*/Cargo.toml Cargo.lock README.md CONTRIBUTING.md docs site/src/content/docs
 ```
 
 What you get: every mxr doc or manifest that names the public crates.

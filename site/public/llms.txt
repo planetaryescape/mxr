@@ -73,7 +73,8 @@
 
 ## Optional
 
-- [Decision log](https://github.com/planetaryescape/mxr/blob/main/docs/blueprint/15-decision-log.md): D001-D048 settled choices
+- [Decision log](https://github.com/planetaryescape/mxr/blob/main/docs/blueprint/15-decision-log.md): D001 to D203 settled choices
+- [Public Rust crates](https://mxr.sh/guides/public-rust-crates.md): eight standalone email crates mxr consumes from crates.io
 - [Adapter development](https://mxr.sh/guides/adapter-development.md): writing a new provider adapter
 - [Conformance tests](https://mxr.sh/reference/conformance.md): the suite every adapter must pass
 - [Bug reports](https://mxr.sh/reference/bug-report.md): how to file something useful

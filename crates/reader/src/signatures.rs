@@ -5,7 +5,31 @@ static SENT_FROM: Lazy<Regex> = Lazy::new(|| {
     crate::bounded_regex(r"(?i)^sent from (my )?(iphone|ipad|android|galaxy|samsung|outlook|mail)")
 });
 
-static PHONE_PATTERN: Lazy<Regex> = Lazy::new(|| crate::bounded_regex(r"[\+]?\d[\d\s\-\(\)]{7,}"));
+fn has_phone_pattern(line: &str) -> bool {
+    for (idx, ch) in line.char_indices() {
+        let digit_start = if ch == '+' {
+            idx + 1
+        } else if ch.is_numeric() {
+            idx
+        } else {
+            continue;
+        };
+        let Some(first_digit) = line[digit_start..].chars().next() else {
+            continue;
+        };
+        if !first_digit.is_numeric() {
+            continue;
+        }
+        let tail_count = line[digit_start + first_digit.len_utf8()..]
+            .chars()
+            .take_while(|c| c.is_numeric() || c.is_whitespace() || matches!(c, '-' | '(' | ')'))
+            .count();
+        if tail_count >= 7 {
+            return true;
+        }
+    }
+    false
+}
 
 /// Strip the signature from plain text.
 /// Returns (cleaned_text, extracted_signature).
@@ -40,7 +64,7 @@ pub fn strip(text: &str) -> (String, Option<String>) {
             continue;
         }
         let is_sig_line = line.len() < 60
-            && (PHONE_PATTERN.is_match(line)
+            && (has_phone_pattern(line)
                 || line.contains('@')
                 || line.contains("http")
                 || line.contains("www."));

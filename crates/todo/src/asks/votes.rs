@@ -10,86 +10,81 @@ macro_rules! pattern {
 }
 pattern!(
     NEEDS_ATTENTION,
-    r"(?i)\b(?:requires?|needs?)\s+(?:some\s+|your\s+)?attention\b"
+    r"(?i)(?-u:\b)(?:requires?|needs?)\s+(?:some\s+|your\s+)?attention(?-u:\b)"
 );
 pattern!(
     REQUEST,
-    r"(?i)\b(please|kindly|can you|could you|would you|will you|you must|need you to|you need to)\b"
+    r"(?i)(?-u:\b)(?:please|kindly|can you|could you|would you|will you|you must|need you to|you need to)(?-u:\b)"
 );
 pattern!(
     PROMISE,
-    r"(?i)\b(i(?:'ll| will)|we(?:'ll| will)|i promise to|i can commit to)\s+(send|provide|upload|sign|pay|book|contact|return|prepare|complete|deliver|go through|update)\b"
+    r"(?i)(?-u:\b)(?:i(?:'ll| will)|we(?:'ll| will)|i promise to|i can commit to)\s+(?:send|provide|upload|sign|pay|book|contact|return|prepare|complete|deliver|go through|update)(?-u:\b)"
 );
-pattern!(OFFER_SPEAKER, r"(?i)\b(?:i|we) (?:can|could)\s+\p{L}");
-pattern!(FUTURE_SPEAKER, r"(?i)\b(?:i|we)(?:'ll| will)\s+\p{L}");
+pattern!(OFFER_SPEAKER, r"(?i)(?-u:\b)(?:i|we) (?:can|could)\s+");
+pattern!(FUTURE_SPEAKER, r"(?i)(?-u:\b)(?:i|we)(?:'ll| will)\s+");
 pattern!(
     CANCELLED,
-    r"(?i)\b(do not|don't|no longer (?:need|require)|cancelled|canceled|not required|need not|no need to|not necessary)\b"
+    r"(?i)(?-u:\b)(?:do not|don't|no longer (?:need|require)|cancelled|canceled|not required|need not|no need to|not necessary)(?-u:\b)"
 );
 pattern!(
     CONDITIONAL,
-    r"(?i)(?:^if\b|\b(?:might|maybe|perhaps|would have|could have)\b|\blet (?:me|us) know if you have (?:any )?questions\b)"
+    r"(?i)(?:^if(?-u:\b)|(?-u:\b)(?:might|maybe|perhaps|would have|could have)(?-u:\b)|(?-u:\b)let (?:me|us) know if you have (?:any )?questions(?-u:\b))"
 );
-pattern!(IF_WORD, r"(?i)\b(?:if|unless)\b");
+pattern!(IF_WORD, r"(?i)(?-u:\b)(?:if|unless)(?-u:\b)");
 pattern!(
     QUESTION_IF,
-    r"(?i)\b(?:let (?:me|us) know|tell (?:me|us)|confirm|see|check|(?:do|would) you mind|even)\s+if\b"
+    r"(?i)(?-u:\b)(?:let (?:me|us) know|tell (?:me|us)|confirm|see|check|(?:do|would) you mind|even)\s+if(?-u:\b)"
 );
 
 pattern!(
     DONE,
-    r"(?i)\b(i(?:'ve| have) (?:sent|paid|signed|uploaded|provided)|already (?:sent|paid|signed|done)|has been (?:signed|completed))\b"
+    r"(?i)(?-u:\b)(?:i(?:'ve| have) (?:sent|paid|signed|uploaded|provided)|already (?:sent|paid|signed|done)|has been (?:signed|completed))(?-u:\b)"
 );
 pattern!(
     PLEASANTRY,
-    r"(?i)^(?:hi\b|hello\b|dear\b|thanks?\b|thank you\b|how are you\b|hope you(?:'re| are) well\b)"
+    r"(?i)^(?:hi(?-u:\b)|hello(?-u:\b)|dear(?-u:\b)|thanks?(?-u:\b)|thank you(?-u:\b)|how are you(?-u:\b)|hope you(?:'re| are) well(?-u:\b))"
 );
 pattern!(
     SIGN,
-    r"(?i)\b(sign (?:the|your|this|our|my|a) (?:[a-z]+\s+){0,2}(?:form|contract|agreement|waiver|document|lease|nda)|signature (?:required|requested)|awaiting your signature|please sign\b|review and sign\b|(?:form|document|contract|agreement) must be signed)\b|^sign:\s*\S+"
+    r"(?i)(?-u:\b)(?:sign (?:the|your|this|our|my|a) (?:[a-z]+\s+){0,2}(?:form|contract|agreement|waiver|document|lease|nda)|signature (?:required|requested)|awaiting your signature|please sign(?-u:\b)|review and sign(?-u:\b)|(?:form|document|contract|agreement) must be signed)(?-u:\b)|^sign:\s*\S+"
 );
 pattern!(
     SIGN_REQUIREMENT,
-    r"(?i)\b(?:signature (?:required|requested)|awaiting your signature|(?:form|document|contract|agreement) must be signed)\b|^(?:a|the|your) document to review and sign\b|\bsent you (?:a |the |your )?document(?: \S+){0,3} to review and sign\b"
+    r"(?i)(?-u:\b)(?:signature (?:required|requested)|awaiting your signature|(?:form|document|contract|agreement) must be signed)(?-u:\b)|^(?:a|the|your) document to review and sign(?-u:\b)|(?-u:\b)sent you (?:a |the |your )?document(?: \S+){0,3} to review and sign(?-u:\b)"
 );
 pattern!(
     VERIFY,
-    r"(?i)\b(?:verify|confirm|activate) (?:your |the |this )?(?:email(?: address)?|identity|account|phone number|registration)\b"
+    r"(?i)(?-u:\b)(?:verify|confirm|activate) (?:your |the |this )?(?:email(?: address)?|identity|account|phone number|registration)(?-u:\b)"
 );
 pattern!(
     SEND,
-    r"(?i)\bsend (?:me |us |you |the |your |a |an |my |our )[^?!.\n]+\b"
+    r"(?i)(?-u:\b)send (?:me |us |you |the |your |a |an |my |our )"
 );
 pattern!(
     PROVIDE,
-    r"(?i)\b(?:provide (?:me |us |the |your |a |an )[^?!.\n]+|confirm your delivery address)\b"
+    r"(?i)(?-u:\b)(?:provide (?:me |us |the |your |a |an )|confirm your delivery address(?-u:\b))"
 );
-pattern!(UPLOAD, r"(?i)\bupload (?:the |your |a |an )[^?!.\n]+\b");
-pattern!(BOOK, r"(?i)\bbook (?:the |your |a |an )[^?!.\n]+\b");
+pattern!(UPLOAD, r"(?i)(?-u:\b)upload (?:the |your |a |an )");
+pattern!(BOOK, r"(?i)(?-u:\b)book (?:the |your |a |an )");
 pattern!(
     REVIEW,
-    r"(?i)\b(?:(?:review|go through|update) (?:the |your |this |my |our |a )[^?!.\n]+|take a look)\b"
+    r"(?i)(?-u:\b)(?:(?:review|go through|update) (?:the |your |this |my |our |a )|take a look(?-u:\b))"
 );
 pattern!(
     PAY_PROMISE,
-    r"(?i)\bpay (?:the |your |my |our |a |invoice\b|[£$€R])[^?!.\n]*"
+    r"(?i)(?-u:\b)pay (?:the |your |my |our |a |invoice(?-u:\b)|[£$€R])"
 );
 pattern!(
     QUESTION,
-    r"(?i)^(?:what|when|where|who|which|how|does|do you|are you|is|would (?:this|that))\b"
+    r"(?i)^(?:what|when|where|who|which|how|does|do you|are you|is|would (?:this|that))(?-u:\b)"
 );
 pattern!(
     CONTACT,
-    r"(?i)\bcontact (?:the |your |our |me\b|us\b)[^?!.\n]*"
+    r"(?i)(?-u:\b)contact (?:the |your |our |me(?-u:\b)|us(?-u:\b))"
 );
 pattern!(
     REPLY,
-    r"(?i)\b(reply|respond|let me know|let us know|what do you think|are you available|does (?:this|that) work|(?:can|could|would) you confirm|tell me (?:if|whether)|(?:share|send)(?: me| us)? your availability|would you have|shall we|are you (?:around|free))\b"
-);
-
-pattern!(
-    SALUTATION,
-    r"^(?:(?P<greeting>(?i:hi|hello|hey|dear|howzit|good morning|good afternoon|good evening))[ \t]+)?(?P<name>\p{Lu}[\p{L}'’-]+(?:[ \t]+\p{Lu}[\p{L}'’-]+){0,2})(?P<separator>[,:])(?P<rest>.*)$"
+    r"(?i)(?-u:\b)(?:reply|respond|let me know|let us know|what do you think|are you available|does (?:this|that) work|(?:can|could|would) you confirm|tell me (?:if|whether)|(?:share|send)(?: me| us)? your availability|would you have|shall we|are you (?:around|free))(?-u:\b)"
 );
 
 pattern!(
@@ -101,16 +96,54 @@ pattern!(
     r"(?i)^(?:no need to|do not|don't|need not) (?:reply|respond|confirm)(?: to (?:me|us|this (?:email|message|question)))?[.!]?$"
 );
 
-pattern!(PURPOSE, r"(?i)\s+so (?:that )?(?:i|we) (?:can|will|know)\b");
+pattern!(
+    PURPOSE,
+    r"(?i)\s+so (?:that )?(?:i|we) (?:can|will|know)(?-u:\b)"
+);
 pattern!(
     CHANGE,
-    r"(?i)\b(?:make the change|check (?:the|your|this) [^?!.]+|try [^?!.]+)\b"
+    r"(?i)(?-u:\b)(?:make the change(?-u:\b)|check (?:the|your|this) |try )"
 );
 pattern!(
     PUBLIC_EVENT,
-    r"(?i)\b(?:product webinar|marketing webinar|sales webinar|product demo|promotional event)\b"
+    r"(?i)(?-u:\b)(?:product webinar|marketing webinar|sales webinar|product demo|promotional event)(?-u:\b)"
 );
-pattern!(RSVP, r"(?i)\brsvp\b");
+pattern!(RSVP, r"(?i)(?-u:\b)rsvp(?-u:\b)");
+
+fn has_word_tail_before(rest: &str, stop: &[char]) -> bool {
+    let mut prev_is_word = false;
+    let mut saw_char = false;
+    for ch in rest.chars() {
+        if stop.contains(&ch) {
+            break;
+        }
+        saw_char = true;
+        let is_word = ch.is_alphanumeric() || ch == '_';
+        if prev_is_word != is_word {
+            return true;
+        }
+        prev_is_word = is_word;
+    }
+    saw_char && prev_is_word
+}
+
+fn find_with_tail(text: &str, pattern: &Regex, stop: &[char]) -> Option<usize> {
+    for found in pattern.find_iter(text) {
+        if !found.as_str().ends_with(' ') || has_word_tail_before(&text[found.end()..], stop) {
+            return Some(found.start());
+        }
+    }
+    None
+}
+
+fn has_letter_after(text: &str, pattern: &Regex) -> bool {
+    pattern.find_iter(text).any(|found| {
+        text[found.end()..]
+            .chars()
+            .next()
+            .is_some_and(char::is_alphabetic)
+    })
+}
 
 fn action_speech(
     prefix: &str,
@@ -285,12 +318,12 @@ pub(super) fn label(
                 ActionKind::Pay
             };
             let found = if action == ActionKind::FixPayment {
-                REVIEW.find(action_text)
+                find_with_tail(action_text, &REVIEW, &['?', '!', '.', '\n'])
             } else {
-                PAY_PROMISE.find(action_text)
+                PAY_PROMISE.find(action_text).map(|m| m.start())
             };
-            let prefix = found.map_or("", |found| {
-                action_text[..found.start()]
+            let prefix = found.map_or("", |start| {
+                action_text[..start]
                     .rsplit(['.', '?', '!', '\n', ';'])
                     .next()
                     .unwrap_or_default()
@@ -340,19 +373,24 @@ pub(super) fn label(
     .iter()
     .any(|verb| lower.starts_with(verb));
     let explicit = REQUEST.is_match(action_text) || promise || imperative;
-    for (pattern, action, rule) in [
-        (&*SIGN, ActionKind::Sign, "sign"),
-        (&*VERIFY, ActionKind::Verify, "verify"),
-        (&*SEND, ActionKind::Send, "send"),
-        (&*PROVIDE, ActionKind::Provide, "provide"),
-        (&*UPLOAD, ActionKind::Upload, "upload"),
-        (&*BOOK, ActionKind::Book, "book"),
-        (&*REVIEW, ActionKind::Other, "review"),
-        (&*CONTACT, ActionKind::Contact, "contact"),
+    for (pattern, needs_tail, action, rule) in [
+        (&*SIGN, false, ActionKind::Sign, "sign"),
+        (&*VERIFY, false, ActionKind::Verify, "verify"),
+        (&*SEND, true, ActionKind::Send, "send"),
+        (&*PROVIDE, true, ActionKind::Provide, "provide"),
+        (&*UPLOAD, true, ActionKind::Upload, "upload"),
+        (&*BOOK, true, ActionKind::Book, "book"),
+        (&*REVIEW, true, ActionKind::Other, "review"),
+        (&*CONTACT, false, ActionKind::Contact, "contact"),
     ] {
-        if let Some(found) = pattern.find(action_text) {
+        let start = if needs_tail {
+            find_with_tail(action_text, pattern, &['?', '!', '.', '\n'])
+        } else {
+            pattern.find(action_text).map(|m| m.start())
+        };
+        if let Some(start) = start {
             let Some((act, action_actor, declined)) = action_speech(
-                &action_text[..found.start()],
+                &action_text[..start],
                 promise_actor,
                 actor,
                 promise,
@@ -415,7 +453,7 @@ pub(super) fn label(
     }
     if votes.is_empty()
         && (REQUEST.is_match(action_text) || imperative)
-        && CHANGE.is_match(action_text)
+        && find_with_tail(action_text, &CHANGE, &['?', '!', '.']).is_some()
         && !REPLY.is_match(action_text)
     {
         votes.push(vote(
@@ -516,7 +554,8 @@ fn inherited_offer(prefix: &str) -> bool {
         .next()
         .unwrap_or_default();
     let lower = preceding.trim_end().to_ascii_lowercase();
-    (lower.ends_with(" and") || lower.ends_with(" then")) && OFFER_SPEAKER.is_match(preceding)
+    (lower.ends_with(" and") || lower.ends_with(" then"))
+        && has_letter_after(preceding, &OFFER_SPEAKER)
 }
 
 fn inherited_promise(prefix: &str) -> bool {
@@ -525,7 +564,8 @@ fn inherited_promise(prefix: &str) -> bool {
         .next()
         .unwrap_or_default();
     let lower = preceding.trim_end().to_ascii_lowercase();
-    (lower.ends_with(" and") || lower.ends_with(" then")) && FUTURE_SPEAKER.is_match(preceding)
+    (lower.ends_with(" and") || lower.ends_with(" then"))
+        && has_letter_after(preceding, &FUTURE_SPEAKER)
 }
 
 fn actor(text: &str, prefix: &str, facts: &AskFacts, input: &AskInput<'_>) -> Actor {
@@ -638,12 +678,79 @@ fn salutation_header(part: &str) -> Option<&str> {
         })
 }
 
+fn is_name_tail_char(ch: char) -> bool {
+    ch.is_alphabetic() || matches!(ch, '\'' | '\u{2019}' | '-')
+}
+
+fn parse_salutation(trimmed: &str) -> Option<(bool, &str, char, &str)> {
+    if trimmed.contains('\n') {
+        return None;
+    }
+    let mut rest = trimmed;
+    let mut has_greeting = false;
+    for greeting in [
+        "good afternoon",
+        "good evening",
+        "good morning",
+        "howzit",
+        "hello",
+        "dear",
+        "hey",
+        "hi",
+    ] {
+        if rest
+            .get(..greeting.len())
+            .is_some_and(|head| head.eq_ignore_ascii_case(greeting))
+        {
+            let after = &rest[greeting.len()..];
+            let trimmed_after = after.trim_start_matches([' ', '\t']);
+            if trimmed_after.len() < after.len() {
+                rest = trimmed_after;
+                has_greeting = true;
+                break;
+            }
+        }
+    }
+    let name_start = trimmed.len() - rest.len();
+    let mut pos = 0;
+    for token in 0..3 {
+        if token > 0 {
+            let ws_len = rest[pos..]
+                .bytes()
+                .take_while(|b| *b == b' ' || *b == b'\t')
+                .count();
+            if ws_len == 0 {
+                return None;
+            }
+            pos += ws_len;
+        }
+        let first = rest[pos..].chars().next()?;
+        if !first.is_uppercase() {
+            return None;
+        }
+        pos += first.len_utf8();
+        let tail_start = pos;
+        while let Some(ch) = rest[pos..].chars().next() {
+            if !is_name_tail_char(ch) {
+                break;
+            }
+            pos += ch.len_utf8();
+        }
+        if pos == tail_start {
+            return None;
+        }
+        if let Some(sep @ (',' | ':')) = rest[pos..].chars().next() {
+            let name = &trimmed[name_start..name_start + pos];
+            let tail = &rest[pos + sep.len_utf8()..];
+            return Some((has_greeting, name, sep, tail));
+        }
+    }
+    None
+}
+
 fn salutation(text: &str) -> Option<(&str, &str)> {
-    let captures = SALUTATION.captures(text.trim())?;
-    let name = captures.name("name")?.as_str();
-    if captures.name("greeting").is_none() && captures.name("separator")?.as_str() == ":"
-        || RECIPIENT_ROLE.is_match(name)
-    {
+    let (has_greeting, name, separator, rest) = parse_salutation(text.trim())?;
+    if !has_greeting && separator == ':' || RECIPIENT_ROLE.is_match(name) {
         return None;
     }
     if matches!(
@@ -669,7 +776,6 @@ fn salutation(text: &str) -> Option<(&str, &str)> {
     ) {
         return None;
     }
-    let rest = captures.name("rest")?.as_str();
     (rest.trim().is_empty() || REQUEST.is_match(rest) || REPLY.is_match(rest))
         .then_some((name, rest))
 }

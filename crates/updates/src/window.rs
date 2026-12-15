@@ -88,19 +88,19 @@ static SIGN_IN: Lazy<Regex> = Lazy::new(|| {
 
 static OFFER: Lazy<Regex> = Lazy::new(|| {
     crate::bounded_regex(
-        r"(?i)(\b(sale|offer|deal|discount|promo(tion)?|coupon|voucher|flash\s+sale|black\s+friday)\b|\d+\s?%\s+off\b)",
+        r"(?i)(\b(sale|offer|deal|discount|promo(tion)?|coupon|voucher|flash\s+sale|black\s+friday)\b|[0-9]+\s?%\s+off\b)",
     )
 });
 
 static LIFETIME: Lazy<Regex> = Lazy::new(|| {
     crate::bounded_regex(
-        r"(?i)(?:\b(?:valid|expires?|good|active|usable|g[uü]ltig|verf[aä]llt|valable|expire|v[aá]lido|caduca|geldig|verloopt)\s+(?:for|in|within|after|f[uü]r|in|nach|pendant|dans|durante|en|voor|binnen)\s+(?:the\s+next\s+)?(\d{1,3})\s*(minutes?|mins?|hours?|hrs?|days?|minuten|stunden|tage?n?|heures?|jours?|minutos?|horas?|d[ií]as?|uur|dagen)\b|\b(\d{1,3})[- ]?(?:minute|min|hour|hr)\s+(?:code|passcode|otp|pin|link)\b|(\d{1,3})\s*(?:分钟|分鐘|分間|分)\s*(?:以内|内|有効|有效|間有効|間有效|间有效))",
+        r"(?i)(?:\b(?:valid|expires?|good|active|usable|g[uü]ltig|verf[aä]llt|valable|expire|v[aá]lido|caduca|geldig|verloopt)\s+(?:for|in|within|after|f[uü]r|in|nach|pendant|dans|durante|en|voor|binnen)\s+(?:the\s+next\s+)?([0-9]{1,3})\s*(minutes?|mins?|hours?|hrs?|days?|minuten|stunden|tage?n?|heures?|jours?|minutos?|horas?|d[ií]as?|uur|dagen)\b|\b([0-9]{1,3})[- ]?(?:minute|min|hour|hr)\s+(?:code|passcode|otp|pin|link)\b|([0-9]{1,3})\s*(?:分钟|分鐘|分間|分)\s*(?:以内|内|有効|有效|間有効|間有效|间有效))",
     )
 });
 
 static ENDS: Lazy<Regex> = Lazy::new(|| {
     crate::bounded_regex(
-        r"(?i)\b(?:ends?|ending|closes?|expires?|last\s+day|until)\s+(?:on\s+|at\s+)?(today|tonight|midnight|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|in\s+(\d{1,2})\s+(hours?|days?))\b",
+        r"(?i)\b(?:ends?|ending|closes?|expires?|last\s+day|until)\s+(?:on\s+|at\s+)?(today|tonight|midnight|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|in\s+([0-9]{1,2})\s+(hours?|days?))\b",
     )
 });
 

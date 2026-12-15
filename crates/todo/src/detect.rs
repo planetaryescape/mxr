@@ -80,9 +80,21 @@ const BODY_CHARS: usize = 8_000;
 
 static PAID: Lazy<Regex> = Lazy::new(|| {
     crate::bounded_regex(
-        r"(?i)\b(thank(s| you) for (your )?payment|payment (received|confirmation|confirmed|successful|complete|processed)|we('ve| have) received your payment|your receipt|receipt (for|from|#|number)|amount paid|paid on|has been paid|you('ve| have) paid|payment of [^.\n]{0,40}(was|has been) (received|processed|taken|successful)|refund(ed)?\b)",
+        r"(?i)\b(thank(s| you) for (your )?payment|payment (received|confirmation|confirmed|successful|complete|processed)|we('ve| have) received your payment|your receipt|receipt (for|from|#|number)|amount paid|paid on|has been paid|you('ve| have) paid|refund(ed)?\b)",
     )
 });
+static PAID_OF_PREFIX: Lazy<Regex> = Lazy::new(|| crate::bounded_regex(r"(?i)\bpayment of "));
+static PAID_OF_SUFFIX: Lazy<Regex> = Lazy::new(|| {
+    crate::bounded_regex(r"(?i)^(?:was|has been) (?:received|processed|taken|successful)")
+});
+
+fn is_paid(text: &str) -> bool {
+    PAID.is_match(text)
+        || crate::find_bounded_gap(text, &PAID_OF_PREFIX, &PAID_OF_SUFFIX, 0, 40, |ch| {
+            !matches!(ch, '.' | '\n')
+        })
+        .is_some()
+}
 
 static AUTO: Lazy<Regex> = Lazy::new(|| {
     crate::bounded_regex(
@@ -104,9 +116,54 @@ static FIX_ASK: Lazy<Regex> = Lazy::new(|| {
 
 static BILL: Lazy<Regex> = Lazy::new(|| {
     crate::bounded_regex(
-        r"(?i)\b(your (\w+ ){0,3}?(bill|invoice)\b|invoice\s*(#|no\.?|number|ref)|new invoice|amount (due|owed|outstanding|to pay)|balance (due|outstanding|to pay)|total due|payment (is )?(due|overdue)|payment (reminder|request)|(is|now) (overdue|past due)|due date|pay (by|before|now|your bill|online)|please pay|minimum payment|final (notice|reminder)|reminder to pay|request for payment)",
+        r"(?i)\b(invoice\s*(#|no\.?|number|ref)|new invoice|amount (due|owed|outstanding|to pay)|balance (due|outstanding|to pay)|total due|payment (is )?(due|overdue)|payment (reminder|request)|(is|now) (overdue|past due)|due date|pay (by|before|now|your bill|online)|please pay|minimum payment|final (notice|reminder)|reminder to pay|request for payment)",
     )
 });
+static YOUR_PREFIX: Lazy<Regex> = Lazy::new(|| crate::bounded_regex(r"(?i)\byour "));
+static BILL_OR_INVOICE: Lazy<Regex> =
+    Lazy::new(|| crate::bounded_regex(r"(?i)^(?:bill|invoice)\b"));
+
+fn find_your_bill(text: &str) -> Option<std::ops::Range<usize>> {
+    for found in YOUR_PREFIX.find_iter(text) {
+        let rest = &text[found.end()..];
+        let mut pos = 0;
+        for words in 0..=3 {
+            if let Some(tail) = BILL_OR_INVOICE.find(&rest[pos..]) {
+                return Some(found.start()..(found.end() + pos + tail.end()));
+            }
+            if words == 3 {
+                break;
+            }
+            let word_len: usize = rest[pos..]
+                .chars()
+                .take_while(|c| c.is_alphanumeric() || *c == '_')
+                .map(char::len_utf8)
+                .sum();
+            if word_len == 0 || !rest[pos + word_len..].starts_with(' ') {
+                break;
+            }
+            pos += word_len + 1;
+        }
+    }
+    None
+}
+
+fn find_bill(text: &str) -> Option<&str> {
+    let direct = BILL.find(text).map(|m| m.range());
+    let your = find_your_bill(text);
+    let chosen = match (direct, your) {
+        (Some(a), Some(b)) => {
+            if b.start < a.start {
+                b
+            } else {
+                a
+            }
+        }
+        (Some(r), None) | (None, Some(r)) => r,
+        (None, None) => return None,
+    };
+    Some(&text[chosen])
+}
 
 static BANK_DETAILS: Lazy<Regex> = Lazy::new(|| {
     crate::bounded_regex(
@@ -128,7 +185,7 @@ static RENEWAL_OBJECT: Lazy<Regex> = Lazy::new(|| {
 
 static PROMO: Lazy<Regex> = Lazy::new(|| {
     crate::bounded_regex(
-        r"(?i)(\d+% off|save \d+%|\bsale\b|limited[- ]time|exclusive offer|special offer|discount code|promo code)",
+        r"(?i)([0-9]+% off|save [0-9]+%|\bsale\b|limited[- ]time|exclusive offer|special offer|discount code|promo code)",
     )
 });
 
@@ -253,12 +310,12 @@ where
         None if schema.settled => return None,
         None => {}
     }
-    if PAID.is_match(&text) {
+    if is_paid(&text) {
         return None;
     }
-    if let Some(found) = BILL.find(&text) {
+    if let Some(found) = find_bill(&text) {
         if !AUTO.is_match(&text) {
-            if let Some(detection) = context.bill(found.as_str(), &anchor) {
+            if let Some(detection) = context.bill(found, &anchor) {
                 return Some(detection);
             }
         }

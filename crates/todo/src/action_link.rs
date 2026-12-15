@@ -35,11 +35,110 @@ pub fn email_domain(email: &str) -> Option<String> {
     registrable_domain(email.rsplit_once('@')?.1)
 }
 
-static ANCHOR: Lazy<Regex> = Lazy::new(|| {
-    crate::bounded_regex(r#"(?is)<a\b[^>]*?\bhref\s*=\s*["']([^"']+)["'][^>]*>(.*?)</a>"#)
-});
-static TAG: Lazy<Regex> = Lazy::new(|| crate::bounded_regex(r"(?s)<[^>]*>"));
 static BARE_URL: Lazy<Regex> = Lazy::new(|| crate::bounded_regex(r#"https?://[^\s<>"')\]]+"#));
+
+fn is_word_char(ch: char) -> bool {
+    ch.is_alphanumeric() || ch == '_'
+}
+
+fn find_ascii_ci(haystack: &str, needle: &[u8]) -> Option<usize> {
+    let bytes = haystack.as_bytes();
+    if needle.is_empty() || bytes.len() < needle.len() {
+        return None;
+    }
+    bytes
+        .windows(needle.len())
+        .position(|window| window.eq_ignore_ascii_case(needle))
+}
+
+fn extract_href(attrs: &str) -> Option<&str> {
+    let mut offset = 0;
+    while let Some(rel) = find_ascii_ci(&attrs[offset..], b"href") {
+        let start = offset + rel;
+        let end = start + 4;
+        let left_ok = attrs[..start]
+            .chars()
+            .next_back()
+            .is_none_or(|ch| !is_word_char(ch));
+        let right_ok = attrs[end..]
+            .chars()
+            .next()
+            .is_none_or(|ch| !is_word_char(ch));
+        if left_ok && right_ok {
+            let rest = attrs[end..].trim_start();
+            if let Some(after_eq) = rest.strip_prefix('=') {
+                let after_eq = after_eq.trim_start();
+                if let Some(after_quote) = after_eq
+                    .strip_prefix('"')
+                    .or_else(|| after_eq.strip_prefix('\''))
+                {
+                    if let Some(close) = after_quote.find(['"', '\'']) {
+                        if close > 0 {
+                            return Some(&after_quote[..close]);
+                        }
+                    }
+                }
+            }
+        }
+        offset = start + 1;
+    }
+    None
+}
+
+fn strip_tags(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut rest = input;
+    while let Some(open) = rest.find('<') {
+        out.push_str(&rest[..open]);
+        let after_open = &rest[open + 1..];
+        if let Some(close) = after_open.find('>') {
+            out.push(' ');
+            rest = &after_open[close + 1..];
+        } else {
+            out.push_str(&rest[open..]);
+            return out;
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+fn iter_anchors(html: &str) -> impl Iterator<Item = (&str, &str)> {
+    let mut cursor = 0;
+    std::iter::from_fn(move || {
+        while let Some(rel) = find_ascii_ci(&html[cursor..], b"<a") {
+            let start = cursor + rel;
+            let after_a = start + 2;
+            let boundary_ok = html[after_a..]
+                .chars()
+                .next()
+                .is_none_or(|ch| !is_word_char(ch));
+            if !boundary_ok {
+                cursor = after_a;
+                continue;
+            }
+            let Some(rel_close_tag) = html[after_a..].find('>') else {
+                cursor = html.len();
+                return None;
+            };
+            let open_end = after_a + rel_close_tag;
+            let attrs = &html[after_a..open_end];
+            let Some(href) = extract_href(attrs) else {
+                cursor = open_end + 1;
+                continue;
+            };
+            let inner_start = open_end + 1;
+            let Some(rel_end_a) = find_ascii_ci(&html[inner_start..], b"</a>") else {
+                cursor = html.len();
+                return None;
+            };
+            let inner_end = inner_start + rel_end_a;
+            cursor = inner_end + 4;
+            return Some((href, &html[inner_start..inner_end]));
+        }
+        None
+    })
+}
 static NOT_ACTION: Lazy<Regex> = Lazy::new(|| {
     crate::bounded_regex(
         r"(?i)unsubscribe|opt[\s-]?out|e?mail\s+preferences|privacy|terms|cookie|facebook\.|twitter\.|instagram\.|linkedin\.|youtube\.|tiktok\.|\bx\.com|apps\.apple\.com|play\.google\.com|view\s+(this\s+)?(email\s+)?in\s+(your\s+)?browser",
@@ -116,9 +215,9 @@ pub fn pick_link(html: Option<&str>, text: &str, kind: TodoKind) -> Option<LinkC
         }
     };
     if let Some(html) = html {
-        for caps in ANCHOR.captures_iter(html) {
-            let url = decode_entities(caps.get(1).map_or("", |m| m.as_str()).trim());
-            let anchor = TAG.replace_all(caps.get(2).map_or("", |m| m.as_str()), " ");
+        for (raw_url, raw_inner) in iter_anchors(html) {
+            let url = decode_entities(raw_url.trim());
+            let anchor = strip_tags(raw_inner);
             let anchor = decode_entities(&anchor.split_whitespace().collect::<Vec<_>>().join(" "));
             let score = if verb.is_match(&anchor) {
                 3
@@ -205,5 +304,13 @@ mod tests {
         assert_eq!(link.url, "https://www.camden.gov.uk/pay?ref=1&y=2");
         assert_eq!(link.anchor, "Pay now");
         assert_eq!(link.host, "www.camden.gov.uk");
+    }
+
+    #[test]
+    fn anchor_scanner_handles_mixed_case_single_quotes_and_non_anchors() {
+        let html = r#"<article><a name="top"><A class="btn" HREF = 'https://bill.example.com/pay'><span>Pay</span>\nNow</A></article>"#;
+        let link = pick_link(Some(html), "", TodoKind::Bill).expect("link");
+        assert_eq!(link.url, "https://bill.example.com/pay");
+        assert_eq!(link.host, "bill.example.com");
     }
 }

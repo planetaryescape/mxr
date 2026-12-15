@@ -10,10 +10,10 @@
 use crate::fields::{day_at, verbatim, FieldName, Found};
 use crate::{RecordKind, Source, Stage};
 use chrono::{DateTime, Datelike, Months, NaiveDate, TimeZone, Utc};
-use mxr_todo::dates::{order_for, parse_date, YearIntent, DATE_EXPR};
+use mxr_todo::dates::{date_matches, order_for, parse_date, YearIntent};
 use mxr_todo::money::find_amounts;
 use once_cell::sync::Lazy;
-use regex::Regex;
+use regex::{Regex, RegexSet, RegexSetBuilder};
 
 pub const EMAIL_DATE: &str = "the email's date";
 
@@ -45,6 +45,29 @@ struct KindRule {
     kind: RecordKind,
     stage: Stage,
     pattern: Regex,
+    match_your_order: bool,
+}
+
+impl KindRule {
+    fn find<'a>(&self, subject: &'a str) -> Option<&'a str> {
+        let direct = self.pattern.find(subject).map(|m| m.range());
+        let extra = self
+            .match_your_order
+            .then(|| find_your_order(subject))
+            .flatten();
+        let range = match (direct, extra) {
+            (Some(a), Some(b)) => {
+                if b.start < a.start {
+                    b
+                } else {
+                    a
+                }
+            }
+            (Some(r), None) | (None, Some(r)) => r,
+            (None, None) => return None,
+        };
+        Some(&subject[range])
+    }
 }
 
 fn rule(kind: RecordKind, stage: Stage, pattern: &str) -> KindRule {
@@ -52,7 +75,38 @@ fn rule(kind: RecordKind, stage: Stage, pattern: &str) -> KindRule {
         kind,
         stage,
         pattern: crate::bounded_regex(&format!("(?i){pattern}")),
+        match_your_order: false,
     }
+}
+
+static YOUR_PREFIX: Lazy<Regex> = Lazy::new(|| crate::bounded_regex(r"(?i)\byour "));
+static ORDER_TAIL: Lazy<Regex> = Lazy::new(|| crate::bounded_regex(r"(?i)^order\b"));
+
+fn find_your_order(subject: &str) -> Option<std::ops::Range<usize>> {
+    for found in YOUR_PREFIX.find_iter(subject) {
+        let rest = &subject[found.end()..];
+        let mut pos = 0;
+        let mut best_end = None;
+        for step in 0..=30 {
+            if let Some(tail) = ORDER_TAIL.find(&rest[pos..]) {
+                best_end = Some(found.end() + pos + tail.end());
+            }
+            if step == 30 {
+                break;
+            }
+            let Some(ch) = rest[pos..].chars().next() else {
+                break;
+            };
+            if !(ch.is_alphanumeric() || matches!(ch, '_' | '\'' | ' ')) {
+                break;
+            }
+            pos += ch.len_utf8();
+        }
+        if let Some(end) = best_end {
+            return Some(found.start()..end);
+        }
+    }
+    None
 }
 
 /// Subject phrases, in priority order: the first match decides.
@@ -90,11 +144,14 @@ static KIND_RULES: Lazy<Vec<KindRule>> = Lazy::new(|| {
             Stage::Booking,
             r"\byour tickets?\b|\btickets? for\b|\btickets? confirmed\b",
         ),
-        rule(
-            K::Order,
-            Stage::Confirmation,
-            r"\border (?:confirmation|confirmed|received|placed)\b|\b(?:thanks|thank you) for (?:your )?(?:order|purchase)\b|\byour [\w' ]{0,30}order\b|\border #|\border no\b",
-        ),
+        KindRule {
+            match_your_order: true,
+            ..rule(
+                K::Order,
+                Stage::Confirmation,
+                r"\border (?:confirmation|confirmed|received|placed)\b|\b(?:thanks|thank you) for (?:your )?(?:order|purchase)\b|\border #|\border no\b",
+            )
+        },
         rule(K::Invoice, Stage::Invoice, r"\binvoice\b"),
         rule(
             K::Receipt,
@@ -124,22 +181,75 @@ static KIND_RULES: Lazy<Vec<KindRule>> = Lazy::new(|| {
     ]
 });
 
+static KIND_SET: Lazy<RegexSet> = Lazy::new(|| {
+    RegexSetBuilder::new(KIND_RULES.iter().map(|rule| rule.pattern.as_str()))
+        .dfa_size_limit(crate::REGEX_DFA_SIZE_LIMIT)
+        .build()
+        .expect("static kind rule set must compile")
+});
+
 static NOT_A_RECORD: Lazy<Regex> = Lazy::new(|| {
     crate::bounded_regex(
-        r"(?i)\d+\s?% off|\bsale\b|\bdeals?\b|\boffers?\b|\bcomplete your (?:order|purchase|booking)\b|\bin your (?:cart|basket)\b|\bforgot something\b|\brate your\b|\breview your\b|\bhow was\b|\bwebinar\b|\bnewsletter\b|\blast chance\b|\bdon'?t miss\b|\bsave \d|\bfree shipping\b|\bdiscount\b|\bwin\b|\bsurvey\b|\bcan'?t process\b|\bcould(?:n'?t| not)\b|\bfailed\b|\bdeclined\b|\bunsuccessful\b|\bproblem with your payment\b|\bupdate your payment\b|\baction required\b",
+        r"(?i)[0-9]+\s?% off|\bsale\b|\bdeals?\b|\boffers?\b|\bcomplete your (?:order|purchase|booking)\b|\bin your (?:cart|basket)\b|\bforgot something\b|\brate your\b|\breview your\b|\bhow was\b|\bwebinar\b|\bnewsletter\b|\blast chance\b|\bdon'?t miss\b|\bsave [0-9]|\bfree shipping\b|\bdiscount\b|\bwin\b|\bsurvey\b|\bcan'?t process\b|\bcould(?:n'?t| not)\b|\bfailed\b|\bdeclined\b|\bunsuccessful\b|\bproblem with your payment\b|\bupdate your payment\b|\baction required\b",
     )
 });
 
 /// A labelled reference: the label words, then the value. Labels are
 /// matched in any case; the value must look like an identifier.
-static REFERENCE: Lazy<Regex> = Lazy::new(|| {
+static REFERENCE_PREFIX: Lazy<Regex> = Lazy::new(|| {
     crate::bounded_regex(
-        r"\b(?P<label>(?i:order|booking|confirmation|reservation|invoice|receipt|document|reference|ref|account|policy|ticket|transaction|customer|membership|itinerary|pnr))\.?\s*(?:(?i:number|no\.?|num|nr|code|id|ref(?:erence)?)\s*)?(?:(?i:is)\s*)?[:#\-]?\s*#?\s*(?P<value>[A-Z0-9](?:[A-Za-z0-9/\-]*\d[A-Za-z0-9/\-]*|[A-Z0-9]{4,7}))\b",
+        r"(?-u:\b)(?i:order|booking|confirmation|reservation|invoice|receipt|document|reference|ref|account|policy|ticket|transaction|customer|membership|itinerary|pnr)\.?\s*(?:(?i:number|no\.?|num|nr|code|id|ref(?:erence)?)\s*)?(?:(?i:is)\s*)?[:#\-]?\s*#?\s*",
     )
 });
 
-static HAS_DIGIT: Lazy<Regex> = Lazy::new(|| crate::bounded_regex(r"\d"));
-static UPPER_CODE: Lazy<Regex> = Lazy::new(|| crate::bounded_regex(r"^[A-Z0-9]{5,8}$"));
+fn is_upper_code(value: &str) -> bool {
+    (5..=8).contains(&value.len())
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
+}
+
+fn is_word_char(ch: char) -> bool {
+    ch.is_alphanumeric() || ch == '_'
+}
+
+fn at_word_boundary(text: &str, pos: usize) -> bool {
+    let left = text[..pos].chars().next_back().is_some_and(is_word_char);
+    let right = text[pos..].chars().next().is_some_and(is_word_char);
+    left != right
+}
+
+fn parse_record_reference_value(rest: &str) -> Option<usize> {
+    let bytes = rest.as_bytes();
+    let first = *bytes.first()?;
+    if !(first.is_ascii_uppercase() || first.is_ascii_digit()) {
+        return None;
+    }
+    let mut digit_end = None;
+    let mut upper_end = None;
+    let mut has_digit = first.is_ascii_digit();
+    let mut all_upper_alnum = true;
+    let mut pos = 1;
+    while let Some(&b) = bytes.get(pos) {
+        if !(b.is_ascii_alphanumeric() || b == b'/' || b == b'-') {
+            break;
+        }
+        pos += 1;
+        if b.is_ascii_digit() {
+            has_digit = true;
+        }
+        if !(b.is_ascii_uppercase() || b.is_ascii_digit()) {
+            all_upper_alnum = false;
+        }
+        if has_digit && at_word_boundary(rest, pos) {
+            digit_end = Some(pos);
+        }
+        if all_upper_alnum && (5..=8).contains(&pos) && at_word_boundary(rest, pos) {
+            upper_end = Some(pos);
+        }
+    }
+    digit_end.or(upper_end)
+}
 
 static TOTAL_STRONG: Lazy<Regex> = Lazy::new(|| {
     crate::bounded_regex(
@@ -155,45 +265,39 @@ static NOT_TOTAL: Lazy<Regex> = Lazy::new(|| {
 });
 
 static ISSUED_TRIGGER: Lazy<Regex> = Lazy::new(|| {
-    crate::bounded_regex(&format!(
-        r"(?i)\b(?:order date|order placed|ordered on|date of purchase|purchase date|invoice date|date issued|issue date|issued on|transaction date|payment date|booking date|booked on|statement date)(?:\s*(?:on|is|:|-))*\s*(?P<date>{})",
-        *DATE_EXPR
-    ))
+    crate::bounded_regex(
+        r"(?i)(?-u:\b)(?:order date|order placed|ordered on|date of purchase|purchase date|invoice date|date issued|issue date|issued on|transaction date|payment date|booking date|booked on|statement date)(?:\s*(?:on|is|:|-))*\s*",
+    )
 });
 static RETURN_TRIGGER: Lazy<Regex> = Lazy::new(|| {
-    crate::bounded_regex(&format!(
-        r"(?i)\b(?:return by|return before|returns? accepted until|return (?:it )?(?:until|by)|return window (?:closes|ends)(?: on)?|eligible for return until)(?:\s*(?:on|is|:|-))*\s*(?P<date>{})",
-        *DATE_EXPR
-    ))
+    crate::bounded_regex(
+        r"(?i)(?-u:\b)(?:return by|return before|returns? accepted until|return (?:it )?(?:until|by)|return window (?:closes|ends)(?: on)?|eligible for return until)(?:\s*(?:on|is|:|-))*\s*",
+    )
 });
 static WARRANTY_TRIGGER: Lazy<Regex> = Lazy::new(|| {
-    crate::bounded_regex(&format!(
-        r"(?i)\bwarranty (?:valid )?(?:until|expires(?: on)?|ends(?: on)?|to)(?:\s*(?:on|is|:|-))*\s*(?P<date>{})",
-        *DATE_EXPR
-    ))
+    crate::bounded_regex(
+        r"(?i)(?-u:\b)warranty (?:valid )?(?:until|expires(?: on)?|ends(?: on)?|to)(?:\s*(?:on|is|:|-))*\s*",
+    )
 });
 static WARRANTY_YEARS: Lazy<Regex> = Lazy::new(|| {
     crate::bounded_regex(
-        r"(?i)\b(?P<n>\d{1,2}|one|two|three|five)[- ]year(?:s)?(?: limited| manufacturer'?s?)? (?:warranty|guarantee)\b",
+        r"(?i)(?-u:\b)(?P<n>[0-9]{1,2}|one|two|three|five)[- ]year(?:s)?(?: limited| manufacturer'?s?)? (?:warranty|guarantee)(?-u:\b)",
     )
 });
 static VALID_TRIGGER: Lazy<Regex> = Lazy::new(|| {
-    crate::bounded_regex(&format!(
-        r"(?i)\b(?:valid until|valid through|valid to|expires on|expiry date|expiration date)(?:\s*(?:on|is|:|-))*\s*(?P<date>{})",
-        *DATE_EXPR
-    ))
+    crate::bounded_regex(
+        r"(?i)(?-u:\b)(?:valid until|valid through|valid to|expires on|expiry date|expiration date)(?:\s*(?:on|is|:|-))*\s*",
+    )
 });
 static SPAN_START_TRIGGER: Lazy<Regex> = Lazy::new(|| {
-    crate::bounded_regex(&format!(
-        r"(?i)\b(?:check-in|check in|arrival|departs?|departure|pick-?up)(?: date)?(?:\s*(?:on|is|:|-))*\s*(?P<date>{})",
-        *DATE_EXPR
-    ))
+    crate::bounded_regex(
+        r"(?i)(?-u:\b)(?:check-in|check in|arrival|departs?|departure|pick-?up)(?: date)?(?:\s*(?:on|is|:|-))*\s*",
+    )
 });
 static SPAN_END_TRIGGER: Lazy<Regex> = Lazy::new(|| {
-    crate::bounded_regex(&format!(
-        r"(?i)\b(?:check-out|check out|checkout|drop-?off)(?: date)?(?:\s*(?:on|is|:|-))*\s*(?P<date>{})",
-        *DATE_EXPR
-    ))
+    crate::bounded_regex(
+        r"(?i)(?-u:\b)(?:check-out|check out|checkout|drop-?off)(?: date)?(?:\s*(?:on|is|:|-))*\s*",
+    )
 });
 
 static TITLE_NOISE: Lazy<Regex> = Lazy::new(|| {
@@ -212,10 +316,16 @@ where
     if NOT_A_RECORD.is_match(subject) {
         return None;
     }
-    let (kind_rule, phrase) = KIND_RULES.iter().find_map(|rule| {
-        rule.pattern
-            .find(subject)
-            .map(|found| (rule, found.as_str().trim().to_lowercase()))
+    let matched_kinds = KIND_SET.matches(subject);
+    let (kind_rule, phrase) = KIND_RULES.iter().enumerate().find_map(|(idx, rule)| {
+        let hit = if matched_kinds.matched(idx) {
+            rule.find(subject)
+        } else if rule.match_your_order {
+            find_your_order(subject).map(|range| &subject[range])
+        } else {
+            None
+        };
+        hit.map(|found| (rule, found.trim().to_lowercase()))
     })?;
     let text = format!("{subject}\n{}", input.body_text);
     let (reference, amount, mut fields) =
@@ -238,14 +348,13 @@ where
         .to_ascii_lowercase();
     let order = order_for(&domain, None);
     let date_at = |re: &Regex, intent: YearIntent| -> Option<(DateTime<Utc>, String)> {
-        re.captures_iter(&text).find_map(|caps| {
-            let date = caps.name("date")?.as_str();
+        date_matches(&text, re).find_map(|(whole, date)| {
             let day = match intent {
                 YearIntent::JustGone => numeric_day(date, &anchor, order)
                     .or_else(|| past_day(date, anchor.date_naive()))?,
                 YearIntent::Next => parse_date(date, &anchor, order, intent)?.0,
             };
-            Some((day_at(day), caps.get(0)?.as_str().trim().to_string()))
+            Some((day_at(day), text[whole].trim().to_string()))
         })
     };
     let issued = date_at(&ISSUED_TRIGGER, YearIntent::JustGone);
@@ -362,20 +471,39 @@ pub fn find_reference(text: &str, kind: RecordKind) -> Option<FoundReference> {
         }
     };
     let mut best: Option<(usize, FoundReference)> = None;
-    for caps in REFERENCE.captures_iter(text) {
-        let (Some(label), Some(value)) = (caps.name("label"), caps.name("value")) else {
+    let mut cursor = 0;
+    while cursor < text.len() {
+        let Some(found) = REFERENCE_PREFIX.find_at(text, cursor) else {
+            break;
+        };
+        let rest = &text[found.end()..];
+        let Some(value_len) = parse_record_reference_value(rest) else {
+            let step = text[found.start()..]
+                .chars()
+                .next()
+                .map_or(1, char::len_utf8);
+            cursor = found.start() + step;
             continue;
         };
-        let value = value.as_str().trim_end_matches(['-', '/', '.']);
-        if !(HAS_DIGIT.is_match(value) || UPPER_CODE.is_match(value)) || is_common_word(value) {
+        let value_end = found.end() + value_len;
+        cursor = value_end;
+        let value = rest[..value_len].trim_end_matches(['-', '/', '.']);
+        if !(value.bytes().any(|b| b.is_ascii_digit()) || is_upper_code(value))
+            || is_common_word(value)
+        {
             continue;
         }
-        let label = label.as_str().to_ascii_lowercase();
+        let label = found
+            .as_str()
+            .split(|c: char| !c.is_ascii_alphabetic())
+            .next()
+            .unwrap_or_default()
+            .to_ascii_lowercase();
         let rank = preferred
             .iter()
             .position(|p| *p == label)
             .unwrap_or(preferred.len());
-        let words = caps.get(0).map_or("", |m| m.as_str()).trim().to_string();
+        let words = text[found.start()..value_end].trim().to_string();
         if best.as_ref().is_none_or(|(best_rank, _)| rank < *best_rank) {
             best = Some((
                 rank,
@@ -562,7 +690,7 @@ pub fn issuer_from_sender(from_name: Option<&str>, from_email: &str) -> String {
 
 static WORDED_DAY: Lazy<Regex> = Lazy::new(|| {
     crate::bounded_regex(
-        r"(?i)^(?:[a-z]+,?\s+)?(?:(?P<d1>\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?(?P<m1>[a-z]+)\.?|(?P<m2>[a-z]+)\.?\s+(?P<d2>\d{1,2})(?:st|nd|rd|th)?)(?:,?\s+(?P<y>\d{4}))?$",
+        r"(?i)^(?:[a-z]+,?\s+)?(?:(?P<d1>[0-9]{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?(?P<m1>[a-z]+)\.?|(?P<m2>[a-z]+)\.?\s+(?P<d2>[0-9]{1,2})(?:st|nd|rd|th)?)(?:,?\s+(?P<y>[0-9]{4}))?$",
     )
 });
 

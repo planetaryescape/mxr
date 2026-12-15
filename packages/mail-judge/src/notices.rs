@@ -3,17 +3,18 @@ use std::sync::LazyLock;
 
 static AMOUNT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"(?i)(?:\b(?:R|ZAR|USD|GBP|EUR|KES|NGN|ZWL|US\$)\s?|[$£€¥₹])\d{1,3}(?:[,\s]?\d{3})*\.\d{2}\b",
+        r"(?i)(?:\b(?:R|ZAR|USD|GBP|EUR|KES|NGN|ZWL|US\$)\s?|[$£€¥₹])[0-9]{1,3}(?:[,\s]?[0-9]{3})*\.[0-9]{2}\b",
     )
     .expect("invariant: valid pattern")
 });
 
 static DOCUMENT_AMOUNT: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^\d+(?:[, ]\d{3})*\.\d{2}(?:\s+[a-z]{3})?$").expect("invariant: valid pattern")
+    Regex::new(r"^[0-9]+(?:[, ][0-9]{3})*\.[0-9]{2}(?:\s+[a-z]{3})?$")
+        .expect("invariant: valid pattern")
 });
 
 static MASKED_NUMBER: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)(?:\.\.\s?|\*{2,}\s?|\bx{2,}|\bending(?:\s+in)?\s+)\d{3,}")
+    Regex::new(r"(?i)(?:\.\.\s?|\*{2,}\s?|\bx{2,}|\bending(?:\s+in)?\s+)[0-9]{3,}")
         .expect("invariant: valid pattern")
 });
 

@@ -35,30 +35,64 @@ const WEEKDAYS: &str = r"(?:mon|tue(?:s)?|wed(?:nes)?|thu(?:r(?:s)?)?|fri|sat(?:
 /// dates.
 pub static DATE_EXPR: Lazy<String> = Lazy::new(|| {
     format!(
-        r"(?:(?:{WEEKDAYS}),?\s+)?(?:\d{{1,2}}(?:st|nd|rd|th)?\s+(?:of\s+)?(?:{MONTHS})\.?(?:,?\s+\d{{4}})?|(?:{MONTHS})\.?\s+\d{{1,2}}(?:st|nd|rd|th)?(?:,?\s+\d{{4}})?|\d{{4}}-\d{{2}}-\d{{2}}|\d{{1,2}}[/.]\d{{1,2}}[/.]\d{{2,4}}|today|tomorrow|{WEEKDAYS})\b"
+        r"(?:(?:{WEEKDAYS}),?\s+)?(?:[0-9]{{1,2}}(?:st|nd|rd|th)?\s+(?:of\s+)?(?:{MONTHS})\.?(?:,?\s+[0-9]{{4}})?|(?:{MONTHS})\.?\s+[0-9]{{1,2}}(?:st|nd|rd|th)?(?:,?\s+[0-9]{{4}})?|[0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}}|[0-9]{{1,2}}[/.][0-9]{{1,2}}[/.][0-9]{{2,4}}|today|tomorrow|{WEEKDAYS})(?-u:\b)"
     )
 });
 
 static NUMERIC: Lazy<Regex> =
-    Lazy::new(|| crate::bounded_regex(r"^(\d{1,2})[/.](\d{1,2})[/.](\d{2,4})$"));
-static ISO: Lazy<Regex> = Lazy::new(|| crate::bounded_regex(r"^(\d{4})-(\d{2})-(\d{2})$"));
+    Lazy::new(|| crate::bounded_regex(r"^([0-9]{1,2})[/.]([0-9]{1,2})[/.]([0-9]{2,4})$"));
+static ISO: Lazy<Regex> = Lazy::new(|| crate::bounded_regex(r"^([0-9]{4})-([0-9]{2})-([0-9]{2})$"));
 static WEEKDAY_PREFIX: Lazy<Regex> =
-    Lazy::new(|| crate::bounded_regex(&format!(r"(?i)^(?:{WEEKDAYS}),?\s+(\d|(?:{MONTHS}))")));
+    Lazy::new(|| crate::bounded_regex(&format!(r"(?i)^(?:{WEEKDAYS}),?\s+([0-9]|(?:{MONTHS}))")));
 static ORDINAL: Lazy<Regex> =
-    Lazy::new(|| crate::bounded_regex(r"(?i)\b(\d{1,2})(?:st|nd|rd|th)\b"));
-static HAS_YEAR: Lazy<Regex> = Lazy::new(|| crate::bounded_regex(r"\b\d{4}\b"));
+    Lazy::new(|| crate::bounded_regex(r"(?i)(?-u:\b)([0-9]{1,2})(?:st|nd|rd|th)(?-u:\b)"));
+static HAS_YEAR: Lazy<Regex> = Lazy::new(|| crate::bounded_regex(r"(?-u:\b)[0-9]{4}(?-u:\b)"));
 
 static LIFETIME: Lazy<Regex> = Lazy::new(|| {
     crate::bounded_regex(
-        r"(?i)\b(?:expires?|expiring|valid|active|good)\s+(?:in|for|within)\s+(?:the\s+next\s+)?(\d{1,3}|an?|one|two|three|seven)\s+(minutes?|mins?|hours?|hrs?|days?)\b",
+        r"(?i)(?-u:\b)(?:expires?|expiring|valid|active|good)\s+(?:in|for|within)\s+(?:the\s+next\s+)?([0-9]{1,3}|an?|one|two|three|seven)\s+(minutes?|mins?|hours?|hrs?|days?)(?-u:\b)",
     )
 });
 
+static DATE_AT_START: Lazy<Regex> =
+    Lazy::new(|| crate::bounded_regex(&format!(r"(?i)^(?:{})", *DATE_EXPR)));
+
 pub fn trigger_regex(triggers: &str) -> Regex {
     crate::bounded_regex(&format!(
-        r"(?i)\b(?:{triggers})(?:\s*(?:on|is|date|by|:|-))*\s*(?P<date>{})",
-        *DATE_EXPR
+        r"(?i)(?-u:\b)(?:{triggers})(?:\s*(?:on|is|date|by|:|-))*\s*"
     ))
+}
+
+fn date_window(text: &str, start: usize) -> &str {
+    let mut end = (start + 48).min(text.len());
+    while end < text.len() && !text.is_char_boundary(end) {
+        end += 1;
+    }
+    &text[start..end]
+}
+
+pub fn date_matches<'a>(
+    text: &'a str,
+    triggers: &'a Regex,
+) -> impl Iterator<Item = (std::ops::Range<usize>, &'a str)> + 'a {
+    let mut cursor = 0;
+    std::iter::from_fn(move || {
+        while cursor < text.len() {
+            let found = triggers.find_at(text, cursor)?;
+            let window = date_window(text, found.end());
+            if let Some(date) = DATE_AT_START.find(window) {
+                let end = found.end() + date.end();
+                cursor = end;
+                return Some((found.start()..end, &text[found.end()..end]));
+            }
+            let step = text[found.start()..]
+                .chars()
+                .next()
+                .map_or(1, char::len_utf8);
+            cursor = found.start() + step;
+        }
+        None
+    })
 }
 
 /// The first due phrase in `text` that `triggers` matches and that resolves
@@ -73,14 +107,14 @@ where
     Tz: TimeZone,
     Tz::Offset: std::fmt::Display,
 {
-    triggers
-        .captures_iter(text)
-        .find_map(|caps| resolve_due_match(text, &caps, anchor, order))
+    date_matches(text, triggers)
+        .find_map(|(whole, date)| resolve_due_match(text, whole, date, anchor, order))
 }
 
 pub(crate) fn resolve_due_match<Tz>(
     text: &str,
-    caps: &regex::Captures<'_>,
+    whole: std::ops::Range<usize>,
+    date: &str,
     anchor: &DateTime<Tz>,
     order: DateOrder,
 ) -> Option<FoundDate>
@@ -88,16 +122,14 @@ where
     Tz: TimeZone,
     Tz::Offset: std::fmt::Display,
 {
-    let date = caps.name("date")?;
-    let whole = caps.get(0)?;
-    let words = whole.as_str().trim();
-    let lead_in = crate::text::floor_char_boundary(text, whole.start().saturating_sub(12));
-    let intent = if PAST_INTENT.is_match(&text[lead_in..whole.end()]) {
+    let words = text[whole.clone()].trim();
+    let lead_in = crate::text::floor_char_boundary(text, whole.start.saturating_sub(12));
+    let intent = if PAST_INTENT.is_match(&text[lead_in..whole.end]) {
         YearIntent::JustGone
     } else {
         YearIntent::Next
     };
-    let (day, checked) = parse_date(date.as_str(), anchor, order, intent)?;
+    let (day, checked) = parse_date(date, anchor, order, intent)?;
     Some(FoundDate {
         at: end_of_day(day, &anchor.timezone()),
         words: words.to_string(),
@@ -116,10 +148,12 @@ pub enum YearIntent {
 }
 
 static PAST_INTENT: Lazy<Regex> = Lazy::new(|| {
-    crate::bounded_regex(r"(?i)\b(was|were)\s+(due|payable)|overdue|past\s+due|expired|lapsed")
+    crate::bounded_regex(
+        r"(?i)(?-u:\b)(?:was|were)\s+(?:due|payable)|overdue|past\s+due|expired|lapsed",
+    )
 });
 static MONTH_NAME: Lazy<Regex> =
-    Lazy::new(|| crate::bounded_regex(&format!(r"(?i)\b(?:{MONTHS})\b")));
+    Lazy::new(|| crate::bounded_regex(&format!(r"(?i)(?-u:\b)(?:{MONTHS})(?-u:\b)")));
 
 pub fn find_lifetime(text: &str, sent: DateTime<Utc>) -> Option<FoundDate> {
     let caps = LIFETIME.captures(text)?;

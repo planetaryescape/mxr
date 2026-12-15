@@ -13,18 +13,72 @@ fn regex(pattern: &str) -> Regex {
         .expect("headline regex literals compile")
 }
 
-/// "[AINews] ", "(Weekly) ".
-static LEADING_TAG: Lazy<Regex> = Lazy::new(|| regex(r"^\s*[\[(][^\])]{1,40}[\])]\s*[:|\-–·]?\s*"));
 static LEADING_NUMBER: Lazy<Regex> = Lazy::new(|| {
     regex(
-        r"(?i)^\s*(?:(?:issue|edition|no\.?|vol\.?|volume|week|episode|ep\.?|part)\s*#?\s*\d+[\w.]*(?:\s*,\s*(?:issue|no\.?)\s*#?\d+)?|#\d+)\s*[:|\-–—·]\s*",
+        r"(?i)^\s*(?:(?:issue|edition|no\.?|vol\.?|volume|week|episode|ep\.?|part)\s*#?\s*[0-9]+[\w.]*(?:\s*,\s*(?:issue|no\.?)\s*#?[0-9]+)?|#[0-9]+)\s*[:|\-–—·]\s*",
     )
 });
-static LEADING_ROUNDUP: Lazy<Regex> = Lazy::new(|| {
+static LEADING_ROUNDUP_DIRECT: Lazy<Regex> = Lazy::new(|| {
     regex(
-        r"(?i)^\s*(?:(?:this week|today|this month) in [^:|\-–—]{1,30}|new (?:post|essay|article|episode|issue|video)|now live|just published)\s*[:|\-–—]\s+",
+        r"(?i)^\s*(?:new (?:post|essay|article|episode|issue|video)|now live|just published)\s*[:|\-–—]\s+",
     )
 });
+static ROUNDUP_IN_HEAD: Lazy<Regex> =
+    Lazy::new(|| regex(r"(?i)^\s*(?:this week|today|this month) in "));
+static ROUNDUP_SEP: Lazy<Regex> = Lazy::new(|| regex(r"^\s*[:|\-–—]\s+"));
+
+fn strip_leading_tag(text: &str) -> &str {
+    let trimmed = text.trim_start();
+    let Some(rest) = trimmed
+        .strip_prefix('[')
+        .or_else(|| trimmed.strip_prefix('('))
+    else {
+        return text;
+    };
+    let Some(close) = rest.find([']', ')']) else {
+        return text;
+    };
+    if !(1..=40).contains(&rest[..close].chars().count()) {
+        return text;
+    }
+    let after = rest[close + 1..].trim_start();
+    let after = after
+        .strip_prefix([':', '|', '-', '–', '·'])
+        .unwrap_or(after);
+    after.trim_start()
+}
+
+fn strip_leading_roundup(text: &str) -> &str {
+    if let Some(found) = LEADING_ROUNDUP_DIRECT.find(text) {
+        return &text[found.end()..];
+    }
+    if let Some(head) = ROUNDUP_IN_HEAD.find(text) {
+        let rest = &text[head.end()..];
+        let mut pos = 0;
+        let mut best_end = None;
+        for step in 0..=30 {
+            if step >= 1 {
+                if let Some(sep) = ROUNDUP_SEP.find(&rest[pos..]) {
+                    best_end = Some(head.end() + pos + sep.end());
+                }
+            }
+            if step == 30 {
+                break;
+            }
+            let Some(ch) = rest[pos..].chars().next() else {
+                break;
+            };
+            if matches!(ch, ':' | '|' | '-' | '–' | '—') {
+                break;
+            }
+            pos += ch.len_utf8();
+        }
+        if let Some(end) = best_end {
+            return &text[end..];
+        }
+    }
+    text
+}
 
 fn is_emoji(c: char) -> bool {
     matches!(
@@ -50,9 +104,9 @@ pub fn clean_headline(subject: &str, source: Option<&str>) -> String {
     let mut text = original.clone();
     for _ in 0..3 {
         let before = text.clone();
-        text = LEADING_TAG.replace(&text, "").into_owned();
+        text = strip_leading_tag(&text).to_string();
         text = LEADING_NUMBER.replace(&text, "").into_owned();
-        text = LEADING_ROUNDUP.replace(&text, "").into_owned();
+        text = strip_leading_roundup(&text).to_string();
         if let Some(source) = source.map(str::trim).filter(|s| s.len() >= 3) {
             text = strip_source(&text, source);
         }
@@ -163,5 +217,18 @@ mod tests {
         for (subject, source, want) in cases {
             assert_eq!(clean_headline(subject, source), want, "{subject}");
         }
+    }
+
+    #[test]
+    fn tag_and_roundup_enforce_length_caps() {
+        let within_tag = format!("[{}] Shipping a sync engine", "a".repeat(40));
+        assert_eq!(clean_headline(&within_tag, None), "Shipping a sync engine");
+        let over_tag = format!("[{}] Shipping a sync engine", "a".repeat(41));
+        assert_eq!(clean_headline(&over_tag, None), over_tag);
+
+        let within_roundup = format!("This week in {}: async closures land", "a".repeat(30));
+        assert_eq!(clean_headline(&within_roundup, None), "Async closures land");
+        let over_roundup = format!("This week in {}: async closures land", "a".repeat(31));
+        assert_eq!(clean_headline(&over_roundup, None), over_roundup);
     }
 }

@@ -1,7 +1,7 @@
 use crate::Arrival;
 use aho_corasick::AhoCorasick;
 use mail_signs::{Lexicon, Value};
-use regex::Regex;
+use regex::{Regex, RegexBuilder};
 use std::sync::LazyLock;
 
 const MOST: usize = 200;
@@ -200,19 +200,27 @@ pub(crate) static WHEN_CUES: LazyLock<Lexicon> = LazyLock::new(|| {
     )
 });
 
+const REGEX_DFA_SIZE_LIMIT: usize = 16 * 1024;
+
 static PATTERNS: LazyLock<Vec<(&str, Regex)>> = LazyLock::new(|| {
     DAYS.iter()
         .copied()
         .chain([(HOURS, WINDOW)])
         .map(|(name, pattern)| {
-            let found = Regex::new(pattern).expect("invariant: the day patterns are valid");
+            let found = RegexBuilder::new(pattern)
+                .dfa_size_limit(REGEX_DFA_SIZE_LIMIT)
+                .build()
+                .expect("invariant: the day patterns are valid");
             (name, found)
         })
         .collect()
 });
 
 static TIME: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(concat!(r"(?i)", time!())).expect("invariant: the time pattern is valid")
+    RegexBuilder::new(concat!(r"(?i)", time!()))
+        .dfa_size_limit(REGEX_DFA_SIZE_LIMIT)
+        .build()
+        .expect("invariant: the time pattern is valid")
 });
 
 /// The days and the hours that `text` names, in the order of the text. Where

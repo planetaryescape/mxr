@@ -70,17 +70,44 @@ fn symbol(currency: &str) -> Option<&'static str> {
 
 const CODES: &str = "GBP|USD|EUR|ZAR|CAD|AUD|NZD|CHF|SEK|NOK|DKK|INR|JPY";
 
-const NUMBER: &str = r"[+-]?(?:\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d{1,3}(?:\.\d{3})+,\d{1,2}|\d{1,3}(?:[\x20\x{00a0}\x{202f}]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)";
+const NUMBER: &str = r"[+-]?(?:[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]{1,3}(?:\.[0-9]{3})+,[0-9]{1,2}|[0-9]{1,3}(?:[\x20\x{00a0}\x{202f}][0-9]{3})+(?:[.,][0-9]{1,2})?|[0-9]+(?:[.,][0-9]{1,2})?)";
 static NUMBER_FORMAT: Lazy<Regex> = Lazy::new(|| crate::bounded_regex(&format!("^(?:{NUMBER})$")));
 static AMOUNT: Lazy<Regex> = Lazy::new(|| {
     crate::bounded_regex(&format!(
         r"(?x)
-        (?P<sign1>[+-]?)(?P<sym>[£$€]|\bR)\s?(?P<n1>{NUMBER})\b
-        | (?P<sign2>[+-]?)\b(?P<code1>{CODES})\s?(?P<n2>{NUMBER})\b
-        | (?P<n3>{NUMBER})\s?(?P<code2>{CODES})\b
+        [+-]?(?:[£$€]|(?-u:\b)R)\s?{NUMBER}(?-u:\b)
+        | [+-]?(?-u:\b)(?:{CODES})\s?{NUMBER}(?-u:\b)
+        | {NUMBER}\s?(?:{CODES})(?-u:\b)
         "
     ))
 });
+
+fn split_amount_match(matched: &str) -> Option<(Option<char>, &str, &str)> {
+    let (prefix_sign, body) = match matched.as_bytes().first() {
+        Some(b'+') => (Some('+'), &matched[1..]),
+        Some(b'-') => (Some('-'), &matched[1..]),
+        _ => (None, matched),
+    };
+    for (sym, code) in [("£", "GBP"), ("$", "USD"), ("€", "EUR"), ("R", "ZAR")] {
+        if let Some(rest) = body.strip_prefix(sym) {
+            let num = rest.trim_start();
+            return Some((prefix_sign, code, num));
+        }
+    }
+    for code in CODES.split('|') {
+        if let Some(rest) = body.strip_prefix(code) {
+            let num = rest.trim_start();
+            return Some((prefix_sign, code, num));
+        }
+    }
+    for code in CODES.split('|') {
+        if let Some(rest) = matched.strip_suffix(code) {
+            let num = rest.trim_end();
+            return Some((None, code, num));
+        }
+    }
+    None
+}
 
 /// Words that put an amount next to what is owed.
 /// What is owed now: the strongest label.
@@ -96,7 +123,7 @@ static PRICED: Lazy<Regex> = Lazy::new(|| {
 });
 static PAST: Lazy<Regex> = Lazy::new(|| {
     crate::bounded_regex(
-        r"(?i)\b(previous|last\s+(?:month|bill|statement|payment)|paid|credit|refund(?:ed)?|was|saved?)\b",
+        r"(?i)(?-u:\b)(?:previous|last\s+(?:month|bill|statement|payment)|paid|credit|refund(?:ed)?|was|saved?)(?-u:\b)",
     )
 });
 
@@ -114,9 +141,8 @@ pub fn find_amounts(text: &str) -> Vec<(usize, Amount)> {
 /// The legacy positive-only selector and the asks judge share this parser.
 pub fn find_candidates(text: &str) -> Vec<(usize, Amount)> {
     AMOUNT
-        .captures_iter(text)
-        .filter_map(|caps| {
-            let whole = caps.get(0)?;
+        .find_iter(text)
+        .filter_map(|whole| {
             let tail = text.get(whole.end()..)?;
             if tail.starts_with(['.', ','])
                 && tail.chars().nth(1).is_some_and(|c| c.is_ascii_digit())
@@ -132,48 +158,30 @@ pub fn find_candidates(text: &str) -> Vec<(usize, Amount)> {
             {
                 return None;
             }
-            let (currency, number) = if let Some(sym) = caps.name("sym") {
-                let code = match sym.as_str() {
-                    "£" => "GBP",
-                    "$" => "USD",
-                    "R" => "ZAR",
-                    _ => "EUR",
-                };
-                (code.to_string(), caps.name("n1")?.as_str())
-            } else if let Some(code) = caps.name("code1") {
-                (code.as_str().to_string(), caps.name("n2")?.as_str())
-            } else {
-                (
-                    caps.name("code2")?.as_str().to_string(),
-                    caps.name("n3")?.as_str(),
-                )
-            };
-            if matches!(currency.as_str(), "GBP" | "USD" | "CAD" | "AUD" | "NZD")
+            let (prefix, code, number) = split_amount_match(whole.as_str())?;
+            if matches!(code, "GBP" | "USD" | "CAD" | "AUD" | "NZD")
                 && decimal_separator(number).is_some_and(|at| number.as_bytes()[at] == b',')
             {
                 return None;
             }
             let mut minor = parse_minor(number)?;
-            let prefix = caps.name("sign1").or_else(|| caps.name("sign2"));
-            if let Some(sign) = prefix.filter(|sign| !sign.as_str().is_empty()) {
+            if let Some(sign) = prefix {
                 if number.starts_with(['-', '+']) {
                     return None;
                 }
-                if sign.as_str() == "-" {
+                if sign == '-' {
                     minor = minor.checked_neg()?;
                 }
             }
-            Some({
-                (
-                    whole.start(),
-                    Amount {
-                        minor,
-                        currency,
-                        text: whole.as_str().to_string(),
-                        checked: true,
-                    },
-                )
-            })
+            Some((
+                whole.start(),
+                Amount {
+                    minor,
+                    currency: code.to_string(),
+                    text: whole.as_str().to_string(),
+                    checked: true,
+                },
+            ))
         })
         .collect()
 }

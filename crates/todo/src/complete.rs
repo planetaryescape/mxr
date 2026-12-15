@@ -36,9 +36,31 @@ pub struct LaterMessage<'a> {
 
 static RECEIPT: Lazy<Regex> = Lazy::new(|| {
     crate::bounded_regex(
-        r"(?i)\b(payment (received|confirmation|confirmed|successful|complete)|thank(s| you) for (your )?payment|we('ve| have) received your payment|your receipt|receipt for|payment of [^.\n]{0,40}(received|successful)|has been paid|paid in full)",
+        r"(?i)\b(payment (received|confirmation|confirmed|successful|complete)|thank(s| you) for (your )?payment|we('ve| have) received your payment|your receipt|receipt for|has been paid|paid in full)",
     )
 });
+static RECEIPT_OF_PREFIX: Lazy<Regex> = Lazy::new(|| crate::bounded_regex(r"(?i)\bpayment of "));
+static RECEIPT_OF_SUFFIX: Lazy<Regex> =
+    Lazy::new(|| crate::bounded_regex(r"(?i)^(?:received|successful)"));
+
+fn find_receipt(text: &str) -> Option<&str> {
+    let direct = RECEIPT.find(text).map(|m| m.range());
+    let gap = crate::find_bounded_gap(text, &RECEIPT_OF_PREFIX, &RECEIPT_OF_SUFFIX, 0, 40, |ch| {
+        !matches!(ch, '.' | '\n')
+    });
+    let chosen = match (direct, gap) {
+        (Some(a), Some(b)) => {
+            if b.start < a.start {
+                b
+            } else {
+                a
+            }
+        }
+        (Some(r), None) | (None, Some(r)) => r,
+        (None, None) => return None,
+    };
+    Some(&text[chosen])
+}
 static RENEWED: Lazy<Regex> = Lazy::new(|| {
     crate::bounded_regex(
         r"(?i)\b(renewed|thank(s| you) for renewing|renewal (confirmation|confirmed)|your new (policy|cover|documents)|policy documents)",
@@ -62,9 +84,14 @@ pub fn looks_done(row: &OpenRow, later: &LaterMessage<'_>) -> Option<LooksDone> 
         return None;
     }
     let text = format!("{}\n{}", later.subject, later.text);
-    let regex: &Regex = match row.kind {
-        TodoKind::Bill | TodoKind::PaymentFailed => &RECEIPT,
-        TodoKind::Renewal | TodoKind::Document => &RENEWED,
+    let matched = match row.kind {
+        TodoKind::Bill | TodoKind::PaymentFailed => {
+            find_receipt(later.subject).or_else(|| find_receipt(&text))?
+        }
+        TodoKind::Renewal | TodoKind::Document => RENEWED
+            .find(later.subject)
+            .or_else(|| RENEWED.find(&text))?
+            .as_str(),
         TodoKind::Verify => {
             if row
                 .source_date
@@ -72,17 +99,22 @@ pub fn looks_done(row: &OpenRow, later: &LaterMessage<'_>) -> Option<LooksDone> 
             {
                 return None;
             }
-            &VERIFIED
+            VERIFIED
+                .find(later.subject)
+                .or_else(|| VERIFIED.find(&text))?
+                .as_str()
         }
-        TodoKind::Sign => &SIGNED,
-        TodoKind::Other => &CONFIRMED,
+        TodoKind::Sign => SIGNED
+            .find(later.subject)
+            .or_else(|| SIGNED.find(&text))?
+            .as_str(),
+        TodoKind::Other => CONFIRMED
+            .find(later.subject)
+            .or_else(|| CONFIRMED.find(&text))?
+            .as_str(),
         TodoKind::Rsvp | TodoKind::Promise | TodoKind::Lease | TodoKind::Return => return None,
-    };
-    let matched = regex
-        .find(later.subject)
-        .or_else(|| regex.find(&text))?
-        .as_str()
-        .to_lowercase();
+    }
+    .to_lowercase();
     let amount_matches = row.amount_minor.is_some_and(|minor| {
         crate::money::find_amounts(&text)
             .iter()

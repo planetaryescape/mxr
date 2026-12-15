@@ -43,11 +43,56 @@ static ORDER_NUMBER: Lazy<Regex> = Lazy::new(|| {
     crate::bounded_regex(r"(?i)\border\s*(?:#|no\.?|number)?\s*[:#]?\s*([A-Z0-9][A-Z0-9.\-]{4,})")
 });
 
-static ETA_ISO: Lazy<Regex> = Lazy::new(|| {
-    crate::bounded_regex(
-        r"(?i)(?:arriv\w*|expected|estimated delivery|deliver(?:y|ed)?\s+by|arrives)\D{0,30}(\d{4}-\d{2}-\d{2})",
-    )
+static ETA_PREFIX: Lazy<Regex> = Lazy::new(|| {
+    crate::bounded_regex(r"(?i)(?:arriv|expected|estimated delivery|deliver(?:y|ed)?\s+by)")
 });
+
+fn is_iso_date(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() >= 10
+        && b[0..4].iter().all(u8::is_ascii_digit)
+        && b[4] == b'-'
+        && b[5..7].iter().all(u8::is_ascii_digit)
+        && b[7] == b'-'
+        && b[8..10].iter().all(u8::is_ascii_digit)
+}
+
+fn find_eta_iso(text: &str) -> Option<&str> {
+    for found in ETA_PREFIX.find_iter(text) {
+        let mut cursor = found.end();
+        if found.as_str().eq_ignore_ascii_case("arriv") {
+            let mut walk = cursor;
+            while let Some(ch) = text[walk..].chars().next() {
+                if !(ch.is_alphanumeric() || ch == '_') {
+                    break;
+                }
+                if is_iso_date(&text[walk..]) {
+                    return Some(&text[walk..walk + 10]);
+                }
+                walk += ch.len_utf8();
+            }
+            cursor = walk;
+        }
+        let rest = &text[cursor..];
+        let mut pos = 0;
+        for step in 0..=30 {
+            if is_iso_date(&rest[pos..]) {
+                return Some(&rest[pos..pos + 10]);
+            }
+            if step == 30 {
+                break;
+            }
+            let Some(ch) = rest[pos..].chars().next() else {
+                break;
+            };
+            if ch.is_numeric() {
+                break;
+            }
+            pos += ch.len_utf8();
+        }
+    }
+    None
+}
 
 const ROLE_NOISE: &[&str] = &[
     "no-reply",
@@ -156,11 +201,9 @@ pub fn assess(input: &DetectInput) -> Assessment {
     }
 
     let merchant = merchant_from_sender(input.from_name, input.from_domain, sender);
-    let eta_until = ETA_ISO
-        .captures(input.body_text)
-        .or_else(|| ETA_ISO.captures(input.subject))
-        .and_then(|c| c.get(1))
-        .and_then(|m| end_of(m.as_str()));
+    let eta_until = find_eta_iso(input.body_text)
+        .or_else(|| find_eta_iso(input.subject))
+        .and_then(end_of);
 
     Assessment {
         score,
@@ -306,5 +349,24 @@ mod tests {
         ] {
             assert_eq!(domain_root(domain).as_deref(), Some(wanted), "{domain}");
         }
+    }
+
+    #[test]
+    fn eta_iso_respects_non_digit_distance_cap() {
+        assert_eq!(find_eta_iso("Arriving by 2026-05-12."), Some("2026-05-12"));
+        assert_eq!(
+            find_eta_iso("Estimated delivery: 2026-05-12"),
+            Some("2026-05-12")
+        );
+        assert_eq!(
+            find_eta_iso(&format!("expected{}2026-05-12", " ".repeat(30))),
+            Some("2026-05-12")
+        );
+        assert_eq!(
+            find_eta_iso(&format!("expected{}2026-05-12", " ".repeat(31))),
+            None
+        );
+        assert_eq!(find_eta_iso("expected in 3 days on 2026-05-12"), None);
+        assert_eq!(find_eta_iso("arriving2026-05-12"), Some("2026-05-12"));
     }
 }

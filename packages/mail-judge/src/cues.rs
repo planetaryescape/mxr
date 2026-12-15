@@ -537,10 +537,10 @@ static SUBJECTS: LazyLock<Phrases> = LazyLock::new(|| {
 });
 
 static PERCENT_OFF: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\b\d{1,2}\s?%").expect("invariant: valid percent pattern"));
+    LazyLock::new(|| Regex::new(r"\b[0-9]{1,2}\s?%").expect("invariant: valid percent pattern"));
 
 static NUMBERED_ISSUE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\b(?:issue|edition|volume|vol|ausgabe|numéro|número)\.? ?(?:no\.? ?)?\d{1,4}\b")
+    Regex::new(r"\b(?:issue|edition|volume|vol|ausgabe|numéro|número)\.? ?(?:no\.? ?)?[0-9]{1,4}\b")
         .expect("invariant: valid issue pattern")
 });
 

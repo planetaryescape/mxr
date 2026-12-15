@@ -71,3 +71,11 @@ fn the_answer_says_which_text_holds_the_code() {
     assert_eq!(found("Sign in", &["Hello there.", code]), Some(Some(1)));
     assert_eq!(found("882308 is your sign-in code", &[]), Some(None));
 }
+
+#[test]
+fn unspaced_cjk_codes_and_otp_header_are_found() {
+    let cjk = find_code("安全验证", &["您的验证码482913请勿泄露，5分钟内有效。"]);
+    assert_eq!(cjk.map(|f| f.code), Some("482913".to_string()));
+    let hdr = mail_codes::find_code_in_headers(&[("OTP-Token", " 741 852 ")]);
+    assert_eq!(hdr.map(|f| f.code), Some("741852".to_string()));
+}

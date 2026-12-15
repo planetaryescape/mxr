@@ -1,4 +1,4 @@
-use mail_signs::Value;
+use mail_signs::{is_unspaced, Value};
 use regex::Regex;
 use std::ops::Range;
 use std::sync::LazyLock;
@@ -95,11 +95,11 @@ pub(crate) fn find(text: &str) -> Vec<Value> {
 }
 
 fn opens_a_sentence(link: &str) -> bool {
-    let Some((number, word)) = link.split_once('.') else {
+    let Some((before, after)) = link.split_once('.') else {
         return false;
     };
-    let mut letters = word.chars();
-    number.bytes().all(|byte| byte.is_ascii_digit())
+    let mut letters = after.chars();
+    !before.contains('/')
         && letters.next().is_some_and(|c| c.is_ascii_uppercase())
         && letters.all(|c| c.is_ascii_lowercase())
 }
@@ -120,7 +120,7 @@ fn prefix(token: &str) -> Option<usize> {
 }
 
 fn whole(text: &str, at: Range<usize>) -> bool {
-    let joined = |c: char| c.is_alphanumeric() || c == '_';
+    let joined = |c: char| (c.is_alphanumeric() && !is_unspaced(c)) || c == '_';
     let after = &text[at.end..];
     !text[..at.start].ends_with(joined)
         && (!after.starts_with(joined)
@@ -150,7 +150,7 @@ fn read(text: &str, at: Range<usize>, spread: bool) -> Option<Value> {
     if NEVER.is_match(&code) && !plain.bytes().all(|b| b.is_ascii_uppercase()) {
         return None;
     }
-    if matches!(shape, "lower" | "letters") && !placed(text, &at) {
+    if shape == "lower" && !placed(text, &at) && crate::pairs::wordlike(&code) >= -2 {
         return None;
     }
     Some(Value {

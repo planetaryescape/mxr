@@ -10,6 +10,7 @@ See README.md next to this file.
 
 import hashlib
 import json
+import os
 import random
 import re
 import subprocess
@@ -29,7 +30,7 @@ HELD_OUT = HERE.parent / "tests" / "held-out.jsonl"
 BUCKETS = 1 << 16
 PULL = 1.0
 SCALE = 10
-SHOW = 3.0
+SHOW = 2.2
 COPIES = 3
 COPY_WEIGHT = 0.5
 FOLDS = 5
@@ -121,9 +122,11 @@ def bare(code):
 
 def reader():
     """Build the program that prints the signs of each email, and give its path."""
+    cmd = ["cargo", "build", "--release", "-p", "mail-codes", "--features", "training", "--example", "signs"]
+    if signs := os.environ.get("MAIL_SIGNS_PATH"):
+        cmd += ["--config", f"patch.crates-io.mail-signs.path={json.dumps(signs)}"]
     built = subprocess.run(
-        ["cargo", "build", "--release", "-p", "mail-codes", "--features", "training", "--example", "signs"]
-        + ["--message-format=json"],
+        cmd + ["--message-format=json"],
         stdout=subprocess.PIPE,
         text=True,
         check=True,

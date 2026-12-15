@@ -26,14 +26,7 @@ args = parser.parse_args()
 ROOT = Path.cwd()
 
 ALLOW = {
-    # Other projects use these without mxr, so they may name no mxr crate.
-    "mail-codes": {"mail-signs"},
-    "mail-judge": {"mail-signs"},
-    "mail-parcels": {"mail-signs"},
-    "mail-signs": set(),
     "mxr": {
-        "mail-judge",
-        "mail-signs",
         "mxr-assistant",
         "mxr-cli",
         "mxr-client",
@@ -79,7 +72,7 @@ ALLOW = {
     "mxr-assistant": {"mxr-llm"},
     "mxr-chime-player": {"mxr-config"},
     "mxr-client": {"mxr-config", "mxr-core", "mxr-protocol", "mxr-transport"},
-    "mxr-core": {"mail-judge"},
+    "mxr-core": set(),
     # The command line. It reaches the daemon over IPC, and its in-process
     # needs through the DaemonHost trait the `mxr` binary implements, so it
     # never names the `mxr` package: a daemon edit must not rebuild it.
@@ -111,7 +104,7 @@ ALLOW = {
     "mxr-compose": {"mxr-core", "mxr-mail-parse", "mxr-outbound"},
     "mxr-composer": {"mxr-compose", "mxr-humanizer", "mxr-llm", "mxr-protocol"},
     "mxr-config": {"mxr-core"},
-    "mxr-deliveries": {"mail-parcels", "mxr-core", "mxr-llm", "mxr-store"},
+    "mxr-deliveries": {"mxr-core", "mxr-llm", "mxr-store"},
     "mxr-export": {"mxr-core", "mxr-reader"},
     # Runs untrusted HTML parsing in a child process. Every crate that parses
     # mail HTML defines its parses against it, so it names no other mxr crate.
@@ -157,7 +150,7 @@ ALLOW = {
     "mxr-test-support": set(),
     "mxr-todo": {"mxr-core", "mxr-reader", "mxr-store"},
     "mxr-transport": set(),
-    "mxr-updates": {"mail-codes"},
+    "mxr-updates": set(),
     "mxr-tui": {
         "mxr-client",
         "mxr-compose",

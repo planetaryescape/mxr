@@ -123,14 +123,10 @@ async fn demo_state_timed(total: usize) -> (Arc<AppState>, AccountId, AccountId,
 }
 
 fn pinned_now() -> chrono::DateTime<chrono::Utc> {
-    static NOW: std::sync::OnceLock<chrono::DateTime<chrono::Utc>> = std::sync::OnceLock::new();
-    *NOW.get_or_init(|| {
-        chrono::Utc::now()
-            .date_naive()
-            .and_hms_opt(12, 0, 0)
-            .expect("noon is a valid time")
-            .and_utc()
-    })
+    chrono::NaiveDate::from_ymd_opt(2026, 12, 14)
+        .and_then(|date| date.and_hms_opt(12, 0, 0))
+        .expect("valid full-set benchmark date")
+        .and_utc()
 }
 
 async fn assert_directions_are_known(state: &AppState) {

@@ -70,7 +70,7 @@ classify_path() {
     crates/daemon/src/handler/assessments.rs|crates/daemon/src/handler/ask_assessments.rs|crates/daemon/src/handler/arrivals.rs|crates/daemon/src/handler/mail_kind.rs|crates/daemon/src/handler/conversation_shape.rs|crates/daemon/src/handler/mode_rules.rs|crates/daemon/src/handler/desk_lanes.rs)
       classifier=true
       ;;
-    crates/mail-judge/*|crates/mail-signs/*|crates/mail-codes/*|crates/mail-parcels/*|crates/core/src/mail_evidence.rs)
+    crates/daemon/src/handler/tests/mode_bench/*|crates/core/src/mail_evidence.rs)
       classifier=true
       ;;
     crates/daemon/src/handler/tests/classify_eval_*|crates/daemon/src/handler/tests/snapshots/mxr__handler__tests__classify_eval_full__*)
@@ -171,6 +171,16 @@ fi
 if ! git rev-parse --verify --quiet --end-of-options "${base}^{commit}" >/dev/null; then
   echo "ci_change_scope: invalid base ref: ${base}" >&2
   exit 1
+fi
+
+mail_versions() {
+  git show "$1:Cargo.lock" 2>/dev/null | awk '
+    /^name = / { mail = $3 ~ /^"mail-(codes|judge|parcels|signs)"$/; name = $3 }
+    mail && /^version = / { print name, $3 }'
+}
+
+if [[ "$(mail_versions "$base")" != "$(mail_versions "$head")" ]]; then
+  classifier=true
 fi
 
 changes_file="$(mktemp)"

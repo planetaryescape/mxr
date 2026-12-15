@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 pub(super) async fn self_matcher(
     state: &AppState,
     account_id: &AccountId,
-) -> Result<impl Fn(&str) -> bool, super::HandlerError> {
+) -> Result<impl Fn(&str) -> bool + Send + Sync + 'static, super::HandlerError> {
     let owned = state.owned_addresses(account_id).await?;
     Ok(move |email: &str| owned.contains(email))
 }
@@ -255,24 +255,6 @@ impl Senders {
         signals.assessment = self.assessments.get(&message.id);
         signals.corrections = &self.corrections;
         signals
-    }
-
-    pub(super) fn kept_in_messages(
-        &self,
-        message: &DeskMessage,
-        is_self: &dyn Fn(&str) -> bool,
-    ) -> bool {
-        if let Some(home) = self.assessments.get(&message.id) {
-            let classification = mail_kind::stored_classification(home);
-            return classification.kind == SenderKind::Person
-                && matches!(
-                    classification.rule,
-                    mxr_protocol::KindRuleData::CustomRule
-                        | mxr_protocol::KindRuleData::Moved
-                        | mxr_protocol::KindRuleData::Decision
-                );
-        }
-        mail_kind::kept_in_messages(&self.signals(message, is_self))
     }
 
     pub(super) fn answers(&self, message: &DeskMessage, is_self: &dyn Fn(&str) -> bool) -> bool {

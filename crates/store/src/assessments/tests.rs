@@ -788,3 +788,70 @@ async fn assessment_report_and_batch_lookups_avoid_account_scans() {
         "expected primary key lookup: {batch_plan:#?}"
     );
 }
+
+#[tokio::test]
+async fn dirty_inbox_assessment_threads_selects_only_dirty_inbox_threads() {
+    let store = Store::in_memory().await.unwrap();
+    let account = test_account();
+    store.insert_account(&account).await.unwrap();
+    let inbox_label = mxr_core::types::Label {
+        id: mxr_core::id::LabelId::new(),
+        account_id: account.id.clone(),
+        provider_id: "INBOX".into(),
+        name: "Inbox".into(),
+        kind: mxr_core::types::LabelKind::System,
+        color: None,
+        total_count: 0,
+        unread_count: 0,
+        role: None,
+    };
+    store.upsert_label(&inbox_label).await.unwrap();
+
+    let mut inbox_dirty = TestEnvelopeBuilder::new()
+        .account_id(account.id.clone())
+        .build();
+    inbox_dirty.provider_id = "inbox-dirty".into();
+    let mut inbox_clean = TestEnvelopeBuilder::new()
+        .account_id(account.id.clone())
+        .build();
+    inbox_clean.provider_id = "inbox-clean".into();
+    let mut archived_dirty = TestEnvelopeBuilder::new()
+        .account_id(account.id.clone())
+        .build();
+    archived_dirty.provider_id = "archived-dirty".into();
+    for mail in [&inbox_dirty, &inbox_clean, &archived_dirty] {
+        store.upsert_envelope(mail).await.unwrap();
+    }
+    store
+        .set_message_labels(
+            &inbox_dirty.id,
+            std::slice::from_ref(&inbox_label.id),
+            mxr_core::types::EventSource::Sync,
+        )
+        .await
+        .unwrap();
+    store
+        .set_message_labels(
+            &inbox_clean.id,
+            std::slice::from_ref(&inbox_label.id),
+            mxr_core::types::EventSource::Sync,
+        )
+        .await
+        .unwrap();
+    let clean_rev = revisions(&store, &account.id, &inbox_clean.thread_id).await;
+    assert!(store
+        .save_assessment_batch(&account.id, &clean_rev, &[])
+        .await
+        .unwrap());
+
+    let found = store
+        .dirty_inbox_assessment_threads(&account.id, None)
+        .await
+        .unwrap();
+    assert_eq!(found, vec![inbox_dirty.thread_id.clone()]);
+    assert!(store
+        .dirty_inbox_assessment_threads(&account.id, Some(&inbox_dirty.thread_id.as_str()))
+        .await
+        .unwrap()
+        .is_empty());
+}

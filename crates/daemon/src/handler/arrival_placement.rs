@@ -60,6 +60,81 @@ fn fast_placement(
     })
 }
 
+#[derive(Default)]
+pub(super) struct ThreadPlacementCache {
+    classifications: HashMap<MessageId, mail_kind::Classification>,
+    shape: Option<Shape>,
+}
+
+impl ThreadPlacementCache {
+    pub(super) fn classify(
+        &mut self,
+        message: &DeskMessage,
+        senders: &Senders,
+        is_self: &dyn Fn(&str) -> bool,
+    ) -> mail_kind::Classification {
+        if let Some(&judged) = self.classifications.get(&message.id) {
+            return judged;
+        }
+        let judged = mail_kind::classify(&senders.signals(message, is_self));
+        self.classifications.insert(message.id.clone(), judged);
+        judged
+    }
+
+    pub(super) fn insert(&mut self, id: MessageId, judged: mail_kind::Classification) {
+        self.classifications.insert(id, judged);
+    }
+
+    fn ensure_thread_classified(
+        &mut self,
+        thread: &[DeskMessage],
+        senders: &Senders,
+        is_self: &dyn Fn(&str) -> bool,
+    ) {
+        for message in thread {
+            if !is_outbound(message, is_self) && !self.classifications.contains_key(&message.id) {
+                let judged = mail_kind::classify(&senders.signals(message, is_self));
+                self.classifications.insert(message.id.clone(), judged);
+            }
+        }
+    }
+
+    fn shape(
+        &mut self,
+        thread: &[DeskMessage],
+        senders: &Senders,
+        is_self: &dyn Fn(&str) -> bool,
+        config: super::conversation_shape::ShapeConfig,
+    ) -> &Shape {
+        if self.shape.is_none() {
+            self.ensure_thread_classified(thread, senders, is_self);
+            let classifications = &self.classifications;
+            let person_sender = |m: &DeskMessage| {
+                classifications
+                    .get(&m.id)
+                    .is_some_and(|c| c.kind == SenderKind::Person)
+            };
+            let human = |email: &str| human_address(email, &senders.screener);
+            let kept = |m: &DeskMessage| {
+                classifications
+                    .get(&m.id)
+                    .is_some_and(|&c| mail_kind::is_kept_in_messages(c))
+            };
+            self.shape = Some(conversation_shape(
+                thread,
+                &ShapeInputs {
+                    is_self,
+                    person_sender: &person_sender,
+                    human_address: &human,
+                    kept_in_messages: &kept,
+                    config,
+                },
+            ));
+        }
+        self.shape.as_ref().expect("shape initialized above")
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn place_classified(
     message: &DeskMessage,
@@ -70,6 +145,25 @@ pub(super) fn place_classified(
     spam: bool,
     signals: &mail_kind::KindSignals<'_>,
     judged: mail_kind::Classification,
+) -> ArrivalPlacement {
+    let mut cache = ThreadPlacementCache::default();
+    cache.insert(message.id.clone(), judged);
+    place_classified_cached(
+        message, thread, senders, is_self, shape, spam, signals, judged, &mut cache,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn place_classified_cached(
+    message: &DeskMessage,
+    thread: &[DeskMessage],
+    senders: &Senders,
+    is_self: &dyn Fn(&str) -> bool,
+    shape: super::conversation_shape::ShapeConfig,
+    spam: bool,
+    signals: &mail_kind::KindSignals<'_>,
+    judged: mail_kind::Classification,
+    cache: &mut ThreadPlacementCache,
 ) -> ArrivalPlacement {
     if let Some(early) = fast_placement(message, senders, spam) {
         return early;
@@ -89,25 +183,9 @@ pub(super) fn place_classified(
         SenderKind::List => placed("reading", rule, described.reason, None),
         SenderKind::Automated => placed("updates", rule, described.reason, None),
         SenderKind::Person => {
-            let person_sender = |m: &DeskMessage| {
-                if m.id == message.id {
-                    return true;
-                }
-                mail_kind::classify(&senders.signals(m, is_self)).kind == SenderKind::Person
-            };
-            let human = |email: &str| human_address(email, &senders.screener);
-            let kept = |m: &DeskMessage| senders.kept_in_messages(m, is_self);
-            let shape = conversation_shape(
-                thread,
-                &ShapeInputs {
-                    is_self,
-                    person_sender: &person_sender,
-                    human_address: &human,
-                    kept_in_messages: &kept,
-                    config: shape,
-                },
-            );
-            if shape == Shape::Copied {
+            cache.insert(message.id.clone(), judged);
+            let shape = cache.shape(thread, senders, is_self, shape);
+            if *shape == Shape::Copied {
                 let not_sure = (signals.written_to
                     && !signals.addressed
                     && message.cc.iter().any(|address| is_self(&address.email)))
@@ -240,4 +318,111 @@ pub(super) fn modes_changed(state: &AppState, account_id: &AccountId) {
             account_id: Some(account_id.clone()),
         },
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::Utc;
+    use mxr_core::types::{Address, MessageFlags, UnsubscribeMethod};
+
+    fn desk_message(
+        thread_id: &ThreadId,
+        from: &str,
+        to: &str,
+        cc: &[&str],
+        seq: i64,
+    ) -> DeskMessage {
+        DeskMessage {
+            evidence: Default::default(),
+            id: MessageId::new(),
+            seq,
+            thread_id: thread_id.clone(),
+            direction: "inbound".into(),
+            date: Utc::now(),
+            flags: MessageFlags::empty(),
+            from: Address {
+                name: Some("Alice".into()),
+                email: from.into(),
+            },
+            to: vec![Address {
+                name: None,
+                email: to.into(),
+            }],
+            cc: cc
+                .iter()
+                .map(|email| Address {
+                    name: None,
+                    email: (*email).into(),
+                })
+                .collect(),
+            bcc: vec![],
+            subject: "Re: lunch".into(),
+            list_id: None,
+            unsubscribe: UnsubscribeMethod::None,
+            in_inbox: true,
+            trashed: false,
+            snoozed: false,
+            is_invite: false,
+            is_delivery: false,
+        }
+    }
+
+    #[test]
+    fn thread_placement_cache_matches_uncached_placement_and_caches_once_per_message() {
+        let thread_id = ThreadId::new();
+        let thread = vec![
+            desk_message(
+                &thread_id,
+                "alice@example.com",
+                "bob@example.com",
+                &["me@example.com"],
+                1,
+            ),
+            desk_message(
+                &thread_id,
+                "carol@example.com",
+                "bob@example.com",
+                &["me@example.com"],
+                2,
+            ),
+            desk_message(
+                &thread_id,
+                "dave@example.com",
+                "bob@example.com",
+                &["me@example.com"],
+                3,
+            ),
+        ];
+        let senders = Senders {
+            asks: HashMap::new(),
+            assessments: HashMap::new(),
+            contacts: HashMap::new(),
+            written_to: HashSet::new(),
+            screener: HashMap::new(),
+            moves: HashMap::new(),
+            treatments: HashMap::new(),
+            corrections: Vec::new(),
+        };
+        let is_self = |email: &str| email.eq_ignore_ascii_case("me@example.com");
+        let shape = super::super::conversation_shape::ShapeConfig::default();
+
+        let mut cache = ThreadPlacementCache::default();
+        for message in &thread {
+            let signals = senders.signals(message, &is_self);
+            let judged = cache.classify(message, &senders, &is_self);
+            let cached = place_classified_cached(
+                message, &thread, &senders, &is_self, shape, false, &signals, judged, &mut cache,
+            );
+            let uncached = place_classified(
+                message, &thread, &senders, &is_self, shape, false, &signals, judged,
+            );
+            assert_eq!(cached.mode, uncached.mode);
+            assert_eq!(cached.rule, uncached.rule);
+            assert_eq!(cached.reason, uncached.reason);
+            assert_eq!(cached.not_sure, uncached.not_sure);
+        }
+        assert_eq!(cache.classifications.len(), thread.len());
+        assert_eq!(cache.shape, Some(Shape::Copied));
+    }
 }

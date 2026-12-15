@@ -250,6 +250,34 @@ impl super::Store {
         .await
     }
 
+    pub async fn dirty_inbox_assessment_threads(
+        &self,
+        account: &AccountId,
+        after: Option<&str>,
+    ) -> Result<Vec<ThreadId>, sqlx::Error> {
+        self.dirty_assessment_page(
+            format!(
+                "WITH inbox_threads AS MATERIALIZED (
+                    SELECT DISTINCT m.thread_id
+                    FROM labels l
+                    CROSS JOIN message_labels ml ON ml.label_id = l.id
+                    CROSS JOIN messages m ON m.id = ml.message_id
+                    WHERE l.account_id = ?1 AND l.provider_id = 'INBOX'
+                      AND m.account_id = ?1
+                      AND m.thread_id > COALESCE(?2, '')
+                 )
+                 {DIRTY_THREAD_SIZES} FROM inbox_threads t
+                 CROSS JOIN assessment_effective_thread_inputs i
+                     ON i.account_id = ?1 AND i.thread_id = t.thread_id
+                 WHERE {DIRTY_THREAD_PAGE}"
+            ),
+            account,
+            after,
+            None,
+        )
+        .await
+    }
+
     pub async fn dirty_assessment_threads_since(
         &self,
         account: &AccountId,

@@ -28,13 +28,16 @@ impl SenderKind {
     }
 }
 
-pub(super) fn kept_in_messages(signals: &KindSignals<'_>) -> bool {
-    let classification = classify(signals);
-    classification.kind == SenderKind::Person
+pub(super) const fn is_kept_in_messages(classification: Classification) -> bool {
+    matches!(classification.kind, SenderKind::Person)
         && matches!(
             classification.rule,
             KindRuleData::CustomRule | KindRuleData::Moved | KindRuleData::Decision
         )
+}
+
+pub(super) fn kept_in_messages(signals: &KindSignals<'_>) -> bool {
+    is_kept_in_messages(classify(signals))
 }
 
 pub(super) const fn kind_for_mode(mode: ModeKindData) -> Option<SenderKind> {

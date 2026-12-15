@@ -1,0 +1,120 @@
+name: Packages CI
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "packages/**"
+      - ".github/workflows/packages-ci.yml"
+      - ".github/workflows/publish-packages.yml"
+  pull_request:
+    paths:
+      - "packages/**"
+      - ".github/workflows/packages-ci.yml"
+      - ".github/workflows/publish-packages.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: packages-ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  detect:
+    name: Detect Changed Packages
+    runs-on: ubuntu-24.04
+    outputs:
+      packages: ${{ steps.scope.outputs.packages }}
+      has_packages: ${{ steps.scope.outputs.has_packages }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: scope
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          import os
+          from pathlib import Path
+          import subprocess
+
+          all_pkgs = sorted(
+              p.parent.name for p in Path("packages").glob("*/Cargo.toml")
+          )
+          event = os.environ["EVENT_NAME"]
+          base = (
+              os.environ["PR_BASE_SHA"]
+              if event == "pull_request"
+              else os.environ["BEFORE"]
+          )
+          head = "HEAD" if event == "pull_request" else os.environ["SHA"]
+
+          if event == "workflow_dispatch" or not base or set(base) == {"0"}:
+              selected = all_pkgs
+          else:
+              diff = subprocess.check_output(
+                  ["git", "diff", "--name-only", base, head], text=True
+              ).splitlines()
+              if any(
+                  p in (
+                      ".github/workflows/packages-ci.yml",
+                      ".github/workflows/publish-packages.yml",
+                  )
+                  for p in diff
+              ):
+                  selected = all_pkgs
+              else:
+                  touched = {
+                      p.split("/")[1]
+                      for p in diff
+                      if p.startswith("packages/") and len(p.split("/")) >= 3
+                  }
+                  selected = [pkg for pkg in all_pkgs if pkg in touched]
+
+          print(f"packages={json.dumps(selected)}")
+          print(f"has_packages={'true' if selected else 'false'}")
+          PY
+
+  check:
+    name: Check (${{ matrix.package }})
+    needs: detect
+    if: needs.detect.outputs.has_packages == 'true'
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        package: ${{ fromJson(needs.detect.outputs.packages) }}
+    env:
+      CARGO_TARGET_DIR: target
+    defaults:
+      run:
+        working-directory: packages/${{ matrix.package }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: packages/${{ matrix.package }}
+          key: ${{ matrix.package }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo fmt -- --check
+      - run: cargo test --locked --all-features
+      - run: cargo test --locked --all-features --doc
+      - run: cargo clippy --locked --all-targets --all-features -- -D warnings
+      - run: cargo publish --dry-run --locked

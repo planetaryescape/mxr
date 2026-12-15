@@ -111,6 +111,14 @@ exclude = [
     "apps/desktop/src-tauri",
     "fuzz",
     "vendor/hnsw_rs",
+    "packages/list-unsubscribe",
+    "packages/mail-codes",
+    "packages/mail-judge",
+    "packages/mail-parcels",
+    "packages/mail-query",
+    "packages/mail-signs",
+    "packages/mail-threading",
+    "packages/mailbox-formats",
 ]
 
 [workspace.package]

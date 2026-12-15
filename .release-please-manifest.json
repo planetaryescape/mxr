@@ -1,3 +1,11 @@
 {
-  ".": "0.6.321"
+  ".": "0.6.321",
+  "packages/list-unsubscribe": "0.1.3",
+  "packages/mail-codes": "0.1.0",
+  "packages/mail-judge": "0.1.0",
+  "packages/mail-parcels": "0.1.0",
+  "packages/mail-query": "0.1.2",
+  "packages/mail-signs": "0.1.0",
+  "packages/mail-threading": "0.1.3",
+  "packages/mailbox-formats": "0.1.3"
 }

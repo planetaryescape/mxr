@@ -210,7 +210,7 @@ for path in sorted(glob.glob(".github/workflows/*.yml") + glob.glob(".github/wor
             for entry in entries:
                 parts = [p.strip() for p in entry.split("->")]
                 ws = parts[0]
-                if ws.startswith(("examples/", "apps/")):
+                if ws.startswith(("examples/", "apps/", "packages/")):
                     continue
                 if len(parts) != 2 or ws != "." or not (parts[1] == "target-cli" or parts[1].startswith("target-cli/")):
                     sys.stderr.write(f"{path} ({job_id}): root rust-cache must target target-cli or target-cli/..., got {entry!r}\n")
@@ -236,7 +236,7 @@ else
           entries.each do |entry|
             parts = entry.split("->").map(&:strip)
             ws = parts[0]
-            next if ws.start_with?("examples/", "apps/")
+            next if ws.start_with?("examples/", "apps/", "packages/")
             dst = parts[1].to_s
             unless parts.length == 2 && ws == "." && (dst == "target-cli" || dst.start_with?("target-cli/"))
               abort "#{path} (#{job_id}): root rust-cache must target target-cli or target-cli/..., got #{entry.inspect}"

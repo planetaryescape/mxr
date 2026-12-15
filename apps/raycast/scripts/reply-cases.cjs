@@ -117,6 +117,28 @@ module.exports = ({ bridge, render, row }) => {
     await closeReply(view, calls);
   });
 
+  test("editing a long reply after preview preserves the paragraphs and signature", async () => {
+    const signature = "\n\n-- \nAlex";
+    const calls = serve({
+      open: () => Response.json({ session: { ...session, bodyMarkdown: signature } }),
+    });
+    const view = await render(form());
+    await waitForView(() => assert.equal(editor(view).value, signature));
+    const paragraphs = Array.from({ length: 16 }, (_, i) => `Item ${i + 1} is ready for review.`);
+    const text = paragraphs.join("\n\n") + signature;
+    await act(async () => editor(view).onChange(text));
+    const preview = await render(view.root.findByType("Action.Push").props.target);
+    const markdown = preview.root.findByType("Detail").props.markdown;
+    assert.ok(paragraphs.every((line) => markdown.includes(line)));
+    await act(async () => preview.update(null));
+    assert.equal(editor(view).value, text);
+    const edited = text.replace("Item 8 is ready", "Item 8 is almost ready");
+    await act(async () => editor(view).onChange(edited));
+    await act(async () => submit(view).onSubmit());
+    assert.equal(calls.find(({ path }) => path === "compose/session/update").data.body, edited);
+    await closeReply(view, calls);
+  });
+
   test("an unavailable original can be reloaded without replacing a reply", async () => {
     let thread = { messages: [source.messages[1]], bodies: [] };
     const calls = serve({ thread: () => thread });

@@ -5,28 +5,29 @@ description: Cross-app email client conformance suite and provider adapter check
 
 ## Cross-app email client conformance (`mail-conformance`)
 
-[`mail-conformance`](https://crates.io/crates/mail-conformance) ([`packages/mail-conformance`](https://github.com/planetaryescape/mxr/tree/main/packages/mail-conformance)) is a black-box conformance suite that tests any email client over loopback IMAP4rev1 (`CONDSTORE`, `UIDPLUS`, `MOVE`, `SPECIAL-USE`, `IDLE`, fault injection) and SMTP.
+[`mail-conformance`](https://crates.io/crates/mail-conformance) ([`packages/mail-conformance`](https://github.com/planetaryescape/mxr/tree/main/packages/mail-conformance)) is a black-box, RFC 2119-traced conformance suite that tests any email client over harness-owned loopback IMAP4rev1/rev2 (`CONDSTORE`, `QRESYNC`, `UIDPLUS`, `MOVE`, `SPECIAL-USE`, `NAMESPACE`, `IDLE`, `UTF8=ACCEPT`, implicit TLS, `STARTTLS`, `STRIPTLS`, pre-TLS injection, and fault injection), SMTP, HTTP/HTTPS trap, POP3, and JMAP servers.
 
-It runs 24 tests across 6 profiles (`core`, `threading`, `sync-recovery`, `compose-send`, `search`, `safety`) against any client that implements the JSON-over-stdio driver protocol, and produces side-by-side Markdown scorecards:
+It runs 101 tests across 14 capability-gated profiles (83 `MUST` / `MUST NOT`, 18 `SHOULD`, 41 negative or adversarial) against any client that implements the JSON-over-stdio driver protocol, and generates side-by-side Markdown scorecards and RFC traceability matrices:
 
 ```bash
 cargo install mail-conformance
 mail-conformance list
+mail-conformance matrix --out spec-matrix.md
 mail-conformance run --driver "python3 packages/mail-conformance/drivers/mxr-driver.py"
 mail-conformance compare mxr.json himalaya.json notmuch.json neomutt.json python-ref.json
 ```
 
 Bundled drivers cover `mxr`, Himalaya v3, `notmuch + mbsync`, NeoMutt (SMTP send), and a Python 3 stdlib reference baseline.
 
-Measured cross-app scorecard against the same loopback IMAP4rev1 and SMTP harness:
+Measured 5-app scorecard against the 101-test loopback harness (15 December 2026):
 
-| App | Pass | Fail | Skip | Score (applicable) | Finding |
-|---|---:|---:|---:|---:|---|
-| `mxr` (0.6.327) | 24 | 0 | 0 | 24/24 (100%) | Passes all 6 profiles. |
-| `himalaya` (v3.0.0) | 18 | 1 | 5 | 18/19 (95%) | Fails HTML XSS sanitisation; skips threading and unsubscribe. |
-| `notmuch` (0.37) + `mbsync` (1.4.4) | 17 | 1 | 6 | 17/18 (94%) | Fails `UIDVALIDITY` reset recovery; skips compose and unsubscribe. |
-| `neomutt` (20220429, SMTP batch) | 2 | 1 | 21 | 2/3 (67%) | Fails CRLF header injection in `-s`. |
-| `python-reference` (Python 3.14) | 24 | 0 | 0 | 24/24 (100%) | Stdlib reference baseline. |
+| App | Pass | Fail | Skip | MUST Score | Overall (applicable) | Key findings |
+|---|---:|---:|---:|---:|---:|---|
+| `mxr` (0.6.327) | 66 | 14 | 21 | 56/65 (86%) | 66/80 (82%) | Passes 11/11 core, 8/8 threading, 13/13 compose-send, 2/2 stateful-fuzz, QRESYNC, Mailsploit, zero-egress tracking/EFAIL/XSS, and mboxrd. Surfacing 14 tracked follow-ups in `docs/issues/conformance-suite-mxr-findings.md` (including `--to` CRLF injection, `list-unsubscribe` HTTP/SSRF one-click, raw attachment traversal/BiDi metadata, duplicate `From:`, and `NOMODSEQ` flag refresh). |
+| `himalaya` (v3.0.0) | 58 | 10 | 33 | 47/57 (82%) | 58/68 (85%) | Passes 14/14 sync-recovery, 6/6 search, 2/2 crypto-mime, and 2/2 stateful-fuzz. Fails UW-IMAP 6-level torture, 250-level bomb, `--to` CRLF injection, Mailsploit NUL, BiDi RLO, raw `<script>` output, missing `INTERNALDATE` fallback, and `\Draft` flag on `--save Drafts`. |
+| `notmuch` (0.37) + `mbsync` (1.4.4) | 51 | 15 | 35 | 42/53 (79%) | 51/66 (77%) | Passes 7/7 search, 4/5 transport-tls, 2/2 stateful-fuzz, and 2/2 crypto-mime. `mbsync 1.4.4` crashes with SIGSEGV (exit 139) on pre-TLS STARTTLS injection and fails `UIDVALIDITY` reset; `notmuch` fails `References` vs `In-Reply-To`, duplicate `Message-ID` drop, epoch-1970 missing Date, Mailsploit LF, BiDi RLO, and path traversal. |
+| `neomutt` (20220429, SMTP batch) | 9 | 1 | 91 | 9/10 (90%) | 9/10 (90%) | Passes 7/7 compose-send and 2/2 SMTP TLS/STARTTLS. Fails CRLF header injection in `-s`. |
+| `python-reference` (Python 3.14) | 101 | 0 | 0 | 83/83 (100%) | 101/101 (100%) | Stdlib reference baseline covering all 14 profiles. |
 
 ## Provider adapter conformance (`mxr-provider-fake`)
 

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """mail-conformance driver for Himalaya v3 (https://github.com/pimalaya/himalaya)."""
 
+import base64
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -50,6 +50,7 @@ def format_addr(obj):
 
 def parse_flags(raw_flags):
     out = set()
+    keywords = []
     for f in raw_flags or []:
         if isinstance(f, dict):
             iana = f.get("iana")
@@ -57,10 +58,16 @@ def parse_flags(raw_flags):
             if iana:
                 out.add(str(iana).lower())
             if raw:
-                out.add(str(raw).lower().lstrip("\\"))
+                r = str(raw)
+                out.add(r.lower().lstrip("\\"))
+                if not r.startswith("\\"):
+                    keywords.append(r)
         else:
-            out.add(str(f).lower().lstrip("\\"))
-    return out
+            s = str(f)
+            out.add(s.lower().lstrip("\\"))
+            if not s.startswith("\\") and s.lower() not in ("seen", "flagged", "draft", "answered", "deleted", "recent"):
+                keywords.append(s)
+    return out, sorted(set(keywords))
 
 
 class HimalayaDriver:
@@ -119,21 +126,36 @@ class HimalayaDriver:
             shutil.rmtree(self.tmpdir, ignore_errors=True)
         self.tmpdir = tempfile.mkdtemp(prefix="himalaya-conformance-")
         self.config_path = os.path.join(self.tmpdir, "config.toml")
+        cert_line = ""
+        if cfg.get("tls_cert_pem"):
+            ca_path = os.path.join(self.tmpdir, "ca.pem")
+            with open(ca_path, "w", encoding="utf-8") as fh:
+                fh.write(cfg["tls_cert_pem"])
+            cert_line = f'tls.cert = {json.dumps(ca_path)}\n'
+
+        imap_tls = cfg.get("imap_tls", "plain")
+        imap_scheme = "imaps" if imap_tls == "implicit_tls" else "imap"
+        imap_starttls = "tls.start-tls = true\n" if imap_tls == "starttls" else ""
+
+        smtp_tls = cfg.get("smtp_tls", "plain")
+        smtp_scheme = "smtps" if smtp_tls == "implicit_tls" else "smtp"
+        smtp_starttls = "tls.start-tls = true\n" if smtp_tls == "starttls" else ""
+
         content = f"""[accounts.test]
 default = true
 email = {json.dumps(cfg["email"])}
 display-name = "Conformance User"
 
 [accounts.test.imap]
-server = "imap://{cfg["imap_host"]}:{int(cfg["imap_port"])}"
-
+server = "{imap_scheme}://{cfg["imap_host"]}:{int(cfg["imap_port"])}"
+{imap_starttls}{cert_line}
 [accounts.test.imap.sasl.plain]
 username = {json.dumps(cfg["username"])}
 password.raw = {json.dumps(cfg["password"])}
 
 [accounts.test.smtp]
-server = "smtp://{cfg["smtp_host"]}:{int(cfg["smtp_port"])}"
-
+server = "{smtp_scheme}://{cfg["smtp_host"]}:{int(cfg["smtp_port"])}"
+{smtp_starttls}{cert_line}
 [accounts.test.smtp.sasl.plain]
 username = {json.dumps(cfg["username"])}
 password.raw = {json.dumps(cfg["password"])}
@@ -151,21 +173,58 @@ password.raw = {json.dumps(cfg["password"])}
                     return val
         return []
 
+    def _list_mailboxes(self):
+        data = self._run(["mailbox", "list"])
+        items = (
+            data
+            if isinstance(data, list)
+            else (data.get("mailboxes") or data.get("items") or [])
+            if isinstance(data, dict)
+            else []
+        )
+        out = []
+        for mb in items:
+            if isinstance(mb, dict):
+                name = str(mb.get("name") or "")
+                if name:
+                    out.append(
+                        {
+                            "name": name,
+                            "special_use": mb.get("role"),
+                            "delimiter": mb.get("delim"),
+                        }
+                    )
+            elif isinstance(mb, str):
+                out.append({"name": mb, "special_use": None, "delimiter": None})
+        return out
+
     def _sync_all(self):
         self.envelopes = {}
-        for folder in ("INBOX", "Archive", "Trash", "Drafts", "Sent"):
+        try:
+            folders = [m["name"] for m in self._list_mailboxes()]
+        except Exception:
+            folders = ["INBOX", "Archive", "Trash", "Drafts", "Sent"]
+        if not any(f.lower() == "inbox" for f in folders):
+            folders.insert(0, "INBOX")
+        seen_folders = set()
+        dedup_folders = []
+        for f in folders:
+            key = f.lower()
+            if key not in seen_folders:
+                seen_folders.add(key)
+                dedup_folders.append(f)
+        for folder in dedup_folders:
             try:
                 data = self._run(["envelope", "list", "-m", folder, "-s", "200"])
-            except Exception as exc:
-                if folder == "INBOX":
+            except Exception:
+                if folder.upper() == "INBOX":
                     raise
-                _ = exc
                 continue
             for env in self._extract_envelopes(data):
                 uid = str(env.get("id", ""))
                 if not uid:
                     continue
-                flags = parse_flags(env.get("flags"))
+                flags, keywords = parse_flags(env.get("flags"))
                 key = f"{folder}:{uid}"
                 self.envelopes[key] = {
                     "id": key,
@@ -176,7 +235,22 @@ password.raw = {json.dumps(cfg["password"])}
                     "from": format_addr(env.get("from")),
                     "is_unread": "seen" not in flags,
                     "is_starred": "flagged" in flags,
+                    "keywords": keywords,
+                    "date": env.get("date"),
                 }
+
+    def _write_temp_attachments(self, attachments):
+        paths = []
+        if not attachments:
+            return paths
+        att_dir = tempfile.mkdtemp(prefix="att-", dir=self.tmpdir)
+        for att in attachments:
+            fname = os.path.basename(att["filename"]) or "attachment.bin"
+            p = os.path.join(att_dir, fname)
+            with open(p, "wb") as fh:
+                fh.write(base64.b64decode(att["data_base64"]))
+            paths.append(p)
+        return paths
 
     def handle(self, req):
         op = req["op"]
@@ -187,15 +261,38 @@ password.raw = {json.dumps(cfg["password"])}
                 "core": True,
                 "flags": True,
                 "folders": True,
+                "folder_crud": True,
+                "keywords": False,
+                "attachments_download": True,
                 "threading": False,
                 "sync_recovery": True,
+                "qresync": False,
+                "idle": False,
                 "search": True,
                 "search_unread": True,
+                "search_boolean": False,
+                "search_attachment": False,
                 "drafts": True,
                 "draft_sync": True,
+                "draft_crud": False,
                 "send": True,
                 "reply": True,
+                "reply_all": True,
+                "forward": True,
+                "send_attachments": True,
+                "tls": False,
+                "starttls": False,
+                "auth_strict": True,
+                "eai_utf8": False,
                 "unsubscribe": False,
+                "unsubscribe_execute": False,
+                "html_render": False,
+                "auth_results": False,
+                "mbox_export": False,
+                "imip": False,
+                "jmap": False,
+                "pop3": False,
+                "crypto_mime": True,
             }
         if op == "setup":
             self.cfg = req
@@ -220,6 +317,8 @@ password.raw = {json.dumps(cfg["password"])}
                         "is_unread": m["is_unread"],
                         "is_starred": m["is_starred"],
                         "folder": m["folder"],
+                        "keywords": m["keywords"],
+                        "date": m["date"],
                     }
                 )
             return out
@@ -237,12 +336,12 @@ password.raw = {json.dumps(cfg["password"])}
                 )
                 if isinstance(body_text, dict):
                     body_text = body_text.get("plain") or body_text.get("text") or str(body_text)
-                if not body_text and isinstance(data.get("parts"), list):
+                if not str(body_text).strip() and isinstance(data.get("parts"), list):
                     texts = []
                     for p in data["parts"]:
                         if isinstance(p, dict):
                             ct = str(p.get("contentType") or p.get("mime") or "").lower()
-                            if ct.startswith("text/") and isinstance(p.get("body"), str):
+                            if ct.startswith("text/") and isinstance(p.get("body"), str) and p["body"].strip():
                                 texts.append(p["body"])
                     body_text = "\n".join(texts)
             elif isinstance(data, str):
@@ -275,9 +374,36 @@ password.raw = {json.dumps(cfg["password"])}
                 "message_id": m["message_id"],
                 "subject": m["subject"],
                 "from": m["from"],
-                "body_text": body_text,
+                "date": m["date"],
+                "body_text": str(body_text),
                 "attachments": attachments,
                 "unsubscribe": None,
+            }
+        if op == "download_attachment":
+            m = self.envelopes[req["message_id"]]
+            want = req["filename"]
+            att_data = self._run(["attachment", "list", "-m", m["folder"], m["uid"]])
+            att_items = (
+                att_data
+                if isinstance(att_data, list)
+                else (att_data.get("attachments") or att_data.get("items") or [])
+                if isinstance(att_data, dict)
+                else []
+            )
+            att_id = None
+            for a in att_items:
+                if isinstance(a, dict):
+                    fn = a.get("filename") or a.get("name") or ""
+                    if fn == want or att_id is None:
+                        att_id = str(a.get("id") or "")
+                        if fn == want:
+                            break
+            if not att_id:
+                raise RuntimeError(f"attachment not found: {want}")
+            dl = self._run(["attachment", "download", "-m", m["folder"], "--stdout", m["uid"], att_id])
+            return {
+                "filename": (dl.get("filename") if isinstance(dl, dict) else None) or want,
+                "data_base64": dl["data"] if isinstance(dl, dict) and "data" in dl else "",
             }
         if op == "search":
             q = req["query"].strip()
@@ -295,16 +421,21 @@ password.raw = {json.dumps(cfg["password"])}
             out = []
             for env in self._extract_envelopes(data):
                 uid = str(env.get("id", ""))
-                flags = parse_flags(env.get("flags"))
+                flags, keywords = parse_flags(env.get("flags"))
+                key = next(
+                    (k for k, v in self.envelopes.items() if v["folder"].lower() == "inbox" and v["uid"] == uid),
+                    f"INBOX:{uid}",
+                )
                 out.append(
                     {
-                        "id": f"INBOX:{uid}",
+                        "id": key,
                         "message_id": norm_msgid(env.get("message_id") or env.get("messageId")),
                         "subject": env.get("subject") or "",
                         "from": format_addr(env.get("from")),
                         "is_unread": "seen" not in flags,
                         "is_starred": "flagged" in flags,
                         "folder": "INBOX",
+                        "keywords": keywords,
                     }
                 )
             return out
@@ -329,6 +460,38 @@ password.raw = {json.dumps(cfg["password"])}
                 self._run(["message", "move", "-f", m["folder"], "-t", "Trash", m["uid"]])
             else:
                 raise ValueError(f"unsupported action: {action}")
+            return {}
+        if op == "set_keywords":
+            m = self.envelopes[req["id"]]
+            args = ["flag", "add", "-m", m["folder"]]
+            for kw in req["keywords"]:
+                args.extend(["-f", kw])
+            args.append(m["uid"])
+            self._run(args)
+            return {}
+        if op == "list_folders":
+            return self._list_mailboxes()
+        if op == "create_folder":
+            name = req["name"]
+            if "/" in name:
+                parent, leaf = name.rsplit("/", 1)
+                self._run(["mailbox", "create", parent], check=False)
+                self._run(["mailbox", "create", "--parent", parent, leaf])
+            else:
+                self._run(["mailbox", "create", name])
+            return {}
+        if op == "rename_folder":
+            old_name = req["old_name"]
+            new_name = req["new_name"]
+            leaf = new_name.rsplit("/", 1)[-1] if "/" in new_name else new_name
+            self._run(["mailbox", "rename", old_name, leaf])
+            return {}
+        if op == "delete_folder":
+            self._run(["mailbox", "delete", req["name"]])
+            return {}
+        if op == "move_message":
+            m = self.envelopes[req["id"]]
+            self._run(["message", "move", "-f", m["folder"], "-t", req["destination"], m["uid"]])
             return {}
         if op == "save_draft":
             args = [
@@ -362,6 +525,8 @@ password.raw = {json.dumps(cfg["password"])}
                 args.extend(["--cc", rcpt])
             for rcpt in req.get("bcc", []):
                 args.extend(["--bcc", rcpt])
+            for p in self._write_temp_attachments(req.get("attachments")):
+                args.extend(["--attach", p])
             self._run(args)
             return {}
         if op == "reply":
@@ -379,6 +544,40 @@ password.raw = {json.dumps(cfg["password"])}
                     m["uid"],
                 ]
             )
+            return {}
+        if op == "reply_all":
+            m = self.envelopes[req["message_id"]]
+            self._run(
+                [
+                    "message",
+                    "reply",
+                    "-m",
+                    m["folder"],
+                    "--all",
+                    "--body",
+                    req["body"],
+                    "--send",
+                    "--no-save",
+                    m["uid"],
+                ]
+            )
+            return {}
+        if op == "forward":
+            m = self.envelopes[req["message_id"]]
+            args = [
+                "message",
+                "forward",
+                "-m",
+                m["folder"],
+                "--body",
+                req["body"],
+                "--send",
+                "--no-save",
+            ]
+            for rcpt in req.get("to", []):
+                args.extend(["-t", rcpt])
+            args.append(m["uid"])
+            self._run(args)
             return {}
         if op == "teardown":
             if self.tmpdir:

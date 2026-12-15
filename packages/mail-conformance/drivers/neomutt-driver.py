@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """mail-conformance driver for NeoMutt (batch SMTP send profile)."""
 
+import base64
 import json
 import os
 import shutil
@@ -48,16 +49,47 @@ class NeoMuttDriver:
             shutil.rmtree(self.tmpdir, ignore_errors=True)
         self.tmpdir = tempfile.mkdtemp(prefix="neomutt-conformance-")
         self.rc_path = os.path.join(self.tmpdir, "neomuttrc")
+
+        smtp_tls = cfg.get("smtp_tls", "plain")
+        scheme = "smtps" if smtp_tls == "implicit_tls" else "smtp"
+        auth_part = ""
+        if cfg.get("auth_required"):
+            auth_part = f"{cfg['username']}:{cfg['password']}@"
+        ssl_lines = ""
+        if cfg.get("tls_cert_pem"):
+            ca_path = os.path.join(self.tmpdir, "ca.pem")
+            with open(ca_path, "w", encoding="utf-8") as fh:
+                fh.write(cfg["tls_cert_pem"])
+            ssl_lines += f'set ssl_ca_certificates_file = "{ca_path}"\n'
+            ssl_lines += f'set certificate_file = "{ca_path}"\n'
+        if smtp_tls == "starttls":
+            ssl_lines += "set ssl_starttls = yes\nset ssl_force_tls = yes\n"
+        elif smtp_tls == "implicit_tls":
+            ssl_lines += "set ssl_starttls = no\nset ssl_force_tls = yes\n"
+        else:
+            ssl_lines += "set ssl_starttls = no\nset ssl_force_tls = no\n"
+
         rc = f"""set realname = "Conformance User"
 set from = "{cfg["email"]}"
 set use_from = yes
 set copy = no
-set ssl_starttls = no
-set ssl_force_tls = no
-set smtp_url = "smtp://{cfg["smtp_host"]}:{int(cfg["smtp_port"])}/"
+{ssl_lines}set smtp_url = "{scheme}://{auth_part}{cfg["smtp_host"]}:{int(cfg["smtp_port"])}/"
 """
         with open(self.rc_path, "w", encoding="utf-8") as fh:
             fh.write(rc)
+
+    def _write_temp_attachments(self, attachments):
+        paths = []
+        if not attachments:
+            return paths
+        att_dir = tempfile.mkdtemp(prefix="att-", dir=self.tmpdir)
+        for att in attachments:
+            fname = os.path.basename(att["filename"]) or "attachment.bin"
+            p = os.path.join(att_dir, fname)
+            with open(p, "wb") as fh:
+                fh.write(base64.b64decode(att["data_base64"]))
+            paths.append(p)
+        return paths
 
     def handle(self, req):
         op = req["op"]
@@ -68,15 +100,38 @@ set smtp_url = "smtp://{cfg["smtp_host"]}:{int(cfg["smtp_port"])}/"
                 "core": False,
                 "flags": False,
                 "folders": False,
+                "folder_crud": False,
+                "keywords": False,
+                "attachments_download": False,
                 "threading": False,
                 "sync_recovery": False,
+                "qresync": False,
+                "idle": False,
                 "search": False,
                 "search_unread": False,
+                "search_boolean": False,
+                "search_attachment": False,
                 "drafts": False,
                 "draft_sync": False,
+                "draft_crud": False,
                 "send": True,
                 "reply": False,
+                "reply_all": False,
+                "forward": False,
+                "send_attachments": True,
+                "tls": True,
+                "starttls": True,
+                "auth_strict": False,
+                "eai_utf8": False,
                 "unsubscribe": False,
+                "unsubscribe_execute": False,
+                "html_render": False,
+                "auth_results": False,
+                "mbox_export": False,
+                "imip": False,
+                "jmap": False,
+                "pop3": False,
+                "crypto_mime": False,
             }
         if op == "setup":
             self.cfg = req
@@ -90,6 +145,10 @@ set smtp_url = "smtp://{cfg["smtp_host"]}:{int(cfg["smtp_port"])}/"
                 args.extend(["-c", cc])
             for bcc in req.get("bcc", []):
                 args.extend(["-b", bcc])
+            att_paths = self._write_temp_attachments(req.get("attachments"))
+            if att_paths:
+                args.append("-a")
+                args.extend(att_paths)
             args.append("--")
             args.extend(req["to"])
             proc = subprocess.run(

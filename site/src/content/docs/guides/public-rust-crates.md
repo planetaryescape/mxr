@@ -49,7 +49,7 @@ version, confirm on crates.io as well.
 | [`mail-judge`](https://crates.io/crates/mail-judge) | On-device email classification with reasons | [`packages/mail-judge`](https://github.com/planetaryescape/mxr/tree/main/packages/mail-judge) | `mxr`, `mxr-core` |
 | [`mail-codes`](https://crates.io/crates/mail-codes) | On-device sign-in code extraction | [`packages/mail-codes`](https://github.com/planetaryescape/mxr/tree/main/packages/mail-codes) | `mxr-updates` |
 | [`mail-parcels`](https://crates.io/crates/mail-parcels) | On-device parcel and tracking extraction | [`packages/mail-parcels`](https://github.com/planetaryescape/mxr/tree/main/packages/mail-parcels) | `mxr-deliveries` |
-| [`mail-conformance`](https://crates.io/crates/mail-conformance) | Cross-app black-box IMAP and SMTP email client conformance suite | [`packages/mail-conformance`](https://github.com/planetaryescape/mxr/tree/main/packages/mail-conformance) | Conformance runner for `mxr` and other clients |
+| [`mail-conformance`](https://crates.io/crates/mail-conformance) | Cross-app 101-test black-box IMAP, SMTP, TLS, POP3, and JMAP email client conformance suite | [`packages/mail-conformance`](https://github.com/planetaryescape/mxr/tree/main/packages/mail-conformance) | Conformance runner for `mxr` and other clients |
 
 ## Use one directly
 

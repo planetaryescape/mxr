@@ -1,8 +1,9 @@
 //! Out-of-process JSON-over-stdio driver client.
 
 use crate::protocol::{
-    DraftInput, DraftResult, DriverCapabilities, DriverRequest, DriverResponse, MessageDetail,
-    MessageSummary, MutationAction, ReplyInput, SendInput, SetupParams, ThreadView,
+    DownloadedAttachment, DraftInput, DraftReceipt, DriverCapabilities, DriverRequest,
+    DriverResponse, FolderSummary, ForwardInput, MboxExport, MessageDetail, MessageSummary,
+    MutationAction, ReplyInput, SendInput, SetupParams, ThreadView,
 };
 use serde::de::DeserializeOwned;
 use std::process::Stdio;
@@ -154,6 +155,21 @@ impl DriverProcess {
             .await
     }
 
+    pub async fn download_attachment(
+        &mut self,
+        message_id: String,
+        filename: String,
+    ) -> Result<DownloadedAttachment, DriverError> {
+        self.call(
+            "download_attachment",
+            &DriverRequest::DownloadAttachment {
+                message_id,
+                filename,
+            },
+        )
+        .await
+    }
+
     pub async fn list_threads(&mut self) -> Result<Vec<ThreadView>, DriverError> {
         self.call("list_threads", &DriverRequest::ListThreads).await
     }
@@ -169,9 +185,85 @@ impl DriverProcess {
         Ok(())
     }
 
-    pub async fn save_draft(&mut self, draft: DraftInput) -> Result<DraftResult, DriverError> {
+    pub async fn set_keywords(
+        &mut self,
+        id: String,
+        keywords: Vec<String>,
+    ) -> Result<(), DriverError> {
+        let _: serde_json::Value = self
+            .call("set_keywords", &DriverRequest::SetKeywords { id, keywords })
+            .await?;
+        Ok(())
+    }
+
+    pub async fn list_folders(&mut self) -> Result<Vec<FolderSummary>, DriverError> {
+        self.call("list_folders", &DriverRequest::ListFolders).await
+    }
+
+    pub async fn create_folder(&mut self, name: String) -> Result<(), DriverError> {
+        let _: serde_json::Value = self
+            .call("create_folder", &DriverRequest::CreateFolder { name })
+            .await?;
+        Ok(())
+    }
+
+    pub async fn rename_folder(
+        &mut self,
+        old_name: String,
+        new_name: String,
+    ) -> Result<(), DriverError> {
+        let _: serde_json::Value = self
+            .call(
+                "rename_folder",
+                &DriverRequest::RenameFolder { old_name, new_name },
+            )
+            .await?;
+        Ok(())
+    }
+
+    pub async fn delete_folder(&mut self, name: String) -> Result<(), DriverError> {
+        let _: serde_json::Value = self
+            .call("delete_folder", &DriverRequest::DeleteFolder { name })
+            .await?;
+        Ok(())
+    }
+
+    pub async fn move_message(
+        &mut self,
+        id: String,
+        destination: String,
+    ) -> Result<(), DriverError> {
+        let _: serde_json::Value = self
+            .call(
+                "move_message",
+                &DriverRequest::MoveMessage { id, destination },
+            )
+            .await?;
+        Ok(())
+    }
+
+    pub async fn save_draft(&mut self, draft: DraftInput) -> Result<DraftReceipt, DriverError> {
         self.call("save_draft", &DriverRequest::SaveDraft(draft))
             .await
+    }
+
+    pub async fn update_draft(
+        &mut self,
+        draft_id: String,
+        draft: DraftInput,
+    ) -> Result<DraftReceipt, DriverError> {
+        self.call(
+            "update_draft",
+            &DriverRequest::UpdateDraft { draft_id, draft },
+        )
+        .await
+    }
+
+    pub async fn delete_draft(&mut self, draft_id: String) -> Result<(), DriverError> {
+        let _: serde_json::Value = self
+            .call("delete_draft", &DriverRequest::DeleteDraft { draft_id })
+            .await?;
+        Ok(())
     }
 
     pub async fn send(&mut self, msg: SendInput) -> Result<(), DriverError> {
@@ -181,6 +273,54 @@ impl DriverProcess {
 
     pub async fn reply(&mut self, reply: ReplyInput) -> Result<(), DriverError> {
         let _: serde_json::Value = self.call("reply", &DriverRequest::Reply(reply)).await?;
+        Ok(())
+    }
+
+    pub async fn reply_all(&mut self, reply: ReplyInput) -> Result<(), DriverError> {
+        let _: serde_json::Value = self
+            .call("reply_all", &DriverRequest::ReplyAll(reply))
+            .await?;
+        Ok(())
+    }
+
+    pub async fn forward(&mut self, fwd: ForwardInput) -> Result<(), DriverError> {
+        let _: serde_json::Value = self.call("forward", &DriverRequest::Forward(fwd)).await?;
+        Ok(())
+    }
+
+    pub async fn unsubscribe_execute(&mut self, message_id: String) -> Result<(), DriverError> {
+        let _: serde_json::Value = self
+            .call(
+                "unsubscribe_execute",
+                &DriverRequest::UnsubscribeExecute { message_id },
+            )
+            .await?;
+        Ok(())
+    }
+
+    pub async fn export_mbox(&mut self, folder: Option<String>) -> Result<MboxExport, DriverError> {
+        self.call("export_mbox", &DriverRequest::ExportMbox { folder })
+            .await
+    }
+
+    pub async fn reply_invite(
+        &mut self,
+        message_id: String,
+        status: String,
+    ) -> Result<(), DriverError> {
+        let _: serde_json::Value = self
+            .call(
+                "reply_invite",
+                &DriverRequest::ReplyInvite { message_id, status },
+            )
+            .await?;
+        Ok(())
+    }
+
+    pub async fn idle_check(&mut self, timeout_ms: u64) -> Result<(), DriverError> {
+        let _: serde_json::Value = self
+            .call("idle_check", &DriverRequest::IdleCheck { timeout_ms })
+            .await?;
         Ok(())
     }
 

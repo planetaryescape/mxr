@@ -1,8 +1,8 @@
-//! CLI entry point for `mail-conformance`.
-
 use clap::{Parser, Subcommand, ValueEnum};
-use mail_conformance::corpus::{Profile, TEST_CATALOG};
-use mail_conformance::report::{format_comparison_markdown, format_junit, format_text};
+use mail_conformance::corpus::{Profile, RequirementLevel, TEST_CATALOG};
+use mail_conformance::report::{
+    format_comparison_markdown, format_junit, format_spec_matrix_markdown, format_text,
+};
 use mail_conformance::runner::{run_suite, RunOptions, SuiteReport, XfailManifest};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -11,11 +11,11 @@ use std::process::ExitCode;
 #[command(
     name = "mail-conformance",
     version,
-    about = "Black-box, cross-app email client conformance suite"
+    about = "Black-box, cross-app email client conformance test suite"
 )]
 struct Cli {
     #[command(subcommand)]
-    command: Commands,
+    command: Command,
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -26,159 +26,202 @@ enum OutputFormat {
 }
 
 #[derive(Debug, Subcommand)]
-enum Commands {
-    /// Run the conformance suite against an email client driver command.
+enum Command {
+    /// Run the conformance suite against one email client driver.
     Run {
-        /// Shell command that launches the JSON-over-stdio driver executable.
+        /// Shell command that launches the JSON-over-stdio driver process.
         #[arg(long)]
         driver: String,
-        /// Override the application name shown in reports.
+        /// Override the application name shown in the report.
         #[arg(long)]
-        name: Option<String>,
-        /// Conformance profiles to run (core, threading, sync-recovery, compose-send, search, safety).
-        #[arg(long = "profile")]
-        profiles: Vec<String>,
-        /// Substring filter on test ID or title.
+        app: Option<String>,
+        /// Comma-separated profiles to run (defaults to all profiles).
+        #[arg(long, value_delimiter = ',')]
+        profile: Vec<String>,
+        /// Filter by RFC 2119 level: must, must-not, should, may.
+        #[arg(long)]
+        level: Option<String>,
+        /// Run only test IDs containing this substring.
         #[arg(long)]
         filter: Option<String>,
-        /// Optional TOML manifest listing expected failures (`[xfail]`).
+        /// Optional TOML manifest of tracked expected failures.
         #[arg(long)]
         xfail: Option<PathBuf>,
-        /// Output format written to stdout or `--out`.
+        /// Output format.
         #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
         format: OutputFormat,
-        /// Optional path to write the formatted report.
+        /// Optional file path to write the rendered output (stdout if omitted).
         #[arg(long)]
         out: Option<PathBuf>,
     },
-    /// Combine two or more JSON suite reports into one Markdown comparison scorecard.
+    /// Compare multiple JSON conformance reports into a side-by-side Markdown scorecard.
     Compare {
         /// JSON report files produced by `mail-conformance run --format json`.
+        #[arg(required = true)]
         reports: Vec<PathBuf>,
-        /// Optional path to write the Markdown scorecard.
+        /// Optional Markdown output path (stdout if omitted).
         #[arg(long)]
         out: Option<PathBuf>,
     },
-    /// List all conformance tests, profiles, spec anchors, and required capabilities.
+    /// List all conformance tests, profiles, RFC 2119 levels, and required capabilities.
     List,
+    /// Render the complete RFC 2119 specification traceability matrix in Markdown.
+    Matrix {
+        /// Optional Markdown output path (stdout if omitted).
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
 }
 
 #[tokio::main]
 async fn main() -> ExitCode {
     let cli = Cli::parse();
     match cli.command {
-        Commands::List => {
-            for case in TEST_CATALOG {
+        Command::List => {
+            println!(
+                "mail-conformance {} test catalog ({} tests)\n",
+                env!("CARGO_PKG_VERSION"),
+                TEST_CATALOG.len()
+            );
+            for tc in TEST_CATALOG {
+                let neg = if tc.negative { " [NEG]" } else { "" };
                 println!(
-                    "{:<44} [{:<13}] ({}) caps={}",
-                    case.id,
-                    case.profile.as_str(),
-                    case.spec_anchor,
-                    case.required_capabilities.join(",")
+                    "  {:<50} [{:<13}] {:<8}{} ({})  caps: {}",
+                    tc.id,
+                    tc.profile.as_str(),
+                    tc.level.as_str(),
+                    neg,
+                    tc.spec_anchor,
+                    tc.required_capabilities.join(",")
                 );
             }
             ExitCode::SUCCESS
         }
-        Commands::Compare { reports, out } => {
-            if reports.is_empty() {
-                eprintln!("error: provide at least one JSON report file");
-                return ExitCode::from(2);
+        Command::Matrix { out } => {
+            let rendered = format_spec_matrix_markdown();
+            if let Some(path) = out {
+                if let Err(err) = std::fs::write(&path, &rendered) {
+                    eprintln!("error: failed to write {}: {err}", path.display());
+                    return ExitCode::FAILURE;
+                }
+            } else {
+                print!("{rendered}");
             }
+            ExitCode::SUCCESS
+        }
+        Command::Compare { reports, out } => {
             let mut parsed = Vec::with_capacity(reports.len());
             for path in &reports {
                 let raw = match std::fs::read_to_string(path) {
-                    Ok(r) => r,
-                    Err(e) => {
-                        eprintln!("error: failed to read {}: {e}", path.display());
-                        return ExitCode::from(2);
+                    Ok(s) => s,
+                    Err(err) => {
+                        eprintln!("error: could not read {}: {err}", path.display());
+                        return ExitCode::FAILURE;
                     }
                 };
                 match serde_json::from_str::<SuiteReport>(&raw) {
                     Ok(rep) => parsed.push(rep),
-                    Err(e) => {
-                        eprintln!("error: invalid JSON report {}: {e}", path.display());
-                        return ExitCode::from(2);
+                    Err(err) => {
+                        eprintln!("error: invalid report JSON {}: {err}", path.display());
+                        return ExitCode::FAILURE;
                     }
                 }
             }
-            let md = format_comparison_markdown(&parsed);
+            let rendered = format_comparison_markdown(&parsed);
             if let Some(path) = out {
-                if let Err(e) = std::fs::write(&path, &md) {
-                    eprintln!("error: failed to write {}: {e}", path.display());
-                    return ExitCode::from(2);
+                if let Err(err) = std::fs::write(&path, &rendered) {
+                    eprintln!("error: failed to write {}: {err}", path.display());
+                    return ExitCode::FAILURE;
                 }
             } else {
-                print!("{md}");
+                print!("{rendered}");
             }
             ExitCode::SUCCESS
         }
-        Commands::Run {
+        Command::Run {
             driver,
-            name,
-            profiles,
+            app,
+            profile,
+            level,
             filter,
             xfail,
             format,
             out,
         } => {
-            let mut parsed_profiles = Vec::new();
-            for raw in &profiles {
+            let mut profiles = Vec::new();
+            for raw in &profile {
+                if raw.trim().is_empty() {
+                    continue;
+                }
                 match Profile::parse(raw) {
-                    Some(p) => parsed_profiles.push(p),
+                    Some(p) => profiles.push(p),
                     None => {
                         eprintln!("error: unknown profile `{raw}`");
-                        return ExitCode::from(2);
+                        return ExitCode::FAILURE;
                     }
                 }
             }
+            let level_filter = match level {
+                Some(raw) => match RequirementLevel::parse_filter(&raw) {
+                    Some(lv) => Some(lv),
+                    None => {
+                        eprintln!("error: unknown RFC 2119 level `{raw}` (use must, must-not, should, may)");
+                        return ExitCode::FAILURE;
+                    }
+                },
+                None => None,
+            };
             let xfails = match xfail {
-                Some(ref p) => match XfailManifest::load(p) {
+                Some(path) => match XfailManifest::load(&path) {
                     Ok(m) => m,
-                    Err(e) => {
-                        eprintln!("error: {e}");
-                        return ExitCode::from(2);
+                    Err(err) => {
+                        eprintln!("error: {err}");
+                        return ExitCode::FAILURE;
                     }
                 },
                 None => XfailManifest::default(),
             };
-            let report = match run_suite(&RunOptions {
+
+            let opts = RunOptions {
                 driver_command: driver,
-                app_name_override: name,
-                profiles: parsed_profiles,
+                app_name_override: app,
+                profiles,
+                level_filter,
                 filter,
                 xfails,
-            })
-            .await
-            {
-                Ok(r) => r,
-                Err(e) => {
-                    eprintln!("error: {e}");
-                    return ExitCode::from(2);
-                }
             };
-            let rendered = match format {
-                OutputFormat::Text => format_text(&report),
-                OutputFormat::Json => match serde_json::to_string_pretty(&report) {
-                    Ok(j) => format!("{j}\n"),
-                    Err(e) => {
-                        eprintln!("error: JSON serialization failed: {e}");
-                        return ExitCode::from(2);
+
+            match run_suite(&opts).await {
+                Ok(report) => {
+                    let rendered = match format {
+                        OutputFormat::Text => format_text(&report),
+                        OutputFormat::Json => match serde_json::to_string_pretty(&report) {
+                            Ok(j) => format!("{j}\n"),
+                            Err(err) => {
+                                eprintln!("error: JSON serialisation failed: {err}");
+                                return ExitCode::FAILURE;
+                            }
+                        },
+                        OutputFormat::Junit => format_junit(&report),
+                    };
+                    if let Some(path) = out {
+                        if let Err(err) = std::fs::write(&path, &rendered) {
+                            eprintln!("error: failed to write {}: {err}", path.display());
+                            return ExitCode::FAILURE;
+                        }
+                    } else {
+                        print!("{rendered}");
                     }
-                },
-                OutputFormat::Junit => format_junit(&report),
-            };
-            if let Some(path) = out {
-                if let Err(e) = std::fs::write(&path, &rendered) {
-                    eprintln!("error: failed to write {}: {e}", path.display());
-                    return ExitCode::from(2);
+                    if report.failed > 0 || report.xpassed > 0 {
+                        ExitCode::FAILURE
+                    } else {
+                        ExitCode::SUCCESS
+                    }
                 }
-            } else {
-                print!("{rendered}");
-            }
-            if report.failed > 0 || report.xpassed > 0 {
-                ExitCode::from(1)
-            } else {
-                ExitCode::SUCCESS
+                Err(err) => {
+                    eprintln!("error: {err}");
+                    ExitCode::FAILURE
+                }
             }
         }
     }

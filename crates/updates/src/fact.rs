@@ -177,11 +177,52 @@ static GENERIC: Lazy<Regex> = Lazy::new(|| {
     )
 });
 
-static PAYMENT_FAILED: Lazy<Regex> = Lazy::new(|| {
+static PAYMENT_FAILED_DIRECT: Lazy<Regex> = Lazy::new(|| {
     crate::bounded_regex(
-        r"(?i)(\b(payment|payout|charge|transfer|direct\s+debit|renewal|invoice)\b[^\n]{0,40}?\b(failed|declined|unsuccessful|didn'?t\s+go\s+through|could\s+not\s+be\s+(processed|completed|collected)|was\s+returned|bounced)\b|\bcard\s+(was\s+|has\s+been\s+)?declined\b|\b(couldn'?t|could\s+not|unable\s+to|were\s+unable\s+to)\s+(process|charge|collect|take)\s+(your\s+)?(latest\s+|recent\s+)?(payment|card))",
+        r"(?i)(?:\bcard\s+(?:was\s+|has\s+been\s+)?declined\b|\b(?:couldn'?t|could\s+not|unable\s+to|were\s+unable\s+to)\s+(?:process|charge|collect|take)\s+(?:your\s+)?(?:latest\s+|recent\s+)?(?:payment|card))",
     )
 });
+static PAYMENT_FAILED_SUBJECT: Lazy<Regex> = Lazy::new(|| {
+    crate::bounded_regex(
+        r"(?i)\b(?:payment|payout|charge|transfer|direct\s+debit|renewal|invoice)\b",
+    )
+});
+static PAYMENT_FAILED_VERB: Lazy<Regex> = Lazy::new(|| {
+    crate::bounded_regex(
+        r"(?i)^(?:failed|declined|unsuccessful|didn'?t\s+go\s+through|could\s+not\s+be\s+(?:processed|completed|collected)|was\s+returned|bounced)\b",
+    )
+});
+
+fn is_payment_failed(text: &str) -> bool {
+    if PAYMENT_FAILED_DIRECT.is_match(text) {
+        return true;
+    }
+    for found in PAYMENT_FAILED_SUBJECT.find_iter(text) {
+        let rest = &text[found.end()..];
+        let mut pos = 0;
+        for step in 0..=40 {
+            let at_boundary = pos == 0
+                || rest[..pos]
+                    .chars()
+                    .next_back()
+                    .is_some_and(|ch| !(ch.is_alphanumeric() || ch == '_'));
+            if at_boundary && PAYMENT_FAILED_VERB.is_match(&rest[pos..]) {
+                return true;
+            }
+            if step == 40 {
+                break;
+            }
+            let Some(ch) = rest[pos..].chars().next() else {
+                break;
+            };
+            if ch == '\n' {
+                break;
+            }
+            pos += ch.len_utf8();
+        }
+    }
+    false
+}
 
 static ANOMALY: Lazy<Regex> = Lazy::new(|| {
     crate::bounded_regex(
@@ -315,7 +356,7 @@ pub fn derive<Tz: TimeZone>(input: &FactInput<'_>, tz: &Tz) -> Fact {
         Some(w) => Some(w),
         None => code_life,
     };
-    let needs_you = if PAYMENT_FAILED.is_match(&rule_text) {
+    let needs_you = if is_payment_failed(&rule_text) {
         Some(NeedsYou::PaymentFailed)
     } else if window
         .as_ref()

@@ -134,21 +134,55 @@ static MASTHEAD: Lazy<Regex> = Lazy::new(|| {
 });
 static FOOTER: Lazy<Regex> = Lazy::new(|| {
     regex(
-        r"(?i)\bunsubscribe\b|you(?: are| were|'re|’re)? receiving this|you received this|update (?:your )?preferences|manage (?:your )?(?:email )?(?:preferences|subscription)|to stop receiving|no longer (?:wish|want) to receive|©\s*\d{4}|all rights reserved|why did i get this",
+        r"(?i)\bunsubscribe\b|you(?: are| were|'re|’re)? receiving this|you received this|update (?:your )?preferences|manage (?:your )?(?:email )?(?:preferences|subscription)|to stop receiving|no longer (?:wish|want) to receive|©\s*[0-9]{4}|all rights reserved|why did i get this",
     )
 });
 static UNSUBSCRIBE_WORD: Lazy<Regex> = Lazy::new(|| regex(r"(?i)\bunsubscribe\b"));
 /// A paragraph that is only a date: "Oct 6, 2026", "6 October 2026".
 static DATE_ONLY: Lazy<Regex> = Lazy::new(|| {
     regex(
-        r"(?i)^(?:(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*,?\s+)?(?:[a-z]{3,9}\.?\s+\d{1,2},?\s+\d{4}|\d{1,2}\s+[a-z]{3,9}\.?,?\s+\d{4}|\d{4}-\d{2}-\d{2})$",
+        r"(?i)^(?:(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*,?\s+)?(?:[a-z]{3,9}\.?\s+[0-9]{1,2},?\s+[0-9]{4}|[0-9]{1,2}\s+[a-z]{3,9}\.?,?\s+[0-9]{4}|[0-9]{4}-[0-9]{2}-[0-9]{2})$",
     )
 });
-static GREETING: Lazy<Regex> = Lazy::new(|| {
+static GREETING_HEAD: Lazy<Regex> = Lazy::new(|| {
     regex(
-        r"(?i)^(?:hi|hey|hello|dear|good (?:morning|afternoon|evening)|morning|greetings|welcome back)\b(?:[^.!?]{0,40}[.!?]|[^,.!?]{0,30}[,:])\s*",
+        r"(?i)^(?:hi|hey|hello|dear|good (?:morning|afternoon|evening)|morning|greetings|welcome back)\b",
     )
 });
+
+fn strip_greeting(text: &str) -> &str {
+    let Some(head) = GREETING_HEAD.find(text) else {
+        return text;
+    };
+    let rest = &text[head.end()..];
+    let mut pos = 0;
+    for step in 0..=40 {
+        let Some(ch) = rest[pos..].chars().next() else {
+            break;
+        };
+        if matches!(ch, '.' | '!' | '?') {
+            return rest[pos + ch.len_utf8()..].trim_start();
+        }
+        if step == 40 {
+            break;
+        }
+        pos += ch.len_utf8();
+    }
+    let mut pos = 0;
+    for step in 0..=30 {
+        let Some(ch) = rest[pos..].chars().next() else {
+            break;
+        };
+        if matches!(ch, ',' | ':') {
+            return rest[pos + ch.len_utf8()..].trim_start();
+        }
+        if matches!(ch, '.' | '!' | '?') || step == 30 {
+            break;
+        }
+        pos += ch.len_utf8();
+    }
+    text
+}
 static READ_MORE: Lazy<Regex> = Lazy::new(|| {
     regex(
         r"(?i)^(?:read more|continue reading|keep reading|read the (?:full|rest|whole)\b.*|read (?:the )?(?:full )?(?:post|article|story|essay|piece)|full (?:story|article|post)|read now|read it here|read on)\W*$",
@@ -164,7 +198,7 @@ static BOILERPLATE_HREF: Lazy<Regex> = Lazy::new(|| {
         r"(?i)unsubscribe|/subscribe|manage[-_]?preferences|/preferences|/account|/settings|/app-link/|/share\b|action=share|twitter\.com|x\.com/|facebook\.com|linkedin\.com/(?:company|in|share)|instagram\.com|youtube\.com/(?:@|c/|channel|user)|apps\.apple\.com|play\.google\.com|/comments?\b|/sign-?in|/login|/refer",
     )
 });
-static LIST_MARKER: Lazy<Regex> = Lazy::new(|| regex(r"^\s*(?:\d{1,3}[.)]|[-*•·])\s+"));
+static LIST_MARKER: Lazy<Regex> = Lazy::new(|| regex(r"^\s*(?:[0-9]{1,3}[.)]|[-*•·])\s+"));
 static CTA_VERB: Lazy<Regex> = Lazy::new(|| {
     regex(
         r"(?i)^(?:view|watch|read|get|save|shop|buy|book|claim|learn|discover|explore|try|start|join|register|download|see|check|order|reserve|apply|listen|unlock|grab|redeem|continue|go to|visit|open|reply|rsvp|vote|donate)\b",
@@ -626,11 +660,11 @@ fn classify(walked: Walked, headline: String, subject: &str) -> Extraction {
         if !matches!(p.kind, ParagraphKind::Text | ParagraphKind::Quote) {
             return None;
         }
-        let stripped = GREETING.replace(&p.text, "");
+        let stripped = strip_greeting(&p.text);
         let text = if stripped == p.text {
-            stripped.into_owned()
+            stripped.to_owned()
         } else {
-            crate::headline::capitalize_first(&stripped)
+            crate::headline::capitalize_first(stripped)
         };
         (word_count(&text) >= STANDFIRST_MIN_WORDS && !URL_IN_TEXT.is_match(&text))
             .then(|| clip(&text, STANDFIRST_MAX_CHARS))

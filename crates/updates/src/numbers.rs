@@ -23,7 +23,7 @@ static NUMBER: Lazy<Regex> = Lazy::new(|| {
     crate::bounded_regex(
         r"(?ix)
         (?P<cur>[£$€¥₹]|\bR\s?|\b(?:usd|gbp|eur|zar|cad|aud)\s?)?
-        (?P<num>\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)
+        (?P<num>[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?|[0-9]+(?:\.[0-9]+)?)
         (?P<unit>\s?%|\s?(?:usd|gbp|eur|zar)\b|\s?(?:km|kms|kilometres|kilometers|mi|miles|kg|kgs|lbs?|gb|mb|tb|ms|hrs?|hours|mins?|minutes|runs?|rides?|walks?|steps|visitors?|visits?|views?|pageviews|sign-?ups?|signups?|users?|subscribers?|followers?|orders?|deploys?|deployments?|builds?|issues?|commits?|stars?|downloads?|sessions?|clicks?|opens?|members?|messages?|calories|kcal|requests?|errors?|incidents?|tests?|points?)\b)?",
     )
 });

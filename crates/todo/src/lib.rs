@@ -126,3 +126,35 @@ pub(crate) fn bounded_regex(pattern: &str) -> regex::Regex {
         .build()
         .expect("static regex pattern must compile")
 }
+
+pub(crate) fn find_bounded_gap(
+    text: &str,
+    prefix: &regex::Regex,
+    suffix: &regex::Regex,
+    min_chars: usize,
+    max_chars: usize,
+    allow: impl Fn(char) -> bool,
+) -> Option<std::ops::Range<usize>> {
+    for found in prefix.find_iter(text) {
+        let rest = &text[found.end()..];
+        let mut pos = 0;
+        for count in 0..=max_chars {
+            if count >= min_chars {
+                if let Some(tail) = suffix.find(&rest[pos..]) {
+                    return Some(found.start()..(found.end() + pos + tail.end()));
+                }
+            }
+            if count == max_chars {
+                break;
+            }
+            let Some(ch) = rest[pos..].chars().next() else {
+                break;
+            };
+            if !allow(ch) {
+                break;
+            }
+            pos += ch.len_utf8();
+        }
+    }
+    None
+}

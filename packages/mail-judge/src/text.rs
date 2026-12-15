@@ -103,7 +103,7 @@ impl Text {
             reports: authored.lines().filter(|line| names_a_field(line)).count() >= FIELD_LINES,
             billing: billing_document(&authored),
             informs: informs(&authored),
-            total: TOTAL.is_match(&authored),
+            total: has_total(&authored),
             html_unsubscribe: html.is_some_and(|page| page.has_unsubscribe_link),
             html_hidden: html.is_some_and(|page| page.has_hidden_text),
             html_template: html
@@ -127,12 +127,58 @@ impl Text {
     }
 }
 
-static TOTAL: LazyLock<Regex> = LazyLock::new(|| {
+static TOTAL_LABEL: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"\b(?:sub)?(?:total|amount|paid|balance|vat|price|summe|betrag|montant|importe|totaal|bedrag|bedrae|totale|importo|belopp)\b[^\n]{0,30}\n?\s{0,4}(?:[£$€¥]|r|usd|gbp|eur|zar)\s?\d",
+        r"\b(?:sub)?(?:total|amount|paid|balance|vat|price|summe|betrag|montant|importe|totaal|bedrag|bedrae|totale|importo|belopp)\b",
     )
-    .expect("invariant: valid total pattern")
+    .expect("invariant: valid total label pattern")
 });
+
+fn starts_with_total_amount(s: &str) -> bool {
+    let mut rest = s.strip_prefix('\n').unwrap_or(s);
+    for _ in 0..4 {
+        let Some(ch) = rest.chars().next() else {
+            return false;
+        };
+        if !ch.is_whitespace() {
+            break;
+        }
+        rest = &rest[ch.len_utf8()..];
+    }
+    let after = ["£", "$", "€", "¥", "usd", "gbp", "eur", "zar", "r"]
+        .iter()
+        .find_map(|prefix| rest.strip_prefix(prefix));
+    let Some(mut after) = after else {
+        return false;
+    };
+    if let Some(ch) = after.chars().next().filter(|c| c.is_whitespace()) {
+        after = &after[ch.len_utf8()..];
+    }
+    after.as_bytes().first().is_some_and(u8::is_ascii_digit)
+}
+
+fn has_total(authored: &str) -> bool {
+    for found in TOTAL_LABEL.find_iter(authored) {
+        let rest = &authored[found.end()..];
+        let mut pos = 0;
+        for step in 0..=30 {
+            if starts_with_total_amount(&rest[pos..]) {
+                return true;
+            }
+            if step == 30 {
+                break;
+            }
+            let Some(ch) = rest[pos..].chars().next() else {
+                break;
+            };
+            if ch == '\n' {
+                break;
+            }
+            pos += ch.len_utf8();
+        }
+    }
+    false
+}
 
 impl Default for Text {
     fn default() -> Self {
@@ -270,5 +316,16 @@ mod tests {
         ] {
             assert_eq!(without_quotes(body), own, "{body}");
         }
+    }
+
+    #[test]
+    fn total_matches_within_line_and_spacing_bounds() {
+        assert!(has_total("total: £14.99"));
+        assert!(has_total("subtotal\n    usd 99"));
+        assert!(has_total(&format!("amount:{}£5", "a".repeat(29))));
+        assert!(!has_total(&format!("amount:{}£5", "a".repeat(30))));
+        assert!(has_total(&format!("amount:{}     £5", "a".repeat(28))));
+        assert!(!has_total(&format!("amount:{}     £5", "a".repeat(29))));
+        assert!(!has_total("total\n\n\n\n\n\n£5"));
     }
 }

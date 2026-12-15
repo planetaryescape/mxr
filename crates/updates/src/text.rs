@@ -17,24 +17,85 @@ pub fn clip(value: &str, max: usize) -> String {
 
 /// Lines that say nothing about the update itself: greetings, view in
 /// browser, unsubscribe and legal footers, sign-offs.
-static BOILERPLATE: Lazy<Regex> = Lazy::new(|| {
+static GREETING_HEAD: Lazy<Regex> =
+    Lazy::new(|| crate::bounded_regex(r"(?i)^(?:hi|hello|hey|dear|greetings)\b"));
+static SIGNOFF_HEAD: Lazy<Regex> = Lazy::new(|| {
+    crate::bounded_regex(r"(?i)^(?:thanks|thank\s+you|cheers|regards|best|sincerely)\b")
+});
+static BOILERPLATE_PHRASE: Lazy<Regex> = Lazy::new(|| {
     crate::bounded_regex(
-        r"(?ix)^(
-            (hi|hello|hey|dear|greetings)\b[^.!?]{0,40}[,!:]?$
-          | .*\b(view|read|open)\s+(this|it|the\s+email|in\s+(your\s+)?(web\s+)?browser|online)\b.*
-          | .*\bunsubscribe\b.*
-          | .*\b(manage|update)\s+(your\s+)?(email\s+)?(preferences|notification\s+settings|settings)\b.*
-          | .*\b(do\s+not|don'?t|please\s+do\s+not)\s+reply\b.*
-          | .*\bthis\s+(is\s+an?\s+)?(automated|automatic)\b.*
-          | .*\bhaving\s+trouble\s+(viewing|reading)\b.*
-          | .*\b(privacy\s+policy|terms\s+of\s+(service|use)|all\s+rights\s+reserved)\b.*
-          | (thanks|thank\s+you|cheers|regards|best|sincerely)\b[^.]{0,30}[,.!]?$
-          | the\s+[a-z0-9\ .&-]{1,30}\s+team[.!]?$
-          | https?://\S+$
-          | [^\p{L}\p{N}]*$
-        )",
+        r"(?ix)\b(?:
+            (?:view|read|open)\s+(?:this|it|the\s+email|in\s+(?:your\s+)?(?:web\s+)?browser|online)
+          | unsubscribe
+          | (?:manage|update)\s+(?:your\s+)?(?:email\s+)?(?:preferences|notification\s+settings|settings)
+          | (?:do\s+not|don'?t|please\s+do\s+not)\s+reply
+          | this\s+(?:is\s+an?\s+)?(?:automated|automatic)
+          | having\s+trouble\s+(?:viewing|reading)
+          | privacy\s+policy|terms\s+of\s+(?:service|use)|all\s+rights\s+reserved
+        )\b",
     )
 });
+
+fn is_bare_http_url(line: &str) -> bool {
+    let has_scheme = line
+        .get(..7)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("http://"))
+        || line
+            .get(..8)
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("https://"));
+    has_scheme && !line.chars().any(char::is_whitespace)
+}
+
+fn is_team_signoff(line: &str) -> bool {
+    let rest = line.strip_suffix(['.', '!']).unwrap_or(line);
+    let bytes = rest.as_bytes();
+    if bytes.len() < 10
+        || !bytes[..3].eq_ignore_ascii_case(b"the")
+        || !bytes[bytes.len() - 4..].eq_ignore_ascii_case(b"team")
+    {
+        return false;
+    }
+    let inner = &rest[3..rest.len() - 4];
+    let (Some(first_ws), Some(last_ws)) = (inner.chars().next(), inner.chars().next_back()) else {
+        return false;
+    };
+    if !first_ws.is_whitespace()
+        || !last_ws.is_whitespace()
+        || first_ws.len_utf8() + last_ws.len_utf8() >= inner.len()
+    {
+        return false;
+    }
+    let mid = &inner[first_ws.len_utf8()..inner.len() - last_ws.len_utf8()];
+    let trimmed = mid.trim();
+    if trimmed.is_empty() {
+        return mid.contains(' ');
+    }
+    trimmed.len() <= 30
+        && trimmed
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b' ' | b'.' | b'&' | b'-'))
+}
+
+fn is_boilerplate(line: &str) -> bool {
+    if !line.chars().any(char::is_alphanumeric) || is_bare_http_url(line) || is_team_signoff(line) {
+        return true;
+    }
+    if let Some(found) = GREETING_HEAD.find(line) {
+        let rest = &line[found.end()..];
+        let body = rest.strip_suffix([',', '!', ':']).unwrap_or(rest);
+        if body.chars().count() <= 40 && !body.contains(['.', '!', '?']) {
+            return true;
+        }
+    }
+    if let Some(found) = SIGNOFF_HEAD.find(line) {
+        let rest = &line[found.end()..];
+        let body = rest.strip_suffix([',', '.', '!']).unwrap_or(rest);
+        if body.chars().count() <= 30 && !body.contains('.') {
+            return true;
+        }
+    }
+    BOILERPLATE_PHRASE.is_match(line)
+}
 
 /// The first line of `body` that says something: not a greeting, footer,
 /// bare link or a fragment of fewer than three words. Clipped to `max`
@@ -45,7 +106,7 @@ pub fn first_informative_line(body: &str, max: usize) -> Option<String> {
         .map(|line| line.trim_start_matches(['>', '*', '-', '#', '|']).trim())
         .filter(|line| !line.is_empty())
         .take(40)
-        .find(|line| line.split_whitespace().count() >= 3 && !BOILERPLATE.is_match(line))
+        .find(|line| line.split_whitespace().count() >= 3 && !is_boilerplate(line))
         .map(|line| clip(line, max))
 }
 
@@ -146,5 +207,20 @@ mod tests {
             link_domain("https://www.github.com:443/acme/api").as_deref(),
             Some("github.com")
         );
+    }
+
+    #[test]
+    fn boilerplate_enforces_greeting_signoff_and_team_bounds() {
+        assert!(is_boilerplate("Hi there, Alex!"));
+        assert!(!is_boilerplate("Hi there!!"));
+        assert!(is_boilerplate(&format!("Hello {}!", "a".repeat(39))));
+        assert!(!is_boilerplate(&format!("Hello {}!", "a".repeat(40))));
+        assert!(is_boilerplate("Thanks so much, Alice."));
+        assert!(!is_boilerplate("Thanks, Dr. Alice."));
+        assert!(is_boilerplate("The Acme & Co. Team!"));
+        assert!(!is_boilerplate(&format!("The {} Team!", "a".repeat(31))));
+        assert!(is_boilerplate("https://example.com/path"));
+        assert!(is_boilerplate("--- *** ---"));
+        assert!(!is_boilerplate("Your build passed on main branch"));
     }
 }

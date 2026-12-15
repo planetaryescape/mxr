@@ -115,3 +115,21 @@ fn the_total_beats_subtotals_and_unlabelled_amounts_pick_none() {
     assert_eq!(total.minor, 1200);
     assert!(find_total("Item one £5.00, item two £7.00").is_none());
 }
+
+#[test]
+fn your_order_phrase_enforces_thirty_char_cap_and_greedy_match() {
+    let exact = format!("Your {}order", "a".repeat(30));
+    let exact_read = read_one(&exact, "Order number: AB-12345").expect("within cap");
+    assert_eq!(exact_read.kind, RecordKind::Order);
+    assert_eq!(exact_read.phrase, exact.to_lowercase());
+
+    let over = format!("Your {}order", "a".repeat(31));
+    assert!(read_one(&over, "Order number: AB-12345").is_none());
+
+    let greedy = read_one(
+        "Your first order and second order",
+        "Order number: AB-12345",
+    )
+    .expect("greedy match");
+    assert_eq!(greedy.phrase, "your first order and second order");
+}

@@ -177,20 +177,66 @@ fn is_ordinal(word: &str) -> bool {
 /// endings: the charge may still come.
 /// Negation only suppresses an ending in the same sentence; confirmations
 /// can mention what will never renew.
-static CANCELLED: Lazy<Regex> = Lazy::new(|| {
+static CANCELLED_DIRECT: Lazy<Regex> = Lazy::new(|| {
     crate::bounded_regex(
-        r"(?i)\b(?:subscription|membership|plan|trial)\b[^.]{0,40}\b(?:has been |was |is )?(?:cancell?ed|ended|has ended|terminated)\b|\bcancell?ation (?:confirmed|confirmation|complete)\b|\byou(?:'ve| have) cancell?ed\b|\bsorry to see you go\b|\bwe'?ve cancell?ed your\b",
+        r"(?i)\bcancell?ation (?:confirmed|confirmation|complete)\b|\byou(?:'ve| have) cancell?ed\b|\bsorry to see you go\b|\bwe'?ve cancell?ed your\b",
+    )
+});
+static CANCELLED_PREFIX: Lazy<Regex> =
+    Lazy::new(|| crate::bounded_regex(r"(?i)\b(?:subscription|membership|plan|trial)\b"));
+static CANCELLED_SUFFIX: Lazy<Regex> = Lazy::new(|| {
+    crate::bounded_regex(
+        r"(?i)^\b(?:has been |was |is )?(?:cancell?ed|ended|has ended|terminated)\b",
     )
 });
 
-static NOT_AN_ENDING: Lazy<Regex> = Lazy::new(|| {
+static NOT_AN_ENDING_DIRECT: Lazy<Regex> = Lazy::new(|| {
     crate::bounded_regex(
-        r"(?i)\bwill be\b|\bunless\b|\b(?:not|never)\b[^.]{0,40}\b(?:cancell?ed|ended|terminated)\b|\bfail|\bdeclin|\bupdate your payment\b|\baction required\b|\babout to\b|\bsoon\b|\breminder\b|\bundo\b|\bbooking\b|\breservation\b|\border\b",
+        r"(?i)\bwill be\b|\bunless\b|\bfail|\bdeclin|\bupdate your payment\b|\baction required\b|\babout to\b|\bsoon\b|\breminder\b|\bundo\b|\bbooking\b|\breservation\b|\border\b",
     )
 });
+static NOT_AN_ENDING_PREFIX: Lazy<Regex> =
+    Lazy::new(|| crate::bounded_regex(r"(?i)\b(?:not|never)\b"));
+static NOT_AN_ENDING_SUFFIX: Lazy<Regex> =
+    Lazy::new(|| crate::bounded_regex(r"(?i)^\b(?:cancell?ed|ended|terminated)\b"));
+
+fn has_within_sentence(subject: &str, prefix: &Regex, suffix: &Regex) -> bool {
+    for found in prefix.find_iter(subject) {
+        let rest = &subject[found.end()..];
+        let mut pos = 0;
+        for step in 0..=40 {
+            let at_boundary = pos == 0
+                || rest[..pos]
+                    .chars()
+                    .next_back()
+                    .is_some_and(|ch| !(ch.is_alphanumeric() || ch == '_'));
+            if at_boundary && suffix.is_match(&rest[pos..]) {
+                return true;
+            }
+            if step == 40 {
+                break;
+            }
+            let Some(ch) = rest[pos..].chars().next() else {
+                break;
+            };
+            if ch == '.' {
+                break;
+            }
+            pos += ch.len_utf8();
+        }
+    }
+    false
+}
 
 pub fn is_cancellation(subject: &str) -> bool {
-    CANCELLED.is_match(subject) && !NOT_AN_ENDING.is_match(subject)
+    let cancelled = CANCELLED_DIRECT.is_match(subject)
+        || has_within_sentence(subject, &CANCELLED_PREFIX, &CANCELLED_SUFFIX);
+    if !cancelled {
+        return false;
+    }
+    let blocked = NOT_AN_ENDING_DIRECT.is_match(subject)
+        || has_within_sentence(subject, &NOT_AN_ENDING_PREFIX, &NOT_AN_ENDING_SUFFIX);
+    !blocked
 }
 
 #[cfg(test)]
@@ -212,5 +258,16 @@ mod tests {
             product(Some("Invoice INV-20250301 for 1st March"), Some("Linear")),
             None
         );
+    }
+
+    #[test]
+    fn cancellation_enforces_forty_char_sentence_cap() {
+        let within = format!("Your subscription {} ended", "a".repeat(38));
+        assert!(is_cancellation(&within));
+        let over = format!("Your subscription {} ended", "a".repeat(40));
+        assert!(!is_cancellation(&over));
+        assert!(!is_cancellation("Your subscription. Ended today"));
+        assert!(!is_cancellation("Subscription not yet cancelled"));
+        assert!(is_cancellation("Subscription ended. Never renew again"));
     }
 }

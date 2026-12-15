@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.325](https://github.com/planetaryescape/mxr/compare/v0.6.324...v0.6.325) (2026-12-15)
+
+
+### Features
+
+* upgrade mail-judge, mail-codes and mail-parcels ([#1250](https://github.com/planetaryescape/mxr/issues/1250)) ([6355f38](https://github.com/planetaryescape/mxr/commit/6355f3879c2f8122a1d66c817a135fd5baec2f20))
+
 ## [0.6.324](https://github.com/planetaryescape/mxr/compare/v0.6.323...v0.6.324) (2026-12-15)
 
 

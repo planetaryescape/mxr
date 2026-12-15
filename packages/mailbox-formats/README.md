@@ -48,7 +48,9 @@ policy stay above this crate.
 
 - **mbox reader** — streaming `BufRead`-based iterator. Large mbox files
   can be read without loading the whole mailbox into memory.
-- **mbox writer** — append-mode `Write` wrapper.
+- **mbox writer** — append-mode `Write` wrapper with selectable
+  `LineEnding::CrLf` (default) or `LineEnding::Lf` (RFC 4155 canonical
+  LF-only output via `MboxWriter::with_line_ending`).
 - **All four mbox variants**: `Mboxo` (no escape), `Mboxrd` (`>From `
   escape), `Mboxcl` and `Mboxcl2` (Content-Length framed).
 - **`MboxVariant::Auto`** — sniffs the first few messages for
@@ -152,7 +154,7 @@ Request one with concrete sample mailboxes or an integration use case.
 ## Maintenance
 
 - File bug reports at
-  <https://github.com/planetaryescape/mailbox-formats/issues>.
+  <https://github.com/planetaryescape/mxr/issues>.
 - Patches that change behaviour should ship with a test case (unit
   tests for parsing logic, integration tests for filesystem ops).
 

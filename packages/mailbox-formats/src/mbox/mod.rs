@@ -22,6 +22,26 @@ mod writer;
 pub use reader::MboxReader;
 pub use writer::MboxWriter;
 
+/// Line-ending convention emitted by [`MboxWriter`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum LineEnding {
+    /// Single LF (`\n`), matching RFC 4155 canonical mbox files.
+    Lf,
+    /// CRLF (`\r\n`), matching RFC 5322 wire line endings.
+    CrLf,
+}
+
+impl LineEnding {
+    pub(super) const fn as_bytes(self) -> &'static [u8] {
+        match self {
+            Self::Lf => b"\n",
+            Self::CrLf => b"\r\n",
+        }
+    }
+}
+
 /// Which mbox dialect the reader/writer should use.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]

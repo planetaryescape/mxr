@@ -10,7 +10,7 @@
 use std::io::Cursor;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use mailbox_formats::{MboxReader, MboxVariant, MboxWriter, RawMessage};
+use mailbox_formats::{LineEnding, MboxReader, MboxVariant, MboxWriter, RawMessage};
 use proptest::prelude::*;
 
 fn arb_header_value() -> impl Strategy<Value = Vec<u8>> {
@@ -96,4 +96,49 @@ fn mboxrd_escapes_then_unescapes_from_line_in_body() {
     .with_timestamp(SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000));
     let parsed = run_roundtrip(MboxVariant::Mboxrd, msg.clone());
     assert_eq!(parsed.body, msg.body);
+}
+
+#[test]
+fn mboxcl_roundtrips_multiple_lf_messages_under_crlf_and_lf() {
+    let ts = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+    let m1 = RawMessage::new(
+        vec![("Subject".to_string(), b"first".to_vec())],
+        b"line 1\nFrom someone@example.com\nline 3\n".to_vec(),
+    )
+    .with_envelope_from("a@example.com")
+    .with_timestamp(ts);
+    let m2 = RawMessage::new(
+        vec![("Subject".to_string(), b"second".to_vec())],
+        b"second body without trailing newline".to_vec(),
+    )
+    .with_envelope_from("b@example.com")
+    .with_timestamp(ts);
+
+    for (ending, expected_first) in [
+        (
+            LineEnding::CrLf,
+            b"line 1\r\nFrom someone@example.com\r\nline 3\r\n".as_slice(),
+        ),
+        (
+            LineEnding::Lf,
+            b"line 1\nFrom someone@example.com\nline 3\n".as_slice(),
+        ),
+    ] {
+        let mut buf = Vec::new();
+        let mut w = MboxWriter::with_line_ending(&mut buf, MboxVariant::Mboxcl, ending);
+        w.write_message(&m1).unwrap();
+        w.write_message(&m2).unwrap();
+        w.finish().unwrap();
+
+        if ending == LineEnding::Lf {
+            assert!(!buf.contains(&b'\r'));
+        }
+
+        let msgs: Vec<_> = MboxReader::new(Cursor::new(buf), MboxVariant::Auto)
+            .collect::<mailbox_formats::Result<Vec<_>>>()
+            .unwrap();
+        assert_eq!(msgs.len(), 2);
+        assert_eq!(msgs[0].body, expected_first);
+        assert_eq!(msgs[1].body, m2.body);
+    }
 }

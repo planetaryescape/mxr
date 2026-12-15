@@ -67,5 +67,5 @@ mod raw_message;
 pub use error::{Error, Result};
 pub use lock::{Lock, LockStrategy};
 pub use maildir::{Maildir, MaildirEntry};
-pub use mbox::{MboxReader, MboxVariant, MboxWriter};
+pub use mbox::{LineEnding, MboxReader, MboxVariant, MboxWriter};
 pub use raw_message::{Flags, RawMessage};

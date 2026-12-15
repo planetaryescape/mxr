@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.333](https://github.com/planetaryescape/mxr/compare/v0.6.332...v0.6.333) (2026-12-15)
+
+
+### Bug Fixes
+
+* cache per-thread classifications and prioritize inbox reconciliation ([#1265](https://github.com/planetaryescape/mxr/issues/1265)) ([7961f0e](https://github.com/planetaryescape/mxr/commit/7961f0e89b7dda596bdc41f7abe3b836e6cc5ee4))
+
 ## [0.6.332](https://github.com/planetaryescape/mxr/compare/v0.6.331...v0.6.332) (2026-12-15)
 
 

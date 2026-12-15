@@ -241,6 +241,13 @@ fn read_message<R: BufRead>(r: &mut MboxReader<R>) -> Result<Option<RawMessage>>
 
 fn read_exact_body<R: BufRead>(r: &mut MboxReader<R>, length: usize) -> Result<Vec<u8>> {
     let mut body = Vec::with_capacity(length);
+    if let Some(buf) = r.sniff_buffer.as_mut() {
+        let take = buf.len().min(length);
+        body.extend(buf.drain(..take));
+        if buf.is_empty() {
+            r.sniff_buffer = None;
+        }
+    }
     while body.len() < length {
         let needed = length - body.len();
         let mut chunk = vec![0u8; needed.min(8192)];
@@ -440,5 +447,21 @@ mod tests {
         let result: Result<Vec<_>> =
             MboxReader::new(Cursor::new(bytes.to_vec()), MboxVariant::Mboxrd).collect();
         assert!(matches!(result, Err(Error::MalformedMbox(_))));
+    }
+
+    #[test]
+    fn auto_reads_mboxcl_from_sniff_buffer() {
+        let bytes = b"From a@example.com Tue Mar 17 09:30:00 2026\n\
+                       Subject: one\n\
+                       Content-Length: 6\n\n\
+                       a\nb\nc\n\n\
+                       From b@example.com Wed Mar 18 09:30:00 2026\n\
+                       Subject: two\n\
+                       Content-Length: 4\n\n\
+                       d\ne\n\n";
+        let msgs = read_all(bytes, MboxVariant::Auto);
+        assert_eq!(msgs.len(), 2);
+        assert_eq!(msgs[0].body, b"a\nb\nc\n");
+        assert_eq!(msgs[1].body, b"d\ne\n");
     }
 }

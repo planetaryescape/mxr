@@ -143,7 +143,7 @@ Request executor support with a concrete client or runtime use case.
 ## Maintenance
 
 - File bug reports at
-  <https://github.com/planetaryescape/list-unsubscribe/issues>.
+  <https://github.com/planetaryescape/mxr/issues>.
 - Patches that change behaviour must add or update a fixture in
   `testdata/conformance/` and a row in `testdata/coverage.md`.
 

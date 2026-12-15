@@ -7,39 +7,56 @@ use crate::error::Result;
 use crate::raw_message::RawMessage;
 
 use super::variant::{escape_body_line, uses_content_length, writes_escape};
-use super::MboxVariant;
+use super::{LineEnding, MboxVariant};
 
 /// Writes `RawMessage` values to an underlying `Write` in the
 /// requested mbox variant.
 ///
 /// Each call to [`write_message`][Self::write_message] emits a complete
 /// message: `From ` separator line, headers, blank line, body, trailing
-/// blank line. Output uses CRLF line endings (`\r\n`).
+/// blank line. [`MboxWriter::new`] uses CRLF line endings (`\r\n`); use
+/// [`MboxWriter::with_line_ending`] with [`LineEnding::Lf`] for RFC 4155
+/// canonical LF-only mbox output.
 ///
 /// For `Mboxcl` / `Mboxcl2` the writer injects a `Content-Length:`
-/// header derived from the body's byte length. If the caller already
-/// supplied a `Content-Length`, the existing value is replaced (mbox
+/// header matching the exact byte length of the written body after
+/// line-ending conversion. If the caller already supplied a
+/// `Content-Length`, the existing value is replaced (mbox
 /// `Content-Length` semantics are file-local; we keep them
 /// authoritative for the on-disk shape).
 pub struct MboxWriter<W: Write> {
     writer: W,
     variant: MboxVariant,
+    line_ending: LineEnding,
 }
 
 impl<W: Write> MboxWriter<W> {
-    /// Construct a writer. Use `MboxVariant::Mboxrd` if you have no
-    /// strong reason to pick another; it's the safest interchange
-    /// format. `MboxVariant::Auto` falls back to `Mboxrd` for writing.
+    /// Construct a writer using [`LineEnding::CrLf`]. Use
+    /// `MboxVariant::Mboxrd` if you have no strong reason to pick
+    /// another; it's the safest interchange format. `MboxVariant::Auto`
+    /// falls back to `Mboxrd` for writing.
     pub fn new(writer: W, variant: MboxVariant) -> Self {
+        Self::with_line_ending(writer, variant, LineEnding::CrLf)
+    }
+
+    /// Construct a writer with an explicit [`LineEnding`]. Pass
+    /// [`LineEnding::Lf`] for RFC 4155 canonical LF-only mbox files.
+    pub fn with_line_ending(writer: W, variant: MboxVariant, line_ending: LineEnding) -> Self {
         let variant = resolve_write_variant(variant);
-        Self { writer, variant }
+        Self {
+            writer,
+            variant,
+            line_ending,
+        }
     }
 
     /// Append one message.
     pub fn write_message(&mut self, msg: &RawMessage) -> Result<()> {
+        let eol = self.line_ending.as_bytes();
         let from = msg.envelope_from.as_deref().unwrap_or("unknown@invalid");
         let date = asctime(msg.timestamp);
-        write!(self.writer, "From {from} {date}\r\n")?;
+        write!(self.writer, "From {from} {date}")?;
+        self.writer.write_all(eol)?;
 
         for (name, value) in &msg.headers {
             if uses_content_length(self.variant) && name.eq_ignore_ascii_case("content-length") {
@@ -49,33 +66,29 @@ impl<W: Write> MboxWriter<W> {
             self.writer.write_all(name.as_bytes())?;
             self.writer.write_all(b": ")?;
             self.writer.write_all(value)?;
-            self.writer.write_all(b"\r\n")?;
+            self.writer.write_all(eol)?;
         }
+
+        let rendered_body = render_body(&msg.body, self.variant, self.line_ending);
 
         if uses_content_length(self.variant) {
-            write!(self.writer, "Content-Length: {}\r\n", msg.body.len())?;
+            write!(self.writer, "Content-Length: {}", rendered_body.len())?;
+            self.writer.write_all(eol)?;
         }
 
-        self.writer.write_all(b"\r\n")?;
+        self.writer.write_all(eol)?;
+        self.writer.write_all(&rendered_body)?;
 
-        if writes_escape(self.variant) {
-            for line in split_lines(&msg.body) {
-                let escaped = escape_body_line(line, self.variant);
-                self.writer.write_all(escaped.as_ref())?;
-                self.writer.write_all(b"\r\n")?;
-            }
-        } else {
-            // mboxo / mboxcl / mboxcl2 — body written verbatim, just
-            // line by line so we get consistent CRLF endings.
-            for line in split_lines(&msg.body) {
-                self.writer.write_all(line)?;
-                self.writer.write_all(b"\r\n")?;
-            }
+        if uses_content_length(self.variant)
+            && !rendered_body.is_empty()
+            && !rendered_body.ends_with(eol)
+        {
+            self.writer.write_all(eol)?;
         }
 
         // Trailing blank line acts as the inter-message separator for
         // Mboxo/Mboxrd. For Mboxcl variants it's still conventional.
-        self.writer.write_all(b"\r\n")?;
+        self.writer.write_all(eol)?;
         Ok(())
     }
 
@@ -93,6 +106,44 @@ fn resolve_write_variant(variant: MboxVariant) -> MboxVariant {
         MboxVariant::Auto => MboxVariant::Mboxrd,
         v => v,
     }
+}
+
+/// Render body bytes using the target variant escaping and line endings.
+fn render_body(body: &[u8], variant: MboxVariant, line_ending: LineEnding) -> Vec<u8> {
+    let eol = line_ending.as_bytes();
+    let mut out = Vec::with_capacity(body.len());
+    if uses_content_length(variant) {
+        let mut start = 0;
+        let mut i = 0;
+        while i < body.len() {
+            if body[i] == b'\n' {
+                let mut end = i;
+                if end > start && body[end - 1] == b'\r' {
+                    end -= 1;
+                }
+                out.extend_from_slice(&body[start..end]);
+                out.extend_from_slice(eol);
+                start = i + 1;
+            }
+            i += 1;
+        }
+        if start < body.len() {
+            out.extend_from_slice(&body[start..]);
+        }
+        return out;
+    }
+
+    let escape = writes_escape(variant);
+    for line in split_lines(body) {
+        if escape {
+            let escaped = escape_body_line(line, variant);
+            out.extend_from_slice(escaped.as_ref());
+        } else {
+            out.extend_from_slice(line);
+        }
+        out.extend_from_slice(eol);
+    }
+    out
 }
 
 /// Split a byte buffer into lines, handling both LF and CRLF input.
@@ -272,5 +323,35 @@ mod tests {
         let first = out.lines().next().unwrap();
         assert!(first.contains("Mon Mar 17"), "first line was: {first}");
         assert!(first.contains("09:36:40 2025"), "first line was: {first}");
+    }
+
+    #[test]
+    fn writer_with_lf_emits_no_carriage_returns() {
+        let mut w =
+            MboxWriter::with_line_ending(Vec::<u8>::new(), MboxVariant::Mboxrd, LineEnding::Lf);
+        w.write_message(&msg("From the depths\r\nNormal line\r\n"))
+            .unwrap();
+        let out = w.finish().unwrap();
+        assert!(!out.contains(&b'\r'), "found CR in LF-only output");
+        let text = String::from_utf8(out).unwrap();
+        assert!(text.contains("\nSubject: hi\n\n>From the depths\nNormal line\n\n"));
+    }
+
+    #[test]
+    fn mboxcl_content_length_matches_converted_crlf_bytes() {
+        let mut w = MboxWriter::new(Vec::<u8>::new(), MboxVariant::Mboxcl);
+        w.write_message(&msg("a\nb\nc\n")).unwrap();
+        let out = String::from_utf8(w.finish().unwrap()).unwrap();
+        assert!(out.contains("\r\nContent-Length: 9\r\n\r\na\r\nb\r\nc\r\n\r\n"));
+    }
+
+    #[test]
+    fn mboxcl_content_length_matches_converted_lf_bytes() {
+        let mut w =
+            MboxWriter::with_line_ending(Vec::<u8>::new(), MboxVariant::Mboxcl, LineEnding::Lf);
+        w.write_message(&msg("a\r\nb\r\nc\r\n")).unwrap();
+        let out = String::from_utf8(w.finish().unwrap()).unwrap();
+        assert!(!out.contains('\r'));
+        assert!(out.contains("\nContent-Length: 6\n\na\nb\nc\n\n"));
     }
 }

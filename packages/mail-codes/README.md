@@ -66,16 +66,16 @@ never saw, it finds 89% and is right 99% of the time.
 
 ## Change the weights
 
-[Train the weights](https://github.com/planetaryescape/mail-codes/blob/main/training/README.md) with the invented emails in this repository.
+[Train the weights](https://github.com/planetaryescape/mxr/blob/main/packages/mail-codes/training/README.md) with the invented emails in this repository.
 
 ## Check a fresh checkout
 
 Install Git and stable Rust with Cargo. The tests use invented codes. You do not need a mailbox or a sign-in service.
-Cargo fetches [mail-signs](https://github.com/planetaryescape/mail-signs) from crates.io.
+Cargo fetches [mail-signs](https://github.com/planetaryescape/mxr/tree/main/packages/mail-signs) from crates.io.
 
 ```sh
-git clone https://github.com/planetaryescape/mail-codes.git
-cd mail-codes
+git clone https://github.com/planetaryescape/mxr.git
+cd mxr/packages/mail-codes
 cargo test --locked --all-features
 ```
 

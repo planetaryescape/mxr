@@ -120,16 +120,16 @@ suggest, not to decide. Your mail is different, so measure it on your own.
 
 ## Change the weights
 
-[Train the weights](https://github.com/planetaryescape/mail-judge/blob/main/training/README.md) with the invented emails in this repository.
+[Train the weights](https://github.com/planetaryescape/mxr/blob/main/packages/mail-judge/training/README.md) with the invented emails in this repository.
 
 ## Check a fresh checkout
 
 Install Git and stable Rust with Cargo. Use `--all-features` to run the accuracy test on emails excluded from training.
-Cargo fetches [mail-signs](https://github.com/planetaryescape/mail-signs) from crates.io.
+Cargo fetches [mail-signs](https://github.com/planetaryescape/mxr/tree/main/packages/mail-signs) from crates.io.
 
 ```sh
-git clone https://github.com/planetaryescape/mail-judge.git
-cd mail-judge
+git clone https://github.com/planetaryescape/mxr.git
+cd mxr/packages/mail-judge
 cargo test --locked --all-features
 ```
 

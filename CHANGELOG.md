@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.330](https://github.com/planetaryescape/mxr/compare/v0.6.329...v0.6.330) (2026-12-15)
+
+
+### Features
+
+* add optional local ONNX neural second stage for uncertain mail ([#1259](https://github.com/planetaryescape/mxr/issues/1259)) ([f3f658e](https://github.com/planetaryescape/mxr/commit/f3f658e3a0062655a6e03e2875a262fe9ef662bf))
+
 ## [0.6.329](https://github.com/planetaryescape/mxr/compare/v0.6.328...v0.6.329) (2026-12-15)
 
 

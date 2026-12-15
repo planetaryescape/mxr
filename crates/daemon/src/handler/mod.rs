@@ -97,6 +97,7 @@ mod mode_marks;
 mod mode_rules;
 mod modes;
 pub(crate) mod mutations;
+mod neural_mode;
 mod notifications;
 mod now;
 mod owed;

@@ -123,9 +123,13 @@ fn input_fingerprint(
             }).to_string()
         })
         .collect();
-    mxr_store::assessment_fingerprint(&format!(
-        "{CLASSIFIER_POLICY_VERSION}|{account}|{shape:?}|{observed:?}"
-    ))
+    let fingerprint_input = match super::neural_mode::active_model_id() {
+        Some(model_id) => {
+            format!("{CLASSIFIER_POLICY_VERSION}|{model_id}|{account}|{shape:?}|{observed:?}")
+        }
+        None => format!("{CLASSIFIER_POLICY_VERSION}|{account}|{shape:?}|{observed:?}"),
+    };
+    mxr_store::assessment_fingerprint(&fingerprint_input)
 }
 
 async fn spam_boundaries(

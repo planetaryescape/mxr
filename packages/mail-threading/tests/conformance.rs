@@ -21,6 +21,7 @@ const REQUIRED_FIXTURES: &[&str] = &[
     "message-id-case-sensitive",
     "message-id-quoted-local-normalization",
     "missing-top-reference",
+    "missing-root-with-sibling-replies",
     "missing-message-id-assigned-unique-id",
     "missing-message-id-reply-to-present-parent",
     "multi-level-missing-phantom-chain",

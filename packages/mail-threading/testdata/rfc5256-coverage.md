@@ -49,7 +49,7 @@ Status meanings:
 | Current message is reparented to last reference | covered | `current-message-reparents-to-last-reference` | Step 1.B replacement behavior. |
 | Do not create loops | covered | `cycle-in-references`, `self-reference` | Self-links and ancestor loops are ignored. |
 | Reply arrives before parent | covered | `reply-arrives-before-parent` | Phantom container is filled when the real message appears later. |
-| Phantom pruning | covered | `prune-phantoms-disabled`, `missing-top-reference`, `multi-level-missing-phantom-chain` | Default public output prunes phantoms; option can expose them. |
+| Phantom pruning | covered | `prune-phantoms-disabled`, `missing-top-reference`, `missing-root-with-sibling-replies`, `multi-level-missing-phantom-chain` | Default public output prunes phantoms while keeping sibling replies under a missing root grouped in one thread; option can expose phantom roots. |
 | Sort top-level threads and members by sent date | covered | `stable-thread-ordering-by-date`, `stable-thread-ordering-with-caller-ids`, `canonical-root-preserved-with-earlier-child` | Exact IMAP sequence-number tie-break is not modeled. |
 
 ## Base subject extraction

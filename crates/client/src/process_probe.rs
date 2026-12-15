@@ -187,18 +187,18 @@ mod tests {
         // the environment. A macOS demo profile's directories always contain
         // "Application Support".
         let text = "/opt/mxr daemon --instance mxr-demo \
-                    HOME=/Users/bk \
-                    MXR_DATA_DIR=/Users/bk/Library/Application Support/mxr-demo \
+                    HOME=/Users/alice \
+                    MXR_DATA_DIR=/Users/alice/Library/Application Support/mxr-demo \
                     SHELL=/bin/zsh";
 
         let entries = split_environment_entries(text);
 
         assert_eq!(
             environment_value(&entries, "MXR_DATA_DIR"),
-            Some("/Users/bk/Library/Application Support/mxr-demo"),
+            Some("/Users/alice/Library/Application Support/mxr-demo"),
             "a value with spaces must survive; got {entries:?}"
         );
-        assert_eq!(environment_value(&entries, "HOME"), Some("/Users/bk"));
+        assert_eq!(environment_value(&entries, "HOME"), Some("/Users/alice"));
         assert_eq!(environment_value(&entries, "SHELL"), Some("/bin/zsh"));
     }
 

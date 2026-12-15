@@ -86,7 +86,7 @@ mod tests {
             MessageId::new(),
             AttachmentId::new(),
             "budget.xlsx".into(),
-            "/Users/bhekanik/Downloads/budget.xlsx".into(),
+            "/Users/alice/Downloads/budget.xlsx".into(),
         );
         state
     }

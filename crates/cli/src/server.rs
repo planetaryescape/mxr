@@ -1377,8 +1377,8 @@ mod tests {
             started_at: started_at.to_string(),
             exe: "/opt/homebrew/bin/mxr".to_string(),
             instance: "mxr".to_string(),
-            config_dir: "/Users/bk/.config/mxr".into(),
-            data_dir: "/Users/bk/.local/share/mxr".into(),
+            config_dir: "/Users/alice/.config/mxr".into(),
+            data_dir: "/Users/alice/.local/share/mxr".into(),
             fake_only_accounts: false,
         }
     }

@@ -15,24 +15,16 @@ Raycast’s persistent cache. Raycast saves the last card for each widget.
 ## What you need
 
 - macOS, [Raycast](https://www.raycast.com/) and [mxr](/getting-started/install/).
-- The mxr daemon running, with its HTTP bridge on (the default). Check with
-  `mxr status`.
+- The local HTTP bridge. mxr turns it on by default.
 
-## Install from source
+## Install from the Raycast Store
 
-The [Raycast Store submission](https://github.com/raycast/extensions/pull/35029)
-is under review. To use the extension now, install Node.js 24 and npm.
-From the root of a [local mxr checkout](https://github.com/planetaryescape/mxr),
-run these commands.
-
-```bash
-cd apps/raycast
-npm ci
-npm run dev
-```
-
-`npm run dev` imports the commands and widgets into Raycast and rebuilds as the code
-changes. They stay in Raycast after you stop it.
+1. Open [mxr in the Raycast Store](https://www.raycast.com/bhekanik/mxr) and click
+   **Install Extension**.
+2. Open the mxr Mac app. If you use the CLI, run `mxr status` in Terminal.
+   It starts the local daemon if needed and shows the sync status.
+3. Run **Inbox** in Raycast to search your mail. If you haven’t connected
+   an account, [try sample mail](#try-sample-mail).
 
 ## Try sample mail
 
@@ -288,16 +280,25 @@ token.
 
 ## Settings
 
-The extension reads the bridge port and token from the files the daemon
-writes in `~/Library/Application Support/mxr`. If your daemon uses another
-data directory, set it in the extension's preferences. If that folder has
-no valid `bridge-port` file, the command stops and asks you to check the
-folder. If the token file is missing or out of date, the extension asks
-the daemon for it the way the web app does.
+Leave **mxr Data Directory** blank to use `~/Library/Application Support/mxr`.
+For a custom profile, choose the folder that holds `bridge-port`. If you
+keep configuration and mail in separate folders, mxr writes that file in
+`MXR_CONFIG_DIR` by default.
+
+If the folder you choose has no valid `bridge-port` file, the command stops
+and asks you to check the folder. If the token file is missing or out of
+date, the extension asks the daemon for a fresh token.
+
+## Install from source
+
+To work on the extension, use Node.js 24 and follow the
+[development guide](https://github.com/planetaryescape/mxr/blob/main/apps/raycast/DEVELOPMENT.md)
+to install the dependencies. Run `npm run dev` in `apps/raycast` to import
+the commands and widgets into Raycast. They stay in Raycast after you stop
+the development server.
 
 ## See also
 
-- [Extension development](https://github.com/planetaryescape/mxr/blob/main/apps/raycast/DEVELOPMENT.md) for tests and Store builds
 - [Keybindings](/reference/keybindings/) for the shared shortcut definition across TUI, web, and Raycast
 - [Search](/guides/search/) for the query syntax supported in Inbox and mode commands
 - [Notices](/guides/notices/#copy-a-one-time-code) for one-time code detection rules

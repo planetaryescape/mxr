@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.334](https://github.com/planetaryescape/mxr/compare/v0.6.333...v0.6.334) (2026-12-15)
+
+
+### Performance
+
+* adopt mail-parcels and mail-judge 0.1.4 ([#1267](https://github.com/planetaryescape/mxr/issues/1267)) ([9410b08](https://github.com/planetaryescape/mxr/commit/9410b08b30a4aa029ac810d23fca7b48e0a0c965))
+
 ## [0.6.333](https://github.com/planetaryescape/mxr/compare/v0.6.332...v0.6.333) (2026-12-15)
 
 

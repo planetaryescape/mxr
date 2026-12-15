@@ -368,7 +368,7 @@ async fn grade_a_benchmark_file() {
 #[tokio::test]
 async fn mail_by_an_author_the_fit_never_saw_is_sorted_above_the_floors() {
     let held_out = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("crates/mail-judge/training/emails/held-out/s1.jsonl");
+        .join("crates/daemon/src/handler/tests/mode_bench/held-out.jsonl");
     let items = load(&held_out);
     let outcomes = classify_all(&items).await;
     let right = percent(

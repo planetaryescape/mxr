@@ -96,8 +96,14 @@ for other_path in crates/daemon/src/lib.rs crates/daemon/src/handler/draft_compo
   assert_scope pull_request "$baseline" HEAD true false false false false false
 done
 
-# A dependency change in the root manifest or the lock file is Rust, not a
-# classifier change.
+reset_fixture
+printf '[[package]]\nname = "mail-judge"\nversion = "0.1.0"\n' >Cargo.lock
+commit_all 'install classifier'
+before_update="$(git rev-parse HEAD)"
+printf '[[package]]\nname = "mail-judge"\nversion = "0.1.1"\n' >Cargo.lock
+commit_all 'upgrade classifier'
+assert_scope pull_request "$before_update" HEAD true false false false false true
+
 reset_fixture
 echo change >Cargo.toml
 commit_all 'root manifest change'

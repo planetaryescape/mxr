@@ -237,7 +237,7 @@ not false. Claims carry evidence, never scores.
 #### The who and home judge, as built, weighs signs (D199)
 
 Who sent an email and where it goes have one judge,
-the [`mail-judge`](../../crates/mail-judge/README.md) crate. It replaced a list of rules where
+the [`mail-judge`](https://github.com/planetaryescape/mail-judge/blob/main/README.md) crate. It replaced a list of rules where
 the first match won. It looks for named signs in the headers, the address,
 the sender's name, the subject and the authored text, and each sign adds a
 whole-number weight to Messages, Notices and Newsletters. A table of word
@@ -257,10 +257,10 @@ On the full set of 38,747 generated emails, the home is right for 99.8% (before:
 94.6%) and the sender for 99.4% (before: 92.4%). It has one new mistake there:
 69 surveys that write like a person go to Messages, and 21 of them count as
 "reply owed".
-[The crate's README](../../crates/mail-judge/README.md#how-well-it-works) has
+[The crate's README](https://github.com/planetaryescape/mail-judge/blob/main/README.md#how-well-it-works) has
 the figures for each pile.
 
-[Its training folder](../../crates/mail-judge/training/README.md) holds the invented
+[Its training folder](https://github.com/planetaryescape/mail-judge/blob/main/training/README.md) holds the invented
 emails, the labelling policy and the script that fits the weights.
 
 The What-it-asks judge is specified in [37](37-what-it-asks.md): units

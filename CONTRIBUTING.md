@@ -330,7 +330,7 @@ do not tune against it.
 
 The `mail-judge` crate weighs named signs and wording. A
 script fits the weights to invented emails, so do not edit `weights.rs` or
-`words.bin` by hand. [Its training guide](crates/mail-judge/training/README.md) has the
+`words.bin` by hand. [Its training guide](https://github.com/planetaryescape/mail-judge/blob/main/training/README.md) has the
 steps: change a sign or a phrase, cross-validate, write the weights, run the
 tests. The test
 `mail_by_an_author_the_fit_never_saw_is_sorted_above_the_floors` grades the

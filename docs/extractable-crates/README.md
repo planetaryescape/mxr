@@ -23,8 +23,7 @@ first wave has now shipped. Read the directory by status, not by old tier:
 - **`wont-do/`** — Candidates rejected against the publishing bar. Revisit only
   if the ecosystem or mxr's implementation materially changes.
 - **Active root-level candidate docs** — Work still worth investigating. Today
-  that is `07-sync-engine.md`, `15-mail-judge.md` and
-  `16-mail-codes-and-mail-parcels.md`.
+  that is `07-sync-engine.md`.
 
 Before touching another package, read the extraction playbook:
 [`../extracted-crates/lessons/README.md`](../extracted-crates/lessons/README.md).
@@ -105,8 +104,6 @@ assumptions change.
 |---|---|---|---|
 | 00 | [Publishing strategy](./00-publishing-strategy.md) | **Read first** | Cross-cutting framework: port vs WASM, drift, shared corpus, effort estimates |
 | 07 | [sync-engine](./07-sync-engine.md) | **Investigate later** | Highest ecosystem impact but highest extraction risk; 2-3 day discovery before commit; do not start until mxr's sync surface stabilises |
-| 15 | [mail-judge](./15-mail-judge.md) | **In-repo crate, works without mxr** | Sorts an email into Messages, Notices, Newsletters, Todos and Records; publish after it has run on real mail in a release |
-| 16 | [mail-codes and mail-parcels](./16-mail-codes-and-mail-parcels.md) | **In-repo crates, work without mxr** | Find the sign-in code, or the parcel with its stage and numbers, in an email; publish after they have run on real mail in a release |
 
 > **Bar test for new candidates:** see
 > [`docs/extracted-crates/lessons/10-publishing-bar.md`](../extracted-crates/lessons/10-publishing-bar.md).
@@ -123,6 +120,8 @@ assumptions change.
 | 02 | [mail-threading](./done/02-jwz-threading.md) | **Shipped** | Full RFC 5256 / JWZ impl. Published to crates.io as [`mail-threading`](https://crates.io/crates/mail-threading); source at [planetaryescape/mail-threading](https://github.com/planetaryescape/mail-threading). |
 | 03 | [gmail-query](./done/03-gmail-query.md) | **Shipped (as `mail-query`)** | Parser + typed AST for Gmail-style email search queries. Published as [`mail-query`](https://crates.io/crates/mail-query); source at [planetaryescape/mail-query](https://github.com/planetaryescape/mail-query). |
 | 05 | [mailbox-formats](./done/05-mailbox-formats.md) | **Shipped** | mbox (all 4 variants) + Maildir reader/writer + LockStrategy. Published as [`mailbox-formats`](https://crates.io/crates/mailbox-formats); source at [planetaryescape/mailbox-formats](https://github.com/planetaryescape/mailbox-formats). |
+| 15 | [mail-judge](./done/15-mail-judge.md) | Shipped | Classifies email into the five mail modes. |
+| 16 | [mail-codes, mail-parcels and mail-signs](./done/16-mail-codes-and-mail-parcels.md) | Shipped | Find sign-in codes and parcels with a shared text library. |
 
 ## Won't do
 

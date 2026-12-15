@@ -19,9 +19,12 @@ Try mxr without connecting an account. This example uses
 Changing the message count resets an existing demo.
 
 ```bash
-brew install planetaryescape/mxr/mxr
-mxr demo --messages 2000 --no-tui
-mxr search 'subject:"Run failed"'
+brew install \
+  planetaryescape/mxr/mxr
+mxr demo \
+  --messages 2000 --no-tui
+mxr search \
+  'subject:"Run failed"'
 ```
 
 Look for two GitHub Actions alerts for `acme/api`. The builds for commits
@@ -34,8 +37,8 @@ Pipe the matching message IDs into `mxr archive`. With `--dry-run`,
 both messages stay in the inbox.
 
 ```bash
-mxr search 'subject:"Run failed"' \
-  --format ids |
+mxr search --format ids \
+  'subject:"Run failed"' |
   mxr archive --dry-run
 ```
 
@@ -50,8 +53,8 @@ Only this example needs [jq](https://jqlang.org/). It reads the
 [JSON output](https://mxr.sh/reference/json-output/) and prints one subject per line.
 
 ```bash
-mxr search 'subject:"Run failed"' \
-  --format json |
+mxr search --format json \
+  'subject:"Run failed"' |
   jq -r '.results[].subject'
 ```
 

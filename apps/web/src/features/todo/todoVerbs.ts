@@ -75,7 +75,7 @@ async function withUndo(
   run: () => Promise<TodoChange>,
   options: {
     message: (change: TodoChange) => string;
-    reverse: ((change: TodoChange) => UndoReverse) | null;
+    reverse: ((change: TodoChange) => UndoReverse | null) | null;
     failure: string;
     ids?: readonly string[];
   },
@@ -261,7 +261,7 @@ export function correctRow(
         const token = change.correction_undo;
         return token
           ? undoBy((expiresAt) => undoTodoCorrection(todo.id, token, expiresAt))
-          : () => Promise.resolve(false);
+          : null;
       },
       failure: "Couldn't save that correction",
     },

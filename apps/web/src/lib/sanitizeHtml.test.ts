@@ -149,4 +149,23 @@ describe("sanitizeReaderHtml", () => {
       expect([selector, dom.querySelector(selector) !== null]).toEqual([selector, true]);
     }
   });
+
+  it("strips dangerous hrefs and CSS image/escape tricks unconditionally", () => {
+    const html = `
+      <a href="javascript:alert(1)">bad</a>
+      <a href="data:text/html,hi">also bad</a>
+      <a href="https://example.com/ok">ok</a>
+      <p style="background: image-set('https://evil.example/a.png' 1x); color: #111">x</p>
+      <p style="background: u\\72 l(https://evil.example/b.png); color: rgb(10, 20, 30)">y</p>`;
+    const clean = sanitizeHtml(html, {
+      allowRemoteImages: false,
+      stripLightBackgrounds: true,
+      stripDarkTextColors: true,
+    });
+    expect(clean).not.toContain("javascript:");
+    expect(clean).not.toContain("data:text/html");
+    expect(clean).toContain('href="https://example.com/ok"');
+    expect(clean).not.toContain("evil.example");
+    expect(clean).not.toContain("image-set");
+  });
 });

@@ -433,7 +433,7 @@ export function ThreadReader({
       const html = body?.text_html;
       const doc = html
         ? standaloneHtmlDocument(html, remoteAllowed)
-        : `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="script-src 'none'"><pre style="white-space:pre-wrap;font:14px/1.5 ui-monospace,monospace;padding:24px">${escapeHtml(body?.text_plain ?? body?.reader_text ?? "")}</pre>`;
+        : `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><pre style="white-space:pre-wrap;font:14px/1.5 ui-monospace,monospace;padding:24px">${escapeHtml(body?.text_plain ?? body?.reader_text ?? "")}</pre>`;
       const url = URL.createObjectURL(new Blob([doc], { type: "text/html" }));
       window.open(url, "_blank", "noopener,noreferrer");
       setTimeout(() => URL.revokeObjectURL(url), 60_000);

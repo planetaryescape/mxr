@@ -29,6 +29,7 @@ import { plural } from "@/lib/format";
 import { useScopeController } from "@/lib/keys/controllers";
 import { useMailboxPane } from "@/state/mailboxPaneStore";
 import { useLitReason } from "@/state/litReasonStore";
+import { safeWebUrl } from "@/lib/safeUrl";
 import { shownShortcut, stripKeys } from "@/lib/actions/definition";
 import { usePageKeys } from "@/state/pageKeysStore";
 import { useUiPrefs } from "@/state/uiPrefsStore";
@@ -372,7 +373,8 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
     pin: () => current && pin(current),
     link: () => {
       const link = current && openableLink(current);
-      if (link) window.open(link.url, "_blank", "noopener,noreferrer");
+      const safe = link ? safeWebUrl(link.url) : null;
+      if (safe) window.open(safe, "_blank", "noopener,noreferrer");
     },
     openEmail: () => current && openEmail(current),
     copyCode: current?.code

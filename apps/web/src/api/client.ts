@@ -241,7 +241,14 @@ export async function apiFetchBlob(
   assertTarget(context.target);
   const headers = new Headers();
   if (token) headers.set("authorization", `Bearer ${token}`);
-  const res = await sendToBridge(path, { headers, signal: opts.signal }, context.target);
+  let res = await sendToBridge(path, { headers, signal: opts.signal }, context.target);
+  if (res.status === 401) {
+    const recovered = await tryLocalHandshake();
+    if (recovered) {
+      headers.set("authorization", `Bearer ${recovered}`);
+      res = await sendToBridge(path, { headers, signal: opts.signal }, context.target);
+    }
+  }
   observeResponseOwner(res, context);
   if (res.status === 401) throw new UnauthorizedError();
   if (!res.ok) throw await failureFrom(res);

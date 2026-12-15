@@ -87,8 +87,13 @@ async fn i18n_bundle() -> Json<serde_json::Value> {
 async fn local_token_handshake(
     State(state): State<AppState>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: axum::http::HeaderMap,
 ) -> Response {
     if !state.config.auto_local_token {
+        return (StatusCode::NOT_FOUND, Json(json!({"error": "not found"}))).into_response();
+    }
+    if !middleware::is_local_token_origin_allowed(&headers, &state.config) {
+        tracing::warn!(?peer, "local-token handshake refused: disallowed origin");
         return (StatusCode::NOT_FOUND, Json(json!({"error": "not found"}))).into_response();
     }
     if !peer.ip().is_loopback() {

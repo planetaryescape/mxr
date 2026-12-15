@@ -23,6 +23,7 @@ import { fetchThread } from "@/features/mailbox/api";
 import { otherModes, type ThreadModes } from "@/features/modes/membership";
 import { useMarkRowSeen } from "@/features/modes/rowSeen";
 import { formatLongDate, initials, plural } from "@/lib/format";
+import { safeWebUrl } from "@/lib/safeUrl";
 import { shownShortcut, withKey } from "@/lib/actions/definition";
 import { cn } from "@/lib/utils";
 
@@ -116,7 +117,8 @@ export const UpdateLineRow = memo(function UpdateLineRow({
     action();
   };
   const pinned = line.latest_message_pinned ?? false;
-  const link = openableLink(line);
+  const rawLink = openableLink(line);
+  const link = rawLink && safeWebUrl(rawLink.url) ? { ...rawLink, url: safeWebUrl(rawLink.url)! } : null;
   const { name: rawName, host } = splitSourceName(line);
   const name = displaySourceName(rawName);
   const parcel = line.tracker?.kind === "parcel";
@@ -457,7 +459,8 @@ function Peek({
   onTuneTo: (line: UpdateLine, setting: SuggestedSetting) => void;
 }) {
   const { name } = splitSourceName(line);
-  const link = openableLink(line);
+  const rawLink = openableLink(line);
+  const link = rawLink && safeWebUrl(rawLink.url) ? { ...rawLink, url: safeWebUrl(rawLink.url)! } : null;
   const tracker = line.tracker;
   const parcelItems = (tracker?.items ?? []).filter((item) => item.name.trim());
   const trackingNumber = tracker?.tracking_number?.trim() || undefined;

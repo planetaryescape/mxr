@@ -255,9 +255,11 @@ export function AppShell() {
                   </main>
                   {rightRail ? (
                     <aside className="app-shell-rightrail" aria-label="Context">
-                      <Suspense fallback={null}>
-                        <RightRail />
-                      </Suspense>
+                      <ErrorBoundary resetKey={path}>
+                        <Suspense fallback={null}>
+                          <RightRail />
+                        </Suspense>
+                      </ErrorBoundary>
                     </aside>
                   ) : null}
                   <footer className="app-shell-statusbar">
@@ -269,9 +271,17 @@ export function AppShell() {
                   <Suspense fallback={null}>
                     {mountPalette ? <CommandPaletteMount /> : null}
                     {mountLauncher ? <ComposeLauncher /> : null}
-                    {mountCompose ? <ComposeHost /> : null}
+                    {mountCompose ? (
+                      <ErrorBoundary resetKey={path}>
+                        <ComposeHost />
+                      </ErrorBoundary>
+                    ) : null}
                     {mountSearch ? <SearchPalette /> : null}
-                    {mountDialogs ? <MailDialogs /> : null}
+                    {mountDialogs ? (
+                      <ErrorBoundary resetKey={path}>
+                        <MailDialogs />
+                      </ErrorBoundary>
+                    ) : null}
                     {mountHelp ? <HelpDialog open={helpOpen} onOpenChange={setHelpOpen} /> : null}
                     {mountPromises ? <PromiseTray /> : null}
                   </Suspense>

@@ -30,13 +30,13 @@ export function Proof({
   const [rejecting, setRejecting] = useState(false);
   const [note, setNote] = useState("");
   const [showAll, setShowAll] = useState(false);
-  const [showCall, setShowCall] = useState(false);
+  const messages = previewMessages(item.preview);
+  const draft = messages.length === 0 ? previewDraft(item.preview) : null;
+  const [showCall, setShowCall] = useState(() => messages.length === 0 && !draft);
   const decided = useRef(false);
   useEffect(() => {
     if (!busy) decided.current = false;
   }, [busy]);
-  const messages = previewMessages(item.preview);
-  const draft = messages.length === 0 ? previewDraft(item.preview) : null;
   const warning = item.warning || irreversibleWarning(item.tool, item.arguments);
   const title = item.title || "Change waiting for you";
 

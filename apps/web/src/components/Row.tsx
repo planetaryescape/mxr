@@ -5,6 +5,7 @@ import { AccountMark } from "@/components/AccountMark";
 import { KeyChip } from "@/components/KeyChip";
 import { rowPrimaryTone } from "@/components/rowTone";
 import { useRowAccountMark } from "@/features/accounts/useAccountIdentities";
+import { safeWebUrl } from "@/lib/safeUrl";
 import { cn } from "@/lib/utils";
 import { useLanded } from "@/state/landingStore";
 
@@ -223,9 +224,11 @@ export function RowVerb({
     );
   }
   if (href) {
+    const safeHref = safeWebUrl(href);
+    if (!safeHref) return null;
     return (
       <a
-        href={href}
+        href={safeHref}
         target="_blank"
         rel="noreferrer noopener"
         data-testid={testId}

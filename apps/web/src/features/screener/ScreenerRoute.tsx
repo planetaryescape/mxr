@@ -33,6 +33,7 @@ import {
 import { fetchAccounts } from "@/features/accounts/api";
 import { invalidateMailQueries } from "@/features/mail-actions/mailQueryInvalidation";
 import { claimUndo, offerUndo } from "@/features/mail-actions/mailUndo";
+import { refuseWhileDaemonDown } from "@/lib/daemonAvailability";
 import { useUiPrefs } from "@/state/uiPrefsStore";
 import { useShortcutScope } from "@/hooks/useShortcutScope";
 import { formatWhen, formatRelative, plural } from "@/lib/format";
@@ -187,7 +188,8 @@ function ScreenerQueue({ accountId }: { accountId: string }) {
         await qc.cancelQueries({ queryKey: queueKey });
         if (expiresAt !== undefined && Date.now() >= expiresAt) return;
         for (const [key, page] of before) restoreEntry(qc, key, page, entry);
-        const at = rows.findIndex((row) => row.sender_email === entry.sender_email);
+        const restored = qc.getQueryData<ScreenerQueuePage>(["screener", accountId, allSenders]);
+        const at = restored?.entries.findIndex((row) => row.sender_email === entry.sender_email) ?? -1;
         if (at >= 0) setFocused(at);
       };
       return { claim, putBack };
@@ -245,6 +247,7 @@ function ScreenerQueue({ accountId }: { accountId: string }) {
   }, [focused, rows.length]);
 
   const decideOn = (entry: Decision["entry"], disposition: ScreenerDisposition) => {
+    if (refuseWhileDaemonDown("screen this sender")) return;
     if (deciding.current.has(entry.sender_email)) return;
     deciding.current.add(entry.sender_email);
     decide.mutate({ entry, disposition });

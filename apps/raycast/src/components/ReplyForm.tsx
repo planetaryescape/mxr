@@ -27,11 +27,14 @@ import {
   writeBody,
 } from "../bridge/compose";
 import type { ComposeAssistProposal, SafetyReport } from "../bridge/types";
+import { getReplySource } from "../bridge/mail";
 import {
   joinTextRegion,
   splitTextRegion,
 } from "../../../web/src/features/compose/assist/textRegion";
 import { ComposeProof } from "./ComposeProof";
+import { ReplyDetails, ReplyPreview } from "./ReplyPreview";
+import { changeReplyText, openReplyText, type ReplyText } from "./replyText";
 import {
   OwnedRequestGate,
   hasUnfilledGap,
@@ -43,20 +46,43 @@ import { useWebBase, web } from "./web";
 import { keyFor } from "./keys";
 
 const UNDO_SECONDS = 10;
+const RESTORE_FOCUS_MS = 50;
 
 interface Props {
+  threadId: string;
   messageId: string;
   kind?: ReplyKind;
   to: string;
   onSent?: () => void;
 }
 
-export function ReplyForm({ messageId, kind = "reply", to, onSent }: Props) {
+export function ReplyForm(props: Props) {
+  const [attempt, setAttempt] = useState(0);
+  return (
+    <ReplyEditor
+      key={JSON.stringify([props.threadId, props.messageId, props.kind, attempt])}
+      {...props}
+      retry={() => setAttempt((value) => value + 1)}
+    />
+  );
+}
+
+function ReplyEditor({
+  threadId,
+  messageId,
+  kind = "reply",
+  to,
+  onSent,
+  retry,
+}: Props & { retry: () => void }) {
   const { pop, push } = useNavigation();
   const webBase = useWebBase();
   const [draft, setDraft] = useState<ReplyDraft>();
-  const [body, setBody] = useState("");
+  const [reply, setReply] = useState(() => openReplyText(""));
   const [error, setError] = useState<string>();
+  const editor = useRef<Form.TextArea>(null);
+  const [bodyError, setBodyError] = useState<string>();
+  const original = usePromise(getReplySource, [threadId, messageId], { onError: () => undefined });
   const { data: modelChoices = [] } = usePromise(composeModelChoices);
   const selectedModel = useRef<string | undefined>(undefined);
   const current = useRef<ReplyDraft>(undefined);
@@ -69,9 +95,14 @@ export function ReplyForm({ messageId, kind = "reply", to, onSent }: Props) {
   const proposalOpen = useRef(false);
   const assistRequests = useRef(new OwnedRequestGate());
 
-  const editBody = (text: string) => {
-    latestBody.current = text;
-    setBody(text);
+  const restoreFocus = () => {
+    setTimeout(() => editor.current?.focus(), RESTORE_FOCUS_MS);
+  };
+
+  const editBody = (text: ReplyText) => {
+    latestBody.current = text.body;
+    setBodyError(undefined);
+    setReply(text);
   };
 
   const discardIfAbandoned = () => {
@@ -93,7 +124,7 @@ export function ReplyForm({ messageId, kind = "reply", to, onSent }: Props) {
         }
         current.current = opened;
         setDraft(opened);
-        editBody(opened.session.bodyMarkdown);
+        editBody(openReplyText(opened.session.bodyMarkdown));
       })
       .catch((failure) => {
         if (!closed.current && formGeneration.current === form) setError(message(failure));
@@ -125,6 +156,19 @@ export function ReplyForm({ messageId, kind = "reply", to, onSent }: Props) {
     return { written, text };
   }
 
+  function validateReply(expected: string) {
+    if (!latestBody.current.trim()) {
+      setBodyError("Write a reply before sending.");
+      return false;
+    }
+    if (latestBody.current !== expected) {
+      setBodyError("The reply changed. Send again to check your edits.");
+      return false;
+    }
+    setBodyError(undefined);
+    return true;
+  }
+
   async function submit() {
     if (
       !current.current ||
@@ -133,12 +177,22 @@ export function ReplyForm({ messageId, kind = "reply", to, onSent }: Props) {
       proposalOpen.current
     )
       return;
+    const submittedText = latestBody.current;
+    if (!validateReply(submittedText)) return;
     const submission = submissions.current.begin();
     if (submission === undefined) return;
     const owner = current.current;
     let toast: Toast | undefined;
     try {
       toast = await showToast({ style: Toast.Style.Animated, title: "Checking the reply…" });
+      if (
+        !submissions.current.isCurrent(submission) ||
+        closed.current ||
+        !validateReply(submittedText)
+      ) {
+        await toast.hide();
+        return;
+      }
       const saved = await saveShownBody(
         owner,
         () => submissions.current.isCurrent(submission) && !closed.current,
@@ -158,16 +212,7 @@ export function ReplyForm({ messageId, kind = "reply", to, onSent }: Props) {
       }
       const confirmed = await confirmIssues(report);
       if (!submissions.current.isCurrent(submission) || closed.current || !confirmed) return;
-      if (latestBody.current !== saved.text) {
-        await showToast({
-          style: Toast.Style.Failure,
-          title: "The reply changed while it was checked",
-          message: "Send again to check and send what is on screen.",
-        });
-        return;
-      }
-
-      if (!submissions.current.isCurrent(submission) || closed.current) return;
+      if (!validateReply(saved.text)) return;
       if (report.allowed) {
         await scheduleWithUndo(saved.written);
       } else {
@@ -299,7 +344,8 @@ export function ReplyForm({ messageId, kind = "reply", to, onSent }: Props) {
               });
               return;
             }
-            editBody(joinTextRegion(region, accepted.text).body);
+            const { body } = joinTextRegion(region, accepted.text);
+            editBody({ field: body, body });
             proposalOpen.current = false;
             assistRequests.current.cancel();
             pop();
@@ -332,6 +378,7 @@ export function ReplyForm({ messageId, kind = "reply", to, onSent }: Props) {
         () => {
           proposalOpen.current = false;
           assistRequests.current.cancel();
+          restoreFocus();
         },
       );
     } catch (failure) {
@@ -443,14 +490,57 @@ export function ReplyForm({ messageId, kind = "reply", to, onSent }: Props) {
     }
   }
 
-  const frontmatter = draft?.session.frontmatter;
+  const title = kind === "reply_all" ? "Reply All" : `Reply to ${to}`;
+  if (!draft) {
+    return (
+      <Form
+        navigationTitle={title}
+        isLoading={!error}
+        actions={
+          error ? (
+            <ActionPanel>
+              <Action title="Try Again" icon={Icon.ArrowClockwise} onAction={retry} />
+            </ActionPanel>
+          ) : undefined
+        }
+      >
+        <Form.Description
+          title={error ? "Could not open reply" : undefined}
+          text={error || "Opening reply…"}
+        />
+      </Form>
+    );
+  }
+  const { frontmatter } = draft.session;
+  const source =
+    original.data?.row.account_id === draft.session.accountId ? original.data : undefined;
   return (
     <Form
-      navigationTitle={`Reply to ${to}`}
-      isLoading={!draft && !error}
+      navigationTitle={title}
+      searchBarAccessory={
+        <Form.LinkAccessory text="Reply Guide" target="https://mxr.sh/guides/raycast/#reply" />
+      }
       actions={
         <ActionPanel>
-          <Action.SubmitForm title="Send Reply" icon={Icon.Envelope} onSubmit={submit} />
+          <Action.SubmitForm
+            title={kind === "reply_all" ? "Send Reply to All" : "Send Reply"}
+            icon={Icon.Envelope}
+            onSubmit={submit}
+          />
+          <Action.Push
+            title="Preview Reply"
+            icon={Icon.Eye}
+            shortcut={keyFor("raycast.reading-pane")}
+            target={<ReplyPreview fields={frontmatter} text={reply.body} source={source} />}
+            onPop={restoreFocus}
+          />
+          {!source && !original.isLoading && (
+            <Action
+              title="Reload Original Message"
+              icon={Icon.ArrowClockwise}
+              onAction={() => original.revalidate()}
+            />
+          )}
           <ActionPanel.Submenu title="Draft for Me" icon={Icon.Pencil}>
             <Action title="Use Default Model" icon={Icon.Gear} onAction={() => draftForMe()} />
             {modelChoices.map((choice) => {
@@ -471,7 +561,7 @@ export function ReplyForm({ messageId, kind = "reply", to, onSent }: Props) {
               );
             })}
           </ActionPanel.Submenu>
-          {webBase && draft && (
+          {webBase && (
             <Action
               title="Open in mxr"
               icon={Icon.Globe}
@@ -482,19 +572,19 @@ export function ReplyForm({ messageId, kind = "reply", to, onSent }: Props) {
         </ActionPanel>
       }
     >
-      {error && <Form.Description title="Error" text={error} />}
-      {frontmatter && <Form.Description title="To" text={frontmatter.to} />}
-      {frontmatter?.cc && <Form.Description title="Cc" text={frontmatter.cc} />}
-      {frontmatter && <Form.Description title="Subject" text={frontmatter.subject} />}
       <Form.TextArea
+        ref={editor}
         id="body"
         title="Reply"
-        placeholder="Write your reply…"
-        value={body}
-        onChange={editBody}
+        info="Use **bold** or *italic* for emphasis. Press ⌘D to preview your reply."
+        placeholder={kind === "reply_all" ? "Reply to everyone…" : "Write your reply…"}
+        error={bodyError}
+        value={reply.field}
+        onChange={(field) => editBody(changeReplyText(reply, field))}
         enableMarkdown
         autoFocus
       />
+      <ReplyDetails fields={frontmatter} source={source} loading={original.isLoading} />
     </Form>
   );
 }

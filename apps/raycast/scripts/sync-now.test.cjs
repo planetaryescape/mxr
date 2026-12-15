@@ -57,6 +57,13 @@ const DetailView = ({ metadata: panel, actions, ...props }) =>
   React.createElement("Detail", props, panel, actions);
 DetailView.Metadata = metadata("Detail");
 
+const FormView = ({ actions, children, ...props }) =>
+  React.createElement("Form", props, children, actions);
+FormView.TextArea = host("Form.TextArea");
+FormView.Description = host("Form.Description");
+FormView.Separator = host("Form.Separator");
+FormView.LinkAccessory = host("Form.LinkAccessory");
+
 const cacheNamespaces = new Map();
 function cacheBucket(namespace = "") {
   let bucket = cacheNamespaces.get(namespace);
@@ -102,6 +109,7 @@ const names = new Proxy({}, { get: (_, name) => String(name) });
 const raycast = {
   Action: host("Action", {
     Push: host("Action.Push"),
+    SubmitForm: host("Action.SubmitForm"),
     OpenInBrowser: host("Action.OpenInBrowser"),
     CopyToClipboard: host("Action.CopyToClipboard"),
   }),
@@ -113,7 +121,8 @@ const raycast = {
   Cache,
   Color: names,
   Detail: DetailView,
-  Form: host("Form"),
+  Form: FormView,
+  useNavigation: () => ({ pop: () => undefined }),
   Icon: names,
   LaunchType: names,
   List: ListView,
@@ -193,12 +202,17 @@ afterEach(async () => {
   global.fetch = originalFetch;
 });
 
-async function mount(element) {
+async function render(element) {
   let view;
   await act(async () => {
     view = create(element);
   });
   mounted.push(view);
+  return view;
+}
+
+async function mount(element) {
+  const view = await render(element);
   await waitForView(() => {
     assert.ok(syncActions(view).length, "Sync Now is available");
     assert.equal(
@@ -229,6 +243,7 @@ const syncActions = (view) =>
   view.root.findAll((node) => node.type === "Action" && node.props.title === "Sync Now");
 
 require("./mail-list-cases.cjs")({ bridge, mount, row });
+require("./reply-cases.cjs")({ bridge, render, row });
 require("./widget-cases.cjs")({ bridge, mount, mounted, raycast, toasts: () => toasts });
 
 test("a custom data folder without a valid port never contacts the default mailbox", async () => {

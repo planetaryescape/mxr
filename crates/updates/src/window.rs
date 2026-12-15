@@ -94,7 +94,7 @@ static OFFER: Lazy<Regex> = Lazy::new(|| {
 
 static LIFETIME: Lazy<Regex> = Lazy::new(|| {
     crate::bounded_regex(
-        r"(?i)\b(?:valid|expires?|good|active|usable)\s+(?:for|in|within)\s+(?:the\s+next\s+)?(\d{1,3})\s+(minutes?|mins?|hours?|hrs?|days?)\b",
+        r"(?i)(?:\b(?:valid|expires?|good|active|usable|g[uü]ltig|verf[aä]llt|valable|expire|v[aá]lido|caduca|geldig|verloopt)\s+(?:for|in|within|after|f[uü]r|in|nach|pendant|dans|durante|en|voor|binnen)\s+(?:the\s+next\s+)?(\d{1,3})\s*(minutes?|mins?|hours?|hrs?|days?|minuten|stunden|tage?n?|heures?|jours?|minutos?|horas?|d[ií]as?|uur|dagen)\b|\b(\d{1,3})[- ]?(?:minute|min|hour|hr)\s+(?:code|passcode|otp|pin|link)\b|(\d{1,3})\s*(?:分钟|分鐘|分間|分)\s*(?:以内|内|有効|有效|間有効|間有效|间有效))",
     )
 });
 
@@ -176,13 +176,34 @@ pub fn code_window(text: &str, arrived: DateTime<Utc>) -> Window {
 
 fn lifetime(text: &str, arrived: DateTime<Utc>) -> Option<(DateTime<Utc>, String)> {
     let caps = LIFETIME.captures(text)?;
-    let amount: i64 = caps.get(1)?.as_str().parse().ok()?;
-    let unit = caps.get(2)?.as_str().to_ascii_lowercase();
-    let length = match unit.chars().next()? {
-        'm' => Duration::minutes(amount),
-        'h' => Duration::hours(amount),
-        _ => Duration::days(amount),
+    let (amount, length) = if let (Some(num), Some(unit)) = (caps.get(1), caps.get(2)) {
+        let amount: i64 = num.as_str().parse().ok()?;
+        let unit = unit.as_str().to_ascii_lowercase();
+        let length = if unit.starts_with('m') {
+            Duration::minutes(amount)
+        } else if unit.starts_with(['h', 's', 'u']) {
+            Duration::hours(amount)
+        } else {
+            Duration::days(amount)
+        };
+        (amount, length)
+    } else if let Some(num) = caps.get(3) {
+        let amount: i64 = num.as_str().parse().ok()?;
+        let matched = caps.get(0)?.as_str().to_ascii_lowercase();
+        let length = if matched.contains("hour") || matched.contains("hr") {
+            Duration::hours(amount)
+        } else {
+            Duration::minutes(amount)
+        };
+        (amount, length)
+    } else {
+        let num = caps.get(4)?;
+        let amount: i64 = num.as_str().parse().ok()?;
+        (amount, Duration::minutes(amount))
     };
+    if amount <= 0 {
+        return None;
+    }
     Some((arrived + length, caps.get(0)?.as_str().to_string()))
 }
 
@@ -251,6 +272,13 @@ mod tests {
         assert_eq!(stated.until, at() + Duration::minutes(15));
         assert_eq!(stated.source, "rule");
         assert_eq!(kind_of("Your sign-in code", ""), Some(WindowKind::Code));
+        let cjk_clock = code_window(
+            "Sent at 10時30分. Your one-time passcode is 882308. It is valid for 5 minutes.",
+            at(),
+        );
+        assert_eq!(cjk_clock.until, at() + Duration::minutes(5));
+        let cjk_expiry = code_window("認証コードは10分以内に入力してください", at());
+        assert_eq!(cjk_expiry.until, at() + Duration::minutes(10));
     }
 
     #[test]

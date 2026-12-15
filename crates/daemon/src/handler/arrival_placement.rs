@@ -27,14 +27,52 @@ pub(super) fn place_message(
     shape: super::conversation_shape::ShapeConfig,
     spam: bool,
 ) -> ArrivalPlacement {
+    if let Some(early) = fast_placement(message, senders, spam) {
+        return early;
+    }
+    let signals = senders.signals(message, is_self);
+    let judged = mail_kind::classify(&signals);
+    place_classified(
+        message, thread, senders, is_self, shape, spam, &signals, judged,
+    )
+}
+
+fn fast_placement(
+    message: &DeskMessage,
+    senders: &Senders,
+    spam: bool,
+) -> Option<ArrivalPlacement> {
     if let Some(assessment) = senders.assessments.get(&message.id) {
-        return ArrivalPlacement {
+        return Some(ArrivalPlacement {
             message_id: message.id.clone(),
             mode: assessment.home.clone(),
             rule: assessment.deciding.rule.clone(),
             reason: assessment.deciding.reason.clone(),
             not_sure: assessment.not_sure.clone(),
-        };
+        });
+    }
+    spam.then(|| ArrivalPlacement {
+        message_id: message.id.clone(),
+        mode: "spam".to_string(),
+        rule: "spam".into(),
+        reason: "in Spam".into(),
+        not_sure: None,
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn place_classified(
+    message: &DeskMessage,
+    thread: &[DeskMessage],
+    senders: &Senders,
+    is_self: &dyn Fn(&str) -> bool,
+    shape: super::conversation_shape::ShapeConfig,
+    spam: bool,
+    signals: &mail_kind::KindSignals<'_>,
+    judged: mail_kind::Classification,
+) -> ArrivalPlacement {
+    if let Some(early) = fast_placement(message, senders, spam) {
+        return early;
     }
     let placed =
         |mode: &str, rule: String, reason: String, not_sure: Option<String>| ArrivalPlacement {
@@ -44,18 +82,17 @@ pub(super) fn place_message(
             reason,
             not_sure,
         };
-    if spam {
-        return placed("spam", "spam".into(), "in Spam".into(), None);
-    }
-    let signals = senders.signals(message, is_self);
-    let described = mail_kind::describe(&signals);
+    let described = mail_kind::describe_classified(signals, judged);
     let rule = rule_id(described.rule);
-    match mail_kind::classify(&signals).kind {
+    match judged.kind {
         SenderKind::Denied => placed("screened_out", rule, described.reason, None),
         SenderKind::List => placed("reading", rule, described.reason, None),
         SenderKind::Automated => placed("updates", rule, described.reason, None),
         SenderKind::Person => {
             let person_sender = |m: &DeskMessage| {
+                if m.id == message.id {
+                    return true;
+                }
                 mail_kind::classify(&senders.signals(m, is_self)).kind == SenderKind::Person
             };
             let human = |email: &str| human_address(email, &senders.screener);

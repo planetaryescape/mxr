@@ -23,7 +23,7 @@ pub(super) async fn attach_histories<'a>(
         .filter(|email| {
             contacts
                 .get(&email.to_ascii_lowercase())
-                .is_some_and(|contact| contact.total_outbound == 0)
+                .is_none_or(|contact| contact.total_outbound == 0)
         })
         .map(str::to_string)
         .collect::<HashSet<_>>()
@@ -118,6 +118,7 @@ pub(super) struct Senders {
     pub screener: HashMap<String, ScreenerDisposition>,
     pub moves: HashMap<MessageId, SenderKind>,
     pub treatments: HashMap<MessageId, (String, String)>,
+    pub corrections: Vec<mail_judge::Correction>,
 }
 
 impl Senders {
@@ -182,6 +183,23 @@ impl Senders {
             .into_iter()
             .filter_map(|(id, mode)| Some((id, mail_kind::kind_for_stored_mode(&mode)?)))
             .collect();
+        let learned_rows = state
+            .store
+            .active_learned_corrections(account_id, &emails)
+            .await?;
+        let corrections: Vec<mail_judge::Correction> = learned_rows
+            .into_iter()
+            .filter_map(|(_, to_mode, profile_json)| {
+                let pile = match to_mode.as_str() {
+                    "messages" => mail_judge::Pile::Messages,
+                    "updates" => mail_judge::Pile::Notices,
+                    "reading" => mail_judge::Pile::Newsletters,
+                    _ => return None,
+                };
+                let profile: mail_judge::Profile = serde_json::from_str(&profile_json).ok()?;
+                Some(mail_judge::Correction { profile, pile })
+            })
+            .collect();
         Ok(Self {
             asks: HashMap::new(),
             assessments: HashMap::new(),
@@ -197,6 +215,7 @@ impl Senders {
             screener,
             moves,
             treatments: state.store.rule_treatments(account_id).await?,
+            corrections,
         })
     }
 
@@ -234,6 +253,7 @@ impl Senders {
             .and_then(|(mode, name)| Some((mail_kind::kind_for_stored_mode(mode)?, name.as_str())));
         signals.written_to |= self.written_to.contains(&email);
         signals.assessment = self.assessments.get(&message.id);
+        signals.corrections = &self.corrections;
         signals
     }
 

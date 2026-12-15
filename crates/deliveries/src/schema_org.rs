@@ -104,6 +104,7 @@ fn map_order_status(s: &str) -> Option<DeliveryStatus> {
         "OrderDelivered" => Some(DeliveryStatus::Delivered),
         "OrderProblem" => Some(DeliveryStatus::Exception),
         "OrderReturned" => Some(DeliveryStatus::Returned),
+        "OrderCancelled" => Some(DeliveryStatus::Cancelled),
         _ => None,
     }
 }

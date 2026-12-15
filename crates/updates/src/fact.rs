@@ -294,8 +294,19 @@ pub fn derive<Tz: TimeZone>(input: &FactInput<'_>, tz: &Tz) -> Fact {
     );
     let code_life = found.as_ref().map(|found| {
         let beside = found.text.map_or("", |at| texts[at]);
-        let text = format!("{cleaned}\n{beside}\n{}", texts.join("\n"));
-        code_window(&text, input.date)
+        let primary = code_window(beside, input.date);
+        if primary.source == "rule" {
+            primary
+        } else {
+            let mut rest = String::from(&cleaned);
+            for (index, part) in texts.iter().enumerate() {
+                if found.text != Some(index) {
+                    rest.push('\n');
+                    rest.push_str(part);
+                }
+            }
+            code_window(&rest, input.date)
+        }
     });
     let code_expires = code_life.as_ref().map(|life| life.until);
     let code = found.map(|found| found.code);

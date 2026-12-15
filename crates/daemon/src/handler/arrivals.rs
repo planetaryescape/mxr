@@ -709,6 +709,7 @@ pub(super) async fn move_message(state: &AppState, request: MoveRequest<'_>) -> 
         prior_disposition: None,
         prior_decided_at: None,
         aspect_id: None,
+        profile_json: None,
     };
 
     if sender {
@@ -781,7 +782,15 @@ pub(super) async fn move_message(state: &AppState, request: MoveRequest<'_>) -> 
             if from == to && !in_two {
                 if source == "not_sure" && !dry_run {
                     state.store.ensure_arrival(message_id).await?;
-                    let id = state.store.insert_correction(&correction("email")).await?;
+                    let profile_json =
+                        email_profile(state, &account_id, message_id, &envelope.thread_id).await;
+                    let id = state
+                        .store
+                        .insert_correction(&NewCorrection {
+                            profile_json,
+                            ..correction("email")
+                        })
+                        .await?;
                     modes_changed(state, &account_id);
                     return Ok(moved(outcome(
                         format!("Kept in {}.", mode.name()),
@@ -818,6 +827,8 @@ pub(super) async fn move_message(state: &AppState, request: MoveRequest<'_>) -> 
             let (prior_moved_to, prior_moved_at) = prior
                 .map(|row| (row.moved_to, row.moved_at))
                 .unwrap_or_default();
+            let profile_json =
+                email_profile(state, &account_id, message_id, &envelope.thread_id).await;
             state
                 .store
                 .set_arrival_move(message_id, Some(mode.id()), Some(now))
@@ -827,6 +838,7 @@ pub(super) async fn move_message(state: &AppState, request: MoveRequest<'_>) -> 
                 .insert_correction(&NewCorrection {
                     prior_moved_to,
                     prior_moved_at,
+                    profile_json,
                     ..correction("email")
                 })
                 .await?;
@@ -965,7 +977,7 @@ pub(super) async fn undo_move(state: &AppState, correction_id: i64) -> HandlerRe
                 .newer_sender_move_stands(&fields.account_id, &fields.sender_email, correction_id)
                 .await?
         } else {
-            let changes_mode = fields.from_mode != fields.to_mode
+            let changes_mode = (fields.from_mode != fields.to_mode || fields.source != "not_sure")
                 && matches!(
                     ModeKindData::parse(&fields.to_mode),
                     Some(ModeKindData::Messages | ModeKindData::Updates | ModeKindData::Reading)
@@ -1055,7 +1067,7 @@ async fn revert(state: &AppState, correction: &Correction) -> Result<(), Handler
                 super::records::dismiss(state, std::slice::from_ref(record), false, false).await?;
             }
         }
-        Some(_) if fields.from_mode != fields.to_mode => {
+        Some(_) if fields.from_mode != fields.to_mode || fields.source != "not_sure" => {
             state
                 .store
                 .set_arrival_move(
@@ -1162,6 +1174,7 @@ async fn after_sender_kind(
                 ),
                 prior_decided_at: applied.previous_decided_at,
                 aspect_id: None,
+                profile_json: None,
             })
             .await?;
         if kind.is_some() {
@@ -1202,4 +1215,27 @@ pub(super) async fn list_corrections(
         })
         .collect();
     Ok(ResponseData::Corrections { corrections })
+}
+
+async fn email_profile(
+    state: &AppState,
+    account_id: &AccountId,
+    message_id: &MessageId,
+    thread_id: &ThreadId,
+) -> Option<String> {
+    let messages = state
+        .store
+        .desk_messages_in_threads(account_id, std::slice::from_ref(thread_id))
+        .await
+        .ok()?;
+    let target = messages.iter().find(|m| &m.id == message_id)?;
+    let senders = super::sender_context::Senders::load_raw(state, account_id, &messages)
+        .await
+        .ok()?;
+    let is_self = super::sender_context::self_matcher(state, account_id)
+        .await
+        .ok()?;
+    let signals = senders.signals(target, &is_self);
+    let profile = super::mail_kind::profile(&signals);
+    serde_json::to_string(&profile).ok()
 }

@@ -2,7 +2,7 @@
 use crate::{AccountId, MessageId};
 use serde::{Deserialize, Deserializer, Serialize};
 
-pub const CLASSIFIER_POLICY_VERSION: &str = "r3-1";
+pub const CLASSIFIER_POLICY_VERSION: &str = "r4-1";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]

@@ -91,14 +91,32 @@ fn input_fingerprint(
                 .map(|a| (a.email.to_ascii_lowercase(), is_self(&a.email)))
                 .collect();
             let e = &m.evidence;
+            let from_lower = m.from.email.to_ascii_lowercase();
+            let list_lower = e
+                .headers
+                .list_id
+                .as_deref()
+                .or(m.list_id.as_deref())
+                .map(str::to_ascii_lowercase);
+            let corrections: Vec<_> = signals
+                .corrections
+                .iter()
+                .filter(|c| {
+                    c.profile.sender == from_lower
+                        || match (&c.profile.list_id, &list_lower) {
+                            (Some(a), Some(b)) => b == a || b.contains(&format!("<{a}>")),
+                            _ => false,
+                        }
+                })
+                .collect();
             serde_json::json!({
                 "message": [m.id, m.seq, m.thread_id, m.direction, m.date, m.from, m.to, m.cc, m.bcc,
                     m.subject, m.list_id, m.unsubscribe, m.trashed, m.flags.bits() & (mxr_core::MessageFlags::SPAM | mxr_core::MessageFlags::TRASH).bits(), m.is_delivery, m.is_invite],
                 "evidence": [e.headers, e.previous_text, e.written_text(), e.same_domain,
-                    e.thread_correspondence],
+                    e.thread_correspondence, e.files, e.html_page.as_ref().map(|p| (p.links, p.has_unsubscribe_link, p.has_hidden_text, p.layout_tables, p.tracking_pixels))],
                 "sender": [signals.sender.wrote_to, signals.sender.templated,
                     signals.written_to, format!("{:?}", signals.decision), format!("{:?}", signals.moved),
-                    format!("{:?}", signals.treatment)],
+                    format!("{:?}", signals.treatment), corrections],
                 "recipient": [signals.reply_request, signals.recipients, signals.addressed],
                 "owned": owned,
                 "spam_boundary": spam.contains(&m.id),
@@ -295,13 +313,15 @@ where
                 let judged = mail_kind::classify(&signals);
                 let who = mail_kind::describe_classified(&signals, judged);
                 let second = mail_kind::second_home(&signals, judged);
-                let mut placement = arrival_placement::place_message(
+                let mut placement = arrival_placement::place_classified(
                     message,
                     thread,
                     &senders,
                     &is_self,
                     shape,
                     spam.contains(&message.id),
+                    &signals,
+                    judged,
                 );
                 if message.trashed && placement.mode != "spam" {
                     placement.mode = "trash".into();

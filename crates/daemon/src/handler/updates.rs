@@ -72,8 +72,9 @@ pub(super) async fn facts_for<Tz: TimeZone>(
             for message in chunk {
                 let input = &inputs[&message.id];
                 let body = input.body.as_ref().map(|(plain, html)| {
+                    let plain = plain.as_deref().filter(|text| !text.trim().is_empty());
                     let html = html.as_deref().filter(|_| plain.is_none());
-                    clean(plain.as_deref(), html, &ReaderConfig::default()).content
+                    clean(plain, html, &ReaderConfig::default()).content
                 });
                 let (plain, html) = input.body.as_ref().map_or((None, None), |(plain, html)| {
                     (plain.as_deref(), html.as_deref())

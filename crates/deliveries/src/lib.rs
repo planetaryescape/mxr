@@ -185,7 +185,11 @@ impl DeliverySignal {
 
     /// The correlation key that the shop and its order number give.
     pub fn order_key(&self) -> Option<String> {
-        compute_dedup_key(None, self.merchant.as_deref(), self.order_number.as_deref())
+        compute_dedup_key(
+            None,
+            self.merchant.as_deref().or(self.carrier.as_deref()),
+            self.order_number.as_deref(),
+        )
     }
 }
 
@@ -193,10 +197,21 @@ pub fn detect(input: &DetectInput) -> DeliverySignal {
     let assessment = heuristics::assess(input);
     let schema = schema_org::extract(input.body_html);
 
-    let combined = format!("{}\n{}", input.subject, input.body_text);
+    let best_body = if !input.body_text.trim().is_empty() {
+        input.body_text
+    } else {
+        input
+            .texts
+            .iter()
+            .copied()
+            .find(|text| !text.trim().is_empty())
+            .unwrap_or("")
+    };
+    let combined = format!("{}\n{}", input.subject, best_body);
     let parcel = parcel::find(input);
     let checked = tracking::extract(&combined);
-    let tracking = match &parcel {
+    let has_checked_tracking = !checked.is_empty();
+    let mut tracking = match &parcel {
         Some(parcel) => parcel::tracking(parcel, checked),
         None => checked,
     };
@@ -204,7 +219,31 @@ pub fn detect(input: &DetectInput) -> DeliverySignal {
     let mut score = assessment.score;
     let mut signals = assessment.signals.clone();
     let schema_present = schema.is_some();
-    let valid_tracking = !tracking.is_empty();
+    if let Some(number) = schema
+        .as_ref()
+        .and_then(|s| s.tracking_number.as_deref())
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+    {
+        if !tracking
+            .iter()
+            .any(|t| t.number.trim().eq_ignore_ascii_case(number))
+        {
+            tracking.insert(
+                0,
+                ValidatedTracking {
+                    number: number.to_string(),
+                    carrier: schema
+                        .as_ref()
+                        .and_then(|s| s.carrier.clone())
+                        .unwrap_or_default(),
+                    tracking_url: schema.as_ref().and_then(|s| s.tracking_url.clone()),
+                },
+            );
+        }
+    }
+    let valid_tracking =
+        has_checked_tracking || schema.as_ref().is_some_and(|s| s.tracking_number.is_some());
     if schema_present {
         score += 1.0;
         signals.push("schema_org");
@@ -240,8 +279,10 @@ pub fn detect(input: &DetectInput) -> DeliverySignal {
         .and_then(|s| s.carrier.clone())
         .or_else(|| parcel.as_ref()?.courier.map(data::normalize_carrier))
         .or_else(|| {
-            let carrier = &tracking.first()?.carrier;
-            (!carrier.is_empty()).then(|| carrier.clone())
+            tracking
+                .iter()
+                .find(|t| !t.carrier.is_empty())
+                .map(|t| t.carrier.clone())
         })
         .or_else(|| assessment.carrier_from_sender.map(str::to_string));
 
@@ -269,7 +310,7 @@ pub fn detect(input: &DetectInput) -> DeliverySignal {
 
     let dedup_key = compute_dedup_key(
         tracking_number.as_deref(),
-        merchant.as_deref(),
+        merchant.as_deref().or(carrier.as_deref()),
         order_number.as_deref(),
     );
 
@@ -572,5 +613,30 @@ mod tests {
         ));
         assert_eq!(sig.dedup_key, None);
         assert_eq!(sig.decision, Decision::Reject);
+    }
+
+    #[test]
+    fn returned_delivery_stays_unresolved_and_carrier_order_key_matches() {
+        let now = Utc::now();
+        let mut sig = detect(&input(
+            "UPS",
+            "ups.com",
+            "Order #123 update",
+            "Your UPS package for order 123 is being returned to sender.",
+        ));
+        sig.merchant = None;
+        sig.carrier = Some("ups".into());
+        sig.order_number = Some("123".into());
+        assert_eq!(sig.order_key().as_deref(), Some("ups|123"));
+        let created = lifecycle::build_new(
+            &mxr_core::AccountId::new(),
+            "ups|123".into(),
+            &sig,
+            DeliveryStatus::Returned,
+            None,
+            now,
+            now,
+        );
+        assert_eq!(created.resolved_at, None);
     }
 }

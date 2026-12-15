@@ -391,5 +391,221 @@ async fn mail_by_an_author_the_fit_never_saw_is_sorted_above_the_floors() {
         .filter(|o| o.expected != "messages" && !o.right() && o.home == "messages")
         .count();
     let others = outcomes.iter().filter(|o| o.expected != "messages").count();
-    assert!(percent(let_in, others) <= 16.0, "{}", summary(&outcomes));
+    assert!(percent(let_in, others) <= 4.0, "{}", summary(&outcomes));
+}
+
+#[tokio::test]
+async fn one_correction_teaches_comparable_mail_without_touching_unlike_mail() {
+    let now = Utc::now();
+    let item = |id: &str, from: &str, subject: &str, headers: Vec<(&str, &str)>, text: &str| {
+        let mut hdrs: Vec<(String, String)> = vec![
+            ("From".into(), from.into()),
+            ("To".into(), format!("Alex Demo <{OWNER}>")),
+            ("Subject".into(), subject.into()),
+            ("Message-ID".into(), format!("<{id}@northshop.example>")),
+        ];
+        for (k, v) in headers {
+            hdrs.push((k.into(), v.into()));
+        }
+        Item {
+            id: id.into(),
+            family: "learning".into(),
+            lang: "en".into(),
+            headers: hdrs,
+            text: Some(text.into()),
+            html: None,
+            ics: None,
+            gmail_labels: vec!["INBOX".into()],
+            context: Context::default(),
+            expect: Expect {
+                who: "machine".into(),
+                home: "updates".into(),
+                also_ok: vec![],
+                critical: false,
+                why: String::new(),
+                todo: String::new(),
+                record: String::new(),
+            },
+        }
+    };
+    let promo_hdrs = vec![
+        ("List-Unsubscribe", "<https://northshop.example/u>"),
+        ("List-Unsubscribe-Post", "List-Unsubscribe=One-Click"),
+    ];
+    let items = vec![
+        item(
+            "promo-1",
+            "North Shop <hello@northshop.example>",
+            "Spring update from North Shop",
+            promo_hdrs.clone(),
+            "Here is our seasonal catalogue with 20% off lamps. Unsubscribe any time.",
+        ),
+        item(
+            "promo-2",
+            "North Shop <hello@northshop.example>",
+            "Summer picks at North Shop",
+            promo_hdrs.clone(),
+            "Fresh seasonal offers and 15% off this weekend. Unsubscribe any time.",
+        ),
+        item(
+            "promo-3",
+            "North Shop <hello@northshop.example>",
+            "Autumn catalogue is here",
+            promo_hdrs,
+            "New arrivals with exclusive member discounts. Unsubscribe any time.",
+        ),
+        item(
+            "receipt-1",
+            "North Shop <hello@northshop.example>",
+            "Your order #48210 receipt",
+            vec![("Auto-Submitted", "auto-generated")],
+            "Thank you for your order 48210. Total paid: £42.00.",
+        ),
+        item(
+            "code-1",
+            "North Shop <hello@northshop.example>",
+            "Your verification code is 992144",
+            vec![],
+            "Use verification code 992144 to sign in. Valid for 10 minutes.",
+        ),
+    ];
+    let account_id = AccountId::from_provider_id("fake", OWNER);
+    let account = Account {
+        id: account_id.clone(),
+        name: "Alex Demo".to_string(),
+        email: OWNER.to_string(),
+        sync_backend: Some(BackendRef {
+            provider_kind: ProviderKind::Fake,
+            config_key: "fake".to_string(),
+        }),
+        send_backend: None,
+        enabled: true,
+    };
+    let provider = Arc::new(
+        mxr_provider_fake::FakeProvider::with_mail(
+            account_id.clone(),
+            mailbox(&account_id, &items, now),
+            labels(&account_id),
+        )
+        .with_page_size(1000),
+    );
+    let state = Arc::new(
+        AppState::in_memory_with_sync_provider(account, provider.clone(), None)
+            .await
+            .unwrap(),
+    );
+    crate::state::load_account_address_registry(&state.store, &state.account_addresses)
+        .await
+        .unwrap();
+    let engine = mxr_sync::SyncEngine::with_address_lookup(
+        state.store.clone(),
+        state.search.clone(),
+        state.account_addresses.clone() as Arc<dyn mxr_core::types::AccountAddressLookup>,
+    );
+    let outcome = engine
+        .sync_account_with_outcome(provider.as_ref())
+        .await
+        .unwrap();
+    crate::loops::post_sync_classification(
+        &state,
+        &account_id,
+        provider.as_ref(),
+        &outcome.upserted_message_ids,
+        false,
+        now,
+    )
+    .await;
+    crate::handler::assessments::reconcile_account_at(&state, &account_id, now)
+        .await
+        .unwrap();
+
+    let by_provider = |stored: &HashMap<MessageId, mxr_core::assessment::MailAssessment>,
+                       envelopes: &[mxr_core::types::Envelope]|
+     -> HashMap<String, (MessageId, mxr_core::assessment::MailAssessment)> {
+        envelopes
+            .iter()
+            .filter_map(|e| {
+                Some((
+                    e.provider_id.clone(),
+                    (e.id.clone(), stored.get(&e.id)?.clone()),
+                ))
+            })
+            .collect()
+    };
+    let stored = state
+        .store
+        .assessments(&account_id, mxr_core::assessment::CLASSIFIER_POLICY_VERSION)
+        .await
+        .unwrap();
+    let envelopes = state
+        .store
+        .list_envelopes_by_ids(&stored.keys().cloned().collect::<Vec<_>>())
+        .await
+        .unwrap();
+    let before = by_provider(&stored, &envelopes);
+    let promo1_id = before["promo-1"].0.clone();
+    let target_mode = if before["promo-1"].1.home == "reading" {
+        mxr_protocol::ModeKindData::Updates
+    } else {
+        mxr_protocol::ModeKindData::Reading
+    };
+    let target_home = target_mode.id();
+
+    let moved = crate::handler::arrivals::move_message(
+        &state,
+        crate::handler::arrivals::MoveRequest {
+            message_id: &promo1_id,
+            mode: target_mode,
+            sender: false,
+            dry_run: false,
+            source: None,
+        },
+    )
+    .await
+    .unwrap();
+    let correction_id = match moved {
+        mxr_protocol::ResponseData::MessageMoved { outcome } => outcome.correction_id.unwrap(),
+        other => panic!("unexpected response: {other:?}"),
+    };
+    crate::handler::assessments::reconcile_account_at(&state, &account_id, now)
+        .await
+        .unwrap();
+    let stored_after = state
+        .store
+        .assessments(&account_id, mxr_core::assessment::CLASSIFIER_POLICY_VERSION)
+        .await
+        .unwrap();
+    let after = by_provider(&stored_after, &envelopes);
+
+    for comparable in ["promo-2", "promo-3"] {
+        assert_eq!(after[comparable].1.home, target_home, "{comparable}");
+        assert_eq!(
+            after[comparable].1.deciding.reason, "you moved similar mail from this sender",
+            "{comparable}"
+        );
+    }
+    for unlike in ["receipt-1", "code-1"] {
+        assert_eq!(after[unlike].1.home, "updates", "{unlike}");
+        assert_ne!(
+            after[unlike].1.deciding.reason, "you moved similar mail from this sender",
+            "{unlike}"
+        );
+    }
+
+    crate::handler::arrivals::undo_move(&state, correction_id)
+        .await
+        .unwrap();
+    crate::handler::assessments::reconcile_account_at(&state, &account_id, now)
+        .await
+        .unwrap();
+    let stored_undone = state
+        .store
+        .assessments(&account_id, mxr_core::assessment::CLASSIFIER_POLICY_VERSION)
+        .await
+        .unwrap();
+    let undone = by_provider(&stored_undone, &envelopes);
+    assert_ne!(
+        undone["promo-2"].1.deciding.reason,
+        "you moved similar mail from this sender"
+    );
 }

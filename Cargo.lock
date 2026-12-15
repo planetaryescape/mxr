@@ -4262,9 +4262,9 @@ dependencies = [
 
 [[package]]
 name = "mail-codes"
-version = "0.1.0"
+version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "37f513fab5c8a9df4edc3d3d77cbe42a2cef68b1bc634d097df718c8fe65d45b"
+checksum = "293785709df246978a5ed79ae21d5eae8d2f27bebecb989df40e3799cb74c2d8"
 dependencies = [
  "mail-signs",
  "regex",
@@ -4272,9 +4272,9 @@ dependencies = [
 
 [[package]]
 name = "mail-judge"
-version = "0.1.0"
+version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b5295c4e28198e1724c51ada59e4dac28b9973c15cac9d468c00375324dccf07"
+checksum = "a13284108582c4b7bd098f923baf9071fb86238b619a977c90e841de545f111c"
 dependencies = [
  "aho-corasick",
  "mail-signs",
@@ -4284,10 +4284,11 @@ dependencies = [
 
 [[package]]
 name = "mail-parcels"
-version = "0.1.0"
+version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3f4a188a578a796b1f862951bece21984af5265d7e45fdf0dcae5c2546439182"
+checksum = "c00cd8f18cb23dee7b54d24f2e179d1cea08f832f2d16eed9404f7bce4f892a7"
 dependencies = [
+ "aho-corasick",
  "mail-signs",
  "regex",
 ]
@@ -4323,9 +4324,9 @@ dependencies = [
 
 [[package]]
 name = "mail-signs"
-version = "0.1.0"
+version = "0.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2c31fc2b8c26ef244f91549c49f2bcab597b2300e8b3c80fa429d90bd91f937a"
+checksum = "438262aa465a4a64d51c8b5ce34053f900ee42de37be91f8598a184b2e20b7df"
 dependencies = [
  "aho-corasick",
 ]

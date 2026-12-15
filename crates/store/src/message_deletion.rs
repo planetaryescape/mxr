@@ -365,6 +365,37 @@ impl super::Store {
                    WHERE message_id IN (SELECT id FROM temp.mxr_deleting)",
                 "INSERT OR IGNORE INTO pending_message_forgets (message_id, account_id, deleted_at)
                    SELECT id, ?1, unixepoch() FROM temp.mxr_deleting",
+                "UPDATE assessment_inputs SET revision = revision + 1
+                   WHERE id = 1 AND EXISTS (
+                       SELECT 1 FROM mode_corrections
+                       WHERE account_id = ?1
+                         AND message_id IN (SELECT id FROM temp.mxr_deleting)
+                         AND profile_json IS NOT NULL)",
+                "INSERT INTO assessment_thread_inputs(account_id, thread_id, revision, dirty)
+                   SELECT DISTINCT m.account_id, m.thread_id, (SELECT revision FROM assessment_inputs WHERE id = 1), 1
+                   FROM messages m
+                   JOIN mode_corrections mc
+                     ON mc.account_id = ?1
+                    AND mc.message_id IN (SELECT id FROM temp.mxr_deleting)
+                    AND mc.profile_json IS NOT NULL
+                   WHERE m.account_id = ?1
+                     AND m.id NOT IN (SELECT id FROM temp.mxr_deleting)
+                     AND (
+                         lower(m.from_email) = lower(mc.sender_email)
+                         OR (
+                             json_extract(mc.profile_json, '$.list_id') IS NOT NULL
+                             AND m.list_id IS NOT NULL
+                             AND (
+                                 lower(m.list_id) = json_extract(mc.profile_json, '$.list_id')
+                                 OR instr(lower(m.list_id), '<' || json_extract(mc.profile_json, '$.list_id') || '>') > 0
+                             )
+                         )
+                     )
+                   ON CONFLICT(account_id, thread_id) DO UPDATE SET revision = excluded.revision, dirty = 1",
+                "UPDATE mode_corrections SET profile_json = NULL
+                   WHERE account_id = ?1
+                     AND message_id IN (SELECT id FROM temp.mxr_deleting)
+                     AND profile_json IS NOT NULL",
                 "DELETE FROM messages WHERE id IN (SELECT id FROM temp.mxr_deleting)",
                 "DELETE FROM deliveries
                    WHERE id IN (SELECT id FROM temp.mxr_deleting_deliveries)

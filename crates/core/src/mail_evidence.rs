@@ -1,6 +1,8 @@
 //! Local, provider-neutral observations, not a sender identity or reply obligation.
 
-pub use mail_judge::{has_reply_reference, header_values, normalize_list_id, page_text, Headers};
+pub use mail_judge::{
+    has_reply_reference, header_values, normalize_list_id, page_read, page_text, Headers, HtmlPage,
+};
 
 /// Cached evidence shared by every automatic mail view. Missing content is unknown.
 #[derive(Clone, Default, PartialEq, Eq)]
@@ -15,6 +17,7 @@ pub struct MailEvidence {
     /// Only the authored plain text is used for conservative attention detection.
     pub text: Option<String>,
     pub page_text: Option<String>,
+    pub html_page: Option<HtmlPage>,
     pub files: Vec<String>,
     pub same_domain: bool,
 }

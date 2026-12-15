@@ -449,13 +449,18 @@ where
         sender_email: message.from_email.to_ascii_lowercase(),
         fact: fact.text.clone(),
         fact_source: fact.fact_source.as_str().to_string(),
-        code: newest.item.fact.code.clone().filter(|_| {
-            newest
-                .item
-                .fact
-                .code_expires
-                .is_some_and(|until| until > ctx.inputs.now)
-        }),
+        code: members
+            .iter()
+            .filter(|member| {
+                member.item.fact.code.is_some()
+                    && member
+                        .item
+                        .fact
+                        .code_expires
+                        .is_some_and(|until| until > ctx.inputs.now)
+            })
+            .max_by_key(|member| member.item.message.date)
+            .and_then(|member| member.item.fact.code.clone()),
         numbers: numbers_data(&fact.numbers),
         delta: lead.delta.as_ref().map(delta_data),
         signal: signal_data(strongest),

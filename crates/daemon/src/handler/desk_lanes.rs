@@ -247,6 +247,7 @@ pub(super) fn desk_signals<'a>(
         copied: addressed_to_you(&message.cc, is_self),
         moved,
         treatment: None,
+        corrections: &[],
     }
 }
 

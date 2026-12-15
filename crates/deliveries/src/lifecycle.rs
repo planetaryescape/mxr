@@ -93,7 +93,12 @@ pub async fn find(
         return Ok(store.get_delivery_by_dedup(account_id, &by_order).await?);
     }
     let same_shop = |d: &Delivery| {
-        compute_dedup_key(None, d.merchant.as_deref(), d.order_number.as_deref()).as_deref()
+        compute_dedup_key(
+            None,
+            d.merchant.as_deref().or(d.carrier.as_deref()),
+            d.order_number.as_deref(),
+        )
+        .as_deref()
             == Some(primary)
     };
     Ok(store
@@ -113,6 +118,7 @@ pub fn build_new(
     now: DateTime<Utc>,
 ) -> Delivery {
     let delivered = stage == DeliveryStatus::Delivered;
+    let resolved = stage.is_terminal() && stage != DeliveryStatus::Returned;
     Delivery {
         id: DeliveryId::new(),
         account_id: account_id.clone(),
@@ -133,7 +139,7 @@ pub fn build_new(
         last_event_at: at,
         created_at: now,
         updated_at: now,
-        resolved_at: delivered.then_some(now),
+        resolved_at: resolved.then_some(now),
         dismissed_at: None,
     }
 }
@@ -154,6 +160,10 @@ pub fn merge_into(
         if stage == DeliveryStatus::Delivered {
             d.delivered_at.get_or_insert(at);
             d.resolved_at.get_or_insert(now);
+        } else if stage.is_terminal() && stage != DeliveryStatus::Returned {
+            d.resolved_at.get_or_insert(now);
+        } else {
+            d.resolved_at = None;
         }
     }
 

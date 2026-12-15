@@ -710,16 +710,26 @@ pub(super) fn classify(signals: &KindSignals<'_>) -> Classification {
     if signals.is_invite {
         return Classification::settled(SenderKind::Automated, KindRuleData::Invite);
     }
-    let verdict = mail_judge::judge_with_corrections(
-        &judged_email(
-            signals,
-            &headers(signals),
-            &mail_text(signals.evidence),
-            &files(signals),
-        ),
-        &relationship(signals),
-        signals.corrections,
-    );
+    let email_headers = headers(signals);
+    let email_text = mail_text(signals.evidence);
+    let email_files = files(signals);
+    let email = judged_email(signals, &email_headers, &email_text, &email_files);
+    let you = relationship(signals);
+    let verdict = mail_judge::judge_with_corrections(&email, &you, signals.corrections);
+    if !verdict.main.sure && verdict.main.reason != Some(Reason::Learned) {
+        if let Some(refined) = super::neural_mode::refine(&email, &you) {
+            return Classification {
+                kind: kind_of(refined.pile).unwrap_or(SenderKind::Automated),
+                rule: KindRuleData::Content,
+                because: "",
+                sure: refined.sure,
+                also: refined
+                    .second
+                    .and_then(kind_of)
+                    .map(|kind| (kind, KindRuleData::Content, "")),
+            };
+        }
+    }
     let (rule, because) = ground(verdict.main.reason);
     Classification {
         kind: kind_of(verdict.main.pile).unwrap_or(SenderKind::Automated),

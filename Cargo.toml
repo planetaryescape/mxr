@@ -45,7 +45,12 @@ path = "crates/daemon/tests/integration/main.rs"
 default = []
 split-runtime = []
 semantic-local = ["local"]
-local = ["mxr-semantic/local"]
+local = [
+    "mxr-semantic/local",
+    "mail-judge/training",
+    "dep:ort",
+    "dep:tokenizers",
+]
 # Embed the web SPA into the binary so `mxr web` serves it from the bridge.
 web-ui = ["mxr-web/web-ui"]
 # Developer tool: trace model calls to a Langfuse on this machine. Off in every
@@ -398,6 +403,8 @@ mxr-sync = { workspace = true }
 mxr-transport = { workspace = true }
 mxr-tui = { workspace = true }
 mxr-web = { workspace = true }
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "api-24"], optional = true }
+tokenizers = { version = "0.23.2", default-features = false, optional = true }
 
 anyhow = { workspace = true }
 async-trait = { workspace = true }

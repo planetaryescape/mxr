@@ -19,19 +19,23 @@ pub struct AskFreshness {
     pub pending_body: bool,
 }
 
-const FACETS_FOR_MESSAGES: &str = "WITH wanted AS MATERIALIZED (
-            SELECT m.id, m.thread_id FROM (SELECT DISTINCT value FROM json_each(?4)) requested
-            CROSS JOIN messages m ON m.id = requested.value WHERE m.account_id = ?1
+const FACETS_FOR_MESSAGES: &str = "WITH requested AS (
+            SELECT DISTINCT value AS id, ?1 AS account_id FROM json_each(?4)
+        ), wanted AS MATERIALIZED (
+            SELECT m.id AS message_id, m.account_id, m.thread_id
+            FROM requested CROSS JOIN messages m USING (id, account_id)
         ), revisions AS MATERIALIZED (
             SELECT i.thread_id, i.effective_revision FROM (SELECT DISTINCT thread_id FROM wanted) threads
             CROSS JOIN assessment_effective_thread_inputs i ON i.account_id = ?1 AND i.thread_id = threads.thread_id
         )
         SELECT a.policy_version, a.assessment_json
-        FROM wanted CROSS JOIN mail_assessments a ON a.message_id = wanted.id AND a.policy_version = ?2 AND a.account_id = ?1
+        FROM wanted CROSS JOIN mail_assessments a USING (message_id, account_id)
         JOIN revisions i ON i.thread_id = wanted.thread_id AND i.effective_revision = a.input_revision
+        WHERE a.policy_version = ?2
         UNION ALL SELECT s.policy_version, s.summary_json
-        FROM wanted CROSS JOIN ask_view_summaries s ON s.message_id = wanted.id AND s.policy_version = ?3 AND s.account_id = ?1
-        JOIN revisions i ON i.thread_id = wanted.thread_id AND i.effective_revision = s.input_revision";
+        FROM wanted CROSS JOIN ask_view_summaries s USING (message_id, account_id)
+        JOIN revisions i ON i.thread_id = wanted.thread_id AND i.effective_revision = s.input_revision
+        WHERE s.policy_version = ?3";
 
 const UNCERTAIN_ASKS: &str = "SELECT m.thread_id, substr(m.subject, 1, 240), a.assessment_json
         FROM messages m

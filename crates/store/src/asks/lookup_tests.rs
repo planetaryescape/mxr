@@ -4,6 +4,60 @@ use crate::{
     test_fixtures::{test_account, TestEnvelopeBuilder},
     Store,
 };
+use sqlx::Row;
+
+#[tokio::test]
+async fn facet_lookups_use_message_ids_when_account_or_policy_is_new_to_sqlite() {
+    let store = Store::in_memory().await.unwrap();
+    let account = test_account();
+    store.insert_account(&account).await.unwrap();
+    for n in 0..64 {
+        let mut message = TestEnvelopeBuilder::new()
+            .account_id(account.id.clone())
+            .build();
+        message.provider_id = format!("sample-{n}");
+        store.upsert_envelope(&message).await.unwrap();
+    }
+    sqlx::raw_sql(
+        "INSERT INTO mail_assessments
+            (message_id, account_id, policy_version, input_fingerprint, input_revision, assessment_json)
+         SELECT id, account_id, policy, 'sample', 1, '{}' FROM messages
+         CROSS JOIN (SELECT 'previous' AS policy UNION ALL SELECT 'asks-previous');
+         ANALYZE;",
+    )
+    .execute(store.writer())
+    .await
+    .unwrap();
+
+    for id in [account.id, test_account().id] {
+        let plan: Vec<String> = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "EXPLAIN QUERY PLAN {}",
+            super::FACETS_FOR_MESSAGES
+        )))
+        .bind(id.as_str())
+        .bind(mxr_core::assessment::CLASSIFIER_POLICY_VERSION)
+        .bind(mxr_core::asks::ASKS_POLICY_VERSION)
+        .bind(r#"["sample"]"#)
+        .fetch_all(store.reader())
+        .await
+        .unwrap()
+        .iter()
+        .map(|row| row.get("detail"))
+        .collect();
+        for (table, key) in [
+            ("m", "(id=?)"),
+            ("a", "(message_id=?"),
+            ("s", "(message_id=?"),
+        ] {
+            let search = format!("SEARCH {table} ");
+            assert!(
+                plan.iter()
+                    .any(|step| step.starts_with(&search) && step.contains(key)),
+                "expected an ID lookup for {table}: {plan:#?}"
+            );
+        }
+    }
+}
 
 #[tokio::test]
 async fn requested_ids_keep_batch_set_semantics_and_account_policy_boundaries() {

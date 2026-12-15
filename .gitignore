@@ -6,15 +6,11 @@
 search_index/
 .env
 !/vendor/
-!/vendor/async-imap/
-!/vendor/async-imap/**
-.vercel
 .env*.local
 node_modules/
 dist/
 apps/desktop/node_modules/
 apps/desktop/dist/
-apps/desktop/dist-electron/
 apps/desktop/out/
 apps/desktop/resources/bin/
 .claude/*.lock
@@ -27,14 +23,5 @@ mxr-v*.zip.sha256
 .playwright-cli/
 .playwright-mcp/
 .astro/
-$HOME/.cache/npm-mcp/
-target-security-check/
 site/.playwright-cli/
 apps/desktop/.openapi-spec.json
-
-# Marketing: regenerable QA captures and zipped asset bundles (>5 MB)
-marketing/*/qa/
-marketing/**/*.zip
-
-# Isolated synthetic R2c runtime; source/evidence remain in the worker report.
-/.r2c-runtime/

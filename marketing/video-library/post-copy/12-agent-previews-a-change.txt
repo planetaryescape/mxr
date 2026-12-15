@@ -1,3 +1,0 @@
-The CLI dry-runs an unread-mail search from a synthetic notes-list address and lists two threads containing two messages. The preview does not apply the archive action; no agent appears in this recording.
-
-https://mxr.sh/

@@ -1,3 +1,0 @@
-An edited montage cuts between separate synthetic-mail recordings of the TUI, CLI, and an agent. It is not one continuous handoff and does not show the web client.
-
-https://mxr.sh/

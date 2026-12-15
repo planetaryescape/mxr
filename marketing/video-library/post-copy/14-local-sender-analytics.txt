@@ -1,3 +1,0 @@
-Archive-only capture: the sender-summary command is visible, but its JSON result is not legible. Do not use this recording as analytics or metric proof.
-
-https://mxr.sh/

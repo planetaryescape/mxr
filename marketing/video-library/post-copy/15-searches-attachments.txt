@@ -1,3 +1,0 @@
-This CLI capture searches synthetic mail for messages from one sender that have attachments, returning two rows. It does not show downloading, opening, or filing an attachment.
-
-https://mxr.sh/

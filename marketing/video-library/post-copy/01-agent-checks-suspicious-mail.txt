@@ -1,5 +1,0 @@
-In this recorded session, an agent searches a synthetic inbox for likely phishing and scam mail, then checks selected message headers. It returns senders to verify and changes nothing.
-
-The capture shows GPT-5.5; its date and mxr version are not identified. This excerpt is not a test of current model quality.
-
-https://mxr.sh/

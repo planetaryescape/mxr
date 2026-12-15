@@ -1,3 +1,0 @@
-This CLI capture ranks a limited set of synthetic subscription candidates by the share of messages currently marked READ. The on-screen “open-rate” label is a legacy name for that read-state proxy; mxr does not track distinct opens here.
-
-https://mxr.sh/

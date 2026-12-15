@@ -1,5 +1,0 @@
-An agent searches synthetic mail, checks selected headers, and summarizes suspicious senders. The recorded answer says it checked read-only and changed nothing.
-
-The capture shows GPT-5.5; its date and mxr version are not identified. It is not a live model-quality test.
-
-https://mxr.sh/

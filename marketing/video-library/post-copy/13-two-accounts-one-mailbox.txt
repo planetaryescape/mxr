@@ -1,3 +1,0 @@
-The CLI lists two synthetic accounts with fake sync and send settings, then searches messages from one demo address without an account selector. This does not show combined cross-account scope or real-provider behavior.
-
-https://mxr.sh/

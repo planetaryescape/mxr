@@ -156,6 +156,19 @@ function ReplyEditor({
     return { written, text };
   }
 
+  function validateReply(expected: string) {
+    if (!latestBody.current.trim()) {
+      setBodyError("Write a reply before sending.");
+      return false;
+    }
+    if (latestBody.current !== expected) {
+      setBodyError("The reply changed. Send again to check your edits.");
+      return false;
+    }
+    setBodyError(undefined);
+    return true;
+  }
+
   async function submit() {
     if (
       !current.current ||
@@ -164,16 +177,22 @@ function ReplyEditor({
       proposalOpen.current
     )
       return;
-    if (!latestBody.current.trim()) {
-      setBodyError("Write a reply before sending.");
-      return;
-    }
+    const submittedText = latestBody.current;
+    if (!validateReply(submittedText)) return;
     const submission = submissions.current.begin();
     if (submission === undefined) return;
     const owner = current.current;
     let toast: Toast | undefined;
     try {
       toast = await showToast({ style: Toast.Style.Animated, title: "Checking the reply…" });
+      if (
+        !submissions.current.isCurrent(submission) ||
+        closed.current ||
+        !validateReply(submittedText)
+      ) {
+        await toast.hide();
+        return;
+      }
       const saved = await saveShownBody(
         owner,
         () => submissions.current.isCurrent(submission) && !closed.current,
@@ -193,16 +212,7 @@ function ReplyEditor({
       }
       const confirmed = await confirmIssues(report);
       if (!submissions.current.isCurrent(submission) || closed.current || !confirmed) return;
-      if (latestBody.current !== saved.text) {
-        await showToast({
-          style: Toast.Style.Failure,
-          title: "The reply changed while it was checked",
-          message: "Send again to check and send what is on screen.",
-        });
-        return;
-      }
-
-      if (!submissions.current.isCurrent(submission) || closed.current) return;
+      if (!validateReply(saved.text)) return;
       if (report.allowed) {
         await scheduleWithUndo(saved.written);
       } else {

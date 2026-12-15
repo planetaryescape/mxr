@@ -254,4 +254,58 @@ module.exports = ({ bridge, render, row }) => {
     assert.equal(editor(view).error, undefined);
     await closeReply(view, calls);
   });
+
+  test("clearing or changing a reply as the send check starts stops the submission", async () => {
+    const calls = serve();
+    const view = await render(form());
+    await waitForView(() => assert.equal(view.root.findAllByType("Form.TextArea").length, 1));
+    for (const change of ["  \n", "A different reply"]) {
+      await act(async () => editor(view).onChange("Ready"));
+      await act(async () => {
+        const sending = submit(view).onSubmit();
+        editor(view).onChange(change);
+        await sending;
+      });
+      assert.equal(
+        calls.some(({ path }) => path.startsWith("compose/session/")),
+        false,
+      );
+      assert.match(editor(view).error, change.trim() ? /changed/ : /Write a reply/);
+    }
+    await act(async () => submit(view).onSubmit());
+    assert.equal(
+      calls.find(({ path }) => path === "compose/session/update").data.body,
+      "A different reply",
+    );
+    await closeReply(view, calls);
+  });
+
+  test("preview respects escaped asterisks and still formats emphasis", async () => {
+    const calls = serve();
+    const view = await render(form());
+    await waitForView(() => assert.equal(view.root.findAllByType("Form.TextArea").length, 1));
+    const text = "Use \\*literal\\*, *italic*, **bold**, \\\\*two* and \\\\\\*three\\*.";
+    await act(async () => editor(view).onChange(text + editor(view).value));
+    const preview = await render(view.root.findByType("Action.Push").props.target);
+    assert.ok(preview.root.findByType("Detail").props.markdown.includes(text));
+    await act(async () => preview.update(null));
+    await act(async () => submit(view).onSubmit());
+    assert.equal(calls.find(({ path }) => path === "compose/session/update").data.body, text);
+    await closeReply(view, calls);
+  });
+
+  test("undoing a partial deletion leaves the extra editor lines out of the reply", async () => {
+    const calls = serve();
+    const view = await render(form());
+    await waitForView(() => assert.equal(view.root.findAllByType("Form.TextArea").length, 1));
+    const space = editor(view).value;
+    const text = "Hi\u2028Ada,\n\nI’ll follow up.\n";
+    for (const count of [space.length, space.length - 2, space.length - 1, 1, 0, 1, space.length]) {
+      await act(async () => editor(view).onChange(text + space.slice(0, count)));
+      assert.equal(view.root.findByType("Action.Push").props.target.props.text, text);
+    }
+    await act(async () => submit(view).onSubmit());
+    assert.equal(calls.find(({ path }) => path === "compose/session/update").data.body, text);
+    await closeReply(view, calls);
+  });
 };

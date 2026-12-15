@@ -40,8 +40,12 @@ impl SchemaExtract {
 }
 
 static LD_JSON: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r#"(?is)<script[^>]+type\s*=\s*["']application/ld\+json["'][^>]*>(.*?)</script>"#)
-        .expect("valid ld+json regex")
+    regex::RegexBuilder::new(
+        r#"(?is)<script[^>]+type\s*=\s*["']application/ld\+json["'][^>]*>(.*?)</script>"#,
+    )
+    .dfa_size_limit(16 * 1024)
+    .build()
+    .expect("valid ld+json regex")
 });
 
 /// Parse a meaningful `ParcelDelivery` JSON-LD block from an HTML body, if

@@ -36,47 +36,70 @@ pub fn email_domain(email: &str) -> Option<String> {
 }
 
 static ANCHOR: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r#"(?is)<a\b[^>]*?\bhref\s*=\s*["']([^"']+)["'][^>]*>(.*?)</a>"#)
+    regex::RegexBuilder::new(r#"(?is)<a\b[^>]*?\bhref\s*=\s*["']([^"']+)["'][^>]*>(.*?)</a>"#)
+        .dfa_size_limit(16 * 1024)
+        .build()
         .expect("valid anchor regex")
 });
-static TAG: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?s)<[^>]*>").expect("valid tag regex"));
-static BARE_URL: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r#"https?://[^\s<>"')\]]+"#).expect("valid url regex"));
+static TAG: Lazy<Regex> = Lazy::new(|| {
+    regex::RegexBuilder::new(r"(?s)<[^>]*>")
+        .dfa_size_limit(16 * 1024)
+        .build()
+        .expect("valid tag regex")
+});
+static BARE_URL: Lazy<Regex> = Lazy::new(|| {
+    regex::RegexBuilder::new(r#"https?://[^\s<>"')\]]+"#)
+        .dfa_size_limit(16 * 1024)
+        .build()
+        .expect("valid url regex")
+});
 static NOT_ACTION: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(
+    regex::RegexBuilder::new(
         r"(?i)unsubscribe|opt[\s-]?out|e?mail\s+preferences|privacy|terms|cookie|facebook\.|twitter\.|instagram\.|linkedin\.|youtube\.|tiktok\.|\bx\.com|apps\.apple\.com|play\.google\.com|view\s+(this\s+)?(email\s+)?in\s+(your\s+)?browser",
-    )
+    ).dfa_size_limit(16 * 1024).build()
     .expect("valid not-action regex")
 });
 
 fn verb_regex(kind: TodoKind) -> &'static Regex {
     static BILL: Lazy<Regex> = Lazy::new(|| {
-        Regex::new(r"(?i)\b(pay(\s+(now|online|here|it|your\s+bill|(your\s+)?invoice|bill))?|make\s+a\s+payment|view\s+(and\s+pay\s+)?(your\s+)?(bill|invoice)|settle)\b")
+        regex::RegexBuilder::new(r"(?i)\b(pay(\s+(now|online|here|it|your\s+bill|(your\s+)?invoice|bill))?|make\s+a\s+payment|view\s+(and\s+pay\s+)?(your\s+)?(bill|invoice)|settle)\b").dfa_size_limit(16 * 1024).build()
             .expect("valid bill link regex")
     });
     static FIX: Lazy<Regex> = Lazy::new(|| {
-        Regex::new(r"(?i)\b(update|fix|retry|try\s+again|payment\s+(method|details)|billing|card\s+details)\b")
+        regex::RegexBuilder::new(r"(?i)\b(update|fix|retry|try\s+again|payment\s+(method|details)|billing|card\s+details)\b").dfa_size_limit(16 * 1024).build()
             .expect("valid fix link regex")
     });
     static RENEW: Lazy<Regex> = Lazy::new(|| {
-        Regex::new(r"(?i)\b(renew|renewal|get\s+(a\s+)?quote|review\s+your\s+(policy|renewal|plan|cover))\b")
+        regex::RegexBuilder::new(r"(?i)\b(renew|renewal|get\s+(a\s+)?quote|review\s+your\s+(policy|renewal|plan|cover))\b").dfa_size_limit(16 * 1024).build()
             .expect("valid renew link regex")
     });
     static VERIFY: Lazy<Regex> = Lazy::new(|| {
-        Regex::new(r"(?i)\b(verify|confirm|activate|validate)\b").expect("valid verify link regex")
+        regex::RegexBuilder::new(r"(?i)\b(verify|confirm|activate|validate)\b")
+            .dfa_size_limit(16 * 1024)
+            .build()
+            .expect("valid verify link regex")
     });
-    static SIGN: Lazy<Regex> = Lazy::new(|| {
-        Regex::new(
+    static SIGN: Lazy<Regex> =
+        Lazy::new(|| {
+            regex::RegexBuilder::new(
             r"(?i)\b(sign|review\s+(and|&)\s+sign|review\s+document|view\s+document|docusign)\b",
-        )
+        ).dfa_size_limit(16 * 1024).build()
         .expect("valid sign link regex")
-    });
+        });
     static RSVP: Lazy<Regex> = Lazy::new(|| {
-        Regex::new(r"(?i)\b(rsvp|accept|respond|reply|register|attend|let\s+us\s+know)\b")
-            .expect("valid rsvp link regex")
+        regex::RegexBuilder::new(
+            r"(?i)\b(rsvp|accept|respond|reply|register|attend|let\s+us\s+know)\b",
+        )
+        .dfa_size_limit(16 * 1024)
+        .build()
+        .expect("valid rsvp link regex")
     });
-    static OTHER: Lazy<Regex> =
-        Lazy::new(|| Regex::new(r"(?i)\b(confirm|manage|view)\b").expect("valid other link regex"));
+    static OTHER: Lazy<Regex> = Lazy::new(|| {
+        regex::RegexBuilder::new(r"(?i)\b(confirm|manage|view)\b")
+            .dfa_size_limit(16 * 1024)
+            .build()
+            .expect("valid other link regex")
+    });
     match kind {
         TodoKind::Bill => &BILL,
         TodoKind::PaymentFailed => &FIX,

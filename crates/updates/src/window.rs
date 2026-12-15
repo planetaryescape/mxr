@@ -69,32 +69,32 @@ pub struct Window {
 }
 
 static CODE: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)\b((verification|security|login|log-?in|sign-?in|one-?time|confirmation|access|authentication|auth|2fa|otp)\s+(code|pin|passcode)|your\s+(code|passcode|otp)\s+(is|:)|\botp\b|one-?time\s+pass(word|code))")
+    regex::RegexBuilder::new(r"(?i)\b((verification|security|login|log-?in|sign-?in|one-?time|confirmation|access|authentication|auth|2fa|otp)\s+(code|pin|passcode)|your\s+(code|passcode|otp)\s+(is|:)|\botp\b|one-?time\s+pass(word|code))").dfa_size_limit(16 * 1024).build()
         .expect("valid code regex")
 });
 
 static VERIFY: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)\b(verify|confirm)\s+(your\s+)?(email|e-mail|account|address|sign-?up|registration|subscription)\b")
+    regex::RegexBuilder::new(r"(?i)\b(verify|confirm)\s+(your\s+)?(email|e-mail|account|address|sign-?up|registration|subscription)\b").dfa_size_limit(16 * 1024).build()
         .expect("valid verify regex")
 });
 
 static SIGN_IN: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)\b(new\s+(sign-?in|log-?in|login|device)|sign-?in\s+(attempt|alert|from|on|to)|unusual\s+(sign-?in|log-?in|login|activity)|suspicious\s+(activity|sign-?in|log-?in|login)|security\s+alert|someone\s+(signed|logged)\s+in|was\s+(this|that|it)\s+you\??|access(ed)?\s+from\s+a\s+new)")
+    regex::RegexBuilder::new(r"(?i)\b(new\s+(sign-?in|log-?in|login|device)|sign-?in\s+(attempt|alert|from|on|to)|unusual\s+(sign-?in|log-?in|login|activity)|suspicious\s+(activity|sign-?in|log-?in|login)|security\s+alert|someone\s+(signed|logged)\s+in|was\s+(this|that|it)\s+you\??|access(ed)?\s+from\s+a\s+new)").dfa_size_limit(16 * 1024).build()
         .expect("valid sign-in regex")
 });
 
 static OFFER: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)(\b(sale|offer|deal|discount|promo(tion)?|coupon|voucher|flash\s+sale|black\s+friday)\b|\d+\s?%\s+off\b)")
+    regex::RegexBuilder::new(r"(?i)(\b(sale|offer|deal|discount|promo(tion)?|coupon|voucher|flash\s+sale|black\s+friday)\b|\d+\s?%\s+off\b)").dfa_size_limit(16 * 1024).build()
         .expect("valid offer regex")
 });
 
 static LIFETIME: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)\b(?:valid|expires?|good|active|usable)\s+(?:for|in|within)\s+(?:the\s+next\s+)?(\d{1,3})\s+(minutes?|mins?|hours?|hrs?|days?)\b")
+    regex::RegexBuilder::new(r"(?i)\b(?:valid|expires?|good|active|usable)\s+(?:for|in|within)\s+(?:the\s+next\s+)?(\d{1,3})\s+(minutes?|mins?|hours?|hrs?|days?)\b").dfa_size_limit(16 * 1024).build()
         .expect("valid lifetime regex")
 });
 
 static ENDS: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)\b(?:ends?|ending|closes?|expires?|last\s+day|until)\s+(?:on\s+|at\s+)?(today|tonight|midnight|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|in\s+(\d{1,2})\s+(hours?|days?))\b")
+    regex::RegexBuilder::new(r"(?i)\b(?:ends?|ending|closes?|expires?|last\s+day|until)\s+(?:on\s+|at\s+)?(today|tonight|midnight|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|in\s+(\d{1,2})\s+(hours?|days?))\b").dfa_size_limit(16 * 1024).build()
         .expect("valid ends regex")
 });
 

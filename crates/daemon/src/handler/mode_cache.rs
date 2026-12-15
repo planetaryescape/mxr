@@ -388,6 +388,7 @@ impl ModeCache {
         };
         if emptied {
             state.history_cache.evict_idle();
+            super::mail_kind::evict_idle_authored_cache();
         }
         for (view, lock) in due {
             let Ok(_building) = lock.try_lock() else {

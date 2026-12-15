@@ -80,7 +80,7 @@ pub(crate) mod job_recovery;
 mod keymap;
 mod llm_routes;
 pub(crate) mod local_read;
-mod mail_kind;
+pub(crate) mod mail_kind;
 mod mailbox;
 mod mailbox_accounts;
 pub(crate) mod messages;

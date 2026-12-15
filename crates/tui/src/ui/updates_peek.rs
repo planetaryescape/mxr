@@ -12,21 +12,35 @@ const LINE_MAX_CHARS: usize = 160;
 const SCAN_LINES: usize = 80;
 
 static BARE_LINK: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)^(?:\[[^\]]*\]\s*)?<?(?:https?://|www\.)\S+>?$").expect("valid pattern")
+    regex::RegexBuilder::new(r"(?i)^(?:\[[^\]]*\]\s*)?<?(?:https?://|www\.)\S+>?$")
+        .dfa_size_limit(16 * 1024)
+        .build()
+        .expect("valid pattern")
 });
-static IMAGE_PLACEHOLDER: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)^\[(?:image|img|cid)[^\]]*\]$").expect("valid pattern"));
+static IMAGE_PLACEHOLDER: LazyLock<Regex> = LazyLock::new(|| {
+    regex::RegexBuilder::new(r"(?i)^\[(?:image|img|cid)[^\]]*\]$")
+        .dfa_size_limit(16 * 1024)
+        .build()
+        .expect("valid pattern")
+});
 static BOILERPLATE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
+    regex::RegexBuilder::new(
         r"(?i)\b(?:view (?:this )?(?:email )?in (?:your )?browser|unsubscribe|manage (?:your )?(?:email )?preferences|privacy policy|terms of (?:service|use)|all rights reserved|you(?:'re| are) receiving this|do not reply|this is an automated)\b|^©",
-    )
+    ).dfa_size_limit(16 * 1024).build()
     .expect("valid pattern")
 });
 static GREETING: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)^(?:hi|hello|hey|dear)\b[^.!?]{0,40}[,!]?$").expect("valid pattern")
+    regex::RegexBuilder::new(r"(?i)^(?:hi|hello|hey|dear)\b[^.!?]{0,40}[,!]?$")
+        .dfa_size_limit(16 * 1024)
+        .build()
+        .expect("valid pattern")
 });
-static LEADING_MARKS: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^[\s>*\-#|]+").expect("valid pattern"));
+static LEADING_MARKS: LazyLock<Regex> = LazyLock::new(|| {
+    regex::RegexBuilder::new(r"^[\s>*\-#|]+")
+        .dfa_size_limit(16 * 1024)
+        .build()
+        .expect("valid pattern")
+});
 
 fn clip(line: &str) -> String {
     if line.chars().count() <= LINE_MAX_CHARS {

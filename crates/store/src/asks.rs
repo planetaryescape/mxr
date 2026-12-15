@@ -6,11 +6,11 @@ use mxr_core::asks::{AskAssessment, ASKS_POLICY_VERSION};
 use mxr_core::{AccountId, MessageId, ThreadId};
 use std::collections::HashMap;
 
-const ASKS_FOR_MESSAGES: &str = "SELECT a.assessment_json FROM (SELECT DISTINCT value FROM json_each(?3)) requested CROSS JOIN mail_assessments a ON a.message_id = requested.value JOIN messages m ON m.id = a.message_id AND m.account_id = a.account_id JOIN assessment_effective_thread_inputs i ON i.account_id = m.account_id AND i.thread_id = m.thread_id
-            WHERE a.account_id = ?1 AND a.policy_version = ?2 AND a.input_revision = i.effective_revision ORDER BY a.message_id";
+const ASKS_FOR_MESSAGES: &str = "SELECT a.assessment_json FROM (SELECT DISTINCT value FROM json_each(?3)) requested CROSS JOIN mail_assessments a ON a.message_id = requested.value AND a.policy_version = ?2 AND +a.account_id = ?1 JOIN messages m ON m.id = a.message_id AND +m.account_id = a.account_id JOIN assessment_effective_thread_inputs i ON i.account_id = m.account_id AND i.thread_id = m.thread_id
+            WHERE a.input_revision = i.effective_revision ORDER BY a.message_id";
 
-const ASK_FRESHNESS_FOR_MESSAGES: &str = "SELECT a.message_id, a.input_fingerprint, json_extract(a.assessment_json, '$.pending_body'), COALESCE(json_extract(a.assessment_json, '$.context_token'), '') FROM (SELECT DISTINCT value FROM json_each(?3)) requested CROSS JOIN mail_assessments a ON a.message_id = requested.value JOIN messages m ON m.id = a.message_id AND m.account_id = a.account_id JOIN assessment_effective_thread_inputs i ON i.account_id = m.account_id AND i.thread_id = m.thread_id
-            WHERE a.account_id = ?1 AND a.policy_version = ?2 AND a.input_revision = i.effective_revision";
+const ASK_FRESHNESS_FOR_MESSAGES: &str = "SELECT a.message_id, a.input_fingerprint, json_extract(a.assessment_json, '$.pending_body'), COALESCE(json_extract(a.assessment_json, '$.context_token'), '') FROM (SELECT DISTINCT value FROM json_each(?3)) requested CROSS JOIN mail_assessments a ON a.message_id = requested.value AND a.policy_version = ?2 AND +a.account_id = ?1 JOIN messages m ON m.id = a.message_id AND +m.account_id = a.account_id JOIN assessment_effective_thread_inputs i ON i.account_id = m.account_id AND i.thread_id = m.thread_id
+            WHERE a.input_revision = i.effective_revision";
 
 /// The fields that decide whether an automatic asks to-do still stands.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -252,6 +252,30 @@ impl super::Store {
         after: Option<(String, String)>,
         limit: u32,
     ) -> Result<(u64, Option<(String, String)>), sqlx::Error> {
+        if after.is_none() {
+            let has_superseded: bool = sqlx::query_scalar(
+                "SELECT EXISTS (
+                    SELECT 1 FROM accounts a
+                    WHERE EXISTS (
+                        SELECT 1 FROM mail_assessments m
+                        WHERE m.account_id = a.id
+                          AND m.policy_version >= 'asks-r2c-'
+                          AND m.policy_version < ?1
+                    ) OR EXISTS (
+                        SELECT 1 FROM mail_assessments m
+                        WHERE m.account_id = a.id
+                          AND m.policy_version > ?1
+                          AND m.policy_version < 'asks-r2c.'
+                    )
+                )",
+            )
+            .bind(ASKS_POLICY_VERSION)
+            .fetch_one(self.reader())
+            .await?;
+            if !has_superseded {
+                return Ok((0, None));
+            }
+        }
         let (after_message, after_policy) = after.unwrap_or_default();
         let candidates: Vec<(String, String)> = sqlx::query_as(
             "SELECT message_id, policy_version FROM mail_assessments

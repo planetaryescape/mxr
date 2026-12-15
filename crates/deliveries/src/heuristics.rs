@@ -40,14 +40,18 @@ pub struct Assessment {
 }
 
 static ORDER_NUMBER: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)\border\s*(?:#|no\.?|number)?\s*[:#]?\s*([A-Z0-9][A-Z0-9.\-]{4,})")
-        .expect("valid order-number regex")
+    regex::RegexBuilder::new(
+        r"(?i)\border\s*(?:#|no\.?|number)?\s*[:#]?\s*([A-Z0-9][A-Z0-9.\-]{4,})",
+    )
+    .dfa_size_limit(16 * 1024)
+    .build()
+    .expect("valid order-number regex")
 });
 
 static ETA_ISO: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(
+    regex::RegexBuilder::new(
         r"(?i)(?:arriv\w*|expected|estimated delivery|deliver(?:y|ed)?\s+by|arrives)\D{0,30}(\d{4}-\d{2}-\d{2})",
-    )
+    ).dfa_size_limit(16 * 1024).build()
     .expect("valid eta-iso regex")
 });
 

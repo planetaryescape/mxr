@@ -84,7 +84,7 @@ pub struct FirstRunProgress {
 /// Words in a subject or snippet that earn a read of the body. Cheap on
 /// headers, so the first run over a whole mailbox reads few bodies.
 static WORTH_READING: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)(order|receipt|invoice|statement|\bbill\b|payment|paid|booking|reservation|itinerary|ticket|e-ticket|boarding|confirm|shipped|dispatched|delivered|refund|return|warranty|contract|agreement|signed|lease|tenancy|policy|account (?:created|number|details)|purchase)")
+    regex::RegexBuilder::new(r"(?i)(order|receipt|invoice|statement|\bbill\b|payment|paid|booking|reservation|itinerary|ticket|e-ticket|boarding|confirm|shipped|dispatched|delivered|refund|return|warranty|contract|agreement|signed|lease|tenancy|policy|account (?:created|number|details)|purchase)").dfa_size_limit(16 * 1024).build()
         .expect("valid worth-reading regex")
 });
 

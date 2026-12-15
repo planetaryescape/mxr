@@ -7,7 +7,10 @@ use once_cell::sync::Lazy;
 use regex::Regex;
 
 fn regex(pattern: &str) -> Regex {
-    Regex::new(pattern).expect("headline regex literals compile")
+    regex::RegexBuilder::new(pattern)
+        .dfa_size_limit(16 * 1024)
+        .build()
+        .expect("headline regex literals compile")
 }
 
 /// "[AINews] ", "(Weekly) ".

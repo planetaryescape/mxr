@@ -166,7 +166,10 @@ fn normalisation_rules() -> &'static [(Regex, &'static str)] {
         .into_iter()
         .map(|(pattern, replacement)| {
             (
-                Regex::new(pattern).expect("normalisation pattern is a valid regex"),
+                regex::RegexBuilder::new(pattern)
+                    .dfa_size_limit(16 * 1024)
+                    .build()
+                    .expect("normalisation pattern is a valid regex"),
                 replacement,
             )
         })

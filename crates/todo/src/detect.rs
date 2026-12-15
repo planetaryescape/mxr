@@ -79,74 +79,79 @@ pub struct Detection {
 const BODY_CHARS: usize = 8_000;
 
 static PAID: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)\b(thank(s| you) for (your )?payment|payment (received|confirmation|confirmed|successful|complete|processed)|we('ve| have) received your payment|your receipt|receipt (for|from|#|number)|amount paid|paid on|has been paid|you('ve| have) paid|payment of [^.\n]{0,40}(was|has been) (received|processed|taken|successful)|refund(ed)?\b)")
+    regex::RegexBuilder::new(r"(?i)\b(thank(s| you) for (your )?payment|payment (received|confirmation|confirmed|successful|complete|processed)|we('ve| have) received your payment|your receipt|receipt (for|from|#|number)|amount paid|paid on|has been paid|you('ve| have) paid|payment of [^.\n]{0,40}(was|has been) (received|processed|taken|successful)|refund(ed)?\b)").dfa_size_limit(16 * 1024).build()
         .expect("valid paid regex")
 });
 
 static AUTO: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)\b(direct debit|will be (collected|taken|debited|charged)|we('ll| will) (collect|take|charge|debit)|scheduled payment|upcoming payment|automatic(ally)? (payment|pay|charge[ds]?|renew(s|ed|al)?|collected|taken)|auto[- ]?(pay|renew(s|al)?)|card on file|no action (is )?(needed|required)|(you )?don'?t need to do anything|nothing (else )?(you need )?to do|standing order|recurring payment)")
+    regex::RegexBuilder::new(r"(?i)\b(direct debit|will be (collected|taken|debited|charged)|we('ll| will) (collect|take|charge|debit)|scheduled payment|upcoming payment|automatic(ally)? (payment|pay|charge[ds]?|renew(s|ed|al)?|collected|taken)|auto[- ]?(pay|renew(s|al)?)|card on file|no action (is )?(needed|required)|(you )?don'?t need to do anything|nothing (else )?(you need )?to do|standing order|recurring payment)").dfa_size_limit(16 * 1024).build()
         .expect("valid auto regex")
 });
 
 static FAILED: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)\b(payment (has )?(failed|was declined|declined|was unsuccessful|unsuccessful|didn'?t go through|could not be (processed|taken|collected))|(can'?t|cannot|couldn'?t|could not|were unable to|we'?re unable to|unable to|had (some )?trouble) (process(ing)?|take|taking|collect(ing)?|charg(e|ing)) (your )?(latest |recent |last |most recent )?(payment|card|direct debit|subscription)|card (was|has been) declined|payment (method|details|card) (has )?expired|problem with your (payment|card|billing)|direct debit (was )?(unpaid|returned|cancelled|failed))")
+    regex::RegexBuilder::new(r"(?i)\b(payment (has )?(failed|was declined|declined|was unsuccessful|unsuccessful|didn'?t go through|could not be (processed|taken|collected))|(can'?t|cannot|couldn'?t|could not|were unable to|we'?re unable to|unable to|had (some )?trouble) (process(ing)?|take|taking|collect(ing)?|charg(e|ing)) (your )?(latest |recent |last |most recent )?(payment|card|direct debit|subscription)|card (was|has been) declined|payment (method|details|card) (has )?expired|problem with your (payment|card|billing)|direct debit (was )?(unpaid|returned|cancelled|failed))").dfa_size_limit(16 * 1024).build()
         .expect("valid failed regex")
 });
 
-static FIX_ASK: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(
+static FIX_ASK: Lazy<Regex> =
+    Lazy::new(|| {
+        regex::RegexBuilder::new(
         r"(?i)\b(update|fix) your (payment|billing|card)( method| details| information| info)?\b",
-    )
+    ).dfa_size_limit(16 * 1024).build()
     .expect("valid fix regex")
-});
+    });
 
 static BILL: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)\b(your (\w+ ){0,3}?(bill|invoice)\b|invoice\s*(#|no\.?|number|ref)|new invoice|amount (due|owed|outstanding|to pay)|balance (due|outstanding|to pay)|total due|payment (is )?(due|overdue)|payment (reminder|request)|(is|now) (overdue|past due)|due date|pay (by|before|now|your bill|online)|please pay|minimum payment|final (notice|reminder)|reminder to pay|request for payment)")
+    regex::RegexBuilder::new(r"(?i)\b(your (\w+ ){0,3}?(bill|invoice)\b|invoice\s*(#|no\.?|number|ref)|new invoice|amount (due|owed|outstanding|to pay)|balance (due|outstanding|to pay)|total due|payment (is )?(due|overdue)|payment (reminder|request)|(is|now) (overdue|past due)|due date|pay (by|before|now|your bill|online)|please pay|minimum payment|final (notice|reminder)|reminder to pay|request for payment)").dfa_size_limit(16 * 1024).build()
         .expect("valid bill regex")
 });
 
 static BANK_DETAILS: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)\b(sort code|account number|iban|bank transfer|bacs|routing number)\b")
-        .expect("valid bank regex")
+    regex::RegexBuilder::new(
+        r"(?i)\b(sort code|account number|iban|bank transfer|bacs|routing number)\b",
+    )
+    .dfa_size_limit(16 * 1024)
+    .build()
+    .expect("valid bank regex")
 });
 
 static RENEWAL: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)\b(renew(al)? (now|today|by|before|date|notice|invitation|reminder|quote|is due|due)|due for renewal|time to renew|(is|are) due to (expire|renew|end)|(expire|expires|expiring|ends|lapses?) (on|soon|in)|renews on)\b")
+    regex::RegexBuilder::new(r"(?i)\b(renew(al)? (now|today|by|before|date|notice|invitation|reminder|quote|is due|due)|due for renewal|time to renew|(is|are) due to (expire|renew|end)|(expire|expires|expiring|ends|lapses?) (on|soon|in)|renews on)\b").dfa_size_limit(16 * 1024).build()
         .expect("valid renewal regex")
 });
 
 static RENEWAL_OBJECT: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)\byour ((?:[a-z]+ ){0,3}?(insurance|policy|cover|mot|tv licen[cs]e|driving licen[cs]e|licen[cs]e|passport|visa|membership|domain|warranty|tenancy|lease|road tax|vehicle tax|breakdown cover|id card))\b")
+    regex::RegexBuilder::new(r"(?i)\byour ((?:[a-z]+ ){0,3}?(insurance|policy|cover|mot|tv licen[cs]e|driving licen[cs]e|licen[cs]e|passport|visa|membership|domain|warranty|tenancy|lease|road tax|vehicle tax|breakdown cover|id card))\b").dfa_size_limit(16 * 1024).build()
         .expect("valid renewal object regex")
 });
 
 static PROMO: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)(\d+% off|save \d+%|\bsale\b|limited[- ]time|exclusive offer|special offer|discount code|promo code)")
+    regex::RegexBuilder::new(r"(?i)(\d+% off|save \d+%|\bsale\b|limited[- ]time|exclusive offer|special offer|discount code|promo code)").dfa_size_limit(16 * 1024).build()
         .expect("valid promo regex")
 });
 
 static SIGN: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)\b(please (review and )?sign|ready (for your signature|to sign|for signing)|awaiting your signature|requires? your signature|signature (required|requested|needed)|sign (the|your|this) (document|contract|agreement|form|lease|letter|offer|nda)|please docusign|review and sign|complete with docusign)")
+    regex::RegexBuilder::new(r"(?i)\b(please (review and )?sign|ready (for your signature|to sign|for signing)|awaiting your signature|requires? your signature|signature (required|requested|needed)|sign (the|your|this) (document|contract|agreement|form|lease|letter|offer|nda)|please docusign|review and sign|complete with docusign)").dfa_size_limit(16 * 1024).build()
         .expect("valid sign regex")
 });
 
 static SIGN_DONE: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)^(completed|signed|voided|declined)\b|has been (signed|completed)|signed by all|all parties have signed")
+    regex::RegexBuilder::new(r"(?i)^(completed|signed|voided|declined)\b|has been (signed|completed)|signed by all|all parties have signed").dfa_size_limit(16 * 1024).build()
         .expect("valid sign done regex")
 });
 
 static VERIFY: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)\b(verify|confirm|activate|validate) (your |this |the )?(new )?(email( address)?|e-mail|account|identity|address|phone( number)?|mobile( number)?|registration|sign-?up|subscription|booking|reservation|attendance|appointment)\b")
+    regex::RegexBuilder::new(r"(?i)\b(verify|confirm|activate|validate) (your |this |the )?(new )?(email( address)?|e-mail|account|identity|address|phone( number)?|mobile( number)?|registration|sign-?up|subscription|booking|reservation|attendance|appointment)\b").dfa_size_limit(16 * 1024).build()
         .expect("valid verify regex")
 });
 
 pub(crate) static SECURITY: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)\b((verification|security|one[- ]time|login|sign[- ]in|access|confirmation) code|passcode|\botp\b|new sign[- ]?in (to|from|on|detected)|sign[- ]in attempt|login attempt|was this you|password (reset|change)|reset your password)")
+    regex::RegexBuilder::new(r"(?i)\b((verification|security|one[- ]time|login|sign[- ]in|access|confirmation) code|passcode|\botp\b|new sign[- ]?in (to|from|on|detected)|sign[- ]in attempt|login attempt|was this you|password (reset|change)|reset your password)").dfa_size_limit(16 * 1024).build()
         .expect("valid security regex")
 });
 
 static RSVP: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)\b(rsvp|please (let (us|me) know|confirm) (if|whether) you('ll| can| will| are able to)? ?(be able to )?(attend|come|make it|join)|kindly (reply|respond|confirm (your )?attendance)|will you (be )?(attending|joining|coming)|are you (able to )?(coming|attending|joining))")
+    regex::RegexBuilder::new(r"(?i)\b(rsvp|please (let (us|me) know|confirm) (if|whether) you('ll| can| will| are able to)? ?(be able to )?(attend|come|make it|join)|kindly (reply|respond|confirm (your )?attendance)|will you (be )?(attending|joining|coming)|are you (able to )?(coming|attending|joining))").dfa_size_limit(16 * 1024).build()
         .expect("valid rsvp regex")
 });
 
@@ -837,7 +842,7 @@ pub(crate) fn bill_thing(text: &str) -> Option<String> {
 }
 
 static SIGN_SUBJECT: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)^(?:re:\s*|fwd?:\s*)*(?:please\s+)?(?:docusign|sign|signature\s+(?:requested|required)|review\s+and\s+sign|action\s+required)\s*(?:on|for)?\s*:\s*(.+)$")
+    regex::RegexBuilder::new(r"(?i)^(?:re:\s*|fwd?:\s*)*(?:please\s+)?(?:docusign|sign|signature\s+(?:requested|required)|review\s+and\s+sign|action\s+required)\s*(?:on|for)?\s*:\s*(.+)$").dfa_size_limit(16 * 1024).build()
         .expect("valid sign subject regex")
 });
 
@@ -851,7 +856,7 @@ fn sign_object(subject: &str) -> Option<String> {
 }
 
 static EVENT_PREFIX: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)^(?:re:\s*|fwd?:\s*)*(?:rsvp|invitation|invite|you'?re invited(?: to)?|save the date|join us(?: for)?)\s*[:\-]?\s*")
+    regex::RegexBuilder::new(r"(?i)^(?:re:\s*|fwd?:\s*)*(?:rsvp|invitation|invite|you'?re invited(?: to)?|save the date|join us(?: for)?)\s*[:\-]?\s*").dfa_size_limit(16 * 1024).build()
         .expect("valid event prefix regex")
 });
 

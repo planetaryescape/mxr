@@ -3,21 +3,27 @@ use once_cell::sync::Lazy;
 use regex::Regex;
 
 static REQUIRED: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(
+    regex::RegexBuilder::new(
     r"(?i)\b(?:the|your|this|our|my)\s+(?P<object>[\p{L}\p{N}][\p{L}\p{N} '’-]{0,100}?)\s+(?:must|needs to|is required to)\s+be\s+(?P<verb>completed|finished|submitted)\b"
-).expect("required completion")
+).dfa_size_limit(16 * 1024).build().expect("required completion")
 });
 static FOLLOWUP: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)^(?:please\s+)?(?:finish|complete|submit)\s+(?:it|this|that)\b")
+    regex::RegexBuilder::new(r"(?i)^(?:please\s+)?(?:finish|complete|submit)\s+(?:it|this|that)\b")
+        .dfa_size_limit(16 * 1024)
+        .build()
         .expect("completion continuation")
 });
 static DELIVERY: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(
+    regex::RegexBuilder::new(
     r"(?i)^(?:send|provide|upload|return)\s+(?:(?:me|us)\s+)?(?:the|a|your|its)\s+(?:certificate|confirmation|proof|copy|results?)\b"
-).expect("completion evidence")
+).dfa_size_limit(16 * 1024).build().expect("completion evidence")
 });
-static LINK: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?i)\s+(?:and|then)\s+").expect("completion link"));
+static LINK: Lazy<Regex> = Lazy::new(|| {
+    regex::RegexBuilder::new(r"(?i)\s+(?:and|then)\s+")
+        .dfa_size_limit(16 * 1024)
+        .build()
+        .expect("completion link")
+});
 
 pub(super) fn required(text: &str) -> bool {
     REQUIRED.is_match(text)

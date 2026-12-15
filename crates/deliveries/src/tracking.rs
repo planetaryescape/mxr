@@ -15,11 +15,18 @@ pub struct ValidatedTracking {
     pub tracking_url: Option<String>,
 }
 
-static CONTIGUOUS: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?i)[0-9A-Z]{8,35}").expect("valid contiguous-token regex"));
+static CONTIGUOUS: Lazy<Regex> = Lazy::new(|| {
+    regex::RegexBuilder::new(r"(?i)[0-9A-Z]{8,35}")
+        .dfa_size_limit(16 * 1024)
+        .build()
+        .expect("valid contiguous-token regex")
+});
 
 static GROUPED: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)(?:[0-9A-Z]{1,6}[ \-]){2,}[0-9A-Z]{1,6}").expect("valid grouped-token regex")
+    regex::RegexBuilder::new(r"(?i)(?:[0-9A-Z]{1,6}[ \-]){2,}[0-9A-Z]{1,6}")
+        .dfa_size_limit(16 * 1024)
+        .build()
+        .expect("valid grouped-token regex")
 });
 
 /// Extract and validate tracking numbers from free text (subject + body).

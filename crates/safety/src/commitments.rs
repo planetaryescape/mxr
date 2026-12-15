@@ -11,14 +11,14 @@ use once_cell::sync::Lazy;
 use regex::Regex;
 
 static FIRST_PERSON_PROMISE: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(
+    regex::RegexBuilder::new(
         r"(?im)\bI\s*(?:'?ll|will|can|am\s+going\s+to|'?m\s+going\s+to)\s+([a-z][a-z\s\-']{2,80}?)(?:[.!\n]|$)",
-    )
+    ).dfa_size_limit(16 * 1024).build()
     .expect("first-person promise regex literal compiles")
 });
 
 static FOLLOW_UP_PHRASE: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)\bI\s*(?:'?ll|will)\s+(follow\s+up|get\s+back|circle\s+back|send|share|file|review|update|ping|reach\s+out)\b")
+    regex::RegexBuilder::new(r"(?i)\bI\s*(?:'?ll|will)\s+(follow\s+up|get\s+back|circle\s+back|send|share|file|review|update|ping|reach\s+out)\b").dfa_size_limit(16 * 1024).build()
         .expect("follow-up phrase regex literal compiles")
 });
 

@@ -61,9 +61,9 @@ static FIGURE: Lazy<Regex> = Lazy::new(|| {
         .collect::<Vec<_>>()
         .join("|");
     let mark = format!(r"(?:{symbols}|\b(?:{})\b)", CODES.join("|"));
-    Regex::new(&format!(
+    regex::RegexBuilder::new(&format!(
         r"(?P<pre>{mark})?[ \t\u{{a0}}\u{{202f}}]?(?P<num>[0-9]+(?:[.,'’\u{{a0}}\u{{202f}}][0-9]+)*)(?:[ \t\u{{a0}}\u{{202f}}]?(?P<post>{mark}))?"
-    ))
+    )).dfa_size_limit(16 * 1024).build()
     .expect("valid figure regex")
 });
 

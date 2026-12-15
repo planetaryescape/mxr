@@ -2,12 +2,19 @@ use once_cell::sync::Lazy;
 use regex::Regex;
 
 static SENT_FROM: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)^sent from (my )?(iphone|ipad|android|galaxy|samsung|outlook|mail)")
-        .expect("signature regex literal should compile")
+    regex::RegexBuilder::new(
+        r"(?i)^sent from (my )?(iphone|ipad|android|galaxy|samsung|outlook|mail)",
+    )
+    .dfa_size_limit(16 * 1024)
+    .build()
+    .expect("signature regex literal should compile")
 });
 
 static PHONE_PATTERN: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"[\+]?\d[\d\s\-\(\)]{7,}").expect("phone regex literal should compile")
+    regex::RegexBuilder::new(r"[\+]?\d[\d\s\-\(\)]{7,}")
+        .dfa_size_limit(16 * 1024)
+        .build()
+        .expect("phone regex literal should compile")
 });
 
 /// Strip the signature from plain text.

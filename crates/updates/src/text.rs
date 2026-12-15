@@ -18,7 +18,7 @@ pub fn clip(value: &str, max: usize) -> String {
 /// Lines that say nothing about the update itself: greetings, view in
 /// browser, unsubscribe and legal footers, sign-offs.
 static BOILERPLATE: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(
+    regex::RegexBuilder::new(
         r"(?ix)^(
             (hi|hello|hey|dear|greetings)\b[^.!?]{0,40}[,!:]?$
           | .*\b(view|read|open)\s+(this|it|the\s+email|in\s+(your\s+)?(web\s+)?browser|online)\b.*
@@ -33,7 +33,7 @@ static BOILERPLATE: Lazy<Regex> = Lazy::new(|| {
           | https?://\S+$
           | [^\p{L}\p{N}]*$
         )",
-    )
+    ).dfa_size_limit(16 * 1024).build()
     .expect("valid boilerplate regex")
 });
 
@@ -50,18 +50,22 @@ pub fn first_informative_line(body: &str, max: usize) -> Option<String> {
         .map(|line| clip(line, max))
 }
 
-static URL: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r#"https?://[^\s<>"')\]]+"#).expect("valid url regex"));
+static URL: Lazy<Regex> = Lazy::new(|| {
+    regex::RegexBuilder::new(r#"https?://[^\s<>"')\]]+"#)
+        .dfa_size_limit(16 * 1024)
+        .build()
+        .expect("valid url regex")
+});
 
 static LINK_CUE: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)\b(view|open|see|track|details|review|check|read|status|report|dashboard|order|build|run|incident|activity)\b")
+    regex::RegexBuilder::new(r"(?i)\b(view|open|see|track|details|review|check|read|status|report|dashboard|order|build|run|incident|activity)\b").dfa_size_limit(16 * 1024).build()
         .expect("valid link cue regex")
 });
 
 /// Links that are never the update: unsubscribing, settings, legal and
 /// help pages, images and tracking pixels.
 static LINK_NOISE: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)(unsubscribe|preferences|opt-?out|privacy|terms|/help\b|support\.|/settings|\.(png|jpe?g|gif|svg)(\?|$)|/pixel|/open\?|/o/|mailto:)")
+    regex::RegexBuilder::new(r"(?i)(unsubscribe|preferences|opt-?out|privacy|terms|/help\b|support\.|/settings|\.(png|jpe?g|gif|svg)(\?|$)|/pixel|/open\?|/o/|mailto:)").dfa_size_limit(16 * 1024).build()
         .expect("valid link noise regex")
 });
 

@@ -22,12 +22,18 @@ const MIN_ID_CHARS: usize = 8;
 const MIN_NAME_CHARS: usize = 5;
 
 static MXR_LINK: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\[([^\]\n]*)\]\(mxr:([a-z]+)/([^)\s]+)\)").expect("valid link pattern")
+    regex::RegexBuilder::new(r"\[([^\]\n]*)\]\(mxr:([a-z]+)/([^)\s]+)\)")
+        .dfa_size_limit(16 * 1024)
+        .build()
+        .expect("valid link pattern")
 });
 
 /// Markdown a name must not be linked inside: links and code.
 static LINK_OR_CODE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\[[^\]\n]*\]\([^)\n]*\)|`[^`\n]*`").expect("valid markdown pattern")
+    regex::RegexBuilder::new(r"\[[^\]\n]*\]\([^)\n]*\)|`[^`\n]*`")
+        .dfa_size_limit(16 * 1024)
+        .build()
+        .expect("valid markdown pattern")
 });
 
 /// The emails and people a reply links, in the order it names them, each

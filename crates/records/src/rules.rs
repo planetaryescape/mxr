@@ -51,7 +51,10 @@ fn rule(kind: RecordKind, stage: Stage, pattern: &str) -> KindRule {
     KindRule {
         kind,
         stage,
-        pattern: Regex::new(&format!("(?i){pattern}")).expect("valid kind rule"),
+        pattern: regex::RegexBuilder::new(&format!("(?i){pattern}"))
+            .dfa_size_limit(16 * 1024)
+            .build()
+            .expect("valid kind rule"),
     }
 }
 
@@ -125,88 +128,100 @@ static KIND_RULES: Lazy<Vec<KindRule>> = Lazy::new(|| {
 });
 
 static NOT_A_RECORD: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(
+    regex::RegexBuilder::new(
         r"(?i)\d+\s?% off|\bsale\b|\bdeals?\b|\boffers?\b|\bcomplete your (?:order|purchase|booking)\b|\bin your (?:cart|basket)\b|\bforgot something\b|\brate your\b|\breview your\b|\bhow was\b|\bwebinar\b|\bnewsletter\b|\blast chance\b|\bdon'?t miss\b|\bsave \d|\bfree shipping\b|\bdiscount\b|\bwin\b|\bsurvey\b|\bcan'?t process\b|\bcould(?:n'?t| not)\b|\bfailed\b|\bdeclined\b|\bunsuccessful\b|\bproblem with your payment\b|\bupdate your payment\b|\baction required\b",
-    )
+    ).dfa_size_limit(16 * 1024).build()
     .expect("valid marketing regex")
 });
 
 /// A labelled reference: the label words, then the value. Labels are
 /// matched in any case; the value must look like an identifier.
 static REFERENCE: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(
+    regex::RegexBuilder::new(
         r"\b(?P<label>(?i:order|booking|confirmation|reservation|invoice|receipt|document|reference|ref|account|policy|ticket|transaction|customer|membership|itinerary|pnr))\.?\s*(?:(?i:number|no\.?|num|nr|code|id|ref(?:erence)?)\s*)?(?:(?i:is)\s*)?[:#\-]?\s*#?\s*(?P<value>[A-Z0-9](?:[A-Za-z0-9/\-]*\d[A-Za-z0-9/\-]*|[A-Z0-9]{4,7}))\b",
-    )
+    ).dfa_size_limit(16 * 1024).build()
     .expect("valid reference regex")
 });
 
-static HAS_DIGIT: Lazy<Regex> = Lazy::new(|| Regex::new(r"\d").expect("valid digit regex"));
-static UPPER_CODE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"^[A-Z0-9]{5,8}$").expect("valid code regex"));
+static HAS_DIGIT: Lazy<Regex> = Lazy::new(|| {
+    regex::RegexBuilder::new(r"\d")
+        .dfa_size_limit(16 * 1024)
+        .build()
+        .expect("valid digit regex")
+});
+static UPPER_CODE: Lazy<Regex> = Lazy::new(|| {
+    regex::RegexBuilder::new(r"^[A-Z0-9]{5,8}$")
+        .dfa_size_limit(16 * 1024)
+        .build()
+        .expect("valid code regex")
+});
 
 static TOTAL_STRONG: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(
+    regex::RegexBuilder::new(
         r"(?i)(grand total|order total|total paid|amount paid|total charged|amount charged|you paid|payment of|total amount|total due|amount due|balance due|total to pay|total \(inc|total incl|total:)",
-    )
+    ).dfa_size_limit(16 * 1024).build()
     .expect("valid total regex")
 });
 static TOTAL_WEAK: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)\b(total|amount|price|cost|fare|charge)\b").expect("valid weak total regex")
+    regex::RegexBuilder::new(r"(?i)\b(total|amount|price|cost|fare|charge)\b")
+        .dfa_size_limit(16 * 1024)
+        .build()
+        .expect("valid weak total regex")
 });
 static NOT_TOTAL: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)\b(sub-?total|tax|vat|shipping|delivery|postage|discount|saving|saved|previous|balance brought|credit limit|minimum payment)\b")
+    regex::RegexBuilder::new(r"(?i)\b(sub-?total|tax|vat|shipping|delivery|postage|discount|saving|saved|previous|balance brought|credit limit|minimum payment)\b").dfa_size_limit(16 * 1024).build()
         .expect("valid not-total regex")
 });
 
 static ISSUED_TRIGGER: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(&format!(
+    regex::RegexBuilder::new(&format!(
         r"(?i)\b(?:order date|order placed|ordered on|date of purchase|purchase date|invoice date|date issued|issue date|issued on|transaction date|payment date|booking date|booked on|statement date)(?:\s*(?:on|is|:|-))*\s*(?P<date>{})",
         *DATE_EXPR
-    ))
+    )).dfa_size_limit(16 * 1024).build()
     .expect("valid issued trigger")
 });
 static RETURN_TRIGGER: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(&format!(
+    regex::RegexBuilder::new(&format!(
         r"(?i)\b(?:return by|return before|returns? accepted until|return (?:it )?(?:until|by)|return window (?:closes|ends)(?: on)?|eligible for return until)(?:\s*(?:on|is|:|-))*\s*(?P<date>{})",
         *DATE_EXPR
-    ))
+    )).dfa_size_limit(16 * 1024).build()
     .expect("valid return trigger")
 });
 static WARRANTY_TRIGGER: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(&format!(
+    regex::RegexBuilder::new(&format!(
         r"(?i)\bwarranty (?:valid )?(?:until|expires(?: on)?|ends(?: on)?|to)(?:\s*(?:on|is|:|-))*\s*(?P<date>{})",
         *DATE_EXPR
-    ))
+    )).dfa_size_limit(16 * 1024).build()
     .expect("valid warranty trigger")
 });
 static WARRANTY_YEARS: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)\b(?P<n>\d{1,2}|one|two|three|five)[- ]year(?:s)?(?: limited| manufacturer'?s?)? (?:warranty|guarantee)\b")
+    regex::RegexBuilder::new(r"(?i)\b(?P<n>\d{1,2}|one|two|three|five)[- ]year(?:s)?(?: limited| manufacturer'?s?)? (?:warranty|guarantee)\b").dfa_size_limit(16 * 1024).build()
         .expect("valid warranty years regex")
 });
 static VALID_TRIGGER: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(&format!(
+    regex::RegexBuilder::new(&format!(
         r"(?i)\b(?:valid until|valid through|valid to|expires on|expiry date|expiration date)(?:\s*(?:on|is|:|-))*\s*(?P<date>{})",
         *DATE_EXPR
-    ))
+    )).dfa_size_limit(16 * 1024).build()
     .expect("valid validity trigger")
 });
 static SPAN_START_TRIGGER: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(&format!(
+    regex::RegexBuilder::new(&format!(
         r"(?i)\b(?:check-in|check in|arrival|departs?|departure|pick-?up)(?: date)?(?:\s*(?:on|is|:|-))*\s*(?P<date>{})",
         *DATE_EXPR
-    ))
+    )).dfa_size_limit(16 * 1024).build()
     .expect("valid span start trigger")
 });
 static SPAN_END_TRIGGER: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(&format!(
+    regex::RegexBuilder::new(&format!(
         r"(?i)\b(?:check-out|check out|checkout|drop-?off)(?: date)?(?:\s*(?:on|is|:|-))*\s*(?P<date>{})",
         *DATE_EXPR
-    ))
+    )).dfa_size_limit(16 * 1024).build()
     .expect("valid span end trigger")
 });
 
 static TITLE_NOISE: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)^(?:re|fwd?|fw):\s*|\b(?:your|thanks for your|thank you for your)\b|\b(?:order|booking|reservation) (?:confirmation|confirmed|details)\b|\b(?:has been|has|was) (?:shipped|dispatched|delivered)\b|\breceipt (?:for|from)\b|#\s*[A-Za-z0-9\-]+|\b(?:no\.?|number)\s*[A-Za-z0-9\-]+|[!:|]+")
+    regex::RegexBuilder::new(r"(?i)^(?:re|fwd?|fw):\s*|\b(?:your|thanks for your|thank you for your)\b|\b(?:order|booking|reservation) (?:confirmation|confirmed|details)\b|\b(?:has been|has|was) (?:shipped|dispatched|delivered)\b|\breceipt (?:for|from)\b|#\s*[A-Za-z0-9\-]+|\b(?:no\.?|number)\s*[A-Za-z0-9\-]+|[!:|]+").dfa_size_limit(16 * 1024).build()
         .expect("valid title noise regex")
 });
 
@@ -569,9 +584,9 @@ pub fn issuer_from_sender(from_name: Option<&str>, from_email: &str) -> String {
 }
 
 static WORDED_DAY: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(
+    regex::RegexBuilder::new(
         r"(?i)^(?:[a-z]+,?\s+)?(?:(?P<d1>\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?(?P<m1>[a-z]+)\.?|(?P<m2>[a-z]+)\.?\s+(?P<d2>\d{1,2})(?:st|nd|rd|th)?)(?:,?\s+(?P<y>\d{4}))?$",
-    )
+    ).dfa_size_limit(16 * 1024).build()
     .expect("valid worded day regex")
 });
 

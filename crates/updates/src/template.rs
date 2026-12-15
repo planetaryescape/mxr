@@ -7,13 +7,19 @@ use once_cell::sync::Lazy;
 use regex::Regex;
 
 static PREFIX: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)^\s*(?:(?:re|fwd?|aw|sv|notification|alert|reminder)\s*:\s*)+")
+    regex::RegexBuilder::new(r"(?i)^\s*(?:(?:re|fwd?|aw|sv|notification|alert|reminder)\s*:\s*)+")
+        .dfa_size_limit(16 * 1024)
+        .build()
         .expect("valid prefix regex")
 });
 
 /// A leading "[acme/api]" or "[Strava]" tag.
-static TAG: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"^\s*\[[^\]]{1,60}\]\s*").expect("valid tag regex"));
+static TAG: Lazy<Regex> = Lazy::new(|| {
+    regex::RegexBuilder::new(r"^\s*\[[^\]]{1,60}\]\s*")
+        .dfa_size_limit(16 * 1024)
+        .build()
+        .expect("valid tag regex")
+});
 
 /// The subject a person would read: prefixes and leading tags gone, a
 /// brand prefix ("Strava: ") or suffix (" - Strava", " | Vercel") naming
@@ -98,7 +104,10 @@ static MASKS: Lazy<Vec<(Regex, &'static str)>> = Lazy::new(|| {
         .into_iter()
         .map(|(pattern, mask)| {
             (
-                Regex::new(&format!("(?i){pattern}")).expect("valid mask regex"),
+                regex::RegexBuilder::new(&format!("(?i){pattern}"))
+                    .dfa_size_limit(16 * 1024)
+                    .build()
+                    .expect("valid mask regex"),
                 mask,
             )
         })

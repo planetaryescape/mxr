@@ -56,6 +56,7 @@ fn ignored(table: &str) -> bool {
 pub struct ChangeFeed {
     seq: AtomicU64,
     label_inputs: AtomicU64,
+    reply_pair_inputs: AtomicU64,
     /// Milliseconds after `started` of the latest counted commit.
     last_ms: AtomicU64,
     started: Instant,
@@ -66,6 +67,7 @@ impl Default for ChangeFeed {
         Self {
             seq: AtomicU64::new(0),
             label_inputs: AtomicU64::new(0),
+            reply_pair_inputs: AtomicU64::new(0),
             last_ms: AtomicU64::new(0),
             started: Instant::now(),
         }
@@ -92,6 +94,10 @@ impl ChangeFeed {
         self.label_inputs.load(Ordering::Acquire)
     }
 
+    pub(crate) fn reply_pair_inputs(&self) -> u64 {
+        self.reply_pair_inputs.load(Ordering::Acquire)
+    }
+
     pub(crate) fn record(&self) {
         let now = u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX);
         self.last_ms.store(now, Ordering::Release);
@@ -105,17 +111,25 @@ impl ChangeFeed {
     ) -> Result<(), sqlx::Error> {
         const VIEW: u8 = 1;
         const LABEL_INPUTS: u8 = 2;
+        const REPLY_PAIR_INPUTS: u8 = 4;
         let touched = Arc::new(AtomicU8::new(0));
         let mut handle = connection.lock_handle().await?;
         let on_update = Arc::clone(&touched);
         handle.set_update_hook(move |change| {
+            let mut bits = 0u8;
             if matches!(change.table, "messages" | "message_labels")
                 || (change.table == "labels"
                     && !matches!(change.operation, sqlx::sqlite::SqliteOperation::Update))
             {
-                on_update.store(VIEW | LABEL_INPUTS, Ordering::Release);
+                bits |= VIEW | LABEL_INPUTS;
             } else if !ignored(change.table) {
-                on_update.fetch_or(VIEW, Ordering::Release);
+                bits |= VIEW;
+            }
+            if matches!(change.table, "messages" | "reply_pair_pending") {
+                bits |= REPLY_PAIR_INPUTS;
+            }
+            if bits != 0 {
+                on_update.fetch_or(bits, Ordering::Release);
             }
         });
         let on_commit = Arc::clone(&touched);
@@ -124,6 +138,9 @@ impl ChangeFeed {
             let changes = on_commit.swap(0, Ordering::AcqRel);
             if changes & LABEL_INPUTS != 0 {
                 feed.label_inputs.fetch_add(1, Ordering::AcqRel);
+            }
+            if changes & REPLY_PAIR_INPUTS != 0 {
+                feed.reply_pair_inputs.fetch_add(1, Ordering::AcqRel);
             }
             if changes & VIEW != 0 {
                 feed.record();
@@ -296,5 +313,60 @@ mod tests {
             .await
             .expect("the writer is free again");
         assert!(after > before, "the committed insert is in the count");
+    }
+
+    #[tokio::test]
+    async fn reply_pair_inputs_ignores_non_message_writes() {
+        use mxr_core::id::LabelId;
+        use mxr_core::types::{Label, LabelKind};
+        use std::time::Duration;
+
+        let store = Store::in_memory().await.unwrap();
+        let account = test_account();
+        store.insert_account(&account).await.unwrap();
+        let before_reply = store
+            .reply_pair_inputs_landed(Duration::from_secs(5))
+            .await
+            .unwrap();
+        let before_view = store.changes_landed(Duration::from_secs(5)).await.unwrap();
+
+        let label = Label {
+            id: LabelId::from_scoped_provider_id(&account.id, "fake", "INBOX"),
+            account_id: account.id.clone(),
+            name: "Inbox".into(),
+            kind: LabelKind::System,
+            color: None,
+            provider_id: "INBOX".into(),
+            unread_count: 0,
+            total_count: 0,
+            role: None,
+        };
+        store.upsert_label(&label).await.unwrap();
+
+        assert!(
+            store.changes_landed(Duration::from_secs(5)).await.unwrap() > before_view,
+            "label insert counts as a view change"
+        );
+        assert_eq!(
+            store
+                .reply_pair_inputs_landed(Duration::from_secs(5))
+                .await
+                .unwrap(),
+            before_reply,
+            "label insert must not trigger reply-pair reconciliation"
+        );
+
+        let message = TestEnvelopeBuilder::new()
+            .account_id(account.id.clone())
+            .build();
+        store.upsert_envelope(&message).await.unwrap();
+        assert!(
+            store
+                .reply_pair_inputs_landed(Duration::from_secs(5))
+                .await
+                .unwrap()
+                > before_reply,
+            "message insert must bump reply_pair_inputs"
+        );
     }
 }

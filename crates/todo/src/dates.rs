@@ -40,30 +40,50 @@ pub static DATE_EXPR: Lazy<String> = Lazy::new(|| {
 });
 
 static NUMERIC: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"^(\d{1,2})[/.](\d{1,2})[/.](\d{2,4})$").expect("valid numeric date regex")
+    regex::RegexBuilder::new(r"^(\d{1,2})[/.](\d{1,2})[/.](\d{2,4})$")
+        .dfa_size_limit(16 * 1024)
+        .build()
+        .expect("valid numeric date regex")
 });
-static ISO: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"^(\d{4})-(\d{2})-(\d{2})$").expect("valid iso date regex"));
+static ISO: Lazy<Regex> = Lazy::new(|| {
+    regex::RegexBuilder::new(r"^(\d{4})-(\d{2})-(\d{2})$")
+        .dfa_size_limit(16 * 1024)
+        .build()
+        .expect("valid iso date regex")
+});
 static WEEKDAY_PREFIX: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(&format!(r"(?i)^(?:{WEEKDAYS}),?\s+(\d|(?:{MONTHS}))"))
+    regex::RegexBuilder::new(&format!(r"(?i)^(?:{WEEKDAYS}),?\s+(\d|(?:{MONTHS}))"))
+        .dfa_size_limit(16 * 1024)
+        .build()
         .expect("valid weekday prefix regex")
 });
-static ORDINAL: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?i)\b(\d{1,2})(?:st|nd|rd|th)\b").expect("valid ordinal regex"));
-static HAS_YEAR: Lazy<Regex> = Lazy::new(|| Regex::new(r"\b\d{4}\b").expect("valid year regex"));
+static ORDINAL: Lazy<Regex> = Lazy::new(|| {
+    regex::RegexBuilder::new(r"(?i)\b(\d{1,2})(?:st|nd|rd|th)\b")
+        .dfa_size_limit(16 * 1024)
+        .build()
+        .expect("valid ordinal regex")
+});
+static HAS_YEAR: Lazy<Regex> = Lazy::new(|| {
+    regex::RegexBuilder::new(r"\b\d{4}\b")
+        .dfa_size_limit(16 * 1024)
+        .build()
+        .expect("valid year regex")
+});
 
 static LIFETIME: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(
+    regex::RegexBuilder::new(
         r"(?i)\b(?:expires?|expiring|valid|active|good)\s+(?:in|for|within)\s+(?:the\s+next\s+)?(\d{1,3}|an?|one|two|three|seven)\s+(minutes?|mins?|hours?|hrs?|days?)\b",
-    )
+    ).dfa_size_limit(16 * 1024).build()
     .expect("valid lifetime regex")
 });
 
 pub fn trigger_regex(triggers: &str) -> Regex {
-    Regex::new(&format!(
+    regex::RegexBuilder::new(&format!(
         r"(?i)\b(?:{triggers})(?:\s*(?:on|is|date|by|:|-))*\s*(?P<date>{})",
         *DATE_EXPR
     ))
+    .dfa_size_limit(16 * 1024)
+    .build()
     .expect("valid due trigger regex")
 }
 
@@ -122,11 +142,17 @@ pub enum YearIntent {
 }
 
 static PAST_INTENT: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)\b(was|were)\s+(due|payable)|overdue|past\s+due|expired|lapsed")
+    regex::RegexBuilder::new(r"(?i)\b(was|were)\s+(due|payable)|overdue|past\s+due|expired|lapsed")
+        .dfa_size_limit(16 * 1024)
+        .build()
         .expect("valid past intent regex")
 });
-static MONTH_NAME: Lazy<Regex> =
-    Lazy::new(|| Regex::new(&format!(r"(?i)\b(?:{MONTHS})\b")).expect("valid month regex"));
+static MONTH_NAME: Lazy<Regex> = Lazy::new(|| {
+    regex::RegexBuilder::new(&format!(r"(?i)\b(?:{MONTHS})\b"))
+        .dfa_size_limit(16 * 1024)
+        .build()
+        .expect("valid month regex")
+});
 
 pub fn find_lifetime(text: &str, sent: DateTime<Utc>) -> Option<FoundDate> {
     let caps = LIFETIME.captures(text)?;

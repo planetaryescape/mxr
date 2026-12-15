@@ -2,7 +2,10 @@ use once_cell::sync::Lazy;
 use regex::Regex;
 
 fn compile_regex(pattern: &str) -> Regex {
-    Regex::new(pattern).expect("tracking regex literals should compile")
+    regex::RegexBuilder::new(pattern)
+        .dfa_size_limit(16 * 1024)
+        .build()
+        .expect("tracking regex literals should compile")
 }
 
 static TRACKING_PATTERNS: Lazy<Vec<Regex>> = Lazy::new(|| {

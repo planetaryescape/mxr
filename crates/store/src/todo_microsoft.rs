@@ -182,7 +182,7 @@ impl crate::Store {
         due_only: bool,
         accounts: Option<&[mxr_core::AccountId]>,
     ) -> Result<Vec<TodoMicrosoftExport>, sqlx::Error> {
-        let rows = sqlx::query("SELECT exports.* FROM todo_microsoft_exports exports JOIN todos ON todos.id = exports.todo_id WHERE exports.state = 'accepted' AND (? IS NULL OR todos.account_id IN (SELECT value FROM json_each(?))) AND (? = 0 OR last_attempt_at IS NULL OR last_attempt_at <= ?) ORDER BY COALESCE(last_attempt_at, 0), todo_id LIMIT ?")
+        let rows = sqlx::query("SELECT exports.* FROM todo_microsoft_exports exports CROSS JOIN todos ON todos.id = exports.todo_id WHERE exports.state = 'accepted' AND (? IS NULL OR todos.account_id IN (SELECT value FROM json_each(?))) AND (? = 0 OR last_attempt_at IS NULL OR last_attempt_at <= ?) ORDER BY COALESCE(last_attempt_at, 0), todo_id LIMIT ?")
             .bind(accounts.map(sqlx::types::Json))
             .bind(accounts.map(sqlx::types::Json))
             .bind(due_only)
@@ -232,5 +232,29 @@ impl crate::Store {
             .execute(self.writer())
             .await?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod query_plan_tests {
+    use crate::Store;
+
+    #[tokio::test]
+    async fn list_todo_microsoft_exports_starts_from_exports_table() {
+        let store = Store::in_memory().await.unwrap();
+        let plan: Vec<(i64, i64, i64, String)> = sqlx::query_as(
+            "EXPLAIN QUERY PLAN SELECT exports.* FROM todo_microsoft_exports exports CROSS JOIN todos ON todos.id = exports.todo_id WHERE exports.state = 'accepted' AND (NULL IS NULL OR todos.account_id IN (SELECT value FROM json_each(NULL))) AND (1 = 0 OR last_attempt_at IS NULL OR last_attempt_at <= 0) ORDER BY COALESCE(last_attempt_at, 0), todo_id LIMIT 100",
+        )
+        .fetch_all(store.reader())
+        .await
+        .unwrap();
+        assert!(
+            plan[0].3.contains("exports"),
+            "expected exports table first: {plan:#?}"
+        );
+        assert!(
+            !plan.iter().any(|(_, _, _, d)| d.contains("SCAN todos")),
+            "must not full-scan todos: {plan:#?}"
+        );
     }
 }

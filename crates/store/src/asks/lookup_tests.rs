@@ -199,3 +199,135 @@ async fn assessment_facets_for_messages_returns_all_rows_across_sqlite_bind_chun
     assert!(empty_homes.is_empty());
     assert!(empty_summaries.is_empty());
 }
+
+#[tokio::test]
+async fn assessment_lookups_keep_primary_key_plans_under_stale_stat4() {
+    let store = Store::in_memory().await.unwrap();
+    let account = test_account();
+    store.insert_account(&account).await.unwrap();
+    for idx in 0..40 {
+        let mut message = TestEnvelopeBuilder::new()
+            .account_id(account.id.clone())
+            .build();
+        message.provider_id = format!("stat4-{idx}");
+        store.upsert_envelope(&message).await.unwrap();
+        let revision = store
+            .assessment_thread_revisions(&account.id, std::slice::from_ref(&message.thread_id))
+            .await
+            .unwrap();
+        let rev = revision[&message.thread_id];
+        sqlx::query(
+            "INSERT INTO mail_assessments
+                (message_id, account_id, policy_version, input_fingerprint, input_revision, assessment_json)
+             VALUES (?1, ?2, 'old-policy', 'fp', ?3, '{}')",
+        )
+        .bind(message.id.as_str())
+        .bind(account.id.as_str())
+        .bind(rev)
+        .execute(store.writer())
+        .await
+        .unwrap();
+    }
+    sqlx::raw_sql("ANALYZE")
+        .execute(store.writer())
+        .await
+        .unwrap();
+
+    for (name, sql) in [
+        (
+            "FACETS_FOR_MESSAGES",
+            super::FACETS_FOR_MESSAGES
+                .replace("?1", &format!("'{}'", account.id.as_str()))
+                .replace("?2", "'unseen-policy'")
+                .replace("?3", "'asks-r2c-18'")
+                .replace("?4", "'[\"m1\"]'"),
+        ),
+        (
+            "ASKS_FOR_MESSAGES",
+            super::ASKS_FOR_MESSAGES
+                .replace("?1", &format!("'{}'", account.id.as_str()))
+                .replace("?2", "'unseen-policy'")
+                .replace("?3", "'[\"m1\"]'"),
+        ),
+        (
+            "ASK_FRESHNESS_FOR_MESSAGES",
+            super::ASK_FRESHNESS_FOR_MESSAGES
+                .replace("?1", &format!("'{}'", account.id.as_str()))
+                .replace("?2", "'unseen-policy'")
+                .replace("?3", "'[\"m1\"]'"),
+        ),
+    ] {
+        let plan: Vec<(i64, i64, i64, String)> =
+            sqlx::query_as(sqlx::AssertSqlSafe(format!("EXPLAIN QUERY PLAN {sql}")))
+                .fetch_all(store.reader())
+                .await
+                .unwrap();
+        assert!(
+            plan.iter()
+                .any(|(_, _, _, d)| d.contains("sqlite_autoindex_messages_1")),
+            "{name} lost messages primary key lookup: {plan:#?}"
+        );
+        assert!(
+            plan.iter()
+                .any(|(_, _, _, d)| d.contains("sqlite_autoindex_mail_assessments_1")),
+            "{name} lost mail_assessments primary key lookup: {plan:#?}"
+        );
+        assert!(
+            !plan
+                .iter()
+                .any(|(_, _, _, d)| d.contains("idx_mail_assessments_account")
+                    || d.contains("idx_messages_sender_history")),
+            "{name} fell back to account-wide index scan: {plan:#?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn prune_superseded_asks_handles_lower_and_higher_versions_and_skips_clean_store() {
+    let store = Store::in_memory().await.unwrap();
+    let account = test_account();
+    store.insert_account(&account).await.unwrap();
+    let message = TestEnvelopeBuilder::new()
+        .account_id(account.id.clone())
+        .build();
+    store.upsert_envelope(&message).await.unwrap();
+    let revisions = store
+        .assessment_thread_revisions(&account.id, std::slice::from_ref(&message.thread_id))
+        .await
+        .unwrap();
+    assert!(store
+        .save_asks_batch(&account.id, &revisions, &[answer(&account.id, &message)])
+        .await
+        .unwrap());
+    sqlx::query("DELETE FROM asks_projection_outbox")
+        .execute(store.writer())
+        .await
+        .unwrap();
+
+    assert_eq!(
+        store.prune_superseded_asks(None, 100).await.unwrap(),
+        (0, None)
+    );
+
+    for old_policy in ["asks-r2c-01", "asks-r2c-99"] {
+        sqlx::query(
+            "INSERT INTO mail_assessments
+                (message_id, account_id, policy_version, input_fingerprint, input_revision, assessment_json)
+             VALUES (?1, ?2, ?3, 'old', 1, '{}')",
+        )
+        .bind(message.id.as_str())
+        .bind(account.id.as_str())
+        .bind(old_policy)
+        .execute(store.writer())
+        .await
+        .unwrap();
+    }
+
+    let (deleted, next) = store.prune_superseded_asks(None, 100).await.unwrap();
+    assert_eq!(deleted, 2);
+    assert!(next.is_some());
+    assert_eq!(
+        store.prune_superseded_asks(None, 100).await.unwrap(),
+        (0, None)
+    );
+}

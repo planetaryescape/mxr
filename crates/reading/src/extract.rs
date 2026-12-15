@@ -115,7 +115,10 @@ pub struct IssueInput<'a> {
 }
 
 fn regex(pattern: &str) -> Regex {
-    Regex::new(pattern).expect("extraction regex literals compile")
+    regex::RegexBuilder::new(pattern)
+        .dfa_size_limit(16 * 1024)
+        .build()
+        .expect("extraction regex literals compile")
 }
 
 static HIDDEN_STYLE: Lazy<Regex> = Lazy::new(|| {

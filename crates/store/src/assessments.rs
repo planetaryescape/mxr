@@ -324,8 +324,8 @@ impl super::Store {
         policy: &str,
         limit: u32,
     ) -> Result<Vec<Option<MailAssessment>>, sqlx::Error> {
-        let rows = sqlx::query("SELECT a.assessment_json FROM messages m LEFT JOIN mail_assessments a ON a.message_id = m.id AND a.account_id = m.account_id AND a.policy_version = ?2
-            WHERE m.account_id IN (SELECT value FROM json_each(?1)) AND m.direction != 'outbound' ORDER BY m.date DESC, m.id LIMIT ?3")
+        let rows = sqlx::query("SELECT a.assessment_json FROM messages m LEFT JOIN mail_assessments a ON a.message_id = m.id AND +a.account_id = m.account_id AND a.policy_version = ?2
+            WHERE +m.account_id IN (SELECT value FROM json_each(?1)) AND m.direction != 'outbound' ORDER BY m.date DESC, m.id DESC LIMIT ?3")
             .bind(encode_json(&accounts.iter().map(AccountId::as_str).collect::<Vec<_>>())?).bind(policy).bind(limit.min(10001))
             .fetch_all(self.reader()).await?;
         rows.iter()
@@ -364,7 +364,7 @@ impl super::Store {
         policy: &str,
         ids: &[MessageId],
     ) -> Result<HashMap<MessageId, MailAssessment>, sqlx::Error> {
-        let rows: Vec<String> = sqlx::query_scalar("SELECT assessment_json FROM mail_assessments WHERE account_id = ?1 AND policy_version = ?2 AND message_id IN (SELECT value FROM json_each(?3)) ORDER BY message_id")
+        let rows: Vec<String> = sqlx::query_scalar("SELECT a.assessment_json FROM (SELECT DISTINCT value FROM json_each(?3)) wanted CROSS JOIN mail_assessments a ON a.message_id = wanted.value AND a.policy_version = ?2 AND +a.account_id = ?1 ORDER BY a.message_id")
             .bind(account.as_str()).bind(policy).bind(encode_json(&ids.iter().map(MessageId::as_str).collect::<Vec<_>>())?).fetch_all(self.reader()).await?;
         rows.iter()
             .map(|json| {

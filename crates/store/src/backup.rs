@@ -244,6 +244,11 @@ DROP TRIGGER contacts_dirty_reply_pair_delete;
 DROP INDEX idx_reply_pairs_contact_refresh;
 DROP TABLE contacts_dirty;";
 
+const PRE_LEARNED_CORRECTIONS: &str = "DROP TRIGGER assessment_input_mode_corrections_insert;
+DROP TRIGGER assessment_input_mode_corrections_update;
+DROP INDEX idx_mode_corrections_learned;
+ALTER TABLE mode_corrections DROP COLUMN profile_json;";
+
 const PRE_ASSESSMENT_SENDER_FACTS: &str = "DROP INDEX idx_assessment_sender_unsettled;
 ALTER TABLE assessment_sender_inputs DROP COLUMN facts;
 ALTER TABLE assessment_sender_inputs DROP COLUMN facts_revision;";
@@ -311,7 +316,7 @@ pub async fn inspect(bundle: &Path) -> BackupResult<BackupManifest> {
     plain_file(&bundle.join("manifest.json"))?;
     let manifest: BackupManifest =
         serde_json::from_slice(&std::fs::read(bundle.join("manifest.json"))?)?;
-    if manifest.format_version != 1 || !(81..=127).contains(&manifest.schema_version) {
+    if manifest.format_version != 1 || !(81..=128).contains(&manifest.schema_version) {
         return Err("Unsupported backup format or schema".into());
     }
     let mut names = BTreeSet::new();
@@ -379,6 +384,11 @@ pub async fn inspect(bundle: &Path) -> BackupResult<BackupManifest> {
         )
         .execute(expected.writer())
         .await?;
+    }
+    if manifest.schema_version < 128 {
+        sqlx::raw_sql(PRE_LEARNED_CORRECTIONS)
+            .execute(expected.writer())
+            .await?;
     }
     if (97..127).contains(&manifest.schema_version) {
         sqlx::raw_sql(PRE_ASSESSMENT_SENDER_FACTS)
@@ -761,7 +771,7 @@ pub async fn populate(source: &Path, stage: &Path) -> BackupResult<BackupManifes
     let version: i64 = sqlx::query_scalar("SELECT MAX(version) FROM source.schema_migrations")
         .fetch_one(&mut *connection)
         .await?;
-    if !(80..=127).contains(&version) {
+    if !(80..=128).contains(&version) {
         return Err("Unsupported source schema; upgrade before backup".into());
     }
     for required in [

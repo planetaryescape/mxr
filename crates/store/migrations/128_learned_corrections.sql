@@ -1,5 +1,3 @@
-ALTER TABLE mode_corrections ADD COLUMN profile_json TEXT;
-
 CREATE INDEX IF NOT EXISTS idx_mode_corrections_learned
 ON mode_corrections(account_id, sender_email)
 WHERE scope = 'email' AND undone_at IS NULL AND profile_json IS NOT NULL;

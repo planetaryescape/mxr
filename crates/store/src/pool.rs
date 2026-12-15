@@ -1469,6 +1469,9 @@ const MIGRATIONS: &[Migration] = &[
         MigrationStep::AddColumn { table: "assessment_sender_inputs", column: "facts_revision", sql: "ALTER TABLE assessment_sender_inputs ADD COLUMN facts_revision INTEGER" },
         MigrationStep::AddColumn { table: "assessment_sender_inputs", column: "facts", sql: "ALTER TABLE assessment_sender_inputs ADD COLUMN facts TEXT" },
         MigrationStep::Sql(include_str!("../migrations/127_assessment_sender_facts.sql")),
+    ]) },
+    Migration { version: 128, name: "learned_corrections", kind: MigrationKind::Composite(&[
+        MigrationStep::AddColumn { table: "mode_corrections", column: "profile_json", sql: "ALTER TABLE mode_corrections ADD COLUMN profile_json TEXT" },
         MigrationStep::Sql(include_str!("../migrations/128_learned_corrections.sql")),
     ]) },
 ];
@@ -2336,7 +2339,7 @@ pub(crate) mod tests {
                 (83..=106)
                     .chain([
                         108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122,
-                        123, 124, 125, 126, 127
+                        123, 124, 125, 126, 127, 128
                     ])
                     .collect::<Vec<_>>(),
                 "from {from}"

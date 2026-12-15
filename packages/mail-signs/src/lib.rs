@@ -13,7 +13,7 @@ mod visible;
 
 pub use lexicon::{is_unspaced, Cues, Found, Lexicon, Phrases};
 pub use page::{opening, words, Page, Value};
-pub use visible::page_text;
+pub use visible::{page_read, page_text, HtmlPage};
 
 /// The place of a sign in a table of `buckets` weights (FNV-1a).
 pub fn bucket(sign: &str, buckets: usize) -> usize {

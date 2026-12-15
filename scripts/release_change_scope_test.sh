@@ -98,6 +98,16 @@ for proof in scripts/v1_launch_proof.sh scripts/v1_launch_proof_cleanup.sh scrip
   output="$(bash scripts/release_change_scope.sh "${baseline}" HEAD)"
   assert_output "${output}" "cli_changed=true"
   assert_output "${output}" "has_artifacts=true"
+  assert_output "${output}" "packages_changed=false"
 done
+
+reset_fixture
+mkdir -p packages/mail-threading/src
+echo "pub fn thread() {}" > packages/mail-threading/src/lib.rs
+commit_all "fix(mail-threading): touch standalone package"
+output="$(bash scripts/release_change_scope.sh "${baseline}" HEAD)"
+assert_output "${output}" "cli_changed=false"
+assert_output "${output}" "has_artifacts=false"
+assert_output "${output}" "packages_changed=true"
 
 echo "release_change_scope_test: ok"

@@ -17,6 +17,7 @@ emit_output() {
 if [[ -z "${base_ref}" ]]; then
   emit_output cli_changed true
   emit_output has_artifacts true
+  emit_output packages_changed true
   exit 0
 fi
 
@@ -46,11 +47,15 @@ cargo_lock_ignore='^[+-][[:space:]]*$|^[+-][[:space:]]*version[[:space:]]*=[[:sp
 package_json_ignore='^[+-][[:space:]]*"version":[[:space:]]*"[^"]+",?$'
 
 cli_changed=false
+packages_changed=false
 
 while IFS= read -r path; do
   [[ -z "${path}" ]] && continue
   case "${path}" in
     crates/*/Cargo.toml|Cargo.toml|Cargo.lock)
+      ;;
+    packages/*)
+      packages_changed=true
       ;;
     .github/workflows/release.yml|.github/workflows/release-please.yml|release-please-config.json|scripts/release_change_scope.sh)
       cli_changed=true
@@ -108,3 +113,4 @@ fi
 
 emit_output cli_changed "${cli_changed}"
 emit_output has_artifacts "${has_artifacts}"
+emit_output packages_changed "${packages_changed}"

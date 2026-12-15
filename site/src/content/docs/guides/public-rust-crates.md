@@ -5,7 +5,8 @@ description: Use the standalone email crates that mxr consumes.
 
 mxr ships one user-facing CLI alongside companion binaries (`mxr-chime-player` and `mxr-mailmerge`). Most workspace crates stay private on purpose.
 
-Eight smaller email contracts are public Rust crates because they are useful outside mxr and have their own conformance story.
+Eight smaller email crates are public Rust packages hosted under `packages/` in
+this repository and published independently to crates.io.
 
 ## Check what mxr consumes
 
@@ -38,16 +39,16 @@ What you get: the app-consumed version first, then Cargo's registry
 metadata for the package. If you need the release-sensitive newest
 version, confirm on crates.io as well.
 
-| Crate | Contract | mxr consumer |
-|---|---|---|
-| [`mail-query`](https://crates.io/crates/mail-query) | Gmail-style search parser and typed AST | `mxr-search` |
-| [`mail-threading`](https://crates.io/crates/mail-threading) | RFC 5256 / JWZ client-side threading | `mxr-sync` |
-| [`list-unsubscribe`](https://crates.io/crates/list-unsubscribe) | RFC 2369 / RFC 8058 unsubscribe header parsing | `mxr-mail-parse` |
-| [`mailbox-formats`](https://crates.io/crates/mailbox-formats) | mbox variants and Maildir reader/writer | `mxr-export` |
-| [`mail-signs`](https://crates.io/crates/mail-signs) | Email line, value, and surrounding-text extraction | `mxr` |
-| [`mail-judge`](https://crates.io/crates/mail-judge) | Deterministic on-device email mode classifier | `mxr`, `mxr-core` |
-| [`mail-codes`](https://crates.io/crates/mail-codes) | Sign-in code extraction with confidence | `mxr-updates` |
-| [`mail-parcels`](https://crates.io/crates/mail-parcels) | Parcel stage, tracking numbers, courier, and arrival extraction | `mxr-deliveries` |
+| Crate | Contract | Source | mxr consumer |
+|---|---|---|---|
+| [`mail-query`](https://crates.io/crates/mail-query) | Gmail-style search parser and typed AST | [`packages/mail-query`](https://github.com/planetaryescape/mxr/tree/main/packages/mail-query) | `mxr-search` |
+| [`mail-threading`](https://crates.io/crates/mail-threading) | RFC 5256 / JWZ client-side threading | [`packages/mail-threading`](https://github.com/planetaryescape/mxr/tree/main/packages/mail-threading) | `mxr-sync` |
+| [`list-unsubscribe`](https://crates.io/crates/list-unsubscribe) | RFC 2369 / RFC 8058 unsubscribe header parsing | [`packages/list-unsubscribe`](https://github.com/planetaryescape/mxr/tree/main/packages/list-unsubscribe) | `mxr-mail-parse` |
+| [`mailbox-formats`](https://crates.io/crates/mailbox-formats) | mbox variants and Maildir reader/writer | [`packages/mailbox-formats`](https://github.com/planetaryescape/mxr/tree/main/packages/mailbox-formats) | `mxr-export` |
+| [`mail-signs`](https://crates.io/crates/mail-signs) | Context words and phrases around values in email | [`packages/mail-signs`](https://github.com/planetaryescape/mxr/tree/main/packages/mail-signs) | `mxr`, `mail-judge`, `mail-codes`, `mail-parcels` |
+| [`mail-judge`](https://crates.io/crates/mail-judge) | On-device email classification with reasons | [`packages/mail-judge`](https://github.com/planetaryescape/mxr/tree/main/packages/mail-judge) | `mxr`, `mxr-core` |
+| [`mail-codes`](https://crates.io/crates/mail-codes) | On-device sign-in code extraction | [`packages/mail-codes`](https://github.com/planetaryescape/mxr/tree/main/packages/mail-codes) | `mxr-updates` |
+| [`mail-parcels`](https://crates.io/crates/mail-parcels) | On-device parcel and tracking extraction | [`packages/mail-parcels`](https://github.com/planetaryescape/mxr/tree/main/packages/mail-parcels) | `mxr-deliveries` |
 
 ## Use one directly
 
@@ -83,13 +84,13 @@ What you get: package metadata from crates.io, then the mxr-specific execution l
 
 ## Maintain the docs
 
-When one of these crates publishes a new patch, update package docs in
-the standalone crate repo first. Then decide whether mxr needs a
-dependency bump.
+When one of these crates publishes a new patch, update package docs under
+`packages/<name>/` first. Then decide whether mxr needs a dependency bump in
+the root `Cargo.toml`.
 
 ```bash
 rg -n "mail-query|mail-threading|list-unsubscribe|mailbox-formats|mail-signs|mail-judge|mail-codes|mail-parcels" \
-  Cargo.toml crates/*/Cargo.toml Cargo.lock README.md CONTRIBUTING.md docs site/src/content/docs
+  Cargo.toml crates/*/Cargo.toml packages/*/Cargo.toml Cargo.lock README.md CONTRIBUTING.md docs site/src/content/docs
 ```
 
 What you get: every mxr doc or manifest that names the public crates.

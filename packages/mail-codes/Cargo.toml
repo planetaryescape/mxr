@@ -1,0 +1,43 @@
+[package]
+name = "mail-codes"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/planetaryescape/mxr"
+homepage = "https://github.com/planetaryescape/mxr/tree/main/packages/mail-codes"
+documentation = "https://docs.rs/mail-codes"
+description = "Finds the sign-in code in an email: digits, letters, both, or words with hyphens. Runs on the device."
+readme = "README.md"
+keywords = ["email", "otp", "verification-code", "2fa", "mail"]
+categories = ["email", "text-processing"]
+publish = ["crates-io"]
+include = ["/Cargo.toml", "/README.md", "/LICENSE-MIT", "/LICENSE-APACHE", "/src/**"]
+
+[package.metadata.docs.rs]
+all-features = true
+
+[lints.rust]
+unsafe_code = "deny"
+unused_must_use = "deny"
+
+[lints.clippy]
+unwrap_used = "warn"
+panic = "warn"
+todo = "warn"
+
+[features]
+training = []
+
+[dependencies]
+mail-signs = "0.1.0"
+regex = "1"
+
+[dev-dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[[example]]
+name = "signs"
+required-features = ["training"]
+
+[workspace]

@@ -1,0 +1,8 @@
+From: Corner Shop <billing@corner.example>
+To: Alex <alex@example.org>
+Subject: Your receipt from Corner Shop
+Auto-Submitted: auto-generated
+Content-Type: text/plain; charset=utf-8
+
+Payment received. Your receipt for order 2895 is ready.
+Total paid: GBP 37.00

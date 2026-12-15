@@ -1,0 +1,47 @@
+[package]
+name = "mail-judge"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/planetaryescape/mxr"
+homepage = "https://github.com/planetaryescape/mxr/tree/main/packages/mail-judge"
+documentation = "https://docs.rs/mail-judge"
+description = "Sorts an email into messages, notices, newsletters, todos and records. Runs on the device, with reasons."
+readme = "README.md"
+keywords = ["email", "classifier", "mail", "newsletter", "triage"]
+categories = ["email", "text-processing"]
+publish = ["crates-io"]
+include = ["/Cargo.toml", "/README.md", "/LICENSE-MIT", "/LICENSE-APACHE", "/src/**"]
+
+[package.metadata.docs.rs]
+all-features = true
+
+[lints.rust]
+unsafe_code = "deny"
+unused_must_use = "deny"
+
+[lints.clippy]
+unwrap_used = "warn"
+panic = "warn"
+todo = "warn"
+
+[features]
+serde = ["dep:serde"]
+training = []
+
+[dependencies]
+aho-corasick = "1"
+mail-signs = "0.1.0"
+regex = "1"
+serde = { version = "1", features = ["derive"], optional = true }
+
+[dev-dependencies]
+mail-parser = "1.0"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[[test]]
+name = "held_out"
+required-features = ["training"]
+
+[workspace]

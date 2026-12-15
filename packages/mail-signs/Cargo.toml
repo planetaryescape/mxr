@@ -1,0 +1,31 @@
+[package]
+name = "mail-signs"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/planetaryescape/mxr"
+homepage = "https://github.com/planetaryescape/mxr/tree/main/packages/mail-signs"
+documentation = "https://docs.rs/mail-signs"
+description = "What stands around a value in an email: its line, the words near it, and phrases in many languages."
+readme = "README.md"
+keywords = ["email", "mail", "extraction", "text"]
+categories = ["email", "text-processing"]
+publish = ["crates-io"]
+include = ["/Cargo.toml", "/README.md", "/LICENSE-MIT", "/LICENSE-APACHE", "/src/**"]
+
+[package.metadata.docs.rs]
+all-features = true
+
+[lints.rust]
+unsafe_code = "deny"
+unused_must_use = "deny"
+
+[lints.clippy]
+unwrap_used = "warn"
+panic = "warn"
+todo = "warn"
+
+[dependencies]
+aho-corasick = "1"
+
+[workspace]

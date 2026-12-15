@@ -11,7 +11,7 @@ import { llmPolicyKey, useLlmStatus } from "@/features/llm/useLlmStatus";
 import { usePendingMailOps, useProjectedMessages } from "@/features/mail-actions/pendingMailOps";
 import { targetFromThread } from "@/features/mail-actions/target";
 import { fetchThread, resolveCommitment, THREAD_PAGE_SIZE } from "@/features/mailbox/api";
-import { openMoveSenderFor } from "@/features/places/placeVerbs";
+import { answerPendingSenderAsk, openMovePicker } from "@/features/arrivals/moves";
 import { WhyHereLine } from "@/features/places/WhyHereLine";
 import { useReaderNav } from "@/features/mailbox/readerNav";
 import type { ThreadResponse } from "@/features/mailbox/types";
@@ -403,8 +403,18 @@ export function ThreadReader({
     },
     focusList: () => (listHidden ? nav?.close() : setActivePane("mailbox")),
     moveSender: () => {
+      if (answerPendingSenderAsk()) return;
       const newestMessage = messages.at(-1);
-      if (newestMessage) void openMoveSenderFor(newestMessage.id, newestMessage.sender);
+      if (newestMessage) {
+        openMovePicker(
+          {
+            messageId: newestMessage.id,
+            label: newestMessage.subject || data.thread.subject || "(no subject)",
+            senderLabel: newestMessage.sender || undefined,
+          },
+          true,
+        );
+      }
     },
     close: () => nav?.close(),
     viewReader: () => setViewAndRemember(view === "reader" ? "plain" : "reader"),
@@ -623,7 +633,11 @@ export function ThreadReader({
               </button>
             </div>
           ) : newest ? (
-            <WhyHereLine messageId={newest.id} senderLabel={newest.sender || "this sender"} />
+            <WhyHereLine
+              messageId={newest.id}
+              senderLabel={newest.sender || "this sender"}
+              subject={newest.subject || data.thread.subject || undefined}
+            />
           ) : null}
           <ReplyField
             name={context.data?.counterparty ? firstName(context.data.counterparty) : null}

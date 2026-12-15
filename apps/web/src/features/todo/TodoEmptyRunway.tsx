@@ -1,5 +1,9 @@
 import { ModeFrame } from "@/components/ModeFrame";
 import { PageEmpty } from "@/components/PageParts";
+import { Button } from "@/components/ui/button";
+import { openMovePicker } from "@/features/arrivals/moves";
+import { openMailDialog } from "@/features/mail-actions/mailDialogStore";
+import { refuseWhileDaemonDown } from "@/lib/daemonAvailability";
 import type { TodoRunway } from "./api";
 
 type UncertaintyProps = {
@@ -16,7 +20,10 @@ export function TodoUncertainty({ items, onOpenSource }: UncertaintyProps) {
       </summary>
       <ul className="mt-2 grid gap-3">
         {items.map((item) => (
-          <li key={item.asks.message_id}>
+          <li
+            key={item.asks.message_id}
+            className="space-y-1.5 rounded-md border border-rule-soft px-3 py-2"
+          >
             <button
               type="button"
               className="text-left text-text-1 underline"
@@ -35,6 +42,38 @@ export function TodoUncertainty({ items, onOpenSource }: UncertaintyProps) {
                     "Open the source email to review this request."}
                 </blockquote>
               ))}
+            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                onClick={() => {
+                  if (refuseWhileDaemonDown("add a to-do")) return;
+                  openMailDialog({
+                    kind: "todo-make",
+                    messageId: item.asks.message_id,
+                    suggestion: item.subject || "",
+                    subject: item.subject || undefined,
+                  });
+                }}
+              >
+                Add to Todos
+              </Button>
+              <Button
+                type="button"
+                size="xs"
+                variant="ghost"
+                onClick={() =>
+                  openMovePicker({
+                    messageId: item.asks.message_id,
+                    label: item.subject || "(no subject)",
+                    here: "todo",
+                  })
+                }
+              >
+                Move to another mode…
+              </Button>
+            </div>
           </li>
         ))}
       </ul>

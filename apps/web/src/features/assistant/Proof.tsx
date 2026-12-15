@@ -9,7 +9,7 @@ import { KeyChip } from "@/components/KeyChip";
 import { Row } from "@/components/Row";
 import { Button } from "@/components/ui/button";
 import { formatWhen } from "@/lib/format";
-import { optionLetter, pressedOverlayKey } from "@/lib/keys/overlayKeys";
+import { isComposingKey, optionLetter, pressedOverlayKey } from "@/lib/keys/overlayKeys";
 import { useKeymapVersion } from "@/state/keymapStore";
 
 const PREVIEW_ROWS = 5;
@@ -119,6 +119,7 @@ export function Proof({
             value={note}
             onChange={(event) => setNote(event.target.value)}
             onKeyDown={(event) => {
+              if (isComposingKey(event)) return;
               if (event.key === "Escape") {
                 event.stopPropagation();
                 setRejecting(false);

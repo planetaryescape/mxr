@@ -11,6 +11,7 @@ import {
 import { deferThreads } from "@/features/desk/deskLater";
 import type { TimeChoice } from "@/features/time/api";
 import { NaturalTimeInput } from "@/features/time/NaturalTimeInput";
+import { isComposingKey } from "@/lib/keys/overlayKeys";
 import { useNaturalTime } from "@/features/time/useNaturalTime";
 
 import { replyLaterNow } from "../notNow";
@@ -54,7 +55,9 @@ export function ReplyLaterDialog({ target, subject, waiting, onClose }: ReplyLat
       <DialogContent
         className="max-w-md grid-cols-[minmax(0,1fr)]"
         onKeyDownCapture={(event) => {
-          if (event.key !== "Enter" || waiting || time.value.trim()) return;
+          if (isComposingKey(event) || event.key !== "Enter" || waiting || time.value.trim()) {
+            return;
+          }
           if (!(event.target instanceof HTMLInputElement)) return;
           event.preventDefault();
           event.stopPropagation();

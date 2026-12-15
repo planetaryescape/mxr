@@ -113,7 +113,7 @@ export function AccountsListRoute() {
                 }
                 meta={`${account.email} · ${account.provider_kind} · ${account.capabilities?.supports_send ? "can send" : "read only"}`}
                 onOpen={() => void navigate({ to: "/accounts/$key", params: { key } })}
-                openLabel={`Manage ${account.email}`}
+                openLabel={`${account.name || account.email} (${account.email})`}
                 actions={
                   <>
                     {account.key && identities.byId.has(account.account_id) ? (

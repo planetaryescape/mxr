@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { ArrivalsRoute } from "@/features/arrivals/ArrivalsRoute";
+import { ArrivalsRoute, ARRIVAL_VIEWS, type ArrivalView } from "@/features/arrivals/ArrivalsRoute";
 import { ARRIVAL_BUCKETS, type ArrivalBucket } from "@/features/arrivals/types";
 import { optionalEnum, optionalString } from "@/lib/searchParams";
 
@@ -8,6 +8,7 @@ interface ArrivalsSearch {
   bucket?: ArrivalBucket;
   since?: string;
   until?: string;
+  view?: ArrivalView;
 }
 
 export const Route = createFileRoute("/arrivals")({
@@ -15,6 +16,7 @@ export const Route = createFileRoute("/arrivals")({
     bucket: optionalEnum(search.bucket, ARRIVAL_BUCKETS),
     since: optionalString(search.since),
     until: optionalString(search.until),
+    view: optionalEnum(search.view, ARRIVAL_VIEWS),
   }),
   component: Arrivals,
 });

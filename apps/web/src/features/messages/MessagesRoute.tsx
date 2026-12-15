@@ -31,6 +31,7 @@ import { stripKeys } from "@/lib/actions/definition";
 import { usePageKeys } from "@/state/pageKeysStore";
 import { doneToast, markModeDone, useModeDone } from "@/features/modes/modeDone";
 import { useAdvanceOnRemoval } from "@/hooks/useAdvanceOnRemoval";
+import { openMovePicker } from "@/features/arrivals/moves";
 import { moveCommands } from "@/features/arrivals/moveSubjects";
 import { useDelayedPending } from "@/hooks/useDelayedPending";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
@@ -189,17 +190,17 @@ function firstThread(row: MessagesRow | undefined): string {
 
 function unopenedSubject(
   row: MessagesRow,
-  question: ScreenerQuestion,
+  question: ScreenerQuestion | undefined,
   hidden: ReadonlySet<string>,
 ) {
   const open = openThreads(row, hidden);
-  const topic = row.topics.find((candidate) => open.has(candidate.thread_id));
+  const topic = row.topics.find((candidate) => open.has(candidate.thread_id)) ?? row.topics[0];
   if (!topic) return null;
   return {
     messageId: topic.reply_to_message_id,
     label: topic.subject || "(no subject)",
     senderLabel: row.title,
-    newSender: { question, label: row.title },
+    newSender: question ? { question, label: row.title } : undefined,
     here: "messages" as const,
   };
 }
@@ -789,7 +790,9 @@ function MessagesBody({
       if (document.activeElement?.closest('[data-testid="person-page"]')) focusActivePane();
     },
     ...moveCommands(() => {
-      const theirs = conversation?.messages.findLast((message) => !message.from_me);
+      const theirs =
+        conversation?.messages.findLast((message) => !message.from_me) ??
+        conversation?.messages.at(-1);
       return theirs && conversation
         ? {
             messageId: theirs.message_id,
@@ -798,8 +801,8 @@ function MessagesBody({
             newSender: newSender ? { question: newSender, label: litRow?.title ?? "" } : undefined,
             here: "messages" as const,
           }
-        : !selectedId && newSender && litRow
-          ? unopenedSubject(litRow, newSender, excludedDone)
+        : litRow
+          ? unopenedSubject(litRow, newSender ?? undefined, excludedDone)
           : null;
     }),
   });
@@ -948,15 +951,37 @@ function MessagesBody({
                   onUndoGotIt={gotIt.undo}
                   onDone={() => done("pointer")}
                   onTodo={() => void makeTodo()}
+                  onMoveToMode={() => {
+                    const theirs =
+                      conversation?.messages.findLast((message) => !message.from_me) ??
+                      conversation?.messages.at(-1);
+                    const subject =
+                      theirs && conversation
+                        ? {
+                            messageId: theirs.message_id,
+                            label: conversation.subject || "(no subject)",
+                            senderLabel: theirs.from.name || theirs.from.email,
+                            newSender: newSender
+                              ? { question: newSender, label: litRow?.title ?? "" }
+                              : undefined,
+                            here: "messages" as const,
+                          }
+                        : litRow
+                          ? unopenedSubject(litRow, newSender ?? undefined, excludedDone)
+                          : null;
+                    if (subject) openMovePicker(subject, false);
+                  }}
                 />
               </div>
             ) : person.isError ? (
               <PageError
                 framed
-                title="Couldn't open this person"
-                subject="this person"
+                title="Couldn't open this conversation"
+                subject="this conversation"
                 error={person.error}
                 onRetry={() => void person.refetch()}
+                onBack={clearSelection}
+                backLabel="Back to Messages"
               />
             ) : selectedId ? (
               <div className="flex-1" aria-busy="true" />

@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { createFileRoute, useParams } from "@tanstack/react-router";
+import { createFileRoute, Link, useParams } from "@tanstack/react-router";
 import { FileText } from "lucide-react";
 import { toast } from "sonner";
 
@@ -32,10 +32,35 @@ function SenderProfilePage() {
     onError: (error) => toast.error("Briefing failed", { description: error.message }),
   });
 
+  if (accounts.isPending) {
+    return (
+      <Page eyebrow="Sender profile" title={address}>
+        <PageSkeleton label="Loading account" rows={3} />
+      </Page>
+    );
+  }
+
+  if (accounts.isError) {
+    return (
+      <Page eyebrow="Sender profile" title={address}>
+        <PageError
+          title="Accounts unavailable"
+          error={accounts.error}
+          onRetry={() => void accounts.refetch()}
+        />
+      </Page>
+    );
+  }
+
   if (!accountId)
     return (
       <Page eyebrow="Sender profile" title={address}>
         <p className="type-body text-text-2">Add an account before opening a sender profile.</p>
+        <div className="mt-3">
+          <Button asChild variant="outline" size="sm">
+            <Link to="/onboarding">Add an account</Link>
+          </Button>
+        </div>
       </Page>
     );
 

@@ -8,6 +8,7 @@ import { ListWithReader } from "./ListWithReader";
 import { useDelayedPending } from "@/hooks/useDelayedPending";
 import { useMailboxQuery, useShellQuery } from "./useMailboxQuery";
 import { DaemonUnavailableError } from "@/api/client";
+import { PageFrame } from "@/components/PageFrame";
 import { PageEmpty, PageError, PageSkeleton } from "@/components/PageParts";
 import { Button } from "@/components/ui/button";
 import { NextPlace } from "@/features/modes/NextPlace";
@@ -34,12 +35,15 @@ export function MailView({ route }: { route: LensRoute }) {
   const needsShell = route.kind !== "system" || route.mailbox !== "inbox";
   if (needsShell && !shell.data && (shell.fetchStatus === "paused" || shell.isError)) {
     return (
-      <PageError
-        framed
-        title="Couldn't load mail lists"
-        error={shell.error ?? new DaemonUnavailableError()}
-        onRetry={() => void shell.refetch()}
-      />
+      <section className="flex min-h-0 flex-1 flex-col bg-background">
+        <PageFrame title="Mail" />
+        <PageError
+          framed
+          title="Couldn't load mail lists"
+          error={shell.error ?? new DaemonUnavailableError()}
+          onRetry={() => void shell.refetch()}
+        />
+      </section>
     );
   }
   const lens = resolveLens(route, lenses);
@@ -49,25 +53,30 @@ export function MailView({ route }: { route: LensRoute }) {
         <PageSkeleton framed lead="avatar" shown={phase === "skeleton"} label="Loading mail" />
       );
     }
+    const missingTitle =
+      route.kind === "label"
+        ? "No label by that name"
+        : route.kind === "category"
+          ? "No category by that name"
+          : route.kind === "saved"
+            ? "No saved search by that name"
+            : "No such mailbox";
     return (
-      <PageEmpty
-        framed
-        title={
-          route.kind === "label"
-            ? "No label by that name"
-            : route.kind === "saved"
-              ? "No saved search by that name"
-              : "No such mailbox"
-        }
-        body="It may have been renamed or deleted."
-        action={
-          <Button asChild variant="outline" size="sm">
-            <Link to="/m/$mailbox" params={{ mailbox: "inbox" }}>
-              Go to Inbox
-            </Link>
-          </Button>
-        }
-      />
+      <section className="flex min-h-0 flex-1 flex-col bg-background">
+        <PageFrame title={missingTitle} />
+        <PageEmpty
+          framed
+          title={missingTitle}
+          body="It may have been renamed or deleted."
+          action={
+            <Button asChild variant="outline" size="sm">
+              <Link to="/m/$mailbox" params={{ mailbox: "inbox" }}>
+                Go to Inbox
+              </Link>
+            </Button>
+          }
+        />
+      </section>
     );
   }
   return <LensView lens={lens} />;

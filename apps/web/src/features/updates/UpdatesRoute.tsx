@@ -11,7 +11,9 @@ import { FinishingMoment } from "@/features/low-tide/FinishingMoment";
 import { useLowTide } from "@/features/low-tide/lowTideMemory";
 import { NextPlace } from "@/features/modes/NextPlace";
 import { useReaderNav } from "@/features/mailbox/readerNav";
+import { answerPendingSenderAsk } from "@/features/arrivals/moves";
 import { moveCommands, updateMoveSubject } from "@/features/arrivals/moveSubjects";
+import { useThreadModesMap } from "@/features/modes/membership";
 import { requestRowGists, useGistEpoch } from "@/features/gists/rowGists";
 import { AnchoredHint } from "@/features/hints/AnchoredHint";
 import { useActiveHintDismiss, useHint } from "@/features/hints/useHint";
@@ -149,6 +151,15 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
     () => digestRows(digest, { routineOpen, hidden }),
     [digest, routineOpen, hidden],
   );
+  const memberThreads = useMemo(
+    () =>
+      [...new Set(rows.flatMap((row) => (row.line.latest_thread_id ? [row.line.latest_thread_id] : [])))].slice(
+        0,
+        100,
+      ),
+    [rows],
+  );
+  const memberships = useThreadModesMap(memberThreads).data;
   const gistEpoch = useGistEpoch();
   const gistThreads = useMemo(() => rows.flatMap((row) => gistThread(row.line) ?? []), [rows]);
   useEffect(() => {
@@ -353,7 +364,10 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
       : undefined,
     letGoSource: () => current && letGoLine(current),
     needsMe: () => current && !current.in_todo && needs(current),
-    tune: () => current && tune(current),
+    tune: () => {
+      if (answerPendingSenderAsk()) return;
+      if (current) tune(current);
+    },
     sweep: () => current && sweep(current),
     pin: () => current && pin(current),
     link: () => {
@@ -423,6 +437,9 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
               lit={row.index === index}
               via={via.current}
               peeked={peekId === row.line.id}
+              modes={
+                row.line.latest_thread_id ? memberships?.get(row.line.latest_thread_id) : undefined
+              }
               onSelect={select}
               onLetGo={letGoLine}
               onNeedsMe={needs}

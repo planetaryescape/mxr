@@ -117,7 +117,10 @@ export const Row = memo(function Row({
               <div
                 className={cn(
                   "flex min-w-0 items-center gap-2.5 max-sm:overflow-hidden",
-                  verbs && (lit ? "hidden" : "pointer-fine:group-hover/row:hidden"),
+                  verbs &&
+                    (lit
+                      ? "hidden"
+                      : "pointer-fine:group-hover/row:hidden group-focus-within/row:hidden"),
                 )}
               >
                 {trail}
@@ -128,7 +131,7 @@ export const Row = memo(function Row({
               <div
                 className={cn(
                   "min-w-0 items-center gap-1 text-text-2 max-sm:overflow-hidden",
-                  lit ? "flex" : "hidden pointer-fine:group-hover/row:flex",
+                  lit ? "flex" : "hidden pointer-fine:group-hover/row:flex group-focus-within/row:flex",
                 )}
               >
                 {verbs}

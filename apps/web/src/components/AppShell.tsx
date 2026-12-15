@@ -13,7 +13,7 @@ import { Sidebar } from "@/components/Sidebar";
 import { StatusBar } from "@/components/StatusBar";
 import { ShortcutGuide } from "@/components/ShortcutGuide";
 import { Topbar } from "@/components/Topbar";
-import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
+import { ResizablePanel, ResizablePanelGroup, SidebarResizeHandle } from "@/components/ui/resizable";
 import { fetchAccounts } from "@/features/accounts/api";
 import { llmStatusQuery } from "@/features/llm/useLlmStatus";
 import { useNewMessageNotifier } from "@/features/notifications/useNewMessageNotifier";
@@ -212,17 +212,21 @@ export function AppShell() {
               onResize={sidebar.onResize}
               className="flex min-h-0 flex-col"
             >
-              <aside className="app-shell-sidebar" aria-label="Mailboxes">
+              <aside className="app-shell-sidebar relative" aria-label="Mailboxes">
                 <Sidebar collapsed={collapsed} />
+                {narrow ? null : (
+                  <SidebarResizeHandle
+                    label="Resize sidebar"
+                    minPx={200}
+                    maxPx={400}
+                    defaultPx={248}
+                    getWidth={() => sidebar.panelRef.current?.getSize().inPixels ?? 248}
+                    onResize={(px) => sidebar.panelRef.current?.resize(`${px}px`)}
+                    onDoubleClick={sidebar.handleProps.onDoubleClick}
+                  />
+                )}
               </aside>
             </ResizablePanel>
-            {narrow ? null : (
-              <ResizableHandle
-                aria-label="Resize sidebar"
-                className="bg-sidebar-border"
-                {...sidebar.handleProps}
-              />
-            )}
             <ResizablePanel id="shell-body" className="flex min-h-0 min-w-0">
               <AssistantSplit>
                 <div

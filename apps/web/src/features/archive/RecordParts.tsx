@@ -1,10 +1,13 @@
 import { shownShortcut, withKey } from "@/lib/actions/definition";
-import { Copy, FileText, Mail, X } from "lucide-react";
+import { Copy, FileText, Mail, Shuffle, X } from "lucide-react";
 import { memo, type ReactNode } from "react";
 
+import { ModeMarks } from "@/components/ModeMark";
 import { Received } from "@/components/When";
 import { Row, RowVerb, type LampVia } from "@/components/Row";
 import { Button } from "@/components/ui/button";
+import { openMovePicker } from "@/features/arrivals/moves";
+import { otherModes, type ThreadModes } from "@/features/modes/membership";
 
 import type { RecordAnswer, RecordAnswerList, RecordData, RecordField } from "./api";
 import { longDate, matchSpan, provenanceLine, shortDate } from "./ledger";
@@ -48,6 +51,7 @@ export const LedgerRow = memo(function LedgerRow({
   lit,
   via,
   best = false,
+  modes,
   onSelect,
   onOpen,
   onDocument,
@@ -57,6 +61,7 @@ export const LedgerRow = memo(function LedgerRow({
   lit: boolean;
   via: LampVia;
   best?: boolean;
+  modes?: ThreadModes;
   onSelect: (record: RecordData) => void;
   onOpen: (record: RecordData) => void;
   onDocument: (record: RecordData) => void;
@@ -93,6 +98,7 @@ export const LedgerRow = memo(function LedgerRow({
       secondary={secondary || undefined}
       trail={
         <>
+          <ModeMarks modes={otherModes(modes, "archive")} />
           {record.reference ? (
             <span className="hidden max-w-[10rem] truncate @2xl:inline">{record.reference}</span>
           ) : null}
@@ -231,7 +237,6 @@ export function RecordCard({
             {record.pdf.filename}
           </button>
         ) : null}
-        {/* The lit row carries `o email`; the card's own button is for the phone, where no row is lit. */}
         {emailButton ? (
           <button
             type="button"
@@ -240,6 +245,23 @@ export function RecordCard({
           >
             <Mail aria-hidden className="size-4" />
             Open email
+          </button>
+        ) : null}
+        {record.message_id ? (
+          <button
+            type="button"
+            onClick={() =>
+              openMovePicker({
+                messageId: record.message_id!,
+                label: record.title ?? record.issuer ?? record.kind_label,
+                senderLabel: record.issuer ?? undefined,
+                here: "archive",
+              })
+            }
+            className="type-body inline-flex min-h-8 items-center gap-2 px-2 text-text-2 hover:bg-ink-lamp hover:text-text-1"
+          >
+            <Shuffle aria-hidden className="size-4" />
+            Move email…
           </button>
         ) : null}
       </div>

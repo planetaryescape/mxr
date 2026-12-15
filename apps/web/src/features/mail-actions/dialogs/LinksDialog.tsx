@@ -114,6 +114,17 @@ export function LinksDialog({ target, onClose }: { target: MailTarget; onClose: 
               <div key={i} className="h-10 animate-pulse rounded-sm bg-muted/60" />
             ))}
           </div>
+        ) : thread.isError ? (
+          <div role="alert" className="space-y-2 py-4 text-center text-sm text-danger">
+            <p>Could not load links from this conversation.</p>
+            <button
+              type="button"
+              onClick={() => void thread.refetch()}
+              className="type-meta text-text-2 underline underline-offset-2 hover:text-text-1"
+            >
+              Try again
+            </button>
+          </div>
         ) : links.length === 0 ? (
           <p className="py-6 text-center text-sm text-muted-foreground">
             This conversation has no links.
@@ -146,18 +157,18 @@ export function LinksDialog({ target, onClose }: { target: MailTarget; onClose: 
                     {link.href}
                   </span>
                 </span>
-                {/* Mouse-only: options can't hold controls; y copies from the keys. */}
-                <span
-                  aria-hidden
+                <button
+                  type="button"
+                  aria-label={`Copy ${link.text || link.href}`}
                   title="Copy link (y)"
                   onClick={(event) => {
                     event.stopPropagation();
                     copy(link);
                   }}
-                  className="invisible cursor-pointer rounded-sm p-1 text-muted-foreground hover:text-foreground group-hover:visible"
+                  className="invisible cursor-pointer rounded-sm p-1 text-muted-foreground hover:text-foreground focus-visible:visible group-focus-within:visible group-hover:visible pointer-coarse:visible"
                 >
                   <Copy className="size-3.5" />
-                </span>
+                </button>
                 <ExternalLink className="size-3.5 text-muted-foreground" />
               </li>
             ))}

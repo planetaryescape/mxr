@@ -57,11 +57,26 @@ const PAGE_TITLES: Record<string, string> = {
   compose: "Compose",
 };
 
-const THREAD_PLACES = new Set(["search", "desk", "messages", "todos", "notices", "newsletters"]);
+const THREAD_PLACES = new Set([
+  "search",
+  "desk",
+  "messages",
+  "todos",
+  "notices",
+  "newsletters",
+  "records",
+  "owed",
+  "reply-queue",
+  "snoozed",
+]);
 
 function threadIdInPath(parts: string[]): string | undefined {
   if (parts[0] === "newsletters" && parts[1] === "item") return undefined;
-  if (parts[0] === "m") return parts[1] === "label" || parts[1] === "saved" ? parts[3] : parts[2];
+  if (parts[0] === "m") {
+    return parts[1] === "label" || parts[1] === "saved" || parts[1] === "category"
+      ? parts[3]
+      : parts[2];
+  }
   if (THREAD_PLACES.has(parts[0] ?? "")) return parts[1];
   return undefined;
 }
@@ -87,9 +102,11 @@ function useBreadcrumb(path: string, search: string): Crumb[] {
     const route =
       parts[1] === "label"
         ? { kind: "label" as const, name: parts[2] ?? "" }
-        : parts[1] === "saved"
-          ? { kind: "saved" as const, slug: parts[2] ?? "" }
-          : { kind: "system" as const, mailbox: parts[1] ?? "inbox" };
+        : parts[1] === "category"
+          ? { kind: "category" as const, categoryId: parts[2] ?? "" }
+          : parts[1] === "saved"
+            ? { kind: "saved" as const, slug: parts[2] ?? "" }
+            : { kind: "system" as const, mailbox: parts[1] ?? "inbox" };
     const lens = resolveLens(route, lenses);
     const crumbs: Crumb[] = [{ label: lens?.label ?? "Mail", to: lens?.path }];
     if (openThreadId) crumbs.push({ label: subject });

@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { useMemo, useRef, useState } from "react";
 import { ExternalLink } from "lucide-react";
 
@@ -71,9 +72,23 @@ export function HelpDialog({ open, onOpenChange }: HelpDialogProps) {
         <DialogHeader>
           <DialogTitle>Help and keyboard shortcuts</DialogTitle>
           <DialogDescription>
-            {singleKeys
-              ? "Type to filter; Esc or ? closes."
-              : "Single-key shortcuts are off (Settings, Keybindings): keys with ⌘ or Ctrl still work, and the palette runs everything. Type to filter; Esc or ? closes."}
+            {singleKeys ? (
+              "Type to filter; Esc or ? closes."
+            ) : (
+              <>
+                Single-key shortcuts are off (
+                <Link
+                  to="/settings/$section"
+                  params={{ section: "keybindings" }}
+                  onClick={() => onOpenChange(false)}
+                  className="underline underline-offset-2 hover:text-foreground"
+                >
+                  Settings → Keyboard
+                </Link>
+                ): keys with ⌘ or Ctrl still work, and the palette runs everything. Type to filter;
+                Esc or ? closes.
+              </>
+            )}
           </DialogDescription>
         </DialogHeader>
         {mode ? <ModeHelp mode={mode} /> : null}

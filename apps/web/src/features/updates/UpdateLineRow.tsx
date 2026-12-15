@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { MoreHorizontal } from "lucide-react";
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
+import { ModeMarks } from "@/components/ModeMark";
 import { ModelMark } from "@/components/ModelMark";
 import { SourceFiled } from "@/components/SourceFiled";
 import { Received, When } from "@/components/When";
@@ -15,8 +16,11 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Tip } from "@/components/Tip";
+import { openMovePicker } from "@/features/arrivals/moves";
+import { updateMoveSubject } from "@/features/arrivals/moveSubjects";
 import { useRowGist, type RowGist } from "@/features/gists/rowGists";
 import { fetchThread } from "@/features/mailbox/api";
+import { otherModes, type ThreadModes } from "@/features/modes/membership";
 import { useMarkRowSeen } from "@/features/modes/rowSeen";
 import { formatLongDate, initials, plural } from "@/lib/format";
 import { shownShortcut, withKey } from "@/lib/actions/definition";
@@ -62,6 +66,7 @@ export const UpdateLineRow = memo(function UpdateLineRow({
   lit,
   via,
   peeked,
+  modes,
   onSelect,
   onLetGo,
   onNeedsMe,
@@ -78,6 +83,7 @@ export const UpdateLineRow = memo(function UpdateLineRow({
   lit: boolean;
   via: LampVia;
   peeked: boolean;
+  modes?: ThreadModes;
   onSelect: (line: UpdateLine) => void;
   onLetGo: (line: UpdateLine) => void;
   onNeedsMe: (line: UpdateLine) => void;
@@ -205,12 +211,17 @@ export const UpdateLineRow = memo(function UpdateLineRow({
       }
       secondaryDesktopOnly
       trail={
-        trailing ? (
-          <TrailingValue
-            item={trailing}
-            todoTitle={line.todo_title}
-            onNeedsMe={() => onNeedsMe(line)}
-          />
+        trailing || otherModes(modes, "updates").length > 0 ? (
+          <span className="inline-flex items-center gap-2">
+            <ModeMarks modes={otherModes(modes, "updates")} />
+            {trailing ? (
+              <TrailingValue
+                item={trailing}
+                todoTitle={line.todo_title}
+                onNeedsMe={() => onNeedsMe(line)}
+              />
+            ) : null}
+          </span>
         ) : null
       }
       time={
@@ -311,6 +322,27 @@ export const UpdateLineRow = memo(function UpdateLineRow({
               ) : null}
               {canLetGoSource(line) ? (
                 <DropdownMenuItem onSelect={toDialog(() => onLetGo(line))}>Let go</DropdownMenuItem>
+              ) : null}
+              {updateMoveSubject(line) ? (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    onSelect={toDialog(() => {
+                      const subject = updateMoveSubject(line);
+                      if (subject) openMovePicker(subject, false);
+                    })}
+                  >
+                    Move email to mode…
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onSelect={toDialog(() => {
+                      const subject = updateMoveSubject(line);
+                      if (subject) openMovePicker(subject, true);
+                    })}
+                  >
+                    Move sender to mode…
+                  </DropdownMenuItem>
+                </>
               ) : null}
               {canTune(line) ? (
                 <DropdownMenuItem onSelect={toDialog(() => onTune(line))}>Tune…</DropdownMenuItem>

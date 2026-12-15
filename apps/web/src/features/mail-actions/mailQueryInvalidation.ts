@@ -19,14 +19,21 @@ const MAIL_QUERY_ROOTS = new Set([
   "messages-mode",
   "todos",
   "mode-membership",
+  "mode-guide",
   "reading",
   "arrivals",
   "arrival-modes",
+  "corrections",
   "updates",
+  "records",
+  "screener",
+  "screener-decisions",
+  "deliveries",
+  "invites",
   "rail",
 ]);
 
-const NOT_LISTS = new Set(["thread", "message-kind", "search-palette"]);
+const NOT_LISTS = new Set(["thread", "message-kind", "search-palette", "mode-guide"]);
 
 export function isMailList(query: Pick<Query, "queryKey">): boolean {
   const root = String(query.queryKey[0]);

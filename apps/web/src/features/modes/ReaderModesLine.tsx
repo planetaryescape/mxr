@@ -9,12 +9,16 @@ export function modeOfPath(path: string): ModeKind | null {
     case "messages":
     case "desk":
       return "messages";
+    case "todos":
     case "todo":
       return "todo";
+    case "notices":
     case "updates":
       return "updates";
+    case "newsletters":
     case "reading":
       return "reading";
+    case "records":
     case "archive":
       return "archive";
     default:

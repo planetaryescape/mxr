@@ -3340,7 +3340,7 @@ dependencies = [
  "js-sys",
  "log",
  "wasm-bindgen",
- "windows-core 0.58.0",
+ "windows-core 0.62.2",
 ]
 
 [[package]]
@@ -4272,9 +4272,9 @@ dependencies = [
 
 [[package]]
 name = "mail-judge"
-version = "0.1.2"
+version = "0.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a13284108582c4b7bd098f923baf9071fb86238b619a977c90e841de545f111c"
+checksum = "b216f6063854a60b7539db9175d0f4f4dab44dd22df74e9395d6947743fc88b3"
 dependencies = [
  "aho-corasick",
  "mail-signs",
@@ -4284,9 +4284,9 @@ dependencies = [
 
 [[package]]
 name = "mail-parcels"
-version = "0.1.2"
+version = "0.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c00cd8f18cb23dee7b54d24f2e179d1cea08f832f2d16eed9404f7bce4f892a7"
+checksum = "677cb7f80b3f887fa14f13e373efd0cd433a00737875edd836d9fd40696993a9"
 dependencies = [
  "aho-corasick",
  "mail-signs",

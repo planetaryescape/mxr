@@ -442,6 +442,14 @@ A backup also queues copied contacts. The first refresh after restore can then p
 Both sender indexes hold `direction`. Without it the view and the desk query read matching rows from the 25-column messages table instead of the index alone: on 3,300 messages the view took 1.4 s instead of 0.02 s, and the classifier evaluation took twice as long.
 **Where**: crates/store/migrations/116_assessment_scope.sql; crates/store/src/desk.rs
 
+### Now looks up each assessment by message ID
+
+`FACETS_FOR_MESSAGES` pairs each requested message ID with the account ID and joins on both keys. It drops duplicate IDs and checks the policy and thread revision before returning results.
+
+SQLite’s statistics can lag behind a new classifier policy. With a separate account filter, SQLite sometimes scanned the account’s assessments once per message. These scans pushed Now past the 12-second timeout for Raycast widgets.
+
+Run `scripts/cargo-test -p mxr-store --lib facet_lookups_use_message_ids` to check the query plan for a new account and a new policy. The test uses the query in `crates/store/src/asks.rs`.
+
 ### Uncertain asks walk mail newest first and decide on the answer summaries
 **Chosen**: `uncertain_asks` scans messages by `idx_messages_date`, newest first, and stops at the hundredth match. It filters on the small `ask_view_summaries` row (context token, revision, a `not_sure` answer) and joins the full assessment last, so the full JSON is read only for a row that passes. The joins are `CROSS JOIN` so SQLite keeps that order.
 **Rejected**: filtering the full `mail_assessments` JSON. An asks assessment holds the source zones and evidence, about 48 KB on average, so a 121,000-message store read about 5.8 GB on every `mxr todo` and took 16 to 36 seconds. A stored `not_sure` column: it needs a migration and a backfill over every asks row, and the summaries already hold the answers.

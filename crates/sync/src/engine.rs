@@ -767,6 +767,7 @@ impl SyncEngine {
                 }
             }
 
+            let mut flag_reindex_ids: Vec<MessageId> = Vec::new();
             for update in &batch.flag_updates {
                 let Some(message_id) = self
                     .store
@@ -786,33 +787,46 @@ impl SyncEngine {
                 };
 
                 let mut changed = false;
-                let target_read = update.flags.contains(MessageFlags::READ);
-                if envelope.flags.contains(MessageFlags::READ) != target_read {
-                    self.store
-                        .set_read(&message_id, target_read, EventSource::Sync)
-                        .await
-                        .map_err(|e| MxrError::Store(e.to_string()))?;
-                    changed = true;
-                }
+                if envelope.provider_id == update.provider_message_id {
+                    let target_read = update.flags.contains(MessageFlags::READ);
+                    if envelope.flags.contains(MessageFlags::READ) != target_read {
+                        self.store
+                            .set_read(&message_id, target_read, EventSource::Sync)
+                            .await
+                            .map_err(|e| MxrError::Store(e.to_string()))?;
+                        changed = true;
+                    }
 
-                let target_starred = update.flags.contains(MessageFlags::STARRED);
-                if envelope.flags.contains(MessageFlags::STARRED) != target_starred {
-                    self.store
-                        .set_starred(&message_id, target_starred, EventSource::Sync)
-                        .await
-                        .map_err(|e| MxrError::Store(e.to_string()))?;
-                    changed = true;
-                }
+                    let target_starred = update.flags.contains(MessageFlags::STARRED);
+                    if envelope.flags.contains(MessageFlags::STARRED) != target_starred {
+                        self.store
+                            .set_starred(&message_id, target_starred, EventSource::Sync)
+                            .await
+                            .map_err(|e| MxrError::Store(e.to_string()))?;
+                        changed = true;
+                    }
 
-                let other_wire_mask = MessageFlags::ANSWERED | MessageFlags::DRAFT;
-                let wire_mask = MessageFlags::READ | MessageFlags::STARRED | other_wire_mask;
-                if (envelope.flags & other_wire_mask) != (update.flags & other_wire_mask) {
-                    let new_flags = (envelope.flags & !wire_mask) | (update.flags & wire_mask);
-                    self.store
-                        .update_flags(&message_id, new_flags, EventSource::Sync)
+                    let has_sent_reply = self
+                        .store
+                        .has_non_draft_sent_reply(&message_id)
                         .await
                         .map_err(|e| MxrError::Store(e.to_string()))?;
-                    changed = true;
+                    let target_wire_flags = if has_sent_reply {
+                        update.flags | MessageFlags::ANSWERED
+                    } else {
+                        update.flags
+                    };
+                    let other_wire_mask = MessageFlags::ANSWERED | MessageFlags::DRAFT;
+                    let wire_mask = MessageFlags::READ | MessageFlags::STARRED | other_wire_mask;
+                    if (envelope.flags & other_wire_mask) != (target_wire_flags & other_wire_mask) {
+                        let new_flags =
+                            (envelope.flags & !wire_mask) | (target_wire_flags & wire_mask);
+                        self.store
+                            .update_flags(&message_id, new_flags, EventSource::Sync)
+                            .await
+                            .map_err(|e| MxrError::Store(e.to_string()))?;
+                        changed = true;
+                    }
                 }
 
                 let target_keywords: BTreeSet<String> = update.keywords.iter().cloned().collect();
@@ -825,6 +839,11 @@ impl SyncEngine {
                 }
 
                 if changed {
+                    self.store
+                        .mark_search_reindex_pending(std::slice::from_ref(&message_id))
+                        .await
+                        .map_err(|e| MxrError::Store(e.to_string()))?;
+                    flag_reindex_ids.push(message_id.clone());
                     if let Some(updated_envelope) = self
                         .store
                         .get_envelope(&message_id)
@@ -854,6 +873,12 @@ impl SyncEngine {
             if !lexical_batch.entries.is_empty() || !lexical_batch.removed_message_ids.is_empty() {
                 let lexical_queue_started = std::time::Instant::now();
                 self.search.apply_batch(lexical_batch).await?;
+                if !flag_reindex_ids.is_empty() {
+                    self.store
+                        .clear_search_reindex_pending(&flag_reindex_ids)
+                        .await
+                        .map_err(|e| MxrError::Store(e.to_string()))?;
+                }
                 tracing::trace!(
                     account = %account_id,
                     elapsed_ms = lexical_queue_started.elapsed().as_secs_f64() * 1000.0,

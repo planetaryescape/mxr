@@ -276,6 +276,7 @@ mod tests {
         for url in [
             "http://example.com/unsubscribe",
             "https://127.0.0.1/unsubscribe",
+            "https://[fec0::1]/unsubscribe",
             "https://169.254.169.254/latest/meta-data",
             "https://localhost/unsubscribe",
             "https://service.local/unsubscribe",

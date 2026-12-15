@@ -1028,3 +1028,47 @@ async fn condstore_nomodseq_refreshes_seen_flags_on_existing_uids() {
         "NOMODSEQ flag refresh must not re-fetch bodies; got {fetches:?}"
     );
 }
+
+#[tokio::test]
+async fn non_condstore_flag_refresh_pages_without_blocking_new_mail() {
+    let mut inbox = FakeMailbox::new(1..=651, None);
+    inbox.flags.insert(1, vec!["\\Seen".to_string()]);
+    inbox.flags.insert(600, vec!["\\Flagged".to_string()]);
+
+    let world = Arc::new(Mutex::new(World {
+        capabilities: ImapCapabilities::default(),
+        folders: vec![folder_info("INBOX", Some("\\Inbox"))],
+        mailboxes: HashMap::from([("INBOX".to_string(), inbox)]),
+        ..Default::default()
+    }));
+    let provider = provider_for(&world);
+    let cursor = ImapCursor::new(
+        vec![ImapMailboxCursor {
+            mailbox: "INBOX".to_string(),
+            uid_validity: 1,
+            uid_next: 651,
+            highest_modseq: None,
+        }],
+        None,
+    )
+    .encode();
+
+    let first = provider.sync_messages(&cursor).await.unwrap();
+    assert!(!first.has_more);
+    assert_eq!(first.upserted.len(), 1);
+    assert_eq!(first.upserted[0].envelope.provider_id, "INBOX:651");
+    assert_eq!(first.flag_updates.len(), 500);
+    assert!(first
+        .flag_updates
+        .iter()
+        .any(|u| u.provider_message_id == "INBOX:1" && u.flags.contains(MessageFlags::READ)));
+
+    let second = provider.sync_messages(&first.next_cursor).await.unwrap();
+    assert!(!second.has_more);
+    assert!(second.upserted.is_empty());
+    assert_eq!(second.flag_updates.len(), 151);
+    assert!(second
+        .flag_updates
+        .iter()
+        .any(|u| u.provider_message_id == "INBOX:600" && u.flags.contains(MessageFlags::STARRED)));
+}

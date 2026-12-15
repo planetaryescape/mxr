@@ -318,6 +318,7 @@ fn split_strict_address_segments<'a>(field: &str, raw: &'a str) -> Result<Vec<&'
     let mut segments = Vec::new();
     let mut start = 0;
     let mut in_quotes = false;
+    let mut in_domain_literal = false;
     let mut comment_depth: usize = 0;
     let mut escaped = false;
 
@@ -334,6 +335,19 @@ fn split_strict_address_segments<'a>(field: &str, raw: &'a str) -> Result<Vec<&'
             }
             continue;
         }
+        if in_domain_literal {
+            match ch {
+                '\\' => escaped = true,
+                ']' => in_domain_literal = false,
+                '[' => {
+                    return Err(format!(
+                        "Invalid {field} address: nested '[' in domain literal"
+                    ));
+                }
+                _ => {}
+            }
+            continue;
+        }
         if comment_depth > 0 {
             match ch {
                 '\\' => escaped = true,
@@ -345,6 +359,7 @@ fn split_strict_address_segments<'a>(field: &str, raw: &'a str) -> Result<Vec<&'
         }
         match ch {
             '"' => in_quotes = true,
+            '[' => in_domain_literal = true,
             '(' => comment_depth += 1,
             ':' => {
                 return Err(format!(
@@ -359,9 +374,9 @@ fn split_strict_address_segments<'a>(field: &str, raw: &'a str) -> Result<Vec<&'
         }
     }
 
-    if in_quotes || comment_depth > 0 || escaped {
+    if in_quotes || in_domain_literal || comment_depth > 0 || escaped {
         return Err(format!(
-            "Invalid {field} address: unclosed quote or comment"
+            "Invalid {field} address: unclosed quote, bracket, or comment"
         ));
     }
 
@@ -769,5 +784,10 @@ mod tests {
         assert!(validate_draft(&fm_quoted_comma, "body")
             .iter()
             .all(|issue| !issue.is_error()));
+
+        let ipv6 = parse_strict_address_list("to", "User <user@[IPv6:2001:db8::1]>").unwrap();
+        assert_eq!(ipv6.len(), 1);
+        assert_eq!(ipv6[0].email, "user@[IPv6:2001:db8::1]");
+        assert!(parse_strict_address_list("to", "User <user@[IPv6:2001:db8::1>").is_err());
     }
 }

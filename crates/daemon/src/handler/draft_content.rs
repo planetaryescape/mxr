@@ -17,7 +17,7 @@ pub(super) fn require_portable(draft: &Draft) -> Result<(), HandlerError> {
 
 fn validate_header_text(field: &str, value: &str) -> Result<(), HandlerError> {
     if value.bytes().any(|b| matches!(b, b'\r' | b'\n' | b'\0')) {
-        return Err(HandlerError::Message(format!(
+        return Err(HandlerError::InvalidRequest(format!(
             "{field} contains forbidden control characters"
         )));
     }
@@ -42,7 +42,7 @@ fn validate_draft_address(field: &str, address: &Address) -> Result<(), HandlerE
                 !local.is_empty() && !domain.is_empty() && !domain.contains('@')
             });
     if !valid_email {
-        return Err(HandlerError::Message(format!(
+        return Err(HandlerError::InvalidRequest(format!(
             "{field} contains an invalid email address"
         )));
     }

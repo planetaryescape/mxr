@@ -319,6 +319,8 @@ pub fn parse_message_body(raw: &[u8], message_id: &MessageId) -> MessageBody {
             let top_level_text_plain_format = metadata.text_plain_format.clone();
             let mut text_plain: Option<String> = None;
             let mut plain_truncated = false;
+            let mut seen_alt_text_parents: std::collections::HashSet<mail_parser::PartId> =
+                std::collections::HashSet::new();
             let mut text_html = None;
             let mut attachments = Vec::new();
             let mut calendar = None;
@@ -360,6 +362,22 @@ pub fn parse_message_body(raw: &[u8], message_id: &MessageId) -> MessageBody {
                     // mail_parser reports `text/calendar` as `PartKind::Text`. A
                     PartKind::Text if is_calendar_part(&part) => {}
                     PartKind::Text => {
+                        let mut alt_ancestors = Vec::new();
+                        let mut ancestor = part.parent();
+                        let mut skip_duplicate_alt = false;
+                        while let Some(parent) = ancestor {
+                            if parent.is_content_type("multipart", "alternative") {
+                                if seen_alt_text_parents.contains(&parent.id()) {
+                                    skip_duplicate_alt = true;
+                                    break;
+                                }
+                                alt_ancestors.push(parent.id());
+                            }
+                            ancestor = parent.parent();
+                        }
+                        if skip_duplicate_alt {
+                            continue;
+                        }
                         if let Some(t) = part.text() {
                             let part_format = part
                                 .content_type()
@@ -371,7 +389,16 @@ pub fn parse_message_body(raw: &[u8], message_id: &MessageId) -> MessageBody {
                                 }
                                 _ => t.into_owned(),
                             };
-                            if !decoded.is_empty() {
+                            if decoded.is_empty() {
+                                if text_plain.is_none() {
+                                    if metadata.text_plain_format.is_none() {
+                                        metadata.text_plain_format = part_format;
+                                    }
+                                    metadata.text_plain_source = Some(BodyPartSource::Exact);
+                                    text_plain = Some(String::new());
+                                }
+                            } else {
+                                seen_alt_text_parents.extend(alt_ancestors);
                                 if metadata.text_plain_format.is_none() {
                                     metadata.text_plain_format = part_format;
                                 }
@@ -1226,5 +1253,46 @@ mod tests {
         let plain = body.text_plain.expect("combined plain body");
         assert!(plain.contains("UNSIGNED_OUTER_INJECTION"));
         assert!(plain.contains("SIGNED_INNER_ONLY"));
+    }
+
+    #[test]
+    fn multipart_alternative_picks_single_plain_and_preserves_empty_plain_only() {
+        let alt_raw = concat!(
+            "From: alice@example.org\r\n",
+            "To: user@example.com\r\n",
+            "Subject: Two plains\r\n",
+            "MIME-Version: 1.0\r\n",
+            "Content-Type: multipart/alternative; boundary=\"alt\"\r\n",
+            "\r\n",
+            "--alt\r\n",
+            "Content-Type: text/plain; charset=utf-8\r\n",
+            "\r\n",
+            "original\r\n",
+            "--alt\r\n",
+            "Content-Type: text/plain; charset=utf-8\r\n",
+            "\r\n",
+            "replacement\r\n",
+            "--alt--\r\n",
+        );
+        let alt_body = parse_message_body(alt_raw.as_bytes(), &MessageId::new());
+        let alt_plain = alt_body.text_plain.expect("plain alternative");
+        assert!(alt_plain.contains("original"));
+        assert!(!alt_plain.contains("replacement"));
+
+        let empty_flowed = concat!(
+            "From: alice@example.org\r\n",
+            "To: user@example.com\r\n",
+            "Subject: Empty\r\n",
+            "MIME-Version: 1.0\r\n",
+            "Content-Type: text/plain; charset=utf-8; format=flowed; delsp=yes\r\n",
+            "\r\n",
+            " \r\n",
+        );
+        let empty_body = parse_message_body(empty_flowed.as_bytes(), &MessageId::new());
+        assert_eq!(empty_body.text_plain.as_deref(), Some(""));
+        assert_eq!(
+            empty_body.metadata.text_plain_source,
+            Some(BodyPartSource::Exact)
+        );
     }
 }

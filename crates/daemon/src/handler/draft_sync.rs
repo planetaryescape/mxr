@@ -915,19 +915,21 @@ pub(crate) async fn sync_single_draft_locked(
         }
         return Ok(SyncSingleOutcome::Conflicted);
     }
-    if record.info.state == DraftSyncState::Failed {
-        if let Some(err) = record
-            .info
-            .sync_error
-            .as_deref()
-            .filter(|error| is_permanent_quota_error(error))
-        {
+    let quota_failed_err = (record.info.state == DraftSyncState::Failed)
+        .then(|| {
+            record
+                .info
+                .sync_error
+                .as_deref()
+                .filter(|error| is_permanent_quota_error(error))
+        })
+        .flatten();
+    if let Some(err) = quota_failed_err {
+        if record.info.provider_draft_id.is_none() {
             if !explicit_push {
                 return Ok(SyncSingleOutcome::Skipped);
             }
-            if record.info.provider_draft_id.is_none() {
-                return Err(err.to_string());
-            }
+            return Err(err.to_string());
         }
     }
     let Some(local) = state
@@ -1033,6 +1035,9 @@ pub(crate) async fn sync_single_draft_locked(
 
     match remote_revision {
         Some(ref rev) if stored_provider_revision.as_deref() == Some(rev.as_str()) => {
+            if quota_failed_err.is_some() && !explicit_push {
+                return Ok(SyncSingleOutcome::Skipped);
+            }
             if !local_dirty && !explicit_push {
                 if record.info.state != DraftSyncState::Synced
                     || record.synced_content_hash.is_none()
@@ -1559,7 +1564,8 @@ pub(crate) async fn reconcile_provider_drafts(
     let mut removed = 0;
     let mut first_error: Option<String> = None;
     for record in records {
-        if record.info.state == DraftSyncState::Failed
+        if record.info.provider_draft_id.is_none()
+            && record.info.state == DraftSyncState::Failed
             && record
                 .info
                 .sync_error

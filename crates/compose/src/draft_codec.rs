@@ -17,13 +17,49 @@ use chrono::{DateTime, Utc};
 use mxr_core::types::{Address, Draft, DraftContent, ReplyHeaders};
 use std::path::PathBuf;
 
+fn format_display_name(name: &str) -> String {
+    let trimmed = name.trim();
+    let needs_quotes = trimmed.bytes().any(|b| {
+        matches!(
+            b,
+            b',' | b';'
+                | b':'
+                | b'<'
+                | b'>'
+                | b'"'
+                | b'\\'
+                | b'('
+                | b')'
+                | b'@'
+                | b'.'
+                | b'['
+                | b']'
+        )
+    });
+    if !needs_quotes {
+        return trimmed.to_string();
+    }
+    let mut quoted = String::with_capacity(trimmed.len() + 2);
+    quoted.push('"');
+    for ch in trimmed.chars() {
+        if matches!(ch, '"' | '\\') {
+            quoted.push('\\');
+        }
+        quoted.push(ch);
+    }
+    quoted.push('"');
+    quoted
+}
+
 /// Render a list of addresses back into a `"Name <email>, email"` header
 /// string suitable for a compose-file `to:`/`cc:`/`bcc:` field.
 pub fn format_addresses(addresses: &[Address]) -> String {
     addresses
         .iter()
         .map(|address| match address.name.as_deref() {
-            Some(name) if !name.trim().is_empty() => format!("{name} <{}>", address.email),
+            Some(name) if !name.trim().is_empty() => {
+                format!("{} <{}>", format_display_name(name), address.email)
+            }
             _ => address.email.clone(),
         })
         .collect::<Vec<_>>()
@@ -370,5 +406,34 @@ mod tests {
         let injected_subject =
             "---\nto: alice@example.org\nsubject: \"Hi\\r\\nBcc: evil@example.org\"\nfrom: me@example.com\n---\n\nBody.";
         assert!(apply_edited_compose_file(&draft, injected_subject, now).is_err());
+    }
+
+    #[test]
+    fn round_trip_quotes_display_names_with_commas_and_colons() {
+        let mut draft = sample_draft();
+        draft.from = Some(Address {
+            name: Some("Ops: Primary".into()),
+            email: "me@example.com".into(),
+        });
+        draft.to = vec![
+            Address {
+                name: Some("Doe, Jane".into()),
+                email: "jane@example.org".into(),
+            },
+            Address {
+                name: Some("Bob \"Builder\"".into()),
+                email: "bob@example.org".into(),
+            },
+        ];
+        let rendered = draft_to_compose_file(&draft, "me@example.com").unwrap();
+        let reparsed = apply_edited_compose_file(&draft, &rendered, Utc::now()).unwrap();
+        assert_eq!(reparsed.to.len(), 2);
+        assert_eq!(reparsed.to[0].name.as_deref(), Some("Doe, Jane"));
+        assert_eq!(reparsed.to[0].email, "jane@example.org");
+        assert_eq!(reparsed.to[1].email, "bob@example.org");
+        assert_eq!(
+            reparsed.from.as_ref().map(|a| a.email.as_str()),
+            Some("me@example.com")
+        );
     }
 }

@@ -1533,6 +1533,29 @@ impl super::Store {
         Ok(row.map(|r| r.provider_id))
     }
 
+    pub async fn has_non_draft_sent_reply(
+        &self,
+        message_id: &MessageId,
+    ) -> Result<bool, sqlx::Error> {
+        let mid = message_id.as_str();
+        let draft_bit = i64::from(MessageFlags::DRAFT.bits());
+        let exists: i64 = sqlx::query_scalar(
+            "SELECT EXISTS (
+                 SELECT 1
+                 FROM reply_pairs p
+                 JOIN messages r ON r.id = p.reply_message_id
+                 WHERE p.parent_message_id = ?
+                   AND p.direction = 'i_replied'
+                   AND (r.flags & ?) = 0
+             )",
+        )
+        .bind(&mid)
+        .bind(draft_bit)
+        .fetch_one(self.reader())
+        .await?;
+        Ok(exists != 0)
+    }
+
     /// Get the label IDs for a message.
     pub async fn get_message_label_ids(
         &self,

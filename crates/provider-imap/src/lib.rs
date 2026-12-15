@@ -1471,8 +1471,24 @@ impl ImapProvider {
         let mut folder_results = stream::iter(sync_folders.into_iter().enumerate())
             .map(|(folder_index, folder)| {
                 let capabilities = capabilities.clone();
-                let old_mailbox = old_by_mailbox.get(folder.name.as_str()).copied().cloned();
-                let old_delta = old_folder_delta.get(folder.name.as_str()).cloned();
+                let legacy_wire = mutf7::encode_mutf7(&folder.name);
+                let old_mailbox = old_by_mailbox
+                    .get(folder.name.as_str())
+                    .or_else(|| {
+                        (legacy_wire != folder.name)
+                            .then(|| old_by_mailbox.get(legacy_wire.as_str()))
+                            .flatten()
+                    })
+                    .copied()
+                    .cloned();
+                let old_delta = old_folder_delta
+                    .get(folder.name.as_str())
+                    .or_else(|| {
+                        (legacy_wire != folder.name)
+                            .then(|| old_folder_delta.get(legacy_wire.as_str()))
+                            .flatten()
+                    })
+                    .cloned();
                 let page_budget = Arc::clone(&page_budget);
                 async move {
                     self.delta_sync_folder(
@@ -2109,6 +2125,7 @@ impl ImapProvider {
 
         let mut flag_updates = Vec::new();
         let mut cached_all_uids = None;
+        let mut flag_refresh_next_uid = prior_delta.flag_refresh_next_uid;
         if !qresync_used && !resuming_walk && old_mailbox.uid_next > 1 {
             let mut server_uids = session
                 .uid_search("ALL")
@@ -2120,31 +2137,6 @@ impl ImapProvider {
             for uid in 1..old_mailbox.uid_next {
                 if !present.contains(&uid) {
                     deleted_provider_ids.push(folders::format_provider_id(&folder.name, uid));
-                }
-            }
-            if !capabilities.condstore
-                || old_mailbox.highest_modseq.is_none_or(|m| m == 0)
-                || mailbox_info.highest_modseq.is_none_or(|m| m == 0)
-            {
-                let existing_uids: Vec<u32> = server_uids
-                    .iter()
-                    .copied()
-                    .filter(|&uid| uid < old_mailbox.uid_next)
-                    .collect();
-                for chunk in existing_uids.chunks(IMAP_FETCH_UID_BATCH_SIZE) {
-                    let uid_set = Self::uid_set_of(chunk);
-                    let fetched = session
-                        .uid_fetch(&uid_set, "(UID FLAGS)")
-                        .await
-                        .map_err(mxr_core::error::MxrError::from)?;
-                    for msg in fetched {
-                        let (flags, keywords) = parse::flags_and_keywords_from_imap(&msg.flags);
-                        flag_updates.push(FlagUpdate {
-                            provider_message_id: folders::format_provider_id(&folder.name, msg.uid),
-                            flags,
-                            keywords: keywords.into_iter().collect(),
-                        });
-                    }
                 }
             }
             cached_all_uids = Some(server_uids);
@@ -2186,6 +2178,47 @@ impl ImapProvider {
             new_mail_left = outcome.burst_left;
         }
 
+        if new_mail_left.is_none() {
+            if let Some(ref server_uids) = cached_all_uids {
+                if !capabilities.condstore
+                    || old_mailbox.highest_modseq.is_none_or(|m| m == 0)
+                    || mailbox_info.highest_modseq.is_none_or(|m| m == 0)
+                {
+                    let start_uid = flag_refresh_next_uid.unwrap_or(1);
+                    let page_limit = generic_backfill::GENERIC_BACKFILL_PAGE_MESSAGES;
+                    let mut existing_iter = server_uids
+                        .iter()
+                        .copied()
+                        .filter(|&uid| uid >= start_uid && uid < old_mailbox.uid_next);
+                    let page_uids: Vec<u32> = existing_iter.by_ref().take(page_limit).collect();
+                    let next_uid = existing_iter.next();
+                    for chunk in page_uids.chunks(IMAP_FETCH_UID_BATCH_SIZE) {
+                        let uid_set = Self::uid_set_of(chunk);
+                        let fetched = session
+                            .uid_fetch(&uid_set, "(UID FLAGS)")
+                            .await
+                            .map_err(mxr_core::error::MxrError::from)?;
+                        for msg in fetched {
+                            let (flags, keywords) = parse::flags_and_keywords_from_imap(&msg.flags);
+                            flag_updates.push(FlagUpdate {
+                                provider_message_id: folders::format_provider_id(
+                                    &folder.name,
+                                    msg.uid,
+                                ),
+                                flags,
+                                keywords: keywords.into_iter().collect(),
+                            });
+                        }
+                    }
+                    flag_refresh_next_uid = next_uid;
+                } else {
+                    flag_refresh_next_uid = None;
+                }
+            } else if !resuming_walk {
+                flag_refresh_next_uid = None;
+            }
+        }
+
         let mut queued = HashSet::new();
         let retry_uids: Vec<u32> = retry_later
             .into_iter()
@@ -2196,6 +2229,7 @@ impl ImapProvider {
             changes: walk_left,
             retry_uids,
             new_mail: new_mail_left,
+            flag_refresh_next_uid,
         };
         let modseq_advanced_during_walk = (resuming_walk || finished_walk_until.is_some())
             && capabilities.condstore

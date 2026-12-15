@@ -80,5 +80,8 @@
   "OpeningCrowd": [-2, 1, 1],
   "SubjectFirstPerson": [1, 0, 0],
   "OpeningFirstPerson": [2, -1, -1],
-  "AutoReply": [-9, 9, 0]
+  "AutoReply": [-9, 9, 0],
+  "HeaderConflict": [-6, 3, 3],
+  "HtmlTemplate": [-3, 1, 2],
+  "HtmlUnsubscribe": [-4, 0, 4]
 }

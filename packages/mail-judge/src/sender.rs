@@ -14,7 +14,8 @@ pub fn repeats_subjects<S: AsRef<str>>(subjects: &[S]) -> bool {
     subjects.len() >= REPEATS_FROM && templates.len() * 2 <= subjects.len()
 }
 
-fn subject_template(subject: &str) -> String {
+/// Normalized subject with reply prefixes removed and numbers collapsed to `#`.
+pub fn subject_template(subject: &str) -> String {
     let mut rest = subject.trim();
     loop {
         let lower = rest.to_ascii_lowercase();

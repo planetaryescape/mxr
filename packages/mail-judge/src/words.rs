@@ -72,47 +72,58 @@ fn words(lower: &str) -> impl Iterator<Item = &str> {
     })
 }
 
-fn hashes(seed: u32, lower: &str, parts: bool) -> Vec<u32> {
-    let mut found = Vec::new();
+fn visit_hashes(seed: u32, lower: &str, parts: bool, mut emit: impl FnMut(u32)) {
     let mut previous: Option<u32> = None;
     for word in words(lower).take(WORD_LIMIT) {
         let alone = fnv(seed, word.as_bytes());
-        found.push(alone);
+        emit(alone);
         if let Some(previous) = previous {
-            found.push(fnv(fnv(previous, b" "), word.as_bytes()));
+            emit(fnv(fnv(previous, b" "), word.as_bytes()));
         }
         previous = Some(alone);
-        if parts && word.chars().count() >= 6 {
-            let starts: Vec<usize> = word
-                .char_indices()
-                .map(|(at, _)| at)
-                .chain([word.len()])
-                .collect();
-            for window in starts.windows(5) {
-                found.push(fnv(fnv(seed, b"~"), &word.as_bytes()[window[0]..window[4]]));
+        if parts {
+            let mut starts = [0usize; 65];
+            let mut len = 0usize;
+            for (at, _) in word.char_indices() {
+                if len < 64 {
+                    starts[len] = at;
+                    len += 1;
+                } else {
+                    break;
+                }
+            }
+            if len >= 6 {
+                starts[len] = word.len();
+                let prefix = fnv(seed, b"~");
+                for window in starts[..=len].windows(5) {
+                    emit(fnv(prefix, &word.as_bytes()[window[0]..window[4]]));
+                }
             }
         }
     }
-    found
 }
 
 fn score(seed: u32, lower: &str, parts: bool) -> WordScores {
-    let mut buckets: Vec<usize> = hashes(seed, lower, parts)
-        .into_iter()
-        .map(|hash| hash as usize % BUCKETS)
-        .collect();
+    if lower.is_empty() {
+        return WordScores::NONE;
+    }
+    let mut buckets: Vec<usize> = Vec::with_capacity(128);
+    visit_hashes(seed, lower, parts, |hash| {
+        buckets.push(hash as usize % BUCKETS);
+    });
+    if buckets.is_empty() {
+        return WordScores::NONE;
+    }
     buckets.sort_unstable();
     buckets.dedup();
     let mut scores = [0.0; PILES];
     for bucket in &buckets {
-        for (score, weight) in scores
-            .iter_mut()
-            .zip(&TABLE[bucket * PILES..(bucket + 1) * PILES])
-        {
+        let base = bucket * PILES;
+        for (score, weight) in scores.iter_mut().zip(&TABLE[base..base + PILES]) {
             *score += f32::from(i8::from_ne_bytes([*weight]));
         }
     }
-    let spread = (buckets.len().max(1) as f32).sqrt();
+    let spread = (buckets.len() as f32).sqrt();
     WordScores(scores.map(|score| score * SCALE / spread))
 }
 
@@ -126,7 +137,11 @@ pub(crate) fn in_body(lower: &str) -> WordScores {
 
 #[cfg(feature = "training")]
 pub(crate) fn exported(subject: &str, body: &str) -> [Vec<u32>; 2] {
-    let mut out = [hashes(SUBJECT, subject, true), hashes(BODY, body, false)];
+    let mut sub = Vec::new();
+    visit_hashes(SUBJECT, subject, true, |h| sub.push(h));
+    let mut bod = Vec::new();
+    visit_hashes(BODY, body, false, |h| bod.push(h));
+    let mut out = [sub, bod];
     for found in &mut out {
         found.sort_unstable();
         found.dedup();
@@ -137,6 +152,12 @@ pub(crate) fn exported(subject: &str, body: &str) -> [Vec<u32>; 2] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn hashes(seed: u32, lower: &str, parts: bool) -> Vec<u32> {
+        let mut out = Vec::new();
+        visit_hashes(seed, lower, parts, |h| out.push(h));
+        out
+    }
 
     #[test]
     fn words_split_by_script_and_numbers_look_alike() {

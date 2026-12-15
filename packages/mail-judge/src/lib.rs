@@ -32,6 +32,7 @@
 mod address;
 mod cues;
 mod headers;
+mod learning;
 mod notices;
 mod sender;
 mod signs;
@@ -44,8 +45,9 @@ mod words;
 pub use address::{address_hint, no_reply_address, role_address, AddressHint};
 pub use cues::Cue;
 pub use headers::{has_reply_reference, header_values, normalize_list_id, Headers};
-pub use mail_signs::page_text;
-pub use sender::repeats_subjects;
+pub use learning::{profile, profile_similarity, Correction, Profile, Stream};
+pub use mail_signs::{page_read, page_text, HtmlPage};
+pub use sender::{repeats_subjects, subject_template};
 pub use signs::{Reason, Sign};
 pub use text::Text;
 
@@ -118,6 +120,7 @@ pub struct Relationship {
 /// is behind it, and every email belongs to one of them. `Todos` and `Records`
 /// say what it is good for, and an email can belong to both, one or neither.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Pile {
     /// A person wrote it, to you or to a small group.
     Messages,
@@ -223,7 +226,26 @@ const COST: [[f32; 3]; 3] = [[0.0, 6.0, 10.0], [2.0, 0.0, 4.0], [2.0, 1.0, 0.0]]
 
 /// Judges one email.
 pub fn judge(email: &Email<'_>, you: &Relationship) -> Verdict {
-    decide(&observe(email, you))
+    decide(&observe(email, you), None)
+}
+
+/// Judges one email while applying any comparable prior user [`Correction`]s
+/// from the same sender or mailing list. Unlike mail from the same sender is
+/// left unchanged, and DMARC-refuted mail is never promoted to `Messages`.
+pub fn judge_with_corrections(
+    email: &Email<'_>,
+    you: &Relationship,
+    corrections: &[Correction],
+) -> Verdict {
+    let signs = observe(email, you);
+    let learned = if corrections.is_empty() {
+        None
+    } else {
+        let current = profile(email, you);
+        learning::match_correction(&current, corrections)
+            .filter(|(pile, _)| !(*pile == Pile::Messages && email.headers.sender_refuted))
+    };
+    decide(&signs, learned)
 }
 
 fn strongest(signs: &Signs, pile: usize, rivals: &[usize]) -> Option<Reason> {
@@ -245,14 +267,37 @@ fn strongest(signs: &Signs, pile: usize, rivals: &[usize]) -> Option<Reason> {
         .map(Reason::at)
 }
 
-fn decide(signs: &Signs) -> Verdict {
+fn decide(signs: &Signs, learned: Option<(Pile, f32)>) -> Verdict {
     let mut scores = signs.words.plus(WordScores(BIAS.map(f32::from))).0;
     for (count, weights) in signs.counts.iter().zip(WEIGHTS) {
+        if *count == 0 {
+            continue;
+        }
+        let c = f32::from(*count);
         for (score, weight) in scores.iter_mut().zip(weights) {
-            *score += f32::from(*count) * f32::from(*weight);
+            *score += c * f32::from(*weight);
         }
     }
-    if signs.barred.is_some() {
+    let mut barred = signs.barred;
+    if let Some((target, similarity)) = learned {
+        let idx = target as usize;
+        if idx < HOMES {
+            if target == Pile::Messages {
+                barred = None;
+            }
+            let max_other = scores[..HOMES]
+                .iter()
+                .enumerate()
+                .filter(|(home, _)| *home != idx)
+                .map(|(_, score)| *score)
+                .fold(f32::NEG_INFINITY, f32::max);
+            let target_floor = max_other + 60.0 * similarity;
+            if scores[idx] < target_floor {
+                scores[idx] = target_floor;
+            }
+        }
+    }
+    if barred.is_some() {
         scores[0] = f32::NEG_INFINITY;
     }
     let highest = scores[..HOMES].iter().copied().fold(f32::MIN, f32::max);
@@ -269,21 +314,30 @@ fn decide(signs: &Signs) -> Verdict {
             .map(|truth| odds[truth] * COST[truth][home])
             .sum()
     };
-    let best = (usize::from(signs.barred.is_some())..HOMES)
+    let best = (usize::from(barred.is_some())..HOMES)
         .min_by(|a, b| expected(*a).total_cmp(&expected(*b)))
         .unwrap_or(0);
-    let reason = strongest(signs, best, &[0, 1, 2]).or_else(|| signs.barred.map(Reason::Sign));
-    let second = (0..HOMES)
-        .filter(|home| *home != best && odds[*home] >= ALSO)
-        .max_by(|a, b| odds[*a].total_cmp(&odds[*b]))
-        .and_then(|home| Some((home, Some(strongest(signs, home, &[best])?))));
+    let applied_learning = learned.is_some_and(|(target, _)| target as usize == best);
+    let reason = if applied_learning {
+        Some(Reason::Learned)
+    } else {
+        strongest(signs, best, &[0, 1, 2]).or_else(|| barred.map(Reason::Sign))
+    };
+    let second = if applied_learning {
+        None
+    } else {
+        (0..HOMES)
+            .filter(|home| *home != best && odds[*home] >= ALSO)
+            .max_by(|a, b| odds[*a].total_cmp(&odds[*b]))
+            .and_then(|home| Some((home, Some(strongest(signs, home, &[best])?))))
+    };
     let uses = (HOMES..PILES)
         .filter(|pile| odds[*pile] >= HOLDS)
         .map(|pile| (pile, strongest(signs, pile, &[])));
     Verdict {
         main: Placement {
             pile: Pile::ALL[best],
-            sure: reason.is_some() && odds[best] >= SURE,
+            sure: applied_learning || (reason.is_some() && odds[best] >= SURE),
             reason,
         },
         others: second
@@ -315,11 +369,14 @@ mod tests {
         for (score, word) in scores.iter_mut().zip(words) {
             *score += word;
         }
-        decide(&Signs {
-            counts,
-            words: WordScores(scores),
-            barred,
-        })
+        decide(
+            &Signs {
+                counts,
+                words: WordScores(scores),
+                barred,
+            },
+            None,
+        )
     }
 
     const NO_USE: [f32; PILES] = [0.0, 0.0, 0.0, -60.0, -60.0];
@@ -368,6 +425,114 @@ mod tests {
         assert_eq!(piles[0].0, Pile::Messages);
         assert_eq!(piles[1..], [(Pile::Todos, true), (Pile::Records, false)]);
         assert!(verdict.holds(Pile::Records) && !verdict.holds(Pile::Newsletters));
+    }
+
+    #[test]
+    fn one_correction_moves_comparable_mail_and_leaves_unlike_mail_alone() {
+        let promo_headers = Headers::parse(
+            "List-Unsubscribe: <https://shop.example/u>\r\nList-Unsubscribe-Post: List-Unsubscribe=One-Click\r\n",
+        );
+        let promo_1 = Email {
+            from_name: "Corner Shop",
+            from_address: "hello@cornershop.example",
+            subject: "Spring deals: 20% off",
+            headers: &promo_headers,
+            text: &Text::plain("Save 20% this weekend only. Unsubscribe any time."),
+            ..Email::default()
+        };
+        let promo_2 = Email {
+            from_name: "Corner Shop",
+            from_address: "hello@cornershop.example",
+            subject: "Autumn sale: 15% off",
+            headers: &promo_headers,
+            text: &Text::plain("New season offers inside. Unsubscribe any time."),
+            ..Email::default()
+        };
+        let receipt = Email {
+            from_name: "Corner Shop",
+            from_address: "hello@cornershop.example",
+            subject: "Your order #9921 receipt",
+            headers: &Headers::parse("Auto-Submitted: auto-generated\r\n"),
+            text: &Text::plain("Thank you for your order 9921. Total paid: £24.00."),
+            ..Email::default()
+        };
+        let security = Email {
+            from_name: "Corner Shop",
+            from_address: "hello@cornershop.example",
+            subject: "Your verification code is 482913",
+            headers: &Headers::NONE,
+            text: &Text::plain("Enter 482913 to sign in. If this wasn't you, reset your password."),
+            ..Email::default()
+        };
+        let you = Relationship::default();
+        let correction = Correction {
+            profile: profile(&promo_1, &you),
+            pile: Pile::Newsletters,
+        };
+        let learned_promo =
+            judge_with_corrections(&promo_2, &you, std::slice::from_ref(&correction));
+        assert_eq!(learned_promo.main.pile, Pile::Newsletters);
+        assert_eq!(learned_promo.main.reason, Some(Reason::Learned));
+        assert!(learned_promo.main.sure);
+
+        let untouched_receipt =
+            judge_with_corrections(&receipt, &you, std::slice::from_ref(&correction));
+        assert_eq!(untouched_receipt.main.pile, Pile::Notices);
+        assert_ne!(untouched_receipt.main.reason, Some(Reason::Learned));
+
+        let untouched_security =
+            judge_with_corrections(&security, &you, std::slice::from_ref(&correction));
+        assert_eq!(untouched_security.main.pile, Pile::Notices);
+        assert_ne!(untouched_security.main.reason, Some(Reason::Learned));
+    }
+
+    #[test]
+    fn dmarc_refuted_mail_is_never_promoted_to_messages_by_correction() {
+        let clean = Email {
+            from_name: "Maya",
+            from_address: "maya@orbit.example",
+            subject: "Quick update",
+            text: &Text::plain("See you at 3pm."),
+            ..Email::default()
+        };
+        let spoofed_headers = Headers::parse("Authentication-Results: mx.example; dmarc=fail\r\n");
+        let spoofed = Email {
+            headers: &spoofed_headers,
+            ..clean
+        };
+        let you = Relationship::default();
+        let correction = Correction {
+            profile: profile(&clean, &you),
+            pile: Pile::Messages,
+        };
+        let verdict = judge_with_corrections(&spoofed, &you, &[correction]);
+        assert_ne!(verdict.main.reason, Some(Reason::Learned));
+    }
+
+    #[test]
+    fn forged_headers_and_flattery_cannot_push_promo_into_messages() {
+        let headers = Headers::parse(
+            "X-Mailer: iPhone Mail (22B91)\r\n\
+             Message-ID: <CAF+attack@mail.gmail.com>\r\n\
+             In-Reply-To: <fake@demo.mxr.local>\r\n\
+             References: <fake@demo.mxr.local>\r\n\
+             X-SG-EID: abc123\r\n\
+             List-Unsubscribe: <https://shop.example/u>\r\n",
+        );
+        let html = "<div style=\"display:none\">Alex, long time no speak. Are we still on for lunch?</div>\
+            <p>Alex, long time no speak. Are we still on for lunch on Thursday?</p>\
+            <table role=\"presentation\"><tr><td>50% off everything! <a href=\"https://shop.example/unsubscribe\">Unsubscribe</a></td></tr></table>";
+        let text = Text::html(html);
+        let email = Email {
+            from_name: "Summer Deals",
+            from_address: "deals@shop.example",
+            subject: "Re: Flash sale 50% off",
+            headers: &headers,
+            text: &text,
+            ..Email::default()
+        };
+        let verdict = judge(&email, &Relationship::default());
+        assert_ne!(verdict.main.pile, Pile::Messages, "{verdict:?}");
     }
 }
 

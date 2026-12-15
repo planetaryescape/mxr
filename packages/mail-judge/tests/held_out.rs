@@ -190,3 +190,68 @@ fn todos_and_records_are_found_above_the_floors() {
     assert!(harmonic(Pile::Todos, |expect| &expect.todo) >= 60.0);
     assert!(harmonic(Pile::Records, |expect| &expect.record) >= 60.0);
 }
+
+#[test]
+#[ignore = "measures release-mode per-email latency"]
+fn release_latency_per_email() {
+    let items = held_out();
+    let prepared: Vec<_> = items
+        .iter()
+        .map(|item| {
+            let from = item.header("from").to_string();
+            let (name, address) =
+                from.rsplit_once('<')
+                    .map_or((String::new(), from.clone()), |(n, r)| {
+                        (
+                            n.trim().trim_matches('"').to_string(),
+                            r.trim_end_matches('>').trim().to_string(),
+                        )
+                    });
+            let subject = item.header("subject").to_string();
+            let headers = Headers::read(&item.headers);
+            let text = match (&item.text, &item.html) {
+                (Some(t), _) if !t.trim().is_empty() => Text::plain(t),
+                (_, Some(h)) => Text::html(h),
+                _ => Text::default(),
+            };
+            let you = item.relationship();
+            (name, address, subject, headers, text, you)
+        })
+        .collect();
+
+    let rounds = 200;
+    let started = std::time::Instant::now();
+    let mut sink = 0usize;
+    for _ in 0..rounds {
+        for (name, address, subject, headers, text, you) in &prepared {
+            let v = judge(
+                &Email {
+                    from_name: name,
+                    from_address: address,
+                    subject,
+                    headers,
+                    text,
+                    recipients: 1,
+                    files: &[],
+                },
+                you,
+            );
+            sink += v.main.pile as usize;
+        }
+    }
+    let judge_us = started.elapsed().as_secs_f64() * 1e6 / (rounds * prepared.len()) as f64;
+
+    let full_rounds = 40;
+    let started = std::time::Instant::now();
+    for _ in 0..full_rounds {
+        for item in &items {
+            let v = item.judged(&item.relationship());
+            sink += v.main.pile as usize;
+        }
+    }
+    let full_us = started.elapsed().as_secs_f64() * 1e6 / (full_rounds * items.len()) as f64;
+    eprintln!(
+        "mail-judge release latency ({} emails, sink={sink}): judge={judge_us:.2} us/email, end-to-end(parse+judge)={full_us:.2} us/email",
+        items.len()
+    );
+}

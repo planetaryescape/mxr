@@ -1,8 +1,9 @@
 use crate::cues::{self, CueCounts};
 use crate::notices::billing_document;
 use crate::words::{self, WordScores};
-use mail_signs::page_text;
+use mail_signs::{page_read, HtmlPage};
 use regex::Regex;
+use std::borrow::Cow;
 use std::sync::LazyLock;
 
 const OPENING_CHARS: usize = 1500;
@@ -22,6 +23,9 @@ pub struct Text {
     pub(crate) billing: bool,
     pub(crate) informs: bool,
     pub(crate) total: bool,
+    pub(crate) html_unsubscribe: bool,
+    pub(crate) html_hidden: bool,
+    pub(crate) html_template: bool,
     pub(crate) words: WordScores,
     pub(crate) opening: CueCounts,
     pub(crate) whole: CueCounts,
@@ -38,6 +42,9 @@ impl Text {
         billing: false,
         informs: false,
         total: false,
+        html_unsubscribe: false,
+        html_hidden: false,
+        html_template: false,
         words: WordScores::NONE,
         opening: CueCounts::NONE,
         whole: CueCounts::NONE,
@@ -48,25 +55,42 @@ impl Text {
         Self::read(&without_quotes(body), body)
     }
 
-    /// Reads an HTML body: the first 8 KB of the text that a reader sees.
-    /// Hidden text is left out.
+    /// Reads an HTML body: the first 8 KB of the text that a reader sees, plus
+    /// structural cues from the HTML markup. Hidden text is left out.
     pub fn html(page: &str) -> Self {
-        Self::plain(&page_text(page, PAGE_LIMIT))
+        let parsed = page_read(page, PAGE_LIMIT);
+        Self::read_html(&without_quotes(&parsed.text), &parsed.text, &parsed)
     }
 
     /// Reads a body when you already know which part the sender wrote.
     /// `authored` is that part, and `body` is the text with quotes and all.
     pub fn read(authored: &str, body: &str) -> Self {
-        let authored = authored.to_lowercase();
-        let body = body.to_lowercase();
+        Self::read_with_html(authored, body, None)
+    }
+
+    /// Reads a body alongside structural cues extracted by [`mail_signs::page_read`].
+    pub fn read_html(authored: &str, body: &str, html: &HtmlPage) -> Self {
+        Self::read_with_html(authored, body, Some(html))
+    }
+
+    fn read_with_html(authored_raw: &str, body_raw: &str, html: Option<&HtmlPage>) -> Self {
+        let authored = authored_raw.to_lowercase();
+        let body: Cow<'_, str> = if authored_raw == body_raw {
+            Cow::Borrowed(&authored)
+        } else {
+            Cow::Owned(body_raw.to_lowercase())
+        };
         let end = authored
             .char_indices()
             .nth(OPENING_CHARS)
             .map_or(authored.len(), |(at, _)| at);
+        let (opening, whole) = cues::count_split(&authored, end);
+        let text_links = body.matches("://").count();
+        let html_links = html.map_or(0, |page| page.links);
         Self {
             words: words::in_body(&authored),
-            opening: cues::count(&authored[..end]),
-            whole: cues::count(&authored),
+            opening,
+            whole,
             forwards: [
                 "forwarded message",
                 "begin forwarded message",
@@ -75,11 +99,15 @@ impl Text {
             .iter()
             .any(|marker| body.contains(marker)),
             brief: (1..=BRIEF_WORDS).contains(&authored.split_whitespace().count()),
-            links: body.matches("://").count(),
+            links: text_links.max(html_links),
             reports: authored.lines().filter(|line| names_a_field(line)).count() >= FIELD_LINES,
             billing: billing_document(&authored),
             informs: informs(&authored),
             total: TOTAL.is_match(&authored),
+            html_unsubscribe: html.is_some_and(|page| page.has_unsubscribe_link),
+            html_hidden: html.is_some_and(|page| page.has_hidden_text),
+            html_template: html
+                .is_some_and(|page| page.layout_tables >= 1 || page.tracking_pixels >= 1),
             authored,
         }
     }
@@ -235,7 +263,10 @@ mod tests {
                 "Not for me, thanks.",
             ),
             ("Danke!\n-----Original Message-----\nSale", "Danke!"),
-            ("My gran wrote: be kind.\nShe was right.", "My gran wrote: be kind.\nShe was right."),
+            (
+                "My gran wrote: be kind.\nShe was right.",
+                "My gran wrote: be kind.\nShe was right.",
+            ),
         ] {
             assert_eq!(without_quotes(body), own, "{body}");
         }

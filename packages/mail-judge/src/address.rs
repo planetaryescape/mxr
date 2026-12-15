@@ -128,7 +128,6 @@ const ROLE_LOCAL_PARTS: &[&str] = &[
     "post",
     "mail",
     "forum",
-    "service",
     "kundenservice",
     "kontakt",
     "contacto",

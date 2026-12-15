@@ -574,8 +574,54 @@ fn ends_word(text: &str, at: usize) -> bool {
             .is_some_and(|c| c.is_alphanumeric() && (c as u32) < 0x2e80)
 }
 
-pub(crate) fn count(lower: &str) -> CueCounts {
-    tally(&PHRASES, lower)
+pub(crate) fn count_split(lower: &str, split_at: usize) -> (CueCounts, CueCounts) {
+    let Phrases {
+        matcher,
+        cues,
+        compound,
+    } = &*PHRASES;
+    let mut seen_open = [0u64; 24];
+    let mut seen_whole = [0u64; 24];
+    let mut open = CueCounts::default();
+    let mut whole = CueCounts::default();
+    for found in matcher.find_overlapping_iter(lower) {
+        let index = found.pattern().as_usize();
+        let word = index >> 6;
+        let bit = 1u64 << (index & 63);
+        let in_open = found.end() <= split_at;
+        let already_whole = word < seen_whole.len() && (seen_whole[word] & bit) != 0;
+        let already_open = !in_open || (word < seen_open.len() && (seen_open[word] & bit) != 0);
+        if already_whole && already_open {
+            continue;
+        }
+        if !(compound[index] || starts_word(lower, found.start())) || !ends_word(lower, found.end())
+        {
+            continue;
+        }
+        if !already_whole {
+            if word < seen_whole.len() {
+                seen_whole[word] |= bit;
+            }
+            let slot = &mut whole.0[cues[index] as usize];
+            *slot = slot.saturating_add(1);
+        }
+        if in_open && !already_open {
+            if word < seen_open.len() {
+                seen_open[word] |= bit;
+            }
+            let slot = &mut open.0[cues[index] as usize];
+            *slot = slot.saturating_add(1);
+        }
+    }
+    if open.has(Cue::Offer) && PERCENT_OFF.is_match(&lower[..split_at]) {
+        let slot = &mut open.0[Cue::Offer as usize];
+        *slot = slot.saturating_add(1);
+    }
+    if whole.has(Cue::Offer) && PERCENT_OFF.is_match(lower) {
+        let slot = &mut whole.0[Cue::Offer as usize];
+        *slot = slot.saturating_add(1);
+    }
+    (open, whole)
 }
 
 pub(crate) fn count_subject(lower: &str) -> CueCounts {
@@ -593,21 +639,25 @@ fn tally(phrases: &Phrases, lower: &str) -> CueCounts {
         cues,
         compound,
     } = phrases;
-    let mut seen = vec![false; cues.len()];
+    let mut seen = [0u64; 24];
     let mut counts = CueCounts::default();
     for found in matcher.find_overlapping_iter(lower) {
         let index = found.pattern().as_usize();
-        if seen[index]
+        let word = index >> 6;
+        let bit = 1u64 << (index & 63);
+        if (word < seen.len() && (seen[word] & bit) != 0)
             || !(compound[index] || starts_word(lower, found.start()))
             || !ends_word(lower, found.end())
         {
             continue;
         }
-        seen[index] = true;
+        if word < seen.len() {
+            seen[word] |= bit;
+        }
         let slot = &mut counts.0[cues[index] as usize];
         *slot = slot.saturating_add(1);
     }
-    if PERCENT_OFF.is_match(lower) && counts.has(Cue::Offer) {
+    if counts.has(Cue::Offer) && PERCENT_OFF.is_match(lower) {
         let slot = &mut counts.0[Cue::Offer as usize];
         *slot = slot.saturating_add(1);
     }
@@ -617,6 +667,10 @@ fn tally(phrases: &Phrases, lower: &str) -> CueCounts {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn count(lower: &str) -> CueCounts {
+        count_split(lower, lower.len()).0
+    }
 
     #[test]
     fn cues_match_whole_words_once_each_in_several_languages() {

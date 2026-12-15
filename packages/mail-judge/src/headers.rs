@@ -35,6 +35,8 @@ pub struct Headers {
     pub verp_return_path: bool,
     /// The receiving server says that the From address failed DMARC.
     pub sender_refuted: bool,
+    /// `X-Mailer` / `User-Agent` contradicts the `Message-ID` provider.
+    pub client_mismatch: bool,
 }
 
 impl Headers {
@@ -55,6 +57,7 @@ impl Headers {
         auto_replied: false,
         verp_return_path: false,
         sender_refuted: false,
+        client_mismatch: false,
     };
 
     /// Reads a raw header block. Text after the first empty line is ignored.
@@ -65,6 +68,8 @@ impl Headers {
     /// Reads headers that are already split and unfolded, in any case.
     pub fn read(values: &[(String, String)]) -> Self {
         let mut headers = Self::NONE;
+        let mut non_gmail_mailer = false;
+        let mut gmail_mid = false;
         for (name, value) in values {
             let name = name.to_ascii_lowercase();
             let lower = value.to_ascii_lowercase();
@@ -102,9 +107,15 @@ impl Headers {
                 }
                 "x-mailer" | "user-agent" => {
                     headers.campaign |= CAMPAIGN_MAILERS.iter().any(|m| lower.contains(m));
-                    headers.personal_client |= PERSONAL_MAILERS.iter().any(|m| lower.contains(m));
+                    let personal = PERSONAL_MAILERS.iter().any(|m| lower.contains(m));
+                    headers.personal_client |= personal;
+                    non_gmail_mailer |= personal;
                 }
-                "message-id" => headers.personal_client |= personal_message_id(value),
+                "message-id" => {
+                    headers.personal_client |= personal_message_id(value);
+                    gmail_mid |=
+                        lower.contains("@mail.gmail.com>") || lower.contains("@mx.google.com>");
+                }
                 "auto-submitted" => {
                     let keyword = lower.split([';', ' ', '\t']).next().unwrap_or_default();
                     headers.auto_generated |= matches!(keyword, "auto-generated" | "auto-replied");
@@ -122,6 +133,10 @@ impl Headers {
                 }
                 _ => {}
             }
+        }
+        if non_gmail_mailer && gmail_mid {
+            headers.client_mismatch = true;
+            headers.personal_client = false;
         }
         headers
     }

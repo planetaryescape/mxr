@@ -39,12 +39,12 @@ SIGN_PULL = 0.2
 WORD_PULL = 0.03
 BIAS_PULL = 0.5
 HOLDS = 0.4
-INVENTED_USE_WEIGHT = 0.1
+INVENTED_USE_WEIGHT = 0.4
 MUTATION_WEIGHTS = {
     "none": 1.0,
-    "no-list-headers": 0.3,
-    "headers-only": 0.5,
-    "all-attacks": 0.2,
+    "no-list-headers": 0.4,
+    "headers-only": 0.6,
+    "all-attacks": 0.4,
 }
 SENT_WITH = {
     "person": {
@@ -150,8 +150,21 @@ def text_as_email(row):
 
 
 def test_binary():
+    cmd = [
+        "cargo",
+        "test",
+        "--config",
+        f"patch.crates-io.mail-judge.path={json.dumps(str(HERE.parent))}",
+    ]
+    for crate, env in (
+        ("mail-signs", "MAIL_SIGNS_PATH"),
+        ("mail-codes", "MAIL_CODES_PATH"),
+        ("mail-parcels", "MAIL_PARCELS_PATH"),
+    ):
+        if path := os.environ.get(env):
+            cmd += ["--config", f"patch.crates-io.{crate}.path={json.dumps(path)}"]
     built = subprocess.run(
-        ["cargo", "test", "--config", f"patch.crates-io.mail-judge.path={json.dumps(str(HERE.parent))}", "-p", "mxr", "--lib", "--no-run", "--message-format=json"],
+        cmd + ["-p", "mxr", "--lib", "--no-run", "--message-format=json"],
         cwd=os.environ["MXR_SOURCE"],
         check=True,
         stdout=subprocess.PIPE,
@@ -255,25 +268,69 @@ def read(names, path, weight):
 
 def barred_from_messages(names, signs):
     has = lambda name: signs[:, names.index(name)] > 0
-    by_hand = has("OpeningFirstPerson") & (
-        has("OpeningQuestion") | has("OpeningFamiliar") | has("Signed")
+    hard_commercial = (
+        has("SaysAutomatic")
+        | has("OpeningOffer")
+        | has("OpeningBasket")
+        | has("OpeningIssue")
+        | has("OpeningCode")
+        | has("OpeningSecurity")
+        | has("OpeningAwayReply")
+        | has("OpeningCalendarReply")
+        | has("SubjectCode")
+        | has("SubjectSecurity")
+        | has("SubjectOffer")
+        | has("SubjectBasket")
+        | has("SubjectIssue")
+        | has("SubjectAwayReply")
+        | has("SubjectCalendarReply")
+        | has("BillingDocument")
+        | has("BankAlert")
     )
-    carried = by_hand & (
-        has("AnswersOwner") | has("OpeningRelayed") | has("Signed") | ~has("Unsubscribe")
+    by_hand = (
+        ~has("HeaderConflict")
+        & ~hard_commercial
+        & ~has("FieldList")
+        & ~has("StatesTotal")
+        & ~has("HtmlUnsubscribe")
+        & has("OpeningFirstPerson")
+        & (has("OpeningQuestion") | has("OpeningFamiliar") | has("Signed"))
     )
-    friend = has("FreeMail") & (has("WrittenTo") | has("AnswersOwner"))
+    trusted_reply = has("AnswersOwner")
+    carried = trusted_reply | (
+        by_hand
+        & (
+            has("OpeningRelayed")
+            | has("Signed")
+            | (~has("Unsubscribe") & ~has("Campaign") & ~has("Bulk") & ~has("OneClick"))
+        )
+    )
+    friend = has("FreeMail") & (has("WrittenTo") | trusted_reply)
     listed = has("ListId") & ~friend
-    offered_exit = has("Unsubscribe") & ~has("AnswersOwner") & ~has("Signed") & ~by_hand
+    same_org = has("SameOrganisation")
+    offered_exit = (
+        has("Unsubscribe")
+        & ~same_org
+        & ~trusted_reply
+        & (has("HeaderConflict") | hard_commercial | (~has("Signed") & ~by_hand))
+    )
     machine = (
         has("Automatic")
         | has("NoReply")
         | has("Notifier")
         | has("NotifyingAddress")
         | has("NotifyingDomain")
-        | has("NewsletterAddress")
-        | has("NewsletterDomain")
     )
-    return has("AutoReply") | listed | offered_exit | (machine & ~carried)
+    newsletter = has("NewsletterAddress") | has("NewsletterDomain") | has("Campaign")
+    conflict = has("HeaderConflict") & ~same_org & ~trusted_reply
+    return (
+        has("AutoReply")
+        | conflict
+        | listed
+        | (newsletter & ~same_org & ~trusted_reply)
+        | offered_exit
+        | (machine & ~carried)
+    )
 
 
 def solve(emails, start, outputs, missed):

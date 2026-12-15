@@ -161,7 +161,7 @@ significant_drop_in_scrutinee = "warn"
 
 [workspace.dependencies]
 mail-codes = "0.1.2"
-mail-parcels = "0.1.2"
+mail-parcels = "0.1.4"
 mail-signs = "0.1.3"
 mxr-cli = { path = "crates/cli", version = "0.6.0" }
 mxr-client = { path = "crates/client", version = "0.6.0" }
@@ -180,7 +180,7 @@ mxr-html-worker = { path = "crates/html-worker", version = "0.6.0" }
 mxr-humanizer = { path = "crates/humanizer", version = "0.6.0" }
 mxr-assistant = { path = "crates/assistant", version = "0.6.0" }
 mxr-llm = { path = "crates/llm", version = "0.6.0" }
-mail-judge = "0.1.2"
+mail-judge = "0.1.4"
 mxr-mail-parse = { path = "crates/mail-parse", version = "0.6.0", default-features = false }
 mxr-mcp = { path = "crates/mcp", version = "0.6.0" }
 mail-threading = "0.1.0"

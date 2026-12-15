@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.327](https://github.com/planetaryescape/mxr/compare/v0.6.326...v0.6.327) (2026-12-15)
+
+
+### Bug Fixes
+
+* **mail-threading:** keep sibling replies grouped under a missing root ([#1254](https://github.com/planetaryescape/mxr/issues/1254)) ([72b7311](https://github.com/planetaryescape/mxr/commit/72b73111e62c5cc1f76ab0f5cbb74e9c3a5e3afb))
+
 ## [0.6.326](https://github.com/planetaryescape/mxr/compare/v0.6.325...v0.6.326) (2026-12-15)
 
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.4](https://github.com/planetaryescape/mxr/compare/mail-parcels-v0.1.3...mail-parcels-v0.1.4) (2026-12-15)
+
+
+### Performance Improvements
+
+* eliminate large Unicode regex NFAs and per-thread caches ([#1262](https://github.com/planetaryescape/mxr/issues/1262)) ([b4761bd](https://github.com/planetaryescape/mxr/commit/b4761bd5dee684c8dd9e4d53c837558e219efc11))
+
 ## [0.1.3](https://github.com/planetaryescape/mxr/compare/mail-parcels-v0.1.2...mail-parcels-v0.1.3) (2026-12-15)
 
 

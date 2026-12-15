@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.332](https://github.com/planetaryescape/mxr/compare/v0.6.331...v0.6.332) (2026-12-15)
+
+
+### Performance
+
+* eliminate large Unicode regex NFAs and per-thread caches ([#1262](https://github.com/planetaryescape/mxr/issues/1262)) ([b4761bd](https://github.com/planetaryescape/mxr/commit/b4761bd5dee684c8dd9e4d53c837558e219efc11))
+
 ## [0.6.331](https://github.com/planetaryescape/mxr/compare/v0.6.330...v0.6.331) (2026-12-15)
 
 

@@ -16,6 +16,7 @@ pub mod folders;
 mod generic_backfill;
 #[cfg(test)]
 mod generic_backfill_tests;
+mod mutf7;
 pub mod parse;
 pub mod session;
 pub mod transport;
@@ -52,6 +53,7 @@ struct DeltaFolderSyncResult {
     mailbox: ImapMailboxCursor,
     synced: Vec<SyncedMessage>,
     deleted_provider_ids: Vec<String>,
+    flag_updates: Vec<FlagUpdate>,
     needs_backfill: bool,
     next_delta: Option<FolderDeltaCursor>,
     has_more: bool,
@@ -528,11 +530,12 @@ impl ImapProvider {
         mailbox_info: &MailboxInfo,
         capabilities: &ImapCapabilities,
     ) -> Option<u64> {
-        let old_modseq = old_mailbox.highest_modseq?;
+        let old_modseq = old_mailbox.highest_modseq.filter(|&m| m > 0)?;
         (capabilities.condstore
             && old_mailbox.uid_next > 1
             && mailbox_info
                 .highest_modseq
+                .filter(|&m| m > 0)
                 .is_some_and(|modseq| modseq > old_modseq))
         .then_some(old_modseq)
     }
@@ -1321,7 +1324,7 @@ impl ImapProvider {
             mailbox: mailbox_name.to_string(),
             uid_validity: mailbox_info.uid_validity,
             uid_next: mailbox_info.uid_next,
-            highest_modseq: mailbox_info.highest_modseq,
+            highest_modseq: mailbox_info.highest_modseq.filter(|&m| m > 0),
         };
 
         let (start_uid, fixed_end_uid, mut min_failed_uid) = match backfill {
@@ -1397,6 +1400,7 @@ impl ImapProvider {
             upserted: synced,
             deleted_provider_ids: vec![],
             label_changes: vec![],
+            flag_updates: vec![],
             next_cursor,
             has_more,
             threads_changed: vec![],
@@ -1491,6 +1495,7 @@ impl ImapProvider {
         let mut mailboxes = Vec::with_capacity(folder_results.len());
         let mut refetch = Vec::new();
         let mut deleted_provider_ids = Vec::new();
+        let mut flag_updates = Vec::new();
         let mut folder_delta = BTreeMap::new();
         let mut delta_has_more = false;
         for result in folder_results {
@@ -1510,6 +1515,7 @@ impl ImapProvider {
             }
             synced.extend(result.synced);
             deleted_provider_ids.extend(result.deleted_provider_ids);
+            flag_updates.extend(result.flag_updates);
         }
 
         debug!("IMAP delta sync complete: {} new messages", synced.len());
@@ -1533,6 +1539,7 @@ impl ImapProvider {
             upserted: synced,
             deleted_provider_ids,
             label_changes: vec![],
+            flag_updates,
             next_cursor,
             has_more,
             threads_changed: vec![],
@@ -1549,7 +1556,7 @@ impl ImapProvider {
             mailbox: mailbox_name.to_string(),
             uid_validity: mailbox_info.uid_validity,
             uid_next: mailbox_info.uid_next,
-            highest_modseq: mailbox_info.highest_modseq,
+            highest_modseq: mailbox_info.highest_modseq.filter(|&m| m > 0),
         };
         let end_uid = mailbox_info.uid_next.saturating_sub(1);
         let has_more = mailbox_info.exists > 0 && end_uid >= 1;
@@ -1570,6 +1577,7 @@ impl ImapProvider {
             upserted: vec![],
             deleted_provider_ids: vec![],
             label_changes: vec![],
+            flag_updates: vec![],
             next_cursor,
             has_more,
             threads_changed: vec![],
@@ -1629,7 +1637,7 @@ impl ImapProvider {
             mailbox: all_mail.name.clone(),
             uid_validity: mailbox_info.uid_validity,
             uid_next: mailbox_info.uid_next,
-            highest_modseq: mailbox_info.highest_modseq,
+            highest_modseq: mailbox_info.highest_modseq.filter(|&m| m > 0),
         };
 
         let budget = AtomicUsize::new(GMAIL_CHANGES_PAGE_MESSAGES);
@@ -1675,7 +1683,10 @@ impl ImapProvider {
                     Self::gmail_changed_since(old_mailbox, &mailbox_info, &capabilities).map(
                         |since| GmailChangesCursor {
                             since,
-                            until: mailbox_info.highest_modseq.unwrap_or(since),
+                            until: mailbox_info
+                                .highest_modseq
+                                .filter(|&m| m > 0)
+                                .unwrap_or(since),
                             next_uid: 1,
                             end_uid: old_mailbox.uid_next - 1,
                         },
@@ -1730,7 +1741,7 @@ impl ImapProvider {
             } else if let Some(until) = finished_walk_until {
                 Some(until)
             } else {
-                mailbox_info.highest_modseq
+                mailbox_info.highest_modseq.filter(|&m| m > 0)
             };
             let mut new_seen_uids = HashSet::new();
             let outcome;
@@ -1768,7 +1779,8 @@ impl ImapProvider {
             && mailbox.uid_next > 1
             && mailbox_info
                 .highest_modseq
-                .zip(mailbox.highest_modseq)
+                .filter(|&m| m > 0)
+                .zip(mailbox.highest_modseq.filter(|&m| m > 0))
                 .is_some_and(|(now, saved)| now > saved);
         let has_more =
             walk_left.is_some() || new_mail_left.is_some() || modseq_advanced_during_walk;
@@ -1777,6 +1789,7 @@ impl ImapProvider {
             upserted: synced,
             deleted_provider_ids: vec![],
             label_changes: vec![],
+            flag_updates: vec![],
             next_cursor: ImapCursor::new_gmail_delta(
                 mailbox,
                 Some(Self::capability_state(&capabilities)),
@@ -1814,66 +1827,71 @@ impl ImapProvider {
         let mut qresync_changed = Vec::new();
         let mut deleted_provider_ids = Vec::new();
 
-        let mailbox_info = if capabilities.qresync && !resuming_walk {
-            match old_mailbox
-                .as_ref()
-                .and_then(|mailbox| mailbox.highest_modseq.map(|modseq| (mailbox, modseq)))
-                .and_then(|(mailbox, modseq)| {
-                    Self::known_uid_set(mailbox).map(|known_uids| (mailbox, modseq, known_uids))
-                }) {
-                Some((old_mailbox, highest_modseq, known_uids)) => {
-                    match session
-                        .select_qresync(
-                            &folder.name,
-                            old_mailbox.uid_validity,
-                            highest_modseq,
-                            &known_uids,
-                        )
-                        .await
-                    {
-                        Ok(response) => {
-                            let qresync_mailbox = response
-                                .mailbox
-                                .clone()
-                                .require_uid_validity(&folder.name)
-                                .map_err(mxr_core::error::MxrError::from)?;
-                            qresync_used = true;
-                            deleted_provider_ids.extend(
-                                response
-                                    .vanished
-                                    .iter()
-                                    .map(|uid| folders::format_provider_id(&folder.name, *uid)),
-                            );
-                            qresync_changed = response.changed;
-                            qresync_mailbox
-                        }
-                        Err(error) if error.is_timeout() => {
-                            return Err(mxr_core::error::MxrError::from(error));
-                        }
-                        Err(error) => {
-                            warn!(
-                                mailbox = %folder.name,
-                                error = %error,
-                                "QRESYNC failed, falling back to SELECT"
-                            );
-                            session
-                                .select(&folder.name)
-                                .await
-                                .map_err(mxr_core::error::MxrError::from)?
+        let mailbox_info =
+            if capabilities.qresync && !resuming_walk {
+                match old_mailbox
+                    .as_ref()
+                    .and_then(|mailbox| {
+                        mailbox
+                            .highest_modseq
+                            .filter(|&modseq| modseq > 0)
+                            .map(|modseq| (mailbox, modseq))
+                    })
+                    .and_then(|(mailbox, modseq)| {
+                        Self::known_uid_set(mailbox).map(|known_uids| (mailbox, modseq, known_uids))
+                    }) {
+                    Some((old_mailbox, highest_modseq, known_uids)) => {
+                        match session
+                            .select_qresync(
+                                &folder.name,
+                                old_mailbox.uid_validity,
+                                highest_modseq,
+                                &known_uids,
+                            )
+                            .await
+                        {
+                            Ok(response) => {
+                                let qresync_mailbox = response
+                                    .mailbox
+                                    .clone()
+                                    .require_uid_validity(&folder.name)
+                                    .map_err(mxr_core::error::MxrError::from)?;
+                                if qresync_mailbox.highest_modseq.is_some_and(|m| m > 0) {
+                                    qresync_used = true;
+                                    deleted_provider_ids.extend(response.vanished.iter().map(
+                                        |uid| folders::format_provider_id(&folder.name, *uid),
+                                    ));
+                                    qresync_changed = response.changed;
+                                }
+                                qresync_mailbox
+                            }
+                            Err(error) if error.is_timeout() => {
+                                return Err(mxr_core::error::MxrError::from(error));
+                            }
+                            Err(error) => {
+                                warn!(
+                                    mailbox = %folder.name,
+                                    error = %error,
+                                    "QRESYNC failed, falling back to SELECT"
+                                );
+                                session
+                                    .select(&folder.name)
+                                    .await
+                                    .map_err(mxr_core::error::MxrError::from)?
+                            }
                         }
                     }
+                    None => session
+                        .select(&folder.name)
+                        .await
+                        .map_err(mxr_core::error::MxrError::from)?,
                 }
-                None => session
+            } else {
+                session
                     .select(&folder.name)
                     .await
-                    .map_err(mxr_core::error::MxrError::from)?,
-            }
-        } else {
-            session
-                .select(&folder.name)
-                .await
-                .map_err(mxr_core::error::MxrError::from)?
-        };
+                    .map_err(mxr_core::error::MxrError::from)?
+            };
         let mailbox_info = mailbox_info
             .require_uid_validity(&folder.name)
             .map_err(mxr_core::error::MxrError::from)?;
@@ -1882,7 +1900,7 @@ impl ImapProvider {
             mailbox: folder.name.clone(),
             uid_validity: mailbox_info.uid_validity,
             uid_next: mailbox_info.uid_next,
-            highest_modseq: mailbox_info.highest_modseq,
+            highest_modseq: mailbox_info.highest_modseq.filter(|&m| m > 0),
         };
 
         let Some(old_mailbox) = old_mailbox else {
@@ -1900,6 +1918,7 @@ impl ImapProvider {
                 mailbox,
                 synced: Vec::new(),
                 deleted_provider_ids: Vec::new(),
+                flag_updates: Vec::new(),
                 needs_backfill,
                 next_delta: None,
                 has_more: false,
@@ -1919,6 +1938,7 @@ impl ImapProvider {
                 mailbox,
                 synced: Vec::new(),
                 deleted_provider_ids: Vec::new(),
+                flag_updates: Vec::new(),
                 needs_backfill: true,
                 next_delta: None,
                 has_more: false,
@@ -1991,8 +2011,11 @@ impl ImapProvider {
                         .await?;
                 }
                 if unfetched.len() > page.len() {
-                    let since = old_mailbox.highest_modseq.unwrap_or(0);
-                    let until = mailbox_info.highest_modseq.unwrap_or(since);
+                    let since = old_mailbox.highest_modseq.filter(|&m| m > 0).unwrap_or(0);
+                    let until = mailbox_info
+                        .highest_modseq
+                        .filter(|&m| m > 0)
+                        .unwrap_or(since);
                     let next_uid = page
                         .last()
                         .copied()
@@ -2016,15 +2039,19 @@ impl ImapProvider {
                 .changes
                 .filter(|walk| walk.next_uid <= walk.end_uid)
                 .or_else(|| {
-                    let old_modseq = old_mailbox.highest_modseq?;
+                    let old_modseq = old_mailbox.highest_modseq.filter(|&m| m > 0)?;
                     (capabilities.condstore
                         && old_mailbox.uid_next > 1
                         && mailbox_info
                             .highest_modseq
+                            .filter(|&m| m > 0)
                             .is_some_and(|new_modseq| new_modseq > old_modseq))
                     .then(|| GmailChangesCursor {
                         since: old_modseq,
-                        until: mailbox_info.highest_modseq.unwrap_or(old_modseq),
+                        until: mailbox_info
+                            .highest_modseq
+                            .filter(|&m| m > 0)
+                            .unwrap_or(old_modseq),
                         next_uid: 1,
                         end_uid: old_mailbox.uid_next - 1,
                     })
@@ -2080,6 +2107,7 @@ impl ImapProvider {
             }
         }
 
+        let mut flag_updates = Vec::new();
         let mut cached_all_uids = None;
         if !qresync_used && !resuming_walk && old_mailbox.uid_next > 1 {
             let mut server_uids = session
@@ -2092,6 +2120,31 @@ impl ImapProvider {
             for uid in 1..old_mailbox.uid_next {
                 if !present.contains(&uid) {
                     deleted_provider_ids.push(folders::format_provider_id(&folder.name, uid));
+                }
+            }
+            if !capabilities.condstore
+                || old_mailbox.highest_modseq.is_none_or(|m| m == 0)
+                || mailbox_info.highest_modseq.is_none_or(|m| m == 0)
+            {
+                let existing_uids: Vec<u32> = server_uids
+                    .iter()
+                    .copied()
+                    .filter(|&uid| uid < old_mailbox.uid_next)
+                    .collect();
+                for chunk in existing_uids.chunks(IMAP_FETCH_UID_BATCH_SIZE) {
+                    let uid_set = Self::uid_set_of(chunk);
+                    let fetched = session
+                        .uid_fetch(&uid_set, "(UID FLAGS)")
+                        .await
+                        .map_err(mxr_core::error::MxrError::from)?;
+                    for msg in fetched {
+                        let (flags, keywords) = parse::flags_and_keywords_from_imap(&msg.flags);
+                        flag_updates.push(FlagUpdate {
+                            provider_message_id: folders::format_provider_id(&folder.name, msg.uid),
+                            flags,
+                            keywords: keywords.into_iter().collect(),
+                        });
+                    }
                 }
             }
             cached_all_uids = Some(server_uids);
@@ -2107,7 +2160,7 @@ impl ImapProvider {
             } else if let Some(until) = finished_walk_until {
                 Some(until)
             } else {
-                mailbox_info.highest_modseq
+                mailbox_info.highest_modseq.filter(|&m| m > 0)
             };
             let outcome;
             (session, outcome) = self
@@ -2149,7 +2202,8 @@ impl ImapProvider {
             && mailbox.uid_next > 1
             && mailbox_info
                 .highest_modseq
-                .zip(mailbox.highest_modseq)
+                .filter(|&m| m > 0)
+                .zip(mailbox.highest_modseq.filter(|&m| m > 0))
                 .is_some_and(|(now, saved)| now > saved);
         let has_more = next_delta.has_more() || modseq_advanced_during_walk;
 
@@ -2159,6 +2213,7 @@ impl ImapProvider {
             mailbox,
             synced,
             deleted_provider_ids,
+            flag_updates,
             needs_backfill: false,
             next_delta: (!next_delta.is_empty()).then_some(next_delta),
             has_more,
@@ -2266,6 +2321,7 @@ impl MailSyncProvider for ImapProvider {
             .capabilities()
             .await
             .map_err(mxr_core::error::MxrError::from)?;
+        Self::enable_session(&mut *session, &capabilities).await?;
         let folder_list = session
             .list_folders()
             .await

@@ -18,10 +18,12 @@ fn render_body_view(
                 html_command,
                 ..Default::default()
             };
-            if let Some(text) = body.text_plain.as_deref() {
+            if let Some(text) = body.text_plain.as_deref().filter(|t| !t.trim().is_empty()) {
                 mxr_reader::clean(Some(text), None, &config).content
             } else if let Some(html) = body.text_html.as_deref() {
                 mxr_reader::clean(None, Some(html), &config).content
+            } else if let Some(text) = body.text_plain.as_deref() {
+                mxr_reader::clean(Some(text), None, &config).content
             } else if let Some(summary) = body.best_effort_readable_summary() {
                 mxr_reader::clean(Some(&summary), None, &config).content
             } else {
@@ -29,10 +31,12 @@ fn render_body_view(
             }
         }
         BodyViewArg::Raw => {
-            if let Some(text) = body.text_plain.as_deref() {
+            if let Some(text) = body.text_plain.as_deref().filter(|t| !t.trim().is_empty()) {
                 text.to_string()
             } else if let Some(html) = body.text_html.as_deref() {
                 html.to_string()
+            } else if let Some(text) = body.text_plain.as_deref() {
+                text.to_string()
             } else if let Some(summary) = body.best_effort_readable_summary() {
                 summary
             } else {
@@ -364,5 +368,19 @@ mod tests {
         assert!(rendered.contains("Thanks for shopping."));
         assert!(!rendered.contains("<h1>"));
         assert!(!rendered.contains("</"));
+    }
+
+    #[test]
+    fn whitespace_only_plain_body_falls_back_to_html() {
+        let body = body(
+            Some("   \r\n\t "),
+            Some("<html><body><p>VISIBLE_HTML_FALLBACK</p></body></html>"),
+        );
+
+        let reader = render_body_view(&body, &BodyViewArg::Reader, None);
+        assert!(reader.contains("VISIBLE_HTML_FALLBACK"));
+
+        let raw = render_body_view(&body, &BodyViewArg::Raw, None);
+        assert!(raw.contains("VISIBLE_HTML_FALLBACK"));
     }
 }

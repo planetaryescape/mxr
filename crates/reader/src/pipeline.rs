@@ -52,6 +52,7 @@ pub fn clean(text: Option<&str>, html: Option<&str>, config: &ReaderConfig) -> R
         }
     };
     let raw = match (text, html) {
+        (Some(t), Some(h)) if t.trim().is_empty() => from_html(h),
         (Some(t), _) if html::looks_like_html_document(t) => from_html(t),
         (Some(t), _) => t.to_string(),
         (None, Some(h)) => from_html(h),
@@ -148,5 +149,15 @@ mod tests {
         let output = clean(Some(text), None, &config);
         assert!(output.content.contains("My Signature"));
         assert!(output.signature.is_none());
+    }
+
+    #[test]
+    fn whitespace_only_plain_falls_back_to_html() {
+        let output = clean(
+            Some("  \r\n "),
+            Some("<p>HTML fallback content</p>"),
+            &ReaderConfig::default(),
+        );
+        assert!(output.content.contains("HTML fallback content"));
     }
 }

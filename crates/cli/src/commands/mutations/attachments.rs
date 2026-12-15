@@ -182,13 +182,10 @@ async fn print_one_message_attachments(
 /// empty, or non-UTF-8) — guarantees `target_dir.join(name)` stays a direct
 /// child of `target_dir`. Normal filenames pass through unchanged.
 fn safe_download_name(raw: &str, attachment_id: &mxr_core::AttachmentId) -> String {
-    std::path::Path::new(raw)
-        .file_name()
-        .and_then(|name| name.to_str())
-        .map_or_else(
-            || format!("attachment-{}", attachment_id.as_str()),
-            str::to_owned,
-        )
+    mxr_core::text::sanitize_attachment_filename(
+        raw,
+        &format!("attachment-{}", attachment_id.as_str()),
+    )
 }
 
 #[derive(serde::Serialize)]
@@ -339,7 +336,15 @@ mod tests {
         let target_dir = Path::new("/tmp/mxr-downloads");
         let id = AttachmentId::default();
 
-        for hostile in ["../../evil", "/etc/evil", "..", ""] {
+        for hostile in [
+            "../../evil",
+            r"..\..\evil.bat",
+            "/etc/evil",
+            "safe.txt\0.exe",
+            "invoice_\u{202E}fdp.exe",
+            "..",
+            "",
+        ] {
             let name = safe_download_name(hostile, &id);
             let target = target_dir.join(&name);
             assert_eq!(
@@ -347,6 +352,9 @@ mod tests {
                 Some(target_dir),
                 "{hostile:?} escaped target_dir as {target:?} (name {name:?})",
             );
+            assert!(!name.contains('\0'));
+            assert!(!name.contains('\u{202E}'));
+            assert!(!name.contains('\\'));
         }
     }
 }

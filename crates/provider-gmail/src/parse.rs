@@ -400,6 +400,15 @@ fn extract_body_data(msg: &GmailMessage, account_id: &AccountId) -> ExtractedBod
             &mut data,
         );
     }
+    if data
+        .text_plain
+        .as_deref()
+        .is_some_and(|t| t.trim().is_empty())
+        && data.text_html.is_some()
+    {
+        data.text_plain = None;
+        data.text_plain_format = None;
+    }
     data
 }
 
@@ -451,6 +460,11 @@ fn walk_parts(
     let is_attachment = is_attachment_part(payload, mime, disposition);
 
     if is_attachment {
+        let fallback = format!("attachment-{part_path}");
+        let sanitized_filename = match filename {
+            Some(raw) => mxr_core::text::sanitize_attachment_filename(raw, &fallback),
+            None => fallback,
+        };
         body_data.attachments.push(AttachmentMeta {
             id: AttachmentId::from_scoped_provider_id(
                 account_id,
@@ -458,10 +472,7 @@ fn walk_parts(
                 &format!("{provider_msg_id}:{provider_id}"),
             ),
             message_id: MessageId::from_scoped_provider_id(account_id, "gmail", provider_msg_id),
-            filename: filename.map_or_else(
-                || format!("attachment-{part_path}"),
-                |value| (*value).clone(),
-            ),
+            filename: sanitized_filename,
             mime_type: mime.to_string(),
             disposition,
             content_id,
@@ -487,10 +498,17 @@ fn walk_parts(
     match mime {
         "text/plain" if body_data.text_plain.is_none() && !is_attachment => {
             if let Some((decoded, truncated)) = decode_text() {
+                let format =
+                    parse_text_plain_format_from_payload(payload).or(Some(TextPlainFormat::Fixed));
+                let decoded = match format {
+                    Some(TextPlainFormat::Flowed { delsp }) => {
+                        mxr_mail_parse::decode_format_flowed(&decoded, delsp)
+                    }
+                    _ => decoded,
+                };
                 body_data.text_plain = Some(decoded);
                 body_data.text_plain_truncated = truncated;
-                body_data.text_plain_format =
-                    parse_text_plain_format_from_payload(payload).or(Some(TextPlainFormat::Fixed));
+                body_data.text_plain_format = format;
             }
         }
         "text/html" if body_data.text_html.is_none() && !is_attachment => {
@@ -540,7 +558,11 @@ pub fn extract_message_body_for_account(msg: &GmailMessage, account_id: &Account
         .map(|parsed| parsed.metadata)
         .unwrap_or_default();
     metadata.calendar = body_data.calendar.clone();
-    metadata.text_plain_format = body_data.text_plain_format.or(metadata.text_plain_format);
+    metadata.text_plain_format = if body_data.text_plain.is_some() {
+        body_data.text_plain_format.or(metadata.text_plain_format)
+    } else {
+        None
+    };
     if body_data.text_plain_truncated || body_data.text_html_truncated {
         tracing::warn!(
             provider_msg_id = %msg.id,
@@ -634,13 +656,26 @@ pub(crate) fn calendar_metadata_from_attachment_bytes(bytes: &[u8]) -> Option<Ca
 
 fn parse_text_plain_format_from_payload(payload: &GmailPayload) -> Option<TextPlainFormat> {
     let content_type = find_header_value(payload.headers.as_deref(), "Content-Type")?;
-    let lower = content_type.to_ascii_lowercase();
-    if !lower.starts_with("text/plain") {
+    let media_type = content_type.split(';').next()?.trim();
+    if !media_type.eq_ignore_ascii_case("text/plain") {
         return None;
     }
 
-    let delsp = lower.contains("delsp=yes");
-    if lower.contains("format=flowed") {
+    let mut flowed = false;
+    let mut delsp = false;
+    for param in content_type.split(';').skip(1) {
+        if let Some((key, value)) = param.split_once('=') {
+            let key = key.trim();
+            let value = value.trim().trim_matches('"').trim();
+            if key.eq_ignore_ascii_case("format") && value.eq_ignore_ascii_case("flowed") {
+                flowed = true;
+            } else if key.eq_ignore_ascii_case("delsp") && value.eq_ignore_ascii_case("yes") {
+                delsp = true;
+            }
+        }
+    }
+
+    if flowed {
         Some(TextPlainFormat::Flowed { delsp })
     } else {
         Some(TextPlainFormat::Fixed)
@@ -1260,5 +1295,114 @@ mod tests {
         assert!(!messages[1].envelope.flags.contains(MessageFlags::ANSWERED));
         assert!(!messages[2].envelope.flags.contains(MessageFlags::ANSWERED));
         assert!(messages[4].envelope.flags.contains(MessageFlags::ANSWERED));
+    }
+
+    #[test]
+    fn gmail_sanitizes_filenames_decodes_flowed_and_falls_back_from_empty_plain() {
+        let flowed = "Hello soft  \r\nwrapped.\r\n";
+        let flowed_msg = GmailMessage {
+            raw: None,
+            id: "msg-flowed".to_string(),
+            thread_id: "t-flowed".to_string(),
+            label_ids: Some(vec!["INBOX".to_string()]),
+            snippet: None,
+            history_id: None,
+            internal_date: Some("1700000000000".to_string()),
+            size_estimate: Some(128),
+            payload: Some(GmailPayload {
+                mime_type: Some("multipart/mixed".to_string()),
+                headers: Some(make_headers(&[
+                    ("From", "alice@example.com"),
+                    ("To", "bob@example.com"),
+                    ("Subject", "Flowed + hostile attachment"),
+                ])),
+                body: None,
+                parts: Some(vec![
+                    GmailPayload {
+                        mime_type: Some("text/plain".to_string()),
+                        headers: Some(make_headers(&[(
+                            "Content-Type",
+                            "text/plain; charset=utf-8; format=flowed; delsp=yes",
+                        )])),
+                        body: Some(GmailBody {
+                            attachment_id: None,
+                            size: Some(flowed.len() as u64),
+                            data: Some(URL_SAFE_NO_PAD.encode(flowed.as_bytes())),
+                        }),
+                        parts: None,
+                        filename: None,
+                    },
+                    GmailPayload {
+                        mime_type: Some("application/octet-stream".to_string()),
+                        headers: None,
+                        body: Some(GmailBody {
+                            attachment_id: Some("att-1".to_string()),
+                            size: Some(10),
+                            data: None,
+                        }),
+                        parts: None,
+                        filename: Some("../../invoice_\u{202E}fdp.exe".to_string()),
+                    },
+                ]),
+                filename: None,
+            }),
+        };
+        let body = extract_message_body(&flowed_msg);
+        assert_eq!(body.text_plain.as_deref(), Some("Hello soft wrapped."));
+        assert_eq!(body.attachments.len(), 1);
+        assert_eq!(body.attachments[0].filename, "invoice_fdp.exe");
+
+        let empty_plain_msg = GmailMessage {
+            raw: None,
+            id: "msg-empty-plain".to_string(),
+            thread_id: "t-empty".to_string(),
+            label_ids: Some(vec!["INBOX".to_string()]),
+            snippet: None,
+            history_id: None,
+            internal_date: Some("1700000000000".to_string()),
+            size_estimate: Some(128),
+            payload: Some(GmailPayload {
+                mime_type: Some("multipart/alternative".to_string()),
+                headers: Some(make_headers(&[
+                    ("From", "alice@example.com"),
+                    ("To", "bob@example.com"),
+                    ("Subject", "Empty plain"),
+                ])),
+                body: None,
+                parts: Some(vec![
+                    GmailPayload {
+                        mime_type: Some("text/plain".to_string()),
+                        headers: None,
+                        body: Some(GmailBody {
+                            attachment_id: None,
+                            size: Some(2),
+                            data: Some(URL_SAFE_NO_PAD.encode(b"\r\n")),
+                        }),
+                        parts: None,
+                        filename: None,
+                    },
+                    GmailPayload {
+                        mime_type: Some("text/html".to_string()),
+                        headers: None,
+                        body: Some(GmailBody {
+                            attachment_id: None,
+                            size: Some(25),
+                            data: Some(URL_SAFE_NO_PAD.encode(b"<p>HTML_FALLBACK</p>")),
+                        }),
+                        parts: None,
+                        filename: None,
+                    },
+                ]),
+                filename: None,
+            }),
+        };
+        let empty_body = extract_message_body(&empty_plain_msg);
+        assert_eq!(empty_body.text_plain, None);
+        assert_eq!(empty_body.metadata.text_plain_source, None);
+        assert_eq!(empty_body.metadata.text_plain_format, None);
+        assert_eq!(
+            empty_body.text_html.as_deref(),
+            Some("<p>HTML_FALLBACK</p>")
+        );
     }
 }

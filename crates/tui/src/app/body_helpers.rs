@@ -503,7 +503,12 @@ impl App {
                 }
             }
 
-            if let Some(raw) = body.text_plain.clone() {
+            let non_empty_plain = body
+                .text_plain
+                .as_ref()
+                .filter(|t| !t.trim().is_empty())
+                .cloned();
+            if let Some(raw) = non_empty_plain {
                 let (rendered, stats) = self.render_body(&raw, BodySource::Plain);
                 let metadata = self.body_view_metadata(
                     body,
@@ -525,6 +530,18 @@ impl App {
                     stats,
                 );
                 return BodyViewState::ready(raw, rendered, BodySource::Html, metadata);
+            }
+
+            if let Some(raw) = body.text_plain.clone() {
+                let (rendered, stats) = self.render_body(&raw, BodySource::Plain);
+                let metadata = self.body_view_metadata(
+                    body,
+                    BodySource::Plain,
+                    BodyViewMode::Text,
+                    self.mailbox.reader_mode,
+                    stats,
+                );
+                return BodyViewState::ready(raw, rendered, BodySource::Plain, metadata);
             }
 
             if let Some(raw) = body.best_effort_readable_summary() {

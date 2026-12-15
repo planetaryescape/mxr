@@ -443,7 +443,8 @@ use_tls = {str(smtp_tls).lower()}
             for a in raw_atts:
                 if isinstance(a, dict):
                     cid = a.get("content_id")
-                    if a.get("is_inline") and cid:
+                    is_inline = bool(a.get("is_inline")) or str(a.get("disposition") or "").lower() == "inline"
+                    if is_inline and cid:
                         inline_cids.append(str(cid).strip().lstrip("<").rstrip(">"))
                         continue
                     atts.append(

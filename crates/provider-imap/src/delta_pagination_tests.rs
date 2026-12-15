@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use mxr_core::id::AccountId;
 use mxr_core::provider::MailSyncProvider;
-use mxr_core::types::{ImapMailboxCursor, SyncBatch, SyncCursor};
+use mxr_core::types::{FlagUpdate, ImapMailboxCursor, MessageFlags, SyncBatch, SyncCursor};
 
 use crate::config::ImapConfig;
 use crate::cursor::ImapCursor;
@@ -29,6 +29,7 @@ struct FakeMailbox {
     highest_modseq: Option<u64>,
     uids: BTreeSet<u32>,
     modseqs: BTreeMap<u32, u64>,
+    flags: BTreeMap<u32, Vec<String>>,
     unparseable: BTreeSet<u32>,
     qresync_vanished: Vec<u32>,
     qresync_changed: Vec<u32>,
@@ -47,6 +48,7 @@ impl FakeMailbox {
             highest_modseq,
             uids,
             modseqs,
+            flags: BTreeMap::new(),
             unparseable: BTreeSet::new(),
             qresync_vanished: Vec::new(),
             qresync_changed: Vec::new(),
@@ -240,7 +242,11 @@ impl ImapSession for FakeSession {
                     }
                 }
                 if uid_only {
-                    out.push(uid_only_message(uid));
+                    let mut msg = uid_only_message(uid);
+                    if let Some(flags) = m.flags.get(&uid) {
+                        msg.flags = flags.clone();
+                    }
+                    out.push(msg);
                 } else {
                     let mut msg = fake_message(uid, gmail);
                     if m.unparseable.contains(&uid) {
@@ -766,15 +772,21 @@ async fn missing_uid_next_zero_fallback_paginates_and_preserves_progress() {
     assert_eq!(mailbox_cursor(&synced_cursor, "INBOX").uid_next, 1151);
     assert_all_body_fetches_bounded(&world);
 
-    let fetch_count_before_steady = world.lock().unwrap().fetches.len();
+    let body_fetch_count = || {
+        world
+            .lock()
+            .unwrap()
+            .fetches
+            .iter()
+            .filter(|(_, _, query)| query.contains("BODY.PEEK[]"))
+            .count()
+    };
+    let fetch_count_before_steady = body_fetch_count();
     let steady = provider.sync_messages(&synced_cursor).await.unwrap();
     assert!(!steady.has_more);
     assert_eq!(steady.upserted.len(), 0);
     assert_eq!(mailbox_cursor(&steady.next_cursor, "INBOX").uid_next, 1151);
-    assert_eq!(
-        world.lock().unwrap().fetches.len(),
-        fetch_count_before_steady
-    );
+    assert_eq!(body_fetch_count(), fetch_count_before_steady);
 
     world
         .lock()
@@ -942,4 +954,77 @@ async fn wide_uid_spans_window_discovery_for_gmail_changes_and_new_mail_bursts()
             );
         }
     }
+}
+
+#[tokio::test]
+async fn condstore_nomodseq_refreshes_seen_flags_on_existing_uids() {
+    let mut inbox = FakeMailbox::new(1..=3, None);
+    inbox.flags.insert(1, vec!["\\Seen".to_string()]);
+    inbox.flags.insert(
+        2,
+        vec![
+            "\\Seen".to_string(),
+            "\\Flagged".to_string(),
+            "$Important".to_string(),
+        ],
+    );
+    inbox.flags.insert(3, vec![]);
+
+    let world = Arc::new(Mutex::new(World {
+        capabilities: ImapCapabilities {
+            condstore: true,
+            ..Default::default()
+        },
+        folders: vec![folder_info("INBOX", Some("\\Inbox"))],
+        mailboxes: HashMap::from([("INBOX".to_string(), inbox)]),
+        ..Default::default()
+    }));
+    let provider = provider_for(&world);
+    let cursor = ImapCursor::new(
+        vec![ImapMailboxCursor {
+            mailbox: "INBOX".to_string(),
+            uid_validity: 1,
+            uid_next: 4,
+            highest_modseq: None,
+        }],
+        None,
+    )
+    .encode();
+
+    let batch = provider.sync_messages(&cursor).await.unwrap();
+    assert!(!batch.has_more);
+    assert!(batch.upserted.is_empty());
+    assert_eq!(
+        batch.flag_updates,
+        vec![
+            FlagUpdate {
+                provider_message_id: "INBOX:1".to_string(),
+                flags: MessageFlags::READ,
+                keywords: vec![],
+            },
+            FlagUpdate {
+                provider_message_id: "INBOX:2".to_string(),
+                flags: MessageFlags::READ | MessageFlags::STARRED,
+                keywords: vec!["$Important".to_string()],
+            },
+            FlagUpdate {
+                provider_message_id: "INBOX:3".to_string(),
+                flags: MessageFlags::empty(),
+                keywords: vec![],
+            },
+        ]
+    );
+    let fetches = world.lock().unwrap().fetches.clone();
+    assert!(
+        fetches
+            .iter()
+            .any(|(mb, set, query)| mb == "INBOX" && set == "1:3" && query == "(UID FLAGS)"),
+        "expected lightweight (UID FLAGS) fetch; got {fetches:?}"
+    );
+    assert!(
+        fetches
+            .iter()
+            .all(|(_, _, query)| !query.contains("BODY.PEEK[]")),
+        "NOMODSEQ flag refresh must not re-fetch bodies; got {fetches:?}"
+    );
 }

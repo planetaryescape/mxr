@@ -29,13 +29,14 @@
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![deny(unsafe_code, unused_must_use)]
 
-use url::Url;
+use std::net::{Ipv4Addr, Ipv6Addr};
+use url::{Host, Url};
 
 /// The unsubscribe action a message exposes via its headers.
 ///
 /// Returned by [`parse`] and [`parse_with_post`]. The `OneClick` variant is
 /// only produced when an RFC 8058 `List-Unsubscribe-Post` header is present
-/// and an HTTPS or HTTP URL is available in the main header.
+/// and a public HTTPS URL is available in the main header.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(tag = "kind"))]
@@ -74,14 +75,14 @@ pub fn parse(header_value: &str) -> UnsubscribeMethod {
 ///
 /// `post_header_value` is matched case-insensitively against the substring
 /// `list-unsubscribe=one-click`, per [RFC 8058 §3.2][rfc8058-3-2]. When
-/// present and accompanied by a valid HTTP(S) URL in the main header, the
+/// present and accompanied by a valid public HTTPS URL in the main header, the
 /// returned variant is [`UnsubscribeMethod::OneClick`].
 ///
 /// Preference order when multiple methods are present:
 ///
-/// 1. RFC 8058 one-click (Post header + HTTP(S) URL)
-/// 2. `mailto:` (first encountered)
-/// 3. HTTP(S) link (first encountered)
+/// 1. RFC 8058 one-click (Post header + public HTTPS URL)
+/// 2. `mailto:` (first valid encountered)
+/// 3. Public HTTP(S) link (first encountered)
 ///
 /// Malformed URLs are skipped silently and fall through to the next
 /// candidate. If no candidate parses, [`UnsubscribeMethod::None`] is
@@ -104,9 +105,11 @@ pub fn parse_with_post(header_value: &str, post_header_value: Option<&str>) -> U
 
     if one_click_requested {
         for entry in &entries {
-            if is_http(entry) {
+            if is_https(entry) {
                 if let Ok(url) = Url::parse(entry) {
-                    return UnsubscribeMethod::OneClick { url };
+                    if is_safe_url(&url, true) {
+                        return UnsubscribeMethod::OneClick { url };
+                    }
                 }
             }
         }
@@ -114,14 +117,18 @@ pub fn parse_with_post(header_value: &str, post_header_value: Option<&str>) -> U
 
     for entry in &entries {
         if let Some(rest) = strip_mailto(entry) {
-            return parse_mailto(rest);
+            if let Some(method) = parse_mailto(rest) {
+                return method;
+            }
         }
     }
 
     for entry in &entries {
-        if is_http(entry) {
+        if is_http_or_https(entry) {
             if let Ok(url) = Url::parse(entry) {
-                return UnsubscribeMethod::HttpLink { url };
+                if is_safe_url(&url, false) {
+                    return UnsubscribeMethod::HttpLink { url };
+                }
             }
         }
     }
@@ -166,12 +173,124 @@ fn split_entries(header_value: &str) -> Vec<String> {
     out
 }
 
-fn is_http(entry: &str) -> bool {
-    let lower_prefix = entry.get(..8).map(str::to_ascii_lowercase);
-    matches!(
-        lower_prefix.as_deref(),
-        Some(p) if p.starts_with("https://") || p.starts_with("http://")
+fn is_https(entry: &str) -> bool {
+    entry
+        .get(..8)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("https://"))
+}
+
+fn is_http_or_https(entry: &str) -> bool {
+    is_https(entry)
+        || entry
+            .get(..7)
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("http://"))
+}
+
+fn is_safe_url(url: &Url, require_https: bool) -> bool {
+    let scheme_ok = if require_https {
+        url.scheme() == "https"
+    } else {
+        matches!(url.scheme(), "https" | "http")
+    };
+    if !scheme_ok {
+        return false;
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return false;
+    }
+    match url.host() {
+        Some(Host::Ipv4(v4)) => is_public_ipv4(v4),
+        Some(Host::Ipv6(v6)) => is_public_ipv6(v6),
+        Some(Host::Domain(domain)) => is_public_domain(domain),
+        None => false,
+    }
+}
+
+fn is_public_ipv4(v4: Ipv4Addr) -> bool {
+    let o = v4.octets();
+    !(v4.is_loopback()
+        || v4.is_private()
+        || v4.is_link_local()
+        || v4.is_broadcast()
+        || v4.is_unspecified()
+        || v4.is_multicast()
+        || v4.is_documentation()
+        || o[0] == 0
+        || (o[0] == 100 && (o[1] & 0xC0) == 64)
+        || (o[0] == 192 && o[1] == 0 && o[2] == 0)
+        || (o[0] == 198 && (o[1] == 18 || o[1] == 19))
+        || o[0] >= 240)
+}
+
+fn ipv4_from_segments(hi: u16, lo: u16) -> Ipv4Addr {
+    Ipv4Addr::new(
+        (hi >> 8) as u8,
+        (hi & 0xFF) as u8,
+        (lo >> 8) as u8,
+        (lo & 0xFF) as u8,
     )
+}
+
+fn is_public_ipv6(v6: Ipv6Addr) -> bool {
+    if v6.is_loopback() || v6.is_unspecified() || v6.is_multicast() {
+        return false;
+    }
+    let s = v6.segments();
+    if (s[0] & 0xFE00) == 0xFC00
+        || (s[0] & 0xFFC0) == 0xFE80
+        || (s[0] & 0xFFC0) == 0xFEC0
+        || (s[0] == 0x2001 && s[1] == 0x0DB8)
+    {
+        return false;
+    }
+    if s[0..5] == [0, 0, 0, 0, 0] && s[5] == 0xFFFF {
+        return is_public_ipv4(ipv4_from_segments(s[6], s[7]));
+    }
+    if s[0..6] == [0, 0, 0, 0, 0, 0] {
+        return is_public_ipv4(ipv4_from_segments(s[6], s[7]));
+    }
+    if s[0..4] == [0, 0, 0, 0] && s[4] == 0xFFFF && s[5] == 0 {
+        return is_public_ipv4(ipv4_from_segments(s[6], s[7]));
+    }
+    if s[0] == 0x0064 && s[1] == 0xFF9B {
+        if s[2] == 0x0001 {
+            return false;
+        }
+        if s[2..6] == [0, 0, 0, 0] {
+            return is_public_ipv4(ipv4_from_segments(s[6], s[7]));
+        }
+    }
+    if s[0] == 0x2002 {
+        return is_public_ipv4(ipv4_from_segments(s[1], s[2]));
+    }
+    if s[0] == 0x2001 && s[1] == 0x0000 {
+        return is_public_ipv4(ipv4_from_segments(s[2], s[3]))
+            && is_public_ipv4(ipv4_from_segments(!s[6], !s[7]));
+    }
+    true
+}
+
+fn is_public_domain(domain: &str) -> bool {
+    let trimmed = domain.trim_end_matches('.');
+    if trimmed.is_empty() {
+        return false;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if lower == "localhost"
+        || lower.ends_with(".localhost")
+        || lower.ends_with(".local")
+        || lower.ends_with(".internal")
+    {
+        return false;
+    }
+    if let Ok(v4) = lower.parse::<Ipv4Addr>() {
+        return is_public_ipv4(v4);
+    }
+    let unbracketed = lower.trim_start_matches('[').trim_end_matches(']');
+    if let Ok(v6) = unbracketed.parse::<Ipv6Addr>() {
+        return is_public_ipv6(v6);
+    }
+    lower.contains('.')
 }
 
 fn strip_mailto(entry: &str) -> Option<&str> {
@@ -183,30 +302,41 @@ fn strip_mailto(entry: &str) -> Option<&str> {
     }
 }
 
-fn parse_mailto(rest: &str) -> UnsubscribeMethod {
+fn is_valid_mailto_address(address: &str) -> bool {
+    !address.is_empty()
+        && address.contains('@')
+        && !address
+            .chars()
+            .any(|c| matches!(c, '\r' | '\n' | '\0' | ',') || c.is_whitespace())
+}
+
+fn parse_mailto(rest: &str) -> Option<UnsubscribeMethod> {
     let (address_part, query) = match rest.split_once('?') {
-        Some((address, query)) => (address.to_string(), Some(query)),
-        None => (rest.to_string(), None),
+        Some((address, query)) => (address, Some(query)),
+        None => (rest, None),
     };
+
+    if !is_valid_mailto_address(address_part) {
+        return None;
+    }
 
     let mut subject = None;
     if let Some(query) = query {
         for (key, value) in url::form_urlencoded::parse(query.as_bytes()) {
             if key.eq_ignore_ascii_case("subject") {
+                if value.chars().any(|c| matches!(c, '\r' | '\n' | '\0')) {
+                    return None;
+                }
                 subject = Some(value.into_owned());
                 break;
             }
         }
     }
 
-    if address_part.is_empty() {
-        UnsubscribeMethod::None
-    } else {
-        UnsubscribeMethod::Mailto {
-            address: address_part,
-            subject,
-        }
-    }
+    Some(UnsubscribeMethod::Mailto {
+        address: address_part.to_string(),
+        subject,
+    })
 }
 
 #[cfg(test)]

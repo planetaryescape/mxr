@@ -93,7 +93,7 @@ fn collect(node: &QueryNode, plan: &mut FallbackPlan, unsupported: &mut Vec<Stri
             collect(left, plan, unsupported);
             collect(right, plan, unsupported);
         }
-        QueryNode::Text(text) if text.contains('@') => {
+        QueryNode::Text(text) | QueryNode::Exact(text) if text.contains('@') => {
             let words = words_of(text, node, unsupported);
             if !words.is_empty() {
                 plan.address_words.push(AddressOrWords {
@@ -355,6 +355,14 @@ mod tests {
                     .map(|word| clause(FtsColumns::Any, word))
                     .collect(),
             }]
+        );
+    }
+
+    #[test]
+    fn an_exact_address_matches_the_same_address_or_words_path() {
+        assert_eq!(
+            plan("+alice@example.com").unwrap(),
+            plan("alice@example.com").unwrap()
         );
     }
 

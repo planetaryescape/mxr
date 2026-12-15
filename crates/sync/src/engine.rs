@@ -4,7 +4,7 @@ use mxr_core::types::*;
 use mxr_core::{MailSyncProvider, MxrError};
 use mxr_search::{SearchIndexEntry, SearchServiceHandle, SearchUpdateBatch};
 use mxr_store::{DeletedMessages, ScreenerDisposition, Store, SyncUpsert};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 const LABEL_COUNT_LAND_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
@@ -760,6 +760,90 @@ impl SyncEngine {
                             .map_err(|e| MxrError::Store(e.to_string()))?;
                         lexical_batch.entries.push(SearchIndexEntry {
                             envelope,
+                            body,
+                            reply_later,
+                        });
+                    }
+                }
+            }
+
+            for update in &batch.flag_updates {
+                let Some(message_id) = self
+                    .store
+                    .get_message_id_by_provider_id(account_id, &update.provider_message_id)
+                    .await
+                    .map_err(|e| MxrError::Store(e.to_string()))?
+                else {
+                    continue;
+                };
+                let Some(envelope) = self
+                    .store
+                    .get_envelope(&message_id)
+                    .await
+                    .map_err(|e| MxrError::Store(e.to_string()))?
+                else {
+                    continue;
+                };
+
+                let mut changed = false;
+                let target_read = update.flags.contains(MessageFlags::READ);
+                if envelope.flags.contains(MessageFlags::READ) != target_read {
+                    self.store
+                        .set_read(&message_id, target_read, EventSource::Sync)
+                        .await
+                        .map_err(|e| MxrError::Store(e.to_string()))?;
+                    changed = true;
+                }
+
+                let target_starred = update.flags.contains(MessageFlags::STARRED);
+                if envelope.flags.contains(MessageFlags::STARRED) != target_starred {
+                    self.store
+                        .set_starred(&message_id, target_starred, EventSource::Sync)
+                        .await
+                        .map_err(|e| MxrError::Store(e.to_string()))?;
+                    changed = true;
+                }
+
+                let other_wire_mask = MessageFlags::ANSWERED | MessageFlags::DRAFT;
+                let wire_mask = MessageFlags::READ | MessageFlags::STARRED | other_wire_mask;
+                if (envelope.flags & other_wire_mask) != (update.flags & other_wire_mask) {
+                    let new_flags = (envelope.flags & !wire_mask) | (update.flags & wire_mask);
+                    self.store
+                        .update_flags(&message_id, new_flags, EventSource::Sync)
+                        .await
+                        .map_err(|e| MxrError::Store(e.to_string()))?;
+                    changed = true;
+                }
+
+                let target_keywords: BTreeSet<String> = update.keywords.iter().cloned().collect();
+                if envelope.keywords != target_keywords {
+                    self.store
+                        .set_message_keywords(&message_id, &target_keywords)
+                        .await
+                        .map_err(|e| MxrError::Store(e.to_string()))?;
+                    changed = true;
+                }
+
+                if changed {
+                    if let Some(updated_envelope) = self
+                        .store
+                        .get_envelope(&message_id)
+                        .await
+                        .map_err(|e| MxrError::Store(e.to_string()))?
+                    {
+                        let body = self
+                            .store
+                            .get_body(&message_id)
+                            .await
+                            .map_err(|e| MxrError::Store(e.to_string()))?;
+                        let reply_later = self
+                            .store
+                            .is_reply_later(&message_id)
+                            .await
+                            .map_err(|e| MxrError::Store(e.to_string()))?;
+                        touched_threads.insert(updated_envelope.thread_id.clone());
+                        lexical_batch.entries.push(SearchIndexEntry {
+                            envelope: updated_envelope,
                             body,
                             reply_later,
                         });

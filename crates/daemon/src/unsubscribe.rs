@@ -8,6 +8,8 @@
 
 use mxr_core::types::UnsubscribeMethod;
 use reqwest::Client;
+use std::net::{IpAddr, SocketAddr};
+use std::time::Duration;
 
 /// Result of an unsubscribe attempt.
 ///
@@ -24,32 +26,42 @@ pub enum UnsubscribeResult {
     NoMethod,
 }
 
+#[cfg(test)]
+tokio::task_local! {
+    static ALLOW_TEST_LOOPBACK_ONE_CLICK: bool;
+}
+
+#[cfg(test)]
+pub(crate) async fn with_test_loopback_one_click_allowed<F: std::future::Future>(
+    fut: F,
+) -> F::Output {
+    ALLOW_TEST_LOOPBACK_ONE_CLICK.scope(true, fut).await
+}
+
+#[cfg(test)]
+fn test_loopback_one_click_allowed() -> bool {
+    ALLOW_TEST_LOOPBACK_ONE_CLICK
+        .try_with(|allowed| *allowed)
+        .unwrap_or(false)
+}
+
 pub async fn execute_unsubscribe(method: &UnsubscribeMethod, client: &Client) -> UnsubscribeResult {
     match method {
         UnsubscribeMethod::OneClick { url } => {
-            match client
-                .post(url)
-                .header("Content-Type", "application/x-www-form-urlencoded")
-                .body("List-Unsubscribe=One-Click")
-                .send()
-                .await
-            {
-                Ok(resp) if resp.status().is_success() => {
-                    UnsubscribeResult::Success("Unsubscribed via one-click.".into())
-                }
-                Ok(resp) => UnsubscribeResult::Failed(format!(
-                    "the sender's server answered {}",
-                    resp.status()
-                )),
-                Err(error) => UnsubscribeResult::Failed(format!(
-                    "could not complete the request to the sender's server ({})",
-                    request_failure_kind(&error)
-                )),
+            #[cfg(test)]
+            if test_loopback_one_click_allowed() {
+                return post_one_click(client, url).await;
             }
+            let _ = client;
+            execute_one_click(url).await
         }
 
         UnsubscribeMethod::HttpLink { url } | UnsubscribeMethod::BodyLink { url } => {
-            match open_in_browser(url) {
+            let parsed = match validate_public_url(url, false) {
+                Ok(parsed) => parsed,
+                Err(reason) => return UnsubscribeResult::Failed(reason.to_string()),
+            };
+            match open_in_browser(parsed.as_str()) {
                 Ok(()) => UnsubscribeResult::BrowserOpened,
                 Err(_) => UnsubscribeResult::Failed(
                     "could not open the unsubscribe page in a browser".into(),
@@ -63,6 +75,137 @@ pub async fn execute_unsubscribe(method: &UnsubscribeMethod, client: &Client) ->
 
         UnsubscribeMethod::None => UnsubscribeResult::NoMethod,
     }
+}
+
+fn validate_public_url(url: &str, require_https: bool) -> Result<url::Url, &'static str> {
+    if url.bytes().any(|b| matches!(b, b'\r' | b'\n' | b'\0')) {
+        return Err("unsubscribe URL contains invalid control characters");
+    }
+    let parsed = url::Url::parse(url).map_err(|_| "invalid unsubscribe URL")?;
+    let scheme_ok = if require_https {
+        parsed.scheme() == "https"
+    } else {
+        matches!(parsed.scheme(), "https" | "http")
+    };
+    if !scheme_ok {
+        return Err(if require_https {
+            "one-click unsubscribe requires an https URL"
+        } else {
+            "unsubscribe link must use http or https"
+        });
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err("unsubscribe URL must not include credentials");
+    }
+    match parsed.host() {
+        Some(url::Host::Ipv4(ip)) => {
+            if !mxr_reading::fetch::is_public_ip(IpAddr::V4(ip)) {
+                return Err("unsubscribe target is on a private or local network");
+            }
+        }
+        Some(url::Host::Ipv6(ip)) => {
+            if !mxr_reading::fetch::is_public_ip(IpAddr::V6(ip)) {
+                return Err("unsubscribe target is on a private or local network");
+            }
+        }
+        Some(url::Host::Domain(domain)) => {
+            let lower = domain.trim_end_matches('.').to_ascii_lowercase();
+            if lower.is_empty()
+                || lower == "localhost"
+                || lower.ends_with(".localhost")
+                || lower.ends_with(".local")
+                || lower.ends_with(".internal")
+            {
+                return Err("unsubscribe target is on a private or local network");
+            }
+            if let Ok(ip) = lower.parse::<IpAddr>() {
+                if !mxr_reading::fetch::is_public_ip(ip) {
+                    return Err("unsubscribe target is on a private or local network");
+                }
+            }
+        }
+        None => return Err("unsubscribe URL is missing a host"),
+    }
+    Ok(parsed)
+}
+
+async fn execute_one_click(url: &str) -> UnsubscribeResult {
+    let parsed = match validate_public_url(url, true) {
+        Ok(parsed) => parsed,
+        Err(reason) => return UnsubscribeResult::Failed(reason.to_string()),
+    };
+    let Some(host) = parsed.host_str() else {
+        return UnsubscribeResult::Failed("unsubscribe URL is missing a host".into());
+    };
+    let Some(port) = parsed.port_or_known_default() else {
+        return UnsubscribeResult::Failed("unsubscribe URL has an invalid port".into());
+    };
+    let addrs: Vec<SocketAddr> = match parsed.host() {
+        Some(url::Host::Ipv4(ip)) => vec![SocketAddr::new(IpAddr::V4(ip), port)],
+        Some(url::Host::Ipv6(ip)) => vec![SocketAddr::new(IpAddr::V6(ip), port)],
+        Some(url::Host::Domain(domain)) => match tokio::net::lookup_host((domain, port)).await {
+            Ok(resolved) => resolved.collect(),
+            Err(_) => {
+                return UnsubscribeResult::Failed(
+                    "could not resolve the sender's unsubscribe host".into(),
+                );
+            }
+        },
+        None => return UnsubscribeResult::Failed("unsubscribe URL is missing a host".into()),
+    };
+    if addrs.is_empty() {
+        return UnsubscribeResult::Failed("could not resolve the sender's unsubscribe host".into());
+    }
+    if addrs
+        .iter()
+        .any(|addr| !mxr_reading::fetch::is_public_ip(addr.ip()))
+    {
+        return UnsubscribeResult::Failed(
+            "refused one-click unsubscribe target on a private or local network".into(),
+        );
+    }
+    let mut builder = reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(15));
+    if matches!(parsed.host(), Some(url::Host::Domain(_))) {
+        builder = builder.resolve_to_addrs(host, &addrs);
+    }
+    let hardened = match builder.build() {
+        Ok(client) => client,
+        Err(_) => {
+            return UnsubscribeResult::Failed(
+                "could not build the HTTP client for unsubscribe".into(),
+            );
+        }
+    };
+    post_one_click(&hardened, parsed.as_str()).await
+}
+
+async fn post_one_click(client: &Client, url: &str) -> UnsubscribeResult {
+    match client
+        .post(url)
+        .header("Content-Type", "application/x-www-form-urlencoded")
+        .body("List-Unsubscribe=One-Click")
+        .send()
+        .await
+    {
+        Ok(resp) if resp.status().is_success() => {
+            UnsubscribeResult::Success("Unsubscribed via one-click.".into())
+        }
+        Ok(resp) => {
+            UnsubscribeResult::Failed(format!("the sender's server answered {}", resp.status()))
+        }
+        Err(error) => UnsubscribeResult::Failed(format!(
+            "could not complete the request to the sender's server ({})",
+            request_failure_kind(&error)
+        )),
+    }
+}
+
+#[cfg(test)]
+async fn post_one_click_with_client(url: &str, client: &Client) -> UnsubscribeResult {
+    post_one_click(client, url).await
 }
 
 /// The kind of a failed request, without the error's text. reqwest's Display
@@ -108,7 +251,71 @@ mod tests {
         };
         assert!(!message.contains("secret-token-123"), "{message}");
         assert!(!message.contains("127.0.0.1"), "{message}");
-        assert!(message.contains("could not connect"), "{message}");
+
+        let transport_result = post_one_click_with_client(url, &Client::new()).await;
+        let UnsubscribeResult::Failed(transport_message) = transport_result else {
+            panic!("expected a failure, got {transport_result:?}");
+        };
+        assert!(
+            !transport_message.contains("secret-token-123"),
+            "{transport_message}"
+        );
+        assert!(
+            !transport_message.contains("127.0.0.1"),
+            "{transport_message}"
+        );
+        assert!(
+            transport_message.contains("could not connect"),
+            "{transport_message}"
+        );
+    }
+
+    #[tokio::test]
+    async fn execute_unsubscribe_rejects_unsafe_schemes_and_private_targets() {
+        let client = Client::new();
+        for url in [
+            "http://example.com/unsubscribe",
+            "https://127.0.0.1/unsubscribe",
+            "https://169.254.169.254/latest/meta-data",
+            "https://localhost/unsubscribe",
+            "https://service.local/unsubscribe",
+            "https://meta.internal/unsubscribe",
+            "https://user:pass@example.com/unsubscribe",
+            "javascript:alert(1)",
+        ] {
+            let result = execute_unsubscribe(&one_click(url.into()), &client).await;
+            assert!(
+                matches!(result, UnsubscribeResult::Failed(_)),
+                "expected OneClick {url} to fail, got {result:?}"
+            );
+        }
+
+        for url in [
+            "http://127.0.0.1/unsubscribe",
+            "https://169.254.169.254/latest/meta-data",
+            "https://localhost/unsubscribe",
+            "https://printer.local/unsubscribe",
+            "https://metadata.internal/unsubscribe",
+            "https://user:pass@example.com/unsubscribe",
+            "javascript:alert(1)",
+            "file:///etc/passwd",
+        ] {
+            let http_result =
+                execute_unsubscribe(&UnsubscribeMethod::HttpLink { url: url.into() }, &client)
+                    .await;
+            assert!(
+                matches!(http_result, UnsubscribeResult::Failed(_)),
+                "expected HttpLink {url} to fail, got {http_result:?}"
+            );
+
+            let body_result =
+                execute_unsubscribe(&UnsubscribeMethod::BodyLink { url: url.into() }, &client)
+                    .await;
+            assert!(
+                matches!(body_result, UnsubscribeResult::Failed(_)),
+                "expected BodyLink {url} to fail, got {body_result:?}"
+            );
+        }
     }
 
     #[tokio::test]
@@ -128,13 +335,8 @@ mod tests {
             .await;
 
         let client = Client::new();
-        let result = execute_unsubscribe(
-            &UnsubscribeMethod::OneClick {
-                url: format!("{}/unsubscribe", server.uri()),
-            },
-            &client,
-        )
-        .await;
+        let result =
+            post_one_click_with_client(&format!("{}/unsubscribe", server.uri()), &client).await;
 
         assert!(
             matches!(result, UnsubscribeResult::Success(_)),

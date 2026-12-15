@@ -25,6 +25,9 @@ without a matching fixture will fail
 | `angle-bracket-whitespace-quirks` | covered | Inner padding is tolerated |
 | `http-scheme-case-insensitive` | covered | `HTTPS://` recognised; `url::Url` normalises |
 | `http-fallback-when-no-mailto` | covered | Plain `http://` URI is accepted |
+| `rfc8058-one-click-rejects-http` | covered | Plain `http://` URI is never promoted to `OneClick` (RFC 8058 §3.1) |
+| `ssrf-non-public-hosts-blocked` | covered | Loopback, link-local, localhost, IPv4-mapped loopback, userinfo, and `javascript:` URIs are rejected |
+| `mailto-rejects-header-injection` | covered | `mailto:` with CR/LF in decoded subject is rejected |
 
 ## Not covered
 

@@ -3012,6 +3012,14 @@ pub(super) async fn reset_orphaned_draft(
 }
 
 async fn create_draft_locked(state: &AppState, draft: &Draft) -> HandlerResult {
+    create_draft_locked_inner(state, draft, true).await
+}
+
+async fn create_draft_locked_inner(
+    state: &AppState,
+    draft: &Draft,
+    notify_background_sync: bool,
+) -> HandlerResult {
     validate_draft_content(draft)?;
     super::draft_attachments::validate_set(state, draft).await?;
     let draft = materialize_text_alternative(draft);
@@ -3027,11 +3035,12 @@ async fn create_draft_locked(state: &AppState, draft: &Draft) -> HandlerResult {
                 current: stored.revision,
             });
         }
-        if state
-            .store
-            .get_draft_sync_info(&draft.id)
-            .await?
-            .is_some_and(|info| info.state == mxr_core::DraftSyncState::Syncing)
+        if notify_background_sync
+            && state
+                .store
+                .get_draft_sync_info(&draft.id)
+                .await?
+                .is_some_and(|info| info.state == mxr_core::DraftSyncState::Syncing)
         {
             super::draft_sync::notify_draft_queued_for_auto_sync(
                 state,
@@ -3046,7 +3055,7 @@ async fn create_draft_locked(state: &AppState, draft: &Draft) -> HandlerResult {
             .store
             .insert_draft_with_sync(&draft, queue_sync, message_id_header.as_deref())
             .await?;
-        if queue_sync {
+        if queue_sync && notify_background_sync {
             super::draft_sync::notify_draft_queued_for_auto_sync(
                 state,
                 &draft.account_id,
@@ -4069,15 +4078,17 @@ async fn send_stored_draft_locked(
 pub(super) async fn save_draft_to_server(state: &AppState, draft: &Draft) -> HandlerResult {
     let _draft_guard = state.acquire_draft_operation(&draft.id).await;
     if state.store.get_draft(&draft.id).await?.is_some() {
+        validate_draft_content(draft)?;
         checked_draft(state, &draft.id, draft.revision).await?;
     } else {
-        create_draft_locked(state, draft).await?;
+        create_draft_locked_inner(state, draft, false).await?;
     }
     let canonical = state
         .store
         .get_draft(&draft.id)
         .await?
         .ok_or_else(|| "Draft disappeared".to_string())?;
+    validate_draft_content(&canonical)?;
     super::draft_attachments::require_visible_set(draft, &canonical)?;
     match super::draft_sync::sync_single_draft_locked(state, &canonical.id, true).await {
         Ok(super::draft_sync::SyncSingleOutcome::Unsupported) => {
@@ -4431,6 +4442,7 @@ async fn unsubscribe_envelope(state: &AppState, envelope: &Envelope) -> HandlerR
                 created_at: now,
                 updated_at: now,
             };
+            validate_draft_content(&draft)?;
             let rfc2822_message_id = mxr_outbound::email::generate_message_id(&from);
             let Some(claimed_at) = claim_for_send(state, envelope).await? else {
                 return Ok(ResponseData::Ack);
@@ -4728,6 +4740,7 @@ mod mutation_dedup_invariant_tests {
                 upserted: Vec::new(),
                 deleted_provider_ids: Vec::new(),
                 label_changes: Vec::new(),
+                flag_updates: Vec::new(),
                 next_cursor: SyncCursor::empty(),
                 has_more: false,
                 threads_changed: Vec::new(),
@@ -4945,6 +4958,7 @@ mod safety_context_wiring_tests {
                 upserted: Vec::new(),
                 deleted_provider_ids: Vec::new(),
                 label_changes: Vec::new(),
+                flag_updates: Vec::new(),
                 next_cursor: SyncCursor::empty(),
                 has_more: false,
                 threads_changed: Vec::new(),
@@ -5259,6 +5273,7 @@ mod sent_append_tests {
                 upserted: Vec::new(),
                 deleted_provider_ids: Vec::new(),
                 label_changes: Vec::new(),
+                flag_updates: Vec::new(),
                 next_cursor: SyncCursor::empty(),
                 has_more: false,
                 threads_changed: Vec::new(),

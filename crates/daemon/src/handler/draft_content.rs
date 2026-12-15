@@ -2,7 +2,7 @@ use super::{HandlerError, HandlerResult};
 use crate::state::AppState;
 use mail_parser::{MessageParser, PartKind};
 use mxr_core::types::{
-    AttachmentDisposition, Draft, DraftContent, DraftStatus, InlineAsset, ReplyHeaders,
+    Address, AttachmentDisposition, Draft, DraftContent, DraftStatus, InlineAsset, ReplyHeaders,
     ServerDraftSnapshot,
 };
 use mxr_core::AttachmentId;
@@ -15,7 +15,65 @@ pub(super) fn require_portable(draft: &Draft) -> Result<(), HandlerError> {
     Ok(())
 }
 
+fn validate_header_text(field: &str, value: &str) -> Result<(), HandlerError> {
+    if value.bytes().any(|b| matches!(b, b'\r' | b'\n' | b'\0')) {
+        return Err(HandlerError::Message(format!(
+            "{field} contains forbidden control characters"
+        )));
+    }
+    Ok(())
+}
+
+fn validate_draft_address(field: &str, address: &Address) -> Result<(), HandlerError> {
+    if let Some(name) = address.name.as_deref() {
+        validate_header_text(field, name)?;
+    }
+    validate_header_text(field, &address.email)?;
+    let valid_email = !address.email.is_empty()
+        && !address
+            .email
+            .bytes()
+            .any(|b| b.is_ascii_control() || b.is_ascii_whitespace())
+        && !address.email.chars().any(char::is_whitespace)
+        && address
+            .email
+            .split_once('@')
+            .is_some_and(|(local, domain)| {
+                !local.is_empty() && !domain.is_empty() && !domain.contains('@')
+            });
+    if !valid_email {
+        return Err(HandlerError::Message(format!(
+            "{field} contains an invalid email address"
+        )));
+    }
+    Ok(())
+}
+
+fn validate_draft_headers(draft: &Draft) -> Result<(), HandlerError> {
+    validate_header_text("Subject", &draft.subject)?;
+    if let Some(from) = draft.from.as_ref() {
+        validate_draft_address("From", from)?;
+    }
+    for address in &draft.to {
+        validate_draft_address("To", address)?;
+    }
+    for address in &draft.cc {
+        validate_draft_address("Cc", address)?;
+    }
+    for address in &draft.bcc {
+        validate_draft_address("Bcc", address)?;
+    }
+    if let Some(reply_headers) = draft.reply_headers.as_ref() {
+        validate_header_text("In-Reply-To", &reply_headers.in_reply_to)?;
+        for reference in &reply_headers.references {
+            validate_header_text("References", reference)?;
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn validate_draft_content(draft: &Draft) -> Result<(), crate::handler::HandlerError> {
+    validate_draft_headers(draft)?;
     let mut seen = std::collections::HashSet::new();
     for asset in &draft.inline_assets {
         if let Some(metadata) = draft
@@ -355,6 +413,106 @@ mod attached_message_tests {
             assert!(attachments[0]
                 .decoded()
                 .starts_with(b"Subject: inner\r\n\r\nbody"));
+        }
+    }
+
+    fn clean_draft() -> Draft {
+        let now = chrono::Utc::now();
+        Draft {
+            revision: Some(1),
+            id: mxr_core::DraftId::new(),
+            account_id: mxr_core::AccountId::new(),
+            from: Some(Address {
+                name: Some("Sender".into()),
+                email: "sender@example.com".into(),
+            }),
+            reply_headers: Some(ReplyHeaders {
+                in_reply_to: "<parent@example.com>".into(),
+                references: vec!["<root@example.com>".into()],
+                thread_id: None,
+            }),
+            intent: mxr_core::DraftIntent::New,
+            to: vec![Address {
+                name: Some("Alice".into()),
+                email: "alice@example.com".into(),
+            }],
+            cc: vec![],
+            bcc: vec![],
+            subject: "Hello".into(),
+            content: DraftContent::markdown("Body"),
+            attachments: vec![],
+            managed_attachments: None,
+            inline_assets: vec![],
+            inline_calendar_reply: None,
+            created_at: now,
+            updated_at: now,
+        }
+    }
+
+    #[test]
+    fn validate_draft_content_rejects_control_chars_and_bad_emails() {
+        assert!(validate_draft_content(&clean_draft()).is_ok());
+
+        for bad in ["\r", "\n", "\r\n", "\0"] {
+            let mut d = clean_draft();
+            d.subject = format!("Hi{bad}Bcc: evil@example.com");
+            assert!(validate_draft_content(&d).is_err());
+
+            let mut d = clean_draft();
+            d.from = Some(Address {
+                name: Some(format!("Me{bad}X-Inject: 1")),
+                email: "me@example.com".into(),
+            });
+            assert!(validate_draft_content(&d).is_err());
+
+            let mut d = clean_draft();
+            d.to[0].email = format!("alice@example.com{bad}Bcc: evil@example.com");
+            assert!(validate_draft_content(&d).is_err());
+
+            let mut d = clean_draft();
+            d.to[0].name = Some(format!("Alice{bad}Bcc: evil@example.com"));
+            assert!(validate_draft_content(&d).is_err());
+
+            let mut d = clean_draft();
+            d.cc.push(Address {
+                name: None,
+                email: format!("carol@example.com{bad}"),
+            });
+            assert!(validate_draft_content(&d).is_err());
+
+            let mut d = clean_draft();
+            d.bcc.push(Address {
+                name: Some(format!("Secret{bad}")),
+                email: "secret@example.com".into(),
+            });
+            assert!(validate_draft_content(&d).is_err());
+
+            let mut d = clean_draft();
+            d.reply_headers = Some(ReplyHeaders {
+                in_reply_to: format!("<p@example.com>{bad}"),
+                references: vec!["<r@example.com>".into()],
+                thread_id: None,
+            });
+            assert!(validate_draft_content(&d).is_err());
+
+            let mut d = clean_draft();
+            d.reply_headers = Some(ReplyHeaders {
+                in_reply_to: "<p@example.com>".into(),
+                references: vec![format!("<r@example.com>{bad}")],
+                thread_id: None,
+            });
+            assert!(validate_draft_content(&d).is_err());
+        }
+
+        for bad_email in [
+            "",
+            "not-an-email",
+            "alice bob@example.com",
+            "a\x07@example.com",
+        ] {
+            let mut d = clean_draft();
+            d.to[0].email = bad_email.into();
+            assert!(validate_draft_content(&d).is_err());
         }
     }
 }

@@ -23,6 +23,70 @@
         { "type": "toml", "path": "Cargo.lock", "jsonpath": "$.package[?(!@.source && @.name.value != \"hnsw_rs\")].version" },
         { "type": "json", "path": "site/public/openapi.json", "jsonpath": "$.info.version" }
       ]
+    },
+    "packages/list-unsubscribe": {
+      "release-type": "rust",
+      "component": "list-unsubscribe",
+      "include-component-in-tag": true,
+      "tag-separator": "-",
+      "bump-minor-pre-major": true,
+      "bump-patch-for-minor-pre-major": true
+    },
+    "packages/mail-codes": {
+      "release-type": "rust",
+      "component": "mail-codes",
+      "include-component-in-tag": true,
+      "tag-separator": "-",
+      "bump-minor-pre-major": true,
+      "bump-patch-for-minor-pre-major": true
+    },
+    "packages/mail-judge": {
+      "release-type": "rust",
+      "component": "mail-judge",
+      "include-component-in-tag": true,
+      "tag-separator": "-",
+      "bump-minor-pre-major": true,
+      "bump-patch-for-minor-pre-major": true
+    },
+    "packages/mail-parcels": {
+      "release-type": "rust",
+      "component": "mail-parcels",
+      "include-component-in-tag": true,
+      "tag-separator": "-",
+      "bump-minor-pre-major": true,
+      "bump-patch-for-minor-pre-major": true
+    },
+    "packages/mail-query": {
+      "release-type": "rust",
+      "component": "mail-query",
+      "include-component-in-tag": true,
+      "tag-separator": "-",
+      "bump-minor-pre-major": true,
+      "bump-patch-for-minor-pre-major": true
+    },
+    "packages/mail-signs": {
+      "release-type": "rust",
+      "component": "mail-signs",
+      "include-component-in-tag": true,
+      "tag-separator": "-",
+      "bump-minor-pre-major": true,
+      "bump-patch-for-minor-pre-major": true
+    },
+    "packages/mail-threading": {
+      "release-type": "rust",
+      "component": "mail-threading",
+      "include-component-in-tag": true,
+      "tag-separator": "-",
+      "bump-minor-pre-major": true,
+      "bump-patch-for-minor-pre-major": true
+    },
+    "packages/mailbox-formats": {
+      "release-type": "rust",
+      "component": "mailbox-formats",
+      "include-component-in-tag": true,
+      "tag-separator": "-",
+      "bump-minor-pre-major": true,
+      "bump-patch-for-minor-pre-major": true
     }
   },
   "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json"

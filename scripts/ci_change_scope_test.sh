@@ -241,6 +241,12 @@ commit_all 'chore(main): release 0.6.2'
 assert_scope push "$release_base" HEAD true false false true false false
 
 reset_fixture
+mkdir -p packages/mail-threading/src
+echo 'pub fn thread() {}' >packages/mail-threading/src/lib.rs
+commit_all 'fix(mail-threading): standalone package edit'
+assert_scope push "$baseline" HEAD false false false false false false
+
+reset_fixture
 assert_scope push '' HEAD true true true true false true
 assert_scope push 0000000000000000000000000000000000000000 HEAD true true true true false true
 assert_scope workflow_dispatch '' '' true true true true true true

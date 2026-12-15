@@ -1,0 +1,108 @@
+name: Publish Packages
+
+on:
+  push:
+    tags:
+      - "list-unsubscribe-v*"
+      - "mail-codes-v*"
+      - "mail-judge-v*"
+      - "mail-parcels-v*"
+      - "mail-query-v*"
+      - "mail-signs-v*"
+      - "mail-threading-v*"
+      - "mailbox-formats-v*"
+  workflow_dispatch:
+    inputs:
+      package:
+        description: "Package directory name under packages/"
+        required: true
+        type: choice
+        options:
+          - list-unsubscribe
+          - mail-codes
+          - mail-judge
+          - mail-parcels
+          - mail-query
+          - mail-signs
+          - mail-threading
+          - mailbox-formats
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-package-${{ github.event.inputs.package || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  publish:
+    name: Publish crate
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - id: target
+        name: Resolve package and verify tag version
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_PACKAGE: ${{ github.event.inputs.package }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import os
+          from pathlib import Path
+          import sys
+          import tomllib
+
+          event = os.environ["EVENT_NAME"]
+          if event == "workflow_dispatch":
+              pkg = os.environ["INPUT_PACKAGE"]
+              expected_version = None
+          else:
+              ref = os.environ["REF_NAME"]
+              if "-v" not in ref:
+                  sys.exit(f"unexpected tag format: {ref}")
+              pkg, expected_version = ref.rsplit("-v", 1)
+
+          manifest = Path("packages") / pkg / "Cargo.toml"
+          if not manifest.is_file():
+              sys.exit(f"missing package manifest: {manifest}")
+
+          data = tomllib.loads(manifest.read_text())
+          actual_version = data["package"]["version"]
+          if expected_version is not None and actual_version != expected_version:
+              sys.exit(
+                  f"tag {os.environ['REF_NAME']} expects version {expected_version}, "
+                  f"but {manifest} has {actual_version}"
+              )
+
+          print(f"package={pkg}")
+          print(f"version={actual_version}")
+          PY
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Check formatting
+        working-directory: packages/${{ steps.target.outputs.package }}
+        run: cargo fmt -- --check
+      - name: Run tests
+        working-directory: packages/${{ steps.target.outputs.package }}
+        run: cargo test --locked --all-features
+      - name: Run doc tests
+        working-directory: packages/${{ steps.target.outputs.package }}
+        run: cargo test --locked --all-features --doc
+      - name: Run clippy
+        working-directory: packages/${{ steps.target.outputs.package }}
+        run: cargo clippy --locked --all-targets --all-features -- -D warnings
+      - name: Dry-run publish
+        working-directory: packages/${{ steps.target.outputs.package }}
+        run: cargo publish --dry-run --locked
+      - name: Publish to crates.io
+        working-directory: packages/${{ steps.target.outputs.package }}
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: cargo publish --locked

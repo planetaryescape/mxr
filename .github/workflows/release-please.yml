@@ -17,6 +17,7 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       has_artifacts: ${{ steps.scope.outputs.has_artifacts }}
+      packages_changed: ${{ steps.scope.outputs.packages_changed }}
       is_release_pr_merge: ${{ steps.release-merge.outputs.is_release_pr_merge }}
     steps:
       - uses: actions/checkout@v7
@@ -35,7 +36,7 @@ jobs:
         run: |
           COMMIT_MESSAGE="$(git log -1 --pretty=%B)"
 
-          if printf '%s\n' "${COMMIT_MESSAGE}" | grep -Eq '^(Merge pull request #[0-9]+ from .*/release-please--branches--|chore\(main\): release [0-9]+\.[0-9]+\.[0-9]+)'; then
+          if printf '%s\n' "${COMMIT_MESSAGE}" | grep -Eq '^(Merge pull request #[0-9]+ from .*/release-please--branches--|chore\(main\): release($| ))'; then
             echo "is_release_pr_merge=true" >> "$GITHUB_OUTPUT"
           else
             echo "is_release_pr_merge=false" >> "$GITHUB_OUTPUT"
@@ -43,7 +44,7 @@ jobs:
 
   release-please:
     needs: plan
-    if: needs.plan.outputs.has_artifacts == 'true' || needs.plan.outputs.is_release_pr_merge == 'true'
+    if: needs.plan.outputs.has_artifacts == 'true' || needs.plan.outputs.packages_changed == 'true' || needs.plan.outputs.is_release_pr_merge == 'true'
     runs-on: ubuntu-24.04
     steps:
       - name: Require release token

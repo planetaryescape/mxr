@@ -5,7 +5,7 @@ description: Use the standalone email crates that mxr consumes.
 
 mxr ships one user-facing CLI alongside companion binaries (`mxr-chime-player` and `mxr-mailmerge`). Most workspace crates stay private on purpose.
 
-Four smaller email contracts are public Rust crates because they are useful outside mxr and have their own conformance story.
+Eight smaller email contracts are public Rust crates because they are useful outside mxr and have their own conformance story.
 
 ## Check what mxr consumes
 
@@ -14,6 +14,10 @@ cargo tree -p mxr-search -i mail-query
 cargo tree -p mxr-sync -i mail-threading
 cargo tree -p mxr-mail-parse -i list-unsubscribe
 cargo tree -p mxr-export -i mailbox-formats
+cargo tree -p mxr -i mail-signs
+cargo tree -p mxr -i mail-judge
+cargo tree -p mxr-updates -i mail-codes
+cargo tree -p mxr-deliveries -i mail-parcels
 ```
 
 What you get: the exact registry crate version currently wired into this mxr checkout.
@@ -40,6 +44,10 @@ version, confirm on crates.io as well.
 | [`mail-threading`](https://crates.io/crates/mail-threading) | RFC 5256 / JWZ client-side threading | `mxr-sync` |
 | [`list-unsubscribe`](https://crates.io/crates/list-unsubscribe) | RFC 2369 / RFC 8058 unsubscribe header parsing | `mxr-mail-parse` |
 | [`mailbox-formats`](https://crates.io/crates/mailbox-formats) | mbox variants and Maildir reader/writer | `mxr-export` |
+| [`mail-signs`](https://crates.io/crates/mail-signs) | Email line, value, and surrounding-text extraction | `mxr` |
+| [`mail-judge`](https://crates.io/crates/mail-judge) | Deterministic on-device email mode classifier | `mxr`, `mxr-core` |
+| [`mail-codes`](https://crates.io/crates/mail-codes) | Sign-in code extraction with confidence | `mxr-updates` |
+| [`mail-parcels`](https://crates.io/crates/mail-parcels) | Parcel stage, tracking numbers, courier, and arrival extraction | `mxr-deliveries` |
 
 ## Use one directly
 
@@ -50,6 +58,10 @@ cargo add mail-query
 cargo add mail-threading
 cargo add list-unsubscribe
 cargo add mailbox-formats
+cargo add mail-signs
+cargo add mail-judge
+cargo add mail-codes
+cargo add mail-parcels
 ```
 
 What you get: the standalone package, not the mxr daemon, store, or provider model.
@@ -76,7 +88,7 @@ the standalone crate repo first. Then decide whether mxr needs a
 dependency bump.
 
 ```bash
-rg -n "mail-query|mail-threading|list-unsubscribe|mailbox-formats" \
+rg -n "mail-query|mail-threading|list-unsubscribe|mailbox-formats|mail-signs|mail-judge|mail-codes|mail-parcels" \
   Cargo.toml Cargo.lock README.md docs site/src/content/docs
 ```
 

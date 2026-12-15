@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.328](https://github.com/planetaryescape/mxr/compare/v0.6.327...v0.6.328) (2026-12-15)
+
+
+### Features
+
+* **mail-conformance:** add cross-app email client conformance suite ([#1256](https://github.com/planetaryescape/mxr/issues/1256)) ([fbe3e66](https://github.com/planetaryescape/mxr/commit/fbe3e66e843db25b70981bed8b4e742304bf7da6))
+
 ## [0.6.327](https://github.com/planetaryescape/mxr/compare/v0.6.326...v0.6.327) (2026-12-15)
 
 

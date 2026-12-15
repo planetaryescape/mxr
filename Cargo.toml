@@ -113,6 +113,7 @@ exclude = [
     "vendor/hnsw_rs",
     "packages/list-unsubscribe",
     "packages/mail-codes",
+    "packages/mail-conformance",
     "packages/mail-judge",
     "packages/mail-parcels",
     "packages/mail-query",
@@ -122,7 +123,7 @@ exclude = [
 ]
 
 [workspace.package]
-version = "0.6.327"
+version = "0.6.328"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 rust-version = "1.98"

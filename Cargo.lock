@@ -3340,7 +3340,7 @@ dependencies = [
  "js-sys",
  "log",
  "wasm-bindgen",
- "windows-core 0.62.2",
+ "windows-core 0.58.0",
 ]
 
 [[package]]
@@ -4333,9 +4333,9 @@ dependencies = [
 
 [[package]]
 name = "mail-threading"
-version = "0.1.3"
+version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "939997737fd3421e1487a898de319bf175ea0d7509dae0a0c57467f1006c48f0"
+checksum = "e0698db1cd34a568dbf3ff24232b4e7ee44fdaca261d4caf0d380fc6a4418875"
 dependencies = [
  "chrono",
 ]
@@ -4607,7 +4607,7 @@ checksum = "a8afc6df942f4c022d70c5725e18df1a705773870e5b7f96fde94ca0334ce77a"
 
 [[package]]
 name = "mxr"
-version = "0.6.327"
+version = "0.6.328"
 dependencies = [
  "anyhow",
  "assert_cmd",
@@ -4716,7 +4716,7 @@ dependencies = [
 
 [[package]]
 name = "mxr-assistant"
-version = "0.6.327"
+version = "0.6.328"
 dependencies = [
  "async-trait",
  "mxr-llm",
@@ -4753,7 +4753,7 @@ dependencies = [
 
 [[package]]
 name = "mxr-chime-player"
-version = "0.6.327"
+version = "0.6.328"
 dependencies = [
  "anyhow",
  "mxr-config",
@@ -4762,7 +4762,7 @@ dependencies = [
 
 [[package]]
 name = "mxr-cli"
-version = "0.6.327"
+version = "0.6.328"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4823,7 +4823,7 @@ dependencies = [
 
 [[package]]
 name = "mxr-client"
-version = "0.6.327"
+version = "0.6.328"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4850,7 +4850,7 @@ dependencies = [
 
 [[package]]
 name = "mxr-compose"
-version = "0.6.327"
+version = "0.6.328"
 dependencies = [
  "chrono",
  "comrak",
@@ -4871,7 +4871,7 @@ dependencies = [
 
 [[package]]
 name = "mxr-composer"
-version = "0.6.327"
+version = "0.6.328"
 dependencies = [
  "base16ct",
  "chrono",
@@ -4887,7 +4887,7 @@ dependencies = [
 
 [[package]]
 name = "mxr-config"
-version = "0.6.327"
+version = "0.6.328"
 dependencies = [
  "base16ct",
  "chrono",
@@ -4909,7 +4909,7 @@ dependencies = [
 
 [[package]]
 name = "mxr-core"
-version = "0.6.327"
+version = "0.6.328"
 dependencies = [
  "async-trait",
  "bitflags 2.13.2",
@@ -4926,7 +4926,7 @@ dependencies = [
 
 [[package]]
 name = "mxr-deliveries"
-version = "0.6.327"
+version = "0.6.328"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4946,7 +4946,7 @@ dependencies = [
 
 [[package]]
 name = "mxr-export"
-version = "0.6.327"
+version = "0.6.328"
 dependencies = [
  "chrono",
  "mailbox-formats",
@@ -4959,7 +4959,7 @@ dependencies = [
 
 [[package]]
 name = "mxr-html-worker"
-version = "0.6.327"
+version = "0.6.328"
 dependencies = [
  "nix 0.31.3",
  "serde",
@@ -4970,14 +4970,14 @@ dependencies = [
 
 [[package]]
 name = "mxr-humanizer"
-version = "0.6.327"
+version = "0.6.328"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "mxr-keychain"
-version = "0.6.327"
+version = "0.6.328"
 dependencies = [
  "keyring",
  "security-framework 3.7.0",
@@ -4988,7 +4988,7 @@ dependencies = [
 
 [[package]]
 name = "mxr-keymap"
-version = "0.6.327"
+version = "0.6.328"
 dependencies = [
  "serde",
  "serde_json",
@@ -4998,7 +4998,7 @@ dependencies = [
 
 [[package]]
 name = "mxr-llm"
-version = "0.6.327"
+version = "0.6.328"
 dependencies = [
  "async-trait",
  "opentelemetry",
@@ -5016,7 +5016,7 @@ dependencies = [
 
 [[package]]
 name = "mxr-mail-parse"
-version = "0.6.327"
+version = "0.6.328"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -5038,7 +5038,7 @@ dependencies = [
 
 [[package]]
 name = "mxr-mailmerge"
-version = "0.6.327"
+version = "0.6.328"
 dependencies = [
  "anyhow",
  "chrono",
@@ -5053,7 +5053,7 @@ dependencies = [
 
 [[package]]
 name = "mxr-mcp"
-version = "0.6.327"
+version = "0.6.328"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5074,7 +5074,7 @@ dependencies = [
 
 [[package]]
 name = "mxr-outbound"
-version = "0.6.327"
+version = "0.6.328"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -5098,7 +5098,7 @@ dependencies = [
 
 [[package]]
 name = "mxr-protocol"
-version = "0.6.327"
+version = "0.6.328"
 dependencies = [
  "bytes",
  "chrono",
@@ -5112,7 +5112,7 @@ dependencies = [
 
 [[package]]
 name = "mxr-provider-fake"
-version = "0.6.327"
+version = "0.6.328"
 dependencies = [
  "async-trait",
  "chrono",
@@ -5126,7 +5126,7 @@ dependencies = [
 
 [[package]]
 name = "mxr-provider-gmail"
-version = "0.6.327"
+version = "0.6.328"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5158,7 +5158,7 @@ dependencies = [
 
 [[package]]
 name = "mxr-provider-imap"
-version = "0.6.327"
+version = "0.6.328"
 dependencies = [
  "anyhow",
  "async-native-tls",
@@ -5185,7 +5185,7 @@ dependencies = [
 
 [[package]]
 name = "mxr-provider-outlook"
-version = "0.6.327"
+version = "0.6.328"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5206,7 +5206,7 @@ dependencies = [
 
 [[package]]
 name = "mxr-provider-smtp"
-version = "0.6.327"
+version = "0.6.328"
 dependencies = [
  "async-trait",
  "chrono",
@@ -5224,7 +5224,7 @@ dependencies = [
 
 [[package]]
 name = "mxr-reader"
-version = "0.6.327"
+version = "0.6.328"
 dependencies = [
  "ego-tree",
  "html2text",
@@ -5239,7 +5239,7 @@ dependencies = [
 
 [[package]]
 name = "mxr-reading"
-version = "0.6.327"
+version = "0.6.328"
 dependencies = [
  "chrono",
  "dom_smoothie",
@@ -5262,7 +5262,7 @@ dependencies = [
 
 [[package]]
 name = "mxr-records"
-version = "0.6.327"
+version = "0.6.328"
 dependencies = [
  "anyhow",
  "chrono",
@@ -5284,7 +5284,7 @@ dependencies = [
 
 [[package]]
 name = "mxr-relationship"
-version = "0.6.327"
+version = "0.6.328"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5304,7 +5304,7 @@ dependencies = [
 
 [[package]]
 name = "mxr-rules"
-version = "0.6.327"
+version = "0.6.328"
 dependencies = [
  "chrono",
  "glob-match",
@@ -5320,7 +5320,7 @@ dependencies = [
 
 [[package]]
 name = "mxr-safety"
-version = "0.6.327"
+version = "0.6.328"
 dependencies = [
  "chrono",
  "mxr-core",
@@ -5340,7 +5340,7 @@ dependencies = [
 
 [[package]]
 name = "mxr-search"
-version = "0.6.327"
+version = "0.6.328"
 dependencies = [
  "chrono",
  "mail-query",
@@ -5354,7 +5354,7 @@ dependencies = [
 
 [[package]]
 name = "mxr-semantic"
-version = "0.6.327"
+version = "0.6.328"
 dependencies = [
  "anyhow",
  "base16ct",
@@ -5378,7 +5378,7 @@ dependencies = [
 
 [[package]]
 name = "mxr-store"
-version = "0.6.327"
+version = "0.6.328"
 dependencies = [
  "base16ct",
  "caseless",
@@ -5403,7 +5403,7 @@ dependencies = [
 
 [[package]]
 name = "mxr-sync"
-version = "0.6.327"
+version = "0.6.328"
 dependencies = [
  "async-trait",
  "chrono",
@@ -5421,7 +5421,7 @@ dependencies = [
 
 [[package]]
 name = "mxr-test-support"
-version = "0.6.327"
+version = "0.6.328"
 dependencies = [
  "assert_cmd",
  "dirs 7.0.0",
@@ -5432,7 +5432,7 @@ dependencies = [
 
 [[package]]
 name = "mxr-todo"
-version = "0.6.327"
+version = "0.6.328"
 dependencies = [
  "anyhow",
  "chrono",
@@ -5455,7 +5455,7 @@ dependencies = [
 
 [[package]]
 name = "mxr-transport"
-version = "0.6.327"
+version = "0.6.328"
 dependencies = [
  "async-trait",
  "futures",
@@ -5473,7 +5473,7 @@ dependencies = [
 
 [[package]]
 name = "mxr-tui"
-version = "0.6.327"
+version = "0.6.328"
 dependencies = [
  "anyhow",
  "chrono",
@@ -5518,7 +5518,7 @@ dependencies = [
 
 [[package]]
 name = "mxr-updates"
-version = "0.6.327"
+version = "0.6.328"
 dependencies = [
  "chrono",
  "mail-codes",
@@ -5530,7 +5530,7 @@ dependencies = [
 
 [[package]]
 name = "mxr-web"
-version = "0.6.327"
+version = "0.6.328"
 dependencies = [
  "axum",
  "base16ct",

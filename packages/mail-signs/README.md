@@ -63,11 +63,11 @@ crate that uses this one again after such a change.
 
 ## Check a fresh checkout
 
-Install Git and stable Rust with Cargo. The [mail-judge](https://github.com/planetaryescape/mail-judge) classifier also uses this library.
+Install Git and stable Rust with Cargo. The [mail-judge](https://github.com/planetaryescape/mxr/tree/main/packages/mail-judge) classifier also uses this library.
 
 ```sh
-git clone https://github.com/planetaryescape/mail-signs.git
-cd mail-signs
+git clone https://github.com/planetaryescape/mxr.git
+cd mxr/packages/mail-signs
 cargo test --locked --all-features
 ```
 

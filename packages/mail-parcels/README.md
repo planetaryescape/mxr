@@ -94,16 +94,16 @@ Most wrong stages are between neighbours, such as `Preparing` and `Moving`.
 
 ## Change the weights
 
-[Train the weights](https://github.com/planetaryescape/mail-parcels/blob/main/training/README.md) with the invented emails in this repository.
+[Train the weights](https://github.com/planetaryescape/mxr/blob/main/packages/mail-parcels/training/README.md) with the invented emails in this repository.
 
 ## Check a fresh checkout
 
 Install Git and stable Rust with Cargo. The tests use invented tracking numbers. They never contact a courier.
-Cargo fetches [mail-signs](https://github.com/planetaryescape/mail-signs) from crates.io.
+Cargo fetches [mail-signs](https://github.com/planetaryescape/mxr/tree/main/packages/mail-signs) from crates.io.
 
 ```sh
-git clone https://github.com/planetaryescape/mail-parcels.git
-cd mail-parcels
+git clone https://github.com/planetaryescape/mxr.git
+cd mxr/packages/mail-parcels
 cargo test --locked --all-features
 ```
 

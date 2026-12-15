@@ -180,7 +180,7 @@ Request one with a concrete backend, grammar, or packaging use case.
 ## Maintenance
 
 - File bug reports at
-  <https://github.com/planetaryescape/mail-query/issues>.
+  <https://github.com/planetaryescape/mxr/issues>.
 - Patches that change behaviour must add or update a fixture in
   `testdata/conformance/` and a row in `testdata/coverage.md`.
 

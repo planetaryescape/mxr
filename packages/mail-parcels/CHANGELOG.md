@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.2](https://github.com/planetaryescape/mxr/compare/mail-parcels-v0.1.1...mail-parcels-v0.1.2) (2026-12-15)
+
+
+### Features
+
+* upgrade mail-judge, mail-codes and mail-parcels ([#1250](https://github.com/planetaryescape/mxr/issues/1250)) ([6355f38](https://github.com/planetaryescape/mxr/commit/6355f3879c2f8122a1d66c817a135fd5baec2f20))
+
 ## [0.1.1](https://github.com/planetaryescape/mxr/compare/mail-parcels-v0.1.0...mail-parcels-v0.1.1) (2026-12-15)
 
 

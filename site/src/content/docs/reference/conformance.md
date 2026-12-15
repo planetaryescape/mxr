@@ -1,11 +1,36 @@
 ---
 title: Conformance tests
-description: Reusable adapter checks exported from mxr-provider-fake.
+description: Cross-app email client conformance suite and provider adapter checks.
 ---
 
-## Purpose
+## Cross-app email client conformance (`mail-conformance`)
 
-`mxr-provider-fake` exports conformance helpers so adapter authors can verify that a provider satisfies the mxr trait contract before wiring it into the daemon.
+[`mail-conformance`](https://crates.io/crates/mail-conformance) ([`packages/mail-conformance`](https://github.com/planetaryescape/mxr/tree/main/packages/mail-conformance)) is a black-box conformance suite that tests any email client over loopback IMAP4rev1 (`CONDSTORE`, `UIDPLUS`, `MOVE`, `SPECIAL-USE`, `IDLE`, fault injection) and SMTP.
+
+It runs 24 tests across 6 profiles (`core`, `threading`, `sync-recovery`, `compose-send`, `search`, `safety`) against any client that implements the JSON-over-stdio driver protocol, and produces side-by-side Markdown scorecards:
+
+```bash
+cargo install mail-conformance
+mail-conformance list
+mail-conformance run --driver "python3 packages/mail-conformance/drivers/mxr-driver.py"
+mail-conformance compare mxr.json himalaya.json notmuch.json neomutt.json python-ref.json
+```
+
+Bundled drivers cover `mxr`, Himalaya v3, `notmuch + mbsync`, NeoMutt (SMTP send), and a Python 3 stdlib reference baseline.
+
+Measured cross-app scorecard against the same loopback IMAP4rev1 and SMTP harness:
+
+| App | Pass | Fail | Skip | Score (applicable) | Finding |
+|---|---:|---:|---:|---:|---|
+| `mxr` (0.6.327) | 24 | 0 | 0 | 24/24 (100%) | Passes all 6 profiles. |
+| `himalaya` (v3.0.0) | 18 | 1 | 5 | 18/19 (95%) | Fails HTML XSS sanitisation; skips threading and unsubscribe. |
+| `notmuch` (0.37) + `mbsync` (1.4.4) | 17 | 1 | 6 | 17/18 (94%) | Fails `UIDVALIDITY` reset recovery; skips compose and unsubscribe. |
+| `neomutt` (20220429, SMTP batch) | 2 | 1 | 21 | 2/3 (67%) | Fails CRLF header injection in `-s`. |
+| `python-reference` (Python 3.14) | 24 | 0 | 0 | 24/24 (100%) | Stdlib reference baseline. |
+
+## Provider adapter conformance (`mxr-provider-fake`)
+
+`mxr-provider-fake` exports internal conformance helpers so adapter authors can verify that a provider satisfies the mxr trait contract before wiring it into the daemon.
 
 ## Sync conformance
 

@@ -1,0 +1,47 @@
+[package]
+name = "mail-conformance"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/planetaryescape/mxr"
+homepage = "https://github.com/planetaryescape/mxr/tree/main/packages/mail-conformance"
+documentation = "https://docs.rs/mail-conformance"
+description = "Black-box, cross-app email client conformance suite with hostile loopback IMAP/SMTP servers, shadow-state oracles, and multi-app scorecards."
+readme = "README.md"
+keywords = ["email", "conformance", "imap", "smtp", "testing"]
+categories = ["email", "development-tools::testing"]
+publish = ["crates-io"]
+include = [
+    "/Cargo.toml",
+    "/Cargo.lock",
+    "/README.md",
+    "/LICENSE-MIT",
+    "/LICENSE-APACHE",
+    "/src/**",
+    "/drivers/**",
+    "/tests/**",
+]
+
+[package.metadata.docs.rs]
+all-features = true
+
+[lints.rust]
+unsafe_code = "deny"
+unused_must_use = "deny"
+
+[lints.clippy]
+unwrap_used = "warn"
+panic = "warn"
+todo = "warn"
+
+[workspace]
+
+[dependencies]
+base64 = "0.22"
+chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "4", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["io-util", "macros", "net", "process", "rt-multi-thread", "sync", "time"] }
+toml = "0.8"

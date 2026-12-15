@@ -113,6 +113,7 @@ exclude = [
     "vendor/hnsw_rs",
     "packages/list-unsubscribe",
     "packages/mail-codes",
+    "packages/mail-conformance",
     "packages/mail-judge",
     "packages/mail-parcels",
     "packages/mail-query",

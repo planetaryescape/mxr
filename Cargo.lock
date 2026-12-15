@@ -3340,7 +3340,7 @@ dependencies = [
  "js-sys",
  "log",
  "wasm-bindgen",
- "windows-core 0.62.2",
+ "windows-core 0.58.0",
 ]
 
 [[package]]
@@ -4332,9 +4332,9 @@ dependencies = [
 
 [[package]]
 name = "mail-threading"
-version = "0.1.3"
+version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "939997737fd3421e1487a898de319bf175ea0d7509dae0a0c57467f1006c48f0"
+checksum = "e0698db1cd34a568dbf3ff24232b4e7ee44fdaca261d4caf0d380fc6a4418875"
 dependencies = [
  "chrono",
 ]

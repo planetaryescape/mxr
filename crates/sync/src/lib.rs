@@ -680,12 +680,16 @@ mod tests {
             changed,
             std::collections::HashMap::from([
                 (root.thread_id, vec![]),
-                (first.thread_id, vec![first.id.clone(), nested.id.clone()]),
+                (
+                    first.thread_id.clone(),
+                    vec![first.id.clone(), second.id.clone(), nested.id.clone()],
+                ),
+                (second.thread_id, vec![]),
                 (nested.thread_id, vec![]),
             ])
         );
         let second_stored = store.get_envelope(&second.id).await.unwrap().unwrap();
-        assert_eq!(second_stored.thread_id, second.thread_id);
+        assert_eq!(second_stored.thread_id, first.thread_id);
     }
 
     #[tokio::test]

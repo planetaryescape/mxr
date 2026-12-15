@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.320](https://github.com/planetaryescape/mxr/compare/v0.6.319...v0.6.320) (2026-12-15)
+
+
+### Bug Fixes
+
+* look up Now assessments by message ID ([#1237](https://github.com/planetaryescape/mxr/issues/1237)) ([1cb9ede](https://github.com/planetaryescape/mxr/commit/1cb9edea21b747827ba82cb6c67d203b2d04c011))
+
 ## [0.6.319](https://github.com/planetaryescape/mxr/compare/v0.6.318...v0.6.319) (2026-12-15)
 
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.5](https://github.com/planetaryescape/mxr/compare/mail-threading-v0.1.4...mail-threading-v0.1.5) (2026-12-15)
+
+
+### Bug Fixes
+
+* **mail-threading:** keep sibling replies grouped under a missing root ([#1254](https://github.com/planetaryescape/mxr/issues/1254)) ([72b7311](https://github.com/planetaryescape/mxr/commit/72b73111e62c5cc1f76ab0f5cbb74e9c3a5e3afb))
+
 ## [0.1.4](https://github.com/planetaryescape/mxr/compare/mail-threading-v0.1.3...mail-threading-v0.1.4) (2026-12-15)
 
 

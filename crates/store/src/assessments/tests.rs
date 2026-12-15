@@ -472,6 +472,211 @@ async fn a_sent_message_does_not_reassess_the_other_threads_you_wrote_in() {
     );
 }
 
+async fn busy_sender(store: &Store, account: &AccountId) -> crate::UnsettledSender {
+    let unsettled = store
+        .unsettled_assessment_senders(account, 10)
+        .await
+        .unwrap();
+    assert_eq!(unsettled.len(), 1, "{unsettled:?}");
+    assert_eq!(unsettled[0].email, "busy@example.com");
+    unsettled[0].clone()
+}
+
+async fn settle(store: &Store, account: &AccountId, sender: &crate::UnsettledSender, facts: &str) {
+    assert_eq!(
+        store
+            .settle_assessment_senders(
+                account,
+                &[(sender.email.clone(), sender.revision, facts.to_string())],
+            )
+            .await
+            .unwrap(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn a_sender_with_the_same_facts_gets_its_last_revision_back() {
+    let store = Store::in_memory().await.unwrap();
+    let account = test_account();
+    store.insert_account(&account).await.unwrap();
+    let first = mail_from(
+        &store,
+        &account.id,
+        "Busy@Example.com",
+        MessageDirection::Inbound,
+    )
+    .await;
+    let sender = busy_sender(&store, &account.id).await;
+    settle(&store, &account.id, &sender, "known").await;
+    acknowledge_all(&store, &account.id).await;
+    assert!(store
+        .unsettled_assessment_senders(&account.id, 10)
+        .await
+        .unwrap()
+        .is_empty());
+    let settled = revisions(&store, &account.id, &first).await;
+
+    let second = mail_from(
+        &store,
+        &account.id,
+        "busy@example.com",
+        MessageDirection::Inbound,
+    )
+    .await;
+    assert!(revisions(&store, &account.id, &first).await[&first] > settled[&first]);
+    let touched = store
+        .unsettled_thread_senders(&account.id, std::slice::from_ref(&first))
+        .await
+        .unwrap();
+    assert_eq!(touched, vec![busy_sender(&store, &account.id).await]);
+    assert!(touched[0].revision > sender.revision);
+    assert_eq!(
+        store
+            .settle_assessment_senders(
+                &account.id,
+                &[(sender.email.clone(), sender.revision, "known".into())],
+            )
+            .await
+            .unwrap(),
+        0,
+        "an observation from before the newest change settles nothing"
+    );
+    let views = store.change_feed().seq();
+    settle(&store, &account.id, &touched[0], "known").await;
+
+    assert_eq!(revisions(&store, &account.id, &first).await, settled);
+    assert!(store.change_feed().seq() > views);
+    assert_eq!(
+        store
+            .dirty_assessment_threads(&account.id, None)
+            .await
+            .unwrap(),
+        vec![second]
+    );
+    assert!(store
+        .unsettled_assessment_senders(&account.id, 10)
+        .await
+        .unwrap()
+        .is_empty());
+}
+
+#[tokio::test]
+async fn a_sender_with_new_facts_keeps_every_thread_stale() {
+    let store = Store::in_memory().await.unwrap();
+    let account = test_account();
+    store.insert_account(&account).await.unwrap();
+    let first = mail_from(
+        &store,
+        &account.id,
+        "busy@example.com",
+        MessageDirection::Inbound,
+    )
+    .await;
+    let sender = busy_sender(&store, &account.id).await;
+    settle(&store, &account.id, &sender, "known").await;
+    acknowledge_all(&store, &account.id).await;
+    let second = mail_from(
+        &store,
+        &account.id,
+        "busy@example.com",
+        MessageDirection::Inbound,
+    )
+    .await;
+    let stale = revisions(&store, &account.id, &first).await;
+    let touched = busy_sender(&store, &account.id).await;
+    let views = store.change_feed().seq();
+    settle(&store, &account.id, &touched, "templated").await;
+
+    assert_eq!(revisions(&store, &account.id, &first).await, stale);
+    assert_eq!(store.change_feed().seq(), views);
+    let mut dirty = store
+        .dirty_assessment_threads(&account.id, None)
+        .await
+        .unwrap();
+    dirty.sort_by_key(ThreadId::as_str);
+    let mut both = vec![first, second];
+    both.sort_by_key(ThreadId::as_str);
+    assert_eq!(dirty, both);
+    assert!(store
+        .unsettled_assessment_senders(&account.id, 10)
+        .await
+        .unwrap()
+        .is_empty());
+
+    acknowledge_all(&store, &account.id).await;
+    mail_from(
+        &store,
+        &account.id,
+        "busy@example.com",
+        MessageDirection::Inbound,
+    )
+    .await;
+    let again = busy_sender(&store, &account.id).await;
+    settle(&store, &account.id, &again, "templated").await;
+    assert_eq!(
+        store
+            .dirty_assessment_threads(&account.id, None)
+            .await
+            .unwrap()
+            .len(),
+        1,
+        "the new facts are now the known ones"
+    );
+}
+
+#[tokio::test]
+async fn senders_from_before_the_facts_column_are_recorded_without_a_new_revision() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mxr.db");
+    let old = crate::pool::tests::store_at_version(&path, 126).await;
+    let account = test_account();
+    old.insert_account(&account).await.unwrap();
+    let thread = mail_from(
+        &old,
+        &account.id,
+        "busy@example.com",
+        MessageDirection::Inbound,
+    )
+    .await;
+    acknowledge_all(&old, &account.id).await;
+    let settled = revisions(&old, &account.id, &thread).await;
+    old.writer().close().await;
+
+    let store = Store::new(&path).await.unwrap();
+    assert!(store
+        .unsettled_thread_senders(&account.id, std::slice::from_ref(&thread))
+        .await
+        .unwrap()
+        .is_empty());
+    let known = busy_sender(&store, &account.id).await;
+    let other = mail_from(
+        &store,
+        &account.id,
+        "other@example.com",
+        MessageDirection::Inbound,
+    )
+    .await;
+    let first: Vec<_> = store
+        .unsettled_assessment_senders(&account.id, 1)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|sender| sender.email)
+        .collect();
+    assert_eq!(first, ["other@example.com"], "changed senders come first");
+    settle(&store, &account.id, &known, "known").await;
+
+    assert_eq!(revisions(&store, &account.id, &thread).await, settled);
+    assert_eq!(
+        store
+            .dirty_assessment_threads(&account.id, None)
+            .await
+            .unwrap(),
+        vec![other]
+    );
+}
+
 #[tokio::test]
 async fn sender_history_is_read_from_the_indexes_alone() {
     let store = Store::in_memory().await.unwrap();
@@ -492,6 +697,22 @@ async fn sender_history_is_read_from_the_indexes_alone() {
         (
             desk,
             "m USING COVERING INDEX idx_assessment_sender (account_id=? AND <expr>=?)",
+        ),
+        (
+            super::UNSETTLED_SENDERS.replace("?1", "'a'").replace("?2", "9"),
+            "assessment_sender_inputs USING INDEX idx_assessment_sender_unsettled (account_id=?)",
+        ),
+        (
+            super::UNSETTLED_THREAD_SENDERS
+                .replace("?1", "'a'")
+                .replace("?2", "'[]'"),
+            "m USING COVERING INDEX idx_assessment_thread_senders (account_id=? AND thread_id=?)",
+        ),
+        (
+            super::SENDER_SPELLINGS
+                .replace("?1", "'a'")
+                .replace("?2", "'[]'"),
+            "m USING INDEX idx_assessment_sender (account_id=? AND <expr>=?)",
         ),
     ] {
         let plan: Vec<(i64, i64, i64, String)> =

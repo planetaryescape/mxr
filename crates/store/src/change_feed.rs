@@ -92,7 +92,7 @@ impl ChangeFeed {
         self.label_inputs.load(Ordering::Acquire)
     }
 
-    fn record(&self) {
+    pub(crate) fn record(&self) {
         let now = u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX);
         self.last_ms.store(now, Ordering::Release);
         self.seq.fetch_add(1, Ordering::AcqRel);

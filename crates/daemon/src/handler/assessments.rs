@@ -30,6 +30,48 @@ tokio::task_local! {
     pub(super) static RECONCILER_CONTEXT_TOKEN: std::sync::Arc<dyn Fn() -> Option<String> + Send + Sync>;
 }
 
+const SENDER_SETTLE_PAGE: u32 = 200;
+
+async fn settle_senders(
+    state: &AppState,
+    account: &AccountId,
+    unsettled: Vec<mxr_store::UnsettledSender>,
+) -> Result<bool, HandlerError> {
+    if unsettled.is_empty() {
+        return Ok(false);
+    }
+    let checked = super::sender_context::sender_fact_digests(state, account, &unsettled).await?;
+    let _alone = state.sender_facts_gate.write().await;
+    state
+        .store
+        .settle_assessment_senders(account, &checked)
+        .await?;
+    Ok(true)
+}
+
+async fn settle_thread_senders(
+    state: &AppState,
+    account: &AccountId,
+    threads: &[mxr_core::ThreadId],
+) -> Result<bool, HandlerError> {
+    let unsettled = state
+        .store
+        .unsettled_thread_senders(account, threads)
+        .await?;
+    settle_senders(state, account, unsettled).await
+}
+
+async fn settle_account_senders(
+    state: &AppState,
+    account: &AccountId,
+) -> Result<bool, HandlerError> {
+    let unsettled = state
+        .store
+        .unsettled_assessment_senders(account, SENDER_SETTLE_PAGE)
+        .await?;
+    settle_senders(state, account, unsettled).await
+}
+
 fn input_fingerprint(
     account: &AccountId,
     thread: &[DeskMessage],
@@ -209,10 +251,20 @@ where
     let _config = state.assessment_config_gate.read().await;
     let mut projected = mxr_todo::pass::PassSummary::default();
     for _ in 0..3 {
+        settle_thread_senders(state, account, threads).await?;
+        let facts = state.sender_facts_gate.read().await;
         let revision = state
             .store
             .assessment_thread_revisions(account, threads)
             .await?;
+        if !state
+            .store
+            .unsettled_thread_senders(account, threads)
+            .await?
+            .is_empty()
+        {
+            continue;
+        }
         let mut messages = Vec::new();
         for chunk in threads.chunks(super::mode_marks::MEMBERSHIP_MAX_THREADS) {
             messages.extend(state.store.desk_messages_in_threads(account, chunk).await?);
@@ -345,6 +397,7 @@ where
             continue;
         }
         drop(asks);
+        drop(facts);
         projected.add(
             &replay_projections_at(state, account, projection_now)
                 .await?
@@ -491,6 +544,15 @@ pub(crate) async fn reconciler_loop(
         let mut did_work = false;
         let mut all_clean = true;
         for account in accounts {
+            match settle_account_senders(&state, &account.id).await {
+                Ok(settled) => did_work |= settled,
+                Err(error) => {
+                    tracing::warn!(account = %account.id, %error, "sender facts pending before assessment reconciliation");
+                    settled_at.remove(&account.id);
+                    all_clean = false;
+                    continue;
+                }
+            }
             let since = match (settled_at.get(&account.id), revision) {
                 (Some(&previous), Some(current)) if previous <= current => Some(previous),
                 _ => None,

@@ -29,6 +29,11 @@ async fn a_backup_from_before_the_second_home_index_is_inspectable() {
     inspect_released_backup(125).await;
 }
 
+#[tokio::test]
+async fn a_backup_from_before_the_sender_facts_is_inspectable() {
+    inspect_released_backup(126).await;
+}
+
 async fn inspect_released_backup(version: u32) {
     let source = tempfile::tempdir().unwrap();
     let stage = tempfile::tempdir().unwrap();

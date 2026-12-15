@@ -170,6 +170,9 @@ pub(super) async fn authenticate_demo_payment_alerts(
         }
     }
 
+    crate::handler::assessments::reconcile_account_at(state, account_id, now)
+        .await
+        .unwrap();
     for (raw_id, from_email, msg_date) in rows {
         let msg_id = mxr_core::MessageId(uuid::Uuid::parse_str(&raw_id).unwrap());
         let host = from_email

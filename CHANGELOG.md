@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.323](https://github.com/planetaryescape/mxr/compare/v0.6.322...v0.6.323) (2026-12-15)
+
+
+### Features
+
+* **mail-signs:** add single-pass HtmlPage extraction and zero-alloc sign buckets ([#1247](https://github.com/planetaryescape/mxr/issues/1247)) ([d3dfb22](https://github.com/planetaryescape/mxr/commit/d3dfb222b9260d321238e6f6778dc00c372758de))
+
 ## [0.6.322](https://github.com/planetaryescape/mxr/compare/v0.6.321...v0.6.322) (2026-12-15)
 
 

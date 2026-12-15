@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.326](https://github.com/planetaryescape/mxr/compare/v0.6.325...v0.6.326) (2026-12-15)
+
+
+### Bug Fixes
+
+* **mailbox-formats:** compute Content-Length after EOL conversion, add LineEnding::Lf, and tighten compose scratch dir ([#1249](https://github.com/planetaryescape/mxr/issues/1249)) ([efe3b64](https://github.com/planetaryescape/mxr/commit/efe3b644c3fd456ee8d92c0780c08145f5662fdf))
+
 ## [0.6.325](https://github.com/planetaryescape/mxr/compare/v0.6.324...v0.6.325) (2026-12-15)
 
 

@@ -36,6 +36,7 @@ pub(super) const fn is_kept_in_messages(classification: Classification) -> bool 
         )
 }
 
+#[cfg(test)]
 pub(super) fn kept_in_messages(signals: &KindSignals<'_>) -> bool {
     is_kept_in_messages(classify(signals))
 }

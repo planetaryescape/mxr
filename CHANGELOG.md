@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.329](https://github.com/planetaryescape/mxr/compare/v0.6.328...v0.6.329) (2026-12-15)
+
+
+### Features
+
+* integrate upgraded mail crates, scoped correction learning and extraction fixes ([#1253](https://github.com/planetaryescape/mxr/issues/1253)) ([1bd2b2f](https://github.com/planetaryescape/mxr/commit/1bd2b2f66d1b9e2381d7a40007e7e61518f66a45))
+
 ## [0.6.328](https://github.com/planetaryescape/mxr/compare/v0.6.327...v0.6.328) (2026-12-15)
 
 

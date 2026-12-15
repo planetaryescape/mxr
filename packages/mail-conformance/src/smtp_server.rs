@@ -75,6 +75,7 @@ pub struct CapturedTransmission {
     pub had_bare_cr: bool,
     pub max_wire_line_len: usize,
     pub used_tls: bool,
+    pub post_tls_ehlo: bool,
     pub authenticated: bool,
 }
 
@@ -180,6 +181,7 @@ impl Drop for SmtpServerHandle {
 struct SmtpSessionState {
     profile: SmtpProfile,
     tls_active: bool,
+    post_tls_ehlo: bool,
     greeted: bool,
     authenticated: bool,
     mail_from: Option<(String, String)>,
@@ -216,6 +218,7 @@ async fn handle_smtp_connection(
         let mut state = SmtpSessionState {
             profile,
             tls_active: true,
+            post_tls_ehlo: false,
             greeted: false,
             authenticated: false,
             mail_from: None,
@@ -242,6 +245,7 @@ async fn handle_smtp_connection(
     let mut state = SmtpSessionState {
         profile: profile.clone(),
         tls_active: false,
+        post_tls_ehlo: false,
         greeted: false,
         authenticated: false,
         mail_from: None,
@@ -281,6 +285,7 @@ async fn handle_smtp_connection(
         let (r, mut w) = tokio::io::split(tls_stream);
         let mut tls_reader = BufReader::new(r);
         state.tls_active = true;
+        state.post_tls_ehlo = false;
         state.greeted = false;
         state.authenticated = false;
         state.mail_from = None;
@@ -551,6 +556,9 @@ fn process_simple_smtp_cmd(
 ) -> (String, StepAction) {
     if upper.starts_with("EHLO") {
         state.greeted = true;
+        if state.tls_active {
+            state.post_tls_ehlo = true;
+        }
         let mut caps = vec![
             "250-mail-conformance.local".to_string(),
             "250-PIPELINING".to_string(),
@@ -692,6 +700,7 @@ async fn read_smtp_data<R: AsyncBufRead + Unpin>(
         had_bare_cr,
         max_wire_line_len,
         used_tls: state.tls_active,
+        post_tls_ehlo: state.post_tls_ehlo,
         authenticated: state.authenticated,
     })
 }

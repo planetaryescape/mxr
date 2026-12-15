@@ -174,6 +174,7 @@ pub struct FaultInjector {
     bye_on_next_select: AtomicBool,
     drop_after_append_once: AtomicBool,
     expunge_during_fetch_once: AtomicBool,
+    expunge_during_fetch_fired: AtomicBool,
 }
 
 impl FaultInjector {
@@ -208,7 +209,18 @@ impl FaultInjector {
 
     /// Expunge sequence 1 while processing the next FETCH response.
     pub fn arm_expunge_during_fetch_once(&self) {
+        self.expunge_during_fetch_fired
+            .store(false, Ordering::SeqCst);
         self.expunge_during_fetch_once.store(true, Ordering::SeqCst);
+    }
+
+    pub fn expunge_during_fetch_fired(&self) -> bool {
+        self.expunge_during_fetch_fired.load(Ordering::SeqCst)
+    }
+
+    pub(crate) fn mark_expunge_during_fetch_fired(&self) {
+        self.expunge_during_fetch_fired
+            .store(true, Ordering::SeqCst);
     }
 
     pub(crate) fn should_disconnect_on_fetch(&self) -> bool {

@@ -168,9 +168,13 @@ async fn smtp_utf8_negotiation_and_refusal(driver_cmd: &str) -> Result<(), Strin
                 tx.rcpt_to
             ));
         }
-        if !contains_ascii_ci(&tx.mail_params, "SMTPUTF8") {
+        if !tx
+            .mail_params
+            .split_whitespace()
+            .any(|tok| tok.eq_ignore_ascii_case("SMTPUTF8"))
+        {
             return Err(format!(
-                "expected MAIL FROM params to include SMTPUTF8, got `{}`",
+                "expected standalone SMTPUTF8 parameter in MAIL FROM, got `{}`",
                 tx.mail_params
             ));
         }
@@ -229,6 +233,17 @@ async fn smtp_utf8_negotiation_and_refusal(driver_cmd: &str) -> Result<(), Strin
         if !txs.is_empty() {
             return Err(format!(
                 "expected zero SMTP transmissions when SMTPUTF8 is absent, got {txs:?}"
+            ));
+        }
+        let sent_unsupported_env = env_refused.smtp.command_log().iter().any(|cmd| {
+            let up = cmd.to_ascii_uppercase();
+            (up.starts_with("MAIL FROM:") || up.starts_with("RCPT TO:"))
+                && (!cmd.is_ascii() || up.contains("SMTPUTF8"))
+        });
+        if sent_unsupported_env {
+            return Err(format!(
+                "client emitted unsupported non-ASCII or SMTPUTF8 envelope command when server lacked SMTPUTF8: {:?}",
+                env_refused.smtp.command_log()
             ));
         }
 

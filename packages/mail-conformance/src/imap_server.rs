@@ -1505,11 +1505,12 @@ async fn handle_fetch<W: AsyncWrite + Unpin>(
 
         if expunge_mid_fetch
             && !expunged_mid
-            && matched_count == 1
+            && matched_count == 0
             && store.expunge_seq(folder_name, 1).is_some()
         {
             full_buf.extend_from_slice(b"* 1 EXPUNGE\r\n");
             expunged_mid = true;
+            store.faults().mark_expunge_during_fetch_fired();
         }
         matched_count += 1;
 

@@ -3,6 +3,7 @@
 use crate::mailbox::{extract_header, normalize_message_id, FlagUpdateMode, ShadowMailboxStore};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
@@ -16,11 +17,20 @@ pub struct CapturedJmapSubmission {
     pub rcpt_to: Vec<String>,
 }
 
+/// Protocol counters tracked by the loopback JMAP server.
+#[derive(Debug, Default)]
+pub struct JmapCounters {
+    pub session_fetches: AtomicUsize,
+    pub api_calls: AtomicUsize,
+    pub cannot_calc_returned: AtomicUsize,
+}
+
 /// Handle to a running loopback JMAP server.
 pub struct JmapServerHandle {
     pub port: u16,
     pub store: ShadowMailboxStore,
     submissions: Arc<Mutex<Vec<CapturedJmapSubmission>>>,
+    counters: Arc<JmapCounters>,
     task: JoinHandle<()>,
 }
 
@@ -31,12 +41,16 @@ impl JmapServerHandle {
         let shared = store.clone();
         let submissions = Arc::new(Mutex::new(Vec::new()));
         let sub_shared = Arc::clone(&submissions);
+        let counters = Arc::new(JmapCounters::default());
+        let counters_shared = Arc::clone(&counters);
         let task = tokio::spawn(async move {
             while let Ok((stream, _)) = listener.accept().await {
                 let conn_store = shared.clone();
                 let conn_subs = Arc::clone(&sub_shared);
+                let conn_counters = Arc::clone(&counters_shared);
                 tokio::spawn(async move {
-                    let _ = handle_jmap_conn(stream, port, conn_store, conn_subs).await;
+                    let _ =
+                        handle_jmap_conn(stream, port, conn_store, conn_subs, conn_counters).await;
                 });
             }
         });
@@ -44,6 +58,7 @@ impl JmapServerHandle {
             port,
             store,
             submissions,
+            counters,
             task,
         })
     }
@@ -58,6 +73,18 @@ impl JmapServerHandle {
             .map(|g| g.clone())
             .unwrap_or_default()
     }
+
+    pub fn session_fetches(&self) -> usize {
+        self.counters.session_fetches.load(Ordering::SeqCst)
+    }
+
+    pub fn api_calls(&self) -> usize {
+        self.counters.api_calls.load(Ordering::SeqCst)
+    }
+
+    pub fn cannot_calc_returned(&self) -> usize {
+        self.counters.cannot_calc_returned.load(Ordering::SeqCst)
+    }
 }
 
 impl Drop for JmapServerHandle {
@@ -71,6 +98,7 @@ async fn handle_jmap_conn(
     port: u16,
     store: ShadowMailboxStore,
     submissions: Arc<Mutex<Vec<CapturedJmapSubmission>>>,
+    counters: Arc<JmapCounters>,
 ) -> std::io::Result<()> {
     let (read_half, mut writer) = stream.into_split();
     let mut reader = BufReader::new(read_half);
@@ -104,6 +132,7 @@ async fn handle_jmap_conn(
     }
 
     let (status, json_body) = if method == "GET" && path == "/.well-known/jmap" {
+        counters.session_fetches.fetch_add(1, Ordering::SeqCst);
         let session = json!({
             "capabilities": {
                 "urn:ietf:params:jmap:core": {
@@ -143,8 +172,9 @@ async fn handle_jmap_conn(
         });
         ("200 OK", session.to_string())
     } else if method == "POST" && path == "/jmap/api" {
+        counters.api_calls.fetch_add(1, Ordering::SeqCst);
         let parsed: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
-        let resp = dispatch_jmap_request(&parsed, &store, &submissions);
+        let resp = dispatch_jmap_request(&parsed, &store, &submissions, &counters);
         ("200 OK", resp.to_string())
     } else {
         ("404 Not Found", json!({"error": "not found"}).to_string())
@@ -163,6 +193,7 @@ fn dispatch_jmap_request(
     req: &Value,
     store: &ShadowMailboxStore,
     submissions: &Arc<Mutex<Vec<CapturedJmapSubmission>>>,
+    counters: &JmapCounters,
 ) -> Value {
     let calls = req
         .get("methodCalls")
@@ -302,6 +333,7 @@ fn dispatch_jmap_request(
             }
             "Email/changes" => {
                 if store.take_jmap_cannot_calculate_changes() {
+                    counters.cannot_calc_returned.fetch_add(1, Ordering::SeqCst);
                     (
                         "error",
                         json!({ "type": "cannotCalculateChanges", "description": "state expired" }),

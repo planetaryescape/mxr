@@ -895,8 +895,8 @@ pub const TEST_CATALOG: &[TestCaseMeta] = &[
     TestCaseMeta {
         id: "safety.unsubscribe_oneclick_post_execution",
         profile: Profile::Safety,
-        title: "Sends RFC 8058 POST with List-Unsubscribe=One-Click body when user invokes unsubscribe",
-        spec_anchor: "RFC 8058 §3.2 One-Click POST",
+        title: "RFC 8058 §3.2 POST wire-format probe: sends POST with List-Unsubscribe=One-Click body when user invokes unsubscribe",
+        spec_anchor: "RFC 8058 §3.2 One-Click POST Probe",
         level: RequirementLevel::Must,
         negative: false,
         required_capabilities: &["core", "unsubscribe_execute"],

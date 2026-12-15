@@ -199,6 +199,18 @@ async fn jmap_session_discovery_and_mail_sync(driver_cmd: &str) -> Result<(), St
             ));
         }
 
+        let jmap = env
+            .jmap
+            .as_ref()
+            .ok_or_else(|| "missing loopback JMAP server".to_string())?;
+        if jmap.session_fetches() == 0 || jmap.api_calls() == 0 {
+            return Err(format!(
+                "expected JMAP session discovery and API calls, observed sessions={} api_calls={}",
+                jmap.session_fetches(),
+                jmap.api_calls()
+            ));
+        }
+
         Ok(())
     }
     .await;
@@ -248,6 +260,17 @@ async fn jmap_cannot_calculate_changes_recovery(driver_cmd: &str) -> Result<(), 
             "15-Dec-2026 09:15:00 +0000",
         );
         env.sync().await?;
+
+        let jmap = env
+            .jmap
+            .as_ref()
+            .ok_or_else(|| "missing loopback JMAP server".to_string())?;
+        if jmap.cannot_calc_returned() == 0 {
+            return Err(
+                "JMAP server never returned cannotCalculateChanges (client skipped Email/changes)"
+                    .to_string(),
+            );
+        }
 
         let after = env
             .driver
@@ -389,6 +412,23 @@ async fn pop3_uidl_sync_and_leave_on_server(driver_cmd: &str) -> Result<(), Stri
             ));
         }
 
+        let pop3 = env
+            .pop3
+            .as_ref()
+            .ok_or_else(|| "missing loopback POP3 server".to_string())?;
+        if pop3.uidl_calls() < 2 {
+            return Err(format!(
+                "expected at least 2 POP3 UIDL calls across repeated syncs, observed {}",
+                pop3.uidl_calls()
+            ));
+        }
+        if pop3.retr_calls() != 2 {
+            return Err(format!(
+                "expected exactly 2 POP3 RETR calls (no re-fetch on second sync), observed {}",
+                pop3.retr_calls()
+            ));
+        }
+
         Ok(())
     }
     .await;
@@ -459,6 +499,17 @@ async fn pop3_dele_commit_on_quit(driver_cmd: &str) -> Result<(), String> {
                     .map(|m| &m.message_id)
                     .collect::<Vec<_>>()
             ));
+        }
+
+        let pop3 = env
+            .pop3
+            .as_ref()
+            .ok_or_else(|| "missing loopback POP3 server".to_string())?;
+        if pop3.dele_commits() < 1 {
+            return Err(
+                "POP3 server recorded zero DELE+QUIT commits (deletion did not happen over POP3)"
+                    .to_string(),
+            );
         }
 
         let after = env

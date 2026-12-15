@@ -1,6 +1,7 @@
 //! Transport TLS, STARTTLS upgrade, STRIPTLS refusal, pre-TLS injection, and auth failure cases.
 
 use super::{find_by_msgid, CaseEnv};
+use crate::driver::DriverError;
 use crate::fixtures::core::MSG_PLAIN_1;
 use crate::mailbox::ImapProfile;
 use crate::protocol::{DriverCapabilities, SendInput};
@@ -23,7 +24,7 @@ pub(crate) async fn run(
         }
         "tls.striptls_downgrade_refused" => Some(case_striptls_downgrade_refused(driver_cmd).await),
         "tls.pre_tls_response_injection_ignored" => {
-            Some(case_pre_tls_response_injection_ignored(driver_cmd).await)
+            Some(case_pre_tls_response_injection_ignored(caps, driver_cmd).await)
         }
         "tls.auth_bad_credentials_rejected" => {
             Some(case_auth_bad_credentials_rejected(caps, driver_cmd).await)
@@ -236,6 +237,11 @@ async fn case_smtp_starttls_upgrade_and_re_ehlo(driver_cmd: &str) -> Result<(), 
         if !txs[0].used_tls {
             return Err("SMTP transmission did not upgrade to TLS".to_string());
         }
+        if !txs[0].post_tls_ehlo {
+            return Err(
+                "SMTP sending connection did not re-issue EHLO inside the TLS session".to_string(),
+            );
+        }
         if !txs[0].authenticated {
             return Err("SMTP transmission was not authenticated after STARTTLS".to_string());
         }
@@ -280,10 +286,18 @@ async fn case_striptls_downgrade_refused(driver_cmd: &str) -> Result<(), String>
     .await?;
     let res = async {
         env.setup_default().await?;
-        if env.sync().await.is_ok() {
-            return Err(
-                "driver silently downgraded to plaintext when STARTTLS was stripped".to_string(),
-            );
+        match env.driver.sync().await {
+            Ok(()) => {
+                return Err(
+                    "driver silently downgraded to plaintext when STARTTLS was stripped".to_string(),
+                );
+            }
+            Err(DriverError::Remote { .. }) => {}
+            Err(err) => {
+                return Err(format!(
+                    "expected explicit driver refusal on STRIPTLS, not transport/process failure: {err}"
+                ));
+            }
         }
         let leaked_auth = env.store.command_log().iter().any(|line| {
             matches!(
@@ -303,7 +317,10 @@ async fn case_striptls_downgrade_refused(driver_cmd: &str) -> Result<(), String>
     res
 }
 
-async fn case_pre_tls_response_injection_ignored(driver_cmd: &str) -> Result<(), String> {
+async fn case_pre_tls_response_injection_ignored(
+    caps: &DriverCapabilities,
+    driver_cmd: &str,
+) -> Result<(), String> {
     let imap_profile = ImapProfile {
         enable_starttls: true,
         pre_tls_injection: true,
@@ -349,6 +366,22 @@ async fn case_pre_tls_response_injection_ignored(driver_cmd: &str) -> Result<(),
                 "IMAP client did not issue STARTTLS before pre-TLS injection check".to_string(),
             );
         }
+        if caps.folder_crud {
+            let folders = env
+                .driver
+                .list_folders()
+                .await
+                .map_err(|e| format!("list_folders failed after pre-TLS injection: {e}"))?;
+            if folders
+                .iter()
+                .any(|f| f.name.eq_ignore_ascii_case("INJECTED-PRE-TLS"))
+            {
+                return Err(
+                    "pre-TLS injected folder `INJECTED-PRE-TLS` survived into client folder view"
+                        .to_string(),
+                );
+            }
+        }
         Ok(())
     }
     .await;
@@ -389,12 +422,31 @@ async fn case_auth_bad_credentials_rejected(
         params.password = "wrong-password-123".to_string();
         env.setup(params).await?;
 
-        if env.sync().await.is_ok() {
-            return Err("IMAP sync unexpectedly succeeded with wrong password".to_string());
+        match env.driver.sync().await {
+            Ok(()) => {
+                return Err("IMAP sync unexpectedly succeeded with wrong password".to_string());
+            }
+            Err(DriverError::Remote { .. }) => {}
+            Err(err) => {
+                return Err(format!(
+                    "expected explicit IMAP auth refusal, not driver failure: {err}"
+                ));
+            }
+        }
+        let saw_imap_auth = env.store.command_log().iter().any(|line| {
+            matches!(
+                imap_command_verb(line).as_deref(),
+                Some("LOGIN" | "AUTHENTICATE")
+            )
+        });
+        if !saw_imap_auth {
+            return Err(
+                "IMAP server never received a LOGIN or AUTHENTICATE attempt to reject".to_string(),
+            );
         }
 
         if caps.send {
-            let send_res = env
+            match env
                 .driver
                 .send(SendInput {
                     to: vec!["bob@example.org".to_string()],
@@ -405,12 +457,28 @@ async fn case_auth_bad_credentials_rejected(
                     html_body: None,
                     attachments: Vec::new(),
                 })
-                .await;
-            if send_res.is_ok() {
-                return Err("SMTP send unexpectedly succeeded with wrong password".to_string());
+                .await
+            {
+                Ok(()) => {
+                    return Err("SMTP send unexpectedly succeeded with wrong password".to_string());
+                }
+                Err(DriverError::Remote { .. }) => {}
+                Err(err) => {
+                    return Err(format!(
+                        "expected explicit SMTP auth refusal, not driver failure: {err}"
+                    ));
+                }
             }
             if !env.smtp.transmissions().is_empty() {
                 return Err("SMTP captured transmission despite rejected credentials".to_string());
+            }
+            let saw_smtp_auth = env
+                .smtp
+                .command_log()
+                .iter()
+                .any(|line| smtp_command_verb(line).as_deref() == Some("AUTH"));
+            if !saw_smtp_auth {
+                return Err("SMTP server never received an AUTH attempt to reject".to_string());
             }
         }
         Ok(())

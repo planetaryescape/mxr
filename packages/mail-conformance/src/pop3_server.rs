@@ -2,14 +2,25 @@
 
 use crate::mailbox::ShadowMailboxStore;
 use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::task::JoinHandle;
+
+/// Protocol counters tracked by the loopback POP3 server.
+#[derive(Debug, Default)]
+pub struct Pop3Counters {
+    pub uidl_calls: AtomicUsize,
+    pub retr_calls: AtomicUsize,
+    pub dele_commits: AtomicUsize,
+}
 
 /// Handle to a running loopback POP3 server.
 pub struct Pop3ServerHandle {
     pub port: u16,
     pub store: ShadowMailboxStore,
+    counters: Arc<Pop3Counters>,
     task: JoinHandle<()>,
 }
 
@@ -18,15 +29,35 @@ impl Pop3ServerHandle {
         let listener = TcpListener::bind("127.0.0.1:0").await?;
         let port = listener.local_addr()?.port();
         let shared = store.clone();
+        let counters = Arc::new(Pop3Counters::default());
+        let shared_counters = Arc::clone(&counters);
         let task = tokio::spawn(async move {
             while let Ok((stream, _)) = listener.accept().await {
                 let conn_store = shared.clone();
+                let conn_counters = Arc::clone(&shared_counters);
                 tokio::spawn(async move {
-                    let _ = handle_pop3_client(stream, conn_store).await;
+                    let _ = handle_pop3_client(stream, conn_store, conn_counters).await;
                 });
             }
         });
-        Ok(Self { port, store, task })
+        Ok(Self {
+            port,
+            store,
+            counters,
+            task,
+        })
+    }
+
+    pub fn uidl_calls(&self) -> usize {
+        self.counters.uidl_calls.load(Ordering::SeqCst)
+    }
+
+    pub fn retr_calls(&self) -> usize {
+        self.counters.retr_calls.load(Ordering::SeqCst)
+    }
+
+    pub fn dele_commits(&self) -> usize {
+        self.counters.dele_commits.load(Ordering::SeqCst)
     }
 }
 
@@ -36,7 +67,11 @@ impl Drop for Pop3ServerHandle {
     }
 }
 
-async fn handle_pop3_client(stream: TcpStream, store: ShadowMailboxStore) -> std::io::Result<()> {
+async fn handle_pop3_client(
+    stream: TcpStream,
+    store: ShadowMailboxStore,
+    counters: Arc<Pop3Counters>,
+) -> std::io::Result<()> {
     let (read_half, mut writer) = stream.into_split();
     let mut reader = BufReader::new(read_half);
 
@@ -119,6 +154,7 @@ async fn handle_pop3_client(stream: TcpStream, store: ShadowMailboxStore) -> std
                 }
             }
             "UIDL" if authed => {
+                counters.uidl_calls.fetch_add(1, Ordering::SeqCst);
                 let snap = store.folder_snapshot("INBOX");
                 if let Some(f) = snap {
                     writer.write_all(b"+OK unique-id listing\r\n").await?;
@@ -138,6 +174,7 @@ async fn handle_pop3_client(stream: TcpStream, store: ShadowMailboxStore) -> std
                 }
             }
             "RETR" if authed => {
+                counters.retr_calls.fetch_add(1, Ordering::SeqCst);
                 let idx = arg.parse::<usize>().unwrap_or(0);
                 let msg = store
                     .folder_snapshot("INBOX")
@@ -206,6 +243,9 @@ async fn handle_pop3_client(stream: TcpStream, store: ShadowMailboxStore) -> std
                         &["\\Deleted".to_string()],
                     );
                     let _ = store.expunge("INBOX", Some(&uids));
+                    counters
+                        .dele_commits
+                        .fetch_add(uids.len(), Ordering::SeqCst);
                 }
                 writer.write_all(b"+OK bye\r\n").await?;
                 writer.flush().await?;

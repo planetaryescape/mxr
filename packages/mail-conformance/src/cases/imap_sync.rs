@@ -566,16 +566,18 @@ async fn case_mid_session_expunge_msn_shift(driver_cmd: &str) -> Result<(), Stri
         }
         env.sync().await?;
 
+        if !env.store.faults().expunge_during_fetch_fired() {
+            return Err(
+                "server did not emit mid-FETCH EXPUNGE during sync (scenario unexercised)"
+                    .to_string(),
+            );
+        }
+
         let server_inbox = env
             .store
             .folder_snapshot("INBOX")
             .ok_or_else(|| "missing server INBOX snapshot".to_string())?;
-        let server_ids: Vec<String> = server_inbox
-            .messages
-            .iter()
-            .filter_map(|m| m.message_id.clone())
-            .collect();
-        let expected_refs: Vec<&str> = server_ids.iter().map(String::as_str).collect();
+        let expected_refs = [UTF8_ID, MULTI_ID];
 
         let client_msgs = env
             .driver
@@ -588,7 +590,7 @@ async fn case_mid_session_expunge_msn_shift(driver_cmd: &str) -> Result<(), Stri
             "mid-session expunge convergence",
         )?;
 
-        if server_inbox.messages.len() == 2 && find_by_msgid(&client_msgs, PLAIN_ID).is_some() {
+        if server_inbox.messages.len() != 2 || find_by_msgid(&client_msgs, PLAIN_ID).is_some() {
             return Err(format!(
                 "expunged message `{PLAIN_ID}` still present after mid-session expunge"
             ));

@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.6.318](https://github.com/planetaryescape/mxr/compare/v0.6.317...v0.6.318) (2026-12-15)
+
+
+### Bug Fixes
+
+* clarify reply timing and task dates in Raycast ([#1229](https://github.com/planetaryescape/mxr/issues/1229)) ([8834fcf](https://github.com/planetaryescape/mxr/commit/8834fcf66eaf30411a4cba3f3d9248b913b2f6fe))
+
+
+### Performance
+
+* reassess a sender's threads only when its facts change ([#1230](https://github.com/planetaryescape/mxr/issues/1230)) ([c5b725b](https://github.com/planetaryescape/mxr/commit/c5b725bdc6c814e57a2bc43d86a8a94ff3982a82))
+
+
+### Documentation
+
+* explain what Raycast widgets show during the first scan ([#1231](https://github.com/planetaryescape/mxr/issues/1231)) ([ceca6ad](https://github.com/planetaryescape/mxr/commit/ceca6ad66b416cd679b93fd107e0452ef8da2a1c))
+
 ## [0.6.317](https://github.com/planetaryescape/mxr/compare/v0.6.316...v0.6.317) (2026-12-14)
 
 

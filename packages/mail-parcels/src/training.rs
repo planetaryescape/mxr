@@ -1,6 +1,6 @@
 //! What the fitter reads. Not part of the stable API.
 
-use crate::{arrival, cues::THING_CUES, email, joined, places, signs, values};
+use crate::{arrival, cues::THING_CUES, email, joined, signs, values, weights::BUCKETS};
 use mail_signs::Page;
 
 /// An email as places in the tables of weights.
@@ -17,12 +17,12 @@ pub struct Observed {
 pub fn observe(sender: &str, subject: &str, text: &str) -> Observed {
     let (joined, subject_end) = joined(subject, text);
     let found = values::find(&joined);
-    let email = places(email::observe(
+    let email = email::buckets(
         sender,
         &joined[..subject_end],
         &joined[subject_end..],
         &found,
-    ));
+    );
     let page = Page::new(&THING_CUES, &joined, subject_end, found);
     let days = Page::new(
         &arrival::WHEN_CUES,
@@ -35,12 +35,17 @@ pub fn observe(sender: &str, subject: &str, text: &str) -> Observed {
         numbers: page
             .values
             .iter()
-            .map(|value| (value.value.clone(), places(signs::observe(&page, value))))
+            .map(|value| (value.value.clone(), signs::buckets(&page, value)))
             .collect(),
         times: days
             .values
             .iter()
-            .map(|value| (value.value.clone(), places(days.signs(value))))
+            .map(|value| {
+                (
+                    value.value.clone(),
+                    days.sign_buckets(value, BUCKETS, |_| {}),
+                )
+            })
             .collect(),
     }
 }

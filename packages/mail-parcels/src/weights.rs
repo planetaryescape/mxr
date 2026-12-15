@@ -4,9 +4,9 @@ const STAGES: usize = 10;
 const NUMBERS: usize = 2;
 const SCALE: f32 = 40.0;
 
-const KIND_BIAS: [i32; KINDS] = [32, -90, -118, -60, 236];
-const STAGE_BIAS: [i32; STAGES] = [68, 2, 15, 16, -47, 20, 68, -25, -90, -29];
-const TIME_BIAS: [i32; 1] = [-194];
+const KIND_BIAS: [i32; KINDS] = [28, -90, -119, -61, 242];
+const STAGE_BIAS: [i32; STAGES] = [73, 6, 9, 15, -46, 21, 67, -25, -88, -31];
+const TIME_BIAS: [i32; 1] = [-188];
 const NUMBER_BIAS: [i32; NUMBERS] = [-259, -329];
 
 static KIND: &[u8; BUCKETS * KINDS] = include_bytes!("kinds.bin");

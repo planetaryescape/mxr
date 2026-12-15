@@ -24,7 +24,7 @@
 
 macro_rules! month {
     () => {
-        r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
+        r"(?:jan(?:uary|uar|vier|uari)?|feb(?:ruary|ruar|braio)?|f[eé]vr?(?:ier)?|fev(?:ereiro)?|mar(?:ch|zo|s)?|m[aä]rz|maart|apr(?:il|ile)?|avr(?:il)?|abr(?:il)?|mayo?|mai|maggio|mei|june?|juni|juin|junho|giugno|july?|juli|juil(?:let)?|julho|luglio|aug(?:ust|usto)?|ao[uû]t|ago(?:sto)?|sept?(?:ember|embre)?|set(?:embro|tembre)?|oct(?:ober|obre|ubre)?|okt(?:ober)?|out(?:ubro)?|ott(?:obre)?|nov(?:ember|embre|iembre|embro)?|dec(?:ember|embre)?|d[eé]c(?:embre)?|dez(?:ember|embro)?|dic(?:iembre|embre)?)"
     };
 }
 
@@ -40,7 +40,7 @@ mod weights;
 
 use arrival::{HOURS, WHEN_CUES};
 use cues::THING_CUES;
-use mail_signs::{bucket, opening, Page, Value};
+use mail_signs::{opening, Page, Value};
 use weights::BUCKETS;
 
 const READ: usize = 8_000;
@@ -146,33 +146,53 @@ impl Stage {
 /// to somebody else.
 pub fn find_parcel(email: &Email) -> Option<Parcel> {
     let texts = email.texts;
-    let chosen = texts
+    let primary = texts
         .iter()
         .position(|text| text.trim().len() >= ENOUGH)
         .or_else(|| (0..texts.len()).max_by_key(|index| texts[*index].len()));
-    let first = Read::new(email, chosen.map_or("", |index| texts[index]));
-    let odds = first.odds();
+    let mut best_scan = match primary {
+        Some(index) => (Some(index), Scan::new(email, texts[index])),
+        None => (None, Scan::new(email, "")),
+    };
+    if best_scan.1.odds() < SHOW {
+        for (index, text) in texts.iter().enumerate() {
+            if Some(index) == primary || text.trim().is_empty() {
+                continue;
+            }
+            let alt = Scan::new(email, text);
+            if alt.odds() > best_scan.1.odds() {
+                best_scan = (Some(index), alt);
+                if best_scan.1.odds() >= SHOW {
+                    break;
+                }
+            }
+        }
+    }
+    let (chosen, scan) = best_scan;
+    let odds = scan.odds();
     if odds < SHOW {
         return None;
     }
-    let stage = highest(&weights::stages(&first.signs));
-    let Read {
+    let stage = highest(&weights::stages(&scan.signs));
+    let Extracted {
         mut tracking,
         mut order,
         mut day,
         mut hours,
-        named,
-        ..
-    } = first;
+        mut named,
+    } = scan.extract();
     for (index, text) in texts.iter().enumerate() {
         if Some(index) == chosen || text.trim().is_empty() {
             continue;
         }
-        let more = Read::new(email, text);
+        let more = extract_details(email.subject, text);
         tracking.keep_best(more.tracking);
         order.keep_best(more.order);
         day.keep_best(more.day);
         hours.keep_best(more.hours);
+        if named.is_none() {
+            named = more.named;
+        }
     }
     let tracking = tracking.shown().map(|number| bare(&number));
     let courier = couriers::sending(email.sender)
@@ -193,8 +213,14 @@ pub fn find_parcel(email: &Email) -> Option<Parcel> {
     })
 }
 
-struct Read {
+struct Scan {
+    joined: String,
+    subject_end: usize,
+    values: Vec<Value>,
     signs: Vec<usize>,
+}
+
+struct Extracted {
     tracking: Best,
     order: Best,
     day: Best,
@@ -202,47 +228,69 @@ struct Read {
     named: Option<&'static str>,
 }
 
-impl Read {
-    /// How sure it is that the email is about a parcel.
-    fn odds(&self) -> f32 {
-        odds(&weights::kinds(&self.signs))[0]
-    }
-
+impl Scan {
     fn new(email: &Email, text: &str) -> Self {
         let (joined, subject_end) = joined(email.subject, text);
         let values = values::find(&joined);
-        let signs = places(email::observe(
+        let signs = email::buckets(
             email.sender,
             &joined[..subject_end],
             &joined[subject_end..],
             &values,
-        ));
-        let named = couriers::named(&joined);
-        let days = Page::new(&WHEN_CUES, &joined, subject_end, arrival::find(&joined));
-        let (mut day, mut hours) = (Best::default(), Best::default());
+        );
+        Self {
+            joined,
+            subject_end,
+            values,
+            signs,
+        }
+    }
+
+    fn odds(&self) -> f32 {
+        odds(&weights::kinds(&self.signs))[0]
+    }
+
+    fn extract(self) -> Extracted {
+        extract_from(&self.joined, self.subject_end, self.values)
+    }
+}
+
+fn extract_details(subject: &str, text: &str) -> Extracted {
+    let (joined, subject_end) = joined(subject, text);
+    let values = values::find(&joined);
+    extract_from(&joined, subject_end, values)
+}
+
+fn extract_from(joined: &str, subject_end: usize, values: Vec<Value>) -> Extracted {
+    let named = couriers::named(joined);
+    let days_found = arrival::find(joined);
+    let (mut day, mut hours) = (Best::default(), Best::default());
+    if !days_found.is_empty() {
+        let days = Page::new(&WHEN_CUES, joined, subject_end, days_found);
         for value in &days.values {
-            let [score] = weights::times(&places(days.signs(value)));
+            let [score] = weights::times(&days.sign_buckets(value, BUCKETS, |_| {}));
             if value.shape == HOURS {
                 hours.offer(score, value);
             } else {
                 day.offer(score, value);
             }
         }
-        let page = Page::new(&THING_CUES, &joined, subject_end, values);
-        let (mut tracking, mut order) = (Best::default(), Best::default());
+    }
+    let (mut tracking, mut order) = (Best::default(), Best::default());
+    if !values.is_empty() {
+        let page = Page::new(&THING_CUES, joined, subject_end, values);
         for value in &page.values {
-            let [a_tracking, an_order] = weights::numbers(&places(signs::observe(&page, value)));
+            let [a_tracking, an_order] = weights::numbers(&signs::buckets(&page, value));
             tracking.offer(a_tracking, value);
             order.offer(an_order, value);
         }
-        Self {
-            signs,
-            tracking,
-            order,
-            day,
-            hours,
-            named,
-        }
+    }
+    Extracted {
+        tracking,
+        order,
+        day,
+        hours,
+        named,
     }
 }
 
@@ -270,10 +318,6 @@ impl Best {
             .filter(|(score, _)| *score >= SHOW_NUMBER)
             .map(|(_, value)| value)
     }
-}
-
-fn places(signs: Vec<String>) -> Vec<usize> {
-    signs.iter().map(|sign| bucket(sign, BUCKETS)).collect()
 }
 
 fn odds<const N: usize>(scores: &[f32; N]) -> [f32; N] {
@@ -362,6 +406,19 @@ mod tests {
         assert_eq!(read("DHL dhl.example", &[text]).courier, Some("DHL"));
         assert_eq!(read("Yodel yodel.example", &[text]).courier, Some("Yodel"));
         assert_eq!(read("Northside northside.example", &[text]).courier, None);
+    }
+
+    #[test]
+    fn a_later_text_is_checked_when_the_first_long_text_is_boilerplate() {
+        let parcel = read(
+            "Northside Lamps northside.example",
+            &[
+                "Home | Shop | Support | Account | Unsubscribe | View in your web browser now",
+                "Good news, we posted your lamp today.\nOrder number: 48210\nTracking number: AB123456789GB",
+            ],
+        );
+        assert_eq!(parcel.order.as_deref(), Some("48210"));
+        assert_eq!(parcel.tracking.as_deref(), Some("AB123456789GB"));
     }
 }
 

@@ -11,6 +11,7 @@ See README.md next to this file.
 import collections
 import hashlib
 import json
+import os
 import random
 import re
 import subprocess
@@ -125,9 +126,21 @@ def bare(number):
 
 def reader():
     """Build the program that prints the signs of each email, and give its path."""
+    cmd = [
+        "cargo",
+        "build",
+        "--release",
+        "-p",
+        "mail-parcels",
+        "--features",
+        "training",
+        "--example",
+        "parcel_signs",
+    ]
+    if signs := os.environ.get("MAIL_SIGNS_PATH"):
+        cmd += ["--config", f"patch.crates-io.mail-signs.path={json.dumps(signs)}"]
     built = subprocess.run(
-        ["cargo", "build", "--release", "-p", "mail-parcels", "--features", "training"]
-        + ["--example", "parcel_signs", "--message-format=json"],
+        cmd + ["--message-format=json"],
         stdout=subprocess.PIPE,
         text=True,
         check=True,

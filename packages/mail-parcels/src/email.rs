@@ -1,6 +1,7 @@
 use crate::arrival;
 use crate::couriers;
 use crate::cues::{STAGE_CUES, THING_CUES};
+use crate::weights::BUCKETS;
 use mail_signs::{words, Value};
 
 const TOP: usize = 500;
@@ -8,9 +9,29 @@ const STEP_WORDS: usize = 4;
 const STEPS: usize = 3;
 const HEAD_WORDS: usize = 3;
 
-/// What the whole email shows: its phrases and words, by place.
-pub(crate) fn observe(sender: &str, subject: &str, text: &str, values: &[Value]) -> Vec<String> {
-    let mut out = vec!["=".to_owned()];
+fn fnv32(sign: &str) -> u32 {
+    sign.bytes().fold(0x811c_9dc5_u32, |hash, byte| {
+        (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193)
+    })
+}
+
+fn fnv64(sign: &str) -> u64 {
+    sign.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+fn emit_parts(buf: &mut String, parts: &[&str], emit: &mut impl FnMut(&str)) {
+    buf.clear();
+    for part in parts {
+        buf.push_str(part);
+    }
+    emit(buf);
+}
+
+fn visit(sender: &str, subject: &str, text: &str, values: &[Value], mut emit: impl FnMut(&str)) {
+    let mut buf = String::with_capacity(64);
+    emit("=");
     let lines: Vec<&str> = text
         .split('\n')
         .map(str::trim)
@@ -18,7 +39,7 @@ pub(crate) fn observe(sender: &str, subject: &str, text: &str, values: &[Value])
         .collect();
     let steps = steps(&lines);
     if steps.iter().any(|step| *step) {
-        out.push("=steps".into());
+        emit("=steps");
     }
     let mut top = String::new();
     let mut rest = String::new();
@@ -32,15 +53,21 @@ pub(crate) fn observe(sender: &str, subject: &str, text: &str, values: &[Value])
     }
     let (spoken, item) = without_item(subject);
     if item {
-        out.push("=item in subject".into());
+        emit("=item in subject");
     }
     if let Some((head, _)) = subject.split_once(':') {
         let head = head.trim().to_lowercase();
         if head.split_whitespace().count() <= HEAD_WORDS {
-            out.push(format!("=head {head}"));
+            emit_parts(&mut buf, &["=head ", &head], &mut emit);
+        }
+    }
+    if !sender.is_empty() {
+        for word in words(sender).iter().take(12) {
+            emit_parts(&mut buf, &["F ", word], &mut emit);
         }
     }
     let mut first = None;
+    let mut last = None;
     for (place, part) in [("S", spoken.as_str()), ("T", &top), ("B", &rest)] {
         for sentence in part.split_inclusive(['.', '!', '?', '\n', '。', '！', '？']) {
             let stages = STAGE_CUES.read(sentence).cues;
@@ -52,9 +79,9 @@ pub(crate) fn observe(sender: &str, subject: &str, text: &str, values: &[Value])
                     arrival::HOURS => "hours",
                     _ => "another day",
                 };
-                out.push(format!("{place}:on {when}"));
+                emit_parts(&mut buf, &[place, ":on ", when], &mut emit);
                 for name in &names {
-                    out.push(format!(":{name} on {when}"));
+                    emit_parts(&mut buf, &[":", name, " on ", when], &mut emit);
                 }
             }
             let things: Vec<&str> = THING_CUES.names(THING_CUES.read(sentence).cues).collect();
@@ -64,69 +91,84 @@ pub(crate) fn observe(sender: &str, subject: &str, text: &str, values: &[Value])
                 } else {
                     ""
                 };
-                out.push(format!("{place}:{when}{name}"));
-                out.push(format!(":{when}{name}"));
+                emit_parts(&mut buf, &[place, ":", when, name], &mut emit);
+                emit_parts(&mut buf, &[":", when, name], &mut emit);
                 for thing in &things {
                     if matches!(
                         *thing,
                         "parcel" | "order" | "meal" | "return" | "seller" | "digital"
                     ) {
-                        out.push(format!("{place}:{when}{name}+{thing}"));
+                        emit_parts(&mut buf, &[place, ":", when, name, "+", thing], &mut emit);
                     }
                 }
-                if !later && first.is_none() {
-                    first = Some(*name);
-                    out.push(format!("=first {name}"));
+                if !later {
+                    if place == "S" {
+                        emit_parts(&mut buf, &["=subject_stage ", name], &mut emit);
+                    }
+                    if first.is_none() {
+                        first = Some(*name);
+                        emit_parts(&mut buf, &["=first ", name], &mut emit);
+                    }
+                    if place != "B" {
+                        last = Some(*name);
+                    }
                 }
             }
             for thing in things {
-                out.push(format!("{place}:{thing}"));
-                out.push(format!(":{thing}"));
+                emit_parts(&mut buf, &[place, ":", thing], &mut emit);
+                emit_parts(&mut buf, &[":", thing], &mut emit);
             }
         }
         let found = words(part);
         for word in &found {
-            out.push(format!("{place} {word}"));
-            out.push(format!(" {word}"));
+            emit_parts(&mut buf, &[place, " ", word], &mut emit);
+            emit_parts(&mut buf, &[" ", word], &mut emit);
         }
         if place != "B" {
             for pair in found.windows(2) {
-                out.push(format!("{place} {} {}", pair[0], pair[1]));
-                out.push(format!(" {} {}", pair[0], pair[1]));
+                emit_parts(&mut buf, &[place, " ", &pair[0], " ", &pair[1]], &mut emit);
+                emit_parts(&mut buf, &[" ", &pair[0], " ", &pair[1]], &mut emit);
             }
         }
     }
     if first.is_none() {
-        out.push("=first none".into());
+        emit("=first none");
+    }
+    if let Some(name) = last {
+        emit_parts(&mut buf, &["=last ", name], &mut emit);
     }
     if couriers::sending(sender).is_some() {
-        out.push("=from a courier".into());
+        emit("=from a courier");
     }
     if couriers::named(subject).is_some() {
-        out.push("=courier in subject".into());
+        emit("=courier in subject");
     }
     if couriers::named(&top).is_some() || couriers::named(&rest).is_some() {
-        out.push("=courier in text".into());
+        emit("=courier in text");
     }
     if values
         .iter()
         .any(|value| couriers::is_tracking(&value.value))
     {
-        out.push("=known number".into());
+        emit("=known number");
     }
-    out.push(format!(
-        "=lines{}",
-        match lines.len() {
-            0..=3 => 0,
-            4..=8 => 4,
-            9..=20 => 9,
-            21..=50 => 21,
-            _ => 51,
-        }
-    ));
-    out.sort_unstable();
-    out.dedup();
-    out
+    emit(match lines.len() {
+        0..=3 => "=lines0",
+        4..=8 => "=lines4",
+        9..=20 => "=lines9",
+        21..=50 => "=lines21",
+        _ => "=lines51",
+    });
+}
+
+pub(crate) fn buckets(sender: &str, subject: &str, text: &str, values: &[Value]) -> Vec<usize> {
+    let mut seen: Vec<(u64, usize)> = Vec::with_capacity(256);
+    visit(sender, subject, text, values, |sign| {
+        seen.push((fnv64(sign), fnv32(sign) as usize % BUCKETS));
+    });
+    seen.sort_unstable_by_key(|(key, _)| *key);
+    seen.dedup_by_key(|(key, _)| *key);
+    seen.into_iter().map(|(_, bucket)| bucket).collect()
 }
 
 /// Marks the lines of a progress bar such as "Ordered / Shipped / Delivered",

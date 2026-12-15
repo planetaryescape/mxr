@@ -2,7 +2,7 @@
 
 Status: F01 shipped in v0.6.94, R1 in v0.6.95, R2 in [v0.6.96](https://github.com/planetaryescape/mxr/releases/tag/v0.6.96), and R3–R5 in [v0.6.226](https://github.com/planetaryescape/mxr/releases/tag/v0.6.226) through [PR 906](https://github.com/planetaryescape/mxr/pull/906), merged as `f02c7fd3b913f0f162bf30d6726f5a1218487472`. R2 merged in [PR 450](https://github.com/planetaryescape/mxr/pull/450) as `f4d02b6405cf7414e457004e24d870056a303c0f`; the release tag resolves to `b388f28a048e3aae94e825154d8ca406810bed98`. v0.6.226 carries IPC 31 and schema 110; v0.6.237 carries IPC 32 and the clean browser-launch form. macOS launchd crash recovery, the all-grants pairing and the deployed launch check passed on 8 November 2026. Linux supervisor installation, host reboot and a real-mailbox migration still have no installed acceptance. The original specification baseline remains [`25aebe7573c6f80f98c68260bf5dc4c3b5ac4ddb`](https://github.com/planetaryescape/mxr/tree/25aebe7573c6f80f98c68260bf5dc4c3b5ac4ddb). Track remaining acceptance in [the remote hosting issue](../issues/remote-hosting-and-client-lifecycle.md).
 
-The [execution ladder](../implementation/remote-hosting.md) preserves release evidence. The [web and desktop handover](../implementation/remote-web-desktop-handover.md) records the shipped checks and the remaining installed prerequisites; [hosting runtime notes](../implementation/remote-hosting-runtime.md) distinguish service implementation from live supervisor acceptance. The requirements below remain the acceptance contract where the shipped release has not yet been exercised.
+The requirements below remain the acceptance contract where the shipped release has not yet been exercised.
 
 Implement `mxr serve` on the computer that owns the mail workspace and `mxr connect` on each client computer. CLI, TUI, MCP and `mxr web` must honour the saved connection. The host knows which clients are registered, which sessions are active, and which operations it has accepted. Clients receive planned shutdown notices, reconnect after interruptions and deregister when deliberately switching away.
 
@@ -244,7 +244,7 @@ Switching a Mac client to local later does not authorise reactivating its old mi
 
 ## Each implementation stage proves a usable boundary
 
-Execution follows the [vertical release ladder](../implementation/remote-hosting.md). The table below retains the original component ownership and coverage; it is historical decomposition, not current stage status or release order.
+The table below retains the original component ownership and coverage; it is historical decomposition, not current stage status or release order.
 
 Use the existing crate boundaries. `core` owns domain identifiers, `protocol` owns DTOs/events, `store` owns persisted registrations/revocation, `daemon` owns authority and lifecycle, `config` owns host/client settings, `transport` owns the WSS adapter, `client` owns shared selection/reconnect, and `web` remains an IPC client and authenticated gateway. OS service and Tailscale commands belong in host CLI integration. Web, TUI and MCP consume the shared contract. Avoid adding unrelated code to already large protocol/web files; follow their existing module seams.
 
@@ -293,7 +293,7 @@ Use fake providers and isolated homes for deterministic fault injection. Run foc
 
 Update the transport blueprint, CLI reference source/generator, remote API/OpenAPI schemas and generated clients as each surface ships. Add public operator guides only for implemented behaviour. Record each stage's commit, test environment, acceptance evidence and release result in the existing issue and linked implementation reports. Mark proposed commands as available only after installed acceptance.
 
-The original specification passed source-reference, relative-link and HTML-companion checks. R1's release and installed HTTPS acceptance are complete and recorded in the [execution ladder](../implementation/remote-hosting.md). R2 code shipped in v0.6.96; its merged-PR evidence is recorded in the execution ladder. R3–R5 shipped in v0.6.226. On 8 November 2026 the macOS launchd supervisor recovered a killed daemon, one client paired with all four grants and the deployed browser-launch form passed the no-credential check at v0.6.237. The full two-client switch, Linux supervisor, host reboot and real-mailbox migration remain open; neither source fixtures nor the earlier R1 receipts satisfy them.
+The original specification passed source-reference, relative-link and HTML-companion checks. R1 released in v0.6.95, R2 shipped in v0.6.96, and R3 to R5 shipped in v0.6.226. On 8 November 2026 the macOS launchd supervisor recovered a killed daemon, one client paired with all four grants and the deployed browser-launch form passed the no-credential check at v0.6.237. The full two-client switch, Linux supervisor, host reboot and real-mailbox migration remain open; neither source fixtures nor the earlier R1 receipts satisfy them.
 
 ## Unresolved choices have defaults and explicit decision points
 

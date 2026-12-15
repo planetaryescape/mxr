@@ -186,13 +186,12 @@ review before integration.
 ## Run the focused gates before changing stored asks
 
 ```sh
-agent-work run -- env CARGO_BUILD_JOBS=4 RUST_TEST_THREADS=4 NEXTEST_TEST_THREADS=4 RAYON_NUM_THREADS=4 scripts/cargo-test -p mxr-todo --tests asks::
-agent-work run -- env CARGO_BUILD_JOBS=4 RUST_TEST_THREADS=4 NEXTEST_TEST_THREADS=4 RAYON_NUM_THREADS=4 scripts/cargo-test -p mxr-store --tests asks::
-agent-work run -- env CARGO_BUILD_JOBS=4 RUST_TEST_THREADS=4 NEXTEST_TEST_THREADS=4 RAYON_NUM_THREADS=4 scripts/cargo-test -p mxr --tests ask_assessments
+scripts/cargo-test -p mxr-todo --tests asks::
+scripts/cargo-test -p mxr-store --tests asks::
+scripts/cargo-test -p mxr --tests ask_assessments
 ```
 
-Run heavy work only when the shared memory gate permits it. Keep the inner
-four-worker environment and reuse the existing target. After the foundation
+After the foundation
 passes, run correction, migration/backup, concurrency and touched-crate
 tests; the canonical OpenAPI/types/reference generators; web component
 checks; the evaluator with unchanged floors; and `cargo build -p mxr`.

@@ -1,3 +1,0 @@
-An older TUI capture searches a synthetic 50,000-message mailbox and opens a matching thread. The panels and navigation are historical and do not show the current default layout.
-
-https://mxr.sh/

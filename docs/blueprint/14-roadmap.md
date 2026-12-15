@@ -195,7 +195,7 @@ them. The model, data, classifier, model tiers and index recipes are in
 `docs/web-app-experience-rubric.md` grades it. Work the phases in order;
 each ships on its own with the check, docs and tests named in 22. A phase
 is not done until the site pages and repo docs on its Docs line describe
-what shipped ([site-modes-inventory.md](../site-modes-inventory.md)).
+what shipped.
 
 - [ ] **Phase 0: Say the new philosophy**: the email modes page on the site, philosophy pages rewritten with unbuilt parts marked planned, README, vision and agent skills, the docs inventory, a Docs line per phase
 - [ ] **Phase 1: To do as a runway**: `todos` table, rule detection, lead times and act-by dates, the gated action link, `mxr todo`, web and TUI To do, `llm.tiers`, smart-tier extraction, the first index recipe

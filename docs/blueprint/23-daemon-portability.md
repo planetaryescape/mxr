@@ -1,14 +1,12 @@
 # Daemon portability preserves one workspace authority
 
-Status: all 13 stages are complete. S09 source PR436 is integrated, and v0.6.92 from `edf75f83368fc4afc3a9204e2d502773cc2950b2` is published. CLI, MCP, native TUI and browser acceptance passed. The [S09 stage report](../build-log/daemon-portability/s09-backup-recovery.md), [installed packet](../build-log/daemon-portability/evidence/s09-installed-v0.6.92/README.md), and [orchestration ladder](../implementation/daemon-portability/orchestration.md) track current delivery. Earlier stages’ source and acceptance receipts remain in their linked reports and packets. R01 authenticated remote HTTP, an iOS client, VPS provisioning, and Tailscale setup remain deferred.
+Status: all 13 stages are complete. S09 source PR436 is integrated, and v0.6.92 from `edf75f83368fc4afc3a9204e2d502773cc2950b2` is published. CLI, MCP, native TUI and browser acceptance passed. R01 authenticated remote HTTP, an iOS client, VPS provisioning, and Tailscale setup remain deferred.
 
 The original specification was written on 2026-10-10 against [`origin/main` at `80606f4833b651bf9b07975ddd49083d7cb2568a`](https://github.com/planetaryescape/mxr/tree/80606f4833b651bf9b07975ddd49083d7cb2568a). The [iOS architecture assessment](../research/ios-architecture.md) records the choice of a SwiftUI client with a local cache and one reachable daemon.
 
 Keep one daemon in charge of a workspace. Keep SQLite, provider adapters, the existing IPC protocol and the HTTP gateway. Improve the operations those surfaces expose before introducing another client. Each capability must remain available through daemon IPC and CLI JSON/JSONL; web and future clients consume the same behavior.
 
 The completion check for this preparation is a test client using a separate home and filesystem from the daemon. It must read a thread, edit a draft, transfer an attachment, preview an action, submit it, lose the response, reconnect and recover the outcome. A daemon restart and workspace restore must preserve unsent work without blindly repeating provider effects. That proves the boundary without building an iOS app or deploying a VPS.
-
-The [orchestration ladder](../implementation/daemon-portability/orchestration.md) maps these work packages into releases and records the active stage.
 
 ## Implement one ready slice at a time
 
@@ -24,11 +22,11 @@ The final completion check is the separate-filesystem workflow above, plus the r
 
 | Package | Can start when | First independently useful result | Status |
 | --- | --- | --- | --- |
-| P01: durable drafts | Now | Web edits and sends retain identity and reject stale revisions | [S02](../build-log/daemon-portability/s02-draft-recovery.md) and [S03](../build-log/daemon-portability/s03-send-outcomes.md) published |
-| P02: recoverable operations | Now for outcome/provider audit; P01 for send integration | A lost response has a queryable result without blind resend | [S03](../build-log/daemon-portability/s03-send-outcomes.md) and [S04](../build-log/daemon-portability/s04-archive-recovery.md) published |
+| P01: durable drafts | Now | Web edits and sends retain identity and reject stale revisions | S02 and S03 published |
+| P02: recoverable operations | Now for outcome/provider audit; P01 for send integration | A lost response has a queryable result without blind resend | S03 and S04 published |
 | P03: file resources | P01 defines draft ownership | Compose and attachments work without shared paths | S05a/S05b published |
-| P04: contracts and compatibility | Schema work accompanies P01 onward | Selected web workflow uses generated, checked contracts | Published with consuming workflows through [S09](../build-log/daemon-portability/s09-backup-recovery.md) |
-| P05: reconnection | Event-gap regression can start now; workspace checks use P04 | Event-only outages recover without losing edits | [S06a](../build-log/daemon-portability/s06a-event-gap-recovery.md) and [S06b](../build-log/daemon-portability/s06b-workspace-owner.md) published |
+| P04: contracts and compatibility | Schema work accompanies P01 onward | Selected web workflow uses generated, checked contracts | Published with consuming workflows through S09 |
+| P05: reconnection | Event-gap regression can start now; workspace checks use P04 | Event-only outages recover without losing edits | S06a and S06b published |
 | P06: client targeting | Diagnostics and portable client workflows | Status and doctor report the selected daemon truthfully; CLI, TUI and MCP can use the selected daemon | P06a/S06b/S07 published |
 | P07: supervised/headless operation | Signal and token subparts now | Existing shutdown and credentials survive interruption | P07a/P07b released; P07c published acceptance passed |
 | P08: recoverable workspace | Inventory now; integrate changes from P01-P03 | Restore into a new profile without replaying old effects | v0.6.92 published; all four client paths accepted |
@@ -197,7 +195,7 @@ Current benefit: more predictable restarts, background operation and troubleshoo
 
 Implementation entry points: `crates/daemon/src/main.rs`, `crates/daemon/src/server.rs`, `crates/provider-gmail/src/auth_storage.rs`, `crates/config/src/secret_store.rs`, `crates/daemon/tests/integration/daemon_lifecycle.rs`, and existing daemon health/doctor handlers. Read [configuration](12-config.md) and [OAuth](18-addendum-oauth.md).
 
-P07a routes process signals into existing teardown and tests actual process exit. P07b replaces the token cache atomically with appropriate permissions and durability, testing interruption on either side of replacement. They can land independently before compose work. P07c validates unattended Linux operation and documents the foreground service recipe, restart policy, paths, credential source and optional model dependencies. S08c implements P07c at `b6b88deff57e0ab1b6f523844e1708e63d2121a7`; the CI, candidate and published acceptance are recorded in the [S08c stage report](../build-log/daemon-portability/s08c-headless-readiness.md). Published macOS, Linux-container and native TUI acceptance passed. The Linux container did not install systemd, so it does not establish an installed systemd-service run.
+P07a routes process signals into existing teardown and tests actual process exit. P07b replaces the token cache atomically with appropriate permissions and durability, testing interruption on either side of replacement. They can land independently before compose work. P07c validates unattended Linux operation and documents the foreground service recipe, restart policy, paths, credential source and optional model dependencies. S08c implements P07c at `b6b88deff57e0ab1b6f523844e1708e63d2121a7`. Published macOS, Linux-container and native TUI acceptance passed. The Linux container did not install systemd, so it does not establish an installed systemd-service run.
 
 Kill or signal only test processes owned by the test. Use fixture credentials and controlled providers; no production token reads are needed. Verify shutdown with pending work, restart from persisted state, missing/unavailable secrets, disk-write failure and an unavailable model. Final accepted-operation recovery depends on P02; the early signal fix must not claim to resolve every in-flight send. Add readiness diagnostics to existing surfaces rather than a second health subsystem.
 
@@ -219,7 +217,7 @@ Test corrupt/missing files, unsupported manifest/schema, a different home direct
 
 ## R01. Off-machine HTTP requires an authenticated gateway
 
-The [remote hosting and client lifecycle contract](24-remote-hosting-and-clients.md) expands R01 into staged implementation work for `mxr serve`, `mxr connect`, Tailscale-private HTTPS, registration, shutdown/reconnect and deregistration. P01-P08 remain complete. Local `mxr serve` pairing inspection, approval and revocation are implemented in F01; its release status and the remaining remote boundary are tracked in the [release ladder](../implementation/remote-hosting.md).
+The [remote hosting and client lifecycle contract](24-remote-hosting-and-clients.md) expands R01 into staged implementation work for `mxr serve`, `mxr connect`, Tailscale-private HTTPS, registration, shutdown/reconnect and deregistration. P01-P08 remain complete. Local `mxr serve` pairing inspection, approval and revocation shipped in F01; track remaining acceptance in [the remote hosting issue](../issues/remote-hosting-and-client-lifecycle.md).
 
 The [bridge refuses non-loopback binds](https://github.com/planetaryescape/mxr/blob/80606f4833b651bf9b07975ddd49083d7cb2568a/crates/daemon/src/bridge.rs#L121-L130). Keep that default. A gateway in front of it can terminate HTTPS while the daemon remains local-only. Deliberately disable the [local token bootstrap](https://github.com/planetaryescape/mxr/blob/80606f4833b651bf9b07975ddd49083d7cb2568a/crates/web/src/router.rs#L59-L84) for forwarded traffic; the proxy's loopback address is not the end user's identity.
 

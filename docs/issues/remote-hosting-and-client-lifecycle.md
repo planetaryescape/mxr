@@ -12,23 +12,21 @@ R1 ships foreground `mxr serve` and saved `mxr connect` targets for authenticate
 
 Both published platform binaries passed all 32 checks in the isolated CLI/IPC fixture: approval, revocation, retries and restart. Store tests with an injected clock cover expiry. Archive checksums, separate installer and Homebrew bytes matched. The [release workflow](https://github.com/planetaryescape/mxr/actions/runs/38306908031) passed, and the public [pairing guide](https://mxr.sh/guides/pairing-authority/), CLI reference and automation contract passed production browser checks. Historical retry-passing CI observations are preserved in the [archived browser issue](https://github.com/planetaryescape/mxr/blob/e19851a4ff425491911b6309c4b02e56735d5eec/docs/issues/browser-retry-observations.md); that issue was removed from the current tree in `efeed3e54f1b51cf81a4226f03f1bc0c6b5c107c`.
 
-The R1 implementation, release and installed HTTPS acceptance are recorded in the [release ladder](../implementation/remote-hosting.md#r1-shipped-in-v0695-and-passes-installed-https-acceptance).
-
 Source baseline for the original specification: `origin/main` at `25aebe7573c6f80f98c68260bf5dc4c3b5ac4ddb`. The blueprint links the design evidence and official Tailscale references. F01's local pairing-authority commands shipped in v0.6.94; R1's foreground gateway, saved connections and read operations shipped in v0.6.95. R2 is released; R3–R5 shipped in v0.6.226; their installed acceptance gates remain open.
 
 ## The shipped release has implementation and separate acceptance work
 
-Follow the [web and desktop handover](../implementation/remote-web-desktop-handover.md) for the shipped checks and remaining prerequisites, and [hosting runtime handover](../implementation/remote-hosting-runtime.md) for service/proxy ownership and live test prerequisites. v0.6.226 introduced IPC 31 and schema 110; v0.6.237 uses IPC 32. It preserves the local-only boundary for provider credentials, executable rules, arbitrary host files, activity history, backup/restore and host administration. File-producing exports still need a local host workflow; they are not portable remote downloads.
+v0.6.226 introduced IPC 31 and schema 110; v0.6.237 uses IPC 32. It preserves the local-only boundary for provider credentials, executable rules, arbitrary host files, activity history, backup/restore and host administration. File-producing exports still need a local host workflow; they are not portable remote downloads.
 
 The browser launch path `/api/v1/remote/browser-launch` always displays the single-use-code form. Child cookies inherit the parent registration's grants and revocation; desktop code exchange uses the same origin. Assistant histories are scoped to the canonical parent registration, and background tool calls revalidate its proof. Drain previews count scheduled sends, snoozes and reminders as well as registrations, presence and admitted remote work.
 
-Synthetic HTTPS browser acceptance on `514389ba61641ba902e749666bbab641029aac0a` passed 57 recorded checks, including two independent sessions, read/triage/compose/attachment workflows, restart/reconnect and parent revocation while the second client continued. The [handover](../implementation/remote-web-desktop-handover.md#the-real-browser-journey-passed-on-514389ba6) records the binary hash and receipt. Remaining acceptance includes native CLI HTTPS pairing and the actual desktop WebView with trusted TLS, crash recovery, and live macOS/Linux service installation, explicit stop and reboot. No live Tailscale/service mutation or real mailbox migration has been executed for this release. The historical R4 recovery findings below remain open until the handover records current evidence for each.
+Synthetic HTTPS browser acceptance on `514389ba61641ba902e749666bbab641029aac0a` passed 57 recorded checks, including two independent sessions, read/triage/compose/attachment workflows, restart/reconnect and parent revocation while the second client continued. Remaining acceptance includes native CLI HTTPS pairing and the actual desktop WebView with trusted TLS, crash recovery, and live macOS/Linux service installation, explicit stop and reboot. No live Tailscale/service mutation or real mailbox migration has been executed for this release. The historical R4 recovery findings below remain open until current evidence closes each item.
 
 ## Acceptance requires two clients and one host
 
 Use isolated client homes, a controlled provider and an actual browser. Prove read/reply/attachment workflows, planned restart and unexpected disconnect, uncertain outcome recovery, online and offline switching, eventual deregistration, browser child-session revocation and no accidental use of another workspace. Run the final installed path through the supported Tailscale proxy and both OS supervision arrangements.
 
-The R1 acceptance used the published Linux daemon on the approved VPS, serving two isolated native Mac client profiles over Tailscale HTTPS/WSS. It passed 88 checks; both original Serve configurations were restored, the Mac backend is stopped, and temporary runtime files were removed. Unattended Mac/Linux hosting remains authorized R5 work and still needs supported supervisor acceptance. Persistent deployment on BK's personal VPS, real mail migration and the native SwiftUI app remain separate work. Full receipts are in the [release ladder](../implementation/remote-hosting.md#r1-shipped-in-v0695-and-passes-installed-https-acceptance).
+The R1 acceptance used the published Linux daemon on the approved VPS, serving two isolated native Mac client profiles over Tailscale HTTPS/WSS. It passed 88 checks; both original Serve configurations were restored, the Mac backend is stopped, and temporary runtime files were removed. Unattended Mac/Linux hosting remains authorized R5 work and still needs supported supervisor acceptance. Persistent deployment on BK's personal VPS, real mail migration and the native SwiftUI app remain separate work.
 
 ## The specification preserves the lifecycle decisions
 
@@ -45,13 +43,13 @@ Specification validation on 2026-10-12: 72 relative links and 10 pinned source r
 
 ## R1 shipped in v0.6.95
 
-Execution follows [the vertical release ladder](../implementation/remote-hosting.md), starting with the F01 pairing-authority foundation. F01 shipped in v0.6.94 and R1 shipped in v0.6.95. R2 is released; R3–R5 are under verification. The ladder records the merged source, release artifacts, installed acceptance receipts and website deployment state.
+F01 shipped in v0.6.94 and R1 shipped in v0.6.95. R2 shipped in v0.6.96 and R3 to R5 shipped in v0.6.226; the remaining installed acceptance checks stay open above.
 
 ## Pending pairing and cleanup recovery have shipped commands
 
 v0.6.226 adds `connect --cancel-pairing`, `connect --restart-pairing URL` and previewed `connect --forget-cleanup`. Cancellation/restart preserve another selected registration. Forgetting drops only the captured local retry intents and never claims remote revocation; it covers cleanup that an erased/restored host can no longer authenticate. Client state persists exponential cleanup retry scheduling across short-lived processes, starting at thirty seconds and capping at one hour; newly retired work becomes due again. `connect --status` exposes the next retry time and a credential-free pending request view.
 
-These changes address the implementation of the second through fourth historical findings below. Their installed regression and runtime receipts still belong in the [handover](../implementation/remote-web-desktop-handover.md) before the findings close.
+These changes address the implementation of the second through fourth historical findings below. Keep them open until installed regression checks verify them.
 
 ## R4 must finish recovery after selection changes
 

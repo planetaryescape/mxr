@@ -140,7 +140,7 @@ consume this crate.
 ## Estimated effort
 
 **~Half a day, agent-assisted.** See
-[00-publishing-strategy.md](./00-publishing-strategy.md) for the AI-era
+[00-publishing-strategy.md](../00-publishing-strategy.md) for the AI-era
 effort framework. Encoder is mechanical work given a reference decoder
 and the RFC 3676 §4.1 examples; agents handle that cleanly.
 

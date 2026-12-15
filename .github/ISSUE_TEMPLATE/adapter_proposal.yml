@@ -7,7 +7,7 @@ body:
     attributes:
       label: Provider name
       description: What provider or protocol is this adapter for?
-      placeholder: Outlook, JMAP, Proton bridge, etc.
+      placeholder: JMAP, Fastmail, Proton Bridge, etc.
     validations:
       required: true
 

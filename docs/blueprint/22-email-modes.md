@@ -1798,9 +1798,7 @@ done until they are (rubric v3, X11). Every phase also:
   place, with no tour"), and records the five-second check (rubric v3,
   X13).
 
-[docs/site-modes-inventory.md](../site-modes-inventory.md) lists every
-site page and repo doc with the phase that changes it, and the sidebar to
-move to once phase 2 ships.
+Each phase below lists the site pages and repo docs that change when it ships.
 
 ### Phase 0: say the new philosophy
 

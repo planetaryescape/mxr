@@ -231,7 +231,7 @@ out once API stabilises.
 
 **Roughly 1 day, agent-assisted, for the Rust crate alone.**
 
-See [00-publishing-strategy.md](./00-publishing-strategy.md) for the
+See [00-publishing-strategy.md](../00-publishing-strategy.md) for the
 AI-era effort framework. The pre-agent estimate of "2–3 days" assumed
 human typing for the `Display` impl, property tests, and
 `Custom`-variant refactor. With agents driving the mechanical work,

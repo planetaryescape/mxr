@@ -1,3 +1,0 @@
-This historical TUI capture opens a demo rule overview. The screen says no action was recorded; it does not show the rule being applied or current default navigation.
-
-https://mxr.sh/

@@ -1413,7 +1413,7 @@ pub(super) fn friendly_gmail_auth_error(raw: &str) -> String {
     let lower = raw.to_lowercase();
     if lower.contains("invalid_client") {
         return format!(
-            "{raw}\n\nGoogle rejected the OAuth client. Most likely the client in Google Cloud Console is not type \"Desktop app\". mxr uses the installed-application flow with an http://localhost redirect, which only works with Desktop app credentials.\n\nFix:\n  1. Open https://console.cloud.google.com/apis/credentials\n  2. Find the OAuth 2.0 Client ID being used (check the client_id reported in this build).\n  3. If its Application type is not \"Desktop app\", create a new one of type \"Desktop app\".\n  4. Re-run Gmail onboarding with the new credentials, or rebuild mxr with updated GMAIL_CLIENT_ID/GMAIL_CLIENT_SECRET.\n\nSee https://mxr-mail.vercel.app/getting-started/gmail-setup/ for full instructions."
+            "{raw}\n\nGoogle rejected the OAuth client. Most likely the client in Google Cloud Console is not type \"Desktop app\". mxr uses the installed-application flow with an http://localhost redirect, which only works with Desktop app credentials.\n\nFix:\n  1. Open https://console.cloud.google.com/apis/credentials\n  2. Find the OAuth 2.0 Client ID being used (check the client_id reported in this build).\n  3. If its Application type is not \"Desktop app\", create a new one of type \"Desktop app\".\n  4. Re-run Gmail onboarding with the new credentials, or rebuild mxr with updated GMAIL_CLIENT_ID/GMAIL_CLIENT_SECRET.\n\nSee https://mxr.sh/getting-started/gmail-setup/ for full instructions."
         );
     }
     if lower.contains("access_denied") {

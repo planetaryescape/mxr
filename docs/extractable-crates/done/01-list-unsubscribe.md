@@ -180,7 +180,7 @@ adopters understand why the crate exists.
 
 **A few hours, agent-assisted.** Smallest Tier 1 ship.
 
-See [00-publishing-strategy.md](./00-publishing-strategy.md) for the
+See [00-publishing-strategy.md](../00-publishing-strategy.md) for the
 AI-era effort framework. The pre-agent estimate of "half a day to a
 day" assumed human-typing-every-line; with agents the lift collapses
 to an afternoon for the Rust crate alone.
@@ -193,7 +193,7 @@ The npm ecosystem has no focused crate for this either. The audience
 on JS (webmail clients, mail-list compliance tools, deliverability
 auditors) is at least as large as on Rust.
 
-This is the **first crate to ship** (per [00-publishing-strategy.md](./00-publishing-strategy.md))
+This is the **first crate to ship** (per [00-publishing-strategy.md](../00-publishing-strategy.md))
 because the unknowns are about the workflow, not the code:
 
 - Dual repo setup (rust + ts)

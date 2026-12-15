@@ -1,6 +1,6 @@
 # IPC Audit
 
-This audit classifies every protocol item in [crates/protocol/src/types.rs](/Users/bhekanik/code/planetaryescape/mxr/crates/protocol/src/types.rs) using the four-bucket model:
+This audit classifies every protocol item in [crates/protocol/src/types.rs](../../crates/protocol/src/types.rs) using the four-bucket model:
 
 - `core-mail`
 - `mxr-platform`
@@ -13,7 +13,7 @@ Current conclusion:
 - `mxr-platform` holds reusable mxr runtime features that are not timeless mail concepts.
 - `admin-maintenance` remains in IPC, but is conceptually fenced off.
 - No current `Request`, `ResponseData`, or `DaemonEvent` variants should live in `client-specific`.
-- Client-specific shaping already lives in [crates/tui](/Users/bhekanik/code/planetaryescape/mxr/crates/tui) and [crates/web](/Users/bhekanik/code/planetaryescape/mxr/crates/web).
+- Client-specific shaping already lives in [crates/tui](../../crates/tui) and [crates/web](../../crates/web).
 
 ## Requests
 
@@ -153,10 +153,10 @@ That is the right outcome.
 
 Current client-owned shaping already lives in:
 
-- [crates/tui/src/local_state.rs](/Users/bhekanik/code/planetaryescape/mxr/crates/tui/src/local_state.rs)
-- [crates/tui/src/daemon_events.rs](/Users/bhekanik/code/planetaryescape/mxr/crates/tui/src/daemon_events.rs)
-- [crates/web/src/chrome.rs](/Users/bhekanik/code/planetaryescape/mxr/crates/web/src/chrome.rs)
-- [crates/web/src/envelope_list.rs](/Users/bhekanik/code/planetaryescape/mxr/crates/web/src/envelope_list.rs)
+- [crates/tui/src/local_state.rs](../../crates/tui/src/local_state.rs)
+- [crates/tui/src/daemon_events.rs](../../crates/tui/src/daemon_events.rs)
+- [crates/web/src/chrome.rs](../../crates/web/src/chrome.rs)
+- [crates/web/src/envelope_list.rs](../../crates/web/src/envelope_list.rs)
 
 Examples kept out of daemon IPC:
 

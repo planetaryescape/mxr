@@ -34,12 +34,10 @@ For the reasons behind a design, read the [decision log](./blueprint/15-decision
 | Email modes | [blueprint/22-email-modes.md](./blueprint/22-email-modes.md) | The product model: email as five apps (Messages, Todos, Notices, Newsletters, Records), Now, handoff, model tiers, and the phases that build it. |
 | Research | [research/](./research/) | Evidence behind the modes ([email-modes/](./research/email-modes/)) and the model-fit review ([model-fit.md](./research/model-fit.md)). |
 | Local view performance | [mail-view-performance-2026-10-26.md](./research/mail-view-performance-2026-10-26.md) | Real-mailbox latency findings and a read-only benchmark. |
-| Docs inventory | [site-modes-inventory.md](./site-modes-inventory.md) | Every site page and repo doc sorted by when the modes change it. |
-| Agent context audit | [audits/agent-context/report.md](./audits/agent-context/report.md) | Blinded ablation results, file inventory, and CI rule conversions for repo instructions and skills. |
 | Calendar email | [calendar-email/README.md](./calendar-email/README.md) | Meeting invitations, design notes and implementation history. |
 | Implementation journey | [implementation-journey.md](./implementation-journey.md) | Historical phased delivery, superseded plans, bridge/semantic context, future reauth + distro packaging. |
 | Web app | [web-app.md](./web-app.md) | Maintainer notes and implemented behavior for `apps/web/`. |
 | Vision | [vision.md](./vision.md) | Where the product thesis now lives, plus maintainer notes for the completed delight-plan work. |
-| Reference | [reference/](./reference/) | Rust, email standards, tokio, test-quality audits. |
+| Reference | [reference/](./reference/) | Rust, email standards, tokio, and provider filing references. |
 | Articles | [articles/](./articles/) | Essays. |
 | Guides | [guides/](./guides/) | Contributor-facing how-tos (e.g. HTTP bridge internals, [writing docs](./guides/writing-docs.md)). User-facing guides live in `site/`. |

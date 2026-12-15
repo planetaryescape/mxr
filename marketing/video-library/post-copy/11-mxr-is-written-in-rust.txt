@@ -1,3 +1,0 @@
-An edited montage of separate TUI, CLI, and agent recordings. It does not show source code, a live handoff, or the web client.
-
-https://mxr.sh/

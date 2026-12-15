@@ -1,3 +1,0 @@
-The terminal capture combines an mxr JSON search with jq, then runs a subscription-ranking command against synthetic mail. The displayed open-rate label is based on current READ state among the returned candidates, not tracked opens.
-
-https://mxr.sh/

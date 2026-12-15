@@ -1,5 +1,0 @@
-This recorded agent excerpt combines an mxr JSON search with jq to select message details from a synthetic inbox.
-
-The capture shows GPT-5.5; its date and mxr version are not identified. It demonstrates shell composition, not measured time savings or model accuracy.
-
-https://mxr.sh/

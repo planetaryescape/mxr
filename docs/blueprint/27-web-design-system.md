@@ -4,7 +4,7 @@ Status: proposal, 2026-10-16. Source baseline: `origin/main` at `f209d84ef`.
 
 The concept is in [26](26-web-design-concept.md). This chapter is what a builder needs to make every screen out of the same parts: the tokens, the shared components and the lints that keep them shared. It is the web app's design source (D137); `apps/web/DESIGN.md` points here. Code paths are relative to `apps/web/src/`.
 
-What exists today, from the audit ([research](../research/web-design/audit-2026-10-16.md)):
+What exists today, from the 2026-10-16 screen audit:
 
 - **Tokens:** `styles/tokens.css` (510 lines) defines colour per theme, a ten-step type scale, radii, row heights, shell sizes and motion. There are no shadow tokens.
 - **Lints:** `scripts/check-type-scale.mjs` blocks literal font sizes, and `scripts/check-motion.mjs` guards durations and animated properties. Both run in `npm run lint`.

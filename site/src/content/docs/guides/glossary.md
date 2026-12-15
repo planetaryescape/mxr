@@ -323,4 +323,4 @@ profile fallbacks may return no citations. See [archive intelligence](/guides/ar
 - [Architecture](/guides/architecture/): the daemon-and-clients model in depth
 - [CLI concepts](/reference/cli/concepts/): query operators, search modes, output formats
 - [Automation contract](/guides/automation-contract/): the scriptable surface
-- [Decision log](https://github.com/planetaryescape/mxr/blob/main/docs/blueprint/15-decision-log.md): D001 to D114, why mxr is the way it is
+- [Decision log](https://github.com/planetaryescape/mxr/blob/main/docs/blueprint/15-decision-log.md): D001 to D203, why mxr is the way it is

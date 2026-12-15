@@ -162,9 +162,9 @@ small, stable, and matches `mxr-sync`'s real integration point.
 ## Implementation plan
 
 Tracked at
-[`docs/extracted-crates/implementation/01-jwz-threading.md`](../extracted-crates/implementation/01-jwz-threading.md)
+[`docs/extracted-crates/implementation/01-jwz-threading.md`](../../extracted-crates/implementation/01-jwz-threading.md)
 (in-repo phase) and
-[`docs/extracted-crates/implementation/02-mail-threading-external-repo.md`](../extracted-crates/implementation/02-mail-threading-external-repo.md)
+[`docs/extracted-crates/implementation/02-mail-threading-external-repo.md`](../../extracted-crates/implementation/02-mail-threading-external-repo.md)
 (extraction to standalone repo). Both phases complete.
 
 Shipped:
@@ -182,7 +182,7 @@ Shipped:
 
 **Roughly half a day, agent-assisted, for the Rust crate alone.**
 
-See [00-publishing-strategy.md](./00-publishing-strategy.md) for the
+See [00-publishing-strategy.md](../00-publishing-strategy.md) for the
 AI-era effort framework. The pre-agent estimate of "two working days"
 assumed human typing; with agents driving the API polish, docs, and
 benchmark setup, the lift collapses substantially. The remaining

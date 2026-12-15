@@ -65,11 +65,6 @@ When adding an MCP tool, register its authority in
 `scripts/cargo-test -p mxr --lib assistant::` as well as the MCP crate tests;
 the host checks that every exposed tool has both entries.
 
-On a shared agent workstation, queue heavy commands with
-`agent-work run -- <command>` and keep workers at five or fewer. The dotfiles
-Cargo wrapper already queues Cargo; do not nest another queue around it.
-Use a separate target directory for each worktree.
-
 ### Run the TUI against a development daemon
 
 For UI-only edits, build the standalone client. It uses the same Ratatui
@@ -303,7 +298,7 @@ reuse the stored answer without judging again. Activation selects that version
 and bounded startup/ingest reconciliation; evaluation never repairs it. Old
 version rows remain available for explicit comparisons.
 
-The asks facet uses a separate `asks-r2c-17` policy in the
+The asks facet uses a separate `asks-r2c-18` policy in the
 assessment table. Its records include sent mail; home assessments remain
 inbound-only under `r3-1`. Inspect the stored facet and pending message IDs
 in `mxr modes why MESSAGE_ID --format json`. Todos, Your turn, Waiting on and relationship commitments read the stored
@@ -413,7 +408,7 @@ The snapshot records accuracy by question, held-out accuracy, counts and
 groups of mismatches. The full run takes several minutes.
 
 ```bash
-agent-work run -- scripts/cargo-test -p mxr --lib -- --ignored \
+scripts/cargo-test -p mxr --lib -- --ignored \
   handler::tests::classify_eval_full::the_full_set_is_graded_on_the_whole_demo --nocapture
 ```
 
@@ -435,7 +430,7 @@ The floor only goes up. After a change that improves a kind, raise it:
 
 ```bash
 MXR_RAISE_CLASSIFY_FLOOR=1 scripts/cargo-test -p mxr --lib -- handler::tests::classify_eval::
-MXR_RAISE_CLASSIFY_FLOOR=1 agent-work run -- scripts/cargo-test -p mxr --lib -- --ignored \
+MXR_RAISE_CLASSIFY_FLOOR=1 scripts/cargo-test -p mxr --lib -- --ignored \
   handler::tests::classify_eval_full::the_full_set_is_graded_on_the_whole_demo
 ```
 

@@ -4,7 +4,7 @@ Status: proposal, 2026-10-16. Source baseline: `origin/main` at `f209d84ef`.
 
 This chapter decides what the web app is to the person using it and how it should feel, before anyone specifies a screen. The functions are built and mostly right; what was never designed is the whole. Chapters 21 and 22 say what each mode does. This chapter says how the app is experienced, [27](27-web-design-system.md) turns that into tokens and shared patterns, [28](28-web-screens.md) applies it to every screen, [29](29-assistant-design.md) to the assistant, and [30](30-design-roadmap.md) orders the work. Decisions are D123 to D140 in [15](15-decision-log.md); open questions are in [31](31-design-open-questions.md).
 
-The evidence behind it is in [docs/research/web-design/](../research/web-design/): an audit of every screen on 2026-10-16 ([audit-2026-10-16.md](../research/web-design/audit-2026-10-16.md)) and research into the best agent panels and the best-designed mail and calm productivity apps ([agents-and-mail-apps.md](../research/web-design/agents-and-mail-apps.md)).
+The evidence behind it is a screen audit from 2026-10-16 and research into agent panels, mail apps, and calm productivity tools ([agents-and-mail-apps.md](../research/web-design/agents-and-mail-apps.md)).
 
 ## What this is to the person
 

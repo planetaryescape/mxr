@@ -228,7 +228,7 @@ Retrieval eval, top-5 hit rate per mode:
 
 ### W8c design gate (2026-10-17)
 
-Graded by the worker who built W8c, so every row is a proposal until a reviewer who did not build it confirms it (E1). Base `f3260a6ed` (main with W8b #507 and the Messages windowing fix #508), plus the W8c branch. Walked on the FakeProvider daemon in Midnight, Light, Paper and Eclipse at 1440 and 390 wide, with the seven journeys in [26](blueprint/26-web-design-concept.md#the-journeys-end-to-end). Each sheet is the four themes in a 2x2 grid; the twelve most telling are in [assets/web-design-gate](assets/web-design-gate/).
+Graded by the worker who built W8c, so every row is a proposal until a reviewer who did not build it confirms it (E1). Base `f3260a6ed` (main with W8b #507 and the Messages windowing fix #508), plus the W8c branch. Walked on the FakeProvider daemon in Midnight, Light, Paper and Eclipse at 1440 and 390 wide, with the seven journeys in [26](blueprint/26-web-design-concept.md#the-journeys-end-to-end). Each sheet is the four themes in a 2x2 grid (the twelve screenshots were archived out of the repository after W8c shipped).
 
 The walk drove Playwright (the e2e harness boots the fake daemon and runs all 56 theme and width combinations the same way each time), not agent-browser. The walking spec is a scratch file and is not committed.
 

@@ -181,7 +181,7 @@ pub struct MaildirEntry {
 ## Estimated effort
 
 Agent-assisted reality (see
-[00-publishing-strategy.md](./00-publishing-strategy.md)):
+[00-publishing-strategy.md](../00-publishing-strategy.md)):
 
 - Phase 1 (mbox reader + writer + variants + lock-file): **~1 day**
 - Phase 2 (Maildir reader + writer + flag parsing): **~1 day**

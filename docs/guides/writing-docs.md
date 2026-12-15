@@ -82,7 +82,7 @@ the generated reference and its omission guards, run:
 
 ```bash
 npm --prefix site test
-agent-work run -- npm --prefix site run build
+npm --prefix site run build
 ```
 
 ### 3. Recipes are mandatory where composition is possible

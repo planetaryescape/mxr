@@ -1,6 +1,6 @@
 # Activity Log — Maintainer's Guide
 
-> Internal doc. The user-facing version lives at [`site/src/content/docs/guides/activity-log.md`](../site/src/content/docs/guides/activity-log.md). The CLI reference at [`site/src/content/docs/reference/cli/activity.md`](../site/src/content/docs/reference/cli/activity.md) is auto-generated from `--help` snapshots — don't hand-edit it.
+> Internal doc. The user-facing version lives at [`site/src/content/docs/guides/activity-log.md`](../site/src/content/docs/guides/activity-log.md). The [CLI reference](https://mxr.sh/reference/cli/activity/) (`site/src/content/docs/reference/cli/activity.md`) is auto-generated from `--help` snapshots — don't hand-edit it.
 >
 > This file is the institutional knowledge: **why we built it the way we did, where the seams are, what to watch out for when changing it.** Code-derivable details are intentionally absent — read the code for those. What's here is the part that doesn't survive in `git blame`.
 
@@ -342,7 +342,7 @@ If you're tempted to short-cut a future phase ("we don't need a recorder, just s
 ## Pointer index
 
 - User-facing guide: [`site/src/content/docs/guides/activity-log.md`](../site/src/content/docs/guides/activity-log.md)
-- CLI reference (auto-generated): [`site/src/content/docs/reference/cli/activity.md`](../site/src/content/docs/reference/cli/activity.md)
+- CLI reference (auto-generated): [mxr activity](https://mxr.sh/reference/cli/activity/) (`site/src/content/docs/reference/cli/activity.md`)
 - Config reference: [`site/src/content/docs/reference/config.md`](../site/src/content/docs/reference/config.md) (`[activity]` section)
 - Diagnostics integration: [`site/src/content/docs/guides/observability.md`](../site/src/content/docs/guides/observability.md)
 - Architecture sketch: [`ARCHITECTURE.md`](../ARCHITECTURE.md) (Activity log section)

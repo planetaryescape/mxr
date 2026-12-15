@@ -11,9 +11,6 @@ Read the chapters below for design rationale. They include proposals and
 past release plans. Check the current code and tests before treating a
 chapter as a specification.
 
-The [October 2026 audit](../research/blueprint-implementation-audit-2026-10-20.md)
-and [website blueprint](../website-refresh/blueprint/README.md) record earlier reviews.
-
 ## Document Index
 
 | # | Document | What it covers |
@@ -60,7 +57,7 @@ and [website blueprint](../website-refresh/blueprint/README.md) record earlier r
 | 36 | [Compose design](36-compose-design.md) | Compose screens, reply placement and draft reviews across clients (D161, D162). |
 | 37 | [What an email asks of you](37-what-it-asks.md) | How mxr finds requests, actors and deadlines (D174–D185). See the [R2c implementation contract](../implementation/r2c-asks/README.md). |
 | 37r | What-it-asks research | [The literature on requests, commitments and machine mail](../research/what-it-asks/literature.md), [how shipping products do it](../research/what-it-asks/industry.md) and [methods, models and their costs](../research/what-it-asks/methods.md) |
-| 26r | Web design research | [Audit of every screen, 2026-10-16](../research/web-design/audit-2026-10-16.md) and [agent panels and the best mail apps](../research/web-design/agents-and-mail-apps.md) |
+| 26r | Web design research | [Agent panels and the best mail apps](../research/web-design/agents-and-mail-apps.md) |
 |  | [Internal Model Audit](internal-model-audit.md) | Keep/document/tighten/adjust judgment on the current provider-agnostic mail model |
 |  | [Crate boundary audit](crate-boundary-audit.md) | Audit of crate boundaries and dependency direction |
 |  | [IPC Audit](ipc-audit.md) | Current protocol inventory classified into `core-mail`, `mxr-platform`, `admin-maintenance`, and `client-specific` |

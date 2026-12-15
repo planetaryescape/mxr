@@ -252,11 +252,11 @@ The source paths are the [workspace read](../../crates/store/src/mutation_jobs.r
 [status response](../../crates/daemon/src/handler/diagnostics/mod.rs#L1478),
 and [runtime counters](../../crates/semantic/src/service.rs#L340) at that commit.
 
-Run the regressions through the shared build queue:
+Run the regressions:
 
 ```sh
-agent-work run -- scripts/cargo-test -p mxr-store --tests existing_workspace_identity_does_not_wait_for_the_writer
-agent-work run -- scripts/cargo-test -p mxr --lib status_does_not_wait_for_queued_semantic_work
+scripts/cargo-test -p mxr-store --tests existing_workspace_identity_does_not_wait_for_the_writer
+scripts/cargo-test -p mxr --lib status_does_not_wait_for_queued_semantic_work
 ```
 
 Both tests failed before their fixes. The first holds a file-backed store's
@@ -300,7 +300,7 @@ run did not retest the separate [250 ms cold All-conversations budget](../issues
 
 The first check used `/tmp/mxr-demo-v0.6.241/mxr-fixed`, copied from the
 optimized build. The demo is at `http://localhost:42839/messages`. Its config
-is `/home/bk/.config/mxr-demo` and its data is `/home/bk/.local/share/mxr-demo`.
+is `~/.config/mxr-demo` and its data is `~/.local/share/mxr-demo`.
 Local reproduction scripts and aggregate timings are in
 `/tmp/mxr-demo-v0.6.241/`. The browser stays on Messages.
 

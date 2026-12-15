@@ -22,33 +22,33 @@ pub fn private_scratch_dir() -> std::io::Result<PathBuf> {
 
 #[cfg(unix)]
 fn private_scratch_dir_unix() -> std::io::Result<PathBuf> {
-    use std::os::unix::fs::DirBuilderExt;
-
-    // Prefer $XDG_RUNTIME_DIR/mxr — already 0700 by the spec.
-    if let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR") {
+    if let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR").filter(|v| !v.is_empty()) {
         let dir = PathBuf::from(runtime).join("mxr");
-        std::fs::DirBuilder::new()
-            .mode(0o700)
-            .recursive(true)
-            .create(&dir)?;
-        return Ok(dir);
+        return ensure_private_dir(&dir, true);
     }
 
     let uid = effective_uid()?;
     let dir = std::env::temp_dir().join(format!("mxr-{uid}"));
+    ensure_private_dir(&dir, false)
+}
+
+#[cfg(unix)]
+fn ensure_private_dir(dir: &Path, tighten_owned_mode: bool) -> std::io::Result<PathBuf> {
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+
     std::fs::DirBuilder::new()
         .mode(0o700)
         .recursive(true)
-        .create(&dir)?;
+        .create(dir)?;
 
-    let meta = std::fs::metadata(&dir)?;
-    if !meta.is_dir() {
+    let uid = effective_uid()?;
+    let meta = std::fs::symlink_metadata(dir)?;
+    if !meta.file_type().is_dir() {
         return Err(std::io::Error::other(format!(
             "{} exists but is not a directory",
             dir.display()
         )));
     }
-    use std::os::unix::fs::MetadataExt;
     if meta.uid() != uid {
         return Err(std::io::Error::new(
             std::io::ErrorKind::PermissionDenied,
@@ -59,19 +59,22 @@ fn private_scratch_dir_unix() -> std::io::Result<PathBuf> {
             ),
         ));
     }
-    use std::os::unix::fs::PermissionsExt;
     let mode = meta.permissions().mode() & 0o777;
     if mode != 0o700 {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::PermissionDenied,
-            format!(
-                "private scratch dir {} has mode {mode:04o}, expected 0700",
-                dir.display()
-            ),
-        ));
+        if tighten_owned_mode {
+            std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
+        } else {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                format!(
+                    "private scratch dir {} has mode {mode:04o}, expected 0700",
+                    dir.display()
+                ),
+            ));
+        }
     }
 
-    Ok(dir)
+    Ok(dir.to_path_buf())
 }
 
 /// Determine effective UID by stat-ing a freshly created file.
@@ -154,6 +157,24 @@ mod tests {
         let meta = std::fs::metadata(&dir).expect("metadata");
         let mode = meta.permissions().mode() & 0o777;
         assert_eq!(mode, 0o700, "dir mode should be 0700, got {mode:04o}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn ensure_private_dir_tightens_existing_owned_dir() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = tempfile::tempdir().expect("tempdir");
+        let dir = root.path().join("mxr");
+        std::fs::create_dir(&dir).expect("create_dir");
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755))
+            .expect("set_permissions");
+        let resolved = ensure_private_dir(&dir, true).expect("ensure_private_dir");
+        let mode = std::fs::metadata(&resolved)
+            .expect("metadata")
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o700, "dir mode should be tightened to 0700");
     }
 
     #[cfg(unix)]

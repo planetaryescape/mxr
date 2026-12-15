@@ -5,6 +5,7 @@ on:
     tags:
       - "list-unsubscribe-v*"
       - "mail-codes-v*"
+      - "mail-conformance-v*"
       - "mail-judge-v*"
       - "mail-parcels-v*"
       - "mail-query-v*"
@@ -20,6 +21,7 @@ on:
         options:
           - list-unsubscribe
           - mail-codes
+          - mail-conformance
           - mail-judge
           - mail-parcels
           - mail-query

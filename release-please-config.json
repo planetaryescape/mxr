@@ -40,6 +40,14 @@
       "bump-minor-pre-major": true,
       "bump-patch-for-minor-pre-major": true
     },
+    "packages/mail-conformance": {
+      "release-type": "rust",
+      "component": "mail-conformance",
+      "include-component-in-tag": true,
+      "tag-separator": "-",
+      "bump-minor-pre-major": true,
+      "bump-patch-for-minor-pre-major": true
+    },
     "packages/mail-judge": {
       "release-type": "rust",
       "component": "mail-judge",

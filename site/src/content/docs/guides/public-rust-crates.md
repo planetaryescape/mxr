@@ -5,7 +5,7 @@ description: Use the standalone email crates that mxr consumes.
 
 mxr ships one user-facing CLI alongside companion binaries (`mxr-chime-player` and `mxr-mailmerge`). Most workspace crates stay private on purpose.
 
-Eight smaller email crates are public Rust packages hosted under `packages/` in
+Nine smaller email crates are public Rust packages hosted under `packages/` in
 this repository and published independently to crates.io.
 
 ## Check what mxr consumes
@@ -49,6 +49,7 @@ version, confirm on crates.io as well.
 | [`mail-judge`](https://crates.io/crates/mail-judge) | On-device email classification with reasons | [`packages/mail-judge`](https://github.com/planetaryescape/mxr/tree/main/packages/mail-judge) | `mxr`, `mxr-core` |
 | [`mail-codes`](https://crates.io/crates/mail-codes) | On-device sign-in code extraction | [`packages/mail-codes`](https://github.com/planetaryescape/mxr/tree/main/packages/mail-codes) | `mxr-updates` |
 | [`mail-parcels`](https://crates.io/crates/mail-parcels) | On-device parcel and tracking extraction | [`packages/mail-parcels`](https://github.com/planetaryescape/mxr/tree/main/packages/mail-parcels) | `mxr-deliveries` |
+| [`mail-conformance`](https://crates.io/crates/mail-conformance) | Cross-app black-box IMAP and SMTP email client conformance suite | [`packages/mail-conformance`](https://github.com/planetaryescape/mxr/tree/main/packages/mail-conformance) | Conformance runner for `mxr` and other clients |
 
 ## Use one directly
 
@@ -63,6 +64,7 @@ cargo add mail-signs
 cargo add mail-judge
 cargo add mail-codes
 cargo add mail-parcels
+cargo install mail-conformance
 ```
 
 What you get: the standalone package, not the mxr daemon, store, or provider model.
@@ -89,7 +91,7 @@ When one of these crates publishes a new patch, update package docs under
 the root `Cargo.toml`.
 
 ```bash
-rg -n "mail-query|mail-threading|list-unsubscribe|mailbox-formats|mail-signs|mail-judge|mail-codes|mail-parcels" \
+rg -n "mail-query|mail-threading|list-unsubscribe|mailbox-formats|mail-signs|mail-judge|mail-codes|mail-parcels|mail-conformance" \
   Cargo.toml crates/*/Cargo.toml packages/*/Cargo.toml Cargo.lock README.md CONTRIBUTING.md docs site/src/content/docs
 ```
 

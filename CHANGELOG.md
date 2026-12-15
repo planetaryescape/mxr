@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.6.321](https://github.com/planetaryescape/mxr/compare/v0.6.320...v0.6.321) (2026-12-15)
+
+
+### Performance
+
+* bound regex DFA caches, evict idle authored text, and avoid full-account scans ([#1239](https://github.com/planetaryescape/mxr/issues/1239)) ([23ee51d](https://github.com/planetaryescape/mxr/commit/23ee51dbd2b1c3bd3ffafcf2d83c9649cfa5c6e5))
+
+
+### Documentation
+
+* show mxr in action in the GitHub README ([#1240](https://github.com/planetaryescape/mxr/issues/1240)) ([64bfefe](https://github.com/planetaryescape/mxr/commit/64bfefe30b7d158f3b684d36ee9e4ba0ade9d349))
+
 ## [0.6.320](https://github.com/planetaryescape/mxr/compare/v0.6.319...v0.6.320) (2026-12-15)
 
 

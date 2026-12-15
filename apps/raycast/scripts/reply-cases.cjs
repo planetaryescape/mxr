@@ -78,7 +78,9 @@ module.exports = ({ bridge, render, row }) => {
   test("Reply All previews only the selected message and never includes it in the reply", async () => {
     const calls = serve();
     const view = await render(form({ kind: "reply_all" }));
-    await waitForView(() => assert.equal(description(view, "Original"), "“Is the table ready?”"));
+    await waitForView(() =>
+      assert.match(description(view, "Original"), /“Is the table ready[?]”$/),
+    );
     assert.deepEqual(calls.find(({ path }) => path === "threads/a").query, {
       focus: "m-a",
       limit: "1",
@@ -117,23 +119,91 @@ module.exports = ({ bridge, render, row }) => {
     await closeReply(view, calls);
   });
 
+  test("the writing space stays out of the preview and the draft", async () => {
+    const calls = serve();
+    const view = await render(form());
+    await waitForView(() => assert.equal(view.root.findAllByType("Form.TextArea").length, 1));
+    const preview = () => view.root.findByType("Action.Push").props.target.props.text;
+    const space = editor(view).value;
+    assert.equal(space.trim(), "");
+    assert.ok(space.length > 0);
+    assert.equal(preview(), "");
+    await act(async () => submit(view).onSubmit());
+    assert.match(editor(view).error, /Write a reply/);
+    const reply = "Hi Ada,\n\nThe new totals look good.  \nAlex\n";
+    await act(async () => editor(view).onChange(reply + space));
+    assert.equal(preview(), reply);
+    await act(async () => editor(view).onChange(""));
+    assert.equal(preview(), "");
+    await act(async () => editor(view).onChange(reply + space));
+    assert.equal(preview(), reply);
+    await act(async () => submit(view).onSubmit());
+    assert.equal(calls.find(({ path }) => path === "compose/session/update").data.body, reply);
+    await closeReply(view, calls);
+  });
+
+  test("replacing the reply keeps Raycast's last blank line out of the whole edit", async () => {
+    const calls = serve();
+    const view = await render(form());
+    await waitForView(() => assert.equal(view.root.findAllByType("Form.TextArea").length, 1));
+    const space = editor(view).value;
+    await act(async () => editor(view).onChange("Hello Jon" + space));
+    const remaining = space.slice(-1);
+    const text = "A replacement\n\nI’ll follow up tomorrow.\n";
+    for (const typed of ["A", "A ", text]) {
+      await act(async () => editor(view).onChange(typed + remaining));
+      assert.equal(view.root.findByType("Action.Push").props.target.props.text, typed);
+    }
+    await act(async () => editor(view).onChange("Hello Jon" + space));
+    assert.equal(view.root.findByType("Action.Push").props.target.props.text, "Hello Jon");
+    await act(async () => editor(view).onChange(text + remaining));
+    await act(async () => submit(view).onSubmit());
+    assert.equal(calls.find(({ path }) => path === "compose/session/update").data.body, text);
+    await closeReply(view, calls);
+  });
+
+  test("typing at the bottom of the space adds only the typed text", async () => {
+    const calls = serve();
+    const view = await render(form());
+    await waitForView(() => assert.equal(view.root.findAllByType("Form.TextArea").length, 1));
+    const space = editor(view).value;
+    const before = "The total is ";
+    await act(async () => editor(view).onChange(before + space));
+    await act(async () =>
+      editor(view).onChange(before + space.slice(0, 4) + "£40." + space.slice(4)),
+    );
+    assert.equal(editor(view).value, before + "£40.");
+    await act(async () => editor(view).onChange(before + space));
+    await act(async () => editor(view).onChange(before + space + "£40."));
+    assert.equal(editor(view).value, before + "£40.");
+    await act(async () => submit(view).onSubmit());
+    assert.equal(
+      calls.find(({ path }) => path === "compose/session/update").data.body,
+      before + "£40.",
+    );
+    await closeReply(view, calls);
+  });
+
   test("editing a long reply after preview preserves the paragraphs and signature", async () => {
     const signature = "\n\n-- \nAlex";
     const calls = serve({
       open: () => Response.json({ session: { ...session, bodyMarkdown: signature } }),
     });
     const view = await render(form());
-    await waitForView(() => assert.equal(editor(view).value, signature));
+    await waitForView(() => assert.equal(view.root.findAllByType("Form.TextArea").length, 1));
+    assert.ok(editor(view).value.startsWith(signature));
+    assert.equal(view.root.findByType("Action.Push").props.target.props.text, signature);
+    const space = editor(view).value.slice(signature.length);
     const paragraphs = Array.from({ length: 16 }, (_, i) => `Item ${i + 1} is ready for review.`);
     const text = paragraphs.join("\n\n") + signature;
-    await act(async () => editor(view).onChange(text));
+    await act(async () => editor(view).onChange(text + space));
     const preview = await render(view.root.findByType("Action.Push").props.target);
     const markdown = preview.root.findByType("Detail").props.markdown;
     assert.ok(paragraphs.every((line) => markdown.includes(line)));
     await act(async () => preview.update(null));
-    assert.equal(editor(view).value, text);
+    assert.equal(editor(view).value, text + space);
     const edited = text.replace("Item 8 is ready", "Item 8 is almost ready");
-    await act(async () => editor(view).onChange(edited));
+    await act(async () => editor(view).onChange(edited + space));
     await act(async () => submit(view).onSubmit());
     assert.equal(calls.find(({ path }) => path === "compose/session/update").data.body, edited);
     await closeReply(view, calls);
@@ -144,14 +214,16 @@ module.exports = ({ bridge, render, row }) => {
     const calls = serve({ thread: () => thread });
     const view = await render(form());
     await waitForView(() => assert.ok(action(view, "Reload Original Message")));
-    assert.equal(description(view, "Original"), "Message unavailable");
+    assert.match(description(view, "Original"), /Message unavailable$/);
     await act(async () => editor(view).onChange("My reply"));
     thread = { messages: [{ ...source.messages[0], account_id: "other" }], bodies: [] };
     await act(async () => action(view, "Reload Original Message").onAction());
-    assert.equal(description(view, "Original"), "Message unavailable");
+    assert.match(description(view, "Original"), /Message unavailable$/);
     thread = { ...source, bodies: [] };
     await act(async () => action(view, "Reload Original Message").onAction());
-    await waitForView(() => assert.equal(description(view, "Original"), "“Is the table ready?”"));
+    await waitForView(() =>
+      assert.match(description(view, "Original"), /“Is the table ready[?]”$/),
+    );
     assert.equal(editor(view).value, "My reply");
     assert.equal(calls.filter(({ path }) => path === "compose/session").length, 1);
     await closeReply(view, calls);

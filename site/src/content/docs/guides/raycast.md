@@ -234,7 +234,7 @@ on the toast, instead of being reported as done.
 Press **⌘R** to reply or **⌘⇧R** to reply to everyone in a conversation.
 Start typing in the editor. The addresses, subject and a short extract from
 the selected message appear below your text. Use `**bold**` or `*italic*`
-to emphasise words.
+for emphasis.
 
 Press **⌘D** to preview your reply. Check the recipients and sending address
 on the right. The original message appears below your reply if it’s available

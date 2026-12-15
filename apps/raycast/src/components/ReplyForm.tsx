@@ -34,6 +34,7 @@ import {
 } from "../../../web/src/features/compose/assist/textRegion";
 import { ComposeProof } from "./ComposeProof";
 import { ReplyDetails, ReplyPreview } from "./ReplyPreview";
+import { changeReplyText, openReplyText, type ReplyText } from "./replyText";
 import {
   OwnedRequestGate,
   hasUnfilledGap,
@@ -77,7 +78,7 @@ function ReplyEditor({
   const { pop, push } = useNavigation();
   const webBase = useWebBase();
   const [draft, setDraft] = useState<ReplyDraft>();
-  const [body, setBody] = useState("");
+  const [reply, setReply] = useState(() => openReplyText(""));
   const [error, setError] = useState<string>();
   const editor = useRef<Form.TextArea>(null);
   const [bodyError, setBodyError] = useState<string>();
@@ -98,10 +99,10 @@ function ReplyEditor({
     setTimeout(() => editor.current?.focus(), RESTORE_FOCUS_MS);
   };
 
-  const editBody = (text: string) => {
-    latestBody.current = text;
+  const editBody = (text: ReplyText) => {
+    latestBody.current = text.body;
     setBodyError(undefined);
-    setBody(text);
+    setReply(text);
   };
 
   const discardIfAbandoned = () => {
@@ -123,7 +124,7 @@ function ReplyEditor({
         }
         current.current = opened;
         setDraft(opened);
-        editBody(opened.session.bodyMarkdown);
+        editBody(openReplyText(opened.session.bodyMarkdown));
       })
       .catch((failure) => {
         if (!closed.current && formGeneration.current === form) setError(message(failure));
@@ -333,7 +334,8 @@ function ReplyEditor({
               });
               return;
             }
-            editBody(joinTextRegion(region, accepted.text).body);
+            const { body } = joinTextRegion(region, accepted.text);
+            editBody({ field: body, body });
             proposalOpen.current = false;
             assistRequests.current.cancel();
             pop();
@@ -519,7 +521,7 @@ function ReplyEditor({
             title="Preview Reply"
             icon={Icon.Eye}
             shortcut={keyFor("raycast.reading-pane")}
-            target={<ReplyPreview fields={frontmatter} text={body} source={source} />}
+            target={<ReplyPreview fields={frontmatter} text={reply.body} source={source} />}
             onPop={restoreFocus}
           />
           {!source && !original.isLoading && (
@@ -563,19 +565,15 @@ function ReplyEditor({
       <Form.TextArea
         ref={editor}
         id="body"
-        title="Your reply"
+        title="Reply"
+        info="Use **bold** or *italic* for emphasis. Press ⌘D to preview your reply."
         placeholder={kind === "reply_all" ? "Reply to everyone…" : "Write your reply…"}
         error={bodyError}
-        value={body}
-        onChange={editBody}
+        value={reply.field}
+        onChange={(field) => editBody(changeReplyText(reply, field))}
         enableMarkdown
         autoFocus
       />
-      <Form.Description
-        title="Markdown"
-        text={"**bold**\u2003·\u2003*italic*\u2003·\u2003⌘D Preview"}
-      />
-      <Form.Separator />
       <ReplyDetails fields={frontmatter} source={source} loading={original.isLoading} />
     </Form>
   );

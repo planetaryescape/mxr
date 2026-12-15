@@ -59,7 +59,7 @@ pub(crate) async fn record_message_arrival_tx(
         SenderCheck::Verified { host } => (Some(host.to_ascii_lowercase()), None),
         SenderCheck::Unverified { reason } => (None, Some(reason.code())),
     };
-    sqlx::query(
+    let result = sqlx::query(
         "INSERT INTO message_arrivals
             (message_id, account_id, from_host, received_at, verified_host, unverified_reason, is_live, message_fingerprint, arrived_live)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
@@ -80,8 +80,14 @@ pub(crate) async fn record_message_arrival_tx(
     .bind(arrival.is_live)
     .bind(&arrival.message_fingerprint)
     .bind(arrived_live || arrival.is_live)
-    .execute(tx)
+    .execute(&mut *tx)
     .await?;
+    if arrival.received_at.is_some() && result.rows_affected() > 0 {
+        sqlx::query("DELETE FROM update_facts WHERE message_id = ?1")
+            .bind(message_id.as_str())
+            .execute(&mut *tx)
+            .await?;
+    }
     Ok(())
 }
 

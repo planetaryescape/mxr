@@ -91,6 +91,24 @@ fn input_fingerprint(
                 .map(|a| (a.email.to_ascii_lowercase(), is_self(&a.email)))
                 .collect();
             let e = &m.evidence;
+            let from_lower = m.from.email.to_ascii_lowercase();
+            let list_lower = e
+                .headers
+                .list_id
+                .as_deref()
+                .or(m.list_id.as_deref())
+                .map(str::to_ascii_lowercase);
+            let corrections: Vec<_> = signals
+                .corrections
+                .iter()
+                .filter(|c| {
+                    c.profile.sender == from_lower
+                        || match (&c.profile.list_id, &list_lower) {
+                            (Some(a), Some(b)) => b == a || b.contains(&format!("<{a}>")),
+                            _ => false,
+                        }
+                })
+                .collect();
             serde_json::json!({
                 "message": [m.id, m.seq, m.thread_id, m.direction, m.date, m.from, m.to, m.cc, m.bcc,
                     m.subject, m.list_id, m.unsubscribe, m.trashed, m.flags.bits() & (mxr_core::MessageFlags::SPAM | mxr_core::MessageFlags::TRASH).bits(), m.is_delivery, m.is_invite],
@@ -98,7 +116,7 @@ fn input_fingerprint(
                     e.thread_correspondence, e.files, e.html_page.as_ref().map(|p| (p.links, p.has_unsubscribe_link, p.has_hidden_text, p.layout_tables, p.tracking_pixels))],
                 "sender": [signals.sender.wrote_to, signals.sender.templated,
                     signals.written_to, format!("{:?}", signals.decision), format!("{:?}", signals.moved),
-                    format!("{:?}", signals.treatment), signals.corrections],
+                    format!("{:?}", signals.treatment), corrections],
                 "recipient": [signals.reply_request, signals.recipients, signals.addressed],
                 "owned": owned,
                 "spam_boundary": spam.contains(&m.id),

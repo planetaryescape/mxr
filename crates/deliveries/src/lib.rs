@@ -185,7 +185,11 @@ impl DeliverySignal {
 
     /// The correlation key that the shop and its order number give.
     pub fn order_key(&self) -> Option<String> {
-        compute_dedup_key(None, self.merchant.as_deref(), self.order_number.as_deref())
+        compute_dedup_key(
+            None,
+            self.merchant.as_deref().or(self.carrier.as_deref()),
+            self.order_number.as_deref(),
+        )
     }
 }
 
@@ -215,15 +219,20 @@ pub fn detect(input: &DetectInput) -> DeliverySignal {
     let mut score = assessment.score;
     let mut signals = assessment.signals.clone();
     let schema_present = schema.is_some();
-    if let Some(number) = schema.as_ref().and_then(|s| s.tracking_number.as_ref()) {
+    if let Some(number) = schema
+        .as_ref()
+        .and_then(|s| s.tracking_number.as_deref())
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+    {
         if !tracking
             .iter()
-            .any(|t| t.number.eq_ignore_ascii_case(number))
+            .any(|t| t.number.trim().eq_ignore_ascii_case(number))
         {
             tracking.insert(
                 0,
                 ValidatedTracking {
-                    number: number.clone(),
+                    number: number.to_string(),
                     carrier: schema
                         .as_ref()
                         .and_then(|s| s.carrier.clone())
@@ -270,8 +279,10 @@ pub fn detect(input: &DetectInput) -> DeliverySignal {
         .and_then(|s| s.carrier.clone())
         .or_else(|| parcel.as_ref()?.courier.map(data::normalize_carrier))
         .or_else(|| {
-            let carrier = &tracking.first()?.carrier;
-            (!carrier.is_empty()).then(|| carrier.clone())
+            tracking
+                .iter()
+                .find(|t| !t.carrier.is_empty())
+                .map(|t| t.carrier.clone())
         })
         .or_else(|| assessment.carrier_from_sender.map(str::to_string));
 
@@ -602,5 +613,30 @@ mod tests {
         ));
         assert_eq!(sig.dedup_key, None);
         assert_eq!(sig.decision, Decision::Reject);
+    }
+
+    #[test]
+    fn returned_delivery_stays_unresolved_and_carrier_order_key_matches() {
+        let now = Utc::now();
+        let mut sig = detect(&input(
+            "UPS",
+            "ups.com",
+            "Order #123 update",
+            "Your UPS package for order 123 is being returned to sender.",
+        ));
+        sig.merchant = None;
+        sig.carrier = Some("ups".into());
+        sig.order_number = Some("123".into());
+        assert_eq!(sig.order_key().as_deref(), Some("ups|123"));
+        let created = lifecycle::build_new(
+            &mxr_core::AccountId::new(),
+            "ups|123".into(),
+            &sig,
+            DeliveryStatus::Returned,
+            None,
+            now,
+            now,
+        );
+        assert_eq!(created.resolved_at, None);
     }
 }

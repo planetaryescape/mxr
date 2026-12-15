@@ -300,116 +300,17 @@ where
             .store
             .assessment_facets_for_messages(account, &ids)
             .await?;
-        let mut answers = Vec::new();
-        for thread in messages.chunk_by(|a, b| a.thread_id == b.thread_id) {
-            let fingerprint = input_fingerprint(account, thread, &senders, &is_self, shape, &spam);
-            for message in thread {
-                if is_outbound(message, &is_self) {
-                    continue;
-                }
-                if stored
-                    .get(&message.id)
-                    .is_some_and(|a| a.input_fingerprint == fingerprint)
-                {
-                    continue;
-                }
-                let signals = senders.signals(message, &is_self);
-                let judged = mail_kind::classify(&signals);
-                let who = mail_kind::describe_classified(&signals, judged);
-                let second = mail_kind::second_home(&signals, judged);
-                let mut placement = arrival_placement::place_classified(
-                    message,
-                    thread,
-                    &senders,
-                    &is_self,
-                    shape,
-                    spam.contains(&message.id),
-                    &signals,
-                    judged,
+        let (answers, messages, senders, is_self) = {
+            let account = account.clone();
+            tokio::task::spawn_blocking(move || {
+                let answers = classify_threads_batch(
+                    &account, &messages, &senders, &is_self, shape, &spam, &stored,
                 );
-                if message.trashed && placement.mode != "spam" {
-                    placement.mode = "trash".into();
-                    placement.rule = "trash".into();
-                    placement.reason = "in Trash".into();
-                    placement.not_sure = None;
-                }
-                let source = match placement.rule.as_str() {
-                    "spam" | "trash" => "boundary",
-                    "decision" | "moved" => "you",
-                    "custom_rule" => "teaching_rule",
-                    _ => "rule",
-                };
-                let fallback = source == "rule" && placement.rule != "copied" && !judged.sure;
-                if fallback && placement.not_sure.is_none() {
-                    placement.not_sure = Some("fallback".into());
-                }
-                if fallback {
-                    placement.reason = match placement.mode.as_str() {
-                        "messages" => "No rule decided; Messages for now",
-                        "reading" => "No rule decided; Newsletters for now",
-                        _ => "No rule decided; Notices for now",
-                    }
-                    .into();
-                }
-                let crowd = message.to.len() + message.cc.len() > shape.large_thread_recipients
-                    && !mail_kind::needs_reply(message, &is_self);
-                let also = second.filter(|second| {
-                    source == "rule"
-                        && placement.rule != "copied"
-                        && second.home != placement.mode
-                        && !(crowd && second.home == "messages")
-                });
-                let deciding = AssessmentClaim {
-                    rule: if fallback {
-                        "fallback".into()
-                    } else {
-                        placement.rule
-                    },
-                    reason: placement.reason,
-                    source: if fallback { "fallback" } else { source }.into(),
-                    evidence: vec![
-                        format!("message:{}:cached_headers_and_body", message.id),
-                        format!("thread:{}:shape", message.thread_id),
-                        format!(
-                            "sender:{}:account_history_and_teaching",
-                            message.from.email.to_ascii_lowercase()
-                        ),
-                    ],
-                };
-                let overridden = if deciding.reason != who.reason {
-                    vec![AssessmentClaim {
-                        rule: mail_kind::rule_name(who.rule),
-                        reason: who.reason,
-                        source: "who".into(),
-                        evidence: vec![format!("message:{}:sender_and_purpose", message.id)],
-                    }]
-                } else {
-                    Vec::new()
-                };
-                let assessment = MailAssessment {
-                    message_id: message.id.clone(),
-                    account_id: account.clone(),
-                    policy_version: CLASSIFIER_POLICY_VERSION.into(),
-                    facts: mail_kind::observed_facts(&signals),
-                    home: placement.mode,
-                    also,
-                    who: match who.kind {
-                        SenderKindData::People => "person",
-                        SenderKindData::Reading => "list",
-                        SenderKindData::PaperTrail => "machine",
-                        SenderKindData::ScreenedOut => "screened_out",
-                    }
-                    .into(),
-                    deciding,
-                    overridden,
-                    not_sure: placement.not_sure,
-                    fallback,
-                    pending_body: message.evidence.written_text().is_none(),
-                    input_fingerprint: fingerprint.clone(),
-                };
-                answers.push(assessment);
-            }
-        }
+                (answers, messages, senders, is_self)
+            })
+            .await
+            .map_err(|error| HandlerError::from(error.to_string()))?
+        };
         before_commit().await?;
         let asks =
             super::ask_assessments::prepare(state, account, &messages, &senders, &is_self).await?;
@@ -447,6 +348,131 @@ where
         }
     }
     Ok((HashMap::new(), projected))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn classify_threads_batch(
+    account: &AccountId,
+    messages: &[DeskMessage],
+    senders: &Senders,
+    is_self: &dyn Fn(&str) -> bool,
+    shape: super::conversation_shape::ShapeConfig,
+    spam: &std::collections::HashSet<MessageId>,
+    stored: &HashMap<MessageId, MailAssessment>,
+) -> Vec<MailAssessment> {
+    let mut answers = Vec::new();
+    for thread in messages.chunk_by(|a, b| a.thread_id == b.thread_id) {
+        let fingerprint = input_fingerprint(account, thread, senders, is_self, shape, spam);
+        let mut cache = arrival_placement::ThreadPlacementCache::default();
+        for message in thread {
+            if is_outbound(message, is_self) {
+                continue;
+            }
+            if stored
+                .get(&message.id)
+                .is_some_and(|a| a.input_fingerprint == fingerprint)
+            {
+                continue;
+            }
+            let signals = senders.signals(message, is_self);
+            let judged = cache.classify(message, senders, is_self);
+            let who = mail_kind::describe_classified(&signals, judged);
+            let second = mail_kind::second_home(&signals, judged);
+            let mut placement = arrival_placement::place_classified_cached(
+                message,
+                thread,
+                senders,
+                is_self,
+                shape,
+                spam.contains(&message.id),
+                &signals,
+                judged,
+                &mut cache,
+            );
+            if message.trashed && placement.mode != "spam" {
+                placement.mode = "trash".into();
+                placement.rule = "trash".into();
+                placement.reason = "in Trash".into();
+                placement.not_sure = None;
+            }
+            let source = match placement.rule.as_str() {
+                "spam" | "trash" => "boundary",
+                "decision" | "moved" => "you",
+                "custom_rule" => "teaching_rule",
+                _ => "rule",
+            };
+            let fallback = source == "rule" && placement.rule != "copied" && !judged.sure;
+            if fallback && placement.not_sure.is_none() {
+                placement.not_sure = Some("fallback".into());
+            }
+            if fallback {
+                placement.reason = match placement.mode.as_str() {
+                    "messages" => "No rule decided; Messages for now",
+                    "reading" => "No rule decided; Newsletters for now",
+                    _ => "No rule decided; Notices for now",
+                }
+                .into();
+            }
+            let crowd = message.to.len() + message.cc.len() > shape.large_thread_recipients
+                && !mail_kind::needs_reply(message, is_self);
+            let also = second.filter(|second| {
+                source == "rule"
+                    && placement.rule != "copied"
+                    && second.home != placement.mode
+                    && !(crowd && second.home == "messages")
+            });
+            let deciding = AssessmentClaim {
+                rule: if fallback {
+                    "fallback".into()
+                } else {
+                    placement.rule
+                },
+                reason: placement.reason,
+                source: if fallback { "fallback" } else { source }.into(),
+                evidence: vec![
+                    format!("message:{}:cached_headers_and_body", message.id),
+                    format!("thread:{}:shape", message.thread_id),
+                    format!(
+                        "sender:{}:account_history_and_teaching",
+                        message.from.email.to_ascii_lowercase()
+                    ),
+                ],
+            };
+            let overridden = if deciding.reason != who.reason {
+                vec![AssessmentClaim {
+                    rule: mail_kind::rule_name(who.rule),
+                    reason: who.reason,
+                    source: "who".into(),
+                    evidence: vec![format!("message:{}:sender_and_purpose", message.id)],
+                }]
+            } else {
+                Vec::new()
+            };
+            let assessment = MailAssessment {
+                message_id: message.id.clone(),
+                account_id: account.clone(),
+                policy_version: CLASSIFIER_POLICY_VERSION.into(),
+                facts: mail_kind::observed_facts(&signals),
+                home: placement.mode,
+                also,
+                who: match who.kind {
+                    SenderKindData::People => "person",
+                    SenderKindData::Reading => "list",
+                    SenderKindData::PaperTrail => "machine",
+                    SenderKindData::ScreenedOut => "screened_out",
+                }
+                .into(),
+                deciding,
+                overridden,
+                not_sure: placement.not_sure,
+                fallback,
+                pending_body: message.evidence.written_text().is_none(),
+                input_fingerprint: fingerprint.clone(),
+            };
+            answers.push(assessment);
+        }
+    }
+    answers
 }
 
 #[cfg(test)]
@@ -567,6 +593,7 @@ pub(crate) async fn reconciler_loop(
         };
         let mut did_work = false;
         let mut all_clean = true;
+        let mut account_state = Vec::with_capacity(accounts.len());
         for account in accounts {
             match settle_account_senders(&state, &account.id).await {
                 Ok(settled) => did_work |= settled,
@@ -592,6 +619,46 @@ pub(crate) async fn reconciler_loop(
                 ),
                 _ => false,
             };
+            if !settled {
+                let mut inbox_after = None;
+                loop {
+                    match reconcile_dirty_inbox_page_at(
+                        &state,
+                        &account.id,
+                        inbox_after.as_deref(),
+                        chrono::Utc::now(),
+                    )
+                    .await
+                    {
+                        Ok(Some(last)) => {
+                            did_work = true;
+                            inbox_after = Some(last);
+                        }
+                        Ok(None) => break,
+                        Err(error) => {
+                            tracing::warn!(account = %account.id, %error, "inbox assessment reconciliation pending");
+                            all_clean = false;
+                            break;
+                        }
+                    }
+                    if *shutdown.borrow() {
+                        return;
+                    }
+                    tokio::task::yield_now().await;
+                }
+                match arrival_placement::place_pending(&state, &account.id).await {
+                    Ok(placed) => {
+                        did_work |= placed > 0;
+                    }
+                    Err(error) => {
+                        tracing::warn!(account = %account.id, %error, "arrival placement pending after inbox assessment reconciliation");
+                        all_clean = false;
+                    }
+                }
+            }
+            account_state.push((account, since, settled));
+        }
+        for (account, since, settled) in account_state {
             let mut after = None;
             let mut clean = true;
             loop {
@@ -711,6 +778,23 @@ pub(super) async fn reconcile_dirty_page(
     after: Option<&str>,
 ) -> Result<Option<String>, HandlerError> {
     reconcile_dirty_page_at(state, account, after, None, chrono::Utc::now()).await
+}
+
+async fn reconcile_dirty_inbox_page_at(
+    state: &AppState,
+    account: &AccountId,
+    after: Option<&str>,
+    now: chrono::DateTime<chrono::Utc>,
+) -> Result<Option<String>, HandlerError> {
+    let threads = state
+        .store
+        .dirty_inbox_assessment_threads(account, after)
+        .await?;
+    let Some(last) = threads.last().map(mxr_core::ThreadId::as_str) else {
+        return Ok(None);
+    };
+    materialize_threads_at(state, account, &threads, || async { Ok(()) }, now).await?;
+    Ok(Some(last))
 }
 
 async fn reconcile_dirty_page_at(

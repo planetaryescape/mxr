@@ -185,9 +185,34 @@ impl AccountInputs<'_> {
                 Shape::NotConversation
             };
         }
-        let person_sender = |m: &DeskMessage| self.is_in(m, SenderKind::Person);
+        let unassessed: HashMap<&MessageId, mail_kind::Classification> = thread
+            .iter()
+            .filter(|m| !self.is_outbound(m) && !self.assessments.contains_key(&m.id))
+            .map(|m| (&m.id, mail_kind::classify(&self.signals(m))))
+            .collect();
+        let person_sender = |m: &DeskMessage| {
+            self.assessments.get(&m.id).map_or_else(
+                || {
+                    unassessed
+                        .get(&m.id)
+                        .is_some_and(|c| c.kind == SenderKind::Person)
+                },
+                |assessment| mail_kind::sits_in(assessment, SenderKind::Person),
+            )
+        };
         let human_address = |email: &str| self.human_address(email);
-        let kept = |m: &DeskMessage| mail_kind::kept_in_messages(&self.signals(m));
+        let kept = |m: &DeskMessage| {
+            self.assessments.get(&m.id).map_or_else(
+                || {
+                    unassessed
+                        .get(&m.id)
+                        .is_some_and(|&c| mail_kind::is_kept_in_messages(c))
+                },
+                |assessment| {
+                    mail_kind::is_kept_in_messages(mail_kind::stored_classification(assessment))
+                },
+            )
+        };
         let geometry = if assessed.iter().any(|a| a.sits_in("messages")) {
             super::conversation_shape::conversation_geometry
         } else {

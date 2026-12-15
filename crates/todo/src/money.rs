@@ -71,46 +71,33 @@ fn symbol(currency: &str) -> Option<&'static str> {
 const CODES: &str = "GBP|USD|EUR|ZAR|CAD|AUD|NZD|CHF|SEK|NOK|DKK|INR|JPY";
 
 const NUMBER: &str = r"[+-]?(?:\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d{1,3}(?:\.\d{3})+,\d{1,2}|\d{1,3}(?:[\x20\x{00a0}\x{202f}]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)";
-static NUMBER_FORMAT: Lazy<Regex> = Lazy::new(|| {
-    regex::RegexBuilder::new(&format!("^(?:{NUMBER})$"))
-        .dfa_size_limit(16 * 1024)
-        .build()
-        .expect("amount number grammar")
-});
+static NUMBER_FORMAT: Lazy<Regex> = Lazy::new(|| crate::bounded_regex(&format!("^(?:{NUMBER})$")));
 static AMOUNT: Lazy<Regex> = Lazy::new(|| {
-    regex::RegexBuilder::new(&format!(
+    crate::bounded_regex(&format!(
         r"(?x)
         (?P<sign1>[+-]?)(?P<sym>[£$€]|\bR)\s?(?P<n1>{NUMBER})\b
         | (?P<sign2>[+-]?)\b(?P<code1>{CODES})\s?(?P<n2>{NUMBER})\b
         | (?P<n3>{NUMBER})\s?(?P<code2>{CODES})\b
         "
     ))
-    .dfa_size_limit(16 * 1024)
-    .build()
-    .expect("valid amount regex")
 });
 
 /// Words that put an amount next to what is owed.
 /// What is owed now: the strongest label.
 static OWED: Lazy<Regex> = Lazy::new(|| {
-    regex::RegexBuilder::new(
+    crate::bounded_regex(
         r"(?i)(amount\s+(?:due|owed|outstanding|to\s+pay|payable)|total\s+(?:due|to\s+pay|payable)|balance\s+(?:due|to\s+pay|outstanding)|payment\s+(?:of|due)|minimum\s+payment|you\s+owe|to\s+pay|due\s*:|outstanding)",
-    ).dfa_size_limit(16 * 1024).build()
-    .expect("valid owed regex")
+    )
 });
 static PRICED: Lazy<Regex> = Lazy::new(|| {
-    regex::RegexBuilder::new(
+    crate::bounded_regex(
         r"(?i)(total|amount\s*:|renewal\s+(?:price|premium|cost)|premium|price|balance)",
     )
-    .dfa_size_limit(16 * 1024)
-    .build()
-    .expect("valid priced regex")
 });
 static PAST: Lazy<Regex> = Lazy::new(|| {
-    regex::RegexBuilder::new(
+    crate::bounded_regex(
         r"(?i)\b(previous|last\s+(?:month|bill|statement|payment)|paid|credit|refund(?:ed)?|was|saved?)\b",
-    ).dfa_size_limit(16 * 1024).build()
-    .expect("valid past regex")
+    )
 });
 
 const CONTEXT_WINDOW: usize = 60;

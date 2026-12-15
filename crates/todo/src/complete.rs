@@ -35,31 +35,27 @@ pub struct LaterMessage<'a> {
 }
 
 static RECEIPT: Lazy<Regex> = Lazy::new(|| {
-    regex::RegexBuilder::new(r"(?i)\b(payment (received|confirmation|confirmed|successful|complete)|thank(s| you) for (your )?payment|we('ve| have) received your payment|your receipt|receipt for|payment of [^.\n]{0,40}(received|successful)|has been paid|paid in full)").dfa_size_limit(16 * 1024).build()
-        .expect("valid receipt regex")
+    crate::bounded_regex(
+        r"(?i)\b(payment (received|confirmation|confirmed|successful|complete)|thank(s| you) for (your )?payment|we('ve| have) received your payment|your receipt|receipt for|payment of [^.\n]{0,40}(received|successful)|has been paid|paid in full)",
+    )
 });
 static RENEWED: Lazy<Regex> = Lazy::new(|| {
-    regex::RegexBuilder::new(r"(?i)\b(renewed|thank(s| you) for renewing|renewal (confirmation|confirmed)|your new (policy|cover|documents)|policy documents)").dfa_size_limit(16 * 1024).build()
-        .expect("valid renewed regex")
+    crate::bounded_regex(
+        r"(?i)\b(renewed|thank(s| you) for renewing|renewal (confirmation|confirmed)|your new (policy|cover|documents)|policy documents)",
+    )
 });
 static VERIFIED: Lazy<Regex> = Lazy::new(|| {
-    regex::RegexBuilder::new(
+    crate::bounded_regex(
         r"(?i)\b(verified|email (address )?confirmed|account (is )?(now )?active|welcome to)",
     )
-    .dfa_size_limit(16 * 1024)
-    .build()
-    .expect("valid verified regex")
 });
 static SIGNED: Lazy<Regex> = Lazy::new(|| {
-    regex::RegexBuilder::new(r"(?i)^(completed|signed)\b|has been (signed|completed)|signed by all|all parties have signed").dfa_size_limit(16 * 1024).build()
-        .expect("valid signed regex")
+    crate::bounded_regex(
+        r"(?i)^(completed|signed)\b|has been (signed|completed)|signed by all|all parties have signed",
+    )
 });
-static CONFIRMED: Lazy<Regex> = Lazy::new(|| {
-    regex::RegexBuilder::new(r"(?i)\b(booking|reservation) (is )?confirmed")
-        .dfa_size_limit(16 * 1024)
-        .build()
-        .expect("valid confirmed regex")
-});
+static CONFIRMED: Lazy<Regex> =
+    Lazy::new(|| crate::bounded_regex(r"(?i)\b(booking|reservation) (is )?confirmed"));
 
 pub fn looks_done(row: &OpenRow, later: &LaterMessage<'_>) -> Option<LooksDone> {
     if row.source_date.is_some_and(|source| later.date <= source) {

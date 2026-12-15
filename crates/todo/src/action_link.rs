@@ -36,70 +36,44 @@ pub fn email_domain(email: &str) -> Option<String> {
 }
 
 static ANCHOR: Lazy<Regex> = Lazy::new(|| {
-    regex::RegexBuilder::new(r#"(?is)<a\b[^>]*?\bhref\s*=\s*["']([^"']+)["'][^>]*>(.*?)</a>"#)
-        .dfa_size_limit(16 * 1024)
-        .build()
-        .expect("valid anchor regex")
+    crate::bounded_regex(r#"(?is)<a\b[^>]*?\bhref\s*=\s*["']([^"']+)["'][^>]*>(.*?)</a>"#)
 });
-static TAG: Lazy<Regex> = Lazy::new(|| {
-    regex::RegexBuilder::new(r"(?s)<[^>]*>")
-        .dfa_size_limit(16 * 1024)
-        .build()
-        .expect("valid tag regex")
-});
-static BARE_URL: Lazy<Regex> = Lazy::new(|| {
-    regex::RegexBuilder::new(r#"https?://[^\s<>"')\]]+"#)
-        .dfa_size_limit(16 * 1024)
-        .build()
-        .expect("valid url regex")
-});
+static TAG: Lazy<Regex> = Lazy::new(|| crate::bounded_regex(r"(?s)<[^>]*>"));
+static BARE_URL: Lazy<Regex> = Lazy::new(|| crate::bounded_regex(r#"https?://[^\s<>"')\]]+"#));
 static NOT_ACTION: Lazy<Regex> = Lazy::new(|| {
-    regex::RegexBuilder::new(
+    crate::bounded_regex(
         r"(?i)unsubscribe|opt[\s-]?out|e?mail\s+preferences|privacy|terms|cookie|facebook\.|twitter\.|instagram\.|linkedin\.|youtube\.|tiktok\.|\bx\.com|apps\.apple\.com|play\.google\.com|view\s+(this\s+)?(email\s+)?in\s+(your\s+)?browser",
-    ).dfa_size_limit(16 * 1024).build()
-    .expect("valid not-action regex")
+    )
 });
 
 fn verb_regex(kind: TodoKind) -> &'static Regex {
     static BILL: Lazy<Regex> = Lazy::new(|| {
-        regex::RegexBuilder::new(r"(?i)\b(pay(\s+(now|online|here|it|your\s+bill|(your\s+)?invoice|bill))?|make\s+a\s+payment|view\s+(and\s+pay\s+)?(your\s+)?(bill|invoice)|settle)\b").dfa_size_limit(16 * 1024).build()
-            .expect("valid bill link regex")
+        crate::bounded_regex(
+            r"(?i)\b(pay(\s+(now|online|here|it|your\s+bill|(your\s+)?invoice|bill))?|make\s+a\s+payment|view\s+(and\s+pay\s+)?(your\s+)?(bill|invoice)|settle)\b",
+        )
     });
     static FIX: Lazy<Regex> = Lazy::new(|| {
-        regex::RegexBuilder::new(r"(?i)\b(update|fix|retry|try\s+again|payment\s+(method|details)|billing|card\s+details)\b").dfa_size_limit(16 * 1024).build()
-            .expect("valid fix link regex")
+        crate::bounded_regex(
+            r"(?i)\b(update|fix|retry|try\s+again|payment\s+(method|details)|billing|card\s+details)\b",
+        )
     });
     static RENEW: Lazy<Regex> = Lazy::new(|| {
-        regex::RegexBuilder::new(r"(?i)\b(renew|renewal|get\s+(a\s+)?quote|review\s+your\s+(policy|renewal|plan|cover))\b").dfa_size_limit(16 * 1024).build()
-            .expect("valid renew link regex")
-    });
-    static VERIFY: Lazy<Regex> = Lazy::new(|| {
-        regex::RegexBuilder::new(r"(?i)\b(verify|confirm|activate|validate)\b")
-            .dfa_size_limit(16 * 1024)
-            .build()
-            .expect("valid verify link regex")
-    });
-    static SIGN: Lazy<Regex> =
-        Lazy::new(|| {
-            regex::RegexBuilder::new(
-            r"(?i)\b(sign|review\s+(and|&)\s+sign|review\s+document|view\s+document|docusign)\b",
-        ).dfa_size_limit(16 * 1024).build()
-        .expect("valid sign link regex")
-        });
-    static RSVP: Lazy<Regex> = Lazy::new(|| {
-        regex::RegexBuilder::new(
-            r"(?i)\b(rsvp|accept|respond|reply|register|attend|let\s+us\s+know)\b",
+        crate::bounded_regex(
+            r"(?i)\b(renew|renewal|get\s+(a\s+)?quote|review\s+your\s+(policy|renewal|plan|cover))\b",
         )
-        .dfa_size_limit(16 * 1024)
-        .build()
-        .expect("valid rsvp link regex")
     });
-    static OTHER: Lazy<Regex> = Lazy::new(|| {
-        regex::RegexBuilder::new(r"(?i)\b(confirm|manage|view)\b")
-            .dfa_size_limit(16 * 1024)
-            .build()
-            .expect("valid other link regex")
+    static VERIFY: Lazy<Regex> =
+        Lazy::new(|| crate::bounded_regex(r"(?i)\b(verify|confirm|activate|validate)\b"));
+    static SIGN: Lazy<Regex> = Lazy::new(|| {
+        crate::bounded_regex(
+            r"(?i)\b(sign|review\s+(and|&)\s+sign|review\s+document|view\s+document|docusign)\b",
+        )
     });
+    static RSVP: Lazy<Regex> = Lazy::new(|| {
+        crate::bounded_regex(r"(?i)\b(rsvp|accept|respond|reply|register|attend|let\s+us\s+know)\b")
+    });
+    static OTHER: Lazy<Regex> =
+        Lazy::new(|| crate::bounded_regex(r"(?i)\b(confirm|manage|view)\b"));
     match kind {
         TodoKind::Bill => &BILL,
         TodoKind::PaymentFailed => &FIX,

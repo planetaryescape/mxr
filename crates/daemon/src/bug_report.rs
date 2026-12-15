@@ -349,63 +349,45 @@ fn render_event_line(entry: &mxr_store::EventLogEntry) -> String {
 fn sanitize(input: &str) -> String {
     let mut output = input.to_string();
 
-    let email_re = regex::RegexBuilder::new(r"(?i)\b[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,}\b")
-        .dfa_size_limit(16 * 1024)
-        .build()
-        .expect("email redaction regex should compile");
+    let email_re = crate::bounded_regex(r"(?i)\b[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,}\b");
     output = email_re
         .replace_all(&output, "[REDACTED_EMAIL]")
         .into_owned();
 
-    let secret_assignment_re = regex::RegexBuilder::new(
+    let secret_assignment_re = crate::bounded_regex(
         r#"(?i)(?P<key>["']?\b(?:client_secret|password_ref|token_ref|access_token|refresh_token|api[_-]?key|password|token)\b["']?)(?P<sep>\s*[:=]\s*)(?P<value>Some\(\s*(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')\s*\)|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s,}\]]+)"#,
-    ).dfa_size_limit(16 * 1024).build()
-    .expect("secret assignment redaction regex should compile");
+    );
     output = secret_assignment_re
         .replace_all(&output, |caps: &regex::Captures<'_>| {
             redact_secret_assignment(caps)
         })
         .into_owned();
 
-    let authorization_assignment_re = regex::RegexBuilder::new(
+    let authorization_assignment_re = crate::bounded_regex(
         r#"(?i)(?P<key>["']?\bauthorization\b["']?)(?P<sep>\s*[:=]\s*)(?P<value>Some\(\s*(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')\s*\)|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|(?:Bearer|Basic)\s+[^\s,}\]]+|[^\s,}\]]+)"#,
-    ).dfa_size_limit(16 * 1024).build()
-    .expect("authorization assignment redaction regex should compile");
+    );
     output = authorization_assignment_re
         .replace_all(&output, |caps: &regex::Captures<'_>| {
             redact_secret_assignment(caps)
         })
         .into_owned();
 
-    let authorization_re =
-        regex::RegexBuilder::new(r#"(?im)^(\s*[- ]*authorization\s*[:=]\s*).*$"#)
-            .dfa_size_limit(16 * 1024)
-            .build()
-            .expect("authorization redaction regex should compile");
+    let authorization_re = crate::bounded_regex(r#"(?im)^(\s*[- ]*authorization\s*[:=]\s*).*$"#);
     output = authorization_re
         .replace_all(&output, "$1[REDACTED_SECRET]")
         .into_owned();
 
-    let subject_re = regex::RegexBuilder::new(r#"(?im)^(\s*[- ]*subject\s*[:=]\s*).*$"#)
-        .dfa_size_limit(16 * 1024)
-        .build()
-        .expect("subject redaction regex should compile");
+    let subject_re = crate::bounded_regex(r#"(?im)^(\s*[- ]*subject\s*[:=]\s*).*$"#);
     output = subject_re
         .replace_all(&output, "$1[REDACTED_SUBJECT]")
         .into_owned();
 
-    let body_re = regex::RegexBuilder::new(r#"(?im)^(\s*[- ]*body(_text)?\s*[:=]\s*).*$"#)
-        .dfa_size_limit(16 * 1024)
-        .build()
-        .expect("body redaction regex should compile");
+    let body_re = crate::bounded_regex(r#"(?im)^(\s*[- ]*body(_text)?\s*[:=]\s*).*$"#);
     output = body_re
         .replace_all(&output, "$1[REDACTED_BODY]")
         .into_owned();
 
-    let ip_re = regex::RegexBuilder::new(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
-        .dfa_size_limit(16 * 1024)
-        .build()
-        .expect("IP redaction regex should compile");
+    let ip_re = crate::bounded_regex(r"\b(?:\d{1,3}\.){3}\d{1,3}\b");
     output = ip_re.replace_all(&output, "[REDACTED_IP]").into_owned();
 
     if let Some(home) = dirs::home_dir() {

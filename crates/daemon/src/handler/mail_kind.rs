@@ -244,54 +244,67 @@ struct AuthoredCache {
     last_accessed: Option<std::time::Instant>,
 }
 
+impl AuthoredCache {
+    fn get(&mut self, key: u64, now: std::time::Instant) -> Option<Arc<mail_judge::Text>> {
+        let found = self.texts.get(&key).map(Arc::clone)?;
+        self.last_accessed = Some(now);
+        Some(found)
+    }
+
+    fn insert(&mut self, key: u64, text: Arc<mail_judge::Text>, now: std::time::Instant) {
+        let size = text.size();
+        if size > AUTHORED_CACHE_ENTRY_BYTES {
+            return;
+        }
+        if self.texts.len() >= AUTHORED_CACHE_LIMIT || self.bytes + size > AUTHORED_CACHE_BYTES {
+            *self = Self::default();
+        }
+        self.bytes += size;
+        self.last_accessed = Some(now);
+        if let Some(replaced) = self.texts.insert(key, text) {
+            self.bytes -= replaced.size();
+        }
+    }
+
+    fn evict_if_idle(&mut self, now: std::time::Instant) {
+        if self
+            .last_accessed
+            .is_some_and(|at| now.saturating_duration_since(at) >= AUTHORED_CACHE_IDLE_TTL)
+        {
+            *self = Self::default();
+        }
+    }
+}
+
 static AUTHORED_CACHE: Lazy<Mutex<AuthoredCache>> =
     Lazy::new(|| Mutex::new(AuthoredCache::default()));
 
-pub(crate) fn evict_idle_authored_cache() {
-    let mut cache = AUTHORED_CACHE
+pub(super) fn evict_idle_authored_cache() {
+    AUTHORED_CACHE
         .lock()
-        .unwrap_or_else(PoisonError::into_inner);
-    if cache
-        .last_accessed
-        .is_some_and(|at| at.elapsed() >= AUTHORED_CACHE_IDLE_TTL)
-    {
-        *cache = AuthoredCache::default();
-    }
+        .unwrap_or_else(PoisonError::into_inner)
+        .evict_if_idle(std::time::Instant::now());
 }
 
 fn mail_text(evidence: &mxr_core::mail_evidence::MailEvidence) -> Arc<mail_judge::Text> {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     (evidence.written_text(), evidence.previous_text.as_deref()).hash(&mut hasher);
     let key = hasher.finish();
-    {
-        let mut cache = AUTHORED_CACHE
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        if let Some(found) = cache.texts.get(&key) {
-            let found = Arc::clone(found);
-            cache.last_accessed = Some(std::time::Instant::now());
-            return found;
-        }
+    let cached = AUTHORED_CACHE
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(key, std::time::Instant::now());
+    if let Some(found) = cached {
+        return found;
     }
     let text = Arc::new(mail_judge::Text::read(
         &authored_content(evidence),
         evidence.written_text().unwrap_or_default(),
     ));
-    let size = text.size();
-    if size > AUTHORED_CACHE_ENTRY_BYTES {
-        return text;
-    }
-    let mut cache = AUTHORED_CACHE
+    AUTHORED_CACHE
         .lock()
-        .unwrap_or_else(PoisonError::into_inner);
-    if cache.texts.len() >= AUTHORED_CACHE_LIMIT || cache.bytes + size > AUTHORED_CACHE_BYTES {
-        *cache = AuthoredCache::default();
-    }
-    cache.bytes += size;
-    cache.last_accessed = Some(std::time::Instant::now());
-    if let Some(replaced) = cache.texts.insert(key, Arc::clone(&text)) {
-        cache.bytes -= replaced.size();
-    }
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert(key, Arc::clone(&text), std::time::Instant::now());
     text
 }
 
@@ -1400,26 +1413,22 @@ mod tests {
 
     #[test]
     fn authored_cache_evicts_when_idle() {
-        let evidence = mxr_core::mail_evidence::MailEvidence {
-            text: Some("Could you send the updated slides before Friday?".into()),
-            ..Default::default()
-        };
-        let _ = mail_text(&evidence);
-        {
-            let mut cache = AUTHORED_CACHE
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
-            assert!(!cache.texts.is_empty());
-            cache.last_accessed = Some(
-                std::time::Instant::now()
-                    .checked_sub(AUTHORED_CACHE_IDLE_TTL + std::time::Duration::from_secs(1))
-                    .unwrap(),
-            );
-        }
-        evict_idle_authored_cache();
-        let cache = AUTHORED_CACHE
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        let mut cache = AuthoredCache::default();
+        let inserted_at = std::time::Instant::now();
+        let text = Arc::new(mail_judge::Text::read(
+            "Could you send the updated slides before Friday?",
+            "Could you send the updated slides before Friday?",
+        ));
+        cache.insert(42, Arc::clone(&text), inserted_at);
+        assert_eq!(cache.texts.len(), 1);
+        assert!(cache.bytes > 0);
+
+        cache.evict_if_idle(
+            inserted_at + AUTHORED_CACHE_IDLE_TTL - std::time::Duration::from_secs(1),
+        );
+        assert_eq!(cache.texts.len(), 1);
+
+        cache.evict_if_idle(inserted_at + AUTHORED_CACHE_IDLE_TTL);
         assert!(cache.texts.is_empty());
         assert_eq!(cache.bytes, 0);
     }

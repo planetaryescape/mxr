@@ -2669,8 +2669,7 @@ pub async fn snooze_loop(state: Arc<AppState>, mut shutdown_rx: watch::Receiver<
         if state.is_restore_pending() {
             continue;
         }
-        state.history_cache.evict_idle();
-        crate::handler::mail_kind::evict_idle_authored_cache();
+        crate::handler::evict_idle_caches(&state);
         let _ = mxr_html_worker::reap_idle();
         let _ = state.store.shrink_memory().await;
         match state.store.get_due_snoozes(chrono::Utc::now()).await {

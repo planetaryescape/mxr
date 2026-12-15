@@ -284,3 +284,12 @@ pub fn reference_key(reference: &str) -> String {
         .collect::<String>()
         .to_ascii_uppercase()
 }
+
+pub(crate) const REGEX_DFA_SIZE_LIMIT: usize = 16 * 1024;
+
+pub(crate) fn bounded_regex(pattern: &str) -> regex::Regex {
+    regex::RegexBuilder::new(pattern)
+        .dfa_size_limit(REGEX_DFA_SIZE_LIMIT)
+        .build()
+        .expect("static regex pattern must compile")
+}

@@ -11,36 +11,18 @@ const PREVIEW_LINES: usize = 4;
 const LINE_MAX_CHARS: usize = 160;
 const SCAN_LINES: usize = 80;
 
-static BARE_LINK: LazyLock<Regex> = LazyLock::new(|| {
-    regex::RegexBuilder::new(r"(?i)^(?:\[[^\]]*\]\s*)?<?(?:https?://|www\.)\S+>?$")
-        .dfa_size_limit(16 * 1024)
-        .build()
-        .expect("valid pattern")
-});
-static IMAGE_PLACEHOLDER: LazyLock<Regex> = LazyLock::new(|| {
-    regex::RegexBuilder::new(r"(?i)^\[(?:image|img|cid)[^\]]*\]$")
-        .dfa_size_limit(16 * 1024)
-        .build()
-        .expect("valid pattern")
-});
+static BARE_LINK: LazyLock<Regex> =
+    LazyLock::new(|| crate::bounded_regex(r"(?i)^(?:\[[^\]]*\]\s*)?<?(?:https?://|www\.)\S+>?$"));
+static IMAGE_PLACEHOLDER: LazyLock<Regex> =
+    LazyLock::new(|| crate::bounded_regex(r"(?i)^\[(?:image|img|cid)[^\]]*\]$"));
 static BOILERPLATE: LazyLock<Regex> = LazyLock::new(|| {
-    regex::RegexBuilder::new(
+    crate::bounded_regex(
         r"(?i)\b(?:view (?:this )?(?:email )?in (?:your )?browser|unsubscribe|manage (?:your )?(?:email )?preferences|privacy policy|terms of (?:service|use)|all rights reserved|you(?:'re| are) receiving this|do not reply|this is an automated)\b|^©",
-    ).dfa_size_limit(16 * 1024).build()
-    .expect("valid pattern")
+    )
 });
-static GREETING: LazyLock<Regex> = LazyLock::new(|| {
-    regex::RegexBuilder::new(r"(?i)^(?:hi|hello|hey|dear)\b[^.!?]{0,40}[,!]?$")
-        .dfa_size_limit(16 * 1024)
-        .build()
-        .expect("valid pattern")
-});
-static LEADING_MARKS: LazyLock<Regex> = LazyLock::new(|| {
-    regex::RegexBuilder::new(r"^[\s>*\-#|]+")
-        .dfa_size_limit(16 * 1024)
-        .build()
-        .expect("valid pattern")
-});
+static GREETING: LazyLock<Regex> =
+    LazyLock::new(|| crate::bounded_regex(r"(?i)^(?:hi|hello|hey|dear)\b[^.!?]{0,40}[,!]?$"));
+static LEADING_MARKS: LazyLock<Regex> = LazyLock::new(|| crate::bounded_regex(r"^[\s>*\-#|]+"));
 
 fn clip(line: &str) -> String {
     if line.chars().count() <= LINE_MAX_CHARS {

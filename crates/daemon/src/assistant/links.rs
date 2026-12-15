@@ -21,20 +21,12 @@ use std::sync::LazyLock;
 const MIN_ID_CHARS: usize = 8;
 const MIN_NAME_CHARS: usize = 5;
 
-static MXR_LINK: LazyLock<Regex> = LazyLock::new(|| {
-    regex::RegexBuilder::new(r"\[([^\]\n]*)\]\(mxr:([a-z]+)/([^)\s]+)\)")
-        .dfa_size_limit(16 * 1024)
-        .build()
-        .expect("valid link pattern")
-});
+static MXR_LINK: LazyLock<Regex> =
+    LazyLock::new(|| crate::bounded_regex(r"\[([^\]\n]*)\]\(mxr:([a-z]+)/([^)\s]+)\)"));
 
 /// Markdown a name must not be linked inside: links and code.
-static LINK_OR_CODE: LazyLock<Regex> = LazyLock::new(|| {
-    regex::RegexBuilder::new(r"\[[^\]\n]*\]\([^)\n]*\)|`[^`\n]*`")
-        .dfa_size_limit(16 * 1024)
-        .build()
-        .expect("valid markdown pattern")
-});
+static LINK_OR_CODE: LazyLock<Regex> =
+    LazyLock::new(|| crate::bounded_regex(r"\[[^\]\n]*\]\([^)\n]*\)|`[^`\n]*`"));
 
 /// The emails and people a reply links, in the order it names them, each
 /// once. Run on a reply after [`KnownLinks::apply`], so every id is one a

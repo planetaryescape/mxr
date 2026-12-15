@@ -8,19 +8,9 @@ pub struct QuotedBlock {
     pub content: String,
 }
 
-static ON_WROTE: Lazy<Regex> = Lazy::new(|| {
-    regex::RegexBuilder::new(r"(?i)^On .+wrote:\s*$")
-        .dfa_size_limit(16 * 1024)
-        .build()
-        .expect("quoted-reply regex literal should compile")
-});
+static ON_WROTE: Lazy<Regex> = Lazy::new(|| crate::bounded_regex(r"(?i)^On .+wrote:\s*$"));
 
-static QUOTE_PREFIX: Lazy<Regex> = Lazy::new(|| {
-    regex::RegexBuilder::new(r"^>+\s?")
-        .dfa_size_limit(16 * 1024)
-        .build()
-        .expect("quote-prefix regex literal should compile")
-});
+static QUOTE_PREFIX: Lazy<Regex> = Lazy::new(|| crate::bounded_regex(r"^>+\s?"));
 
 /// Collapse quoted replies into summary blocks.
 /// Returns (cleaned_text, extracted_quotes).

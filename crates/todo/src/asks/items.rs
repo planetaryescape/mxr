@@ -329,8 +329,9 @@ pub fn has_payment_failure_notice(answer: &mxr_core::asks::AskAssessment) -> boo
 /// reported failure from an ordinary request to change payment details.
 pub fn has_failure_status(text: &str) -> bool {
     static STATUS: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| {
-        regex::RegexBuilder::new(r"(?i)\b(failed|declined|unsuccessful|expired|unpaid|returned|bounced|cancelled|unable|couldn['’]?t|could not|problem|trouble|didn['’]?t go through)\b").dfa_size_limit(16 * 1024).build()
-            .expect("valid failure-status regex")
+        crate::bounded_regex(
+            r"(?i)\b(failed|declined|unsuccessful|expired|unpaid|returned|bounced|cancelled|unable|couldn['’]?t|could not|problem|trouble|didn['’]?t go through)\b",
+        )
     });
     STATUS.is_match(text)
 }

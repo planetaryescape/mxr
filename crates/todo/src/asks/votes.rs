@@ -5,12 +5,7 @@ use regex::Regex;
 
 macro_rules! pattern {
     ($name:ident, $pattern:literal) => {
-        static $name: Lazy<Regex> = Lazy::new(|| {
-            regex::RegexBuilder::new($pattern)
-                .dfa_size_limit(16 * 1024)
-                .build()
-                .expect("ask vote regex")
-        });
+        static $name: Lazy<Regex> = Lazy::new(|| crate::bounded_regex($pattern));
     };
 }
 pattern!(

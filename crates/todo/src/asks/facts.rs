@@ -5,9 +5,9 @@ use once_cell::sync::Lazy;
 use regex::Regex;
 
 static NEXT_ACTION: Lazy<Regex> = Lazy::new(|| {
-    regex::RegexBuilder::new(
-    r"(?i)\s+(?:and|then|but|however)\s+(?P<next>(?:please\s+)?(?:pay|sign|verify|send|provide|upload|book|contact)\b)"
-).dfa_size_limit(16 * 1024).build().expect("action conjunction regex")
+    crate::bounded_regex(
+        r"(?i)\s+(?:and|then|but|however)\s+(?P<next>(?:please\s+)?(?:pay|sign|verify|send|provide|upload|book|contact)\b)",
+    )
 });
 
 pub(super) fn read(input: &AskInput<'_>) -> AskFacts {

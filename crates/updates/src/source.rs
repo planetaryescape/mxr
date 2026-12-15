@@ -12,10 +12,7 @@ use crate::text::{capitalise, registrable_domain};
 
 /// "[acme/api]" or "[acme/api] " at the start of a subject: a repository.
 static REPO_TAG: Lazy<Regex> = Lazy::new(|| {
-    regex::RegexBuilder::new(r"(?i)^\s*(?:(?:re|fwd?):\s*)*\[([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)\]")
-        .dfa_size_limit(16 * 1024)
-        .build()
-        .expect("valid repo tag regex")
+    crate::bounded_regex(r"(?i)^\s*(?:(?:re|fwd?):\s*)*\[([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)\]")
 });
 
 /// The registrable domain of an address: "github.com" for

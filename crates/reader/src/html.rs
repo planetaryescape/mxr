@@ -8,10 +8,9 @@ use std::panic::AssertUnwindSafe;
 use std::process::Command;
 
 static COMMON_HTML_TAG_RE: Lazy<Regex> = Lazy::new(|| {
-    regex::RegexBuilder::new(
+    crate::bounded_regex(
         r"(?i)</?(?:html|head|body|title|meta|style|script|main|article|section|div|span|p|br|table|thead|tbody|tfoot|tr|td|th|a|img|h[1-6]|ul|ol|li|strong|b|em|i|center|font)\b[^>]*>",
-    ).dfa_size_limit(16 * 1024).build()
-    .expect("common HTML tag regex should compile")
+    )
 });
 
 /// Convert HTML to plain text.
@@ -175,18 +174,12 @@ fn render_in_process(html: &str) -> (String, bool) {
 }
 
 static STYLE_OR_SCRIPT_BLOCK_RE: Lazy<Regex> = Lazy::new(|| {
-    regex::RegexBuilder::new(r"(?is)<(?:style|script)\b[^>]*>.*?(?:</(?:style|script)\s*>|\z)")
-        .dfa_size_limit(16 * 1024)
-        .build()
-        .expect("style/script block regex should compile")
+    crate::bounded_regex(r"(?is)<(?:style|script)\b[^>]*>.*?(?:</(?:style|script)\s*>|\z)")
 });
 
 static HTML_TAG_RE: Lazy<Regex> = Lazy::new(|| {
     // Requiring a letter, `/` or `!` after `<` keeps "a < b" as text.
-    regex::RegexBuilder::new(r"<[a-zA-Z/!][^>]*>")
-        .dfa_size_limit(16 * 1024)
-        .build()
-        .expect("html tag regex should compile")
+    crate::bounded_regex(r"<[a-zA-Z/!][^>]*>")
 });
 
 const STRIP_HTML_INPUT_CAP: usize = 2 * 1024 * 1024;

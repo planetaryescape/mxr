@@ -164,15 +164,7 @@ fn normalisation_rules() -> &'static [(Regex, &'static str)] {
             (r"\d+", "<n>"),
         ]
         .into_iter()
-        .map(|(pattern, replacement)| {
-            (
-                regex::RegexBuilder::new(pattern)
-                    .dfa_size_limit(16 * 1024)
-                    .build()
-                    .expect("normalisation pattern is a valid regex"),
-                replacement,
-            )
-        })
+        .map(|(pattern, replacement)| (crate::bounded_regex(pattern), replacement))
         .collect()
     })
 }

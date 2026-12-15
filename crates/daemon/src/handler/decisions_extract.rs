@@ -13,10 +13,9 @@ use serde::Deserialize;
 use std::collections::HashMap;
 
 static DECISION_KEYWORDS: Lazy<Regex> = Lazy::new(|| {
-    regex::RegexBuilder::new(
+    crate::bounded_regex(
         r"(?i)\b(decided|agreed|we['\u{2019}]ll\s+use|settled|approved|go\s+with|chose|signed off)\b",
-    ).dfa_size_limit(16 * 1024).build()
-    .expect("valid regex")
+    )
 });
 
 #[derive(Debug, Deserialize)]

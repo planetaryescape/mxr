@@ -61,12 +61,8 @@ pub(super) async fn prepare_source(
             .map_err(|error| format!("Cannot forward original HTML: {error}"))?;
         validate_html_cid_references(body, &original_html)?;
     }
-    static CSS_URL: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::RegexBuilder::new(r#"(?i)url\(\s*['"]?(cid:[^'"\s)]+)"#)
-            .dfa_size_limit(16 * 1024)
-            .build()
-            .expect("static CSS CID URL regex")
-    });
+    static CSS_URL: std::sync::LazyLock<regex::Regex> =
+        std::sync::LazyLock::new(|| crate::bounded_regex(r#"(?i)url\(\s*['"]?(cid:[^'"\s)]+)"#));
     for capture in CSS_URL.captures_iter(&original_html) {
         validate_cid_reference(body, &capture[1])?;
     }

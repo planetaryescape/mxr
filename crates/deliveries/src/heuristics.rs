@@ -40,19 +40,13 @@ pub struct Assessment {
 }
 
 static ORDER_NUMBER: Lazy<Regex> = Lazy::new(|| {
-    regex::RegexBuilder::new(
-        r"(?i)\border\s*(?:#|no\.?|number)?\s*[:#]?\s*([A-Z0-9][A-Z0-9.\-]{4,})",
-    )
-    .dfa_size_limit(16 * 1024)
-    .build()
-    .expect("valid order-number regex")
+    crate::bounded_regex(r"(?i)\border\s*(?:#|no\.?|number)?\s*[:#]?\s*([A-Z0-9][A-Z0-9.\-]{4,})")
 });
 
 static ETA_ISO: Lazy<Regex> = Lazy::new(|| {
-    regex::RegexBuilder::new(
+    crate::bounded_regex(
         r"(?i)(?:arriv\w*|expected|estimated delivery|deliver(?:y|ed)?\s+by|arrives)\D{0,30}(\d{4}-\d{2}-\d{2})",
-    ).dfa_size_limit(16 * 1024).build()
-    .expect("valid eta-iso regex")
+    )
 });
 
 const ROLE_NOISE: &[&str] = &[

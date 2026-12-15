@@ -95,3 +95,23 @@ pub fn check_draft_deterministic(
     issues.extend(tone::check(draft, ctx, &config.tone));
     DraftSafetyReport::from_issues(issues)
 }
+
+pub(crate) const REGEX_DFA_SIZE_LIMIT: usize = 16 * 1024;
+
+pub(crate) fn bounded_regex(pattern: &str) -> regex::Regex {
+    regex::RegexBuilder::new(pattern)
+        .dfa_size_limit(REGEX_DFA_SIZE_LIMIT)
+        .build()
+        .expect("static regex pattern must compile")
+}
+
+pub(crate) fn bounded_regex_set<I, S>(patterns: I) -> regex::RegexSet
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    regex::RegexSetBuilder::new(patterns)
+        .dfa_size_limit(REGEX_DFA_SIZE_LIMIT)
+        .build()
+        .expect("static regex set must compile")
+}

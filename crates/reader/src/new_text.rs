@@ -33,44 +33,20 @@ const MIN_MATCHED_LINES: usize = 2;
 /// is looked for in.
 const SIGNATURE_TAIL_LINES: usize = 8;
 
-static ON_WROTE: Lazy<Regex> = Lazy::new(|| {
-    regex::RegexBuilder::new(r"(?i)^\s*(?:>\s*)*on\s.+\bwrote:\s*$")
-        .dfa_size_limit(16 * 1024)
-        .build()
-        .expect("on-wrote regex should compile")
-});
-static QUOTE_PREFIX: Lazy<Regex> = Lazy::new(|| {
-    regex::RegexBuilder::new(r"^\s*>")
-        .dfa_size_limit(16 * 1024)
-        .build()
-        .expect("quote-prefix regex should compile")
-});
+static ON_WROTE: Lazy<Regex> =
+    Lazy::new(|| crate::bounded_regex(r"(?i)^\s*(?:>\s*)*on\s.+\bwrote:\s*$"));
+static QUOTE_PREFIX: Lazy<Regex> = Lazy::new(|| crate::bounded_regex(r"^\s*>"));
 static ORIGINAL_MESSAGE: Lazy<Regex> = Lazy::new(|| {
-    regex::RegexBuilder::new(r"(?i)^\s*-{2,}\s*(original message|reply message)\s*-{2,}\s*$")
-        .dfa_size_limit(16 * 1024)
-        .build()
-        .expect("original-message regex should compile")
+    crate::bounded_regex(r"(?i)^\s*-{2,}\s*(original message|reply message)\s*-{2,}\s*$")
 });
 static FORWARDED_HEADER: Lazy<Regex> = Lazy::new(|| {
-    regex::RegexBuilder::new(
+    crate::bounded_regex(
         r"(?i)^\s*(?:-{2,}\s*forwarded message\s*-{2,}|begin forwarded message:)\s*$",
     )
-    .dfa_size_limit(16 * 1024)
-    .build()
-    .expect("forwarded-header regex should compile")
 });
-static HEADER_FROM: Lazy<Regex> = Lazy::new(|| {
-    regex::RegexBuilder::new(r"(?i)^\s*\*?from:\*?\s+\S")
-        .dfa_size_limit(16 * 1024)
-        .build()
-        .expect("from-header regex")
-});
-static HEADER_FOLLOW: Lazy<Regex> = Lazy::new(|| {
-    regex::RegexBuilder::new(r"(?i)^\s*\*?(sent|date|to|subject|cc):\*?\s")
-        .dfa_size_limit(16 * 1024)
-        .build()
-        .expect("header-follow regex")
-});
+static HEADER_FROM: Lazy<Regex> = Lazy::new(|| crate::bounded_regex(r"(?i)^\s*\*?from:\*?\s+\S"));
+static HEADER_FOLLOW: Lazy<Regex> =
+    Lazy::new(|| crate::bounded_regex(r"(?i)^\s*\*?(sent|date|to|subject|cc):\*?\s"));
 
 /// An earlier message in the same thread, as plain text with its own
 /// quotes still in (see [`plain_text`]).

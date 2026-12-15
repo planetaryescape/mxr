@@ -115,12 +115,7 @@ const MONTHS: &[&str] = &[
     "sunday",
 ];
 
-static TOKEN: Lazy<Regex> = Lazy::new(|| {
-    regex::RegexBuilder::new(r"[\p{L}\p{N}][\p{L}\p{N}+&'.]*")
-        .dfa_size_limit(16 * 1024)
-        .build()
-        .expect("valid token regex")
-});
+static TOKEN: Lazy<Regex> = Lazy::new(|| crate::bounded_regex(r"[\p{L}\p{N}][\p{L}\p{N}+&'.]*"));
 
 /// The product a title names, as shown ("Premium") and as a key
 /// ("premium"), or `None` when the title names only the issuer and the
@@ -183,17 +178,15 @@ fn is_ordinal(word: &str) -> bool {
 /// Negation only suppresses an ending in the same sentence; confirmations
 /// can mention what will never renew.
 static CANCELLED: Lazy<Regex> = Lazy::new(|| {
-    regex::RegexBuilder::new(
+    crate::bounded_regex(
         r"(?i)\b(?:subscription|membership|plan|trial)\b[^.]{0,40}\b(?:has been |was |is )?(?:cancell?ed|ended|has ended|terminated)\b|\bcancell?ation (?:confirmed|confirmation|complete)\b|\byou(?:'ve| have) cancell?ed\b|\bsorry to see you go\b|\bwe'?ve cancell?ed your\b",
-    ).dfa_size_limit(16 * 1024).build()
-    .expect("valid cancellation regex")
+    )
 });
 
 static NOT_AN_ENDING: Lazy<Regex> = Lazy::new(|| {
-    regex::RegexBuilder::new(
+    crate::bounded_regex(
         r"(?i)\bwill be\b|\bunless\b|\b(?:not|never)\b[^.]{0,40}\b(?:cancell?ed|ended|terminated)\b|\bfail|\bdeclin|\bupdate your payment\b|\baction required\b|\babout to\b|\bsoon\b|\breminder\b|\bundo\b|\bbooking\b|\breservation\b|\border\b",
-    ).dfa_size_limit(16 * 1024).build()
-    .expect("valid not-an-ending regex")
+    )
 });
 
 pub fn is_cancellation(subject: &str) -> bool {

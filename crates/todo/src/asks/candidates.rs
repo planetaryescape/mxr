@@ -12,31 +12,28 @@ static DUE: Lazy<Regex> = Lazy::new(|| {
 });
 static ALTERNATIVE_DATE: Lazy<Regex> = Lazy::new(|| trigger_regex("or"));
 static RELATIVE_DUE: Lazy<Regex> = Lazy::new(|| {
-    regex::RegexBuilder::new(r"(?i)\bwithin\s+(?:[0-9]{1,3}|an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(?:hours?|days?|weeks?)\b").dfa_size_limit(16 * 1024).build().expect("relative due candidate")
+    crate::bounded_regex(
+        r"(?i)\bwithin\s+(?:[0-9]{1,3}|an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(?:hours?|days?|weeks?)\b",
+    )
 });
 static REFERENCE: Lazy<Regex> = Lazy::new(|| {
-    regex::RegexBuilder::new(
-    r"(?i)\b(?P<kind>(?:account|invoice|policy|order)\b|(?:(?:payment|customer|beneficiary|your)\s+)?ref(?:erence)?\b\.?)\s*(?:(?P<marker>number|no\.?|reference|ref\.?|\#|:)\s*[:\#]?\s*)?(?P<value>[a-z0-9](?:[a-z0-9/-]|\.[a-z0-9]){1,40}(?: +[0-9]{2,12})*)\b"
-).dfa_size_limit(16 * 1024).build().expect("reference regex")
+    crate::bounded_regex(
+        r"(?i)\b(?P<kind>(?:account|invoice|policy|order)\b|(?:(?:payment|customer|beneficiary|your)\s+)?ref(?:erence)?\b\.?)\s*(?:(?P<marker>number|no\.?|reference|ref\.?|\#|:)\s*[:\#]?\s*)?(?P<value>[a-z0-9](?:[a-z0-9/-]|\.[a-z0-9]){1,40}(?: +[0-9]{2,12})*)\b",
+    )
 });
 /// A line that opens the biller's own banking details, which run to the next
 /// blank line.
 static BANK_DETAILS: Lazy<Regex> = Lazy::new(|| {
-    regex::RegexBuilder::new(
+    crate::bounded_regex(
         r"(?im)^[ \t]*(?:(?:banking|bank|payment)\s+(?:details|information|info)\b|pay(?:ments?)?\s+(?:in)?to\b|(?:bank|branch(?:\s+code)?|sort\s+code|beneficiary|payee|account\s+(?:holder|name)|swift|iban)\b)[^\n]*$",
-    ).dfa_size_limit(16 * 1024).build()
-    .expect("bank details regex")
+    )
 });
 static BANK_WORD: Lazy<Regex> = Lazy::new(|| {
-    regex::RegexBuilder::new(r"(?i)\b(?:bank|branch|sort\s+code|iban|swift|beneficiary|payee|bacs|eft|deposit(?:ed)?|into)\b").dfa_size_limit(16 * 1024).build()
-        .expect("bank word regex")
+    crate::bounded_regex(
+        r"(?i)\b(?:bank|branch|sort\s+code|iban|swift|beneficiary|payee|bacs|eft|deposit(?:ed)?|into)\b",
+    )
 });
-static CENTS: Lazy<Regex> = Lazy::new(|| {
-    regex::RegexBuilder::new(r"[.,][0-9]{2}$")
-        .dfa_size_limit(16 * 1024)
-        .build()
-        .expect("cents regex")
-});
+static CENTS: Lazy<Regex> = Lazy::new(|| crate::bounded_regex(r"[.,][0-9]{2}$"));
 
 /// The kind and value a reference match names. Every kind but a bare reference
 /// may trust its label; "reference: please" is prose, so that kind needs a digit.

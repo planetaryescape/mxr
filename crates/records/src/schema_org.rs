@@ -47,12 +47,9 @@ pub struct SchemaRecord {
 }
 
 static LD_JSON: Lazy<Regex> = Lazy::new(|| {
-    regex::RegexBuilder::new(
+    crate::bounded_regex(
         r#"(?is)<script[^>]+type\s*=\s*["']application/ld\+json["'][^>]*>(.*?)</script>"#,
     )
-    .dfa_size_limit(16 * 1024)
-    .build()
-    .expect("valid ld+json regex")
 });
 
 /// Every record the JSON-LD blocks in `html` describe, in document order.

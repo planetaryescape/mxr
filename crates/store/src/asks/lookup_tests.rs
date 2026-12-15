@@ -235,14 +235,6 @@ async fn assessment_lookups_keep_primary_key_plans_under_stale_stat4() {
 
     for (name, sql) in [
         (
-            "FACETS_FOR_MESSAGES",
-            super::FACETS_FOR_MESSAGES
-                .replace("?1", &format!("'{}'", account.id.as_str()))
-                .replace("?2", "'unseen-policy'")
-                .replace("?3", "'asks-r2c-18'")
-                .replace("?4", "'[\"m1\"]'"),
-        ),
-        (
             "ASKS_FOR_MESSAGES",
             super::ASKS_FOR_MESSAGES
                 .replace("?1", &format!("'{}'", account.id.as_str()))

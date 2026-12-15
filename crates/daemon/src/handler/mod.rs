@@ -80,7 +80,7 @@ pub(crate) mod job_recovery;
 mod keymap;
 mod llm_routes;
 pub(crate) mod local_read;
-pub(crate) mod mail_kind;
+mod mail_kind;
 mod mailbox;
 mod mailbox_accounts;
 pub(crate) mod messages;
@@ -210,6 +210,11 @@ pub(crate) use error::HandlerError;
 use error::HandlerResult;
 pub(crate) use reply_context::get_or_render_reply_context;
 pub(crate) use request_policy::request_is_abandonable;
+
+pub(crate) fn evict_idle_caches(state: &AppState) {
+    state.history_cache.evict_idle();
+    mail_kind::evict_idle_authored_cache();
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IpcLane {

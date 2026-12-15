@@ -3,51 +3,32 @@ use mxr_core::asks::{Act, Actor};
 use once_cell::sync::Lazy;
 use regex::Regex;
 
-static SUBJECT: Lazy<Regex> = Lazy::new(|| {
-    regex::RegexBuilder::new(r"(?i)^(i|we|he|she|they)\b(.*)$")
-        .dfa_size_limit(16 * 1024)
-        .build()
-        .expect("response subject regex")
-});
-static ADDRESSED: Lazy<Regex> = Lazy::new(|| {
-    regex::RegexBuilder::new(r"(?i)\byou\b")
-        .dfa_size_limit(16 * 1024)
-        .build()
-        .expect("response addressee regex")
-});
+static SUBJECT: Lazy<Regex> = Lazy::new(|| crate::bounded_regex(r"(?i)^(i|we|he|she|they)\b(.*)$"));
+static ADDRESSED: Lazy<Regex> = Lazy::new(|| crate::bounded_regex(r"(?i)\byou\b"));
 static NOMINAL_REQUEST: Lazy<Regex> = Lazy::new(|| {
-    regex::RegexBuilder::new(r"(?i)^\s+(?:(?:need|require|want|request)\s+|(?:would\s+)?appreciate\s+)(?:a|an|the|your)\s+(?:\p{L}+\s+)*$").dfa_size_limit(16 * 1024).build()
-        .expect("nominal response request regex")
+    crate::bounded_regex(
+        r"(?i)^\s+(?:(?:need|require|want|request)\s+|(?:would\s+)?appreciate\s+)(?:a|an|the|your)\s+(?:\p{L}+\s+)*$",
+    )
 });
 static COMMITMENT: Lazy<Regex> = Lazy::new(|| {
-    regex::RegexBuilder::new(r"(?i)^(?:'ll|\s+(?:will|(?:am|are|is) going to|promise to|can commit to))\s+(?:(?:\p{L}+ly|also|still|soon|then|just)\s+)*$").dfa_size_limit(16 * 1024).build()
-        .expect("response commitment predicate regex")
+    crate::bounded_regex(
+        r"(?i)^(?:'ll|\s+(?:will|(?:am|are|is) going to|promise to|can commit to))\s+(?:(?:\p{L}+ly|also|still|soon|then|just)\s+)*$",
+    )
 });
 static OFFER: Lazy<Regex> = Lazy::new(|| {
-    regex::RegexBuilder::new(
-        r"(?i)^\s+(?:can|could)\s+(?:(?:\p{L}+ly|also|still|soon|then|just)\s+)*$",
-    )
-    .dfa_size_limit(16 * 1024)
-    .build()
-    .expect("response offer predicate regex")
+    crate::bounded_regex(r"(?i)^\s+(?:can|could)\s+(?:(?:\p{L}+ly|also|still|soon|then|just)\s+)*$")
 });
 static DECLINED: Lazy<Regex> = Lazy::new(|| {
-    regex::RegexBuilder::new(r"(?i)^\s+(?:will not|won't|cannot|can't)\s+(?:(?:\p{L}+ly|also|still|soon|then|just)\s+)*$").dfa_size_limit(16 * 1024).build()
-        .expect("declined response predicate regex")
+    crate::bounded_regex(
+        r"(?i)^\s+(?:will not|won't|cannot|can't)\s+(?:(?:\p{L}+ly|also|still|soon|then|just)\s+)*$",
+    )
 });
-static EXPERIENCE: Lazy<Regex> = Lazy::new(|| {
-    regex::RegexBuilder::new(r"(?i)^how (?:was|were|did)\b")
-        .dfa_size_limit(16 * 1024)
-        .build()
-        .expect("experience question regex")
-});
-static FEEDBACK: Lazy<Regex> =
-    Lazy::new(|| {
-        regex::RegexBuilder::new(
+static EXPERIENCE: Lazy<Regex> = Lazy::new(|| crate::bounded_regex(r"(?i)^how (?:was|were|did)\b"));
+static FEEDBACK: Lazy<Regex> = Lazy::new(|| {
+    crate::bounded_regex(
         r"(?i)^(?:i|we)(?:'d| would) (?:love|welcome|appreciate) (?:your|some|any) feedback[.!]?$",
-    ).dfa_size_limit(16 * 1024).build()
-    .expect("optional feedback invitation regex")
-    });
+    )
+});
 
 /// Read the grammatical subject before the observed response verb. A mention
 /// of the addressee can instead govern an embedded request, so retain that

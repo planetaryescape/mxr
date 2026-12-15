@@ -163,7 +163,8 @@ pub struct Fact {
 /// A generic subject says nothing on its own: the body's first
 /// informative line is the fact instead.
 static GENERIC: Lazy<Regex> = Lazy::new(|| {
-    regex::RegexBuilder::new(r"(?ix)^(
+    crate::bounded_regex(
+        r"(?ix)^(
         (your\s+|a\s+|the\s+)?(new\s+|latest\s+|weekly\s+|daily\s+|monthly\s+)?
         (update|notification|summary|digest|report|activity|news|newsletter|alert|message|recap|roundup)s?
         (\s+(is\s+)?(here|ready|available|inside))?
@@ -172,46 +173,43 @@ static GENERIC: Lazy<Regex> = Lazy::new(|| {
       | (there'?s|there\s+is)\s+(something\s+)?new.*
       | (hello|hi)\b.*
       | \(no\s+subject\)
-    )[.!]?$").dfa_size_limit(16 * 1024).build()
-    .expect("valid generic regex")
+    )[.!]?$",
+    )
 });
 
 static PAYMENT_FAILED: Lazy<Regex> = Lazy::new(|| {
-    regex::RegexBuilder::new(r"(?i)(\b(payment|payout|charge|transfer|direct\s+debit|renewal|invoice)\b[^\n]{0,40}?\b(failed|declined|unsuccessful|didn'?t\s+go\s+through|could\s+not\s+be\s+(processed|completed|collected)|was\s+returned|bounced)\b|\bcard\s+(was\s+|has\s+been\s+)?declined\b|\b(couldn'?t|could\s+not|unable\s+to|were\s+unable\s+to)\s+(process|charge|collect|take)\s+(your\s+)?(latest\s+|recent\s+)?(payment|card))").dfa_size_limit(16 * 1024).build()
-        .expect("valid payment failed regex")
+    crate::bounded_regex(
+        r"(?i)(\b(payment|payout|charge|transfer|direct\s+debit|renewal|invoice)\b[^\n]{0,40}?\b(failed|declined|unsuccessful|didn'?t\s+go\s+through|could\s+not\s+be\s+(processed|completed|collected)|was\s+returned|bounced)\b|\bcard\s+(was\s+|has\s+been\s+)?declined\b|\b(couldn'?t|could\s+not|unable\s+to|were\s+unable\s+to)\s+(process|charge|collect|take)\s+(your\s+)?(latest\s+|recent\s+)?(payment|card))",
+    )
 });
 
 static ANOMALY: Lazy<Regex> = Lazy::new(|| {
-    regex::RegexBuilder::new(r"(?i)\b(failed|failing|failure|down|outage|degraded|broken|declined|suspended|blocked|rejected|bounced|overdue|exceeded|critical|errored|could\s+not|couldn'?t|unable\s+to|action\s+required|attention\s+required|immediate\s+action)\b").dfa_size_limit(16 * 1024).build()
-        .expect("valid anomaly regex")
+    crate::bounded_regex(
+        r"(?i)\b(failed|failing|failure|down|outage|degraded|broken|declined|suspended|blocked|rejected|bounced|overdue|exceeded|critical|errored|could\s+not|couldn'?t|unable\s+to|action\s+required|attention\s+required|immediate\s+action)\b",
+    )
 });
 
 static BUILD: Lazy<Regex> = Lazy::new(|| {
-    regex::RegexBuilder::new(
+    crate::bounded_regex(
         r"(?i)\b(build|run|workflow|pipeline|deploy|deployment|checks?|job|ci|tests?)\b",
     )
-    .dfa_size_limit(16 * 1024)
-    .build()
-    .expect("valid build regex")
 });
 
 static INCIDENT: Lazy<Regex> = Lazy::new(|| {
-    regex::RegexBuilder::new(r"(?i)\b(incident|outage|degraded|disruption|service\s+issue)\b|^\s*\[(investigating|identified|monitoring|resolved)\]").dfa_size_limit(16 * 1024).build()
-        .expect("valid incident regex")
+    crate::bounded_regex(
+        r"(?i)\b(incident|outage|degraded|disruption|service\s+issue)\b|^\s*\[(investigating|identified|monitoring|resolved)\]",
+    )
 });
 
 static STATE: Lazy<Regex> = Lazy::new(|| {
-    regex::RegexBuilder::new(r"(?i)\b(still\s+failing|passed|succeeded|successful|success|fixed|green|completed|resolved|recovered|failed|failing|failure|broken|errored|red|cancell?ed|investigating|identified|monitoring|scheduled|update)\b").dfa_size_limit(16 * 1024).build()
-        .expect("valid state regex")
+    crate::bounded_regex(
+        r"(?i)\b(still\s+failing|passed|succeeded|successful|success|fixed|green|completed|resolved|recovered|failed|failing|failure|broken|errored|red|cancell?ed|investigating|identified|monitoring|scheduled|update)\b",
+    )
 });
 
 /// Money in a link: never opened from a row.
-static MONEY_LINK: Lazy<Regex> = Lazy::new(|| {
-    regex::RegexBuilder::new(r"(?i)(pay|billing|checkout|invoice|payment|wallet|bank)")
-        .dfa_size_limit(16 * 1024)
-        .build()
-        .expect("valid money link regex")
-});
+static MONEY_LINK: Lazy<Regex> =
+    Lazy::new(|| crate::bounded_regex(r"(?i)(pay|billing|checkout|invoice|payment|wallet|bank)"));
 
 fn outcome(state: &str) -> TrackedOutcome {
     match state.to_ascii_lowercase().as_str() {

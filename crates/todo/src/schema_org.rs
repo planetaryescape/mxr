@@ -60,12 +60,9 @@ pub struct SchemaVerdict {
 }
 
 static LD_JSON: Lazy<Regex> = Lazy::new(|| {
-    regex::RegexBuilder::new(
+    crate::bounded_regex(
         r#"(?is)<script[^>]+type\s*=\s*["']application/ld\+json["'][^>]*>(.*?)</script>"#,
     )
-    .dfa_size_limit(16 * 1024)
-    .build()
-    .expect("valid ld+json regex")
 });
 
 /// Read every JSON-LD block in `html` for to-do markup.

@@ -104,19 +104,43 @@ impl Cues {
     pub fn without(self, other: Self) -> Self {
         Self(self.0 & !other.0)
     }
+
+    /// Every group in either `self` or `other`.
+    pub fn union(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+
+    /// True when no group matched.
+    pub fn is_empty(self) -> bool {
+        self.0 == 0
+    }
 }
 
 fn plain(text: &str) -> String {
     let mut low = String::with_capacity(text.len() + 2);
     low.push(' ');
-    for c in text.chars() {
-        if c.is_alphanumeric()
-            || matches!(c, '-' | '\'' | '%' | '£' | '$' | '€' | '©')
-            || is_mark(c)
-        {
-            low.extend(c.to_lowercase());
-        } else if !low.ends_with(' ') {
-            low.push(' ');
+    if text.is_ascii() {
+        for &byte in text.as_bytes() {
+            if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'\'' | b'%' | b'$') {
+                low.push(byte.to_ascii_lowercase() as char);
+            } else if !low.ends_with(' ') {
+                low.push(' ');
+            }
+        }
+    } else {
+        for c in text.chars() {
+            if c.is_ascii() {
+                let byte = c as u8;
+                if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'\'' | b'%' | b'$') {
+                    low.push(byte.to_ascii_lowercase() as char);
+                } else if !low.ends_with(' ') {
+                    low.push(' ');
+                }
+            } else if c.is_alphanumeric() || matches!(c, '£' | '€' | '©') || is_mark(c) {
+                low.extend(c.to_lowercase());
+            } else if !low.ends_with(' ') {
+                low.push(' ');
+            }
         }
     }
     if !low.ends_with(' ') {

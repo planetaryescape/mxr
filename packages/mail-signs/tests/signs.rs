@@ -90,3 +90,19 @@ fn a_long_text_is_cut_before_the_number_that_the_limit_splits() {
     assert_eq!(opening("code 123456", 11), "code 123456");
     assert_eq!(opening("確認コード", 2), "確認");
 }
+
+#[test]
+fn sign_buckets_match_bucketed_signs_exactly() {
+    let text = "Order number\n48210\nThanks";
+    let page = Page::new(&PHRASES, text, 12, vec![value(text, "48210")]);
+    let mut from_strings: Vec<usize> = page
+        .signs(&page.values[0])
+        .iter()
+        .chain(["=extra".to_string()].iter())
+        .map(|sign| mail_signs::bucket(sign, 65_536))
+        .collect();
+    from_strings.sort_unstable();
+    let mut from_buckets = page.sign_buckets(&page.values[0], 65_536, |emit| emit("=extra"));
+    from_buckets.sort_unstable();
+    assert_eq!(from_buckets, from_strings);
+}

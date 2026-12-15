@@ -50,14 +50,29 @@ impl<'a> Page<'a> {
         let mut subject_words = words(&text[..subject_end]);
         subject_words.sort_unstable();
         subject_words.dedup();
+        let by_line: Vec<Found> = lines
+            .iter()
+            .map(|line| lexicon.read(&text[line.clone()]))
+            .collect();
+        let subject = if lines.first().is_some_and(|first| {
+            first.start == 0 && first.end >= subject_end && first.end <= subject_end + 1
+        }) {
+            by_line[0].cues
+        } else if subject_end == 0 {
+            Cues::default()
+        } else {
+            lexicon.read(&text[..subject_end]).cues
+        };
+        let whole = if lines.len() <= 1 {
+            by_line.first().map_or(Cues::default(), |found| found.cues)
+        } else {
+            lexicon.read(text).cues
+        };
         Self {
             lexicon,
-            whole: lexicon.read(text).cues,
-            subject: lexicon.read(&text[..subject_end]).cues,
-            by_line: lines
-                .iter()
-                .map(|line| lexicon.read(&text[line.clone()]))
-                .collect(),
+            whole,
+            subject,
+            by_line,
             text,
             subject_end,
             subject_words,
@@ -89,7 +104,11 @@ pub fn words(text: &str) -> Vec<String> {
     for c in text.chars().chain([' ']) {
         let unspaced = is_unspaced(c) && c.is_alphabetic();
         if !unspaced && (c.is_alphabetic() || (c == '\'' && !word.is_empty())) {
-            word.extend(c.to_lowercase());
+            if c.is_ascii() {
+                word.push(c.to_ascii_lowercase());
+            } else {
+                word.extend(c.to_lowercase());
+            }
             continue;
         }
         if !word.is_empty() {
@@ -108,35 +127,98 @@ pub fn words(text: &str) -> Vec<String> {
     found
 }
 
+fn fnv32(sign: &str) -> u32 {
+    sign.bytes().fold(0x811c_9dc5_u32, |hash, byte| {
+        (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193)
+    })
+}
+
+fn fnv64(sign: &str) -> u64 {
+    sign.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+fn emit2(buf: &mut String, a: &str, b: &str, emit: &mut impl FnMut(&str)) {
+    buf.clear();
+    buf.push_str(a);
+    buf.push_str(b);
+    emit(buf);
+}
+
+fn emit3(buf: &mut String, a: &str, b: &str, c: &str, emit: &mut impl FnMut(&str)) {
+    buf.clear();
+    buf.push_str(a);
+    buf.push_str(b);
+    buf.push_str(c);
+    emit(buf);
+}
+
+fn emit4(buf: &mut String, a: &str, b: &str, c: &str, d: &str, emit: &mut impl FnMut(&str)) {
+    buf.clear();
+    buf.push_str(a);
+    buf.push_str(b);
+    buf.push_str(c);
+    buf.push_str(d);
+    emit(buf);
+}
+
+fn digit_str(n: usize) -> &'static str {
+    match n {
+        0 => "0",
+        1 => "1",
+        2 => "2",
+        3 => "3",
+        4 => "4",
+        5 => "5",
+        6 => "6",
+        7 => "7",
+        8 => "8",
+        9 => "9",
+        10 => "10",
+        11 => "11",
+        12 => "12",
+        13 => "13",
+        _ => "16",
+    }
+}
+
 impl Page<'_> {
-    /// The signs around `value`.
-    pub fn signs(&self, value: &Value) -> Vec<String> {
+    /// Visits every sign around `value` without allocating a `String` per sign.
+    /// A sign may be visited more than once; callers that need uniqueness should
+    /// deduplicate.
+    pub fn visit_signs(&self, value: &Value, mut emit: impl FnMut(&str)) {
         let lexicon = self.lexicon;
         let text = self.text;
         let at = value.at.clone();
-        let mut out = vec!["=".to_string()];
-        let mut add = |sign: String| out.push(sign);
+        let mut buf = String::with_capacity(64);
+        emit("=");
         let size = value.value.chars().filter(|c| *c != '-').count();
         let shape = value.shape;
-        add(format!("={shape}"));
-        add(format!("={shape}{}", size.min(13)));
+        emit2(&mut buf, "=", shape, &mut emit);
+        emit3(&mut buf, "=", shape, digit_str(size.min(13)), &mut emit);
         if value.value.contains('-') {
-            add(format!(
-                "=hyphen{}",
-                value.value.matches('-').count().min(3)
-            ));
+            emit2(
+                &mut buf,
+                "=hyphen",
+                digit_str(value.value.matches('-').count().min(3)),
+                &mut emit,
+            );
         }
         if value.spread {
-            add("=spread".into());
+            emit("=spread");
         } else if text[at.clone()].contains(char::is_whitespace) {
-            add("=grouped".into());
+            emit("=grouped");
         }
         for (side, next) in [
-            ("<", text[..at.start].chars().next_back()),
-            (">", text[at.end..].chars().next()),
+            ("=<", text[..at.start].chars().next_back()),
+            ("=>", text[at.end..].chars().next()),
         ] {
             if let Some(c) = next.filter(|c| !c.is_whitespace() && !c.is_alphanumeric()) {
-                add(format!("={side}{c}"));
+                buf.clear();
+                buf.push_str(side);
+                buf.push(c);
+                emit(&buf);
             }
         }
         let in_subject = at.start < self.subject_end;
@@ -162,30 +244,32 @@ impl Page<'_> {
         } else {
             "inside"
         };
-        add(format!("={place}"));
-        add(format!("={place} {shape}"));
-        add(format!(
-            "=line{}",
+        emit2(&mut buf, "=", place, &mut emit);
+        emit4(&mut buf, "=", place, " ", shape, &mut emit);
+        emit2(
+            &mut buf,
+            "=line",
             match line {
-                0..=3 => line,
-                4..=7 => 4,
-                8..=15 => 8,
-                _ => 16,
-            }
-        ));
+                0..=3 => digit_str(line),
+                4..=7 => "4",
+                8..=15 => "8",
+                _ => "16",
+            },
+            &mut emit,
+        );
         let rank = self
             .values
             .iter()
             .filter(|other| other.shape == value.shape && other.at.start < at.start)
             .count();
-        add(format!("=rank{}", rank.min(4)));
+        emit2(&mut buf, "=rank", digit_str(rank.min(4)), &mut emit);
         let same = self
             .values
             .iter()
             .filter(|other| other.value == value.value)
             .count();
         if same > 1 {
-            add("=repeats".into());
+            emit("=repeats");
         }
         if self
             .values
@@ -193,44 +277,44 @@ impl Page<'_> {
             .any(|other| other.value == value.value && other.at.start < self.subject_end)
             && !in_subject
         {
-            add("=in subject too".into());
+            emit("=in subject too");
         }
-        let above = line
-            .checked_sub(1)
-            .map(|above| words(&text[self.lines[above].clone()]))
-            .unwrap_or_default();
-        let below = self
-            .lines
-            .get(line + 1)
-            .map(|below| words(&text[below.clone()]))
-            .unwrap_or_default();
         for (distance, word) in lead.iter().rev().take(BEFORE).enumerate() {
             if distance < 3 {
-                add(format!("<{distance} {word}"));
+                emit4(&mut buf, "<", digit_str(distance), " ", word, &mut emit);
             }
-            add(format!("< {word}"));
+            emit2(&mut buf, "< ", word, &mut emit);
         }
         for pair in lead[lead.len().saturating_sub(BEFORE)..].windows(2) {
-            add(format!("<< {} {}", pair[0], pair[1]));
+            emit4(&mut buf, "<< ", &pair[0], " ", &pair[1], &mut emit);
         }
         for (distance, word) in tail.iter().take(AFTER).enumerate() {
             if distance < 2 {
-                add(format!(">{distance} {word}"));
+                emit4(&mut buf, ">", digit_str(distance), " ", word, &mut emit);
             }
-            add(format!("> {word}"));
+            emit2(&mut buf, "> ", word, &mut emit);
         }
         for pair in tail[..tail.len().min(AFTER)].windows(2) {
-            add(format!(">> {} {}", pair[0], pair[1]));
+            emit4(&mut buf, ">> ", &pair[0], " ", &pair[1], &mut emit);
         }
         if lead.len() < 3 {
+            let above = line
+                .checked_sub(1)
+                .map(|above| words(&text[self.lines[above].clone()]))
+                .unwrap_or_default();
+            let below = self
+                .lines
+                .get(line + 1)
+                .map(|below| words(&text[below.clone()]))
+                .unwrap_or_default();
             for word in above.iter().rev().take(12) {
-                add(format!("^ {word}"));
+                emit2(&mut buf, "^ ", word, &mut emit);
             }
             for pair in above[above.len().saturating_sub(12)..].windows(2) {
-                add(format!("^^ {} {}", pair[0], pair[1]));
+                emit4(&mut buf, "^^ ", &pair[0], " ", &pair[1], &mut emit);
             }
             for word in below.iter().take(10) {
-                add(format!("_ {word}"));
+                emit2(&mut buf, "_ ", word, &mut emit);
             }
         }
         let lead_cues = lexicon.read(&text[range.start..at.start]);
@@ -239,25 +323,26 @@ impl Page<'_> {
             .map_or(range.start, |stop| range.start + stop);
         let sentence = lexicon.read(&text[sentence_at..at.start]).cues;
         for name in lexicon.names(sentence) {
-            add(format!("=c< {name}"));
-            add(format!("=c< {name} {shape}"));
+            emit2(&mut buf, "=c< ", name, &mut emit);
+            emit4(&mut buf, "=c< ", name, " ", shape, &mut emit);
         }
         for name in lexicon.names(lead_cues.cues.without(sentence)) {
-            add(format!("=c<< {name}"));
+            emit2(&mut buf, "=c<< ", name, &mut emit);
         }
         let tail_cues = lexicon
             .read(text.get(at.end..range.end.max(at.end)).unwrap_or(""))
             .cues;
         for name in lexicon.names(tail_cues) {
-            add(format!("=c> {name}"));
+            emit2(&mut buf, "=c> ", name, &mut emit);
         }
         for distance in 1..=3 {
+            let dist = digit_str(distance);
             if let Some(above) = line.checked_sub(distance).filter(|_| !in_subject) {
                 for name in lexicon.names(self.by_line[above].cues) {
-                    add(format!("=c^{distance} {name}"));
+                    emit4(&mut buf, "=c^", dist, " ", name, &mut emit);
                     if alone {
-                        add(format!("=c^a {name}"));
-                        add(format!("=c^a {name} {shape}"));
+                        emit2(&mut buf, "=c^a ", name, &mut emit);
+                        emit4(&mut buf, "=c^a ", name, " ", shape, &mut emit);
                     }
                 }
             }
@@ -267,29 +352,29 @@ impl Page<'_> {
                 .into_iter()
                 .flat_map(|below| lexicon.names(below.cues))
             {
-                add(format!("=c_{distance} {name}"));
+                emit4(&mut buf, "=c_", dist, " ", name, &mut emit);
                 if alone {
-                    add(format!("=c_a {name}"));
+                    emit2(&mut buf, "=c_a ", name, &mut emit);
                 }
             }
         }
         for name in lexicon.names(self.subject) {
-            add(format!("=cs {name}"));
-            add(format!("=cs {name} {place}"));
+            emit2(&mut buf, "=cs ", name, &mut emit);
+            emit4(&mut buf, "=cs ", name, " ", place, &mut emit);
         }
         for name in lexicon.names(self.whole) {
-            add(format!("=cm {name}"));
-            add(format!("=cm {name} {shape}"));
+            emit2(&mut buf, "=cm ", name, &mut emit);
+            emit4(&mut buf, "=cm ", name, " ", shape, &mut emit);
         }
         if let Some(near) = lead_cues.nearest {
-            add(format!("=near {near}"));
-            add(format!("=near {near} {shape}"));
+            emit2(&mut buf, "=near ", near, &mut emit);
+            emit4(&mut buf, "=near ", near, " ", shape, &mut emit);
         } else if let Some(near) = line
             .checked_sub(1)
             .and_then(|above| self.by_line[above].nearest)
         {
-            add(format!("=near^ {near}"));
-            add(format!("=near^ {near} {shape}"));
+            emit2(&mut buf, "=near^ ", near, &mut emit);
+            emit4(&mut buf, "=near^ ", near, " ", shape, &mut emit);
         }
         let alike = self
             .values
@@ -300,17 +385,44 @@ impl Page<'_> {
                     && other.value != value.value
             })
             .count();
-        add(format!("=alike{}", alike.min(4)));
+        emit2(&mut buf, "=alike", digit_str(alike.min(4)), &mut emit);
         if !in_subject {
             for word in &self.subject_words {
-                add(format!("s {word}"));
+                emit2(&mut buf, "s ", word, &mut emit);
                 if alone {
-                    add(format!("sa {word}"));
+                    emit2(&mut buf, "sa ", word, &mut emit);
                 }
             }
         }
+    }
+
+    /// The signs around `value`.
+    pub fn signs(&self, value: &Value) -> Vec<String> {
+        let mut out = Vec::new();
+        self.visit_signs(value, |sign| out.push(sign.to_owned()));
         out.sort_unstable();
         out.dedup();
         out
+    }
+
+    /// Bucket indices for each unique sign around `value`, plus any extra signs
+    /// emitted by `extra`, hashed directly without allocating a `String` per sign.
+    pub fn sign_buckets(
+        &self,
+        value: &Value,
+        buckets: usize,
+        extra: impl FnOnce(&mut dyn FnMut(&str)),
+    ) -> Vec<usize> {
+        let mut seen: Vec<(u64, usize)> = Vec::with_capacity(128);
+        self.visit_signs(value, |sign| {
+            seen.push((fnv64(sign), fnv32(sign) as usize % buckets));
+        });
+        let mut add = |sign: &str| {
+            seen.push((fnv64(sign), fnv32(sign) as usize % buckets));
+        };
+        extra(&mut add);
+        seen.sort_unstable_by_key(|(key, _)| *key);
+        seen.dedup_by_key(|(key, _)| *key);
+        seen.into_iter().map(|(_, bucket)| bucket).collect()
     }
 }

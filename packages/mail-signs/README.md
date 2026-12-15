@@ -52,6 +52,11 @@ assert!(bucket(&signs[0], 1 << 16) < 1 << 16);
 - **`opening`** gives the first part of a long text and does not split a number.
 - **`page_text`** gives the text that a reader sees in an HTML page, without
   hidden parts, styles and scripts.
+- **`page_read`** returns that visible text alongside HTML structural cues
+  (`links`, `has_unsubscribe_link`, `has_hidden_text`, `layout_tables` and
+  `tracking_pixels`) in one pass.
+- **`Page::sign_buckets`** hashes every sign directly into table buckets
+  without allocating a `String` for each sign.
 
 A change to a sign changes the table it belongs to. Fit the weights of every
 crate that uses this one again after such a change.

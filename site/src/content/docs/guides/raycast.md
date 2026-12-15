@@ -28,6 +28,9 @@ Raycast’s persistent cache. Raycast saves the last card for each widget.
 
 ## Try sample mail
 
+If you only have the Mac app, [install the mxr CLI](/getting-started/install/#command-line-macos-and-linux)
+before running these commands in Terminal.
+
 1. Run `mxr demo --messages 2000 --no-tui`. If you already have a demo, check
    `mxr demo status` first. Changing its size resets the sample mail.
 2. In Raycast, note the current **mxr Data Directory**. Run

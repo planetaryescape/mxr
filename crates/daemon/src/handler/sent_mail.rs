@@ -85,8 +85,38 @@ pub(super) async fn ingest_sent_message(
         &str,
         String,
         Vec<String>,
-    ) = if let Some(gmail_id) = receipt.provider_message_id.as_deref() {
-        ("gmail", gmail_id.to_string(), vec!["SENT".to_string()])
+    ) = if let Some(provider_msg_id) = receipt.provider_message_id.as_deref() {
+        let account = state
+            .store
+            .get_account(&draft.account_id)
+            .await
+            .map_err(|error| error.to_string())?;
+        let is_jmap = account.as_ref().is_some_and(|acct| {
+            acct.send_backend
+                .as_ref()
+                .is_some_and(|backend| backend.provider_kind == mxr_core::ProviderKind::Jmap)
+                || acct
+                    .sync_backend
+                    .as_ref()
+                    .is_some_and(|backend| backend.provider_kind == mxr_core::ProviderKind::Jmap)
+        });
+        if is_jmap {
+            let sent_label = state
+                .store
+                .list_labels_by_account(&draft.account_id)
+                .await
+                .map_err(|error| error.to_string())?
+                .into_iter()
+                .find(|label| label.role == Some(mxr_core::Role::Sent))
+                .map_or_else(|| "Sent".to_string(), |label| label.provider_id);
+            ("jmap", provider_msg_id.to_string(), vec![sent_label])
+        } else {
+            (
+                "gmail",
+                provider_msg_id.to_string(),
+                vec!["SENT".to_string()],
+            )
+        }
     } else {
         let appended = if file_on_server {
             append_sent_to_server(state, draft, from, receipt).await

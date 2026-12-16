@@ -74,6 +74,8 @@ fn account_sync_kind_label(sync: &AccountSyncConfigData) -> String {
         AccountSyncConfigData::Imap { .. } => "imap".to_string(),
         AccountSyncConfigData::OutlookPersonal { .. } => "outlook".to_string(),
         AccountSyncConfigData::OutlookWork { .. } => "outlook-work".to_string(),
+        AccountSyncConfigData::Jmap { .. } => "jmap".to_string(),
+        AccountSyncConfigData::Pop3 { .. } => "pop3".to_string(),
         AccountSyncConfigData::Fake => "fake".to_string(),
     }
 }
@@ -81,6 +83,7 @@ fn account_sync_kind_label(sync: &AccountSyncConfigData) -> String {
 fn account_send_kind_label(send: &AccountSendConfigData) -> String {
     match send {
         AccountSendConfigData::Gmail => "gmail".to_string(),
+        AccountSendConfigData::Jmap => "jmap".to_string(),
         AccountSendConfigData::Smtp { .. } => "smtp".to_string(),
         AccountSendConfigData::OutlookPersonal { .. } => "outlook".to_string(),
         AccountSendConfigData::OutlookWork { .. } => "outlook-work".to_string(),

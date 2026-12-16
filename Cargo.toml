@@ -90,7 +90,9 @@ members = [
     "crates/provider-fake",
     "crates/provider-gmail",
     "crates/provider-imap",
+    "crates/provider-jmap",
     "crates/provider-outlook",
+    "crates/provider-pop3",
     "crates/provider-smtp",
     "crates/reader",
     "crates/records",
@@ -193,7 +195,9 @@ mxr-protocol = { path = "crates/protocol", version = "0.6.0" }
 mxr-provider-fake = { path = "crates/provider-fake", version = "0.6.0" }
 mxr-provider-gmail = { path = "crates/provider-gmail", version = "0.6.0" }
 mxr-provider-imap = { path = "crates/provider-imap", version = "0.6.0" }
+mxr-provider-jmap = { path = "crates/provider-jmap", version = "0.6.0" }
 mxr-provider-outlook = { path = "crates/provider-outlook", version = "0.6.0" }
+mxr-provider-pop3 = { path = "crates/provider-pop3", version = "0.6.0" }
 mxr-provider-smtp = { path = "crates/provider-smtp", version = "0.6.0" }
 mxr-reader = { path = "crates/reader", version = "0.6.0" }
 mxr-reading = { path = "crates/reading", version = "0.6.0" }
@@ -390,7 +394,9 @@ mxr-protocol = { workspace = true }
 mxr-provider-fake = { workspace = true }
 mxr-provider-gmail = { workspace = true }
 mxr-provider-imap = { workspace = true }
+mxr-provider-jmap = { workspace = true }
 mxr-provider-outlook = { workspace = true }
+mxr-provider-pop3 = { workspace = true }
 mxr-provider-smtp = { workspace = true }
 mxr-reader = { workspace = true }
 mxr-reading = { workspace = true }

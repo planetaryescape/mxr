@@ -1107,17 +1107,50 @@ async fn repair_account(name: &str, host: &dyn crate::DaemonHost) -> anyhow::Res
         .ok_or_else(|| anyhow::anyhow!("Account '{name}' not found"))?;
 
     let mut repairable = false;
-    if let Some(AccountSyncConfigData::Imap {
-        username,
-        password,
-        auth_required,
-        ..
-    }) = &mut account.sync
-    {
-        if *auth_required {
-            *password = Some(prompt_secret(&format!("IMAP password for {username}: "))?);
+    match &mut account.sync {
+        Some(AccountSyncConfigData::Imap {
+            username,
+            password,
+            auth_required,
+            ..
+        }) => {
+            if *auth_required {
+                *password = Some(prompt_secret(&format!("IMAP password for {username}: "))?);
+                repairable = true;
+            }
+        }
+        Some(AccountSyncConfigData::Jmap {
+            username,
+            password,
+            bearer_token_ref,
+            bearer_token,
+            auth_required,
+            ..
+        }) => {
+            if *auth_required {
+                if bearer_token_ref
+                    .as_deref()
+                    .is_some_and(|token_ref| !token_ref.trim().is_empty())
+                {
+                    *bearer_token = Some(prompt_secret(&format!(
+                        "JMAP bearer token for {username}: "
+                    ))?);
+                } else {
+                    *password = Some(prompt_secret(&format!("JMAP password for {username}: "))?);
+                }
+                repairable = true;
+            }
+        }
+        Some(AccountSyncConfigData::Pop3 {
+            username,
+            password,
+            auth_required,
+            ..
+        }) if *auth_required => {
+            *password = Some(prompt_secret(&format!("POP3 password for {username}: "))?);
             repairable = true;
         }
+        _ => {}
     }
 
     if let Some(AccountSendConfigData::Smtp {
@@ -1134,7 +1167,9 @@ async fn repair_account(name: &str, host: &dyn crate::DaemonHost) -> anyhow::Res
     }
 
     if !repairable {
-        anyhow::bail!("Account '{name}' has no password-backed IMAP/SMTP credentials to repair");
+        anyhow::bail!(
+            "Account '{name}' has no password-backed IMAP/SMTP/JMAP/POP3 credentials to repair"
+        );
     }
 
     match IpcClient::connect_to(&mxr_config::socket_path()).await {
@@ -1165,6 +1200,8 @@ fn describe_sync_data(sync: Option<&AccountSyncConfigData>) -> &'static str {
         Some(AccountSyncConfigData::Imap { .. }) => "imap",
         Some(AccountSyncConfigData::OutlookPersonal { .. }) => "outlook",
         Some(AccountSyncConfigData::OutlookWork { .. }) => "outlook-work",
+        Some(AccountSyncConfigData::Jmap { .. }) => "jmap",
+        Some(AccountSyncConfigData::Pop3 { .. }) => "pop3",
         Some(AccountSyncConfigData::Fake) => "fake",
         None => "none",
     }
@@ -1173,6 +1210,7 @@ fn describe_sync_data(sync: Option<&AccountSyncConfigData>) -> &'static str {
 fn describe_send_data(send: Option<&AccountSendConfigData>) -> &'static str {
     match send {
         Some(AccountSendConfigData::Gmail) => "gmail",
+        Some(AccountSendConfigData::Jmap) => "jmap",
         Some(AccountSendConfigData::Smtp { .. }) => "smtp",
         Some(AccountSendConfigData::OutlookPersonal { .. }) => "outlook",
         Some(AccountSendConfigData::OutlookWork { .. }) => "outlook-work",

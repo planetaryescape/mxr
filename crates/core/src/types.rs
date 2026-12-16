@@ -319,6 +319,8 @@ impl AccountAddressLookup for InMemoryAccountAddressLookup {
 pub enum ProviderKind {
     Gmail,
     Imap,
+    Jmap,
+    Pop3,
     Smtp,
     OutlookPersonal,
     OutlookWork,

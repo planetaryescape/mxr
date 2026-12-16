@@ -1152,6 +1152,96 @@ pub(super) async fn test_account_config(account: AccountConfigData) -> AccountOp
                     }
                 }
             }
+            AccountSyncConfigData::Jmap {
+                session_url,
+                username,
+                password_ref,
+                bearer_token_ref,
+                auth_required,
+                ..
+            } => {
+                match crate::provider_credentials::jmap_config_with_credentials(
+                    session_url,
+                    username,
+                    password_ref,
+                    bearer_token_ref,
+                    auth_required,
+                )
+                .and_then(|config| {
+                    mxr_provider_jmap::JmapProvider::new(
+                        mxr_core::AccountId::from_provider_id("jmap", &account.email),
+                        config,
+                    )
+                    .map_err(|error| error.to_string())
+                }) {
+                    Ok(provider) => match provider.test_connection().await {
+                        Ok(session) => {
+                            sync = Some(account_step(
+                                true,
+                                format!("JMAP sync ok: account {}", session.mail_account_id),
+                            ));
+                        }
+                        Err(error) => {
+                            ok = false;
+                            sync = Some(account_step(false, error.to_string()));
+                        }
+                    },
+                    Err(error) => {
+                        ok = false;
+                        sync = Some(account_step(false, error));
+                    }
+                }
+            }
+            AccountSyncConfigData::Pop3 {
+                host,
+                port,
+                username,
+                password_ref,
+                auth_required,
+                use_tls,
+                tls_mode,
+                tls_cert_sha256,
+                leave_on_server,
+                ..
+            } => {
+                match crate::provider_credentials::pop3_config_with_credentials(
+                    host,
+                    port,
+                    username,
+                    password_ref,
+                    auth_required,
+                    use_tls,
+                    tls_mode.map(crate::provider_credentials::protocol_tls_mode_to_pop3),
+                    tls_cert_sha256,
+                    leave_on_server,
+                ) {
+                    Ok(config) => {
+                        let provider = mxr_provider_pop3::Pop3Provider::new(
+                            mxr_core::AccountId::from_provider_id("pop3", &account.email),
+                            config,
+                        );
+                        match provider.server_certificate_sha256().await {
+                            Ok(fingerprint) => tls_fingerprint = fingerprint,
+                            Err(error) => {
+                                tracing::debug!("POP3 certificate probe failed: {error}");
+                            }
+                        }
+                        match provider.test_connection().await {
+                            Ok(()) => {
+                                sync = Some(account_step(true, "POP3 sync ok".into()));
+                            }
+                            Err(error) => {
+                                ok = false;
+                                sync = Some(account_step(false, error.to_string()));
+                            }
+                        }
+                    }
+                    Err(error) => {
+                        ok = false;
+                        sync = Some(account_step(false, error));
+                    }
+                }
+            }
             AccountSyncConfigData::Fake => {
                 sync = Some(account_step(true, "Fake sync provider (test-only)".into()));
             }
@@ -1181,6 +1271,32 @@ pub(super) async fn test_account_config(account: AccountConfigData) -> AccountOp
                 send = Some(account_step(
                     false,
                     "Gmail send requires a Gmail sync configuration to provide OAuth credentials."
+                        .into(),
+                ));
+            }
+        }
+        Some(AccountSendConfigData::Jmap) => {
+            let jmap_sync_ok = matches!(
+                (&account.sync, sync.as_ref()),
+                (Some(AccountSyncConfigData::Jmap { .. }), Some(step)) if step.ok
+            );
+            let has_jmap_sync = matches!(account.sync, Some(AccountSyncConfigData::Jmap { .. }));
+            if jmap_sync_ok {
+                send = Some(account_step(
+                    true,
+                    "JMAP send reachable (shares session and credentials with sync).".into(),
+                ));
+            } else if has_jmap_sync {
+                ok = false;
+                send = Some(account_step(
+                    false,
+                    "JMAP send unavailable because JMAP sync check failed.".into(),
+                ));
+            } else {
+                ok = false;
+                send = Some(account_step(
+                    false,
+                    "JMAP send requires a JMAP sync configuration to provide session credentials."
                         .into(),
                 ));
             }
@@ -1488,6 +1604,43 @@ fn sync_config_to_data(sync: mxr_config::SyncProviderConfig) -> AccountSyncConfi
             client_id,
             token_ref,
         },
+        mxr_config::SyncProviderConfig::Jmap {
+            session_url,
+            username,
+            password_ref,
+            bearer_token_ref,
+            auth_required,
+        } => AccountSyncConfigData::Jmap {
+            session_url,
+            username,
+            password_ref,
+            password: None,
+            bearer_token_ref,
+            bearer_token: None,
+            auth_required,
+        },
+        mxr_config::SyncProviderConfig::Pop3 {
+            host,
+            port,
+            username,
+            password_ref,
+            auth_required,
+            use_tls,
+            tls_mode,
+            tls_cert_sha256,
+            leave_on_server,
+        } => AccountSyncConfigData::Pop3 {
+            host,
+            port,
+            username,
+            password_ref,
+            password: None,
+            auth_required,
+            use_tls,
+            tls_mode: tls_mode.map(crate::provider_credentials::config_tls_mode_to_protocol),
+            tls_cert_sha256,
+            leave_on_server,
+        },
         mxr_config::SyncProviderConfig::Fake => AccountSyncConfigData::Fake,
     }
 }
@@ -1511,6 +1664,8 @@ fn config_sync_kind_label(sync: &mxr_config::SyncProviderConfig) -> String {
         mxr_config::SyncProviderConfig::Imap { .. } => "imap".into(),
         mxr_config::SyncProviderConfig::OutlookPersonal { .. } => "outlook".into(),
         mxr_config::SyncProviderConfig::OutlookWork { .. } => "outlook-work".into(),
+        mxr_config::SyncProviderConfig::Jmap { .. } => "jmap".into(),
+        mxr_config::SyncProviderConfig::Pop3 { .. } => "pop3".into(),
         mxr_config::SyncProviderConfig::Fake => "fake".into(),
     }
 }
@@ -1518,6 +1673,7 @@ fn config_sync_kind_label(sync: &mxr_config::SyncProviderConfig) -> String {
 fn config_send_kind_label(send: &mxr_config::SendProviderConfig) -> String {
     match send {
         mxr_config::SendProviderConfig::Gmail => "gmail".into(),
+        mxr_config::SendProviderConfig::Jmap => "jmap".into(),
         mxr_config::SendProviderConfig::Smtp { .. } => "smtp".into(),
         mxr_config::SendProviderConfig::OutlookPersonal { .. } => "outlook".into(),
         mxr_config::SendProviderConfig::OutlookWork { .. } => "outlook-work".into(),
@@ -1561,6 +1717,18 @@ fn config_sync_capabilities(sync: &mxr_config::SyncProviderConfig) -> AccountCap
             push: true,
             ..AccountCapabilitiesData::default()
         },
+        mxr_config::SyncProviderConfig::Jmap { .. } => AccountCapabilitiesData {
+            labels: true,
+            server_search: true,
+            delta_sync: true,
+            batch_operations: true,
+            native_thread_ids: true,
+            ..AccountCapabilitiesData::default()
+        },
+        mxr_config::SyncProviderConfig::Pop3 { .. } => AccountCapabilitiesData {
+            delta_sync: true,
+            ..AccountCapabilitiesData::default()
+        },
         mxr_config::SyncProviderConfig::Fake => AccountCapabilitiesData {
             labels: true,
             native_thread_ids: true,
@@ -1575,6 +1743,8 @@ fn provider_kind_label(kind: &mxr_core::ProviderKind) -> &'static str {
     match kind {
         mxr_core::ProviderKind::Gmail => "gmail",
         mxr_core::ProviderKind::Imap => "imap",
+        mxr_core::ProviderKind::Jmap => "jmap",
+        mxr_core::ProviderKind::Pop3 => "pop3",
         mxr_core::ProviderKind::Smtp => "smtp",
         mxr_core::ProviderKind::OutlookPersonal => "outlook-personal",
         mxr_core::ProviderKind::OutlookWork => "outlook-work",
@@ -1585,6 +1755,7 @@ fn provider_kind_label(kind: &mxr_core::ProviderKind) -> &'static str {
 fn send_config_to_data(send: mxr_config::SendProviderConfig) -> AccountSendConfigData {
     match send {
         mxr_config::SendProviderConfig::Gmail => AccountSendConfigData::Gmail,
+        mxr_config::SendProviderConfig::Jmap => AccountSendConfigData::Jmap,
         mxr_config::SendProviderConfig::OutlookPersonal {
             client_id,
             token_ref,
@@ -1690,6 +1861,42 @@ fn sync_data_to_config(
             client_id,
             token_ref,
         }),
+        AccountSyncConfigData::Jmap {
+            session_url,
+            username,
+            password_ref,
+            bearer_token_ref,
+            auth_required,
+            ..
+        } => Ok(mxr_config::SyncProviderConfig::Jmap {
+            session_url,
+            username,
+            password_ref,
+            bearer_token_ref,
+            auth_required,
+        }),
+        AccountSyncConfigData::Pop3 {
+            host,
+            port,
+            username,
+            password_ref,
+            auth_required,
+            use_tls,
+            tls_mode,
+            tls_cert_sha256,
+            leave_on_server,
+            ..
+        } => Ok(mxr_config::SyncProviderConfig::Pop3 {
+            host,
+            port,
+            username,
+            password_ref,
+            auth_required,
+            use_tls,
+            tls_mode: tls_mode.map(crate::provider_credentials::protocol_tls_mode_to_config),
+            tls_cert_sha256,
+            leave_on_server,
+        }),
         AccountSyncConfigData::Fake => Ok(mxr_config::SyncProviderConfig::Fake),
     }
 }
@@ -1699,6 +1906,7 @@ fn send_data_to_config(
 ) -> Result<mxr_config::SendProviderConfig, String> {
     match data {
         AccountSendConfigData::Gmail => Ok(mxr_config::SendProviderConfig::Gmail),
+        AccountSendConfigData::Jmap => Ok(mxr_config::SendProviderConfig::Jmap),
         AccountSendConfigData::OutlookPersonal {
             client_id,
             token_ref,
@@ -1745,11 +1953,14 @@ fn persist_account_passwords(account: &AccountConfigData) -> anyhow::Result<()> 
             Some(AccountSyncConfigData::Imap { .. }) => "imap",
             Some(AccountSyncConfigData::OutlookPersonal { .. }) => "outlook",
             Some(AccountSyncConfigData::OutlookWork { .. }) => "outlook-work",
+            Some(AccountSyncConfigData::Jmap { .. }) => "jmap",
+            Some(AccountSyncConfigData::Pop3 { .. }) => "pop3",
             Some(AccountSyncConfigData::Fake) => "fake",
             None => "none",
         },
         send_kind = %match account.send {
             Some(AccountSendConfigData::Gmail) => "gmail",
+            Some(AccountSendConfigData::Jmap) => "jmap",
             Some(AccountSendConfigData::Smtp { .. }) => "smtp",
             Some(AccountSendConfigData::OutlookPersonal { .. }) => "outlook",
             Some(AccountSendConfigData::OutlookWork { .. }) => "outlook-work",
@@ -1782,6 +1993,53 @@ fn persist_account_passwords(account: &AccountConfigData) -> anyhow::Result<()> 
     }) = &account.sync
     {
         persist_account_password("IMAP", *auth_required, username, password_ref, password)?;
+    }
+
+    if let Some(AccountSyncConfigData::Jmap {
+        session_url,
+        auth_required,
+        username,
+        password_ref,
+        password,
+        bearer_token_ref,
+        bearer_token,
+    }) = &account.sync
+    {
+        let secret_account = if username.trim().is_empty() {
+            session_url.as_str()
+        } else {
+            username.as_str()
+        };
+        if let Some(password) = password {
+            persist_account_password(
+                "JMAP",
+                *auth_required,
+                secret_account,
+                password_ref,
+                password,
+            )?;
+        }
+        if let Some(token) = bearer_token {
+            let token_ref = bearer_token_ref.as_deref().unwrap_or_default();
+            persist_account_password(
+                "JMAP bearer token",
+                *auth_required,
+                secret_account,
+                token_ref,
+                token,
+            )?;
+        }
+    }
+
+    if let Some(AccountSyncConfigData::Pop3 {
+        auth_required,
+        username,
+        password_ref,
+        password: Some(password),
+        ..
+    }) = &account.sync
+    {
+        persist_account_password("POP3", *auth_required, username, password_ref, password)?;
     }
 
     if let Some(AccountSendConfigData::Smtp {
@@ -1823,6 +2081,79 @@ fn repair_account_passwords(account: &AccountConfigData) -> anyhow::Result<usize
         }
     }
 
+    if let Some(AccountSyncConfigData::Jmap {
+        session_url,
+        auth_required,
+        username,
+        password_ref,
+        password,
+        bearer_token_ref,
+        bearer_token,
+    }) = &account.sync
+    {
+        if *auth_required {
+            let secret_account = if username.trim().is_empty() {
+                session_url.as_str()
+            } else {
+                username.as_str()
+            };
+            let has_token_ref = bearer_token_ref
+                .as_deref()
+                .is_some_and(|value| !value.trim().is_empty());
+            let has_password_ref = !password_ref.trim().is_empty();
+            if has_token_ref {
+                repairable += 1;
+                let token = bearer_token
+                    .as_deref()
+                    .filter(|token| !token.is_empty())
+                    .ok_or_else(|| {
+                        anyhow::anyhow!("JMAP bearer token is required to repair this account.")
+                    })?;
+                let token_ref = bearer_token_ref.as_deref().unwrap_or_default();
+                persist_account_password(
+                    "JMAP bearer token",
+                    true,
+                    secret_account,
+                    token_ref,
+                    token,
+                )?;
+                repaired += 1;
+            }
+            if has_password_ref {
+                repairable += 1;
+                let password = password
+                    .as_deref()
+                    .filter(|password| !password.is_empty())
+                    .ok_or_else(|| {
+                        anyhow::anyhow!("JMAP password is required to repair this account.")
+                    })?;
+                persist_account_password("JMAP", true, secret_account, password_ref, password)?;
+                repaired += 1;
+            }
+        }
+    }
+
+    if let Some(AccountSyncConfigData::Pop3 {
+        auth_required,
+        username,
+        password_ref,
+        password,
+        ..
+    }) = &account.sync
+    {
+        if *auth_required {
+            repairable += 1;
+            let password = password
+                .as_deref()
+                .filter(|password| !password.is_empty())
+                .ok_or_else(|| {
+                    anyhow::anyhow!("POP3 password is required to repair this account.")
+                })?;
+            persist_account_password("POP3", true, username, password_ref, password)?;
+            repaired += 1;
+        }
+    }
+
     if let Some(AccountSendConfigData::Smtp {
         auth_required,
         username,
@@ -1846,7 +2177,7 @@ fn repair_account_passwords(account: &AccountConfigData) -> anyhow::Result<usize
 
     if repairable == 0 {
         anyhow::bail!(
-            "Account '{}' has no password-backed IMAP/SMTP credentials to repair",
+            "Account '{}' has no password-backed IMAP/SMTP/JMAP/POP3 credentials to repair",
             account.key
         );
     }

@@ -1,0 +1,30 @@
+[package]
+name = "mxr-provider-pop3"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Internal: POP3 adapter for mxr"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+mxr-core = { workspace = true }
+mxr-mail-parse = { workspace = true }
+async-native-tls = { workspace = true }
+async-trait = { workspace = true }
+chrono = { workspace = true }
+constant_time_eq = { workspace = true }
+mail-parser = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true }

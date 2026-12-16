@@ -1269,7 +1269,12 @@ pub(crate) fn classify_sync_error(error: &str) -> &'static str {
         || lower.contains("index")
     {
         "store_index"
-    } else if lower.contains("imap") || lower.contains("smtp") || lower.contains("gmail") {
+    } else if lower.contains("imap")
+        || lower.contains("smtp")
+        || lower.contains("gmail")
+        || lower.contains("jmap")
+        || lower.contains("pop3")
+    {
         "protocol"
     } else {
         "unknown"
@@ -1328,6 +1333,8 @@ mod classify_sync_error_tests {
         assert_eq!(classify_sync_error("TLS connection timeout"), "network");
         assert_eq!(classify_sync_error("sqlite index lockbusy"), "store_index");
         assert_eq!(classify_sync_error("imap protocol violation"), "protocol");
+        assert_eq!(classify_sync_error("JMAP method error"), "protocol");
+        assert_eq!(classify_sync_error("POP3 -ERR bad command"), "protocol");
         assert_eq!(classify_sync_error("unexpected sync failure"), "unknown");
     }
 }

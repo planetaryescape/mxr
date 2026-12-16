@@ -312,4 +312,110 @@ tls_cert_sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abc
             }) if pin == "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
         ));
     }
+
+    #[test]
+    fn jmap_sync_and_send_round_trip_from_toml() {
+        let toml_str = r#"
+[accounts.fastmail]
+name = "Fastmail"
+email = "alice@fastmail.test"
+
+[accounts.fastmail.sync]
+type = "jmap"
+session_url = "https://api.fastmail.com/jmap/session"
+username = "alice@fastmail.test"
+password_ref = "mxr/fastmail-jmap-pw"
+bearer_token_ref = "mxr/fastmail-jmap-token"
+auth_required = true
+
+[accounts.fastmail.send]
+type = "jmap"
+"#;
+        let config = load_config_from_str(toml_str).expect("load jmap config");
+        let serialized = toml::to_string_pretty(&config).expect("serialize jmap config");
+        let reparsed = load_config_from_str(&serialized).expect("reparse jmap config");
+        let account = &reparsed.accounts["fastmail"];
+        assert!(matches!(
+            account.sync,
+            Some(SyncProviderConfig::Jmap {
+                ref session_url,
+                ref username,
+                ref password_ref,
+                bearer_token_ref: Some(ref token_ref),
+                auth_required: true,
+            }) if session_url == "https://api.fastmail.com/jmap/session"
+                && username == "alice@fastmail.test"
+                && password_ref == "mxr/fastmail-jmap-pw"
+                && token_ref == "mxr/fastmail-jmap-token"
+        ));
+        assert!(matches!(account.send, Some(SendProviderConfig::Jmap)));
+    }
+
+    #[test]
+    fn pop3_sync_round_trip_from_toml() {
+        let toml_str = r#"
+[accounts.legacy]
+name = "Legacy POP3"
+email = "bob@pop.example.test"
+
+[accounts.legacy.sync]
+type = "pop3"
+host = "pop.example.test"
+port = 110
+username = "bob@pop.example.test"
+password_ref = "mxr/legacy-pop3"
+auth_required = true
+use_tls = true
+tls_mode = "starttls"
+tls_cert_sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+leave_on_server = false
+
+[accounts.minimal_pop3]
+name = "Minimal POP3"
+email = "carol@pop.example.test"
+
+[accounts.minimal_pop3.sync]
+type = "pop3"
+host = "pop.example.test"
+port = 995
+username = "carol@pop.example.test"
+password_ref = "mxr/minimal-pop3"
+"#;
+        let config = load_config_from_str(toml_str).expect("load pop3 config");
+        let serialized = toml::to_string_pretty(&config).expect("serialize pop3 config");
+        let reparsed = load_config_from_str(&serialized).expect("reparse pop3 config");
+
+        let legacy = &reparsed.accounts["legacy"];
+        assert!(matches!(
+            legacy.sync,
+            Some(SyncProviderConfig::Pop3 {
+                ref host,
+                port: 110,
+                ref username,
+                ref password_ref,
+                auth_required: true,
+                use_tls: true,
+                tls_mode: Some(TlsMode::Starttls),
+                tls_cert_sha256: Some(ref pin),
+                leave_on_server: false,
+            }) if host == "pop.example.test"
+                && username == "bob@pop.example.test"
+                && password_ref == "mxr/legacy-pop3"
+                && pin == "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        ));
+
+        let minimal = &reparsed.accounts["minimal_pop3"];
+        assert!(matches!(
+            minimal.sync,
+            Some(SyncProviderConfig::Pop3 {
+                port: 995,
+                auth_required: true,
+                use_tls: true,
+                tls_mode: None,
+                tls_cert_sha256: None,
+                leave_on_server: true,
+                ..
+            })
+        ));
+    }
 }

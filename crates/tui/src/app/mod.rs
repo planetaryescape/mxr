@@ -1207,7 +1207,9 @@ fn account_form_from_config(account: mxr_protocol::AccountConfigData) -> Account
                 form.outlook_client_id = client_id.unwrap_or_default();
                 form.outlook_token_ref = token_ref;
             }
-            mxr_protocol::AccountSyncConfigData::Fake => {}
+            mxr_protocol::AccountSyncConfigData::Jmap { .. }
+            | mxr_protocol::AccountSyncConfigData::Pop3 { .. }
+            | mxr_protocol::AccountSyncConfigData::Fake => {}
         }
     } else {
         form.mode = AccountFormMode::SmtpOnly;
@@ -1258,7 +1260,10 @@ fn account_form_from_config(account: mxr_protocol::AccountConfigData) -> Account
                 form.gmail_token_ref = format!("mxr/{}-gmail", form.key);
             }
         }
-        Some(mxr_protocol::AccountSendConfigData::Fake) | None => {}
+        Some(
+            mxr_protocol::AccountSendConfigData::Jmap | mxr_protocol::AccountSendConfigData::Fake,
+        )
+        | None => {}
     }
 
     form

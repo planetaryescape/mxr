@@ -27,6 +27,11 @@ Paths are relative to the repository root.
 **Rejected**: Navigating away to run the command.
 **Where**: `apps/desktop/src-tauri/src/menu.rs`, `menu_action_script`; `apps/web/src/hooks/useDesktopMenu.ts`
 
+### Closing the desktop window unloads the hidden WebView after 60 seconds
+**Chosen**: `CloseRequested` hides the main window and starts a 60-second idle timer in `WindowLifecycle`. Reopening within 60 seconds shows the existing window immediately. After 60 seconds hidden, `unload_hidden_main` records the last same-origin bridge route and destroys the `WebviewWindow` so WebKit tears down its `Web Content` and `GPU` helper processes while `RunEvent::ExitRequested` (`code: None`) keeps the lightweight Rust shell alive for Dock reopen, global shortcut, or menu activation. Reopening recreates the window, re-runs `mxr web --session-json --no-open`, restores the saved local route when the origin still matches, and replays any pending compose or menu action after `PageLoadEvent::Finished`.
+**Rejected**: Keeping `WKWebView` alive indefinitely after `Cmd+W` (retains hundreds of MiB in WebKit helper processes while closed), or destroying the window immediately on `CloseRequested` (loses state on quick close-and-reopen).
+**Where**: `apps/desktop/src-tauri/src/window_lifecycle.rs`, `WindowLifecycle`; `apps/desktop/src-tauri/src/lib.rs`, `show_main`, `schedule_hidden_unload`, `unload_hidden_main`
+
 ### Raycast reads never mark mail seen or visited
 **Chosen**: Raycast lists read the daemon's ready-made views and send no "seen" or "opened" signal. The thread pane only reads and never calls `setRead`, caches nothing, and fetches only for the selected row.
 **Rejected**: Marking on read, which would clear the web app's "since you were last here" lines for mail the person only previewed.

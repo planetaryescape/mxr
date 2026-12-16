@@ -3,6 +3,7 @@ mod menu;
 mod mxr_cli;
 mod navigation;
 mod updates;
+mod window_lifecycle;
 
 use mxr_cli::LaunchError;
 use navigation::{
@@ -20,6 +21,9 @@ use tauri::{
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 use tauri_plugin_updater::UpdaterExt;
 use updates::{UpdateCheck, UpdateInfo};
+use window_lifecycle::{
+    restorable_bridge_url, restore_navigation_target, WindowLifecycle, HIDDEN_UNLOAD_DELAY,
+};
 
 const MAIN: &str = "main";
 const DESK: tauri::window::Color = tauri::window::Color(0x0d, 0x16, 0x1f, 0xff);
@@ -34,9 +38,13 @@ struct UpdateCheckState {
 #[derive(Default)]
 struct Shell {
     bridge: Mutex<Option<Url>>,
+    last_bridge_url: Mutex<Option<Url>>,
     bridge_loaded: AtomicBool,
     browser_code: Mutex<Option<String>>,
     launching: AtomicBool,
+    lifecycle: WindowLifecycle,
+    pending_new_message: AtomicBool,
+    pending_menu_command: Mutex<Option<String>>,
     update_check: Mutex<UpdateCheckState>,
     update_ready: AtomicBool,
     pending_ready_version: Mutex<Option<String>>,
@@ -46,6 +54,29 @@ struct Shell {
 impl Shell {
     fn bridge(&self) -> Option<Url> {
         self.bridge.lock().ok().and_then(|bridge| bridge.clone())
+    }
+
+    fn last_bridge_url(&self) -> Option<Url> {
+        self.last_bridge_url.lock().ok().and_then(|url| url.clone())
+    }
+
+    fn record_bridge_url(&self, url: Url) {
+        if let Ok(mut slot) = self.last_bridge_url.lock() {
+            *slot = Some(url);
+        }
+    }
+
+    fn set_pending_menu_command(&self, id: String) {
+        if let Ok(mut slot) = self.pending_menu_command.lock() {
+            *slot = Some(id);
+        }
+    }
+
+    fn take_pending_menu_command(&self) -> Option<String> {
+        self.pending_menu_command
+            .lock()
+            .ok()
+            .and_then(|mut slot| slot.take())
     }
 
     fn allowed_origin(&self) -> String {
@@ -76,33 +107,91 @@ fn configured_shortcut() -> Shortcut {
 }
 
 fn show_main(app: &AppHandle) -> Option<WebviewWindow> {
+    let shell = app.state::<Arc<Shell>>();
+    shell.lifecycle.mark_shown();
+    if let Some(window) = app.get_webview_window(MAIN) {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+        return Some(window);
+    }
+    create_main_window(app).ok()?;
     let window = app.get_webview_window(MAIN)?;
     let _ = window.show();
     let _ = window.unminimize();
     let _ = window.set_focus();
+    start_web(app);
     Some(window)
 }
 
-fn open_new_message(app: &AppHandle) {
-    let Some(window) = show_main(app) else { return };
+fn schedule_hidden_unload(app: &AppHandle) {
+    let shell = Arc::clone(&app.state::<Arc<Shell>>());
+    let (_, should_spawn) = shell.lifecycle.mark_hidden(HIDDEN_UNLOAD_DELAY);
+    if !should_spawn {
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || loop {
+        let generation = shell.lifecycle.wait_for_next_due();
+        let unload_app = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            unload_hidden_main(&unload_app, generation);
+        });
+    });
+}
+
+fn unload_hidden_main(app: &AppHandle, generation: u64) {
     let shell = app.state::<Arc<Shell>>();
-    if let Some(script) = shell
-        .bridge()
-        .and_then(|bridge| new_message_script(&bridge))
-    {
-        let _ = window.eval(script);
+    if shell.launching.load(Ordering::SeqCst) {
+        return;
+    }
+    if !shell.lifecycle.try_begin_unload(generation) {
+        return;
+    }
+    let Some(window) = app.get_webview_window(MAIN) else {
+        return;
+    };
+    if let Ok(current) = window.url() {
+        if let Some(saved) = restorable_bridge_url(&current, shell.bridge().as_ref()) {
+            shell.record_bridge_url(saved);
+        }
+    }
+    shell.bridge_loaded.store(false, Ordering::SeqCst);
+    if window.destroy().is_err() {
+        shell.lifecycle.cancel_failed_unload(generation);
     }
 }
 
-fn run_menu_command(app: &AppHandle, id: &str) {
-    let Some(window) = show_main(app) else { return };
+fn open_new_message(app: &AppHandle) {
     let shell = app.state::<Arc<Shell>>();
-    if let Some(script) = shell
-        .bridge()
-        .and_then(|bridge| menu::menu_action_script(&bridge, id))
-    {
-        let _ = window.eval(script);
+    let was_loaded = shell.bridge_loaded.load(Ordering::SeqCst);
+    let Some(window) = show_main(app) else { return };
+    if was_loaded && shell.bridge_loaded.load(Ordering::SeqCst) {
+        if let Some(script) = shell
+            .bridge()
+            .and_then(|bridge| new_message_script(&bridge))
+        {
+            let _ = window.eval(script);
+            return;
+        }
     }
+    shell.pending_new_message.store(true, Ordering::SeqCst);
+}
+
+fn run_menu_command(app: &AppHandle, id: &str) {
+    let shell = app.state::<Arc<Shell>>();
+    let was_loaded = shell.bridge_loaded.load(Ordering::SeqCst);
+    let Some(window) = show_main(app) else { return };
+    if was_loaded && shell.bridge_loaded.load(Ordering::SeqCst) {
+        if let Some(script) = shell
+            .bridge()
+            .and_then(|bridge| menu::menu_action_script(&bridge, id))
+        {
+            let _ = window.eval(script);
+            return;
+        }
+    }
+    shell.set_pending_menu_command(id.to_string());
 }
 
 fn show_update_banner(
@@ -312,10 +401,12 @@ fn start_web(app: &AppHandle) {
         let shell = app.state::<Arc<Shell>>();
         let target = match mxr_cli::launch(mxr_cli::LAUNCH_TIMEOUT) {
             Ok(target) => {
-                let mut navigate = target.url.clone();
-                if target.browser_code.is_some() {
-                    navigate.set_path(navigation::BROWSER_LAUNCH_PATH);
-                }
+                let saved = shell.last_bridge_url();
+                let navigate = restore_navigation_target(
+                    &target.url,
+                    target.browser_code.is_some(),
+                    saved.as_ref(),
+                );
                 if let Ok(mut bridge) = shell.bridge.lock() {
                     *bridge = Some(target.url.clone());
                 }
@@ -403,6 +494,19 @@ fn create_main_window(app: &AppHandle) -> tauri::Result<()> {
                 }
             }
             shell.bridge_loaded.store(true, Ordering::SeqCst);
+            if let Some(saved) = restorable_bridge_url(payload.url(), Some(&target)) {
+                shell.record_bridge_url(saved);
+            }
+            if shell.pending_new_message.swap(false, Ordering::SeqCst) {
+                if let Some(script) = new_message_script(&target) {
+                    let _ = window.eval(script);
+                }
+            }
+            if let Some(id) = shell.take_pending_menu_command() {
+                if let Some(script) = menu::menu_action_script(&target, &id) {
+                    let _ = window.eval(script);
+                }
+            }
             let pending_ready = shell
                 .pending_ready_version
                 .lock()
@@ -507,15 +611,26 @@ pub fn run() {
                 if window.label() == MAIN {
                     api.prevent_close();
                     let _ = window.hide();
+                    schedule_hidden_unload(window.app_handle());
                 }
             }
         })
         .build(tauri::generate_context!())
         .expect("failed to build the mxr desktop app");
 
-    app.run(|app, event| {
-        if let RunEvent::Reopen { .. } = event {
+    app.run(|app, event| match event {
+        RunEvent::Reopen { .. } => {
             show_main(app);
         }
+        RunEvent::ExitRequested {
+            api, code: None, ..
+        } if app
+            .state::<Arc<Shell>>()
+            .lifecycle
+            .is_unloaded_while_hidden() =>
+        {
+            api.prevent_exit();
+        }
+        _ => {}
     });
 }

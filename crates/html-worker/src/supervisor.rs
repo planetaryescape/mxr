@@ -472,7 +472,7 @@ impl Helper {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
-        #[cfg(all(target_os = "linux", target_env = "gnu"))]
+        #[cfg(any(target_os = "macos", all(target_os = "linux", target_env = "gnu")))]
         command
             .env(
                 "MALLOC_CONF",
@@ -481,8 +481,9 @@ impl Helper {
             .env(
                 "_RJEM_MALLOC_CONF",
                 "narenas:1,background_thread:false,dirty_decay_ms:0,muzzy_decay_ms:0,tcache_max:4096",
-            )
-            .env("MALLOC_ARENA_MAX", "1");
+            );
+        #[cfg(all(target_os = "linux", target_env = "gnu"))]
+        command.env("MALLOC_ARENA_MAX", "1");
         // Its own process group, so a Ctrl-C, Ctrl-Z or hangup aimed at the
         // terminal's foreground group reaches the parent and not the helper.
         #[cfg(unix)]

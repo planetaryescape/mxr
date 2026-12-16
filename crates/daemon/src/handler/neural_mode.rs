@@ -413,6 +413,7 @@ mod runtime {
             .evict_if_idle(Instant::now());
         if let Some(model) = evicted {
             drop(model);
+            crate::allocator::purge_unused();
             tracing::info!("evicted idle local neural mode classifier");
         }
     }

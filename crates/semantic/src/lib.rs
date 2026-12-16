@@ -1516,10 +1516,19 @@ impl SemanticEngine {
 
         let cache_dir = self.cache_dir.clone();
         let model = tokio::task::spawn_blocking(move || {
+            if !tokenizers::utils::parallelism::is_parallelism_configured() {
+                tokenizers::utils::parallelism::set_parallelism(false);
+            }
             std::fs::create_dir_all(&cache_dir)?;
+            let intra_threads = std::thread::available_parallelism()
+                .map_or(2, std::num::NonZeroUsize::get)
+                .clamp(1, 2);
             TextEmbedding::try_new(
                 TextInitOptions::new(embedding_model(profile))
                     .with_cache_dir(cache_dir)
+                    .with_intra_threads(intra_threads)
+                    .with_session_config("session.intra_op.allow_spinning", "0")
+                    .with_session_config("session.inter_op.allow_spinning", "0")
                     .with_show_download_progress(false),
             )
             .with_context(|| format!("load semantic profile {}", profile.as_str()))

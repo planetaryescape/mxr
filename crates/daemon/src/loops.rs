@@ -1142,6 +1142,7 @@ pub(crate) async fn post_sync_classification(
     if let Err(error) = crate::handler::arrivals::place_pending(state, account_id).await {
         tracing::warn!(account = %account_id, %error, "placing arrivals failed");
     }
+    crate::allocator::purge_unused();
 }
 
 /// Clears what the store delete cannot reach for mail the provider deleted,
@@ -2485,6 +2486,7 @@ pub async fn mutation_dedup_prune_loop(
         if let Err(e) = state.store.shrink_memory().await {
             tracing::warn!(error = %e, "PRAGMA shrink_memory failed");
         }
+        crate::allocator::purge_unused();
     }
 }
 
@@ -2679,6 +2681,7 @@ pub async fn snooze_loop(state: Arc<AppState>, mut shutdown_rx: watch::Receiver<
         crate::handler::evict_idle_caches(&state);
         let _ = mxr_html_worker::reap_idle();
         let _ = state.store.shrink_memory().await;
+        crate::allocator::purge_unused();
         match state.store.get_due_snoozes(chrono::Utc::now()).await {
             Ok(snoozed) => {
                 for item in snoozed {

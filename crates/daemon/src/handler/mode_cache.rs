@@ -388,6 +388,7 @@ impl ModeCache {
         };
         if emptied {
             super::evict_idle_caches(state);
+            crate::allocator::purge_unused();
         }
         for (view, lock) in due {
             let Ok(_building) = lock.try_lock() else {

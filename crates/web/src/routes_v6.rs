@@ -2268,9 +2268,9 @@ async fn get_inline_image(
         .await
         .map_err(|err| BridgeError::Ipc(format!("inline image unreadable: {err}")))?;
     Ok(crate::inline_images::response(
+        &headers,
         asset.mime_type.as_deref(),
         bytes,
-        "private, max-age=3600",
     ))
 }
 

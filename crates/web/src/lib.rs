@@ -28,6 +28,7 @@ mod place_routes;
 mod promise_routes;
 mod reading_routes;
 mod record_routes;
+mod remote_authority;
 mod remote_browser;
 pub mod remote_gateway;
 #[cfg(test)]
@@ -2093,12 +2094,44 @@ async fn download_attachment(
     }
 }
 
+fn cached_json_response<T: Serialize>(
+    request_headers: Option<&HeaderMap>,
+    value: &T,
+) -> Result<Response, BridgeError> {
+    let bytes = serde_json::to_vec(value)
+        .map_err(|err| BridgeError::Ipc(format!("response serialize: {err}")))?;
+    let etag = inline_images::strong_etag(&bytes);
+    if request_headers.is_some_and(|headers| inline_images::if_none_match_matches(headers, &etag)) {
+        return axum::response::Response::builder()
+            .status(StatusCode::NOT_MODIFIED)
+            .header(axum::http::header::ETAG, etag)
+            .header(
+                axum::http::header::CACHE_CONTROL,
+                inline_images::IMMUTABLE_CACHE_CONTROL,
+            )
+            .header(axum::http::header::VARY, inline_images::AUTH_VARY)
+            .body(axum::body::Body::empty())
+            .map_err(|err| BridgeError::Ipc(err.to_string()));
+    }
+    axum::response::Response::builder()
+        .status(StatusCode::OK)
+        .header(axum::http::header::CONTENT_TYPE, "application/json")
+        .header(axum::http::header::ETAG, etag)
+        .header(
+            axum::http::header::CACHE_CONTROL,
+            inline_images::IMMUTABLE_CACHE_CONTROL,
+        )
+        .header(axum::http::header::VARY, inline_images::AUTH_VARY)
+        .body(axum::body::Body::from(bytes))
+        .map_err(|err| BridgeError::Ipc(err.to_string()))
+}
+
 async fn attachment_transfer_metadata(
     State(state): State<AppState>,
     headers: HeaderMap,
     Query(auth): Query<AuthQuery>,
     Json(request): Json<AttachmentRequest>,
-) -> Result<Json<mxr_protocol::AttachmentTransferMetadata>, BridgeError> {
+) -> Result<Response, BridgeError> {
     ensure_authorized(&headers, auth.token.as_deref(), &state.config.auth_token)?;
     match ipc_request(
         &state.config.socket_path,
@@ -2109,7 +2142,9 @@ async fn attachment_transfer_metadata(
     )
     .await?
     {
-        ResponseData::AttachmentTransferMetadata { metadata } => Ok(Json(metadata)),
+        ResponseData::AttachmentTransferMetadata { metadata } => {
+            cached_json_response(None, &metadata)
+        }
         _ => Err(BridgeError::UnexpectedResponse),
     }
 }
@@ -2119,7 +2154,7 @@ async fn attachment_transfer_chunk(
     headers: HeaderMap,
     Query(auth): Query<AuthQuery>,
     Json(request): Json<AttachmentChunkRequest>,
-) -> Result<Json<mxr_protocol::AttachmentChunk>, BridgeError> {
+) -> Result<Response, BridgeError> {
     ensure_authorized(&headers, auth.token.as_deref(), &state.config.auth_token)?;
     match ipc_request(
         &state.config.socket_path,
@@ -2132,7 +2167,29 @@ async fn attachment_transfer_chunk(
     )
     .await?
     {
-        ResponseData::AttachmentChunk { chunk } => Ok(Json(chunk)),
+        ResponseData::AttachmentChunk { chunk } => cached_json_response(None, &chunk),
+        _ => Err(BridgeError::UnexpectedResponse),
+    }
+}
+
+async fn attachment_transfer_chunk_get(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<AttachmentChunkQuery>,
+) -> Result<Response, BridgeError> {
+    ensure_authorized(&headers, query.token.as_deref(), &state.config.auth_token)?;
+    match ipc_request(
+        &state.config.socket_path,
+        Request::ReadAttachmentChunk {
+            message_id: parse_message_id(&query.message_id)?,
+            attachment_id: parse_attachment_id(&query.attachment_id)?,
+            offset: query.offset,
+            length: query.length,
+        },
+    )
+    .await?
+    {
+        ResponseData::AttachmentChunk { chunk } => cached_json_response(Some(&headers), &chunk),
         _ => Err(BridgeError::UnexpectedResponse),
     }
 }
@@ -2752,6 +2809,7 @@ async fn system_mailbox_counts_request(
 /// carry the raw io-error text `bridge_error_is_missing_file` inspects; a clean
 /// close stays "connection closed").
 fn map_bridge_error(error: ClientError) -> BridgeError {
+    remote_browser::observe_client_error(&error);
     match error {
         ClientError::Connect { source, .. } => BridgeError::Connect(source.to_string()),
         ClientError::Daemon {
@@ -2818,7 +2876,7 @@ async fn bridge_events(mut socket: WebSocket, socket_path: PathBuf) {
     loop {
         tokio::select! {
             _ = auth_check.tick(), if remote_browser::proof().is_some() => {
-                if !remote_browser::validate_current(&socket_path).await { break; }
+                if !remote_browser::validate_current().await { break; }
             }
             event = connection.next_event() => {
                 let Ok(message) = event else {
@@ -2828,7 +2886,7 @@ async fn bridge_events(mut socket: WebSocket, socket_path: PathBuf) {
                     continue;
                 };
                 if remote_browser::session_id().is_some_and(|parent| !remote_browser::event_visible(&parent, &event)) { continue; }
-                if !matches!(event, mxr_protocol::DaemonEvent::ServerStopping { .. }) && !remote_browser::validate_current(&socket_path).await { break; }
+                if !matches!(event, mxr_protocol::DaemonEvent::ServerStopping { .. }) && !remote_browser::validate_current().await { break; }
                 let event = if remote_browser::proof().is_some() { remote_browser::public_event(event) } else { event };
                 let Ok(payload) = serde_json::to_string(&event) else {
                     break;

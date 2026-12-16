@@ -174,7 +174,7 @@ fn mail_router() -> Router<AppState> {
         )
         .route(
             "/attachments/transfer/chunk",
-            post(attachment_transfer_chunk),
+            post(attachment_transfer_chunk).get(attachment_transfer_chunk_get),
         )
         .route("/labels/create", post(create_label))
         .route("/labels/rename", post(rename_label))

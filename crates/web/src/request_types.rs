@@ -333,6 +333,16 @@ pub(super) struct AttachmentChunkRequest {
 }
 
 #[derive(Debug, Deserialize)]
+pub(super) struct AttachmentChunkQuery {
+    pub(super) message_id: String,
+    pub(super) attachment_id: String,
+    pub(super) offset: u64,
+    pub(super) length: u32,
+    #[serde(default)]
+    pub(super) token: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
 pub(super) struct UnsubscribeRequest {
     pub(super) message_id: String,
 }

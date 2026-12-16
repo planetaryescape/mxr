@@ -1,4 +1,4 @@
-//! Dedicated native-client gateway. No bootstrap, filesystem or administration routes.
+use crate::remote_authority::RemoteAuthority;
 use axum::{
     extract::{
         ws::{Message, WebSocket, WebSocketUpgrade},
@@ -13,47 +13,53 @@ use futures::{SinkExt, StreamExt};
 use mxr_client::IpcConnection;
 use mxr_core::RemoteSecret;
 use mxr_protocol::{
-    ClientKind, IpcCodec, IpcMessage, IpcPayload, RemoteRequest, Request, Response,
+    ClientKind, DaemonEvent, IpcCodec, IpcMessage, IpcPayload, RemoteRequest, Request, Response,
 };
-use std::path::PathBuf;
+use std::{
+    collections::VecDeque,
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc, Mutex,
+    },
+};
+use tokio::task::JoinSet;
 use tokio_util::{
     bytes::BytesMut,
     codec::{Decoder, Encoder},
 };
 
 const LIMIT: usize = 16 * 1024 * 1024 + 4;
+const MAX_IN_FLIGHT: usize = 8;
+const MAX_QUEUED_FRAMES: usize = 64;
+const EVENT_BUFFER: usize = 64;
 #[cfg(not(test))]
-const REQUEST_LIMIT: std::time::Duration = std::time::Duration::from_secs(110);
+const REQUEST_LIMIT: std::time::Duration = std::time::Duration::from_secs(125);
 #[cfg(test)]
 const REQUEST_LIMIT: std::time::Duration = std::time::Duration::from_millis(300);
 
-enum Relayed {
-    Answered(Response),
-    TimedOut(Response),
+enum DispatchOutcome {
+    Reply { id: u64, response: Box<Response> },
+    Unauthorized,
+    TransportFailed,
 }
 
 pub fn router(socket: PathBuf) -> Router {
+    router_with_authority(RemoteAuthority::new(socket))
+}
+
+fn router_with_authority(authority: Arc<RemoteAuthority>) -> Router {
     Router::new()
         .route("/api/v1/health", get(health))
         .route("/api/v1/remote/pairings", post(pairing))
         .route("/api/v1/remote/self/deregister", post(cleanup))
         .route("/api/v1/remote/ipc", get(upgrade))
         .layer(axum::extract::DefaultBodyLimit::max(16 * 1024))
-        .with_state(socket)
-}
-
-async fn call(socket: &std::path::Path, request: Request) -> Result<Response, StatusCode> {
-    let mut connection = IpcConnection::connect_supervised(socket, ClientKind::Web)
-        .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    connection
-        .request_response(request, |_| {}, Some(std::time::Duration::from_secs(10)))
-        .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)
+        .with_state(authority)
 }
 
 async fn pairing(
-    State(socket): State<PathBuf>,
+    State(authority): State<Arc<RemoteAuthority>>,
     Json(request): Json<RemoteRequest>,
 ) -> Result<Json<Response>, StatusCode> {
     if !matches!(
@@ -62,11 +68,11 @@ async fn pairing(
     ) {
         return Err(StatusCode::FORBIDDEN);
     }
-    public_response(call(&socket, Request::RemoteAuthority { request }).await?)
+    public_response(authority.call(Request::RemoteAuthority { request }).await?)
 }
 
 async fn cleanup(
-    State(socket): State<PathBuf>,
+    State(authority): State<Arc<RemoteAuthority>>,
     Json(request): Json<RemoteRequest>,
 ) -> Result<Json<Response>, StatusCode> {
     if !matches!(
@@ -75,7 +81,7 @@ async fn cleanup(
     ) {
         return Err(StatusCode::FORBIDDEN);
     }
-    public_response(call(&socket, Request::RemoteAuthority { request }).await?)
+    public_response(authority.call(Request::RemoteAuthority { request }).await?)
 }
 
 fn public_response(response: Response) -> Result<Json<Response>, StatusCode> {
@@ -86,7 +92,7 @@ fn public_response(response: Response) -> Result<Json<Response>, StatusCode> {
 }
 
 async fn upgrade(
-    State(socket): State<PathBuf>,
+    State(authority): State<Arc<RemoteAuthority>>,
     headers: HeaderMap,
     ws: WebSocketUpgrade,
 ) -> Result<impl IntoResponse, StatusCode> {
@@ -109,22 +115,20 @@ async fn upgrade(
     }
     let id = id.to_owned();
     let secret = RemoteSecret::new(secret.to_owned());
-    let _ = public_response(
-        call(
-            &socket,
-            Request::RemoteRead {
-                expected_workspace: None,
-                client_id: id.clone(),
-                mail_secret: secret.clone(),
-                request: Box::new(Request::GetRemoteReady),
-            },
-        )
-        .await?,
-    )?;
+    let ready = authority
+        .call(Request::RemoteRead {
+            expected_workspace: None,
+            client_id: id.clone(),
+            mail_secret: secret.clone(),
+            request: Box::new(Request::GetRemoteReady),
+        })
+        .await?;
+    authority.observe_response(&id, &secret, &ready);
+    let _ = public_response(ready)?;
     let mut response = ws
         .max_message_size(LIMIT)
         .max_frame_size(LIMIT)
-        .on_upgrade(move |ws| session(ws, socket, id, secret))
+        .on_upgrade(move |ws| session(ws, authority, id, secret))
         .into_response();
     response.headers_mut().insert(
         mxr_client::DECLARATION_PIPELINING_HEADER,
@@ -133,14 +137,19 @@ async fn upgrade(
     Ok(response)
 }
 
-async fn session(mut ws: WebSocket, socket: PathBuf, id: String, secret: RemoteSecret) {
-    let mut connection: Option<IpcConnection> = None;
+async fn session(
+    mut ws: WebSocket,
+    authority: Arc<RemoteAuthority>,
+    id: String,
+    secret: RemoteSecret,
+) {
+    let mut event_conn: Option<IpcConnection> = None;
     let mut declared_kind = None;
     let setup_deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
     let mut bytes = BytesMut::new();
     let mut codec = IpcCodec::new();
 
-    while connection.is_none() {
+    while event_conn.is_none() {
         let message = match tokio::time::timeout_at(setup_deadline, ws.next()).await {
             Ok(Some(Ok(m))) => m,
             _ => return,
@@ -177,12 +186,12 @@ async fn session(mut ws: WebSocket, socket: PathBuf, id: String, secret: RemoteS
                     }
                     match tokio::time::timeout_at(
                         setup_deadline,
-                        IpcConnection::connect_supervised(&socket, kind),
+                        IpcConnection::connect_supervised(authority.socket(), kind),
                     )
                     .await
                     {
                         Ok(Ok(opened)) => {
-                            connection = Some(opened);
+                            event_conn = Some(opened);
                             declared_kind = Some(kind);
                             if !send_frame(
                                 &mut ws,
@@ -244,7 +253,7 @@ async fn session(mut ws: WebSocket, socket: PathBuf, id: String, secret: RemoteS
         }
     }
 
-    let Some(mut connection) = connection else {
+    let Some(mut event_conn) = event_conn else {
         return;
     };
     let declared_kind = declared_kind.unwrap_or(ClientKind::Web);
@@ -256,190 +265,300 @@ async fn session(mut ws: WebSocket, socket: PathBuf, id: String, secret: RemoteS
         ClientKind::Agent => "agent",
         _ => "web",
     };
-    let session = Session {
-        socket: &socket,
-        id: &id,
-        secret: &secret,
-        session_id: &session_id,
+
+    let (events_tx, mut pending_events) = tokio::sync::mpsc::channel(EVENT_BUFFER);
+    let (stop_tx, mut stop_notice) = tokio::sync::watch::channel(None);
+    let skipped = Arc::new(AtomicU64::new(0));
+    let skipped_reader = skipped.clone();
+    let authority_reader = authority.clone();
+    let event_reader = tokio::spawn(async move {
+        while let Ok(frame) = event_conn.next_event().await {
+            if let IpcPayload::Event(event) = frame.payload {
+                if matches!(event, DaemonEvent::ServerStopping { .. }) {
+                    authority_reader.invalidate_all();
+                    stop_tx.send_replace(Some(event));
+                } else if events_tx.try_send(event).is_err() {
+                    skipped_reader.fetch_add(1, Ordering::Relaxed);
+                }
+            }
+        }
+        authority_reader.invalidate_all();
+    });
+
+    let ctx = SessionContext {
+        authority: authority.clone(),
+        id: id.clone(),
+        secret: secret.clone(),
+        session_id: session_id.clone(),
         surface,
         declared_kind,
+        worker_pool: Arc::new(Mutex::new(Vec::new())),
     };
+    let mut in_flight: JoinSet<DispatchOutcome> = JoinSet::new();
+    let mut queued: VecDeque<IpcMessage> = VecDeque::new();
     let mut heartbeat = tokio::time::interval_at(
         tokio::time::Instant::now() + std::time::Duration::from_secs(20),
         std::time::Duration::from_secs(20),
     );
 
-    let setup_forwarded = session
-        .forward_buffered(&mut ws, &mut codec, &mut connection, &mut bytes)
-        .await;
+    let mut setup_ok = decode_into_queue(&mut codec, &mut bytes, &mut queued);
+    if setup_ok {
+        setup_ok = drain_queue(&mut ws, &mut codec, &mut queued, &mut in_flight, &ctx).await;
+    }
+
+    let mut stopping_open = true;
+    let mut stop_sent = false;
     'session: loop {
-        if !setup_forwarded {
+        if !setup_ok {
             break;
         }
         tokio::select! {
+            biased;
+            changed = stop_notice.changed(), if stopping_open => {
+                if changed.is_err() {
+                    stopping_open = false;
+                    continue;
+                }
+                let notice = stop_notice.borrow_and_update().clone();
+                if let Some(event) = notice {
+                    if !send_frame(&mut ws, &mut codec, 0, IpcPayload::Event(event)).await {
+                        break 'session;
+                    }
+                    stop_sent = true;
+                }
+            }
+            joined = in_flight.join_next(), if !in_flight.is_empty() => {
+                match joined {
+                    Some(Ok(DispatchOutcome::Reply { id: frame_id, response })) => {
+                        if !send_frame(&mut ws, &mut codec, frame_id, IpcPayload::Response(*response)).await {
+                            break 'session;
+                        }
+                    }
+                    Some(
+                        Ok(DispatchOutcome::Unauthorized | DispatchOutcome::TransportFailed)
+                        | Err(_),
+                    ) => {
+                        break 'session;
+                    }
+                    None => {}
+                }
+                if !drain_queue(&mut ws, &mut codec, &mut queued, &mut in_flight, &ctx).await {
+                    break 'session;
+                }
+            }
+            event = pending_events.recv() => {
+                let Some(event) = event else {
+                    if !stop_sent {
+                        let notice = stop_notice.borrow_and_update().clone();
+                        if let Some(notice) = notice {
+                            let _ = send_frame(&mut ws, &mut codec, 0, IpcPayload::Event(notice)).await;
+                        }
+                    }
+                    break 'session;
+                };
+                if !crate::remote_browser::event_visible(&id, &event) {
+                    continue;
+                }
+                if !authority.is_authenticated(&id, &secret).await {
+                    break 'session;
+                }
+                if !send_frame(
+                    &mut ws,
+                    &mut codec,
+                    0,
+                    IpcPayload::Event(crate::remote_browser::public_event(event)),
+                )
+                .await
+                {
+                    break 'session;
+                }
+                let lagged = skipped.swap(0, Ordering::Relaxed);
+                if lagged > 0
+                    && !send_frame(
+                        &mut ws,
+                        &mut codec,
+                        0,
+                        IpcPayload::Event(DaemonEvent::EventsLagged { skipped: lagged }),
+                    )
+                    .await
+                {
+                    break 'session;
+                }
+            }
             _ = heartbeat.tick() => {
-                if !touch(&socket, &id, &secret, &session_id, surface).await && !authenticated(&socket, &id, &secret).await {
-                    break;
+                if !authority.touch(&id, &secret, &session_id, surface, true).await
+                    && !authority.is_authenticated(&id, &secret).await
+                {
+                    break 'session;
                 }
             }
-            event = connection.next_event() => {
-                let Ok(frame) = event else { break; };
-                if let IpcPayload::Event(event) = frame.payload {
-                    if !crate::remote_browser::event_visible(&id, &event) { continue; }
-                    if !matches!(event, mxr_protocol::DaemonEvent::ServerStopping { .. }) && !authenticated(&socket, &id, &secret).await {
-                        break;
-                    }
-                    if !send_frame(&mut ws, &mut codec, 0, IpcPayload::Event(crate::remote_browser::public_event(event))).await {
-                        break;
-                    }
-                }
-            }
-            message = ws.next() => {
+            message = ws.next(), if queued.len() < MAX_QUEUED_FRAMES => {
                 match message {
                     Some(Ok(Message::Binary(data))) => {
                         let mut offset = 0;
                         while offset < data.len() {
                             let size = (LIMIT - bytes.len()).min(data.len() - offset);
-                            if size == 0 { break 'session; }
+                            if size == 0 {
+                                break 'session;
+                            }
                             bytes.extend_from_slice(&data[offset..offset + size]);
                             offset += size;
-                            if !session.forward_buffered(&mut ws, &mut codec, &mut connection, &mut bytes).await {
+                            if !decode_into_queue(&mut codec, &mut bytes, &mut queued) {
                                 break 'session;
                             }
                         }
+                        if !drain_queue(&mut ws, &mut codec, &mut queued, &mut in_flight, &ctx).await {
+                            break 'session;
+                        }
                     }
                     Some(Ok(Message::Ping(data))) => {
-                        if ws.send(Message::Pong(data)).await.is_err() { break; }
+                        if ws.send(Message::Pong(data)).await.is_err() {
+                            break 'session;
+                        }
                     }
                     Some(Ok(Message::Pong(_))) => (),
-                    _ => break,
+                    _ => break 'session,
                 }
             }
         }
     }
 
-    let _ = call(
-        &socket,
-        Request::RemoteAuthority {
-            request: RemoteRequest::CloseSession {
-                client_id: id,
-                mail_secret: secret,
-                session_id,
-            },
-        },
-    )
-    .await;
+    event_reader.abort();
+    in_flight.abort_all();
+    authority.close_session(&id, &secret, &session_id).await;
     let _ = ws.close().await;
 }
 
-struct Session<'a> {
-    socket: &'a std::path::Path,
-    id: &'a str,
-    secret: &'a RemoteSecret,
-    session_id: &'a str,
-    surface: &'a str,
+#[derive(Clone)]
+struct SessionContext {
+    authority: Arc<RemoteAuthority>,
+    id: String,
+    secret: RemoteSecret,
+    session_id: String,
+    surface: &'static str,
     declared_kind: ClientKind,
+    worker_pool: Arc<Mutex<Vec<IpcConnection>>>,
 }
 
-impl Session<'_> {
-    /// Forward every complete frame in `bytes`. A pipelined client sends its
-    /// first request with the declaration, so frames can already be buffered
-    /// when setup ends. `false` ends the session.
-    async fn forward_buffered(
-        &self,
-        ws: &mut WebSocket,
-        codec: &mut IpcCodec,
-        connection: &mut IpcConnection,
-        bytes: &mut BytesMut,
-    ) -> bool {
-        loop {
-            let frame = match codec.decode(bytes) {
-                Ok(Some(frame)) => frame,
-                Ok(None) => return true,
-                Err(_) => return false,
-            };
-            if frame.source != self.declared_kind
-                || matches!(
-                    frame.payload,
-                    IpcPayload::Request(Request::DeclareClient { .. })
-                )
-            {
-                let response = Response::error_kinded(
-                    "request conflicts with the declared client identity",
-                    mxr_protocol::IpcErrorKind::Policy,
-                );
-                if !send_frame(ws, codec, frame.id, IpcPayload::Response(response)).await {
-                    return false;
-                }
-                continue;
-            }
-            let IpcPayload::Request(request) = frame.payload else {
-                return false;
-            };
-            if !touch(
-                self.socket,
-                self.id,
-                self.secret,
-                self.session_id,
-                self.surface,
-            )
-            .await
-                && !authenticated(self.socket, self.id, self.secret).await
-            {
-                return false;
-            }
-            let response = match request_with_events(
-                connection,
-                ws,
-                codec,
-                self.socket,
-                self.id,
-                self.secret,
-                Request::RemoteRead {
-                    expected_workspace: frame.expected_workspace,
-                    client_id: self.id.to_owned(),
-                    mail_secret: self.secret.clone(),
-                    request: Box::new(request),
-                },
-            )
-            .await
-            {
-                Ok(Relayed::Answered(response)) => (response, false),
-                Ok(Relayed::TimedOut(response)) => (response, true),
-                Err(()) => return false,
-            };
-            let (response, desynchronised) = response;
-            if !send_frame(ws, codec, frame.id, IpcPayload::Response(response)).await
-                || desynchronised
-            {
-                return false;
-            }
+fn decode_into_queue(
+    codec: &mut IpcCodec,
+    bytes: &mut BytesMut,
+    queued: &mut VecDeque<IpcMessage>,
+) -> bool {
+    loop {
+        match codec.decode(bytes) {
+            Ok(Some(frame)) => queued.push_back(frame),
+            Ok(None) => return true,
+            Err(_) => return false,
         }
     }
 }
 
-async fn touch(
-    socket: &std::path::Path,
-    id: &str,
-    secret: &RemoteSecret,
-    session: &str,
-    surface: &str,
+async fn drain_queue(
+    ws: &mut WebSocket,
+    codec: &mut IpcCodec,
+    queued: &mut VecDeque<IpcMessage>,
+    in_flight: &mut JoinSet<DispatchOutcome>,
+    ctx: &SessionContext,
 ) -> bool {
-    matches!(
-        call(
-            socket,
-            Request::RemoteAuthority {
-                request: RemoteRequest::TouchSession {
-                    client_id: id.into(),
-                    mail_secret: secret.clone(),
-                    session_id: session.into(),
-                    surface: surface.into(),
+    while in_flight.len() < MAX_IN_FLIGHT {
+        let Some(frame) = queued.pop_front() else {
+            return true;
+        };
+        if frame.source != ctx.declared_kind
+            || matches!(
+                frame.payload,
+                IpcPayload::Request(Request::DeclareClient { .. })
+            )
+        {
+            let response = Response::error_kinded(
+                "request conflicts with the declared client identity",
+                mxr_protocol::IpcErrorKind::Policy,
+            );
+            if !send_frame(ws, codec, frame.id, IpcPayload::Response(response)).await {
+                return false;
+            }
+            continue;
+        }
+        let IpcPayload::Request(request) = frame.payload else {
+            return false;
+        };
+        let task_ctx = ctx.clone();
+        let frame_id = frame.id;
+        let expected_workspace = frame.expected_workspace;
+        in_flight.spawn(async move {
+            dispatch_request(task_ctx, frame_id, expected_workspace, request).await
+        });
+    }
+    true
+}
+
+async fn dispatch_request(
+    ctx: SessionContext,
+    frame_id: u64,
+    expected_workspace: Option<mxr_protocol::ArchiveWorkspaceData>,
+    request: Request,
+) -> DispatchOutcome {
+    if !ctx
+        .authority
+        .touch(&ctx.id, &ctx.secret, &ctx.session_id, ctx.surface, false)
+        .await
+        && !ctx.authority.is_authenticated(&ctx.id, &ctx.secret).await
+    {
+        return DispatchOutcome::Unauthorized;
+    }
+    let popped = ctx
+        .worker_pool
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .pop();
+    let mut connection = match popped {
+        Some(connection) => connection,
+        None => {
+            match IpcConnection::connect_supervised(ctx.authority.socket(), ctx.declared_kind).await
+            {
+                Ok(connection) => connection,
+                Err(_) => {
+                    ctx.authority.invalidate_all();
+                    return DispatchOutcome::TransportFailed;
                 }
             }
-        )
-        .await,
-        Ok(Response::Ok { .. })
-    )
+        }
+    };
+    let remote = Request::RemoteRead {
+        expected_workspace,
+        client_id: ctx.id.clone(),
+        mail_secret: ctx.secret.clone(),
+        request: Box::new(request),
+    };
+    match connection
+        .request_response(remote, |_| {}, Some(REQUEST_LIMIT))
+        .await
+    {
+        Ok(response) => {
+            ctx.authority
+                .observe_response(&ctx.id, &ctx.secret, &response);
+            let mut pool = ctx
+                .worker_pool
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if pool.len() < MAX_IN_FLIGHT {
+                pool.push(connection);
+            }
+            DispatchOutcome::Reply {
+                id: frame_id,
+                response: Box::new(response),
+            }
+        }
+        Err(mxr_client::ClientError::Timeout(limit)) => DispatchOutcome::Reply {
+            id: frame_id,
+            response: Box::new(timed_out(limit)),
+        },
+        Err(_) => {
+            ctx.authority.invalidate_all();
+            DispatchOutcome::TransportFailed
+        }
+    }
 }
 
 async fn send_frame(
@@ -474,7 +593,6 @@ pub async fn serve(socket: PathBuf, address: std::net::SocketAddr) -> Result<(),
     axum::serve(listener, router(socket)).await
 }
 
-/// Correlate a listener with its explicit socket without exposing host filesystem paths.
 pub fn profile_id(socket: &std::path::Path) -> String {
     uuid::Uuid::new_v5(
         &uuid::Uuid::NAMESPACE_URL,
@@ -482,13 +600,17 @@ pub fn profile_id(socket: &std::path::Path) -> String {
     )
     .to_string()
 }
-async fn health(State(socket): State<PathBuf>) -> Json<serde_json::Value> {
-    Json(
-        serde_json::json!({"service":"mxr-remote-gateway","protocol_version":mxr_protocol::IPC_PROTOCOL_VERSION,"profile_id":profile_id(&socket)}),
-    )
+
+async fn health(State(authority): State<Arc<RemoteAuthority>>) -> Json<serde_json::Value> {
+    Json(serde_json::json!({
+        "service": "mxr-remote-gateway",
+        "protocol_version": mxr_protocol::IPC_PROTOCOL_VERSION,
+        "profile_id": profile_id(authority.socket()),
+    }))
 }
+
 async fn browser_grant(
-    State(socket): State<PathBuf>,
+    State(authority): State<Arc<RemoteAuthority>>,
     headers: HeaderMap,
     Json(request): Json<RemoteRequest>,
 ) -> Result<Json<Response>, StatusCode> {
@@ -496,10 +618,9 @@ async fn browser_grant(
     {
         return Err(StatusCode::FORBIDDEN);
     }
-    public_response(call(&socket, Request::RemoteAuthority { request }).await?)
+    public_response(authority.call(Request::RemoteAuthority { request }).await?)
 }
 
-/// The advertised HTTPS origin is fixed by the host operator, never forwarded headers.
 pub async fn serve_with_origin(
     socket: PathBuf,
     address: std::net::SocketAddr,
@@ -508,105 +629,15 @@ pub async fn serve_with_origin(
     if !address.ip().is_loopback() {
         return Err(std::io::Error::other("Remote gateway must bind loopback"));
     }
-    let browser = crate::remote_browser::router(socket.clone(), &origin)?;
+    let authority = RemoteAuthority::new(socket);
+    let browser = crate::remote_browser::router_with_authority(authority.clone(), &origin)?;
     let listener = tokio::net::TcpListener::bind(address).await?;
-    let native = router(socket.clone()).merge(
+    let native = router_with_authority(authority.clone()).merge(
         Router::new()
             .route("/api/v1/remote/browser-grants", post(browser_grant))
-            .with_state(socket),
+            .with_state(authority),
     );
     axum::serve(listener, native.fallback_service(browser)).await
-}
-
-async fn authenticated(socket: &std::path::Path, id: &str, secret: &RemoteSecret) -> bool {
-    matches!(
-        call(
-            socket,
-            Request::RemoteAuthority {
-                request: RemoteRequest::Authenticate {
-                    client_id: id.into(),
-                    mail_secret: secret.clone()
-                }
-            }
-        )
-        .await,
-        Ok(Response::Ok { .. })
-    )
-}
-
-/// Forward lifecycle events while a provider operation is still in flight. The
-/// ordinary event slot and stopping slot each retain at most one IPC frame.
-async fn request_with_events(
-    connection: &mut IpcConnection,
-    ws: &mut WebSocket,
-    codec: &mut IpcCodec,
-    socket: &std::path::Path,
-    id: &str,
-    secret: &RemoteSecret,
-    request: Request,
-) -> Result<Relayed, ()> {
-    use mxr_protocol::DaemonEvent;
-    use std::sync::{
-        atomic::{AtomicU64, Ordering},
-        Arc,
-    };
-    let (events, mut pending) = tokio::sync::mpsc::channel(1);
-    let (stopping, mut stop_notice) = tokio::sync::watch::channel(None);
-    let skipped = Arc::new(AtomicU64::new(0));
-    let dropped = skipped.clone();
-    let call = connection.request_response(
-        request,
-        move |event| {
-            if matches!(event, DaemonEvent::ServerStopping { .. }) {
-                stopping.send_replace(Some(event));
-            } else if events.try_send(event).is_err() {
-                dropped.fetch_add(1, Ordering::Relaxed);
-            }
-        },
-        Some(REQUEST_LIMIT),
-    );
-    tokio::pin!(call);
-    let mut events_open = true;
-    let mut stopping_open = true;
-    let mut notice_sent = false;
-    loop {
-        tokio::select! {
-            biased;
-            changed = stop_notice.changed(), if stopping_open => {
-                if changed.is_err() { stopping_open = false; continue; }
-                let notice = stop_notice.borrow_and_update().clone();
-                if let Some(event) = notice {
-                    if !send_frame(ws, codec, 0, IpcPayload::Event(event)).await { return Err(()); }
-                    notice_sent = true;
-                }
-            }
-            event = pending.recv(), if events_open => {
-                let Some(event) = event else { events_open = false; continue; };
-                if !crate::remote_browser::event_visible(id, &event) { continue; }
-                if !authenticated(socket, id, secret).await { return Err(()); }
-                if !send_frame(ws, codec, 0, IpcPayload::Event(crate::remote_browser::public_event(event))).await { return Err(()); }
-            }
-            response = &mut call => {
-                if !notice_sent {
-                    let notice = stop_notice.borrow_and_update().clone();
-                    if let Some(event) = notice {
-                        if !send_frame(ws, codec, 0, IpcPayload::Event(event)).await { return Err(()); }
-                    }
-                }
-                while let Ok(event) = pending.try_recv() {
-                    if crate::remote_browser::event_visible(id, &event) && authenticated(socket, id, secret).await
-                        && !send_frame(ws, codec, 0, IpcPayload::Event(crate::remote_browser::public_event(event))).await { return Err(()); }
-                }
-                let skipped = skipped.load(Ordering::Relaxed);
-                if skipped > 0 && !send_frame(ws, codec, 0, IpcPayload::Event(DaemonEvent::EventsLagged { skipped })).await { return Err(()); }
-                return match response {
-                    Ok(response) => Ok(Relayed::Answered(response)),
-                    Err(mxr_client::ClientError::Timeout(limit)) => Ok(Relayed::TimedOut(timed_out(limit))),
-                    Err(_) => Err(()),
-                };
-            }
-        }
-    }
 }
 
 fn timed_out(limit: std::time::Duration) -> Response {

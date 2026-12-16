@@ -905,7 +905,7 @@ stop                      Stop the detached local bridge
 --foreground              Run bridge in the current terminal for debugging
 ```
 
-For a paired mailbox, finish pairing with `mxr connect`, then run `mxr web`.
+For a paired mailbox, finish pairing with `mxr connect`, then run `mxr web`. To sign in from any browser without pairing a CLI client first, create a reusable host access key on the server with `mxr serve key create` and enter it on the server's sign-in page.
 
 ---
 

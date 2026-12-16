@@ -13,10 +13,94 @@ use mxr_protocol::{
     ClientKind, RemoteRequest, RemoteResponse, Request as IpcRequest, ResponseData,
 };
 use serde::Deserialize;
-use std::{path::Path, sync::Arc};
+use std::{
+    collections::VecDeque,
+    path::Path,
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
 
 const COOKIE: &str = "__Host-mxr-session";
-const LOGIN: &str = r#"<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Connect to mxr</title><body><main><h1>Connect to mxr</h1><p>Run <code>mxr web</code> on your paired computer, then enter its single-use code. It expires after two minutes.</p><form method="post" action="/api/v1/remote/browser-session"><label>Connection code <input name="code" type="password" required autocomplete="off" minlength="64" maxlength="64"></label><button autofocus>Connect</button></form></main></body></html>"#;
+const MAX_SIGN_IN_FAILURES: usize = 10;
+const SIGN_IN_WINDOW: Duration = Duration::from_secs(60);
+const LOGIN_CSP: &str = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
+
+struct SignInLimiter {
+    failures: Mutex<VecDeque<Instant>>,
+}
+
+impl SignInLimiter {
+    fn new() -> Self {
+        Self {
+            failures: Mutex::new(VecDeque::new()),
+        }
+    }
+
+    fn prune(queue: &mut VecDeque<Instant>, now: Instant) {
+        while let Some(&front) = queue.front() {
+            if now.saturating_duration_since(front) >= SIGN_IN_WINDOW {
+                queue.pop_front();
+            } else {
+                break;
+            }
+        }
+    }
+
+    fn allow(&self) -> bool {
+        let now = Instant::now();
+        let mut queue = self
+            .failures
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        Self::prune(&mut queue, now);
+        queue.len() < MAX_SIGN_IN_FAILURES
+    }
+
+    fn record_failure(&self) {
+        let now = Instant::now();
+        let mut queue = self
+            .failures
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        Self::prune(&mut queue, now);
+        queue.push_back(now);
+    }
+
+    fn reset(&self) {
+        let mut queue = self
+            .failures
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        queue.clear();
+    }
+}
+
+enum BrowserCredential {
+    AccessKey {
+        client_id: String,
+        mail_secret: RemoteSecret,
+    },
+    OneTimeCode(RemoteSecret),
+}
+
+fn parse_credential(raw: &str) -> Option<BrowserCredential> {
+    let trimmed = raw.trim();
+    if let Some((client_id, secret)) = trimmed.split_once(':') {
+        if uuid::Uuid::parse_str(client_id).is_ok() && valid_secret(secret) {
+            return Some(BrowserCredential::AccessKey {
+                client_id: client_id.into(),
+                mail_secret: RemoteSecret::new(secret.into()),
+            });
+        }
+        return None;
+    }
+    if valid_secret(trimmed) {
+        return Some(BrowserCredential::OneTimeCode(RemoteSecret::new(
+            trimmed.into(),
+        )));
+    }
+    None
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum ProofKind {
@@ -65,6 +149,7 @@ struct BrowserState {
     origin: String,
     authority: String,
     authority_client: Arc<RemoteAuthority>,
+    sign_in_limiter: Arc<SignInLimiter>,
 }
 
 #[cfg(test)]
@@ -105,6 +190,7 @@ pub(super) fn router_with_authority(
         origin,
         authority,
         authority_client,
+        sign_in_limiter: Arc::new(SignInLimiter::new()),
     });
     Ok(crate::router::app_with_state(app)
         .route("/api/v1/remote/ready", get(ready).with_state(state.clone()))
@@ -130,6 +216,7 @@ pub(super) fn native_bearer_router(authority_client: Arc<RemoteAuthority>) -> Ro
         origin: String::new(),
         authority: String::new(),
         authority_client,
+        sign_in_limiter: Arc::new(SignInLimiter::new()),
     });
     crate::router::native_api_with_state(app)
         .route("/api/v1/remote/ready", get(ready).with_state(state.clone()))
@@ -449,16 +536,23 @@ struct Claim {
 async fn issue_session(
     state: &BrowserState,
     replace_session: Option<(String, RemoteSecret)>,
-    code: String,
+    credential: BrowserCredential,
 ) -> Response {
-    match state
-        .authority_client
-        .call_authority(RemoteRequest::ClaimBrowserCode {
-            code: RemoteSecret::new(code),
+    let request = match credential {
+        BrowserCredential::AccessKey {
+            client_id,
+            mail_secret,
+        } => RemoteRequest::ClaimBrowserKey {
+            client_id,
+            mail_secret,
             replace_session,
-        })
-        .await
-    {
+        },
+        BrowserCredential::OneTimeCode(code) => RemoteRequest::ClaimBrowserCode {
+            code,
+            replace_session,
+        },
+    };
+    match state.authority_client.call_authority(request).await {
         Ok(ResponseData::RemoteAuthority {
             response:
                 RemoteResponse::BrowserSession {
@@ -467,6 +561,7 @@ async fn issue_session(
                     expires_at,
                 },
         }) => {
+            state.sign_in_limiter.reset();
             let age = (expires_at - chrono::Utc::now().timestamp()).max(0);
             let value = format!(
                 "{COOKIE}={session_id}:{}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age={age}",
@@ -485,8 +580,17 @@ async fn issue_session(
             );
             response
         }
-        Err(status) => status.into_response(),
-        _ => StatusCode::UNAUTHORIZED.into_response(),
+        Err(StatusCode::SERVICE_UNAVAILABLE) => login_response(
+            StatusCode::SERVICE_UNAVAILABLE,
+            Some("The mxr mail daemon is unavailable. Try again in a moment."),
+        ),
+        Err(_) | Ok(_) => {
+            state.sign_in_limiter.record_failure();
+            login_response(
+                StatusCode::UNAUTHORIZED,
+                Some("That key or code is invalid or expired. Check it and try again."),
+            )
+        }
     }
 }
 
@@ -495,13 +599,23 @@ async fn claim(
     headers: axum::http::HeaderMap,
     Form(form): Form<Claim>,
 ) -> Response {
-    if !valid_secret(&form.code) {
-        return StatusCode::UNAUTHORIZED.into_response();
+    if !state.sign_in_limiter.allow() {
+        return login_response(
+            StatusCode::TOO_MANY_REQUESTS,
+            Some("Too many failed sign-in attempts. Wait a minute and try again."),
+        );
     }
+    let Some(credential) = parse_credential(&form.code) else {
+        state.sign_in_limiter.record_failure();
+        return login_response(
+            StatusCode::UNAUTHORIZED,
+            Some("That key or code is invalid or expired. Check it and try again."),
+        );
+    };
     let mut request = Request::new(axum::body::Body::empty());
     *request.headers_mut() = headers;
     let existing = cookie(&request, &state.authority_client).map(|proof| (proof.id, proof.secret));
-    issue_session(&state, existing, form.code).await
+    issue_session(&state, existing, credential).await
 }
 
 pub(super) async fn status(socket: &Path) -> Result<ResponseData, BridgeError> {
@@ -680,16 +794,28 @@ pub(super) fn event_visible(parent: &str, event: &mxr_protocol::DaemonEvent) -> 
     }
 }
 
-fn login() -> Response {
+fn login_html(error: Option<&str>) -> String {
+    let alert = match error {
+        Some(message) => format!(r#"<p class="error" role="alert">{message}</p>"#),
+        None => String::new(),
+    };
+    format!(
+        r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Connect to mxr</title><style>:root{{color-scheme:light dark}}*{{box-sizing:border-box}}body{{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;font-family:system-ui,-apple-system,sans-serif;background:#0e1116;color:#e6edf3}}@media(prefers-color-scheme:light){{body{{background:#f6f8fa;color:#1f2328}}}}main{{width:100%;max-width:420px;padding:28px;border-radius:12px;border:1px solid rgba(128,128,128,.25);background:rgba(128,128,128,.08)}}h1{{margin:0 0 10px;font-size:1.35rem}}p{{margin:0 0 16px;line-height:1.5;font-size:.92rem;opacity:.85}}code{{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.86em}}.error{{padding:10px 12px;border-radius:8px;border:1px solid #f85149;background:rgba(248,81,73,.14);color:#ff7b72;opacity:1}}@media(prefers-color-scheme:light){{.error{{color:#b42318}}}}form{{display:grid;gap:12px}}label{{display:grid;gap:6px;font-size:.88rem;font-weight:500}}input{{width:100%;padding:10px 12px;border-radius:8px;border:1px solid rgba(128,128,128,.35);background:transparent;color:inherit;font:inherit}}button{{padding:10px 14px;border-radius:8px;border:0;background:#2f81f7;color:#fff;font:inherit;font-weight:600;cursor:pointer}}</style></head><body><main><h1>Connect to mxr</h1><p>Enter your host access key from <code>mxr serve key create</code>, or a two-minute single-use code from <code>mxr web</code>.</p>{alert}<form method="post" action="/api/v1/remote/browser-session"><label>Access key or connection code<input name="code" type="password" required autocomplete="current-password" spellcheck="false" autocapitalize="off" autofocus></label><button type="submit">Connect</button></form></main></body></html>"#
+    )
+}
+
+fn login_response(status: StatusCode, error: Option<&str>) -> Response {
     (
+        status,
         [
-            (
-                header::CONTENT_SECURITY_POLICY,
-                "default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
-            ),
+            (header::CONTENT_SECURITY_POLICY, LOGIN_CSP),
             (header::CACHE_CONTROL, "no-store"),
         ],
-        Html(LOGIN),
+        Html(login_html(error)),
     )
         .into_response()
+}
+
+fn login() -> Response {
+    login_response(StatusCode::OK, None)
 }

@@ -1,11 +1,16 @@
 import { describe, expect, it } from "vitest";
 
 import { BridgeRequestError, UnauthorizedError } from "@/api/client";
+import { clearToken, setToken } from "@/lib/tokenStorage";
 import { explainError } from "./RequestError";
 
 describe("explainError", () => {
-  it("sends a rejected token to settings and a protocol mismatch to an update", () => {
+  it("sends a rejected token to settings, remote browser sessions to sign-in, and a protocol mismatch to an update", () => {
+    clearToken();
     expect(explainError(new UnauthorizedError()).fix).toBe("token");
+    setToken("browser-session");
+    expect(explainError(new UnauthorizedError()).fix).toBe("sign-in");
+    clearToken();
     const mismatch = explainError(
       new BridgeRequestError(426, "Update or restart mxr", "protocol_mismatch"),
     );

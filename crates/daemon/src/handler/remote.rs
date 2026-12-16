@@ -169,6 +169,37 @@ pub(super) async fn handle(
                 expires_at,
             }
         }
+        RemoteRequest::CreateAccessKey { name, capabilities } => {
+            let (client, access_key) = state
+                .store
+                .create_remote_access_key(name, capabilities, now)
+                .await
+                .map_err(authority_error)?;
+            RemoteResponse::AccessKey { client, access_key }
+        }
+        RemoteRequest::AccessKeys => RemoteResponse::Clients {
+            clients: state
+                .store
+                .remote_access_keys()
+                .await
+                .map_err(authority_error)?,
+        },
+        RemoteRequest::ClaimBrowserKey {
+            client_id,
+            mail_secret,
+            replace_session,
+        } => {
+            let (session_id, mail_secret, expires_at) = state
+                .store
+                .claim_browser_key_replacing(client_id, mail_secret, replace_session.as_ref(), now)
+                .await
+                .map_err(authority_error)?;
+            RemoteResponse::BrowserSession {
+                session_id,
+                mail_secret,
+                expires_at,
+            }
+        }
         RemoteRequest::Status => RemoteResponse::Status {
             authority: state
                 .store

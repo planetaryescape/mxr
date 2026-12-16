@@ -95,6 +95,10 @@ fn spawn_ipc_worker_selected(
                     break (client, owner);
                 }
                 Err(error) => {
+                    if matches!(target.selection_is_current().await, Ok(false)) {
+                        retire_selected_session(&result_tx, &mut rx);
+                        return;
+                    }
                     let _ = result_tx.send(AsyncResult::ConnectionState(
                         ConnectionState::Reconnecting {
                             since: std::time::Instant::now(),
@@ -164,28 +168,62 @@ fn spawn_ipc_worker_selected(
                             let mut result = match completed {
                                 Ok(result) => result,
                                 Err(_) => {
+                                    let timeout_error = Err(MxrError::Ipc(format!(
+                                        "daemon did not respond within {}s — the request may or may not have been applied",
+                                        IPC_REQUEST_TIMEOUT.as_secs()
+                                    )));
+                                    if matches!(target.selection_is_current().await, Ok(false)) {
+                                        let _ = req.reply.send(timeout_error);
+                                        retire_selected_session(&result_tx, &mut rx);
+                                        return;
+                                    }
                                     let _ = result_tx.send(AsyncResult::ConnectionState(ConnectionState::Reconnecting {
                                         since: std::time::Instant::now(), reason: "request timed out; reconnecting without replay".into(),
                                     }));
-                                    if let Ok(fresh) = connect_ipc_client(&target, event_tx.clone()).await {
-                                        if client.replace_connection(fresh).is_ok() {
-                                            let _ = result_tx.send(AsyncResult::ConnectionState(ConnectionState::Connected));
+                                    match connect_ipc_client(&target, event_tx.clone()).await {
+                                        Ok(fresh) => {
+                                            if matches!(target.selection_is_current().await, Ok(false)) {
+                                                let _ = req.reply.send(timeout_error);
+                                                retire_selected_session(&result_tx, &mut rx);
+                                                return;
+                                            }
+                                            if client.replace_connection(fresh).is_ok() {
+                                                let _ = result_tx.send(AsyncResult::ConnectionState(ConnectionState::Connected));
+                                            }
+                                        }
+                                        Err(_) => {
+                                            if matches!(target.selection_is_current().await, Ok(false)) {
+                                                let _ = req.reply.send(timeout_error);
+                                                retire_selected_session(&result_tx, &mut rx);
+                                                return;
+                                            }
                                         }
                                     }
-                                    Err(MxrError::Ipc(format!(
-                                        "daemon did not respond within {}s — the request may or may not have been applied",
-                                        IPC_REQUEST_TIMEOUT.as_secs()
-                                    )))
+                                    timeout_error
                                 }
                             };
                             if !is_transfer && should_reconnect_ipc(&result)
                                 && request_supports_retry(&req.request)
                             {
+                                if matches!(target.selection_is_current().await, Ok(false)) {
+                                    let _ = req.reply.send(Err(MxrError::Ipc(
+                                        mxr_client::selected_daemon::SELECTION_CHANGED_MESSAGE.into(),
+                                    )));
+                                    retire_selected_session(&result_tx, &mut rx);
+                                    return;
+                                }
                                 let _ = result_tx.send(AsyncResult::ConnectionState(ConnectionState::Reconnecting {
                                     since: std::time::Instant::now(), reason: "connection failed; retrying a safe read".into(),
                                 }));
                                 match connect_ipc_client(&target, event_tx.clone()).await {
                                     Ok(mut reconnected) => {
+                                        if matches!(target.selection_is_current().await, Ok(false)) {
+                                            let _ = req.reply.send(Err(MxrError::Ipc(
+                                                mxr_client::selected_daemon::SELECTION_CHANGED_MESSAGE.into(),
+                                            )));
+                                            retire_selected_session(&result_tx, &mut rx);
+                                            return;
+                                        }
                                         let _ = result_tx.send(AsyncResult::ConnectionState(ConnectionState::Connected));
                                         let retry = match tokio::time::timeout(
                                             IPC_REQUEST_TIMEOUT,
@@ -206,6 +244,13 @@ fn spawn_ipc_worker_selected(
                                         };
                                     }
                                     Err(error) => {
+                                        if matches!(target.selection_is_current().await, Ok(false)) {
+                                            let _ = req.reply.send(Err(MxrError::Ipc(
+                                                mxr_client::selected_daemon::SELECTION_CHANGED_MESSAGE.into(),
+                                            )));
+                                            retire_selected_session(&result_tx, &mut rx);
+                                            return;
+                                        }
                                         let _ = result_tx.send(AsyncResult::ConnectionState(
                                             ConnectionState::Reconnecting {
                                                 since: std::time::Instant::now(),
@@ -217,6 +262,10 @@ fn spawn_ipc_worker_selected(
                                 }
                             }
                             let _ = req.reply.send(result);
+                            if matches!(target.selection_is_current().await, Ok(false)) {
+                                retire_selected_session(&result_tx, &mut rx);
+                                return;
+                            }
                         }
                         None => break,
                     }
@@ -239,11 +288,19 @@ fn spawn_ipc_worker_selected(
                         ));
                         match connect_ipc_client(&target, event_tx.clone()).await {
                             Ok(fresh) => {
+                                if matches!(target.selection_is_current().await, Ok(false)) {
+                                    retire_selected_session(&result_tx, &mut rx);
+                                    return;
+                                }
                                 match client.replace_connection(fresh) {
                                     Ok(()) => {
                                         let _ = result_tx.send(AsyncResult::ConnectionState(ConnectionState::Connected));
                                     }
                                     Err(error) => {
+                                        if matches!(target.selection_is_current().await, Ok(false)) {
+                                            retire_selected_session(&result_tx, &mut rx);
+                                            return;
+                                        }
                                         let _ = result_tx.send(AsyncResult::ConnectionState(ConnectionState::Reconnecting {
                                             since: std::time::Instant::now(), reason: error.to_string(),
                                         }));
@@ -252,6 +309,10 @@ fn spawn_ipc_worker_selected(
                                 }
                             }
                             Err(error) => {
+                                if matches!(target.selection_is_current().await, Ok(false)) {
+                                    retire_selected_session(&result_tx, &mut rx);
+                                    return;
+                                }
                                 let _ = result_tx.send(AsyncResult::ConnectionState(
                                     ConnectionState::Reconnecting {
                                         since: std::time::Instant::now(),
@@ -276,6 +337,11 @@ async fn connect_ipc_client(
     match Client::connect_target(target).await {
         Ok(client) => Ok(client.with_event_channel(event_tx)),
         Err(error) if target.unix_path().is_some() && should_autostart_daemon(&error) => {
+            if matches!(target.selection_is_current().await, Ok(false)) {
+                return Err(MxrError::Ipc(
+                    mxr_client::selected_daemon::SELECTION_CHANGED_MESSAGE.into(),
+                ));
+            }
             let Some(socket_path) = target.unix_path() else {
                 return Err(MxrError::Ipc(error.to_string()));
             };
@@ -287,7 +353,7 @@ async fn connect_ipc_client(
                 )));
             }
             start_daemon_process(socket_path).await?;
-            wait_for_daemon_client(socket_path, START_DAEMON_TIMEOUT)
+            wait_for_daemon_client(target, socket_path, START_DAEMON_TIMEOUT)
                 .await
                 .map(|client| client.with_event_channel(event_tx))
         }
@@ -350,11 +416,20 @@ async fn start_daemon_process(socket_path: &Path) -> Result<(), MxrError> {
     Ok(())
 }
 
-async fn wait_for_daemon_client(socket_path: &Path, timeout: Duration) -> Result<Client, MxrError> {
+async fn wait_for_daemon_client(
+    target: &mxr_client::SelectedDaemonTarget,
+    socket_path: &Path,
+    timeout: Duration,
+) -> Result<Client, MxrError> {
     let deadline = Instant::now() + timeout;
     let mut last_error: Option<MxrError> = None;
 
     loop {
+        if matches!(target.selection_is_current().await, Ok(false)) {
+            return Err(MxrError::Ipc(
+                mxr_client::selected_daemon::SELECTION_CHANGED_MESSAGE.into(),
+            ));
+        }
         if Instant::now() >= deadline {
             let detail =
                 last_error.unwrap_or_else(|| MxrError::Ipc("daemon did not become ready".into()));
@@ -365,7 +440,7 @@ async fn wait_for_daemon_client(socket_path: &Path, timeout: Duration) -> Result
             )));
         }
 
-        match Client::connect(socket_path).await {
+        match Client::connect_target(target).await {
             Ok(mut client) => match client.raw_request(Request::GetStatus).await {
                 Ok(_) => return Ok(client),
                 Err(error) => last_error = Some(error),
@@ -558,35 +633,51 @@ mod tests {
     use mxr_protocol::IpcCodec;
     use tokio_util::codec::Framed;
 
-    #[tokio::test]
-    async fn unresponsive_daemon_times_out_instead_of_hanging() {
+    #[test]
+    fn unresponsive_daemon_times_out_instead_of_hanging() {
         let dir = tempfile::tempdir().expect("tempdir");
         let sock = dir.path().join("mxr.sock");
-        let listener = tokio::net::UnixListener::bind(&sock).expect("bind");
+        temp_env::with_vars(
+            [
+                ("MXR_CONFIG_DIR", dir.path().to_str()),
+                ("MXR_DAEMON_AUTOSTART", None),
+                ("MXR_DAEMON_ADDR", None),
+            ],
+            || {
+                tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .unwrap()
+                    .block_on(async {
+                        let listener = tokio::net::UnixListener::bind(&sock).expect("bind");
 
-        let (asked_tx, asked_rx) = tokio::sync::oneshot::channel();
-        tokio::spawn(async move {
-            let Ok((stream, _)) = listener.accept().await else {
-                return;
-            };
-            let mut framed = Framed::new(stream, IpcCodec::new());
-            crate::selected_daemon_tests::accept_declaration(&mut framed).await;
-            let _ = framed.next().await;
-            let _ = asked_tx.send(());
-            while let Some(Ok(_)) = framed.next().await {}
-        });
+                        let (asked_tx, asked_rx) = tokio::sync::oneshot::channel();
+                        tokio::spawn(async move {
+                            let Ok((stream, _)) = listener.accept().await else {
+                                return;
+                            };
+                            let mut framed = Framed::new(stream, IpcCodec::new());
+                            crate::selected_daemon_tests::accept_declaration(&mut framed).await;
+                            let _ = framed.next().await;
+                            let _ = asked_tx.send(());
+                            while let Some(Ok(_)) = framed.next().await {}
+                        });
 
-        let (result_tx, _result_rx) = mpsc::unbounded_channel();
-        let worker = spawn_ipc_worker(sock, result_tx);
+                        let (result_tx, _result_rx) = mpsc::unbounded_channel();
+                        let worker = spawn_ipc_worker(sock, result_tx);
 
-        let call = tokio::spawn(async move { ipc_call(&worker, Request::Ping).await });
-        asked_rx.await.expect("the daemon is asked");
-        tokio::time::pause();
-        let result = call.await.expect("the call ends");
-        let error = result.expect_err("must not hang or succeed");
-        assert!(
-            error.to_string().contains("did not respond"),
-            "unexpected error: {error}"
+                        let call =
+                            tokio::spawn(async move { ipc_call(&worker, Request::Ping).await });
+                        asked_rx.await.expect("the daemon is asked");
+                        tokio::time::pause();
+                        let result = call.await.expect("the call ends");
+                        let error = result.expect_err("must not hang or succeed");
+                        assert!(
+                            error.to_string().contains("did not respond"),
+                            "unexpected error: {error}"
+                        );
+                    });
+            },
         );
     }
 }

@@ -149,6 +149,10 @@ impl Client {
         self.conn.is_paired_remote()
     }
 
+    pub(crate) fn remote_capabilities(&self) -> Option<&[mxr_core::RemoteCapability]> {
+        self.conn.remote_capabilities()
+    }
+
     pub fn with_event_channel(mut self, tx: mpsc::UnboundedSender<DaemonEvent>) -> Self {
         self.event_tx = Some(tx);
         self

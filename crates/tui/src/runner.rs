@@ -416,7 +416,11 @@ pub async fn run() -> anyhow::Result<()> {
         app.load_keybindings_from(directory);
     }
     if paired_remote {
-        app.enable_paired_remote_read_only_session();
+        let grants = client
+            .remote_capabilities()
+            .map(<[mxr_core::RemoteCapability]>::to_vec)
+            .unwrap_or_default();
+        app.configure_paired_remote_session(grants);
     }
     app.compose.workspace_owner = session.owner.clone();
     match crate::send_recovery_state::last() {
@@ -433,10 +437,10 @@ pub async fn run() -> anyhow::Result<()> {
         .restore_recents_from_labels(&local_state.recent_action_labels);
     if config.accounts.is_empty() && !session.target.is_remote() {
         app.accounts.page.refresh_pending = true;
-    } else if paired_remote {
+    } else if app.is_paired_remote_read_only() {
         app.load(&mut client).await?;
         app.apply(crate::action::Action::OpenMailboxScreen);
-        app.status_message = Some("Remote mailbox: reading and downloads are available; replies require host-approved send access".into());
+        app.status_message = Some(app.paired_remote_startup_status());
     } else {
         app.load_for_now(&mut client).await?;
         app.apply(crate::action::Action::OpenNow);
@@ -1164,32 +1168,34 @@ pub async fn run() -> anyhow::Result<()> {
         }
 
         if let Some(message_id) = app.pending_promise_check.take() {
-            let session = session.clone();
-            let result_tx = result_tx.clone();
-            tokio::spawn(async move {
-                let resp = ipc_call_dedicated(
-                    &session,
-                    Request::DetectPromises {
-                        source: mxr_protocol::PromiseSourceData::SentMessage {
-                            message_id: message_id.clone(),
+            if app.has_remote_capability(mxr_core::RemoteCapability::MailAi) {
+                let session = session.clone();
+                let result_tx = result_tx.clone();
+                tokio::spawn(async move {
+                    let resp = ipc_call_dedicated(
+                        &session,
+                        Request::DetectPromises {
+                            source: mxr_protocol::PromiseSourceData::SentMessage {
+                                message_id: message_id.clone(),
+                            },
+                            now: None,
+                            time_zone: None,
                         },
-                        now: None,
-                        time_zone: None,
-                    },
-                )
-                .await;
-                let result = match resp {
-                    Ok(Response::Ok {
-                        data: ResponseData::Promises { detection },
-                    }) => Ok(Box::new(detection)),
-                    Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                    Ok(_) => Err(MxrError::Ipc(
-                        "unexpected response to DetectPromises".into(),
-                    )),
-                    Err(e) => Err(e),
-                };
-                let _ = result_tx.send(AsyncResult::PromisesDetected { message_id, result });
-            });
+                    )
+                    .await;
+                    let result = match resp {
+                        Ok(Response::Ok {
+                            data: ResponseData::Promises { detection },
+                        }) => Ok(Box::new(detection)),
+                        Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
+                        Ok(_) => Err(MxrError::Ipc(
+                            "unexpected response to DetectPromises".into(),
+                        )),
+                        Err(e) => Err(e),
+                    };
+                    let _ = result_tx.send(AsyncResult::PromisesDetected { message_id, result });
+                });
+            }
         }
 
         if let Some(thread_id) = app.pending_thread_context.take() {
@@ -1221,33 +1227,35 @@ pub async fn run() -> anyhow::Result<()> {
             if tokio::time::Instant::now() >= *deadline {
                 let thread_id = thread_id.clone();
                 app.pending_gist_debounce = None;
-                let session = session.clone();
-                let result_tx = result_tx.clone();
-                tokio::spawn(async move {
-                    let resp = tokio::time::timeout(
-                        SUMMARY_REQUEST_TIMEOUT,
-                        ipc_call_dedicated(
-                            &session,
-                            Request::GetThreadGist {
-                                thread_id: thread_id.clone(),
-                                refresh: false,
-                            },
-                        ),
-                    )
-                    .await;
-                    let result = match resp {
-                        Ok(Ok(Response::Ok {
-                            data: ResponseData::ThreadGist { gist },
-                        })) => Ok(Box::new(gist)),
-                        Ok(Ok(Response::Error { message, .. })) => Err(MxrError::Ipc(message)),
-                        Ok(Ok(_)) => {
-                            Err(MxrError::Ipc("unexpected response to GetThreadGist".into()))
-                        }
-                        Ok(Err(e)) => Err(e),
-                        Err(_) => Err(MxrError::Ipc("gist request timed out".into())),
-                    };
-                    let _ = result_tx.send(AsyncResult::ThreadGistLoaded { thread_id, result });
-                });
+                if app.has_remote_capability(mxr_core::RemoteCapability::MailAi) {
+                    let session = session.clone();
+                    let result_tx = result_tx.clone();
+                    tokio::spawn(async move {
+                        let resp = tokio::time::timeout(
+                            SUMMARY_REQUEST_TIMEOUT,
+                            ipc_call_dedicated(
+                                &session,
+                                Request::GetThreadGist {
+                                    thread_id: thread_id.clone(),
+                                    refresh: false,
+                                },
+                            ),
+                        )
+                        .await;
+                        let result = match resp {
+                            Ok(Ok(Response::Ok {
+                                data: ResponseData::ThreadGist { gist },
+                            })) => Ok(Box::new(gist)),
+                            Ok(Ok(Response::Error { message, .. })) => Err(MxrError::Ipc(message)),
+                            Ok(Ok(_)) => {
+                                Err(MxrError::Ipc("unexpected response to GetThreadGist".into()))
+                            }
+                            Ok(Err(e)) => Err(e),
+                            Err(_) => Err(MxrError::Ipc("gist request timed out".into())),
+                        };
+                        let _ = result_tx.send(AsyncResult::ThreadGistLoaded { thread_id, result });
+                    });
+                }
             }
         }
 
@@ -1258,12 +1266,13 @@ pub async fn run() -> anyhow::Result<()> {
                 let epoch = app.row_gists.epoch();
                 let session = session.clone();
                 let result_tx = result_tx.clone();
+                let generate_gists = app.has_remote_capability(mxr_core::RemoteCapability::MailAi);
                 tokio::spawn(async move {
                     let resp = ipc_call_dedicated(
                         &session,
                         Request::GetThreadGists {
                             thread_ids: thread_ids.clone(),
-                            generate: true,
+                            generate: generate_gists,
                             automated: false,
                         },
                     )
@@ -3546,31 +3555,34 @@ pub async fn run() -> anyhow::Result<()> {
             });
         }
 
-        if let Some(env_id) = app.context_envelope().map(|env| env.id.clone()) {
-            let already_warming = app
-                .compose
-                .last_prewarmed_message_id
-                .as_ref()
-                .is_some_and(|id| id == &env_id);
-            let already_cached = app.compose.reply_context_cache.contains_key(&env_id);
-            if !already_warming && !already_cached {
-                app.compose.last_prewarmed_message_id = Some(env_id.clone());
-                let session = session.clone();
-                let result_tx_clone = result_tx.clone();
-                let message_id = env_id.clone();
-                let generation = app.compose.reply_context_generation;
-                tokio::spawn(async move {
-                    let reply =
-                        fetch_reply_context_dedicated(&session, message_id.clone(), false).await;
-                    let reply_all =
-                        fetch_reply_context_dedicated(&session, message_id.clone(), true).await;
-                    let _ = result_tx_clone.send(AsyncResult::ReplyContextWarmed {
-                        message_id,
-                        generation,
-                        reply: Box::new(reply),
-                        reply_all: Box::new(reply_all),
+        if app.has_remote_capability(mxr_core::RemoteCapability::MailSend) {
+            if let Some(env_id) = app.context_envelope().map(|env| env.id.clone()) {
+                let already_warming = app
+                    .compose
+                    .last_prewarmed_message_id
+                    .as_ref()
+                    .is_some_and(|id| id == &env_id);
+                let already_cached = app.compose.reply_context_cache.contains_key(&env_id);
+                if !already_warming && !already_cached {
+                    app.compose.last_prewarmed_message_id = Some(env_id.clone());
+                    let session = session.clone();
+                    let result_tx_clone = result_tx.clone();
+                    let message_id = env_id.clone();
+                    let generation = app.compose.reply_context_generation;
+                    tokio::spawn(async move {
+                        let reply =
+                            fetch_reply_context_dedicated(&session, message_id.clone(), false)
+                                .await;
+                        let reply_all =
+                            fetch_reply_context_dedicated(&session, message_id.clone(), true).await;
+                        let _ = result_tx_clone.send(AsyncResult::ReplyContextWarmed {
+                            message_id,
+                            generation,
+                            reply: Box::new(reply),
+                            reply_all: Box::new(reply_all),
+                        });
                     });
-                });
+                }
             }
         }
 

@@ -94,6 +94,9 @@ impl App {
     fn apply_action(&mut self, action: Action) {
         self.recorder.record(&action, &self.screen);
         self.status_message = None;
+        if !self.require_remote_capabilities(required_remote_capabilities(&action)) {
+            return;
+        }
         self.dismiss_hint_acted_on(&action);
         if !matches!(
             action,
@@ -464,6 +467,128 @@ impl App {
                 self.status_message = Some(format!("Action trace write failed: {error}"));
             }
         }
+    }
+}
+
+fn required_remote_capabilities(action: &Action) -> &'static [mxr_core::RemoteCapability] {
+    use mxr_core::RemoteCapability::{MailAi, MailSend, MailTriage};
+    match action {
+        Action::Archive
+        | Action::MarkReadAndArchive
+        | Action::Trash
+        | Action::Spam
+        | Action::Star
+        | Action::MarkRead
+        | Action::MarkUnread
+        | Action::UndoLastMutation
+        | Action::ApplyLabel
+        | Action::MoveToLabel
+        | Action::RouteToLabel
+        | Action::Unsubscribe
+        | Action::ConfirmUnsubscribeOnly
+        | Action::ConfirmUnsubscribeAndArchiveSender
+        | Action::Snooze
+        | Action::ArchiveNext
+        | Action::ArchivePrev
+        | Action::SyncNow
+        | Action::PreviewArchiveSelection
+        | Action::SubmitArchiveOperation(_)
+        | Action::Wake
+        | Action::NowDone
+        | Action::NowLetGoDigest
+        | Action::MessagesAck
+        | Action::MessagesDone
+        | Action::MessagesPin
+        | Action::TogglePin
+        | Action::UpdatesLetGoAll
+        | Action::UpdatesLetGoSource
+        | Action::UpdatesNeedsMe
+        | Action::UpdatesTune
+        | Action::UpdatesSweep
+        | Action::UpdatesTuneChoice(_)
+        | Action::FocusDone
+        | Action::FocusRemind
+        | Action::OpenMoveMenu
+        | Action::OpenSenderMoveMenu
+        | Action::MoveEmailTo { .. }
+        | Action::AnswerNewSender(_)
+        | Action::AnswerAlwaysForSender(_)
+        | Action::OpenSenderKindMenu
+        | Action::SetSenderKind(_)
+        | Action::TodoDone
+        | Action::TodoSchedule
+        | Action::TodoEdit
+        | Action::TodoDismiss
+        | Action::TodoMightNeedYou
+        | Action::TodoConfirmResolution
+        | Action::TodoDismissResolution
+        | Action::TodoUndoResolution
+        | Action::TodoRestore
+        | Action::CatchupKeep
+        | Action::CatchupLetGo
+        | Action::CatchupLetGoAll
+        | Action::CreateTodoFromMessage
+        | Action::ReadingLater
+        | Action::ReadingLetGo
+        | Action::ReadingLetGoAll
+        | Action::ReadingUnsubscribe
+        | Action::ReadingUnsubscribeOnly
+        | Action::ReadingHighlight
+        | Action::RecordsFix
+        | Action::RecordsMarkChecked
+        | Action::RecordsDismiss
+        | Action::RecordsMakeTodo
+        | Action::PassToMode
+        | Action::FlagReplyLater
+        | Action::CancelAutoReminder
+        | Action::ScreenerDisposeAllow
+        | Action::ScreenerDisposeDeny
+        | Action::ScreenerDisposeFeed
+        | Action::ScreenerDisposePaperTrail
+        | Action::AssignPersonalCategory
+        | Action::OpenSavedSearchFormNew
+        | Action::OpenSavedSearchFormEdit
+        | Action::SaveSavedSearchForm
+        | Action::DeleteSavedSearch
+        | Action::AnalyticsUnsubscribe => &[MailTriage],
+        Action::Compose
+        | Action::Reply
+        | Action::ReplyAll
+        | Action::Forward
+        | Action::FocusReply
+        | Action::FocusDraft
+        | Action::ReplyQueueModalReply
+        | Action::MessagesNewTopic
+        | Action::RespondInvite(_)
+        | Action::RespondInviteWithComment(_)
+        | Action::OpenSnippets
+        | Action::OpenStoredDrafts
+        | Action::StoredDraftsModalEdit
+        | Action::StoredDraftsModalPreviewDelete
+        | Action::StoredDraftsModalPreviewCancelSchedule
+        | Action::StoredDraftsModalPreviewPush
+        | Action::StoredDraftsModalConfirm
+        | Action::CheckLastSendOutcome
+        | Action::PreviewLastSendRecovery
+        | Action::ResumePreviewedSend
+        | Action::ReopenLastSendDraft => &[MailSend],
+        Action::DraftAssistCurrentThread => &[MailSend, MailAi],
+        Action::SummarizeCurrentThread
+        | Action::OpenThreadBriefing
+        | Action::OpenWhoisOnFocusedSender
+        | Action::FindExpertOnFocusedMessage
+        | Action::RecordsAsk
+        | Action::DraftWithOptions
+        | Action::DraftNewForSender
+        | Action::RefinePendingDraft
+        | Action::OpenOwedReplies
+        | Action::ToggleAssistant
+        | Action::NewAssistantConversation
+        | Action::OpenAssistantConversations
+        | Action::OpenAssistantModels
+        | Action::ToggleAssistantTrust
+        | Action::DeleteAssistantConversation => &[MailAi],
+        _ => &[],
     }
 }
 

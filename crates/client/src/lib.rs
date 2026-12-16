@@ -314,6 +314,7 @@ pub struct IpcConnection {
         std::collections::HashMap<mxr_core::DraftId, Vec<mxr_core::DraftAttachment>>,
     remote_workspace: Option<mxr_protocol::ArchiveWorkspaceData>,
     remote_registration_identity: Option<(String, String)>,
+    remote_capabilities: Option<Vec<mxr_core::RemoteCapability>>,
     selection_generation: Option<u64>,
     remote_admission: Option<(String, mxr_core::RemoteSecret)>,
     pub(crate) remote_shutdown_notice: Option<DaemonEvent>,
@@ -365,6 +366,19 @@ impl IpcConnection {
 
     pub fn is_paired_remote(&self) -> bool {
         self.remote_registration_identity.is_some()
+    }
+
+    pub fn remote_capabilities(&self) -> Option<&[mxr_core::RemoteCapability]> {
+        self.remote_capabilities.as_deref()
+    }
+
+    pub fn has_remote_capability(&self, capability: mxr_core::RemoteCapability) -> bool {
+        if !self.is_paired_remote() {
+            return true;
+        }
+        self.remote_capabilities
+            .as_deref()
+            .is_some_and(|capabilities| capabilities.contains(&capability))
     }
 
     /// Carry byte reviews only across reconnection of the same selected session.
@@ -578,6 +592,7 @@ impl IpcConnection {
                 preview_attachment_declarations: std::collections::HashMap::new(),
                 remote_workspace: None,
                 remote_registration_identity: None,
+                remote_capabilities: None,
                 selection_generation: None,
                 remote_admission: None,
                 remote_shutdown_notice: None,
@@ -1195,6 +1210,7 @@ impl IpcConnection {
                         ResponseData::RemoteReady {
                             workspace,
                             protocol_version,
+                            capabilities,
                             ..
                         },
                 } if self
@@ -1204,6 +1220,7 @@ impl IpcConnection {
                     && protocol_version == mxr_protocol::IPC_PROTOCOL_VERSION =>
                 {
                     self.remote_workspace = Some(workspace.clone());
+                    self.remote_capabilities = Some(capabilities);
                     return Ok(workspace);
                 }
                 _ => {
@@ -1412,7 +1429,7 @@ impl IpcConnection {
             if state.generation != generation {
                 let _ = tokio::time::timeout(Duration::from_secs(1), self.framed.close()).await;
                 return Err(ClientError::Io(std::io::Error::other(
-                    "Saved connection changed; close and reopen this client before continuing",
+                    selected_daemon::SELECTION_CHANGED_MESSAGE,
                 )));
             }
         }

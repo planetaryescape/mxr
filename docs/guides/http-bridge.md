@@ -114,18 +114,20 @@ peer is a loopback IP. It exists so a same-machine web client (the SPA
 served by `mxr web`, the Vite dev server) can bootstrap without making
 the user paste a token.
 
-Both conditions must hold for the endpoint to return the token:
+Three conditions must hold for the endpoint to return the token:
 
 1. The operator hasn't disabled it (`[bridge].auto_local_token = true`,
    the default).
-2. The connecting peer's IP is a loopback address — `127.0.0.0/8`,
-   `::1`, or equivalent.
+2. The connecting peer's IP is a loopback address (`127.0.0.0/8`, `::1`, or
+   equivalent) owned by the same OS user (fail-closed when peer ownership
+   cannot be verified).
+3. Any browser `Origin` or `Sec-Fetch-Site` header is same-origin or explicitly
+   listed in `[bridge].cors_allowlist`. Cross-port localhost browser origins
+   receive **403** so another local web app cannot read the bridge token.
 
-If either fails the endpoint returns **404**, never 401/403, so
+If conditions 1 or 2 fail, the endpoint returns **404**, never 401/403, so
 cross-network scanners can't tell the endpoint exists. Set
-`auto_local_token = false` for paranoid setups that want a strict
-bearer handshake even on loopback (e.g. multi-user developer machines
-where one user shouldn't auto-claim another's bridge token).
+`auto_local_token = false` for strict bearer auth even on loopback.
 
 ## URL conventions
 

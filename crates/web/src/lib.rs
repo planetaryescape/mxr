@@ -9,6 +9,7 @@
 
 mod arrival_routes;
 mod assistant_routes;
+mod changes_routes;
 mod chime_routes;
 mod chrome;
 mod compose_assist_routes;
@@ -166,6 +167,7 @@ struct AppState {
         tokio::sync::Mutex<HashMap<PathBuf, std::sync::Arc<tokio::sync::Mutex<()>>>>,
     >,
     active_compose_sessions: std::sync::Arc<tokio::sync::Mutex<HashMap<String, PathBuf>>>,
+    sse_heartbeat: Duration,
 }
 
 impl AppState {
@@ -192,7 +194,14 @@ impl AppState {
             peer_verifier,
             compose_files: Default::default(),
             active_compose_sessions: Default::default(),
+            sse_heartbeat: changes_routes::DEFAULT_SSE_HEARTBEAT,
         }
+    }
+
+    #[cfg(test)]
+    fn with_sse_heartbeat(mut self, interval: Duration) -> Self {
+        self.sse_heartbeat = interval;
+        self
     }
 
     async fn lock_compose_file(

@@ -286,6 +286,8 @@ pub(super) fn app_with_state(state: AppState) -> Router {
 
     let protected = Router::new()
         .route("/i18n", get(i18n_bundle))
+        .route("/changes", get(changes_routes::changes))
+        .route("/events/stream", get(changes_routes::events_stream))
         .nest("/admin", routes_v6::extend_admin(admin_router()))
         .nest(
             "/mail",

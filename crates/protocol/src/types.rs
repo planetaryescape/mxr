@@ -2116,6 +2116,12 @@ pub enum Request {
     /// without touching the store, so version checks stay cheap under load.
     /// Older daemons reject it; callers fall back to [`Request::GetStatus`].
     GetDaemonIdentity,
+    GetEventChanges {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        since: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        limit: Option<u32>,
+    },
     Ping,
     Shutdown,
     /// In-band authentication handshake for token-bearing transports
@@ -3527,6 +3533,7 @@ impl Request {
             | Self::GenerateBugReport { .. }
             | Self::GetStatus
             | Self::GetDaemonIdentity
+            | Self::GetEventChanges { .. }
             | Self::Ping
             | Self::Shutdown
             | Self::DeclareClient { .. }
@@ -3984,6 +3991,16 @@ pub enum ResponseData {
     },
     RemoteAuthority {
         response: crate::RemoteResponse,
+    },
+    EventChanges {
+        cursor: String,
+        boot_id: String,
+        #[serde(default)]
+        events: Vec<SequencedDaemonEvent>,
+        #[serde(default)]
+        reset_required: bool,
+        #[serde(default)]
+        has_more: bool,
     },
     Envelopes {
         envelopes: Vec<Envelope>,
@@ -5322,6 +5339,7 @@ impl ResponseData {
             | Self::Status { .. }
             | Self::Pong
             | Self::DaemonIdentity { .. }
+            | Self::EventChanges { .. }
             | Self::Ack
             | Self::Authenticated
             | Self::ActivityEntries { .. }
@@ -6640,6 +6658,14 @@ impl DaemonEvent {
             Self::AssistantUpdated { .. } => IpcCategory::MxrPlatform,
         }
     }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct SequencedDaemonEvent {
+    pub seq: u64,
+    pub cursor: String,
+    pub event: DaemonEvent,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

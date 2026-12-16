@@ -1,4 +1,5 @@
 import { onWorkspaceChanged } from "./workspaceOwner";
+import { clearOfflineReadCache } from "./offlineCache";
 import { clearOfflineMail } from "@/pwa/offlineReads";
 import { requestCoordinator } from "./requestCoordinator";
 import { onlineManager, type Query, type QueryClient } from "@tanstack/react-query";
@@ -80,6 +81,7 @@ function retainedPrivateQuery(query: Query): boolean {
 export function startDaemonAvailability(queryClient: QueryClient): () => void {
   const offWorkspace = onWorkspaceChanged(() => {
     clearOfflineMail();
+    void clearOfflineReadCache();
     requestCoordinator.cancelAll();
     void queryClient
       .cancelQueries({ predicate: (query) => !retainedPrivateQuery(query) })

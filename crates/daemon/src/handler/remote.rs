@@ -619,6 +619,9 @@ pub(super) async fn read_owned_as(
                         }
                     }
                 }
+                ResponseData::EventChanges { events, .. } => {
+                    crate::event_changes::sanitize_remote_events(&client.client_id, events);
+                }
                 _ => (),
             }
             if let ResponseData::Bodies { failures, .. } = &mut data {

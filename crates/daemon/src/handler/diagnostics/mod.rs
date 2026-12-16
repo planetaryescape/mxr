@@ -21,8 +21,8 @@ use mxr_core::types::{
 };
 use mxr_protocol::IPC_PROTOCOL_VERSION;
 use mxr_protocol::{
-    DaemonEvent, IpcMessage, IpcPayload, LlmConfigData, LlmOverrideData, LlmOverridesData,
-    ResponseData, SearchAggregationGroupBy, SearchAggregationRow, SearchDegraded, SearchExplain,
+    DaemonEvent, LlmConfigData, LlmOverrideData, LlmOverridesData, ResponseData,
+    SearchAggregationGroupBy, SearchAggregationRow, SearchDegraded, SearchExplain,
     SearchExplainResult, SearchResultItem,
 };
 use mxr_search::{SearchPage, SearchResult};
@@ -1748,12 +1748,7 @@ pub(crate) async fn incremental_analytics_backfill(state: &AppState) -> Analytic
 }
 
 pub(crate) fn emit_operation_event(state: &AppState, event: DaemonEvent) {
-    let _ = state.event_tx.send(IpcMessage {
-        expected_workspace: None,
-        id: 0,
-        source: ::mxr_protocol::ClientKind::default(),
-        payload: IpcPayload::Event(event),
-    });
+    state.publish_event(::mxr_protocol::ClientKind::default(), event);
 }
 
 pub(crate) async fn export_thread(

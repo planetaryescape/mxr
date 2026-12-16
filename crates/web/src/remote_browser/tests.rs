@@ -320,6 +320,23 @@ async fn native_bearer_authenticates_api_requests_and_keeps_host_routes_blocked(
                                         },
                                     }
                                 }
+                                IpcRequest::GetEventChanges { .. } => {
+                                    reads_bg.lock().unwrap().push("GetEventChanges".into());
+                                    ResponseData::EventChanges {
+                                        cursor: "boot-1:1".into(),
+                                        boot_id: "boot-1".into(),
+                                        events: vec![mxr_protocol::SequencedDaemonEvent {
+                                            seq: 1,
+                                            cursor: "boot-1:1".into(),
+                                            event: mxr_protocol::DaemonEvent::SyncError {
+                                                account_id: mxr_core::AccountId::new(),
+                                                error: "host-secret-detail".into(),
+                                            },
+                                        }],
+                                        reset_required: false,
+                                        has_more: false,
+                                    }
+                                }
                                 other => panic!("unexpected remote read {other:?}"),
                             };
                             IpcResponse::Ok { data }
@@ -405,6 +422,42 @@ async fn native_bearer_authenticates_api_requests_and_keeps_host_routes_blocked(
         .await
         .unwrap();
     assert_eq!(post_no_origin.status(), reqwest::StatusCode::OK);
+
+    let changes = client
+        .get(format!("{base}/api/v1/changes?since=boot-1:0"))
+        .header("host", "mail.example.test")
+        .header("authorization", &bearer)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(changes.status(), reqwest::StatusCode::OK);
+    let changes_body: serde_json::Value = changes.json().await.unwrap();
+    assert_eq!(changes_body["cursor"], "boot-1:1");
+    assert_eq!(
+        changes_body["events"][0]["event"]["error"],
+        "Remote operation failed; inspect host diagnostics"
+    );
+
+    let mut sse = client
+        .get(format!("{base}/api/v1/events/stream"))
+        .header("host", "mail.example.test")
+        .header("authorization", &bearer)
+        .header("last-event-id", "boot-1:0")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(sse.status(), reqwest::StatusCode::OK);
+    assert_eq!(sse.headers()["content-type"], "text/event-stream");
+    assert_eq!(sse.headers()["cache-control"], "no-cache, no-store");
+    let sse_chunk = tokio::time::timeout(std::time::Duration::from_secs(2), sse.chunk())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    let sse_text = String::from_utf8_lossy(&sse_chunk);
+    assert!(sse_text.contains("id: boot-1:1\nevent: daemon\n"));
+    assert!(sse_text.contains("Remote operation failed; inspect host diagnostics"));
+    assert!(!sse_text.contains("host-secret-detail"));
 
     let with_origin = client
         .post(format!("{base}/api/v1/admin/ping"))

@@ -1030,6 +1030,11 @@ async fn dispatch(
         } => admin::bug_report(*verbose, *full_logs, since.clone()).await,
         Request::GetStatus => admin::get_status(state).await,
         Request::GetDaemonIdentity => Ok(admin::daemon_identity()),
+        Request::GetEventChanges { since, limit } => Ok(state.event_changes.changes(
+            state.remote_lifecycle.boot_id(),
+            since.as_deref(),
+            *limit,
+        )),
         Request::Ping => Ok(ResponseData::Pong),
         Request::Shutdown => admin::shutdown(state).await,
         Request::DeclareClient { .. } => Err(HandlerError::InvalidRequest(

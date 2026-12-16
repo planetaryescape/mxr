@@ -7,6 +7,7 @@ import { AccountDropdown } from "./components/AccountDropdown";
 import { senderFace } from "./components/faces";
 import { useAccountBadge } from "./components/accountBadge";
 import { useLiveRefresh } from "./components/live";
+import { withCommandSession } from "./components/session";
 import { MailLoadError, SearchSection, useMailSearch } from "./components/MailRow";
 import { ReplyForm } from "./components/ReplyForm";
 import { SyncAction, useSyncNow } from "./components/SyncAction";
@@ -17,7 +18,7 @@ import { useWebBase, web } from "./components/web";
 import Updates from "./updates";
 import { keyFor } from "./components/keys";
 
-export default function Now({ launchContext }: LaunchProps<{ launchContext: { itemId: string } }>) {
+function Now({ launchContext }: LaunchProps<{ launchContext: { itemId: string } }>) {
   const [account, setAccount] = useState<string>();
   const { data, error, isLoading, revalidate } = useMailList(getNow, [account]);
   const badge = useAccountBadge(account);
@@ -247,3 +248,5 @@ export default function Now({ launchContext }: LaunchProps<{ launchContext: { it
     </List>
   );
 }
+
+export default withCommandSession(Now);

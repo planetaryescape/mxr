@@ -305,7 +305,6 @@ pub(crate) fn requires_local_account_setup(request: &Request) -> bool {
     )
 }
 
-/// Verify the authenticated host, workspace epoch and exact wire revision before use.
 pub async fn connect_registration(
     saved: &mxr_config::connection_state::ConnectionRegistration,
     source: ClientKind,
@@ -315,9 +314,17 @@ pub async fn connect_registration(
         &saved.client_id,
         saved.mail_secret.expose(),
     )?;
+    connect_registration_with(&connector, saved, source).await
+}
+
+async fn connect_registration_with(
+    connector: &dyn Connector,
+    saved: &mxr_config::connection_state::ConnectionRegistration,
+    source: ClientKind,
+) -> Result<IpcConnection, ClientError> {
     let setup = async {
         let mut connection =
-            IpcConnection::connect_with_timeout(&connector, source, SETUP_TIMEOUT).await?;
+            IpcConnection::connect_with_timeout(connector, source, SETUP_TIMEOUT).await?;
         match connection.request(Request::GetRemoteReady).await? {
             ResponseData::RemoteReady {protocol_version, host_id, workspace, client_id, capabilities, accepting_mail, shutdown_deadline_at, boot_id, ..}
                 if protocol_version == IPC_PROTOCOL_VERSION && client_id == saved.client_id
@@ -326,6 +333,7 @@ pub async fn connect_registration(
                         connection.selected_remote = true;
                         connection.remote_workspace = Some(workspace);
                         connection.remote_registration_identity = Some((host_id, client_id));
+                        connection.remote_capabilities = Some(capabilities);
                         if !accepting_mail {
                             connection.remote_shutdown_notice=Some(mxr_protocol::DaemonEvent::ServerStopping {boot_id,deadline_at:shutdown_deadline_at.unwrap_or(0)});
                         }
@@ -630,5 +638,90 @@ mod tests {
         assert!(error.contains("selected cmd://"));
         assert!(!error.contains("PRIVATE_ARG_SENTINEL"));
         assert!(!error.contains("missing-mxr-fixture-program"));
+    }
+
+    async fn paired_remote_fixture(
+        saved_capabilities: Vec<mxr_core::RemoteCapability>,
+        host_capabilities: Vec<mxr_core::RemoteCapability>,
+    ) -> IpcConnection {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let connector = TcpConnector::new(listener.local_addr().unwrap(), None);
+        let mut saved = registration("host", "generation");
+        saved.capabilities = saved_capabilities;
+        let server = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut framed = Framed::new(stream, IpcCodec::new());
+            while let Some(Ok(message)) = framed.next().await {
+                let IpcPayload::Request(request) = message.payload else {
+                    panic!("request")
+                };
+                let data = match request {
+                    Request::DeclareClient { .. } => ResponseData::Ack,
+                    Request::GetRemoteReady => ResponseData::RemoteReady {
+                        protocol_version: IPC_PROTOCOL_VERSION,
+                        host_id: "host".into(),
+                        client_id: "client".into(),
+                        workspace: mxr_protocol::ArchiveWorkspaceData {
+                            workspace_id: "workspace".into(),
+                            recovery_generation: "generation".into(),
+                        },
+                        capabilities: host_capabilities.clone(),
+                        accepting_mail: true,
+                        shutdown_deadline_at: None,
+                        boot_id: "boot".into(),
+                        attachment_transfer_supported: true,
+                        draft_attachment_upload_supported: true,
+                        draft_revision_supported: true,
+                        send_outcome_supported: true,
+                    },
+                    other => panic!("unexpected request {other:?}"),
+                };
+                framed
+                    .send(IpcMessage {
+                        expected_workspace: None,
+                        id: message.id,
+                        source: ClientKind::Daemon,
+                        payload: IpcPayload::Response(Response::Ok { data }),
+                    })
+                    .await
+                    .unwrap();
+            }
+        });
+        let connection = connect_registration_with(&connector, &saved, ClientKind::Tui)
+            .await
+            .unwrap();
+        server.abort();
+        connection
+    }
+
+    #[tokio::test]
+    async fn remote_capability_accessors_distinguish_local_read_only_and_full_grants() {
+        use mxr_core::RemoteCapability::{MailAi, MailRead, MailSend, MailTriage};
+
+        let (target, server, _dir) = own_host(registration("host", "generation")).await;
+        let local = target.connect(ClientKind::Tui).await.unwrap();
+        assert!(!local.is_paired_remote());
+        assert_eq!(local.remote_capabilities(), None);
+        for cap in [MailRead, MailTriage, MailSend, MailAi] {
+            assert!(local.has_remote_capability(cap));
+        }
+        drop(local);
+        server.await.unwrap();
+
+        let read_only = paired_remote_fixture(vec![MailRead], vec![MailRead]).await;
+        assert!(read_only.is_paired_remote());
+        assert_eq!(read_only.remote_capabilities(), Some([MailRead].as_slice()));
+        assert!(read_only.has_remote_capability(MailRead));
+        assert!(!read_only.has_remote_capability(MailTriage));
+        assert!(!read_only.has_remote_capability(MailSend));
+        assert!(!read_only.has_remote_capability(MailAi));
+
+        let full_grants = vec![MailRead, MailTriage, MailSend, MailAi];
+        let full = paired_remote_fixture(full_grants.clone(), full_grants.clone()).await;
+        assert!(full.is_paired_remote());
+        assert_eq!(full.remote_capabilities(), Some(full_grants.as_slice()));
+        for cap in [MailRead, MailTriage, MailSend, MailAi] {
+            assert!(full.has_remote_capability(cap));
+        }
     }
 }

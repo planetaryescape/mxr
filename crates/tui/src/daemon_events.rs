@@ -248,7 +248,9 @@ pub(super) fn handle_daemon_event(app: &mut App, event: DaemonEvent) {
 pub(crate) fn refresh_after_event_gap(app: &mut App) {
     app.compose.invalidate_reply_contexts();
     app.row_gists.invalidate_all();
-    app.assistant.refetch();
+    if app.has_remote_capability(mxr_core::RemoteCapability::MailAi) {
+        app.assistant.refetch();
+    }
     app.mailbox.pending_labels_refresh = true;
     app.mailbox.pending_all_envelopes_refresh = true;
     if app.is_paired_remote_read_only() {
@@ -670,7 +672,7 @@ mod tests {
     #[test]
     fn paired_remote_reconnect_refreshes_only_mailbox_reads() {
         let mut app = App::from_config(&mxr_config::MxrConfig::default());
-        app.enable_paired_remote_read_only_session();
+        app.configure_paired_remote_session(vec![mxr_core::RemoteCapability::MailRead]);
         let inbox_id = mxr_core::LabelId::new();
         app.mailbox.active_label = Some(inbox_id.clone());
 
@@ -682,6 +684,26 @@ mod tests {
         assert!(!app.mailbox.pending_subscriptions_refresh);
         assert!(!app.mailbox.pending_desk_refresh);
         assert!(!app.diagnostics.pending_status_refresh);
+    }
+
+    #[test]
+    fn paired_remote_with_triage_grant_refreshes_full_views_on_reconnect() {
+        let mut app = App::from_config(&mxr_config::MxrConfig::default());
+        app.configure_paired_remote_session(vec![
+            mxr_core::RemoteCapability::MailRead,
+            mxr_core::RemoteCapability::MailTriage,
+        ]);
+        let inbox_id = mxr_core::LabelId::new();
+        app.mailbox.active_label = Some(inbox_id.clone());
+
+        refresh_after_event_gap(&mut app);
+
+        assert!(app.mailbox.pending_labels_refresh);
+        assert!(app.mailbox.pending_all_envelopes_refresh);
+        assert_eq!(app.mailbox.pending_label_fetch, Some(inbox_id));
+        assert!(app.mailbox.pending_subscriptions_refresh);
+        assert!(app.mailbox.pending_desk_refresh);
+        assert!(app.diagnostics.pending_status_refresh);
     }
 
     #[test]

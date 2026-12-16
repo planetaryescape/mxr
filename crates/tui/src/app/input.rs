@@ -919,6 +919,9 @@ impl App {
                     ));
                 }
                 (KeyCode::Char('s'), KeyModifiers::NONE) => {
+                    if !self.require_remote_capability(mxr_core::RemoteCapability::MailSend) {
+                        return None;
+                    }
                     if let Some(pending) = self.compose.pending_send_confirm.take() {
                         self.compose.pending_send_at_input = None;
                         self.compose.pending_remind_at_input = None;
@@ -951,6 +954,9 @@ impl App {
                 }
                 (KeyCode::Char('o'), KeyModifiers::CONTROL)
                 | (KeyCode::Char('O'), KeyModifiers::NONE | KeyModifiers::SHIFT) => {
+                    if !self.require_remote_capability(mxr_core::RemoteCapability::MailSend) {
+                        return None;
+                    }
                     if let Some(pending) = self.compose.pending_send_confirm.take() {
                         if !pending.is_blocked() || pending.override_token.is_none() {
                             self.compose.pending_send_confirm = Some(pending);
@@ -982,6 +988,9 @@ impl App {
                     return None;
                 }
                 (KeyCode::Char('d'), KeyModifiers::NONE) => {
+                    if !self.require_remote_capability(mxr_core::RemoteCapability::MailSend) {
+                        return None;
+                    }
                     if let Some(pending) = self.compose.pending_send_confirm.take() {
                         self.compose.pending_send_at_input = None;
                         self.compose.pending_remind_at_input = None;

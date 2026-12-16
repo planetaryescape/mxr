@@ -169,6 +169,7 @@ export class OfflineReadCache {
   private readonly now: () => number;
   private dbPromise: Promise<IDBDatabase | null> | null = null;
   private hydratingCount = 0;
+  private readonly meta = new Map<string, { updatedAt: number; lastAccessedAt: number }>();
 
   constructor(options: OfflineReadCacheOptions = {}) {
     this.idbOverride = options.idb;
@@ -266,21 +267,28 @@ export class OfflineReadCache {
       const done = transactionDone(tx);
       const store = tx.objectStore(OFFLINE_CACHE_STORE_NAME);
       await requestToPromise(store.put(record));
-      const all = (await requestToPromise(store.getAll())) as OfflineCacheRecord[];
-      const minUpdatedAt = now - this.ttlMs;
-      const retained: OfflineCacheRecord[] = [];
-      for (const entry of all) {
-        if (entry.updatedAt < minUpdatedAt) {
-          store.delete(entry.id);
-        } else {
-          retained.push(entry);
+      this.meta.set(record.id, {
+        updatedAt: record.updatedAt,
+        lastAccessedAt: record.lastAccessedAt,
+      });
+      if (this.meta.size > this.maxEntries) {
+        const minUpdatedAt = now - this.ttlMs;
+        const retained: Array<[string, number]> = [];
+        for (const [id, info] of this.meta) {
+          if (info.updatedAt < minUpdatedAt) {
+            store.delete(id);
+            this.meta.delete(id);
+          } else {
+            retained.push([id, info.lastAccessedAt]);
+          }
         }
-      }
-      if (retained.length > this.maxEntries) {
-        retained.sort((a, b) => a.lastAccessedAt - b.lastAccessedAt);
-        const overflow = retained.length - this.maxEntries;
-        for (const victim of retained.slice(0, overflow)) {
-          store.delete(victim.id);
+        if (retained.length > this.maxEntries) {
+          retained.sort((a, b) => a[1] - b[1]);
+          const overflow = retained.length - this.maxEntries;
+          for (const [victimId] of retained.slice(0, overflow)) {
+            store.delete(victimId);
+            this.meta.delete(victimId);
+          }
         }
       }
       await done;
@@ -324,11 +332,18 @@ export class OfflineReadCache {
       const store = tx.objectStore(OFFLINE_CACHE_STORE_NAME);
       const all = (await requestToPromise(store.getAll())) as OfflineCacheRecord[];
       await done;
+      this.meta.clear();
       for (const entry of all) {
         if (entry.updatedAt < minUpdatedAt) {
           expiredIds.push(entry.id);
-        } else if (entry.scope === scope && isCacheableReadQueryKey(entry.queryKey)) {
-          matching.push(entry);
+        } else {
+          this.meta.set(entry.id, {
+            updatedAt: entry.updatedAt,
+            lastAccessedAt: entry.lastAccessedAt,
+          });
+          if (entry.scope === scope && isCacheableReadQueryKey(entry.queryKey)) {
+            matching.push(entry);
+          }
         }
       }
     } catch {
@@ -369,6 +384,7 @@ export class OfflineReadCache {
 
   async clear(): Promise<void> {
     clearRememberedOfflineWorkspace();
+    this.meta.clear();
     const db = await this.openDb();
     if (!db) return;
     try {

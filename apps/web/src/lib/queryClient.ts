@@ -6,6 +6,7 @@ import {
   offlineReadCache,
   readRememberedOfflineWorkspace,
   rememberOfflineWorkspace,
+  serializeQueryKey,
   workspaceScopeKey,
   type OfflineReadCache,
 } from "@/lib/offlineCache";
@@ -78,10 +79,48 @@ export function createQueryClient(options: QueryClientOptions = {}): QueryClient
     const initialBinding =
       selectedWorkspace() ?? readRememberedOfflineWorkspace(getBridgeBaseUrl());
     let hydratedScope = initialBinding ? workspaceScopeKey(initialBinding) : undefined;
+    let rememberedScope: string | undefined;
 
     if (initialBinding) {
       void cache.hydrate(client, initialBinding);
     }
+
+    type PendingWrite = {
+      binding: WorkspaceBinding;
+      queryKey: readonly unknown[];
+      data: unknown;
+      updatedAt: number;
+    };
+    const pendingWrites = new Map<string, PendingWrite>();
+    let pendingClear = false;
+    let flushTimer: ReturnType<typeof setTimeout> | undefined;
+
+    const flushPendingWrites = () => {
+      flushTimer = undefined;
+      const shouldClear = pendingClear;
+      pendingClear = false;
+      const batch = [...pendingWrites.values()];
+      pendingWrites.clear();
+      if (!shouldClear && batch.length === 0) return;
+
+      void (async () => {
+        if (shouldClear) {
+          await cache.clear();
+          const nextBinding = batch[0]?.binding;
+          if (nextBinding) {
+            rememberOfflineWorkspace(nextBinding);
+          }
+        }
+        await Promise.all(
+          batch.map((item) => cache.put(item.binding, item.queryKey, item.data, item.updatedAt)),
+        );
+      })();
+    };
+
+    const scheduleFlush = () => {
+      if (flushTimer !== undefined) return;
+      flushTimer = setTimeout(flushPendingWrites, 200);
+    };
 
     client.getQueryCache().subscribe((event) => {
       if (cache.isHydrating()) return;
@@ -94,29 +133,31 @@ export function createQueryClient(options: QueryClientOptions = {}): QueryClient
       const binding = selectedWorkspace();
       if (!binding) return;
 
+      const keyId = serializeQueryKey(query.queryKey);
+      if (!keyId) return;
+
       const activeScope = workspaceScopeKey(binding);
       if (hydratedScope && hydratedScope !== activeScope) {
         hydratedScope = activeScope;
-        void cache.clear().then(() => {
+        rememberedScope = activeScope;
+        rememberOfflineWorkspace(binding);
+        pendingWrites.clear();
+        pendingClear = true;
+      } else {
+        hydratedScope = activeScope;
+        if (rememberedScope !== activeScope) {
+          rememberedScope = activeScope;
           rememberOfflineWorkspace(binding);
-          return cache.put(
-            binding,
-            query.queryKey,
-            query.state.data,
-            query.state.dataUpdatedAt || Date.now(),
-          );
-        });
-        return;
+        }
       }
 
-      hydratedScope = activeScope;
-      rememberOfflineWorkspace(binding);
-      void cache.put(
+      pendingWrites.set(keyId, {
         binding,
-        query.queryKey,
-        query.state.data,
-        query.state.dataUpdatedAt || Date.now(),
-      );
+        queryKey: query.queryKey,
+        data: query.state.data,
+        updatedAt: query.state.dataUpdatedAt || Date.now(),
+      });
+      scheduleFlush();
     });
   }
 

@@ -170,6 +170,7 @@ const { default: Archive } = require("../src/archive.tsx");
 const { default: syncNowCommand } = require("../src/sync-now.ts");
 const { ThreadDetail } = require("../src/components/ThreadDetail.tsx");
 const { syncMailNow } = require("../src/bridge/mail.ts");
+const { resetSessionTarget } = require("../src/bridge/client.ts");
 const { keyFor } = require("../src/components/keys.ts");
 
 const when = "2026-11-10T09:00:00Z";
@@ -195,6 +196,7 @@ beforeEach(() => {
   toasts = [];
   huds = [];
   cacheNamespaces.clear();
+  resetSessionTarget();
 });
 
 afterEach(async () => {

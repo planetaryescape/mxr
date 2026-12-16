@@ -534,13 +534,19 @@ async fn bare_remote_gateway_serves_native_bearer_api_and_ready_while_hiding_una
     let listener = UnixListener::bind(&socket).unwrap();
     let draining = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let draining_bg = draining.clone();
+    let touch_denials = Arc::new(AtomicUsize::new(0));
+    let touch_denials_bg = touch_denials.clone();
     let secret = "e".repeat(64);
+    let draining_secret = "9".repeat(64);
     let expected_secret = secret.clone();
+    let expected_draining_secret = draining_secret.clone();
 
     let ipc = tokio::spawn(async move {
         while let Ok((io, _)) = listener.accept().await {
             let draining_bg = draining_bg.clone();
+            let touch_denials_bg = touch_denials_bg.clone();
             let expected_secret = expected_secret.clone();
+            let expected_draining_secret = expected_draining_secret.clone();
             tokio::spawn(async move {
                 let mut framed = Framed::new(io, IpcCodec::new());
                 while let Some(Ok(frame)) = framed.next().await {
@@ -562,14 +568,16 @@ async fn bare_remote_gateway_serves_native_bearer_api_and_ready_while_hiding_una
                                 RemoteRequest::Authenticate {
                                     client_id,
                                     mail_secret,
-                                } if client_id == "raycast-bare"
-                                    && mail_secret.expose() == expected_secret =>
+                                } if (client_id == "raycast-bare"
+                                    && mail_secret.expose() == expected_secret)
+                                    || (client_id == "raycast-draining"
+                                        && mail_secret.expose() == expected_draining_secret) =>
                                 {
                                     IpcResponse::Ok {
                                         data: ResponseData::RemoteAuthority {
                                             response: RemoteResponse::Client {
                                                 client: RegisteredClient {
-                                                    client_id: "raycast-bare".into(),
+                                                    client_id: client_id.clone(),
                                                     name: "Raycast".into(),
                                                     capabilities: vec![RemoteCapability::MailRead],
                                                     created_at: 0,
@@ -581,12 +589,12 @@ async fn bare_remote_gateway_serves_native_bearer_api_and_ready_while_hiding_una
                                         },
                                     }
                                 }
-                                RemoteRequest::TouchSession { .. } if !is_draining => {
+                                RemoteRequest::TouchSession { client_id, .. } if !is_draining => {
                                     IpcResponse::Ok {
                                         data: ResponseData::RemoteAuthority {
                                             response: RemoteResponse::Client {
                                                 client: RegisteredClient {
-                                                    client_id: "raycast-bare".into(),
+                                                    client_id: client_id.clone(),
                                                     name: "Raycast".into(),
                                                     capabilities: vec![RemoteCapability::MailRead],
                                                     created_at: 0,
@@ -596,6 +604,16 @@ async fn bare_remote_gateway_serves_native_bearer_api_and_ready_while_hiding_una
                                                 dry_run: false,
                                             },
                                         },
+                                    }
+                                }
+                                RemoteRequest::TouchSession { .. } => {
+                                    touch_denials_bg.fetch_add(1, Ordering::SeqCst);
+                                    IpcResponse::Error {
+                                        message: "Remote authority denied".into(),
+                                        kind: IpcErrorKind::Auth,
+                                        code: "remote_authority_denied".into(),
+                                        retryable: false,
+                                        details: None,
                                     }
                                 }
                                 _ => IpcResponse::Error {
@@ -613,8 +631,12 @@ async fn bare_remote_gateway_serves_native_bearer_api_and_ready_while_hiding_una
                             request,
                             ..
                         }) => {
-                            assert_eq!(client_id, "raycast-bare");
-                            assert_eq!(mail_secret.expose(), expected_secret);
+                            assert!(
+                                (client_id == "raycast-bare"
+                                    && mail_secret.expose() == expected_secret)
+                                    || (client_id == "raycast-draining"
+                                        && mail_secret.expose() == expected_draining_secret)
+                            );
                             match &**request {
                                 IpcRequest::GetRemoteReady => IpcResponse::Ok {
                                     data: ResponseData::RemoteReady {
@@ -627,7 +649,7 @@ async fn bare_remote_gateway_serves_native_bearer_api_and_ready_while_hiding_una
                                             workspace_id: "ws-bare".into(),
                                             recovery_generation: "gen-bare".into(),
                                         },
-                                        client_id: "raycast-bare".into(),
+                                        client_id: client_id.clone(),
                                         capabilities: vec![RemoteCapability::MailRead],
                                         accepting_mail: !is_draining,
                                         shutdown_deadline_at: is_draining.then_some(1234),
@@ -700,6 +722,7 @@ async fn bare_remote_gateway_serves_native_bearer_api_and_ready_while_hiding_una
     assert_eq!(ready_json["workspace"]["recovery_generation"], "gen-bare");
     assert_eq!(ready_json["capabilities"], serde_json::json!(["mail_read"]));
     assert_eq!(ready_json["accepting_mail"], true);
+    assert_eq!(ready_json["web_enabled"], false);
 
     let ping = client
         .post(format!("{base}/api/v1/admin/ping"))
@@ -739,16 +762,35 @@ async fn bare_remote_gateway_serves_native_bearer_api_and_ready_while_hiding_una
     assert_eq!(bad.status(), reqwest::StatusCode::UNAUTHORIZED);
 
     draining.store(true, Ordering::SeqCst);
+    let draining_bearer = format!("Bearer raycast-draining:{draining_secret}");
+    let denials_before = touch_denials.load(Ordering::SeqCst);
     let draining_ready = client
         .get(format!("{base}/api/v1/remote/ready"))
         .header("host", "nixos.example-tailnet.ts.net:8443")
-        .header("authorization", &bearer)
+        .header("authorization", &draining_bearer)
         .send()
         .await
         .unwrap();
+    assert!(
+        touch_denials.load(Ordering::SeqCst) > denials_before,
+        "draining readiness check must exercise a rejected TouchSession"
+    );
     assert_eq!(draining_ready.status(), reqwest::StatusCode::OK);
     let draining_json: serde_json::Value = draining_ready.json().await.unwrap();
     assert_eq!(draining_json["accepting_mail"], false);
+    assert_eq!(draining_json["web_enabled"], false);
+
+    let draining_ping = client
+        .post(format!("{base}/api/v1/admin/ping"))
+        .header("host", "nixos.example-tailnet.ts.net:8443")
+        .header("authorization", &draining_bearer)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(
+        draining_ping.status(),
+        reqwest::StatusCode::SERVICE_UNAVAILABLE
+    );
 
     http.abort();
     ipc.abort();

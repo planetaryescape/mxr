@@ -1,4 +1,4 @@
-const { mkdtempSync, readFileSync, rmSync, writeFileSync } = require("node:fs");
+const { mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } = require("node:fs");
 const { tmpdir } = require("node:os");
 const { join } = require("node:path");
 const { after, beforeEach, test } = require("node:test");
@@ -18,6 +18,7 @@ after(() => {
 beforeEach(() => {
   copies.length = 0;
   hud.length = 0;
+  resetSessionTarget();
 });
 require.extensions[".ts"] = (loaded, filename) => {
   const { outputText } = ts.transpileModule(readFileSync(filename, "utf8"), {
@@ -41,6 +42,7 @@ Module._load = function (request, parent, isMain) {
   return originalLoad.call(this, request, parent, isMain);
 };
 const copyLatestCode = require("../src/copy-code.ts").default;
+const { resetSessionTarget } = require("../src/bridge/client.ts");
 const account = { account_id: "work", account_name: "Work", result: "started" };
 function bridge(handler) {
   global.fetch = async (input, init = {}) => {
@@ -180,4 +182,42 @@ test("the lookup deadline aborts a stalled bridge request", async (t) => {
   await copyLatestCode();
   assert.deepEqual(copies, []);
   assert.match(hud.at(-1), /Mail did not finish refreshing in time/);
+});
+
+test("older remote bare gateway 404 keeps its --public-origin guidance instead of local update text", async () => {
+  const connPath = join(dataDirectory, "client-connection.json");
+  writeFileSync(
+    connPath,
+    JSON.stringify({
+      generation: 1,
+      selected: {
+        origin: "https://mxr.example.test",
+        client_id: "macbook",
+        host_id: "host-1",
+        workspace_id: "ws-1",
+        recovery_generation: "gen-1",
+        capabilities: ["mail_read"],
+        mail_secret: "a".repeat(64),
+        cleanup_secret: "b".repeat(64),
+      },
+      pending_pairing: null,
+      cleanup: [],
+    }),
+  );
+  global.fetch = async (input) => {
+    const url = String(input);
+    if (url.startsWith("http://127.0.0.1:")) throw new TypeError("ECONNREFUSED");
+    return new Response("", { status: 404 });
+  };
+  try {
+    await copyLatestCode();
+    assert.deepEqual(copies, []);
+    assert.match(hud.at(-1), /--public-origin/);
+    assert.doesNotMatch(
+      hud.at(-1),
+      /Update mxr to the latest version to refresh mail and copy codes/,
+    );
+  } finally {
+    unlinkSync(connPath);
+  }
 });

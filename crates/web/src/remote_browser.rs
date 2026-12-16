@@ -435,6 +435,7 @@ async fn ready(
             "accepting_mail": accepting_mail,
             "shutdown_deadline_at": shutdown_deadline_at,
             "boot_id": boot_id,
+            "web_enabled": !state.origin.is_empty(),
         }))),
         _ => Err(BridgeError::UnexpectedResponse),
     }

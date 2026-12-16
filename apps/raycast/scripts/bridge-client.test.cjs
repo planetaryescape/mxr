@@ -92,6 +92,7 @@ function readyPayload(overrides = {}) {
     accepting_mail: true,
     shutdown_deadline_at: null,
     boot_id: "boot-1",
+    web_enabled: true,
     ...overrides,
   };
 }
@@ -167,6 +168,7 @@ test("own-host setup uses local bridge only when workspace identity matches and 
   writeFileSync(join(activeDataDirectory, "bridge-token"), "own-host-token");
   let localDown = false;
   const urls = [];
+  const seenHeaders = [];
   global.fetch = async (input, init = {}) => {
     const url = String(input);
     urls.push(url);
@@ -179,6 +181,7 @@ test("own-host setup uses local bridge only when workspace identity matches and 
         workspace: { workspace_id: "ws-1", recovery_generation: "gen-1" },
       });
     }
+    seenHeaders.push(init.headers);
     assert.equal(url, "http://127.0.0.1:42902/api/v1/admin/ping");
     return Response.json({ pong: true });
   };
@@ -186,8 +189,23 @@ test("own-host setup uses local bridge only when workspace identity matches and 
   assert.equal(await client.bridgeBase(), "http://127.0.0.1:42902");
   assert.equal(await client.webBase(), "http://mxr.localhost:42902");
   assert.deepEqual(await client.request("/api/v1/admin/ping"), { pong: true });
+  assert.deepEqual(
+    await client.request("/api/v1/admin/ping", {
+      headers: { "x-mxr-workspace": '{"workspace_id":"explicit","recovery_generation":"exp"}' },
+    }),
+    { pong: true },
+  );
+  assert.equal(
+    seenHeaders[0]["x-mxr-workspace"],
+    JSON.stringify({ workspace_id: "ws-1", recovery_generation: "gen-1" }),
+  );
+  assert.equal(
+    seenHeaders[1]["x-mxr-workspace"],
+    '{"workspace_id":"explicit","recovery_generation":"exp"}',
+  );
   assert.deepEqual(urls, [
     "http://127.0.0.1:42902/api/v1/mail/archive-operations/workspace",
+    "http://127.0.0.1:42902/api/v1/admin/ping",
     "http://127.0.0.1:42902/api/v1/admin/ping",
   ]);
 
@@ -461,7 +479,7 @@ test("switching from local to remote mid-session rejects requests until reopened
   });
 });
 
-test("unpaired client-connection.json with null selected stays in local mode", async () => {
+test("unpaired client-connection.json with null selected stays in local mode and stays pinned", async () => {
   writeFileSync(
     join(activeDataDirectory, "client-connection.json"),
     JSON.stringify({ generation: 2, selected: null, pending_pairing: null, cleanup: [] }),
@@ -469,6 +487,86 @@ test("unpaired client-connection.json with null selected stays in local mode", a
   writeFileSync(join(activeDataDirectory, "bridge-port"), "42904");
   assert.equal(await client.bridgeBase(), "http://127.0.0.1:42904");
   assert.equal(await client.webBase(), "http://mxr.localhost:42904");
+  writeFileSync(join(activeDataDirectory, "bridge-port"), "42999");
+  assert.equal(await client.bridgeBase(), "http://127.0.0.1:42904");
+  client.resetSessionTarget();
   unlinkSync(join(activeDataDirectory, "bridge-port"));
   await assert.rejects(client.bridgeBase(), /Check the mxr data folder/);
+});
+
+test("bare remote gateway with web_enabled false hides webBase so Open in mxr is disabled", async () => {
+  writePaired(activeDataDirectory);
+  global.fetch = async (input) => {
+    const url = String(input);
+    if (url === "https://mxr.justlivin.life/api/v1/remote/ready") {
+      return Response.json(readyPayload({ web_enabled: false }));
+    }
+    return Response.json({ rows: [] });
+  };
+
+  assert.equal(await client.webBase(), undefined);
+  assert.deepEqual(await client.request("/api/v1/mail/mailbox"), { rows: [] });
+});
+
+test("null readiness JSON returns remote_incompatible BridgeError instead of TypeError", async () => {
+  writePaired(activeDataDirectory);
+  global.fetch = async () =>
+    new Response("null", { status: 200, headers: { "content-type": "application/json" } });
+
+  await assert.rejects(client.request("/api/v1/mail/mailbox"), (error) => {
+    assert.equal(error.name, "BridgeError");
+    assert.equal(error.code, "remote_incompatible");
+    assert.equal(error.remote, true);
+    return true;
+  });
+});
+
+test("selection change while remote readiness is in flight prevents dispatching the follow-up request", async () => {
+  writePaired(activeDataDirectory, { generation: 1 });
+  const dispatched = [];
+  global.fetch = async (input) => {
+    const url = String(input);
+    dispatched.push(url);
+    if (url === "https://mxr.justlivin.life/api/v1/remote/ready") {
+      writePaired(activeDataDirectory, {
+        generation: 2,
+        selected: { origin: "https://other.justlivin.life", workspace_id: "ws-2" },
+      });
+      return Response.json(readyPayload());
+    }
+    return Response.json({ results: [] });
+  };
+
+  await assert.rejects(client.request("/api/v1/mail/sync/all", { method: "POST" }), (error) => {
+    assert.equal(error.name, "BridgeError");
+    assert.equal(error.code, "selection_changed");
+    return true;
+  });
+  assert.deepEqual(dispatched, ["https://mxr.justlivin.life/api/v1/remote/ready"]);
+});
+
+test("caller abort signal stops waiting on a slow shared readiness probe without breaking another caller", async () => {
+  writePaired(activeDataDirectory);
+  const gate = Promise.withResolvers();
+  let readyCalls = 0;
+  global.fetch = async (input) => {
+    const url = String(input);
+    if (url === "https://mxr.justlivin.life/api/v1/remote/ready") {
+      readyCalls++;
+      await gate.promise;
+      return Response.json(readyPayload());
+    }
+    return Response.json({ ok: true });
+  };
+
+  const controller = new AbortController();
+  const fastAbort = client.request("/api/v1/mail/now", { signal: controller.signal });
+  const patient = client.request("/api/v1/admin/ping");
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  controller.abort();
+
+  await assert.rejects(fastAbort, { name: "AbortError" });
+  gate.resolve();
+  assert.deepEqual(await patient, { ok: true });
+  assert.equal(readyCalls, 1);
 });

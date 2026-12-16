@@ -48,6 +48,11 @@ export class BridgeTimeoutError extends BridgeError {
   }
 }
 
+interface WorkspaceIdentity {
+  workspace_id: string;
+  recovery_generation: string;
+}
+
 interface SelectedRemote {
   origin: string;
   clientId: string;
@@ -65,8 +70,9 @@ interface ConnectionStateSnapshot {
 }
 
 type BridgeTarget =
-  | { kind: "local"; ownHost: boolean; base: string }
-  | { kind: "remote"; base: string; bearer: string; selected: SelectedRemote };
+  | { kind: "local"; ownHost: false; base: string }
+  | { kind: "local"; ownHost: true; base: string; workspace: WorkspaceIdentity }
+  | { kind: "remote"; base: string; bearer: string; selected: SelectedRemote; webEnabled: boolean };
 
 interface PinnedSession {
   dataDir: string;
@@ -296,16 +302,16 @@ async function fetchLocalToken(base: string, signal: AbortSignal): Promise<strin
   });
   if (!response.ok) return undefined;
   const body = (await response.json()) as { token?: unknown };
-  return typeof body.token === "string" && body.token.trim() ? body.token.trim() : undefined;
+  return typeof body?.token === "string" && body.token.trim() ? body.token.trim() : undefined;
 }
 
-async function matchesOwnHostLocalBridge(
+async function matchOwnHostLocalBridge(
   dir: string,
   localBase: string,
   selected: SelectedRemote,
-): Promise<boolean> {
+): Promise<WorkspaceIdentity | undefined> {
   if (!selected.hostId || !selected.workspaceId || !selected.recoveryGeneration) {
-    return false;
+    return undefined;
   }
   const probeSignal = AbortSignal.timeout(LOCAL_PROBE_TIMEOUT_MS);
   const key = `${dir}\0${localBase}`;
@@ -315,7 +321,7 @@ async function matchesOwnHostLocalBridge(
     if (!localToken) {
       localToken = await fetchLocalToken(localBase, probeSignal);
     }
-    if (!localToken) return false;
+    if (!localToken) return undefined;
     const queryWorkspace = (bearer: string) =>
       fetch(`${localBase}/api/v1/mail/archive-operations/workspace`, {
         method: "GET",
@@ -325,95 +331,123 @@ async function matchesOwnHostLocalBridge(
     let response = await queryWorkspace(localToken);
     if (response.status === 401 && fromFile) {
       const refreshed = await fetchLocalToken(localBase, probeSignal);
-      if (!refreshed || refreshed === localToken) return false;
+      if (!refreshed || refreshed === localToken) return undefined;
       localToken = refreshed;
       fromFile = false;
       response = await queryWorkspace(localToken);
     }
-    if (!response.ok) return false;
+    if (!response.ok) return undefined;
     const body = (await response.json()) as {
       workspace?: { workspace_id?: unknown; recovery_generation?: unknown };
     };
-    const matched =
-      body?.workspace?.workspace_id === selected.workspaceId &&
-      body?.workspace?.recovery_generation === selected.recoveryGeneration;
-    if (matched) {
+    const workspaceId = body?.workspace?.workspace_id;
+    const recoveryGeneration = body?.workspace?.recovery_generation;
+    if (
+      workspaceId === selected.workspaceId &&
+      recoveryGeneration === selected.recoveryGeneration
+    ) {
       cachedToken = { key, value: localToken };
+      return { workspace_id: workspaceId, recovery_generation: recoveryGeneration };
     }
-    return matched;
+    return undefined;
   } catch {
-    return false;
+    return undefined;
   }
+}
+
+async function awaitWithSignal<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return await promise;
+  signal.throwIfAborted();
+  return await new Promise<T>((resolve, reject) => {
+    const onAbort = () =>
+      reject(signal.reason ?? new DOMException("The operation was aborted.", "AbortError"));
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (error) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      },
+    );
+  });
+}
+
+async function createInitialSession(): Promise<PinnedSession> {
+  const dir = dataDirectory();
+  const state = await readConnectionState(dir);
+  const fingerprint = connectionFingerprint(state);
+  let target: BridgeTarget;
+  if (state.selected) {
+    const port = await readLocalPort(dir);
+    const localBase = port !== undefined ? `http://127.0.0.1:${port}` : undefined;
+    const matchedWorkspace = localBase
+      ? await matchOwnHostLocalBridge(dir, localBase, state.selected)
+      : undefined;
+    if (localBase && matchedWorkspace) {
+      target = { kind: "local", ownHost: true, base: localBase, workspace: matchedWorkspace };
+    } else {
+      target = {
+        kind: "remote",
+        base: state.selected.origin,
+        bearer: `${state.selected.clientId}:${state.selected.mailSecret}`,
+        selected: state.selected,
+        webEnabled: false,
+      };
+    }
+  } else {
+    target = {
+      kind: "local",
+      ownHost: false,
+      base: await resolveUnpairedLocalBase(dir),
+    };
+  }
+  const after = await readConnectionState(dir);
+  if (dataDirectory() !== dir || connectionFingerprint(after) !== fingerprint) {
+    throw new BridgeError(
+      SELECTION_CHANGED_MESSAGE,
+      undefined,
+      "selection_changed",
+      target.kind === "remote",
+    );
+  }
+  const session: PinnedSession = { dataDir: dir, fingerprint, target };
+  pinnedSession = session;
+  return session;
 }
 
 async function resolveSession(signal?: AbortSignal): Promise<PinnedSession> {
   signal?.throwIfAborted();
-  if (pendingSession) {
-    await pendingSession;
-    signal?.throwIfAborted();
+  if (!pinnedSession) {
+    if (!pendingSession) {
+      const resolving = createInitialSession();
+      pendingSession = resolving;
+      resolving.then(
+        () => {
+          if (pendingSession === resolving) pendingSession = undefined;
+        },
+        () => {
+          if (pendingSession === resolving) pendingSession = undefined;
+        },
+      );
+    }
+    return await awaitWithSignal(pendingSession, signal);
   }
   const dir = dataDirectory();
   const state = await readConnectionState(dir);
+  signal?.throwIfAborted();
   const fingerprint = connectionFingerprint(state);
-  if (pinnedSession) {
-    if (pinnedSession.dataDir !== dir || pinnedSession.fingerprint !== fingerprint) {
-      throw new BridgeError(
-        SELECTION_CHANGED_MESSAGE,
-        undefined,
-        "selection_changed",
-        pinnedSession.target.kind === "remote",
-      );
-    }
-    if (pinnedSession.target.kind === "local" && !pinnedSession.target.ownHost) {
-      pinnedSession.target.base = await resolveUnpairedLocalBase(dir);
-    }
-    return pinnedSession;
+  if (pinnedSession.dataDir !== dir || pinnedSession.fingerprint !== fingerprint) {
+    throw new BridgeError(
+      SELECTION_CHANGED_MESSAGE,
+      undefined,
+      "selection_changed",
+      pinnedSession.target.kind === "remote",
+    );
   }
-  const resolving = (async (): Promise<PinnedSession> => {
-    let target: BridgeTarget;
-    if (state.selected) {
-      const port = await readLocalPort(dir);
-      const localBase = port !== undefined ? `http://127.0.0.1:${port}` : undefined;
-      if (localBase && (await matchesOwnHostLocalBridge(dir, localBase, state.selected))) {
-        target = { kind: "local", ownHost: true, base: localBase };
-      } else {
-        target = {
-          kind: "remote",
-          base: state.selected.origin,
-          bearer: `${state.selected.clientId}:${state.selected.mailSecret}`,
-          selected: state.selected,
-        };
-      }
-      const after = await readConnectionState(dir);
-      if (connectionFingerprint(after) !== fingerprint) {
-        throw new BridgeError(
-          SELECTION_CHANGED_MESSAGE,
-          undefined,
-          "selection_changed",
-          target.kind === "remote",
-        );
-      }
-    } else {
-      target = {
-        kind: "local",
-        ownHost: false,
-        base: await resolveUnpairedLocalBase(dir),
-      };
-    }
-    const session: PinnedSession = { dataDir: dir, fingerprint, target };
-    pinnedSession = session;
-    return session;
-  })();
-  pendingSession = resolving;
-  try {
-    const session = await resolving;
-    signal?.throwIfAborted();
-    return session;
-  } finally {
-    if (pendingSession === resolving) {
-      pendingSession = undefined;
-    }
-  }
+  return pinnedSession;
 }
 
 function remoteUnreachableMessage(base: string): string {
@@ -460,27 +494,19 @@ async function remoteFailureError(response: Response, base: string): Promise<Bri
 
 async function verifyRemoteTarget(
   target: Extract<BridgeTarget, { kind: "remote" }>,
-  signal?: AbortSignal,
 ): Promise<void> {
   const { selected } = target;
   const headers = { Authorization: `Bearer ${target.bearer}` };
   const readyResponse = await send(
     `${target.base}/api/v1/remote/ready`,
-    { method: "GET", headers, signal },
+    { method: "GET", headers },
     remoteUnreachableMessage(target.base),
     true,
   );
   if (readyResponse.ok) {
-    let body: {
-      protocol_version?: unknown;
-      host_id?: unknown;
-      client_id?: unknown;
-      accepting_mail?: unknown;
-      capabilities?: unknown;
-      workspace?: { workspace_id?: unknown; recovery_generation?: unknown };
-    };
+    let rawBody: unknown;
     try {
-      body = (await readyResponse.json()) as typeof body;
+      rawBody = await readyResponse.json();
     } catch {
       throw new BridgeError(
         `The remote mxr host at ${target.base} returned an invalid readiness response. Upgrade host and client to compatible mxr versions.`,
@@ -489,6 +515,23 @@ async function verifyRemoteTarget(
         true,
       );
     }
+    if (!rawBody || typeof rawBody !== "object" || Array.isArray(rawBody)) {
+      throw new BridgeError(
+        `The remote mxr host at ${target.base} returned an incompatible readiness response. Upgrade host and client to compatible mxr versions.`,
+        readyResponse.status,
+        "remote_incompatible",
+        true,
+      );
+    }
+    const body = rawBody as {
+      protocol_version?: unknown;
+      host_id?: unknown;
+      client_id?: unknown;
+      accepting_mail?: unknown;
+      capabilities?: unknown;
+      web_enabled?: unknown;
+      workspace?: { workspace_id?: unknown; recovery_generation?: unknown };
+    };
     if (typeof body.protocol_version !== "number" || !Number.isInteger(body.protocol_version)) {
       throw new BridgeError(
         `The remote mxr host at ${target.base} returned an incompatible readiness response. Upgrade host and client to compatible mxr versions.`,
@@ -513,6 +556,7 @@ async function verifyRemoteTarget(
     if (!identityMatches) {
       throw new BridgeError(REMOTE_MISMATCH_MESSAGE, 409, "remote_mismatch", true);
     }
+    target.webEnabled = body.web_enabled !== false;
     return;
   }
   if (readyResponse.status !== 404) {
@@ -520,7 +564,7 @@ async function verifyRemoteTarget(
   }
   const workspaceResponse = await send(
     `${target.base}/api/v1/mail/archive-operations/workspace`,
-    { method: "GET", headers, signal },
+    { method: "GET", headers },
     remoteUnreachableMessage(target.base),
     true,
   );
@@ -528,12 +572,18 @@ async function verifyRemoteTarget(
     throw await remoteFailureError(workspaceResponse, target.base);
   }
   if (selected.workspaceId) {
-    let body: { workspace?: { workspace_id?: unknown; recovery_generation?: unknown } };
+    let rawBody: unknown;
     try {
-      body = (await workspaceResponse.json()) as typeof body;
+      rawBody = await workspaceResponse.json();
     } catch {
       throw new BridgeError(REMOTE_MISMATCH_MESSAGE, 409, "remote_mismatch", true);
     }
+    if (!rawBody || typeof rawBody !== "object" || Array.isArray(rawBody)) {
+      throw new BridgeError(REMOTE_MISMATCH_MESSAGE, 409, "remote_mismatch", true);
+    }
+    const body = rawBody as {
+      workspace?: { workspace_id?: unknown; recovery_generation?: unknown };
+    };
     if (
       body.workspace?.workspace_id !== selected.workspaceId ||
       (selected.recoveryGeneration &&
@@ -542,6 +592,7 @@ async function verifyRemoteTarget(
       throw new BridgeError(REMOTE_MISMATCH_MESSAGE, 409, "remote_mismatch", true);
     }
   }
+  target.webEnabled = true;
 }
 
 async function ensureRemoteVerified(session: PinnedSession, signal?: AbortSignal): Promise<void> {
@@ -556,17 +607,21 @@ async function ensureRemoteVerified(session: PinnedSession, signal?: AbortSignal
       }
     });
   }
-  await session.remoteVerified;
-  signal?.throwIfAborted();
+  await awaitWithSignal(session.remoteVerified, signal);
 }
 
 export async function bridgeBase(): Promise<string> {
   return (await resolveSession()).target.base;
 }
 
-export async function webBase(): Promise<string> {
-  const { target } = await resolveSession();
-  return target.kind === "remote" ? target.base : target.base.replace("127.0.0.1", "mxr.localhost");
+export async function webBase(): Promise<string | undefined> {
+  const session = await resolveSession();
+  const { target } = session;
+  if (target.kind === "remote") {
+    await ensureRemoteVerified(session);
+    return target.webEnabled ? target.base : undefined;
+  }
+  return target.base.replace("127.0.0.1", "mxr.localhost");
 }
 
 async function token(
@@ -630,6 +685,11 @@ async function send(
   }
 }
 
+function hasWorkspaceHeader(headers?: Record<string, string>): boolean {
+  if (!headers) return false;
+  return Object.keys(headers).some((name) => name.toLowerCase() === "x-mxr-workspace");
+}
+
 export interface RequestOptions {
   method?: "GET" | "POST" | "DELETE";
   body?: unknown;
@@ -646,6 +706,10 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
       : target.ownHost
         ? OWN_HOST_UNAVAILABLE_MESSAGE
         : undefined;
+  const ownHostHeaders: Record<string, string> =
+    target.kind === "local" && target.ownHost && !hasWorkspaceHeader(options.headers)
+      ? { "x-mxr-workspace": JSON.stringify(target.workspace) }
+      : {};
   const attempt = async (bearer: string) =>
     send(
       `${target.base}${path}`,
@@ -654,6 +718,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
         headers: {
           Authorization: `Bearer ${bearer}`,
           ...(options.body === undefined ? {} : { "Content-Type": "application/json" }),
+          ...ownHostHeaders,
           ...options.headers,
         },
         body: options.body === undefined ? undefined : JSON.stringify(options.body),
@@ -664,6 +729,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     );
   if (target.kind === "remote") {
     await ensureRemoteVerified(session, options.signal);
+    await resolveSession(options.signal);
     const response = await attempt(target.bearer);
     if (!response.ok) throw await remoteFailureError(response, target.base);
     return (await response.json()) as T;
@@ -686,12 +752,12 @@ async function readErrorPayload(
   try {
     const body = JSON.parse(text) as { error?: unknown; message?: unknown; code?: unknown };
     const message =
-      typeof body.error === "string" && body.error.trim()
+      typeof body?.error === "string" && body.error.trim()
         ? body.error.trim()
-        : typeof body.message === "string" && body.message.trim()
+        : typeof body?.message === "string" && body.message.trim()
           ? body.message.trim()
           : undefined;
-    const code = typeof body.code === "string" && body.code.trim() ? body.code.trim() : undefined;
+    const code = typeof body?.code === "string" && body.code.trim() ? body.code.trim() : undefined;
     return { message, code, structured: message !== undefined || code !== undefined };
   } catch {
     const trimmed = text.trim();

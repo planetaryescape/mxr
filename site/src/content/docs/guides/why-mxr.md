@@ -5,7 +5,7 @@ description: Use your existing email accounts from scripts, custom clients and a
 
 Keep your address and provider. mxr syncs mail to your computer and gives
 you a local API. A script, an agent and the app you build can search the
-same mailbox without each implementing Gmail, Outlook and IMAP sync.
+same mailbox without each implementing Gmail, Outlook, IMAP, JMAP, and POP3 sync.
 
 For example, the [Raycast extension](/guides/raycast/) can copy a current
 sign-in code. Its [command](https://github.com/planetaryescape/mxr/blob/main/apps/raycast/src/copy-code.ts)
@@ -42,7 +42,7 @@ explains membership, sorting and personal categories.
 Choose mxr when you want:
 
 - synced mail in SQLite on your machine
-- Gmail, Outlook and IMAP receive paths, plus Gmail, Outlook or SMTP send paths
+- Gmail, Outlook, IMAP, JMAP, and POP3 receive paths, plus Gmail, Outlook, JMAP, or SMTP send paths
 - Gmail-style local search over stored mail
 - a desk of what needs you, with newsletters and notifications kept off it
 - dry-runnable batch mutations

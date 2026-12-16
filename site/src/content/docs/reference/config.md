@@ -374,8 +374,8 @@ tag = "W"
 
 Sub-tables:
 
-- `[accounts.<key>.sync]` — inbound provider; `type = "gmail" | "imap" | "outlook_personal" | "outlook_work" | "fake"`
-- `[accounts.<key>.send]` — outbound provider; `type = "gmail" | "smtp" | "outlook_personal" | "outlook_work" | "fake"`
+- `[accounts.<key>.sync]` — inbound provider; `type = "gmail" | "imap" | "outlook_personal" | "outlook_work" | "jmap" | "pop3" | "fake"`
+- `[accounts.<key>.send]` — outbound provider; `type = "gmail" | "smtp" | "outlook_personal" | "outlook_work" | "jmap" | "fake"`
 
 The `fake` provider is a deterministic in-memory adapter used by `mxr demo`
 and the test suite — useful when you want a dry-run install without real credentials.
@@ -407,6 +407,7 @@ username = "me@example.com"
 auth_required = true              # set to false for relays that pre-authenticate
 use_tls = true
 password_ref = "imap:work"
+# tls_mode = "implicit"                 # optional: "implicit" | "starttls" | "none"
 # max_connections = 4                   # concurrent folder sessions (default 4)
 # tls_cert_sha256 = "<64 hex digits>"   # optional, see below
 # archive_folder = "Archive"            # optional override for non-standard Archive folders
@@ -417,13 +418,15 @@ password_ref = "imap:work"
 
 `archive_folder` and `trash_folder` override automatic Archive and Trash folder resolution for generic IMAP accounts. Set the exact mailbox name your server lists (matching is case-sensitive except for `INBOX`, and blank strings are ignored). Configured overrides are checked first; when unset, mxr checks RFC 6154 special-use flags (`\Archive`, `\Trash`), then exact names, then common folder aliases (`Archive`, `Archives`, `Trash`, `Deleted`, `Deleted Items`, `Deleted Messages`, `Bin`), attempts `CREATE` if no matching folder exists and the server supports a safe move (`MOVE` or `UIDPLUS`), and returns a typed unsupported error instead of expunging the message when no destination exists or the server lacks safe-move support. Account saves through IPC preserve existing `archive_folder` and `trash_folder` values in `config.toml`.
 
-How IMAP is secured depends on `use_tls` and `port`:
+How IMAP is secured depends on `tls_mode` when set, or on `use_tls` and `port` when `tls_mode` is omitted:
 
-| `use_tls` | Port | Connection | Certificate check |
-|---|---|---|---|
-| `true` | anything except 143 (normally 993) | TLS from the first byte | System trust store and hostname, or the `tls_cert_sha256` pin |
-| `true` | 143 | Plain connect, `STARTTLS`, then TLS | Same as above, applied after the upgrade. Refused if the server does not advertise `STARTTLS`; mxr never continues in plaintext |
-| `false` | any | No encryption | None. Allowed only for loopback hosts (`127.0.0.0/8`, `::1`, `localhost`); any other host is refused before connecting |
+| `tls_mode` | `use_tls` | Port | Connection | Certificate check |
+|---|---|---|---|---|
+| `"implicit"` (or unset) | `true` | anything except 143 (normally 993) | TLS from the first byte | System trust store and hostname, or the `tls_cert_sha256` pin |
+| `"starttls"` (or unset) | `true` | 143 | Plain connect, `STARTTLS`, then TLS | Same as above, applied after the upgrade. Refused if the server does not advertise `STARTTLS`; mxr never continues in plaintext |
+| `"none"` (or unset) | `false` | any | No encryption | None. Allowed only for loopback hosts (`127.0.0.0/8`, `::1`, `localhost`); any other host is refused before connecting |
+
+Set `tls_mode` explicitly when a server uses a non-standard port, such as `STARTTLS` on a local bridge port other than 143 or implicit TLS on port 143. During `STARTTLS`, mxr drains and discards any server bytes buffered before the TLS handshake.
 
 `tls_cert_sha256` is the SHA-256 of the server's leaf certificate (DER), as 64
 hex digits; `:` separators are accepted. When it is set, mxr accepts exactly
@@ -447,14 +450,83 @@ names the mismatch and the fix, instead of a bare "record overflow".
 
 ### SMTP send provider
 
-Same shape as the IMAP block but with the SMTP host/port and
-`password_ref`. `auth_required = false` is the rare relay case where
-the SMTP server accepts the message without credentials.
+```toml
+[accounts.work.send]
+type = "smtp"
+host = "smtp.example.com"
+port = 587
+username = "me@example.com"
+password_ref = "smtp:work"
+auth_required = true
+use_tls = true
+# tls_mode = "starttls"                 # optional: "implicit" | "starttls" | "none"
+# tls_cert_sha256 = "<64 hex digits>"   # optional leaf certificate DER SHA-256 pin
+```
 
-With `use_tls = true`, port 465 uses implicit TLS and other ports use
-STARTTLS. With `use_tls = false`, the transport is plaintext; mxr refuses that
-combination when `auth_required = true` so credentials cannot be submitted over
-an unencrypted connection.
+`auth_required = false` is the relay case where the SMTP server accepts the message without credentials.
+
+When `tls_mode` is unset, `use_tls = true` uses implicit TLS on port 465 and `STARTTLS` on other ports. Set `tls_mode = "implicit"` or `tls_mode = "starttls"` to override that port heuristic. `tls_cert_sha256` pins the exact leaf certificate DER SHA-256 (64 hex digits, optional `:` separators) for TLS connections and is rejected with `tls_mode = "none"`. Plaintext SMTP (`tls_mode = "none"` or `use_tls = false`) with `auth_required = true` is allowed only on loopback hosts (`127.0.0.0/8`, `::1`, `localhost`) and is refused for remote hosts so credentials cannot leave the machine unencrypted.
+
+### JMAP sync and send provider
+
+Configure JMAP (RFC 8620 and RFC 8621) in `config.toml` and store its credential with `mxr accounts repair <account>` or `<config_dir>/secrets.toml` (`mxr accounts add` covers Gmail, Outlook, IMAP, and SMTP):
+
+```toml
+[accounts.fastmail]
+name = "Fastmail"
+email = "me@example.com"
+
+[accounts.fastmail.sync]
+type = "jmap"
+session_url = "https://api.fastmail.com/jmap/session"
+username = "me@example.com"
+password_ref = "mxr/fastmail-jmap-pw"
+# bearer_token_ref = "mxr/fastmail-jmap-token"  # optional bearer token instead of Basic auth
+# auth_required = true
+
+[accounts.fastmail.send]
+type = "jmap"
+```
+
+When `bearer_token_ref` is set, mxr sends an `Authorization: Bearer` header; otherwise it uses HTTP Basic authentication with `username` and `password_ref`. `[accounts.<key>.send]` with `type = "jmap"` reuses the account's JMAP session and submits mail through `EmailSubmission/set`. On `cannotCalculateChanges`, sync falls back to a full mailbox resync automatically.
+
+Verify after editing `config.toml`:
+
+```bash
+mxr restart
+mxr accounts test fastmail
+```
+
+### POP3 sync provider
+
+Configure POP3 (RFC 1939 and RFC 2595) in `config.toml` for sync, paired with `[accounts.<key>.send]` (`type = "smtp"`) when you also need outbound mail:
+
+```toml
+[accounts.legacy]
+name = "Legacy"
+email = "me@example.com"
+
+[accounts.legacy.sync]
+type = "pop3"
+host = "pop.example.com"
+port = 995
+username = "me@example.com"
+password_ref = "mxr/legacy-pop3"
+auth_required = true
+use_tls = true
+# tls_mode = "implicit"                 # optional: "implicit" | "starttls" | "none"
+# tls_cert_sha256 = "<64 hex digits>"   # optional leaf certificate DER SHA-256 pin
+leave_on_server = true                  # default true; tracks seen mail by UIDL
+```
+
+When `tls_mode` is unset, `use_tls = true` uses implicit TLS on port 995 and `STLS` on port 110. Non-loopback plaintext POP3 (`tls_mode = "none"` or `use_tls = false`) is refused. `leave_on_server = true` (the default) deduplicates messages by `UIDL` across syncs without deleting them on the server. Explicit deletions issue `DELE` and commit on `QUIT`.
+
+Verify after editing `config.toml`:
+
+```bash
+mxr restart
+mxr accounts test legacy
+```
 
 ## `render`
 

@@ -8,7 +8,7 @@
   <a href="https://mxr.sh/reference/api-explorer/">API</a>
 </p>
 
-mxr (say “Mixer”) syncs Gmail, Outlook and IMAP to your computer.
+mxr (say “Mixer”) syncs Gmail, Outlook, IMAP, JMAP and POP3 to your computer.
 Search across accounts offline, pipe results into scripts or build a client
 on the local API. You keep your address. Your provider still hosts your mail.
 

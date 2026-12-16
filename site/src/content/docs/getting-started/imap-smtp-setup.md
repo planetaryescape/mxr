@@ -158,8 +158,11 @@ tls_cert_sha256 = "e51a57a240fc06f519fd775afd20ae622d7fb8bfa0cc628c612ebf78f5eaa
 Pass `--imap-tls-cert-sha256 <hex>` to `mxr accounts add imap-smtp` to create an account with a certificate pin. For a plaintext loopback bridge, use `--imap-no-tls` without a certificate pin. See the [IMAP reference](/reference/config/#imap-sync-provider) for how each mode verifies the server.
 
 For SMTP, `use_tls = true` selects implicit TLS on port 465 and STARTTLS on
-other ports, including 587. If your provider publishes port 465 instead of 587,
-set the provider's port explicitly and test the same path mxr will use to send:
+other ports, including 587. Set `tls_mode = "implicit"`, `"starttls"`, or `"none"`
+on either `[accounts.<name>.sync]` or `[accounts.<name>.send]` when a server uses
+a non-standard port. Both IMAP and SMTP support `tls_cert_sha256` leaf certificate
+pinning for TLS connections, and both refuse non-loopback plaintext connections
+with authentication enabled:
 
 ```toml
 [accounts.work.send]
@@ -169,11 +172,15 @@ port = 465
 username = "you@example.com"
 password_ref = "mxr-work-smtp"
 use_tls = true
+tls_mode = "implicit"
+# tls_cert_sha256 = "e51a57a240fc06f519fd775afd20ae622d7fb8bfa0cc628c612ebf78f5eaae80"
 ```
 
 ```bash
 mxr accounts test work
 ```
+
+If your server speaks JMAP (RFC 8620/8621) or POP3 (RFC 1939/2595), see the [JMAP](/reference/config/#jmap-sync-and-send-provider) and [POP3](/reference/config/#pop3-sync-provider) config reference sections.
 
 ## Verify the account
 

@@ -1743,9 +1743,9 @@ pub enum Command {
     Drafts {
         #[command(subcommand)]
         action: Option<DraftsAction>,
-        #[arg(long)]
+        #[arg(long, global = true)]
         account: Option<String>,
-        #[arg(long)]
+        #[arg(long, global = true)]
         format: Option<OutputFormat>,
     },
     /// Inspect a send operation after disconnect, including after draft cleanup.
@@ -2056,6 +2056,25 @@ pub enum Command {
         #[command(flatten)]
         bulk: BulkAllArgs,
         #[arg(long)]
+        format: Option<OutputFormat>,
+    },
+    /// Read or update custom IMAP keywords on a message
+    Keywords {
+        /// Message ID
+        message_id: String,
+        /// Replace all keywords with this list
+        #[arg(long, num_args = 0..)]
+        set: Option<Vec<String>>,
+        /// Add one or more keywords
+        #[arg(long)]
+        add: Vec<String>,
+        /// Remove one or more keywords
+        #[arg(long)]
+        remove: Vec<String>,
+        /// Clear all keywords on the message
+        #[arg(long, conflicts_with = "set")]
+        clear: bool,
+        #[arg(long, value_enum)]
         format: Option<OutputFormat>,
     },
     /// Move message to a label/folder
@@ -2436,12 +2455,40 @@ pub enum DraftsAction {
         #[arg(long)]
         dry_run: bool,
     },
-    /// Open an existing draft in `$EDITOR` and re-save it in place under
-    /// the same draft id. No new draft is created and nothing is
-    /// discarded.
+    /// Edit an existing draft in place under the same draft id.
+    ///
+    /// Opens `$EDITOR` when no field flags are supplied. Passing any field flag
+    /// patches only those fields non-interactively and preserves the rest.
     Edit {
         /// Draft ID to edit.
         draft_id: String,
+        /// Replace To recipient(s), comma-separated (pass "" to clear).
+        #[arg(long)]
+        to: Option<String>,
+        /// Replace CC recipient(s), comma-separated (pass "" to clear).
+        #[arg(long)]
+        cc: Option<String>,
+        /// Replace BCC recipient(s), comma-separated (pass "" to clear).
+        #[arg(long)]
+        bcc: Option<String>,
+        /// Replace subject line.
+        #[arg(long)]
+        subject: Option<String>,
+        /// Replace message body with this markdown string.
+        #[arg(long, conflicts_with = "body_stdin")]
+        body: Option<String>,
+        /// Read replacement message body from stdin.
+        #[arg(long, conflicts_with = "body")]
+        body_stdin: bool,
+        /// Replace From address override (pass "" to clear to account primary).
+        #[arg(long)]
+        from: Option<String>,
+        /// Append file path(s) to draft attachments (repeatable).
+        #[arg(long, action = clap::ArgAction::Append)]
+        attach: Vec<PathBuf>,
+        /// Preview the patched draft without saving changes.
+        #[arg(long)]
+        dry_run: bool,
     },
     SyncStatus {
         draft_id: Option<String>,
@@ -2461,6 +2508,36 @@ pub enum DraftsAction {
         #[arg(long)]
         dry_run: bool,
     },
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct DraftsEditOptions {
+    pub draft_id: String,
+    pub account: Option<String>,
+    pub to: Option<String>,
+    pub cc: Option<String>,
+    pub bcc: Option<String>,
+    pub subject: Option<String>,
+    pub body: Option<String>,
+    pub body_stdin: bool,
+    pub from: Option<String>,
+    pub attach: Vec<PathBuf>,
+    pub dry_run: bool,
+    pub format: Option<OutputFormat>,
+}
+
+impl DraftsEditOptions {
+    pub fn is_non_interactive(&self) -> bool {
+        self.to.is_some()
+            || self.cc.is_some()
+            || self.bcc.is_some()
+            || self.subject.is_some()
+            || self.body.is_some()
+            || self.body_stdin
+            || self.from.is_some()
+            || !self.attach.is_empty()
+            || self.dry_run
+    }
 }
 
 #[derive(Debug, Clone, Subcommand)]
@@ -4673,5 +4750,119 @@ mod tests {
         assert_compose_rejects(&["--html-file", "b.html", "--body-stdin"], ArgumentConflict);
         assert_compose_rejects(&["--html-stdin", "--body", "hi"], ArgumentConflict);
         assert_compose_rejects(&["--html-stdin", "--body-stdin"], ArgumentConflict);
+    }
+
+    #[test]
+    fn drafts_edit_parses_non_interactive_flags_and_rejects_body_conflict() {
+        let parsed = Cli::try_parse_from([
+            "mxr",
+            "drafts",
+            "edit",
+            "draft-1",
+            "--to",
+            "alice@example.com",
+            "--cc",
+            "",
+            "--subject",
+            "Updated",
+            "--body",
+            "Hello",
+            "--from",
+            "alias@example.com",
+            "--attach",
+            "a.pdf",
+            "--attach",
+            "b.pdf",
+            "--dry-run",
+            "--format",
+            "json",
+        ])
+        .unwrap();
+        match parsed.command {
+            Some(Command::Drafts {
+                action:
+                    Some(DraftsAction::Edit {
+                        draft_id,
+                        to,
+                        cc,
+                        bcc,
+                        subject,
+                        body,
+                        body_stdin,
+                        from,
+                        attach,
+                        dry_run,
+                    }),
+                format,
+                ..
+            }) => {
+                assert_eq!(draft_id, "draft-1");
+                assert_eq!(to.as_deref(), Some("alice@example.com"));
+                assert_eq!(cc.as_deref(), Some(""));
+                assert_eq!(bcc, None);
+                assert_eq!(subject.as_deref(), Some("Updated"));
+                assert_eq!(body.as_deref(), Some("Hello"));
+                assert!(!body_stdin);
+                assert_eq!(from.as_deref(), Some("alias@example.com"));
+                assert_eq!(attach, vec![PathBuf::from("a.pdf"), PathBuf::from("b.pdf")]);
+                assert!(dry_run);
+                assert_eq!(format, Some(OutputFormat::Json));
+            }
+            other => panic!("unexpected command: {:?}", other.map(|_| "command")),
+        }
+
+        let err = Cli::try_parse_from([
+            "mxr",
+            "drafts",
+            "edit",
+            "draft-1",
+            "--body",
+            "hi",
+            "--body-stdin",
+        ])
+        .err()
+        .unwrap();
+        assert_eq!(err.kind(), clap::error::ErrorKind::ArgumentConflict);
+    }
+
+    #[test]
+    fn keywords_command_parses_flags_and_rejects_clear_with_set() {
+        let parsed = Cli::try_parse_from([
+            "mxr",
+            "keywords",
+            "msg-1",
+            "--set",
+            "$Important",
+            "CustomTag",
+            "--format",
+            "json",
+        ])
+        .unwrap();
+        match parsed.command {
+            Some(Command::Keywords {
+                message_id,
+                set,
+                add,
+                remove,
+                clear,
+                format,
+            }) => {
+                assert_eq!(message_id, "msg-1");
+                assert_eq!(
+                    set,
+                    Some(vec!["$Important".to_string(), "CustomTag".to_string()])
+                );
+                assert!(add.is_empty());
+                assert!(remove.is_empty());
+                assert!(!clear);
+                assert_eq!(format, Some(OutputFormat::Json));
+            }
+            other => panic!("unexpected command: {:?}", other.map(|_| "command")),
+        }
+
+        let err = Cli::try_parse_from(["mxr", "keywords", "msg-1", "--set", "a", "--clear"])
+            .err()
+            .unwrap();
+        assert_eq!(err.kind(), clap::error::ErrorKind::ArgumentConflict);
     }
 }

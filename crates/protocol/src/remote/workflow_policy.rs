@@ -20,6 +20,7 @@ pub fn remote_triage_allowed(request: &crate::Request) -> bool {
             | crate::Request::DeleteSavedSearch { .. }
             | crate::Request::UpdateSavedSearch { .. }
             | crate::Request::SetFlags { .. }
+            | crate::Request::SetKeywords { .. }
             | crate::Request::Mutation { .. }
             | crate::Request::StartMutationJob { .. }
             | crate::Request::PreviewArchive { .. }

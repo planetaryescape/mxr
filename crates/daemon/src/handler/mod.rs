@@ -2229,6 +2229,12 @@ async fn dispatch(
         Request::SetFlags { message_id, flags } => {
             mutations::set_flags(state, message_id, *flags).await
         }
+        Request::SetKeywords {
+            message_id,
+            add,
+            remove,
+            replace,
+        } => mutations::set_keywords(state, message_id, add, remove, *replace).await,
         Request::GetSyncStatus { account_id } => runtime::get_sync_status(state, account_id).await,
     };
     let result = match (result, scoped_profile) {

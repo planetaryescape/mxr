@@ -684,7 +684,37 @@ fn build_reply_ics(
     ));
     lines.push("END:VEVENT".to_string());
     lines.push("END:VCALENDAR".to_string());
-    lines.join("\r\n") + "\r\n"
+    lines
+        .into_iter()
+        .map(|line| fold_ics_line(&line))
+        .collect::<Vec<_>>()
+        .join("\r\n")
+        + "\r\n"
+}
+
+fn fold_ics_line(line: &str) -> String {
+    const MAX_OCTETS: usize = 75;
+    if line.len() <= MAX_OCTETS {
+        return line.to_string();
+    }
+    let mut out = String::with_capacity(line.len() + (line.len() / MAX_OCTETS) * 3);
+    let mut rest = line;
+    let mut limit = MAX_OCTETS;
+    while rest.len() > limit {
+        let mut cut = limit;
+        while cut > 0 && !rest.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        if cut == 0 {
+            cut = rest.chars().next().map_or(rest.len(), char::len_utf8);
+        }
+        out.push_str(&rest[..cut]);
+        out.push_str("\r\n ");
+        rest = &rest[cut..];
+        limit = MAX_OCTETS - 1;
+    }
+    out.push_str(rest);
+    out
 }
 
 fn escape_text(value: &str) -> String {

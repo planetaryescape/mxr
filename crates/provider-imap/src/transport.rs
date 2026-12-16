@@ -15,7 +15,7 @@ use sha2::{Digest, Sha256};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 use tokio::net::TcpStream;
 
-use crate::config::ImapConfig;
+use crate::config::{ImapConfig, TlsMode};
 use crate::error::ImapProviderError;
 use crate::session::{bounded, SESSION_SETUP_TIMEOUT};
 
@@ -51,13 +51,31 @@ impl TransportMode {
     /// Pick the mode for an account, or refuse a combination that would send
     /// the password in the clear.
     pub fn resolve(host: &str, port: u16, use_tls: bool) -> Result<Self> {
-        if use_tls {
-            return Ok(if port == STARTTLS_PORT {
+        Self::resolve_with_mode(host, port, use_tls, None)
+    }
+
+    /// Pick the mode for an account, honoring an explicit `tls_mode` when set
+    /// and refusing plaintext for remote non-loopback hosts.
+    pub fn resolve_with_mode(
+        host: &str,
+        port: u16,
+        use_tls: bool,
+        tls_mode: Option<TlsMode>,
+    ) -> Result<Self> {
+        match tls_mode {
+            Some(TlsMode::Implicit) => Ok(Self::ImplicitTls),
+            Some(TlsMode::Starttls) => Ok(Self::StartTls),
+            Some(TlsMode::None) => Self::resolve_plaintext(host, port),
+            None if use_tls => Ok(if port == STARTTLS_PORT {
                 Self::StartTls
             } else {
                 Self::ImplicitTls
-            });
+            }),
+            None => Self::resolve_plaintext(host, port),
         }
+    }
+
+    fn resolve_plaintext(host: &str, port: u16) -> Result<Self> {
         if is_loopback_host(host) {
             return Ok(Self::Plaintext);
         }
@@ -240,7 +258,12 @@ pub(crate) enum Greeting {
 pub(crate) async fn connect(
     config: &ImapConfig,
 ) -> Result<(async_imap::Client<ImapStream>, Greeting)> {
-    let mode = TransportMode::resolve(&config.host, config.port, config.use_tls)?;
+    let mode = TransportMode::resolve_with_mode(
+        &config.host,
+        config.port,
+        config.use_tls,
+        config.tls_mode,
+    )?;
     let verify = match config.pinned_fingerprint()? {
         Some(_) if mode == TransportMode::Plaintext => {
             return Err(ImapProviderError::Connection(
@@ -438,7 +461,42 @@ async fn negotiate_starttls(mut tcp: TcpStream, host: &str, port: u16) -> Result
         )));
     }
     command(&mut tcp, "mxr2", "STARTTLS").await?;
+    drain_pre_tls_bytes(&tcp, host, port)?;
     Ok(tcp)
+}
+
+fn drain_pre_tls_bytes(tcp: &TcpStream, host: &str, port: u16) -> Result<()> {
+    let mut trash = [0u8; 4096];
+    let mut discarded = 0usize;
+    loop {
+        match tcp.try_read(&mut trash) {
+            Ok(0) => {
+                return Err(ImapProviderError::Connection(
+                    "Server closed the IMAP connection during STARTTLS negotiation.".into(),
+                ));
+            }
+            Ok(n) => {
+                discarded += n;
+                if discarded > MAX_NEGOTIATION_RESPONSE {
+                    return Err(ImapProviderError::Connection(
+                        "Server sent oversized pre-TLS data after STARTTLS reply.".into(),
+                    ));
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => break,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(ImapProviderError::Connection(error.to_string())),
+        }
+    }
+    if discarded > 0 {
+        tracing::warn!(
+            host,
+            port,
+            discarded_bytes = discarded,
+            "discarded unexpected pre-TLS bytes received after IMAP STARTTLS reply"
+        );
+    }
+    Ok(())
 }
 
 /// Send one tagged command and return the untagged lines that preceded its
@@ -531,7 +589,12 @@ async fn probe_within(config: &ImapConfig, limit: Duration) -> Result<Option<Str
 }
 
 async fn probe_unbounded(config: &ImapConfig) -> Result<Option<String>> {
-    let mode = TransportMode::resolve(&config.host, config.port, config.use_tls)?;
+    let mode = TransportMode::resolve_with_mode(
+        &config.host,
+        config.port,
+        config.use_tls,
+        config.tls_mode,
+    )?;
     let tcp = tcp_connect(&config.host, config.port).await?;
     let tcp = match mode {
         TransportMode::Plaintext => return Ok(None),

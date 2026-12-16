@@ -1175,12 +1175,14 @@ fn account_form_from_config(account: mxr_protocol::AccountConfigData) -> Account
                 password_ref,
                 auth_required,
                 use_tls,
+                tls_mode,
                 max_connections,
                 tls_cert_sha256,
                 ..
             } => {
                 form.mode = AccountFormMode::ImapSmtp;
                 form.imap_use_tls = use_tls;
+                form.imap_tls_mode = tls_mode;
                 form.imap_tls_cert_sha256 = tls_cert_sha256;
                 form.imap_host = host;
                 form.imap_port = port.to_string();
@@ -1237,6 +1239,9 @@ fn account_form_from_config(account: mxr_protocol::AccountConfigData) -> Account
             username,
             password_ref,
             auth_required,
+            use_tls,
+            tls_mode,
+            tls_cert_sha256,
             ..
         }) => {
             form.smtp_host = host;
@@ -1244,6 +1249,9 @@ fn account_form_from_config(account: mxr_protocol::AccountConfigData) -> Account
             form.smtp_username = username;
             form.smtp_password_ref = password_ref;
             form.smtp_auth_required = auth_required;
+            form.smtp_use_tls = use_tls;
+            form.smtp_tls_mode = tls_mode;
+            form.smtp_tls_cert_sha256 = tls_cert_sha256;
         }
         Some(mxr_protocol::AccountSendConfigData::Gmail) => {
             if form.gmail_token_ref.is_empty() {

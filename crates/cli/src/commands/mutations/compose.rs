@@ -7,7 +7,7 @@
     )
 )]
 
-use crate::cli::OutputFormat;
+use crate::cli::{DraftsEditOptions, OutputFormat};
 use crate::commands::daemon_response_error;
 use crate::commands::{get_draft_for_account, resolve_optional_account};
 use crate::ipc_client::IpcClient;
@@ -308,6 +308,8 @@ fn compose_result_output(
                     out.push_str(&format!("Local message id: {id}\n"));
                 }
                 out
+            } else if action == "update_draft" {
+                format!("Draft updated: {}\n", draft.id)
             } else {
                 format!(
                     "Draft saved: {}\nReview with: mxr send {} --dry-run\nThen send with --expected-revision and --operation-id from that preview.\n",
@@ -1558,10 +1560,172 @@ fn print_draft_push_result(
     Ok(())
 }
 
+#[derive(Debug, Default)]
+struct DraftPatch {
+    to: Option<String>,
+    cc: Option<String>,
+    bcc: Option<String>,
+    subject: Option<String>,
+    body: Option<String>,
+    from: Option<String>,
+    attach: Vec<PathBuf>,
+}
+
+fn apply_non_interactive_draft_patch(
+    existing: &Draft,
+    patch: DraftPatch,
+    updated_at: chrono::DateTime<chrono::Utc>,
+) -> anyhow::Result<Draft> {
+    let mut draft = existing.clone();
+
+    if let Some(to) = patch.to {
+        draft.to = if to.is_empty() {
+            Vec::new()
+        } else {
+            mxr_compose::parse_strict_address_list("to", &to).map_err(anyhow::Error::msg)?
+        };
+    }
+    if let Some(cc) = patch.cc {
+        draft.cc = if cc.is_empty() {
+            Vec::new()
+        } else {
+            mxr_compose::parse_strict_address_list("cc", &cc).map_err(anyhow::Error::msg)?
+        };
+    }
+    if let Some(bcc) = patch.bcc {
+        draft.bcc = if bcc.is_empty() {
+            Vec::new()
+        } else {
+            mxr_compose::parse_strict_address_list("bcc", &bcc).map_err(anyhow::Error::msg)?
+        };
+    }
+    if let Some(from) = patch.from {
+        draft.from = mxr_compose::draft_codec::parse_from_field(&from)?;
+    }
+    if let Some(subject) = patch.subject {
+        if mxr_compose::contains_header_control_chars(&subject) {
+            anyhow::bail!("Subject contains forbidden control characters");
+        }
+        draft.subject = subject;
+    }
+    if let Some(body) = patch.body {
+        if matches!(draft.content, DraftContent::Html { .. }) {
+            anyhow::bail!(
+                "Cannot overwrite an HTML draft body with --body or --body-stdin; edit the HTML draft instead"
+            );
+        }
+        draft.content = DraftContent::markdown(body);
+    }
+    if !patch.attach.is_empty() {
+        draft.attachments.extend(patch.attach);
+    }
+    draft.updated_at = updated_at;
+
+    let frontmatter = mxr_compose::draft_codec::frontmatter_from_draft(&draft, "");
+    let issues = mxr_compose::validate_draft_for_save(&frontmatter, draft.content.analysis_text());
+    if let Some(error) = issues
+        .iter()
+        .find(|issue| issue.is_error())
+        .map(ToString::to_string)
+    {
+        anyhow::bail!("Draft validation failed: {error}");
+    }
+
+    Ok(draft)
+}
+
 /// CLI surface for `mxr drafts edit <id>`. Opens an existing stored draft
-/// in `$EDITOR` and re-saves it in place under the same `DraftId` — no
-/// new draft is created and nothing is discarded.
-pub async fn drafts_edit(draft_id: String, account: Option<String>) -> anyhow::Result<()> {
+/// in `$EDITOR` when no field flags are supplied, or patches only the
+/// supplied fields non-interactively, re-saving in place under the same
+/// `DraftId`.
+pub async fn drafts_edit(options: DraftsEditOptions) -> anyhow::Result<()> {
+    if options.is_non_interactive() {
+        return drafts_edit_non_interactive(options).await;
+    }
+    drafts_edit_interactive(options.draft_id, options.account).await
+}
+
+async fn drafts_edit_non_interactive(options: DraftsEditOptions) -> anyhow::Result<()> {
+    let parsed = DraftId::from_uuid(uuid::Uuid::parse_str(&options.draft_id)?);
+    let mut client = IpcClient::connect().await?;
+    client.capture_workspace().await?;
+    let account_id = resolve_optional_account(&mut client, options.account.as_deref()).await?;
+
+    let draft = crate::commands::expect_response(
+        client
+            .request(Request::GetDraft {
+                draft_id: parsed.clone(),
+            })
+            .await?,
+        |response| match response {
+            Response::Ok {
+                data: ResponseData::Draft { draft },
+            } => Some(draft),
+            _ => None,
+        },
+    )?;
+    if account_id.is_some_and(|account_id| draft.account_id != account_id) {
+        anyhow::bail!("Draft {parsed} belongs to a different account");
+    }
+    if draft.revision.is_none() {
+        anyhow::bail!("Daemon does not support durable draft revisions; upgrade before editing");
+    }
+    if (options.body.is_some() || options.body_stdin)
+        && matches!(draft.content, DraftContent::Html { .. })
+    {
+        anyhow::bail!(
+            "Cannot overwrite an HTML draft body with --body or --body-stdin; edit the HTML draft instead"
+        );
+    }
+
+    let body = read_body_input(options.body, options.body_stdin)?;
+    let patched = apply_non_interactive_draft_patch(
+        &draft,
+        DraftPatch {
+            to: options.to,
+            cc: options.cc,
+            bcc: options.bcc,
+            subject: options.subject,
+            body,
+            from: options.from,
+            attach: options.attach,
+        },
+        chrono::Utc::now(),
+    )?;
+    let frontmatter = mxr_compose::draft_codec::frontmatter_from_draft(&patched, "");
+    validate_compose_draft(&frontmatter, patched.content.analysis_text(), false)?;
+
+    if options.dry_run {
+        if client.is_paired_remote() || patched.intent == mxr_core::DraftIntent::Forward {
+            return print_remote_draft_preview(&mut client, &patched, false, options.format).await;
+        }
+        let effective_from =
+            resolve_effective_from(&mut client, &patched.account_id, patched.from.as_ref()).await?;
+        print_draft_preview(
+            Some(&client.capture_workspace().await?),
+            &patched,
+            &effective_from,
+            false,
+            options.format,
+        )?;
+        return Ok(());
+    }
+
+    let updated = expect_saved_draft(
+        client
+            .request(Request::UpdateDraft { draft: patched })
+            .await?,
+    )?;
+    print_compose_result(
+        "update_draft",
+        &updated,
+        None,
+        options.format,
+        &client.capture_workspace().await?,
+    )
+}
+
+async fn drafts_edit_interactive(draft_id: String, account: Option<String>) -> anyhow::Result<()> {
     let parsed = DraftId::from_uuid(uuid::Uuid::parse_str(&draft_id)?);
     let mut client = IpcClient::connect().await?;
     let account_id = resolve_optional_account(&mut client, account.as_deref()).await?;
@@ -3413,6 +3577,258 @@ Quarterly numbers are in the table below.</td></tr></table></body></html>";
             assert_eq!(payload["content_kind"], "html");
             assert_eq!(payload["inline_count"], 1);
             assert_eq!(payload["attachment_count"], 1);
+        }
+    }
+
+    mod non_interactive_draft_edit_tests {
+        use super::super::{apply_non_interactive_draft_patch, compose_result_output, DraftPatch};
+        use crate::cli::OutputFormat;
+        use chrono::{TimeZone, Utc};
+        use mxr_core::id::{AccountId, DraftAttachmentId, DraftId};
+        use mxr_core::types::{
+            Address, Draft, DraftAttachment, DraftContent, DraftIntent, InlineAsset, ReplyHeaders,
+        };
+        use std::path::PathBuf;
+
+        fn rich_markdown_draft() -> Draft {
+            let created_at = Utc.with_ymd_and_hms(2026, 6, 1, 10, 0, 0).unwrap();
+            let draft_id = DraftId::new();
+            let account_id = AccountId::new();
+            Draft {
+                revision: Some(4),
+                id: draft_id.clone(),
+                account_id: account_id.clone(),
+                from: Some(Address {
+                    name: Some("Sender".into()),
+                    email: "sender@example.com".into(),
+                }),
+                reply_headers: Some(ReplyHeaders {
+                    in_reply_to: "<orig@example.com>".into(),
+                    references: vec!["<root@example.com>".into(), "<orig@example.com>".into()],
+                    thread_id: Some("thread-1".into()),
+                }),
+                intent: DraftIntent::ReplyAll,
+                to: vec![Address {
+                    name: Some("Alice".into()),
+                    email: "alice@example.com".into(),
+                }],
+                cc: vec![Address {
+                    name: None,
+                    email: "bob@example.com".into(),
+                }],
+                bcc: vec![Address {
+                    name: None,
+                    email: "audit@example.com".into(),
+                }],
+                subject: "Original subject".into(),
+                content: DraftContent::markdown("Original body"),
+                inline_assets: Vec::new(),
+                managed_attachments: Some(vec![DraftAttachment {
+                    id: DraftAttachmentId::new(),
+                    draft_id,
+                    account_id,
+                    filename: "kept.pdf".into(),
+                    mime_type: "application/pdf".into(),
+                    content_id: None,
+                    length_bytes: 128,
+                    content_location: None,
+                    sha256: "abc123".into(),
+                }]),
+                attachments: vec![PathBuf::from("/tmp/existing.txt")],
+                inline_calendar_reply: None,
+                created_at,
+                updated_at: created_at,
+            }
+        }
+
+        #[test]
+        fn patch_updates_only_supplied_fields_and_preserves_metadata() {
+            let existing = rich_markdown_draft();
+            let updated_at = Utc.with_ymd_and_hms(2026, 6, 2, 12, 30, 0).unwrap();
+
+            let patched = apply_non_interactive_draft_patch(
+                &existing,
+                DraftPatch {
+                    subject: Some("Updated subject".into()),
+                    body: Some("Updated body".into()),
+                    attach: vec![PathBuf::from("/tmp/added.pdf")],
+                    ..Default::default()
+                },
+                updated_at,
+            )
+            .unwrap();
+
+            assert_eq!(patched.id, existing.id);
+            assert_eq!(patched.account_id, existing.account_id);
+            assert_eq!(patched.revision, existing.revision);
+            assert_eq!(patched.reply_headers, existing.reply_headers);
+            assert_eq!(patched.intent, existing.intent);
+            assert_eq!(patched.from, existing.from);
+            assert_eq!(patched.to, existing.to);
+            assert_eq!(patched.cc, existing.cc);
+            assert_eq!(patched.bcc, existing.bcc);
+            assert_eq!(patched.created_at, existing.created_at);
+            assert_eq!(patched.updated_at, updated_at);
+            assert_eq!(patched.subject, "Updated subject");
+            assert_eq!(patched.content.markdown_source(), Some("Updated body"));
+            assert_eq!(patched.managed_attachments, existing.managed_attachments);
+            assert_eq!(
+                patched.attachments,
+                vec![
+                    PathBuf::from("/tmp/existing.txt"),
+                    PathBuf::from("/tmp/added.pdf")
+                ]
+            );
+        }
+
+        #[test]
+        fn patch_clears_recipients_and_from_when_empty_and_allows_empty_save_fields() {
+            let existing = rich_markdown_draft();
+            let updated_at = Utc.with_ymd_and_hms(2026, 6, 2, 12, 30, 0).unwrap();
+
+            let patched = apply_non_interactive_draft_patch(
+                &existing,
+                DraftPatch {
+                    to: Some(String::new()),
+                    cc: Some(String::new()),
+                    bcc: Some(String::new()),
+                    from: Some(String::new()),
+                    subject: Some(String::new()),
+                    ..Default::default()
+                },
+                updated_at,
+            )
+            .unwrap();
+
+            assert!(patched.to.is_empty());
+            assert!(patched.cc.is_empty());
+            assert!(patched.bcc.is_empty());
+            assert!(patched.from.is_none());
+            assert!(patched.subject.is_empty());
+            assert_eq!(patched.content.markdown_source(), Some("Original body"));
+        }
+
+        #[test]
+        fn patch_rejects_html_body_overwrite_but_allows_metadata_only_edits() {
+            let mut existing = rich_markdown_draft();
+            existing.content = DraftContent::html("<p>Hello</p>", Some("Hello".into()));
+            existing.inline_assets = vec![InlineAsset {
+                cid: "logo".into(),
+                path: PathBuf::from("/tmp/logo.png"),
+            }];
+            let updated_at = Utc.with_ymd_and_hms(2026, 6, 2, 12, 30, 0).unwrap();
+
+            let err = apply_non_interactive_draft_patch(
+                &existing,
+                DraftPatch {
+                    body: Some("Markdown replacement".into()),
+                    ..Default::default()
+                },
+                updated_at,
+            )
+            .unwrap_err();
+            assert!(err.to_string().contains("HTML"), "{err}");
+
+            let patched = apply_non_interactive_draft_patch(
+                &existing,
+                DraftPatch {
+                    subject: Some("New HTML subject".into()),
+                    ..Default::default()
+                },
+                updated_at,
+            )
+            .unwrap();
+            assert_eq!(patched.subject, "New HTML subject");
+            assert!(patched.content.is_html());
+            assert_eq!(patched.inline_assets, existing.inline_assets);
+        }
+
+        #[test]
+        fn patch_rejects_header_injection_and_invalid_addresses() {
+            let existing = rich_markdown_draft();
+            let updated_at = Utc.with_ymd_and_hms(2026, 6, 2, 12, 30, 0).unwrap();
+
+            for bad_subject in [
+                "Hi\r\nBcc: evil@example.com",
+                "Hi\nBcc: evil@example.com",
+                "Hi\0",
+            ] {
+                assert!(
+                    apply_non_interactive_draft_patch(
+                        &existing,
+                        DraftPatch {
+                            subject: Some(bad_subject.into()),
+                            ..Default::default()
+                        },
+                        updated_at,
+                    )
+                    .is_err(),
+                    "subject={bad_subject:?} must be rejected"
+                );
+            }
+
+            for bad_addr in [
+                "alice@example.com\r\nBcc: evil@example.com",
+                "not-an-email",
+                "alice@example.com\0",
+            ] {
+                assert!(
+                    apply_non_interactive_draft_patch(
+                        &existing,
+                        DraftPatch {
+                            to: Some(bad_addr.into()),
+                            ..Default::default()
+                        },
+                        updated_at,
+                    )
+                    .is_err(),
+                    "to={bad_addr:?} must be rejected"
+                );
+                assert!(
+                    apply_non_interactive_draft_patch(
+                        &existing,
+                        DraftPatch {
+                            cc: Some(bad_addr.into()),
+                            ..Default::default()
+                        },
+                        updated_at,
+                    )
+                    .is_err(),
+                    "cc={bad_addr:?} must be rejected"
+                );
+                assert!(
+                    apply_non_interactive_draft_patch(
+                        &existing,
+                        DraftPatch {
+                            from: Some(bad_addr.into()),
+                            ..Default::default()
+                        },
+                        updated_at,
+                    )
+                    .is_err(),
+                    "from={bad_addr:?} must be rejected"
+                );
+            }
+        }
+
+        #[test]
+        fn update_draft_output_matches_compose_json_and_table_contracts() {
+            let draft = rich_markdown_draft();
+
+            let json =
+                compose_result_output("update_draft", &draft, None, Some(OutputFormat::Json))
+                    .unwrap();
+            let payload: serde_json::Value = serde_json::from_str(&json).unwrap();
+            assert_eq!(payload["action"], "update_draft");
+            assert_eq!(payload["draft_id"], draft.id.as_str().as_str());
+            assert_eq!(payload["revision"], 4);
+            assert_eq!(payload["subject"], "Original subject");
+            assert_eq!(payload["to"], serde_json::json!(["alice@example.com"]));
+
+            let table =
+                compose_result_output("update_draft", &draft, None, Some(OutputFormat::Table))
+                    .unwrap();
+            assert_eq!(table, format!("Draft updated: {}\n", draft.id));
         }
     }
 }

@@ -281,6 +281,7 @@ expression: summary
     "GapData",
     "GistModelData",
     "GmailCredentialSourceData",
+    "HeaderAuthResults",
     "HintData",
     "HintSeenBody",
     "HostAuthority",

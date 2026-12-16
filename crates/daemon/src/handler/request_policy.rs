@@ -354,6 +354,7 @@ pub(super) fn classify_request(req: &Request) -> RequestClass {
         | Request::SyncNow { .. }
         | Request::SyncAll
         | Request::SetFlags { .. }
+        | Request::SetKeywords { .. }
         | Request::RefreshContacts
         | Request::RebuildAnalytics
         | Request::RecomputeLinkCounts

@@ -267,4 +267,49 @@ allowed_accounts = ["personal"]
             },
         );
     }
+
+    #[test]
+    fn imap_and_smtp_tls_mode_and_smtp_pin_round_trip_from_toml() {
+        let toml_str = r#"
+[accounts.local]
+name = "Local"
+email = "user@example.test"
+
+[accounts.local.sync]
+type = "imap"
+host = "127.0.0.1"
+port = 1143
+username = "user@example.test"
+password_ref = "mxr/local-imap"
+use_tls = true
+tls_mode = "starttls"
+
+[accounts.local.send]
+type = "smtp"
+host = "127.0.0.1"
+port = 1465
+username = "user@example.test"
+password_ref = "mxr/local-smtp"
+use_tls = true
+tls_mode = "implicit"
+tls_cert_sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+"#;
+        let config = load_config_from_str(toml_str).expect("load tls_mode config");
+        let account = &config.accounts["local"];
+        assert!(matches!(
+            account.sync,
+            Some(SyncProviderConfig::Imap {
+                tls_mode: Some(TlsMode::Starttls),
+                ..
+            })
+        ));
+        assert!(matches!(
+            account.send,
+            Some(SendProviderConfig::Smtp {
+                tls_mode: Some(TlsMode::Implicit),
+                tls_cert_sha256: Some(ref pin),
+                ..
+            }) if pin == "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        ));
+    }
 }

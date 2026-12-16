@@ -121,6 +121,7 @@ pub async fn run(mut client: IpcClient, args: SearchArgs) -> anyhow::Result<()> 
                     "date": env.date.to_rfc3339(),
                     "read": env.flags.contains(MessageFlags::READ),
                     "starred": env.flags.contains(MessageFlags::STARRED),
+                    "keywords": &env.keywords,
                     "score": score,
                 })
             })

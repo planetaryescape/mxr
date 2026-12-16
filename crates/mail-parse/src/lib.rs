@@ -809,11 +809,78 @@ fn parse_unsubscribe(message: &Message<'_>) -> UnsubscribeMethod {
     }
 }
 
+fn is_loopback_https_unsubscribe_url(raw: &str) -> bool {
+    if has_header_injection_char(raw) {
+        return false;
+    }
+    let Ok(parsed) = Url::parse(raw) else {
+        return false;
+    };
+    if parsed.scheme() != "https" {
+        return false;
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return false;
+    }
+    match parsed.host() {
+        Some(Host::Ipv4(v4)) => v4.is_loopback(),
+        Some(Host::Ipv6(v6)) => v6.is_loopback(),
+        Some(Host::Domain(domain)) => domain
+            .trim_end_matches('.')
+            .eq_ignore_ascii_case("localhost"),
+        None => false,
+    }
+}
+
+pub fn parse_loopback_one_click_unsubscribe_from_raw_headers(raw_headers: &str) -> Option<String> {
+    let normalized = normalize_header_block(raw_headers);
+    let header_block = normalized
+        .split_once("\r\n\r\n")
+        .map_or(normalized.as_str(), |(head, _)| head);
+    let mut raw_message = header_block.to_string();
+    if !raw_message.ends_with("\r\n") {
+        raw_message.push_str("\r\n");
+    }
+    raw_message.push_str("\r\n");
+
+    let parsed = MessageParser::default().parse(raw_message.as_bytes())?;
+    let headers = parsed.headers();
+    let one_click_requested = headers.all("List-Unsubscribe-Post").any(|header| {
+        String::from_utf8_lossy(header.raw_value())
+            .to_ascii_lowercase()
+            .contains("list-unsubscribe=one-click")
+    });
+    if !one_click_requested {
+        return None;
+    }
+
+    for header in headers.all("List-Unsubscribe") {
+        let raw_value = String::from_utf8_lossy(header.raw_value());
+        for raw_entry in raw_value.split(',') {
+            let trimmed = raw_entry.trim();
+            let Some(inner) = trimmed
+                .strip_prefix('<')
+                .and_then(|s| s.strip_suffix('>'))
+                .map(str::trim)
+            else {
+                continue;
+            };
+            if inner.is_empty() {
+                continue;
+            }
+            if is_loopback_https_unsubscribe_url(inner) {
+                return Some(inner.to_string());
+            }
+        }
+    }
+    None
+}
+
 /// Normalize every line ending — CRLF, bare CR, and LF — to CRLF so downstream
 /// RFC 5322 parsing sees consistent line boundaries whatever the source used.
 /// `str::lines()` does not treat a bare `\r` as a break, which is exactly the
 /// gap a header-injection attack exploits, so we walk the bytes ourselves.
-fn normalize_header_block(raw_headers: &str) -> String {
+pub(crate) fn normalize_header_block(raw_headers: &str) -> String {
     let mut out = String::with_capacity(raw_headers.len() + 8);
     let mut chars = raw_headers.chars().peekable();
     while let Some(ch) = chars.next() {
@@ -1173,6 +1240,76 @@ mod tests {
         assert!(is_safe_unsubscribe_url("https://example.com/u", true));
         assert!(!is_safe_unsubscribe_url("http://example.com/u", true));
         assert!(is_safe_unsubscribe_url("http://example.com/u", false));
+    }
+
+    #[test]
+    fn loopback_one_click_unsubscribe_accepts_only_loopback_https_one_click() {
+        let valid_ip = concat!(
+            "From: list@example.test\r\n",
+            "List-Unsubscribe: <mailto:unsub@example.test>, <https://127.0.0.1:8443/unsub?token=abc>\r\n",
+            "List-Unsubscribe-Post: List-Unsubscribe=One-Click\r\n",
+        );
+        assert_eq!(
+            parse_loopback_one_click_unsubscribe_from_raw_headers(valid_ip).as_deref(),
+            Some("https://127.0.0.1:8443/unsub?token=abc")
+        );
+        assert_eq!(
+            parse_headers_from_raw(valid_ip, Some(Utc::now()))
+                .unwrap()
+                .unsubscribe,
+            UnsubscribeMethod::Mailto {
+                address: "unsub@example.test".into(),
+                subject: None,
+            }
+        );
+
+        let valid_localhost = concat!(
+            "List-Unsubscribe: <https://localhost.:8443/unsub>\r\n",
+            "List-Unsubscribe-Post: list-unsubscribe=one-click\r\n",
+        );
+        assert_eq!(
+            parse_loopback_one_click_unsubscribe_from_raw_headers(valid_localhost).as_deref(),
+            Some("https://localhost.:8443/unsub")
+        );
+
+        let valid_ipv6 = concat!(
+            "List-Unsubscribe: <https://[::1]:8443/unsub>\r\n",
+            "List-Unsubscribe-Post: List-Unsubscribe=One-Click\r\n",
+        );
+        assert_eq!(
+            parse_loopback_one_click_unsubscribe_from_raw_headers(valid_ipv6).as_deref(),
+            Some("https://[::1]:8443/unsub")
+        );
+
+        for rejected in [
+            concat!(
+                "List-Unsubscribe: <http://127.0.0.1:8443/unsub>\r\n",
+                "List-Unsubscribe-Post: List-Unsubscribe=One-Click\r\n",
+            ),
+            concat!(
+                "List-Unsubscribe: <https://169.254.169.254/latest>\r\n",
+                "List-Unsubscribe-Post: List-Unsubscribe=One-Click\r\n",
+            ),
+            concat!(
+                "List-Unsubscribe: <https://10.0.0.1/unsub>\r\n",
+                "List-Unsubscribe-Post: List-Unsubscribe=One-Click\r\n",
+            ),
+            concat!(
+                "List-Unsubscribe: <https://user:pass@127.0.0.1/unsub>\r\n",
+                "List-Unsubscribe-Post: List-Unsubscribe=One-Click\r\n",
+            ),
+            "List-Unsubscribe: <https://127.0.0.1:8443/unsub>\r\n",
+            concat!(
+                "List-Unsubscribe: <https://service.local/unsub>, <https://meta.internal/unsub>, <javascript:alert(1)>\r\n",
+                "List-Unsubscribe-Post: List-Unsubscribe=One-Click\r\n",
+            ),
+        ] {
+            assert_eq!(
+                parse_loopback_one_click_unsubscribe_from_raw_headers(rejected),
+                None,
+                "expected rejection for {rejected:?}"
+            );
+        }
     }
 
     #[test]

@@ -4,7 +4,9 @@ expression: stdout
 ---
 Show drafts scheduled to send later that have not gone out yet, soonest first. Review first, then schedule with `mxr send <draft-id> --expected-revision <revision> --expected-workspace '<owner-json>' --at <TIME>`; cancel with `mxr unsend <draft-id>`
 
-Usage: mxr drafts scheduled
+Usage: mxr drafts scheduled [OPTIONS]
 
 Options:
-  -h, --help  Print help
+      --account <ACCOUNT>
+      --format <FORMAT>    [possible values: table, json, jsonl, csv, ids]
+  -h, --help               Print help

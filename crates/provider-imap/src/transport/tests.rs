@@ -239,6 +239,66 @@ async fn starttls_upgrades_and_enforces_the_pin() {
     assert!(result.is_err(), "a different pin must fail after STARTTLS");
 }
 
+#[test]
+fn explicit_tls_mode_overrides_port_heuristic_and_refuses_remote_plaintext() {
+    assert_eq!(
+        TransportMode::resolve_with_mode("imap.example.com", 143, true, Some(TlsMode::Implicit))
+            .unwrap(),
+        TransportMode::ImplicitTls
+    );
+    assert_eq!(
+        TransportMode::resolve_with_mode("imap.example.com", 1143, false, Some(TlsMode::Starttls))
+            .unwrap(),
+        TransportMode::StartTls
+    );
+    assert_eq!(
+        TransportMode::resolve_with_mode("127.0.0.1", 993, true, Some(TlsMode::None)).unwrap(),
+        TransportMode::Plaintext
+    );
+    assert!(
+        TransportMode::resolve_with_mode("imap.example.com", 993, true, Some(TlsMode::None))
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn starttls_discards_pre_tls_injected_bytes_before_handshake() {
+    let cert = test_cert();
+    let pin = cert.fingerprint;
+    let (listener, port) = bind_local().await;
+    tokio::spawn(async move {
+        let Ok((mut tcp, _)) = listener.accept().await else {
+            return;
+        };
+        let _ = tcp.write_all(b"* OK ready\r\n").await;
+        let mut buf = [0u8; 256];
+        let _ = tcp.read(&mut buf).await;
+        let _ = tcp
+            .write_all(b"* CAPABILITY IMAP4rev1 STARTTLS\r\nmxr1 OK done\r\n")
+            .await;
+        let _ = tcp.read(&mut buf).await;
+        let _ = tcp
+            .write_all(
+                b"mxr2 OK begin TLS\r\n* LIST (\\HasNoChildren) \"/\" \"INJECTED-PRE-TLS\"\r\n",
+            )
+            .await;
+        if let Ok(mut tls) = cert.acceptor.accept(tcp).await {
+            let mut sink = [0u8; 64];
+            let _ = tls.read(&mut sink).await;
+        }
+    });
+
+    let (_client, greeting) = connect_mode(
+        "127.0.0.1",
+        port,
+        TransportMode::StartTls,
+        Verify::Pinned(pin),
+    )
+    .await
+    .expect("pre-TLS injected bytes must be drained so TLS handshake succeeds");
+    assert_eq!(greeting, Greeting::Ready);
+}
+
 #[tokio::test]
 async fn inspection_and_pin_refusal_never_send_authentication() {
     use crate::session::{ImapSessionFactory, RealImapSessionFactory};

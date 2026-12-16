@@ -195,7 +195,7 @@ async fn fetch_headers(
         .await?;
     expect_response(resp, |r| match r {
         Response::Ok {
-            data: ResponseData::Headers { headers },
+            data: ResponseData::Headers { headers, .. },
         } => Some(headers),
         _ => None,
     })

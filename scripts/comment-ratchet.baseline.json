@@ -119,7 +119,6 @@
   "crates/provider-imap/src/session.rs": 18,
   "crates/provider-imap/src/transport.rs": 3,
   "crates/provider-outlook/src/auth.rs": 1,
-  "crates/provider-smtp/src/lib.rs": 3,
   "crates/reader/src/html.rs": 5,
   "crates/reader/src/quotes.rs": 10,
   "crates/reader/src/signatures.rs": 1,

@@ -516,6 +516,14 @@ pub(crate) async fn finalize_sync_pass(
         .ok()
         .flatten();
     let cursor_summary = describe_sync_cursor(provider.as_ref(), post_sync_cursor.as_ref());
+    let reconciled = reconcile_pass_directions(&state, &account_id).await;
+    drop(provider_guard);
+    if reconciled {
+        crate::handler::diagnostics_impl::refresh_direction_derived(&state, &account_id).await;
+    }
+    if let Err(error) = crate::handler::reconcile_provider_drafts(&state, &account_id).await {
+        tracing::warn!(account = %account_id, %error, "provider draft reconciliation failed");
+    }
     let _ = state
         .store
         .upsert_sync_runtime_status(
@@ -542,17 +550,9 @@ pub(crate) async fn finalize_sync_pass(
             .await;
     }
     reassert_busy_if_background_sync_queued(&state, &account_id).await;
-    let reconciled = reconcile_pass_directions(&state, &account_id).await;
-    drop(provider_guard);
-    if reconciled {
-        crate::handler::diagnostics_impl::refresh_direction_derived(&state, &account_id).await;
-    }
     state.finish_sync_run(&account_id, outcome.has_more);
     if outcome.has_more && (detached || started_by != SyncStarter::AccountLoop) {
         state.idle_notify_for_account(&account_id).notify_one();
-    }
-    if let Err(error) = crate::handler::reconcile_provider_drafts(&state, &account_id).await {
-        tracing::warn!(account = %account_id, %error, "provider draft reconciliation failed");
     }
     let _ = state
         .store
@@ -3789,6 +3789,137 @@ mod tests {
             .unwrap()
             .expect("sync status row");
         assert!(!status.sync_in_progress);
+    }
+
+    fn draft_for_reconcile(account_id: AccountId) -> mxr_core::types::Draft {
+        let now = chrono::Utc::now();
+        mxr_core::types::Draft {
+            revision: Some(1),
+            id: mxr_core::id::DraftId::new(),
+            account_id,
+            from: None,
+            reply_headers: None,
+            intent: mxr_core::types::DraftIntent::New,
+            to: vec![mxr_core::types::Address {
+                name: None,
+                email: "alice@example.com".into(),
+            }],
+            cc: Vec::new(),
+            bcc: Vec::new(),
+            subject: "Reconcile quiescence".into(),
+            content: mxr_core::types::DraftContent::markdown("hello"),
+            inline_assets: Vec::new(),
+            managed_attachments: None,
+            attachments: Vec::new(),
+            inline_calendar_reply: None,
+            created_at: now,
+            updated_at: now,
+        }
+    }
+
+    /// Provider draft reconciliation must finish before `finalize_sync_pass`
+    /// marks the account idle (`sync_in_progress = false`), while still
+    /// dropping `provider_guard` first so reconciliation can acquire its own
+    /// provider lock without deadlocking.
+    #[tokio::test]
+    async fn finalize_sync_pass_keeps_sync_in_progress_until_draft_reconciliation_finishes() {
+        let state = Arc::new(AppState::in_memory().await.unwrap());
+        let account_id = state.default_provider().account_id().clone();
+        let draft = draft_for_reconcile(account_id.clone());
+        state.store.insert_draft(&draft).await.unwrap();
+        assert!(state.store.mark_draft_syncing(&draft.id).await.unwrap());
+
+        let draft_guard = state.acquire_draft_operation(&draft.id).await;
+
+        let pass = begin_sync_pass(
+            &state,
+            state.default_provider(),
+            None,
+            SyncStarter::AccountLoop,
+        )
+        .await;
+        let SyncWait::Finished { pass, result } = run_sync_pass(pass, Duration::from_secs(5)).await
+        else {
+            panic!("a fast sync must not detach");
+        };
+
+        let finalize = tokio::spawn(finalize_sync_pass(pass, result));
+
+        let provider_guard = tokio::time::timeout(
+            Duration::from_secs(5),
+            state.acquire_provider_operation(&account_id),
+        )
+        .await
+        .expect("provider_guard must be dropped before draft reconciliation blocks");
+        drop(provider_guard);
+
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(
+            !finalize.is_finished(),
+            "finalize_sync_pass must wait for draft reconciliation before completing"
+        );
+        let status = state
+            .store
+            .get_sync_runtime_status(&account_id)
+            .await
+            .unwrap()
+            .expect("sync status row");
+        assert!(
+            status.sync_in_progress,
+            "sync_in_progress must remain true while provider draft reconciliation runs"
+        );
+
+        drop(draft_guard);
+        finalize.await.unwrap().unwrap();
+
+        let status = state
+            .store
+            .get_sync_runtime_status(&account_id)
+            .await
+            .unwrap()
+            .expect("sync status row");
+        assert!(
+            !status.sync_in_progress,
+            "sync_in_progress must clear after provider draft reconciliation completes"
+        );
+    }
+
+    /// A draft reconciliation error must remain non-fatal so `sync_in_progress`
+    /// is never left stuck `true`.
+    #[tokio::test]
+    async fn finalize_sync_pass_clears_sync_in_progress_when_draft_reconciliation_fails() {
+        let (state, fake) = AppState::in_memory_with_fake().await.unwrap();
+        let state = Arc::new(state);
+        let account_id = state.default_provider().account_id().clone();
+        let draft = draft_for_reconcile(account_id.clone());
+        state.store.insert_draft(&draft).await.unwrap();
+        assert!(state.store.mark_draft_syncing(&draft.id).await.unwrap());
+        fake.set_fail_server_drafts(true);
+
+        let pass = begin_sync_pass(
+            &state,
+            state.default_provider(),
+            None,
+            SyncStarter::AccountLoop,
+        )
+        .await;
+        let SyncWait::Finished { pass, result } = run_sync_pass(pass, Duration::from_secs(5)).await
+        else {
+            panic!("a fast sync must not detach");
+        };
+
+        finalize_sync_pass(pass, result).await.unwrap();
+
+        let status = state
+            .store
+            .get_sync_runtime_status(&account_id)
+            .await
+            .unwrap()
+            .expect("sync status row");
+        assert!(
+            !status.sync_in_progress,
+            "a failed draft reconciliation must still clear sync_in_progress"
+        );
     }
 
     /// A detached sync is aborted for being wedged, not for being slow.    /// A detached sync is aborted for being wedged, not for being slow. This

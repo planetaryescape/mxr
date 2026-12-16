@@ -77,6 +77,7 @@ pub(super) fn request_kind(req: &Request) -> &'static str {
         Request::SyncAll => "sync_all",
         Request::GetSyncStatus { .. } => "get_sync_status",
         Request::SetFlags { .. } => "set_flags",
+        Request::SetKeywords { .. } => "set_keywords",
         Request::Count { .. } => "count",
         Request::SearchAggregation { .. } => "search_aggregation",
         Request::GetHeaders { .. } => "get_headers",

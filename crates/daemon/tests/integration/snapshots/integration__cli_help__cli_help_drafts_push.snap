@@ -10,5 +10,7 @@ Arguments:
   <DRAFT_ID>  Local draft ID to link or update at the provider
 
 Options:
-      --dry-run  Show the exact draft and provider without creating or updating it
-  -h, --help     Print help
+      --dry-run            Show the exact draft and provider without creating or updating it
+      --account <ACCOUNT>
+      --format <FORMAT>    [possible values: table, json, jsonl, csv, ids]
+  -h, --help               Print help

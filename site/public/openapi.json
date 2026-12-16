@@ -9132,6 +9132,18 @@
                 "format": "int32",
                 "minimum": 0
               },
+              "tls_cert_sha256": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "tls_mode": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "type": {
                 "type": "string",
                 "enum": [
@@ -9336,6 +9348,12 @@
                   "null"
                 ],
                 "description": "Hex SHA-256 of the server's leaf certificate; see the config reference."
+              },
+              "tls_mode": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "type": {
                 "type": "string",
@@ -18728,6 +18746,35 @@
           "bundled",
           "custom"
         ]
+      },
+      "HeaderAuthResults": {
+        "type": "object",
+        "required": [
+          "trusted"
+        ],
+        "properties": {
+          "dkim": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "dmarc": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "spf": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "trusted": {
+            "type": "boolean"
+          }
+        }
       },
       "HintData": {
         "type": "object",
@@ -30956,6 +31003,39 @@
           {
             "type": "object",
             "required": [
+              "message_id",
+              "cmd"
+            ],
+            "properties": {
+              "add": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "cmd": {
+                "type": "string",
+                "enum": [
+                  "SetKeywords"
+                ]
+              },
+              "message_id": {
+                "$ref": "#/components/schemas/MessageId"
+              },
+              "remove": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "replace": {
+                "type": "boolean"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
               "query",
               "cmd"
             ],
@@ -38163,6 +38243,16 @@
               "kind"
             ],
             "properties": {
+              "auth_results": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/HeaderAuthResults"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "headers": {
                 "type": "array",
                 "items": {

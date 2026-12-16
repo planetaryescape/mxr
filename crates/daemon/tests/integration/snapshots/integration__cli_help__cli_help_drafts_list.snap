@@ -4,7 +4,9 @@ expression: stdout
 ---
 Show all drafts (default if no subcommand)
 
-Usage: mxr drafts list
+Usage: mxr drafts list [OPTIONS]
 
 Options:
-  -h, --help  Print help
+      --account <ACCOUNT>
+      --format <FORMAT>    [possible values: table, json, jsonl, csv, ids]
+  -h, --help               Print help

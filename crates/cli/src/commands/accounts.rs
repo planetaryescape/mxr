@@ -898,6 +898,8 @@ async fn add_imap(include_smtp: bool, args: &AddArgs) -> anyhow::Result<()> {
             password: smtp_password,
             auth_required: smtp_auth_required,
             use_tls: true,
+            tls_mode: None,
+            tls_cert_sha256: None,
         })
     } else {
         None
@@ -918,6 +920,7 @@ async fn add_imap(include_smtp: bool, args: &AddArgs) -> anyhow::Result<()> {
             password: imap_password,
             auth_required: imap_auth_required,
             use_tls: !args.imap_no_tls,
+            tls_mode: None,
             max_connections: args.imap_max_connections.max(1),
             tls_cert_sha256: args.imap_tls_cert_sha256.clone(),
         }),
@@ -983,6 +986,8 @@ async fn add_smtp_only(args: &AddArgs) -> anyhow::Result<()> {
             password: smtp_password,
             auth_required: smtp_auth_required,
             use_tls: true,
+            tls_mode: None,
+            tls_cert_sha256: None,
         }),
         is_default: false,
     };

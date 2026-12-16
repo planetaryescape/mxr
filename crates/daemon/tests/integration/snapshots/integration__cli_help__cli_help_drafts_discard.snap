@@ -10,5 +10,7 @@ Arguments:
   <DRAFT_ID>  Draft ID to delete
 
 Options:
-      --dry-run  Show the exact draft that would be deleted without deleting it
-  -h, --help     Print help
+      --dry-run            Show the exact draft that would be deleted without deleting it
+      --account <ACCOUNT>
+      --format <FORMAT>    [possible values: table, json, jsonl, csv, ids]
+  -h, --help               Print help

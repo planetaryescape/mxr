@@ -267,12 +267,18 @@ pub async fn run(command: ConnectCommand) -> anyhow::Result<()> {
         host_id,
         workspace,
         protocol_version,
+        min_protocol_version,
         ..
     } = connection.request(Request::GetRemoteReady).await?
     else {
         anyhow::bail!("Remote readiness missing");
     };
-    if protocol_version != mxr_protocol::IPC_PROTOCOL_VERSION {
+    if !mxr_protocol::is_ipc_protocol_compatible(
+        mxr_protocol::IPC_PROTOCOL_VERSION,
+        mxr_protocol::MIN_COMPATIBLE_IPC_PROTOCOL_VERSION,
+        protocol_version,
+        min_protocol_version.unwrap_or(protocol_version),
+    ) {
         anyhow::bail!("Remote protocol mismatch");
     }
     registration.host_id = host_id;

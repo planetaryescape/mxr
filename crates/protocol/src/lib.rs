@@ -60,6 +60,19 @@ pub use types::*;
 /// stay decodable across versions via serde defaults. New enum variants require
 /// a bump because older peers reject unknown variants.
 pub const IPC_PROTOCOL_VERSION: u32 = 36;
+pub const MIN_COMPATIBLE_IPC_PROTOCOL_VERSION: u32 = 36;
+
+pub const fn is_ipc_protocol_compatible(
+    local_current: u32,
+    local_min: u32,
+    remote_current: u32,
+    remote_min: u32,
+) -> bool {
+    local_min <= local_current
+        && remote_min <= remote_current
+        && remote_min <= local_current
+        && local_min <= remote_current
+}
 
 #[cfg(test)]
 mod tests {
@@ -1223,5 +1236,25 @@ mod tests {
         assert!(
             matches!(request, Request::CommitUnsubscribePreview { archive:false, preview_token, .. } if preview_token == "tok")
         );
+    }
+
+    #[test]
+    fn ipc_protocol_compatibility_checks_range_overlap() {
+        const {
+            assert!(MIN_COMPATIBLE_IPC_PROTOCOL_VERSION <= IPC_PROTOCOL_VERSION);
+        }
+        assert!(is_ipc_protocol_compatible(
+            IPC_PROTOCOL_VERSION,
+            MIN_COMPATIBLE_IPC_PROTOCOL_VERSION,
+            IPC_PROTOCOL_VERSION,
+            MIN_COMPATIBLE_IPC_PROTOCOL_VERSION,
+        ));
+        assert!(is_ipc_protocol_compatible(36, 36, 37, 36));
+        assert!(is_ipc_protocol_compatible(37, 36, 36, 36));
+        assert!(is_ipc_protocol_compatible(38, 36, 36, 35));
+        assert!(!is_ipc_protocol_compatible(36, 36, 35, 35));
+        assert!(!is_ipc_protocol_compatible(36, 36, 38, 37));
+        assert!(!is_ipc_protocol_compatible(35, 36, 36, 36));
+        assert!(!is_ipc_protocol_compatible(36, 35, 35, 36));
     }
 }

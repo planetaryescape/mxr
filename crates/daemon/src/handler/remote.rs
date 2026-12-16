@@ -442,6 +442,7 @@ pub(super) async fn read_owned_as(
             draft_revision_supported: true,
             send_outcome_supported: true,
             protocol_version: mxr_protocol::IPC_PROTOCOL_VERSION,
+            min_protocol_version: Some(mxr_protocol::MIN_COMPATIBLE_IPC_PROTOCOL_VERSION),
             host_id: authority.host_id.ok_or_else(|| {
                 super::HandlerError::RemoteAuthorityDenied("Host authority unavailable".into())
             })?,

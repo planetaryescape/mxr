@@ -278,6 +278,9 @@ async fn native_bearer_authenticates_api_requests_and_keeps_host_routes_blocked(
                                         boot_id: "boot-1".into(),
                                         shutdown_deadline_at: None,
                                         protocol_version: IPC_PROTOCOL_VERSION,
+                                        min_protocol_version: Some(
+                                            mxr_protocol::MIN_COMPATIBLE_IPC_PROTOCOL_VERSION,
+                                        ),
                                         host_id: "host-1".into(),
                                         workspace: ArchiveWorkspaceData {
                                             workspace_id: "ws-1".into(),

@@ -70,7 +70,11 @@ async fn fixture(missing_profile: bool) -> Fixture {
                                     accepting_mail: true,
                                     boot_id: "synthetic-boot".into(),
                                     shutdown_deadline_at: None,
-                                    protocol_version: IPC_PROTOCOL_VERSION, host_id: "synthetic-host".into(), workspace: owner(), client_id: client_id.clone(),
+                                    protocol_version: IPC_PROTOCOL_VERSION,
+                                    min_protocol_version: Some(
+                                        mxr_protocol::MIN_COMPATIBLE_IPC_PROTOCOL_VERSION,
+                                    ),
+                                    host_id: "synthetic-host".into(), workspace: owner(), client_id: client_id.clone(),
                                     capabilities: vec![], attachment_transfer_supported: false, draft_attachment_upload_supported: false, draft_revision_supported: false, send_outcome_supported: false,
                                 },
                                 Request::Ping => ResponseData::Pong,
@@ -426,6 +430,9 @@ async fn paired_gateway_buffers_event_bursts_without_lagging() {
                                             boot_id: "burst-boot".into(),
                                             shutdown_deadline_at: None,
                                             protocol_version: IPC_PROTOCOL_VERSION,
+                                            min_protocol_version: Some(
+                                                mxr_protocol::MIN_COMPATIBLE_IPC_PROTOCOL_VERSION,
+                                            ),
                                             host_id: "burst-host".into(),
                                             workspace: owner(),
                                             client_id: client_id.clone(),

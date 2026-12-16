@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.336](https://github.com/planetaryescape/mxr/compare/v0.6.335...v0.6.336) (2026-12-16)
+
+
+### Performance
+
+* unload idle neural mode session and bound threads ([#1272](https://github.com/planetaryescape/mxr/issues/1272)) ([e4b4eb1](https://github.com/planetaryescape/mxr/commit/e4b4eb10b162e9e04573c451510910f43ebfe457))
+
 ## [0.6.335](https://github.com/planetaryescape/mxr/compare/v0.6.334...v0.6.335) (2026-12-16)
 
 

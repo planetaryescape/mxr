@@ -160,7 +160,6 @@
   "crates/tui/src/ui/sidebar.rs": 1,
   "crates/web/src/auth.rs": 3,
   "crates/web/src/lib.rs": 6,
-  "crates/web/src/remote_browser.rs": 2,
   "crates/web/src/tests.rs": 3,
   "examples/transport-skeleton/src/lib.rs": 25,
   "packages/list-unsubscribe/src/lib.rs": 3,

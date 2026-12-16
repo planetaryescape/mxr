@@ -281,7 +281,7 @@ async fn paired_gateway_reports_missing_host_profile_and_never_admits_undeclared
 }
 
 #[tokio::test]
-async fn paired_gateway_says_a_slow_request_timed_out_before_it_closes_the_session() {
+async fn paired_gateway_reports_timeout_and_keeps_session_healthy_for_subsequent_requests() {
     let fixture = fixture(false).await;
     let mut socket = connect(&fixture).await;
     socket
@@ -323,14 +323,211 @@ async fn paired_gateway_says_a_slow_request_timed_out_before_it_closes_the_sessi
         }
         other => panic!("expected a timeout error, got {other:?}"),
     }
-    let after = tokio::time::timeout(std::time::Duration::from_secs(5), socket.next())
+    socket
+        .send(encode(3, ClientKind::Cli, Request::Ping))
         .await
-        .expect("session ends");
-    assert!(
-        matches!(
-            after,
-            None | Some(Ok(tokio_tungstenite::tungstenite::Message::Close(_)) | Err(_))
-        ),
-        "the session must close after a timed-out request, got {after:?}"
+        .expect("follow-up ping");
+    let follow_up = receive(&mut socket).await;
+    assert_eq!(follow_up.id, 3);
+    assert!(matches!(
+        follow_up.payload,
+        IpcPayload::Response(Response::Ok {
+            data: ResponseData::Pong
+        })
+    ));
+    socket.close(None).await.expect("close");
+}
+
+#[tokio::test]
+async fn paired_gateway_dispatches_requests_concurrently_without_head_of_line_blocking() {
+    let fixture = fixture(false).await;
+    let mut socket = connect(&fixture).await;
+    socket
+        .send(encode(
+            1,
+            ClientKind::Cli,
+            Request::DeclareClient {
+                kind: ClientKind::Cli,
+                protocol_version: IPC_PROTOCOL_VERSION,
+            },
+        ))
+        .await
+        .expect("declare");
+    receive(&mut socket).await;
+
+    socket
+        .send(encode(
+            2,
+            ClientKind::Cli,
+            Request::GetTodoRunway {
+                account_id: None,
+                mark_seen: false,
+            },
+        ))
+        .await
+        .expect("slow request");
+    socket
+        .send(encode(3, ClientKind::Cli, Request::Ping))
+        .await
+        .expect("fast ping");
+
+    let first = receive(&mut socket).await;
+    assert_eq!(first.id, 3);
+    assert!(matches!(
+        first.payload,
+        IpcPayload::Response(Response::Ok {
+            data: ResponseData::Pong
+        })
+    ));
+
+    let second = receive(&mut socket).await;
+    assert_eq!(second.id, 2);
+    assert!(matches!(
+        second.payload,
+        IpcPayload::Response(Response::Error { code, .. }) if code == "remote_request_timeout"
+    ));
+    socket.close(None).await.expect("close");
+}
+
+#[tokio::test]
+async fn paired_gateway_buffers_event_bursts_without_lagging() {
+    let dir = tempfile::tempdir().expect("temp");
+    let socket_path = dir.path().join("burst.sock");
+    let listener = UnixListener::bind(&socket_path).expect("ipc listener");
+    let (burst_tx, _) = tokio::sync::broadcast::channel::<DaemonEvent>(128);
+    let burst_bg = burst_tx.clone();
+    let ipc = tokio::spawn(async move {
+        while let Ok((io, _)) = listener.accept().await {
+            let mut rx = burst_bg.subscribe();
+            tokio::spawn(async move {
+                let mut framed = Framed::new(io, IpcCodec::new());
+                let mut declared = false;
+                loop {
+                    tokio::select! {
+                        frame = framed.next() => {
+                            let Some(Ok(frame)) = frame else { return; };
+                            let response = match &frame.payload {
+                                IpcPayload::Request(Request::DeclareClient { .. }) => {
+                                    declared = true;
+                                    Response::Ok { data: ResponseData::Ack }
+                                }
+                                IpcPayload::Request(Request::GetDaemonIdentity) => Response::Ok {
+                                    data: ResponseData::DaemonIdentity {
+                                        protocol_version: IPC_PROTOCOL_VERSION,
+                                        daemon_version: env!("CARGO_PKG_VERSION").into(),
+                                        daemon_build_id: mxr_client::current_daemon_build_id(),
+                                        daemon_pid: 1,
+                                    },
+                                },
+                                IpcPayload::Request(Request::RemoteRead { client_id, request, .. }) => {
+                                    let data = match &**request {
+                                        Request::GetRemoteReady => ResponseData::RemoteReady {
+                                            accepting_mail: true,
+                                            boot_id: "burst-boot".into(),
+                                            shutdown_deadline_at: None,
+                                            protocol_version: IPC_PROTOCOL_VERSION,
+                                            host_id: "burst-host".into(),
+                                            workspace: owner(),
+                                            client_id: client_id.clone(),
+                                            capabilities: vec![],
+                                            attachment_transfer_supported: false,
+                                            draft_attachment_upload_supported: false,
+                                            draft_revision_supported: false,
+                                            send_outcome_supported: false,
+                                        },
+                                        Request::Ping => ResponseData::Pong,
+                                        other => panic!("unexpected remote request {other:?}"),
+                                    };
+                                    Response::Ok { data }
+                                }
+                                IpcPayload::Request(Request::RemoteAuthority { .. }) => Response::Ok {
+                                    data: ResponseData::Ack,
+                                },
+                                other => panic!("unexpected frame {other:?}"),
+                            };
+                            if framed
+                                .send(IpcMessage {
+                                    expected_workspace: None,
+                                    id: frame.id,
+                                    source: ClientKind::Daemon,
+                                    payload: IpcPayload::Response(response),
+                                })
+                                .await
+                                .is_err()
+                            {
+                                return;
+                            }
+                        }
+                        event = rx.recv(), if declared => {
+                            if let Ok(event) = event {
+                                if framed
+                                    .send(IpcMessage {
+                                        expected_workspace: None,
+                                        id: 0,
+                                        source: ClientKind::Daemon,
+                                        payload: IpcPayload::Event(event),
+                                    })
+                                    .await
+                                    .is_err()
+                                {
+                                    return;
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+        }
+    });
+    let tcp = TcpListener::bind("127.0.0.1:0").await.expect("http");
+    let addr = tcp.local_addr().expect("addr");
+    let http = tokio::spawn(async move {
+        axum::serve(tcp, router(socket_path)).await.expect("serve");
+    });
+
+    let mut request = format!("ws://{addr}/api/v1/remote/ipc")
+        .into_client_request()
+        .expect("request");
+    request.headers_mut().insert(
+        "authorization",
+        format!("Bearer synthetic-client:{}", "a".repeat(64))
+            .parse()
+            .expect("proof"),
     );
+    let (mut socket, _) = tokio_tungstenite::connect_async(request).await.expect("ws");
+    socket
+        .send(encode(
+            1,
+            ClientKind::Cli,
+            Request::DeclareClient {
+                kind: ClientKind::Cli,
+                protocol_version: IPC_PROTOCOL_VERSION,
+            },
+        ))
+        .await
+        .expect("declare");
+    receive(&mut socket).await;
+
+    for idx in 0..24 {
+        let _ = burst_tx.send(DaemonEvent::SyncCompleted {
+            account_id: mxr_core::AccountId::new(),
+            messages_synced: idx,
+        });
+    }
+
+    let mut received = 0usize;
+    while received < 24 {
+        let msg = receive(&mut socket).await;
+        match msg.payload {
+            IpcPayload::Event(DaemonEvent::SyncCompleted { .. }) => received += 1,
+            IpcPayload::Event(DaemonEvent::EventsLagged { .. }) => {
+                panic!("burst of 24 events should not collapse to EventsLagged");
+            }
+            other => panic!("unexpected frame {other:?}"),
+        }
+    }
+    assert_eq!(received, 24);
+    socket.close(None).await.expect("close");
+    http.abort();
+    ipc.abort();
 }

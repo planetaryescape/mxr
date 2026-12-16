@@ -17,7 +17,7 @@
 set -euo pipefail
 
 # Vendored crates keep their own version; release-please excludes them too.
-excluded="hnsw_rs"
+excluded="hnsw_rs imap-proto"
 
 tree=""
 if [[ "${1:-}" == "--merge-with" ]]; then

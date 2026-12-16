@@ -44,7 +44,7 @@ describe("offline read cache hydration", () => {
       workspace: { workspace_id: "ws-offline", recovery_generation: "gen-1" },
     });
 
-    const onlineClient = createQueryClient({ offlineCache: cache });
+    const onlineClient = createQueryClient({ offlineCache: cache, offlineFlushDelayMs: 0 });
     onlineClient.setQueryData(["now", "all"], { items: [{ id: "m-1" }] });
     onlineClient.setQueryData(["thread", "t-9"], { subject: "Cached thread" });
     onlineClient.setQueryData(["drafts"], [{ id: "secret-draft" }]);

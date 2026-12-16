@@ -6,7 +6,6 @@ import {
   offlineReadCache,
   readRememberedOfflineWorkspace,
   rememberOfflineWorkspace,
-  serializeQueryKey,
   workspaceScopeKey,
   type OfflineReadCache,
 } from "@/lib/offlineCache";
@@ -17,6 +16,7 @@ export interface QueryClientOptions {
   onUnauthorized?: () => void;
   offlineCache?: OfflineReadCache;
   persistOfflineCache?: boolean;
+  offlineFlushDelayMs?: number;
 }
 
 let activeClient: QueryClient | null = null;
@@ -52,6 +52,14 @@ export function hydrateOfflineCacheForWorkspace(
   return cache.hydrate(client, binding);
 }
 
+function scheduleIdle(fn: () => void): void {
+  if (typeof window !== "undefined" && typeof window.requestIdleCallback === "function") {
+    window.requestIdleCallback(() => fn(), { timeout: 1_000 });
+    return;
+  }
+  setTimeout(fn, 0);
+}
+
 export function createQueryClient(options: QueryClientOptions = {}): QueryClient {
   const client = new QueryClient({
     queryCache: new QueryCache({
@@ -76,6 +84,7 @@ export function createQueryClient(options: QueryClientOptions = {}): QueryClient
 
   if (options.persistOfflineCache !== false) {
     const cache = options.offlineCache ?? offlineReadCache;
+    const flushDelayMs = options.offlineFlushDelayMs ?? 1_500;
     const initialBinding =
       selectedWorkspace() ?? readRememberedOfflineWorkspace(getBridgeBaseUrl());
     let hydratedScope = initialBinding ? workspaceScopeKey(initialBinding) : undefined;
@@ -94,33 +103,66 @@ export function createQueryClient(options: QueryClientOptions = {}): QueryClient
     const pendingWrites = new Map<string, PendingWrite>();
     let pendingClear = false;
     let flushTimer: ReturnType<typeof setTimeout> | undefined;
+    let draining = false;
+
+    const drainNext = () => {
+      if (draining) return;
+      if (!pendingClear && pendingWrites.size === 0) return;
+      draining = true;
+
+      const step = async () => {
+        try {
+          if (pendingClear) {
+            pendingClear = false;
+            await cache.clear();
+            const first = pendingWrites.values().next().value;
+            if (first) rememberOfflineWorkspace(first.binding);
+          }
+          const nextEntry = pendingWrites.entries().next().value;
+          if (!nextEntry) return;
+          const [key, item] = nextEntry;
+          pendingWrites.delete(key);
+          await cache.put(item.binding, item.queryKey, item.data, item.updatedAt);
+        } finally {
+          draining = false;
+          if (flushTimer === undefined && (pendingClear || pendingWrites.size > 0)) {
+            scheduleIdle(drainNext);
+          }
+        }
+      };
+
+      void step();
+    };
 
     const flushPendingWrites = () => {
       flushTimer = undefined;
-      const shouldClear = pendingClear;
-      pendingClear = false;
-      const batch = [...pendingWrites.values()];
-      pendingWrites.clear();
-      if (!shouldClear && batch.length === 0) return;
-
-      void (async () => {
-        if (shouldClear) {
-          await cache.clear();
-          const nextBinding = batch[0]?.binding;
-          if (nextBinding) {
-            rememberOfflineWorkspace(nextBinding);
-          }
-        }
-        await Promise.all(
-          batch.map((item) => cache.put(item.binding, item.queryKey, item.data, item.updatedAt)),
-        );
-      })();
+      if (flushDelayMs === 0) {
+        drainNext();
+      } else {
+        scheduleIdle(drainNext);
+      }
     };
 
     const scheduleFlush = () => {
-      if (flushTimer !== undefined) return;
-      flushTimer = setTimeout(flushPendingWrites, 200);
+      if (flushTimer !== undefined) clearTimeout(flushTimer);
+      flushTimer = setTimeout(flushPendingWrites, flushDelayMs);
     };
+
+    if (typeof window !== "undefined") {
+      const flushNow = () => {
+        if (flushTimer !== undefined) {
+          clearTimeout(flushTimer);
+          flushTimer = undefined;
+        }
+        drainNext();
+      };
+      window.addEventListener("pagehide", flushNow);
+      if (typeof document !== "undefined") {
+        document.addEventListener("visibilitychange", () => {
+          if (document.visibilityState === "hidden") flushNow();
+        });
+      }
+    }
 
     client.getQueryCache().subscribe((event) => {
       if (cache.isHydrating()) return;
@@ -132,9 +174,6 @@ export function createQueryClient(options: QueryClientOptions = {}): QueryClient
 
       const binding = selectedWorkspace();
       if (!binding) return;
-
-      const keyId = serializeQueryKey(query.queryKey);
-      if (!keyId) return;
 
       const activeScope = workspaceScopeKey(binding);
       if (hydratedScope && hydratedScope !== activeScope) {
@@ -151,7 +190,7 @@ export function createQueryClient(options: QueryClientOptions = {}): QueryClient
         }
       }
 
-      pendingWrites.set(keyId, {
+      pendingWrites.set(query.queryHash, {
         binding,
         queryKey: query.queryKey,
         data: query.state.data,

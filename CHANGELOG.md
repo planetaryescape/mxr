@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.339](https://github.com/planetaryescape/mxr/compare/v0.6.338...v0.6.339) (2026-12-16)
+
+
+### Performance
+
+* enable jemalloc zone override and idle arena purging on macOS ([#1283](https://github.com/planetaryescape/mxr/issues/1283)) ([29ba2c8](https://github.com/planetaryescape/mxr/commit/29ba2c85f3d54166b6a554ba6a2bec6c69284d03))
+
 ## [0.6.338](https://github.com/planetaryescape/mxr/compare/v0.6.337...v0.6.338) (2026-12-16)
 
 

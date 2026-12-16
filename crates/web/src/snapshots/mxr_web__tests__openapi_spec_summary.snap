@@ -1,5 +1,6 @@
 ---
 source: crates/web/src/tests.rs
+assertion_line: 938
 expression: summary
 ---
 {
@@ -402,6 +403,7 @@ expression: summary
     "OneTimeCodeData",
     "OwedReplyHereData",
     "OwedReplyRowData",
+    "PendingBrowserApproval",
     "PendingPairing",
     "PeopleSplitData",
     "PersonMergeData",
@@ -497,6 +499,8 @@ expression: summary
     "RelationshipRebuildSummary",
     "RelationshipWatchEntryData",
     "RemoteCapability",
+    "RemotePasskeyRecord",
+    "RemotePasskeyStored",
     "RemotePresence",
     "RemoteRequest",
     "RemoteResponse",

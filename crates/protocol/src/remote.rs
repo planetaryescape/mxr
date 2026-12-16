@@ -1,5 +1,8 @@
 //! Pairing authority foundation. These operations do not expose remote mail.
-use mxr_core::{HostAuthority, PendingPairing, RegisteredClient, RemoteCapability, RemoteSecret};
+use mxr_core::{
+    HostAuthority, PendingBrowserApproval, PendingPairing, RegisteredClient, RemoteCapability,
+    RemotePasskeyRecord, RemotePasskeyStored, RemoteSecret,
+};
 use serde::{Deserialize, Serialize};
 
 mod workflow_policy;
@@ -80,6 +83,67 @@ pub enum RemoteRequest {
         client_id: String,
         cleanup_secret: RemoteSecret,
     },
+    ListPasskeys,
+    GetPasskey {
+        credential_id: String,
+    },
+    HasPasskeys,
+    RegisterPasskey {
+        record: RemotePasskeyRecord,
+        passkey_json: String,
+    },
+    CompletePasskeyAuth {
+        credential_id: String,
+        expected_passkey_json: String,
+        passkey_json: String,
+        backed_up: bool,
+        #[serde(default)]
+        replace_session: Option<(String, RemoteSecret)>,
+    },
+    RenamePasskey {
+        credential_id: String,
+        name: String,
+    },
+    DeletePasskey {
+        credential_id: String,
+    },
+    StartBrowserApproval {
+        device_name: String,
+    },
+    ListBrowserApprovals,
+    ApproveBrowserApproval {
+        request_id: String,
+        approved_by: String,
+    },
+    RejectBrowserApproval {
+        request_id: String,
+    },
+    CancelBrowserApproval {
+        request_id: String,
+        claim_secret: RemoteSecret,
+    },
+    RevokeBrowserSession {
+        session_id: String,
+        mail_secret: RemoteSecret,
+    },
+    PollBrowserApproval {
+        request_id: String,
+        claim_secret: RemoteSecret,
+        #[serde(default)]
+        replace_session: Option<(String, RemoteSecret)>,
+    },
+    RejectPairing {
+        request_id: String,
+    },
+    IssueQrTicket {
+        created_by: String,
+    },
+    ClaimQrTicket {
+        ticket: RemoteSecret,
+        label: String,
+        #[serde(default)]
+        replace_session: Option<(String, RemoteSecret)>,
+    },
 }
 impl RemoteRequest {
     pub fn is_local_admin(&self) -> bool {
@@ -95,6 +159,23 @@ impl RemoteRequest {
                 | Self::AccessKeys
                 | Self::ApprovePairing { .. }
                 | Self::RevokeClient { .. }
+                | Self::ListPasskeys
+                | Self::GetPasskey { .. }
+                | Self::HasPasskeys
+                | Self::RegisterPasskey { .. }
+                | Self::CompletePasskeyAuth { .. }
+                | Self::RenamePasskey { .. }
+                | Self::DeletePasskey { .. }
+                | Self::StartBrowserApproval { .. }
+                | Self::ListBrowserApprovals
+                | Self::ApproveBrowserApproval { .. }
+                | Self::RejectBrowserApproval { .. }
+                | Self::CancelBrowserApproval { .. }
+                | Self::RevokeBrowserSession { .. }
+                | Self::PollBrowserApproval { .. }
+                | Self::RejectPairing { .. }
+                | Self::IssueQrTicket { .. }
+                | Self::ClaimQrTicket { .. }
         )
     }
     pub fn is_read_only(&self) -> bool {
@@ -109,6 +190,10 @@ impl RemoteRequest {
                 | Self::ApprovePairing { dry_run: true, .. }
                 | Self::RevokeClient { dry_run: true, .. }
                 | Self::Authenticate { .. }
+                | Self::ListPasskeys
+                | Self::GetPasskey { .. }
+                | Self::HasPasskeys
+                | Self::ListBrowserApprovals
         )
     }
 }
@@ -162,6 +247,41 @@ pub enum RemoteResponse {
     },
     Cleaned {
         client_id: String,
+    },
+    Passkeys {
+        passkeys: Vec<RemotePasskeyStored>,
+        workspace_id: Option<String>,
+    },
+    Passkey {
+        passkey: Option<RemotePasskeyStored>,
+    },
+    HasPasskeys {
+        has_passkeys: bool,
+        workspace_id: Option<String>,
+    },
+    PasskeyRecord {
+        passkey: RemotePasskeyRecord,
+    },
+    Deleted,
+    BrowserApprovalStarted {
+        approval: PendingBrowserApproval,
+        claim_secret: RemoteSecret,
+    },
+    BrowserApprovals {
+        approvals: Vec<PendingBrowserApproval>,
+    },
+    BrowserApproval {
+        approval: PendingBrowserApproval,
+    },
+    BrowserApprovalPoll {
+        status: String,
+        session_id: Option<String>,
+        mail_secret: Option<RemoteSecret>,
+        expires_at: Option<i64>,
+    },
+    QrTicket {
+        ticket: RemoteSecret,
+        expires_at: i64,
     },
 }
 

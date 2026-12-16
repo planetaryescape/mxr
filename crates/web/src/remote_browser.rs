@@ -1,10 +1,13 @@
-use crate::{auth::BridgeError, remote_authority::RemoteAuthority, AppState, WebServerConfig};
+use crate::{
+    auth::BridgeError, remote_authority::RemoteAuthority, remote_passkey::PasskeyService, AppState,
+    WebServerConfig,
+};
 use axum::{
     extract::{Form, Request, State},
-    http::{header, HeaderValue, Method, StatusCode},
+    http::{header, HeaderMap, HeaderValue, Method, StatusCode},
     middleware::Next,
     response::{Html, IntoResponse, Redirect, Response},
-    routing::{get, post},
+    routing::{get, post, put},
     Json, Router,
 };
 use mxr_client::{ClientError, IpcConnection};
@@ -21,9 +24,10 @@ use std::{
 };
 
 const COOKIE: &str = "__Host-mxr-session";
+const LOGIN: &str = include_str!("remote_signin.html");
 const MAX_SIGN_IN_FAILURES: usize = 10;
 const SIGN_IN_WINDOW: Duration = Duration::from_secs(60);
-const LOGIN_CSP: &str = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
+const LOGIN_CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
 
 struct SignInLimiter {
     failures: Mutex<VecDeque<Instant>>,
@@ -103,13 +107,13 @@ fn parse_credential(raw: &str) -> Option<BrowserCredential> {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum ProofKind {
+pub(crate) enum ProofKind {
     BrowserCookie,
     NativeBearer,
 }
 
 #[derive(Clone)]
-pub(super) struct Proof {
+pub(crate) struct Proof {
     pub id: String,
     pub secret: RemoteSecret,
     pub parent: String,
@@ -119,7 +123,7 @@ pub(super) struct Proof {
 
 tokio::task_local! { static PROOF: Proof; }
 
-pub(super) fn proof() -> Option<Proof> {
+pub(crate) fn proof() -> Option<Proof> {
     PROOF.try_with(Clone::clone).ok()
 }
 
@@ -144,11 +148,12 @@ pub(super) async fn connect(path: &Path, source: ClientKind) -> Result<IpcConnec
 }
 
 #[derive(Clone)]
-struct BrowserState {
-    app: AppState,
-    origin: String,
-    authority: String,
-    authority_client: Arc<RemoteAuthority>,
+pub(crate) struct BrowserState {
+    pub(crate) app: AppState,
+    pub(crate) origin: String,
+    pub(crate) authority: String,
+    pub(crate) authority_client: Arc<RemoteAuthority>,
+    pub(crate) passkeys: Option<Arc<PasskeyService>>,
     sign_in_limiter: Arc<SignInLimiter>,
 }
 
@@ -176,6 +181,7 @@ pub(super) fn router_with_authority(
     }
     let origin = url.origin().ascii_serialization();
     let authority = origin.trim_start_matches("https://").to_string();
+    let passkeys = PasskeyService::new(&origin).ok().map(Arc::new);
     let token = format!(
         "{}{}",
         uuid::Uuid::now_v7().simple(),
@@ -190,6 +196,7 @@ pub(super) fn router_with_authority(
         origin,
         authority,
         authority_client,
+        passkeys,
         sign_in_limiter: Arc::new(SignInLimiter::new()),
     });
     Ok(crate::router::app_with_state(app)
@@ -197,6 +204,88 @@ pub(super) fn router_with_authority(
         .route(
             "/api/v1/remote/browser-session",
             post(claim).with_state(state.clone()),
+        )
+        .route(
+            "/api/v1/remote/auth/status",
+            get(crate::remote_passkey::auth_status).with_state(state.clone()),
+        )
+        .route(
+            "/api/v1/remote/auth/signin.css",
+            get(|| async { crate::remote_passkey::signin_css() }),
+        )
+        .route(
+            "/api/v1/remote/auth/signin.js",
+            get(|| async { crate::remote_passkey::signin_js() }),
+        )
+        .route(
+            "/api/v1/remote/auth/passkey/start",
+            post(crate::remote_passkey::passkey_auth_start).with_state(state.clone()),
+        )
+        .route(
+            "/api/v1/remote/auth/passkey/finish",
+            post(crate::remote_passkey::passkey_auth_finish).with_state(state.clone()),
+        )
+        .route(
+            "/api/v1/remote/auth/approval/start",
+            post(crate::remote_passkey::approval_start).with_state(state.clone()),
+        )
+        .route(
+            "/api/v1/remote/auth/approval/poll",
+            post(crate::remote_passkey::approval_poll).with_state(state.clone()),
+        )
+        .route(
+            "/api/v1/remote/auth/approval/cancel",
+            post(crate::remote_passkey::approval_cancel).with_state(state.clone()),
+        )
+        .route(
+            "/api/v1/remote/auth/qr/claim",
+            post(crate::remote_passkey::qr_claim).with_state(state.clone()),
+        )
+        .route(
+            "/api/v1/remote/access/overview",
+            get(crate::remote_passkey::access_overview).with_state(state.clone()),
+        )
+        .route(
+            "/api/v1/remote/access/passkeys/start",
+            post(crate::remote_passkey::passkey_register_start).with_state(state.clone()),
+        )
+        .route(
+            "/api/v1/remote/access/passkeys/finish",
+            post(crate::remote_passkey::passkey_register_finish).with_state(state.clone()),
+        )
+        .route(
+            "/api/v1/remote/access/passkeys/{id}",
+            put(crate::remote_passkey::passkey_rename)
+                .delete(crate::remote_passkey::passkey_delete)
+                .with_state(state.clone()),
+        )
+        .route(
+            "/api/v1/remote/access/qr",
+            post(crate::remote_passkey::issue_qr).with_state(state.clone()),
+        )
+        .route(
+            "/api/v1/remote/access/browser-approvals/{id}/approve",
+            post(crate::remote_passkey::approve_browser).with_state(state.clone()),
+        )
+        .route(
+            "/api/v1/remote/access/browser-approvals/{id}/reject",
+            post(crate::remote_passkey::reject_browser).with_state(state.clone()),
+        )
+        .route(
+            "/api/v1/remote/access/pairings/{id}/approve",
+            post(crate::remote_passkey::approve_device_pairing).with_state(state.clone()),
+        )
+        .route(
+            "/api/v1/remote/access/pairings/{id}/reject",
+            post(crate::remote_passkey::reject_device_pairing).with_state(state.clone()),
+        )
+        .route(
+            "/api/v1/remote/access/clients/{id}/revoke",
+            post(crate::remote_passkey::revoke_device_client).with_state(state.clone()),
+        )
+        .route(
+            "/api/v1/remote/access/sign-out",
+            post(crate::remote_passkey::sign_out).with_state(state.clone()),
         )
         .layer(axum::middleware::from_fn_with_state(state, authorize))
         .layer(axum::middleware::from_fn(browser_security_headers)))
@@ -216,6 +305,7 @@ pub(super) fn native_bearer_router(authority_client: Arc<RemoteAuthority>) -> Ro
         origin: String::new(),
         authority: String::new(),
         authority_client,
+        passkeys: None,
         sign_in_limiter: Arc::new(SignInLimiter::new()),
     });
     crate::router::native_api_with_state(app)
@@ -236,9 +326,11 @@ async fn browser_security_headers(request: Request, next: Next) -> Response {
     response
 }
 
-fn cookie(request: &Request, authority: &Arc<RemoteAuthority>) -> Option<Proof> {
-    let mut matches = request
-        .headers()
+pub(crate) fn cookie_from_headers(
+    headers: &HeaderMap,
+    authority: &Arc<RemoteAuthority>,
+) -> Option<Proof> {
+    let mut matches = headers
         .get_all(header::COOKIE)
         .iter()
         .filter_map(|h| h.to_str().ok())
@@ -261,6 +353,23 @@ fn cookie(request: &Request, authority: &Arc<RemoteAuthority>) -> Option<Proof> 
         kind: ProofKind::BrowserCookie,
         authority: authority.clone(),
     })
+}
+
+fn cookie(request: &Request, authority: &Arc<RemoteAuthority>) -> Option<Proof> {
+    cookie_from_headers(request.headers(), authority)
+}
+
+pub(crate) fn session_cookie_header(
+    session_id: &str,
+    mail_secret: &RemoteSecret,
+    expires_at: i64,
+) -> Option<HeaderValue> {
+    let age = (expires_at - chrono::Utc::now().timestamp()).max(0);
+    let value = format!(
+        "{COOKIE}={session_id}:{}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age={age}",
+        mail_secret.expose()
+    );
+    HeaderValue::from_str(&value).ok()
 }
 
 fn bearer_proof(request: &Request, authority: &Arc<RemoteAuthority>) -> Option<Proof> {
@@ -333,6 +442,8 @@ async fn authorize(
     let native_bearer_attempt = path.starts_with("/api/")
         && path != "/api/v1/remote/browser-session"
         && path != "/api/v1/remote/browser-launch"
+        && !path.starts_with("/api/v1/remote/auth/")
+        && !path.starts_with("/api/v1/remote/access/")
         && cookie_proof.is_none()
         && request.headers().get(header::AUTHORIZATION).is_some();
 
@@ -357,7 +468,7 @@ async fn authorize(
         if request.method() == Method::GET && path == "/api/v1/remote/browser-launch" {
             return login();
         }
-        if path == "/api/v1/remote/browser-session" {
+        if path == "/api/v1/remote/browser-session" || path.starts_with("/api/v1/remote/auth/") {
             return next.run(request).await;
         }
         if !path.starts_with("/api/") {
@@ -537,6 +648,7 @@ async fn issue_session(
     state: &BrowserState,
     replace_session: Option<(String, RemoteSecret)>,
     credential: BrowserCredential,
+    wants_json: bool,
 ) -> Response {
     let request = match credential {
         BrowserCredential::AccessKey {
@@ -562,33 +674,42 @@ async fn issue_session(
                 },
         }) => {
             state.sign_in_limiter.reset();
-            let age = (expires_at - chrono::Utc::now().timestamp()).max(0);
-            let value = format!(
-                "{COOKIE}={session_id}:{}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age={age}",
-                mail_secret.expose()
-            );
-            let mut response = Redirect::to("/").into_response();
-            if let Ok(value) = HeaderValue::from_str(&value) {
+            let mut response = if wants_json {
+                (StatusCode::OK, Json(serde_json::json!({ "ok": true }))).into_response()
+            } else {
+                Redirect::to("/").into_response()
+            };
+            if let Some(value) = session_cookie_header(&session_id, &mail_secret, expires_at) {
                 response.headers_mut().insert(header::SET_COOKIE, value);
             }
             response
                 .headers_mut()
                 .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
             response.headers_mut().insert(
-                header::CONTENT_TYPE,
-                HeaderValue::from_static("text/html; charset=utf-8"),
+                header::HeaderName::from_static("clear-site-data"),
+                HeaderValue::from_static("\"cache\", \"storage\""),
             );
+            if !wants_json {
+                response.headers_mut().insert(
+                    header::CONTENT_TYPE,
+                    HeaderValue::from_static("text/html; charset=utf-8"),
+                );
+            }
             response
         }
-        Err(StatusCode::SERVICE_UNAVAILABLE) => login_response(
+        Err(StatusCode::SERVICE_UNAVAILABLE) => sign_in_error_response(
             StatusCode::SERVICE_UNAVAILABLE,
-            Some("The mxr mail daemon is unavailable. Try again in a moment."),
+            "host_unavailable",
+            "The mxr mail daemon is unavailable. Try again in a moment.",
+            wants_json,
         ),
         Err(_) | Ok(_) => {
             state.sign_in_limiter.record_failure();
-            login_response(
+            sign_in_error_response(
                 StatusCode::UNAUTHORIZED,
-                Some("That key or code is invalid or expired. Check it and try again."),
+                "invalid_credential",
+                "That key or code is invalid or expired. Check it and try again.",
+                wants_json,
             )
         }
     }
@@ -599,23 +720,30 @@ async fn claim(
     headers: axum::http::HeaderMap,
     Form(form): Form<Claim>,
 ) -> Response {
+    let wants_json = headers
+        .get(header::ACCEPT)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.contains("application/json"));
     if !state.sign_in_limiter.allow() {
-        return login_response(
+        return sign_in_error_response(
             StatusCode::TOO_MANY_REQUESTS,
-            Some("Too many failed sign-in attempts. Wait a minute and try again."),
+            "rate_limited",
+            "Too many failed sign-in attempts. Wait a minute and try again.",
+            wants_json,
         );
     }
     let Some(credential) = parse_credential(&form.code) else {
         state.sign_in_limiter.record_failure();
-        return login_response(
+        return sign_in_error_response(
             StatusCode::UNAUTHORIZED,
-            Some("That key or code is invalid or expired. Check it and try again."),
+            "invalid_credential",
+            "That key or code is invalid or expired. Check it and try again.",
+            wants_json,
         );
     };
-    let mut request = Request::new(axum::body::Body::empty());
-    *request.headers_mut() = headers;
-    let existing = cookie(&request, &state.authority_client).map(|proof| (proof.id, proof.secret));
-    issue_session(&state, existing, credential).await
+    let existing = cookie_from_headers(&headers, &state.authority_client)
+        .map(|proof| (proof.id, proof.secret));
+    issue_session(&state, existing, credential, wants_json).await
 }
 
 pub(super) async fn status(socket: &Path) -> Result<ResponseData, BridgeError> {
@@ -794,14 +922,33 @@ pub(super) fn event_visible(parent: &str, event: &mxr_protocol::DaemonEvent) -> 
     }
 }
 
+fn sign_in_error_response(
+    status: StatusCode,
+    code: &str,
+    message: &str,
+    wants_json: bool,
+) -> Response {
+    if wants_json {
+        return (
+            status,
+            [(header::CACHE_CONTROL, "no-store")],
+            Json(serde_json::json!({ "error": code, "message": message })),
+        )
+            .into_response();
+    }
+    login_response(status, Some(message))
+}
+
 fn login_html(error: Option<&str>) -> String {
-    let alert = match error {
-        Some(message) => format!(r#"<p class="error" role="alert">{message}</p>"#),
-        None => String::new(),
-    };
-    format!(
-        r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Connect to mxr</title><style>:root{{color-scheme:light dark}}*{{box-sizing:border-box}}body{{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;font-family:system-ui,-apple-system,sans-serif;background:#0e1116;color:#e6edf3}}@media(prefers-color-scheme:light){{body{{background:#f6f8fa;color:#1f2328}}}}main{{width:100%;max-width:420px;padding:28px;border-radius:12px;border:1px solid rgba(128,128,128,.25);background:rgba(128,128,128,.08)}}h1{{margin:0 0 10px;font-size:1.35rem}}p{{margin:0 0 16px;line-height:1.5;font-size:.92rem;opacity:.85}}code{{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.86em}}.error{{padding:10px 12px;border-radius:8px;border:1px solid #f85149;background:rgba(248,81,73,.14);color:#ff7b72;opacity:1}}@media(prefers-color-scheme:light){{.error{{color:#b42318}}}}form{{display:grid;gap:12px}}label{{display:grid;gap:6px;font-size:.88rem;font-weight:500}}input{{width:100%;padding:10px 12px;border-radius:8px;border:1px solid rgba(128,128,128,.35);background:transparent;color:inherit;font:inherit}}button{{padding:10px 14px;border-radius:8px;border:0;background:#2f81f7;color:#fff;font:inherit;font-weight:600;cursor:pointer}}</style></head><body><main><h1>Connect to mxr</h1><p>Enter your host access key from <code>mxr serve key create</code>, or a two-minute single-use code from <code>mxr web</code>.</p>{alert}<form method="post" action="/api/v1/remote/browser-session"><label>Access key or connection code<input name="code" type="password" required autocomplete="current-password" spellcheck="false" autocapitalize="off" autofocus></label><button type="submit">Connect</button></form></main></body></html>"#
-    )
+    match error {
+        Some(message) => LOGIN.replace(
+            r#"<div id="status-banner" class="banner" role="status" aria-live="polite" hidden></div>"#,
+            &format!(
+                r#"<div id="status-banner" class="banner error" role="alert" aria-live="polite">{message}</div>"#
+            ),
+        ),
+        None => LOGIN.to_string(),
+    }
 }
 
 fn login_response(status: StatusCode, error: Option<&str>) -> Response {

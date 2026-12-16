@@ -80,7 +80,14 @@ impl crate::Store {
         if let Some((id, mail)) = previous {
             if let (Some(id), Ok(proof)) = (id.strip_prefix("browser:"), verifier(mail)) {
                 sqlx::query("DELETE FROM remote_browser_sessions WHERE session_id=? AND parent_client_id=? AND mail_verifier=?")
-                    .bind(id).bind(&parent).bind(proof).execute(&mut *tx).await?;
+                    .bind(id).bind(&parent).bind(&proof).execute(&mut *tx).await?;
+                sqlx::query(
+                    "DELETE FROM remote_passkey_sessions WHERE session_id=? AND mail_verifier=?",
+                )
+                .bind(id)
+                .bind(proof)
+                .execute(&mut *tx)
+                .await?;
             }
         }
         let count: i64 = sqlx::query_scalar(
@@ -138,9 +145,16 @@ impl crate::Store {
                 sqlx::query("DELETE FROM remote_browser_sessions WHERE session_id=? AND parent_client_id=? AND mail_verifier=?")
                     .bind(id)
                     .bind(client_id)
-                    .bind(prev_proof)
+                    .bind(&prev_proof)
                     .execute(&mut *tx)
                     .await?;
+                sqlx::query(
+                    "DELETE FROM remote_passkey_sessions WHERE session_id=? AND mail_verifier=?",
+                )
+                .bind(id)
+                .bind(prev_proof)
+                .execute(&mut *tx)
+                .await?;
             }
         }
         let count: i64 = sqlx::query_scalar(
@@ -196,12 +210,15 @@ impl crate::Store {
         .bind(session_id)
         .bind(now)
         .fetch_optional(self.reader())
-        .await?
-        .ok_or_else(denied)?;
-        if !matches(&row.get::<String, _>("session_proof"), &proof) {
-            return Err(denied());
+        .await?;
+        if let Some(row) = row {
+            if !matches(&row.get::<String, _>("session_proof"), &proof) {
+                return Err(denied());
+            }
+            return Ok(client(&row));
         }
-        Ok(client(&row))
+        self.authenticate_owner_browser_session(session_id, mail, now)
+            .await
     }
 }
 

@@ -11354,6 +11354,23 @@ export interface components {
               }
             | {
                   /** @enum {string} */
+                  action: "CreateAccessKey";
+                  capabilities: components["schemas"]["RemoteCapability"][];
+                  name: string;
+              }
+            | {
+                  /** @enum {string} */
+                  action: "AccessKeys";
+              }
+            | {
+                  /** @enum {string} */
+                  action: "ClaimBrowserKey";
+                  client_id: string;
+                  mail_secret: components["schemas"]["RemoteSecret"];
+                  replace_session?: [string, string] | null;
+              }
+            | {
+                  /** @enum {string} */
                   action: "Status";
               }
             | {
@@ -11438,6 +11455,12 @@ export interface components {
                   expires_at: number;
                   /** @enum {string} */
                   result: "BrowserCode";
+              }
+            | {
+                  access_key: components["schemas"]["RemoteSecret"];
+                  client: components["schemas"]["RegisteredClient"];
+                  /** @enum {string} */
+                  result: "AccessKey";
               }
             | {
                   /** Format: int64 */

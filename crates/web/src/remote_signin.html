@@ -42,12 +42,12 @@
     </section>
 
     <details id="cli-details" class="details">
-      <summary>Use a CLI code from <code>mxr web</code></summary>
+      <summary>Use an access key or CLI code</summary>
       <form id="code-form" method="post" action="/api/v1/remote/browser-session" class="code-form">
-        <label for="code-input" class="field-label">Connection code</label>
-        <p class="hint">Run <code>mxr web</code> on a paired computer and paste its 64-character single-use code (valid for 2 minutes).</p>
-        <input id="code-input" name="code" type="password" required autocomplete="off" spellcheck="false" minlength="64" maxlength="128" placeholder="Paste 64-character code">
-        <button id="code-submit-btn" type="submit" class="btn secondary">Connect with code</button>
+        <label for="code-input" class="field-label">Access key or connection code</label>
+        <p class="hint">Paste a reusable host access key from <code>mxr serve key create</code>, or a 64-character single-use code from <code>mxr web</code>.</p>
+        <input id="code-input" name="code" type="password" required autocomplete="current-password" spellcheck="false" autocapitalize="off" minlength="64" maxlength="128" placeholder="Paste access key or 64-character code">
+        <button id="code-submit-btn" type="submit" class="btn secondary">Connect</button>
       </form>
     </details>
   </main>

@@ -286,8 +286,8 @@
     event.preventDefault();
     showBanner("", "");
     const code = codeInput.value.trim();
-    if (code.length !== 64) {
-      showBanner("Paste the full 64-character code from mxr web.", "error");
+    if (code.length < 64) {
+      showBanner("Paste your host access key or full 64-character code from mxr web.", "error");
       return;
     }
     codeSubmitBtn.disabled = true;
@@ -307,7 +307,11 @@
         window.location.replace("/");
         return;
       }
-      showBanner("Connection code was rejected or expired. Run mxr web again.", "error");
+      const errData = await res.json().catch(() => ({}));
+      showBanner(
+        errData.message || "That key or code is invalid or expired. Check it and try again.",
+        "error",
+      );
     } catch {
       showBanner("Network error while submitting connection code.", "error");
     } finally {

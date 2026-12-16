@@ -1,5 +1,5 @@
 //! Browser credentials are children of a registration, never copies of its native proof.
-use super::{client, denied, matches, valid_owner, verifier};
+use super::{client, denied, matches, valid_owner, verifier, ACCESS_KEY_PAIRING_PREFIX};
 use mxr_core::{RegisteredClient, RemoteSecret};
 use sqlx::Row;
 
@@ -103,6 +103,90 @@ impl crate::Store {
         let mail = secret()?;
         sqlx::query("INSERT INTO remote_browser_sessions(session_id,mail_verifier,parent_client_id,expires_at) VALUES(?,?,?,?)")
             .bind(&id).bind(verifier(&mail)?).bind(parent).bind(expires).execute(&mut *tx).await?;
+        tx.commit().await?;
+        Ok((format!("browser:{id}"), mail, expires))
+    }
+
+    pub async fn claim_browser_key_replacing(
+        &self,
+        client_id: &str,
+        mail_secret: &RemoteSecret,
+        previous: Option<&(String, RemoteSecret)>,
+        now: i64,
+    ) -> Result<(String, RemoteSecret, i64), sqlx::Error> {
+        if client_id.is_empty() || client_id.starts_with("browser:") {
+            return Err(denied());
+        }
+        let proof = verifier(mail_secret)?;
+        let expected_pairing = format!("{ACCESS_KEY_PAIRING_PREFIX}{client_id}");
+        let mut tx = self.writer().begin().await?;
+        valid_owner(&mut tx).await?;
+        let row = sqlx::query(
+            "SELECT mail_verifier, expires_at FROM remote_clients
+             WHERE client_id=? AND pairing_id=? AND revoked_at IS NULL AND expires_at>?",
+        )
+        .bind(client_id)
+        .bind(&expected_pairing)
+        .bind(now)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(denied)?;
+        if !matches(&row.get::<String, _>("mail_verifier"), &proof) {
+            return Err(denied());
+        }
+        let parent_expires: i64 = row.get("expires_at");
+        let expires = (now + SESSION_TTL).min(parent_expires);
+        sqlx::query("DELETE FROM remote_browser_sessions WHERE expires_at<=?")
+            .bind(now)
+            .execute(&mut *tx)
+            .await?;
+        if let Some((id, mail)) = previous {
+            if let (Some(id), Ok(prev_proof)) = (id.strip_prefix("browser:"), verifier(mail)) {
+                sqlx::query("DELETE FROM remote_browser_sessions WHERE session_id=? AND parent_client_id=? AND mail_verifier=?")
+                    .bind(id)
+                    .bind(client_id)
+                    .bind(&prev_proof)
+                    .execute(&mut *tx)
+                    .await?;
+                sqlx::query(
+                    "DELETE FROM remote_passkey_sessions WHERE session_id=? AND mail_verifier=?",
+                )
+                .bind(id)
+                .bind(prev_proof)
+                .execute(&mut *tx)
+                .await?;
+            }
+        }
+        let count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM remote_browser_sessions WHERE parent_client_id=?",
+        )
+        .bind(client_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        if count >= 16 {
+            let excess = count - 15;
+            sqlx::query(
+                "DELETE FROM remote_browser_sessions WHERE session_id IN (
+                    SELECT session_id FROM remote_browser_sessions
+                    WHERE parent_client_id=?
+                    ORDER BY expires_at ASC, session_id ASC
+                    LIMIT ?
+                )",
+            )
+            .bind(client_id)
+            .bind(excess)
+            .execute(&mut *tx)
+            .await?;
+        }
+        let id = uuid::Uuid::now_v7().to_string();
+        let mail = secret()?;
+        sqlx::query("INSERT INTO remote_browser_sessions(session_id,mail_verifier,parent_client_id,expires_at) VALUES(?,?,?,?)")
+            .bind(&id)
+            .bind(verifier(&mail)?)
+            .bind(client_id)
+            .bind(expires)
+            .execute(&mut *tx)
+            .await?;
         tx.commit().await?;
         Ok((format!("browser:{id}"), mail, expires))
     }
@@ -225,5 +309,83 @@ mod tests {
         let (code, _) = store.issue_browser_code(&id, &secret, 105).await.unwrap();
         store.revoke_remote_client(&id, false, 106).await.unwrap();
         assert!(store.claim_browser_code(&code, 107).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn host_access_keys_issue_reusable_browser_sessions_and_revoke_immediately() {
+        let store = crate::Store::in_memory().await.unwrap();
+        let all_caps = [
+            RemoteCapability::MailRead,
+            RemoteCapability::MailSend,
+            RemoteCapability::MailTriage,
+            RemoteCapability::MailAi,
+        ];
+        let (created, access_key) = store
+            .create_remote_access_key("Personal web", &all_caps, 1_000)
+            .await
+            .unwrap();
+        let (key_id, key_secret) = access_key.expose().split_once(':').unwrap();
+        assert_eq!(key_id, created.client_id);
+        let key_secret = RemoteSecret::new(key_secret.to_string());
+
+        let (paired_id, paired_secret) = parent(&store, 'a').await;
+        assert!(store
+            .claim_browser_key_replacing(&paired_id, &paired_secret, None, 1_001)
+            .await
+            .is_err());
+
+        let (first_session, first_secret, first_exp) = store
+            .claim_browser_key_replacing(key_id, &key_secret, None, 1_001)
+            .await
+            .unwrap();
+        let (second_session, second_secret, _) = store
+            .claim_browser_key_replacing(key_id, &key_secret, None, 1_002)
+            .await
+            .unwrap();
+        assert_ne!(first_session, second_session);
+        assert_eq!(first_exp, 1_001 + SESSION_TTL);
+
+        let authed = store
+            .authenticate_remote_client(&first_session, &first_secret, 1_003)
+            .await
+            .unwrap();
+        assert_eq!(authed.client_id, created.client_id);
+        assert_eq!(authed.capabilities, all_caps);
+
+        let wrong_secret = RemoteSecret::new("f".repeat(64));
+        assert!(store
+            .claim_browser_key_replacing(key_id, &wrong_secret, None, 1_003)
+            .await
+            .is_err());
+
+        let mut latest = (second_session, second_secret);
+        for step in 0..17 {
+            let (sid, sec, _) = store
+                .claim_browser_key_replacing(key_id, &key_secret, None, 1_010 + step)
+                .await
+                .unwrap();
+            latest = (sid, sec);
+        }
+        assert!(store
+            .authenticate_remote_client(&first_session, &first_secret, 1_030)
+            .await
+            .is_err());
+        assert!(store
+            .authenticate_remote_client(&latest.0, &latest.1, 1_030)
+            .await
+            .is_ok());
+
+        store
+            .revoke_remote_client(&created.client_id, false, 1_031)
+            .await
+            .unwrap();
+        assert!(store
+            .authenticate_remote_client(&latest.0, &latest.1, 1_032)
+            .await
+            .is_err());
+        assert!(store
+            .claim_browser_key_replacing(key_id, &key_secret, None, 1_032)
+            .await
+            .is_err());
     }
 }

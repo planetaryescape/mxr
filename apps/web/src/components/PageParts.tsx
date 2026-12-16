@@ -144,6 +144,12 @@ function ErrorAction({ fix, onRetry }: { fix: ErrorFix; onRetry?: () => void }) 
           </Link>
         </Button>
       );
+    case "sign-in":
+      return (
+        <Button asChild variant="outline" size="sm">
+          <a href="/api/v1/remote/browser-launch">Sign in again</a>
+        </Button>
+      );
     case "none":
       return null;
   }

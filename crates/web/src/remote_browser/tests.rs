@@ -1239,3 +1239,159 @@ async fn passkey_status_browser_approval_and_qr_ticket_flows_issue_browser_sessi
     http.abort();
     ipc.abort();
 }
+
+#[tokio::test]
+async fn browser_sign_in_accepts_reusable_access_key_renders_errors_and_rate_limits() {
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("key-login.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    let key_id = uuid::Uuid::now_v7().to_string();
+    let key_secret = "a".repeat(64);
+    let session_secret = "b".repeat(64);
+    let expected_id = key_id.clone();
+    let expected_secret = key_secret.clone();
+    let issued_secret = session_secret.clone();
+
+    let ipc = tokio::spawn(async move {
+        while let Ok((io, _)) = listener.accept().await {
+            let expected_id = expected_id.clone();
+            let expected_secret = expected_secret.clone();
+            let issued_secret = issued_secret.clone();
+            tokio::spawn(async move {
+                let mut framed = Framed::new(io, IpcCodec::new());
+                while let Some(Ok(frame)) = framed.next().await {
+                    let response = match &frame.payload {
+                        IpcPayload::Request(IpcRequest::DeclareClient { .. }) => IpcResponse::Ok {
+                            data: ResponseData::Ack,
+                        },
+                        IpcPayload::Request(IpcRequest::GetDaemonIdentity) => IpcResponse::Ok {
+                            data: ResponseData::DaemonIdentity {
+                                protocol_version: IPC_PROTOCOL_VERSION,
+                                daemon_version: env!("CARGO_PKG_VERSION").into(),
+                                daemon_build_id: mxr_client::current_daemon_build_id(),
+                                daemon_pid: 1,
+                            },
+                        },
+                        IpcPayload::Request(IpcRequest::RemoteAuthority {
+                            request:
+                                RemoteRequest::ClaimBrowserKey {
+                                    client_id,
+                                    mail_secret,
+                                    ..
+                                },
+                        }) => {
+                            if client_id == &expected_id && mail_secret.expose() == expected_secret
+                            {
+                                IpcResponse::Ok {
+                                    data: ResponseData::RemoteAuthority {
+                                        response: RemoteResponse::BrowserSession {
+                                            session_id: format!("browser:{}", uuid::Uuid::now_v7()),
+                                            mail_secret: RemoteSecret::new(issued_secret.clone()),
+                                            expires_at: chrono::Utc::now().timestamp() + 3600,
+                                        },
+                                    },
+                                }
+                            } else {
+                                IpcResponse::Error {
+                                    message: "Remote authority denied".into(),
+                                    kind: IpcErrorKind::Auth,
+                                    code: "remote_authority_denied".into(),
+                                    retryable: false,
+                                    details: None,
+                                }
+                            }
+                        }
+                        _ => IpcResponse::Error {
+                            message: "Remote authority denied".into(),
+                            kind: IpcErrorKind::Auth,
+                            code: "remote_authority_denied".into(),
+                            retryable: false,
+                            details: None,
+                        },
+                    };
+                    if framed
+                        .send(IpcMessage {
+                            expected_workspace: None,
+                            id: frame.id,
+                            source: ClientKind::Daemon,
+                            payload: IpcPayload::Response(response),
+                        })
+                        .await
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+            });
+        }
+    });
+
+    let app = router(socket, "https://mail.example.test").unwrap();
+    let http_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = http_listener.local_addr().unwrap();
+    let http = tokio::spawn(async move {
+        axum::serve(http_listener, app).await.unwrap();
+    });
+    let base = format!("http://{addr}");
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .unwrap();
+
+    let bad = client
+        .post(format!("{base}/api/v1/remote/browser-session"))
+        .header("host", "mail.example.test")
+        .header("origin", "https://mail.example.test")
+        .form(&[("code", "not-a-valid-key")])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(bad.status(), reqwest::StatusCode::UNAUTHORIZED);
+    let bad_html = bad.text().await.unwrap();
+    assert!(bad_html.contains("role=\"alert\""));
+    assert!(bad_html.contains("invalid or expired"));
+
+    let ok = client
+        .post(format!("{base}/api/v1/remote/browser-session"))
+        .header("host", "mail.example.test")
+        .header("origin", "https://mail.example.test")
+        .form(&[("code", format!("  {key_id}:{key_secret}\n"))])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(ok.status(), reqwest::StatusCode::SEE_OTHER);
+    let set_cookie = ok
+        .headers()
+        .get("set-cookie")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_owned();
+    assert!(set_cookie.contains("__Host-mxr-session=browser:"));
+    assert!(set_cookie.contains(&session_secret));
+
+    for _ in 0..MAX_SIGN_IN_FAILURES {
+        let fail = client
+            .post(format!("{base}/api/v1/remote/browser-session"))
+            .header("host", "mail.example.test")
+            .header("origin", "https://mail.example.test")
+            .form(&[("code", format!("{key_id}:{}", "f".repeat(64)))])
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(fail.status(), reqwest::StatusCode::UNAUTHORIZED);
+    }
+    let throttled = client
+        .post(format!("{base}/api/v1/remote/browser-session"))
+        .header("host", "mail.example.test")
+        .header("origin", "https://mail.example.test")
+        .form(&[("code", format!("{key_id}:{key_secret}"))])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(throttled.status(), reqwest::StatusCode::TOO_MANY_REQUESTS);
+    assert!(throttled.text().await.unwrap().contains("Too many failed"));
+
+    http.abort();
+    ipc.abort();
+}

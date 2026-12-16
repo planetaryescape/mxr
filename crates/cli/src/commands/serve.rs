@@ -31,10 +31,11 @@ pub(crate) fn normalize_public_origin(origin: &str) -> anyhow::Result<String> {
 
 use crate::commands::daemon_response_error;
 use crate::{
-    cli::{ServeAction, ServeClientAction, ServePairAction},
+    cli::{ServeAction, ServeClientAction, ServeKeyAction, ServePairAction},
     ipc_client::IpcClient,
 };
-use mxr_protocol::{RemoteRequest, Request, Response};
+use mxr_core::RemoteCapability;
+use mxr_protocol::{RemoteRequest, RemoteResponse, Request, Response, ResponseData};
 
 pub async fn run(
     action: Option<ServeAction>,
@@ -93,6 +94,44 @@ pub async fn run(
             client_id,
             dry_run: dry_run || !confirm,
         },
+        ServeAction::Key {
+            action:
+                ServeKeyAction::Create {
+                    name,
+                    read_only,
+                    no_send,
+                    no_triage,
+                    no_ai,
+                },
+        } => {
+            let mut capabilities = vec![RemoteCapability::MailRead];
+            if !read_only {
+                if !no_send {
+                    capabilities.push(RemoteCapability::MailSend);
+                }
+                if !no_triage {
+                    capabilities.push(RemoteCapability::MailTriage);
+                }
+                if !no_ai {
+                    capabilities.push(RemoteCapability::MailAi);
+                }
+            }
+            RemoteRequest::CreateAccessKey { name, capabilities }
+        }
+        ServeAction::Key {
+            action: ServeKeyAction::List,
+        } => RemoteRequest::AccessKeys,
+        ServeAction::Key {
+            action:
+                ServeKeyAction::Revoke {
+                    client_id,
+                    dry_run,
+                    confirm,
+                },
+        } => RemoteRequest::RevokeClient {
+            client_id,
+            dry_run: dry_run || !confirm,
+        },
     };
     let mut client = IpcClient::connect_to(&mxr_config::socket_path()).await?;
     match client.request(Request::GetStatus).await? {
@@ -121,6 +160,24 @@ pub async fn run(
         ),
     }
     match client.request(Request::RemoteAuthority { request }).await? {
+        Response::Ok {
+            data:
+                ResponseData::RemoteAuthority {
+                    response: RemoteResponse::AccessKey { client, access_key },
+                },
+        } => {
+            let sign_in_url = state::read()
+                .ok()
+                .flatten()
+                .map(|cfg| format!("{}/api/v1/remote/browser-launch", cfg.public_origin));
+            let payload = serde_json::json!({
+                "result": "AccessKey",
+                "client": client,
+                "access_key": access_key.expose(),
+                "sign_in_url": sign_in_url,
+            });
+            crate::output::print_json(&payload, format)?;
+        }
         Response::Ok { data } => crate::output::print_json(&data, format)?,
         Response::Error {
             message,

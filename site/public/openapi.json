@@ -27564,6 +27564,83 @@
           {
             "type": "object",
             "required": [
+              "name",
+              "capabilities",
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "CreateAccessKey"
+                ]
+              },
+              "capabilities": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/RemoteCapability"
+                }
+              },
+              "name": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "AccessKeys"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "client_id",
+              "mail_secret",
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "ClaimBrowserKey"
+                ]
+              },
+              "client_id": {
+                "type": "string"
+              },
+              "mail_secret": {
+                "$ref": "#/components/schemas/RemoteSecret"
+              },
+              "replace_session": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": false,
+                "prefixItems": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "string",
+                    "description": "Credential or verifier on the wire. Debug output never reveals its contents."
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
               "action"
             ],
             "properties": {
@@ -28249,6 +28326,28 @@
                 "type": "string",
                 "enum": [
                   "BrowserCode"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "client",
+              "access_key",
+              "result"
+            ],
+            "properties": {
+              "access_key": {
+                "$ref": "#/components/schemas/RemoteSecret"
+              },
+              "client": {
+                "$ref": "#/components/schemas/RegisteredClient"
+              },
+              "result": {
+                "type": "string",
+                "enum": [
+                  "AccessKey"
                 ]
               }
             }

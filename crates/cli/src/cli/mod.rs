@@ -170,6 +170,11 @@ pub enum ServeAction {
         #[command(subcommand)]
         action: Option<ServeClientAction>,
     },
+    /// Create, list, or revoke reusable host access keys for browser sign-in
+    Key {
+        #[command(subcommand)]
+        action: ServeKeyAction,
+    },
 }
 #[derive(Subcommand)]
 pub enum ServePairAction {
@@ -186,6 +191,32 @@ pub enum ServePairAction {
 #[derive(Subcommand)]
 pub enum ServeClientAction {
     /// Preview by default; --confirm revokes credentials without cancelling mail work
+    Revoke {
+        client_id: String,
+        #[arg(long, conflicts_with = "confirm")]
+        dry_run: bool,
+        #[arg(long)]
+        confirm: bool,
+    },
+}
+#[derive(Subcommand)]
+pub enum ServeKeyAction {
+    /// Create a reusable host access key for signing in from any browser
+    Create {
+        #[arg(long, default_value = "Web access")]
+        name: String,
+        #[arg(long)]
+        read_only: bool,
+        #[arg(long, conflicts_with = "read_only")]
+        no_send: bool,
+        #[arg(long, conflicts_with = "read_only")]
+        no_triage: bool,
+        #[arg(long, conflicts_with = "read_only")]
+        no_ai: bool,
+    },
+    /// List created host access keys
+    List,
+    /// Preview by default; --confirm revokes the key and ends its browser sessions
     Revoke {
         client_id: String,
         #[arg(long, conflicts_with = "confirm")]

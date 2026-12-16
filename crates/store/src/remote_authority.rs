@@ -10,6 +10,8 @@ pub const PAIRING_TTL_SECONDS: i64 = 600;
 pub const MAX_PENDING_PAIRINGS: i64 = 16;
 pub const MAX_CLAIM_FAILURES: i64 = 5;
 pub const MAIL_CREDENTIAL_TTL_SECONDS: i64 = 90 * 24 * 60 * 60;
+pub const ACCESS_KEY_TTL_SECONDS: i64 = 10 * 365 * 24 * 60 * 60;
+const ACCESS_KEY_PAIRING_PREFIX: &str = "key:";
 
 fn denied() -> sqlx::Error {
     sqlx::Error::Protocol("Remote authority denied; inspect pairing or registration state".into())
@@ -77,6 +79,82 @@ async fn valid_owner(tx: &mut Transaction<'_, Sqlite>) -> Result<(), sqlx::Error
     Ok(())
 }
 
+fn validate_capabilities(
+    capabilities: &[RemoteCapability],
+) -> Result<Vec<RemoteCapability>, sqlx::Error> {
+    let has_read = capabilities.contains(&RemoteCapability::MailRead);
+    let has_send = capabilities.contains(&RemoteCapability::MailSend);
+    let has_triage = capabilities.contains(&RemoteCapability::MailTriage);
+    let has_ai = capabilities.contains(&RemoteCapability::MailAi);
+    if !(has_read
+        && capabilities.len()
+            == 1 + usize::from(has_send) + usize::from(has_triage) + usize::from(has_ai))
+    {
+        return Err(denied());
+    }
+    let mut grants = vec![RemoteCapability::MailRead];
+    if has_send {
+        grants.push(RemoteCapability::MailSend);
+    }
+    if has_triage {
+        grants.push(RemoteCapability::MailTriage);
+    }
+    if has_ai {
+        grants.push(RemoteCapability::MailAi);
+    }
+    Ok(grants)
+}
+
+fn validate_client_name(name: &str) -> Result<&str, sqlx::Error> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() || name.len() > 80 || name.chars().any(char::is_control) {
+        return Err(denied());
+    }
+    Ok(trimmed)
+}
+
+fn random_hex_secret() -> Result<RemoteSecret, sqlx::Error> {
+    let mut bytes = [0u8; 32];
+    getrandom::fill(&mut bytes).map_err(|_| denied())?;
+    Ok(RemoteSecret::new(base16ct::lower::encode_string(&bytes)))
+}
+
+async fn ensure_host_authority(tx: &mut Transaction<'_, Sqlite>) -> Result<(), sqlx::Error> {
+    let (workspace_id, recovery_generation): (String, String) = sqlx::query_as(
+        "SELECT workspace_id,recovery_generation FROM archive_workspace WHERE singleton=1",
+    )
+    .fetch_one(&mut **tx)
+    .await?;
+    let paused: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM restore_recovery WHERE pending=1)")
+            .fetch_one(&mut **tx)
+            .await?;
+    if paused {
+        return Err(denied());
+    }
+    let stale: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM remote_host WHERE workspace_id<>? OR recovery_generation<>?)",
+    )
+    .bind(&workspace_id)
+    .bind(&recovery_generation)
+    .fetch_one(&mut **tx)
+    .await?;
+    if stale {
+        sqlx::raw_sql(
+            "DELETE FROM remote_clients; DELETE FROM remote_pairings; DELETE FROM remote_pairing_retirements; DELETE FROM remote_host;",
+        )
+        .execute(&mut **tx)
+        .await?;
+    }
+    sqlx::query("INSERT INTO remote_host VALUES(1,?,?,?) ON CONFLICT(singleton) DO NOTHING")
+        .bind(uuid::Uuid::now_v7().to_string())
+        .bind(workspace_id)
+        .bind(recovery_generation)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
 async fn revoke_registration(
     tx: &mut Transaction<'_, Sqlite>,
     id: &str,
@@ -84,6 +162,10 @@ async fn revoke_registration(
 ) -> Result<(), sqlx::Error> {
     sqlx::query("UPDATE remote_clients SET revoked_at=COALESCE(revoked_at,?),mail_verifier='',name='' WHERE client_id=?")
         .bind(now).bind(id).execute(&mut **tx).await?;
+    sqlx::query("DELETE FROM remote_browser_sessions WHERE parent_client_id=?")
+        .bind(id)
+        .execute(&mut **tx)
+        .await?;
     Ok(())
 }
 
@@ -107,6 +189,59 @@ impl crate::Store {
             .fetch_all(self.reader())
             .await?;
         Ok(rows.iter().map(client).collect())
+    }
+    pub async fn remote_access_keys(&self) -> Result<Vec<RegisteredClient>, sqlx::Error> {
+        let rows = sqlx::query(
+            "SELECT * FROM remote_clients WHERE pairing_id LIKE 'key:%' ORDER BY created_at DESC, client_id DESC",
+        )
+        .fetch_all(self.reader())
+        .await?;
+        Ok(rows.iter().map(client).collect())
+    }
+    pub async fn create_remote_access_key(
+        &self,
+        name: &str,
+        capabilities: &[RemoteCapability],
+        now: i64,
+    ) -> Result<(RegisteredClient, RemoteSecret), sqlx::Error> {
+        let trimmed = validate_client_name(name)?;
+        let grants = validate_capabilities(capabilities)?;
+        self.archive_workspace().await?;
+        let mut tx = self.writer().begin().await?;
+        ensure_host_authority(&mut tx).await?;
+        let client_id = uuid::Uuid::now_v7().to_string();
+        let mail_secret = random_hex_secret()?;
+        let cleanup_secret = random_hex_secret()?;
+        let mail_hash = verifier(&mail_secret)?;
+        let cleanup_hash = verifier(&cleanup_secret)?;
+        if matches(&mail_hash, &cleanup_hash) {
+            return Err(denied());
+        }
+        let result = RegisteredClient {
+            capabilities: grants,
+            client_id: client_id.clone(),
+            name: trimmed.into(),
+            created_at: now,
+            expires_at: now + ACCESS_KEY_TTL_SECONDS,
+            revoked_at: None,
+        };
+        let pairing_id = format!("{ACCESS_KEY_PAIRING_PREFIX}{client_id}");
+        sqlx::query("INSERT INTO remote_clients(client_id,pairing_id,name,mail_verifier,cleanup_verifier,created_at,expires_at,revoked_at,allow_send,allow_triage,allow_ai) VALUES(?,?,?,?,?,?,?,NULL,?,?,?)")
+            .bind(&result.client_id)
+            .bind(&pairing_id)
+            .bind(&result.name)
+            .bind(&mail_hash)
+            .bind(&cleanup_hash)
+            .bind(now)
+            .bind(result.expires_at)
+            .bind(result.capabilities.contains(&RemoteCapability::MailSend))
+            .bind(result.capabilities.contains(&RemoteCapability::MailTriage))
+            .bind(result.capabilities.contains(&RemoteCapability::MailAi))
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        let access_key = RemoteSecret::new(format!("{client_id}:{}", mail_secret.expose()));
+        Ok((result, access_key))
     }
     pub async fn start_remote_pairing(
         &self,

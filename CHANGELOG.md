@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.6.340](https://github.com/planetaryescape/mxr/compare/v0.6.339...v0.6.340) (2026-12-16)
+
+
+### Bug Fixes
+
+* **deps:** bump vite to 7.3.8 (GHSA-p4f5-76q4-ffq7) ([#1290](https://github.com/planetaryescape/mxr/issues/1290)) ([0c4c9a1](https://github.com/planetaryescape/mxr/commit/0c4c9a11cacadea053720c696f19eaa772c1b489))
+* **raycast:** harden remote daemon selection and serve bare native bearer API ([#1288](https://github.com/planetaryescape/mxr/issues/1288)) ([364847e](https://github.com/planetaryescape/mxr/commit/364847ea5ecea97c8bb7a79ea8486ee50fc70298))
+* **raycast:** refuse default port fallback for MXR_CONFIG_DIR and reset session on command reopen ([#1289](https://github.com/planetaryescape/mxr/issues/1289)) ([41b4da6](https://github.com/planetaryescape/mxr/commit/41b4da673067ca17ea7ead59dcea742ab06f02dc))
+* **site:** bump vite override to 8.3.8 (GHSA-p4f5-76q4-ffq7) ([#1291](https://github.com/planetaryescape/mxr/issues/1291)) ([5b3778f](https://github.com/planetaryescape/mxr/commit/5b3778fe81f5bf0b8c40ac0d31096f897ff275f3))
+
+
+### Documentation
+
+* reconcile JMAP, POP3, TLS modes, keywords, and conformance docs ([#1285](https://github.com/planetaryescape/mxr/issues/1285)) ([73dd061](https://github.com/planetaryescape/mxr/commit/73dd061c113c593103d17011c7caf599faf96b20))
+
 ## [0.6.339](https://github.com/planetaryescape/mxr/compare/v0.6.338...v0.6.339) (2026-12-16)
 
 

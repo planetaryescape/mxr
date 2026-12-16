@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.342](https://github.com/planetaryescape/mxr/compare/v0.6.341...v0.6.342) (2026-12-16)
+
+
+### Features
+
+* add WebAuthn passkeys, QR sign-in, and in-browser device approvals ([#1292](https://github.com/planetaryescape/mxr/issues/1292)) ([9b54dec](https://github.com/planetaryescape/mxr/commit/9b54dec2ea5cc7881b0c18b3c2635b0091ee9181))
+
 ## [0.6.341](https://github.com/planetaryescape/mxr/compare/v0.6.340...v0.6.341) (2026-12-16)
 
 

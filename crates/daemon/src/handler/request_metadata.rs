@@ -324,6 +324,7 @@ pub(super) fn request_kind(req: &Request) -> &'static str {
         Request::ExportSearch { .. } => "export_search",
         Request::GetStatus => "get_status",
         Request::GetDaemonIdentity => "get_daemon_identity",
+        Request::GetEventChanges { .. } => "get_event_changes",
         Request::Ping => "ping",
         Request::Shutdown => "shutdown",
         Request::RemoteRead { .. } => "remote_read",

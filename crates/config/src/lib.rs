@@ -8,7 +8,11 @@ mod secret_store;
 pub mod snooze;
 mod types;
 
-pub use hosting::{hosting_daemon_desired_stopped, lock_hosting_daemon_startup};
+pub use hosting::{
+    begin_hosting_drain, begin_hosting_drain_at, hosting_daemon_desired_stopped,
+    hosting_drain_marker_path, hosting_service_installed, lock_hosting_daemon_startup,
+    read_hosting_drain_marker, read_hosting_drain_marker_at, HostingDrainGuard, HostingDrainMarker,
+};
 pub use platform::{default_private_fs, PrivateFsStrategy};
 pub use resolve::{
     app_instance_name, apply_env_overrides, bridge_port_path, bridge_token_path, clear_bridge_port,

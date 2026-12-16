@@ -200,3 +200,64 @@ fn successful_reconnect_resets_outage_timer() {
         "a new outage must not inherit the timer from the one that recovered"
     );
 }
+
+#[test]
+fn reconnect_guidance_fits_130_columns_in_status_bar_and_error_modal() {
+    use crate::app::ConnectionState;
+    use ratatui::backend::TestBackend;
+    use ratatui::Terminal;
+
+    let mut app = App::new();
+    let t0 = std::time::Instant::now();
+    let long_reason = "MXR_DAEMON_AUTOSTART=off and no compatible daemon is available; check the service manager and its logs, then restart the supervised service (/var/folders/very/long/supervised/runtime/path/mxr-daemon-instance.sock)";
+    app.set_connection_state(ConnectionState::Reconnecting {
+        since: t0,
+        reason: long_reason.into(),
+    });
+
+    let label = app
+        .connection_state_label()
+        .expect("reconnecting label must be present");
+    assert!(
+        unicode_width::UnicodeWidthStr::width(label.as_str()) <= 120,
+        "status bar label must fit inside 130 columns; got len {}: {label}",
+        label.len()
+    );
+    assert!(label.contains("MXR_DAEMON_AUTOSTART=off"));
+
+    app.tick_connection_state(t0 + std::time::Duration::from_secs(6));
+    let modal = app
+        .modals
+        .error
+        .as_ref()
+        .expect("watchdog modal must open after 5s");
+    let backend = TestBackend::new(130, 30);
+    let mut terminal = Terminal::new(backend).expect("test terminal");
+    terminal
+        .draw(|frame| {
+            let area = frame.area();
+            crate::ui::error_modal::draw(frame, area, Some(modal), &app.theme);
+        })
+        .expect("draw error modal");
+
+    let buffer = terminal.backend().buffer();
+    let mut rendered = String::new();
+    for y in 0..30 {
+        for x in 0..130 {
+            rendered.push_str(buffer[(x, y)].symbol());
+        }
+        rendered.push('\n');
+    }
+    assert!(
+        rendered.contains("restart the supervised service"),
+        "rendered modal must show service-manager guidance:\n{rendered}"
+    );
+    assert!(
+        rendered.contains("Press `r` to retry, or `q` to quit."),
+        "rendered modal must keep retry/quit guidance visible at 130 columns:\n{rendered}"
+    );
+    assert!(
+        rendered.contains("mxr-daemon-instance.sock"),
+        "rendered modal must wrap long socket paths without clipping:\n{rendered}"
+    );
+}

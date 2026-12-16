@@ -386,7 +386,12 @@ pub(crate) async fn serve_client_connection<S>(
                         let setup_response = match (&ipc_msg.payload, client_kind) {
                             (IpcPayload::Request(Request::DeclareClient { kind, protocol_version }), None)
                                 if *kind == ipc_msg.source
-                                    && *protocol_version == mxr_protocol::IPC_PROTOCOL_VERSION => {
+                                    && mxr_protocol::is_ipc_protocol_compatible(
+                                        mxr_protocol::IPC_PROTOCOL_VERSION,
+                                        mxr_protocol::MIN_COMPATIBLE_IPC_PROTOCOL_VERSION,
+                                        *protocol_version,
+                                        *protocol_version,
+                                    ) => {
                                 let name = crate::handler::account_scope::profile_name(*kind);
                                 if name.is_some_and(|name| !state.config_snapshot().agent_surfaces.profiles.contains_key(name)) {
                                     Some(Response::error_kinded(format!("{} clients require [agents.profiles.{}] on the daemon host; configure that profile and reconnect", kind.as_str(), kind.as_str()), IpcErrorKind::Policy))

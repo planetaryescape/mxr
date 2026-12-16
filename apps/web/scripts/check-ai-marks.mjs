@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-const BANNED = /^(?:Lucide)?(?:Sparkles?|WandSparkles|BotMessageSquare)(?:Icon)?$/;
+const BANNED = /^(?:Lucide)?(?:Sparkles?|WandSparkles|Bot|BotMessageSquare)(?:Icon)?$/;
 const IMPORT = /import\s+(?:type\s+)?\{([^}]*)\}\s+from\s+["']lucide-react(?:\/[^"']*)?["']/g;
 
 const lineOf = (text, index) => text.slice(0, index).split("\n").length;

@@ -10,7 +10,9 @@ use crate::request_types::{
     ComposeSessionStartRequest, ComposeSessionUpdateRequest, DiscardedComposeResponse,
     DraftConflictResponse, SavedDraftResponse, ScheduledComposeResponse,
 };
-use mxr_protocol::{DaemonEvent, MutationCommand, Request, Response, ResponseData};
+use mxr_protocol::{
+    DaemonEvent, MutationCommand, Request, Response, ResponseData, SequencedDaemonEvent,
+};
 use utoipa::{
     openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme},
     Modify, OpenApi,
@@ -40,7 +42,7 @@ use utoipa::{
         contact(name = "mxr", url = "https://mxr.sh")
     ),
     paths(
-        health, openapi_json, swagger_ui, events_ws, client_shell,
+        health, openapi_json, swagger_ui, events_ws, events_stream, changes_poll, client_shell,
         admin_status, admin_diagnostics, admin_bug_report, admin_events,
         admin_logs, admin_ping, admin_shutdown,
         mail_mailbox, mail_search, mail_search_groups, mail_thread, mail_thread_export,
@@ -130,6 +132,8 @@ use utoipa::{
         Response,
         ResponseData,
         DaemonEvent,
+        SequencedDaemonEvent,
+        crate::changes_routes::ChangesResponse,
         MutationCommand,
         SweepPlaceBody,
         PinMessagesBody,
@@ -222,6 +226,35 @@ fn health() {}
 endpoint!(get openapi_json "/api/v1/openapi.json", "OpenAPI 3.1 document");
 endpoint!(get swagger_ui "/api/v1/docs", "Swagger UI");
 endpoint!(get events_ws "/api/v1/events", "WebSocket daemon event stream");
+#[utoipa::path(
+    get,
+    path = "/api/v1/events/stream",
+    summary = "Server-Sent Events daemon event stream with Last-Event-ID replay",
+    params(
+        ("since" = Option<String>, Query, description = "Optional fallback cursor when Last-Event-ID header is not sent")
+    ),
+    responses(
+        (status = 200, description = "text/event-stream of daemon events, reset notices, and keepalive comments"),
+        (status = 401, description = "Missing or invalid bridge token")
+    )
+)]
+#[allow(dead_code)]
+fn events_stream() {}
+#[utoipa::path(
+    get,
+    path = "/api/v1/changes",
+    summary = "Monotonic boot_id:seq change cursor poll",
+    params(
+        ("since" = Option<String>, Query, description = "Last seen boot_id:seq cursor"),
+        ("limit" = Option<u32>, Query, description = "Maximum events to return (default 256, max 1024)")
+    ),
+    responses(
+        (status = 200, description = "Sequenced daemon events since cursor or reset_required signal", body = crate::changes_routes::ChangesResponse),
+        (status = 401, description = "Missing or invalid bridge token")
+    )
+)]
+#[allow(dead_code)]
+fn changes_poll() {}
 endpoint!(get client_shell "/api/v1/client/shell", "Client shell manifest");
 
 endpoint!(get admin_status "/api/v1/admin/status", "Daemon status snapshot");

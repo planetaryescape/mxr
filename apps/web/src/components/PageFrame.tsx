@@ -52,6 +52,7 @@ export interface PageFrameProps {
   titleTestId?: string;
   titleId?: string;
   purposeTestId?: string;
+  as?: "header" | "div";
 }
 
 export function PageFrame({
@@ -72,6 +73,7 @@ export function PageFrame({
   titleTestId,
   titleId,
   purposeTestId = "mode-header",
+  as = "header",
 }: PageFrameProps) {
   usePublishPageTitle(publishTitle ? title : null);
   const panes = useContext(FramePanesContext);
@@ -88,41 +90,43 @@ export function PageFrame({
   const matchTabbedList = panes.split && detail && listHasTabs && !tabs;
   const baseHeight = tabs ? 120 : 88;
   const hasActions = Boolean(primary) || (overflow?.length ?? 0) > 0;
+  const Heading = panes.split && detail ? "h2" : "h1";
+  const Wrapper = as;
   return (
-    <header
+    <Wrapper
       data-testid="page-frame"
       data-tabs={tabs ? "true" : "false"}
       className="shrink-0 border-b border-rule"
     >
       <ModeFrame
         width={width}
-        style={inset ? { height: baseHeight + inset, paddingTop: 10 + inset } : undefined}
+        style={inset ? { height: baseHeight + inset, paddingTop: 6 + inset } : undefined}
         className={cn(
-          "flex flex-col px-5 pt-2.5",
+          "flex flex-col px-5 pt-1.5",
           wrapTitle
             ? detail
               ? "min-h-[88px] pb-2.5"
               : "min-h-16 pb-2.5 sm:min-h-[88px]"
             : tabs
-              ? "h-24 sm:h-[120px]"
+              ? "min-h-24 sm:min-h-[120px]"
               : matchTabbedList
                 ? detail
-                  ? "h-[88px] sm:h-[120px]"
-                  : "h-16 sm:h-[120px]"
+                  ? "min-h-[88px] sm:min-h-[120px]"
+                  : "min-h-16 sm:min-h-[120px]"
                 : detail
-                  ? "h-[88px]"
-                  : "h-16 sm:h-[88px]",
+                  ? "min-h-[88px]"
+                  : "min-h-16 sm:min-h-[88px]",
           className,
         )}
       >
-        <div className="type-eyebrow h-3.5 truncate text-text-3">{eyebrow}</div>
+        <div className="type-eyebrow flex min-h-6 items-center truncate text-text-3">{eyebrow}</div>
         <div
           className={cn(
             "flex shrink-0 items-center justify-between gap-4",
             wrapTitle ? "min-h-[34px]" : "h-[34px]",
           )}
         >
-          <h1
+          <Heading
             title={title}
             id={titleId}
             data-testid={titleTestId}
@@ -133,7 +137,7 @@ export function PageFrame({
             )}
           >
             {titleContent ?? title}
-          </h1>
+          </Heading>
           {hasActions ? (
             <div className="flex shrink-0 items-center gap-2">
               {primary}
@@ -184,20 +188,18 @@ export function PageFrame({
             >
               {tabs}
             </div>
-            <span
-              className="shrink-0 pb-1"
-              title="Arrow keys move between tabs; Home and End jump to the first and last. Enter opens a focused link."
-            >
-              {tabsShortcut ? <KeyChip className="mr-1">{tabsShortcut}</KeyChip> : null}
-              <KeyChip>← →</KeyChip>
-            </span>
+            {tabsShortcut ? (
+              <span className="shrink-0 pb-1">
+                <KeyChip>{tabsShortcut}</KeyChip>
+              </span>
+            ) : null}
             {freshness ? (
               <div className="type-meta hidden shrink-0 pb-2 text-text-3 sm:block">{freshness}</div>
             ) : null}
           </div>
         ) : null}
       </ModeFrame>
-    </header>
+    </Wrapper>
   );
 }
 

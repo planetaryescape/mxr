@@ -43,7 +43,11 @@ export function MessageBody({
   const prefersLight = useMediaQuery("(prefers-color-scheme: light)");
   const darkScheme =
     appTheme === "system" ? !prefersLight : document.documentElement.dataset.scheme === "dark";
-  const appPalette = readPalette();
+  const appPalette = useMemo(() => {
+    void appTheme;
+    void darkScheme;
+    return readPalette();
+  }, [appTheme, darkScheme]);
   const palette = theme === "dark" && !darkScheme ? MIDNIGHT_EMAIL_PALETTE : appPalette;
   const rendered = useMemo(
     () => renderHtmlDocument(html, allowRemoteImages, theme, darkScheme, palette),
@@ -215,10 +219,11 @@ function readPalette(): EmailPalette {
 }
 
 function handleLinkClick(event: MouseEvent) {
-  const target = event.target;
-  if (!(target instanceof Element)) return;
+  const target = event.target as Node | null;
+  const view = target?.ownerDocument?.defaultView;
+  if (!target || !view || !(target instanceof view.Element)) return;
   const anchor = target.closest("a[href]");
-  if (!(anchor instanceof HTMLAnchorElement)) return;
+  if (!anchor || !(anchor instanceof view.HTMLAnchorElement)) return;
   const href = anchor.href || anchor.getAttribute("href") || "";
   if (!safeExternalHref(href)) return;
   event.preventDefault();

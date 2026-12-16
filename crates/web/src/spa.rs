@@ -26,9 +26,9 @@ static SPA_DIST: Dir<'static> = include_dir!("$CARGO_MANIFEST_DIR/spa-empty-dist
 const CSP: &str = "default-src 'self'; \
     script-src 'self'; \
     style-src 'self' 'unsafe-inline'; \
-    img-src 'self' data: blob:; \
+    img-src 'self' data: blob: https:; \
     font-src 'self' data:; \
-    connect-src 'self' ws: wss:; \
+    connect-src 'self' ws://127.0.0.1:* ws://localhost:* ws://[::1]:*; \
     frame-ancestors 'none'; \
     base-uri 'none'; \
     form-action 'self'";
@@ -65,6 +65,9 @@ fn is_app_route(path: &str) -> bool {
 }
 
 fn serve_path(path: &str) -> Option<Response> {
+    if path.ends_with(".map") {
+        return None;
+    }
     let entry = SPA_DIST.get_file(path)?;
     let content = entry.contents();
     let mime = mime_guess::from_path(path)
@@ -157,5 +160,13 @@ mod tests {
         );
         assert_eq!(cache_control("index.html", "text/html"), Some("no-cache"));
         assert_eq!(cache_control("favicon.svg", "image/svg+xml"), None);
+    }
+
+    #[test]
+    fn source_maps_are_never_served_and_csp_allows_https_images_only_without_wildcard_ws() {
+        assert!(serve_path("assets/index.js.map").is_none());
+        assert!(CSP.contains("img-src 'self' data: blob: https:;"));
+        assert!(!CSP.contains("wss:;"));
+        assert!(!CSP.contains("ws:;"));
     }
 }

@@ -28,13 +28,27 @@ export function useMailboxQuery(lens: MailLens | null) {
     select: (data) => mergeMailboxPages(data.pages, view),
     enabled: params !== null,
     staleTime: 10_000,
-    placeholderData: (previous, previousQuery) =>
-      previousQuery?.queryKey[1] &&
-      (previousQuery.queryKey[1] as { lens_kind?: string; label_id?: string }).lens_kind ===
-        params?.lens_kind &&
-      (previousQuery.queryKey[1] as { label_id?: string }).label_id === params?.label_id
+    placeholderData: (previous, previousQuery) => {
+      const prevParams = previousQuery?.queryKey[1] as
+        | {
+            lens_kind?: string;
+            label_id?: string;
+            account?: string | null;
+            category_id?: string;
+            saved_search?: string;
+            sender_email?: string;
+          }
+        | undefined;
+      if (!prevParams || !params) return undefined;
+      return prevParams.lens_kind === params.lens_kind &&
+        prevParams.label_id === params.label_id &&
+        prevParams.account === params.account &&
+        prevParams.category_id === params.category_id &&
+        prevParams.saved_search === params.saved_search &&
+        prevParams.sender_email === params.sender_email
         ? previous
-        : undefined,
+        : undefined;
+    },
   });
 }
 

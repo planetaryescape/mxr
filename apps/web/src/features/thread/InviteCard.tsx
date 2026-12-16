@@ -77,8 +77,8 @@ export function InviteCard({
       aria-label="Calendar invite"
       className={cn(
         "rounded-none border bg-card text-card-foreground shadow-sm p-4 mb-4",
-        cancelled && "border-red-500/40",
-        !cancelled && metadata.is_update && "border-amber-500/40",
+        cancelled && "border-danger/40",
+        !cancelled && metadata.is_update && "border-warning/40",
         !cancelled && !metadata.is_update && !viewerPartstat && "border-primary/40",
         className,
       )}
@@ -88,7 +88,7 @@ export function InviteCard({
           {locale.invite.card_title}
         </span>
         {metadata.is_update && !cancelled && (
-          <span className="text-xs font-medium text-amber-600">{locale.invite.banner_updated}</span>
+          <span className="text-xs font-medium text-warning">{locale.invite.banner_updated}</span>
         )}
       </header>
 
@@ -132,22 +132,22 @@ export function InviteCard({
         )}
       </dl>
 
-      {warnings.length > 0 && <p className="mt-2 text-xs text-amber-700">{warnings.join("; ")}</p>}
+      {warnings.length > 0 && <p className="mt-2 text-xs text-warning">{warnings.join("; ")}</p>}
 
       {cancelled && (
-        <p role="status" aria-live="polite" className="mt-3 text-sm font-semibold text-red-600">
+        <p role="status" aria-live="polite" className="mt-3 text-sm font-semibold text-danger">
           {locale.invite.banner_cancelled}
         </p>
       )}
 
       {parseFailed && (
-        <p role="status" aria-live="polite" className="mt-3 text-sm font-semibold text-red-600">
+        <p role="status" aria-live="polite" className="mt-3 text-sm font-semibold text-danger">
           {locale.invite.banner_parse_warning}
         </p>
       )}
 
       {counter && (
-        <p className="mt-3 text-sm font-semibold text-amber-700">{locale.invite.banner_counter}</p>
+        <p className="mt-3 text-sm font-semibold text-warning">{locale.invite.banner_counter}</p>
       )}
 
       {publish && (
@@ -202,10 +202,10 @@ interface ResponseStateRowProps {
 function ResponseStateRow({ text, hint, tone }: ResponseStateRowProps): React.ReactElement {
   const toneClass =
     tone === "success"
-      ? "text-emerald-600"
+      ? "text-success"
       : tone === "warning"
-        ? "text-amber-600"
-        : "text-red-600";
+        ? "text-warning"
+        : "text-danger";
   return (
     <div role="status" aria-live="polite">
       <p className={cn("text-sm font-semibold", toneClass)}>{text}</p>

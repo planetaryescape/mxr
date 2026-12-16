@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { assistantToast } from "./assistantToast";
 
 import {
@@ -63,11 +63,16 @@ export function History({
     onClose();
   };
 
+  const containerRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    containerRef.current?.focus({ preventScroll: true });
+  }, []);
+
   return (
     <div
       tabIndex={-1}
       data-keys-owner=""
-      ref={(element) => element?.focus({ preventScroll: true })}
+      ref={containerRef}
       onKeyDown={(event) => {
         if (pressedOverlayKey(event, "overlay.close")) {
           event.stopPropagation();
@@ -101,6 +106,17 @@ export function History({
       <h3 className="type-eyebrow px-3 pb-2 text-text-3">Past conversations</h3>
       {conversations.isPending ? (
         <p className="type-meta px-3 text-text-3">Loading…</p>
+      ) : conversations.isError ? (
+        <div role="alert" className="space-y-1 px-3 text-sm text-danger">
+          <p>Could not load conversations.</p>
+          <button
+            type="button"
+            onClick={() => void conversations.refetch()}
+            className="type-meta text-text-2 underline underline-offset-2 hover:text-text-1"
+          >
+            Try again
+          </button>
+        </div>
       ) : list.length === 0 ? (
         <p className="type-body px-3 text-text-2">None yet.</p>
       ) : (

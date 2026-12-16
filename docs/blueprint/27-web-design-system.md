@@ -166,7 +166,7 @@ An open email always shows when it arrived, as an absolute date and time in the 
 
 ## Reason and model marks
 
-- `ReasonLine` renders "Here because: ..." with the daemon's string. On a phone it sits under the person page's header (`PersonPane`), because a phone has no status bar to show the reason. The reader doesn't use it. A mail that isn't from a person shows its place as `WhyHereLine` at the end of the thread, on purpose: it "sits where reading ends, so a late answer never shifts the conversation above it."
+- `ReasonLine` renders "Here because: ..." with the daemon's string. On a phone it sits under the person page's header (`PersonPane`), because a phone has no status bar to show the reason. The reader uses `WhyHereLine` at the end of the thread across all modes (including Messages): it shows the canonical mode icon, placement status (`You chose`, `Not sure`, `Provisional`, or `Waiting for full email`), expandable assessment details, and `Move email…` / `Move sender…` actions without shifting the conversation above it.
 - `ModelMark` renders `model · local` or `model · cloud` in meta beside any model-written text (gists, summaries, the assistant's answers in the reader), with a tooltip naming the model and a link to its provenance (D136).
 
 ## Keys

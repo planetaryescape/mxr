@@ -116,9 +116,12 @@ The stored-assessment details require changes made after
 `v0.6.158`; that release does not include them.
 
 Unknown purpose still has a home marked **Not sure**: Messages for possible
-personal mail, Notices for machine mail. Expand the arrivals line for provisional-placement counts. Run
-`mxr classify report --format json` for bounded clusters of observed facts. The report reads
-stored answers only and names missing or stale assessments while reconciliation is pending.
+personal mail, Notices for machine mail. Expand the arrivals line on Now for
+provisional-placement counts, or open `/arrivals` to switch windows (`Since
+last visit`, `Today`, `Last 7 days`, `Needs sorting`, `What you taught`),
+filter by mode, and undo past moves. Run `mxr classify report --format json`
+for bounded clusters of observed facts. The report reads stored answers only
+and names missing or stale assessments while reconciliation is pending.
 
 ## Move an email to where it belongs
 
@@ -155,8 +158,10 @@ mxr corrections undo 12
 ## Answer what mxr wasn't sure about
 
 When two rules disagree, Now asks instead of guessing, at most three times a
-day. In the web app, expand the arrivals line to answer. This includes mail
-from someone you've written to that only copied you:
+day. In the web app, these questions appear directly under the arrivals line on
+Now (with direct links to open each email) and under **Needs sorting** on
+`/arrivals`. This includes mail from someone you've written to that only copied
+you:
 
 ```text
 2 emails I wasn't sure about. Where should these go?

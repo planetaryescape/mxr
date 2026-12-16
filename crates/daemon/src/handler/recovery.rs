@@ -288,6 +288,7 @@ pub(super) fn allowed_while_paused(request: &mxr_protocol::Request) -> bool {
             | GetDoctorReport
             | GetSyncStatus { .. }
             | GetFreshness { .. }
+            | GetEventChanges { .. }
             | GetLlmStatus
             | GetSemanticStatus
             | ListRules

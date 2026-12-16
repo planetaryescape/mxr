@@ -10,7 +10,7 @@
     "license": {
       "name": "MIT OR Apache-2.0"
     },
-    "version": "0.6.334"
+    "version": "0.6.337"
   },
   "paths": {
     "/api/v1/admin/diagnostics": {
@@ -118,6 +118,50 @@
         }
       }
     },
+    "/api/v1/changes": {
+      "get": {
+        "tags": [],
+        "summary": "Monotonic boot_id:seq change cursor poll",
+        "operationId": "changes_poll",
+        "parameters": [
+          {
+            "name": "since",
+            "in": "query",
+            "description": "Last seen boot_id:seq cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Maximum events to return (default 256, max 1024)",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sequenced daemon events since cursor or reset_required signal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangesResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid bridge token"
+          }
+        }
+      }
+    },
     "/api/v1/client/shell": {
       "get": {
         "tags": [],
@@ -156,6 +200,32 @@
         "responses": {
           "200": {
             "description": "OK"
+          },
+          "401": {
+            "description": "Missing or invalid bridge token"
+          }
+        }
+      }
+    },
+    "/api/v1/events/stream": {
+      "get": {
+        "tags": [],
+        "summary": "Server-Sent Events daemon event stream with Last-Event-ID replay",
+        "operationId": "events_stream",
+        "parameters": [
+          {
+            "name": "since",
+            "in": "query",
+            "description": "Optional fallback cursor when Last-Event-ID header is not sent",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "text/event-stream of daemon events, reset notices, and keepalive comments"
           },
           "401": {
             "description": "Missing or invalid bridge token"
@@ -13070,6 +13140,36 @@
         "properties": {
           "mutation_id": {
             "type": "string"
+          }
+        }
+      },
+      "ChangesResponse": {
+        "type": "object",
+        "required": [
+          "cursor",
+          "boot_id",
+          "events",
+          "reset_required",
+          "has_more"
+        ],
+        "properties": {
+          "boot_id": {
+            "type": "string"
+          },
+          "cursor": {
+            "type": "string"
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SequencedDaemonEvent"
+            }
+          },
+          "has_more": {
+            "type": "boolean"
+          },
+          "reset_required": {
+            "type": "boolean"
           }
         }
       },
@@ -34001,6 +34101,34 @@
               "cmd": {
                 "type": "string",
                 "enum": [
+                  "GetEventChanges"
+                ]
+              },
+              "limit": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32",
+                "minimum": 0
+              },
+              "since": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "cmd"
+            ],
+            "properties": {
+              "cmd": {
+                "type": "string",
+                "enum": [
                   "Ping"
                 ]
               }
@@ -37199,6 +37327,14 @@
                   "RemoteReady"
                 ]
               },
+              "min_protocol_version": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32",
+                "minimum": 0
+              },
               "protocol_version": {
                 "type": "integer",
                 "format": "int32",
@@ -37234,6 +37370,40 @@
               },
               "response": {
                 "$ref": "#/components/schemas/RemoteResponse"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "cursor",
+              "boot_id",
+              "kind"
+            ],
+            "properties": {
+              "boot_id": {
+                "type": "string"
+              },
+              "cursor": {
+                "type": "string"
+              },
+              "events": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/SequencedDaemonEvent"
+                }
+              },
+              "has_more": {
+                "type": "boolean"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "EventChanges"
+                ]
+              },
+              "reset_required": {
+                "type": "boolean"
               }
             }
           },
@@ -44534,6 +44704,27 @@
           "week_start": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "SequencedDaemonEvent": {
+        "type": "object",
+        "required": [
+          "seq",
+          "cursor",
+          "event"
+        ],
+        "properties": {
+          "cursor": {
+            "type": "string"
+          },
+          "event": {
+            "$ref": "#/components/schemas/DaemonEvent"
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
           }
         }
       },

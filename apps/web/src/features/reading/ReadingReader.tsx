@@ -10,6 +10,7 @@ import {
   Highlighter,
   Loader2,
   MailX,
+  Shuffle,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -33,6 +34,9 @@ import { formatLongDate } from "@/lib/format";
 import { useScopeController } from "@/lib/keys/controllers";
 import { stripKeys, shownShortcut } from "@/lib/actions/definition";
 import { formatChord } from "@/lib/keys/chord";
+import { openMovePicker } from "@/features/arrivals/moves";
+import { moveCommands } from "@/features/arrivals/moveSubjects";
+import { useLitReason } from "@/state/litReasonStore";
 import { usePageKeys } from "@/state/pageKeysStore";
 import { useUiPrefs } from "@/state/uiPrefsStore";
 
@@ -84,6 +88,7 @@ const REPORT_EVERY_MS = 10_000;
 const FITS_READ_AFTER_MS = 8_000;
 
 export function ReadingReader({ itemKey }: { itemKey: string }) {
+  const navigate = useNavigate();
   const item = useItemQuery(itemKey);
   if (item.isLoading) {
     return (
@@ -100,6 +105,8 @@ export function ReadingReader({ itemKey }: { itemKey: string }) {
         subject="this item"
         error={item.error ?? new BridgeRequestError(404, "Newsletter item not found")}
         onRetry={() => void item.refetch()}
+        onBack={() => void navigate({ to: "/newsletters" })}
+        backLabel="Back to Newsletters"
       />
     );
   }
@@ -240,8 +247,19 @@ function Reader({ detail }: { detail: ReadingDetail }) {
     showHighlights();
   }, [at, setAt, showHighlights]);
 
+  useLitReason(
+    item.source ? `${item.source} · Newsletters` : null,
+    null,
+    item.account_id,
+  );
   useShortcutScope("reading-reader");
   useScopeController("reading-reader", {
+    ...moveCommands(() => ({
+      messageId: item.message_id,
+      label: item.title || "(no subject)",
+      senderLabel: item.source || item.sender_email,
+      here: "reading" as const,
+    })),
     down: () => columnRef.current?.scrollBy({ top: 80 }),
     up: () => columnRef.current?.scrollBy({ top: -80 }),
     article: () => (showingArticle ? setView("issue") : void openArticle()),
@@ -391,6 +409,22 @@ function Reader({ detail }: { detail: ReadingDetail }) {
               onClick={openMarginalia}
             />
             <ToolButton
+              testId="reader-move-mode"
+              label="Move"
+              keys={shownShortcut("modes.move")}
+              iconOnly
+              icon={Shuffle}
+              hint="Move email or sender to another mode"
+              onClick={() =>
+                openMovePicker({
+                  messageId: item.message_id,
+                  label: item.title || "(no subject)",
+                  senderLabel: item.source || item.sender_email,
+                  here: "reading",
+                })
+              }
+            />
+            <ToolButton
               testId="reader-unsubscribe"
               label="Unsubscribe"
               keys={shownShortcut("reading.reader-unsubscribe")}
@@ -401,6 +435,7 @@ function Reader({ detail }: { detail: ReadingDetail }) {
           </span>
         </ReaderToolbar>
         <PageFrame
+          as="div"
           width="reading"
           wrapTitle
           publishTitle={false}

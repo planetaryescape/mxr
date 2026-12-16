@@ -18,6 +18,7 @@ import { stripKeys } from "@/lib/actions/definition";
 import { runPointerCommand } from "@/lib/actions/keyHints";
 import { useScopeController } from "@/lib/keys/controllers";
 import { ownsKeyboard } from "@/lib/keys/dispatcher";
+import { isComposingKey } from "@/lib/keys/overlayKeys";
 import { getActiveQueryClient } from "@/lib/queryClient";
 
 import { usePageKeys } from "@/state/pageKeysStore";
@@ -107,7 +108,7 @@ export function FocusRoute({ from, lane, at }: { from?: string; lane?: "owed"; a
     const node = replyRef.current;
     if (!node) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (isComposingKey(event) || event.key !== "Escape" || event.defaultPrevented) return;
       if (!(event.target instanceof HTMLElement)) return;
       if (!event.target.closest("[data-compose-surface]")) return;
       event.preventDefault();
@@ -127,11 +128,6 @@ export function FocusRoute({ from, lane, at }: { from?: string; lane?: "owed"; a
       tabIndex={-1}
       data-mode-pane=""
       aria-label="Focus and reply"
-      onKeyDown={(event) => {
-        if (event.key !== "Tab" || event.shiftKey || event.target !== event.currentTarget) return;
-        event.preventDefault();
-        if (!event.repeat) skip();
-      }}
       className="flex min-h-0 min-w-0 flex-1 flex-col bg-background outline-none"
     >
       <PageFrame

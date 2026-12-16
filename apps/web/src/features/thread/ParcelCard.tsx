@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { carrierName, deliveryDay, statusLabel, statusTone } from "@/features/deliveries/describe";
 import { useMessageParcel } from "@/features/deliveries/useParcels";
+import { safeWebUrl } from "@/lib/safeUrl";
 import { cn } from "@/lib/utils";
 
 function copyNumber(number: string): void {
@@ -16,7 +17,8 @@ function copyNumber(number: string): void {
 export function ParcelCard({ messageId }: { messageId: string }) {
   const parcel = useMessageParcel(messageId);
   if (!parcel) return null;
-  const { tracking_number: tracking, tracking_url: link, order_number: order } = parcel;
+  const { tracking_number: tracking, tracking_url: rawLink, order_number: order } = parcel;
+  const link = safeWebUrl(rawLink);
   const day = deliveryDay(parcel);
   const carrier = parcel.carrier ? carrierName(parcel.carrier) : null;
   const from = [...new Set([parcel.merchant, carrier].filter(Boolean))];
@@ -59,7 +61,7 @@ export function ParcelCard({ messageId }: { messageId: string }) {
           ) : null}
           {link ? (
             <Button size="sm" asChild>
-              <a href={link} target="_blank" rel="noreferrer">
+              <a href={link} target="_blank" rel="noreferrer noopener">
                 <ExternalLink className="mr-1.5 size-3.5" aria-hidden />
                 Track
               </a>

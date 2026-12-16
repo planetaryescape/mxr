@@ -104,11 +104,32 @@ export interface MoveOutcome {
   aspect_id?: string | null;
 }
 
+export type CorrectionData = components["schemas"]["CorrectionData"];
+
 export type ArrivalsResponse = { kind: "Arrivals"; arrivals: Arrivals };
 export type ArrivalListResponse = { kind: "ArrivalList"; list: ArrivalList };
 export type ArrivalModesResponse = { kind: "ArrivalModes"; items: ArrivalItem[] };
 export type MessageMovedResponse = { kind: "MessageMoved"; outcome: MoveOutcome };
 export type MoveUndoneResponse = { kind: "MoveUndone"; correction_id: number; copy: string };
+export type CorrectionsResponse = { kind: "Corrections"; corrections: CorrectionData[] };
+
+export function modeThreadPath(bucket: ArrivalBucket, threadId: string): string {
+  const id = encodeURIComponent(threadId);
+  switch (bucket) {
+    case "messages":
+      return `/messages/${id}`;
+    case "todo":
+      return `/todos/${id}`;
+    case "updates":
+      return `/notices/${id}`;
+    case "reading":
+      return `/newsletters/${id}`;
+    case "archive":
+      return `/records/${id}`;
+    default:
+      return `/m/archive/${id}`;
+  }
+}
 
 export const moveKeys = (): [string, ModeId][] =>
   (

@@ -562,6 +562,7 @@ fn request_scope(req: &Request) -> RequestScope<'_> {
         }
         | Request::GetStatus
         | Request::GetDaemonIdentity
+        | Request::GetEventChanges { .. }
         | Request::Ping
         | Request::DeclareClient { .. }
         | Request::RestrictToLocalReads
@@ -1177,6 +1178,28 @@ pub(super) async fn scope_response(
                 categories.retain(|category| category.total_count > 0);
             }
             Ok(ResponseData::Categories { categories })
+        }
+        ResponseData::EventChanges {
+            cursor,
+            boot_id,
+            events,
+            reset_required,
+            has_more,
+        } => {
+            let mut scoped = Vec::with_capacity(events.len());
+            for mut entry in events {
+                if let Some(event) = scope_event(state, profile, entry.event).await? {
+                    entry.event = event;
+                    scoped.push(entry);
+                }
+            }
+            Ok(ResponseData::EventChanges {
+                cursor,
+                boot_id,
+                events: scoped,
+                reset_required,
+                has_more,
+            })
         }
         ResponseData::Status {
             recovery_supported,

@@ -69,6 +69,73 @@ pub(crate) fn selected_daemon_target() -> anyhow::Result<mxr_client::SelectedDae
     .map_err(anyhow::Error::new)
 }
 
+fn supervised_hosting_drain_reason(
+    service_installed: bool,
+    marker: Option<&mxr_config::HostingDrainMarker>,
+    now: i64,
+    pid_alive: impl FnOnce(u32) -> bool,
+) -> Option<String> {
+    if !service_installed {
+        return None;
+    }
+    let marker = marker?;
+    if marker.deadline_at <= now || marker.pid == 0 || !pid_alive(marker.pid) {
+        return None;
+    }
+    Some(format!(
+        "Supervised hosting is actively draining ({}; pid {}); refusing to autostart an unsupervised local daemon. Wait for the supervisor transition to finish or inspect `mxr serve status`",
+        marker.reason, marker.pid
+    ))
+}
+
+fn reject_autostart_during_supervised_drain() -> anyhow::Result<()> {
+    let service_installed = mxr_config::hosting_service_installed()?;
+    if !service_installed {
+        return Ok(());
+    }
+    let marker = mxr_config::read_hosting_drain_marker()?;
+    if let Some(reason) = supervised_hosting_drain_reason(
+        service_installed,
+        marker.as_ref(),
+        chrono::Utc::now().timestamp(),
+        process_is_alive,
+    ) {
+        return Err(CliError::daemon_unavailable(reason));
+    }
+    Ok(())
+}
+
+async fn reject_if_supervised_daemon_draining(sock_path: &Path) -> anyhow::Result<()> {
+    reject_autostart_during_supervised_drain()?;
+    if !mxr_config::hosting_service_installed()? {
+        return Ok(());
+    }
+    let sessions = tokio::time::timeout(Duration::from_secs(2), async {
+        let mut client = IpcClient::connect_to(sock_path).await?;
+        client
+            .request(Request::RemoteAuthority {
+                request: mxr_protocol::RemoteRequest::Sessions,
+            })
+            .await
+    })
+    .await;
+    if matches!(
+        sessions,
+        Ok(Ok(Response::Ok {
+            data: ResponseData::RemoteAuthority {
+                response: mxr_protocol::RemoteResponse::Sessions {
+                    status: mxr_protocol::RemoteSessions { draining: true, .. },
+                },
+            },
+        }))
+    ) {
+        return Err(CliError::daemon_unavailable(
+            "Supervised hosting is actively draining; refusing to restart or spawn an unsupervised local daemon. Wait for the supervisor transition to finish or inspect `mxr serve status`",
+        ));
+    }
+    Ok(())
+}
+
 pub async fn ensure_daemon_running() -> anyhow::Result<()> {
     if selected_daemon_target()?.is_remote() {
         return Ok(());
@@ -92,6 +159,8 @@ pub async fn ensure_daemon_running() -> anyhow::Result<()> {
             sock_path.display()
         )));
     }
+
+    reject_autostart_during_supervised_drain()?;
 
     match recover_from_broken_socket(&sock_path).await {
         BrokenSocketRecovery::SocketAlive => {
@@ -656,6 +725,7 @@ async fn recover_broken_running_daemon(
     daemon: &VerifiedDaemon,
     message: &str,
 ) -> anyhow::Result<()> {
+    reject_autostart_during_supervised_drain()?;
     eprint!("{message}");
     let daemon_pid = daemon.pid;
     if let Some(owner) = crate::service_manager::service_owning(daemon_pid) {
@@ -784,6 +854,7 @@ async fn ensure_current_daemon_matches_binary(sock_path: &std::path::Path) -> an
                 );
                 return Ok(());
             }
+            reject_if_supervised_daemon_draining(sock_path).await?;
             eprintln!("Restarting daemon after failed status check: {error}");
             return restart_daemon_process(
                 sock_path,
@@ -811,6 +882,7 @@ async fn ensure_current_daemon_matches_binary(sock_path: &std::path::Path) -> an
         }
     }
 
+    reject_if_supervised_daemon_draining(sock_path).await?;
     restart_daemon_process(
         sock_path,
         snapshot.daemon_pid,
@@ -878,6 +950,7 @@ async fn restart_daemon_process(
     daemon_pid: Option<u32>,
     message: &str,
 ) -> anyhow::Result<()> {
+    reject_autostart_during_supervised_drain()?;
     eprint!("{message}");
 
     let old_pid = daemon_pid.or_else(read_daemon_pid_file);
@@ -1085,6 +1158,7 @@ async fn daemon_responds_to_ping(sock_path: &std::path::Path, timeout: Duration)
 }
 
 async fn spawn_daemon_process(sock_path: &std::path::Path, prefix: &str) -> anyhow::Result<()> {
+    reject_autostart_during_supervised_drain()?;
     if !prefix.is_empty() {
         eprint!("{prefix}");
     }
@@ -1815,5 +1889,117 @@ mod tests {
         assert!(daemon_responds_to_status(&ready_socket_path, Duration::from_secs(1)).await);
         server.await.expect("join status server");
         let _ = std::fs::remove_file(&ready_socket_path);
+    }
+
+    #[test]
+    fn supervised_drain_guard_evaluates_active_and_stale_markers() {
+        let active = mxr_config::HostingDrainMarker {
+            version: 1,
+            pid: 4242,
+            token: "tok-1".into(),
+            deadline_at: 200,
+            reason: "hosting_stop".into(),
+        };
+        let reason = super::supervised_hosting_drain_reason(true, Some(&active), 100, |_| true)
+            .expect("active drain marker must block autostart");
+        assert!(reason.contains("hosting_stop"), "{reason}");
+        assert!(reason.contains("4242"), "{reason}");
+
+        assert!(
+            super::supervised_hosting_drain_reason(false, Some(&active), 100, |_| true).is_none()
+        );
+        assert!(
+            super::supervised_hosting_drain_reason(true, Some(&active), 200, |_| true).is_none()
+        );
+        assert!(
+            super::supervised_hosting_drain_reason(true, Some(&active), 100, |_| false).is_none()
+        );
+        assert!(super::supervised_hosting_drain_reason(true, None, 100, |_| true).is_none());
+    }
+
+    #[test]
+    fn supervised_drain_child_refuses_to_autostart_daemon() {
+        let Ok(socket) = std::env::var("MXR_TEST_SUPERVISED_DRAIN_SOCKET") else {
+            return;
+        };
+        let error = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(super::ensure_daemon_running())
+            .expect_err("autostart must fail while supervised hosting is draining");
+        let message = error.to_string();
+        assert!(
+            message.contains("Supervised hosting is actively draining"),
+            "{message}"
+        );
+        assert!(
+            message.contains("refusing to autostart an unsupervised local daemon"),
+            "{message}"
+        );
+        assert!(!std::path::Path::new(&socket).exists());
+    }
+
+    #[test]
+    fn local_cli_autostart_refuses_to_spawn_during_supervised_hosting_drain() {
+        let directory = tempfile::tempdir().unwrap();
+        let config_dir = directory.path().join("config");
+        let data_dir = directory.path().join("data");
+        let socket = directory.path().join("should-not-spawn.sock");
+        std::fs::create_dir_all(&config_dir).unwrap();
+        std::fs::create_dir_all(&data_dir).unwrap();
+
+        let hosting_json = serde_json::json!({
+            "version": 1,
+            "executable": "/bin/mxr",
+            "config_dir": config_dir,
+            "data_dir": data_dir,
+            "socket": socket,
+            "instance": "fixture",
+            "public_origin": "https://fixture.ts.net",
+            "listen": "127.0.0.1:18741",
+            "workspace": {
+                "workspace_id": "w",
+                "recovery_generation": "g"
+            },
+            "enabled": true,
+            "daemon_enabled": true,
+            "mapping_installed": true,
+            "service_installed": true
+        });
+        std::fs::write(
+            config_dir.join("hosting.json"),
+            serde_json::to_vec(&hosting_json).unwrap(),
+        )
+        .unwrap();
+
+        let _guard = mxr_config::begin_hosting_drain_at(
+            &config_dir.join("hosting-drain.json"),
+            &config_dir.join("hosting-startup.lock"),
+            "hosting_stop",
+            30,
+        )
+        .unwrap();
+
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "server::tests::supervised_drain_child_refuses_to_autostart_daemon",
+                "--exact",
+            ])
+            .env("MXR_CONFIG_DIR", &config_dir)
+            .env("MXR_DATA_DIR", &data_dir)
+            .env("MXR_SOCKET_PATH", &socket)
+            .env("MXR_TEST_SUPERVISED_DRAIN_SOCKET", &socket)
+            .env_remove("MXR_DAEMON_AUTOSTART")
+            .env_remove("MXR_DAEMON_ADDR")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "child failed: {}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(!socket.exists());
     }
 }

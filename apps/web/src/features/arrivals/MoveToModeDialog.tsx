@@ -1,6 +1,7 @@
 import { useRef, type KeyboardEvent } from "react";
 
 import { KeyChip } from "@/components/KeyChip";
+import { MODE_GLYPHS } from "@/components/ModeMark";
 import {
   Dialog,
   DialogContent,
@@ -10,6 +11,7 @@ import {
 } from "@/components/ui/dialog";
 import { answerNewSender, newSenderAnswers } from "@/features/modes/NewSenderChips";
 import type { SenderKind } from "@/features/places/api";
+import { openMoveSenderFor } from "@/features/places/placeVerbs";
 import { cn } from "@/lib/utils";
 import { useKeymapVersion } from "@/state/keymapStore";
 
@@ -150,51 +152,79 @@ export function MoveToModeDialog({
         </DialogHeader>
         {emailModes.length > 0 ? (
           <ul className="grid gap-1">
-            {emailModes.map(([key, mode]) => (
-              <li key={mode}>
-                <button
-                  type="button"
-                  {...{ [OPTION]: "" }}
-                  data-mode={mode}
-                  data-testid={`move-choice-${mode}`}
-                  aria-current={mode === here ? "true" : undefined}
-                  onClick={() => choose(mode, sender)}
-                  className={optionClass}
-                >
-                  <span className="flex-1 font-medium">
-                    {MODE_NAMES[mode]}
-                    {mode === here ? (
-                      <span className="ml-2 text-2xs font-normal text-muted-foreground">
-                        here now
-                      </span>
-                    ) : null}
-                  </span>
-                  {key ? <KeyChip>{key}</KeyChip> : null}
-                </button>
-              </li>
-            ))}
+            {emailModes.map(([key, mode]) => {
+              const Glyph = MODE_GLYPHS[mode];
+              return (
+                <li key={mode}>
+                  <button
+                    type="button"
+                    {...{ [OPTION]: "" }}
+                    data-mode={mode}
+                    data-testid={`move-choice-${mode}`}
+                    aria-current={mode === here ? "true" : undefined}
+                    onClick={() => choose(mode, sender)}
+                    className={optionClass}
+                  >
+                    <Glyph aria-hidden className="size-3.5 shrink-0 text-text-3" strokeWidth={1.75} />
+                    <span className="flex-1 font-medium">
+                      {MODE_NAMES[mode]}
+                      {mode === here ? (
+                        <span className="ml-2 text-2xs font-normal text-muted-foreground">
+                          here now
+                        </span>
+                      ) : null}
+                    </span>
+                    {key ? <KeyChip>{key}</KeyChip> : null}
+                  </button>
+                </li>
+              );
+            })}
           </ul>
         ) : null}
         {!sender && !newSender ? (
           <section aria-label={`Everything from ${who}`} className="grid gap-1">
             <h3 className="px-3 text-2xs text-muted-foreground">Everything from {who}</h3>
             <ul className="grid gap-1">
-              {senderLetters(false).map(([key, mode]) => (
-                <li key={mode}>
-                  <button
-                    type="button"
-                    {...{ [OPTION]: "" }}
-                    data-testid={`move-sender-choice-${mode}`}
-                    onClick={() => choose(mode, true)}
-                    className={optionClass}
-                  >
-                    <span className="flex-1 font-medium">{MODE_NAMES[mode]}</span>
-                    {key ? <KeyChip>{key}</KeyChip> : null}
-                  </button>
-                </li>
-              ))}
+              {senderLetters(false).map(([key, mode]) => {
+                const Glyph = MODE_GLYPHS[mode];
+                return (
+                  <li key={mode}>
+                    <button
+                      type="button"
+                      {...{ [OPTION]: "" }}
+                      data-testid={`move-sender-choice-${mode}`}
+                      onClick={() => choose(mode, true)}
+                      className={optionClass}
+                    >
+                      <Glyph
+                        aria-hidden
+                        className="size-3.5 shrink-0 text-text-3"
+                        strokeWidth={1.75}
+                      />
+                      <span className="flex-1 font-medium">{MODE_NAMES[mode]}</span>
+                      {key ? <KeyChip>{key}</KeyChip> : null}
+                    </button>
+                  </li>
+                );
+              })}
             </ul>
           </section>
+        ) : null}
+        {!newSender && subject.messageId ? (
+          <div className="border-t border-rule-soft pt-2">
+            <button
+              type="button"
+              {...{ [OPTION]: "" }}
+              data-testid="move-sender-more-options"
+              onClick={() => {
+                onClose();
+                void openMoveSenderFor(subject.messageId, who);
+              }}
+              className="type-meta w-full rounded-md px-3 py-1.5 text-left text-text-2 outline-none hover:bg-accent hover:text-text-1 focus-visible:bg-accent focus-visible:text-text-1"
+            >
+              Screen out or reset sender to automatic…
+            </button>
+          </div>
         ) : null}
         {newSender ? (
           <section aria-label={`New sender: ${who}`} className="grid gap-1">

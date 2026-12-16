@@ -81,7 +81,7 @@ function sanitizeHtmlWithDesign(html: string, opts: SanitizeOpts = {}): Sanitize
     if (node.tagName === "A") {
       node.setAttribute("rel", "noopener noreferrer");
       node.setAttribute("target", "_blank");
-      if (opts.inline && !isWebOrMailHref(node.getAttribute("href") ?? "")) {
+      if (!isWebOrMailHref(node.getAttribute("href") ?? "")) {
         node.removeAttribute("href");
       }
     }
@@ -453,30 +453,152 @@ function relativeLuminance([red, green, blue]: [number, number, number]): number
   return linear[0]! * 0.2126 + linear[1]! * 0.7152 + linear[2]! * 0.0722;
 }
 
-function readBrowserColor(
-  value: string,
-): { rgb: [number, number, number]; alpha: number } | undefined {
-  const probe = document.createElement("span");
-  probe.style.position = "fixed";
-  probe.style.visibility = "hidden";
-  probe.style.backgroundColor = value;
-  if (!probe.style.backgroundColor) return undefined;
-  document.body.append(probe);
-  const normalized = getComputedStyle(probe).backgroundColor;
-  probe.remove();
-  const channels = normalized.match(/^rgba?\(([^)]+)\)$/)?.[1];
-  if (!channels) return undefined;
-  const tuple = channels
-    .split(/[\s,/]+/)
-    .filter(Boolean)
-    .map((part) => Number.parseFloat(part));
-  if (tuple.length < 3 || tuple.slice(0, 3).some((channel) => !Number.isFinite(channel))) {
-    return undefined;
+type ParsedColor = { rgb: [number, number, number]; alpha: number };
+
+const NAMED_COLORS: Readonly<Record<string, ParsedColor>> = {
+  transparent: { rgb: [0, 0, 0], alpha: 0 },
+  black: { rgb: [0, 0, 0], alpha: 1 },
+  white: { rgb: [255, 255, 255], alpha: 1 },
+  whitesmoke: { rgb: [245, 245, 245], alpha: 1 },
+  snow: { rgb: [255, 250, 250], alpha: 1 },
+  ivory: { rgb: [255, 255, 240], alpha: 1 },
+  seashell: { rgb: [255, 245, 238], alpha: 1 },
+  linen: { rgb: [250, 240, 230], alpha: 1 },
+  oldlace: { rgb: [253, 245, 230], alpha: 1 },
+  floralwhite: { rgb: [255, 250, 240], alpha: 1 },
+  ghostwhite: { rgb: [248, 248, 255], alpha: 1 },
+  aliceblue: { rgb: [240, 248, 255], alpha: 1 },
+  mintcream: { rgb: [245, 255, 250], alpha: 1 },
+  azure: { rgb: [240, 255, 255], alpha: 1 },
+  beige: { rgb: [245, 245, 220], alpha: 1 },
+  gainsboro: { rgb: [220, 220, 220], alpha: 1 },
+  lightgray: { rgb: [211, 211, 211], alpha: 1 },
+  lightgrey: { rgb: [211, 211, 211], alpha: 1 },
+  silver: { rgb: [192, 192, 192], alpha: 1 },
+  darkgray: { rgb: [169, 169, 169], alpha: 1 },
+  darkgrey: { rgb: [169, 169, 169], alpha: 1 },
+  gray: { rgb: [128, 128, 128], alpha: 1 },
+  grey: { rgb: [128, 128, 128], alpha: 1 },
+  dimgray: { rgb: [105, 105, 105], alpha: 1 },
+  dimgrey: { rgb: [105, 105, 105], alpha: 1 },
+  slategray: { rgb: [112, 128, 144], alpha: 1 },
+  slategrey: { rgb: [112, 128, 144], alpha: 1 },
+  darkslategray: { rgb: [47, 79, 79], alpha: 1 },
+  darkslategrey: { rgb: [47, 79, 79], alpha: 1 },
+  navy: { rgb: [0, 0, 128], alpha: 1 },
+  blue: { rgb: [0, 0, 255], alpha: 1 },
+  red: { rgb: [255, 0, 0], alpha: 1 },
+  green: { rgb: [0, 128, 0], alpha: 1 },
+  yellow: { rgb: [255, 255, 0], alpha: 1 },
+  orange: { rgb: [255, 165, 0], alpha: 1 },
+  purple: { rgb: [128, 0, 128], alpha: 1 },
+  maroon: { rgb: [128, 0, 0], alpha: 1 },
+  teal: { rgb: [0, 128, 128], alpha: 1 },
+  olive: { rgb: [128, 128, 0], alpha: 1 },
+};
+
+const COLOR_CACHE = new Map<string, ParsedColor | null>();
+const COLOR_CACHE_MAX = 512;
+
+function clampChannel(value: number): number {
+  return Math.max(0, Math.min(255, Math.round(value)));
+}
+
+function parseAlpha(raw: string | undefined): number {
+  if (!raw) return 1;
+  const trimmed = raw.trim();
+  const parsed = Number.parseFloat(trimmed);
+  if (!Number.isFinite(parsed)) return 1;
+  const normalized = trimmed.endsWith("%") ? parsed / 100 : parsed;
+  return Math.max(0, Math.min(1, normalized));
+}
+
+function parseRgbChannel(raw: string): number | null {
+  const trimmed = raw.trim();
+  const parsed = Number.parseFloat(trimmed);
+  if (!Number.isFinite(parsed)) return null;
+  return clampChannel(trimmed.endsWith("%") ? (parsed / 100) * 255 : parsed);
+}
+
+function hslToRgb(h: number, s: number, l: number): [number, number, number] {
+  const hue = ((h % 360) + 360) % 360;
+  const sat = Math.max(0, Math.min(1, s));
+  const light = Math.max(0, Math.min(1, l));
+  const c = (1 - Math.abs(2 * light - 1)) * sat;
+  const x = c * (1 - Math.abs(((hue / 60) % 2) - 1));
+  const m = light - c / 2;
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  if (hue < 60) [r, g, b] = [c, x, 0];
+  else if (hue < 120) [r, g, b] = [x, c, 0];
+  else if (hue < 180) [r, g, b] = [0, c, x];
+  else if (hue < 240) [r, g, b] = [0, x, c];
+  else if (hue < 300) [r, g, b] = [x, 0, c];
+  else [r, g, b] = [c, 0, x];
+  return [clampChannel((r + m) * 255), clampChannel((g + m) * 255), clampChannel((b + m) * 255)];
+}
+
+function parseCssColor(raw: string): ParsedColor | null {
+  const normalized = raw
+    .trim()
+    .toLowerCase()
+    .replace(/\s*!important\s*$/, "")
+    .trim();
+  if (!normalized) return null;
+  const named = NAMED_COLORS[normalized];
+  if (named) return named;
+
+  const hex = normalized.match(/^#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/);
+  if (hex) {
+    const digits = hex[1]!;
+    if (digits.length === 3 || digits.length === 4) {
+      const r = Number.parseInt(digits[0]! + digits[0]!, 16);
+      const g = Number.parseInt(digits[1]! + digits[1]!, 16);
+      const b = Number.parseInt(digits[2]! + digits[2]!, 16);
+      const a = digits.length === 4 ? Number.parseInt(digits[3]! + digits[3]!, 16) / 255 : 1;
+      return { rgb: [r, g, b], alpha: a };
+    }
+    const r = Number.parseInt(digits.slice(0, 2), 16);
+    const g = Number.parseInt(digits.slice(2, 4), 16);
+    const b = Number.parseInt(digits.slice(4, 6), 16);
+    const a = digits.length === 8 ? Number.parseInt(digits.slice(6, 8), 16) / 255 : 1;
+    return { rgb: [r, g, b], alpha: a };
   }
-  return {
-    rgb: [tuple[0]!, tuple[1]!, tuple[2]!],
-    alpha: tuple[3] ?? 1,
-  };
+
+  const rgbMatch = normalized.match(/^rgba?\(([^)]+)\)$/);
+  if (rgbMatch) {
+    const parts = rgbMatch[1]!.split(/[\s,/]+/).filter(Boolean);
+    if (parts.length < 3) return null;
+    const r = parseRgbChannel(parts[0]!);
+    const g = parseRgbChannel(parts[1]!);
+    const b = parseRgbChannel(parts[2]!);
+    if (r === null || g === null || b === null) return null;
+    return { rgb: [r, g, b], alpha: parseAlpha(parts[3]) };
+  }
+
+  const hslMatch = normalized.match(/^hsla?\(([^)]+)\)$/);
+  if (hslMatch) {
+    const parts = hslMatch[1]!.split(/[\s,/]+/).filter(Boolean);
+    if (parts.length < 3) return null;
+    const h = Number.parseFloat(parts[0]!);
+    const s = Number.parseFloat(parts[1]!) / 100;
+    const l = Number.parseFloat(parts[2]!) / 100;
+    if (!Number.isFinite(h) || !Number.isFinite(s) || !Number.isFinite(l)) return null;
+    return { rgb: hslToRgb(h, s, l), alpha: parseAlpha(parts[3]) };
+  }
+
+  return null;
+}
+
+function readBrowserColor(value: string): ParsedColor | undefined {
+  const key = value.trim().toLowerCase();
+  const cached = COLOR_CACHE.get(key);
+  if (cached !== undefined) return cached ?? undefined;
+  const parsed = parseCssColor(key);
+  if (COLOR_CACHE.size >= COLOR_CACHE_MAX) COLOR_CACHE.clear();
+  COLOR_CACHE.set(key, parsed);
+  return parsed ?? undefined;
 }
 
 function isLightNeutralRgb(rgb: [number, number, number] | undefined): boolean {
@@ -497,7 +619,10 @@ function isDarkRgb(rgb: [number, number, number] | undefined): boolean {
 }
 
 function isUnsafeStyleValue(value: string): boolean {
-  return /url\s*\(|expression\s*\(|@import|javascript:|vbscript:|data:|-moz-binding/i.test(value);
+  if (value.includes("\\")) return true;
+  return /(?:url|image-set|image|cross-fade|src|expression)\s*\(|@import|javascript:|vbscript:|data:|-moz-binding/i.test(
+    value,
+  );
 }
 
 export function isTrackerImage(node: Element): boolean {

@@ -407,6 +407,9 @@ async fn remote_preview_uses_declarations_without_upload_and_changed_bytes_fail_
                             draft_revision_supported: true,
                             send_outcome_supported: true,
                             protocol_version: mxr_protocol::IPC_PROTOCOL_VERSION,
+                            min_protocol_version: Some(
+                                mxr_protocol::MIN_COMPATIBLE_IPC_PROTOCOL_VERSION,
+                            ),
                             host_id: "fixture".into(),
                             workspace: workspace(),
                             client_id: "fixture".into(),

@@ -47,14 +47,27 @@ pub(super) async fn supervised() -> anyhow::Result<()> {
     tokio::select! {
         result=&mut gateway=>{result?;Ok(())},
         result=&mut monitor=>result,
-        _=tokio::signal::ctrl_c()=>Ok(()),
-        _=terminate.recv()=>Ok(()),
+        _=tokio::signal::ctrl_c()=>{
+            let _drain_guard = mxr_config::begin_hosting_drain("supervisor_stop", 15).ok();
+            if let Err(error) = super::hosting::drain_remote().await {
+                tracing::debug!(%error, "host already unavailable during supervisor stop");
+            }
+            Ok(())
+        },
+        _=terminate.recv()=>{
+            let _drain_guard = mxr_config::begin_hosting_drain("supervisor_stop", 15).ok();
+            if let Err(error) = super::hosting::drain_remote().await {
+                tracing::debug!(%error, "host already unavailable during supervisor stop");
+            }
+            Ok(())
+        },
     }
 }
 async fn monitor(config: Hosting, mut child: Option<tokio::process::Child>) -> anyhow::Result<()> {
     loop {
         let desired = state::read()?.ok_or_else(|| anyhow::anyhow!("Hosting state removed"))?;
         if !desired.enabled || !desired.daemon_enabled {
+            let _drain_guard = mxr_config::begin_hosting_drain("supervisor_drain", 15).ok();
             if let Err(error) = super::hosting::drain_remote().await {
                 tracing::debug!(%error,"host already unavailable during desired stop");
             }

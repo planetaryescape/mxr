@@ -307,7 +307,7 @@ pub(super) enum SidebarGroup {
 }
 
 pub struct App {
-    paired_remote_read_only: bool,
+    remote_grants: Option<Vec<mxr_core::RemoteCapability>>,
     pub theme: Theme,
     pub mailbox: MailboxState,
     pub search: SearchState,
@@ -426,17 +426,75 @@ impl App {
         self.download_dir = config.general.download_dir.clone();
     }
 
-    pub(crate) fn enable_paired_remote_read_only_session(&mut self) {
-        self.paired_remote_read_only = true;
+    pub(crate) fn configure_paired_remote_session(
+        &mut self,
+        capabilities: Vec<mxr_core::RemoteCapability>,
+    ) {
+        let has_triage = capabilities.contains(&mxr_core::RemoteCapability::MailTriage);
+        self.remote_grants = Some(capabilities);
         self.accounts.page.onboarding_required = false;
         self.accounts.page.onboarding_modal_open = false;
-        self.mailbox.pending_subscriptions_refresh = false;
-        self.mailbox.pending_desk_refresh = false;
-        self.diagnostics.pending_status_refresh = false;
+        if !has_triage {
+            self.mailbox.pending_subscriptions_refresh = false;
+            self.mailbox.pending_desk_refresh = false;
+            self.diagnostics.pending_status_refresh = false;
+        }
+    }
+
+    pub(crate) fn is_paired_remote(&self) -> bool {
+        self.remote_grants.is_some()
+    }
+
+    pub(crate) fn has_remote_capability(&self, capability: mxr_core::RemoteCapability) -> bool {
+        self.remote_grants
+            .as_ref()
+            .is_none_or(|capabilities| capabilities.contains(&capability))
     }
 
     pub(crate) fn is_paired_remote_read_only(&self) -> bool {
-        self.paired_remote_read_only
+        self.is_paired_remote()
+            && !self.has_remote_capability(mxr_core::RemoteCapability::MailTriage)
+    }
+
+    pub(crate) fn paired_remote_startup_status(&self) -> String {
+        let has_send = self.has_remote_capability(mxr_core::RemoteCapability::MailSend);
+        let has_ai = self.has_remote_capability(mxr_core::RemoteCapability::MailAi);
+        match (has_send, has_ai) {
+            (false, false) => "Remote mailbox: reading and downloads are available; replies require host-approved send access".into(),
+            (true, false) => "Remote mailbox: reading, downloads, and sending are available; triage requires --allow-triage".into(),
+            (false, true) => "Remote mailbox: reading, downloads, and AI are available; triage requires --allow-triage".into(),
+            (true, true) => "Remote mailbox: reading, downloads, sending, and AI are available; triage requires --allow-triage".into(),
+        }
+    }
+
+    pub(crate) fn require_remote_capabilities(
+        &mut self,
+        required: &[mxr_core::RemoteCapability],
+    ) -> bool {
+        if !self.is_paired_remote() || required.is_empty() {
+            return true;
+        }
+        let missing: Vec<&'static str> = required
+            .iter()
+            .filter(|cap| !self.has_remote_capability((*cap).clone()))
+            .map(remote_capability_flag)
+            .collect();
+        if missing.is_empty() {
+            return true;
+        }
+        let flags = missing.join(" ");
+        let message =
+            format!("Remote connection lacks {flags}; reconnect with mxr connect <host> {flags}");
+        self.status_message = Some(message.clone());
+        self.push_toast(Toast::warn(message));
+        false
+    }
+
+    pub(crate) fn require_remote_capability(
+        &mut self,
+        capability: mxr_core::RemoteCapability,
+    ) -> bool {
+        self.require_remote_capabilities(&[capability])
     }
 
     pub fn from_render_config(render: &RenderConfig) -> Self {
@@ -448,7 +506,7 @@ impl App {
         snooze_config: &mxr_config::SnoozeConfig,
     ) -> Self {
         Self {
-            paired_remote_read_only: false,
+            remote_grants: None,
             theme: Theme::default(),
             mailbox: MailboxState::from_render_config(render),
             search: SearchState::default(),
@@ -595,7 +653,7 @@ impl App {
                     self.modals.error = Some(crate::app::ErrorModalState::new(
                         "Daemon not responding",
                         format!(
-                            "The mxr daemon is not responding ({reason}). Press `r` to retry, or `q` to quit."
+                            "The mxr daemon is not responding.\n\n{reason}\n\nPress `r` to retry, or `q` to quit."
                         ),
                     ));
                 }
@@ -618,7 +676,7 @@ impl App {
             }
             ConnectionState::Connecting => Some("Connecting to daemon...".into()),
             ConnectionState::Reconnecting { reason, .. } => {
-                Some(format!("Reconnecting to daemon ({reason})..."))
+                Some(format_reconnecting_status(reason))
             }
         }
     }
@@ -1357,6 +1415,71 @@ fn next_gmail_credential_source(
             mxr_protocol::GmailCredentialSourceData::Bundled
         }
     }
+}
+
+const RECONNECT_STATUS_MAX_WIDTH: usize = 120;
+
+pub(crate) fn remote_capability_flag(capability: &mxr_core::RemoteCapability) -> &'static str {
+    match capability {
+        mxr_core::RemoteCapability::MailRead => "--allow-read",
+        mxr_core::RemoteCapability::MailTriage => "--allow-triage",
+        mxr_core::RemoteCapability::MailSend => "--allow-send",
+        mxr_core::RemoteCapability::MailAi => "--allow-ai",
+    }
+}
+
+fn format_reconnecting_status(reason: &str) -> String {
+    let full = format!("Reconnecting to daemon ({reason})...");
+    if unicode_width::UnicodeWidthStr::width(full.as_str()) <= RECONNECT_STATUS_MAX_WIDTH {
+        return full;
+    }
+    let trimmed = strip_trailing_path_parenthetical(reason.trim());
+    let candidate = format!("Reconnecting to daemon ({trimmed})...");
+    if unicode_width::UnicodeWidthStr::width(candidate.as_str()) <= RECONNECT_STATUS_MAX_WIDTH {
+        return candidate;
+    }
+    let prefix = "Reconnecting to daemon (";
+    let suffix = "…)...";
+    let budget = RECONNECT_STATUS_MAX_WIDTH
+        .saturating_sub(unicode_width::UnicodeWidthStr::width(prefix))
+        .saturating_sub(unicode_width::UnicodeWidthStr::width(suffix));
+    let mut kept = String::new();
+    let mut used = 0usize;
+    for word in trimmed.split_whitespace() {
+        let word_width = unicode_width::UnicodeWidthStr::width(word);
+        let sep = usize::from(!kept.is_empty());
+        if used + sep + word_width > budget {
+            break;
+        }
+        if sep == 1 {
+            kept.push(' ');
+            used += 1;
+        }
+        kept.push_str(word);
+        used += word_width;
+    }
+    if kept.is_empty() {
+        for ch in trimmed.chars() {
+            let ch_width = unicode_width::UnicodeWidthChar::width(ch).unwrap_or(0);
+            if used + ch_width > budget {
+                break;
+            }
+            kept.push(ch);
+            used += ch_width;
+        }
+    }
+    format!("{prefix}{kept}{suffix}")
+}
+
+fn strip_trailing_path_parenthetical(reason: &str) -> &str {
+    if let Some(without_close) = reason.strip_suffix(')') {
+        if let Some((head, tail)) = without_close.rsplit_once(" (") {
+            if tail.contains('/') || tail.contains('\\') {
+                return head.trim_end();
+            }
+        }
+    }
+    reason
 }
 
 pub fn snooze_presets() -> [SnoozePreset; 4] {

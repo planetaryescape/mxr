@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { answerPendingSenderAsk, openMovePicker } from "@/features/arrivals/moves";
 import { moveCommands, readingMoveSubject } from "@/features/arrivals/moveSubjects";
 import { openMailDialog } from "@/features/mail-actions/mailDialogStore";
 import { READING_KEEP, READING_LATER, readingNotNow } from "@/features/mail-actions/notNow";
@@ -17,7 +18,6 @@ import { useModeGuide, type ModeGuide } from "@/features/modes/api";
 import { NextPlace } from "@/features/modes/NextPlace";
 import { useModeDone } from "@/features/modes/modeDone";
 import { PlaceLayout } from "@/features/places/PlaceLayout";
-import { openMoveSenderFor } from "@/features/places/placeVerbs";
 import { useRowSwipe, SwipeLayer, type SwipeLayerHandle } from "@/features/swipe/RowSwipe";
 import { useAdvanceOnRemoval } from "@/hooks/useAdvanceOnRemoval";
 import { useDelayedPending } from "@/hooks/useDelayedPending";
@@ -510,8 +510,9 @@ function Bands({
       void navigate({ to: "/newsletters/$threadId", params: { threadId: item.thread_id } });
     },
     moveSender: () => {
-      const item = itemOf(current);
-      if (item) void openMoveSenderFor(item.message_id, item.source);
+      if (answerPendingSenderAsk()) return;
+      const subject = current ? readingMoveSubject(current) : null;
+      if (subject) openMovePicker(subject, true);
     },
     edition: () => void navigate({ to: "/newsletters", search: {} }),
     laterShelf: () => void navigate({ to: "/newsletters", search: { view: "later" } }),

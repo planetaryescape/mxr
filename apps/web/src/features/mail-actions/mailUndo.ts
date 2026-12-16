@@ -157,8 +157,11 @@ export function registerUndo(
   const expiresAt = undoDeadline();
   const restore = claim && restoreSnapshot ? restores.get(claim) : undefined;
   const isOpen = () => Date.now() < expiresAt;
+  let ran = false;
   const undo = async () => {
+    if (ran) return false;
     if (isOpen() && refuseWhileDaemonDown("undo")) return false;
+    ran = true;
     useUndo.getState().retireUndo(undo);
     if (toastId !== undefined) toast.dismiss(toastId);
     if (!isOpen()) return false;

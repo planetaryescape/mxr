@@ -12,8 +12,8 @@ import { useLanding } from "@/state/landingStore";
 const CLEAR_SYNC_PROGRESS_DELAY_MS = 1_000;
 const MAIL_EVENT_COALESCE_MS = 250;
 const pendingMailInvalidation = new WeakMap<QueryClient, ReturnType<typeof setTimeout>>();
+const pendingShellInvalidation = new WeakMap<QueryClient, ReturnType<typeof setTimeout>>();
 
-/** One sync ends with an event per account plus an operation event; refetch once for the burst. */
 function invalidateMailQueriesSoon(qc: QueryClient): void {
   if (pendingMailInvalidation.has(qc)) return;
   pendingMailInvalidation.set(
@@ -21,6 +21,17 @@ function invalidateMailQueriesSoon(qc: QueryClient): void {
     setTimeout(() => {
       pendingMailInvalidation.delete(qc);
       void invalidateMailQueries(qc);
+    }, MAIL_EVENT_COALESCE_MS),
+  );
+}
+
+function invalidateShellSoon(qc: QueryClient): void {
+  if (pendingShellInvalidation.has(qc)) return;
+  pendingShellInvalidation.set(
+    qc,
+    setTimeout(() => {
+      pendingShellInvalidation.delete(qc);
+      void qc.invalidateQueries({ queryKey: shellKey });
     }, MAIL_EVENT_COALESCE_MS),
   );
 }
@@ -71,7 +82,7 @@ export function useDaemonEventInvalidation(): void {
             void qc.invalidateQueries({ queryKey: ["analytics"] });
             break;
           case "LabelCountsUpdated":
-            void qc.invalidateQueries({ queryKey: shellKey });
+            invalidateShellSoon(qc);
             break;
           case "DraftSyncUpdated":
             void qc.invalidateQueries({ queryKey: ["drafts"] });

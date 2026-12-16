@@ -214,6 +214,41 @@ fn is_loopback_origin(origin: &str) -> bool {
     LOOPBACK_HOSTS.iter().any(|h| h.eq_ignore_ascii_case(host))
 }
 
+pub(crate) fn is_local_token_origin_allowed(
+    headers: &axum::http::HeaderMap,
+    config: &crate::WebServerConfig,
+) -> bool {
+    let origin = headers
+        .get(header::ORIGIN)
+        .and_then(|value| value.to_str().ok());
+    let sec_fetch_site = headers
+        .get("sec-fetch-site")
+        .and_then(|value| value.to_str().ok());
+    if let Some(origin) = origin {
+        if config
+            .cors_allowlist
+            .iter()
+            .any(|allowed| allowed.as_str() == origin)
+        {
+            return true;
+        }
+        let Some(host) = headers
+            .get(header::HOST)
+            .and_then(|value| value.to_str().ok())
+        else {
+            return false;
+        };
+        let origin_authority = origin
+            .strip_prefix("http://")
+            .or_else(|| origin.strip_prefix("https://"));
+        return origin_authority.is_some_and(|authority| authority.eq_ignore_ascii_case(host));
+    }
+    match sec_fetch_site {
+        None => true,
+        Some(site) => site.eq_ignore_ascii_case("same-origin") || site.eq_ignore_ascii_case("none"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -264,6 +299,45 @@ mod tests {
         let configured = config.with_cors_allowlist(vec!["https://app.example.com".into()]);
         assert!(!is_cross_site_request(
             &headers(&[host, ("origin", "https://app.example.com")]),
+            &configured
+        ));
+    }
+
+    #[test]
+    fn local_token_endpoint_rejects_unlisted_cross_origin_and_cross_port_requests() {
+        let config =
+            crate::WebServerConfig::new(std::path::PathBuf::from("/tmp/mxr.sock"), "token".into());
+        let host = ("host", "127.0.0.1:42829");
+
+        assert!(is_local_token_origin_allowed(&headers(&[host]), &config));
+        assert!(is_local_token_origin_allowed(
+            &headers(&[host, ("sec-fetch-site", "same-origin")]),
+            &config
+        ));
+        assert!(is_local_token_origin_allowed(
+            &headers(&[host, ("origin", "http://127.0.0.1:42829")]),
+            &config
+        ));
+        assert!(!is_local_token_origin_allowed(
+            &headers(&[host, ("origin", "http://localhost:3000")]),
+            &config
+        ));
+        assert!(!is_local_token_origin_allowed(
+            &headers(&[host, ("origin", "http://127.0.0.1:5173")]),
+            &config
+        ));
+        assert!(!is_local_token_origin_allowed(
+            &headers(&[host, ("sec-fetch-site", "cross-site")]),
+            &config
+        ));
+        assert!(!is_local_token_origin_allowed(
+            &headers(&[host, ("sec-fetch-site", "same-site")]),
+            &config
+        ));
+
+        let configured = config.with_cors_allowlist(vec!["http://localhost:5173".into()]);
+        assert!(is_local_token_origin_allowed(
+            &headers(&[host, ("origin", "http://localhost:5173")]),
             &configured
         ));
     }

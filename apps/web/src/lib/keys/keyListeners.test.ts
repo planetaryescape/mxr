@@ -23,6 +23,10 @@ const ALLOWED = {
     rule: "text field or editor",
     why: "? closes help from its empty filter field, which otherwise types it",
   },
+  "components/ui/resizable.tsx": {
+    rule: "arrow-key widget",
+    why: "WAI-ARIA window splitter adjusts sidebar width with arrows, Home, End and Enter",
+  },
   "features/archive/ArchiveRoute.tsx": {
     rule: "text field or editor",
     why: "Esc clears or leaves the ask field",

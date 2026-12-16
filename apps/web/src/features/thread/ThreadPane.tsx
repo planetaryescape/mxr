@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { llmPolicyKey, useLlmStatus } from "@/features/llm/useLlmStatus";
 import { useThreadModes } from "@/features/modes/membership";
 import { fetchThread } from "@/features/mailbox/api";
+import { useReaderNav } from "@/features/mailbox/readerNav";
 import { PageError } from "@/components/PageParts";
 import { useOpenThread } from "@/state/openThreadStore";
 
@@ -27,6 +28,7 @@ export function ThreadPane(props: ThreadPaneProps) {
 }
 
 function ThreadPaneContent({ threadId, focusMessageId, linkHighlight }: ThreadPaneProps) {
+  const nav = useReaderNav();
   const query = useQuery({
     queryKey: ["thread", threadId, "page", focusMessageId ?? ""],
     queryFn: () => fetchThread(threadId, focusMessageId ? { focus: focusMessageId } : {}),
@@ -64,6 +66,8 @@ function ThreadPaneContent({ threadId, focusMessageId, linkHighlight }: ThreadPa
           subject="this conversation"
           error={query.error}
           onRetry={() => void query.refetch()}
+          onBack={nav ? () => nav.close() : undefined}
+          backLabel="Close"
         />
       </div>
     );

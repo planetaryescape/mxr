@@ -33,11 +33,15 @@ const SubscriptionRow = memo(function SubscriptionRow({
       data-status={subscription.status}
       aria-current={focused ? "true" : undefined}
       className={cn(
-        "mx-2 cursor-default rounded-md px-3 py-2 text-sm",
+        "mx-2 rounded-md text-sm",
         focused ? "bg-accent" : "hover:bg-accent/60",
       )}
-      onClick={() => onSelect(subscription)}
     >
+      <button
+        type="button"
+        onClick={() => onSelect(subscription)}
+        className="block w-full rounded-md px-3 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 @2xl:grid-cols-[minmax(0,1fr)_7.5rem_6rem_12rem]">
         <span
           className={cn(
@@ -73,6 +77,7 @@ const SubscriptionRow = memo(function SubscriptionRow({
           {whenLabel(subscription)}
         </span>
       </div>
+      </button>
     </li>
   );
 });

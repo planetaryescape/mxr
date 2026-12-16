@@ -1,3 +1,4 @@
+import { tryLocalHandshake } from "@/lib/localHandshake";
 import type { DaemonEvent, DaemonEventHandler } from "@/api/events";
 import { getBridgeWsUrl, getToken, onTokenChange } from "@/lib/tokenStorage";
 
@@ -18,6 +19,7 @@ export interface ConnectionStatus {
 type StatusListener = (status: ConnectionStatus) => void;
 
 const HEARTBEAT_MS = 25_000;
+const PONG_TIMEOUT_MS = 10_000;
 const MIN_BACKOFF_MS = 250;
 const MAX_BACKOFF_MS = 30_000;
 const STABLE_CONNECTION_MS = 5_000;
@@ -29,23 +31,29 @@ class DaemonEventClient {
   private statusListeners = new Set<StatusListener>();
   private status: ConnectionStatus = { state: "offline" };
   private heartbeatHandle?: ReturnType<typeof setInterval>;
+  private pongTimeoutHandle?: ReturnType<typeof setTimeout>;
   private retryHandle?: ReturnType<typeof setTimeout>;
   private retryAttempt = 0;
+  private unopenedAbnormalCloses = 0;
   private openedAt?: number;
   private wantOpen = false;
+  private listenersAttached = false;
   private unsubscribeToken: (() => void) | undefined;
 
   start(): void {
     this.wantOpen = true;
+    this.clearTimers();
+    this.closeSocket();
     this.unsubscribeToken?.();
     this.unsubscribeToken = onTokenChange(() => {
       if (this.wantOpen && this.status.state !== "connected") this.reconnectNow();
     });
     this.openSocket();
-    if (typeof window !== "undefined") {
+    if (typeof window !== "undefined" && !this.listenersAttached) {
       window.addEventListener("online", this.onOnline);
       window.addEventListener("offline", this.onOffline);
       window.addEventListener("focus", this.onFocus);
+      this.listenersAttached = true;
     }
   }
 
@@ -53,10 +61,11 @@ class DaemonEventClient {
     this.wantOpen = false;
     this.unsubscribeToken?.();
     this.unsubscribeToken = undefined;
-    if (typeof window !== "undefined") {
+    if (typeof window !== "undefined" && this.listenersAttached) {
       window.removeEventListener("online", this.onOnline);
       window.removeEventListener("offline", this.onOffline);
       window.removeEventListener("focus", this.onFocus);
+      this.listenersAttached = false;
     }
     this.clearTimers();
     this.closeSocket();
@@ -107,17 +116,27 @@ class DaemonEventClient {
 
   private onOpen = (): void => {
     this.openedAt = Date.now();
+    this.unopenedAbnormalCloses = 0;
     this.setStatus({ state: "connected", lastEventAt: this.status.lastEventAt });
     this.heartbeatHandle = setInterval(() => {
       if (this.socket && this.socket.readyState === WebSocket.OPEN) {
         try {
           this.socket.send(JSON.stringify({ type: "ping" }));
+          this.clearPongTimeout();
+          this.pongTimeoutHandle = setTimeout(() => {
+            this.pongTimeoutHandle = undefined;
+            if (this.socket && this.socket.readyState === WebSocket.OPEN) {
+              this.closeSocket();
+              this.scheduleReconnect("heartbeat timeout");
+            }
+          }, PONG_TIMEOUT_MS);
         } catch {}
       }
     }, HEARTBEAT_MS);
   };
 
   private onMessage = (ev: MessageEvent): void => {
+    this.clearPongTimeout();
     if (typeof ev.data !== "string") return;
     const frame = parseFrame(ev.data);
     if (frame.kind === "ignore") return;
@@ -141,6 +160,7 @@ class DaemonEventClient {
 
   private onClose = (ev: CloseEvent): void => {
     this.clearHeartbeat();
+    const wasOpened = this.openedAt !== undefined;
     if (this.openedAt !== undefined && Date.now() - this.openedAt >= STABLE_CONNECTION_MS) {
       this.retryAttempt = 0;
     }
@@ -148,6 +168,16 @@ class DaemonEventClient {
     if (ev.code === 4401 || ev.code === 1008) {
       this.setStatus({ state: "unauthorized", errorMessage: ev.reason });
       return;
+    }
+    if (!wasOpened && ev.code === 1006) {
+      this.unopenedAbnormalCloses += 1;
+      if (this.unopenedAbnormalCloses === 2) {
+        void tryLocalHandshake().then((recovered) => {
+          if (recovered && this.wantOpen) this.reconnectNow();
+        });
+      }
+    } else {
+      this.unopenedAbnormalCloses = 0;
     }
     this.scheduleReconnect(ev.reason || `closed (${ev.code})`);
   };
@@ -194,7 +224,15 @@ class DaemonEventClient {
     }
   }
 
+  private clearPongTimeout(): void {
+    if (this.pongTimeoutHandle) {
+      clearTimeout(this.pongTimeoutHandle);
+      this.pongTimeoutHandle = undefined;
+    }
+  }
+
   private clearHeartbeat(): void {
+    this.clearPongTimeout();
     if (this.heartbeatHandle) {
       clearInterval(this.heartbeatHandle);
       this.heartbeatHandle = undefined;

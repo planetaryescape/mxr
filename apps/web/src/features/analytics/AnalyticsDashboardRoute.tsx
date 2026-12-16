@@ -15,6 +15,7 @@ import { SubscriptionsDashboard } from "./SubscriptionsDashboard";
 import { WrappedDashboard } from "./WrappedDashboard";
 import { Page, PageTabs } from "@/components/Page";
 import { PageEmpty } from "@/components/PageParts";
+import { Button } from "@/components/ui/button";
 import {
   Select,
   SelectContent,
@@ -130,7 +131,7 @@ export function AnalyticsDashboardRoute() {
       tabs={
         <PageTabs
           label="Analytics dashboards"
-          value={(current?.id ?? "storage") as DashboardId}
+          value={(current?.id ?? "") as DashboardId}
           tabs={DASHBOARDS.map(({ id, label }) => ({ id, label }))}
           onChange={(id) =>
             void navigate({ to: "/analytics/$dashboard", params: { dashboard: id } })
@@ -139,7 +140,14 @@ export function AnalyticsDashboardRoute() {
       }
     >
       <div className="mx-auto max-w-[84rem]">
-        <Dashboard dashboard={current?.id} requested={dashboard} range={range} />
+        <Dashboard
+          dashboard={current?.id}
+          requested={dashboard}
+          range={range}
+          onOpenStorage={() =>
+            void navigate({ to: "/analytics/$dashboard", params: { dashboard: "storage" } })
+          }
+        />
       </div>
     </Page>
   );
@@ -149,10 +157,12 @@ function Dashboard({
   dashboard,
   requested,
   range,
+  onOpenStorage,
 }: {
   dashboard: DashboardId | undefined;
   requested: string;
   range: AnalyticsRange;
+  onOpenStorage: () => void;
 }) {
   switch (dashboard) {
     case "storage":
@@ -176,6 +186,11 @@ function Dashboard({
         <PageEmpty
           title="No such dashboard"
           body={`"${requested}" is not an analytics view. Pick one of the tabs above.`}
+          action={
+            <Button variant="outline" size="sm" onClick={onOpenStorage}>
+              Open Storage
+            </Button>
+          }
         />
       );
   }

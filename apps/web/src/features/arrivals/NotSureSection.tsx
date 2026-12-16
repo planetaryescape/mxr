@@ -1,19 +1,20 @@
+import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { toast } from "sonner";
 
 import { KeyChip } from "@/components/KeyChip";
+import { MODE_GLYPHS } from "@/components/ModeMark";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
-
 import { replyIntent, useComposeUi } from "@/features/compose/composeUiStore";
 import { markModeDone } from "@/features/modes/modeDone";
 import { definedKeys } from "@/lib/actions/definition";
+import { isComposingKey, optionLetter, pressedOverlayKey } from "@/lib/keys/overlayKeys";
+import { cn } from "@/lib/utils";
+import { useKeymapVersion } from "@/state/keymapStore";
 
 import { openMovePicker, performMove } from "./moves";
-import { SENDER_MODES, type ModeId, type NotSure } from "./types";
+import { modeThreadPath, SENDER_MODES, type ModeId, type NotSure } from "./types";
 import { useTrustHint } from "./useTrustHint";
-import { optionLetter, pressedOverlayKey } from "@/lib/keys/overlayKeys";
-import { useKeymapVersion } from "@/state/keymapStore";
 
 interface PendingAsk {
   question: NotSure;
@@ -70,11 +71,11 @@ export function NotSureSection({
   return (
     <section aria-labelledby="not-sure-heading" data-testid="not-sure" className="mt-2">
       {shown.length > 0 && heading ? (
-        <h2 id="not-sure-heading" className="text-xs text-foreground/90">
+        <h2 id="not-sure-heading" className="type-meta text-text-1">
           {heading}
         </h2>
       ) : null}
-      <ul className="mt-1 grid gap-1">
+      <ul className="mt-1 grid gap-1.5">
         {shown.map((question, at) => (
           <li key={question.message_id}>
             <NotSureRow question={question} onAnswer={answer} />
@@ -129,7 +130,7 @@ function NotSureRow({
 }) {
   useKeymapVersion();
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (isComposingKey(event) || event.metaKey || event.ctrlKey || event.altKey) return;
     if (definedKeys("modes.move").includes(event.key)) {
       event.preventDefault();
       openMovePicker({
@@ -141,6 +142,14 @@ function NotSureRow({
           answer: (mode, sender) => onAnswer(question, mode, sender),
         },
       });
+      return;
+    }
+    const direct = question.choices.find(
+      (choice) => choice.key && choice.key.toLowerCase() === event.key.toLowerCase(),
+    );
+    if (direct && event.key.length === 1) {
+      event.preventDefault();
+      onAnswer(question, direct.mode, event.key !== event.key.toLowerCase());
       return;
     }
     const nowVerb = nowKeys().get(event.key);
@@ -157,26 +166,42 @@ function NotSureRow({
       data-keys-owner
       data-testid="not-sure-row"
       onKeyDown={onKeyDown}
-      className="rounded-md px-2 py-1.5 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="rounded-md border border-rule-soft bg-ink-lamp/50 px-2.5 py-2 outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
-      <p className="text-sm text-foreground">{question.line}</p>
-      <div className="mt-1 flex flex-wrap gap-1">
-        {question.choices.map((choice) => (
-          <Button
-            key={choice.mode}
-            size="sm"
-            variant="ghost"
-            data-testid={`not-sure-${choice.mode}`}
-            aria-current={choice.mode === question.mode ? "true" : undefined}
-            onClick={() => onAnswer(question, choice.mode, false)}
-            className={cn(
-              "h-7 gap-1.5 px-2 text-xs",
-              choice.mode === question.mode && "text-muted-foreground",
-            )}
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <p className="text-sm text-foreground">{question.line}</p>
+        {question.thread_id ? (
+          <Link
+            to={modeThreadPath(question.mode, question.thread_id)}
+            data-testid="not-sure-open"
+            className="type-meta shrink-0 text-text-2 underline decoration-rule underline-offset-2 hover:text-text-1"
           >
-            {choice.label}
-          </Button>
-        ))}
+            Open email
+          </Link>
+        ) : null}
+      </div>
+      <div className="mt-1.5 flex flex-wrap items-center gap-1">
+        {question.choices.map((choice) => {
+          const Glyph = MODE_GLYPHS[choice.mode];
+          return (
+            <Button
+              key={choice.mode}
+              size="sm"
+              variant={choice.mode === question.mode ? "outline" : "ghost"}
+              data-testid={`not-sure-${choice.mode}`}
+              aria-current={choice.mode === question.mode ? "true" : undefined}
+              onClick={() => onAnswer(question, choice.mode, false)}
+              className={cn(
+                "h-7 gap-1.5 px-2 text-xs",
+                choice.mode === question.mode && "text-muted-foreground",
+              )}
+            >
+              <Glyph aria-hidden className="size-3.5 shrink-0" strokeWidth={1.75} />
+              {choice.label}
+              {choice.key ? <KeyChip className="hidden sm:inline-flex">{choice.key}</KeyChip> : null}
+            </Button>
+          );
+        })}
       </div>
     </div>
   );
@@ -198,6 +223,7 @@ function SenderAsk({ ask, onDone }: { ask: PendingAsk; onDone: () => void }) {
       data-testid="not-sure-sender-ask"
       ref={(node) => node?.focus()}
       onKeyDown={(event) => {
+        if (isComposingKey(event)) return;
         if (pressedOverlayKey(event, "sender-ask.yes")) {
           event.preventDefault();
           yes();

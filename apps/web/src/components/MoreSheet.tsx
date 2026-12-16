@@ -3,6 +3,7 @@ import { Link, useRouter, useRouterState } from "@tanstack/react-router";
 import { X } from "lucide-react";
 import { useEffect } from "react";
 
+import { AccountSwitcher } from "@/components/AccountSwitcher";
 import { isEntryActive, type NavEntry } from "@/components/navMap";
 import { NavMark, useNavSections } from "@/components/Sidebar";
 import { Button } from "@/components/ui/button";
@@ -63,6 +64,9 @@ export function MoreSheet() {
             </DialogPrimitive.Close>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-4 [padding-bottom:max(1rem,env(safe-area-inset-bottom))]">
+            <div className="mb-2 border-b border-rule-soft pb-2 sm:hidden">
+              <AccountSwitcher />
+            </div>
             {sections.map((section) => {
               const entries = section.entries.filter((entry) => !HAS_TAB.has(entry.key));
               if (entries.length === 0) return null;

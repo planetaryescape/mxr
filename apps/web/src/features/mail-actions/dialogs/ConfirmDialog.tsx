@@ -65,9 +65,9 @@ export function ConfirmDialog({
           ) : null}
         </ul>
         <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogCancel autoFocus={destructive}>Cancel</AlertDialogCancel>
           <AlertDialogAction
-            autoFocus
+            autoFocus={!destructive}
             variant={destructive ? "destructive" : "default"}
             onClick={() => {
               onClose();

@@ -212,6 +212,16 @@ pub(crate) async fn bounded<T>(
         .map_err(|_| command_timeout_error(what, limit))?
 }
 
+async fn bounded_imap<T>(
+    what: &str,
+    limit: std::time::Duration,
+    fut: impl std::future::Future<Output = std::result::Result<T, async_imap::error::Error>>,
+) -> Result<std::result::Result<T, async_imap::error::Error>> {
+    tokio::time::timeout(limit, fut)
+        .await
+        .map_err(|_| command_timeout_error(what, limit))
+}
+
 /// Collect a response stream with `limit` applied per item rather than in
 /// total: progress resets the clock, stalls fail fast.
 async fn collect_bounded<S, T, E>(
@@ -337,7 +347,10 @@ impl XOAuth2ImapSessionFactory {
             }
         };
 
-        Ok(Box::new(RealImapSession { session }))
+        Ok(Box::new(RealImapSession {
+            session,
+            utf8_accept_enabled: false,
+        }))
     }
 }
 
@@ -464,7 +477,10 @@ impl RealImapSessionFactory {
             },
         };
 
-        Ok(Box::new(RealImapSession { session }))
+        Ok(Box::new(RealImapSession {
+            session,
+            utf8_accept_enabled: false,
+        }))
     }
 }
 
@@ -617,6 +633,33 @@ impl mxr_core::IdleWatcher for RealImapIdleWatcher {
 
 struct RealImapSession {
     session: async_imap::Session<ImapTlsStream>,
+    utf8_accept_enabled: bool,
+}
+
+impl RealImapSession {
+    fn encode_mailbox(&self, name: &str) -> String {
+        if self.utf8_accept_enabled {
+            name.to_string()
+        } else {
+            crate::mutf7::encode_mutf7(name)
+        }
+    }
+
+    fn decode_mailbox(&self, name: &str) -> String {
+        if self.utf8_accept_enabled {
+            name.to_string()
+        } else {
+            crate::mutf7::decode_mutf7(name)
+        }
+    }
+
+    fn legacy_wire_mailbox<'a>(&self, name: &'a str) -> Option<&'a str> {
+        if self.utf8_accept_enabled || !name.is_ascii() || !name.contains('&') {
+            return None;
+        }
+        let decoded = crate::mutf7::decode_mutf7(name);
+        (decoded != name && crate::mutf7::encode_mutf7(&decoded) == name).then_some(name)
+    }
 }
 
 fn is_noselect_attribute(attr: &async_imap::types::NameAttribute<'_>) -> bool {
@@ -715,7 +758,7 @@ const GMAIL_SYSTEM_LABELS: [&str; 12] = [
 /// `"\\Inbox"` arrives as `\\Inbox` and becomes `\Inbox`, as its atom form is.
 /// A user label such as `\Work` looks the same once quoted, so it is told
 /// apart by name and keeps the escaped form its folder has.
-fn gmail_label_from_fetch(value: &str) -> String {
+fn gmail_label_from_fetch(value: &str, utf8_accept_enabled: bool) -> String {
     match value.strip_prefix("\\\\") {
         Some(name)
             if GMAIL_SYSTEM_LABELS
@@ -724,12 +767,14 @@ fn gmail_label_from_fetch(value: &str) -> String {
         {
             format!("\\{name}")
         }
-        _ => value.to_string(),
+        _ if utf8_accept_enabled => value.to_string(),
+        _ => crate::mutf7::decode_mutf7(value),
     }
 }
 
 fn fetched_message_from_attrs(
     attrs: &[async_imap::imap_proto::types::AttributeValue<'_>],
+    utf8_accept_enabled: bool,
 ) -> Option<FetchedMessage> {
     use async_imap::imap_proto::types::{AttributeValue, MessageSection, SectionPath};
 
@@ -775,7 +820,7 @@ fn fetched_message_from_attrs(
             AttributeValue::GmailLabels(values) => {
                 gmail_labels = values
                     .iter()
-                    .map(|label| gmail_label_from_fetch(label.as_ref()))
+                    .map(|label| gmail_label_from_fetch(label.as_ref(), utf8_accept_enabled))
                     .collect();
             }
             AttributeValue::GmailMsgId(value) => gmail_msg_id = Some(*value),
@@ -877,13 +922,30 @@ impl ImapSession for RealImapSession {
     }
 
     async fn select(&mut self, mailbox: &str) -> Result<MailboxInfo> {
-        let mb = bounded("SELECT", COMMAND_TIMEOUT, async {
-            self.session
-                .select(mailbox)
-                .await
-                .map_err(|e| ImapProviderError::protocol_detail(e.to_string()))
-        })
-        .await?;
+        let wire_mailbox = self.encode_mailbox(mailbox);
+        let legacy_fallback = self
+            .legacy_wire_mailbox(mailbox)
+            .filter(|&legacy| legacy != wire_mailbox);
+        let mb = match bounded_imap(
+            "SELECT",
+            COMMAND_TIMEOUT,
+            self.session.select(&wire_mailbox),
+        )
+        .await?
+        {
+            Ok(mb) => mb,
+            Err(async_imap::error::Error::No(_)) if legacy_fallback.is_some() => {
+                let legacy = legacy_fallback.unwrap_or(mailbox);
+                bounded("SELECT", COMMAND_TIMEOUT, async {
+                    self.session
+                        .select(legacy)
+                        .await
+                        .map_err(|e| ImapProviderError::protocol_detail(e.to_string()))
+                })
+                .await?
+            }
+            Err(e) => return Err(ImapProviderError::protocol_detail(e.to_string())),
+        };
 
         Ok(MailboxInfo {
             uid_validity: mb.uid_validity.unwrap_or(0),
@@ -898,13 +960,16 @@ impl ImapSession for RealImapSession {
             return Ok(());
         }
 
-        bounded("ENABLE", COMMAND_TIMEOUT, async {
+        let enabled = bounded("ENABLE", COMMAND_TIMEOUT, async {
             self.session
                 .enable(capabilities)
                 .await
                 .map_err(|e| ImapProviderError::protocol_detail(e.to_string()))
         })
         .await?;
+        if enabled.has_str("UTF8=ACCEPT") {
+            self.utf8_accept_enabled = true;
+        }
         Ok(())
     }
 
@@ -917,7 +982,10 @@ impl ImapSession for RealImapSession {
         })
         .await?;
         Ok(Some(NamespaceInfo {
-            personal_prefix: namespace.personal.first().map(|entry| entry.prefix.clone()),
+            personal_prefix: namespace
+                .personal
+                .first()
+                .map(|entry| self.decode_mailbox(&entry.prefix)),
             delimiter: namespace
                 .personal
                 .first()
@@ -932,16 +1000,32 @@ impl ImapSession for RealImapSession {
         highest_modseq: u64,
         known_uids: &str,
     ) -> Result<QresyncInfo> {
-        let response = bounded("SELECT (QRESYNC)", SLOW_COMMAND_TIMEOUT, async {
+        let wire_mailbox = self.encode_mailbox(mailbox);
+        let legacy_fallback = self
+            .legacy_wire_mailbox(mailbox)
+            .filter(|&legacy| legacy != wire_mailbox);
+        let qresync_param = format!("{uid_validity} {highest_modseq} {known_uids}");
+        let response = match bounded_imap(
+            "SELECT (QRESYNC)",
+            SLOW_COMMAND_TIMEOUT,
             self.session
-                .select_qresync(
-                    mailbox,
-                    format!("{uid_validity} {highest_modseq} {known_uids}"),
-                )
-                .await
-                .map_err(|e| ImapProviderError::protocol_detail(e.to_string()))
-        })
-        .await?;
+                .select_qresync(&wire_mailbox, qresync_param.clone()),
+        )
+        .await?
+        {
+            Ok(response) => response,
+            Err(async_imap::error::Error::No(_)) if legacy_fallback.is_some() => {
+                let legacy = legacy_fallback.unwrap_or(mailbox);
+                bounded("SELECT (QRESYNC)", SLOW_COMMAND_TIMEOUT, async {
+                    self.session
+                        .select_qresync(legacy, qresync_param)
+                        .await
+                        .map_err(|e| ImapProviderError::protocol_detail(e.to_string()))
+                })
+                .await?
+            }
+            Err(e) => return Err(ImapProviderError::protocol_detail(e.to_string())),
+        };
 
         Ok(QresyncInfo {
             mailbox: MailboxInfo {
@@ -997,7 +1081,9 @@ impl ImapSession for RealImapSession {
                     )));
                 }
                 async_imap::imap_proto::Response::Fetch(_, attrs) => {
-                    if let Some(message) = fetched_message_from_attrs(attrs) {
+                    if let Some(message) =
+                        fetched_message_from_attrs(attrs, self.utf8_accept_enabled)
+                    {
                         messages.push(message);
                     }
                 }
@@ -1046,7 +1132,17 @@ impl ImapSession for RealImapSession {
         if labels.is_empty() {
             return Ok(());
         }
-        let command = format_uid_store_gmail_labels_command(uid_set, op, labels)?;
+        for token in labels {
+            validate_gmail_label_token(token)?;
+        }
+        let encoded_labels: Vec<GmailLabelToken> = labels
+            .iter()
+            .map(|token| match token {
+                GmailLabelToken::System(system) => GmailLabelToken::System(*system),
+                GmailLabelToken::User(name) => GmailLabelToken::User(self.encode_mailbox(name)),
+            })
+            .collect();
+        let command = format_uid_store_gmail_labels_command(uid_set, op, &encoded_labels)?;
         bounded("UID STORE X-GM-LABELS", COMMAND_TIMEOUT, async {
             self.session
                 .run_command_and_check_ok(&command)
@@ -1057,25 +1153,57 @@ impl ImapSession for RealImapSession {
     }
 
     async fn uid_copy(&mut self, uid_set: &str, mailbox: &str) -> Result<()> {
-        bounded("UID COPY", COMMAND_TIMEOUT, async {
-            self.session
-                .uid_copy(uid_set, mailbox)
+        let wire_mailbox = self.encode_mailbox(mailbox);
+        let legacy_fallback = self
+            .legacy_wire_mailbox(mailbox)
+            .filter(|&legacy| legacy != wire_mailbox);
+        match bounded_imap(
+            "UID COPY",
+            COMMAND_TIMEOUT,
+            self.session.uid_copy(uid_set, &wire_mailbox),
+        )
+        .await?
+        {
+            Ok(()) => Ok(()),
+            Err(async_imap::error::Error::No(_)) if legacy_fallback.is_some() => {
+                let legacy = legacy_fallback.unwrap_or(mailbox);
+                bounded("UID COPY", COMMAND_TIMEOUT, async {
+                    self.session
+                        .uid_copy(uid_set, legacy)
+                        .await
+                        .map_err(|e| ImapProviderError::protocol_detail(e.to_string()))
+                })
                 .await
-                .map_err(|e| ImapProviderError::protocol_detail(e.to_string()))
-        })
-        .await?;
-        Ok(())
+            }
+            Err(e) => Err(ImapProviderError::protocol_detail(e.to_string())),
+        }
     }
 
     async fn uid_move(&mut self, uid_set: &str, mailbox: &str) -> Result<()> {
-        bounded("UID MOVE", COMMAND_TIMEOUT, async {
-            self.session
-                .uid_mv(uid_set, mailbox)
+        let wire_mailbox = self.encode_mailbox(mailbox);
+        let legacy_fallback = self
+            .legacy_wire_mailbox(mailbox)
+            .filter(|&legacy| legacy != wire_mailbox);
+        match bounded_imap(
+            "UID MOVE",
+            COMMAND_TIMEOUT,
+            self.session.uid_mv(uid_set, &wire_mailbox),
+        )
+        .await?
+        {
+            Ok(()) => Ok(()),
+            Err(async_imap::error::Error::No(_)) if legacy_fallback.is_some() => {
+                let legacy = legacy_fallback.unwrap_or(mailbox);
+                bounded("UID MOVE", COMMAND_TIMEOUT, async {
+                    self.session
+                        .uid_mv(uid_set, legacy)
+                        .await
+                        .map_err(|e| ImapProviderError::protocol_detail(e.to_string()))
+                })
                 .await
-                .map_err(|e| ImapProviderError::protocol_detail(e.to_string()))
-        })
-        .await?;
-        Ok(())
+            }
+            Err(e) => Err(ImapProviderError::protocol_detail(e.to_string())),
+        }
     }
 
     async fn uid_append(
@@ -1087,15 +1215,34 @@ impl ImapSession for RealImapSession {
         // The vendored `mxr-async-imap` `append` returns `Result<()>`: it
         // consumes the tagged OK line without surfacing the APPENDUID, so the
         // new UID is not available here even on a UIDPLUS server. File the
+        let wire_mailbox = self.encode_mailbox(mailbox);
+        let legacy_fallback = self
+            .legacy_wire_mailbox(mailbox)
+            .filter(|&legacy| legacy != wire_mailbox);
         let flags = (!flags.is_empty()).then(|| format!("({})", flags.join(" ")));
-        bounded("APPEND", append_timeout(body.len()), async {
+        let timeout = append_timeout(body.len());
+        match bounded_imap(
+            "APPEND",
+            timeout,
             self.session
-                .append(mailbox, flags.as_deref(), None, body)
-                .await
-                .map_err(|e| ImapProviderError::protocol_detail(e.to_string()))
-        })
-        .await?;
-        Ok(None)
+                .append(&wire_mailbox, flags.as_deref(), None, body),
+        )
+        .await?
+        {
+            Ok(()) => Ok(None),
+            Err(async_imap::error::Error::No(_)) if legacy_fallback.is_some() => {
+                let legacy = legacy_fallback.unwrap_or(mailbox);
+                bounded("APPEND", timeout, async {
+                    self.session
+                        .append(legacy, flags.as_deref(), None, body)
+                        .await
+                        .map_err(|e| ImapProviderError::protocol_detail(e.to_string()))
+                })
+                .await?;
+                Ok(None)
+            }
+            Err(e) => Err(ImapProviderError::protocol_detail(e.to_string())),
+        }
     }
 
     async fn uid_expunge(&mut self, uid_set: &str) -> Result<()> {
@@ -1167,9 +1314,10 @@ impl ImapSession for RealImapSession {
                 ImapProviderError::protocol_detail(format!("STATUS {} failed: {e}", name.name()))
             });
 
+            let decoded_name = self.decode_mailbox(name.name());
             let special_use = special_use_from_attributes(name.attributes());
 
-            let special_use = if name.name().eq_ignore_ascii_case("inbox") && special_use.is_none()
+            let special_use = if decoded_name.eq_ignore_ascii_case("inbox") && special_use.is_none()
             {
                 Some("\\Inbox".to_string())
             } else {
@@ -1180,7 +1328,7 @@ impl ImapSession for RealImapSession {
             // format the upstream parser rejects. Avoid issuing NAMESPACE here
             // so folder discovery remains usable for account setup and sync.
             folders.push(folder_info_from_status(
-                name.name().to_string(),
+                decoded_name,
                 special_use,
                 name.delimiter().map(ToString::to_string),
                 status,
@@ -1191,9 +1339,10 @@ impl ImapSession for RealImapSession {
     }
 
     async fn create_mailbox(&mut self, mailbox: &str) -> Result<()> {
+        let wire_mailbox = self.encode_mailbox(mailbox);
         bounded("CREATE", COMMAND_TIMEOUT, async {
             self.session
-                .create(mailbox)
+                .create(&wire_mailbox)
                 .await
                 .map_err(|e| ImapProviderError::protocol_detail(e.to_string()))
         })
@@ -1202,25 +1351,58 @@ impl ImapSession for RealImapSession {
     }
 
     async fn rename_mailbox(&mut self, old_mailbox: &str, new_mailbox: &str) -> Result<()> {
-        bounded("RENAME", COMMAND_TIMEOUT, async {
-            self.session
-                .rename(old_mailbox, new_mailbox)
+        let wire_old = self.encode_mailbox(old_mailbox);
+        let wire_new = self.encode_mailbox(new_mailbox);
+        let legacy_old = self
+            .legacy_wire_mailbox(old_mailbox)
+            .filter(|&legacy| legacy != wire_old);
+        match bounded_imap(
+            "RENAME",
+            COMMAND_TIMEOUT,
+            self.session.rename(&wire_old, &wire_new),
+        )
+        .await?
+        {
+            Ok(()) => Ok(()),
+            Err(async_imap::error::Error::No(_)) if legacy_old.is_some() => {
+                let legacy = legacy_old.unwrap_or(old_mailbox);
+                bounded("RENAME", COMMAND_TIMEOUT, async {
+                    self.session
+                        .rename(legacy, &wire_new)
+                        .await
+                        .map_err(|e| ImapProviderError::protocol_detail(e.to_string()))
+                })
                 .await
-                .map_err(|e| ImapProviderError::protocol_detail(e.to_string()))
-        })
-        .await?;
-        Ok(())
+            }
+            Err(e) => Err(ImapProviderError::protocol_detail(e.to_string())),
+        }
     }
 
     async fn delete_mailbox(&mut self, mailbox: &str) -> Result<()> {
-        bounded("DELETE", COMMAND_TIMEOUT, async {
-            self.session
-                .delete(mailbox)
+        let wire_mailbox = self.encode_mailbox(mailbox);
+        let legacy_fallback = self
+            .legacy_wire_mailbox(mailbox)
+            .filter(|&legacy| legacy != wire_mailbox);
+        match bounded_imap(
+            "DELETE",
+            COMMAND_TIMEOUT,
+            self.session.delete(&wire_mailbox),
+        )
+        .await?
+        {
+            Ok(()) => Ok(()),
+            Err(async_imap::error::Error::No(_)) if legacy_fallback.is_some() => {
+                let legacy = legacy_fallback.unwrap_or(mailbox);
+                bounded("DELETE", COMMAND_TIMEOUT, async {
+                    self.session
+                        .delete(legacy)
+                        .await
+                        .map_err(|e| ImapProviderError::protocol_detail(e.to_string()))
+                })
                 .await
-                .map_err(|e| ImapProviderError::protocol_detail(e.to_string()))
-        })
-        .await?;
-        Ok(())
+            }
+            Err(e) => Err(ImapProviderError::protocol_detail(e.to_string())),
+        }
     }
 
     async fn logout(&mut self) -> Result<()> {
@@ -1376,6 +1558,9 @@ pub mod mock {
                 .unwrap()
                 .commands
                 .push(format!("UID FETCH {uid_set} {query}"));
+            if query == "(UID FLAGS)" {
+                return Ok(Vec::new());
+            }
             let mailbox = self
                 .selected_mailbox
                 .clone()
@@ -1796,7 +1981,7 @@ mod tests {
         let response = parse_one_response(response).await;
         match response.parsed() {
             async_imap::imap_proto::Response::Fetch(_, attrs) => {
-                fetched_message_from_attrs(attrs).map(|message| message.gmail_labels)
+                fetched_message_from_attrs(attrs, false).map(|message| message.gmail_labels)
             }
             _ => None,
         }

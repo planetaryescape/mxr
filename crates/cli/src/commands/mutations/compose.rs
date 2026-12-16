@@ -2378,7 +2378,8 @@ impl SnippetContext {
 pub(crate) fn snippet_context_from_frontmatter(
     frontmatter: &mxr_compose::frontmatter::ComposeFrontmatter,
 ) -> SnippetContext {
-    let recipients = parse_addresses(&frontmatter.to);
+    let recipients =
+        mxr_compose::parse_strict_address_list("to", &frontmatter.to).unwrap_or_default();
     let primary = recipients.first();
     let full_name = primary
         .and_then(|addr| addr.name.clone())
@@ -2590,6 +2591,30 @@ fn draft_from_frontmatter(
     frontmatter: &mxr_compose::frontmatter::ComposeFrontmatter,
     body: String,
 ) -> anyhow::Result<Draft> {
+    if mxr_compose::contains_header_control_chars(&frontmatter.subject) {
+        anyhow::bail!("Subject contains forbidden control characters");
+    }
+    if frontmatter
+        .in_reply_to
+        .as_deref()
+        .is_some_and(mxr_compose::contains_header_control_chars)
+    {
+        anyhow::bail!("In-Reply-To contains forbidden control characters");
+    }
+    if frontmatter
+        .references
+        .iter()
+        .any(|reference| mxr_compose::contains_header_control_chars(reference))
+    {
+        anyhow::bail!("References contains forbidden control characters");
+    }
+    let from = mxr_compose::draft_codec::parse_from_field(&frontmatter.from)?;
+    let to = mxr_compose::parse_strict_address_list("to", &frontmatter.to)
+        .map_err(anyhow::Error::msg)?;
+    let cc = mxr_compose::parse_strict_address_list("cc", &frontmatter.cc)
+        .map_err(anyhow::Error::msg)?;
+    let bcc = mxr_compose::parse_strict_address_list("bcc", &frontmatter.bcc)
+        .map_err(anyhow::Error::msg)?;
     let now = chrono::Utc::now();
     let reply_headers = frontmatter
         .in_reply_to
@@ -2603,16 +2628,16 @@ fn draft_from_frontmatter(
         revision: Some(1),
         id: DraftId::new(),
         account_id,
-        from: mxr_compose::draft_codec::parse_from_field(&frontmatter.from)?,
+        from,
         reply_headers,
         intent: if frontmatter.intent == mxr_core::DraftIntent::New {
             fallback_intent
         } else {
             frontmatter.intent
         },
-        to: parse_addresses(&frontmatter.to),
-        cc: parse_addresses(&frontmatter.cc),
-        bcc: parse_addresses(&frontmatter.bcc),
+        to,
+        cc,
+        bcc,
         subject: frontmatter.subject.clone(),
         content: DraftContent::markdown(body),
         inline_assets: Vec::new(),
@@ -2624,10 +2649,6 @@ fn draft_from_frontmatter(
     };
     mxr_compose::forward::apply(&mut draft, frontmatter)?;
     Ok(draft)
-}
-
-fn parse_addresses(raw: &str) -> Vec<Address> {
-    mxr_mail_parse::parse_address_list(raw)
 }
 
 fn validate_compose_draft(
@@ -3096,6 +3117,46 @@ mod tests {
             draft.reply_headers.unwrap().in_reply_to,
             "<reply@example.com>"
         );
+    }
+
+    #[test]
+    fn draft_from_frontmatter_rejects_header_injection_and_group_smuggling() {
+        for bad_to in [
+            "alice@example.org\r\nBcc: attacker@evil.example",
+            "alice@example.org\nBcc: attacker@evil.example",
+            "alice@example.org\0",
+            "alice@example.org Bcc: attacker@evil.example",
+        ] {
+            let fm = frontmatter_with(bad_to, "Hello");
+            assert!(
+                draft_from_frontmatter(
+                    mxr_core::AccountId::new(),
+                    mxr_core::DraftIntent::New,
+                    &fm,
+                    "body".into(),
+                )
+                .is_err(),
+                "to={bad_to:?} must be rejected"
+            );
+        }
+
+        for bad_subject in [
+            "Hello\r\nBcc: attacker@evil.example",
+            "Hello\nBcc: attacker@evil.example",
+            "Hello\0",
+        ] {
+            let fm = frontmatter_with("alice@example.org", bad_subject);
+            assert!(
+                draft_from_frontmatter(
+                    mxr_core::AccountId::new(),
+                    mxr_core::DraftIntent::New,
+                    &fm,
+                    "body".into(),
+                )
+                .is_err(),
+                "subject={bad_subject:?} must be rejected"
+            );
+        }
     }
 
     fn snippet(name: &str, body: &str) -> SnippetData {

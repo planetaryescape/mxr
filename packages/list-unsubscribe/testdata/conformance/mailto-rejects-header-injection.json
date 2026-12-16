@@ -1,0 +1,16 @@
+{
+  "name": "mailto-rejects-header-injection",
+  "description": "A mailto URI whose decoded subject contains CR/LF header injection is rejected.",
+  "spec": {
+    "source": "RFC 2369",
+    "url": "https://www.rfc-editor.org/rfc/rfc2369#section-3.2",
+    "behavior": "Control characters (CR, LF, NUL) in mailto addresses or decoded subjects must be rejected."
+  },
+  "input": {
+    "list_unsubscribe": "<mailto:u@example.com?subject=bye%0d%0aBcc:evil@example.com>",
+    "list_unsubscribe_post": null
+  },
+  "expected": {
+    "kind": "None"
+  }
+}

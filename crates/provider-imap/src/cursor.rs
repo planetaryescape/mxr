@@ -104,11 +104,16 @@ pub(crate) struct FolderDeltaCursor {
     pub(crate) retry_uids: Vec<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) new_mail: Option<NewMailBurstCursor>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) flag_refresh_next_uid: Option<u32>,
 }
 
 impl FolderDeltaCursor {
     pub(crate) fn is_empty(&self) -> bool {
-        self.changes.is_none() && self.retry_uids.is_empty() && self.new_mail.is_none()
+        self.changes.is_none()
+            && self.retry_uids.is_empty()
+            && self.new_mail.is_none()
+            && self.flag_refresh_next_uid.is_none()
     }
 
     pub(crate) fn has_more(&self) -> bool {
@@ -492,6 +497,7 @@ mod tests {
                 new_mail: Some(NewMailBurstCursor {
                     target_modseq: Some(99),
                 }),
+                flag_refresh_next_uid: Some(501),
             },
         );
         let cursor = ImapCursor::new(vec![sample_mailbox()], None)

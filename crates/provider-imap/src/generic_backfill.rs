@@ -110,6 +110,7 @@ impl ImapProvider {
             upserted: synced,
             deleted_provider_ids: vec![],
             label_changes: vec![],
+            flag_updates: vec![],
             next_cursor,
             has_more,
             threads_changed: vec![],
@@ -161,7 +162,7 @@ impl ImapProvider {
                 mailbox: folder.mailbox.clone(),
                 uid_validity: info.uid_validity,
                 uid_next,
-                highest_modseq: info.highest_modseq,
+                highest_modseq: info.highest_modseq.filter(|&m| m > 0),
             });
             folder.next_high = if info.exists == 0 {
                 0

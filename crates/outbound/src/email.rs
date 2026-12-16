@@ -136,6 +136,9 @@ pub fn build_message_with_id_and_parts(
         .ok_or_else(|| {
             EmailBuildError::Message("Managed forward inline assets were not resolved".into())
         })?;
+    validate_address("From", from)?;
+    validate_header_value("Subject", &draft.subject)?;
+    validate_header_value("Message-ID", message_id)?;
     let from_mailbox = to_mailbox(from)?;
 
     let mut builder = Message::builder()
@@ -148,18 +151,25 @@ pub fn build_message_with_id_and_parts(
     }
 
     for addr in &draft.to {
+        validate_address("To", addr)?;
         builder = builder.to(to_mailbox(addr)?);
     }
 
     for addr in &draft.cc {
+        validate_address("Cc", addr)?;
         builder = builder.cc(to_mailbox(addr)?);
     }
 
     for addr in &draft.bcc {
+        validate_address("Bcc", addr)?;
         builder = builder.bcc(to_mailbox(addr)?);
     }
 
     if let Some(reply_headers) = &draft.reply_headers {
+        validate_header_value("In-Reply-To", &reply_headers.in_reply_to)?;
+        for reference in &reply_headers.references {
+            validate_header_value("References", reference)?;
+        }
         builder = builder.in_reply_to(reply_headers.in_reply_to.clone());
 
         let mut references = reply_headers.references.clone();
@@ -246,6 +256,8 @@ pub fn build_message_with_id_and_parts(
             let mime_type =
                 metadata.map_or(asset.mime_type.as_str(), |part| part.mime_type.as_str());
             let filename = metadata.map_or(asset.filename.as_str(), |part| part.filename.as_str());
+            validate_header_value("Content-ID", &asset.cid)?;
+            validate_header_value("Content-Disposition filename", filename)?;
             let content_type = ContentType::parse(mime_type).unwrap_or_else(|_| {
                 ContentType::parse("application/octet-stream")
                     .expect("static octet-stream content type should parse")
@@ -257,6 +269,7 @@ pub fn build_message_with_id_and_parts(
             };
             let part =
                 if let Some(location) = metadata.and_then(|part| part.content_location.as_ref()) {
+                    validate_header_value("Content-Location", location)?;
                     SinglePart::builder()
                         .header(header::ContentDisposition::inline_with_name(filename))
                         .header(header::ContentId::from(format!("<{}>", asset.cid)))
@@ -284,6 +297,7 @@ pub fn build_message_with_id_and_parts(
             });
             let filename =
                 metadata.map_or(attachment.filename.as_str(), |part| part.filename.as_str());
+            validate_header_value("Content-Disposition filename", filename)?;
             let content_type = ContentType::parse(mime_type).unwrap_or_else(|_| {
                 ContentType::parse("application/octet-stream")
                     .expect("static octet-stream content type should parse")
@@ -291,6 +305,7 @@ pub fn build_message_with_id_and_parts(
             let part = if let Some(location) =
                 metadata.and_then(|part| part.content_location.as_ref())
             {
+                validate_header_value("Content-Location", location)?;
                 SinglePart::builder()
                     .header(header::ContentDisposition::attachment(filename))
                     .header(ContentLocation(location.clone()))
@@ -314,6 +329,10 @@ pub fn build_calendar_reply_message_with_id(
     from: &Address,
     message_id: &str,
 ) -> Result<Message, EmailBuildError> {
+    validate_address("From", from)?;
+    validate_address("To", &reply.to)?;
+    validate_header_value("Subject", &reply.subject)?;
+    validate_header_value("Message-ID", message_id)?;
     let builder = Message::builder()
         .from(to_mailbox(from)?)
         .to(to_mailbox(&reply.to)?)
@@ -423,6 +442,25 @@ pub fn build_draft_rfc2822_with_parts(
             EmailBuildError::Message("Managed forward inline assets were not resolved".into())
         })?;
 
+    validate_address("From", from)?;
+    validate_header_value("Subject", &draft.subject)?;
+    validate_header_value("Message-ID", message_id)?;
+    for addr in &draft.to {
+        validate_address("To", addr)?;
+    }
+    for addr in &draft.cc {
+        validate_address("Cc", addr)?;
+    }
+    for addr in &draft.bcc {
+        validate_address("Bcc", addr)?;
+    }
+    if let Some(reply_headers) = &draft.reply_headers {
+        validate_header_value("In-Reply-To", &reply_headers.in_reply_to)?;
+        for reference in &reply_headers.references {
+            validate_header_value("References", reference)?;
+        }
+    }
+
     let rendered = render_body(&draft.content);
     let bare_message_id = normalize_message_id_bare(message_id);
     let mut builder = MessageBuilder::new()
@@ -433,6 +471,7 @@ pub fn build_draft_rfc2822_with_parts(
         .header("X-Mxr-Draft-Id", MbText::new(draft.id.as_str()));
 
     if let Some(token) = revision_token.filter(|token| !token.is_empty()) {
+        validate_header_value("X-Mxr-Draft-Rev", token)?;
         builder = builder.header("X-Mxr-Draft-Rev", MbText::new(token));
     }
 
@@ -503,6 +542,8 @@ pub fn build_draft_rfc2822_with_parts(
             let mime_type =
                 metadata.map_or(asset.mime_type.as_str(), |part| part.mime_type.as_str());
             let filename = metadata.map_or(asset.filename.as_str(), |part| part.filename.as_str());
+            validate_header_value("Content-ID", &asset.cid)?;
+            validate_header_value("Content-Disposition filename", filename)?;
             let mut part = MimePart::new(mime_type, asset.bytes.as_slice()).cid(asset.cid.as_str());
             if metadata.is_some() {
                 part = part.header(
@@ -513,6 +554,7 @@ pub fn build_draft_rfc2822_with_parts(
                 part = part.inline();
             }
             if let Some(location) = metadata.and_then(|m| m.content_location.as_deref()) {
+                validate_header_value("Content-Location", location)?;
                 part = part.location(location);
             }
             parts.push(part);
@@ -534,9 +576,11 @@ pub fn build_draft_rfc2822_with_parts(
             });
             let filename =
                 metadata.map_or(attachment.filename.as_str(), |part| part.filename.as_str());
+            validate_header_value("Content-Disposition filename", filename)?;
             let mut part =
                 MimePart::new(mime_type, attachment.bytes.as_slice()).attachment(filename);
             if let Some(location) = metadata.and_then(|m| m.content_location.as_deref()) {
+                validate_header_value("Content-Location", location)?;
                 part = part.location(location);
             }
             parts.push(part);
@@ -550,7 +594,38 @@ pub fn build_draft_rfc2822_with_parts(
         .map_err(|err| EmailBuildError::Message(err.to_string()))
 }
 
+pub fn validate_header_value(field: &str, value: &str) -> Result<(), EmailBuildError> {
+    if value.bytes().any(|b| matches!(b, b'\r' | b'\n' | b'\0')) {
+        return Err(EmailBuildError::InvalidHeader(format!(
+            "{field} contains forbidden control characters"
+        )));
+    }
+    Ok(())
+}
+
+fn validate_address(field: &str, addr: &Address) -> Result<(), EmailBuildError> {
+    if let Some(name) = addr.name.as_deref() {
+        validate_header_value(field, name)?;
+    }
+    validate_header_value(field, &addr.email)?;
+    if addr
+        .email
+        .bytes()
+        .any(|b| b.is_ascii_control() || b.is_ascii_whitespace())
+        || addr.email.chars().any(char::is_whitespace)
+    {
+        return Err(EmailBuildError::InvalidAddress(format!(
+            "{field} contains whitespace or control characters"
+        )));
+    }
+    addr.email
+        .parse::<lettre::address::Address>()
+        .map_err(|err| EmailBuildError::InvalidAddress(err.to_string()))?;
+    Ok(())
+}
+
 fn to_mailbox(addr: &Address) -> Result<Mailbox, EmailBuildError> {
+    validate_address("address", addr)?;
     let email = addr
         .email
         .parse()
@@ -564,6 +639,8 @@ fn to_mailbox(addr: &Address) -> Result<Mailbox, EmailBuildError> {
 pub enum EmailBuildError {
     #[error("invalid address: {0}")]
     InvalidAddress(String),
+    #[error("invalid header: {0}")]
+    InvalidHeader(String),
     #[error("attachment error: {0}")]
     Attachment(#[from] AttachmentLoadError),
     #[error("failed to build message: {0}")]
@@ -1105,5 +1182,189 @@ multipart/alternative
         )
         .unwrap();
         assert_eq!(parse(&empty_raw).subject(), Some("No recipients yet"));
+    }
+
+    #[test]
+    fn rejects_header_control_chars_across_builders() {
+        for bad in ["\r", "\n", "\r\n", "\0"] {
+            let injected_subject = format!("Hello{bad}Bcc: attacker@evil.example");
+            let draft_subject = plain_draft(&injected_subject, "body");
+            assert!(
+                build_message_with_id_and_parts(
+                    &draft_subject,
+                    &sender(),
+                    false,
+                    &[],
+                    &[],
+                    "<m@example.com>",
+                )
+                .is_err(),
+                "subject with {bad:?} must fail"
+            );
+            assert!(
+                build_draft_rfc2822_with_parts(
+                    &draft_subject,
+                    &sender(),
+                    "<m@example.com>",
+                    None,
+                    &[],
+                    &[],
+                )
+                .is_err(),
+                "draft subject with {bad:?} must fail"
+            );
+
+            let mut draft_email = plain_draft("Normal", "body");
+            draft_email.to = vec![Address {
+                name: None,
+                email: format!("alice@example.com{bad}Bcc: attacker@evil.example"),
+            }];
+            assert!(
+                build_message_with_id_and_parts(
+                    &draft_email,
+                    &sender(),
+                    false,
+                    &[],
+                    &[],
+                    "<m@example.com>",
+                )
+                .is_err(),
+                "recipient email with {bad:?} must fail"
+            );
+            assert!(
+                build_draft_rfc2822_with_parts(
+                    &draft_email,
+                    &sender(),
+                    "<m@example.com>",
+                    None,
+                    &[],
+                    &[],
+                )
+                .is_err(),
+                "draft recipient email with {bad:?} must fail"
+            );
+
+            let mut draft_name = plain_draft("Normal", "body");
+            draft_name.to = vec![Address {
+                name: Some(format!("Alice{bad}Bcc: attacker@evil.example")),
+                email: "alice@example.com".into(),
+            }];
+            assert!(
+                build_message_with_id_and_parts(
+                    &draft_name,
+                    &sender(),
+                    false,
+                    &[],
+                    &[],
+                    "<m@example.com>",
+                )
+                .is_err(),
+                "display name with {bad:?} must fail"
+            );
+            assert!(
+                build_draft_rfc2822_with_parts(
+                    &draft_name,
+                    &sender(),
+                    "<m@example.com>",
+                    None,
+                    &[],
+                    &[],
+                )
+                .is_err(),
+                "draft display name with {bad:?} must fail"
+            );
+
+            let mut draft_reply = plain_draft("Normal", "body");
+            draft_reply.reply_headers = Some(mxr_core::types::ReplyHeaders {
+                in_reply_to: format!("<parent@example.com>{bad}Bcc: attacker@evil.example"),
+                references: vec!["<root@example.com>".into()],
+                thread_id: None,
+            });
+            assert!(
+                build_message_with_id_and_parts(
+                    &draft_reply,
+                    &sender(),
+                    false,
+                    &[],
+                    &[],
+                    "<m@example.com>",
+                )
+                .is_err(),
+                "in_reply_to with {bad:?} must fail"
+            );
+            assert!(
+                build_draft_rfc2822_with_parts(
+                    &draft_reply,
+                    &sender(),
+                    "<m@example.com>",
+                    None,
+                    &[],
+                    &[],
+                )
+                .is_err(),
+                "draft in_reply_to with {bad:?} must fail"
+            );
+
+            let mut draft_refs = plain_draft("Normal", "body");
+            draft_refs.reply_headers = Some(mxr_core::types::ReplyHeaders {
+                in_reply_to: "<parent@example.com>".into(),
+                references: vec![format!("<root@example.com>{bad}Bcc: attacker@evil.example")],
+                thread_id: None,
+            });
+            assert!(
+                build_message_with_id_and_parts(
+                    &draft_refs,
+                    &sender(),
+                    false,
+                    &[],
+                    &[],
+                    "<m@example.com>",
+                )
+                .is_err(),
+                "references with {bad:?} must fail"
+            );
+            assert!(
+                build_draft_rfc2822_with_parts(
+                    &draft_refs,
+                    &sender(),
+                    "<m@example.com>",
+                    None,
+                    &[],
+                    &[],
+                )
+                .is_err(),
+                "draft references with {bad:?} must fail"
+            );
+
+            let cal_reply = CalendarReplyMessage {
+                to: Address {
+                    name: Some("Organizer".into()),
+                    email: "organizer@example.com".into(),
+                },
+                subject: format!("Accepted{bad}Bcc: attacker@evil.example"),
+                body_text: "Accepted".into(),
+                ics: "BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n".into(),
+            };
+            assert!(
+                build_calendar_reply_message_with_id(&cal_reply, &sender(), "<c@example.com>")
+                    .is_err(),
+                "calendar reply subject with {bad:?} must fail"
+            );
+        }
+
+        let mut invalid_email_draft = plain_draft("Normal", "body");
+        invalid_email_draft.to = vec![Address {
+            name: None,
+            email: "not an email".into(),
+        }];
+        assert!(build_draft_rfc2822_with_parts(
+            &invalid_email_draft,
+            &sender(),
+            "<m@example.com>",
+            None,
+            &[],
+            &[],
+        )
+        .is_err());
     }
 }

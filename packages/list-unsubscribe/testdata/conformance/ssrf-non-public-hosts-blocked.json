@@ -1,0 +1,16 @@
+{
+  "name": "ssrf-non-public-hosts-blocked",
+  "description": "Loopback, link-local metadata, localhost, IPv4-mapped loopback, userinfo, and javascript URIs are rejected.",
+  "spec": {
+    "source": "RFC 8058",
+    "url": "https://www.rfc-editor.org/rfc/rfc8058#section-8",
+    "behavior": "Unsubscribe URLs targeting non-public hosts, private/loopback/link-local IPs, userinfo credentials, or non-HTTP(S) schemes must be rejected."
+  },
+  "input": {
+    "list_unsubscribe": "<http://127.0.0.1:8080/admin>, <http://169.254.169.254/latest/meta-data/>, <https://localhost/unsub>, <https://[::ffff:127.0.0.1]/unsub>, <https://user:pass@example.com/unsub>, <javascript:alert(1)>",
+    "list_unsubscribe_post": "List-Unsubscribe=One-Click"
+  },
+  "expected": {
+    "kind": "None"
+  }
+}

@@ -197,6 +197,10 @@ pub(crate) fn resolve_draft_sync_backend(
     None
 }
 
+pub(crate) fn is_permanent_quota_error(error: &str) -> bool {
+    error.to_ascii_uppercase().contains("OVERQUOTA")
+}
+
 fn provider_writes_allowed(state: &AppState) -> bool {
     !state.is_restore_pending()
         && state.config_snapshot().general.safety_policy != SafetyPolicy::ReadOnly
@@ -911,6 +915,23 @@ pub(crate) async fn sync_single_draft_locked(
         }
         return Ok(SyncSingleOutcome::Conflicted);
     }
+    let quota_failed_err = (record.info.state == DraftSyncState::Failed)
+        .then(|| {
+            record
+                .info
+                .sync_error
+                .as_deref()
+                .filter(|error| is_permanent_quota_error(error))
+        })
+        .flatten();
+    if let Some(err) = quota_failed_err {
+        if record.info.provider_draft_id.is_none() {
+            if !explicit_push {
+                return Ok(SyncSingleOutcome::Skipped);
+            }
+            return Err(err.to_string());
+        }
+    }
     let Some(local) = state
         .store
         .get_draft(draft_id)
@@ -1014,6 +1035,9 @@ pub(crate) async fn sync_single_draft_locked(
 
     match remote_revision {
         Some(ref rev) if stored_provider_revision.as_deref() == Some(rev.as_str()) => {
+            if quota_failed_err.is_some() && !explicit_push {
+                return Ok(SyncSingleOutcome::Skipped);
+            }
             if !local_dirty && !explicit_push {
                 if record.info.state != DraftSyncState::Synced
                     || record.synced_content_hash.is_none()
@@ -1540,6 +1564,16 @@ pub(crate) async fn reconcile_provider_drafts(
     let mut removed = 0;
     let mut first_error: Option<String> = None;
     for record in records {
+        if record.info.provider_draft_id.is_none()
+            && record.info.state == DraftSyncState::Failed
+            && record
+                .info
+                .sync_error
+                .as_deref()
+                .is_some_and(is_permanent_quota_error)
+        {
+            continue;
+        }
         let _draft_guard = state.acquire_draft_operation(&record.info.draft_id).await;
         match sync_single_draft_locked(state, &record.info.draft_id, false).await {
             Ok(SyncSingleOutcome::RemovedLocally) => removed += 1,
@@ -1576,6 +1610,15 @@ pub(crate) async fn process_pending_draft_sync(
         .await
         .map_err(|error| error.to_string())?;
     for record in pending {
+        if record.info.state == DraftSyncState::Failed
+            && record
+                .info
+                .sync_error
+                .as_deref()
+                .is_some_and(is_permanent_quota_error)
+        {
+            continue;
+        }
         let _draft_guard = state.acquire_draft_operation(&record.info.draft_id).await;
         match sync_single_draft_locked(state, &record.info.draft_id, false).await {
             Ok(SyncSingleOutcome::Skipped | SyncSingleOutcome::Unsupported) => {}

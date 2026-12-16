@@ -85,7 +85,6 @@ use mxr_core::{
         SortOrder, SubscriptionSummary,
     },
 };
-use mxr_mail_parse::parse_address_list;
 use mxr_protocol::{IpcPayload, Request, ResponseData};
 use request_types::*;
 use serde::{Deserialize, Serialize};
@@ -3453,11 +3452,49 @@ enum ComposeDraftValidation {
     Send,
 }
 
+fn validate_frontmatter_header_controls(
+    frontmatter: &ComposeFrontmatter,
+) -> Result<(), BridgeError> {
+    for (field, value) in [
+        ("to", frontmatter.to.as_str()),
+        ("cc", frontmatter.cc.as_str()),
+        ("bcc", frontmatter.bcc.as_str()),
+        ("from", frontmatter.from.as_str()),
+        ("subject", frontmatter.subject.as_str()),
+    ] {
+        if mxr_compose::contains_header_control_chars(value) {
+            return Err(BridgeError::InvalidDraft(format!(
+                "Draft errors: {field} contains forbidden control characters"
+            )));
+        }
+    }
+    if frontmatter
+        .in_reply_to
+        .as_deref()
+        .is_some_and(mxr_compose::contains_header_control_chars)
+    {
+        return Err(BridgeError::InvalidDraft(
+            "Draft errors: in-reply-to contains forbidden control characters".into(),
+        ));
+    }
+    if frontmatter
+        .references
+        .iter()
+        .any(|reference| mxr_compose::contains_header_control_chars(reference))
+    {
+        return Err(BridgeError::InvalidDraft(
+            "Draft errors: references contains forbidden control characters".into(),
+        ));
+    }
+    Ok(())
+}
+
 fn validate_compose_submission(
     frontmatter: &ComposeFrontmatter,
     body: &str,
     validation: ComposeDraftValidation,
 ) -> Result<(), BridgeError> {
+    validate_frontmatter_header_controls(frontmatter)?;
     let issues = match validation {
         ComposeDraftValidation::Incomplete => return Ok(()),
         ComposeDraftValidation::Save => mxr_compose::validate_draft_for_save(frontmatter, body),
@@ -3569,9 +3606,12 @@ async fn compose_draft_from_snapshot(
                 thread_id: frontmatter.thread_id.clone(),
             }),
         intent: frontmatter.intent,
-        to: parse_address_list(&frontmatter.to),
-        cc: parse_address_list(&frontmatter.cc),
-        bcc: parse_address_list(&frontmatter.bcc),
+        to: mxr_compose::parse_strict_address_list("to", &frontmatter.to)
+            .map_err(BridgeError::InvalidDraft)?,
+        cc: mxr_compose::parse_strict_address_list("cc", &frontmatter.cc)
+            .map_err(BridgeError::InvalidDraft)?,
+        bcc: mxr_compose::parse_strict_address_list("bcc", &frontmatter.bcc)
+            .map_err(BridgeError::InvalidDraft)?,
         subject: frontmatter.subject.clone(),
         content: DraftContent::markdown(body),
         managed_attachments: None,

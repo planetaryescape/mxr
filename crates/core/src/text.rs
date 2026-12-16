@@ -113,6 +113,34 @@ pub fn is_bidi_control(c: char) -> bool {
     )
 }
 
+/// Sanitize a mail-controlled attachment filename to a single safe filename
+/// free of path separators, parent traversals, NUL/control bytes, and BiDi
+/// override characters. Falls back to `fallback` if nothing usable remains.
+pub fn sanitize_attachment_filename(raw: &str, fallback: &str) -> String {
+    let stripped: String = raw
+        .chars()
+        .filter(|&c| {
+            !matches!(c as u32, 0x00..=0x1F | 0x7F..=0x9F | 0x2028 | 0x2029) && !is_bidi_control(c)
+        })
+        .collect();
+    let Some(segment) = stripped.split(['/', '\\']).rfind(|part| !part.is_empty()) else {
+        return fallback.to_string();
+    };
+    let trimmed = segment.trim();
+    if trimmed.is_empty() || matches!(trimmed, "." | "..") {
+        return fallback.to_string();
+    }
+    let mut clean = trimmed.to_string();
+    while clean.contains("..") {
+        clean = clean.replace("..", ".");
+    }
+    let final_name = clean.trim();
+    if final_name.is_empty() || final_name == "." {
+        return fallback.to_string();
+    }
+    final_name.to_string()
+}
+
 pub fn normalize_message_id_header(value: &str) -> String {
     const HEADER_WHITESPACE: [char; 4] = [' ', '\t', '\r', '\n'];
     value
@@ -132,7 +160,7 @@ pub fn normalize_optional_message_id_header(value: Option<&str>) -> Option<Strin
 mod tests {
     use super::{
         is_bidi_control, normalize_message_id_header, normalize_optional_message_id_header,
-        terminal_text, truncate_to_char_boundary,
+        sanitize_attachment_filename, terminal_text, truncate_to_char_boundary,
     };
 
     #[test]
@@ -181,6 +209,46 @@ mod tests {
         assert_eq!(
             normalize_optional_message_id_header(Some(" <Msg-1@Example.ORG> ")),
             Some("msg-1@example.org".to_string())
+        );
+    }
+
+    #[test]
+    fn sanitizes_attachment_filenames() {
+        assert_eq!(
+            sanitize_attachment_filename("../../.bashrc", "attachment-0"),
+            ".bashrc"
+        );
+        assert_eq!(
+            sanitize_attachment_filename(r"..\..\evil.bat", "attachment-1"),
+            "evil.bat"
+        );
+        assert_eq!(
+            sanitize_attachment_filename("/tmp/pwn", "attachment-2"),
+            "pwn"
+        );
+        assert_eq!(
+            sanitize_attachment_filename("safe.txt\0.exe", "attachment-3"),
+            "safe.txt.exe"
+        );
+        assert_eq!(
+            sanitize_attachment_filename("invoice_\u{202e}fdp.exe", "attachment-4"),
+            "invoice_fdp.exe"
+        );
+        assert_eq!(
+            sanitize_attachment_filename("..", "attachment-5"),
+            "attachment-5"
+        );
+        assert_eq!(
+            sanitize_attachment_filename("...", "attachment-5"),
+            "attachment-5"
+        );
+        assert_eq!(
+            sanitize_attachment_filename("", "attachment-6"),
+            "attachment-6"
+        );
+        assert_eq!(
+            sanitize_attachment_filename("résumé_2026_日本語.pdf", "attachment-7"),
+            "résumé_2026_日本語.pdf"
         );
     }
 }

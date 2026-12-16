@@ -21,7 +21,9 @@ use mxr_core::types::{
     UnsubscribeMethod,
 };
 use regex::Regex;
+use std::net::{Ipv4Addr, Ipv6Addr};
 use std::sync::OnceLock;
+use url::{Host, Url};
 
 #[derive(Debug, Clone)]
 pub struct ParsedHeaders {
@@ -118,12 +120,135 @@ pub fn parse_address_list(raw: &str) -> Vec<Address> {
         .unwrap_or_default()
 }
 
+pub fn all_from_addresses(raw_headers: &str) -> Vec<Address> {
+    let mut raw_message = normalize_header_block(raw_headers);
+    raw_message.push_str("\r\n");
+    let Some(parsed) = MessageParser::default().parse(raw_message.as_bytes()) else {
+        return Vec::new();
+    };
+    parsed
+        .headers()
+        .all_from()
+        .flat_map(extract_addrs)
+        .collect()
+}
+
 pub fn parse_message_metadata_from_raw(raw_message: &[u8]) -> Result<MessageMetadata, ParseError> {
     let parsed = MessageParser::default()
         .parse(raw_message)
         .ok_or(ParseError::InvalidMessage)?;
     let raw_headers = extract_raw_header_block(raw_message);
     Ok(extract_metadata(&parsed, raw_headers))
+}
+
+pub fn is_safe_unsubscribe_url(raw: &str, require_https: bool) -> bool {
+    let Ok(parsed) = Url::parse(raw) else {
+        return false;
+    };
+    let scheme_ok = if require_https {
+        parsed.scheme() == "https"
+    } else {
+        matches!(parsed.scheme(), "https" | "http")
+    };
+    if !scheme_ok {
+        return false;
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return false;
+    }
+    match parsed.host() {
+        Some(Host::Ipv4(v4)) => is_public_ipv4(v4),
+        Some(Host::Ipv6(v6)) => is_public_ipv6(v6),
+        Some(Host::Domain(domain)) => is_public_domain(domain),
+        None => false,
+    }
+}
+
+fn is_public_ipv4(v4: Ipv4Addr) -> bool {
+    let o = v4.octets();
+    !(v4.is_loopback()
+        || v4.is_private()
+        || v4.is_link_local()
+        || v4.is_broadcast()
+        || v4.is_unspecified()
+        || v4.is_multicast()
+        || v4.is_documentation()
+        || o[0] == 0
+        || (o[0] == 100 && (o[1] & 0xC0) == 64)
+        || (o[0] == 192 && o[1] == 0 && o[2] == 0)
+        || (o[0] == 198 && (o[1] == 18 || o[1] == 19))
+        || o[0] >= 240)
+}
+
+fn ipv4_from_segments(hi: u16, lo: u16) -> Ipv4Addr {
+    Ipv4Addr::new(
+        (hi >> 8) as u8,
+        (hi & 0xFF) as u8,
+        (lo >> 8) as u8,
+        (lo & 0xFF) as u8,
+    )
+}
+
+fn is_public_ipv6(v6: Ipv6Addr) -> bool {
+    if v6.is_loopback() || v6.is_unspecified() || v6.is_multicast() {
+        return false;
+    }
+    if let Some(mapped) = v6.to_ipv4_mapped() {
+        return is_public_ipv4(mapped);
+    }
+    let s = v6.segments();
+    if (s[0] & 0xFE00) == 0xFC00
+        || (s[0] & 0xFFC0) == 0xFE80
+        || (s[0] & 0xFFC0) == 0xFEC0
+        || (s[0] == 0x2001 && s[1] == 0x0DB8)
+    {
+        return false;
+    }
+    if s[0..6] == [0, 0, 0, 0, 0, 0] {
+        return is_public_ipv4(ipv4_from_segments(s[6], s[7]));
+    }
+    if s[0..4] == [0, 0, 0, 0] && s[4] == 0xFFFF && s[5] == 0 {
+        return is_public_ipv4(ipv4_from_segments(s[6], s[7]));
+    }
+    if s[0] == 0x0064 && s[1] == 0xFF9B {
+        if s[2] == 0x0001 {
+            return false;
+        }
+        if s[2..6] == [0, 0, 0, 0] {
+            return is_public_ipv4(ipv4_from_segments(s[6], s[7]));
+        }
+    }
+    if s[0] == 0x2002 {
+        return is_public_ipv4(ipv4_from_segments(s[1], s[2]));
+    }
+    if s[0] == 0x2001 && s[1] == 0x0000 {
+        return is_public_ipv4(ipv4_from_segments(s[2], s[3]))
+            && is_public_ipv4(ipv4_from_segments(!s[6], !s[7]));
+    }
+    true
+}
+
+fn is_public_domain(domain: &str) -> bool {
+    let trimmed = domain.trim_end_matches('.');
+    if trimmed.is_empty() {
+        return false;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if lower == "localhost"
+        || lower.ends_with(".localhost")
+        || lower.ends_with(".local")
+        || lower.ends_with(".internal")
+    {
+        return false;
+    }
+    if let Ok(v4) = lower.parse::<Ipv4Addr>() {
+        return is_public_ipv4(v4);
+    }
+    let unbracketed = lower.trim_start_matches('[').trim_end_matches(']');
+    if let Ok(v6) = unbracketed.parse::<Ipv6Addr>() {
+        return is_public_ipv6(v6);
+    }
+    lower.contains('.')
 }
 
 pub fn body_unsubscribe_from_html(html: &str) -> Option<UnsubscribeMethod> {
@@ -136,48 +261,67 @@ pub fn body_unsubscribe_from_html(html: &str) -> Option<UnsubscribeMethod> {
         .build()
         .expect("body unsubscribe regex should compile")
     });
-    re.captures(html).and_then(|caps| {
-        caps.get(1).map(|url| UnsubscribeMethod::BodyLink {
-            url: html_unescape(url.as_str()),
-        })
+    re.captures_iter(html).find_map(|caps| {
+        let url = html_unescape(caps.get(1)?.as_str());
+        is_safe_unsubscribe_url(&url, false).then_some(UnsubscribeMethod::BodyLink { url })
     })
 }
 
 pub fn decode_format_flowed(text: &str, delsp: bool) -> String {
     let mut out = String::new();
     let mut current = String::new();
+    let mut current_quote_depth: Option<usize> = None;
 
     for line in text.lines() {
-        if line == "-- " {
-            flush_paragraph(&mut out, &mut current);
+        let quote_depth = line.bytes().take_while(|&b| b == b'>').count();
+        if quote_depth == 0 && line == "-- " {
+            flush_flowed_paragraph(&mut out, &mut current, &mut current_quote_depth);
             out.push_str("-- \n");
             continue;
         }
 
-        if line.is_empty() {
-            flush_paragraph(&mut out, &mut current);
+        let rest = &line[quote_depth..];
+        let content = rest.strip_prefix(' ').unwrap_or(rest);
+
+        if current_quote_depth.is_some_and(|depth| depth != quote_depth) {
+            flush_flowed_paragraph(&mut out, &mut current, &mut current_quote_depth);
+        }
+
+        if content.is_empty() {
+            flush_flowed_paragraph(&mut out, &mut current, &mut current_quote_depth);
+            for _ in 0..quote_depth {
+                out.push('>');
+            }
             out.push('\n');
             continue;
         }
 
-        let flowed = line.ends_with(' ');
-        let segment = if flowed && delsp {
-            line.trim_end_matches(' ')
-        } else {
-            line
-        };
+        if quote_depth > 0 && content == "-- " {
+            flush_flowed_paragraph(&mut out, &mut current, &mut current_quote_depth);
+            for _ in 0..quote_depth {
+                out.push('>');
+            }
+            out.push_str(" -- \n");
+            continue;
+        }
 
-        current.push_str(segment);
-        if flowed {
-            if !delsp {
-                current.push(' ');
+        if current_quote_depth.is_none() {
+            current_quote_depth = Some(quote_depth);
+        }
+
+        if let Some(stripped) = content.strip_suffix(' ') {
+            if delsp {
+                current.push_str(stripped);
+            } else {
+                current.push_str(content);
             }
         } else {
-            flush_paragraph(&mut out, &mut current);
+            current.push_str(content);
+            flush_flowed_paragraph(&mut out, &mut current, &mut current_quote_depth);
         }
     }
 
-    flush_paragraph(&mut out, &mut current);
+    flush_flowed_paragraph(&mut out, &mut current, &mut current_quote_depth);
     out.trim_end().to_string()
 }
 
@@ -436,7 +580,11 @@ pub fn extract_parsed_headers(
     fallback_date: Option<DateTime<Utc>>,
 ) -> ParsedHeaders {
     ParsedHeaders {
-        from: message.from().and_then(extract_first_addr),
+        from: message
+            .headers()
+            .all_from()
+            .next()
+            .and_then(extract_first_addr),
         to: message.to().map(extract_addrs).unwrap_or_default(),
         cc: message.cc().map(extract_addrs).unwrap_or_default(),
         bcc: message.bcc().map(extract_addrs).unwrap_or_default(),
@@ -550,25 +698,115 @@ fn extract_addrs(addresses: mail_parser::AddressList<'_>) -> Vec<Address> {
     addresses.mailboxes().map(to_address).collect()
 }
 
+fn sanitize_address_field(value: &str) -> String {
+    value
+        .chars()
+        .filter(|&c| !mxr_core::text::is_bidi_control(c) && !matches!(c, '\0' | '\r' | '\n'))
+        .collect()
+}
+
 fn to_address(addr: mail_parser::Mailbox<'_>) -> Address {
-    Address {
-        name: addr.name().map(std::string::ToString::to_string),
-        email: addr.address().unwrap_or_default().to_string(),
-    }
+    let name = addr.name().and_then(|raw| {
+        let cleaned = sanitize_address_field(raw);
+        let trimmed = cleaned.trim();
+        (!trimmed.is_empty()).then(|| trimmed.to_string())
+    });
+    let email = addr
+        .address()
+        .map_or_else(String::new, sanitize_address_field);
+    Address { name, email }
+}
+
+fn is_valid_mailto_address(address: &str) -> bool {
+    !address.is_empty()
+        && address.contains('@')
+        && !address
+            .chars()
+            .any(|c| matches!(c, '\r' | '\n' | '\0' | ',') || c.is_whitespace())
+}
+
+fn has_header_injection_char(value: &str) -> bool {
+    value.chars().any(|c| matches!(c, '\r' | '\n' | '\0'))
 }
 
 fn parse_unsubscribe(message: &Message<'_>) -> UnsubscribeMethod {
     let headers = message.headers();
-    let value = headers
+    let raw_value = headers
         .get("List-Unsubscribe")
         .map(|header| String::from_utf8_lossy(header.raw_value()));
+    let Some(raw_value) = raw_value.as_deref() else {
+        return UnsubscribeMethod::None;
+    };
     let post = headers
         .get("List-Unsubscribe-Post")
         .map(|header| String::from_utf8_lossy(header.raw_value()));
-    convert_unsubscribe(list_unsubscribe::parse_with_post(
-        value.as_deref().unwrap_or_default(),
+    let one_click_requested = post.as_deref().is_some_and(|v| {
+        v.to_ascii_lowercase()
+            .contains("list-unsubscribe=one-click")
+    });
+
+    let mut safe_entries = Vec::new();
+    for raw_entry in raw_value.split(',') {
+        let trimmed = raw_entry.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let inner = trimmed
+            .strip_prefix('<')
+            .and_then(|s| s.strip_suffix('>'))
+            .unwrap_or(trimmed)
+            .trim();
+        if inner.is_empty() {
+            continue;
+        }
+        if inner
+            .get(..7)
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("mailto:"))
+        {
+            let rest = &inner[7..];
+            let address = rest.split_once('?').map_or(rest, |(addr, _)| addr);
+            if is_valid_mailto_address(address) {
+                safe_entries.push(format!("<{inner}>"));
+            }
+        } else if inner
+            .get(..8)
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("https://"))
+        {
+            if is_safe_unsubscribe_url(inner, true) {
+                safe_entries.push(format!("<{inner}>"));
+            }
+        } else if inner
+            .get(..7)
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("http://"))
+            && !one_click_requested
+            && is_safe_unsubscribe_url(inner, false)
+        {
+            safe_entries.push(format!("<{inner}>"));
+        }
+    }
+
+    if safe_entries.is_empty() {
+        return UnsubscribeMethod::None;
+    }
+
+    let filtered = safe_entries.join(", ");
+    let candidate = convert_unsubscribe(list_unsubscribe::parse_with_post(
+        &filtered,
         post.as_deref(),
-    ))
+    ));
+    match candidate {
+        UnsubscribeMethod::OneClick { ref url } if is_safe_unsubscribe_url(url, true) => candidate,
+        UnsubscribeMethod::HttpLink { ref url } if is_safe_unsubscribe_url(url, false) => candidate,
+        UnsubscribeMethod::Mailto {
+            ref address,
+            ref subject,
+        } if is_valid_mailto_address(address)
+            && !subject.as_deref().is_some_and(has_header_injection_char) =>
+        {
+            candidate
+        }
+        _ => UnsubscribeMethod::None,
+    }
 }
 
 /// Normalize every line ending — CRLF, bare CR, and LF — to CRLF so downstream
@@ -643,13 +881,22 @@ pub fn extract_raw_header_block(raw_message: &[u8]) -> Option<String> {
     Some(header_block.to_string())
 }
 
-fn flush_paragraph(out: &mut String, current: &mut String) {
-    if current.is_empty() {
-        return;
+fn flush_flowed_paragraph(
+    out: &mut String,
+    current: &mut String,
+    current_quote_depth: &mut Option<usize>,
+) {
+    if let Some(depth) = current_quote_depth.take() {
+        for _ in 0..depth {
+            out.push('>');
+        }
+        if depth > 0 && !current.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(current);
+        out.push('\n');
+        current.clear();
     }
-    out.push_str(current);
-    out.push('\n');
-    current.clear();
 }
 
 fn html_unescape(value: &str) -> String {
@@ -808,7 +1055,138 @@ mod tests {
         let text = "Hello there \r\nworld\r\n\r\nNext paragraph\r\n";
         assert_eq!(
             decode_format_flowed(text, false),
-            "Hello there  world\n\nNext paragraph"
+            "Hello there world\n\nNext paragraph"
+        );
+    }
+
+    #[test]
+    fn decodes_format_flowed_delsp_signature_space_stuffing_and_quotes() {
+        let flowed_delsp = concat!(
+            "This paragraph is soft-wrapped across  \r\n",
+            "multiple lines using RFC 3676 flowed  \r\n",
+            "formatting.\r\n",
+            "\r\n",
+            "-- \r\n",
+            "Flowed Signature\r\n",
+        );
+        assert_eq!(
+            decode_format_flowed(flowed_delsp, true),
+            "This paragraph is soft-wrapped across multiple lines using RFC 3676 flowed formatting.\n\n-- \nFlowed Signature"
+        );
+
+        let stuffed = " From Alice\r\n > not quoted\r\n  indented\r\n";
+        assert_eq!(
+            decode_format_flowed(stuffed, false),
+            "From Alice\n> not quoted\n indented"
+        );
+
+        let quoted = "> First quoted \r\n> line\r\n>> Nested \r\n>> quote\r\nReply line\r\n";
+        assert_eq!(
+            decode_format_flowed(quoted, false),
+            "> First quoted line\n>> Nested quote\nReply line"
+        );
+    }
+
+    #[test]
+    fn strips_bidi_and_control_chars_from_addresses() {
+        let raw = "From: Finance \u{202E}moc.ynapmoc@oec <spoof@evil.example>\r\nTo: user@example.com\r\nSubject: Test\r\n\r\n";
+        let parsed = parse_headers_from_raw(raw, Some(Utc::now())).unwrap();
+        let from = parsed.from.unwrap();
+        assert_eq!(from.email, "spoof@evil.example");
+        assert!(!from
+            .name
+            .as_deref()
+            .unwrap_or_default()
+            .contains('\u{202E}'));
+        assert_eq!(from.name.as_deref(), Some("Finance moc.ynapmoc@oec"));
+    }
+
+    #[test]
+    fn duplicate_from_uses_first_and_all_from_addresses_returns_all() {
+        let raw = concat!(
+            "From: Attacker <attacker@evil.example>\r\n",
+            "From: CEO <ceo@company.com>\r\n",
+            "To: user@example.com\r\n",
+            "Subject: Dup From\r\n",
+        );
+        let parsed = parse_headers_from_raw(raw, Some(Utc::now())).unwrap();
+        assert_eq!(parsed.from.unwrap().email, "attacker@evil.example");
+        let all = all_from_addresses(raw);
+        assert_eq!(
+            all.iter().map(|a| a.email.as_str()).collect::<Vec<_>>(),
+            vec!["attacker@evil.example", "ceo@company.com"]
+        );
+    }
+
+    #[test]
+    fn blocks_ssrf_http_downgrade_and_unsafe_mailto_in_unsubscribe() {
+        let ssrf = parse_headers_from_raw(
+            concat!(
+                "From: a@example.com\r\n",
+                "List-Unsubscribe: <http://127.0.0.1:8080/admin>, <http://169.254.169.254/latest/meta-data/>, <javascript:alert(1)>, <http://example.com/downgrade>\r\n",
+                "List-Unsubscribe-Post: List-Unsubscribe=One-Click\r\n",
+            ),
+            Some(Utc::now()),
+        )
+        .unwrap();
+        assert_eq!(ssrf.unsubscribe, UnsubscribeMethod::None);
+
+        let mixed = parse_headers_from_raw(
+            concat!(
+                "From: a@example.com\r\n",
+                "List-Unsubscribe: <javascript:alert(1)>, <https://news.example/unsub?id=99>, <mailto:unsub@news.example>\r\n",
+                "List-Unsubscribe-Post: List-Unsubscribe=One-Click\r\n",
+            ),
+            Some(Utc::now()),
+        )
+        .unwrap();
+        assert_eq!(
+            mixed.unsubscribe,
+            UnsubscribeMethod::OneClick {
+                url: "https://news.example/unsub?id=99".into(),
+            }
+        );
+
+        let bad_mailto = parse_headers_from_raw(
+            concat!(
+                "From: a@example.com\r\n",
+                "List-Unsubscribe: <mailto:unsub@news.example?subject=bye%0d%0abcc:evil@example.com>\r\n",
+            ),
+            Some(Utc::now()),
+        )
+        .unwrap();
+        assert_eq!(bad_mailto.unsubscribe, UnsubscribeMethod::None);
+
+        assert!(!is_safe_unsubscribe_url(
+            "https://user:pass@example.com/u",
+            true
+        ));
+        assert!(!is_safe_unsubscribe_url("https://localhost/u", true));
+        assert!(!is_safe_unsubscribe_url("https://foo.local/u", true));
+        assert!(!is_safe_unsubscribe_url("https://foo.internal/u", true));
+        assert!(!is_safe_unsubscribe_url("https://metadata/u", true));
+        assert!(!is_safe_unsubscribe_url(
+            "https://[::ffff:127.0.0.1]/u",
+            true
+        ));
+        assert!(!is_safe_unsubscribe_url("https://100.64.0.1/u", true));
+        assert!(is_safe_unsubscribe_url("https://example.com/u", true));
+        assert!(!is_safe_unsubscribe_url("http://example.com/u", true));
+        assert!(is_safe_unsubscribe_url("http://example.com/u", false));
+    }
+
+    #[test]
+    fn body_unsubscribe_skips_unsafe_hrefs() {
+        let html = concat!(
+            r#"<a href="javascript:unsubscribe()">bad1</a>"#,
+            r#"<a href="http://127.0.0.1:8080/unsubscribe">bad2</a>"#,
+            r#"<a href="https://example.com/unsubscribe?id=7">good</a>"#,
+        );
+        assert_eq!(
+            body_unsubscribe_from_html(html),
+            Some(UnsubscribeMethod::BodyLink {
+                url: "https://example.com/unsubscribe?id=7".into(),
+            })
         );
     }
 

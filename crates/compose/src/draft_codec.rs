@@ -17,13 +17,49 @@ use chrono::{DateTime, Utc};
 use mxr_core::types::{Address, Draft, DraftContent, ReplyHeaders};
 use std::path::PathBuf;
 
+fn format_display_name(name: &str) -> String {
+    let trimmed = name.trim();
+    let needs_quotes = trimmed.bytes().any(|b| {
+        matches!(
+            b,
+            b',' | b';'
+                | b':'
+                | b'<'
+                | b'>'
+                | b'"'
+                | b'\\'
+                | b'('
+                | b')'
+                | b'@'
+                | b'.'
+                | b'['
+                | b']'
+        )
+    });
+    if !needs_quotes {
+        return trimmed.to_string();
+    }
+    let mut quoted = String::with_capacity(trimmed.len() + 2);
+    quoted.push('"');
+    for ch in trimmed.chars() {
+        if matches!(ch, '"' | '\\') {
+            quoted.push('\\');
+        }
+        quoted.push(ch);
+    }
+    quoted.push('"');
+    quoted
+}
+
 /// Render a list of addresses back into a `"Name <email>, email"` header
 /// string suitable for a compose-file `to:`/`cc:`/`bcc:` field.
 pub fn format_addresses(addresses: &[Address]) -> String {
     addresses
         .iter()
         .map(|address| match address.name.as_deref() {
-            Some(name) if !name.trim().is_empty() => format!("{name} <{}>", address.email),
+            Some(name) if !name.trim().is_empty() => {
+                format!("{} <{}>", format_display_name(name), address.email)
+            }
             _ => address.email.clone(),
         })
         .collect::<Vec<_>>()
@@ -38,17 +74,46 @@ pub fn format_addresses(addresses: &[Address]) -> String {
 /// wrong identity. The daemon separately validates that the resulting address
 /// is one the account *owns* before sending.
 pub fn parse_from_field(from: &str) -> Result<Option<Address>, ComposeError> {
+    if crate::contains_header_control_chars(from) {
+        return Err(ComposeError::InvalidFrom(from.trim().to_string()));
+    }
     let trimmed = from.trim();
     if trimmed.is_empty() {
         return Ok(None);
     }
-    match mxr_mail_parse::parse_address_list(trimmed)
-        .into_iter()
-        .next()
-    {
-        Some(address) if address.email.contains('@') => Ok(Some(address)),
-        _ => Err(ComposeError::InvalidFrom(trimmed.to_string())),
+    let mut addresses = crate::parse_strict_address_list("from", trimmed)
+        .map_err(|_| ComposeError::InvalidFrom(trimmed.to_string()))?;
+    if addresses.len() != 1 {
+        return Err(ComposeError::InvalidFrom(trimmed.to_string()));
     }
+    Ok(addresses.pop())
+}
+
+fn validate_frontmatter_headers(frontmatter: &ComposeFrontmatter) -> Result<(), ComposeError> {
+    if crate::contains_header_control_chars(&frontmatter.subject) {
+        return Err(ComposeError::InvalidFrontmatter(
+            "Subject contains forbidden control characters".into(),
+        ));
+    }
+    if frontmatter
+        .in_reply_to
+        .as_deref()
+        .is_some_and(crate::contains_header_control_chars)
+    {
+        return Err(ComposeError::InvalidFrontmatter(
+            "In-Reply-To contains forbidden control characters".into(),
+        ));
+    }
+    if frontmatter
+        .references
+        .iter()
+        .any(|reference| crate::contains_header_control_chars(reference))
+    {
+        return Err(ComposeError::InvalidFrontmatter(
+            "References contains forbidden control characters".into(),
+        ));
+    }
+    Ok(())
 }
 
 /// Build editor frontmatter from a stored draft. `from` is the sending
@@ -133,11 +198,15 @@ pub fn apply_edited_compose_file(
                 "Forward session identity changed; reopen the draft".into(),
             ));
         }
+        validate_frontmatter_headers(&frontmatter)?;
         let mut draft = existing.clone();
         draft.from = parse_from_field(&frontmatter.from)?;
-        draft.to = mxr_mail_parse::parse_address_list(&frontmatter.to);
-        draft.cc = mxr_mail_parse::parse_address_list(&frontmatter.cc);
-        draft.bcc = mxr_mail_parse::parse_address_list(&frontmatter.bcc);
+        draft.to = crate::parse_strict_address_list("to", &frontmatter.to)
+            .map_err(ComposeError::InvalidFrontmatter)?;
+        draft.cc = crate::parse_strict_address_list("cc", &frontmatter.cc)
+            .map_err(ComposeError::InvalidFrontmatter)?;
+        draft.bcc = crate::parse_strict_address_list("bcc", &frontmatter.bcc)
+            .map_err(ComposeError::InvalidFrontmatter)?;
         draft.subject = frontmatter.subject.clone();
         draft.attachments = frontmatter.attach.iter().map(PathBuf::from).collect();
         draft.content = DraftContent::markdown(body);
@@ -148,6 +217,14 @@ pub fn apply_edited_compose_file(
     if existing.content.is_html() {
         return Err(ComposeError::HtmlDraftNotEditable);
     }
+    validate_frontmatter_headers(&frontmatter)?;
+    let from = parse_from_field(&frontmatter.from)?;
+    let to = crate::parse_strict_address_list("to", &frontmatter.to)
+        .map_err(ComposeError::InvalidFrontmatter)?;
+    let cc = crate::parse_strict_address_list("cc", &frontmatter.cc)
+        .map_err(ComposeError::InvalidFrontmatter)?;
+    let bcc = crate::parse_strict_address_list("bcc", &frontmatter.bcc)
+        .map_err(ComposeError::InvalidFrontmatter)?;
 
     let reply_headers = frontmatter
         .in_reply_to
@@ -183,16 +260,16 @@ pub fn apply_edited_compose_file(
         revision: existing.revision,
         id: existing.id.clone(),
         account_id: existing.account_id.clone(),
-        from: parse_from_field(&frontmatter.from)?,
+        from,
         reply_headers,
         intent: if frontmatter.intent == mxr_core::DraftIntent::New {
             existing.intent
         } else {
             frontmatter.intent
         },
-        to: mxr_mail_parse::parse_address_list(&frontmatter.to),
-        cc: mxr_mail_parse::parse_address_list(&frontmatter.cc),
-        bcc: mxr_mail_parse::parse_address_list(&frontmatter.bcc),
+        to,
+        cc,
+        bcc,
         subject: frontmatter.subject,
         content: DraftContent::markdown(body),
         managed_attachments: Some(managed_attachments),
@@ -312,5 +389,51 @@ mod tests {
         let now = DateTime::from_timestamp(1_700_000_500, 0).unwrap();
         let err = apply_edited_compose_file(&draft, file, now).unwrap_err();
         assert!(matches!(err, ComposeError::HtmlDraftNotEditable));
+    }
+
+    #[test]
+    fn apply_edited_compose_file_and_parse_from_reject_injection_and_smuggling() {
+        assert!(parse_from_field("me@example.org\r\nBcc: evil@example.org").is_err());
+        assert!(parse_from_field("a@example.org, b@example.org").is_err());
+        assert!(parse_from_field("me@example.org Bcc: evil@example.org").is_err());
+
+        let draft = sample_draft();
+        let now = DateTime::from_timestamp(1_700_000_500, 0).unwrap();
+        let smuggled =
+            "---\nto: \"alice@example.org Bcc: evil@example.org\"\nsubject: Hi\nfrom: me@example.com\n---\n\nBody.";
+        assert!(apply_edited_compose_file(&draft, smuggled, now).is_err());
+
+        let injected_subject =
+            "---\nto: alice@example.org\nsubject: \"Hi\\r\\nBcc: evil@example.org\"\nfrom: me@example.com\n---\n\nBody.";
+        assert!(apply_edited_compose_file(&draft, injected_subject, now).is_err());
+    }
+
+    #[test]
+    fn round_trip_quotes_display_names_with_commas_and_colons() {
+        let mut draft = sample_draft();
+        draft.from = Some(Address {
+            name: Some("Ops: Primary".into()),
+            email: "me@example.com".into(),
+        });
+        draft.to = vec![
+            Address {
+                name: Some("Doe, Jane".into()),
+                email: "jane@example.org".into(),
+            },
+            Address {
+                name: Some("Bob \"Builder\"".into()),
+                email: "bob@example.org".into(),
+            },
+        ];
+        let rendered = draft_to_compose_file(&draft, "me@example.com").unwrap();
+        let reparsed = apply_edited_compose_file(&draft, &rendered, Utc::now()).unwrap();
+        assert_eq!(reparsed.to.len(), 2);
+        assert_eq!(reparsed.to[0].name.as_deref(), Some("Doe, Jane"));
+        assert_eq!(reparsed.to[0].email, "jane@example.org");
+        assert_eq!(reparsed.to[1].email, "bob@example.org");
+        assert_eq!(
+            reparsed.from.as_ref().map(|a| a.email.as_str()),
+            Some("me@example.com")
+        );
     }
 }

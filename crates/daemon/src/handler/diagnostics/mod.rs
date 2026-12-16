@@ -362,31 +362,34 @@ pub(crate) async fn count_search_matches(
     Ok(execution.total as u32)
 }
 
+fn format_address(addr: &mxr_core::types::Address) -> String {
+    format!("{} <{}>", addr.name.as_deref().unwrap_or(""), addr.email)
+}
+
 pub(crate) async fn get_headers(state: &AppState, message_id: &MessageId) -> HandlerResult {
     match state.store.get_envelope(message_id).await? {
         Some(envelope) => {
+            let body = state.store.get_body(message_id).await.ok().flatten();
             let mut headers = Vec::new();
-            headers.push((
-                "From".to_string(),
-                format!(
-                    "{} <{}>",
-                    envelope.from.name.as_deref().unwrap_or(""),
-                    envelope.from.email
-                ),
-            ));
+            let from_addresses = body
+                .as_ref()
+                .and_then(|b| b.metadata.raw_headers.as_deref())
+                .map(mxr_mail_parse::all_from_addresses)
+                .filter(|addrs| !addrs.is_empty());
+            if let Some(addrs) = from_addresses {
+                for addr in &addrs {
+                    headers.push(("From".to_string(), format_address(addr)));
+                }
+            } else {
+                headers.push(("From".to_string(), format_address(&envelope.from)));
+            }
             headers.push(("Subject".to_string(), envelope.subject.clone()));
             headers.push(("Date".to_string(), envelope.date.to_rfc3339()));
             for addr in &envelope.to {
-                headers.push((
-                    "To".to_string(),
-                    format!("{} <{}>", addr.name.as_deref().unwrap_or(""), addr.email),
-                ));
+                headers.push(("To".to_string(), format_address(addr)));
             }
             for addr in &envelope.cc {
-                headers.push((
-                    "Cc".to_string(),
-                    format!("{} <{}>", addr.name.as_deref().unwrap_or(""), addr.email),
-                ));
+                headers.push(("Cc".to_string(), format_address(addr)));
             }
             if let Some(mid) = &envelope.message_id_header {
                 headers.push(("Message-ID".to_string(), mid.clone()));
@@ -394,7 +397,7 @@ pub(crate) async fn get_headers(state: &AppState, message_id: &MessageId) -> Han
             if let Some(irt) = &envelope.in_reply_to {
                 headers.push(("In-Reply-To".to_string(), irt.clone()));
             }
-            if let Ok(Some(body)) = state.store.get_body(message_id).await {
+            if let Some(body) = body {
                 if let Some(list_id) = body.metadata.list_id {
                     headers.push(("List-Id".to_string(), list_id));
                 }

@@ -26,6 +26,7 @@ list-unsubscribe = { workspace = true }
 mail-parser = { workspace = true }
 regex = { workspace = true }
 thiserror = { workspace = true }
+url = { workspace = true }
 mail-auth = { workspace = true, optional = true }
 hickory-resolver = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true }

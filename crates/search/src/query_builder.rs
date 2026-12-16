@@ -179,17 +179,6 @@ impl<'a> QueryBuilder<'a> {
         Box::new(TermQuery::new(term, IndexRecordOption::Basic))
     }
 
-    fn text_fields_boosts(&self) -> Vec<(Field, f32)> {
-        vec![
-            (self.subject, 3.0),
-            (self.from_name, 2.0),
-            (self.from_email, 2.0),
-            (self.snippet, 1.0),
-            (self.body_text, 0.5),
-            (self.attachment_filenames, 0.75),
-        ]
-    }
-
     /// Any of the words in free prose (a draft, a question, a subject),
     /// ranked by relevance. Prose is not query syntax: "Re: ..." or
     /// "foo: bar" must not parse as a field filter. It searches the same
@@ -224,26 +213,38 @@ impl<'a> QueryBuilder<'a> {
     }
 
     fn build_text_query(&self, text: &str) -> Box<dyn Query> {
-        let fields_boosts = self.text_fields_boosts();
-
         let tokens = tokenize_text_value(text);
-        if tokens.is_empty() {
-            return self.build_text_token_query(&fields_boosts, &text.to_lowercase());
-        }
-        if tokens.len() == 1 {
-            return self.build_text_token_query(&fields_boosts, &tokens[0]);
+        let prose_query: Box<dyn Query> = match tokens.as_slice() {
+            [] => self.build_text_token_query(&self.prose_fields, &text.to_lowercase()),
+            [token] => self.build_text_token_query(&self.prose_fields, token),
+            tokens => {
+                let token_groups = tokens
+                    .iter()
+                    .map(|token| {
+                        (
+                            Occur::Must,
+                            self.build_text_token_query(&self.prose_fields, token),
+                        )
+                    })
+                    .collect();
+                Box::new(BooleanQuery::new(token_groups))
+            }
+        };
+
+        let trimmed = text.trim();
+        if trimmed.contains('@') && !trimmed.is_empty() {
+            let term = Term::from_field_text(self.from_email, &trimmed.to_ascii_lowercase());
+            let from_email_query: Box<dyn Query> = Box::new(BoostQuery::new(
+                Box::new(TermQuery::new(term, IndexRecordOption::WithFreqs)),
+                2.0,
+            ));
+            return Box::new(BooleanQuery::new(vec![
+                (Occur::Should, prose_query),
+                (Occur::Should, from_email_query),
+            ]));
         }
 
-        let token_groups = tokens
-            .into_iter()
-            .map(|token| {
-                (
-                    Occur::Must,
-                    self.build_text_token_query(&fields_boosts, &token),
-                )
-            })
-            .collect();
-        Box::new(BooleanQuery::new(token_groups))
+        prose_query
     }
 
     fn build_phrase_query(&self, phrase: &str) -> Box<dyn Query> {
@@ -850,6 +851,136 @@ mod tests {
         assert_eq!(
             version_results.results[0].message_id,
             envelopes[3].id.as_str()
+        );
+    }
+
+    fn search_message_ids(idx: &SearchIndex, query_str: &str) -> Vec<String> {
+        let schema = MxrSchema::build();
+        let qb = QueryBuilder::new(&schema);
+        let ast = parse_query(query_str).unwrap();
+        idx.search_ast(qb.build(&ast), 20, 0, SortOrder::Relevance)
+            .unwrap()
+            .results
+            .into_iter()
+            .map(|hit| hit.message_id)
+            .collect()
+    }
+
+    #[test]
+    fn bare_email_address_matches_from_email_without_false_positives() {
+        let mut idx = SearchIndex::in_memory().unwrap();
+        let billing = make_test_envelope(
+            "Monthly statement",
+            "billing@vendor.example",
+            "Vendor Ops",
+            MessageFlags::READ,
+            false,
+        );
+        let plus_sender = make_test_envelope(
+            "Plus addressing test",
+            "alice.bob+tag@sub.example.com",
+            "Alice Tag",
+            MessageFlags::READ,
+            false,
+        );
+        let decoy = make_test_envelope(
+            "Billing reminder",
+            "support@other.org",
+            "Support",
+            MessageFlags::READ,
+            false,
+        );
+        let unrelated = make_test_envelope(
+            "Q4 budget",
+            "alice@example.com",
+            "Alice",
+            MessageFlags::READ,
+            false,
+        );
+        for env in [&billing, &plus_sender, &decoy, &unrelated] {
+            idx.index_envelope(env).unwrap();
+        }
+        idx.commit().unwrap();
+
+        assert_eq!(
+            search_message_ids(&idx, "billing@vendor.example"),
+            vec![billing.id.as_str()]
+        );
+        assert_eq!(
+            search_message_ids(&idx, "Billing@Vendor.Example"),
+            vec![billing.id.as_str()]
+        );
+        assert_eq!(
+            search_message_ids(&idx, "+billing@vendor.example"),
+            vec![billing.id.as_str()]
+        );
+        assert_eq!(
+            search_message_ids(&idx, "alice.bob+tag@sub.example.com"),
+            vec![plus_sender.id.as_str()]
+        );
+    }
+
+    #[test]
+    fn email_address_mentioned_only_in_body_text_matches() {
+        let mut idx = SearchIndex::in_memory().unwrap();
+        let mentioned = make_test_envelope(
+            "Quarterly handoff",
+            "carol@example.com",
+            "Carol",
+            MessageFlags::READ,
+            false,
+        );
+        let body = MessageBody {
+            message_id: mentioned.id.clone(),
+            text_plain: Some(
+                "Please forward receipts to ap+desk@partner.example for processing.".to_string(),
+            ),
+            text_html: None,
+            attachments: vec![],
+            fetched_at: chrono::Utc::now(),
+            metadata: MessageMetadata::default(),
+        };
+        let unrelated = make_test_envelope(
+            "Weekly sync",
+            "dave@example.com",
+            "Dave",
+            MessageFlags::READ,
+            false,
+        );
+        idx.index_body(&mentioned, &body).unwrap();
+        idx.index_envelope(&unrelated).unwrap();
+        idx.commit().unwrap();
+
+        assert_eq!(
+            search_message_ids(&idx, "ap+desk@partner.example"),
+            vec![mentioned.id.as_str()]
+        );
+    }
+
+    #[test]
+    fn negated_bare_email_address_excludes_matching_sender() {
+        let mut idx = SearchIndex::in_memory().unwrap();
+        let billing = make_test_envelope(
+            "Monthly statement",
+            "billing@vendor.example",
+            "Vendor Ops",
+            MessageFlags::READ,
+            false,
+        );
+        let other = make_test_envelope(
+            "Q4 budget",
+            "alice@example.com",
+            "Alice",
+            MessageFlags::READ,
+            false,
+        );
+        idx.index_envelope(&billing).unwrap();
+        idx.index_envelope(&other).unwrap();
+        idx.commit().unwrap();
+
+        assert_eq!(
+            search_message_ids(&idx, "-billing@vendor.example"),
+            vec![other.id.as_str()]
         );
     }
 }

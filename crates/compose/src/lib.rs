@@ -269,6 +269,136 @@ fn signature_block(signature_body: &str) -> String {
     }
 }
 
+pub fn contains_header_control_chars(value: &str) -> bool {
+    value.bytes().any(|b| matches!(b, b'\r' | b'\n' | b'\0'))
+}
+
+pub fn parse_strict_address_list(
+    field: &str,
+    raw: &str,
+) -> Result<Vec<mxr_core::types::Address>, String> {
+    if contains_header_control_chars(raw) {
+        return Err(format!("{field} contains forbidden control characters"));
+    }
+    if raw.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+    let segments = split_strict_address_segments(field, raw)?;
+    let mut addresses = Vec::new();
+    for segment in segments {
+        let trimmed = segment.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let parsed = mxr_mail_parse::parse_address_list(trimmed);
+        if parsed.len() != 1 {
+            return Err(format!("Invalid {field} address: {trimmed}"));
+        }
+        for address in parsed {
+            if !is_valid_strict_email(&address.email) {
+                return Err(format!("Invalid {field} address: {trimmed}"));
+            }
+            if address
+                .name
+                .as_deref()
+                .is_some_and(contains_header_control_chars)
+            {
+                return Err(format!("{field} contains forbidden control characters"));
+            }
+            addresses.push(address);
+        }
+    }
+    if addresses.is_empty() {
+        return Err(format!("Invalid {field} address: {}", raw.trim()));
+    }
+    Ok(addresses)
+}
+
+fn split_strict_address_segments<'a>(field: &str, raw: &'a str) -> Result<Vec<&'a str>, String> {
+    let mut segments = Vec::new();
+    let mut start = 0;
+    let mut in_quotes = false;
+    let mut in_domain_literal = false;
+    let mut comment_depth: usize = 0;
+    let mut escaped = false;
+
+    for (idx, ch) in raw.char_indices() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        if in_quotes {
+            match ch {
+                '\\' => escaped = true,
+                '"' => in_quotes = false,
+                _ => {}
+            }
+            continue;
+        }
+        if in_domain_literal {
+            match ch {
+                '\\' => escaped = true,
+                ']' => in_domain_literal = false,
+                '[' => {
+                    return Err(format!(
+                        "Invalid {field} address: nested '[' in domain literal"
+                    ));
+                }
+                _ => {}
+            }
+            continue;
+        }
+        if comment_depth > 0 {
+            match ch {
+                '\\' => escaped = true,
+                '(' => comment_depth += 1,
+                ')' => comment_depth -= 1,
+                _ => {}
+            }
+            continue;
+        }
+        match ch {
+            '"' => in_quotes = true,
+            '[' => in_domain_literal = true,
+            '(' => comment_depth += 1,
+            ':' => {
+                return Err(format!(
+                    "Invalid {field} address: unquoted ':' is not allowed"
+                ));
+            }
+            ',' => {
+                segments.push(&raw[start..idx]);
+                start = idx + 1;
+            }
+            _ => {}
+        }
+    }
+
+    if in_quotes || in_domain_literal || comment_depth > 0 || escaped {
+        return Err(format!(
+            "Invalid {field} address: unclosed quote, bracket, or comment"
+        ));
+    }
+
+    segments.push(&raw[start..]);
+    Ok(segments)
+}
+
+fn is_valid_strict_email(email: &str) -> bool {
+    if email.is_empty()
+        || email
+            .bytes()
+            .any(|b| b.is_ascii_control() || b.is_ascii_whitespace())
+        || email.chars().any(char::is_whitespace)
+    {
+        return false;
+    }
+    let Some((local, domain)) = email.split_once('@') else {
+        return false;
+    };
+    !local.is_empty() && !domain.is_empty() && !domain.contains('@')
+}
+
 pub fn validate_draft(frontmatter: &ComposeFrontmatter, body: &str) -> Vec<ComposeValidation> {
     validate_draft_with_mode(frontmatter, body, ComposeValidationMode::Send)
 }
@@ -291,6 +421,32 @@ fn validate_draft_with_mode(
         issues.push(ComposeValidation::MissingRecipients);
     }
 
+    if contains_header_control_chars(&frontmatter.subject) {
+        issues.push(ComposeValidation::Error(
+            "Subject contains forbidden control characters".into(),
+        ));
+    }
+
+    if frontmatter
+        .in_reply_to
+        .as_deref()
+        .is_some_and(contains_header_control_chars)
+    {
+        issues.push(ComposeValidation::Error(
+            "In-Reply-To contains forbidden control characters".into(),
+        ));
+    }
+
+    if frontmatter
+        .references
+        .iter()
+        .any(|reference| contains_header_control_chars(reference))
+    {
+        issues.push(ComposeValidation::Error(
+            "References contains forbidden control characters".into(),
+        ));
+    }
+
     if frontmatter.subject.trim().is_empty() {
         issues.push(ComposeValidation::Warning("Subject is empty".into()));
     }
@@ -308,25 +464,30 @@ fn validate_draft_with_mode(
         }
     }
 
-    for addr in frontmatter
-        .to
-        .split(',')
-        .chain(frontmatter.cc.split(','))
-        .chain(frontmatter.bcc.split(','))
-    {
-        let addr = addr.trim();
-        if !addr.is_empty() && !addr.contains('@') {
-            issues.push(ComposeValidation::Error(format!(
-                "Invalid email address: {addr}"
-            )));
+    for (field, raw) in [
+        ("to", frontmatter.to.as_str()),
+        ("cc", frontmatter.cc.as_str()),
+        ("bcc", frontmatter.bcc.as_str()),
+    ] {
+        if let Err(error) = parse_strict_address_list(field, raw) {
+            issues.push(ComposeValidation::Error(error));
         }
     }
 
-    if crate::draft_codec::parse_from_field(&frontmatter.from).is_err() {
-        issues.push(ComposeValidation::Error(format!(
-            "Invalid from address: {}",
-            frontmatter.from.trim()
-        )));
+    if contains_header_control_chars(&frontmatter.from) {
+        issues.push(ComposeValidation::Error(
+            "From contains forbidden control characters".into(),
+        ));
+    } else if !frontmatter.from.trim().is_empty() {
+        match parse_strict_address_list("from", &frontmatter.from) {
+            Ok(addresses) if addresses.len() <= 1 => {}
+            Ok(_) | Err(_) => {
+                issues.push(ComposeValidation::Error(format!(
+                    "Invalid from address: {}",
+                    frontmatter.from.trim()
+                )));
+            }
+        }
     }
 
     issues
@@ -549,5 +710,84 @@ mod tests {
         );
 
         std::fs::remove_file(path).ok();
+    }
+
+    #[test]
+    fn parse_strict_address_list_accepts_quoted_commas_and_multiple_recipients() {
+        let quoted = parse_strict_address_list("to", "\"Doe, Jane\" <jane@example.org>").unwrap();
+        assert_eq!(quoted.len(), 1);
+        assert_eq!(quoted[0].name.as_deref(), Some("Doe, Jane"));
+        assert_eq!(quoted[0].email, "jane@example.org");
+
+        let multiple = parse_strict_address_list(
+            "to",
+            "\"Doe, Jane\" <jane@example.org>, bob@example.org, Carol <carol@example.org>",
+        )
+        .unwrap();
+        assert_eq!(multiple.len(), 3);
+        assert_eq!(multiple[0].email, "jane@example.org");
+        assert_eq!(multiple[1].email, "bob@example.org");
+        assert_eq!(multiple[2].email, "carol@example.org");
+    }
+
+    #[test]
+    fn parse_strict_address_list_and_validate_draft_reject_header_injection_and_group_smuggling() {
+        assert!(
+            parse_strict_address_list("to", "alice@example.org\r\nBcc: attacker@evil.example")
+                .is_err()
+        );
+        assert!(
+            parse_strict_address_list("to", "alice@example.org\nBcc: attacker@evil.example")
+                .is_err()
+        );
+        assert!(
+            parse_strict_address_list("to", "alice@example.org Bcc: attacker@evil.example")
+                .is_err()
+        );
+
+        let fm_to_inject = ComposeFrontmatter {
+            to: "alice@example.org\r\nBcc: attacker@evil.example".into(),
+            subject: "Hello".into(),
+            from: "me@example.org".into(),
+            ..Default::default()
+        };
+        assert!(validate_draft(&fm_to_inject, "body")
+            .iter()
+            .any(ComposeValidation::is_error));
+
+        let fm_subject_inject = ComposeFrontmatter {
+            to: "alice@example.org".into(),
+            subject: "Hello\nBcc: attacker@evil.example".into(),
+            from: "me@example.org".into(),
+            ..Default::default()
+        };
+        assert!(validate_draft(&fm_subject_inject, "body")
+            .iter()
+            .any(ComposeValidation::is_error));
+
+        let fm_group_smuggle = ComposeFrontmatter {
+            to: "alice@example.org Bcc: attacker@evil.example".into(),
+            subject: "Hello".into(),
+            from: "me@example.org".into(),
+            ..Default::default()
+        };
+        assert!(validate_draft(&fm_group_smuggle, "body")
+            .iter()
+            .any(ComposeValidation::is_error));
+
+        let fm_quoted_comma = ComposeFrontmatter {
+            to: "\"Doe, Jane\" <jane@example.org>".into(),
+            subject: "Hello".into(),
+            from: "me@example.org".into(),
+            ..Default::default()
+        };
+        assert!(validate_draft(&fm_quoted_comma, "body")
+            .iter()
+            .all(|issue| !issue.is_error()));
+
+        let ipv6 = parse_strict_address_list("to", "User <user@[IPv6:2001:db8::1]>").unwrap();
+        assert_eq!(ipv6.len(), 1);
+        assert_eq!(ipv6[0].email, "user@[IPv6:2001:db8::1]");
+        assert!(parse_strict_address_list("to", "User <user@[IPv6:2001:db8::1>").is_err());
     }
 }

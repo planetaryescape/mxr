@@ -1,0 +1,18 @@
+{
+  "name": "rfc8058-one-click-rejects-http",
+  "description": "Plain http URI is not eligible for RFC 8058 one-click; falls back to mailto when present.",
+  "spec": {
+    "source": "RFC 8058",
+    "url": "https://www.rfc-editor.org/rfc/rfc8058#section-3.1",
+    "behavior": "RFC 8058 one-click requires an https URI; plain http must not be promoted to OneClick."
+  },
+  "input": {
+    "list_unsubscribe": "<http://example.com/unsub>, <mailto:u@example.com>",
+    "list_unsubscribe_post": "List-Unsubscribe=One-Click"
+  },
+  "expected": {
+    "kind": "Mailto",
+    "address": "u@example.com",
+    "subject": null
+  }
+}

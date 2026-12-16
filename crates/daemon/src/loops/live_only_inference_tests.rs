@@ -121,6 +121,7 @@ impl MailSyncProvider for BackfillThenLive {
             upserted,
             deleted_provider_ids: Vec::new(),
             label_changes: Vec::new(),
+            flag_updates: Vec::new(),
             next_cursor: SyncCursor::from_bytes(next.to_vec()),
             has_more: next == b"page:1",
             threads_changed: Vec::new(),

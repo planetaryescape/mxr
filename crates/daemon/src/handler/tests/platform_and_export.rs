@@ -100,16 +100,19 @@ async fn dispatch_one_click_post_fires_once_after_event_log_is_purged() {
         }),
     };
 
-    handle_request(&state, &request()).await;
-    assert_eq!(posts.load(Ordering::SeqCst), 1);
+    crate::unsubscribe::with_test_loopback_one_click_allowed(async {
+        handle_request(&state, &request()).await;
+        assert_eq!(posts.load(Ordering::SeqCst), 1);
 
-    state.store.prune_events_before(i64::MAX).await.unwrap();
-    handle_request(&state, &request()).await;
-    assert_eq!(
-        posts.load(Ordering::SeqCst),
-        1,
-        "a purged log must not cause a second one-click POST"
-    );
+        state.store.prune_events_before(i64::MAX).await.unwrap();
+        handle_request(&state, &request()).await;
+        assert_eq!(
+            posts.load(Ordering::SeqCst),
+            1,
+            "a purged log must not cause a second one-click POST"
+        );
+    })
+    .await;
 }
 
 async fn unsubscribe_request(state: &Arc<AppState>, message_id: &mxr_core::MessageId) -> Response {

@@ -136,6 +136,7 @@ pub fn is_public_ip(ip: IpAddr) -> bool {
             let segments = v6.segments();
             let unique_local = segments[0] & 0xfe00 == 0xfc00;
             let link_local = segments[0] & 0xffc0 == 0xfe80;
+            let site_local = segments[0] & 0xffc0 == 0xfec0;
             let documentation = segments[0] == 0x2001 && segments[1] == 0x0db8;
             // RFC 8215 local-use NAT64 translates into whatever network the
             // operator chose, so nothing behind it counts as public.
@@ -147,6 +148,7 @@ pub fn is_public_ip(ip: IpAddr) -> bool {
                 || v6.is_multicast()
                 || unique_local
                 || link_local
+                || site_local
                 || documentation
                 || local_nat64
                 || teredo

@@ -2479,6 +2479,8 @@ pub struct SyncBatch {
     pub upserted: Vec<SyncedMessage>,
     pub deleted_provider_ids: Vec<String>,
     pub label_changes: Vec<LabelChange>,
+    #[serde(default)]
+    pub flag_updates: Vec<FlagUpdate>,
     pub next_cursor: SyncCursor,
     /// True iff the provider deliberately truncated this batch and
     /// the next `sync_messages()` call will yield more data
@@ -2512,6 +2514,16 @@ pub struct LabelChange {
     pub provider_message_id: String,
     pub added_labels: Vec<String>,
     pub removed_labels: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct FlagUpdate {
+    pub provider_message_id: String,
+    #[cfg_attr(feature = "openapi", schema(value_type = u32))]
+    pub flags: MessageFlags,
+    #[serde(default)]
+    pub keywords: Vec<String>,
 }
 
 /// Adapter-facing mutation request. The daemon constructs one of

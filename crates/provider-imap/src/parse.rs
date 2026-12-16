@@ -181,7 +181,7 @@ pub(crate) fn imap_fetch_from_receiver(
             .unwrap_or(UnsubscribeMethod::None),
         unsubscribe => unsubscribe,
     };
-    let snippet = match body.text_plain.as_deref() {
+    let snippet = match body.text_plain.as_deref().filter(|t| !t.trim().is_empty()) {
         Some(text) => text.chars().take(200).collect::<String>(),
         None => match body.text_html.as_deref() {
             Some(html) => {
@@ -316,7 +316,11 @@ pub fn parse_message_body(raw: &[u8], message_id: &MessageId) -> MessageBody {
                 .and_then(|headers| parse_headers_from_raw(headers, None).ok())
                 .map(|parsed| parsed.metadata)
                 .unwrap_or_default();
-            let mut text_plain = None;
+            let top_level_text_plain_format = metadata.text_plain_format.clone();
+            let mut text_plain: Option<String> = None;
+            let mut plain_truncated = false;
+            let mut seen_alt_text_parents: std::collections::HashSet<mail_parser::PartId> =
+                std::collections::HashSet::new();
             let mut text_html = None;
             let mut attachments = Vec::new();
             let mut calendar = None;
@@ -334,10 +338,11 @@ pub fn parse_message_body(raw: &[u8], message_id: &MessageId) -> MessageBody {
 
                 let disposition = attachment_disposition(&part);
                 if is_attachment_part(&part, disposition) {
-                    let filename = part.attachment_name().map_or_else(
-                        || format!("attachment-{idx}"),
-                        std::string::ToString::to_string,
-                    );
+                    let fallback = format!("attachment-{idx}");
+                    let filename = match part.attachment_name() {
+                        Some(raw) => mxr_core::text::sanitize_attachment_filename(raw, &fallback),
+                        None => fallback,
+                    };
                     attachments.push(AttachmentMeta {
                         id: AttachmentId::from_provider_id("imap", &format!("{message_id}:{idx}")),
                         message_id: message_id.clone(),
@@ -356,18 +361,83 @@ pub fn parse_message_body(raw: &[u8], message_id: &MessageId) -> MessageBody {
                 match part.kind() {
                     // mail_parser reports `text/calendar` as `PartKind::Text`. A
                     PartKind::Text if is_calendar_part(&part) => {}
-                    PartKind::Text if text_plain.is_none() => {
-                        if let Some(t) = part.text() {
-                            let (capped, truncated) = cap_body_string(t.into_owned());
-                            if truncated {
-                                tracing::warn!(%message_id, "capped oversized IMAP text/plain body at parse limit");
+                    PartKind::Text => {
+                        let mut alt_ancestors = Vec::new();
+                        let mut ancestor = part.parent();
+                        let mut skip_duplicate_alt = false;
+                        while let Some(parent) = ancestor {
+                            if parent.is_content_type("multipart", "alternative") {
+                                if seen_alt_text_parents.contains(&parent.id()) {
+                                    skip_duplicate_alt = true;
+                                    break;
+                                }
+                                alt_ancestors.push(parent.id());
                             }
-                            text_plain = Some(capped);
-                            metadata.text_plain_source = Some(BodyPartSource::Exact);
+                            ancestor = parent.parent();
                         }
-                        metadata.text_plain_format = part
-                            .content_type()
-                            .and_then(parse_text_plain_format_from_content_type);
+                        if skip_duplicate_alt {
+                            continue;
+                        }
+                        if let Some(t) = part.text() {
+                            let part_format = part
+                                .content_type()
+                                .and_then(parse_text_plain_format_from_content_type)
+                                .or_else(|| top_level_text_plain_format.clone());
+                            let decoded = match part_format {
+                                Some(TextPlainFormat::Flowed { delsp }) => {
+                                    mxr_mail_parse::decode_format_flowed(&t, delsp)
+                                }
+                                _ => t.into_owned(),
+                            };
+                            if decoded.is_empty() {
+                                if text_plain.is_none() {
+                                    if metadata.text_plain_format.is_none() {
+                                        metadata.text_plain_format = part_format;
+                                    }
+                                    metadata.text_plain_source = Some(BodyPartSource::Exact);
+                                    text_plain = Some(String::new());
+                                }
+                            } else {
+                                seen_alt_text_parents.extend(alt_ancestors);
+                                if metadata.text_plain_format.is_none() {
+                                    metadata.text_plain_format = part_format;
+                                }
+                                metadata.text_plain_source = Some(BodyPartSource::Exact);
+                                let buf = text_plain.get_or_insert_with(String::new);
+                                if buf.len() >= MAX_PARSED_BODY_BYTES {
+                                    if !plain_truncated {
+                                        plain_truncated = true;
+                                        tracing::warn!(%message_id, "capped oversized IMAP text/plain body at parse limit");
+                                    }
+                                } else {
+                                    if !buf.is_empty() {
+                                        if buf.len() + 2 <= MAX_PARSED_BODY_BYTES {
+                                            buf.push_str("\n\n");
+                                        } else {
+                                            if !plain_truncated {
+                                                plain_truncated = true;
+                                                tracing::warn!(%message_id, "capped oversized IMAP text/plain body at parse limit");
+                                            }
+                                            continue;
+                                        }
+                                    }
+                                    let remaining = MAX_PARSED_BODY_BYTES.saturating_sub(buf.len());
+                                    if decoded.len() > remaining {
+                                        let mut piece = decoded;
+                                        mxr_core::text::truncate_to_char_boundary(
+                                            &mut piece, remaining,
+                                        );
+                                        buf.push_str(&piece);
+                                        if !plain_truncated {
+                                            plain_truncated = true;
+                                            tracing::warn!(%message_id, "capped oversized IMAP text/plain body at parse limit");
+                                        }
+                                    } else {
+                                        buf.push_str(&decoded);
+                                    }
+                                }
+                            }
+                        }
                     }
                     PartKind::Html if text_html.is_none() => {
                         if let Some(t) = part.text() {
@@ -381,6 +451,11 @@ pub fn parse_message_body(raw: &[u8], message_id: &MessageId) -> MessageBody {
                     }
                     _ => {}
                 }
+            }
+            if text_plain.as_deref().is_some_and(|t| t.trim().is_empty()) && text_html.is_some() {
+                text_plain = None;
+                metadata.text_plain_source = None;
+                metadata.text_plain_format = None;
             }
             metadata.calendar = calendar;
 
@@ -523,10 +598,11 @@ fn parse_text_plain_format_from_content_type(
     }
 }
 
-fn attachment_disposition(headers: &mail_parser::MessagePart<'_>) -> AttachmentDisposition {
-    match headers.content_disposition() {
+fn attachment_disposition(part: &mail_parser::MessagePart<'_>) -> AttachmentDisposition {
+    match part.content_disposition() {
         Some(disposition) if disposition.is_attachment() => AttachmentDisposition::Attachment,
         Some(disposition) if disposition.is_inline() => AttachmentDisposition::Inline,
+        _ if matches!(part.kind(), PartKind::InlineBinary) => AttachmentDisposition::Inline,
         _ => AttachmentDisposition::Unspecified,
     }
 }
@@ -1029,6 +1105,194 @@ mod tests {
         assert_eq!(
             fa.envelope.id,
             MessageId::from_scoped_provider_id(&account_id, "imap", "INBOX:1")
+        );
+    }
+
+    #[test]
+    fn sanitizes_path_traversal_and_bidi_attachment_filenames() {
+        let raw = concat!(
+            "From: hostile@evil.example\r\n",
+            "To: user@example.com\r\n",
+            "Subject: Hostile filenames\r\n",
+            "MIME-Version: 1.0\r\n",
+            "Content-Type: multipart/mixed; boundary=\"b\"\r\n",
+            "\r\n",
+            "--b\r\n",
+            "Content-Type: text/plain\r\n\r\nBody\r\n",
+            "--b\r\n",
+            "Content-Type: application/octet-stream\r\n",
+            "Content-Disposition: attachment; filename=\"../../.bashrc\"\r\n\r\nAAA\r\n",
+            "--b\r\n",
+            "Content-Type: application/octet-stream\r\n",
+            "Content-Disposition: attachment; filename=\"..\\\\..\\\\evil.bat\"\r\n\r\nBBB\r\n",
+            "--b\r\n",
+            "Content-Type: application/octet-stream\r\n",
+            "Content-Disposition: attachment; filename=\"/tmp/pwn\"\r\n\r\nCCC\r\n",
+            "--b\r\n",
+            "Content-Type: application/octet-stream\r\n",
+            "Content-Disposition: attachment; filename=\"safe.txt\0.exe\"\r\n\r\nDDD\r\n",
+            "--b\r\n",
+            "Content-Type: application/octet-stream\r\n",
+            "Content-Disposition: attachment; filename=\"invoice_\u{202E}fdp.exe\"\r\n\r\nEEE\r\n",
+            "--b--\r\n",
+        );
+        let body = parse_message_body(raw.as_bytes(), &MessageId::new());
+        assert_eq!(body.attachments.len(), 5);
+        for att in &body.attachments {
+            assert!(!att.filename.is_empty());
+            assert!(!att.filename.contains(".."));
+            assert!(!att.filename.contains('/'));
+            assert!(!att.filename.contains('\\'));
+            assert!(!att.filename.contains('\0'));
+            assert!(!att.filename.contains('\u{202E}'));
+        }
+        assert_eq!(body.attachments[0].filename, ".bashrc");
+        assert_eq!(body.attachments[1].filename, "evil.bat");
+        assert_eq!(body.attachments[2].filename, "pwn");
+        assert_eq!(body.attachments[3].filename, "safe.txt.exe");
+        assert_eq!(body.attachments[4].filename, "invoice_fdp.exe");
+    }
+
+    #[test]
+    fn decodes_format_flowed_delsp_plain_body() {
+        let raw = concat!(
+            "From: flowed@example.org\r\n",
+            "To: user@example.com\r\n",
+            "Subject: Flowed\r\n",
+            "MIME-Version: 1.0\r\n",
+            "Content-Type: text/plain; charset=utf-8; format=flowed; delsp=yes\r\n",
+            "\r\n",
+            "This paragraph is soft-wrapped across  \r\n",
+            "multiple lines using RFC 3676 flowed  \r\n",
+            "formatting.\r\n",
+            "\r\n",
+            "-- \r\n",
+            "Flowed Signature\r\n",
+        );
+        let body = parse_message_body(raw.as_bytes(), &MessageId::new());
+        let plain = body.text_plain.expect("flowed plain body");
+        assert!(plain.contains(
+            "This paragraph is soft-wrapped across multiple lines using RFC 3676 flowed formatting."
+        ));
+        assert!(plain.contains("-- \nFlowed Signature"));
+    }
+
+    #[test]
+    fn empty_text_plain_falls_back_to_html_and_snippet() {
+        let raw = concat!(
+            "From: rich@example.org\r\n",
+            "To: user@example.com\r\n",
+            "Subject: Empty plain\r\n",
+            "MIME-Version: 1.0\r\n",
+            "Content-Type: multipart/alternative; boundary=\"alt\"\r\n",
+            "\r\n",
+            "--alt\r\n",
+            "Content-Type: text/plain; charset=utf-8\r\n",
+            "\r\n",
+            "\r\n",
+            "--alt\r\n",
+            "Content-Type: text/html; charset=utf-8\r\n",
+            "\r\n",
+            "<html><body><p>VISIBLE_HTML_FALLBACK</p></body></html>\r\n",
+            "--alt--\r\n",
+        );
+        let fetched = FetchedMessage {
+            uid: 9,
+            flags: vec![],
+            envelope: None,
+            body: Some(raw.as_bytes().to_vec()),
+            header: None,
+            size: Some(raw.len() as u32),
+            internal_date: None,
+            gmail_labels: vec![],
+            gmail_msg_id: None,
+            gmail_thread_id: None,
+        };
+        let synced = imap_fetch_to_synced_message(&fetched, "INBOX", &AccountId::new()).unwrap();
+        assert_eq!(synced.body.text_plain, None);
+        assert_eq!(synced.body.metadata.text_plain_source, None);
+        assert_eq!(synced.body.metadata.text_plain_format, None);
+        assert!(synced
+            .body
+            .text_html
+            .as_deref()
+            .is_some_and(|html| html.contains("VISIBLE_HTML_FALLBACK")));
+        assert!(synced.envelope.snippet.contains("VISIBLE_HTML_FALLBACK"));
+    }
+
+    #[test]
+    fn multipart_mixed_wrapping_multipart_signed_collects_all_text_parts() {
+        let raw = concat!(
+            "From: alice@example.org\r\n",
+            "To: user@example.com\r\n",
+            "Subject: S/MIME wrap\r\n",
+            "MIME-Version: 1.0\r\n",
+            "Content-Type: multipart/mixed; boundary=\"outer\"\r\n",
+            "\r\n",
+            "--outer\r\n",
+            "Content-Type: text/plain; charset=utf-8\r\n",
+            "\r\n",
+            "UNSIGNED_OUTER_INJECTION\r\n",
+            "--outer\r\n",
+            "Content-Type: multipart/signed; protocol=\"application/pkcs7-signature\"; micalg=sha-256; boundary=\"inner\"\r\n",
+            "\r\n",
+            "--inner\r\n",
+            "Content-Type: text/plain; charset=utf-8\r\n",
+            "\r\n",
+            "SIGNED_INNER_ONLY\r\n",
+            "--inner\r\n",
+            "Content-Type: application/pkcs7-signature; name=\"smime.p7s\"\r\n",
+            "Content-Transfer-Encoding: base64\r\n",
+            "Content-Disposition: attachment; filename=\"smime.p7s\"\r\n",
+            "\r\n",
+            "AQID\r\n",
+            "--inner--\r\n",
+            "--outer--\r\n",
+        );
+        let body = parse_message_body(raw.as_bytes(), &MessageId::new());
+        let plain = body.text_plain.expect("combined plain body");
+        assert!(plain.contains("UNSIGNED_OUTER_INJECTION"));
+        assert!(plain.contains("SIGNED_INNER_ONLY"));
+    }
+
+    #[test]
+    fn multipart_alternative_picks_single_plain_and_preserves_empty_plain_only() {
+        let alt_raw = concat!(
+            "From: alice@example.org\r\n",
+            "To: user@example.com\r\n",
+            "Subject: Two plains\r\n",
+            "MIME-Version: 1.0\r\n",
+            "Content-Type: multipart/alternative; boundary=\"alt\"\r\n",
+            "\r\n",
+            "--alt\r\n",
+            "Content-Type: text/plain; charset=utf-8\r\n",
+            "\r\n",
+            "original\r\n",
+            "--alt\r\n",
+            "Content-Type: text/plain; charset=utf-8\r\n",
+            "\r\n",
+            "replacement\r\n",
+            "--alt--\r\n",
+        );
+        let alt_body = parse_message_body(alt_raw.as_bytes(), &MessageId::new());
+        let alt_plain = alt_body.text_plain.expect("plain alternative");
+        assert!(alt_plain.contains("original"));
+        assert!(!alt_plain.contains("replacement"));
+
+        let empty_flowed = concat!(
+            "From: alice@example.org\r\n",
+            "To: user@example.com\r\n",
+            "Subject: Empty\r\n",
+            "MIME-Version: 1.0\r\n",
+            "Content-Type: text/plain; charset=utf-8; format=flowed; delsp=yes\r\n",
+            "\r\n",
+            " \r\n",
+        );
+        let empty_body = parse_message_body(empty_flowed.as_bytes(), &MessageId::new());
+        assert_eq!(empty_body.text_plain.as_deref(), Some(""));
+        assert_eq!(
+            empty_body.metadata.text_plain_source,
+            Some(BodyPartSource::Exact)
         );
     }
 }

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.335](https://github.com/planetaryescape/mxr/compare/v0.6.334...v0.6.335) (2026-12-16)
+
+
+### Features
+
+* **web:** align modes UX, accessibility, security, and performance ([#1270](https://github.com/planetaryescape/mxr/issues/1270)) ([9dc1699](https://github.com/planetaryescape/mxr/commit/9dc1699faf868b2a9bdcd33732d15389367ad73b))
+
 ## [0.6.334](https://github.com/planetaryescape/mxr/compare/v0.6.333...v0.6.334) (2026-12-15)
 
 

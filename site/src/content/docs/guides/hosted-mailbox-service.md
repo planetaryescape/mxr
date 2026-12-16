@@ -56,6 +56,26 @@ would refuse a non-tailnet origin.
   configured origin and lasts at most thirty days. The proxy must not rewrite
   those attributes, and the origin needs a valid certificate.
 
+## Sign in from any browser with a host access key
+
+Create a reusable host access key on the server so any browser can sign in without pairing a CLI client first:
+
+```sh
+mxr serve key create --name "Personal browsers" --format json
+```
+
+Save the returned `access_key` once (for example in a password manager). Open your server's HTTPS URL in any browser, paste the key into the sign-in form, and select Connect. The browser keeps a 30-day `HttpOnly` session cookie. Pass `--read-only`, `--no-send`, `--no-triage`, or `--no-ai` to limit what a key can do.
+
+List or revoke keys from the host:
+
+```sh
+mxr serve key list --format json
+mxr serve key revoke <client-id> --dry-run
+mxr serve key revoke <client-id> --confirm
+```
+
+Revoking a key ends every browser session created from it immediately.
+
 ## Restart the host after an upgrade
 
 A package upgrade replaces the `mxr` binary. The daemon and gateway that are already running keep the old build until they restart. After you upgrade the host, restart both through the service manager that runs them.

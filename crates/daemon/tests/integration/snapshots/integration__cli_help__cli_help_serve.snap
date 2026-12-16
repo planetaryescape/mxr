@@ -13,6 +13,7 @@ Commands:
   stop     Preview stopping remote hosting; --all also stops the local provider owner
   pair     Inspect or approve local pairing requests
   clients  List registered clients, or preview/revoke one
+  key      Create, list, or revoke reusable host access keys for browser sign-in
   help     Print this message or the help of the given subcommand(s)
 
 Options:

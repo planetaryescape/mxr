@@ -1,4 +1,4 @@
-export const EXPECTED_IPC_PROTOCOL_VERSION = 37;
+export const EXPECTED_IPC_PROTOCOL_VERSION = 38;
 export const MIN_SUPPORTED_IPC_PROTOCOL_VERSION = 36;
 
 export interface BridgeHealthResponse {

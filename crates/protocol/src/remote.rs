@@ -36,6 +36,17 @@ pub enum RemoteRequest {
         #[serde(default)]
         replace_session: Option<(String, RemoteSecret)>,
     },
+    CreateAccessKey {
+        name: String,
+        capabilities: Vec<RemoteCapability>,
+    },
+    AccessKeys,
+    ClaimBrowserKey {
+        client_id: String,
+        mail_secret: RemoteSecret,
+        #[serde(default)]
+        replace_session: Option<(String, RemoteSecret)>,
+    },
     Status,
     Pairings,
     Clients,
@@ -80,6 +91,8 @@ impl RemoteRequest {
                 | Self::ResumeHosting
                 | Self::Pairings
                 | Self::Clients
+                | Self::CreateAccessKey { .. }
+                | Self::AccessKeys
                 | Self::ApprovePairing { .. }
                 | Self::RevokeClient { .. }
         )
@@ -92,6 +105,7 @@ impl RemoteRequest {
                 | Self::Drain { dry_run: true, .. }
                 | Self::Pairings
                 | Self::Clients
+                | Self::AccessKeys
                 | Self::ApprovePairing { dry_run: true, .. }
                 | Self::RevokeClient { dry_run: true, .. }
                 | Self::Authenticate { .. }
@@ -119,6 +133,10 @@ pub enum RemoteResponse {
     BrowserCode {
         code: RemoteSecret,
         expires_at: i64,
+    },
+    AccessKey {
+        client: RegisteredClient,
+        access_key: RemoteSecret,
     },
     BrowserSession {
         session_id: String,

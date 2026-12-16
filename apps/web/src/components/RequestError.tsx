@@ -1,7 +1,7 @@
 import { getToken } from "@/lib/tokenStorage";
 import { BridgeRequestError, DaemonUnavailableError, UnauthorizedError } from "@/api/client";
 
-export type ErrorFix = "retry" | "inbox" | "start" | "update" | "token" | "none";
+export type ErrorFix = "retry" | "inbox" | "start" | "update" | "token" | "sign-in" | "none";
 
 export interface ErrorExplanation {
   heading: string;
@@ -33,13 +33,13 @@ export function explainError(error: unknown, subject?: string): ErrorExplanation
     };
   }
   if (error instanceof UnauthorizedError) {
+    const browserSession = getToken() === "browser-session";
     return {
       heading: "mxr doesn't recognise this browser",
-      body:
-        getToken() === "browser-session"
-          ? "Mail already on screen is still readable. Run mxr web or reopen the desktop app to reconnect."
-          : "Mail already on screen is still readable. A fresh bridge token reconnects it.",
-      fix: "token",
+      body: browserSession
+        ? "Mail already on screen is still readable. Sign in again with your host access key or mxr web to reconnect."
+        : "Mail already on screen is still readable. A fresh bridge token reconnects it.",
+      fix: browserSession ? "sign-in" : "token",
       generic: false,
       technical,
     };

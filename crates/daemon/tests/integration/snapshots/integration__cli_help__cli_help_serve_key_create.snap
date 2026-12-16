@@ -1,0 +1,16 @@
+---
+source: crates/daemon/tests/integration/cli_help.rs
+expression: stdout
+---
+Create a reusable host access key for signing in from any browser
+
+Usage: mxr serve key create [OPTIONS]
+
+Options:
+      --name <NAME>      [default: "Web access"]
+      --read-only
+      --no-send
+      --no-triage
+      --no-ai
+      --format <FORMAT>  Structured output (json or jsonl) [possible values: table, json, jsonl, csv, ids]
+  -h, --help             Print help

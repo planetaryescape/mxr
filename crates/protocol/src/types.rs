@@ -3976,6 +3976,8 @@ pub enum ResponseData {
         #[serde(default)]
         send_outcome_supported: bool,
         protocol_version: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        min_protocol_version: Option<u32>,
         host_id: String,
         workspace: ArchiveWorkspaceData,
         client_id: String,

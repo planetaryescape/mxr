@@ -3236,6 +3236,14 @@ async fn health_nonce_returns_verified_hmac_proof_and_build_id() {
     assert!(verify_bridge_identity_proof(TEST_AUTH_TOKEN, nonce, proof));
     assert!(!verify_bridge_identity_proof("wrong-token", nonce, proof));
     assert_eq!(
+        body["protocol_version"].as_u64(),
+        Some(u64::from(IPC_PROTOCOL_VERSION))
+    );
+    assert_eq!(
+        body["min_protocol_version"].as_u64(),
+        Some(u64::from(mxr_protocol::MIN_COMPATIBLE_IPC_PROTOCOL_VERSION))
+    );
+    assert_eq!(
         body["build_id"].as_str(),
         Some(mxr_client::current_daemon_build_id().as_str())
     );

@@ -1,6 +1,9 @@
 //! One resolved target is reused for every connection in a client session.
 use crate::{ClientError, IpcConnection, TransportAddr};
-use mxr_protocol::{ClientKind, Request, ResponseData, IPC_PROTOCOL_VERSION};
+use mxr_protocol::{
+    is_ipc_protocol_compatible, ClientKind, Request, ResponseData, IPC_PROTOCOL_VERSION,
+    MIN_COMPATIBLE_IPC_PROTOCOL_VERSION,
+};
 use mxr_transport::{CmdConnector, Connector, TcpConnector, UnixConnector};
 use std::{
     path::{Path, PathBuf},
@@ -305,6 +308,23 @@ pub(crate) fn requires_local_account_setup(request: &Request) -> bool {
     )
 }
 
+fn validate_remote_ready_protocol(
+    protocol_version: u32,
+    min_protocol_version: Option<u32>,
+) -> Result<(), ClientError> {
+    let remote_min = min_protocol_version.unwrap_or(protocol_version);
+    if is_ipc_protocol_compatible(
+        IPC_PROTOCOL_VERSION,
+        MIN_COMPATIBLE_IPC_PROTOCOL_VERSION,
+        protocol_version,
+        remote_min,
+    ) {
+        return Ok(());
+    }
+    Err(ClientError::Io(std::io::Error::other(format!(
+        "Client supports IPC protocol {MIN_COMPATIBLE_IPC_PROTOCOL_VERSION}..={IPC_PROTOCOL_VERSION}; remote host supports {remote_min}..={protocol_version}. Upgrade host and clients to compatible mxr versions; saved selection was preserved"
+    ))))
+}
 pub async fn connect_registration(
     saved: &mxr_config::connection_state::ConnectionRegistration,
     source: ClientKind,
@@ -326,21 +346,50 @@ async fn connect_registration_with(
         let mut connection =
             IpcConnection::connect_with_timeout(connector, source, SETUP_TIMEOUT).await?;
         match connection.request(Request::GetRemoteReady).await? {
-            ResponseData::RemoteReady {protocol_version, host_id, workspace, client_id, capabilities, accepting_mail, shutdown_deadline_at, boot_id, ..}
-                if protocol_version == IPC_PROTOCOL_VERSION && client_id == saved.client_id
-                    && saved.capabilities.iter().all(|grant| capabilities.contains(grant))
-                    && (saved.host_id.is_empty() || (host_id == saved.host_id && workspace.workspace_id == saved.workspace_id && workspace.recovery_generation == saved.recovery_generation)) => {
-                        connection.selected_remote = true;
-                        connection.remote_workspace = Some(workspace);
-                        connection.remote_registration_identity = Some((host_id, client_id));
-                        connection.remote_capabilities = Some(capabilities);
-                        if !accepting_mail {
-                            connection.remote_shutdown_notice=Some(mxr_protocol::DaemonEvent::ServerStopping {boot_id,deadline_at:shutdown_deadline_at.unwrap_or(0)});
-                        }
-                        Ok(connection)
+            ResponseData::RemoteReady {
+                protocol_version,
+                min_protocol_version,
+                host_id,
+                workspace,
+                client_id,
+                capabilities,
+                accepting_mail,
+                shutdown_deadline_at,
+                boot_id,
+                ..
+            } => {
+                validate_remote_ready_protocol(protocol_version, min_protocol_version)?;
+                if client_id == saved.client_id
+                    && saved
+                        .capabilities
+                        .iter()
+                        .all(|grant| capabilities.contains(grant))
+                    && (saved.host_id.is_empty()
+                        || (host_id == saved.host_id
+                            && workspace.workspace_id == saved.workspace_id
+                            && workspace.recovery_generation == saved.recovery_generation))
+                {
+                    connection.selected_remote = true;
+                    connection.remote_workspace = Some(workspace);
+                    connection.remote_registration_identity = Some((host_id, client_id));
+                    connection.remote_capabilities = Some(capabilities);
+                    if !accepting_mail {
+                        connection.remote_shutdown_notice =
+                            Some(mxr_protocol::DaemonEvent::ServerStopping {
+                                boot_id,
+                                deadline_at: shutdown_deadline_at.unwrap_or(0),
+                            });
                     }
-            ResponseData::RemoteReady { protocol_version, .. } if protocol_version != IPC_PROTOCOL_VERSION => Err(ClientError::Io(std::io::Error::other(format!("Client supports IPC protocol {IPC_PROTOCOL_VERSION}; remote host reports {protocol_version}. Upgrade host and clients to matching mxr versions; saved selection was preserved")))),
-            _ => Err(ClientError::Io(std::io::Error::other("Remote host/workspace/grant identity mismatch; retain work and reconnect explicitly"))),
+                    Ok(connection)
+                } else {
+                    Err(ClientError::Io(std::io::Error::other(
+                        "Remote host/workspace/grant identity mismatch; retain work and reconnect explicitly",
+                    )))
+                }
+            }
+            _ => Err(ClientError::Io(std::io::Error::other(
+                "Remote host/workspace/grant identity mismatch; retain work and reconnect explicitly",
+            ))),
         }
     };
     tokio::time::timeout(SETUP_TIMEOUT, setup)
@@ -639,7 +688,6 @@ mod tests {
         assert!(!error.contains("PRIVATE_ARG_SENTINEL"));
         assert!(!error.contains("missing-mxr-fixture-program"));
     }
-
     async fn paired_remote_fixture(
         saved_capabilities: Vec<mxr_core::RemoteCapability>,
         host_capabilities: Vec<mxr_core::RemoteCapability>,
@@ -659,6 +707,7 @@ mod tests {
                     Request::DeclareClient { .. } => ResponseData::Ack,
                     Request::GetRemoteReady => ResponseData::RemoteReady {
                         protocol_version: IPC_PROTOCOL_VERSION,
+                        min_protocol_version: Some(MIN_COMPATIBLE_IPC_PROTOCOL_VERSION),
                         host_id: "host".into(),
                         client_id: "client".into(),
                         workspace: mxr_protocol::ArchiveWorkspaceData {
@@ -723,5 +772,45 @@ mod tests {
         for cap in [MailRead, MailTriage, MailSend, MailAi] {
             assert!(full.has_remote_capability(cap));
         }
+    }
+
+    #[test]
+    fn remote_ready_protocol_negotiation_accepts_overlapping_ranges_and_explains_mismatches() {
+        assert!(validate_remote_ready_protocol(
+            IPC_PROTOCOL_VERSION,
+            Some(MIN_COMPATIBLE_IPC_PROTOCOL_VERSION)
+        )
+        .is_ok());
+        assert!(validate_remote_ready_protocol(IPC_PROTOCOL_VERSION, None).is_ok());
+        assert!(validate_remote_ready_protocol(
+            IPC_PROTOCOL_VERSION + 1,
+            Some(IPC_PROTOCOL_VERSION)
+        )
+        .is_ok());
+
+        let legacy_mismatch = validate_remote_ready_protocol(IPC_PROTOCOL_VERSION + 1, None)
+            .unwrap_err()
+            .to_string();
+        assert!(legacy_mismatch.contains(&format!(
+            "{MIN_COMPATIBLE_IPC_PROTOCOL_VERSION}..={IPC_PROTOCOL_VERSION}"
+        )));
+        assert!(legacy_mismatch.contains(&format!(
+            "{}..={}",
+            IPC_PROTOCOL_VERSION + 1,
+            IPC_PROTOCOL_VERSION + 1
+        )));
+
+        let disjoint_mismatch = validate_remote_ready_protocol(
+            IPC_PROTOCOL_VERSION + 3,
+            Some(IPC_PROTOCOL_VERSION + 1),
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(disjoint_mismatch.contains(&format!(
+            "{}..={}",
+            IPC_PROTOCOL_VERSION + 1,
+            IPC_PROTOCOL_VERSION + 3
+        )));
+        assert!(disjoint_mismatch.contains("saved selection was preserved"));
     }
 }

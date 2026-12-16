@@ -180,7 +180,12 @@ async fn session(
                         return;
                     };
                     if kind != frame.source
-                        || protocol_version != mxr_protocol::IPC_PROTOCOL_VERSION
+                        || !mxr_protocol::is_ipc_protocol_compatible(
+                            mxr_protocol::IPC_PROTOCOL_VERSION,
+                            mxr_protocol::MIN_COMPATIBLE_IPC_PROTOCOL_VERSION,
+                            protocol_version,
+                            protocol_version,
+                        )
                     {
                         return;
                     }
@@ -600,11 +605,11 @@ pub fn profile_id(socket: &std::path::Path) -> String {
     )
     .to_string()
 }
-
 async fn health(State(authority): State<Arc<RemoteAuthority>>) -> Json<serde_json::Value> {
     Json(serde_json::json!({
         "service": "mxr-remote-gateway",
         "protocol_version": mxr_protocol::IPC_PROTOCOL_VERSION,
+        "min_protocol_version": mxr_protocol::MIN_COMPATIBLE_IPC_PROTOCOL_VERSION,
         "profile_id": profile_id(authority.socket()),
     }))
 }

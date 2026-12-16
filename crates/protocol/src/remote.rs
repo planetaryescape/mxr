@@ -385,6 +385,7 @@ mod compatibility_tests {
             draft_revision_supported,
             send_outcome_supported,
             protocol_version,
+            min_protocol_version,
             ..
         } = data
         else {
@@ -397,6 +398,13 @@ mod compatibility_tests {
                 && !send_outcome_supported
         );
         assert_ne!(protocol_version, crate::IPC_PROTOCOL_VERSION);
+        assert_eq!(min_protocol_version, None);
+        assert!(!crate::is_ipc_protocol_compatible(
+            crate::IPC_PROTOCOL_VERSION,
+            crate::MIN_COMPATIBLE_IPC_PROTOCOL_VERSION,
+            protocol_version,
+            min_protocol_version.unwrap_or(protocol_version),
+        ));
         Ok(())
     }
 }

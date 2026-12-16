@@ -321,6 +321,10 @@ pub struct IpcConnection {
     declaration_pending: bool,
     #[cfg(test)]
     standalone_dev_check: Option<Box<dyn Fn() -> Result<(), ClientError> + Send + Sync>>,
+    #[cfg(test)]
+    selection_state_path: Option<PathBuf>,
+    #[cfg(test)]
+    selection_poll_interval: Option<Duration>,
 }
 
 impl IpcConnection {
@@ -599,6 +603,10 @@ impl IpcConnection {
                 declaration_pending: false,
                 #[cfg(test)]
                 standalone_dev_check: None,
+                #[cfg(test)]
+                selection_state_path: None,
+                #[cfg(test)]
+                selection_poll_interval: None,
             };
             if let Some(token) = connector.auth_token() {
                 let response = conn
@@ -1036,13 +1044,22 @@ impl IpcConnection {
                 Some(&recovery),
             )
             .await?;
-        if let Err(error) = self.verify_selection().await {
+        if let Err(error) = self.verify_standalone_dev_profile() {
+            let _ = tokio::time::timeout(Duration::from_secs(1), self.framed.close()).await;
             return Err(match error {
                 ClientError::DaemonIncompatible { message } => {
                     selection_recovery::standalone_dev_revoked(recovery, Some(&response), message)
                 }
-                _ => selection_recovery::interrupted(recovery, &response),
+                other => other,
             });
+        }
+        if self.selection_generation.is_some()
+            && !matches!(
+                check_selection_generation(self.selection_generation_check()).await,
+                Ok(true)
+            )
+        {
+            let _ = tokio::time::timeout(Duration::from_secs(1), self.framed.close()).await;
         }
         if safety_preview {
             if let Response::Ok {
@@ -1125,11 +1142,50 @@ impl IpcConnection {
         message.expected_workspace = expected_workspace.cloned();
         self.framed.send(message).await?;
 
+        let selection_poll_interval = {
+            #[cfg(test)]
+            {
+                self.selection_poll_interval
+                    .unwrap_or(Duration::from_millis(200))
+            }
+            #[cfg(not(test))]
+            {
+                Duration::from_millis(200)
+            }
+        };
+        let selection_watched = self.selection_generation.is_some();
+        let selection_error = |recovery: Option<&serde_json::Value>| match recovery {
+            Some(recovery) => selection_recovery::interrupted(recovery.clone(), None),
+            None => ClientError::Io(std::io::Error::other(
+                selected_daemon::SELECTION_CHANGED_MESSAGE,
+            )),
+        };
+
         let wait_for_response = async {
             self.await_declaration().await?;
             loop {
-                match self.framed.next().await {
-                    Some(Ok(frame)) => match frame.payload {
+                let next_frame = if selection_watched {
+                    tokio::select! {
+                        biased;
+                        frame = self.framed.next() => Some(frame),
+                        _ = tokio::time::sleep(selection_poll_interval) => None,
+                    }
+                } else {
+                    Some(self.framed.next().await)
+                };
+                match next_frame {
+                    None => {
+                        if !matches!(
+                            check_selection_generation(self.selection_generation_check()).await,
+                            Ok(true)
+                        ) {
+                            let _ =
+                                tokio::time::timeout(Duration::from_secs(1), self.framed.close())
+                                    .await;
+                            return Err(selection_error(recovery));
+                        }
+                    }
+                    Some(Some(Ok(frame))) => match frame.payload {
                         IpcPayload::Response(response) if frame.id == id => return Ok(response),
                         IpcPayload::Event(event) => {
                             if let Err(error) = self.verify_standalone_dev_profile() {
@@ -1150,6 +1206,20 @@ impl IpcConnection {
                                     (_, error) => error,
                                 });
                             }
+                            if selection_watched
+                                && !matches!(
+                                    check_selection_generation(self.selection_generation_check())
+                                        .await,
+                                    Ok(true)
+                                )
+                            {
+                                let _ = tokio::time::timeout(
+                                    Duration::from_secs(1),
+                                    self.framed.close(),
+                                )
+                                .await;
+                                return Err(selection_error(recovery));
+                            }
                             on_event(event);
                         }
                         IpcPayload::Response(_) => {
@@ -1167,19 +1237,53 @@ impl IpcConnection {
                             })
                         }
                     },
-                    Some(Err(error)) => return Err(ClientError::Io(error)),
-                    None => return Err(ClientError::Closed),
+                    Some(Some(Err(error))) => {
+                        if selection_watched
+                            && !matches!(
+                                check_selection_generation(self.selection_generation_check()).await,
+                                Ok(true)
+                            )
+                        {
+                            let _ =
+                                tokio::time::timeout(Duration::from_secs(1), self.framed.close())
+                                    .await;
+                            return Err(selection_error(recovery));
+                        }
+                        return Err(ClientError::Io(error));
+                    }
+                    Some(None) => {
+                        if selection_watched
+                            && !matches!(
+                                check_selection_generation(self.selection_generation_check()).await,
+                                Ok(true)
+                            )
+                        {
+                            return Err(selection_error(recovery));
+                        }
+                        return Err(ClientError::Closed);
+                    }
                 }
             }
         };
 
-        match request_timeout {
+        let result = match request_timeout {
             Some(duration) => match tokio::time::timeout(duration, wait_for_response).await {
                 Ok(result) => result,
                 Err(_) => Err(ClientError::Timeout(duration)),
             },
             None => wait_for_response.await,
+        };
+        if matches!(result, Err(ClientError::Timeout(_)))
+            && selection_watched
+            && !matches!(
+                check_selection_generation(self.selection_generation_check()).await,
+                Ok(true)
+            )
+        {
+            let _ = tokio::time::timeout(Duration::from_secs(1), self.framed.close()).await;
+            return Err(selection_error(recovery));
         }
+        result
     }
 
     pub async fn capture_workspace(
@@ -1210,6 +1314,7 @@ impl IpcConnection {
                         ResponseData::RemoteReady {
                             workspace,
                             protocol_version,
+                            min_protocol_version,
                             capabilities,
                             ..
                         },
@@ -1217,7 +1322,12 @@ impl IpcConnection {
                     .remote_workspace
                     .as_ref()
                     .is_none_or(|expected| expected == &workspace)
-                    && protocol_version == mxr_protocol::IPC_PROTOCOL_VERSION =>
+                    && mxr_protocol::is_ipc_protocol_compatible(
+                        mxr_protocol::IPC_PROTOCOL_VERSION,
+                        mxr_protocol::MIN_COMPATIBLE_IPC_PROTOCOL_VERSION,
+                        protocol_version,
+                        min_protocol_version.unwrap_or(protocol_version),
+                    ) =>
                 {
                     self.remote_workspace = Some(workspace.clone());
                     self.remote_capabilities = Some(capabilities);
@@ -1415,26 +1525,41 @@ impl IpcConnection {
         }
         Ok(())
     }
+    fn selection_generation_check(&self) -> Option<(u64, PathBuf)> {
+        let generation = self.selection_generation?;
+        #[cfg(test)]
+        let path = self
+            .selection_state_path
+            .clone()
+            .unwrap_or_else(mxr_config::connection_state::path);
+        #[cfg(not(test))]
+        let path = mxr_config::connection_state::path();
+        Some((generation, path))
+    }
+
     async fn verify_selection(&mut self) -> Result<(), ClientError> {
         if let Err(error) = self.verify_standalone_dev_profile() {
             let _ = tokio::time::timeout(Duration::from_secs(1), self.framed.close()).await;
             return Err(error);
         }
-        if let Some(generation) = self.selection_generation {
-            let state = tokio::task::spawn_blocking(|| {
-                mxr_config::connection_state::read(&mxr_config::connection_state::path())
-            })
-            .await
-            .map_err(|_| ClientError::Closed)??;
-            if state.generation != generation {
-                let _ = tokio::time::timeout(Duration::from_secs(1), self.framed.close()).await;
-                return Err(ClientError::Io(std::io::Error::other(
-                    selected_daemon::SELECTION_CHANGED_MESSAGE,
-                )));
-            }
+        if !check_selection_generation(self.selection_generation_check()).await? {
+            let _ = tokio::time::timeout(Duration::from_secs(1), self.framed.close()).await;
+            return Err(ClientError::Io(std::io::Error::other(
+                selected_daemon::SELECTION_CHANGED_MESSAGE,
+            )));
         }
         Ok(())
     }
+}
+
+async fn check_selection_generation(check: Option<(u64, PathBuf)>) -> Result<bool, ClientError> {
+    let Some((generation, path)) = check else {
+        return Ok(true);
+    };
+    let state = tokio::task::spawn_blocking(move || mxr_config::connection_state::read(&path))
+        .await
+        .map_err(|_| ClientError::Closed)??;
+    Ok(state.generation == generation)
 }
 
 fn supervised_connection_error(path: &Path, reason: &str) -> ClientError {
@@ -1685,6 +1810,7 @@ mod tests {
                     draft_revision_supported: true,
                     send_outcome_supported: true,
                     protocol_version: mxr_protocol::IPC_PROTOCOL_VERSION,
+                    min_protocol_version: Some(mxr_protocol::MIN_COMPATIBLE_IPC_PROTOCOL_VERSION),
                     host_id: "host".into(),
                     client_id: "browser:fixture".into(),
                     workspace: mxr_protocol::ArchiveWorkspaceData {
@@ -2042,6 +2168,9 @@ mod tests {
                         draft_revision_supported: false,
                         send_outcome_supported: false,
                         protocol_version: mxr_protocol::IPC_PROTOCOL_VERSION,
+                        min_protocol_version: Some(
+                            mxr_protocol::MIN_COMPATIBLE_IPC_PROTOCOL_VERSION,
+                        ),
                         host_id: "fixture-host".into(),
                         client_id: "fixture-client".into(),
                         workspace: mxr_protocol::ArchiveWorkspaceData {
@@ -2172,6 +2301,217 @@ mod tests {
                 assert_eq!(details["response_received"], false);
             }
             other => panic!("expected standalone_dev_profile_revoked error, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn selection_change_after_local_response_preserves_completed_response_and_retires_connection(
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let sock = dir.path().join("mxr.sock");
+        let state_path = dir.path().join("client-connection.json");
+        mxr_config::connection_state::update(&state_path, None, |state| {
+            state.generation = 1;
+            Ok(())
+        })
+        .unwrap();
+
+        let workspace = mxr_protocol::ArchiveWorkspaceData {
+            workspace_id: "local-workspace".into(),
+            recovery_generation: "epoch-1".into(),
+        };
+        let expected_message_id = mxr_core::id::MessageId::new();
+        let server_message_id = expected_message_id.clone();
+        let server_state_path = state_path.clone();
+        let server_workspace = workspace.clone();
+        let _server = spawn_fake_daemon(&sock, Vec::new(), move |message| match &message.payload {
+            IpcPayload::Request(Request::GetStatus) => Some(Response::Ok {
+                data: serde_json::from_value(serde_json::json!({
+                    "kind": "Status",
+                    "uptime_secs": 0,
+                    "accounts": [],
+                    "total_messages": 0,
+                    "protocol_version": mxr_protocol::IPC_PROTOCOL_VERSION,
+                    "workspace_owner_supported": true,
+                    "send_outcome_supported": true,
+                    "draft_revision_supported": true,
+                }))
+                .unwrap(),
+            }),
+            IpcPayload::Request(Request::GetArchiveWorkspace) => Some(Response::Ok {
+                data: ResponseData::ArchiveWorkspace {
+                    workspace: server_workspace.clone(),
+                },
+            }),
+            IpcPayload::Request(Request::SendStoredDraft { .. }) => {
+                mxr_config::connection_state::update(&server_state_path, Some(1), |state| {
+                    state.generation = 2;
+                    Ok(())
+                })
+                .unwrap();
+                Some(Response::Ok {
+                    data: ResponseData::SendReceipt {
+                        local_message_id: server_message_id.clone(),
+                        provider_message_id: Some("provider-msg-1".into()),
+                        rfc2822_message_id: "<msg-1@example.com>".into(),
+                    },
+                })
+            }
+            _ => None,
+        })
+        .await;
+
+        let mut conn = IpcConnection::connect(&sock, ClientKind::Cli)
+            .await
+            .unwrap()
+            .with_selection_generation(1);
+        conn.selection_state_path = Some(state_path);
+        conn.selection_poll_interval = Some(Duration::from_secs(60));
+
+        let send_request = Request::SendStoredDraft {
+            draft_id: mxr_core::DraftId::new(),
+            send_identity: Some(mxr_core::SendIdentity {
+                operation_id: "op-completed".into(),
+                expected_revision: 4,
+            }),
+            override_safety_token: None,
+            managed_attachments_reviewed: true,
+        };
+        let response = conn
+            .request_owned(send_request, &workspace)
+            .await
+            .expect("completed local response must not be discarded after selection change");
+        match response {
+            ResponseData::SendReceipt {
+                local_message_id,
+                provider_message_id,
+                rfc2822_message_id,
+            } => {
+                assert_eq!(local_message_id, expected_message_id);
+                assert_eq!(provider_message_id.as_deref(), Some("provider-msg-1"));
+                assert_eq!(rfc2822_message_id, "<msg-1@example.com>");
+            }
+            other => panic!("expected SendReceipt, got {other:?}"),
+        }
+
+        let follow_up_error = conn
+            .request(Request::Ping)
+            .await
+            .expect_err("retired connection must reject subsequent requests");
+        assert!(
+            follow_up_error
+                .to_string()
+                .contains("Saved connection changed"),
+            "{follow_up_error}"
+        );
+    }
+
+    #[tokio::test]
+    async fn selection_change_mid_flight_before_response_returns_recovery_error_with_operation_identity(
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let sock = dir.path().join("mxr.sock");
+        let state_path = dir.path().join("client-connection.json");
+        mxr_config::connection_state::update(&state_path, None, |state| {
+            state.generation = 1;
+            Ok(())
+        })
+        .unwrap();
+
+        let workspace = mxr_protocol::ArchiveWorkspaceData {
+            workspace_id: "local-workspace".into(),
+            recovery_generation: "epoch-1".into(),
+        };
+        let (arrived_tx, arrived_rx) = tokio::sync::oneshot::channel();
+        let arrived_tx = Arc::new(std::sync::Mutex::new(Some(arrived_tx)));
+        let server_workspace = workspace.clone();
+        let _server = spawn_fake_daemon(&sock, Vec::new(), move |message| match &message.payload {
+            IpcPayload::Request(Request::GetStatus) => Some(Response::Ok {
+                data: serde_json::from_value(serde_json::json!({
+                    "kind": "Status",
+                    "uptime_secs": 0,
+                    "accounts": [],
+                    "total_messages": 0,
+                    "protocol_version": mxr_protocol::IPC_PROTOCOL_VERSION,
+                    "workspace_owner_supported": true,
+                    "send_outcome_supported": true,
+                    "draft_revision_supported": true,
+                }))
+                .unwrap(),
+            }),
+            IpcPayload::Request(Request::GetArchiveWorkspace) => Some(Response::Ok {
+                data: ResponseData::ArchiveWorkspace {
+                    workspace: server_workspace.clone(),
+                },
+            }),
+            IpcPayload::Request(Request::SendStoredDraft { .. }) => {
+                let tx = arrived_tx.lock().unwrap().take();
+                if let Some(tx) = tx {
+                    let _ = tx.send(());
+                }
+                None
+            }
+            _ => None,
+        })
+        .await;
+
+        let mut conn = IpcConnection::connect(&sock, ClientKind::Cli)
+            .await
+            .unwrap()
+            .with_selection_generation(1);
+        conn.selection_state_path = Some(state_path.clone());
+        conn.selection_poll_interval = Some(Duration::from_millis(20));
+
+        let draft_id = mxr_core::DraftId::new();
+        let send_request = Request::SendStoredDraft {
+            draft_id: draft_id.clone(),
+            send_identity: Some(mxr_core::SendIdentity {
+                operation_id: "op-midflight".into(),
+                expected_revision: 7,
+            }),
+            override_safety_token: None,
+            managed_attachments_reviewed: true,
+        };
+        let switcher = tokio::spawn(async move {
+            arrived_rx.await.unwrap();
+            mxr_config::connection_state::update(&state_path, Some(1), |state| {
+                state.generation = 2;
+                Ok(())
+            })
+            .unwrap();
+        });
+
+        let error = tokio::time::timeout(
+            Duration::from_secs(5),
+            conn.request_owned(send_request, &workspace),
+        )
+        .await
+        .expect("mid-flight selection change must unblock request")
+        .expect_err("mid-flight selection change must return recovery error");
+        switcher.await.unwrap();
+
+        match error {
+            ClientError::Daemon {
+                message,
+                code,
+                retryable,
+                details: Some(details),
+                ..
+            } => {
+                assert_eq!(code, "selection_changed_after_request");
+                assert!(!retryable);
+                assert!(message.contains("may have applied"), "{message}");
+                assert!(message.contains("operation identity"), "{message}");
+                assert_eq!(details["response_received"], false);
+                assert_eq!(
+                    details["original_workspace"]["workspace_id"],
+                    "local-workspace"
+                );
+                assert_eq!(details["draft_id"], serde_json::json!(draft_id));
+                assert_eq!(details["send_identity"]["operation_id"], "op-midflight");
+                assert_eq!(details["send_identity"]["expected_revision"], 7);
+            }
+            other => panic!("expected selection_changed_after_request error, got {other:?}"),
         }
     }
 }

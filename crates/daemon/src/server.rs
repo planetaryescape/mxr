@@ -460,6 +460,12 @@ pub async fn run_daemon_with_overrides(bridge_overrides: BridgeOverrides) -> any
     }
     .await;
 
+    let _hosting_drain_guard = if matches!(mxr_config::hosting_service_installed(), Ok(true)) {
+        mxr_config::begin_hosting_drain("daemon_shutdown", 30).ok()
+    } else {
+        None
+    };
+
     for listener in &mut listeners {
         listener.stop_accepting().await;
     }

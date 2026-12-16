@@ -570,3 +570,22 @@ test("caller abort signal stops waiting on a slow shared readiness probe without
   assert.deepEqual(await patient, { ok: true });
   assert.equal(readyCalls, 1);
 });
+
+test("MXR_CONFIG_DIR without bridge-port or saved remote fails instead of falling back to port 42829", async () => {
+  const envDir = freshDir();
+  prefDataDirectory = "";
+  process.env.MXR_CONFIG_DIR = envDir;
+  let fetched = false;
+  global.fetch = async () => {
+    fetched = true;
+    return Response.json({ ok: true });
+  };
+
+  await assert.rejects(client.request("/api/v1/mail/mailbox"), (error) => {
+    assert.equal(error.name, "BridgeError");
+    assert.equal(error.code, "invalid_data_directory");
+    assert.match(error.message, /MXR_CONFIG_DIR/);
+    return true;
+  });
+  assert.equal(fetched, false);
+});

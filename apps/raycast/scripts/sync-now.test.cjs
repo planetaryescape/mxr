@@ -782,3 +782,88 @@ test("standalone Sync Now command reports completion, partial failure, and old d
   await syncNowCommand();
   assert.equal(huds.at(-1), "Update mxr to the latest version to sync all accounts");
 });
+
+test("reopening a command in a warm worker starts a fresh session after selection_changed", async () => {
+  const connPath = join(dataDirectory, "client-connection.json");
+  const secret = "a".repeat(64);
+  global.fetch = async (input) => {
+    const url = new URL(input);
+    if (url.origin === "http://127.0.0.1:42772") {
+      if (url.pathname === "/api/v1/auth/local-token")
+        return Response.json({ token: "test-token" });
+      if (url.pathname === "/api/v1/platform/accounts") return Response.json({ accounts: [] });
+      if (url.pathname === "/api/v1/mail/mailbox") {
+        return Response.json({
+          mailbox: { groups: [{ rows: [row("local-1", "Local mail")] }], counts: { total: 1 } },
+        });
+      }
+      if (url.pathname === "/api/v1/mail/archive-operations/workspace") {
+        return Response.json({
+          kind: "ArchiveWorkspace",
+          workspace: { workspace_id: "local-ws", recovery_generation: "local-gen" },
+        });
+      }
+    }
+    if (url.origin === "https://remote.example.test") {
+      if (url.pathname === "/api/v1/remote/ready") {
+        return Response.json({
+          protocol_version: 36,
+          min_protocol_version: 35,
+          host_id: "host-r",
+          client_id: "mac",
+          workspace: { workspace_id: "remote-ws", recovery_generation: "remote-gen" },
+          capabilities: ["mail_read", "mail_triage"],
+          accepting_mail: true,
+          web_enabled: true,
+        });
+      }
+      if (url.pathname === "/api/v1/platform/accounts") return Response.json({ accounts: [] });
+      if (url.pathname === "/api/v1/mail/mailbox") {
+        return Response.json({
+          mailbox: { groups: [{ rows: [row("remote-1", "Remote mail")] }], counts: { total: 1 } },
+        });
+      }
+      if (url.pathname === "/api/v1/mail/sync/all") {
+        return Response.json({ results: [] });
+      }
+    }
+    throw new Error(`Unexpected request: ${url}`);
+  };
+  try {
+    const first = await mount(React.createElement(Inbox));
+    assert.equal(first.root.findByType("List.Item").props.subtitle, "Local mail");
+
+    writeFileSync(
+      connPath,
+      JSON.stringify({
+        generation: 1,
+        selected: {
+          origin: "https://remote.example.test",
+          client_id: "mac",
+          host_id: "host-r",
+          workspace_id: "remote-ws",
+          recovery_generation: "remote-gen",
+          capabilities: ["mail_read", "mail_triage"],
+          mail_secret: secret,
+          cleanup_secret: "b".repeat(64),
+        },
+        pending_pairing: null,
+        cleanup: [],
+      }),
+    );
+
+    await assert.rejects(syncMailNow(), /Saved mxr connection changed/);
+
+    await act(async () => first.unmount());
+    mounted.splice(mounted.indexOf(first), 1);
+
+    const reopened = await mount(React.createElement(Inbox));
+    assert.equal(reopened.root.findByType("List.Item").props.subtitle, "Remote mail");
+
+    huds = [];
+    await syncNowCommand();
+    assert.equal(huds.at(-1), "No enabled accounts to sync");
+  } finally {
+    rmSync(connPath, { force: true });
+  }
+});

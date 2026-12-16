@@ -8,8 +8,16 @@ const SURE: f32 = 0.80;
 const ALSO: f32 = 0.25;
 #[cfg(any(feature = "local", test))]
 const BODY_CHAR_LIMIT: usize = 2000;
+#[cfg(any(feature = "local", test))]
+const NEURAL_IDLE_TTL: std::time::Duration = std::time::Duration::from_secs(120);
+#[cfg(any(feature = "local", test))]
+const NEURAL_RETRY_BASE: std::time::Duration = std::time::Duration::from_secs(60);
+#[cfg(any(feature = "local", test))]
+const NEURAL_RETRY_MAX: std::time::Duration = std::time::Duration::from_secs(1800);
 #[cfg(feature = "local")]
 const DEFAULT_MAX_LENGTH: usize = 384;
+#[cfg(feature = "local")]
+const MAX_INTRA_THREADS: usize = 2;
 #[cfg(feature = "local")]
 const MODEL_ENV: &str = "MXR_MODE_NEURAL_MODEL";
 #[cfg(feature = "local")]
@@ -92,14 +100,119 @@ fn format_prompt(signs: &[&str], email: &Email<'_>) -> String {
     )
 }
 
+#[cfg(any(feature = "local", test))]
+enum CacheLookup<T> {
+    Hit(std::sync::Arc<T>),
+    Miss,
+    Backoff,
+}
+
+#[cfg(any(feature = "local", test))]
+enum CacheState<T> {
+    Unloaded,
+    Loaded {
+        model: std::sync::Arc<T>,
+        last_accessed: std::time::Instant,
+    },
+    Failed {
+        retry_at: std::time::Instant,
+        attempts: u32,
+    },
+}
+
+#[cfg(any(feature = "local", test))]
+struct NeuralModeCache<T> {
+    state: CacheState<T>,
+}
+
+#[cfg(any(feature = "local", test))]
+impl<T> NeuralModeCache<T> {
+    const fn new() -> Self {
+        Self {
+            state: CacheState::Unloaded,
+        }
+    }
+
+    fn get(&mut self, now: std::time::Instant) -> CacheLookup<T> {
+        match &mut self.state {
+            CacheState::Loaded {
+                model,
+                last_accessed,
+            } => {
+                *last_accessed = now;
+                CacheLookup::Hit(std::sync::Arc::clone(model))
+            }
+            CacheState::Unloaded => CacheLookup::Miss,
+            CacheState::Failed { retry_at, .. } => {
+                if now < *retry_at {
+                    CacheLookup::Backoff
+                } else {
+                    CacheLookup::Miss
+                }
+            }
+        }
+    }
+
+    fn insert_loaded(&mut self, model: std::sync::Arc<T>, now: std::time::Instant) {
+        self.state = CacheState::Loaded {
+            model,
+            last_accessed: now,
+        };
+    }
+
+    fn mark_failed(&mut self, now: std::time::Instant) -> std::time::Duration {
+        let attempts = match self.state {
+            CacheState::Failed { attempts, .. } => attempts.saturating_add(1),
+            CacheState::Unloaded | CacheState::Loaded { .. } => 1,
+        };
+        let shift = attempts.saturating_sub(1).min(5);
+        let delay = NEURAL_RETRY_BASE
+            .checked_mul(1u32 << shift)
+            .map_or(NEURAL_RETRY_MAX, |d| d.min(NEURAL_RETRY_MAX));
+        self.state = CacheState::Failed {
+            retry_at: now + delay,
+            attempts,
+        };
+        delay
+    }
+
+    fn touch(&mut self, now: std::time::Instant) {
+        if let CacheState::Loaded { last_accessed, .. } = &mut self.state {
+            *last_accessed = now;
+        }
+    }
+
+    fn evict_if_idle(&mut self, now: std::time::Instant) -> Option<std::sync::Arc<T>> {
+        let idle = matches!(
+            self.state,
+            CacheState::Loaded { last_accessed, .. }
+                if now.saturating_duration_since(last_accessed) >= NEURAL_IDLE_TTL
+        );
+        if !idle {
+            return None;
+        }
+        match std::mem::replace(&mut self.state, CacheState::Unloaded) {
+            CacheState::Loaded { model, .. } => Some(model),
+            CacheState::Unloaded | CacheState::Failed { .. } => None,
+        }
+    }
+
+    #[cfg(test)]
+    const fn is_loaded(&self) -> bool {
+        matches!(self.state, CacheState::Loaded { .. })
+    }
+}
+
 #[cfg(feature = "local")]
 mod runtime {
     use super::*;
+    use ort::environment::Environment;
     use ort::session::builder::GraphOptimizationLevel;
     use ort::session::Session;
     use ort::value::Value;
     use std::path::{Path, PathBuf};
-    use std::sync::{Mutex, OnceLock, PoisonError};
+    use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+    use std::time::Instant;
     use tokenizers::{Tokenizer, TruncationParams};
 
     struct ModelSpec {
@@ -114,7 +227,9 @@ mod runtime {
     }
 
     static SPEC: OnceLock<Option<ModelSpec>> = OnceLock::new();
-    static LOADED: OnceLock<Option<LoadedModel>> = OnceLock::new();
+    static ORT_ENV: OnceLock<Result<Environment, String>> = OnceLock::new();
+    static CACHE: Mutex<NeuralModeCache<LoadedModel>> = Mutex::new(NeuralModeCache::new());
+    static LOAD_GATE: Mutex<()> = Mutex::new(());
     static SIGN_NAMES: OnceLock<Vec<String>> = OnceLock::new();
 
     fn parse_env_dir(raw: Option<String>, default_dir: Option<PathBuf>) -> Option<PathBuf> {
@@ -188,7 +303,21 @@ mod runtime {
         .as_ref()
     }
 
+    fn ort_env() -> Result<&'static Environment, String> {
+        ORT_ENV
+            .get_or_init(|| {
+                ort::init()
+                    .build()
+                    .map_err(|e| format!("ort environment init failed: {e}"))
+            })
+            .as_ref()
+            .map_err(Clone::clone)
+    }
+
     fn load_model(spec: &ModelSpec) -> Result<LoadedModel, String> {
+        if !tokenizers::utils::parallelism::is_parallelism_configured() {
+            tokenizers::utils::parallelism::set_parallelism(false);
+        }
         let mut tokenizer = Tokenizer::from_file(spec.dir.join(TOKENIZER_FILE))
             .map_err(|e| format!("tokenizer load failed: {e}"))?;
         tokenizer
@@ -197,25 +326,32 @@ mod runtime {
                 ..Default::default()
             }))
             .map_err(|e| format!("tokenizer truncation failed: {e}"))?;
-        let env = ort::init()
-            .build()
-            .map_err(|e| format!("ort environment init failed: {e}"))?;
+        let env = ort_env()?;
         let threads = std::thread::available_parallelism()
-            .map_or(4, std::num::NonZeroUsize::get)
-            .clamp(1, 4);
-        let session = Session::builder(&env)
+            .map_or(MAX_INTRA_THREADS, std::num::NonZeroUsize::get)
+            .clamp(1, MAX_INTRA_THREADS);
+        let session = Session::builder(env)
             .map_err(|e| format!("ort builder failed: {e}"))?
-            .with_optimization_level(GraphOptimizationLevel::Level3)
+            .with_optimization_level(GraphOptimizationLevel::Level1)
             .map_err(|e| format!("ort optimization level failed: {e}"))?
             .with_intra_threads(threads)
             .map_err(|e| format!("ort intra threads failed: {e}"))?
             .with_inter_threads(1)
             .map_err(|e| format!("ort inter threads failed: {e}"))?
+            .with_parallel_execution(false)
+            .map_err(|e| format!("ort execution mode failed: {e}"))?
+            .with_memory_pattern(false)
+            .map_err(|e| format!("ort memory pattern failed: {e}"))?
+            .with_intra_op_spinning(false)
+            .map_err(|e| format!("ort intra spin failed: {e}"))?
+            .with_inter_op_spinning(false)
+            .map_err(|e| format!("ort inter spin failed: {e}"))?
             .commit_from_file(spec.dir.join(MODEL_FILE))
             .map_err(|e| format!("ort model load failed: {e}"))?;
         tracing::info!(
             model_id = spec.model_id,
             path = %spec.dir.display(),
+            threads,
             "loaded local neural mode classifier"
         );
         Ok(LoadedModel {
@@ -224,17 +360,61 @@ mod runtime {
         })
     }
 
-    fn loaded() -> Option<&'static LoadedModel> {
+    fn loaded() -> Option<Arc<LoadedModel>> {
         let spec = spec()?;
-        LOADED
-            .get_or_init(|| match load_model(spec) {
-                Ok(model) => Some(model),
-                Err(error) => {
-                    tracing::warn!(%error, path = %spec.dir.display(), "skipping local neural mode classifier");
-                    None
-                }
-            })
-            .as_ref()
+        let lookup = CACHE
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(Instant::now());
+        match lookup {
+            CacheLookup::Hit(model) => return Some(model),
+            CacheLookup::Backoff => return None,
+            CacheLookup::Miss => {}
+        }
+        let _gate = LOAD_GATE.lock().unwrap_or_else(PoisonError::into_inner);
+        let lookup = CACHE
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(Instant::now());
+        match lookup {
+            CacheLookup::Hit(model) => return Some(model),
+            CacheLookup::Backoff => return None,
+            CacheLookup::Miss => {}
+        }
+        match load_model(spec) {
+            Ok(model) => {
+                let model = Arc::new(model);
+                CACHE
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .insert_loaded(Arc::clone(&model), Instant::now());
+                Some(model)
+            }
+            Err(error) => {
+                let retry_in = CACHE
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .mark_failed(Instant::now());
+                tracing::warn!(
+                    %error,
+                    retry_in_secs = retry_in.as_secs(),
+                    path = %spec.dir.display(),
+                    "skipping local neural mode classifier"
+                );
+                None
+            }
+        }
+    }
+
+    pub(super) fn evict_idle() {
+        let evicted = CACHE
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .evict_if_idle(Instant::now());
+        if let Some(model) = evicted {
+            drop(model);
+            tracing::info!("evicted idle local neural mode classifier");
+        }
     }
 
     pub(super) fn active_model_id() -> Option<&'static str> {
@@ -275,11 +455,17 @@ mod runtime {
         if logits.len() < 3 {
             return None;
         }
-        let barred = mail_judge::training::is_barred(email, you);
-        Some(decide_from_logits(
+        let decision = decide_from_logits(
             [logits[0], logits[1], logits[2]],
-            barred,
-        ))
+            mail_judge::training::is_barred(email, you),
+        );
+        drop(outputs);
+        drop(session);
+        CACHE
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .touch(Instant::now());
+        Some(decision)
     }
 
     #[cfg(test)]
@@ -310,6 +496,14 @@ pub(super) fn refine(email: &Email<'_>, you: &Relationship) -> Option<NeuralDeci
 pub(super) fn refine(_email: &Email<'_>, _you: &Relationship) -> Option<NeuralDecision> {
     None
 }
+
+#[cfg(feature = "local")]
+pub(super) fn evict_idle() {
+    runtime::evict_idle();
+}
+
+#[cfg(not(feature = "local"))]
+pub(super) fn evict_idle() {}
 
 #[cfg(test)]
 mod tests {
@@ -350,6 +544,79 @@ mod tests {
         ));
         let body_part = rendered.split('\n').nth(3).unwrap();
         assert_eq!(body_part.chars().count(), BODY_CHAR_LIMIT);
+    }
+
+    #[test]
+    fn idle_eviction_unloads_only_after_ttl_and_ignores_unloaded_or_failed() {
+        let mut cache = NeuralModeCache::<u32>::new();
+        let start = std::time::Instant::now();
+
+        assert!(cache.evict_if_idle(start).is_none());
+        assert!(!cache.is_loaded());
+        assert!(matches!(cache.get(start), CacheLookup::Miss));
+
+        let model = std::sync::Arc::new(42);
+        cache.insert_loaded(std::sync::Arc::clone(&model), start);
+        assert!(cache.is_loaded());
+
+        let before_ttl = start + NEURAL_IDLE_TTL - std::time::Duration::from_secs(1);
+        assert!(cache.evict_if_idle(before_ttl).is_none());
+        assert!(cache.is_loaded());
+
+        let touched = start + std::time::Duration::from_secs(60);
+        assert!(matches!(cache.get(touched), CacheLookup::Hit(hit) if *hit == 42));
+        assert!(cache.evict_if_idle(start + NEURAL_IDLE_TTL).is_none());
+        assert!(cache.is_loaded());
+
+        let retouched = touched + std::time::Duration::from_secs(60);
+        cache.touch(retouched);
+        assert!(cache.evict_if_idle(touched + NEURAL_IDLE_TTL).is_none());
+        assert!(cache.is_loaded());
+
+        let expired = retouched + NEURAL_IDLE_TTL;
+        let evicted = cache.evict_if_idle(expired);
+        assert!(evicted.is_some());
+        assert!(!cache.is_loaded());
+        assert!(matches!(cache.get(expired), CacheLookup::Miss));
+        assert!(cache.evict_if_idle(expired + NEURAL_IDLE_TTL).is_none());
+    }
+
+    #[test]
+    fn failed_loads_back_off_exponentially_and_recover_after_success() {
+        let mut cache = NeuralModeCache::<u32>::new();
+        let t0 = std::time::Instant::now();
+
+        let d1 = cache.mark_failed(t0);
+        assert_eq!(d1, NEURAL_RETRY_BASE);
+        assert!(cache.evict_if_idle(t0 + NEURAL_IDLE_TTL).is_none());
+        assert!(matches!(
+            cache.get(t0 + d1 - std::time::Duration::from_secs(1)),
+            CacheLookup::Backoff
+        ));
+        assert!(matches!(cache.get(t0 + d1), CacheLookup::Miss));
+
+        let t1 = t0 + d1;
+        let d2 = cache.mark_failed(t1);
+        assert_eq!(d2, NEURAL_RETRY_BASE * 2);
+        assert!(matches!(cache.get(t1 + d1), CacheLookup::Backoff));
+        assert!(matches!(cache.get(t1 + d2), CacheLookup::Miss));
+
+        let mut t = t1 + d2;
+        let mut last = d2;
+        for _ in 0..8 {
+            last = cache.mark_failed(t);
+            t += last;
+        }
+        assert_eq!(last, NEURAL_RETRY_MAX);
+
+        cache.insert_loaded(std::sync::Arc::new(7), t);
+        assert!(matches!(cache.get(t), CacheLookup::Hit(hit) if *hit == 7));
+        assert_eq!(cache.mark_failed(t), NEURAL_RETRY_BASE);
+    }
+
+    #[test]
+    fn module_evict_idle_is_noop_when_unloaded() {
+        evict_idle();
     }
 
     #[cfg(feature = "local")]

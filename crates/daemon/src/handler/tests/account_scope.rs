@@ -691,6 +691,13 @@ async fn previously_unlisted_requests_stay_in_the_agents_accounts() {
         flags: mxr_core::types::MessageFlags::READ,
     })
     .await;
+    assert_scoped(&s, |o| Request::SetKeywords {
+        message_id: o.message.clone(),
+        add: vec!["$Important".into()],
+        remove: Vec::new(),
+        replace: false,
+    })
+    .await;
     assert_scoped(&s, |o| Request::SetAutoReminder {
         sent_message_id: o.message.clone(),
         remind_at: Utc::now() + Duration::days(1),

@@ -183,6 +183,7 @@ fn refusal(command: Option<&Command>) -> Option<&'static str> {
         | Command::Unread { .. }
         | Command::Label { .. }
         | Command::Unlabel { .. }
+        | Command::Keywords { .. }
         | Command::MoveMsg { .. }
         | Command::Undo { .. }
         | Command::Jobs { .. }

@@ -15,5 +15,9 @@ Options:
           Revision shown by the draft preview; stale edits fail before uploading
       --dry-run
           Preview filenames and sizes; creates no draft or resource
+      --account <ACCOUNT>
+
+      --format <FORMAT>
+          [possible values: table, json, jsonl, csv, ids]
   -h, --help
           Print help

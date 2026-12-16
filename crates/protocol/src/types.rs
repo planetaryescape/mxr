@@ -1330,6 +1330,15 @@ pub enum Request {
         #[cfg_attr(feature = "openapi", schema(value_type = u32))]
         flags: MessageFlags,
     },
+    SetKeywords {
+        message_id: MessageId,
+        #[serde(default)]
+        add: Vec<String>,
+        #[serde(default)]
+        remove: Vec<String>,
+        #[serde(default)]
+        replace: bool,
+    },
     Count {
         query: String,
         #[serde(default)]
@@ -3249,6 +3258,7 @@ impl Request {
             | Self::GetSyncStatus { .. }
             | Self::GetFreshness { .. }
             | Self::SetFlags { .. }
+            | Self::SetKeywords { .. }
             | Self::Count { .. }
             | Self::SearchAggregation { .. }
             | Self::GetHeaders { .. }
@@ -4136,6 +4146,8 @@ pub enum ResponseData {
     },
     Headers {
         headers: Vec<(String, String)>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        auth_results: Option<HeaderAuthResults>,
     },
     ReplyContext {
         context: ReplyContext,
@@ -6361,6 +6373,24 @@ pub enum GmailCredentialSourceData {
     Custom,
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct HeaderAuthResults {
+    pub dmarc: Option<String>,
+    pub dkim: Option<String>,
+    pub spf: Option<String>,
+    pub trusted: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum TlsMode {
+    Implicit,
+    Starttls,
+    None,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -6386,6 +6416,9 @@ pub enum AccountSyncConfigData {
         /// Hex SHA-256 of the server's leaf certificate; see the config reference.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tls_cert_sha256: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "openapi", schema(value_type = Option<String>))]
+        tls_mode: Option<TlsMode>,
     },
     OutlookPersonal {
         client_id: Option<String>,
@@ -6455,6 +6488,11 @@ pub enum AccountSendConfigData {
         #[serde(default = "default_auth_required")]
         auth_required: bool,
         use_tls: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "openapi", schema(value_type = Option<String>))]
+        tls_mode: Option<TlsMode>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tls_cert_sha256: Option<String>,
     },
     /// In-memory send provider for tests. Not for production use.
     Fake,

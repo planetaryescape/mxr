@@ -33,14 +33,18 @@ pub async fn run(
         OutputFormat::Json => {
             let mut payloads = Vec::with_capacity(ids.len());
             for id in &ids {
-                let headers = fetch_headers(&mut client, id.clone()).await?;
-                payloads.push(serde_json::json!({
+                let (headers, auth_results) = fetch_headers(&mut client, id.clone()).await?;
+                let mut payload = serde_json::json!({
                     "message_id": id.as_str(),
                     "headers": headers
                         .into_iter()
                         .map(|(k, v)| serde_json::json!({"name": k, "value": v}))
                         .collect::<Vec<_>>(),
-                }));
+                });
+                if let Some(auth_results) = auth_results {
+                    payload["auth_results"] = serde_json::to_value(auth_results)?;
+                }
+                payloads.push(payload);
             }
             if ids.len() == 1 {
                 println!("{}", serde_json::to_string_pretty(&payloads[0])?);
@@ -50,7 +54,7 @@ pub async fn run(
         }
         OutputFormat::Jsonl => {
             for id in &ids {
-                let headers = fetch_headers(&mut client, id.clone()).await?;
+                let (headers, _) = fetch_headers(&mut client, id.clone()).await?;
                 let rows: Vec<_> = headers
                     .iter()
                     .map(|(name, value)| {
@@ -68,7 +72,7 @@ pub async fn run(
             let mut writer = csv::Writer::from_writer(Vec::new());
             writer.write_record(["message_id", "name", "value"])?;
             for id in &ids {
-                let headers = fetch_headers(&mut client, id.clone()).await?;
+                let (headers, _) = fetch_headers(&mut client, id.clone()).await?;
                 for (name, value) in &headers {
                     writer.write_record(&[id.as_str().clone(), name.clone(), value.clone()])?;
                 }
@@ -88,7 +92,7 @@ pub async fn run(
                     }
                     println!("--- {} ---", id.as_str());
                 }
-                let headers = fetch_headers(&mut client, id.clone()).await?;
+                let (headers, _) = fetch_headers(&mut client, id.clone()).await?;
                 for (key, value) in &headers {
                     println!("{key}: {value}");
                 }
@@ -101,14 +105,18 @@ pub async fn run(
 async fn fetch_headers(
     client: &mut IpcClient,
     id: MessageId,
-) -> anyhow::Result<Vec<(String, String)>> {
+) -> anyhow::Result<(Vec<(String, String)>, Option<HeaderAuthResults>)> {
     let resp = client
         .request(Request::GetHeaders { message_id: id })
         .await?;
     expect_response(resp, |r| match r {
         Response::Ok {
-            data: ResponseData::Headers { headers },
-        } => Some(headers),
+            data:
+                ResponseData::Headers {
+                    headers,
+                    auth_results,
+                },
+        } => Some((headers, auth_results)),
         _ => None,
     })
 }

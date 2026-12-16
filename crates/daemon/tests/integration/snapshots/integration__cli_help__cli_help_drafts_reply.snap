@@ -12,5 +12,7 @@ Arguments:
 Options:
       --all
       --single
-      --dry-run  Preview the selected or newly prepared draft without saving it
-  -h, --help     Print help
+      --dry-run            Preview the selected or newly prepared draft without saving it
+      --account <ACCOUNT>
+      --format <FORMAT>    [possible values: table, json, jsonl, csv, ids]
+  -h, --help               Print help

@@ -1359,6 +1359,7 @@ impl AppState {
                     password_ref,
                     auth_required,
                     use_tls,
+                    tls_mode,
                     max_connections,
                     tls_cert_sha256,
                     archive_folder,
@@ -1371,6 +1372,7 @@ impl AppState {
                         password_ref.clone(),
                         *auth_required,
                         *use_tls,
+                        tls_mode.map(crate::provider_credentials::config_tls_mode_to_imap),
                         *max_connections,
                     )
                     .and_then(|config| {
@@ -1461,6 +1463,8 @@ impl AppState {
                 password_ref,
                 auth_required,
                 use_tls,
+                tls_mode,
+                tls_cert_sha256,
             }) = &acct_config.send
             {
                 match crate::provider_credentials::smtp_config_with_credentials(
@@ -1470,6 +1474,8 @@ impl AppState {
                     password_ref.clone(),
                     *auth_required,
                     *use_tls,
+                    tls_mode.map(crate::provider_credentials::config_tls_mode_to_smtp),
+                    tls_cert_sha256.clone(),
                 ) {
                     Ok(config) => {
                         let send_provider =

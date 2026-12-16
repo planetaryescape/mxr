@@ -4490,9 +4490,61 @@ async fn unsubscribe_envelope(state: &AppState, envelope: &Envelope) -> HandlerR
             }
             Ok(ResponseData::Ack)
         }
-        UnsubscribeMethod::None => Err(HandlerError::Message(
-            "No unsubscribe method available for this message".to_string(),
-        )),
+        UnsubscribeMethod::None => {
+            if let Some(ca_path) = crate::unsubscribe::loopback_ca_cert_path() {
+                let loopback_url = state
+                    .store
+                    .get_body(&envelope.id)
+                    .await
+                    .ok()
+                    .flatten()
+                    .and_then(|body| {
+                        body.metadata.raw_headers.as_deref().and_then(
+                            mxr_mail_parse::parse_loopback_one_click_unsubscribe_from_raw_headers,
+                        )
+                    });
+                if let Some(url) = loopback_url {
+                    let method = "one_click";
+                    let Some(claimed_at) = claim_for_send(state, envelope).await? else {
+                        return Ok(ResponseData::Ack);
+                    };
+                    return match crate::unsubscribe::execute_loopback_one_click(&url, &ca_path)
+                        .await
+                    {
+                        crate::unsubscribe::UnsubscribeResult::Success(result) => {
+                            confirm_unsubscribe(state, envelope, method).await?;
+                            if let Err(error) = log_mutation(
+                                state,
+                                envelope,
+                                format!("Unsubscribed from {}", quoted_subject(&envelope.subject)),
+                                Some(format!("result={result} from={}", envelope.from.email)),
+                            )
+                            .await
+                            {
+                                tracing::warn!(%error, "failed to record unsubscribe event");
+                            }
+                            Ok(ResponseData::Ack)
+                        }
+                        crate::unsubscribe::UnsubscribeResult::BrowserOpened => {
+                            Err(browser_handoff(state, envelope, claimed_at, method).await)
+                        }
+                        crate::unsubscribe::UnsubscribeResult::Failed(message) => {
+                            Err(not_confirmed(state, envelope, claimed_at, &message).await)
+                        }
+                        crate::unsubscribe::UnsubscribeResult::NoMethod => Err(not_confirmed(
+                            state,
+                            envelope,
+                            claimed_at,
+                            "no unsubscribe method available",
+                        )
+                        .await),
+                    };
+                }
+            }
+            Err(HandlerError::Message(
+                "No unsubscribe method available for this message".to_string(),
+            ))
+        }
         _ => {
             let method = unsubscribe_method_label(&envelope.unsubscribe);
             let Some(claimed_at) = claim_for_send(state, envelope).await? else {
@@ -4636,6 +4688,80 @@ pub(super) async fn set_flags(
     }
 
     reindex_message_in_search(state, message_id).await?;
+    Ok(ResponseData::Ack)
+}
+
+pub(super) async fn set_keywords(
+    state: &AppState,
+    message_id: &mxr_core::MessageId,
+    add: &[String],
+    remove: &[String],
+    replace: bool,
+) -> HandlerResult {
+    let envelope = state
+        .store
+        .get_envelope(message_id)
+        .await?
+        .ok_or_else(|| format!("Message not found: {message_id}"))?;
+
+    let provider = state.get_provider(Some(&envelope.account_id))?;
+    if !provider.capabilities().mutate.custom_keywords {
+        return Err(crate::handler::HandlerError::Message(
+            "Provider does not support custom keywords".to_string(),
+        ));
+    }
+
+    let current = &envelope.keywords;
+    let mut next_keywords: std::collections::BTreeSet<String> = if replace {
+        std::collections::BTreeSet::new()
+    } else {
+        current.clone()
+    };
+    for keyword in add {
+        if !keyword.is_empty() {
+            next_keywords.insert(keyword.clone());
+        }
+    }
+    for keyword in remove {
+        next_keywords.remove(keyword);
+    }
+
+    let to_add: Vec<String> = next_keywords.difference(current).cloned().collect();
+    let to_remove: Vec<String> = current.difference(&next_keywords).cloned().collect();
+
+    if !to_add.is_empty() || !to_remove.is_empty() {
+        let provider_id = envelope.provider_id.clone();
+        let mutation_id = uuid::Uuid::now_v7().to_string();
+        provider
+            .apply_mutation(
+                &mutation_id,
+                &mxr_core::Mutation::SetKeywords {
+                    provider_message_id: provider_id.clone(),
+                    add: to_add,
+                    remove: to_remove,
+                },
+            )
+            .await?;
+        let now = chrono::Utc::now().timestamp();
+        if let Err(error) = state
+            .store
+            .record_mutation_applied(
+                &mutation_id,
+                &format!("{provider_id}#keywords"),
+                &envelope.account_id,
+                now,
+            )
+            .await
+        {
+            tracing::warn!(%error, mutation_id, "set_keywords failed to record dedup row");
+        }
+        state
+            .store
+            .set_message_keywords(message_id, &next_keywords)
+            .await?;
+        reindex_message_in_search(state, message_id).await?;
+    }
+
     Ok(ResponseData::Ack)
 }
 

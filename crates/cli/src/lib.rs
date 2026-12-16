@@ -1469,8 +1469,33 @@ async fn run_parsed_cli(mut cli: Cli, host: &dyn DaemonHost) -> anyhow::Result<(
                     )
                     .await?;
                 }
-                Some(crate::cli::DraftsAction::Edit { draft_id }) => {
-                    commands::mutations::drafts_edit(draft_id, account).await?;
+                Some(crate::cli::DraftsAction::Edit {
+                    draft_id,
+                    to,
+                    cc,
+                    bcc,
+                    subject,
+                    body,
+                    body_stdin,
+                    from,
+                    attach,
+                    dry_run,
+                }) => {
+                    commands::mutations::drafts_edit(crate::cli::DraftsEditOptions {
+                        draft_id,
+                        account,
+                        to,
+                        cc,
+                        bcc,
+                        subject,
+                        body,
+                        body_stdin,
+                        from,
+                        attach,
+                        dry_run,
+                        format,
+                    })
+                    .await?;
                 }
             }
             anyhow::Ok(())
@@ -1890,6 +1915,18 @@ async fn run_parsed_cli(mut cli: Cli, host: &dyn DaemonHost) -> anyhow::Result<(
                 )
                 .await?;
             }
+            anyhow::Ok(())
+        }),
+        Some(Command::Keywords {
+            message_id,
+            set,
+            add,
+            remove,
+            clear,
+            format,
+        }) => boxed(move || async move {
+            crate::server::ensure_daemon_running().await?;
+            commands::keywords::run(message_id, set, add, remove, clear, format).await?;
             anyhow::Ok(())
         }),
         Some(Command::MoveMsg {

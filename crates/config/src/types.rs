@@ -740,6 +740,14 @@ pub struct AccountConfig {
     pub tag: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TlsMode {
+    Implicit,
+    Starttls,
+    None,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum SyncProviderConfig {
@@ -758,6 +766,8 @@ pub enum SyncProviderConfig {
         #[serde(default = "default_auth_required")]
         auth_required: bool,
         use_tls: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tls_mode: Option<TlsMode>,
         #[serde(default = "default_imap_max_connections")]
         max_connections: usize,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -790,6 +800,10 @@ pub enum SendProviderConfig {
         #[serde(default = "default_auth_required")]
         auth_required: bool,
         use_tls: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tls_mode: Option<TlsMode>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tls_cert_sha256: Option<String>,
     },
     OutlookPersonal {
         #[serde(default, skip_serializing_if = "Option::is_none")]

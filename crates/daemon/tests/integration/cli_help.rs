@@ -449,6 +449,7 @@ fn help_cases() -> &'static [(&'static str, &'static [&'static str])] {
         ("cli_help_unread", &["unread", "--help"]),
         ("cli_help_label", &["label", "--help"]),
         ("cli_help_unlabel", &["unlabel", "--help"]),
+        ("cli_help_keywords", &["keywords", "--help"]),
         ("cli_help_move", &["move", "--help"]),
         ("cli_help_snooze", &["snooze", "--help"]),
         ("cli_help_unsnooze", &["unsnooze", "--help"]),

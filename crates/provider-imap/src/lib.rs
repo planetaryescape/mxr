@@ -464,14 +464,14 @@ impl ImapProvider {
 
     fn enableable_capabilities(capabilities: &ImapCapabilities) -> Vec<&'static str> {
         let mut enabled = Vec::new();
+        if capabilities.utf8_accept {
+            enabled.push("UTF8=ACCEPT");
+        }
         if capabilities.qresync {
             enabled.push("QRESYNC");
         }
         if capabilities.condstore && !capabilities.qresync {
             enabled.push("CONDSTORE");
-        }
-        if capabilities.utf8_accept {
-            enabled.push("UTF8=ACCEPT");
         }
         enabled
     }
@@ -1203,6 +1203,12 @@ impl ImapProvider {
             .create_session()
             .await
             .map_err(mxr_core::error::MxrError::from)?;
+
+        let capabilities = session
+            .capabilities()
+            .await
+            .map_err(mxr_core::error::MxrError::from)?;
+        Self::enable_session(&mut *session, &capabilities).await?;
 
         let folders = session
             .list_folders()
@@ -4854,7 +4860,7 @@ mod tests {
             .any(|message| message.envelope.subject == "Brand new"));
 
         let commands = log.lock().unwrap().commands.clone();
-        assert!(commands.contains(&"ENABLE QRESYNC UTF8=ACCEPT".to_string()));
+        assert!(commands.contains(&"ENABLE UTF8=ACCEPT QRESYNC".to_string()));
         assert!(commands.contains(&"SELECT INBOX QRESYNC".to_string()));
     }
 

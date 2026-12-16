@@ -397,12 +397,38 @@ pub(crate) async fn get_headers(state: &AppState, message_id: &MessageId) -> Han
             if let Some(irt) = &envelope.in_reply_to {
                 headers.push(("In-Reply-To".to_string(), irt.clone()));
             }
+            let mut auth_results = None;
             if let Some(body) = body {
                 if let Some(list_id) = body.metadata.list_id {
                     headers.push(("List-Id".to_string(), list_id));
                 }
-                for auth_result in body.metadata.auth_results {
-                    headers.push(("Authentication-Results".to_string(), auth_result));
+                if let Some(raw_headers) = body.metadata.raw_headers.as_deref() {
+                    for auth_result in
+                        mxr_mail_parse::arrival::boundary_auth_results_headers(raw_headers)
+                    {
+                        headers.push(("Authentication-Results".to_string(), auth_result));
+                    }
+                    if let Some(boundary) =
+                        mxr_mail_parse::arrival::boundary_auth_results(raw_headers)
+                    {
+                        let trusted = state
+                            .store
+                            .message_arrival(message_id)
+                            .await
+                            .ok()
+                            .flatten()
+                            .is_some_and(|arrival| arrival.verified_host.is_some());
+                        auth_results = Some(mxr_protocol::HeaderAuthResults {
+                            dmarc: boundary.dmarc,
+                            dkim: boundary.dkim,
+                            spf: boundary.spf,
+                            trusted,
+                        });
+                    }
+                } else {
+                    for auth_result in body.metadata.auth_results {
+                        headers.push(("Authentication-Results".to_string(), auth_result));
+                    }
                 }
                 if !body.metadata.content_language.is_empty() {
                     headers.push((
@@ -411,7 +437,10 @@ pub(crate) async fn get_headers(state: &AppState, message_id: &MessageId) -> Han
                     ));
                 }
             }
-            Ok(ResponseData::Headers { headers })
+            Ok(ResponseData::Headers {
+                headers,
+                auth_results,
+            })
         }
         None => Err(crate::handler::HandlerError::Message(
             "Not found".to_string(),

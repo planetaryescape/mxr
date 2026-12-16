@@ -199,6 +199,22 @@ pub fn map_request(
             Some(serde_json::json!({ "via": "set_flags" })),
         ),
 
+        Request::SetKeywords {
+            message_id,
+            add,
+            remove,
+            replace,
+        } => (
+            "mail.keywords",
+            Some("message"),
+            Some(message_id.as_str()),
+            Some(serde_json::json!({
+                "add": add,
+                "remove": remove,
+                "replace": replace,
+            })),
+        ),
+
         Request::Snooze {
             message_id,
             wake_at,
@@ -1276,6 +1292,8 @@ mod tests {
                 password: Some("INLINE_PASSWORD_DO_NOT_LOG".into()),
                 auth_required: true,
                 use_tls: true,
+                tls_mode: None,
+                tls_cert_sha256: None,
             }),
             is_default: false,
         }

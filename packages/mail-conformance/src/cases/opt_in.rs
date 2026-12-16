@@ -140,14 +140,24 @@ async fn imip_send_calendar_reply_rsvp(driver_cmd: &str) -> Result<(), String> {
             ));
         }
         let raw = tx.raw_text();
+        if !contains_ascii_ci(&raw, "text/calendar") {
+            return Err(format!("iMIP reply SMTP DATA missing `text/calendar`:\n{raw}"));
+        }
+        let decoded_ics = extract_decoded_calendar_part(&raw).unwrap_or_else(|| raw.clone());
+        let unfolded_ics = decoded_ics
+            .replace("\r\n ", "")
+            .replace("\r\n\t", "")
+            .replace("\n ", "")
+            .replace("\n\t", "");
         for required in [
-            "text/calendar",
             "METHOD:REPLY",
             "UID:invite-2026-01@conformance.test",
             "PARTSTAT=ACCEPTED",
         ] {
-            if !contains_ascii_ci(&raw, required) {
-                return Err(format!("iMIP reply SMTP DATA missing `{required}`:\n{raw}"));
+            if !contains_ascii_ci(&unfolded_ics, required) {
+                return Err(format!(
+                    "iMIP reply SMTP DATA missing `{required}` (decoded ICS:\n{unfolded_ics}):\n{raw}"
+                ));
             }
         }
 
@@ -156,6 +166,79 @@ async fn imip_send_calendar_reply_rsvp(driver_cmd: &str) -> Result<(), String> {
     .await;
     env.teardown().await;
     res
+}
+
+fn extract_decoded_calendar_part(raw: &str) -> Option<String> {
+    let lower = raw.to_ascii_lowercase();
+    let ct_pos = lower.find("text/calendar")?;
+    let part_start = raw[..ct_pos].rfind("\r\n--").map_or(0, |p| p + 2);
+    let rest = &raw[part_start..];
+    let (headers, after_hdrs) = rest
+        .split_once("\r\n\r\n")
+        .or_else(|| rest.split_once("\n\n"))?;
+    let body_end = after_hdrs
+        .find("\r\n--")
+        .or_else(|| after_hdrs.find("\n--"))
+        .unwrap_or(after_hdrs.len());
+    let body = &after_hdrs[..body_end];
+    let cte = headers
+        .lines()
+        .find_map(|line| {
+            let (name, val) = line.split_once(':')?;
+            name.trim()
+                .eq_ignore_ascii_case("content-transfer-encoding")
+                .then(|| val.trim().to_ascii_lowercase())
+        })
+        .unwrap_or_default();
+    if cte == "quoted-printable" {
+        Some(decode_qp(body))
+    } else if cte == "base64" {
+        use base64::Engine as _;
+        let compact: String = body.chars().filter(|c| !c.is_ascii_whitespace()).collect();
+        base64::engine::general_purpose::STANDARD
+            .decode(compact)
+            .ok()
+            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+    } else {
+        Some(body.to_string())
+    }
+}
+
+fn decode_qp(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'=' {
+            if i + 2 < bytes.len() && bytes[i + 1] == b'\r' && bytes[i + 2] == b'\n' {
+                i += 3;
+                continue;
+            }
+            if i + 1 < bytes.len() && bytes[i + 1] == b'\n' {
+                i += 2;
+                continue;
+            }
+            if i + 2 < bytes.len() {
+                if let (Some(hi), Some(lo)) = (hex_nibble(bytes[i + 1]), hex_nibble(bytes[i + 2])) {
+                    out.push((hi << 4) | lo);
+                    i += 3;
+                    continue;
+                }
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn hex_nibble(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
 }
 
 async fn jmap_session_discovery_and_mail_sync(driver_cmd: &str) -> Result<(), String> {

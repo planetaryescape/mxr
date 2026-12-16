@@ -116,6 +116,7 @@ exclude = [
     "apps/desktop/src-tauri",
     "fuzz",
     "vendor/hnsw_rs",
+    "vendor/imap-proto",
     "packages/list-unsubscribe",
     "packages/mail-codes",
     "packages/mail-conformance",
@@ -567,3 +568,4 @@ workspace = true
 # The vendored copy applies upstream's fix; see vendor/hnsw_rs/Cargo.toml.
 [patch.crates-io]
 hnsw_rs = { path = "vendor/hnsw_rs" }
+imap-proto = { path = "vendor/imap-proto" }

@@ -10,6 +10,66 @@ pub(crate) fn keychain_disabled() -> bool {
     std::env::var("MXR_KEYCHAIN").is_ok_and(|value| value.eq_ignore_ascii_case("off"))
 }
 
+pub(crate) fn config_tls_mode_to_imap(
+    mode: mxr_config::TlsMode,
+) -> mxr_provider_imap::config::TlsMode {
+    match mode {
+        mxr_config::TlsMode::Implicit => mxr_provider_imap::config::TlsMode::Implicit,
+        mxr_config::TlsMode::Starttls => mxr_provider_imap::config::TlsMode::Starttls,
+        mxr_config::TlsMode::None => mxr_provider_imap::config::TlsMode::None,
+    }
+}
+
+pub(crate) fn config_tls_mode_to_smtp(
+    mode: mxr_config::TlsMode,
+) -> mxr_provider_smtp::config::TlsMode {
+    match mode {
+        mxr_config::TlsMode::Implicit => mxr_provider_smtp::config::TlsMode::Implicit,
+        mxr_config::TlsMode::Starttls => mxr_provider_smtp::config::TlsMode::Starttls,
+        mxr_config::TlsMode::None => mxr_provider_smtp::config::TlsMode::None,
+    }
+}
+
+pub(crate) fn protocol_tls_mode_to_imap(
+    mode: mxr_protocol::TlsMode,
+) -> mxr_provider_imap::config::TlsMode {
+    match mode {
+        mxr_protocol::TlsMode::Implicit => mxr_provider_imap::config::TlsMode::Implicit,
+        mxr_protocol::TlsMode::Starttls => mxr_provider_imap::config::TlsMode::Starttls,
+        mxr_protocol::TlsMode::None => mxr_provider_imap::config::TlsMode::None,
+    }
+}
+
+pub(crate) fn protocol_tls_mode_to_smtp(
+    mode: mxr_protocol::TlsMode,
+) -> mxr_provider_smtp::config::TlsMode {
+    match mode {
+        mxr_protocol::TlsMode::Implicit => mxr_provider_smtp::config::TlsMode::Implicit,
+        mxr_protocol::TlsMode::Starttls => mxr_provider_smtp::config::TlsMode::Starttls,
+        mxr_protocol::TlsMode::None => mxr_provider_smtp::config::TlsMode::None,
+    }
+}
+
+pub(crate) fn config_tls_mode_to_protocol(mode: mxr_config::TlsMode) -> mxr_protocol::TlsMode {
+    match mode {
+        mxr_config::TlsMode::Implicit => mxr_protocol::TlsMode::Implicit,
+        mxr_config::TlsMode::Starttls => mxr_protocol::TlsMode::Starttls,
+        mxr_config::TlsMode::None => mxr_protocol::TlsMode::None,
+    }
+}
+
+pub(crate) fn protocol_tls_mode_to_config(mode: mxr_protocol::TlsMode) -> mxr_config::TlsMode {
+    match mode {
+        mxr_protocol::TlsMode::Implicit => mxr_config::TlsMode::Implicit,
+        mxr_protocol::TlsMode::Starttls => mxr_config::TlsMode::Starttls,
+        mxr_protocol::TlsMode::None => mxr_config::TlsMode::None,
+    }
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "mirrors the IMAP provider configuration fields directly"
+)]
 pub(crate) fn imap_config_with_credentials(
     host: String,
     port: u16,
@@ -17,6 +77,7 @@ pub(crate) fn imap_config_with_credentials(
     password_ref: String,
     auth_required: bool,
     use_tls: bool,
+    tls_mode: Option<mxr_provider_imap::config::TlsMode>,
     max_connections: usize,
 ) -> anyhow::Result<mxr_provider_imap::config::ImapConfig> {
     let config = mxr_provider_imap::config::ImapConfig::new(
@@ -27,6 +88,7 @@ pub(crate) fn imap_config_with_credentials(
         auth_required,
         use_tls,
     )
+    .with_tls_mode(tls_mode)
     .with_max_connections(max_connections);
     if !auth_required {
         return Ok(config);
@@ -40,6 +102,10 @@ pub(crate) fn imap_config_with_credentials(
     )
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "mirrors the SMTP provider configuration fields directly"
+)]
 pub(crate) fn smtp_config_with_credentials(
     host: String,
     port: u16,
@@ -47,6 +113,8 @@ pub(crate) fn smtp_config_with_credentials(
     password_ref: String,
     auth_required: bool,
     use_tls: bool,
+    tls_mode: Option<mxr_provider_smtp::config::TlsMode>,
+    tls_cert_sha256: Option<String>,
 ) -> anyhow::Result<mxr_provider_smtp::config::SmtpConfig> {
     let config = mxr_provider_smtp::config::SmtpConfig::new(
         host,
@@ -55,7 +123,9 @@ pub(crate) fn smtp_config_with_credentials(
         password_ref,
         auth_required,
         use_tls,
-    );
+    )
+    .with_tls_mode(tls_mode)
+    .with_tls_cert_sha256(tls_cert_sha256);
     config.validate()?;
     if !auth_required {
         return Ok(config);

@@ -4,7 +4,9 @@ expression: stdout
 ---
 Show drafts that look orphaned mid-send (status `'sending'`, stale heartbeat). Query their send outcomes before taking action; uncertain submissions cannot be reset or automatically retried
 
-Usage: mxr drafts recover
+Usage: mxr drafts recover [OPTIONS]
 
 Options:
-  -h, --help  Print help
+      --account <ACCOUNT>
+      --format <FORMAT>    [possible values: table, json, jsonl, csv, ids]
+  -h, --help               Print help

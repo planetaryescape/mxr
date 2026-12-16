@@ -115,6 +115,7 @@ impl App {
                 },
                 auth_required: form.imap_auth_required,
                 use_tls: form.imap_use_tls,
+                tls_mode: form.imap_tls_mode,
                 tls_cert_sha256: form.imap_tls_cert_sha256.clone(),
             }),
             AccountFormMode::SmtpOnly => None,
@@ -167,7 +168,9 @@ impl App {
                         Some(form.smtp_password.clone())
                     },
                     auth_required: form.smtp_auth_required,
-                    use_tls: true,
+                    use_tls: form.smtp_use_tls,
+                    tls_mode: form.smtp_tls_mode,
+                    tls_cert_sha256: form.smtp_tls_cert_sha256.clone(),
                 })
             }
         };

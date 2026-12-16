@@ -1031,6 +1031,7 @@ pub(super) async fn test_account_config(account: AccountConfigData) -> AccountOp
                 password_ref,
                 auth_required,
                 use_tls,
+                tls_mode,
                 max_connections,
                 tls_cert_sha256,
                 ..
@@ -1042,6 +1043,7 @@ pub(super) async fn test_account_config(account: AccountConfigData) -> AccountOp
                     password_ref,
                     auth_required,
                     use_tls,
+                    tls_mode.map(crate::provider_credentials::protocol_tls_mode_to_imap),
                     max_connections,
                 )
                 .and_then(|config| Ok(config.with_tls_cert_sha256(tls_cert_sha256)?))
@@ -1278,6 +1280,8 @@ pub(super) async fn test_account_config(account: AccountConfigData) -> AccountOp
             password_ref,
             auth_required,
             use_tls,
+            tls_mode,
+            tls_cert_sha256,
             ..
         }) => {
             let config = match crate::provider_credentials::smtp_config_with_credentials(
@@ -1287,6 +1291,8 @@ pub(super) async fn test_account_config(account: AccountConfigData) -> AccountOp
                 password_ref,
                 auth_required,
                 use_tls,
+                tls_mode.map(crate::provider_credentials::protocol_tls_mode_to_smtp),
+                tls_cert_sha256,
             ) {
                 Ok(config) => config,
                 Err(error) => {
@@ -1452,6 +1458,7 @@ fn sync_config_to_data(sync: mxr_config::SyncProviderConfig) -> AccountSyncConfi
             password_ref,
             auth_required,
             use_tls,
+            tls_mode,
             max_connections,
             tls_cert_sha256,
             ..
@@ -1463,6 +1470,7 @@ fn sync_config_to_data(sync: mxr_config::SyncProviderConfig) -> AccountSyncConfi
             password: None,
             auth_required,
             use_tls,
+            tls_mode: tls_mode.map(crate::provider_credentials::config_tls_mode_to_protocol),
             max_connections,
             tls_cert_sha256,
         },
@@ -1598,6 +1606,8 @@ fn send_config_to_data(send: mxr_config::SendProviderConfig) -> AccountSendConfi
             password_ref,
             auth_required,
             use_tls,
+            tls_mode,
+            tls_cert_sha256,
         } => AccountSendConfigData::Smtp {
             host,
             port,
@@ -1606,6 +1616,8 @@ fn send_config_to_data(send: mxr_config::SendProviderConfig) -> AccountSendConfi
             password: None,
             auth_required,
             use_tls,
+            tls_mode: tls_mode.map(crate::provider_credentials::config_tls_mode_to_protocol),
+            tls_cert_sha256,
         },
         mxr_config::SendProviderConfig::Fake => AccountSendConfigData::Fake,
     }
@@ -1637,6 +1649,7 @@ fn sync_data_to_config(
             password_ref,
             auth_required,
             use_tls,
+            tls_mode,
             max_connections,
             tls_cert_sha256,
             ..
@@ -1656,6 +1669,7 @@ fn sync_data_to_config(
                 password_ref,
                 auth_required,
                 use_tls,
+                tls_mode: tls_mode.map(crate::provider_credentials::protocol_tls_mode_to_config),
                 max_connections,
                 tls_cert_sha256,
                 archive_folder,
@@ -1707,6 +1721,8 @@ fn send_data_to_config(
             password_ref,
             auth_required,
             use_tls,
+            tls_mode,
+            tls_cert_sha256,
             ..
         } => Ok(mxr_config::SendProviderConfig::Smtp {
             host,
@@ -1715,6 +1731,8 @@ fn send_data_to_config(
             password_ref,
             auth_required,
             use_tls,
+            tls_mode: tls_mode.map(crate::provider_credentials::protocol_tls_mode_to_config),
+            tls_cert_sha256,
         }),
     }
 }

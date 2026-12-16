@@ -1422,6 +1422,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mail/drafts/sync-status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["mail_drafts_sync_status_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mail/drafts/{draft_id}/reset-orphan": {
         parameters: {
             query?: never;
@@ -1433,6 +1449,38 @@ export interface paths {
         put?: never;
         /** Reset orphaned sending draft */
         post: operations["mail_drafts_reset_orphan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/drafts/{draft_id}/resolve-conflict": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["mail_draft_resolve_conflict"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/drafts/{draft_id}/retry-sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["mail_draft_retry_sync"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1466,6 +1514,22 @@ export interface paths {
         put?: never;
         post?: never;
         delete: operations["mail_drafts_delete_stored"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/drafts/{draft_id}/sync-status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["mail_draft_sync_status"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -4847,6 +4911,8 @@ export interface components {
                   password_ref: string;
                   /** Format: int32 */
                   port: number;
+                  tls_cert_sha256?: string | null;
+                  tls_mode?: string | null;
                   /** @enum {string} */
                   type: "smtp";
                   use_tls: boolean;
@@ -4894,6 +4960,7 @@ export interface components {
                   port: number;
                   /** @description Hex SHA-256 of the server's leaf certificate; see the config reference. */
                   tls_cert_sha256?: string | null;
+                  tls_mode?: string | null;
                   /** @enum {string} */
                   type: "imap";
                   use_tls: boolean;
@@ -6978,6 +7045,13 @@ export interface components {
                   event: "LabelCountsUpdated";
               }
             | {
+                  account_id: components["schemas"]["AccountId"];
+                  draft_id: components["schemas"]["DraftId"];
+                  /** @enum {string} */
+                  event: "DraftSyncUpdated";
+                  state: components["schemas"]["DraftSyncState"];
+              }
+            | {
                   account_id?: components["schemas"]["AccountId"] | null;
                   /** @enum {string} */
                   event: "OperationStarted";
@@ -7609,6 +7683,8 @@ export interface components {
             /** Format: int64 */
             expected_revision?: number | null;
         };
+        /** @enum {string} */
+        DraftConflictResolution: "keep_local" | "keep_remote";
         DraftConflictResponse: {
             accepted_draft?:
                 components["schemas"]["AcceptedComposeDraft"] | null;
@@ -7617,6 +7693,20 @@ export interface components {
             error: string;
             recovery_session?:
                 components["schemas"]["RecoveredComposeSession"] | null;
+        };
+        DraftConflictSnapshot: {
+            attachment_names?: string[];
+            bcc?: components["schemas"]["Address"][];
+            body_html?: string | null;
+            body_text?: string | null;
+            cc?: components["schemas"]["Address"][];
+            /** Format: date-time */
+            detected_at: string;
+            remote_deleted?: boolean;
+            remote_revision?: string | null;
+            remote_sent?: boolean;
+            subject?: string | null;
+            to?: components["schemas"]["Address"][];
         };
         /**
          * @description Documents the flattened [`DraftContent`] wire shape for OpenAPI.
@@ -7862,6 +7952,22 @@ export interface components {
             person_name?: string | null;
             thread_id: components["schemas"]["ThreadId"];
         };
+        DraftSyncInfo: {
+            account_id: components["schemas"]["AccountId"];
+            conflict?: components["schemas"]["DraftConflictSnapshot"] | null;
+            draft_id: components["schemas"]["DraftId"];
+            /** Format: date-time */
+            last_synced_at?: string | null;
+            provider_draft_id?: string | null;
+            provider_draft_revision?: string | null;
+            state: components["schemas"]["DraftSyncState"];
+            sync_error?: string | null;
+            /** Format: int64 */
+            synced_local_revision?: number | null;
+        };
+        /** @enum {string} */
+        DraftSyncState:
+            "local_only" | "syncing" | "synced" | "failed" | "conflicted";
         /**
          * @description The draft a writing request is about. A stored draft is read from the
          *     database; the other targets name the thing that does not exist yet, so a
@@ -8073,6 +8179,12 @@ export interface components {
         GistModelData: "available" | "disabled" | "blocked";
         /** @enum {string} */
         GmailCredentialSourceData: "bundled" | "custom";
+        HeaderAuthResults: {
+            dkim?: string | null;
+            dmarc?: string | null;
+            spf?: string | null;
+            trusted: boolean;
+        };
         /**
          * @description One hint as a client shows it: the copy, the key it names, and whether
          *     it was dismissed on this profile.
@@ -12164,6 +12276,14 @@ export interface components {
                   message_id: components["schemas"]["MessageId"];
               }
             | {
+                  add?: string[];
+                  /** @enum {string} */
+                  cmd: "SetKeywords";
+                  message_id: components["schemas"]["MessageId"];
+                  remove?: string[];
+                  replace?: boolean;
+              }
+            | {
                   account_id?: components["schemas"]["AccountId"] | null;
                   /** @enum {string} */
                   cmd: "Count";
@@ -12906,6 +13026,29 @@ export interface components {
             | {
                   /** @enum {string} */
                   cmd: "ListDrafts";
+              }
+            | {
+                  account_id?: components["schemas"]["AccountId"] | null;
+                  /** @enum {string} */
+                  cmd: "ListDraftSyncStatuses";
+              }
+            | {
+                  /** @enum {string} */
+                  cmd: "GetDraftSyncStatus";
+                  draft_id: components["schemas"]["DraftId"];
+              }
+            | {
+                  /** @enum {string} */
+                  cmd: "RetryDraftSync";
+                  draft_id: components["schemas"]["DraftId"];
+              }
+            | {
+                  /** @enum {string} */
+                  cmd: "ResolveDraftConflict";
+                  draft_id: components["schemas"]["DraftId"];
+                  /** Format: int64 */
+                  expected_revision?: number | null;
+                  resolution: components["schemas"]["DraftConflictResolution"];
               }
             | {
                   /** @enum {string} */
@@ -13740,6 +13883,11 @@ export interface components {
                   /** Format: date-time */
                   until: string;
               };
+        ResolveDraftConflictBody: {
+            /** Format: int64 */
+            expected_revision?: number | null;
+            resolution: components["schemas"]["DraftConflictResolution"];
+        };
         /**
          * @description The daemon's reply to a [`Request`], correlated by [`IpcMessage::id`].
          *
@@ -14027,6 +14175,8 @@ export interface components {
                   total: number;
               }
             | {
+                  auth_results?:
+                      components["schemas"]["HeaderAuthResults"] | null;
                   headers: [string, string][];
                   /** @enum {string} */
                   kind: "Headers";
@@ -14050,6 +14200,16 @@ export interface components {
                   draft: components["schemas"]["Draft"];
                   /** @enum {string} */
                   kind: "Draft";
+              }
+            | {
+                  /** @enum {string} */
+                  kind: "DraftSyncStatuses";
+                  statuses: components["schemas"]["DraftSyncInfo"][];
+              }
+            | {
+                  /** @enum {string} */
+                  kind: "DraftSyncStatus";
+                  status: components["schemas"]["DraftSyncInfo"];
               }
             | {
                   /** @enum {string} */
@@ -20742,6 +20902,35 @@ export interface operations {
             };
         };
     };
+    mail_drafts_sync_status_list: {
+        parameters: {
+            query?: {
+                account?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description List provider sync status for saved drafts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResponseData"];
+                };
+            };
+            /** @description Missing or invalid bridge token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     mail_drafts_reset_orphan: {
         parameters: {
             query?: never;
@@ -20757,6 +20946,70 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Missing or invalid bridge token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    mail_draft_resolve_conflict: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                draft_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResolveDraftConflictBody"];
+            };
+        };
+        responses: {
+            /** @description Resolved draft or deletion acknowledgement */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResponseData"];
+                };
+            };
+            /** @description Stale revision */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DraftConflictResponse"];
+                };
+            };
+        };
+    };
+    mail_draft_retry_sync: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                draft_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Retry syncing one saved draft to its mail provider */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResponseData"];
+                };
             };
             /** @description Missing or invalid bridge token */
             401: {
@@ -20843,6 +21096,35 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["DraftConflictResponse"];
                 };
+            };
+        };
+    };
+    mail_draft_sync_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                draft_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Get provider sync status for one saved draft */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResponseData"];
+                };
+            };
+            /** @description Missing or invalid bridge token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

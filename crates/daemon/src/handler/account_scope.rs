@@ -258,6 +258,7 @@ fn request_scope(req: &Request) -> RequestScope<'_> {
         | Request::ReadAttachmentChunk { message_id, .. }
         | Request::OpenAttachment { message_id, .. }
         | Request::SetFlags { message_id, .. }
+        | Request::SetKeywords { message_id, .. }
         | Request::GetHeaders { message_id }
         | Request::Unsubscribe { message_id }
         | Request::Snooze { message_id, .. }

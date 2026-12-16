@@ -59,7 +59,7 @@ pub use types::*;
 /// capability that older protocol versions cannot provide; additive fields
 /// stay decodable across versions via serde defaults. New enum variants require
 /// a bump because older peers reject unknown variants.
-pub const IPC_PROTOCOL_VERSION: u32 = 36;
+pub const IPC_PROTOCOL_VERSION: u32 = 37;
 
 #[cfg(test)]
 mod tests {
@@ -802,6 +802,15 @@ mod tests {
                 Request::SetFlags {
                     message_id: MessageId::new(),
                     flags: mxr_core::types::MessageFlags::READ,
+                },
+                IpcCategory::CoreMail,
+            ),
+            (
+                Request::SetKeywords {
+                    message_id: MessageId::new(),
+                    add: vec!["$Important".into()],
+                    remove: Vec::new(),
+                    replace: false,
                 },
                 IpcCategory::CoreMail,
             ),

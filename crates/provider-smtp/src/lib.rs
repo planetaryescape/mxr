@@ -9,10 +9,11 @@
 pub mod config;
 
 use async_trait::async_trait;
-use config::{SmtpConfig, SmtpError};
-#[cfg(not(test))]
-use lettre::AsyncTransport;
-use lettre::{transport::smtp::authentication::Credentials, AsyncSmtpTransport, Tokio1Executor};
+use config::{is_loopback_ip, CertFingerprint, SmtpConfig, SmtpError, TlsMode};
+use lettre::transport::smtp::authentication::{Credentials, DEFAULT_MECHANISMS};
+use lettre::transport::smtp::client::{AsyncSmtpConnection, Tls, TlsParameters};
+use lettre::transport::smtp::extension::ClientId;
+use lettre::{AsyncSmtpTransport, AsyncTransport, Tokio1Executor};
 use mxr_core::error::MxrError;
 use mxr_core::provider::MailSendProvider;
 use mxr_core::types::{Address, Draft, SendReceipt};
@@ -20,7 +21,9 @@ use mxr_outbound::attachments::{
     load_attachment_paths_async, load_inline_assets_async, LoadedAttachment,
 };
 use std::path::PathBuf;
-use std::time::Instant;
+use std::time::{Duration, Instant};
+
+const SMTP_CONNECT_TIMEOUT: Duration = Duration::from_secs(60);
 
 pub struct SmtpSendProvider {
     config: SmtpConfig,
@@ -51,12 +54,43 @@ impl SmtpSendProvider {
             return sender.test_connection().await.map_err(SmtpError::Transport);
         }
 
-        let transport = self.build_transport().await?;
-        transport
+        if self.uses_direct_connection() {
+            let mut conn = self.open_direct_connection().await?;
+            let connected = conn.test_connected().await;
+            let _ = conn.quit().await;
+            return if connected {
+                Ok(())
+            } else {
+                Err(SmtpError::Transport(
+                    "SMTP server failed NOOP health check".into(),
+                ))
+            };
+        }
+
+        let transport = self.build_transport()?;
+        let ok = transport
             .test_connection()
             .await
             .map_err(|e| SmtpError::Transport(e.to_string()))?;
-        Ok(())
+        if ok {
+            Ok(())
+        } else {
+            Err(SmtpError::Transport(
+                "SMTP server failed NOOP health check".into(),
+            ))
+        }
+    }
+
+    fn connect_host(&self) -> &str {
+        let trimmed = self.config.host.trim();
+        trimmed
+            .strip_prefix('[')
+            .and_then(|rest| rest.strip_suffix(']'))
+            .unwrap_or(trimmed)
+    }
+
+    fn uses_direct_connection(&self) -> bool {
+        self.config.resolved_tls_mode() == TlsMode::None || self.config.tls_cert_sha256.is_some()
     }
 
     fn resolve_credentials(&self) -> Result<Option<Credentials>, SmtpError> {
@@ -71,28 +105,145 @@ impl SmtpSendProvider {
         }
     }
 
-    async fn build_transport(&self) -> Result<AsyncSmtpTransport<Tokio1Executor>, SmtpError> {
-        // Defense-in-depth: lettre does not gate AUTH on encryption, so a
-        // plaintext transport would happily send AUTH PLAIN/LOGIN in the clear.
-        if self.config.auth_required && !self.config.use_tls {
-            return Err(SmtpError::Transport(
-                "refusing to send SMTP credentials over an unencrypted connection (auth_required with use_tls=false)".into(),
-            ));
-        }
+    fn build_pinned_tls_parameters(&self) -> Result<TlsParameters, SmtpError> {
+        TlsParameters::builder(self.connect_host().to_string())
+            .dangerous_accept_invalid_certs(true)
+            .dangerous_accept_invalid_hostnames(true)
+            .build()
+            .map_err(|e| SmtpError::Transport(e.to_string()))
+    }
 
-        let builder = if self.config.use_tls {
-            if self.config.port == 465 {
-                AsyncSmtpTransport::<Tokio1Executor>::relay(&self.config.host)
-                    .map_err(|e| SmtpError::Transport(e.to_string()))?
-            } else {
-                AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(&self.config.host)
+    async fn verify_pinned_certificate(
+        &self,
+        conn: &mut AsyncSmtpConnection,
+        expected: CertFingerprint,
+    ) -> Result<(), SmtpError> {
+        let der = match conn.peer_certificate() {
+            Ok(der) => der,
+            Err(error) => {
+                conn.abort().await;
+                return Err(SmtpError::Transport(format!(
+                    "reading SMTP server certificate: {error}"
+                )));
+            }
+        };
+        let actual = CertFingerprint::of_der(&der);
+        if !actual.matches(&expected) {
+            conn.abort().await;
+            return Err(SmtpError::Transport(format!(
+                "the certificate presented by {}:{} (SHA-256 {actual}) does not match \
+                 tls_cert_sha256 ({expected})",
+                self.config.host, self.config.port
+            )));
+        }
+        Ok(())
+    }
+
+    async fn open_direct_connection(&self) -> Result<AsyncSmtpConnection, SmtpError> {
+        self.config.validate()?;
+        let tls_mode = self.config.resolved_tls_mode();
+        let pin = self.config.pinned_fingerprint()?;
+        let host = self.connect_host();
+        let hello_name = ClientId::default();
+
+        let mut conn = match tls_mode {
+            TlsMode::None => {
+                let tcp = tokio::time::timeout(
+                    SMTP_CONNECT_TIMEOUT,
+                    tokio::net::TcpStream::connect((host, self.config.port)),
+                )
+                .await
+                .map_err(|_| SmtpError::Transport("SMTP connection timed out".into()))?
+                .map_err(|e| SmtpError::Transport(e.to_string()))?;
+                let _ = tcp.set_nodelay(true);
+                if self.config.auth_required {
+                    let peer = tcp
+                        .peer_addr()
+                        .map_err(|e| SmtpError::Transport(e.to_string()))?;
+                    if !is_loopback_ip(peer.ip()) {
+                        return Err(SmtpError::Transport(format!(
+                            "refusing plaintext SMTP auth: {} resolved to {}, which is not a loopback address",
+                            self.config.host,
+                            peer.ip()
+                        )));
+                    }
+                }
+                AsyncSmtpConnection::connect_with_transport(Box::new(tcp), &hello_name)
+                    .await
                     .map_err(|e| SmtpError::Transport(e.to_string()))?
             }
-            .port(self.config.port)
-        } else {
-            AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(&self.config.host)
-                .port(self.config.port)
+            TlsMode::Implicit => {
+                let expected = pin.ok_or_else(|| {
+                    SmtpError::Transport(
+                        "direct implicit TLS connection requires a certificate pin".into(),
+                    )
+                })?;
+                let tls_params = self.build_pinned_tls_parameters()?;
+                let mut conn = AsyncSmtpConnection::connect_tokio1(
+                    (host, self.config.port),
+                    Some(SMTP_CONNECT_TIMEOUT),
+                    &hello_name,
+                    Some(tls_params),
+                    None,
+                )
+                .await
+                .map_err(|e| SmtpError::Transport(e.to_string()))?;
+                self.verify_pinned_certificate(&mut conn, expected).await?;
+                conn
+            }
+            TlsMode::Starttls => {
+                let expected = pin.ok_or_else(|| {
+                    SmtpError::Transport(
+                        "direct STARTTLS connection requires a certificate pin".into(),
+                    )
+                })?;
+                let tls_params = self.build_pinned_tls_parameters()?;
+                let mut conn = AsyncSmtpConnection::connect_tokio1(
+                    (host, self.config.port),
+                    Some(SMTP_CONNECT_TIMEOUT),
+                    &hello_name,
+                    None,
+                    None,
+                )
+                .await
+                .map_err(|e| SmtpError::Transport(e.to_string()))?;
+                if let Err(error) = conn.starttls(tls_params, &hello_name).await {
+                    conn.abort().await;
+                    return Err(SmtpError::Transport(error.to_string()));
+                }
+                self.verify_pinned_certificate(&mut conn, expected).await?;
+                conn
+            }
         };
+
+        if let Some(creds) = self.resolve_credentials()? {
+            if let Err(error) = conn.auth(DEFAULT_MECHANISMS, &creds).await {
+                conn.abort().await;
+                return Err(SmtpError::Transport(error.to_string()));
+            }
+        }
+
+        Ok(conn)
+    }
+
+    fn build_transport(&self) -> Result<AsyncSmtpTransport<Tokio1Executor>, SmtpError> {
+        self.config.validate()?;
+        let tls_mode = self.config.resolved_tls_mode();
+        let host = self.connect_host();
+        let tls_params = TlsParameters::new(host.to_string())
+            .map_err(|e| SmtpError::Transport(e.to_string()))?;
+        let tls = match tls_mode {
+            TlsMode::Implicit => Tls::Wrapper(tls_params),
+            TlsMode::Starttls => Tls::Required(tls_params),
+            TlsMode::None => {
+                return Err(SmtpError::Transport(
+                    "plaintext SMTP uses direct loopback-verified connections".into(),
+                ));
+            }
+        };
+        let builder = AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(host)
+            .port(self.config.port)
+            .tls(tls);
 
         let transport = match self.resolve_credentials()? {
             Some(creds) => builder.credentials(creds).build(),
@@ -100,6 +251,28 @@ impl SmtpSendProvider {
         };
 
         Ok(transport)
+    }
+
+    async fn deliver_message(&self, message: lettre::Message) -> Result<(), mxr_core::SendFailure> {
+        if self.uses_direct_connection() {
+            let mut conn = self.open_direct_connection().await.map_err(|e| {
+                mxr_core::SendFailure::NotAccepted(MxrError::Provider(e.to_string()))
+            })?;
+            let formatted = message.formatted();
+            let result = conn.send(message.envelope(), &formatted).await;
+            let _ = conn.quit().await;
+            result.map_err(|e| classify_smtp_send_failure(&e))?;
+            return Ok(());
+        }
+
+        let transport = self
+            .build_transport()
+            .map_err(|e| mxr_core::SendFailure::NotAccepted(MxrError::Provider(e.to_string())))?;
+        transport
+            .send(message)
+            .await
+            .map_err(|e| classify_smtp_send_failure(&e))?;
+        Ok(())
     }
 }
 
@@ -161,19 +334,14 @@ impl MailSendProvider for SmtpSendProvider {
             sender.send(message).await.map_err(|e| {
                 mxr_core::SendFailure::Unknown(MxrError::Provider(format!("SMTP send failed: {e}")))
             })?;
+            return Ok(SendReceipt {
+                provider_message_id: None,
+                sent_at: chrono::Utc::now(),
+                rfc2822_message_id: rfc2822_message_id.to_string(),
+            });
         }
 
-        #[cfg(not(test))]
-        {
-            let transport = self.build_transport().await.map_err(|e| {
-                mxr_core::SendFailure::NotAccepted(MxrError::Provider(e.to_string()))
-            })?;
-
-            transport
-                .send(message)
-                .await
-                .map_err(|e| mxr_core::SendFailure::Unknown(classify_smtp_send_error(&e)))?;
-        }
+        self.deliver_message(message).await?;
 
         Ok(SendReceipt {
             provider_message_id: None,
@@ -201,19 +369,16 @@ impl MailSendProvider for SmtpSendProvider {
                 .send(message)
                 .await
                 .map_err(|e| MxrError::Provider(format!("SMTP send failed: {e}")))?;
+            return Ok(SendReceipt {
+                provider_message_id: None,
+                sent_at: chrono::Utc::now(),
+                rfc2822_message_id: rfc2822_message_id.to_string(),
+            });
         }
 
-        #[cfg(not(test))]
-        {
-            let transport = self
-                .build_transport()
-                .await
-                .map_err(|e| MxrError::Provider(e.to_string()))?;
-            transport
-                .send(message)
-                .await
-                .map_err(|e| classify_smtp_send_error(&e))?;
-        }
+        self.deliver_message(message)
+            .await
+            .map_err(mxr_core::SendFailure::into_error)?;
 
         Ok(SendReceipt {
             provider_message_id: None,
@@ -234,7 +399,6 @@ fn is_retryable(is_transient: bool, is_timeout: bool) -> bool {
 /// without a `lettre` error (which has no public constructor).
 fn map_send_error(retryable: bool, error: impl std::fmt::Display) -> MxrError {
     if retryable {
-        // SMTP carries no Retry-After hint; 60s is a sane default backoff so the
         MxrError::RateLimited {
             retry_after_secs: 60,
             detail: None,
@@ -246,9 +410,17 @@ fn map_send_error(retryable: bool, error: impl std::fmt::Display) -> MxrError {
 
 /// Classify a lettre SMTP send error so the daemon backs off on transient
 /// failures (4xx / timeout) and hard-fails on permanent ones (5xx).
-#[cfg(not(test))]
 fn classify_smtp_send_error(e: &lettre::transport::smtp::Error) -> MxrError {
     map_send_error(is_retryable(e.is_transient(), e.is_timeout()), e)
+}
+
+fn classify_smtp_send_failure(e: &lettre::transport::smtp::Error) -> mxr_core::SendFailure {
+    let mapped = classify_smtp_send_error(e);
+    if e.is_client() || e.is_tls() {
+        mxr_core::SendFailure::NotAccepted(mapped)
+    } else {
+        mxr_core::SendFailure::Unknown(mapped)
+    }
 }
 
 async fn load_attachments(paths: &[PathBuf]) -> Result<Vec<LoadedAttachment>, MxrError> {
@@ -279,6 +451,8 @@ mod tests {
     use mxr_core::id::DraftId;
     use mxr_core::types::{DraftContent, DraftIntent};
     use std::sync::{Arc, Mutex};
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    use tokio::net::TcpListener;
 
     fn test_draft() -> Draft {
         Draft {
@@ -462,6 +636,121 @@ mod tests {
         let message = &messages[0].formatted;
         assert!(message.contains("multipart/mixed"));
         assert!(message.contains("note.txt"));
+    }
+
+    #[tokio::test]
+    async fn loopback_plaintext_smtp_auth_and_send_succeeds() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let saw_auth = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let saw_auth_server = saw_auth.clone();
+
+        tokio::spawn(async move {
+            let (tcp, _) = listener.accept().await.unwrap();
+            let (reader, mut writer) = tcp.into_split();
+            let mut lines = BufReader::new(reader).lines();
+            let _ = writer.write_all(b"220 local.test ESMTP\r\n").await;
+            while let Ok(Some(line)) = lines.next_line().await {
+                if line.starts_with("EHLO ") {
+                    let _ = writer
+                        .write_all(b"250-local.test\r\n250-AUTH PLAIN\r\n250 8BITMIME\r\n")
+                        .await;
+                } else if line.starts_with("AUTH PLAIN ") {
+                    saw_auth_server.store(true, std::sync::atomic::Ordering::SeqCst);
+                    let _ = writer.write_all(b"235 Authentication successful\r\n").await;
+                } else if line.starts_with("MAIL FROM:") || line.starts_with("RCPT TO:") {
+                    let _ = writer.write_all(b"250 OK\r\n").await;
+                } else if line == "DATA" {
+                    let _ = writer
+                        .write_all(b"354 End data with <CR><LF>.<CR><LF>\r\n")
+                        .await;
+                    while let Ok(Some(body_line)) = lines.next_line().await {
+                        if body_line == "." {
+                            break;
+                        }
+                    }
+                    let _ = writer.write_all(b"250 Queued\r\n").await;
+                } else if line == "QUIT" {
+                    let _ = writer.write_all(b"221 Bye\r\n").await;
+                    break;
+                }
+            }
+        });
+
+        let config = SmtpConfig::new(
+            "127.0.0.1".into(),
+            port,
+            "me@example.com".into(),
+            "mxr/test".into(),
+            true,
+            false,
+        )
+        .with_tls_mode(Some(TlsMode::None))
+        .with_password("secret".into());
+        let provider = SmtpSendProvider::new(config);
+        let from = Address {
+            name: Some("Me".into()),
+            email: "me@example.com".into(),
+        };
+        provider
+            .send_classified(&test_draft(), &from, "<loopback-plain@example.com>")
+            .await
+            .unwrap();
+        assert!(saw_auth.load(std::sync::atomic::Ordering::SeqCst));
+    }
+
+    #[tokio::test]
+    async fn starttls_missing_is_refused_as_not_accepted_without_auth() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let saw_auth = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let saw_auth_server = saw_auth.clone();
+
+        tokio::spawn(async move {
+            let (tcp, _) = listener.accept().await.unwrap();
+            let (reader, mut writer) = tcp.into_split();
+            let mut lines = BufReader::new(reader).lines();
+            let _ = writer.write_all(b"220 local.test ESMTP\r\n").await;
+            while let Ok(Some(line)) = lines.next_line().await {
+                if line.starts_with("EHLO ") {
+                    let _ = writer
+                        .write_all(b"250-local.test\r\n250 AUTH PLAIN\r\n")
+                        .await;
+                } else if line.starts_with("AUTH ") {
+                    saw_auth_server.store(true, std::sync::atomic::Ordering::SeqCst);
+                    let _ = writer.write_all(b"235 OK\r\n").await;
+                } else if line == "QUIT" {
+                    let _ = writer.write_all(b"221 Bye\r\n").await;
+                    break;
+                }
+            }
+        });
+
+        let pin = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        let config = SmtpConfig::new(
+            "127.0.0.1".into(),
+            port,
+            "me@example.com".into(),
+            "mxr/test".into(),
+            true,
+            true,
+        )
+        .with_tls_mode(Some(TlsMode::Starttls))
+        .with_tls_cert_sha256(Some(pin.into()))
+        .with_password("secret".into());
+        let provider = SmtpSendProvider::new(config);
+        let from = Address {
+            name: Some("Me".into()),
+            email: "me@example.com".into(),
+        };
+        let result = provider
+            .send_classified(&test_draft(), &from, "<striptls@example.com>")
+            .await;
+        assert!(matches!(result, Err(mxr_core::SendFailure::NotAccepted(_))));
+        assert!(
+            !saw_auth.load(std::sync::atomic::Ordering::SeqCst),
+            "credentials must never be sent after STARTTLS downgrade"
+        );
     }
 
     #[test]

@@ -2,12 +2,49 @@
 source: crates/daemon/tests/integration/cli_help.rs
 expression: stdout
 ---
-Open an existing draft in `$EDITOR` and re-save it in place under the same draft id. No new draft is created and nothing is discarded
+Edit an existing draft in place under the same draft id.
 
-Usage: mxr drafts edit <DRAFT_ID>
+Opens `$EDITOR` when no field flags are supplied. Passing any field flag patches only those fields non-interactively and preserves the rest.
+
+Usage: mxr drafts edit [OPTIONS] <DRAFT_ID>
 
 Arguments:
-  <DRAFT_ID>  Draft ID to edit
+  <DRAFT_ID>
+          Draft ID to edit
 
 Options:
-  -h, --help  Print help
+      --to <TO>
+          Replace To recipient(s), comma-separated (pass "" to clear)
+
+      --cc <CC>
+          Replace CC recipient(s), comma-separated (pass "" to clear)
+
+      --bcc <BCC>
+          Replace BCC recipient(s), comma-separated (pass "" to clear)
+
+      --subject <SUBJECT>
+          Replace subject line
+
+      --body <BODY>
+          Replace message body with this markdown string
+
+      --body-stdin
+          Read replacement message body from stdin
+
+      --from <FROM>
+          Replace From address override (pass "" to clear to account primary)
+
+      --attach <ATTACH>
+          Append file path(s) to draft attachments (repeatable)
+
+      --dry-run
+          Preview the patched draft without saving changes
+
+      --account <ACCOUNT>
+
+
+      --format <FORMAT>
+          [possible values: table, json, jsonl, csv, ids]
+
+  -h, --help
+          Print help (see a summary with '-h')

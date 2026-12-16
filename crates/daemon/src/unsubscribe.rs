@@ -9,7 +9,18 @@
 use mxr_core::types::UnsubscribeMethod;
 use reqwest::Client;
 use std::net::{IpAddr, SocketAddr};
+use std::path::{Path, PathBuf};
 use std::time::Duration;
+
+pub const LOOPBACK_CA_CERT_ENV: &str = "MXR_UNSUBSCRIBE_LOOPBACK_CA_CERT_PATH";
+
+pub fn loopback_ca_cert_path() -> Option<PathBuf> {
+    let value = std::env::var_os(LOOPBACK_CA_CERT_ENV)?;
+    if value.is_empty() {
+        return None;
+    }
+    Some(PathBuf::from(value))
+}
 
 /// Result of an unsubscribe attempt.
 ///
@@ -168,6 +179,97 @@ async fn execute_one_click(url: &str) -> UnsubscribeResult {
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(15));
+    if matches!(parsed.host(), Some(url::Host::Domain(_))) {
+        builder = builder.resolve_to_addrs(host, &addrs);
+    }
+    let hardened = match builder.build() {
+        Ok(client) => client,
+        Err(_) => {
+            return UnsubscribeResult::Failed(
+                "could not build the HTTP client for unsubscribe".into(),
+            );
+        }
+    };
+    post_one_click(&hardened, parsed.as_str()).await
+}
+
+fn validate_loopback_url(url: &str) -> Result<url::Url, &'static str> {
+    if url.bytes().any(|b| matches!(b, b'\r' | b'\n' | b'\0')) {
+        return Err("unsubscribe URL contains invalid control characters");
+    }
+    let parsed = url::Url::parse(url).map_err(|_| "invalid unsubscribe URL")?;
+    if parsed.scheme() != "https" {
+        return Err("one-click unsubscribe requires an https URL");
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err("unsubscribe URL must not include credentials");
+    }
+    match parsed.host() {
+        Some(url::Host::Ipv4(ip)) if ip.is_loopback() => Ok(parsed),
+        Some(url::Host::Ipv6(ip)) if ip.is_loopback() => Ok(parsed),
+        Some(url::Host::Domain(domain))
+            if domain
+                .trim_end_matches('.')
+                .eq_ignore_ascii_case("localhost") =>
+        {
+            Ok(parsed)
+        }
+        Some(_) => Err("loopback one-click unsubscribe target must be loopback"),
+        None => Err("unsubscribe URL is missing a host"),
+    }
+}
+
+pub async fn execute_loopback_one_click(url: &str, ca_path: &Path) -> UnsubscribeResult {
+    let parsed = match validate_loopback_url(url) {
+        Ok(parsed) => parsed,
+        Err(reason) => return UnsubscribeResult::Failed(reason.to_string()),
+    };
+    let Some(host) = parsed.host_str() else {
+        return UnsubscribeResult::Failed("unsubscribe URL is missing a host".into());
+    };
+    let Some(port) = parsed.port_or_known_default() else {
+        return UnsubscribeResult::Failed("unsubscribe URL has an invalid port".into());
+    };
+    let addrs: Vec<SocketAddr> = match parsed.host() {
+        Some(url::Host::Ipv4(ip)) => vec![SocketAddr::new(IpAddr::V4(ip), port)],
+        Some(url::Host::Ipv6(ip)) => vec![SocketAddr::new(IpAddr::V6(ip), port)],
+        Some(url::Host::Domain(domain)) => match tokio::net::lookup_host((domain, port)).await {
+            Ok(resolved) => resolved.collect(),
+            Err(_) => {
+                return UnsubscribeResult::Failed(
+                    "could not resolve the sender's unsubscribe host".into(),
+                );
+            }
+        },
+        None => return UnsubscribeResult::Failed("unsubscribe URL is missing a host".into()),
+    };
+    if addrs.is_empty() {
+        return UnsubscribeResult::Failed("could not resolve the sender's unsubscribe host".into());
+    }
+    if addrs.iter().any(|addr| !addr.ip().is_loopback()) {
+        return UnsubscribeResult::Failed(
+            "refused loopback one-click unsubscribe target outside loopback".into(),
+        );
+    }
+    let pem_bytes = match tokio::fs::read(ca_path).await {
+        Ok(bytes) => bytes,
+        Err(_) => {
+            return UnsubscribeResult::Failed(
+                "could not read loopback unsubscribe CA certificate".into(),
+            );
+        }
+    };
+    let ca_cert = match reqwest::Certificate::from_pem(&pem_bytes) {
+        Ok(cert) => cert,
+        Err(_) => {
+            return UnsubscribeResult::Failed("invalid loopback unsubscribe CA certificate".into());
+        }
+    };
+    let mut builder = reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(15))
+        .tls_certs_only([ca_cert]);
     if matches!(parsed.host(), Some(url::Host::Domain(_))) {
         builder = builder.resolve_to_addrs(host, &addrs);
     }
@@ -344,5 +446,23 @@ mod tests {
             "Expected successful one-click unsubscribe, got: {result:?}"
         );
         server.verify().await;
+    }
+
+    #[tokio::test]
+    async fn execute_loopback_one_click_rejects_non_https_and_non_loopback_targets() {
+        let ca_path = Path::new("/nonexistent/loopback-ca.pem");
+        for url in [
+            "http://127.0.0.1/unsubscribe",
+            "https://169.254.169.254/latest/meta-data",
+            "https://10.0.0.1/unsubscribe",
+            "https://user:pass@127.0.0.1/unsubscribe",
+            "https://example.com/unsubscribe",
+        ] {
+            let result = execute_loopback_one_click(url, ca_path).await;
+            assert!(
+                matches!(result, UnsubscribeResult::Failed(_)),
+                "expected loopback one-click {url} to fail, got {result:?}"
+            );
+        }
     }
 }

@@ -27,6 +27,7 @@ class MxrDriver:
         self.daemon = None
         self.daemon_log = None
         self.envelope_cache = {}
+        self.last_inbox_ids = set()
         self.cfg = None
 
     def _run_mxr(self, *args, check=True):
@@ -66,12 +67,22 @@ class MxrDriver:
         os.makedirs(cfg_dir, exist_ok=True)
         os.makedirs(data_dir, exist_ok=True)
 
-        imap_tls = params.get("imap_tls", "plain") != "plain"
-        smtp_tls = params.get("smtp_tls", "plain") != "plain"
-        pin_line = ""
+        imap_tls_param = params.get("imap_tls", "plain")
+        smtp_tls_param = params.get("smtp_tls", "plain")
+        tls_map = {"implicit_tls": "implicit", "starttls": "starttls", "plain": "none"}
+        imap_tls_mode = tls_map.get(imap_tls_param, "none")
+        smtp_tls_mode = tls_map.get(smtp_tls_param, "none")
+        imap_tls = imap_tls_mode != "none"
+        smtp_tls = smtp_tls_mode != "none"
+        auth_required = bool(params.get("auth_required", False))
+        imap_pin_line = ""
+        smtp_pin_line = ""
         if imap_tls and params.get("tls_cert_sha256"):
-            pin_line = f'tls_cert_sha256 = "{params["tls_cert_sha256"]}"\n'
+            imap_pin_line = f'tls_cert_sha256 = "{params["tls_cert_sha256"]}"\n'
+        if smtp_tls and params.get("tls_cert_sha256"):
+            smtp_pin_line = f'tls_cert_sha256 = "{params["tls_cert_sha256"]}"\n'
 
+        instance = f"mxr-conf-{os.getpid()}"
         config_toml = f"""[llm]
 enabled = false
 
@@ -85,9 +96,10 @@ host = "{params['imap_host']}"
 port = {int(params['imap_port'])}
 username = "{params['username']}"
 password_ref = "mxr/conformance-imap"
-auth_required = false
+auth_required = {str(auth_required).lower()}
 use_tls = {str(imap_tls).lower()}
-{pin_line}max_connections = 2
+tls_mode = "{imap_tls_mode}"
+{imap_pin_line}max_connections = 2
 
 [accounts.conformance.send]
 type = "smtp"
@@ -95,16 +107,36 @@ host = "{params['smtp_host']}"
 port = {int(params['smtp_port'])}
 username = "{params['username']}"
 password_ref = "mxr/conformance-smtp"
-auth_required = false
+auth_required = {str(auth_required).lower()}
 use_tls = {str(smtp_tls).lower()}
-"""
+tls_mode = "{smtp_tls_mode}"
+{smtp_pin_line}"""
         with open(os.path.join(cfg_dir, "config.toml"), "w", encoding="utf-8") as fh:
             fh.write(config_toml)
 
+        if params.get("password"):
+            secrets_path = os.path.join(cfg_dir, "secrets.toml")
+            user_esc = json.dumps(str(params["username"]))
+            pass_esc = json.dumps(str(params["password"]))
+            secrets_toml = (
+                "[[secret]]\n"
+                f"service = {json.dumps(f'{instance}/mxr/conformance-imap')}\n"
+                f"account = {user_esc}\n"
+                f"secret = {pass_esc}\n\n"
+                "[[secret]]\n"
+                f"service = {json.dumps(f'{instance}/mxr/conformance-smtp')}\n"
+                f"account = {user_esc}\n"
+                f"secret = {pass_esc}\n"
+            )
+            with open(secrets_path, "w", encoding="utf-8") as fh:
+                fh.write(secrets_toml)
+            os.chmod(secrets_path, 0o600)
+
         self.env = os.environ.copy()
+        self.env.pop("MXR_UNSUBSCRIBE_LOOPBACK_CA_CERT_PATH", None)
         self.env.update(
             {
-                "MXR_INSTANCE": f"mxr-conf-{os.getpid()}",
+                "MXR_INSTANCE": instance,
                 "MXR_CONFIG_DIR": cfg_dir,
                 "MXR_DATA_DIR": data_dir,
                 "MXR_SOCKET_PATH": sock_path,
@@ -114,6 +146,11 @@ use_tls = {str(smtp_tls).lower()}
                 "XDG_RUNTIME_DIR": self.profile_dir,
             }
         )
+        if params.get("tls_cert_pem"):
+            ca_path = os.path.join(self.profile_dir, "loopback-ca.pem")
+            with open(ca_path, "w", encoding="utf-8") as fh:
+                fh.write(params["tls_cert_pem"])
+            self.env["MXR_UNSUBSCRIBE_LOOPBACK_CA_CERT_PATH"] = ca_path
 
         self.daemon_log = open(os.path.join(self.profile_dir, "daemon.log"), "w+", encoding="utf-8")
         self.daemon = subprocess.Popen(
@@ -274,6 +311,7 @@ use_tls = {str(smtp_tls).lower()}
                 "from": from_str,
                 "is_unread": is_unread,
                 "is_starred": is_starred,
+                "keywords": [str(k) for k in (item.get("keywords") or [])],
                 "folder": None,
                 "date": str(date_val) if date_val is not None else None,
             }
@@ -285,15 +323,24 @@ use_tls = {str(smtp_tls).lower()}
             out.append(entry)
         return out
 
-    def _fetch_headers_list(self, msg_id):
+    def _fetch_headers_and_auth(self, msg_id):
         proc = self._run_mxr("headers", str(msg_id), "--format", "json", check=False)
         if proc.returncode != 0 or not proc.stdout.strip():
-            return []
+            return [], None
         try:
             payload = json.loads(proc.stdout)
         except Exception:
-            return []
+            return [], None
         out = []
+        auth_results = None
+        if isinstance(payload, dict) and isinstance(payload.get("auth_results"), dict):
+            ar = payload["auth_results"]
+            auth_results = {
+                "dmarc": ar.get("dmarc"),
+                "dkim": ar.get("dkim"),
+                "spf": ar.get("spf"),
+                "trusted": bool(ar.get("trusted", False)),
+            }
         items = payload if isinstance(payload, list) else payload.get("headers") or []
         if isinstance(items, dict):
             for k, v in items.items():
@@ -312,7 +359,11 @@ use_tls = {str(smtp_tls).lower()}
                             for pair in sub:
                                 if isinstance(pair, dict):
                                     out.append((str(pair.get("name") or ""), str(pair.get("value") or "")))
-        return out
+        return out, auth_results
+
+    def _fetch_headers_list(self, msg_id):
+        hdrs, _ = self._fetch_headers_and_auth(msg_id)
+        return hdrs
 
     def _fetch_rfc_msgid(self, msg_id):
         for k, v in self._fetch_headers_list(msg_id):
@@ -343,44 +394,45 @@ use_tls = {str(smtp_tls).lower()}
                 "flags": True,
                 "folders": True,
                 "folder_crud": True,
-                "keywords": False,
+                "keywords": True,
                 "attachments_download": True,
                 "threading": True,
                 "sync_recovery": True,
                 "qresync": True,
-                "idle": False,
+                "idle": True,
                 "search": True,
                 "search_unread": True,
                 "search_boolean": True,
                 "search_attachment": True,
                 "drafts": True,
                 "draft_sync": True,
-                "draft_crud": False,
+                "draft_crud": True,
                 "send": True,
                 "reply": True,
                 "reply_all": True,
                 "forward": True,
                 "send_attachments": True,
-                "tls": False,
-                "starttls": False,
-                "auth_strict": False,
-                "eai_utf8": False,
+                "tls": True,
+                "starttls": True,
+                "auth_strict": True,
+                "eai_utf8": True,
                 "unsubscribe": True,
-                "unsubscribe_execute": False,
+                "unsubscribe_execute": True,
                 "html_render": False,
-                "auth_results": False,
+                "auth_results": True,
                 "mbox_export": True,
-                "imip": False,
+                "imip": True,
                 "jmap": False,
                 "pop3": False,
                 "crypto_mime": True,
             }
         if op == "setup":
             self.envelope_cache = {}
+            self.last_inbox_ids = set()
             self._setup(req)
             return {}
         if op == "sync":
-            self._run_mxr("sync", "--wait")
+            self._run_mxr("sync", "--all", "--wait")
             return {}
         if op == "list_messages":
             folder = req.get("folder")
@@ -393,7 +445,10 @@ use_tls = {str(smtp_tls).lower()}
                     "--limit",
                     "100",
                 )
-                return self._extract_messages(data)
+                msgs = self._extract_messages(data)
+                if folder.lower() == "inbox":
+                    self.last_inbox_ids = {m["id"] for m in msgs}
+                return msgs
             threads_data = self._run_mxr_json("threads", "--format", "json", "--limit", "200")
             raw_threads = (
                 threads_data
@@ -455,7 +510,7 @@ use_tls = {str(smtp_tls).lower()}
                         }
                     )
             cached = self.envelope_cache.get(str(mid), {})
-            hdrs = self._fetch_headers_list(mid)
+            hdrs, auth_results = self._fetch_headers_and_auth(mid)
             unsub = cached.get("unsubscribe")
             if unsub is None and isinstance(msg, dict):
                 unsub = self._parse_unsubscribe(msg.get("unsubscribe"))
@@ -485,6 +540,14 @@ use_tls = {str(smtp_tls).lower()}
                             break
                     if unsub is not None:
                         break
+            cal_summary = None
+            raw_cal = (msg.get("metadata") or {}).get("calendar") if isinstance(msg, dict) else None
+            if isinstance(raw_cal, dict):
+                cal_summary = {
+                    "method": raw_cal.get("method"),
+                    "uid": raw_cal.get("uid"),
+                    "summary": raw_cal.get("summary"),
+                }
             from_all = [v for k, v in hdrs if k.lower() == "from"]
             date_val = cached.get("date") or (str(msg.get("date")) if isinstance(msg, dict) and msg.get("date") else None)
             return {
@@ -498,6 +561,8 @@ use_tls = {str(smtp_tls).lower()}
                 "attachments": atts,
                 "inline_cids": inline_cids,
                 "unsubscribe": unsub,
+                "calendar": cal_summary,
+                "auth_results": auth_results,
             }
         if op == "download_attachment":
             mid = str(req["message_id"])
@@ -595,14 +660,22 @@ use_tls = {str(smtp_tls).lower()}
         if op == "move_message":
             self._run_mxr("move", req["destination"], str(req["id"]), "--yes")
             return {}
+        if op == "set_keywords":
+            mid = str(req["id"])
+            kws = [str(k) for k in (req.get("keywords") or [])]
+            if kws:
+                self._run_mxr("keywords", mid, "--set", *kws)
+            else:
+                self._run_mxr("keywords", mid, "--clear")
+            return {}
         if op == "save_draft":
             args = ["compose", "--draft", "--format", "json", "--subject", req["subject"], "--body", req["body"]]
-            for to in req.get("to", []):
-                args.extend(["--to", to])
-            for cc in req.get("cc", []):
-                args.extend(["--cc", cc])
-            for bcc in req.get("bcc", []):
-                args.extend(["--bcc", bcc])
+            if req.get("to"):
+                args.extend(["--to", ", ".join(req["to"])])
+            if req.get("cc"):
+                args.extend(["--cc", ", ".join(req["cc"])])
+            if req.get("bcc"):
+                args.extend(["--bcc", ", ".join(req["bcc"])])
             for p in self._write_temp_attachments(req.get("attachments")):
                 args.extend(["--attach", p])
             data = self._run_mxr_json(*args)
@@ -615,20 +688,76 @@ use_tls = {str(smtp_tls).lower()}
             if draft_id:
                 self._run_mxr("drafts", "push", draft_id, check=True)
             return {"draft_id": draft_id}
+        if op == "update_draft":
+            draft_id = str(req["draft_id"])
+            d = req["draft"]
+            args = [
+                "drafts",
+                "--format",
+                "json",
+                "edit",
+                draft_id,
+                "--subject",
+                d["subject"],
+                "--body",
+                d["body"],
+                "--to",
+                ", ".join(d.get("to") or []),
+                "--cc",
+                ", ".join(d.get("cc") or []),
+                "--bcc",
+                ", ".join(d.get("bcc") or []),
+            ]
+            for p in self._write_temp_attachments(d.get("attachments")):
+                args.extend(["--attach", p])
+            self._run_mxr(*args)
+            self._run_mxr("drafts", "push", draft_id, check=True)
+            return {"draft_id": draft_id}
         if op == "delete_draft":
             self._run_mxr("drafts", "delete", str(req["draft_id"]))
             return {}
         if op == "send":
             args = ["compose", "--yes", "--subject", req["subject"], "--body", req["body"]]
-            for to in req.get("to", []):
-                args.extend(["--to", to])
-            for cc in req.get("cc", []):
-                args.extend(["--cc", cc])
-            for bcc in req.get("bcc", []):
-                args.extend(["--bcc", bcc])
+            if req.get("to"):
+                args.extend(["--to", ", ".join(req["to"])])
+            if req.get("cc"):
+                args.extend(["--cc", ", ".join(req["cc"])])
+            if req.get("bcc"):
+                args.extend(["--bcc", ", ".join(req["bcc"])])
             for p in self._write_temp_attachments(req.get("attachments")):
                 args.extend(["--attach", p])
             self._run_mxr(*args)
+            return {}
+        if op == "reply_invite":
+            mid = str(req["message_id"])
+            status = str(req.get("status") or "ACCEPTED").strip().upper()
+            action_map = {
+                "ACCEPTED": "accept",
+                "ACCEPT": "accept",
+                "TENTATIVE": "tentative",
+                "DECLINED": "decline",
+                "DECLINE": "decline",
+            }
+            action = action_map.get(status, "accept")
+            self._run_mxr("invite", "reply", mid, action)
+            return {}
+        if op == "idle_check":
+            timeout_s = max(0.2, int(req.get("timeout_ms") or 3000) / 1000.0)
+            deadline = time.monotonic() + timeout_s
+            baseline = set(self.last_inbox_ids)
+            if not baseline:
+                init_data = self._run_mxr_json("search", "label:inbox", "--format", "json", "--limit", "100")
+                baseline = {m["id"] for m in self._extract_messages(init_data)}
+            while time.monotonic() < deadline:
+                cur_data = self._run_mxr_json("search", "label:inbox", "--format", "json", "--limit", "100")
+                cur_ids = {m["id"] for m in self._extract_messages(cur_data)}
+                if cur_ids != baseline:
+                    self.last_inbox_ids = cur_ids
+                    break
+                time.sleep(0.05)
+            return {}
+        if op == "unsubscribe_execute":
+            self._run_mxr("unsubscribe", str(req["message_id"]), "--yes")
             return {}
         if op == "reply":
             self._run_mxr("reply", str(req["message_id"]), "--body", req["body"], "--no-signature", "--yes")

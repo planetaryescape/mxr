@@ -227,6 +227,7 @@ mod tests {
                                     password: Some("s3cret-app-pw".into()),
                                     auth_required: true,
                                     use_tls: true,
+                                    tls_mode: None,
                                     max_connections: 4,
                                     tls_cert_sha256: None,
                                 }),

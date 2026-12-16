@@ -5,6 +5,70 @@
 use chrono::{DateTime, Utc};
 use mxr_core::{ArrivalEvidence, SenderCheck, UnverifiedReason};
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BoundaryAuthResults {
+    pub authserv_id: String,
+    pub dmarc: Option<String>,
+    pub dkim: Option<String>,
+    pub spf: Option<String>,
+}
+
+pub fn boundary_auth_results_headers(raw_headers: &str) -> Vec<String> {
+    let normalized = crate::normalize_header_block(raw_headers);
+    let mut unfolded: Vec<String> = Vec::new();
+    for line in normalized.split("\r\n") {
+        if line.is_empty() {
+            break;
+        }
+        if line.starts_with([' ', '\t']) {
+            if let Some(last) = unfolded.last_mut() {
+                last.push(' ');
+                last.push_str(line.trim_start_matches([' ', '\t']));
+            }
+        } else {
+            unfolded.push(line.to_string());
+        }
+    }
+
+    let mut results = Vec::new();
+    for line in unfolded {
+        let Some((name, value)) = line.split_once(':') else {
+            continue;
+        };
+        let name = name.trim_end();
+        if name.eq_ignore_ascii_case("received") {
+            break;
+        }
+        if name.eq_ignore_ascii_case("authentication-results") {
+            let trimmed = value.trim();
+            if !trimmed.is_empty() {
+                results.push(trimmed.to_string());
+            }
+        }
+    }
+    results
+}
+
+pub fn boundary_auth_results(raw_headers: &str) -> Option<BoundaryAuthResults> {
+    let header = boundary_auth_results_headers(raw_headers)
+        .into_iter()
+        .next()?;
+    let authserv_id = header_id(&header)?;
+    let results = parse(&header)?;
+    let method_outcome = |name: &str| {
+        results
+            .iter()
+            .find(|entry| entry.method == name)
+            .map(|entry| entry.result.clone())
+    };
+    Some(BoundaryAuthResults {
+        authserv_id,
+        dmarc: method_outcome("dmarc"),
+        dkim: method_outcome("dkim"),
+        spf: method_outcome("spf"),
+    })
+}
+
 #[derive(Debug, Clone, Copy)]
 pub enum VerdictPolicy<'a> {
     /// Caller has independently authenticated these results. The string pin
@@ -347,5 +411,49 @@ mod tests {
             )),
             UnverifiedReason::AmbiguousVerdict
         );
+    }
+
+    #[test]
+    fn boundary_auth_results_keeps_top_boundary_header_and_ignores_forged_below_received() {
+        let msg = concat!(
+            "Authentication-Results: mx.conformance.test;\r\n",
+            " spf=fail smtp.mailfrom=evil.example; dkim=fail; dmarc=fail\r\n",
+            "Received: from mail.evil.example (mail.evil.example [198.51.100.42])\r\n",
+            " by mx.conformance.test with ESMTP id forged-auth-01;\r\n",
+            " Tue, 15 Dec 2026 12:20:00 +0000\r\n",
+            "Authentication-Results: evil.example; dmarc=pass; dkim=pass; spf=pass\r\n",
+            "From: Spoofed Bank <alerts@bank.example>\r\n",
+            "\r\n",
+            "Body\r\n",
+        );
+
+        let headers = boundary_auth_results_headers(msg);
+        assert_eq!(headers.len(), 1);
+        assert!(headers[0].contains("dmarc=fail"));
+        assert!(!headers[0].contains("dmarc=pass"));
+
+        assert_eq!(
+            boundary_auth_results(msg),
+            Some(BoundaryAuthResults {
+                authserv_id: "mx.conformance.test".into(),
+                dmarc: Some("fail".into()),
+                dkim: Some("fail".into()),
+                spf: Some("fail".into()),
+            })
+        );
+    }
+
+    #[test]
+    fn boundary_auth_results_returns_none_when_only_forged_header_below_received() {
+        let msg = concat!(
+            "Received: from mail.evil.example by mx.conformance.test\r\n",
+            "Authentication-Results: evil.example; dmarc=pass; dkim=pass; spf=pass\r\n",
+            "From: Spoofed Bank <alerts@bank.example>\r\n",
+            "\r\n",
+            "Body\r\n",
+        );
+
+        assert!(boundary_auth_results_headers(msg).is_empty());
+        assert_eq!(boundary_auth_results(msg), None);
     }
 }

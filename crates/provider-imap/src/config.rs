@@ -9,12 +9,20 @@
 use crate::error::ImapProviderError;
 use crate::transport::CertFingerprint;
 use once_cell::sync::OnceCell;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
 type PasswordReader = Arc<dyn Fn(&str, &str) -> Result<String, ImapProviderError> + Send + Sync>;
 
 pub const DEFAULT_MAX_CONNECTIONS: usize = 4;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TlsMode {
+    Implicit,
+    Starttls,
+    None,
+}
 
 #[derive(Clone, Deserialize)]
 pub struct ImapConfig {
@@ -27,6 +35,8 @@ pub struct ImapConfig {
     pub auth_required: bool,
     #[serde(default = "default_true")]
     pub use_tls: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tls_mode: Option<TlsMode>,
     #[serde(default = "default_max_connections")]
     pub max_connections: usize,
     /// Hex SHA-256 of the server's leaf certificate. When set, exactly that
@@ -94,6 +104,7 @@ impl ImapConfig {
             password_ref,
             auth_required,
             use_tls,
+            tls_mode: None,
             max_connections: DEFAULT_MAX_CONNECTIONS,
             tls_cert_sha256: None,
             archive_folder: None,
@@ -101,6 +112,11 @@ impl ImapConfig {
             password_cache: default_password_cache(),
             password_reader: default_password_reader(),
         }
+    }
+
+    pub fn with_tls_mode(mut self, mode: Option<TlsMode>) -> Self {
+        self.tls_mode = mode;
+        self
     }
 
     /// Pin the server certificate. Rejects a malformed fingerprint now so a typo
@@ -164,6 +180,7 @@ impl std::fmt::Debug for ImapConfig {
             .field("password_ref", &self.password_ref)
             .field("auth_required", &self.auth_required)
             .field("use_tls", &self.use_tls)
+            .field("tls_mode", &self.tls_mode)
             .field("max_connections", &self.max_connections)
             .field("tls_cert_sha256", &self.tls_cert_sha256)
             .field("archive_folder", &self.archive_folder)

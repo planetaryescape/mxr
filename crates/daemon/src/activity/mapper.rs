@@ -1191,6 +1191,7 @@ pub fn map_request(
         | Request::RestrictToLocalReads
         | Request::GetStatus
         | Request::GetDaemonIdentity
+        | Request::GetEventChanges { .. }
         | Request::Ping
         | Request::Shutdown
         | Request::Authenticate { .. } => {

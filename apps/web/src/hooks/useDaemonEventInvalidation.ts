@@ -6,6 +6,7 @@ import { invalidateMailQueries } from "@/features/mail-actions/mailMutations";
 import { shellKey } from "@/features/mailbox/api";
 import { useDaemonEvents } from "@/hooks/useDaemonEvents";
 import { refetchAfterGap } from "@/lib/daemonAvailability";
+import { clearOfflineReadCache } from "@/lib/offlineCache";
 import { useConnectionStore, type SyncProgress } from "@/state/connectionStore";
 import { useLanding } from "@/state/landingStore";
 
@@ -121,6 +122,7 @@ export function useDaemonEventInvalidation(): void {
             }
             break;
           case "EventsLagged":
+            void clearOfflineReadCache();
             void refetchAfterGap(qc);
             break;
         }

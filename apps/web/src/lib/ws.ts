@@ -1,6 +1,7 @@
-import { tryLocalHandshake } from "@/lib/localHandshake";
 import type { DaemonEvent, DaemonEventHandler } from "@/api/events";
-import { getBridgeWsUrl, getToken, onTokenChange } from "@/lib/tokenStorage";
+import { tryLocalHandshake } from "@/lib/localHandshake";
+import { getBridgeBaseUrl, getBridgeWsUrl, getToken, onTokenChange } from "@/lib/tokenStorage";
+import { observeWorkspace, onWorkspaceChanged, parseWorkspace } from "@/lib/workspaceOwner";
 
 export type ConnectionState =
   | "connecting"
@@ -20,39 +21,135 @@ type StatusListener = (status: ConnectionStatus) => void;
 
 const HEARTBEAT_MS = 25_000;
 const PONG_TIMEOUT_MS = 10_000;
+const SSE_IDLE_TIMEOUT_MS = 60_000;
 const MIN_BACKOFF_MS = 250;
 const MAX_BACKOFF_MS = 30_000;
 const STABLE_CONNECTION_MS = 5_000;
-const PATH = "/api/v1/events";
+const WS_PATH = "/api/v1/events";
+const SSE_PATH = "/api/v1/events/stream";
+const LAST_EVENT_ID_STORAGE_PREFIX = "mxr.events.lastEventId:";
 
-class DaemonEventClient {
+export interface ParsedSseMessage {
+  id?: string;
+  event: string;
+  data: string;
+  isComment: boolean;
+}
+
+export class SseParser {
+  private buffer = "";
+  private eventType = "message";
+  private eventId: string | undefined;
+  private dataLines: string[] = [];
+
+  feed(chunk: string): ParsedSseMessage[] {
+    const out: ParsedSseMessage[] = [];
+    this.buffer += chunk.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+    let newlineIndex = this.buffer.indexOf("\n");
+    while (newlineIndex !== -1) {
+      const line = this.buffer.slice(0, newlineIndex);
+      this.buffer = this.buffer.slice(newlineIndex + 1);
+      if (line === "") {
+        if (
+          this.dataLines.length > 0 ||
+          this.eventId !== undefined ||
+          this.eventType !== "message"
+        ) {
+          out.push({
+            id: this.eventId,
+            event: this.eventType,
+            data: this.dataLines.join("\n"),
+            isComment: false,
+          });
+        }
+        this.eventType = "message";
+        this.eventId = undefined;
+        this.dataLines = [];
+      } else if (line.startsWith(":")) {
+        out.push({
+          event: "comment",
+          data: line.slice(1).trim(),
+          isComment: true,
+        });
+      } else {
+        const colon = line.indexOf(":");
+        const field = colon === -1 ? line : line.slice(0, colon);
+        let value = colon === -1 ? "" : line.slice(colon + 1);
+        if (value.startsWith(" ")) value = value.slice(1);
+        if (field === "event") {
+          this.eventType = value || "message";
+        } else if (field === "data") {
+          this.dataLines.push(value);
+        } else if (field === "id" && !value.includes("\0")) {
+          this.eventId = value;
+        }
+      }
+      newlineIndex = this.buffer.indexOf("\n");
+    }
+    return out;
+  }
+}
+
+function safeSessionStorage(): Storage | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.sessionStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function lastEventIdKey(): string {
+  return `${LAST_EVENT_ID_STORAGE_PREFIX}${getBridgeBaseUrl()}`;
+}
+
+export class DaemonEventClient {
   private socket?: WebSocket;
+  private sseAbort?: AbortController;
+  private transportMode: "sse" | "ws" = "sse";
   private handlers = new Set<DaemonEventHandler>();
   private statusListeners = new Set<StatusListener>();
   private status: ConnectionStatus = { state: "offline" };
   private heartbeatHandle?: ReturnType<typeof setInterval>;
   private pongTimeoutHandle?: ReturnType<typeof setTimeout>;
+  private sseIdleHandle?: ReturnType<typeof setTimeout>;
   private retryHandle?: ReturnType<typeof setTimeout>;
   private retryAttempt = 0;
   private unopenedAbnormalCloses = 0;
   private openedAt?: number;
+  private lastChunkAt?: number;
+  private lastEventId?: string;
   private wantOpen = false;
+  private paused = false;
   private listenersAttached = false;
   private unsubscribeToken: (() => void) | undefined;
+  private unsubscribeWorkspace: (() => void) | undefined;
 
   start(): void {
     this.wantOpen = true;
+    this.transportMode = "sse";
+    this.lastEventId = this.readStoredLastEventId();
     this.clearTimers();
-    this.closeSocket();
+    this.closeTransports();
     this.unsubscribeToken?.();
     this.unsubscribeToken = onTokenChange(() => {
+      this.clearLastEventId();
+      this.transportMode = "sse";
       if (this.wantOpen && this.status.state !== "connected") this.reconnectNow();
     });
-    this.openSocket();
+    this.unsubscribeWorkspace?.();
+    this.unsubscribeWorkspace = onWorkspaceChanged(() => {
+      this.clearLastEventId();
+      if (this.wantOpen) this.reconnectNow();
+    });
+    this.openTransport();
     if (typeof window !== "undefined" && !this.listenersAttached) {
       window.addEventListener("online", this.onOnline);
       window.addEventListener("offline", this.onOffline);
       window.addEventListener("focus", this.onFocus);
+      if (typeof document !== "undefined") {
+        document.addEventListener("visibilitychange", this.onVisibilityChange);
+      }
       this.listenersAttached = true;
     }
   }
@@ -61,22 +158,43 @@ class DaemonEventClient {
     this.wantOpen = false;
     this.unsubscribeToken?.();
     this.unsubscribeToken = undefined;
+    this.unsubscribeWorkspace?.();
+    this.unsubscribeWorkspace = undefined;
     if (typeof window !== "undefined" && this.listenersAttached) {
       window.removeEventListener("online", this.onOnline);
       window.removeEventListener("offline", this.onOffline);
       window.removeEventListener("focus", this.onFocus);
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", this.onVisibilityChange);
+      }
       this.listenersAttached = false;
     }
     this.clearTimers();
-    this.closeSocket();
+    this.closeTransports();
     this.setStatus({ state: "offline" });
   }
 
   reconnectNow(): void {
+    if (this.paused) return;
     this.clearTimers();
-    this.closeSocket();
+    this.closeTransports();
     this.retryAttempt = 0;
-    this.openSocket();
+    this.openTransport();
+  }
+
+  setPaused(paused: boolean): void {
+    if (this.paused === paused) return;
+    this.paused = paused;
+    if (paused) {
+      if (this.retryHandle) {
+        clearTimeout(this.retryHandle);
+        this.retryHandle = undefined;
+      }
+      return;
+    }
+    if (this.wantOpen && this.status.state !== "connected") {
+      this.reconnectNow();
+    }
   }
 
   subscribe(handler: DaemonEventHandler): () => void {
@@ -94,13 +212,225 @@ class DaemonEventClient {
     return this.status;
   }
 
-  private openSocket(): void {
+  getLastEventId(): string | undefined {
+    return this.lastEventId;
+  }
+
+  private readStoredLastEventId(): string | undefined {
+    const storage = safeSessionStorage();
+    if (!storage) return undefined;
+    try {
+      const value = storage.getItem(lastEventIdKey());
+      return value && value.length > 0 ? value : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  private persistLastEventId(id: string): void {
+    if (!id) return;
+    this.lastEventId = id;
+    const storage = safeSessionStorage();
+    if (!storage) return;
+    try {
+      storage.setItem(lastEventIdKey(), id);
+    } catch {}
+  }
+
+  private clearLastEventId(): void {
+    this.lastEventId = undefined;
+    const storage = safeSessionStorage();
+    if (!storage) return;
+    try {
+      storage.removeItem(lastEventIdKey());
+    } catch {}
+  }
+
+  private openTransport(): void {
     const token = getToken();
     if (!token) {
       this.setStatus({ state: "unauthorized" });
       return;
     }
-    const url = getBridgeWsUrl() + PATH;
+    if (this.transportMode === "ws" || typeof fetch !== "function") {
+      this.openSocket(token);
+      return;
+    }
+    void this.openSse(token);
+  }
+
+  private async openSse(token: string): Promise<void> {
+    const controller = new AbortController();
+    this.sseAbort = controller;
+    this.setStatus({ state: this.retryAttempt > 0 ? "reconnecting" : "connecting" });
+
+    const target = getBridgeBaseUrl();
+    const url = `${target}${SSE_PATH}`;
+    const headers: Record<string, string> = {
+      Accept: "text/event-stream",
+      Authorization: `Bearer ${token}`,
+    };
+    if (this.lastEventId) {
+      headers["Last-Event-ID"] = this.lastEventId;
+    }
+
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        method: "GET",
+        headers,
+        credentials: "same-origin",
+        signal: controller.signal,
+      });
+    } catch (err) {
+      if (controller.signal.aborted || this.sseAbort !== controller || !this.wantOpen) return;
+      this.sseAbort = undefined;
+      this.scheduleReconnect(err instanceof Error ? err.message : "stream fetch failed");
+      return;
+    }
+
+    if (controller.signal.aborted || this.sseAbort !== controller || !this.wantOpen) return;
+
+    const workspaceHeader = response.headers.get("x-mxr-workspace");
+    if (workspaceHeader) {
+      try {
+        const workspace = parseWorkspace(JSON.parse(workspaceHeader));
+        if (workspace) observeWorkspace({ target, workspace });
+      } catch {}
+    }
+
+    if (response.status === 404 || response.status === 405) {
+      this.sseAbort = undefined;
+      this.transportMode = "ws";
+      this.openSocket(token);
+      return;
+    }
+
+    if (response.status === 401) {
+      this.sseAbort = undefined;
+      const recovered = await tryLocalHandshake();
+      if (recovered && this.wantOpen) {
+        this.reconnectNow();
+        return;
+      }
+      this.setStatus({ state: "unauthorized", errorMessage: "unauthorized" });
+      return;
+    }
+
+    if (response.status === 403) {
+      this.sseAbort = undefined;
+      this.setStatus({ state: "unauthorized", errorMessage: "forbidden" });
+      return;
+    }
+
+    if (!response.ok || !response.body) {
+      this.sseAbort = undefined;
+      this.scheduleReconnect(`http ${response.status}`);
+      return;
+    }
+
+    this.openedAt = Date.now();
+    this.lastChunkAt = this.openedAt;
+    this.unopenedAbnormalCloses = 0;
+    this.setStatus({ state: "connected", lastEventAt: this.status.lastEventAt });
+    this.resetSseIdleWatchdog(controller);
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    const parser = new SseParser();
+
+    const pump = async (): Promise<void> => {
+      if (controller.signal.aborted || this.sseAbort !== controller || !this.wantOpen) return;
+      const { done, value } = await reader.read();
+      if (done) return;
+      this.lastChunkAt = Date.now();
+      this.resetSseIdleWatchdog(controller);
+      const text = decoder.decode(value, { stream: true });
+      for (const msg of parser.feed(text)) {
+        this.handleSseMessage(msg);
+      }
+      return pump();
+    };
+
+    try {
+      await pump();
+      const trailing = decoder.decode();
+      if (trailing) {
+        for (const msg of parser.feed(trailing)) {
+          this.handleSseMessage(msg);
+        }
+      }
+    } catch (err) {
+      if (controller.signal.aborted || this.sseAbort !== controller || !this.wantOpen) return;
+      this.clearSseIdleWatchdog();
+      this.sseAbort = undefined;
+      this.finishConnectionCycle(err instanceof Error ? err.message : "stream read error");
+      return;
+    } finally {
+      try {
+        reader.releaseLock();
+      } catch {}
+    }
+
+    if (controller.signal.aborted || this.sseAbort !== controller || !this.wantOpen) return;
+    this.clearSseIdleWatchdog();
+    this.sseAbort = undefined;
+    this.finishConnectionCycle("stream closed");
+  }
+
+  private handleSseMessage(message: ParsedSseMessage): void {
+    if (message.isComment) {
+      this.setStatus({ state: "connected", lastEventAt: Date.now() });
+      return;
+    }
+    if (message.id) {
+      this.persistLastEventId(message.id);
+    }
+    if (message.event === "reset") {
+      try {
+        const parsed = JSON.parse(message.data) as { cursor?: unknown };
+        if (typeof parsed.cursor === "string" && parsed.cursor.length > 0) {
+          this.persistLastEventId(parsed.cursor);
+        }
+      } catch {}
+      this.setStatus({ state: "connected", lastEventAt: Date.now() });
+      this.dispatchEvent({ type: "EventsLagged", event: "EventsLagged", skipped: 0 });
+      return;
+    }
+    this.dispatchRawFrame(message.data);
+  }
+
+  private resetSseIdleWatchdog(controller: AbortController): void {
+    this.clearSseIdleWatchdog();
+    this.sseIdleHandle = setTimeout(() => {
+      this.sseIdleHandle = undefined;
+      if (this.sseAbort === controller && this.wantOpen) {
+        this.sseAbort = undefined;
+        try {
+          controller.abort();
+        } catch {}
+        this.finishConnectionCycle("stream idle timeout");
+      }
+    }, SSE_IDLE_TIMEOUT_MS);
+  }
+
+  private clearSseIdleWatchdog(): void {
+    if (this.sseIdleHandle) {
+      clearTimeout(this.sseIdleHandle);
+      this.sseIdleHandle = undefined;
+    }
+  }
+
+  private finishConnectionCycle(reason: string): void {
+    if (this.openedAt !== undefined && Date.now() - this.openedAt >= STABLE_CONNECTION_MS) {
+      this.retryAttempt = 0;
+    }
+    this.openedAt = undefined;
+    this.scheduleReconnect(reason);
+  }
+
+  private openSocket(token: string): void {
+    const url = getBridgeWsUrl() + WS_PATH;
     this.setStatus({ state: this.retryAttempt > 0 ? "reconnecting" : "connecting" });
     try {
       const ws = new WebSocket(url, ["bearer", token]);
@@ -126,7 +456,7 @@ class DaemonEventClient {
           this.pongTimeoutHandle = setTimeout(() => {
             this.pongTimeoutHandle = undefined;
             if (this.socket && this.socket.readyState === WebSocket.OPEN) {
-              this.closeSocket();
+              this.closeTransports();
               this.scheduleReconnect("heartbeat timeout");
             }
           }, PONG_TIMEOUT_MS);
@@ -138,7 +468,11 @@ class DaemonEventClient {
   private onMessage = (ev: MessageEvent): void => {
     this.clearPongTimeout();
     if (typeof ev.data !== "string") return;
-    const frame = parseFrame(ev.data);
+    this.dispatchRawFrame(ev.data);
+  };
+
+  private dispatchRawFrame(raw: string): void {
+    const frame = parseFrame(raw);
     if (frame.kind === "ignore") return;
     if (frame.kind === "bridge-error") {
       this.setStatus({
@@ -149,14 +483,18 @@ class DaemonEventClient {
       return;
     }
     this.setStatus({ state: "connected", lastEventAt: Date.now() });
+    this.dispatchEvent(frame.event);
+  }
+
+  private dispatchEvent(event: DaemonEvent): void {
     for (const handler of this.handlers) {
       try {
-        handler(frame.event);
+        handler(event);
       } catch (err) {
         console.error("[mxr/ws] event handler threw", err);
       }
     }
-  };
+  }
 
   private onClose = (ev: CloseEvent): void => {
     this.clearHeartbeat();
@@ -190,11 +528,27 @@ class DaemonEventClient {
 
   private onOffline = (): void => {
     this.setStatus({ state: "offline" });
-    this.closeSocket();
+    this.clearTimers();
+    this.closeTransports();
   };
 
   private onFocus = (): void => {
     if (this.status.state !== "connected") this.reconnectNow();
+  };
+
+  private onVisibilityChange = (): void => {
+    if (typeof document === "undefined" || document.visibilityState !== "visible") return;
+    if (this.status.state !== "connected") {
+      this.reconnectNow();
+      return;
+    }
+    if (
+      this.transportMode === "sse" &&
+      this.lastChunkAt !== undefined &&
+      Date.now() - this.lastChunkAt >= SSE_IDLE_TIMEOUT_MS
+    ) {
+      this.reconnectNow();
+    }
   };
 
   private scheduleReconnect(reason?: string): void {
@@ -208,10 +562,18 @@ class DaemonEventClient {
       errorMessage: reason,
       lastErrorAt: Date.now(),
     });
-    this.retryHandle = setTimeout(() => this.openSocket(), delay);
+    if (this.paused) return;
+    this.retryHandle = setTimeout(() => this.openTransport(), delay);
   }
 
-  private closeSocket(): void {
+  private closeTransports(): void {
+    if (this.sseAbort) {
+      const controller = this.sseAbort;
+      this.sseAbort = undefined;
+      try {
+        controller.abort();
+      } catch {}
+    }
     if (this.socket) {
       this.socket.removeEventListener("open", this.onOpen);
       this.socket.removeEventListener("message", this.onMessage);
@@ -241,6 +603,7 @@ class DaemonEventClient {
 
   private clearTimers(): void {
     this.clearHeartbeat();
+    this.clearSseIdleWatchdog();
     if (this.retryHandle) {
       clearTimeout(this.retryHandle);
       this.retryHandle = undefined;

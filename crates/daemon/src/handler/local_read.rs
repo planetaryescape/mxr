@@ -38,6 +38,7 @@ fn allows_direct(req: &Request) -> bool {
         Request::Ping
             | Request::GetStatus
             | Request::GetDaemonIdentity
+            | Request::GetEventChanges { .. }
             | Request::GetSyncStatus { .. }
             | Request::ListAccounts
             | Request::GetArrivals { .. }

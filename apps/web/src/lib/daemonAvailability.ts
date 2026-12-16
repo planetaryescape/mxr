@@ -1,4 +1,5 @@
 import { onWorkspaceChanged } from "./workspaceOwner";
+import { clearOfflineReadCache } from "./offlineCache";
 import { clearOfflineMail } from "@/pwa/offlineReads";
 import { requestCoordinator } from "./requestCoordinator";
 import { onlineManager, type Query, type QueryClient } from "@tanstack/react-query";
@@ -38,6 +39,7 @@ function setDown(daemonDown: boolean): void {
     daemonDown,
     daemonLastAnsweredAt: daemonDown ? lastAnsweredAt : undefined,
   });
+  daemonEvents.setPaused(daemonDown);
 }
 
 export function refuseWhileDaemonDown(what: string, kept?: string): boolean {
@@ -80,6 +82,7 @@ function retainedPrivateQuery(query: Query): boolean {
 export function startDaemonAvailability(queryClient: QueryClient): () => void {
   const offWorkspace = onWorkspaceChanged(() => {
     clearOfflineMail();
+    void clearOfflineReadCache();
     requestCoordinator.cancelAll();
     void queryClient
       .cancelQueries({ predicate: (query) => !retainedPrivateQuery(query) })
@@ -151,6 +154,7 @@ export function startDaemonAvailability(queryClient: QueryClient): () => void {
     offLifecycle();
     window.removeEventListener("focus", onFocus);
     clearTimeout(probeTimer);
+    daemonEvents.setPaused(false);
   };
 }
 
@@ -169,5 +173,6 @@ export function resetDaemonAvailabilityForTest(): void {
   probeAttempt = 0;
   probing = null;
   plannedStopUntil = 0;
+  daemonEvents.setPaused(false);
   useConnectionStore.getState().setState({ daemonDown: false });
 }

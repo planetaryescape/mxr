@@ -24,6 +24,7 @@ vi.mock("@/lib/ws", () => ({
     onStatus: () => () => {},
     subscribe: () => () => {},
     reconnectNow: vi.fn<() => void>(),
+    setPaused: vi.fn<(paused: boolean) => void>(),
   },
 }));
 vi.mock("@tanstack/react-router", async (importOriginal) => {

@@ -496,6 +496,16 @@ pub(super) async fn validate_current() -> bool {
     valid
 }
 
+pub(super) async fn with_proof<F: std::future::Future>(
+    proof: Option<Proof>,
+    future: F,
+) -> F::Output {
+    match proof {
+        Some(proof) => PROOF.scope(proof, future).await,
+        None => future.await,
+    }
+}
+
 pub(super) async fn events(
     socket: axum::extract::ws::WebSocket,
     path: std::path::PathBuf,

@@ -1,11 +1,12 @@
+import { AlertTriangle, RefreshCw, WifiOff } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
-import { useDaemonDown } from "@/lib/daemonAvailability";
 import { copyCommand, START_COMMAND } from "@/lib/copyCommand";
+import { useDaemonDown } from "@/lib/daemonAvailability";
+import { getBridgeBaseUrl } from "@/lib/tokenStorage";
 import { cn } from "@/lib/utils";
 import { useConnectionStore } from "@/state/connectionStore";
-import { getBridgeBaseUrl } from "@/lib/tokenStorage";
 
 const STREAM_BANNER_DELAY_MS = 30_000;
 
@@ -20,11 +21,13 @@ function clockTime(at: number): string {
 function Banner({
   kind,
   role,
+  icon,
   action,
   children,
 }: {
   kind: string;
   role: "status" | "alert";
+  icon: ReactNode;
   action?: ReactNode;
   children: ReactNode;
 }) {
@@ -34,7 +37,9 @@ function Banner({
       role={role}
       className="type-body pointer-events-auto flex w-full max-w-xl flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-border-strong bg-ink-lamp px-4 py-2.5 text-text-1 shadow-xl"
     >
-      <span aria-hidden className="size-1.5 shrink-0 bg-cue" />
+      <span aria-hidden className="shrink-0 text-cue">
+        {icon}
+      </span>
       <span className="min-w-0 flex-1">{children}</span>
       {action}
     </div>
@@ -71,11 +76,30 @@ export function OfflineBanner() {
   );
 }
 
+function useBrowserOffline(): boolean {
+  const [offline, setOffline] = useState(() =>
+    typeof navigator !== "undefined" ? navigator.onLine === false : false,
+  );
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onOffline = () => setOffline(true);
+    const onOnline = () => setOffline(false);
+    window.addEventListener("offline", onOffline);
+    window.addEventListener("online", onOnline);
+    return () => {
+      window.removeEventListener("offline", onOffline);
+      window.removeEventListener("online", onOnline);
+    };
+  }, []);
+  return offline;
+}
+
 function useBannerContent(): ReactNode {
   const state = useConnectionStore((s) => s.state);
   const protocolMismatch = useConnectionStore((s) => s.protocolMismatch);
   const lastAnsweredAt = useConnectionStore((s) => s.daemonLastAnsweredAt);
   const daemonDown = useDaemonDown();
+  const browserOffline = useBrowserOffline();
   const [offlineSince, setOfflineSince] = useState<number | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const disconnected = state === "offline" || state === "reconnecting";
@@ -97,19 +121,19 @@ function useBannerContent(): ReactNode {
   if (protocolMismatch) {
     const actual = protocolMismatch.actualProtocol ?? "missing";
     return (
-      <Banner kind="protocol" role="alert">
+      <Banner kind="protocol" role="alert" icon={<AlertTriangle className="size-4" />}>
         mxr needs updating. This web app expects IPC v{protocolMismatch.requiredProtocol}; mxr
         reports v{actual}. Update: {protocolMismatch.updateSteps.join(" · ")}.
       </Banner>
     );
   }
 
-  if (daemonDown) {
+  if (daemonDown || browserOffline) {
     const host = new URL(getBridgeBaseUrl()).hostname;
-    if (!["localhost", "mxr.localhost", "127.0.0.1", "[::1]"].includes(host)) {
+    if (browserOffline || !["localhost", "mxr.localhost", "127.0.0.1", "[::1]"].includes(host)) {
       return (
-        <Banner kind="daemon" role="status">
-          Offline. Saved mail stays readable. mxr reconnects automatically.
+        <Banner kind="daemon" role="status" icon={<WifiOff className="size-4" />}>
+          Offline (read-only). Saved mail stays readable; changes resume once mxr reconnects.
         </Banner>
       );
     }
@@ -117,6 +141,7 @@ function useBannerContent(): ReactNode {
       <Banner
         kind="daemon"
         role="status"
+        icon={<WifiOff className="size-4" />}
         action={
           <Button variant="outline" size="sm" onClick={() => copyCommand(START_COMMAND)}>
             Copy start command
@@ -124,14 +149,14 @@ function useBannerContent(): ReactNode {
         }
       >
         mxr isn&apos;t running. Showing what was loaded
-        {lastAnsweredAt ? ` at ${clockTime(lastAnsweredAt)}` : ""}.
+        {lastAnsweredAt ? ` at ${clockTime(lastAnsweredAt)}` : ""} (read-only).
       </Banner>
     );
   }
 
   if (offlineSince && now - offlineSince >= STREAM_BANNER_DELAY_MS) {
     return (
-      <Banner kind="stream" role="status">
+      <Banner kind="stream" role="status" icon={<RefreshCw className="size-4" />}>
         Live updates are paused while mxr reconnects. Mail still loads; new mail shows up once
         it&apos;s back.
       </Banner>

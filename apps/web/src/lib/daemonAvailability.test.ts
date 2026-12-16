@@ -24,6 +24,7 @@ vi.mock("@/lib/tokenStorage", () => ({
 interface AvailabilitySocket {
   state: string;
   reconnectNow: Mock<() => void>;
+  setPaused: Mock<(paused: boolean) => void>;
   eventListener: ((event: { type: string; deadline_at: number }) => void) | undefined;
   listener: ((status: { state: string }) => void) | undefined;
 }
@@ -31,6 +32,7 @@ interface AvailabilitySocket {
 const socket = vi.hoisted<AvailabilitySocket>(() => ({
   state: "connected",
   reconnectNow: vi.fn<() => void>(),
+  setPaused: vi.fn<(paused: boolean) => void>(),
   eventListener: undefined,
   listener: undefined,
 }));
@@ -50,6 +52,7 @@ vi.mock("@/lib/ws", () => ({
       };
     },
     reconnectNow: socket.reconnectNow,
+    setPaused: socket.setPaused,
   },
 }));
 

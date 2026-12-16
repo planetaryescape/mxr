@@ -43,8 +43,14 @@ const ListItem = ({ detail, actions, ...props }) =>
   React.createElement("List.Item", props, detail, actions);
 ListItem.Detail = host("List.Item.Detail", { Metadata: metadata("List.Item.Detail") });
 const EmptyView = ({ actions, ...props }) => React.createElement("List.EmptyView", props, actions);
-const ListView = ({ actions, children, ...props }) =>
-  React.createElement("List", props, actions, children);
+const ListView = ({ actions, searchBarAccessory, children, ...props }) =>
+  React.createElement(
+    "List",
+    { ...props, searchBarAccessory },
+    searchBarAccessory,
+    actions,
+    children,
+  );
 ListView.Dropdown = host("List.Dropdown", {
   Item: host("List.Dropdown.Item"),
   Section: host("List.Dropdown.Section"),
@@ -863,6 +869,123 @@ test("reopening a command in a warm worker starts a fresh session after selectio
     huds = [];
     await syncNowCommand();
     assert.equal(huds.at(-1), "No enabled accounts to sync");
+  } finally {
+    rmSync(connPath, { force: true });
+  }
+});
+
+test("Try Again after selection_changed remounts the whole command so rows, accounts, and webBase all switch together", async () => {
+  const connPath = join(dataDirectory, "client-connection.json");
+  const secret = "a".repeat(64);
+  const writeHost = (generation, host, workspaceId) =>
+    writeFileSync(
+      connPath,
+      JSON.stringify({
+        generation,
+        selected: {
+          origin: `https://${host}.example.test`,
+          client_id: "mac",
+          host_id: host,
+          workspace_id: workspaceId,
+          recovery_generation: "gen-1",
+          capabilities: ["mail_read"],
+          mail_secret: secret,
+          cleanup_secret: "b".repeat(64),
+        },
+        pending_pairing: null,
+        cleanup: [],
+      }),
+    );
+
+  global.fetch = async (input) => {
+    const url = new URL(input);
+    if (url.origin === "http://127.0.0.1:42772") throw new TypeError("ECONNREFUSED");
+    const isA = url.origin === "https://host-a.example.test";
+    const isB = url.origin === "https://host-b.example.test";
+    if (!isA && !isB) throw new Error(`Unexpected origin: ${url}`);
+    const label = isA ? "A" : "B";
+    if (url.pathname === "/api/v1/remote/ready") {
+      return Response.json({
+        protocol_version: 36,
+        min_protocol_version: 35,
+        host_id: isA ? "host-a" : "host-b",
+        client_id: "mac",
+        workspace: { workspace_id: isA ? "ws-a" : "ws-b", recovery_generation: "gen-1" },
+        capabilities: ["mail_read"],
+        accepting_mail: true,
+        web_enabled: true,
+      });
+    }
+    if (url.pathname === "/api/v1/platform/accounts") {
+      return Response.json({
+        accounts: [
+          {
+            account_id: `acct-${label}-1`,
+            key: `acct-${label}-1`,
+            email: `${label.toLowerCase()}1@example.test`,
+            name: `Host ${label} Primary`,
+            enabled: true,
+          },
+          {
+            account_id: `acct-${label}-2`,
+            key: `acct-${label}-2`,
+            email: `${label.toLowerCase()}2@example.test`,
+            name: `Host ${label} Secondary`,
+            enabled: true,
+          },
+        ],
+      });
+    }
+    if (url.pathname === "/api/v1/mail/mailbox") {
+      return Response.json({
+        mailbox: {
+          groups: [{ rows: [row(`t-${label}`, `Host ${label} mail`)] }],
+          counts: { total: 1 },
+        },
+      });
+    }
+    if (url.pathname === "/api/v1/mail/search") {
+      return Response.json({ groups: [], total: 0 });
+    }
+    throw new Error(`Unexpected request: ${url}`);
+  };
+
+  try {
+    writeHost(1, "host-a", "ws-a");
+    const view = await mount(React.createElement(Inbox));
+    await waitForView(() => {
+      const items = view.root.findAllByType("List.Item");
+      assert.equal(items.length, 1);
+      assert.equal(items[0].props.subtitle, "Host A mail");
+      const openActions = view.root.findAllByType("Action.OpenInBrowser");
+      assert.equal(openActions.length, 1);
+      assert.match(openActions[0].props.url, /^https:\/\/host-a\.example\.test\//);
+    });
+
+    writeHost(2, "host-b", "ws-b");
+    await act(async () => {
+      view.root.findByType("List").props.onSearchTextChange("invoice");
+    });
+    await waitForView(() => {
+      const empties = view.root.findAllByType("List.EmptyView");
+      assert.equal(empties.length, 1);
+      assert.match(empties[0].props.description, /Saved mxr connection changed/);
+    });
+
+    const retryAction = view.root.findByType("List.EmptyView").findByProps({ title: "Try Again" });
+    await act(async () => retryAction.props.onAction());
+
+    await waitForView(() => {
+      const items = view.root.findAllByType("List.Item");
+      assert.equal(items.length, 1);
+      assert.equal(items[0].props.subtitle, "Host B mail");
+      const openActions = view.root.findAllByType("Action.OpenInBrowser");
+      assert.equal(openActions.length, 1);
+      assert.match(openActions[0].props.url, /^https:\/\/host-b\.example\.test\//);
+      const dropdownItems = view.root.findAllByType("List.Dropdown.Item");
+      assert.ok(dropdownItems.some((item) => item.props.title.includes("Host B Primary")));
+      assert.ok(!dropdownItems.some((item) => item.props.title.includes("Host A Primary")));
+    });
   } finally {
     rmSync(connPath, { force: true });
   }

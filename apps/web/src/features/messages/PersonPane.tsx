@@ -6,12 +6,12 @@ import {
   MessageSquareReply,
   Reply,
   ReplyAll,
+  Shuffle,
   ThumbsUp,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import { KeyChip } from "@/components/KeyChip";
 import { ModeFrame } from "@/components/ModeFrame";
 import { PageFrame } from "@/components/PageFrame";
 import { useComposeUi } from "@/features/compose/composeUiStore";
@@ -52,6 +52,7 @@ export interface PersonPaneProps {
   onUndoGotIt: () => void;
   onDone: () => void;
   onTodo: () => void;
+  onMoveToMode?: () => void;
   topicsHint?: React.ReactNode;
   gotItHint?: React.ReactNode;
 }
@@ -107,10 +108,10 @@ export function PersonPane(props: PersonPaneProps) {
           <button
             type="button"
             onClick={props.onBack}
-            aria-label="Back to the people"
-            className="inline-flex items-center gap-1 hover:text-text-1 md:hidden"
+            aria-label="Back to Messages"
+            className="inline-flex min-h-6 items-center gap-1 py-0.5 hover:text-text-1 md:hidden"
           >
-            <ArrowLeft className="size-3" /> People
+            <ArrowLeft className="size-3" /> Messages
           </button>
         }
         title={row.title}
@@ -241,22 +242,31 @@ export function PersonPane(props: PersonPaneProps) {
                 disabled={props.ackLoading || props.pending !== null}
                 icon={<ThumbsUp className="size-3.5" aria-hidden />}
                 label="Got it"
-                chip="."
+                actionId="messages.got-it"
               />
               <FooterButton
                 testId="done-here"
                 onClick={props.onDone}
                 icon={<Check className="size-3.5" aria-hidden />}
                 label="Done here"
-                chip="e"
+                actionId="messages.done"
               />
               <FooterButton
                 testId="make-todo"
                 onClick={props.onTodo}
                 icon={<ListTodo className="size-3.5" aria-hidden />}
                 label="Todos"
-                chip="t"
+                actionId="messages.to-do"
               />
+              {props.onMoveToMode ? (
+                <FooterButton
+                  testId="move-to-mode"
+                  onClick={props.onMoveToMode}
+                  icon={<Shuffle className="size-3.5" aria-hidden />}
+                  label="Move…"
+                  actionId="modes.move"
+                />
+              ) : null}
             </div>
           </ModeFrame>
         </footer>
@@ -272,7 +282,7 @@ function FooterButton({
   disabled,
   icon,
   label,
-  chip,
+  actionId,
 }: {
   testId: string;
   onClick: () => void;
@@ -280,7 +290,7 @@ function FooterButton({
   disabled?: boolean;
   icon: React.ReactNode;
   label: string;
-  chip: string;
+  actionId: string;
 }) {
   return (
     <button
@@ -294,7 +304,7 @@ function FooterButton({
     >
       {icon}
       {label}
-      <KeyChip className="hidden h-4 px-1 md:inline-flex">{chip}</KeyChip>
+      <ActionKey id={actionId} className="hidden h-4 px-1 md:inline-flex" />
     </button>
   );
 }

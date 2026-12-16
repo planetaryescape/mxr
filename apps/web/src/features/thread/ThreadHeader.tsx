@@ -19,12 +19,14 @@ import {
   Reply,
   ReplyAll,
   ShieldAlert,
+  Shuffle,
   Star,
   Tag,
   TextQuote,
   Trash2,
   UserRound,
   UserSearch,
+  Users,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -142,6 +144,7 @@ export function ThreadHeader({
         </span>
       </ReaderToolbar>
       <PageFrame
+        as="div"
         width="reader"
         wrapTitle
         detail
@@ -228,6 +231,7 @@ interface MoreItem {
   action?: string;
   icon: LucideIcon;
   divider?: boolean;
+  danger?: boolean;
 }
 
 function moreItems(state: { starred: boolean; full: boolean }): MoreItem[] {
@@ -235,6 +239,14 @@ function moreItems(state: { starred: boolean; full: boolean }): MoreItem[] {
     { label: "Reply", command: "reply", action: "mail.reply", icon: Reply },
     { label: "Reply all", command: "replyAll", action: "mail.reply-all", icon: ReplyAll },
     { label: "Forward", command: "forward", action: "mail.forward", icon: Forward, divider: true },
+    { label: "Move to mode…", command: "moveToMode", action: "modes.move", icon: Shuffle },
+    {
+      label: "Move sender…",
+      command: "moveSender",
+      action: "modes.move-sender",
+      icon: Users,
+      divider: true,
+    },
     {
       label: state.starred ? "Unstar" : "Star",
       command: "toggleStar",
@@ -250,9 +262,20 @@ function moreItems(state: { starred: boolean; full: boolean }): MoreItem[] {
       icon: Archive,
     },
     { label: "Move to label…", command: "move", action: "mail.move", icon: ArrowRightCircle },
-    { label: "Reply later at a time…", command: "replyLater", icon: CornerDownRight },
-    { label: "Move to Trash", command: "trash", action: "mail.trash", icon: Trash2 },
-    { label: "Mark as spam", command: "spam", action: "mail.spam", icon: ShieldAlert },
+    {
+      label: "Reply later at a time…",
+      command: "replyLater",
+      icon: CornerDownRight,
+      divider: true,
+    },
+    { label: "Move to Trash", command: "trash", action: "mail.trash", icon: Trash2, danger: true },
+    {
+      label: "Mark as spam",
+      command: "spam",
+      action: "mail.spam",
+      icon: ShieldAlert,
+      danger: true,
+    },
     {
       label: "Unsubscribe…",
       command: "unsubscribe",
@@ -323,7 +346,10 @@ function MoreMenu({
           const keys = item.action ? shownShortcut(item.action) : undefined;
           return (
             <div key={item.command}>
-              <DropdownMenuItem onSelect={run(item.command)}>
+              <DropdownMenuItem
+                onSelect={run(item.command)}
+                className={item.danger ? "text-danger focus:text-danger" : undefined}
+              >
                 <item.icon className="size-3.5" />
                 {item.label}
                 {keys ? (

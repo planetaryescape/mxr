@@ -23,6 +23,7 @@ async fn health(
         "status": "ok",
         "service": "mxr-bridge",
         "protocol_version": mxr_protocol::IPC_PROTOCOL_VERSION,
+        "min_protocol_version": mxr_protocol::MIN_COMPATIBLE_IPC_PROTOCOL_VERSION,
         "build_id": mxr_client::current_daemon_build_id(),
     });
     if let Some(nonce) = query.nonce.as_deref() {
@@ -87,8 +88,13 @@ async fn i18n_bundle() -> Json<serde_json::Value> {
 async fn local_token_handshake(
     State(state): State<AppState>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: axum::http::HeaderMap,
 ) -> Response {
     if !state.config.auto_local_token {
+        return (StatusCode::NOT_FOUND, Json(json!({"error": "not found"}))).into_response();
+    }
+    if !middleware::is_local_token_origin_allowed(&headers, &state.config) {
+        tracing::warn!(?peer, "local-token handshake refused: disallowed origin");
         return (StatusCode::NOT_FOUND, Json(json!({"error": "not found"}))).into_response();
     }
     if !peer.ip().is_loopback() {
@@ -169,7 +175,7 @@ fn mail_router() -> Router<AppState> {
         )
         .route(
             "/attachments/transfer/chunk",
-            post(attachment_transfer_chunk),
+            post(attachment_transfer_chunk).get(attachment_transfer_chunk_get),
         )
         .route("/labels/create", post(create_label))
         .route("/labels/rename", post(rename_label))
@@ -280,6 +286,8 @@ pub(super) fn app_with_state(state: AppState) -> Router {
 
     let protected = Router::new()
         .route("/i18n", get(i18n_bundle))
+        .route("/changes", get(changes_routes::changes))
+        .route("/events/stream", get(changes_routes::events_stream))
         .nest("/admin", routes_v6::extend_admin(admin_router()))
         .nest(
             "/mail",

@@ -79,7 +79,10 @@ function AccountDetail({ keyParam }: { keyParam: string }) {
     queryKey: ["auth-session", authSessionId],
     queryFn: () => fetchAuthSession(authSessionId ?? ""),
     enabled: Boolean(authSessionId),
-    refetchInterval: (query) => (query.state.data?.session.state === "authorized" ? false : 1500),
+    refetchInterval: (query) => {
+      const state = query.state.data?.session.state;
+      return state && isTerminalAuthState(state) ? false : 1500;
+    },
   });
   const test = useMutation({
     mutationFn: () => testAccount(accountConfig(account)),
@@ -232,7 +235,9 @@ function AccountDetail({ keyParam }: { keyParam: string }) {
                 label: "Sign in again",
                 icon: KeyRound,
                 onSelect: () => reauth.mutate(),
-                disabled: reauth.isPending || Boolean(authSessionId),
+                disabled:
+                  reauth.isPending ||
+                  Boolean(authSessionId && (!session || !isTerminalAuthState(session.state))),
               },
             ]
           : []),
@@ -299,6 +304,22 @@ function AccountDetail({ keyParam }: { keyParam: string }) {
               onClick={() => completeReauth.mutate()}
             >
               Finish sign-in
+            </Button>
+            {isTerminalAuthState(session.state) && session.state !== "authorized" ? (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={reauth.isPending}
+                onClick={() => {
+                  setAuthSessionId(null);
+                  reauth.mutate();
+                }}
+              >
+                Try sign-in again
+              </Button>
+            ) : null}
+            <Button variant="ghost" size="sm" onClick={() => setAuthSessionId(null)}>
+              Cancel
             </Button>
           </div>
         </PageSection>
@@ -395,14 +416,31 @@ function AccountDetail({ keyParam }: { keyParam: string }) {
                         Make primary
                       </Button>
                     ) : null}
-                    <Button
-                      variant="ghost"
-                      size="xs"
-                      disabled={removeAlias.isPending}
-                      onClick={() => removeAlias.mutate(address.email)}
-                    >
-                      Remove
-                    </Button>
+                    <AlertDialog>
+                      <AlertDialogTrigger asChild>
+                        <Button variant="ghost" size="xs" disabled={removeAlias.isPending}>
+                          Remove
+                        </Button>
+                      </AlertDialogTrigger>
+                      <AlertDialogContent>
+                        <AlertDialogHeader>
+                          <AlertDialogTitle>Remove {address.email}?</AlertDialogTitle>
+                          <AlertDialogDescription>
+                            You will no longer be able to send mail from this alias until you add it
+                            again.
+                          </AlertDialogDescription>
+                        </AlertDialogHeader>
+                        <AlertDialogFooter>
+                          <AlertDialogCancel autoFocus>Cancel</AlertDialogCancel>
+                          <AlertDialogAction
+                            variant="destructive"
+                            onClick={() => removeAlias.mutate(address.email)}
+                          >
+                            Remove
+                          </AlertDialogAction>
+                        </AlertDialogFooter>
+                      </AlertDialogContent>
+                    </AlertDialog>
                   </>
                 }
               />

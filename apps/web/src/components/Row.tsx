@@ -5,6 +5,7 @@ import { AccountMark } from "@/components/AccountMark";
 import { KeyChip } from "@/components/KeyChip";
 import { rowPrimaryTone } from "@/components/rowTone";
 import { useRowAccountMark } from "@/features/accounts/useAccountIdentities";
+import { safeWebUrl } from "@/lib/safeUrl";
 import { cn } from "@/lib/utils";
 import { useLanded } from "@/state/landingStore";
 
@@ -117,7 +118,10 @@ export const Row = memo(function Row({
               <div
                 className={cn(
                   "flex min-w-0 items-center gap-2.5 max-sm:overflow-hidden",
-                  verbs && (lit ? "hidden" : "pointer-fine:group-hover/row:hidden"),
+                  verbs &&
+                    (lit
+                      ? "hidden"
+                      : "pointer-fine:group-hover/row:hidden group-focus-within/row:hidden"),
                 )}
               >
                 {trail}
@@ -128,7 +132,7 @@ export const Row = memo(function Row({
               <div
                 className={cn(
                   "min-w-0 items-center gap-1 text-text-2 max-sm:overflow-hidden",
-                  lit ? "flex" : "hidden pointer-fine:group-hover/row:flex",
+                  lit ? "flex" : "hidden pointer-fine:group-hover/row:flex group-focus-within/row:flex",
                 )}
               >
                 {verbs}
@@ -220,9 +224,11 @@ export function RowVerb({
     );
   }
   if (href) {
+    const safeHref = safeWebUrl(href);
+    if (!safeHref) return null;
     return (
       <a
-        href={href}
+        href={safeHref}
         target="_blank"
         rel="noreferrer noopener"
         data-testid={testId}

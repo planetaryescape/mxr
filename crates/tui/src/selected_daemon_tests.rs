@@ -513,3 +513,233 @@ fn changed_saved_selection_retires_idle_worker_and_blocks_old_mcp_target() {
         },
     );
 }
+
+#[test]
+fn idle_reconnect_stops_cleanly_when_saved_selection_generation_changes() {
+    use crate::{
+        app::{App, ConnectionState},
+        async_result::AsyncResult,
+    };
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    };
+
+    let directory = tempfile::tempdir().unwrap();
+    let config = directory.path().join("config");
+    let socket = directory.path().join("reconnect-retire.sock");
+    temp_env::with_vars(
+        [
+            ("MXR_CONFIG_DIR", config.to_str()),
+            ("MXR_DAEMON_ADDR", None),
+            ("MXR_DAEMON_AUTOSTART", Some("off")),
+        ],
+        || {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap()
+                .block_on(async {
+                    let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+                    let target =
+                        mxr_client::SelectedDaemonTarget::resolve(socket, || Ok(None)).unwrap();
+                    let connects = Arc::new(AtomicUsize::new(0));
+                    let server_connects = connects.clone();
+                    let (drop_tx, drop_rx) = tokio::sync::oneshot::channel::<()>();
+
+                    let server = tokio::spawn(async move {
+                        let (stream, _) = listener.accept().await.unwrap();
+                        server_connects.fetch_add(1, Ordering::SeqCst);
+                        let mut framed = Framed::new(stream, IpcCodec::new());
+                        accept_declaration(&mut framed).await;
+                        while let Some(Ok(message)) = framed.next().await {
+                            let IpcPayload::Request(request) = message.payload else {
+                                panic!("request")
+                            };
+                            let response = match request {
+                                Request::GetStatus | Request::GetDaemonIdentity => {
+                                    serde_json::from_value(serde_json::json!({
+                                        "kind": "Status",
+                                        "uptime_secs": 0,
+                                        "accounts": [],
+                                        "total_messages": 0,
+                                        "protocol_version": mxr_protocol::IPC_PROTOCOL_VERSION,
+                                        "daemon_version": env!("CARGO_PKG_VERSION"),
+                                        "daemon_build_id": mxr_client::current_daemon_build_id(),
+                                    }))
+                                    .unwrap()
+                                }
+                                _ => break,
+                            };
+                            framed
+                                .send(IpcMessage {
+                                    id: message.id,
+                                    expected_workspace: None,
+                                    source: ClientKind::Daemon,
+                                    payload: IpcPayload::Response(Response::Ok { data: response }),
+                                })
+                                .await
+                                .unwrap();
+                            if matches!(request, Request::GetStatus | Request::GetDaemonIdentity) {
+                                break;
+                            }
+                        }
+                        let _ = drop_rx.await;
+                        drop(framed);
+                        if tokio::time::timeout(
+                            std::time::Duration::from_millis(250),
+                            listener.accept(),
+                        )
+                        .await
+                        .is_ok()
+                        {
+                            server_connects.fetch_add(1, Ordering::SeqCst);
+                        }
+                    });
+
+                    let session = DaemonSession {
+                        target,
+                        owner: Some(owner("original")),
+                    };
+                    let (result_tx, mut results) = tokio::sync::mpsc::unbounded_channel();
+                    let worker = spawn_ipc_worker_for_session(session, result_tx);
+
+                    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+                        while let Some(result) = results.recv().await {
+                            if matches!(
+                                result,
+                                AsyncResult::ConnectionState(ConnectionState::Connected)
+                            ) {
+                                return;
+                            }
+                        }
+                        panic!("worker did not connect");
+                    })
+                    .await
+                    .unwrap();
+
+                    mxr_config::connection_state::update(
+                        &mxr_config::connection_state::path(),
+                        Some(0),
+                        |state| {
+                            state.generation = 1;
+                            Ok(())
+                        },
+                    )
+                    .unwrap();
+                    let _ = drop_tx.send(());
+
+                    let mut saw_reconnecting_after_change = false;
+                    let mut saw_selection_changed = false;
+                    let mut app = App::new();
+                    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+                        while let Some(result) = results.recv().await {
+                            if let AsyncResult::ConnectionState(state) = result {
+                                if matches!(state, ConnectionState::Reconnecting { .. }) {
+                                    saw_reconnecting_after_change = true;
+                                }
+                                if matches!(state, ConnectionState::SelectionChanged) {
+                                    saw_selection_changed = true;
+                                }
+                                app.set_connection_state(state);
+                                if saw_selection_changed {
+                                    break;
+                                }
+                            }
+                        }
+                    })
+                    .await
+                    .unwrap();
+
+                    assert!(saw_selection_changed);
+                    assert!(!saw_reconnecting_after_change);
+                    assert!(worker.is_closed());
+                    assert!(matches!(
+                        app.connection_state,
+                        ConnectionState::SelectionChanged
+                    ));
+                    assert!(app
+                        .modals
+                        .error
+                        .as_ref()
+                        .is_some_and(|modal| modal.detail.contains("Saved connection changed")));
+                    app.request_connection_retry();
+                    assert!(!app.pending_connection_retry);
+                    server.await.unwrap();
+                    assert_eq!(connects.load(Ordering::SeqCst), 1);
+                });
+        },
+    );
+}
+
+#[test]
+fn background_reconnect_loop_terminates_when_selection_generation_changes() {
+    use crate::{app::ConnectionState, async_result::AsyncResult};
+
+    let directory = tempfile::tempdir().unwrap();
+    let config = directory.path().join("config");
+    let socket = directory.path().join("offline.sock");
+    temp_env::with_vars(
+        [
+            ("MXR_CONFIG_DIR", config.to_str()),
+            ("MXR_DAEMON_ADDR", None),
+            ("MXR_DAEMON_AUTOSTART", Some("off")),
+        ],
+        || {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap()
+                .block_on(async {
+                    let target =
+                        mxr_client::SelectedDaemonTarget::resolve(socket, || Ok(None)).unwrap();
+                    let session = DaemonSession {
+                        target,
+                        owner: Some(owner("original")),
+                    };
+                    let (result_tx, mut results) = tokio::sync::mpsc::unbounded_channel();
+                    let worker = spawn_ipc_worker_for_session(session, result_tx);
+
+                    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+                        while let Some(result) = results.recv().await {
+                            if matches!(
+                                result,
+                                AsyncResult::ConnectionState(ConnectionState::Reconnecting { .. })
+                            ) {
+                                return;
+                            }
+                        }
+                        panic!("worker did not enter reconnecting state");
+                    })
+                    .await
+                    .unwrap();
+
+                    mxr_config::connection_state::update(
+                        &mxr_config::connection_state::path(),
+                        Some(0),
+                        |state| {
+                            state.generation = 1;
+                            Ok(())
+                        },
+                    )
+                    .unwrap();
+
+                    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+                        while let Some(result) = results.recv().await {
+                            if matches!(
+                                result,
+                                AsyncResult::ConnectionState(ConnectionState::SelectionChanged)
+                            ) {
+                                return;
+                            }
+                        }
+                        panic!("worker did not retire on generation change");
+                    })
+                    .await
+                    .unwrap();
+
+                    assert!(worker.is_closed());
+                });
+        },
+    );
+}

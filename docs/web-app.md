@@ -73,9 +73,13 @@ gateway is healthy.
 ## Auth
 
 1. The token lives at `<config_dir>/bridge-token` (0600), created on first use.
-2. `GET /api/v1/auth/local-token` returns it to loopback peers when
-   `[bridge].auto_local_token` is on (default). The SPA calls it on cold start
-   and on 401, so local use never asks for a token.
+2. `GET /api/v1/auth/local-token` returns it to same-user loopback peers when
+   `[bridge].auto_local_token` is on (default) and the browser request is
+   same-origin or on `[bridge].cors_allowlist` (cross-port localhost browser
+   origins are refused with 403; non-browser clients with no `Origin` or
+   `Sec-Fetch-Site` still pass). The SPA calls it on cold start, on 401, and
+   after two consecutive unopened WebSocket `1006` closes, so local use never
+   asks for a token.
 3. Otherwise `#token=…` in the URL is stored and scrubbed from history, and
    `/settings/token` offers a paste field. **Save and connect** checks the
    candidate against the bridge before storing it, then opens Now on a fresh
@@ -130,9 +134,11 @@ target dir) so workspace CI never builds tauri.
 ## Serving and deep links
 
 With `--features web-ui` the bridge serves `apps/web/dist` at `/` with a strict
-CSP (`img-src 'self' data: blob:`, no inline script) and falls back to
-`index.html` for client routes. Without a built SPA it serves
-`crates/web/src/spa_placeholder.html` from `crates/web/spa-empty-dist/`.
+CSP (`img-src 'self' data: blob: https:`, `connect-src 'self' ws://127.0.0.1:*
+ws://localhost:* ws://[::1]:*`, no inline script), refuses `*.map` source map
+requests with 404, and falls back to `index.html` for client routes. Without a
+built SPA it serves `crates/web/src/spa_placeholder.html` from
+`crates/web/spa-empty-dist/`.
 
 `crates/web/src/legacy.rs` still redirects v0.4 API paths, but only for API
 clients. A browser navigation (`Accept: text/html` or `Sec-Fetch-Mode:
@@ -158,6 +164,7 @@ exact origin, query string included.
 | `/reply-queue/<thread?>`, `/owed/<thread?>`, `/snoozed/<thread?>` | Triage lists on the same list+reader component |
 | `/drafts`, `/screener`, `/invites`, `/subscriptions`, `/deliveries` | Triage pages |
 | `/now`, `/messages/<thread?>`, `/todos/<thread?>`, `/newsletters` and `/newsletters/<thread>` | The modes; `/newsletters/item/<key>` is an item's reader. The old paths `/todo`, `/reading`, `/updates` and `/archive` redirect, keeping the thread, item and query string. |
+| `/arrivals` | Arrival ledger with view and window switchers (`Since last visit`, `Today`, `Last 7 days`, `Needs sorting`, `What you taught`), a mode filter strip, mode-native thread links, and one-click Undo on past corrections |
 | `/notices` and `/notices/<thread>` | Notices: the digest as Needs a look, Changed and Routine, with since below; the reader opens beside it. `/paper-trail` redirects here, keeping the thread |
 | `/analytics/<dashboard>`, `/rules`, `/accounts`, `/diagnostics`, `/activity`, `/jobs`, `/settings/<section>` | Tools |
 | `/compose/new`, `/compose/<draft>` | Deep links that open the compose host |

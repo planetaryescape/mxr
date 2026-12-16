@@ -88,6 +88,10 @@ vi.mock("@/features/hints/useHint", () => ({
   useActiveHintDismiss: () => undefined,
 }));
 vi.mock("@/features/modes/api", () => ({ useModeGuide: () => ({ data: undefined }) }));
+vi.mock("@/features/modes/membership", () => ({
+  useThreadModesMap: () => ({ data: undefined }),
+  otherModes: () => [],
+}));
 vi.mock("@/hooks/useDelayedPending", () => ({ useDelayedPending: () => "ready" }));
 vi.mock("@/hooks/useMediaQuery", () => ({ SINGLE_PANE_QUERY: "", useMediaQuery: () => false }));
 vi.mock("@/hooks/useSplitPane", () => ({

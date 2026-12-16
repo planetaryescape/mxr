@@ -6,7 +6,7 @@ fn paired_remote_open_does_not_auto_mark_unread_message_read() {
     app.mailbox.envelopes = make_test_envelopes(1);
     app.mailbox.envelopes[0].flags = MessageFlags::empty();
     app.mailbox.all_envelopes = app.mailbox.envelopes.clone();
-    app.enable_paired_remote_read_only_session();
+    app.configure_paired_remote_session(vec![mxr_core::RemoteCapability::MailRead]);
 
     app.apply(Action::OpenSelected);
     app.expire_pending_preview_read_for_tests();
@@ -21,6 +21,124 @@ fn paired_remote_open_does_not_auto_mark_unread_message_read() {
         .flags
         .contains(MessageFlags::READ));
     assert!(app.pending_mutation_queue.is_empty());
+}
+
+#[test]
+fn paired_remote_triage_grant_unlocks_auto_mark_read_and_triage_while_gating_send_and_ai() {
+    use mxr_core::RemoteCapability::{MailRead, MailTriage};
+
+    let mut app = App::new();
+    app.mailbox.envelopes = make_test_envelopes(2);
+    app.mailbox.envelopes[0].flags = MessageFlags::empty();
+    app.mailbox.all_envelopes = app.mailbox.envelopes.clone();
+    app.configure_paired_remote_session(vec![MailRead, MailTriage]);
+
+    assert!(!app.is_paired_remote_read_only());
+
+    app.apply(Action::OpenSelected);
+    app.expire_pending_preview_read_for_tests();
+    app.tick();
+    assert!(app.mailbox.envelopes[0].flags.contains(MessageFlags::READ));
+    assert_eq!(app.pending_mutation_queue.len(), 1);
+    app.pending_mutation_queue.clear();
+
+    app.apply(Action::Archive);
+    assert_eq!(app.pending_mutation_queue.len(), 1);
+    app.pending_mutation_queue.clear();
+
+    app.apply(Action::Compose);
+    assert!(!app.compose.compose_picker.visible);
+    assert!(app
+        .status_message
+        .as_deref()
+        .is_some_and(|msg| msg.contains("--allow-send")));
+    assert!(app
+        .toasts
+        .visible(std::time::Instant::now())
+        .iter()
+        .any(|toast| toast.text.contains("--allow-send")));
+
+    app.apply(Action::SummarizeCurrentThread);
+    assert!(app.pending_summary_requests.is_empty());
+    assert!(app
+        .status_message
+        .as_deref()
+        .is_some_and(|msg| msg.contains("--allow-ai")));
+    assert!(app
+        .toasts
+        .visible(std::time::Instant::now())
+        .iter()
+        .any(|toast| toast.text.contains("--allow-ai")));
+}
+
+#[test]
+fn paired_remote_read_only_blocks_triage_send_and_ai_with_grant_flags() {
+    use mxr_core::RemoteCapability::MailRead;
+
+    let mut app = App::new();
+    app.mailbox.envelopes = make_test_envelopes(1);
+    app.mailbox.all_envelopes = app.mailbox.envelopes.clone();
+    app.configure_paired_remote_session(vec![MailRead]);
+
+    assert!(app.is_paired_remote_read_only());
+    assert!(app
+        .paired_remote_startup_status()
+        .contains("reading and downloads are available"));
+
+    app.apply(Action::Archive);
+    assert!(app.pending_mutation_queue.is_empty());
+    assert!(app
+        .status_message
+        .as_deref()
+        .is_some_and(|msg| msg.contains("--allow-triage")));
+
+    app.apply(Action::Reply);
+    assert!(app.compose.pending_compose.is_none());
+    assert!(app
+        .status_message
+        .as_deref()
+        .is_some_and(|msg| msg.contains("--allow-send")));
+
+    app.apply(Action::DraftWithOptions);
+    assert!(!app.modals.draft_options.visible);
+    assert!(app
+        .status_message
+        .as_deref()
+        .is_some_and(|msg| msg.contains("--allow-ai")));
+}
+
+#[test]
+fn paired_remote_send_and_ai_grants_unlock_their_respective_actions() {
+    use mxr_core::RemoteCapability::{MailAi, MailRead, MailSend, MailTriage};
+
+    let mut send_app = App::new();
+    send_app.mailbox.envelopes = make_test_envelopes(1);
+    send_app.mailbox.all_envelopes = send_app.mailbox.envelopes.clone();
+    send_app.configure_paired_remote_session(vec![MailRead, MailTriage, MailSend]);
+
+    send_app.apply(Action::Reply);
+    assert!(send_app.compose.pending_compose.is_some());
+
+    send_app.apply(Action::DraftAssistCurrentThread);
+    assert!(send_app
+        .status_message
+        .as_deref()
+        .is_some_and(|msg| msg.contains("--allow-ai")));
+
+    let mut ai_app = App::new();
+    ai_app.mailbox.envelopes = make_test_envelopes(1);
+    ai_app.mailbox.all_envelopes = ai_app.mailbox.envelopes.clone();
+    ai_app.configure_paired_remote_session(vec![MailRead, MailTriage, MailAi]);
+
+    ai_app.apply(Action::DraftWithOptions);
+    assert!(ai_app.modals.draft_options.visible);
+
+    ai_app.apply(Action::Reply);
+    assert!(ai_app.compose.pending_compose.is_none());
+    assert!(ai_app
+        .status_message
+        .as_deref()
+        .is_some_and(|msg| msg.contains("--allow-send")));
 }
 
 #[test]

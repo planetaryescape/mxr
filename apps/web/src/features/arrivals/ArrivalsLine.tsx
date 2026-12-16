@@ -24,54 +24,54 @@ export function ArrivalsView({
   const notSureCount = arrivals.not_sure?.length ?? 0;
   const received = arrivals.counts.filter((count) => count.count > 0).map((count) => count.label);
   return (
-    <details
-      data-testid="arrivals"
-      className="group/arrivals shrink-0 border-b border-rule-soft px-5 py-2"
-    >
-      <summary
-        data-testid="arrivals-summary"
-        className="type-meta flex cursor-pointer list-none items-start gap-1.5 text-text-3 outline-none marker:hidden focus-visible:ring-2 focus-visible:ring-signal [&::-webkit-details-marker]:hidden"
-      >
-        <ChevronRight
-          aria-hidden
-          className="mt-0.5 size-3 shrink-0 group-open/arrivals:rotate-90"
-          strokeWidth={1.75}
-        />
-        <span className="min-w-0">
-          {arrivals.total > 0
-            ? [`Since ${arrivals.since_label}: ${arrivals.total} arrived`, ...received].join(" · ")
-            : arrivals.line}
-          {notSureCount > 0
-            ? ` · ${notSureCount} ${notSureCount === 1 ? "email needs" : "emails need"} sorting`
-            : null}
-        </span>
-      </summary>
-      <div className="space-y-1 pb-1 pt-2">
-        <ArrivalsLine arrivals={arrivals} nowWaiting={nowWaiting} />
-        {arrivals.track_record ? (
-          <p data-testid="arrivals-track-record" className="text-xs text-muted-foreground">
-            {arrivals.track_record}
-          </p>
-        ) : null}
-        {arrivals.classification_report && arrivals.classification_report.fallback > 0 ? (
-          <div className="type-meta text-text-3" data-testid="classification-report">
-            <p>
-              {arrivals.classification_report.fallback} emails placed provisionally
-              {arrivals.classification_report.truncated ? " in this sample" : ""}.
-            </p>
-            {arrivals.classification_report.pending_body > 0 ? (
-              <p>{arrivals.classification_report.pending_body} need more of the email.</p>
+    <div className="shrink-0 border-b border-rule-soft px-5 py-2">
+      <details data-testid="arrivals" className="group/arrivals">
+        <summary
+          data-testid="arrivals-summary"
+          className="type-meta flex cursor-pointer list-none items-start gap-1.5 text-text-3 outline-none marker:hidden focus-visible:ring-2 focus-visible:ring-signal [&::-webkit-details-marker]:hidden"
+        >
+          <ChevronRight
+            aria-hidden
+            className="mt-0.5 size-3 shrink-0 group-open/arrivals:rotate-90"
+            strokeWidth={1.75}
+          />
+          <span className="min-w-0">
+            {arrivals.total > 0
+              ? [`Since ${arrivals.since_label}: ${arrivals.total} arrived`, ...received].join(" · ")
+              : arrivals.line}
+            {notSureCount > 0 ? (
+              <span className="text-cue">
+                {` · ${notSureCount} ${notSureCount === 1 ? "email needs" : "emails need"} sorting`}
+              </span>
             ) : null}
-          </div>
-        ) : null}
-        {/* Keep this mounted while collapsed so the sender follow-up survives refetch. */}
-        <NotSureSection
-          questions={arrivals.not_sure ?? []}
-          heading={arrivals.not_sure_line ?? undefined}
-          hint={arrivals.not_sure_hint ?? undefined}
-        />
-      </div>
-    </details>
+          </span>
+        </summary>
+        <div className="space-y-1 pb-1 pt-2">
+          <ArrivalsLine arrivals={arrivals} nowWaiting={nowWaiting} />
+          {arrivals.track_record ? (
+            <p data-testid="arrivals-track-record" className="text-xs text-muted-foreground">
+              {arrivals.track_record}
+            </p>
+          ) : null}
+          {arrivals.classification_report && arrivals.classification_report.fallback > 0 ? (
+            <div className="type-meta text-text-3" data-testid="classification-report">
+              <p>
+                {arrivals.classification_report.fallback} emails placed provisionally
+                {arrivals.classification_report.truncated ? " in this sample" : ""}.
+              </p>
+              {arrivals.classification_report.pending_body > 0 ? (
+                <p>{arrivals.classification_report.pending_body} need more of the email.</p>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      </details>
+      <NotSureSection
+        questions={arrivals.not_sure ?? []}
+        heading={arrivals.not_sure_line ?? undefined}
+        hint={arrivals.not_sure_hint ?? undefined}
+      />
+    </div>
   );
 }
 
@@ -106,10 +106,18 @@ export function ArrivalsLine({
           ),
         )}
       </span>
+      <Link
+        to="/arrivals"
+        search={{ view: "corrections" }}
+        data-testid="arrivals-corrections-link"
+        className="ml-1 underline decoration-border underline-offset-2 hover:text-foreground hover:decoration-current"
+      >
+        What you taught
+      </Link>
       <Popover>
         <PopoverTrigger
           aria-label="Which mail is never sorted away"
-          className="inline-flex size-5 items-center justify-center self-center rounded-sm hover:text-foreground"
+          className="inline-flex size-6 items-center justify-center self-center rounded-sm hover:text-foreground"
         >
           <CircleHelp className="size-3.5" />
         </PopoverTrigger>

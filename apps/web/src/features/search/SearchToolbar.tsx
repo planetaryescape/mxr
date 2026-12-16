@@ -11,6 +11,7 @@ import { plural } from "@/lib/format";
 import { pressedOverlayKey } from "@/lib/keys/overlayKeys";
 import { parseSearchTokens, removeSearchToken } from "@/lib/searchSyntax";
 import { cn } from "@/lib/utils";
+import { isComposingKey } from "@/lib/keys/overlayKeys";
 import { useMailboxPane } from "@/state/mailboxPaneStore";
 import type { SearchAggregationRow, SearchGroupBy, SearchMode, SearchSort } from "./api";
 import { Segmented } from "@/components/Segmented";
@@ -94,6 +95,7 @@ export function SearchToolbar({
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={(event) => {
+              if (isComposingKey(event)) return;
               if (event.key === "Escape") {
                 event.currentTarget.blur();
                 setActivePane("mailbox");

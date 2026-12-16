@@ -200,8 +200,7 @@ export function EventsPanel() {
                 return (
                   <tr
                     key={key}
-                    className="cursor-pointer border-b border-border/40 last:border-0 hover:bg-muted/30"
-                    onClick={() => setExpanded(isOpen ? null : key)}
+                    className="border-b border-border/40 last:border-0 hover:bg-muted/30"
                   >
                     <td className="whitespace-nowrap px-2 py-1.5 font-mono">
                       {new Date(entry.timestamp * 1000).toLocaleString()}
@@ -215,24 +214,31 @@ export function EventsPanel() {
                     </td>
                     <td className="px-2 py-1.5 font-mono text-foreground">{entry.category}</td>
                     <td className="px-2 py-1.5">
-                      <div className="text-foreground">{entry.summary}</div>
+                      <button
+                        type="button"
+                        aria-expanded={isOpen}
+                        onClick={() => setExpanded(isOpen ? null : key)}
+                        className="w-full rounded-sm text-left text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        {entry.summary}
+                      </button>
                       {isOpen && (
                         <div className="mt-1 space-y-0.5 text-muted-foreground">
                           {entry.account_id && (
                             <div>
-                              <span className="text-muted-foreground/70">account: </span>
+                              <span className="text-text-3">account: </span>
                               <code>{entry.account_id}</code>
                             </div>
                           )}
                           {entry.message_id && (
                             <div>
-                              <span className="text-muted-foreground/70">message: </span>
+                              <span className="text-text-3">message: </span>
                               <code>{entry.message_id}</code>
                             </div>
                           )}
                           {entry.rule_id && (
                             <div>
-                              <span className="text-muted-foreground/70">rule: </span>
+                              <span className="text-text-3">rule: </span>
                               <code>{entry.rule_id}</code>
                             </div>
                           )}

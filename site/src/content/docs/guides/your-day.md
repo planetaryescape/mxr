@@ -18,7 +18,8 @@ In the web app or TUI, press `g h` for Now. Open a person or task to continue
 in its mode. Now is a starting view, not a sixth mode with its own Done
 action. Finish the item where it lives. Now caps each section instead of
 showing the whole inbox.
-On the web, expand the arrivals line only when you want the sorting details.
+On the web, items mxr was not sure about appear directly under the arrivals
+line, and expanding the line opens links to `/arrivals` and **What you taught**.
 [Start from Now](/guides/now/) explains the sections and counts.
 
 ## 2. Answer people in Messages

@@ -1,5 +1,4 @@
-//! Same-origin browser authentication. The native proof never reaches browser storage.
-use crate::{auth::BridgeError, AppState, WebServerConfig};
+use crate::{auth::BridgeError, remote_authority::RemoteAuthority, AppState, WebServerConfig};
 use axum::{
     extract::{Form, Request, State},
     http::{header, HeaderValue, Method, StatusCode},
@@ -19,18 +18,37 @@ use std::{path::Path, sync::Arc};
 const COOKIE: &str = "__Host-mxr-session";
 const LOGIN: &str = r#"<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Connect to mxr</title><body><main><h1>Connect to mxr</h1><p>Run <code>mxr web</code> on your paired computer, then enter its single-use code. It expires after two minutes.</p><form method="post" action="/api/v1/remote/browser-session"><label>Connection code <input name="code" type="password" required autocomplete="off" minlength="64" maxlength="64"></label><button autofocus>Connect</button></form></main></body></html>"#;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ProofKind {
+    BrowserCookie,
+    NativeBearer,
+}
+
 #[derive(Clone)]
 pub(super) struct Proof {
     pub id: String,
     pub secret: RemoteSecret,
     pub parent: String,
+    pub kind: ProofKind,
+    pub authority: Arc<RemoteAuthority>,
 }
+
 tokio::task_local! { static PROOF: Proof; }
+
 pub(super) fn proof() -> Option<Proof> {
     PROOF.try_with(Clone::clone).ok()
 }
+
 pub(super) fn session_id() -> Option<String> {
     proof().map(|p| p.parent)
+}
+
+pub(super) fn observe_client_error(error: &ClientError) {
+    if let Some(proof) = proof() {
+        proof
+            .authority
+            .observe_client_error(&proof.id, &proof.secret, error);
+    }
 }
 
 pub(super) async fn connect(path: &Path, source: ClientKind) -> Result<IpcConnection, ClientError> {
@@ -46,9 +64,18 @@ struct BrowserState {
     app: AppState,
     origin: String,
     authority: String,
+    authority_client: Arc<RemoteAuthority>,
 }
 
+#[cfg(test)]
 pub(super) fn router(socket: std::path::PathBuf, origin: &str) -> Result<Router, std::io::Error> {
+    router_with_authority(RemoteAuthority::new(socket), origin)
+}
+
+pub(super) fn router_with_authority(
+    authority_client: Arc<RemoteAuthority>,
+    origin: &str,
+) -> Result<Router, std::io::Error> {
     let url = url::Url::parse(origin).map_err(std::io::Error::other)?;
     if url.scheme() != "https"
         || url.host_str().is_none()
@@ -58,7 +85,9 @@ pub(super) fn router(socket: std::path::PathBuf, origin: &str) -> Result<Router,
         || url.query().is_some()
         || url.fragment().is_some()
     {
-        return Err(std::io::Error::other("Browser gateway requires an HTTPS origin without a path, credentials, query or fragment"));
+        return Err(std::io::Error::other(
+            "Browser gateway requires an HTTPS origin without a path, credentials, query or fragment",
+        ));
     }
     let origin = url.origin().ascii_serialization();
     let authority = origin.trim_start_matches("https://").to_string();
@@ -67,14 +96,15 @@ pub(super) fn router(socket: std::path::PathBuf, origin: &str) -> Result<Router,
         uuid::Uuid::now_v7().simple(),
         uuid::Uuid::now_v7().simple()
     );
-    let config = WebServerConfig::new(socket, token)
+    let config = WebServerConfig::new(authority_client.socket().to_path_buf(), token)
         .with_auto_local_token(false)
         .with_host_allowlist(vec![url.host_str().unwrap_or_default().into()]);
-    let app = AppState::new(config.clone());
+    let app = AppState::new(config);
     let state = Arc::new(BrowserState {
         app: app.clone(),
         origin,
         authority,
+        authority_client,
     });
     Ok(crate::router::app_with_state(app)
         .route(
@@ -94,7 +124,7 @@ async fn browser_security_headers(request: Request, next: Next) -> Response {
     response
 }
 
-fn cookie(request: &Request) -> Option<Proof> {
+fn cookie(request: &Request, authority: &Arc<RemoteAuthority>) -> Option<Proof> {
     let mut matches = request
         .headers()
         .get_all(header::COOKIE)
@@ -116,22 +146,52 @@ fn cookie(request: &Request) -> Option<Proof> {
         id: id.into(),
         secret: RemoteSecret::new(secret.into()),
         parent: String::new(),
+        kind: ProofKind::BrowserCookie,
+        authority: authority.clone(),
     })
 }
+
+fn bearer_proof(request: &Request, authority: &Arc<RemoteAuthority>) -> Option<Proof> {
+    let raw = request
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(|h| h.to_str().ok())?
+        .strip_prefix("Bearer ")?;
+    let (id, secret) = raw.split_once(':')?;
+    if id.is_empty() || id.starts_with("browser:") || !valid_secret(secret) {
+        return None;
+    }
+    Some(Proof {
+        id: id.into(),
+        secret: RemoteSecret::new(secret.into()),
+        parent: String::new(),
+        kind: ProofKind::NativeBearer,
+        authority: authority.clone(),
+    })
+}
+
 fn valid_secret(secret: &str) -> bool {
     secret.len() == 64
         && secret
             .bytes()
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
-async fn authority(socket: &Path, request: RemoteRequest) -> Result<ResponseData, StatusCode> {
-    let mut connection = IpcConnection::connect_supervised(socket, ClientKind::Web)
-        .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    connection
-        .request(IpcRequest::RemoteAuthority { request })
-        .await
-        .map_err(|_| StatusCode::UNAUTHORIZED)
+
+fn unauthorized_json() -> Response {
+    (
+        StatusCode::UNAUTHORIZED,
+        axum::Json(serde_json::json!({
+            "error": "unauthorized",
+            "code": "unauthorized"
+        })),
+    )
+        .into_response()
+}
+
+fn is_blocked_remote_path(path: &str) -> bool {
+    path.contains("/attachments/open")
+        || path.contains("/attachments/download")
+        || path.contains("/admin/diagnostics")
 }
 
 async fn authorize(
@@ -151,58 +211,93 @@ async fn authorize(
         .headers()
         .get(header::ORIGIN)
         .and_then(|h| h.to_str().ok());
+    let sec_fetch_site = request
+        .headers()
+        .get("sec-fetch-site")
+        .and_then(|h| h.to_str().ok());
     let websocket = request.headers().get(header::UPGRADE).is_some();
-    if (request.method() != Method::GET && request.method() != Method::HEAD || websocket)
-        && origin != Some(state.origin.as_str())
-    {
-        return StatusCode::FORBIDDEN.into_response();
-    }
-    if origin.is_some_and(|origin| origin != state.origin) {
-        return StatusCode::FORBIDDEN.into_response();
-    }
-    if request.method() == Method::GET && request.uri().path() == "/api/v1/remote/browser-launch" {
-        return login();
-    }
-    if request.uri().path() == "/api/v1/remote/browser-session" {
-        return next.run(request).await;
-    }
-    if !request.uri().path().starts_with("/api/") {
-        if let Some(proof) = cookie(&request) {
-            if authenticate(&state, &proof).await.is_ok() {
-                return next.run(request).await;
-            }
+    let path = request.uri().path();
+    let cookie_proof = cookie(&request, &state.authority_client);
+    let native_bearer_attempt = path.starts_with("/api/")
+        && path != "/api/v1/remote/browser-session"
+        && path != "/api/v1/remote/browser-launch"
+        && cookie_proof.is_none()
+        && request.headers().get(header::AUTHORIZATION).is_some();
+
+    let mut proof = if native_bearer_attempt {
+        if origin.is_some() || sec_fetch_site.is_some_and(|v| v.eq_ignore_ascii_case("cross-site"))
+        {
+            return StatusCode::FORBIDDEN.into_response();
         }
-        if request.uri().path().starts_with("/assets/") {
+        let Some(proof) = bearer_proof(&request, &state.authority_client) else {
+            return unauthorized_json();
+        };
+        proof
+    } else {
+        if (request.method() != Method::GET && request.method() != Method::HEAD || websocket)
+            && origin != Some(state.origin.as_str())
+        {
+            return StatusCode::FORBIDDEN.into_response();
+        }
+        if origin.is_some_and(|origin| origin != state.origin) {
+            return StatusCode::FORBIDDEN.into_response();
+        }
+        if request.method() == Method::GET && path == "/api/v1/remote/browser-launch" {
+            return login();
+        }
+        if path == "/api/v1/remote/browser-session" {
             return next.run(request).await;
         }
-        return login();
-    }
-    let Some(mut proof) = cookie(&request) else {
-        return StatusCode::UNAUTHORIZED.into_response();
+        if !path.starts_with("/api/") {
+            if let Some(proof) = cookie_proof {
+                if state
+                    .authority_client
+                    .authenticate_owner(&proof.id, &proof.secret)
+                    .await
+                    .is_ok()
+                {
+                    return next.run(request).await;
+                }
+            }
+            if path.starts_with("/assets/") {
+                return next.run(request).await;
+            }
+            return login();
+        }
+        let Some(proof) = cookie_proof else {
+            return unauthorized_json();
+        };
+        proof
     };
-    match authenticate(&state, &proof).await {
+
+    match state
+        .authority_client
+        .authenticate_owner(&proof.id, &proof.secret)
+        .await
+    {
         Ok(parent) => proof.parent = parent,
+        Err(StatusCode::UNAUTHORIZED) => return unauthorized_json(),
         Err(status) => return status.into_response(),
     }
+
     let path = request.uri().path();
     let outcome_query = (request.method() == Method::GET
         && (path.starts_with("/api/v1/mail/send-outcomes/")
             || path.starts_with("/api/v1/mail/jobs/")))
         || (request.method() == Method::POST && path == "/api/v1/mail/archive-operations/query");
-    if !touch_browser(&state.app.config.socket_path, &proof).await && !outcome_query {
+    if !touch_proof(&proof).await && !outcome_query {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     }
-    if request.uri().path() == "/api/v1/auth/local-token" {
+    if path == "/api/v1/auth/local-token" {
+        if proof.kind == ProofKind::NativeBearer {
+            return StatusCode::FORBIDDEN.into_response();
+        }
         return axum::Json(
             serde_json::json!({"token":"browser-session","source":"cookie-session"}),
         )
         .into_response();
     }
-    let path = request.uri().path();
-    if path.contains("/attachments/open")
-        || path.contains("/attachments/download")
-        || path.contains("/admin/diagnostics")
-    {
+    if is_blocked_remote_path(path) {
         return StatusCode::FORBIDDEN.into_response();
     }
     request.headers_mut().insert(
@@ -235,47 +330,31 @@ async fn authorize(
         request = Request::from_parts(parts, axum::body::Body::from(bytes));
     }
     let mut response = PROOF.scope(proof, next.run(request)).await;
-    response
-        .headers_mut()
-        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    response
-}
-async fn authenticate(state: &BrowserState, proof: &Proof) -> Result<String, StatusCode> {
-    match authority(
-        &state.app.config.socket_path,
-        RemoteRequest::Authenticate {
-            client_id: proof.id.clone(),
-            mail_secret: proof.secret.clone(),
-        },
-    )
-    .await?
-    {
-        ResponseData::RemoteAuthority {
-            response: RemoteResponse::Client { client, .. },
-        } => Ok(client.client_id),
-        _ => Err(StatusCode::UNAUTHORIZED),
+    if !response.headers().contains_key(header::CACHE_CONTROL) {
+        response
+            .headers_mut()
+            .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     }
+    response
 }
 
 #[derive(Deserialize)]
 struct Claim {
     code: String,
 }
-/// Exchange a connection code for a session cookie. Shared by the form POST and
-/// by the launch URL, so `mxr web` can sign a browser in with no form at all.
+
 async fn issue_session(
     state: &BrowserState,
     replace_session: Option<(String, RemoteSecret)>,
     code: String,
 ) -> Response {
-    match authority(
-        &state.app.config.socket_path,
-        RemoteRequest::ClaimBrowserCode {
+    match state
+        .authority_client
+        .call_authority(RemoteRequest::ClaimBrowserCode {
             code: RemoteSecret::new(code),
             replace_session,
-        },
-    )
-    .await
+        })
+        .await
     {
         Ok(ResponseData::RemoteAuthority {
             response:
@@ -286,7 +365,10 @@ async fn issue_session(
                 },
         }) => {
             let age = (expires_at - chrono::Utc::now().timestamp()).max(0);
-            let value = format!("{COOKIE}={session_id}:{}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age={age}", mail_secret.expose());
+            let value = format!(
+                "{COOKIE}={session_id}:{}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age={age}",
+                mail_secret.expose()
+            );
             let mut response = Redirect::to("/").into_response();
             if let Ok(value) = HeaderValue::from_str(&value) {
                 response.headers_mut().insert(header::SET_COOKIE, value);
@@ -294,8 +376,6 @@ async fn issue_session(
             response
                 .headers_mut()
                 .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-            // Without a content type and with nosniff, Safari offers a download
-            // instead of following the redirect.
             response.headers_mut().insert(
                 header::CONTENT_TYPE,
                 HeaderValue::from_static("text/html; charset=utf-8"),
@@ -317,7 +397,7 @@ async fn claim(
     }
     let mut request = Request::new(axum::body::Body::empty());
     *request.headers_mut() = headers;
-    let existing = cookie(&request).map(|proof| (proof.id, proof.secret));
+    let existing = cookie(&request, &state.authority_client).map(|proof| (proof.id, proof.secret));
     issue_session(&state, existing, form.code).await
 }
 
@@ -369,14 +449,22 @@ pub(super) async fn status(socket: &Path) -> Result<ResponseData, BridgeError> {
         ResponseData::Count { count } => count,
         _ => return Err(BridgeError::UnexpectedResponse),
     };
-    serde_json::from_value(serde_json::json!({"kind":"Status","uptime_secs":0,"accounts":accounts,"total_messages":total,
-        "protocol_version":protocol_version,"workspace_owner_supported":true,"draft_revision_supported":draft_revision_supported,
-        "send_outcome_supported":send_outcome_supported,"attachment_transfer_supported":attachment_transfer_supported,
-        "draft_attachment_upload_supported":draft_attachment_upload_supported,"archive_recovery_supported":capabilities.contains(&mxr_core::RemoteCapability::MailTriage)}))
-        .map_err(|_| BridgeError::UnexpectedResponse)
+    serde_json::from_value(serde_json::json!({
+        "kind": "Status",
+        "uptime_secs": 0,
+        "accounts": accounts,
+        "total_messages": total,
+        "protocol_version": protocol_version,
+        "workspace_owner_supported": true,
+        "draft_revision_supported": draft_revision_supported,
+        "send_outcome_supported": send_outcome_supported,
+        "attachment_transfer_supported": attachment_transfer_supported,
+        "draft_attachment_upload_supported": draft_attachment_upload_supported,
+        "archive_recovery_supported": capabilities.contains(&mxr_core::RemoteCapability::MailTriage),
+    }))
+    .map_err(|_| BridgeError::UnexpectedResponse)
 }
 
-/// A browser can address only scratch files minted for its parent registration.
 pub(super) async fn validate_compose_path(path: &Path, parent: &str) -> Result<(), ()> {
     let root = mxr_compose::private_tmp::private_scratch_dir().map_err(|_| ())?;
     let root = tokio::fs::canonicalize(root).await.map_err(|_| ())?;
@@ -394,23 +482,28 @@ pub(super) async fn validate_compose_path(path: &Path, parent: &str) -> Result<(
     Ok(())
 }
 
-pub(super) async fn validate_current(socket: &Path) -> bool {
+pub(super) async fn validate_current() -> bool {
     let Some(proof) = proof() else {
         return true;
     };
-    let valid = authority(
-        socket,
-        RemoteRequest::Authenticate {
-            client_id: proof.id.clone(),
-            mail_secret: proof.secret.clone(),
-        },
-    )
-    .await
-    .is_ok();
+    let valid = proof
+        .authority
+        .is_authenticated(&proof.id, &proof.secret)
+        .await;
     if valid {
-        let _ = touch_browser(socket, &proof).await;
+        let _ = touch_proof(&proof).await;
     }
     valid
+}
+
+pub(super) async fn with_proof<F: std::future::Future>(
+    proof: Option<Proof>,
+    future: F,
+) -> F::Output {
+    match proof {
+        Some(proof) => PROOF.scope(proof, future).await,
+        None => future.await,
+    }
 }
 
 pub(super) async fn events(
@@ -437,7 +530,6 @@ fn is_json(content_type: &str) -> bool {
     mime == "application/json" || (mime.starts_with("application/") && mime.ends_with("+json"))
 }
 
-/// Remote event messages describe outcomes without host diagnostics or filesystem paths.
 pub(super) fn public_event(mut event: mxr_protocol::DaemonEvent) -> mxr_protocol::DaemonEvent {
     use mxr_protocol::DaemonEvent;
     match &mut event {
@@ -460,21 +552,20 @@ pub(super) fn public_event(mut event: mxr_protocol::DaemonEvent) -> mxr_protocol
     event
 }
 
-async fn touch_browser(socket: &Path, proof: &Proof) -> bool {
-    let Some(session_id) = proof.id.strip_prefix("browser:") else {
-        return false;
+async fn touch_proof(proof: &Proof) -> bool {
+    let (session_id, surface) = match proof.kind {
+        ProofKind::BrowserCookie => {
+            let Some(session_id) = proof.id.strip_prefix("browser:") else {
+                return false;
+            };
+            (session_id, "web")
+        }
+        ProofKind::NativeBearer => ("http-bearer", "desktop"),
     };
-    authority(
-        socket,
-        RemoteRequest::TouchSession {
-            client_id: proof.id.clone(),
-            mail_secret: proof.secret.clone(),
-            session_id: session_id.into(),
-            surface: "web".into(),
-        },
-    )
-    .await
-    .is_ok()
+    proof
+        .authority
+        .touch(&proof.id, &proof.secret, session_id, surface, false)
+        .await
 }
 
 pub(super) fn event_visible(parent: &str, event: &mxr_protocol::DaemonEvent) -> bool {

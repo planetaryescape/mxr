@@ -73,22 +73,26 @@ export const LET_GO_ASKS_ABOVE = 20;
 
 type Selected = string | (() => Promise<string | null>);
 
+const inFlightLetGo = new Set<string>();
+
 export async function letGo(
   input: Omit<LetGoInput, "dryRun" | "selectionToken"> & { selectionToken: Selected },
   lineIds: readonly string[],
 ): Promise<UpdatesLetGo | null> {
   if (refuseWhileDaemonDown("let go")) return null;
+  const flightKey = `${input.account ?? "all"}:${input.sourceKey ?? "all"}:${input.cut}`;
+  if (inFlightLetGo.has(flightKey)) return null;
+  inFlightLetGo.add(flightKey);
   startLeaving(lineIds);
-  const claim = claimUndo();
+  let settled = false;
+  let claimed: ReturnType<typeof claimUndo> | null = null;
   try {
     const selectionToken =
       typeof input.selectionToken === "string"
         ? input.selectionToken
         : await input.selectionToken();
-    if (selectionToken === null) {
-      claim.settle(null);
-      return null;
-    }
+    if (selectionToken === null) return null;
+    claimed = claimUndo();
     const result = await letGoRequest({ ...input, selectionToken, dryRun: false });
     const mutationId = result.mutation_id ?? null;
     const reverse = mutationId
@@ -102,16 +106,17 @@ export async function letGo(
       const sound = soundFor("digest-let-go");
       if (sound) playSound(sound);
     }
-    claim.settle(
+    claimed.settle(
       offerUndo(
         "digest-let-go",
         result.message_count > 0 ? result.line : "Nothing to let go of.",
         `updates-let-go-${mutationId ?? lineIds.join(",")}`,
         reverse,
-        claim.run,
+        claimed.run,
         mutationId ?? undefined,
       ),
     );
+    settled = true;
     const failed = result.items.filter((item) => item.error);
     if (failed.length > 0) {
       toast.error(`Couldn't let go of ${failed.length} of them`, {
@@ -121,11 +126,13 @@ export async function letGo(
     if (result.undo_unavailable) toast.warning("Let go, but its undo couldn't be saved");
     return result;
   } catch (error) {
-    claim.settle(null);
+    claimed?.settle(null);
+    settled = true;
     toast.error("Couldn't let go", { description: errorText(error) });
     return null;
   } finally {
-    await refreshUpdates();
+    inFlightLetGo.delete(flightKey);
+    if (settled) await refreshUpdates();
     useUpdatesHidden.getState().show(lineIds);
   }
 }

@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { isComposingKey } from "@/lib/keys/overlayKeys";
 
 import { deleteSavedSearch, updateSavedSearch, type SavedSearch } from "./api";
 
@@ -187,6 +188,7 @@ function EditSavedSearch({
         });
       }}
       onKeyDown={(event) => {
+        if (isComposingKey(event)) return;
         if (event.key === "Escape") {
           event.stopPropagation();
           onCancel();

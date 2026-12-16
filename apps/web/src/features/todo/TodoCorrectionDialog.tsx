@@ -8,6 +8,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { KeyChip } from "@/components/KeyChip";
+import { openMovePicker } from "@/features/arrivals/moves";
 import { openMailDialog } from "@/features/mail-actions/mailDialogStore";
 import type { Todo } from "./api";
 import { correctRow } from "./todoVerbs";
@@ -101,6 +102,24 @@ export function TodoCorrectionDialog({ todo, onClose }: { todo: Todo; onClose: (
               </span>
             </Button>
           ))}
+          {todo.source_message_id ? (
+            <Button
+              variant="ghost"
+              disabled={saving}
+              onClick={() => {
+                onClose();
+                openMovePicker({
+                  messageId: todo.source_message_id!,
+                  label: todo.title,
+                  senderLabel: todo.counterparty ?? undefined,
+                  here: "todo",
+                });
+              }}
+              className="mt-1 justify-start border-t border-rule-soft pt-2 text-text-2 hover:text-text-1"
+            >
+              Move source email to another mode…
+            </Button>
+          ) : null}
         </div>
       </DialogContent>
     </Dialog>

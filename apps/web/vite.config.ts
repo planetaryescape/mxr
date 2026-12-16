@@ -84,7 +84,7 @@ export default defineConfig({
         manualChunks: (id) => {
           if (id.includes("virtual:mxr-action-catalog")) return "keymap-catalog";
           if (!id.includes("node_modules")) return undefined;
-          if (id.includes("node_modules/react") || id.includes("node_modules/react-dom"))
+          if (id.includes("node_modules/react/") || id.includes("node_modules/react-dom/"))
             return "vendor-react";
           if (id.includes("node_modules/@tanstack")) return "vendor-tanstack";
           if (id.includes("node_modules/@radix-ui") || id.includes("node_modules/cmdk"))

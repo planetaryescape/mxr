@@ -105,11 +105,13 @@ function chordOf(event: ChordEvent): string | null {
   return `${event.shiftKey ? "shift+" : ""}${event.key.toLowerCase()}`;
 }
 
+import { isComposingKey } from "@/lib/keys/overlayKeys";
+
 export function handleComposeShortcut(
   event: KeyboardEvent<HTMLDivElement>,
   handlers: ComposeShortcutHandlers,
 ) {
-  if (event.defaultPrevented) return;
+  if (event.defaultPrevented || isComposingKey(event)) return;
   const command = composeCommandOf(event);
   if (!command) return;
   event.preventDefault();

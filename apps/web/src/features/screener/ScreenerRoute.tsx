@@ -5,7 +5,7 @@ import {
   type QueryClient,
   type QueryKey,
 } from "@tanstack/react-query";
-import { Ban, Check, Receipt, Rss, type LucideIcon } from "lucide-react";
+import { Ban, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -18,6 +18,7 @@ import {
   type ScreenerEntry,
 } from "./api";
 import { Avatar } from "@/components/Avatar";
+import { MODE_GLYPHS } from "@/components/ModeMark";
 import { Page, PageTabs } from "@/components/Page";
 import { PageEmpty, PageError, PageSkeleton, RuledList, RuledRow } from "@/components/PageParts";
 import { Row, RowVerb, type LampVia } from "@/components/Row";
@@ -30,7 +31,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { fetchAccounts } from "@/features/accounts/api";
+import { invalidateMailQueries } from "@/features/mail-actions/mailQueryInvalidation";
 import { claimUndo, offerUndo } from "@/features/mail-actions/mailUndo";
+import { refuseWhileDaemonDown } from "@/lib/daemonAvailability";
 import { useUiPrefs } from "@/state/uiPrefsStore";
 import { useShortcutScope } from "@/hooks/useShortcutScope";
 import { formatWhen, formatRelative, plural } from "@/lib/format";
@@ -70,15 +73,15 @@ const DECISIONS: {
   key: string;
   Icon: LucideIcon;
 }[] = [
-  { disposition: "allow", label: "Allow", key: "a", Icon: Check },
-  { disposition: "deny", label: "Deny", key: "d", Icon: Ban },
-  { disposition: "feed", label: "Newsletters", key: "f", Icon: Rss },
-  { disposition: "paper_trail", label: "Notices", key: "p", Icon: Receipt },
+  { disposition: "allow", label: "Messages", key: "a", Icon: MODE_GLYPHS.messages },
+  { disposition: "feed", label: "Newsletters", key: "f", Icon: MODE_GLYPHS.reading },
+  { disposition: "paper_trail", label: "Notices", key: "p", Icon: MODE_GLYPHS.updates },
+  { disposition: "deny", label: "Screen out", key: "d", Icon: Ban },
 ];
 
 const DISPOSITION_LABELS: Record<ScreenerDisposition, string> = {
-  allow: "Allowed",
-  deny: "Denied",
+  allow: "Messages",
+  deny: "Screened out",
   feed: "Newsletters",
   paper_trail: "Notices",
   unknown: "Unknown",
@@ -185,7 +188,8 @@ function ScreenerQueue({ accountId }: { accountId: string }) {
         await qc.cancelQueries({ queryKey: queueKey });
         if (expiresAt !== undefined && Date.now() >= expiresAt) return;
         for (const [key, page] of before) restoreEntry(qc, key, page, entry);
-        const at = rows.findIndex((row) => row.sender_email === entry.sender_email);
+        const restored = qc.getQueryData<ScreenerQueuePage>(["screener", accountId, allSenders]);
+        const at = restored?.entries.findIndex((row) => row.sender_email === entry.sender_email) ?? -1;
         if (at >= 0) setFocused(at);
       };
       return { claim, putBack };
@@ -234,6 +238,7 @@ function ScreenerQueue({ accountId }: { accountId: string }) {
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: queueKey });
     void qc.invalidateQueries({ queryKey: ["screener-decisions", accountId] });
+    void invalidateMailQueries(qc);
   };
   const rows = queue.data?.entries ?? [];
 
@@ -242,6 +247,7 @@ function ScreenerQueue({ accountId }: { accountId: string }) {
   }, [focused, rows.length]);
 
   const decideOn = (entry: Decision["entry"], disposition: ScreenerDisposition) => {
+    if (refuseWhileDaemonDown("screen this sender")) return;
     if (deciding.current.has(entry.sender_email)) return;
     deciding.current.add(entry.sender_email);
     decide.mutate({ entry, disposition });
@@ -334,7 +340,7 @@ function ScreenerQueue({ accountId }: { accountId: string }) {
                 <button
                   type="button"
                   className={className}
-                  aria-label={`Focus ${entry.sender_email}`}
+                  aria-label={`${name} (${entry.sender_email})`}
                   onClick={() => {
                     via.current = "pointer";
                     setFocused(index);
@@ -364,6 +370,7 @@ function ScreenerDecisions({ accountId }: { accountId: string }) {
       toast.success(`Cleared decision for ${senderEmail}`);
       void qc.invalidateQueries({ queryKey: ["screener-decisions", accountId] });
       void qc.invalidateQueries({ queryKey: ["screener", accountId] });
+      void invalidateMailQueries(qc);
     },
     onError: (error) => toast.error("Clear failed", { description: error.message }),
   });

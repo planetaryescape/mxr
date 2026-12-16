@@ -190,9 +190,8 @@ export function LabelsDialog({ target, onClose }: { target: MailTarget; onClose:
                     ) : null}
                     <button
                       type="button"
-                      tabIndex={-1}
                       aria-label={`Manage ${name}`}
-                      className="invisible rounded-sm p-1 text-muted-foreground hover:bg-muted hover:text-foreground group-hover:visible"
+                      className="invisible rounded-sm p-1 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:visible group-focus-within:visible group-hover:visible pointer-coarse:visible"
                       onClick={(event) => {
                         event.stopPropagation();
                         setManaging(name);

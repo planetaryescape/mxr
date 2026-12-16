@@ -1,5 +1,5 @@
 import { GripVertical } from "lucide-react";
-import { useEffect, useRef, type RefObject } from "react";
+import { useEffect, useRef, useState, type MouseEvent, type RefObject } from "react";
 import * as ResizablePrimitive from "react-resizable-panels";
 
 import { cn } from "@/lib/utils";
@@ -77,4 +77,63 @@ function ResizableHandle({
   );
 }
 
-export { ResizableHandle, ResizablePanel, ResizablePanelGroup };
+function SidebarResizeHandle({
+  label,
+  minPx,
+  maxPx,
+  defaultPx,
+  getWidth,
+  onResize,
+  onDoubleClick,
+}: {
+  label: string;
+  minPx: number;
+  maxPx: number;
+  defaultPx: number;
+  getWidth: () => number;
+  onResize: (px: number) => void;
+  onDoubleClick?: (event: MouseEvent) => void;
+}) {
+  const [valueNow, setValueNow] = useState(defaultPx);
+  const update = (next: number) => {
+    setValueNow(next);
+    onResize(next);
+  };
+  return (
+    <div
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={label}
+      aria-valuemin={minPx}
+      aria-valuemax={maxPx}
+      aria-valuenow={valueNow}
+      tabIndex={0}
+      data-slot="resizable-handle"
+      onDoubleClick={(event) => {
+        setValueNow(defaultPx);
+        onDoubleClick?.(event);
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "ArrowLeft") {
+          event.preventDefault();
+          update(Math.max(minPx, Math.round(getWidth() - 16)));
+        } else if (event.key === "ArrowRight") {
+          event.preventDefault();
+          update(Math.min(maxPx, Math.round(getWidth() + 16)));
+        } else if (event.key === "Home") {
+          event.preventDefault();
+          update(minPx);
+        } else if (event.key === "End") {
+          event.preventDefault();
+          update(maxPx);
+        } else if (event.key === "Enter") {
+          event.preventDefault();
+          update(defaultPx);
+        }
+      }}
+      className="absolute inset-y-0 right-0 z-20 w-1 cursor-col-resize bg-sidebar-border outline-none hover:bg-signal/50 focus-visible:ring-2 focus-visible:ring-ring"
+    />
+  );
+}
+
+export { ResizableHandle, ResizablePanel, ResizablePanelGroup, SidebarResizeHandle };

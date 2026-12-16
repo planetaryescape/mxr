@@ -12,6 +12,8 @@ import type {
   ArrivalModesResponse,
   Arrivals,
   ArrivalsResponse,
+  CorrectionData,
+  CorrectionsResponse,
   MessageMovedResponse,
   ModeId,
   MoveOutcome,
@@ -20,6 +22,7 @@ import type {
 
 export const ARRIVALS_KEY = ["arrivals"] as const;
 export const ARRIVAL_MODES_KEY = ["arrival-modes"] as const;
+export const CORRECTIONS_KEY = ["corrections"] as const;
 
 export const ARRIVAL_MODES_MAX = 200;
 
@@ -77,11 +80,12 @@ export async function fetchArrivalList(
   return answer.list;
 }
 
-export function useArrivalList(params: ArrivalListParams) {
+export function useArrivalList(params: ArrivalListParams, enabled = true) {
   const account = useUiPrefs((s) => s.accountScope);
   return useQuery({
     queryKey: [...ARRIVALS_KEY, "list", account ?? "all", params],
     queryFn: () => fetchArrivalList(account, params),
+    enabled,
     placeholderData: keepPreviousData,
     staleTime: 15_000,
   });
@@ -145,4 +149,25 @@ export async function undoMove(correctionId: number): Promise<string> {
     { method: "POST" },
   );
   return answer.copy;
+}
+
+export async function fetchCorrections(
+  account: string | null,
+  limit = 100,
+): Promise<CorrectionData[]> {
+  const params = new URLSearchParams();
+  if (account) params.set("account", account);
+  params.set("limit", String(limit));
+  const answer = await apiFetch<CorrectionsResponse>(`/api/v1/mail/corrections?${params}`);
+  return answer.corrections;
+}
+
+export function useCorrectionsQuery(enabled = true, limit = 100) {
+  const account = useUiPrefs((s) => s.accountScope);
+  return useQuery({
+    queryKey: [...CORRECTIONS_KEY, account ?? "all", limit],
+    queryFn: () => fetchCorrections(account, limit),
+    enabled,
+    staleTime: 15_000,
+  });
 }

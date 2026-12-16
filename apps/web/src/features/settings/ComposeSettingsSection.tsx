@@ -278,7 +278,7 @@ export function ComposeSettingsSection() {
                       variant="outline"
                       size="sm"
                       disabled={setDefaultSignature.isPending}
-                      aria-label={`Use ${signature.name} for new messages`}
+                      aria-label={`New default: ${signature.name}`}
                       onClick={() =>
                         setDefaultSignature.mutate({ name: signature.name, kind: "new" })
                       }
@@ -289,7 +289,7 @@ export function ComposeSettingsSection() {
                       variant="outline"
                       size="sm"
                       disabled={setDefaultSignature.isPending}
-                      aria-label={`Use ${signature.name} for replies`}
+                      aria-label={`Reply default: ${signature.name}`}
                       onClick={() =>
                         setDefaultSignature.mutate({ name: signature.name, kind: "reply" })
                       }

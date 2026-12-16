@@ -140,10 +140,13 @@ Add addresses or domains such as `@example.com` to **VIPs**, or enable
 The bridge exposes `GET /api/v1/auth/local-token`, which returns the
 bridge bearer token **only** to callers whose TCP peer is a loopback
 IP owned by the same OS user (verified via `/proc/net/tcp{,6}` on Linux
-and `lsof` on macOS, failing closed when peer ownership cannot be confirmed).
-On first load the app calls that endpoint, stores the token in
-`localStorage`, and proceeds. If the token in `localStorage` becomes
-stale the app repeats the handshake automatically.
+and `lsof` on macOS, failing closed when peer ownership cannot be confirmed),
+and whose browser `Origin` or `Sec-Fetch-Site` header is same-origin or listed
+in `[bridge].cors_allowlist`. Cross-port localhost browser requests receive
+`403` so other local web apps cannot claim the bridge token. On first load the
+app calls that endpoint, stores the token in `localStorage`, and proceeds. If
+the token in `localStorage` becomes stale the app repeats the handshake
+automatically.
 
 The endpoint returns `404` (not 401) when:
 
@@ -721,8 +724,8 @@ to re-save.
 
 The **Screener** page has a **Queue** tab of first-time senders and a
 **Decisions** tab where you can **Clear** an earlier call. Each sender row has
-**Allow**, **Deny**, **Newsletters** and **Notices**, shown on the lit row with
-`1` to `4` (the TUI's `a`, `d`, `f`, `p` work too) to decide for that sender
+**Messages**, **Newsletters**, **Notices** and **Screen out**, shown on the lit
+row with `a`, `f`, `p` and `d` (`1` to `4` work too) to decide for that sender
 ([screener keys](/reference/keybindings/#screener)). With more than one account, a
 picker above the list chooses which account's queue you are screening. The
 queue lists the senders the Screener count counts: first seen in the last 14

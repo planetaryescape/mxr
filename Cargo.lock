@@ -5188,7 +5188,7 @@ dependencies = [
 
 [[package]]
 name = "mxr-provider-jmap"
-version = "0.6.334"
+version = "0.6.337"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -5229,7 +5229,7 @@ dependencies = [
 
 [[package]]
 name = "mxr-provider-pop3"
-version = "0.6.334"
+version = "0.6.337"
 dependencies = [
  "async-native-tls",
  "async-trait",

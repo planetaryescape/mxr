@@ -31,6 +31,7 @@ export default async function SyncNowCommand() {
   } catch (failure) {
     await showHUD(
       failure instanceof BridgeError &&
+        !failure.remote &&
         (failure.status === 404 || failure.status === 405 || failure.status === 426)
         ? "Update mxr to the latest version to sync all accounts"
         : message(failure),

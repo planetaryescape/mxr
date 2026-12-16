@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.341](https://github.com/planetaryescape/mxr/compare/v0.6.340...v0.6.341) (2026-12-16)
+
+
+### Features
+
+* **remote:** add reusable host access keys for browser sign-in ([#1293](https://github.com/planetaryescape/mxr/issues/1293)) ([073d137](https://github.com/planetaryescape/mxr/commit/073d137988423a6c2fa14e03fef3fe2a7608e667))
+
 ## [0.6.340](https://github.com/planetaryescape/mxr/compare/v0.6.339...v0.6.340) (2026-12-16)
 
 

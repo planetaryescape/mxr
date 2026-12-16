@@ -120,6 +120,7 @@ export class DaemonEventClient {
   private lastChunkAt?: number;
   private lastEventId?: string;
   private wantOpen = false;
+  private paused = false;
   private listenersAttached = false;
   private unsubscribeToken: (() => void) | undefined;
   private unsubscribeWorkspace: (() => void) | undefined;
@@ -174,10 +175,26 @@ export class DaemonEventClient {
   }
 
   reconnectNow(): void {
+    if (this.paused) return;
     this.clearTimers();
     this.closeTransports();
     this.retryAttempt = 0;
     this.openTransport();
+  }
+
+  setPaused(paused: boolean): void {
+    if (this.paused === paused) return;
+    this.paused = paused;
+    if (paused) {
+      if (this.retryHandle) {
+        clearTimeout(this.retryHandle);
+        this.retryHandle = undefined;
+      }
+      return;
+    }
+    if (this.wantOpen && this.status.state !== "connected") {
+      this.reconnectNow();
+    }
   }
 
   subscribe(handler: DaemonEventHandler): () => void {
@@ -545,6 +562,7 @@ export class DaemonEventClient {
       errorMessage: reason,
       lastErrorAt: Date.now(),
     });
+    if (this.paused) return;
     this.retryHandle = setTimeout(() => this.openTransport(), delay);
   }
 

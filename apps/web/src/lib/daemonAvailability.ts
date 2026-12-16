@@ -39,6 +39,7 @@ function setDown(daemonDown: boolean): void {
     daemonDown,
     daemonLastAnsweredAt: daemonDown ? lastAnsweredAt : undefined,
   });
+  daemonEvents.setPaused(daemonDown);
 }
 
 export function refuseWhileDaemonDown(what: string, kept?: string): boolean {
@@ -153,6 +154,7 @@ export function startDaemonAvailability(queryClient: QueryClient): () => void {
     offLifecycle();
     window.removeEventListener("focus", onFocus);
     clearTimeout(probeTimer);
+    daemonEvents.setPaused(false);
   };
 }
 
@@ -171,5 +173,6 @@ export function resetDaemonAvailabilityForTest(): void {
   probeAttempt = 0;
   probing = null;
   plannedStopUntil = 0;
+  daemonEvents.setPaused(false);
   useConnectionStore.getState().setState({ daemonDown: false });
 }

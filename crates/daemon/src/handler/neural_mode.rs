@@ -10,6 +10,10 @@ const ALSO: f32 = 0.25;
 const BODY_CHAR_LIMIT: usize = 2000;
 #[cfg(any(feature = "local", test))]
 const NEURAL_IDLE_TTL: std::time::Duration = std::time::Duration::from_secs(120);
+#[cfg(any(feature = "local", test))]
+const NEURAL_RETRY_BASE: std::time::Duration = std::time::Duration::from_secs(60);
+#[cfg(any(feature = "local", test))]
+const NEURAL_RETRY_MAX: std::time::Duration = std::time::Duration::from_secs(1800);
 #[cfg(feature = "local")]
 const DEFAULT_MAX_LENGTH: usize = 384;
 #[cfg(feature = "local")]
@@ -100,7 +104,7 @@ fn format_prompt(signs: &[&str], email: &Email<'_>) -> String {
 enum CacheLookup<T> {
     Hit(std::sync::Arc<T>),
     Miss,
-    Failed,
+    Backoff,
 }
 
 #[cfg(any(feature = "local", test))]
@@ -110,7 +114,10 @@ enum CacheState<T> {
         model: std::sync::Arc<T>,
         last_accessed: std::time::Instant,
     },
-    Failed,
+    Failed {
+        retry_at: std::time::Instant,
+        attempts: u32,
+    },
 }
 
 #[cfg(any(feature = "local", test))]
@@ -136,7 +143,13 @@ impl<T> NeuralModeCache<T> {
                 CacheLookup::Hit(std::sync::Arc::clone(model))
             }
             CacheState::Unloaded => CacheLookup::Miss,
-            CacheState::Failed => CacheLookup::Failed,
+            CacheState::Failed { retry_at, .. } => {
+                if now < *retry_at {
+                    CacheLookup::Backoff
+                } else {
+                    CacheLookup::Miss
+                }
+            }
         }
     }
 
@@ -147,8 +160,20 @@ impl<T> NeuralModeCache<T> {
         };
     }
 
-    fn mark_failed(&mut self) {
-        self.state = CacheState::Failed;
+    fn mark_failed(&mut self, now: std::time::Instant) -> std::time::Duration {
+        let attempts = match self.state {
+            CacheState::Failed { attempts, .. } => attempts.saturating_add(1),
+            CacheState::Unloaded | CacheState::Loaded { .. } => 1,
+        };
+        let shift = attempts.saturating_sub(1).min(5);
+        let delay = NEURAL_RETRY_BASE
+            .checked_mul(1u32 << shift)
+            .map_or(NEURAL_RETRY_MAX, |d| d.min(NEURAL_RETRY_MAX));
+        self.state = CacheState::Failed {
+            retry_at: now + delay,
+            attempts,
+        };
+        delay
     }
 
     fn touch(&mut self, now: std::time::Instant) {
@@ -168,7 +193,7 @@ impl<T> NeuralModeCache<T> {
         }
         match std::mem::replace(&mut self.state, CacheState::Unloaded) {
             CacheState::Loaded { model, .. } => Some(model),
-            CacheState::Unloaded | CacheState::Failed => None,
+            CacheState::Unloaded | CacheState::Failed { .. } => None,
         }
     }
 
@@ -343,7 +368,7 @@ mod runtime {
             .get(Instant::now());
         match lookup {
             CacheLookup::Hit(model) => return Some(model),
-            CacheLookup::Failed => return None,
+            CacheLookup::Backoff => return None,
             CacheLookup::Miss => {}
         }
         let _gate = LOAD_GATE.lock().unwrap_or_else(PoisonError::into_inner);
@@ -353,7 +378,7 @@ mod runtime {
             .get(Instant::now());
         match lookup {
             CacheLookup::Hit(model) => return Some(model),
-            CacheLookup::Failed => return None,
+            CacheLookup::Backoff => return None,
             CacheLookup::Miss => {}
         }
         match load_model(spec) {
@@ -366,11 +391,16 @@ mod runtime {
                 Some(model)
             }
             Err(error) => {
-                tracing::warn!(%error, path = %spec.dir.display(), "skipping local neural mode classifier");
-                CACHE
+                let retry_in = CACHE
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
-                    .mark_failed();
+                    .mark_failed(Instant::now());
+                tracing::warn!(
+                    %error,
+                    retry_in_secs = retry_in.as_secs(),
+                    path = %spec.dir.display(),
+                    "skipping local neural mode classifier"
+                );
                 None
             }
         }
@@ -549,10 +579,39 @@ mod tests {
         assert!(!cache.is_loaded());
         assert!(matches!(cache.get(expired), CacheLookup::Miss));
         assert!(cache.evict_if_idle(expired + NEURAL_IDLE_TTL).is_none());
+    }
 
-        cache.mark_failed();
-        assert!(cache.evict_if_idle(expired + NEURAL_IDLE_TTL).is_none());
-        assert!(matches!(cache.get(expired), CacheLookup::Failed));
+    #[test]
+    fn failed_loads_back_off_exponentially_and_recover_after_success() {
+        let mut cache = NeuralModeCache::<u32>::new();
+        let t0 = std::time::Instant::now();
+
+        let d1 = cache.mark_failed(t0);
+        assert_eq!(d1, NEURAL_RETRY_BASE);
+        assert!(cache.evict_if_idle(t0 + NEURAL_IDLE_TTL).is_none());
+        assert!(matches!(
+            cache.get(t0 + d1 - std::time::Duration::from_secs(1)),
+            CacheLookup::Backoff
+        ));
+        assert!(matches!(cache.get(t0 + d1), CacheLookup::Miss));
+
+        let t1 = t0 + d1;
+        let d2 = cache.mark_failed(t1);
+        assert_eq!(d2, NEURAL_RETRY_BASE * 2);
+        assert!(matches!(cache.get(t1 + d1), CacheLookup::Backoff));
+        assert!(matches!(cache.get(t1 + d2), CacheLookup::Miss));
+
+        let mut t = t1 + d2;
+        let mut last = d2;
+        for _ in 0..8 {
+            last = cache.mark_failed(t);
+            t += last;
+        }
+        assert_eq!(last, NEURAL_RETRY_MAX);
+
+        cache.insert_loaded(std::sync::Arc::new(7), t);
+        assert!(matches!(cache.get(t), CacheLookup::Hit(hit) if *hit == 7));
+        assert_eq!(cache.mark_failed(t), NEURAL_RETRY_BASE);
     }
 
     #[test]

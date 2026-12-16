@@ -148,8 +148,8 @@ function useBannerContent(): ReactNode {
           </Button>
         }
       >
-        mxr isn&apos;t running. Showing saved mail (read-only)
-        {lastAnsweredAt ? ` from ${clockTime(lastAnsweredAt)}` : ""}.
+        mxr isn&apos;t running. Showing what was loaded
+        {lastAnsweredAt ? ` at ${clockTime(lastAnsweredAt)}` : ""} (read-only).
       </Banner>
     );
   }

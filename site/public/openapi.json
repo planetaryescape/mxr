@@ -37119,6 +37119,14 @@
                   "RemoteReady"
                 ]
               },
+              "min_protocol_version": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32",
+                "minimum": 0
+              },
               "protocol_version": {
                 "type": "integer",
                 "format": "int32",

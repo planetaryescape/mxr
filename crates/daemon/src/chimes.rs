@@ -1,10 +1,7 @@
 use crate::state::AppState;
 use mxr_config::{ChimeConfig, ChimeEvent, ChimeSound};
 use mxr_core::AccountId;
-use mxr_protocol::{
-    ClientKind, DaemonEvent, IpcMessage, IpcPayload, MutationCommand, Request, Response,
-    ResponseData,
-};
+use mxr_protocol::{ClientKind, DaemonEvent, MutationCommand, Request, Response, ResponseData};
 use parking_lot::Mutex;
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -59,13 +56,7 @@ pub(crate) fn preview(config: &ChimeConfig, event: ChimeEvent) -> ChimePlayback 
 
 pub(crate) fn emit_daemon_event(state: &AppState, event: DaemonEvent) {
     play_for_daemon_event(state, &event);
-    let message = IpcMessage {
-        expected_workspace: None,
-        id: 0,
-        source: ClientKind::default(),
-        payload: IpcPayload::Event(event),
-    };
-    let _ = state.event_tx.send(message);
+    state.publish_event(ClientKind::default(), event);
 }
 
 pub(crate) fn play_for_daemon_event(

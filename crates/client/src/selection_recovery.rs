@@ -41,6 +41,14 @@ pub(super) fn identity(request: &Request, owner: Option<&ArchiveWorkspaceData>) 
         } => {
             value["client_correlation_id"] = json!(client_correlation_id);
         }
+        Request::SaveDraft { draft }
+        | Request::UpdateDraft { draft }
+        | Request::SaveDraftToServer { draft } => {
+            value["draft_id"] = json!(draft.id);
+        }
+        Request::DeleteDraft { draft_id, .. } | Request::ScheduleSend { draft_id, .. } => {
+            value["draft_id"] = json!(draft_id);
+        }
         _ => (),
     }
     value
@@ -67,14 +75,19 @@ fn attach_response_recovery(recovery: &mut Value, response: &Response) {
     }
 }
 
-pub(super) fn interrupted(mut recovery: Value, response: &Response) -> ClientError {
-    attach_response_recovery(&mut recovery, response);
+pub(super) fn interrupted(mut recovery: Value, response: Option<&Response>) -> ClientError {
+    match response {
+        Some(response) => attach_response_recovery(&mut recovery, response),
+        None => {
+            recovery["response_received"] = json!(false);
+        }
+    }
     ClientError::Daemon {
         message: "Saved connection changed after the request reached its original mailbox. The operation may have applied. Keep its original workspace and operation identity, reopen that mailbox and query the outcome before retrying; never submit an uncertain send as a new send.".into(),
-        kind:IpcErrorKind::InvalidRequest,
-        code:"selection_changed_after_request".into(),
-        retryable:false,
-        details:Some(recovery),
+        kind: IpcErrorKind::InvalidRequest,
+        code: "selection_changed_after_request".into(),
+        retryable: false,
+        details: Some(recovery),
     }
 }
 
@@ -125,9 +138,9 @@ mod tests {
         };
         let error = interrupted(
             identity(&request, Some(&owner)),
-            &Response::Ok {
+            Some(&Response::Ok {
                 data: ResponseData::Ack,
-            },
+            }),
         );
         let ClientError::Daemon {
             code,
@@ -146,7 +159,26 @@ mod tests {
             "original-operation"
         );
         assert_eq!(details["send_identity"]["expected_revision"], 7);
+        assert_eq!(details["response_received"], true);
         assert!(!details.to_string().contains("private-approval"));
+
+        let mid_flight = interrupted(identity(&request, Some(&owner)), None);
+        let ClientError::Daemon {
+            code: mid_code,
+            retryable: mid_retryable,
+            details: Some(mid_details),
+            ..
+        } = mid_flight
+        else {
+            return Err("expected a typed recovery error for mid-flight interruption");
+        };
+        assert_eq!(mid_code, "selection_changed_after_request");
+        assert!(!mid_retryable);
+        assert_eq!(mid_details["response_received"], false);
+        assert_eq!(
+            mid_details["send_identity"]["operation_id"],
+            "original-operation"
+        );
         Ok(())
     }
 

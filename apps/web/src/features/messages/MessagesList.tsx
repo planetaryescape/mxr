@@ -203,15 +203,22 @@ function VirtualRows({
 }) {
   const listRef = useRef<HTMLUListElement>(null);
   const [margin, setMargin] = useState(0);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
     const element = scroller;
     const list = listRef.current;
     if (!element || !list) return;
-    const top =
-      list.getBoundingClientRect().top - element.getBoundingClientRect().top + element.scrollTop;
-    setMargin((current) => (Math.abs(current - top) < 1 ? current : Math.round(top)));
-  });
+    const sync = () => {
+      const top =
+        list.getBoundingClientRect().top - element.getBoundingClientRect().top + element.scrollTop;
+      setMargin((current) => (Math.abs(current - top) < 1 ? current : Math.round(top)));
+    };
+    sync();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(sync);
+    observer.observe(element);
+    if (list.parentElement) observer.observe(list.parentElement);
+    return () => observer.disconnect();
+  }, [scroller, rows.length]);
   const getItemKey = useCallback((index: number) => rows[index]?.id ?? index, [rows]);
   const indexById = useMemo(() => new Map(rows.map((row, index) => [row.id, index])), [rows]);
   const litIndex = litId ? indexById.get(litId) : undefined;

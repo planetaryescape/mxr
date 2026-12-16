@@ -217,6 +217,13 @@ export function LetGoAllDialog({
           <p className="inline-flex items-center gap-1.5 text-sm text-muted-foreground">
             <Loader2 className="size-3.5 animate-spin" /> Checking what this lets go of…
           </p>
+        ) : preview.isError ? (
+          <div role="alert" className="space-y-2 text-sm text-danger">
+            <p>Preview failed: {preview.error.message}</p>
+            <Button size="sm" variant="outline" onClick={() => void preview.refetch()}>
+              Try again
+            </Button>
+          </div>
         ) : (
           <ul
             data-testid="let-go-all-preview"
@@ -241,7 +248,7 @@ export function LetGoAllDialog({
           </Button>
           <Button
             size="sm"
-            disabled={preview.isLoading || ready.length === 0}
+            disabled={preview.isLoading || preview.isError || ready.length === 0}
             onClick={() => {
               onClose();
               void letGo(ready.map((item) => item.thread_id));

@@ -100,7 +100,9 @@ export function Toaster({ position: preferred = "bottom-right" }: { position?: T
 function AssertiveErrors() {
   const { toasts } = useSonner();
   const latest = toasts.find((item) => item.type === "error");
-  const text = latest && typeof latest.title === "string" ? latest.title : "";
+  const title = latest && typeof latest.title === "string" ? latest.title : "";
+  const description = latest && typeof latest.description === "string" ? latest.description : "";
+  const text = [title, description].filter(Boolean).join(". ");
   return (
     <div aria-live="assertive" aria-atomic="true" className="sr-only">
       {text}

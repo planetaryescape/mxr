@@ -1,45 +1,134 @@
 import { useQuery } from "@tanstack/react-query";
-import { Newspaper, Receipt, ShieldOff } from "lucide-react";
+import { Bell, MessagesSquare, Newspaper, ShieldOff, type LucideIcon } from "lucide-react";
+
+import { openMovePicker } from "@/features/arrivals/moves";
+import type { ModeId } from "@/features/arrivals/types";
 
 import { messageKindQuery, type SenderKind } from "./api";
 import { alsoHere, KIND_LABELS, whyHere } from "./placeCopy";
 import { openMoveSenderForKind } from "./placeVerbs";
 
-const ICONS: Partial<Record<SenderKind, typeof Newspaper>> = {
+const ICONS: Record<SenderKind, LucideIcon> = {
+  people: MessagesSquare,
   reading: Newspaper,
-  paper_trail: Receipt,
+  paper_trail: Bell,
   screened_out: ShieldOff,
+};
+
+const HOME_MODE: Record<string, ModeId> = {
+  messages: "messages",
+  todo: "todo",
+  updates: "updates",
+  reading: "reading",
+  archive: "archive",
+  people: "messages",
+  paper_trail: "updates",
 };
 
 export function WhyHereLine({
   messageId,
   senderLabel,
+  subject,
 }: {
   messageId: string;
   senderLabel: string;
+  subject?: string;
 }) {
   const kind = useQuery(messageKindQuery(messageId));
   const data = kind.data;
   if (!data) return null;
-  const also = alsoHere(data.assessment?.also);
-  if (data.mail_kind.kind === "people" && !also) return null;
-  const Icon = ICONS[data.mail_kind.kind] ?? Receipt;
+  const assessment = data.assessment ?? null;
+  const also = alsoHere(assessment?.also);
+  const Icon = ICONS[data.mail_kind.kind] ?? Bell;
+  const here = HOME_MODE[assessment?.home ?? data.mail_kind.kind];
+  const flags: string[] = [];
+  if (data.mail_kind.corrected) flags.push("You chose");
+  if (assessment?.not_sure) flags.push("Not sure");
+  if (assessment?.fallback) flags.push("Provisional");
+  if (assessment?.pending_body) flags.push("Waiting for full email");
+  const hasDetails = Boolean(
+    assessment &&
+      (assessment.deciding?.reason ||
+        assessment.overridden.length > 0 ||
+        assessment.not_sure),
+  );
   return (
-    <p
+    <div
       data-testid="reader-why-here"
-      className="flex flex-wrap items-center gap-x-3 gap-y-1 px-5 pt-4 text-xs text-muted-foreground"
+      className="type-meta flex flex-col gap-1 px-5 pt-4 text-text-3"
     >
-      <span className="inline-flex items-center gap-1.5">
-        <Icon aria-hidden className="size-3.5 shrink-0" />
-        {KIND_LABELS[data.mail_kind.kind]}. {whyHere(data.mail_kind)} {also}
-      </span>
-      <button
-        type="button"
-        onClick={() => openMoveSenderForKind(data, senderLabel)}
-        className="text-muted-foreground underline decoration-border underline-offset-2 hover:text-foreground"
-      >
-        Move sender…
-      </button>
-    </p>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span className="inline-flex flex-wrap items-center gap-1.5">
+          <Icon aria-hidden className="size-3.5 shrink-0" strokeWidth={1.75} />
+          <span className="text-text-2">{KIND_LABELS[data.mail_kind.kind]}.</span>
+          <span>
+            {whyHere(data.mail_kind)}
+            {also ? ` ${also}` : ""}
+          </span>
+          {flags.map((flag) => (
+            <span
+              key={flag}
+              className={
+                flag === "Not sure"
+                  ? "text-cue"
+                  : "text-text-2"
+              }
+            >
+              · {flag}
+            </span>
+          ))}
+        </span>
+        <span className="inline-flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() =>
+              openMovePicker({
+                messageId,
+                label: subject || senderLabel || "(no subject)",
+                senderLabel,
+                here,
+              })
+            }
+            className="text-text-2 underline decoration-rule underline-offset-2 hover:text-text-1"
+          >
+            Move email…
+          </button>
+          <button
+            type="button"
+            onClick={() => openMoveSenderForKind(data, senderLabel)}
+            className="text-text-2 underline decoration-rule underline-offset-2 hover:text-text-1"
+          >
+            Move sender…
+          </button>
+        </span>
+      </div>
+      {hasDetails && assessment ? (
+        <details className="text-text-3">
+          <summary className="cursor-pointer select-none hover:text-text-2">
+            Classification details
+          </summary>
+          <dl className="mt-1.5 grid grid-cols-[6rem_minmax(0,1fr)] gap-x-3 gap-y-1 border-l border-rule pl-3 text-text-2">
+            <dt className="text-text-3">Rule</dt>
+            <dd>{assessment.deciding.reason || assessment.deciding.rule}</dd>
+            {assessment.not_sure ? (
+              <>
+                <dt className="text-text-3">Uncertain</dt>
+                <dd className="text-cue">{assessment.not_sure}</dd>
+              </>
+            ) : null}
+            {assessment.overridden.length > 0 ? (
+              <>
+                <dt className="text-text-3">Also matched</dt>
+                <dd>
+                  {assessment.overridden
+                    .map((claim) => claim.reason || claim.rule)
+                    .join(" · ")}
+                </dd>
+              </>
+            ) : null}
+          </dl>
+        </details>
+      ) : null}
+    </div>
   );
 }

@@ -90,7 +90,7 @@ export function UnsubscribeDialog({
             unsubscribeOnly();
           } else if (pressedOverlayKey(event, "unsubscribe.and-archive")) {
             event.preventDefault();
-            if (!preview.isLoading) unsubscribeAndArchive();
+            if (!preview.isLoading && !preview.isError && address) unsubscribeAndArchive();
           } else if (pressedOverlayKey(event, "overlay.no")) {
             event.preventDefault();
             onClose();
@@ -121,7 +121,7 @@ export function UnsubscribeDialog({
           <button
             type="button"
             onClick={unsubscribeAndArchive}
-            disabled={preview.isLoading || !address}
+            disabled={preview.isLoading || preview.isError || !address}
             className="flex items-center gap-3 rounded-md border border-border px-3 py-2.5 text-left hover:border-primary/60 hover:bg-accent disabled:opacity-60"
           >
             {preview.isLoading ? (
@@ -132,7 +132,7 @@ export function UnsubscribeDialog({
             <span className="flex-1">
               <span className="block text-sm font-medium">
                 Unsubscribe and archive{" "}
-                {preview.isLoading ? "their mail" : plural(count, "message")}
+                {preview.isLoading || preview.isError ? "their mail" : plural(count, "message")}
               </span>
               <span className="block text-2xs text-muted-foreground">
                 {preview.isError
@@ -144,6 +144,15 @@ export function UnsubscribeDialog({
             </span>
             <KeyChip>{optionLetter("unsubscribe.and-archive")}</KeyChip>
           </button>
+          {preview.isError ? (
+            <button
+              type="button"
+              onClick={() => void preview.refetch()}
+              className="type-meta w-fit px-1 text-text-2 underline underline-offset-2 hover:text-text-1"
+            >
+              Try preview again
+            </button>
+          ) : null}
         </div>
       </DialogContent>
     </Dialog>

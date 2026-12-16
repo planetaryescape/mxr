@@ -240,6 +240,7 @@ export const UpdatesRow = memo(function UpdatesRow({
   const card = item.card;
   const lines = card.lines ?? [];
   const needsLook = lines.filter((line) => line.section === "needs_a_look").length;
+  const headlineCountsLook = /\bneeds?\s+a\s+look\b/i.test(card.headline || card.line);
   return (
     <NowRow
       item={item}
@@ -250,9 +251,14 @@ export const UpdatesRow = memo(function UpdatesRow({
       secondary={
         lines.length > 0 ? (
           <>
-            {needsLook > 0 ? (
+            {needsLook > 0 && !headlineCountsLook ? (
               <span data-testid="now-updates-look" className="text-cue">
                 {needsLook} need{needsLook === 1 ? "s" : ""} a look
+                {" · "}
+              </span>
+            ) : needsLook > 0 ? (
+              <span data-testid="now-updates-look" className="text-cue">
+                Needs a look
                 {" · "}
               </span>
             ) : null}

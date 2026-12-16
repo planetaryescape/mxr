@@ -12,7 +12,7 @@ S08c must document and exercise a supervisor stop deadline followed by forced te
 
 The shared `DaemonGuard` sends SIGTERM and waits for socket removal without checking child exit or escalating (`crates/test-support/src/daemon.rs:47`). Its reusable cleanup should eventually own a child handle, wait/reap it, and escalate only for that owned child. Do not add process-wide killing. The new S08a fixture can fix its own reaped-PID bookkeeping without widening this stage into every test harness.
 
-Ordinary CLI autostart during a supervised daemon's drain can also start a background daemon outside the supervisor after broken-daemon recovery (`crates/daemon/src/server.rs:816`, `1499`, `1543`). That behavior predates S08a. The headless recipe needs a deliberate supervised-client policy and a test, rather than claiming signal support alone completes supervised deployment.
+Ordinary CLI autostart during a supervised daemon's drain previously could start a background daemon outside the supervisor after broken-daemon recovery (`crates/cli/src/server.rs`, formerly `crates/daemon/src/server.rs`). Code guard landed: supervised hosting stop, reload, supervisor drain, and daemon shutdown hold a crash-safe drain marker (`hosting-drain.json` in `crates/config/src/hosting.rs`), and `crates/cli/src/server.rs` refuses local CLI autostart, broken-socket recovery, and daemon restart while supervised hosting is actively draining (unit-tested for active drain refusal and stale-marker expiry). Installed Linux/macOS supervisor acceptance remains open until verified on live services.
 
 Next owner: S08c implementation after S03/S04 deploy. No S08c implementation or recovery runtime result is claimed here.
 

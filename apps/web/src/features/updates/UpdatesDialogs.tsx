@@ -19,6 +19,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { openMovePicker } from "@/features/arrivals/moves";
+import { updateMoveSubject } from "@/features/arrivals/moveSubjects";
 import { cn } from "@/lib/utils";
 
 import { letGoRequest, type UpdateLine, type UpdateSetting } from "./api";
@@ -82,6 +84,11 @@ export function LetGoAllDialog({
         ) : null}
         <AlertDialogFooter>
           <AlertDialogCancel>Cancel</AlertDialogCancel>
+          {preview.isError ? (
+            <Button variant="outline" onClick={() => void preview.refetch()}>
+              Try again
+            </Button>
+          ) : null}
           {result && result.message_count > 0 ? (
             <AlertDialogAction
               autoFocus
@@ -152,6 +159,19 @@ export function TuneDialog({
               {SETTING_LABEL[setting]}
             </Button>
           ))}
+          {line && updateMoveSubject(line) ? (
+            <Button
+              variant="ghost"
+              className="mt-1 justify-start text-text-2 hover:text-text-1"
+              onClick={() => {
+                const subject = updateMoveSubject(line);
+                onOpenChange(false);
+                if (subject) openMovePicker(subject, true);
+              }}
+            >
+              Move sender to another mode…
+            </Button>
+          ) : null}
         </div>
       </DialogContent>
     </Dialog>

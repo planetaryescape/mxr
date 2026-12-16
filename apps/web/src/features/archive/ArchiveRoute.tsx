@@ -16,6 +16,8 @@ import { useReaderNav } from "@/features/mailbox/readerNav";
 import { AnchoredHint } from "@/features/hints/AnchoredHint";
 import { useActiveHintDismiss, useHint } from "@/features/hints/useHint";
 import { useModeGuide, type ModeGuide } from "@/features/modes/api";
+import { useThreadModesMap } from "@/features/modes/membership";
+import { isComposingKey } from "@/lib/keys/overlayKeys";
 import { ModeFrame } from "@/components/ModeFrame";
 import { PageFrame } from "@/components/PageFrame";
 import { PlaceLayout } from "@/features/places/PlaceLayout";
@@ -513,6 +515,15 @@ function Ledger({
 
   const groups = useMemo(() => groupByMonth(records, months), [records, months]);
   const position = useMemo(() => new Map(records.map((record, at) => [record.id, at])), [records]);
+  const memberThreads = useMemo(
+    () =>
+      [...new Set(records.flatMap((record) => (record.thread_id ? [record.thread_id] : [])))].slice(
+        0,
+        100,
+      ),
+    [records],
+  );
+  const memberships = useThreadModesMap(memberThreads).data;
   const chip = activeChip(filter);
 
   if (ledger.total === 0) {
@@ -628,6 +639,7 @@ function Ledger({
                   data-testid="archive-ask"
                   onChange={(event) => setQuery(event.target.value)}
                   onKeyDown={(event) => {
+                    if (isComposingKey(event)) return;
                     if (event.key === "Escape") {
                       if (query) setQuery("");
                       else event.currentTarget.blur();
@@ -814,6 +826,7 @@ function Ledger({
                           lit={!onAnswer && rowIndex === index}
                           via={via.current}
                           best={record.id === bestId}
+                          modes={record.thread_id ? memberships?.get(record.thread_id) : undefined}
                           onSelect={singlePane ? openCard : selectByPointer}
                           onOpen={openEmail}
                           onDocument={openDocumentFor}

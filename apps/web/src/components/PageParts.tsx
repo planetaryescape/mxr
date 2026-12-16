@@ -153,24 +153,39 @@ export function PageError({
   title,
   error,
   onRetry,
+  onBack,
+  backLabel = "Back",
   subject,
   framed = false,
 }: {
   title?: string;
   error: unknown;
   onRetry?: () => void;
+  onBack?: () => void;
+  backLabel?: string;
   subject?: string;
   framed?: boolean;
 }) {
   const explanation = explainError(error, subject);
   const heading = explanation.generic && title ? title : explanation.heading;
+  const fallbackNow = explanation.fix === "none" && !onBack;
   return (
     <StateColumn framed={framed} testId="page-error" className="flex flex-col items-start gap-1">
       <div role="alert" className="flex min-w-0 flex-col items-start gap-1">
         <h2 className="type-heading text-text-1">{heading}</h2>
         <p className="type-body max-w-[65ch] text-text-2">{explanation.body}</p>
-        <div className="mt-3 empty:hidden">
+        <div className="mt-3 flex flex-wrap items-center gap-2 empty:hidden">
           <ErrorAction fix={explanation.fix} onRetry={onRetry} />
+          {onBack ? (
+            <Button variant="ghost" size="sm" onClick={onBack}>
+              {backLabel}
+            </Button>
+          ) : null}
+          {fallbackNow ? (
+            <Button asChild variant="outline" size="sm">
+              <Link to="/now">Go to Now</Link>
+            </Button>
+          ) : null}
         </div>
         <details className="mt-3 max-w-full">
           <summary className="type-meta w-fit cursor-pointer text-text-3 underline underline-offset-4">

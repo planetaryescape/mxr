@@ -30,6 +30,7 @@ interface BulkButton {
   label: string;
   action: string;
   Icon: ComponentType<{ className?: string }>;
+  danger?: boolean;
 }
 
 const BUTTONS: BulkButton[] = [
@@ -40,8 +41,8 @@ const BUTTONS: BulkButton[] = [
   { command: "toggleStar", label: "Star", action: "mail.star", Icon: Star },
   { command: "label", label: "Label", action: "mail.label", Icon: Tag },
   { command: "snooze", label: "Not now", action: "mail.snooze", Icon: Clock },
-  { command: "spam", label: "Spam", action: "mail.spam", Icon: ShieldAlert },
-  { command: "trash", label: "Trash", action: "mail.trash", Icon: Trash2 },
+  { command: "spam", label: "Spam", action: "mail.spam", Icon: ShieldAlert, danger: true },
+  { command: "trash", label: "Trash", action: "mail.trash", Icon: Trash2, danger: true },
 ];
 
 export function BulkActionBar({
@@ -80,26 +81,41 @@ export function BulkActionBar({
         </Button>
       ) : null}
       <span className="mx-1 h-5 w-px bg-border" aria-hidden />
-      {BUTTONS.map((button) => (
-        <Tip key={button.command} label={withKey(button.label, button.action)}>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-8 gap-1.5 px-2 text-sm"
-            aria-label={button.label}
-            onClick={() => {
-              verbs[button.command]?.();
-              notePointerCommand("list", button.command);
-            }}
-          >
-            <button.Icon className="size-3.5" />
-            <span className="hidden @3xl:inline">{button.label}</span>
-          </Button>
-        </Tip>
+      {BUTTONS.map((button, idx) => (
+        <span key={button.command} className="inline-flex items-center">
+          {button.danger && !BUTTONS[idx - 1]?.danger ? (
+            <span className="mx-1 h-5 w-px bg-border" aria-hidden />
+          ) : null}
+          <Tip label={withKey(button.label, button.action)}>
+            <Button
+              variant="ghost"
+              size="sm"
+              className={
+                button.danger
+                  ? "h-8 gap-1.5 px-2 text-sm text-danger hover:text-danger"
+                  : "h-8 gap-1.5 px-2 text-sm"
+              }
+              aria-label={button.label}
+              onClick={() => {
+                verbs[button.command]?.();
+                notePointerCommand("list", button.command);
+              }}
+            >
+              <button.Icon className="size-3.5" />
+              <span className="hidden @3xl:inline">{button.label}</span>
+            </Button>
+          </Tip>
+        </span>
       ))}
-      <Button variant="ghost" size="sm" className="ml-auto h-8 gap-1.5 px-2" onClick={clear}>
-        <X className="size-3.5" />
-        <KeyChip>Esc</KeyChip>
+      <Button
+        variant="ghost"
+        size="sm"
+        aria-label="Clear selection"
+        className="ml-auto h-8 gap-1.5 px-2"
+        onClick={clear}
+      >
+        <X aria-hidden className="size-3.5" />
+        <KeyChip aria-hidden>Esc</KeyChip>
       </Button>
     </div>
   );

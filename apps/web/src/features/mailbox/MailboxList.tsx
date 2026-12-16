@@ -677,26 +677,26 @@ function GroupHeader({ group, airy }: { group: MessageGroupView; airy: boolean }
         </span>
       ) : null}
       {action ? (
-        <span
-          aria-hidden
+        <button
+          type="button"
           data-testid={`group-action-${group.id}`}
           onClick={() => void navigate({ href: action.href })}
-          className="ml-auto inline-flex min-w-0 cursor-pointer items-center gap-1.5 normal-case tracking-normal text-primary hover:underline"
+          className="ml-auto inline-flex min-w-0 cursor-pointer items-center gap-1.5 rounded-sm normal-case tracking-normal text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
         >
           <span className="truncate">{action.label}</span>
-        </span>
+        </button>
       ) : null}
       {more ? (
-        <span
-          aria-hidden
+        <button
+          type="button"
           onClick={() => void navigate({ href: more.href })}
           className={cn(
-            "shrink-0 cursor-pointer whitespace-nowrap normal-case tracking-normal hover:text-foreground",
+            "shrink-0 cursor-pointer whitespace-nowrap rounded-sm normal-case tracking-normal outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
             !action && "ml-auto",
           )}
         >
           {more.label}
-        </span>
+        </button>
       ) : null}
     </div>
   );

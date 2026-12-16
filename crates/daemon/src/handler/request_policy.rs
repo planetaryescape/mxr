@@ -245,6 +245,7 @@ pub(super) fn classify_request(req: &Request) -> RequestClass {
         | Request::PreviewDraftAttachment { .. }
         | Request::GetStatus
         | Request::GetDaemonIdentity
+        | Request::GetEventChanges { .. }
         | Request::Ping
         | Request::DeclareClient { .. }
         | Request::RestrictToLocalReads

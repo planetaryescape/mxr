@@ -11,7 +11,9 @@ import { FinishingMoment } from "@/features/low-tide/FinishingMoment";
 import { useLowTide } from "@/features/low-tide/lowTideMemory";
 import { NextPlace } from "@/features/modes/NextPlace";
 import { useReaderNav } from "@/features/mailbox/readerNav";
+import { answerPendingSenderAsk } from "@/features/arrivals/moves";
 import { moveCommands, updateMoveSubject } from "@/features/arrivals/moveSubjects";
+import { useThreadModesMap } from "@/features/modes/membership";
 import { requestRowGists, useGistEpoch } from "@/features/gists/rowGists";
 import { AnchoredHint } from "@/features/hints/AnchoredHint";
 import { useActiveHintDismiss, useHint } from "@/features/hints/useHint";
@@ -27,6 +29,7 @@ import { plural } from "@/lib/format";
 import { useScopeController } from "@/lib/keys/controllers";
 import { useMailboxPane } from "@/state/mailboxPaneStore";
 import { useLitReason } from "@/state/litReasonStore";
+import { safeWebUrl } from "@/lib/safeUrl";
 import { shownShortcut, stripKeys } from "@/lib/actions/definition";
 import { usePageKeys } from "@/state/pageKeysStore";
 import { useUiPrefs } from "@/state/uiPrefsStore";
@@ -149,6 +152,15 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
     () => digestRows(digest, { routineOpen, hidden }),
     [digest, routineOpen, hidden],
   );
+  const memberThreads = useMemo(
+    () =>
+      [...new Set(rows.flatMap((row) => (row.line.latest_thread_id ? [row.line.latest_thread_id] : [])))].slice(
+        0,
+        100,
+      ),
+    [rows],
+  );
+  const memberships = useThreadModesMap(memberThreads).data;
   const gistEpoch = useGistEpoch();
   const gistThreads = useMemo(() => rows.flatMap((row) => gistThread(row.line) ?? []), [rows]);
   useEffect(() => {
@@ -353,12 +365,16 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
       : undefined,
     letGoSource: () => current && letGoLine(current),
     needsMe: () => current && !current.in_todo && needs(current),
-    tune: () => current && tune(current),
+    tune: () => {
+      if (answerPendingSenderAsk()) return;
+      if (current) tune(current);
+    },
     sweep: () => current && sweep(current),
     pin: () => current && pin(current),
     link: () => {
       const link = current && openableLink(current);
-      if (link) window.open(link.url, "_blank", "noopener,noreferrer");
+      const safe = link ? safeWebUrl(link.url) : null;
+      if (safe) window.open(safe, "_blank", "noopener,noreferrer");
     },
     openEmail: () => current && openEmail(current),
     copyCode: current?.code
@@ -423,6 +439,9 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
               lit={row.index === index}
               via={via.current}
               peeked={peekId === row.line.id}
+              modes={
+                row.line.latest_thread_id ? memberships?.get(row.line.latest_thread_id) : undefined
+              }
               onSelect={select}
               onLetGo={letGoLine}
               onNeedsMe={needs}

@@ -123,6 +123,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Monotonic boot_id:seq change cursor poll */
+        get: operations["changes_poll"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/client/shell": {
         parameters: {
             query?: never;
@@ -166,6 +183,23 @@ export interface paths {
         };
         /** WebSocket daemon event stream */
         get: operations["events_ws"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/events/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Server-Sent Events daemon event stream with Last-Event-ID replay */
+        get: operations["events_stream"];
         put?: never;
         post?: never;
         delete?: never;
@@ -6227,6 +6261,13 @@ export interface components {
         };
         CategoryUndoBody: {
             mutation_id: string;
+        };
+        ChangesResponse: {
+            boot_id: string;
+            cursor: string;
+            events: components["schemas"]["SequencedDaemonEvent"][];
+            has_more: boolean;
+            reset_required: boolean;
         };
         CitationRef: {
             field?: string;
@@ -13123,6 +13164,13 @@ export interface components {
               }
             | {
                   /** @enum {string} */
+                  cmd: "GetEventChanges";
+                  /** Format: int32 */
+                  limit?: number | null;
+                  since?: string | null;
+              }
+            | {
+                  /** @enum {string} */
                   cmd: "Ping";
               }
             | {
@@ -13966,6 +14014,8 @@ export interface components {
                   /** @enum {string} */
                   kind: "RemoteReady";
                   /** Format: int32 */
+                  min_protocol_version?: number | null;
+                  /** Format: int32 */
                   protocol_version: number;
                   send_outcome_supported?: boolean;
                   /** Format: int64 */
@@ -13976,6 +14026,15 @@ export interface components {
                   /** @enum {string} */
                   kind: "RemoteAuthority";
                   response: components["schemas"]["RemoteResponse"];
+              }
+            | {
+                  boot_id: string;
+                  cursor: string;
+                  events?: components["schemas"]["SequencedDaemonEvent"][];
+                  has_more?: boolean;
+                  /** @enum {string} */
+                  kind: "EventChanges";
+                  reset_required?: boolean;
               }
             | {
                   envelopes: components["schemas"]["Envelope"][];
@@ -16002,6 +16061,12 @@ export interface components {
             /** Format: date-time */
             week_start: string;
         };
+        SequencedDaemonEvent: {
+            cursor: string;
+            event: components["schemas"]["DaemonEvent"];
+            /** Format: int64 */
+            seq: number;
+        };
         /** @description Body of `POST /api/v1/platform/accounts/{key}/identity`. Omitted fields keep their stored value. */
         SetAccountIdentityBody: {
             color?: components["schemas"]["AccountColor"] | null;
@@ -17887,6 +17952,38 @@ export interface operations {
             };
         };
     };
+    changes_poll: {
+        parameters: {
+            query?: {
+                /** @description Last seen boot_id:seq cursor */
+                since?: string;
+                /** @description Maximum events to return (default 256, max 1024) */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Sequenced daemon events since cursor or reset_required signal */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangesResponse"];
+                };
+            };
+            /** @description Missing or invalid bridge token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     client_shell: {
         parameters: {
             query?: never;
@@ -17947,6 +18044,34 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing or invalid bridge token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    events_stream: {
+        parameters: {
+            query?: {
+                /** @description Optional fallback cursor when Last-Event-ID header is not sent */
+                since?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description text/event-stream of daemon events, reset notices, and keepalive comments */
             200: {
                 headers: {
                     [name: string]: unknown;

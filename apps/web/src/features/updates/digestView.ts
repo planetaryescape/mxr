@@ -56,7 +56,7 @@ export function routineLine(routine: DigestRows["routine"]): string {
 }
 
 export function cutLine(digest: UpdatesDigest): string {
-  return `${plural(digest.message_count, "update")} from ${plural(digest.source_count, "source")}`;
+  return `${plural(digest.message_count, "notice")} from ${plural(digest.source_count, "source")}`;
 }
 
 export function cutLabel(digest: UpdatesDigest): string {

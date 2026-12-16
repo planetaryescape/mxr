@@ -754,6 +754,7 @@ pub struct AppState {
     /// interval.
     idle_notifies: ParkingMutex<HashMap<AccountId, Arc<Notify>>>,
     pub event_tx: broadcast::Sender<IpcMessage>,
+    pub(crate) event_changes: crate::event_changes::EventChangeLog,
     /// Accounts whose current sync failure has already produced an alert.
     /// Cleared only by a successful sync event.
     pub(crate) sync_error_chimes: crate::chimes::SyncErrorChimes,
@@ -1132,6 +1133,7 @@ impl AppState {
             idle_loop_accounts: ParkingMutex::new(HashSet::new()),
             idle_notifies: ParkingMutex::new(HashMap::new()),
             event_tx,
+            event_changes: Default::default(),
             sync_error_chimes: Default::default(),
             start_time: Instant::now(),
             wrapped_cache: ParkingMutex::new(HashMap::new()),
@@ -2193,21 +2195,34 @@ impl AppState {
         *self.shutdown_tx.borrow()
     }
 
+    pub(crate) fn publish_event(
+        &self,
+        source: mxr_protocol::ClientKind,
+        event: mxr_protocol::DaemonEvent,
+    ) -> u64 {
+        let boot_id = self.remote_lifecycle.boot_id();
+        self.event_changes
+            .record_and_broadcast(boot_id, event, |_seq, event| {
+                let _ = self.event_tx.send(mxr_protocol::IpcMessage {
+                    expected_workspace: None,
+                    id: 0,
+                    source,
+                    payload: mxr_protocol::IpcPayload::Event(event),
+                });
+            })
+    }
+
     pub(crate) fn begin_remote_drain(&self, deadline_seconds: u32) {
         let now = chrono::Utc::now().timestamp();
         let seconds = deadline_seconds.clamp(1, 30);
         if self.remote_lifecycle.drain(now, seconds) {
-            let _ = self.event_tx.send(mxr_protocol::IpcMessage {
-                expected_workspace: None,
-                id: 0,
-                source: mxr_protocol::ClientKind::Daemon,
-                payload: mxr_protocol::IpcPayload::Event(
-                    mxr_protocol::DaemonEvent::ServerStopping {
-                        boot_id: self.remote_lifecycle.boot_id().into(),
-                        deadline_at: now + i64::from(seconds),
-                    },
-                ),
-            });
+            self.publish_event(
+                mxr_protocol::ClientKind::Daemon,
+                mxr_protocol::DaemonEvent::ServerStopping {
+                    boot_id: self.remote_lifecycle.boot_id().into(),
+                    deadline_at: now + i64::from(seconds),
+                },
+            );
         }
     }
     pub fn request_shutdown(&self) {
@@ -2864,6 +2879,7 @@ impl AppState {
             idle_loop_accounts: ParkingMutex::new(HashSet::new()),
             idle_notifies: ParkingMutex::new(HashMap::new()),
             event_tx,
+            event_changes: Default::default(),
             sync_error_chimes: Default::default(),
             start_time: Instant::now(),
             wrapped_cache: ParkingMutex::new(HashMap::new()),
@@ -2974,6 +2990,7 @@ impl AppState {
             idle_loop_accounts: ParkingMutex::new(HashSet::new()),
             idle_notifies: ParkingMutex::new(HashMap::new()),
             event_tx,
+            event_changes: Default::default(),
             sync_error_chimes: Default::default(),
             start_time: Instant::now(),
             wrapped_cache: ParkingMutex::new(HashMap::new()),
@@ -3132,6 +3149,7 @@ impl AppState {
                 idle_loop_accounts: ParkingMutex::new(HashSet::new()),
                 idle_notifies: ParkingMutex::new(HashMap::new()),
                 event_tx,
+                event_changes: Default::default(),
                 sync_error_chimes: Default::default(),
                 start_time: Instant::now(),
                 wrapped_cache: ParkingMutex::new(HashMap::new()),

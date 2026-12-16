@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.6.337](https://github.com/planetaryescape/mxr/compare/v0.6.336...v0.6.337) (2026-12-16)
+
+
+### Features
+
+* add monotonic change cursor, SSE stream, and bounded offline web cache ([#1281](https://github.com/planetaryescape/mxr/issues/1281)) ([c3256f2](https://github.com/planetaryescape/mxr/commit/c3256f2e1e9c8524928c73c94f33e2950ca4aa71))
+* negotiate IPC protocol ranges and add lifecycle drain guards ([#1280](https://github.com/planetaryescape/mxr/issues/1280)) ([b702c9a](https://github.com/planetaryescape/mxr/commit/b702c9a1a2a249a570560edb00ba9f10fcf616f7))
+* unlock TUI remote pairing grants and retire stale reconnect sessions ([#1276](https://github.com/planetaryescape/mxr/issues/1276)) ([ba6c75c](https://github.com/planetaryescape/mxr/commit/ba6c75cc0f6b7061d7d27b327dbaf32b8011d168))
+* **web:** pool gateway authority, support Raycast remote bearer, and cache media ETags ([#1277](https://github.com/planetaryescape/mxr/issues/1277)) ([6756326](https://github.com/planetaryescape/mxr/commit/67563268978a0056208cd5e86b551878925596e8))
+
+
+### Documentation
+
+* sync web modes, arrivals, and bridge security docs with v0.6.335 ([#1273](https://github.com/planetaryescape/mxr/issues/1273)) ([eff97c2](https://github.com/planetaryescape/mxr/commit/eff97c2ea8c562a2b5f0c0dfa3cbad90a5d5f847))
+
+## [0.6.336](https://github.com/planetaryescape/mxr/compare/v0.6.335...v0.6.336) (2026-12-16)
+
+
+### Performance
+
+* unload idle neural mode session and bound threads ([#1272](https://github.com/planetaryescape/mxr/issues/1272)) ([e4b4eb1](https://github.com/planetaryescape/mxr/commit/e4b4eb10b162e9e04573c451510910f43ebfe457))
+
+## [0.6.335](https://github.com/planetaryescape/mxr/compare/v0.6.334...v0.6.335) (2026-12-16)
+
+
+### Features
+
+* **web:** align modes UX, accessibility, security, and performance ([#1270](https://github.com/planetaryescape/mxr/issues/1270)) ([9dc1699](https://github.com/planetaryescape/mxr/commit/9dc1699faf868b2a9bdcd33732d15389367ad73b))
+
 ## [0.6.334](https://github.com/planetaryescape/mxr/compare/v0.6.333...v0.6.334) (2026-12-15)
 
 

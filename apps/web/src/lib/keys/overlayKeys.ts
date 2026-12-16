@@ -3,9 +3,28 @@ import { useKeyScope } from "@/state/keyScopeStore";
 
 import { isMacPlatform, tokenFromEvent } from "./chord";
 
-type KeyPress = Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">;
+type ComposingLike = {
+  key?: string;
+  isComposing?: boolean;
+  keyCode?: number;
+  nativeEvent?: { isComposing?: boolean; keyCode?: number };
+};
+
+type KeyPress = Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey"> &
+  ComposingLike;
+
+export function isComposingKey(event: ComposingLike): boolean {
+  return Boolean(
+    event.isComposing ||
+      event.key === "Process" ||
+      event.keyCode === 229 ||
+      event.nativeEvent?.isComposing ||
+      event.nativeEvent?.keyCode === 229,
+  );
+}
 
 export function pressedOverlayKey(event: KeyPress, id: string, mac = isMacPlatform()): boolean {
+  if (isComposingKey(event)) return false;
   const token = tokenFromEvent(event, mac);
   if (!token) return false;
   return definedOverlayKeys(id, mac).some(
@@ -18,6 +37,7 @@ export function announceMovedOverlayKey(
   overlay: string,
   mac = isMacPlatform(),
 ): boolean {
+  if (isComposingKey(event)) return false;
   const token = tokenFromEvent(event, mac);
   const action = token ? movedOverlayKey(overlay, token) : undefined;
   if (!action) return false;

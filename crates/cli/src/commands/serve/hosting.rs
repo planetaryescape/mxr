@@ -144,6 +144,7 @@ pub(super) async fn setup(
     state::write(&config)?;
     if reload_service {
         if let Some(previous) = &previous {
+            let _drain_guard = mxr_config::begin_hosting_drain("hosting_reload", 30)?;
             supervisor::stop(previous).await?;
         }
     }
@@ -261,6 +262,7 @@ pub(super) async fn stop(
             format,
         );
     }
+    let _drain_guard = mxr_config::begin_hosting_drain("hosting_stop", 30)?;
     config.enabled = false;
     if all {
         config.daemon_enabled = false;

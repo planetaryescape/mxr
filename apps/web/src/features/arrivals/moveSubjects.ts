@@ -36,8 +36,10 @@ export function nowMoveSubject(item: NowItem): MoveSubject | null {
         senderLabel: item.pick.sender_name || item.pick.sender_email,
         here: "reading",
       };
-    case "updates":
-      return null;
+    case "updates": {
+      const first = item.card.lines?.[0];
+      return first ? updateMoveSubject(first) : null;
+    }
   }
 }
 

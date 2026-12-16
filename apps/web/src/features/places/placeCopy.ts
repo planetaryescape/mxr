@@ -3,7 +3,7 @@ import { plural } from "@/lib/format";
 import { optionLetter } from "@/lib/keys/overlayKeys";
 
 export const KIND_LABELS: Record<SenderKind, string> = {
-  people: "People",
+  people: "Messages",
   reading: "Newsletters",
   paper_trail: "Notices",
   screened_out: "Screened out",
@@ -19,13 +19,13 @@ export interface KindOption {
 export const kindOptions = (): readonly KindOption[] => [
   {
     kind: "people",
-    label: "People",
+    label: KIND_LABELS.people,
     key: optionLetter("sender-kind-picker.people"),
-    hint: "On the desk, like anyone you write to",
+    hint: "Conversations with people you write to",
   },
   {
     kind: "reading",
-    label: "Newsletters",
+    label: KIND_LABELS.reading,
     key: optionLetter("sender-kind-picker.reading"),
     hint: "Newsletters and lists, read when you like",
   },
@@ -37,9 +37,9 @@ export const kindOptions = (): readonly KindOption[] => [
   },
   {
     kind: "screened_out",
-    label: "Screened out",
+    label: KIND_LABELS.screened_out,
     key: optionLetter("sender-kind-picker.screened-out"),
-    hint: "Off the desk and every place",
+    hint: "Kept out of every mode",
   },
   {
     kind: null,
@@ -63,8 +63,10 @@ export function whyHere(kind: Pick<MailKind, "reason">): string {
 
 const MODE_LABELS: Record<string, string> = {
   messages: "Messages",
+  todo: "Todos",
   updates: "Notices",
   reading: "Newsletters",
+  archive: "Records",
 };
 
 export function alsoHere(also: { home: string; reason: string } | null | undefined): string {

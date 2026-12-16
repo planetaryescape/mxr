@@ -4,7 +4,6 @@ import {
   Bell,
   BookOpen,
   BookOpenText,
-  Bot,
   ChevronLeft,
   ChevronRight,
   Code2,
@@ -14,6 +13,7 @@ import {
   Mic,
   Palette,
   Pencil,
+  SlidersHorizontal,
   Volume2,
   Users,
 } from "lucide-react";
@@ -111,7 +111,7 @@ const SECTIONS: SectionDef[] = [
     id: "llm",
     label: "Language model",
     description: "The model behind summaries, briefings, draft assist and Ask your archive.",
-    icon: Bot,
+    icon: SlidersHorizontal,
     render: () => <LlmSettingsSection />,
   },
   {

@@ -9,7 +9,7 @@ import { KeyChip } from "@/components/KeyChip";
 import { Row } from "@/components/Row";
 import { Button } from "@/components/ui/button";
 import { formatWhen } from "@/lib/format";
-import { optionLetter, pressedOverlayKey } from "@/lib/keys/overlayKeys";
+import { isComposingKey, optionLetter, pressedOverlayKey } from "@/lib/keys/overlayKeys";
 import { useKeymapVersion } from "@/state/keymapStore";
 
 const PREVIEW_ROWS = 5;
@@ -30,13 +30,13 @@ export function Proof({
   const [rejecting, setRejecting] = useState(false);
   const [note, setNote] = useState("");
   const [showAll, setShowAll] = useState(false);
-  const [showCall, setShowCall] = useState(false);
+  const messages = previewMessages(item.preview);
+  const draft = messages.length === 0 ? previewDraft(item.preview) : null;
+  const [showCall, setShowCall] = useState(() => messages.length === 0 && !draft);
   const decided = useRef(false);
   useEffect(() => {
     if (!busy) decided.current = false;
   }, [busy]);
-  const messages = previewMessages(item.preview);
-  const draft = messages.length === 0 ? previewDraft(item.preview) : null;
   const warning = item.warning || irreversibleWarning(item.tool, item.arguments);
   const title = item.title || "Change waiting for you";
 
@@ -119,6 +119,7 @@ export function Proof({
             value={note}
             onChange={(event) => setNote(event.target.value)}
             onKeyDown={(event) => {
+              if (isComposingKey(event)) return;
               if (event.key === "Escape") {
                 event.stopPropagation();
                 setRejecting(false);

@@ -62,22 +62,24 @@ export function ConnectionPill({ compact = false }: ConnectionPillProps) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <span
+        <button
+          type="button"
           className={cn(
-            "inline-flex items-center gap-1 font-mono text-2xs",
+            "inline-flex min-h-6 items-center gap-1 rounded-sm px-1 font-mono text-2xs outline-none focus-visible:ring-2 focus-visible:ring-ring",
             tone,
             compact && "justify-center",
           )}
-          aria-label={compact ? `Connection: ${label}` : undefined}
+          aria-label={`Connection: ${label}`}
         >
           <Icon
+            aria-hidden
             className={cn(
               "size-3",
               (status === "connecting" || status === "reconnecting") && "animate-spin",
             )}
           />
           {!compact ? label : null}
-        </span>
+        </button>
       </TooltipTrigger>
       <TooltipContent>
         {daemonDown
@@ -92,7 +94,7 @@ export function ConnectionPill({ compact = false }: ConnectionPillProps) {
                   : "Connected to mxr. Mail sync health is shown separately."
                 : "Not connected"}
         {lastErrorAt ? (
-          <div className="mt-1 opacity-60">
+          <div className="mt-1 text-text-3">
             last error: {new Date(lastErrorAt).toLocaleTimeString()}
           </div>
         ) : null}

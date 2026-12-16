@@ -136,6 +136,12 @@ async fn attachment_transfer_routes_return_path_free_typed_responses() {
         .await
         .unwrap();
     assert_eq!(metadata_response.status(), reqwest::StatusCode::OK);
+    assert_eq!(
+        metadata_response.headers()["cache-control"],
+        "private, max-age=86400, immutable"
+    );
+    assert_eq!(metadata_response.headers()["vary"], "Cookie, Authorization");
+    assert!(metadata_response.headers().get("etag").is_some());
     let metadata: serde_json::Value = metadata_response.json().await.unwrap();
     assert_eq!(metadata["filename"], "report.txt");
     assert_eq!(metadata["length_bytes"], 3);
@@ -154,9 +160,62 @@ async fn attachment_transfer_routes_return_path_free_typed_responses() {
         .await
         .unwrap();
     assert_eq!(chunk_response.status(), reqwest::StatusCode::OK);
+    let chunk_etag = chunk_response
+        .headers()
+        .get("etag")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(
+        chunk_response.headers()["cache-control"],
+        "private, max-age=86400, immutable"
+    );
+    assert_eq!(chunk_response.headers()["vary"], "Cookie, Authorization");
     let chunk: serde_json::Value = chunk_response.json().await.unwrap();
     assert_eq!(chunk["data_base64"], "YWJj");
     assert!(chunk.get("path").is_none());
+
+    let chunk_get_url = format!(
+        "{base}/chunk?message_id={message_id}&attachment_id={attachment_id}&offset=0&length=3"
+    );
+    let chunk_get = client
+        .get(&chunk_get_url)
+        .header("x-mxr-bridge-token", TEST_AUTH_TOKEN)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(chunk_get.status(), reqwest::StatusCode::OK);
+    assert_eq!(chunk_get.headers()["etag"], chunk_etag.as_str());
+    assert_eq!(
+        chunk_get.headers()["cache-control"],
+        "private, max-age=86400, immutable"
+    );
+    assert_eq!(chunk_get.headers()["vary"], "Cookie, Authorization");
+    let chunk_get_json: serde_json::Value = chunk_get.json().await.unwrap();
+    assert_eq!(chunk_get_json["data_base64"], "YWJj");
+
+    let chunk_not_modified = client
+        .get(&chunk_get_url)
+        .header("x-mxr-bridge-token", TEST_AUTH_TOKEN)
+        .header("if-none-match", &chunk_etag)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(
+        chunk_not_modified.status(),
+        reqwest::StatusCode::NOT_MODIFIED
+    );
+    assert_eq!(chunk_not_modified.headers()["etag"], chunk_etag.as_str());
+    assert_eq!(
+        chunk_not_modified.headers()["cache-control"],
+        "private, max-age=86400, immutable"
+    );
+    assert_eq!(
+        chunk_not_modified.headers()["vary"],
+        "Cookie, Authorization"
+    );
+    assert!(chunk_not_modified.bytes().await.unwrap().is_empty());
 }
 
 /// Read `session.draftPath` out of a compose-session response.
@@ -2740,6 +2799,12 @@ async fn inline_image_route_serves_materialized_cid_parts_only() {
         .unwrap();
     assert_eq!(ok.status(), reqwest::StatusCode::OK);
     assert_eq!(ok.headers()["content-type"], "image/png");
+    assert_eq!(
+        ok.headers()["cache-control"],
+        "private, max-age=86400, immutable"
+    );
+    assert_eq!(ok.headers()["vary"], "Cookie, Authorization");
+    let etag = ok.headers()["etag"].to_str().unwrap().to_owned();
     assert_eq!(ok.headers()["x-content-type-options"], "nosniff");
     assert_eq!(ok.headers()["content-disposition"], "inline");
     assert_eq!(
@@ -2747,6 +2812,22 @@ async fn inline_image_route_serves_materialized_cid_parts_only() {
         "default-src 'none'; sandbox"
     );
     assert_eq!(ok.bytes().await.unwrap().as_ref(), b"\x89PNG fake bytes");
+
+    let not_modified = client
+        .get(url("cid:logo@acme"))
+        .header("x-mxr-bridge-token", TEST_AUTH_TOKEN)
+        .header("if-none-match", &etag)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(not_modified.status(), reqwest::StatusCode::NOT_MODIFIED);
+    assert_eq!(not_modified.headers()["etag"], etag.as_str());
+    assert_eq!(
+        not_modified.headers()["cache-control"],
+        "private, max-age=86400, immutable"
+    );
+    assert_eq!(not_modified.headers()["vary"], "Cookie, Authorization");
+    assert!(not_modified.bytes().await.unwrap().is_empty());
 
     let svg = client
         .get(url("cid:pixel.svg"))
@@ -3154,6 +3235,14 @@ async fn health_nonce_returns_verified_hmac_proof_and_build_id() {
     let proof = body["proof"].as_str().unwrap();
     assert!(verify_bridge_identity_proof(TEST_AUTH_TOKEN, nonce, proof));
     assert!(!verify_bridge_identity_proof("wrong-token", nonce, proof));
+    assert_eq!(
+        body["protocol_version"].as_u64(),
+        Some(u64::from(IPC_PROTOCOL_VERSION))
+    );
+    assert_eq!(
+        body["min_protocol_version"].as_u64(),
+        Some(u64::from(mxr_protocol::MIN_COMPATIBLE_IPC_PROTOCOL_VERSION))
+    );
     assert_eq!(
         body["build_id"].as_str(),
         Some(mxr_client::current_daemon_build_id().as_str())

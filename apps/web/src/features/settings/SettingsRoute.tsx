@@ -13,6 +13,7 @@ import {
   Mic,
   Palette,
   Pencil,
+  ShieldCheck,
   SlidersHorizontal,
   Volume2,
   Users,
@@ -27,6 +28,7 @@ import { MarginaliaSection } from "./MarginaliaSection";
 import { NotificationsSection } from "./NotificationsSection";
 import { SoundSection } from "./SoundSection";
 import { ReaderSection } from "./ReaderSection";
+import { RemoteAccessSection } from "./RemoteAccessSection";
 import { SnippetsSection } from "./SnippetsSection";
 import { TokenSection } from "./TokenSection";
 import { VoiceSection } from "./VoiceSection";
@@ -120,6 +122,14 @@ const SECTIONS: SectionDef[] = [
     description: "How you write, learned from sent mail so drafts sound like you.",
     icon: Mic,
     render: () => <VoiceSection />,
+  },
+  {
+    id: "devices",
+    label: "Devices & passkeys",
+    description: "Passkeys, QR sign-in, pending approvals and paired computers.",
+    icon: ShieldCheck,
+    render: () => <RemoteAccessSection />,
+    aliases: ["passkeys", "remote"],
   },
   {
     id: "token",

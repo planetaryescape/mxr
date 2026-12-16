@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in to mxr</title>
+  <link rel="stylesheet" href="/api/v1/remote/auth/signin.css">
+</head>
+<body>
+  <main class="card">
+    <header class="head">
+      <div class="mark" aria-hidden="true">mxr</div>
+      <h1 id="signin-heading">Sign in to mxr</h1>
+      <p id="signin-subtitle" class="sub">Choose how you want to unlock your mailbox on this browser.</p>
+    </header>
+
+    <div id="status-banner" class="banner" role="status" aria-live="polite" hidden></div>
+
+    <section id="qr-section" class="panel" hidden>
+      <p class="panel-note">A sign-in link was opened from another signed-in device.</p>
+      <button id="qr-claim-btn" type="button" class="btn primary">Continue to mxr</button>
+    </section>
+
+    <section id="passkey-section" class="panel" hidden>
+      <button id="passkey-btn" type="button" class="btn primary">Sign in with passkey</button>
+      <p class="hint">Use Touch ID, Face ID, 1Password, or a security key.</p>
+    </section>
+
+    <section id="approval-section" class="panel">
+      <div id="approval-idle">
+        <button id="approval-btn" type="button" class="btn secondary">Approve from another device</button>
+        <p class="hint">Approve this browser from any already signed-in mxr browser without copying a long token.</p>
+      </div>
+      <div id="approval-pending" hidden>
+        <p class="panel-note">Confirm this code in <strong>Settings &rarr; Devices &amp; passkeys</strong> on a signed-in device:</p>
+        <div id="approval-code" class="code-box" aria-live="polite"></div>
+        <div class="row-between">
+          <span id="approval-timer" class="hint">Waiting for approval...</span>
+          <button id="approval-cancel-btn" type="button" class="link-btn">Cancel</button>
+        </div>
+      </div>
+    </section>
+
+    <details id="cli-details" class="details">
+      <summary>Use a CLI code from <code>mxr web</code></summary>
+      <form id="code-form" method="post" action="/api/v1/remote/browser-session" class="code-form">
+        <label for="code-input" class="field-label">Connection code</label>
+        <p class="hint">Run <code>mxr web</code> on a paired computer and paste its 64-character single-use code (valid for 2 minutes).</p>
+        <input id="code-input" name="code" type="password" required autocomplete="off" spellcheck="false" minlength="64" maxlength="128" placeholder="Paste 64-character code">
+        <button id="code-submit-btn" type="submit" class="btn secondary">Connect with code</button>
+      </form>
+    </details>
+  </main>
+  <script src="/api/v1/remote/auth/signin.js" defer></script>
+</body>
+</html>

@@ -23459,6 +23459,39 @@
           }
         }
       },
+      "PendingBrowserApproval": {
+        "type": "object",
+        "required": [
+          "request_id",
+          "code",
+          "device_name",
+          "approved",
+          "created_at",
+          "expires_at"
+        ],
+        "properties": {
+          "approved": {
+            "type": "boolean"
+          },
+          "code": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "device_name": {
+            "type": "string"
+          },
+          "expires_at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "request_id": {
+            "type": "string"
+          }
+        }
+      },
       "PendingPairing": {
         "type": "object",
         "required": [
@@ -27263,6 +27296,71 @@
           "mail_ai"
         ]
       },
+      "RemotePasskeyRecord": {
+        "type": "object",
+        "required": [
+          "credential_id",
+          "user_id",
+          "name",
+          "aaguid",
+          "device_type",
+          "backed_up",
+          "transports",
+          "created_at"
+        ],
+        "properties": {
+          "aaguid": {
+            "type": "string"
+          },
+          "backed_up": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "credential_id": {
+            "type": "string"
+          },
+          "device_type": {
+            "type": "string"
+          },
+          "last_used_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "transports": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "user_id": {
+            "type": "string"
+          }
+        }
+      },
+      "RemotePasskeyStored": {
+        "type": "object",
+        "required": [
+          "record",
+          "passkey_json"
+        ],
+        "properties": {
+          "passkey_json": {
+            "type": "string"
+          },
+          "record": {
+            "$ref": "#/components/schemas/RemotePasskeyRecord"
+          }
+        }
+      },
       "RemotePresence": {
         "type": "object",
         "required": [
@@ -27669,6 +27767,340 @@
                 "type": "string"
               }
             }
+          },
+          {
+            "type": "object",
+            "required": [
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "ListPasskeys"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "credential_id",
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "GetPasskey"
+                ]
+              },
+              "credential_id": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "HasPasskeys"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "record",
+              "passkey_json",
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "RegisterPasskey"
+                ]
+              },
+              "passkey_json": {
+                "type": "string"
+              },
+              "record": {
+                "$ref": "#/components/schemas/RemotePasskeyRecord"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "credential_id",
+              "passkey_json",
+              "backed_up",
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "CompletePasskeyAuth"
+                ]
+              },
+              "backed_up": {
+                "type": "boolean"
+              },
+              "credential_id": {
+                "type": "string"
+              },
+              "passkey_json": {
+                "type": "string"
+              },
+              "replace_session": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": false,
+                "prefixItems": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "string",
+                    "description": "Credential or verifier on the wire. Debug output never reveals its contents."
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "credential_id",
+              "name",
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "RenamePasskey"
+                ]
+              },
+              "credential_id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "credential_id",
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "DeletePasskey"
+                ]
+              },
+              "credential_id": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "device_name",
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "StartBrowserApproval"
+                ]
+              },
+              "device_name": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "ListBrowserApprovals"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "request_id",
+              "approved_by",
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "ApproveBrowserApproval"
+                ]
+              },
+              "approved_by": {
+                "type": "string"
+              },
+              "request_id": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "request_id",
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "RejectBrowserApproval"
+                ]
+              },
+              "request_id": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "request_id",
+              "claim_secret",
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "PollBrowserApproval"
+                ]
+              },
+              "claim_secret": {
+                "$ref": "#/components/schemas/RemoteSecret"
+              },
+              "replace_session": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": false,
+                "prefixItems": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "string",
+                    "description": "Credential or verifier on the wire. Debug output never reveals its contents."
+                  }
+                ]
+              },
+              "request_id": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "request_id",
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "RejectPairing"
+                ]
+              },
+              "request_id": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "created_by",
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "IssueQrTicket"
+                ]
+              },
+              "created_by": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "ticket",
+              "label",
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "ClaimQrTicket"
+                ]
+              },
+              "label": {
+                "type": "string"
+              },
+              "replace_session": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": false,
+                "prefixItems": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "string",
+                    "description": "Credential or verifier on the wire. Debug output never reveals its contents."
+                  }
+                ]
+              },
+              "ticket": {
+                "$ref": "#/components/schemas/RemoteSecret"
+              }
+            }
           }
         ]
       },
@@ -27919,6 +28351,236 @@
                 "enum": [
                   "Cleaned"
                 ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "passkeys",
+              "workspace_id",
+              "result"
+            ],
+            "properties": {
+              "passkeys": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/RemotePasskeyStored"
+                }
+              },
+              "result": {
+                "type": "string",
+                "enum": [
+                  "Passkeys"
+                ]
+              },
+              "workspace_id": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "result"
+            ],
+            "properties": {
+              "passkey": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/RemotePasskeyStored"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "result": {
+                "type": "string",
+                "enum": [
+                  "Passkey"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "has_passkeys",
+              "result"
+            ],
+            "properties": {
+              "has_passkeys": {
+                "type": "boolean"
+              },
+              "result": {
+                "type": "string",
+                "enum": [
+                  "HasPasskeys"
+                ]
+              },
+              "workspace_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "passkey",
+              "result"
+            ],
+            "properties": {
+              "passkey": {
+                "$ref": "#/components/schemas/RemotePasskeyRecord"
+              },
+              "result": {
+                "type": "string",
+                "enum": [
+                  "PasskeyRecord"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "result"
+            ],
+            "properties": {
+              "result": {
+                "type": "string",
+                "enum": [
+                  "Deleted"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "approval",
+              "claim_secret",
+              "result"
+            ],
+            "properties": {
+              "approval": {
+                "$ref": "#/components/schemas/PendingBrowserApproval"
+              },
+              "claim_secret": {
+                "$ref": "#/components/schemas/RemoteSecret"
+              },
+              "result": {
+                "type": "string",
+                "enum": [
+                  "BrowserApprovalStarted"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "approvals",
+              "result"
+            ],
+            "properties": {
+              "approvals": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PendingBrowserApproval"
+                }
+              },
+              "result": {
+                "type": "string",
+                "enum": [
+                  "BrowserApprovals"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "approval",
+              "result"
+            ],
+            "properties": {
+              "approval": {
+                "$ref": "#/components/schemas/PendingBrowserApproval"
+              },
+              "result": {
+                "type": "string",
+                "enum": [
+                  "BrowserApproval"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "status",
+              "result"
+            ],
+            "properties": {
+              "expires_at": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64"
+              },
+              "mail_secret": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/RemoteSecret"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "result": {
+                "type": "string",
+                "enum": [
+                  "BrowserApprovalPoll"
+                ]
+              },
+              "session_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "ticket",
+              "expires_at",
+              "result"
+            ],
+            "properties": {
+              "expires_at": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "result": {
+                "type": "string",
+                "enum": [
+                  "QrTicket"
+                ]
+              },
+              "ticket": {
+                "$ref": "#/components/schemas/RemoteSecret"
               }
             }
           }

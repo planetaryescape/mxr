@@ -795,3 +795,361 @@ async fn bare_remote_gateway_serves_native_bearer_api_and_ready_while_hiding_una
     http.abort();
     ipc.abort();
 }
+
+#[tokio::test]
+async fn passkey_status_browser_approval_and_qr_ticket_flows_issue_browser_sessions() {
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("passkey-flow.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    let owner_secret = "a".repeat(64);
+    let owner_session_id = uuid::Uuid::now_v7().to_string();
+    let owner_cookie = format!("{COOKIE}=browser:{owner_session_id}:{owner_secret}");
+    let bearer_secret = "b".repeat(64);
+    let approval_secret = "c".repeat(64);
+    let approved_flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let approved_flag_ipc = approved_flag.clone();
+    let issued_ticket = "d".repeat(64);
+    let issued_ticket_ipc = issued_ticket.clone();
+    let owner_secret_ipc = owner_secret.clone();
+    let owner_session_ipc = owner_session_id.clone();
+    let approval_secret_ipc = approval_secret.clone();
+
+    let ipc = tokio::spawn(async move {
+        loop {
+            let Ok((stream, _)) = listener.accept().await else {
+                break;
+            };
+            let approved_flag = approved_flag_ipc.clone();
+            let issued_ticket = issued_ticket_ipc.clone();
+            let owner_secret = owner_secret_ipc.clone();
+            let owner_session = owner_session_ipc.clone();
+            let approval_secret = approval_secret_ipc.clone();
+            tokio::spawn(async move {
+                let mut framed = Framed::new(stream, IpcCodec::new());
+                while let Some(Ok(message)) = framed.next().await {
+                    let IpcPayload::Request(request) = message.payload else {
+                        continue;
+                    };
+                    let data = match request {
+                        IpcRequest::DeclareClient { .. } => ResponseData::Ack,
+                        IpcRequest::GetDaemonIdentity => ResponseData::DaemonIdentity {
+                            protocol_version: IPC_PROTOCOL_VERSION,
+                            daemon_version: env!("CARGO_PKG_VERSION").into(),
+                            daemon_build_id: mxr_client::current_daemon_build_id(),
+                            daemon_pid: 1,
+                        },
+                        IpcRequest::RemoteAuthority { request } => match request {
+                            RemoteRequest::HasPasskeys => ResponseData::RemoteAuthority {
+                                response: RemoteResponse::HasPasskeys {
+                                    has_passkeys: true,
+                                    workspace_id: Some(uuid::Uuid::now_v7().to_string()),
+                                },
+                            },
+                            RemoteRequest::Authenticate {
+                                client_id,
+                                mail_secret,
+                            } if client_id == format!("browser:{owner_session}")
+                                && mail_secret.expose() == owner_secret =>
+                            {
+                                ResponseData::RemoteAuthority {
+                                    response: RemoteResponse::Client {
+                                        client: RegisteredClient {
+                                            capabilities: vec![
+                                                RemoteCapability::MailRead,
+                                                RemoteCapability::MailSend,
+                                                RemoteCapability::MailTriage,
+                                                RemoteCapability::MailAi,
+                                            ],
+                                            client_id: format!("host-browser:{owner_session}"),
+                                            name: "Owner Browser".into(),
+                                            created_at: 100,
+                                            expires_at: 9_999_999_999,
+                                            revoked_at: None,
+                                        },
+                                        dry_run: false,
+                                    },
+                                }
+                            }
+                            RemoteRequest::TouchSession { .. } => ResponseData::RemoteAuthority {
+                                response: RemoteResponse::Client {
+                                    client: RegisteredClient {
+                                        capabilities: vec![
+                                            RemoteCapability::MailRead,
+                                            RemoteCapability::MailSend,
+                                            RemoteCapability::MailTriage,
+                                            RemoteCapability::MailAi,
+                                        ],
+                                        client_id: format!("host-browser:{owner_session}"),
+                                        name: "Owner Browser".into(),
+                                        created_at: 100,
+                                        expires_at: 9_999_999_999,
+                                        revoked_at: None,
+                                    },
+                                    dry_run: false,
+                                },
+                            },
+                            RemoteRequest::StartBrowserApproval { device_name } => {
+                                ResponseData::RemoteAuthority {
+                                    response: RemoteResponse::BrowserApprovalStarted {
+                                        approval: mxr_core::PendingBrowserApproval {
+                                            request_id: "req-1".into(),
+                                            code: "K7M9-P2W4".into(),
+                                            device_name,
+                                            approved: false,
+                                            created_at: 100,
+                                            expires_at: 9_999_999_999,
+                                        },
+                                        claim_secret: RemoteSecret::new(approval_secret.clone()),
+                                    },
+                                }
+                            }
+                            RemoteRequest::ApproveBrowserApproval { request_id, .. } => {
+                                approved_flag.store(true, Ordering::SeqCst);
+                                ResponseData::RemoteAuthority {
+                                    response: RemoteResponse::BrowserApproval {
+                                        approval: mxr_core::PendingBrowserApproval {
+                                            request_id,
+                                            code: "K7M9-P2W4".into(),
+                                            device_name: "Safari on iPhone".into(),
+                                            approved: true,
+                                            created_at: 100,
+                                            expires_at: 9_999_999_999,
+                                        },
+                                    },
+                                }
+                            }
+                            RemoteRequest::PollBrowserApproval { .. } => {
+                                if approved_flag.load(Ordering::SeqCst) {
+                                    ResponseData::RemoteAuthority {
+                                        response: RemoteResponse::BrowserApprovalPoll {
+                                            status: "approved".into(),
+                                            session_id: Some(format!(
+                                                "browser:{}",
+                                                uuid::Uuid::now_v7()
+                                            )),
+                                            mail_secret: Some(RemoteSecret::new("e".repeat(64))),
+                                            expires_at: Some(9_999_999_999),
+                                        },
+                                    }
+                                } else {
+                                    ResponseData::RemoteAuthority {
+                                        response: RemoteResponse::BrowserApprovalPoll {
+                                            status: "pending".into(),
+                                            session_id: None,
+                                            mail_secret: None,
+                                            expires_at: None,
+                                        },
+                                    }
+                                }
+                            }
+                            RemoteRequest::IssueQrTicket { .. } => ResponseData::RemoteAuthority {
+                                response: RemoteResponse::QrTicket {
+                                    ticket: RemoteSecret::new(issued_ticket.clone()),
+                                    expires_at: 9_999_999_999,
+                                },
+                            },
+                            RemoteRequest::ClaimQrTicket { ticket, .. }
+                                if ticket.expose() == issued_ticket =>
+                            {
+                                ResponseData::RemoteAuthority {
+                                    response: RemoteResponse::BrowserSession {
+                                        session_id: format!("browser:{}", uuid::Uuid::now_v7()),
+                                        mail_secret: RemoteSecret::new("f".repeat(64)),
+                                        expires_at: 9_999_999_999,
+                                    },
+                                }
+                            }
+                            _ => {
+                                let _ = framed
+                                    .send(IpcMessage {
+                                        expected_workspace: None,
+                                        id: message.id,
+                                        source: ClientKind::Daemon,
+                                        payload: IpcPayload::Response(IpcResponse::Error {
+                                            code: "denied".into(),
+                                            message: "denied".into(),
+                                            kind: IpcErrorKind::Auth,
+                                            details: None,
+                                            retryable: false,
+                                        }),
+                                    })
+                                    .await;
+                                continue;
+                            }
+                        },
+                        _ => ResponseData::Pong,
+                    };
+                    let _ = framed
+                        .send(IpcMessage {
+                            expected_workspace: None,
+                            id: message.id,
+                            source: ClientKind::Daemon,
+                            payload: IpcPayload::Response(IpcResponse::Ok { data }),
+                        })
+                        .await;
+                }
+            });
+        }
+    });
+
+    let http_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = http_listener.local_addr().unwrap();
+    let base = format!("http://{addr}");
+    let app = router(socket, "https://mail.example.test").unwrap();
+    let http = tokio::spawn(async move {
+        axum::serve(http_listener, app).await.unwrap();
+    });
+
+    let client = reqwest::Client::new();
+
+    let status = client
+        .get(format!("{base}/api/v1/remote/auth/status"))
+        .header("host", "mail.example.test")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(status.status(), reqwest::StatusCode::OK);
+    let status_json: serde_json::Value = status.json().await.unwrap();
+    assert_eq!(status_json["has_passkeys"], true);
+    assert_eq!(status_json["rp_id"], "mail.example.test");
+
+    let css = client
+        .get(format!("{base}/api/v1/remote/auth/signin.css"))
+        .header("host", "mail.example.test")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(css.status(), reqwest::StatusCode::OK);
+    let js = client
+        .get(format!("{base}/api/v1/remote/auth/signin.js"))
+        .header("host", "mail.example.test")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(js.status(), reqwest::StatusCode::OK);
+
+    let passkey_start = client
+        .post(format!("{base}/api/v1/remote/auth/passkey/start"))
+        .header("host", "mail.example.test")
+        .header("origin", "https://mail.example.test")
+        .json(&serde_json::json!({}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(passkey_start.status(), reqwest::StatusCode::OK);
+    let pk_json: serde_json::Value = passkey_start.json().await.unwrap();
+    assert!(pk_json["ceremony_id"].is_string());
+    assert_eq!(pk_json["options"]["rpId"], "mail.example.test");
+
+    let start_approval = client
+        .post(format!("{base}/api/v1/remote/auth/approval/start"))
+        .header("host", "mail.example.test")
+        .header("origin", "https://mail.example.test")
+        .json(&serde_json::json!({ "device_name": "Safari on iPhone" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(start_approval.status(), reqwest::StatusCode::OK);
+    let app_json: serde_json::Value = start_approval.json().await.unwrap();
+    assert_eq!(app_json["code"], "K7M9-P2W4");
+
+    let poll_pending = client
+        .post(format!("{base}/api/v1/remote/auth/approval/poll"))
+        .header("host", "mail.example.test")
+        .header("origin", "https://mail.example.test")
+        .json(&serde_json::json!({
+            "request_id": "req-1",
+            "claim_secret": approval_secret,
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(poll_pending.status(), reqwest::StatusCode::OK);
+    assert_eq!(
+        poll_pending.json::<serde_json::Value>().await.unwrap()["status"],
+        "pending"
+    );
+
+    let approve = client
+        .post(format!(
+            "{base}/api/v1/remote/access/browser-approvals/req-1/approve"
+        ))
+        .header("host", "mail.example.test")
+        .header("origin", "https://mail.example.test")
+        .header("cookie", &owner_cookie)
+        .json(&serde_json::json!({}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(approve.status(), reqwest::StatusCode::OK);
+
+    let poll_done = client
+        .post(format!("{base}/api/v1/remote/auth/approval/poll"))
+        .header("host", "mail.example.test")
+        .header("origin", "https://mail.example.test")
+        .json(&serde_json::json!({
+            "request_id": "req-1",
+            "claim_secret": approval_secret,
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(poll_done.status(), reqwest::StatusCode::OK);
+    assert!(poll_done
+        .headers()
+        .get("set-cookie")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .starts_with("__Host-mxr-session=browser:"));
+    assert_eq!(
+        poll_done.headers().get("clear-site-data").unwrap(),
+        "\"cache\", \"storage\""
+    );
+
+    let bearer_blocked = client
+        .get(format!("{base}/api/v1/remote/access/overview"))
+        .header("host", "mail.example.test")
+        .header("authorization", format!("Bearer cli-1:{bearer_secret}"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(bearer_blocked.status(), reqwest::StatusCode::UNAUTHORIZED);
+
+    let qr_res = client
+        .post(format!("{base}/api/v1/remote/access/qr"))
+        .header("host", "mail.example.test")
+        .header("origin", "https://mail.example.test")
+        .header("cookie", &owner_cookie)
+        .json(&serde_json::json!({}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(qr_res.status(), reqwest::StatusCode::OK);
+    let qr_json: serde_json::Value = qr_res.json().await.unwrap();
+    assert!(qr_json["url"]
+        .as_str()
+        .unwrap()
+        .starts_with("https://mail.example.test/#mxr-ticket="));
+    assert!(qr_json["svg"].as_str().unwrap().contains("<svg"));
+
+    let qr_claim = client
+        .post(format!("{base}/api/v1/remote/auth/qr/claim"))
+        .header("host", "mail.example.test")
+        .header("origin", "https://mail.example.test")
+        .json(&serde_json::json!({ "ticket": issued_ticket }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(qr_claim.status(), reqwest::StatusCode::OK);
+    assert!(qr_claim
+        .headers()
+        .get("set-cookie")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .starts_with("__Host-mxr-session=browser:"));
+
+    http.abort();
+    ipc.abort();
+}

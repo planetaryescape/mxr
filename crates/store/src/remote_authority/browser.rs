@@ -119,12 +119,15 @@ impl crate::Store {
         .bind(session_id)
         .bind(now)
         .fetch_optional(self.reader())
-        .await?
-        .ok_or_else(denied)?;
-        if !matches(&row.get::<String, _>("session_proof"), &proof) {
-            return Err(denied());
+        .await?;
+        if let Some(row) = row {
+            if !matches(&row.get::<String, _>("session_proof"), &proof) {
+                return Err(denied());
+            }
+            return Ok(client(&row));
         }
-        Ok(client(&row))
+        self.authenticate_owner_browser_session(session_id, mail, now)
+            .await
     }
 }
 

@@ -1,6 +1,7 @@
 import { Eye, EyeOff } from "lucide-react";
 import { useState } from "react";
 
+import { RemoteAccessSection } from "./RemoteAccessSection";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -22,18 +23,15 @@ export function TokenSection() {
   const [checking, setChecking] = useState(false);
 
   if (token === "browser-session") {
-    return (
-      <div className="space-y-4">
-        <p className="max-w-prose text-sm text-muted-foreground">
-          This browser uses a private session on your mail host. Run <code>mxr web</code> again, or
-          reopen the desktop app, to reconnect with a fresh single-use code.
-        </p>
-        {reason === "expired" ? (
+    if (reason === "expired") {
+      return (
+        <div className="space-y-4">
           <Alert variant="destructive">Your hosted session expired or was revoked.</Alert>
-        ) : null}
-        <Button onClick={() => window.location.assign("/")}>Enter connection code</Button>
-      </div>
-    );
+          <Button onClick={() => window.location.assign("/")}>Sign in again</Button>
+        </div>
+      );
+    }
+    return <RemoteAccessSection />;
   }
 
   return (

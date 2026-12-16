@@ -275,6 +275,201 @@ pub(super) async fn handle(
                 client_id: client_id.clone(),
             }
         }
+        RemoteRequest::ListPasskeys => {
+            let (workspace_id, _) = state
+                .store
+                .archive_workspace()
+                .await
+                .map_err(authority_error)?;
+            let passkeys = state
+                .store
+                .list_remote_passkeys()
+                .await
+                .map_err(authority_error)?;
+            RemoteResponse::Passkeys {
+                passkeys,
+                workspace_id,
+            }
+        }
+        RemoteRequest::GetPasskey { credential_id } => RemoteResponse::Passkey {
+            passkey: state
+                .store
+                .get_remote_passkey(credential_id)
+                .await
+                .map_err(authority_error)?,
+        },
+        RemoteRequest::HasPasskeys => {
+            let has_passkeys = state
+                .store
+                .has_remote_passkeys()
+                .await
+                .map_err(authority_error)?;
+            let workspace_id = state
+                .store
+                .read_archive_workspace()
+                .await
+                .map_err(authority_error)?
+                .map(|(workspace_id, _)| workspace_id);
+            RemoteResponse::HasPasskeys {
+                has_passkeys,
+                workspace_id,
+            }
+        }
+        RemoteRequest::RegisterPasskey {
+            record,
+            passkey_json,
+        } => RemoteResponse::PasskeyRecord {
+            passkey: state
+                .store
+                .register_remote_passkey(record, passkey_json, now)
+                .await
+                .map_err(authority_error)?,
+        },
+        RemoteRequest::CompletePasskeyAuth {
+            credential_id,
+            passkey_json,
+            backed_up,
+            replace_session,
+        } => {
+            let (session_id, mail_secret, expires_at) = state
+                .store
+                .complete_passkey_auth(
+                    credential_id,
+                    passkey_json,
+                    *backed_up,
+                    replace_session.as_ref(),
+                    now,
+                )
+                .await
+                .map_err(authority_error)?;
+            RemoteResponse::BrowserSession {
+                session_id,
+                mail_secret,
+                expires_at,
+            }
+        }
+        RemoteRequest::RenamePasskey {
+            credential_id,
+            name,
+        } => RemoteResponse::PasskeyRecord {
+            passkey: state
+                .store
+                .rename_remote_passkey(credential_id, name)
+                .await
+                .map_err(authority_error)?,
+        },
+        RemoteRequest::DeletePasskey { credential_id } => {
+            state
+                .store
+                .delete_remote_passkey(credential_id)
+                .await
+                .map_err(authority_error)?;
+            state
+                .remote_lifecycle
+                .close_client(&format!("host-passkey:{credential_id}"), now);
+            RemoteResponse::Deleted
+        }
+        RemoteRequest::StartBrowserApproval { device_name } => {
+            let (approval, claim_secret) = state
+                .store
+                .start_browser_approval(device_name, now)
+                .await
+                .map_err(authority_error)?;
+            RemoteResponse::BrowserApprovalStarted {
+                approval,
+                claim_secret,
+            }
+        }
+        RemoteRequest::ListBrowserApprovals => RemoteResponse::BrowserApprovals {
+            approvals: state
+                .store
+                .list_browser_approvals(now)
+                .await
+                .map_err(authority_error)?,
+        },
+        RemoteRequest::ApproveBrowserApproval {
+            request_id,
+            approved_by,
+        } => RemoteResponse::BrowserApproval {
+            approval: state
+                .store
+                .approve_browser_approval(request_id, approved_by, now)
+                .await
+                .map_err(authority_error)?,
+        },
+        RemoteRequest::RejectBrowserApproval { request_id } => {
+            state
+                .store
+                .reject_browser_approval(request_id)
+                .await
+                .map_err(authority_error)?;
+            RemoteResponse::Deleted
+        }
+        RemoteRequest::PollBrowserApproval {
+            request_id,
+            claim_secret,
+            replace_session,
+        } => match state
+            .store
+            .poll_browser_approval(request_id, claim_secret, replace_session.as_ref(), now)
+            .await
+            .map_err(authority_error)?
+        {
+            mxr_store::BrowserApprovalPoll::Pending => RemoteResponse::BrowserApprovalPoll {
+                status: "pending".into(),
+                session_id: None,
+                mail_secret: None,
+                expires_at: None,
+            },
+            mxr_store::BrowserApprovalPoll::Approved {
+                session_id,
+                mail_secret,
+                expires_at,
+            } => RemoteResponse::BrowserApprovalPoll {
+                status: "approved".into(),
+                session_id: Some(session_id),
+                mail_secret: Some(mail_secret),
+                expires_at: Some(expires_at),
+            },
+            mxr_store::BrowserApprovalPoll::Expired => RemoteResponse::BrowserApprovalPoll {
+                status: "expired".into(),
+                session_id: None,
+                mail_secret: None,
+                expires_at: None,
+            },
+        },
+        RemoteRequest::RejectPairing { request_id } => {
+            state
+                .store
+                .reject_remote_pairing(request_id)
+                .await
+                .map_err(authority_error)?;
+            RemoteResponse::Deleted
+        }
+        RemoteRequest::IssueQrTicket { created_by } => {
+            let (ticket, expires_at) = state
+                .store
+                .issue_qr_ticket(created_by, now)
+                .await
+                .map_err(authority_error)?;
+            RemoteResponse::QrTicket { ticket, expires_at }
+        }
+        RemoteRequest::ClaimQrTicket {
+            ticket,
+            label,
+            replace_session,
+        } => {
+            let (session_id, mail_secret, expires_at) = state
+                .store
+                .claim_qr_ticket(ticket, label, replace_session.as_ref(), now)
+                .await
+                .map_err(authority_error)?;
+            RemoteResponse::BrowserSession {
+                session_id,
+                mail_secret,
+                expires_at,
+            }
+        }
     };
     Ok(ResponseData::RemoteAuthority { response })
 }

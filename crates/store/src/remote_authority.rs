@@ -1,6 +1,8 @@
 //! Transactional registration authority. A single writer transaction orders claim/revoke.
 use mxr_core::{HostAuthority, PendingPairing, RegisteredClient, RemoteCapability, RemoteSecret};
 mod browser;
+mod passkeys;
+pub use passkeys::BrowserApprovalPoll;
 use sha2::{Digest, Sha256};
 use sqlx::{Row, Sqlite, Transaction};
 
@@ -162,7 +164,7 @@ impl crate::Store {
         let stale:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM remote_host WHERE workspace_id<>? OR recovery_generation<>?)").bind(&workspace_id).bind(&recovery_generation).fetch_one(&mut *tx).await?;
         if stale {
             sqlx::raw_sql(
-                "DELETE FROM remote_clients; DELETE FROM remote_pairings; DELETE FROM remote_pairing_retirements; DELETE FROM remote_host;",
+                "DELETE FROM remote_qr_tickets; DELETE FROM remote_browser_approvals; DELETE FROM remote_passkey_sessions; DELETE FROM remote_passkeys; DELETE FROM remote_clients; DELETE FROM remote_pairings; DELETE FROM remote_pairing_retirements; DELETE FROM remote_host;",
             )
             .execute(&mut *tx)
             .await?;

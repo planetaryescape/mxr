@@ -266,6 +266,8 @@ anyhow = "1"
 
 # Security
 constant_time_eq = "0.6"
+webauthn-rs = { version = "0.6.3", features = ["conditional-ui"] }
+qrcode = { version = "0.15", default-features = false, features = ["svg"] }
 
 # Logging
 tracing = "0.1"

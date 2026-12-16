@@ -2,9 +2,12 @@ mod cli_host;
 
 use std::process::ExitCode;
 
-#[cfg(all(target_os = "linux", target_env = "gnu"))]
+#[cfg(any(target_os = "macos", all(target_os = "linux", target_env = "gnu")))]
 #[global_allocator]
 static GLOBAL: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
+
+#[cfg(target_os = "macos")]
+use tikv_jemalloc_sys as _;
 
 const WORKER_STACK_BYTES: usize = 8 * 1024 * 1024;
 const CLI_STACK_BYTES: usize = 32 * 1024 * 1024;

@@ -9,6 +9,7 @@
 #[doc(hidden)]
 pub mod account_identity;
 pub mod activity;
+pub(crate) mod allocator;
 mod assistant;
 pub mod backup;
 pub(crate) mod bridge;

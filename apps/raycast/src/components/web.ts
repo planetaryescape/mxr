@@ -18,5 +18,5 @@ export const web = {
 };
 
 export function useWebBase(): string | undefined {
-  return usePromise(webBase).data;
+  return usePromise(webBase, [], { onError: () => undefined }).data;
 }

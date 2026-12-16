@@ -4,8 +4,8 @@ use axum::{
     http::{header, HeaderValue, Method, StatusCode},
     middleware::Next,
     response::{Html, IntoResponse, Redirect, Response},
-    routing::post,
-    Router,
+    routing::{get, post},
+    Json, Router,
 };
 use mxr_client::{ClientError, IpcConnection};
 use mxr_core::RemoteSecret;
@@ -107,12 +107,37 @@ pub(super) fn router_with_authority(
         authority_client,
     });
     Ok(crate::router::app_with_state(app)
+        .route("/api/v1/remote/ready", get(ready).with_state(state.clone()))
         .route(
             "/api/v1/remote/browser-session",
             post(claim).with_state(state.clone()),
         )
         .layer(axum::middleware::from_fn_with_state(state, authorize))
         .layer(axum::middleware::from_fn(browser_security_headers)))
+}
+
+pub(super) fn native_bearer_router(authority_client: Arc<RemoteAuthority>) -> Router {
+    let token = format!(
+        "{}{}",
+        uuid::Uuid::now_v7().simple(),
+        uuid::Uuid::now_v7().simple()
+    );
+    let config = WebServerConfig::new(authority_client.socket().to_path_buf(), token)
+        .with_auto_local_token(false);
+    let app = AppState::new(config);
+    let state = Arc::new(BrowserState {
+        app: app.clone(),
+        origin: String::new(),
+        authority: String::new(),
+        authority_client,
+    });
+    crate::router::native_api_with_state(app)
+        .route("/api/v1/remote/ready", get(ready).with_state(state.clone()))
+        .layer(axum::middleware::from_fn_with_state(
+            state,
+            authorize_native_bearer,
+        ))
+        .layer(axum::middleware::from_fn(browser_security_headers))
 }
 
 async fn browser_security_headers(request: Request, next: Next) -> Response {
@@ -196,7 +221,7 @@ fn is_blocked_remote_path(path: &str) -> bool {
 
 async fn authorize(
     State(state): State<Arc<BrowserState>>,
-    mut request: Request,
+    request: Request,
     next: Next,
 ) -> Response {
     if request
@@ -224,7 +249,7 @@ async fn authorize(
         && cookie_proof.is_none()
         && request.headers().get(header::AUTHORIZATION).is_some();
 
-    let mut proof = if native_bearer_attempt {
+    let proof = if native_bearer_attempt {
         if origin.is_some() || sec_fetch_site.is_some_and(|v| v.eq_ignore_ascii_case("cross-site"))
         {
             return StatusCode::FORBIDDEN.into_response();
@@ -270,6 +295,45 @@ async fn authorize(
         proof
     };
 
+    run_authorized(state, proof, request, next).await
+}
+
+async fn authorize_native_bearer(
+    State(state): State<Arc<BrowserState>>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let path = request.uri().path();
+    if !path.starts_with("/api/")
+        || path == "/api/v1/remote/browser-session"
+        || path == "/api/v1/remote/browser-launch"
+        || request.headers().get(header::AUTHORIZATION).is_none()
+    {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let origin = request
+        .headers()
+        .get(header::ORIGIN)
+        .and_then(|h| h.to_str().ok());
+    let sec_fetch_site = request
+        .headers()
+        .get("sec-fetch-site")
+        .and_then(|h| h.to_str().ok());
+    if origin.is_some() || sec_fetch_site.is_some_and(|v| v.eq_ignore_ascii_case("cross-site")) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let Some(proof) = bearer_proof(&request, &state.authority_client) else {
+        return unauthorized_json();
+    };
+    run_authorized(state, proof, request, next).await
+}
+
+async fn run_authorized(
+    state: Arc<BrowserState>,
+    mut proof: Proof,
+    mut request: Request,
+    next: Next,
+) -> Response {
     match state
         .authority_client
         .authenticate_owner(&proof.id, &proof.secret)
@@ -282,7 +346,8 @@ async fn authorize(
 
     let path = request.uri().path();
     let outcome_query = (request.method() == Method::GET
-        && (path.starts_with("/api/v1/mail/send-outcomes/")
+        && (path == "/api/v1/remote/ready"
+            || path.starts_with("/api/v1/mail/send-outcomes/")
             || path.starts_with("/api/v1/mail/jobs/")))
         || (request.method() == Method::POST && path == "/api/v1/mail/archive-operations/query");
     if !touch_proof(&proof).await && !outcome_query {
@@ -336,6 +401,44 @@ async fn authorize(
             .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     }
     response
+}
+
+async fn ready(
+    State(state): State<Arc<BrowserState>>,
+) -> Result<Json<serde_json::Value>, BridgeError> {
+    let mut connection = connect(&state.app.config.socket_path, ClientKind::Web)
+        .await
+        .map_err(crate::map_bridge_error)?;
+    match connection
+        .request(IpcRequest::GetRemoteReady)
+        .await
+        .map_err(crate::map_bridge_error)?
+    {
+        ResponseData::RemoteReady {
+            protocol_version,
+            min_protocol_version,
+            host_id,
+            workspace,
+            client_id,
+            capabilities,
+            accepting_mail,
+            shutdown_deadline_at,
+            boot_id,
+            ..
+        } => Ok(Json(serde_json::json!({
+            "protocol_version": protocol_version,
+            "min_protocol_version": min_protocol_version,
+            "host_id": host_id,
+            "workspace": workspace,
+            "client_id": client_id,
+            "capabilities": capabilities,
+            "accepting_mail": accepting_mail,
+            "shutdown_deadline_at": shutdown_deadline_at,
+            "boot_id": boot_id,
+            "web_enabled": !state.origin.is_empty(),
+        }))),
+        _ => Err(BridgeError::UnexpectedResponse),
+    }
 }
 
 #[derive(Deserialize)]

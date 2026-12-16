@@ -525,3 +525,273 @@ async fn native_bearer_authenticates_api_requests_and_keeps_host_routes_blocked(
     http.abort();
     ipc.abort();
 }
+
+#[tokio::test]
+async fn bare_remote_gateway_serves_native_bearer_api_and_ready_while_hiding_unauthenticated_paths()
+{
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("bare-native-gateway.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    let draining = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let draining_bg = draining.clone();
+    let touch_denials = Arc::new(AtomicUsize::new(0));
+    let touch_denials_bg = touch_denials.clone();
+    let secret = "e".repeat(64);
+    let draining_secret = "9".repeat(64);
+    let expected_secret = secret.clone();
+    let expected_draining_secret = draining_secret.clone();
+
+    let ipc = tokio::spawn(async move {
+        while let Ok((io, _)) = listener.accept().await {
+            let draining_bg = draining_bg.clone();
+            let touch_denials_bg = touch_denials_bg.clone();
+            let expected_secret = expected_secret.clone();
+            let expected_draining_secret = expected_draining_secret.clone();
+            tokio::spawn(async move {
+                let mut framed = Framed::new(io, IpcCodec::new());
+                while let Some(Ok(frame)) = framed.next().await {
+                    let is_draining = draining_bg.load(Ordering::SeqCst);
+                    let response = match &frame.payload {
+                        IpcPayload::Request(IpcRequest::DeclareClient { .. }) => IpcResponse::Ok {
+                            data: ResponseData::Ack,
+                        },
+                        IpcPayload::Request(IpcRequest::GetDaemonIdentity) => IpcResponse::Ok {
+                            data: ResponseData::DaemonIdentity {
+                                protocol_version: IPC_PROTOCOL_VERSION,
+                                daemon_version: env!("CARGO_PKG_VERSION").into(),
+                                daemon_build_id: mxr_client::current_daemon_build_id(),
+                                daemon_pid: 1,
+                            },
+                        },
+                        IpcPayload::Request(IpcRequest::RemoteAuthority { request }) => {
+                            match request {
+                                RemoteRequest::Authenticate {
+                                    client_id,
+                                    mail_secret,
+                                } if (client_id == "raycast-bare"
+                                    && mail_secret.expose() == expected_secret)
+                                    || (client_id == "raycast-draining"
+                                        && mail_secret.expose() == expected_draining_secret) =>
+                                {
+                                    IpcResponse::Ok {
+                                        data: ResponseData::RemoteAuthority {
+                                            response: RemoteResponse::Client {
+                                                client: RegisteredClient {
+                                                    client_id: client_id.clone(),
+                                                    name: "Raycast".into(),
+                                                    capabilities: vec![RemoteCapability::MailRead],
+                                                    created_at: 0,
+                                                    expires_at: i64::MAX,
+                                                    revoked_at: None,
+                                                },
+                                                dry_run: false,
+                                            },
+                                        },
+                                    }
+                                }
+                                RemoteRequest::TouchSession { client_id, .. } if !is_draining => {
+                                    IpcResponse::Ok {
+                                        data: ResponseData::RemoteAuthority {
+                                            response: RemoteResponse::Client {
+                                                client: RegisteredClient {
+                                                    client_id: client_id.clone(),
+                                                    name: "Raycast".into(),
+                                                    capabilities: vec![RemoteCapability::MailRead],
+                                                    created_at: 0,
+                                                    expires_at: i64::MAX,
+                                                    revoked_at: None,
+                                                },
+                                                dry_run: false,
+                                            },
+                                        },
+                                    }
+                                }
+                                RemoteRequest::TouchSession { .. } => {
+                                    touch_denials_bg.fetch_add(1, Ordering::SeqCst);
+                                    IpcResponse::Error {
+                                        message: "Remote authority denied".into(),
+                                        kind: IpcErrorKind::Auth,
+                                        code: "remote_authority_denied".into(),
+                                        retryable: false,
+                                        details: None,
+                                    }
+                                }
+                                _ => IpcResponse::Error {
+                                    message: "Remote authority denied".into(),
+                                    kind: IpcErrorKind::Auth,
+                                    code: "remote_authority_denied".into(),
+                                    retryable: false,
+                                    details: None,
+                                },
+                            }
+                        }
+                        IpcPayload::Request(IpcRequest::RemoteRead {
+                            client_id,
+                            mail_secret,
+                            request,
+                            ..
+                        }) => {
+                            assert!(
+                                (client_id == "raycast-bare"
+                                    && mail_secret.expose() == expected_secret)
+                                    || (client_id == "raycast-draining"
+                                        && mail_secret.expose() == expected_draining_secret)
+                            );
+                            match &**request {
+                                IpcRequest::GetRemoteReady => IpcResponse::Ok {
+                                    data: ResponseData::RemoteReady {
+                                        protocol_version: IPC_PROTOCOL_VERSION,
+                                        min_protocol_version: Some(
+                                            mxr_protocol::MIN_COMPATIBLE_IPC_PROTOCOL_VERSION,
+                                        ),
+                                        host_id: "host-bare".into(),
+                                        workspace: mxr_protocol::ArchiveWorkspaceData {
+                                            workspace_id: "ws-bare".into(),
+                                            recovery_generation: "gen-bare".into(),
+                                        },
+                                        client_id: client_id.clone(),
+                                        capabilities: vec![RemoteCapability::MailRead],
+                                        accepting_mail: !is_draining,
+                                        shutdown_deadline_at: is_draining.then_some(1234),
+                                        boot_id: "boot-bare".into(),
+                                        attachment_transfer_supported: true,
+                                        draft_attachment_upload_supported: true,
+                                        draft_revision_supported: true,
+                                        send_outcome_supported: true,
+                                    },
+                                },
+                                IpcRequest::Ping => IpcResponse::Ok {
+                                    data: ResponseData::Pong,
+                                },
+                                other => panic!("unexpected remote request {other:?}"),
+                            }
+                        }
+                        other => panic!("unexpected frame {other:?}"),
+                    };
+                    if framed
+                        .send(IpcMessage {
+                            expected_workspace: None,
+                            id: frame.id,
+                            source: ClientKind::Daemon,
+                            payload: IpcPayload::Response(response),
+                        })
+                        .await
+                        .is_err()
+                    {
+                        return;
+                    }
+                }
+            });
+        }
+    });
+
+    let tcp = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = tcp.local_addr().unwrap();
+    let http = tokio::spawn(async move {
+        axum::serve(tcp, crate::remote_gateway::router(socket))
+            .await
+            .unwrap();
+    });
+
+    let client = reqwest::Client::new();
+    let base = format!("http://{addr}");
+    let bearer = format!("Bearer raycast-bare:{secret}");
+
+    for path in [
+        "/api/v1/remote/ready",
+        "/api/v1/admin/ping",
+        "/api/v1/auth/local-token",
+        "/api/v1/remote/browser-launch",
+    ] {
+        let res = client.get(format!("{base}{path}")).send().await.unwrap();
+        assert_eq!(res.status(), reqwest::StatusCode::NOT_FOUND, "{path}");
+    }
+
+    let ready = client
+        .get(format!("{base}/api/v1/remote/ready"))
+        .header("host", "nixos.example-tailnet.ts.net:8443")
+        .header("authorization", &bearer)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(ready.status(), reqwest::StatusCode::OK);
+    let ready_json: serde_json::Value = ready.json().await.unwrap();
+    assert_eq!(ready_json["host_id"], "host-bare");
+    assert_eq!(ready_json["client_id"], "raycast-bare");
+    assert_eq!(ready_json["workspace"]["workspace_id"], "ws-bare");
+    assert_eq!(ready_json["workspace"]["recovery_generation"], "gen-bare");
+    assert_eq!(ready_json["capabilities"], serde_json::json!(["mail_read"]));
+    assert_eq!(ready_json["accepting_mail"], true);
+    assert_eq!(ready_json["web_enabled"], false);
+
+    let ping = client
+        .post(format!("{base}/api/v1/admin/ping"))
+        .header("host", "nixos.example-tailnet.ts.net:8443")
+        .header("authorization", &bearer)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(ping.status(), reqwest::StatusCode::OK);
+
+    let with_origin = client
+        .get(format!("{base}/api/v1/remote/ready"))
+        .header("origin", "https://attacker.example")
+        .header("authorization", &bearer)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(with_origin.status(), reqwest::StatusCode::FORBIDDEN);
+
+    let blocked = client
+        .get(format!("{base}/api/v1/auth/local-token"))
+        .header("authorization", &bearer)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(blocked.status(), reqwest::StatusCode::FORBIDDEN);
+
+    let bad = client
+        .get(format!("{base}/api/v1/remote/ready"))
+        .header(
+            "authorization",
+            format!("Bearer raycast-bare:{}", "f".repeat(64)),
+        )
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(bad.status(), reqwest::StatusCode::UNAUTHORIZED);
+
+    draining.store(true, Ordering::SeqCst);
+    let draining_bearer = format!("Bearer raycast-draining:{draining_secret}");
+    let denials_before = touch_denials.load(Ordering::SeqCst);
+    let draining_ready = client
+        .get(format!("{base}/api/v1/remote/ready"))
+        .header("host", "nixos.example-tailnet.ts.net:8443")
+        .header("authorization", &draining_bearer)
+        .send()
+        .await
+        .unwrap();
+    assert!(
+        touch_denials.load(Ordering::SeqCst) > denials_before,
+        "draining readiness check must exercise a rejected TouchSession"
+    );
+    assert_eq!(draining_ready.status(), reqwest::StatusCode::OK);
+    let draining_json: serde_json::Value = draining_ready.json().await.unwrap();
+    assert_eq!(draining_json["accepting_mail"], false);
+    assert_eq!(draining_json["web_enabled"], false);
+
+    let draining_ping = client
+        .post(format!("{base}/api/v1/admin/ping"))
+        .header("host", "nixos.example-tailnet.ts.net:8443")
+        .header("authorization", &draining_bearer)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(
+        draining_ping.status(),
+        reqwest::StatusCode::SERVICE_UNAVAILABLE
+    );
+
+    http.abort();
+    ipc.abort();
+}

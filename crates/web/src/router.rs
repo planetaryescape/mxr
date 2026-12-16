@@ -268,23 +268,8 @@ pub fn app(config: WebServerConfig) -> Router {
     app_with_state(AppState::new(config))
 }
 
-pub(super) fn app_with_state(state: AppState) -> Router {
-    let config = &state.config;
-    let cors = middleware::cors_layer(&config.cors_allowlist);
-    let host_allowlist = std::sync::Arc::new(config.host_allowlist.clone());
-
-    let public = Router::new()
-        .route("/health", get(health))
-        .route("/auth/local-token", get(local_token_handshake));
-
-    let events = Router::new().route("/events", get(events)).route_layer(
-        axum::middleware::from_fn_with_state(
-            state.clone(),
-            middleware::require_bridge_auth_with_query_token,
-        ),
-    );
-
-    let protected = Router::new()
+fn protected_v1_router(state: AppState) -> Router<AppState> {
+    Router::new()
         .route("/i18n", get(i18n_bundle))
         .route("/changes", get(changes_routes::changes))
         .route("/events/stream", get(changes_routes::events_stream))
@@ -317,9 +302,40 @@ pub(super) fn app_with_state(state: AppState) -> Router {
         )
         .nest("/client", client_router())
         .route_layer(axum::middleware::from_fn_with_state(
-            state.clone(),
+            state,
             middleware::require_bridge_auth,
-        ));
+        ))
+}
+
+pub(super) fn native_api_with_state(state: AppState) -> Router {
+    let v1 = protected_v1_router(state.clone()).with_state(state.clone());
+    Router::new()
+        .nest("/api/v1", v1)
+        .layer(axum::middleware::from_fn_with_state(
+            state,
+            crate::workspace_owner::middleware,
+        ))
+        .layer(axum::middleware::from_fn(middleware::security_headers))
+        .layer(tower_http::compression::CompressionLayer::new())
+}
+
+pub(super) fn app_with_state(state: AppState) -> Router {
+    let config = &state.config;
+    let cors = middleware::cors_layer(&config.cors_allowlist);
+    let host_allowlist = std::sync::Arc::new(config.host_allowlist.clone());
+
+    let public = Router::new()
+        .route("/health", get(health))
+        .route("/auth/local-token", get(local_token_handshake));
+
+    let events = Router::new().route("/events", get(events)).route_layer(
+        axum::middleware::from_fn_with_state(
+            state.clone(),
+            middleware::require_bridge_auth_with_query_token,
+        ),
+    );
+
+    let protected = protected_v1_router(state.clone());
 
     let v1 = public
         .merge(events)

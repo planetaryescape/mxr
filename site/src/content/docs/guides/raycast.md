@@ -1,21 +1,29 @@
 ---
 title: Raycast
-description: Check mail with three Raycast widgets and use nine commands to read, reply and sync through the local mxr daemon.
+description: Check mail with three Raycast widgets and use nine commands to read, reply and sync through a local or paired remote mxr daemon.
 ---
 
 Open Raycast to see which conversations need you and which tasks are due. Use the
 [widgets](#add-widgets-to-root-search) for a quick check or run a
 [command](#what-each-command-shows) to read, reply, search or sync.
 
-The extension reads mail and sends your actions through the daemon’s local
-HTTP bridge. Raycast remembers your reading pane preference for each
-command. The commands keep messages, lists and sign-in codes out of
-Raycast’s persistent cache. Raycast saves the last card for each widget.
+The extension reads mail and sends your actions through the local daemon’s HTTP bridge, or through the private HTTPS gateway selected by `mxr connect`. Raycast remembers your reading pane preference for each command. The commands keep messages, lists and sign-in codes out of Raycast’s persistent cache. Raycast saves the last card for each widget.
 
 ## What you need
 
 - macOS, [Raycast](https://www.raycast.com/) and [mxr](/getting-started/install/).
-- The local HTTP bridge. mxr turns it on by default.
+- Either a local daemon with its HTTP bridge enabled (on by default), or a host paired with `mxr connect`.
+
+## Use a remote mxr host
+
+If your canonical mxr daemon runs on another computer (for example, a Linux desktop behind Tailscale Serve), pair your Mac with `mxr connect` as described in the [remote mailbox guide](/guides/remote-mailbox/).
+
+- Raycast reads `client-connection.json` from the configured **mxr Data Directory**, `MXR_CONFIG_DIR`, or `~/Library/Application Support/mxr`. No separate URL or token preference is needed, and no local mxr daemon needs to run on your Mac.
+- Default read-only pairings (`mail_read`) support Inbox, search, thread reading, modes and widgets. Actions that need extra permissions report the missing `--allow-triage`, `--allow-send` or `--allow-ai` flag.
+- An unrelated local mxr daemon does not override a selected remote mailbox. Raycast uses a local bridge shortcut only when that local daemon proves it owns the saved `workspace_id` and `recovery_generation`.
+- Each active command pins its target and checks the saved selection generation. If you switch connections with `mxr connect`, close and reopen the command so mail and drafts stay in their original workspace.
+- Bare `mxr serve` serves Raycast API calls with paired bearer authentication. Pass `--public-origin` to `mxr serve` if you also want **Open in mxr** to open the hosted web app in your browser.
+- Remote connection support requires the updated public Raycast Store release published after the initial Store listing (`raycast/extensions#35029`). If your installed Store extension targets only `127.0.0.1`, update it from the Raycast Store once the release is published.
 
 ## Install from the Raycast Store
 
@@ -276,21 +284,13 @@ and opens it in the web composer.
 
 ## Open in mxr
 
-Open in mxr opens the web app the daemon serves on its bridge port, at the
-same place: a conversation, a person, a to-do, a Newsletters item or a mode. The
-page signs itself in from the daemon on this machine, so the link carries no
-token.
+Open in mxr opens the web app at the same place: a conversation, a person, a to-do, a Newsletters item or a mode. For a local daemon, the page signs itself in from the loopback bridge, so the link carries no token. For a paired remote host, Open in mxr opens the selected HTTPS origin (which needs `mxr serve --public-origin` and a browser session from `mxr web`).
 
 ## Settings
 
-Leave **mxr Data Directory** blank to use `~/Library/Application Support/mxr`.
-For a custom profile, choose the folder that holds `bridge-port`. If you
-keep configuration and mail in separate folders, mxr writes that file in
-`MXR_CONFIG_DIR` by default.
+Leave **mxr Data Directory** blank to use `MXR_CONFIG_DIR` when set, or `~/Library/Application Support/mxr`. For a custom profile, choose the folder that holds `client-connection.json` or `bridge-port`.
 
-If the folder you choose has no valid `bridge-port` file, the command stops
-and asks you to check the folder. If the token file is missing or out of
-date, the extension asks the daemon for a fresh token.
+If a saved remote connection is invalid, revoked, expired, unreachable or points at a changed workspace, the command stops with an actionable error instead of falling back to a local daemon. For an unpaired custom folder with no valid `bridge-port` file, the command stops and asks you to check the folder. If the local token file is missing or out of date, the extension asks the local daemon for a fresh token.
 
 ## Install from source
 
@@ -302,6 +302,7 @@ the development server.
 
 ## See also
 
+- [Remote mailbox](/guides/remote-mailbox/) for pairing a Mac with a hosted mxr daemon over private HTTPS
 - [Keybindings](/reference/keybindings/) for the shared shortcut definition across TUI, web, and Raycast
 - [Search](/guides/search/) for the query syntax supported in Inbox and mode commands
 - [Notices](/guides/notices/#copy-a-one-time-code) for one-time code detection rules

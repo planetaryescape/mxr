@@ -45,7 +45,9 @@ enum DispatchOutcome {
 }
 
 pub fn router(socket: PathBuf) -> Router {
-    router_with_authority(RemoteAuthority::new(socket))
+    let authority = RemoteAuthority::new(socket);
+    let native_api = crate::remote_browser::native_bearer_router(authority.clone());
+    router_with_authority(authority).fallback_service(native_api)
 }
 
 fn router_with_authority(authority: Arc<RemoteAuthority>) -> Router {

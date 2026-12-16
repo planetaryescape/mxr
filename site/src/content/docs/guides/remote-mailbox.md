@@ -1,6 +1,6 @@
 ---
 title: Use one hosted mailbox from your other devices
-description: Pair each client with a private HTTPS host, approve its mail permissions, and open the same mailbox in the CLI, TUI, MCP, web or desktop app.
+description: Pair each client with a private HTTPS host, approve its mail permissions, and open the same mailbox in the CLI, TUI, MCP, Raycast, web or desktop app.
 ---
 
 One computer runs the daemon and owns its mail providers, database and search index. Other computers pair with it through private HTTPS and request host approval for the mail workflows they need. The host must stay awake, online and running mxr.
@@ -183,7 +183,7 @@ Launch the [desktop app](/guides/desktop-app/) on the paired computer to use the
 
 Browser sessions use the same mail grants and workspace checks as terminal clients. Inline images and received attachments travel as bounded bytes; compose attachments use portable uploads. Switching the parent installation away or revoking it denies subsequent browser requests and closes its event connection. Other independently paired clients keep their access.
 
-## The CLI, TUI and MCP use the saved connection
+## The CLI, TUI, MCP and Raycast use the saved connection
 
 ```sh
 mxr connect --status --format json
@@ -193,7 +193,7 @@ mxr
 mxr mcp serve
 ```
 
-Each new client process uses the saved selection. The remote TUI opens the mailbox; search and the reader use the same host. Connection status reports the selected target and pending deregistration count. It does not claim a live session: `session_state` is `not_inspected`.
+Each new client process uses the saved selection. The remote TUI opens the mailbox; search and the reader use the same host. The [Raycast extension](/guides/raycast/#use-a-remote-mxr-host) reads the same saved `client-connection.json`, verifies the remote host and workspace identity before serving mail, and enforces the same grants without running a local daemon on your Mac. Pass `--public-origin` to `mxr serve` if you also want Raycast's **Open in mxr** action to open the hosted web app. Connection status reports the selected target and pending deregistration count. It does not claim a live session: `session_state` is `not_inspected`.
 
 The client never starts a local daemon as a fallback when the selected remote is unavailable. Restore host or network access and retry. If another process changes selection while a client is open, close and reopen that client before continuing. Keep private work with its original workspace.
 

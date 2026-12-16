@@ -8986,6 +8986,20 @@
           {
             "type": "object",
             "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "jmap"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
               "token_ref",
               "type"
             ],
@@ -9344,6 +9358,111 @@
                 "enum": [
                   "outlook_work"
                 ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "session_url",
+              "username",
+              "type"
+            ],
+            "properties": {
+              "auth_required": {
+                "type": "boolean"
+              },
+              "bearer_token": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "bearer_token_ref": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "password": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "password_ref": {
+                "type": "string"
+              },
+              "session_url": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "jmap"
+                ]
+              },
+              "username": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "host",
+              "port",
+              "username",
+              "password_ref",
+              "type"
+            ],
+            "properties": {
+              "auth_required": {
+                "type": "boolean"
+              },
+              "host": {
+                "type": "string"
+              },
+              "leave_on_server": {
+                "type": "boolean"
+              },
+              "password": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "password_ref": {
+                "type": "string"
+              },
+              "port": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0
+              },
+              "tls_cert_sha256": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "tls_mode": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "pop3"
+                ]
+              },
+              "use_tls": {
+                "type": "boolean"
+              },
+              "username": {
+                "type": "string"
               }
             }
           },

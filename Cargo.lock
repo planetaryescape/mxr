@@ -4653,7 +4653,9 @@ dependencies = [
  "mxr-provider-fake",
  "mxr-provider-gmail",
  "mxr-provider-imap",
+ "mxr-provider-jmap",
  "mxr-provider-outlook",
+ "mxr-provider-pop3",
  "mxr-provider-smtp",
  "mxr-reader",
  "mxr-reading",
@@ -5185,6 +5187,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "mxr-provider-jmap"
+version = "0.6.334"
+dependencies = [
+ "async-trait",
+ "base64 0.23.1",
+ "chrono",
+ "mxr-core",
+ "mxr-mail-parse",
+ "mxr-outbound",
+ "reqwest 0.13.5",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "url",
+ "wiremock",
+]
+
+[[package]]
 name = "mxr-provider-outlook"
 version = "0.6.334"
 dependencies = [
@@ -5200,6 +5222,25 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "mxr-provider-pop3"
+version = "0.6.334"
+dependencies = [
+ "async-native-tls",
+ "async-trait",
+ "chrono",
+ "constant_time_eq",
+ "mail-parser 1.0.4",
+ "mxr-core",
+ "mxr-mail-parse",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
  "thiserror 2.0.21",
  "tokio",
  "tracing",

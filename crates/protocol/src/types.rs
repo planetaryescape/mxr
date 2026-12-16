@@ -6428,6 +6428,39 @@ pub enum AccountSyncConfigData {
         client_id: Option<String>,
         token_ref: String,
     },
+    Jmap {
+        session_url: String,
+        username: String,
+        #[serde(default)]
+        password_ref: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        password: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        bearer_token_ref: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        bearer_token: Option<String>,
+        #[serde(default = "default_auth_required")]
+        auth_required: bool,
+    },
+    Pop3 {
+        host: String,
+        port: u16,
+        username: String,
+        password_ref: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        password: Option<String>,
+        #[serde(default = "default_auth_required")]
+        auth_required: bool,
+        #[serde(default = "default_use_tls")]
+        use_tls: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "openapi", schema(value_type = Option<String>))]
+        tls_mode: Option<TlsMode>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tls_cert_sha256: Option<String>,
+        #[serde(default = "default_leave_on_server")]
+        leave_on_server: bool,
+    },
     /// In-memory provider used for CLI smoke tests. Not for production use.
     Fake,
 }
@@ -6469,6 +6502,7 @@ pub struct AccountOperationResult {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum AccountSendConfigData {
     Gmail,
+    Jmap,
     OutlookPersonal {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         client_id: Option<String>,
@@ -6499,6 +6533,14 @@ pub enum AccountSendConfigData {
 }
 
 fn default_auth_required() -> bool {
+    true
+}
+
+fn default_use_tls() -> bool {
+    true
+}
+
+fn default_leave_on_server() -> bool {
     true
 }
 

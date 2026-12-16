@@ -4893,6 +4893,10 @@ export interface components {
                   type: "gmail";
               }
             | {
+                  /** @enum {string} */
+                  type: "jmap";
+              }
+            | {
                   client_id?: string | null;
                   token_ref: string;
                   /** @enum {string} */
@@ -4977,6 +4981,32 @@ export interface components {
                   token_ref: string;
                   /** @enum {string} */
                   type: "outlook_work";
+              }
+            | {
+                  auth_required?: boolean;
+                  bearer_token?: string | null;
+                  bearer_token_ref?: string | null;
+                  password?: string | null;
+                  password_ref?: string;
+                  session_url: string;
+                  /** @enum {string} */
+                  type: "jmap";
+                  username: string;
+              }
+            | {
+                  auth_required?: boolean;
+                  host: string;
+                  leave_on_server?: boolean;
+                  password?: string | null;
+                  password_ref: string;
+                  /** Format: int32 */
+                  port: number;
+                  tls_cert_sha256?: string | null;
+                  tls_mode?: string | null;
+                  /** @enum {string} */
+                  type: "pop3";
+                  use_tls?: boolean;
+                  username: string;
               }
             | {
                   /** @enum {string} */

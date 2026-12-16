@@ -1,4 +1,4 @@
-use mail_conformance::corpus::TEST_CATALOG;
+use mail_conformance::corpus::{Profile, TEST_CATALOG};
 use mail_conformance::http_trap::HttpTrapHandle;
 use mail_conformance::imap_server::ImapServerHandle;
 use mail_conformance::jmap_server::JmapServerHandle;
@@ -203,7 +203,31 @@ async fn python_reference_driver_passes_full_suite_and_renders_reports() {
     assert!(junit.contains("<testsuite name=\"python-reference\""));
     assert!(junit.contains("failures=\"0\""));
 
-    let md = format_comparison_markdown(&[report]);
+    let md = format_comparison_markdown(std::slice::from_ref(&report));
     assert!(md.contains("python-reference"));
     assert!(md.contains("PASS"));
+    assert!(md.contains("| 83/83 (100.0%) | 101/101 (100.0%) |"));
+
+    let mut partial = report;
+    partial.app = "partial-client".into();
+    partial.version = None;
+    for r in &mut partial.results {
+        if matches!(r.profile, Profile::Jmap | Profile::Pop3) {
+            r.outcome = TestOutcome::Skip;
+        }
+    }
+    partial.passed = partial
+        .results
+        .iter()
+        .filter(|r| r.outcome == TestOutcome::Pass)
+        .count();
+    partial.skipped = partial
+        .results
+        .iter()
+        .filter(|r| r.outcome == TestOutcome::Skip)
+        .count();
+    let partial_md = format_comparison_markdown(&[partial]);
+    assert!(partial_md.contains("| 78/83 (94.0%) | 96/101 (95.0%) |"));
+    assert!(partial_md.contains("| `jmap` | 0/3 (skip) |"));
+    assert!(partial_md.contains("| `pop3` | 0/2 (skip) |"));
 }

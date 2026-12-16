@@ -277,6 +277,8 @@ pub(super) fn account_sync_kind(account: &mxr_protocol::AccountConfigData) -> &'
         Some(mxr_protocol::AccountSyncConfigData::Imap { .. }) => "imap",
         Some(mxr_protocol::AccountSyncConfigData::OutlookPersonal { .. }) => "outlook",
         Some(mxr_protocol::AccountSyncConfigData::OutlookWork { .. }) => "outlook-work",
+        Some(mxr_protocol::AccountSyncConfigData::Jmap { .. }) => "jmap",
+        Some(mxr_protocol::AccountSyncConfigData::Pop3 { .. }) => "pop3",
         Some(mxr_protocol::AccountSyncConfigData::Fake) => "fake",
         None => "none",
     }
@@ -285,6 +287,7 @@ pub(super) fn account_sync_kind(account: &mxr_protocol::AccountConfigData) -> &'
 pub(super) fn account_send_kind(account: &mxr_protocol::AccountConfigData) -> &'static str {
     match account.send {
         Some(mxr_protocol::AccountSendConfigData::Gmail) => "gmail",
+        Some(mxr_protocol::AccountSendConfigData::Jmap) => "jmap",
         Some(mxr_protocol::AccountSendConfigData::Smtp { .. }) => "smtp",
         Some(mxr_protocol::AccountSendConfigData::OutlookPersonal { .. }) => "outlook",
         Some(mxr_protocol::AccountSendConfigData::OutlookWork { .. }) => "outlook-work",

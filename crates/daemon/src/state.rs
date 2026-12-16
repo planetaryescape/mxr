@@ -1416,6 +1416,85 @@ impl AppState {
                     &acct_config.email,
                     key,
                 )?,
+                Some(mxr_config::SyncProviderConfig::Jmap {
+                    session_url,
+                    username,
+                    password_ref,
+                    bearer_token_ref,
+                    auth_required,
+                }) => {
+                    match crate::provider_credentials::jmap_config_with_credentials(
+                        session_url.clone(),
+                        username.clone(),
+                        password_ref.clone(),
+                        bearer_token_ref.clone(),
+                        *auth_required,
+                    )
+                    .and_then(|jmap_cfg| {
+                        mxr_provider_jmap::JmapProvider::new(account_id.clone(), jmap_cfg)
+                            .map_err(|error| error.to_string())
+                    }) {
+                        Ok(provider) => {
+                            let provider = Arc::new(provider);
+                            if matches!(
+                                acct_config.send,
+                                Some(mxr_config::SendProviderConfig::Jmap)
+                            ) {
+                                let send_provider: Arc<dyn MailSendProvider> = provider.clone();
+                                send_providers.insert(account_id.clone(), send_provider.clone());
+                                if requested_default == Some(key.as_str())
+                                    || default_send_provider.is_none()
+                                {
+                                    default_send_provider = Some(send_provider);
+                                }
+                            }
+                            Some(provider as Arc<dyn MailSyncProvider>)
+                        }
+                        Err(error) => {
+                            tracing::warn!(
+                                account = %key,
+                                "JMAP provider config invalid, skipping account: {error}"
+                            );
+                            None
+                        }
+                    }
+                }
+                Some(mxr_config::SyncProviderConfig::Pop3 {
+                    host,
+                    port,
+                    username,
+                    password_ref,
+                    auth_required,
+                    use_tls,
+                    tls_mode,
+                    tls_cert_sha256,
+                    leave_on_server,
+                }) => {
+                    match crate::provider_credentials::pop3_config_with_credentials(
+                        host.clone(),
+                        *port,
+                        username.clone(),
+                        password_ref.clone(),
+                        *auth_required,
+                        *use_tls,
+                        tls_mode.map(crate::provider_credentials::config_tls_mode_to_pop3),
+                        tls_cert_sha256.clone(),
+                        *leave_on_server,
+                    ) {
+                        Ok(pop3_cfg) => Some(Arc::new(mxr_provider_pop3::Pop3Provider::new(
+                            account_id.clone(),
+                            pop3_cfg,
+                        ))
+                            as Arc<dyn MailSyncProvider>),
+                        Err(error) => {
+                            tracing::warn!(
+                                account = %key,
+                                "POP3 provider config invalid, skipping account: {error}"
+                            );
+                            None
+                        }
+                    }
+                }
                 Some(mxr_config::SyncProviderConfig::Fake) => {
                     let fake = Arc::new(mxr_provider_fake::FakeProvider::new_with_updates_cuts(
                         account_id.clone(),
@@ -1453,6 +1532,18 @@ impl AppState {
                 tracing::warn!(
                     account = %key,
                     "Skipping Gmail send provider: sync provider not available"
+                );
+            }
+
+            if matches!(acct_config.send, Some(mxr_config::SendProviderConfig::Jmap))
+                && !send_providers.contains_key(&account_id)
+            {
+                if providers.contains_key(&account_id) {
+                    anyhow::bail!("Account '{key}' uses jmap send without jmap sync");
+                }
+                tracing::warn!(
+                    account = %key,
+                    "Skipping JMAP send provider: sync provider not available"
                 );
             }
 
@@ -3228,6 +3319,8 @@ fn sync_provider_kind(sync: Option<&mxr_config::SyncProviderConfig>) -> Option<P
             Some(ProviderKind::OutlookPersonal)
         }
         Some(mxr_config::SyncProviderConfig::OutlookWork { .. }) => Some(ProviderKind::OutlookWork),
+        Some(mxr_config::SyncProviderConfig::Jmap { .. }) => Some(ProviderKind::Jmap),
+        Some(mxr_config::SyncProviderConfig::Pop3 { .. }) => Some(ProviderKind::Pop3),
         Some(mxr_config::SyncProviderConfig::Fake) => Some(ProviderKind::Fake),
         None => None,
     }
@@ -3270,6 +3363,7 @@ fn resolve_gmail_runtime_credentials(
 fn send_provider_kind(send: Option<&mxr_config::SendProviderConfig>) -> Option<ProviderKind> {
     match send {
         Some(mxr_config::SendProviderConfig::Gmail) => Some(ProviderKind::Gmail),
+        Some(mxr_config::SendProviderConfig::Jmap) => Some(ProviderKind::Jmap),
         Some(mxr_config::SendProviderConfig::Smtp { .. }) => Some(ProviderKind::Smtp),
         Some(mxr_config::SendProviderConfig::OutlookPersonal { .. }) => {
             Some(ProviderKind::OutlookPersonal)

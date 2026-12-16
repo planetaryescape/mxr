@@ -30,6 +30,14 @@ pub(crate) fn config_tls_mode_to_smtp(
     }
 }
 
+pub(crate) fn config_tls_mode_to_pop3(mode: mxr_config::TlsMode) -> mxr_provider_pop3::Pop3TlsMode {
+    match mode {
+        mxr_config::TlsMode::Implicit => mxr_provider_pop3::Pop3TlsMode::Implicit,
+        mxr_config::TlsMode::Starttls => mxr_provider_pop3::Pop3TlsMode::Starttls,
+        mxr_config::TlsMode::None => mxr_provider_pop3::Pop3TlsMode::None,
+    }
+}
+
 pub(crate) fn protocol_tls_mode_to_imap(
     mode: mxr_protocol::TlsMode,
 ) -> mxr_provider_imap::config::TlsMode {
@@ -47,6 +55,16 @@ pub(crate) fn protocol_tls_mode_to_smtp(
         mxr_protocol::TlsMode::Implicit => mxr_provider_smtp::config::TlsMode::Implicit,
         mxr_protocol::TlsMode::Starttls => mxr_provider_smtp::config::TlsMode::Starttls,
         mxr_protocol::TlsMode::None => mxr_provider_smtp::config::TlsMode::None,
+    }
+}
+
+pub(crate) fn protocol_tls_mode_to_pop3(
+    mode: mxr_protocol::TlsMode,
+) -> mxr_provider_pop3::Pop3TlsMode {
+    match mode {
+        mxr_protocol::TlsMode::Implicit => mxr_provider_pop3::Pop3TlsMode::Implicit,
+        mxr_protocol::TlsMode::Starttls => mxr_provider_pop3::Pop3TlsMode::Starttls,
+        mxr_protocol::TlsMode::None => mxr_provider_pop3::Pop3TlsMode::None,
     }
 }
 
@@ -136,6 +154,111 @@ pub(crate) fn smtp_config_with_credentials(
                 .map_err(|error| mxr_provider_smtp::config::SmtpError::Keyring(error.to_string()))
         })),
     )
+}
+
+pub(crate) fn jmap_config_with_credentials(
+    session_url: String,
+    username: String,
+    password_ref: String,
+    bearer_token_ref: Option<String>,
+    auth_required: bool,
+) -> Result<mxr_provider_jmap::JmapConfig, String> {
+    let secret_account = if username.trim().is_empty() {
+        session_url.as_str()
+    } else {
+        username.as_str()
+    };
+
+    let bearer_token_ref_trimmed = bearer_token_ref
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    let password_ref_trimmed = password_ref.trim();
+
+    let bearer_token = match bearer_token_ref_trimmed {
+        Some(token_ref) => {
+            if auth_required {
+                Some(
+                    disk_first_password(token_ref, secret_account)
+                        .map_err(|error| error.to_string())?,
+                )
+            } else {
+                disk_first_password(token_ref, secret_account).ok()
+            }
+        }
+        None => None,
+    };
+
+    let password = if !password_ref_trimmed.is_empty() {
+        if auth_required && bearer_token.is_none() {
+            disk_first_password(password_ref_trimmed, secret_account)
+                .map_err(|error| error.to_string())?
+        } else {
+            disk_first_password(password_ref_trimmed, secret_account).unwrap_or_default()
+        }
+    } else {
+        String::new()
+    };
+
+    if auth_required && bearer_token.is_none() && password.is_empty() {
+        return Err(
+            "JMAP auth_required is true, but neither password_ref nor bearer_token_ref resolved to a credential"
+                .to_string(),
+        );
+    }
+
+    let config = mxr_provider_jmap::JmapConfig {
+        session_url,
+        username,
+        password,
+        bearer_token,
+        auth_required,
+    };
+    config.validate().map_err(|error| error.to_string())?;
+    Ok(config)
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "mirrors the POP3 provider configuration fields directly"
+)]
+pub(crate) fn pop3_config_with_credentials(
+    host: String,
+    port: u16,
+    username: String,
+    password_ref: String,
+    auth_required: bool,
+    use_tls: bool,
+    tls_mode: Option<mxr_provider_pop3::Pop3TlsMode>,
+    tls_cert_sha256: Option<String>,
+    leave_on_server: bool,
+) -> Result<mxr_provider_pop3::Pop3Config, String> {
+    let resolved_tls_mode = tls_mode.unwrap_or(if use_tls {
+        mxr_provider_pop3::Pop3TlsMode::Implicit
+    } else {
+        mxr_provider_pop3::Pop3TlsMode::None
+    });
+
+    let password_ref_trimmed = password_ref.trim();
+    let password = if auth_required {
+        if password_ref_trimmed.is_empty() {
+            return Err("POP3 auth_required is true, but password_ref is empty".to_string());
+        }
+        disk_first_password(password_ref_trimmed, &username).map_err(|error| error.to_string())?
+    } else if !password_ref_trimmed.is_empty() {
+        disk_first_password(password_ref_trimmed, &username).unwrap_or_default()
+    } else {
+        String::new()
+    };
+
+    let config = mxr_provider_pop3::Pop3Config::new(host, port, username, password)
+        .with_tls_mode(resolved_tls_mode)
+        .with_tls_cert_sha256(tls_cert_sha256)
+        .map_err(|error| error.to_string())?
+        .with_auth_required(auth_required)
+        .with_leave_on_server(leave_on_server);
+    config.validate().map_err(|error| error.to_string())?;
+    Ok(config)
 }
 
 /// Resolve a password-backed credential, disk first, keychain as an optional

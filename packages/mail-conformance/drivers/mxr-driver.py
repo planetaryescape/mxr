@@ -83,6 +83,70 @@ class MxrDriver:
             smtp_pin_line = f'tls_cert_sha256 = "{params["tls_cert_sha256"]}"\n'
 
         instance = f"mxr-conf-{os.getpid()}"
+        if params.get("jmap_url"):
+            sync_section = (
+                "[accounts.conformance.sync]\n"
+                'type = "jmap"\n'
+                f"session_url = {json.dumps(str(params['jmap_url']))}\n"
+                f"username = {json.dumps(str(params['username']))}\n"
+                'password_ref = "conformance-jmap"\n'
+                f"auth_required = {str(auth_required).lower()}"
+            )
+            send_section = '[accounts.conformance.send]\ntype = "jmap"'
+            secret_refs = ["conformance-jmap"]
+        elif params.get("pop3_host"):
+            sync_section = (
+                "[accounts.conformance.sync]\n"
+                'type = "pop3"\n'
+                f"host = {json.dumps(str(params['pop3_host']))}\n"
+                f"port = {int(params['pop3_port'])}\n"
+                f"username = {json.dumps(str(params['username']))}\n"
+                'password_ref = "conformance-pop3"\n'
+                f"auth_required = {str(auth_required).lower()}\n"
+                "use_tls = false\n"
+                'tls_mode = "none"\n'
+                "leave_on_server = true"
+            )
+            send_section = (
+                "[accounts.conformance.send]\n"
+                'type = "smtp"\n'
+                f"host = \"{params['smtp_host']}\"\n"
+                f"port = {int(params['smtp_port'])}\n"
+                f"username = \"{params['username']}\"\n"
+                'password_ref = "mxr/conformance-smtp"\n'
+                f"auth_required = {str(auth_required).lower()}\n"
+                f"use_tls = {str(smtp_tls).lower()}\n"
+                f'tls_mode = "{smtp_tls_mode}"\n'
+                f"{smtp_pin_line}"
+            ).rstrip()
+            secret_refs = ["conformance-pop3", "mxr/conformance-smtp"]
+        else:
+            sync_section = (
+                "[accounts.conformance.sync]\n"
+                'type = "imap"\n'
+                f"host = \"{params['imap_host']}\"\n"
+                f"port = {int(params['imap_port'])}\n"
+                f"username = \"{params['username']}\"\n"
+                'password_ref = "mxr/conformance-imap"\n'
+                f"auth_required = {str(auth_required).lower()}\n"
+                f"use_tls = {str(imap_tls).lower()}\n"
+                f'tls_mode = "{imap_tls_mode}"\n'
+                f"{imap_pin_line}max_connections = 2"
+            )
+            send_section = (
+                "[accounts.conformance.send]\n"
+                'type = "smtp"\n'
+                f"host = \"{params['smtp_host']}\"\n"
+                f"port = {int(params['smtp_port'])}\n"
+                f"username = \"{params['username']}\"\n"
+                'password_ref = "mxr/conformance-smtp"\n'
+                f"auth_required = {str(auth_required).lower()}\n"
+                f"use_tls = {str(smtp_tls).lower()}\n"
+                f'tls_mode = "{smtp_tls_mode}"\n'
+                f"{smtp_pin_line}"
+            ).rstrip()
+            secret_refs = ["mxr/conformance-imap", "mxr/conformance-smtp"]
+
         config_toml = f"""[llm]
 enabled = false
 
@@ -90,27 +154,10 @@ enabled = false
 name = "Conformance"
 email = "{params['email']}"
 
-[accounts.conformance.sync]
-type = "imap"
-host = "{params['imap_host']}"
-port = {int(params['imap_port'])}
-username = "{params['username']}"
-password_ref = "mxr/conformance-imap"
-auth_required = {str(auth_required).lower()}
-use_tls = {str(imap_tls).lower()}
-tls_mode = "{imap_tls_mode}"
-{imap_pin_line}max_connections = 2
+{sync_section}
 
-[accounts.conformance.send]
-type = "smtp"
-host = "{params['smtp_host']}"
-port = {int(params['smtp_port'])}
-username = "{params['username']}"
-password_ref = "mxr/conformance-smtp"
-auth_required = {str(auth_required).lower()}
-use_tls = {str(smtp_tls).lower()}
-tls_mode = "{smtp_tls_mode}"
-{smtp_pin_line}"""
+{send_section}
+"""
         with open(os.path.join(cfg_dir, "config.toml"), "w", encoding="utf-8") as fh:
             fh.write(config_toml)
 
@@ -118,15 +165,14 @@ tls_mode = "{smtp_tls_mode}"
             secrets_path = os.path.join(cfg_dir, "secrets.toml")
             user_esc = json.dumps(str(params["username"]))
             pass_esc = json.dumps(str(params["password"]))
-            secrets_toml = (
-                "[[secret]]\n"
-                f"service = {json.dumps(f'{instance}/mxr/conformance-imap')}\n"
-                f"account = {user_esc}\n"
-                f"secret = {pass_esc}\n\n"
-                "[[secret]]\n"
-                f"service = {json.dumps(f'{instance}/mxr/conformance-smtp')}\n"
-                f"account = {user_esc}\n"
-                f"secret = {pass_esc}\n"
+            secrets_toml = "\n".join(
+                (
+                    "[[secret]]\n"
+                    f"service = {json.dumps(f'{instance}/{ref}')}\n"
+                    f"account = {user_esc}\n"
+                    f"secret = {pass_esc}\n"
+                )
+                for ref in secret_refs
             )
             with open(secrets_path, "w", encoding="utf-8") as fh:
                 fh.write(secrets_toml)
@@ -422,8 +468,8 @@ tls_mode = "{smtp_tls_mode}"
                 "auth_results": True,
                 "mbox_export": True,
                 "imip": True,
-                "jmap": False,
-                "pop3": False,
+                "jmap": True,
+                "pop3": True,
                 "crypto_mime": True,
             }
         if op == "setup":
@@ -633,7 +679,7 @@ tls_mode = "{smtp_tls_mode}"
                 self._run_mxr("unstar", mid, "--yes")
             elif action == "archive":
                 self._run_mxr("archive", mid, "--yes")
-            elif action == "trash":
+            elif action in ("trash", "delete_permanent"):
                 self._run_mxr("trash", mid, "--yes")
             else:
                 raise ValueError(f"unsupported action {action}")

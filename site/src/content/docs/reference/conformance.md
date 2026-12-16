@@ -19,15 +19,15 @@ mail-conformance compare mxr.json himalaya.json notmuch.json neomutt.json python
 
 Bundled drivers cover `mxr`, Himalaya v3, `notmuch + mbsync`, NeoMutt (SMTP send), and a Python 3 stdlib reference baseline.
 
-Measured 5-app scorecard against the 101-test loopback harness (15 December 2026):
+Measured 5-app scorecard against the full 101-test loopback harness (16 December 2026). Scores use full-suite totals (`passed / 101` and `must_passed / 83`) so skipped protocols and capabilities are not hidden:
 
-| App | Pass | Fail | Skip | MUST Score | Overall (applicable) | Key findings |
+| App | Pass | Fail | Skip | MUST Score | Overall | Key findings |
 |---|---:|---:|---:|---:|---:|---|
-| `mxr` (main) | 96 | 0 | 5 | 78/78 (100%) | 96/96 (100%) | Passes every test across all 12 supported profiles: core (including custom IMAP keywords), MIME torture, threading, sync recovery (QRESYNC, IDLE push, `NOMODSEQ`, Modified UTF-7, `OVERQUOTA`), compose/send (including draft CRUD), transport TLS (implicit TLS, STARTTLS, STRIPTLS refusal, pre-TLS injection isolation, strict auth), search, safety (including live RFC 8058 POST and forged `Authentication-Results`), modern EAI (`UTF8=ACCEPT`, `SMTPUTF8`), stateful fuzz, iMIP, and crypto-MIME. Only JMAP (3) and POP3 (2) skip. |
-| `himalaya` (v3.0.0) | 58 | 10 | 33 | 47/57 (82%) | 58/68 (85%) | Passes 14/14 sync-recovery, 6/6 search, 2/2 crypto-mime, and 2/2 stateful-fuzz. Fails UW-IMAP 6-level torture, 250-level bomb, `--to` CRLF injection, Mailsploit NUL, BiDi RLO, raw `<script>` output, missing `INTERNALDATE` fallback, and `\Draft` flag on `--save Drafts`. |
-| `notmuch` (0.37) + `mbsync` (1.4.4) | 51 | 15 | 35 | 42/53 (79%) | 51/66 (77%) | Passes 7/7 search, 4/5 transport-tls, 2/2 stateful-fuzz, and 2/2 crypto-mime. `mbsync 1.4.4` crashes with SIGSEGV (exit 139) on pre-TLS STARTTLS injection and fails `UIDVALIDITY` reset; `notmuch` fails `References` vs `In-Reply-To`, duplicate `Message-ID` drop, epoch-1970 missing Date, Mailsploit LF, BiDi RLO, and path traversal. |
-| `neomutt` (20220429, SMTP batch) | 9 | 1 | 91 | 9/10 (90%) | 9/10 (90%) | Passes 7/7 compose-send and 2/2 SMTP TLS/STARTTLS. Fails CRLF header injection in `-s`. |
-| `python-reference` (Python 3.14) | 101 | 0 | 0 | 83/83 (100%) | 101/101 (100%) | Stdlib reference baseline covering all 14 profiles. |
+| `mxr` (main) | 101 | 0 | 0 | 83/83 (100.0%) | 101/101 (100.0%) | Passes every test across all 14 profiles: core (including custom IMAP keywords), MIME torture, threading, sync recovery (QRESYNC, IDLE push, `NOMODSEQ`, Modified UTF-7, `OVERQUOTA`), compose/send (including draft CRUD), transport TLS (implicit TLS, STARTTLS, STRIPTLS refusal, pre-TLS injection isolation, strict auth), search, safety (including live RFC 8058 POST and forged `Authentication-Results`), modern EAI (`UTF8=ACCEPT`, `SMTPUTF8`), stateful fuzz, iMIP, JMAP (session discovery, `cannotCalculateChanges` recovery, `EmailSubmission/set`), POP3 (`UIDL` sync, `DELE` commit on `QUIT`), and crypto-MIME. |
+| `himalaya` (v3.0.0) | 58 | 10 | 33 | 47/83 (56.6%) | 58/101 (57.4%) | Passes 14/16 sync-recovery, 6/7 search, 2/2 crypto-mime, and 2/2 stateful-fuzz. Fails UW-IMAP 6-level torture, 250-level bomb, `--to` CRLF injection, Mailsploit NUL, BiDi RLO, raw `<script>` output, missing `INTERNALDATE` fallback, and `\Draft` flag on `--save Drafts`. |
+| `notmuch` (0.37) + `mbsync` (1.4.4) | 51 | 15 | 35 | 42/83 (50.6%) | 51/101 (50.5%) | Passes 7/7 search, 4/7 transport-tls, 2/2 stateful-fuzz, and 2/2 crypto-mime. `mbsync 1.4.4` crashes with SIGSEGV (exit 139) on pre-TLS STARTTLS injection and fails `UIDVALIDITY` reset; `notmuch` fails `References` vs `In-Reply-To`, duplicate `Message-ID` drop, epoch-1970 missing Date, Mailsploit LF, BiDi RLO, and path traversal. |
+| `neomutt` (20220429, SMTP batch) | 9 | 1 | 91 | 9/83 (10.8%) | 9/101 (8.9%) | Passes 7/14 compose-send and 2/7 transport-tls in SMTP batch mode. Fails CRLF header injection in `-s`. |
+| `python-reference` (Python 3.14) | 101 | 0 | 0 | 83/83 (100.0%) | 101/101 (100.0%) | Stdlib reference baseline covering all 14 profiles. |
 
 ## Provider adapter conformance (`mxr-provider-fake`)
 

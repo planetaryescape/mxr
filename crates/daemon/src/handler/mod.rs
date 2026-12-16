@@ -2487,6 +2487,18 @@ enum LabelRefs {
     ProviderIds,
 }
 
+fn role_for_system_ref(reference: &str) -> Option<mxr_core::types::Role> {
+    match reference.to_ascii_uppercase().as_str() {
+        "INBOX" => Some(mxr_core::types::Role::Inbox),
+        "TRASH" => Some(mxr_core::types::Role::Trash),
+        "SPAM" => Some(mxr_core::types::Role::Spam),
+        "SENT" => Some(mxr_core::types::Role::Sent),
+        "ARCHIVE" => Some(mxr_core::types::Role::Archive),
+        "DRAFTS" => Some(mxr_core::types::Role::Drafts),
+        _ => None,
+    }
+}
+
 impl LabelRefs {
     fn find<'a>(
         self,
@@ -2500,11 +2512,19 @@ impl LabelRefs {
                 Self::ProviderIds => label.provider_id == reference,
             })
             .or_else(|| match self {
-                Self::IdsOrNames => labels.iter().find(|label| {
-                    label.role.is_some()
-                        && (label.provider_id.eq_ignore_ascii_case(reference)
-                            || label.name.eq_ignore_ascii_case(reference))
-                }),
+                Self::IdsOrNames => labels
+                    .iter()
+                    .find(|label| {
+                        label.role.is_some()
+                            && (label.provider_id.eq_ignore_ascii_case(reference)
+                                || label.name.eq_ignore_ascii_case(reference))
+                    })
+                    .or_else(|| {
+                        let expected_role = role_for_system_ref(reference)?;
+                        labels
+                            .iter()
+                            .find(|label| label.role == Some(expected_role))
+                    }),
                 Self::ProviderIds => None,
             })
     }

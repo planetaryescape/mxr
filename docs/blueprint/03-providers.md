@@ -18,12 +18,13 @@ We initially considered:
 **Official adapters** (maintained in main repo):
 - Gmail (MailSyncProvider + MailSendProvider)
 - IMAP + SMTP (MailSyncProvider + MailSendProvider)
+- JMAP (MailSyncProvider + MailSendProvider, RFC 8620 + RFC 8621)
+- POP3 (MailSyncProvider, RFC 1939 + RFC 2595, pairs with SMTP for send)
 - Outlook Personal / Outlook Work (MailSyncProvider + MailSendProvider, via IMAP + XOAUTH2)
 - SMTP standalone (MailSendProvider only)
 - Fake/Testing (both traits, in-memory, deterministic)
 
 **Community adapter candidates** (supported by interface/docs, not maintained by us):
-- JMAP (Fastmail, etc.)
 - Proton Bridge
 - Exchange (ActiveSync)
 

@@ -158,14 +158,14 @@ pub fn format_spec_matrix_markdown() -> String {
 pub fn format_comparison_markdown(reports: &[SuiteReport]) -> String {
     let mut out = String::new();
     out.push_str("# Email Client Conformance Scorecard\n\n");
-    out.push_str("| App | Pass | Fail | Skip | XFail | MUST Score | Overall (applicable) |\n");
+    out.push_str("| App | Pass | Fail | Skip | XFail | MUST Score | Overall |\n");
     out.push_str("|---|---:|---:|---:|---:|---:|---:|\n");
     for rep in reports {
-        let applicable = rep.passed + rep.failed + rep.xfailed + rep.xpassed;
-        let pct = if applicable == 0 {
+        let total = rep.total;
+        let pct = if total == 0 {
             0.0
         } else {
-            (rep.passed as f64 / applicable as f64) * 100.0
+            (rep.passed as f64 / total as f64) * 100.0
         };
         let must_pass = rep
             .results
@@ -175,25 +175,22 @@ pub fn format_comparison_markdown(reports: &[SuiteReport]) -> String {
                     && r.outcome == TestOutcome::Pass
             })
             .count();
-        let must_app = rep
+        let must_total = rep
             .results
             .iter()
-            .filter(|r| {
-                matches!(r.level, RequirementLevel::Must | RequirementLevel::MustNot)
-                    && r.outcome != TestOutcome::Skip
-            })
+            .filter(|r| matches!(r.level, RequirementLevel::Must | RequirementLevel::MustNot))
             .count();
-        let must_pct = if must_app == 0 {
+        let must_pct = if must_total == 0 {
             0.0
         } else {
-            (must_pass as f64 / must_app as f64) * 100.0
+            (must_pass as f64 / must_total as f64) * 100.0
         };
         let label = match rep.version.as_deref() {
             Some(v) => format!("{} ({v})", rep.app),
             None => rep.app.clone(),
         };
         out.push_str(&format!(
-            "| {label} | {} | {} | {} | {} | {must_pass}/{must_app} ({must_pct:.0}%) | {}/{applicable} ({pct:.0}%) |\n",
+            "| {label} | {} | {} | {} | {} | {must_pass}/{must_total} ({must_pct:.1}%) | {}/{total} ({pct:.1}%) |\n",
             rep.passed, rep.failed, rep.skipped, rep.xfailed, rep.passed
         ));
     }
@@ -220,15 +217,16 @@ pub fn format_comparison_markdown(reports: &[SuiteReport]) -> String {
                 .iter()
                 .filter(|r| r.profile == *profile && r.outcome == TestOutcome::Pass)
                 .count();
-            let p_app = rep
+            let p_total = rep.results.iter().filter(|r| r.profile == *profile).count();
+            let p_attempted = rep
                 .results
                 .iter()
                 .filter(|r| r.profile == *profile && r.outcome != TestOutcome::Skip)
                 .count();
-            if p_app == 0 {
-                out.push_str(" SKIP |");
+            if p_attempted == 0 {
+                out.push_str(&format!(" 0/{p_total} (skip) |"));
             } else {
-                out.push_str(&format!(" {p_pass}/{p_app} |"));
+                out.push_str(&format!(" {p_pass}/{p_total} |"));
             }
         }
         out.push('\n');

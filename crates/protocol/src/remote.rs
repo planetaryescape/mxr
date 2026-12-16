@@ -83,6 +83,7 @@ pub enum RemoteRequest {
     },
     CompletePasskeyAuth {
         credential_id: String,
+        expected_passkey_json: String,
         passkey_json: String,
         backed_up: bool,
         #[serde(default)]
@@ -105,6 +106,14 @@ pub enum RemoteRequest {
     },
     RejectBrowserApproval {
         request_id: String,
+    },
+    CancelBrowserApproval {
+        request_id: String,
+        claim_secret: RemoteSecret,
+    },
+    RevokeBrowserSession {
+        session_id: String,
+        mail_secret: RemoteSecret,
     },
     PollBrowserApproval {
         request_id: String,
@@ -148,6 +157,8 @@ impl RemoteRequest {
                 | Self::ListBrowserApprovals
                 | Self::ApproveBrowserApproval { .. }
                 | Self::RejectBrowserApproval { .. }
+                | Self::CancelBrowserApproval { .. }
+                | Self::RevokeBrowserSession { .. }
                 | Self::PollBrowserApproval { .. }
                 | Self::RejectPairing { .. }
                 | Self::IssueQrTicket { .. }
@@ -221,7 +232,7 @@ pub enum RemoteResponse {
     },
     Passkeys {
         passkeys: Vec<RemotePasskeyStored>,
-        workspace_id: String,
+        workspace_id: Option<String>,
     },
     Passkey {
         passkey: Option<RemotePasskeyStored>,

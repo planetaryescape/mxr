@@ -42,6 +42,7 @@ export interface RegisteredDeviceClient {
 
 export interface RemoteAccessOverview {
   rp_id: string;
+  passkeys_supported?: boolean;
   user_id: string;
   passkeys: PasskeyRecord[];
   browser_approvals: PendingBrowserApproval[];
@@ -80,6 +81,16 @@ type SignalCapablePublicKeyCredential = typeof PublicKeyCredential & {
   signalUnknownCredential?: (options: { rpId: string; credentialId: string }) => Promise<void>;
 };
 
+class ApiHttpError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "ApiHttpError";
+    this.status = status;
+  }
+}
+
 async function apiJson<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, {
     credentials: "same-origin",
@@ -91,7 +102,7 @@ async function apiJson<T>(path: string, init?: RequestInit): Promise<T> {
   });
   if (!response.ok) {
     const body = (await response.json().catch(() => ({}))) as ApiErrorBody;
-    throw new Error(body.message || `Request failed (${response.status})`);
+    throw new ApiHttpError(body.message || `Request failed (${response.status})`, response.status);
   }
   return (await response.json()) as T;
 }
@@ -177,22 +188,12 @@ export function isValidBase64Url(value: string): boolean {
 }
 
 export async function isPasskeyRegistrationSupported(): Promise<boolean> {
-  if (typeof window === "undefined" || !window.PublicKeyCredential || !navigator.credentials) {
-    return false;
-  }
-  const pkc = window.PublicKeyCredential as SignalCapablePublicKeyCredential;
-  if (typeof pkc.getClientCapabilities === "function") {
-    try {
-      const caps = await pkc.getClientCapabilities();
-      if (caps.passkeyPlatformAuthenticator === false && caps.hybridTransport === false) {
-        return false;
-      }
-      return true;
-    } catch {
-      return true;
-    }
-  }
-  return true;
+  return Boolean(
+    typeof window !== "undefined" &&
+    window.PublicKeyCredential &&
+    navigator.credentials &&
+    typeof navigator.credentials.create === "function",
+  );
 }
 
 export async function syncAcceptedPasskeys(
@@ -277,9 +278,11 @@ export async function registerNewPasskey(name?: string): Promise<PasskeyRecord> 
     );
     return finish.passkey;
   } catch (error) {
-    const rpId = publicKey.rp.id || start.rp_id;
-    if (rpId && typeof encoded.id === "string") {
-      await signalUnknownPasskey(rpId, encoded.id);
+    if (error instanceof ApiHttpError && error.status >= 400 && error.status < 500) {
+      const rpId = publicKey.rp.id || start.rp_id;
+      if (rpId && typeof encoded.id === "string") {
+        await signalUnknownPasskey(rpId, encoded.id);
+      }
     }
     throw error;
   }

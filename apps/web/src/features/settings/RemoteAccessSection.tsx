@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Copy, KeyRound, LogOut, Pencil, QrCode, RefreshCw, Trash2, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   approveBrowserSignIn,
@@ -58,8 +58,11 @@ export function RemoteAccessSection() {
     queryKey: ["remote-access-overview"],
     queryFn: fetchRemoteAccessOverview,
     enabled: isHostedBrowser,
+    staleTime: 0,
     refetchInterval: 5_000,
   });
+
+  const lastSyncedUpdatedAt = useRef<number>(overviewQuery.dataUpdatedAt);
 
   useEffect(() => {
     void isPasskeyRegistrationSupported().then(setPasskeySupported);
@@ -67,9 +70,17 @@ export function RemoteAccessSection() {
 
   useEffect(() => {
     const data = overviewQuery.data;
-    if (!data) return;
+    if (
+      !data ||
+      overviewQuery.dataUpdatedAt === 0 ||
+      overviewQuery.dataUpdatedAt <= lastSyncedUpdatedAt.current ||
+      overviewQuery.fetchStatus !== "idle"
+    ) {
+      return;
+    }
+    lastSyncedUpdatedAt.current = overviewQuery.dataUpdatedAt;
     void syncAcceptedPasskeys(data.rp_id, data.user_id, data.passkeys);
-  }, [overviewQuery.data]);
+  }, [overviewQuery.data, overviewQuery.dataUpdatedAt, overviewQuery.fetchStatus]);
 
   useEffect(() => {
     if (!qrTicket) {
@@ -147,7 +158,7 @@ export function RemoteAccessSection() {
               Sign in on any browser or phone with Touch ID, Face ID, 1Password, or a security key.
             </p>
           </div>
-          {passkeySupported ? (
+          {passkeySupported && data?.passkeys_supported !== false ? (
             <Button
               size="sm"
               disabled={busyKey !== null}

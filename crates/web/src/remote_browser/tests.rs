@@ -839,6 +839,18 @@ async fn passkey_status_browser_approval_and_qr_ticket_flows_issue_browser_sessi
                             daemon_pid: 1,
                         },
                         IpcRequest::RemoteAuthority { request } => match request {
+                            RemoteRequest::ListPasskeys => ResponseData::RemoteAuthority {
+                                response: RemoteResponse::Passkeys {
+                                    passkeys: Vec::new(),
+                                    workspace_id: Some(uuid::Uuid::now_v7().to_string()),
+                                },
+                            },
+                            RemoteRequest::CancelBrowserApproval { .. }
+                            | RemoteRequest::RevokeBrowserSession { .. } => {
+                                ResponseData::RemoteAuthority {
+                                    response: RemoteResponse::Deleted,
+                                }
+                            }
                             RemoteRequest::HasPasskeys => ResponseData::RemoteAuthority {
                                 response: RemoteResponse::HasPasskeys {
                                     has_passkeys: true,
@@ -1149,6 +1161,80 @@ async fn passkey_status_browser_approval_and_qr_ticket_flows_issue_browser_sessi
         .to_str()
         .unwrap()
         .starts_with("__Host-mxr-session=browser:"));
+
+    let reg_start = client
+        .post(format!("{base}/api/v1/remote/access/passkeys/start"))
+        .header("host", "mail.example.test")
+        .header("origin", "https://mail.example.test")
+        .header("cookie", &owner_cookie)
+        .json(&serde_json::json!({}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(reg_start.status(), reqwest::StatusCode::OK);
+    let reg_json: serde_json::Value = reg_start.json().await.unwrap();
+    assert_eq!(
+        reg_json["options"]["authenticatorSelection"]["residentKey"],
+        "required"
+    );
+    assert_eq!(
+        reg_json["options"]["authenticatorSelection"]["requireResidentKey"],
+        true
+    );
+
+    let cancel_res = client
+        .post(format!("{base}/api/v1/remote/auth/approval/cancel"))
+        .header("host", "mail.example.test")
+        .header("origin", "https://mail.example.test")
+        .json(&serde_json::json!({
+            "request_id": "req-1",
+            "claim_secret": approval_secret,
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(cancel_res.status(), reqwest::StatusCode::OK);
+
+    let sign_out_res = client
+        .post(format!("{base}/api/v1/remote/access/sign-out"))
+        .header("host", "mail.example.test")
+        .header("origin", "https://mail.example.test")
+        .header("cookie", &owner_cookie)
+        .json(&serde_json::json!({}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(sign_out_res.status(), reqwest::StatusCode::OK);
+    assert!(sign_out_res
+        .headers()
+        .get("set-cookie")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .contains("Max-Age=0"));
+    assert_eq!(
+        sign_out_res.headers().get("clear-site-data").unwrap(),
+        "\"cache\", \"storage\""
+    );
+
+    let ip_router = router(dir.path().join("daemon.sock"), "https://127.0.0.1:8443").unwrap();
+    let ip_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let ip_addr = ip_listener.local_addr().unwrap();
+    let ip_http = tokio::spawn(async move {
+        axum::serve(ip_listener, ip_router).await.unwrap();
+    });
+    let ip_status = client
+        .get(format!("http://{ip_addr}/api/v1/remote/auth/status"))
+        .header("host", "127.0.0.1:8443")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(ip_status.status(), reqwest::StatusCode::OK);
+    let ip_json: serde_json::Value = ip_status.json().await.unwrap();
+    assert_eq!(ip_json["has_passkeys"], false);
+    assert_eq!(ip_json["passkeys_supported"], false);
+    assert!(ip_json["rp_id"].is_null());
+    ip_http.abort();
 
     http.abort();
     ipc.abort();

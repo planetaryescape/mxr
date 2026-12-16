@@ -276,11 +276,12 @@ pub(super) async fn handle(
             }
         }
         RemoteRequest::ListPasskeys => {
-            let (workspace_id, _) = state
+            let workspace_id = state
                 .store
-                .archive_workspace()
+                .read_archive_workspace()
                 .await
-                .map_err(authority_error)?;
+                .map_err(authority_error)?
+                .map(|(workspace_id, _)| workspace_id);
             let passkeys = state
                 .store
                 .list_remote_passkeys()
@@ -327,6 +328,7 @@ pub(super) async fn handle(
         },
         RemoteRequest::CompletePasskeyAuth {
             credential_id,
+            expected_passkey_json,
             passkey_json,
             backed_up,
             replace_session,
@@ -335,6 +337,7 @@ pub(super) async fn handle(
                 .store
                 .complete_passkey_auth(
                     credential_id,
+                    expected_passkey_json,
                     passkey_json,
                     *backed_up,
                     replace_session.as_ref(),
@@ -401,6 +404,39 @@ pub(super) async fn handle(
             state
                 .store
                 .reject_browser_approval(request_id)
+                .await
+                .map_err(authority_error)?;
+            RemoteResponse::Deleted
+        }
+        RemoteRequest::CancelBrowserApproval {
+            request_id,
+            claim_secret,
+        } => {
+            state
+                .store
+                .cancel_browser_approval(request_id, claim_secret)
+                .await
+                .map_err(authority_error)?;
+            RemoteResponse::Deleted
+        }
+        RemoteRequest::RevokeBrowserSession {
+            session_id,
+            mail_secret,
+        } => {
+            if let Ok(client) = state
+                .store
+                .authenticate_remote_client(session_id, mail_secret, now)
+                .await
+            {
+                if let Some(raw_session) = session_id.strip_prefix("browser:") {
+                    state
+                        .remote_lifecycle
+                        .close(&client.client_id, raw_session, now);
+                }
+            }
+            state
+                .store
+                .revoke_browser_session(session_id, mail_secret)
                 .await
                 .map_err(authority_error)?;
             RemoteResponse::Deleted

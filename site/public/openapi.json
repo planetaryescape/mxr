@@ -27840,6 +27840,7 @@
             "type": "object",
             "required": [
               "credential_id",
+              "expected_passkey_json",
               "passkey_json",
               "backed_up",
               "action"
@@ -27855,6 +27856,9 @@
                 "type": "boolean"
               },
               "credential_id": {
+                "type": "string"
+              },
+              "expected_passkey_json": {
                 "type": "string"
               },
               "passkey_json": {
@@ -27986,6 +27990,50 @@
                 ]
               },
               "request_id": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "request_id",
+              "claim_secret",
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "CancelBrowserApproval"
+                ]
+              },
+              "claim_secret": {
+                "$ref": "#/components/schemas/RemoteSecret"
+              },
+              "request_id": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "session_id",
+              "mail_secret",
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "RevokeBrowserSession"
+                ]
+              },
+              "mail_secret": {
+                "$ref": "#/components/schemas/RemoteSecret"
+              },
+              "session_id": {
                 "type": "string"
               }
             }
@@ -28358,7 +28406,6 @@
             "type": "object",
             "required": [
               "passkeys",
-              "workspace_id",
               "result"
             ],
             "properties": {
@@ -28375,7 +28422,10 @@
                 ]
               },
               "workspace_id": {
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             }
           },

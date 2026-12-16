@@ -366,7 +366,16 @@ async fn require_owner_browser(authority: &RemoteAuthority) -> Result<String, Bo
 
 pub(crate) async fn auth_status(State(state): State<Arc<BrowserState>>) -> Response {
     let Some(passkeys) = &state.passkeys else {
-        return json_error(StatusCode::NOT_FOUND, "not_found", "Passkeys unavailable");
+        return (
+            StatusCode::OK,
+            [(header::CACHE_CONTROL, "no-store")],
+            Json(serde_json::json!({
+                "has_passkeys": false,
+                "passkeys_supported": false,
+                "rp_id": serde_json::Value::Null,
+            })),
+        )
+            .into_response();
     };
     match state
         .authority_client
@@ -380,6 +389,7 @@ pub(crate) async fn auth_status(State(state): State<Arc<BrowserState>>) -> Respo
             [(header::CACHE_CONTROL, "no-store")],
             Json(serde_json::json!({
                 "has_passkeys": has_passkeys,
+                "passkeys_supported": true,
                 "rp_id": passkeys.rp_id(),
             })),
         )
@@ -514,6 +524,7 @@ pub(crate) async fn passkey_auth_finish(
         .authority_client
         .call_authority(RemoteRequest::CompletePasskeyAuth {
             credential_id,
+            expected_passkey_json: stored.passkey_json,
             passkey_json,
             backed_up: auth_result.backup_state(),
             replace_session: existing,
@@ -652,6 +663,39 @@ pub(crate) async fn approval_poll(
     }
 }
 
+pub(crate) async fn approval_cancel(
+    State(state): State<Arc<BrowserState>>,
+    Json(body): Json<ApprovalPollBody>,
+) -> Response {
+    match state
+        .authority_client
+        .call_authority(RemoteRequest::CancelBrowserApproval {
+            request_id: body.request_id,
+            claim_secret: RemoteSecret::new(body.claim_secret),
+        })
+        .await
+    {
+        Ok(ResponseData::RemoteAuthority {
+            response: RemoteResponse::Deleted,
+        }) => (
+            StatusCode::OK,
+            [(header::CACHE_CONTROL, "no-store")],
+            Json(serde_json::json!({ "ok": true })),
+        )
+            .into_response(),
+        Err(status) => json_error(
+            status,
+            "approval_cancel_failed",
+            "Could not cancel approval",
+        ),
+        _ => json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "unexpected_response",
+            "Unexpected response from mail host",
+        ),
+    }
+}
+
 #[derive(Deserialize)]
 pub(crate) struct QrClaimBody {
     ticket: String,
@@ -689,6 +733,11 @@ pub(crate) async fn qr_claim(
             expires_at,
             serde_json::json!({ "ok": true }),
         ),
+        Err(status) if status.is_server_error() => json_error(
+            status,
+            "host_unavailable",
+            "Mail host unavailable. Try again.",
+        ),
         Err(status) => json_error(
             status,
             "invalid_ticket",
@@ -706,9 +755,6 @@ pub(crate) async fn access_overview(State(state): State<Arc<BrowserState>>) -> R
     if let Err(err) = require_owner_browser(&state.authority_client).await {
         return *err;
     }
-    let Some(passkeys_svc) = &state.passkeys else {
-        return json_error(StatusCode::NOT_FOUND, "not_found", "Passkeys unavailable");
-    };
     let (passkeys, workspace_id) = match state
         .authority_client
         .call_authority(RemoteRequest::ListPasskeys)
@@ -730,7 +776,10 @@ pub(crate) async fn access_overview(State(state): State<Arc<BrowserState>>) -> R
             );
         }
     };
-    let (_, user_id) = workspace_user_uuid(&workspace_id);
+    let user_id = workspace_id
+        .as_deref()
+        .map(|id| workspace_user_uuid(id).1)
+        .unwrap_or_default();
     let browser_approvals = match state
         .authority_client
         .call_authority(RemoteRequest::ListBrowserApprovals)
@@ -739,7 +788,20 @@ pub(crate) async fn access_overview(State(state): State<Arc<BrowserState>>) -> R
         Ok(ResponseData::RemoteAuthority {
             response: RemoteResponse::BrowserApprovals { approvals },
         }) => approvals,
-        _ => Vec::new(),
+        Err(status) => {
+            return json_error(
+                status,
+                "authority_error",
+                "Could not load pending browser approvals",
+            );
+        }
+        _ => {
+            return json_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "unexpected_response",
+                "Unexpected response from mail host",
+            );
+        }
     };
     let device_pairings = match state
         .authority_client
@@ -749,7 +811,20 @@ pub(crate) async fn access_overview(State(state): State<Arc<BrowserState>>) -> R
         Ok(ResponseData::RemoteAuthority {
             response: RemoteResponse::Pairings { pairings },
         }) => pairings,
-        _ => Vec::new(),
+        Err(status) => {
+            return json_error(
+                status,
+                "authority_error",
+                "Could not load pending device pairings",
+            );
+        }
+        _ => {
+            return json_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "unexpected_response",
+                "Unexpected response from mail host",
+            );
+        }
     };
     let clients = match state
         .authority_client
@@ -759,15 +834,26 @@ pub(crate) async fn access_overview(State(state): State<Arc<BrowserState>>) -> R
         Ok(ResponseData::RemoteAuthority {
             response: RemoteResponse::Clients { clients },
         }) => clients,
-        _ => Vec::new(),
+        Err(status) => {
+            return json_error(status, "authority_error", "Could not load paired devices");
+        }
+        _ => {
+            return json_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "unexpected_response",
+                "Unexpected response from mail host",
+            );
+        }
     };
     let passkey_records: Vec<RemotePasskeyRecord> =
         passkeys.into_iter().map(|stored| stored.record).collect();
+    let rp_id = state.passkeys.as_ref().map_or("", |svc| svc.rp_id());
     (
         StatusCode::OK,
         [(header::CACHE_CONTROL, "no-store")],
         Json(serde_json::json!({
-            "rp_id": passkeys_svc.rp_id(),
+            "rp_id": rp_id,
+            "passkeys_supported": state.passkeys.is_some(),
             "user_id": user_id,
             "passkeys": passkey_records,
             "browser_approvals": browser_approvals,
@@ -806,6 +892,13 @@ pub(crate) async fn passkey_register_start(State(state): State<Arc<BrowserState>
             );
         }
     };
+    let Some(workspace_id) = workspace_id else {
+        return json_error(
+            StatusCode::CONFLICT,
+            "workspace_uninitialized",
+            "Pair a host client first before registering a passkey",
+        );
+    };
     let (user_uuid, user_id_b64) = workspace_user_uuid(&workspace_id);
     let exclude_ids: Vec<webauthn_rs::prelude::CredentialID> = existing
         .iter()
@@ -830,6 +923,22 @@ pub(crate) async fn passkey_register_start(State(state): State<Arc<BrowserState>
             );
         }
     };
+    let Ok(mut options) = serde_json::to_value(&ccr.public_key) else {
+        return json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "serialize_error",
+            "Could not prepare passkey registration options",
+        );
+    };
+    if let Some(obj) = options.as_object_mut() {
+        let sel = obj
+            .entry("authenticatorSelection")
+            .or_insert_with(|| serde_json::json!({}));
+        if let Some(sel_obj) = sel.as_object_mut() {
+            sel_obj.insert("residentKey".into(), serde_json::json!("required"));
+            sel_obj.insert("requireResidentKey".into(), serde_json::json!(true));
+        }
+    }
     let now = chrono::Utc::now().timestamp();
     let ceremony_id = passkeys_svc.insert_reg(reg_state, user_id_b64.clone(), now);
     (
@@ -839,7 +948,7 @@ pub(crate) async fn passkey_register_start(State(state): State<Arc<BrowserState>
             "ceremony_id": ceremony_id,
             "rp_id": passkeys_svc.rp_id(),
             "user_id": user_id_b64,
-            "options": ccr.public_key,
+            "options": options,
         })),
     )
         .into_response()
@@ -1215,15 +1324,43 @@ pub(crate) async fn revoke_device_client(
 }
 
 pub(crate) async fn sign_out(State(state): State<Arc<BrowserState>>) -> Response {
-    if let Err(err) = require_owner_browser(&state.authority_client).await {
-        return *err;
+    let Some(proof) = remote_browser::proof() else {
+        return json_error(
+            StatusCode::UNAUTHORIZED,
+            "unauthorized",
+            "Browser sign-in required",
+        );
+    };
+    if proof.kind != remote_browser::ProofKind::BrowserCookie {
+        return json_error(
+            StatusCode::FORBIDDEN,
+            "browser_only",
+            "Sign out is only supported for browser cookie sessions",
+        );
     }
+    if let Err(status) = state
+        .authority_client
+        .call_authority(RemoteRequest::RevokeBrowserSession {
+            session_id: proof.id.clone(),
+            mail_secret: proof.secret.clone(),
+        })
+        .await
+    {
+        return json_error(status, "sign_out_failed", "Could not end browser session");
+    }
+    state
+        .authority_client
+        .invalidate_client(&proof.id, &proof.secret);
     let mut response = (StatusCode::OK, Json(serde_json::json!({ "ok": true }))).into_response();
     response.headers_mut().insert(
         header::SET_COOKIE,
         HeaderValue::from_static(
             "__Host-mxr-session=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0",
         ),
+    );
+    response.headers_mut().insert(
+        header::HeaderName::from_static("clear-site-data"),
+        HeaderValue::from_static("\"cache\", \"storage\""),
     );
     response
         .headers_mut()

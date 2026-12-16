@@ -43,9 +43,9 @@ fn approval_code() -> Result<String, sqlx::Error> {
     Ok(format!("{left}-{right}"))
 }
 
-fn valid_b64url(value: &str) -> bool {
+fn valid_b64url(value: &str, max_len: usize) -> bool {
     !value.is_empty()
-        && value.len() <= 512
+        && value.len() <= max_len
         && value.len() % 4 != 1
         && value
             .bytes()
@@ -222,8 +222,8 @@ impl crate::Store {
         passkey_json: &str,
         now: i64,
     ) -> Result<RemotePasskeyRecord, sqlx::Error> {
-        if !valid_b64url(&record.credential_id)
-            || !valid_b64url(&record.user_id)
+        if !valid_b64url(&record.credential_id, 1364)
+            || !valid_b64url(&record.user_id, 512)
             || passkey_json.is_empty()
             || passkey_json.len() > 65_536
         {
@@ -269,6 +269,7 @@ impl crate::Store {
     pub async fn complete_passkey_auth(
         &self,
         credential_id: &str,
+        expected_passkey_json: &str,
         passkey_json: &str,
         backed_up: bool,
         replace_session: Option<&(String, RemoteSecret)>,
@@ -282,19 +283,48 @@ impl crate::Store {
                 .fetch_optional(&mut *tx)
                 .await?
                 .ok_or_else(denied)?;
-        sqlx::query(
-            "UPDATE remote_passkeys SET passkey_json=?, backed_up=?, last_used_at=? WHERE credential_id=?",
+        let updated = sqlx::query(
+            "UPDATE remote_passkeys SET passkey_json=?, backed_up=?, last_used_at=? WHERE credential_id=? AND passkey_json=?",
         )
         .bind(passkey_json)
         .bind(backed_up)
         .bind(now)
         .bind(credential_id)
+        .bind(expected_passkey_json)
         .execute(&mut *tx)
         .await?;
+        if updated.rows_affected() == 0 {
+            return Err(sqlx::Error::Protocol(
+                "Passkey state changed concurrently; retry sign-in".into(),
+            ));
+        }
         let session =
             insert_owner_session(&mut tx, Some(credential_id), &name, replace_session, now).await?;
         tx.commit().await?;
         Ok(session)
+    }
+
+    pub async fn revoke_browser_session(
+        &self,
+        session_id: &str,
+        mail: &RemoteSecret,
+    ) -> Result<(), sqlx::Error> {
+        let Some(raw_id) = session_id.strip_prefix("browser:") else {
+            return Err(denied());
+        };
+        let proof = verifier(mail)?;
+        let mut tx = self.writer().begin().await?;
+        sqlx::query("DELETE FROM remote_passkey_sessions WHERE session_id=? AND mail_verifier=?")
+            .bind(raw_id)
+            .bind(&proof)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("DELETE FROM remote_browser_sessions WHERE session_id=? AND mail_verifier=?")
+            .bind(raw_id)
+            .bind(proof)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await
     }
 
     pub async fn rename_remote_passkey(
@@ -397,9 +427,22 @@ impl crate::Store {
             .fetch_one(&mut *tx)
             .await?;
         if count >= MAX_PENDING_APPROVALS {
-            return Err(sqlx::Error::Protocol(
-                "Too many pending browser sign-in requests; wait for expiry".into(),
-            ));
+            let excess = count - MAX_PENDING_APPROVALS + 1;
+            sqlx::query(
+                "DELETE FROM remote_browser_approvals WHERE request_id IN (SELECT request_id FROM remote_browser_approvals WHERE approved=0 ORDER BY created_at ASC LIMIT ?)",
+            )
+            .bind(excess)
+            .execute(&mut *tx)
+            .await?;
+            let remaining: i64 =
+                sqlx::query_scalar("SELECT COUNT(*) FROM remote_browser_approvals")
+                    .fetch_one(&mut *tx)
+                    .await?;
+            if remaining >= MAX_PENDING_APPROVALS {
+                return Err(sqlx::Error::Protocol(
+                    "Too many pending browser sign-in requests; wait for expiry".into(),
+                ));
+            }
         }
         let request_id = uuid::Uuid::now_v7().to_string();
         let code = approval_code()?;
@@ -483,9 +526,39 @@ impl crate::Store {
         tx.commit().await
     }
 
+    pub async fn cancel_browser_approval(
+        &self,
+        request_id: &str,
+        claim_secret: &RemoteSecret,
+    ) -> Result<(), sqlx::Error> {
+        let proof = verifier(claim_secret)?;
+        let mut tx = self.writer().begin().await?;
+        valid_owner(&mut tx).await?;
+        sqlx::query("DELETE FROM remote_browser_approvals WHERE request_id=? AND claim_verifier=?")
+            .bind(request_id)
+            .bind(proof)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await
+    }
+
     pub async fn reject_remote_pairing(&self, request_id: &str) -> Result<(), sqlx::Error> {
         let mut tx = self.writer().begin().await?;
         valid_owner(&mut tx).await?;
+        if let Some(cleanup_verifier) = sqlx::query_scalar::<_, String>(
+            "SELECT cleanup_verifier FROM remote_pairings WHERE request_id=?",
+        )
+        .bind(request_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        {
+            sqlx::query(
+                "INSERT INTO remote_pairing_retirements(cleanup_verifier) VALUES(?) ON CONFLICT DO NOTHING",
+            )
+            .bind(cleanup_verifier)
+            .execute(&mut *tx)
+            .await?;
+        }
         sqlx::query("DELETE FROM remote_pairings WHERE request_id=?")
             .bind(request_id)
             .execute(&mut *tx)
@@ -638,9 +711,13 @@ mod tests {
         assert_eq!(saved.name, "MacBook Touch ID");
         assert!(store.has_remote_passkeys().await.unwrap());
         let (session_id, secret, expires) = store
-            .complete_passkey_auth("Y3JlZC0x", "{\"cred\":2}", true, None, 105)
+            .complete_passkey_auth("Y3JlZC0x", "{\"cred\":1}", "{\"cred\":2}", true, None, 105)
             .await
             .unwrap();
+        assert!(store
+            .complete_passkey_auth("Y3JlZC0x", "{\"cred\":1}", "{\"cred\":3}", true, None, 105)
+            .await
+            .is_err());
         assert!(session_id.starts_with("browser:"));
         assert!(expires > 105);
         let auth = store
@@ -648,15 +725,27 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(auth.capabilities.len(), 4);
+        store
+            .revoke_browser_session(&session_id, &secret)
+            .await
+            .unwrap();
+        assert!(store
+            .authenticate_remote_client(&session_id, &secret, 106)
+            .await
+            .is_err());
+        let (session2, secret2, _) = store
+            .complete_passkey_auth("Y3JlZC0x", "{\"cred\":2}", "{\"cred\":3}", true, None, 106)
+            .await
+            .unwrap();
         let renamed = store
             .rename_remote_passkey("Y3JlZC0x", "Work Mac")
             .await
             .unwrap();
         assert_eq!(renamed.name, "Work Mac");
-        assert_eq!(renamed.last_used_at, Some(105));
+        assert_eq!(renamed.last_used_at, Some(106));
         store.delete_remote_passkey("Y3JlZC0x").await.unwrap();
         assert!(store
-            .authenticate_remote_client(&session_id, &secret, 107)
+            .authenticate_remote_client(&session2, &secret2, 107)
             .await
             .is_err());
     }

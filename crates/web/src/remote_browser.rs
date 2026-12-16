@@ -95,7 +95,7 @@ pub(super) fn router_with_authority(
     }
     let origin = url.origin().ascii_serialization();
     let authority = origin.trim_start_matches("https://").to_string();
-    let passkeys = Arc::new(PasskeyService::new(&origin)?);
+    let passkeys = PasskeyService::new(&origin).ok().map(Arc::new);
     let token = format!(
         "{}{}",
         uuid::Uuid::now_v7().simple(),
@@ -110,7 +110,7 @@ pub(super) fn router_with_authority(
         origin,
         authority,
         authority_client,
-        passkeys: Some(passkeys),
+        passkeys,
     });
     Ok(crate::router::app_with_state(app)
         .route("/api/v1/remote/ready", get(ready).with_state(state.clone()))
@@ -145,6 +145,10 @@ pub(super) fn router_with_authority(
         .route(
             "/api/v1/remote/auth/approval/poll",
             post(crate::remote_passkey::approval_poll).with_state(state.clone()),
+        )
+        .route(
+            "/api/v1/remote/auth/approval/cancel",
+            post(crate::remote_passkey::approval_cancel).with_state(state.clone()),
         )
         .route(
             "/api/v1/remote/auth/qr/claim",

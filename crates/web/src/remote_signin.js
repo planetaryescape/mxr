@@ -16,6 +16,7 @@
 
   let activeApproval = null;
   let pollTimer = null;
+  let pollAbortController = null;
   let pendingQrTicket = null;
 
   function showBanner(message, kind) {
@@ -146,9 +147,28 @@
       clearInterval(pollTimer);
       pollTimer = null;
     }
+    if (pollAbortController) {
+      pollAbortController.abort();
+      pollAbortController = null;
+    }
     activeApproval = null;
     approvalPending.hidden = true;
     approvalIdle.hidden = false;
+  }
+
+  function cancelDeviceApproval() {
+    const pending = activeApproval;
+    stopApprovalPolling();
+    if (!pending) return;
+    fetch("/api/v1/remote/auth/approval/cancel", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        request_id: pending.request_id,
+        claim_secret: pending.claim_secret,
+      }),
+      keepalive: true,
+    }).catch(() => {});
   }
 
   async function startDeviceApproval() {
@@ -193,17 +213,30 @@
   async function pollDeviceApproval() {
     if (!activeApproval) return;
     updateApprovalTimer();
-    if (!activeApproval) return;
+    const current = activeApproval;
+    if (!current) return;
+    if (pollAbortController) {
+      pollAbortController.abort();
+    }
+    const controller = new AbortController();
+    pollAbortController = controller;
     try {
       const res = await fetch("/api/v1/remote/auth/approval/poll", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          request_id: activeApproval.request_id,
-          claim_secret: activeApproval.claim_secret,
+          request_id: current.request_id,
+          claim_secret: current.claim_secret,
         }),
+        signal: controller.signal,
       });
+      if (!activeApproval || activeApproval.request_id !== current.request_id) {
+        return;
+      }
       const data = await res.json().catch(() => ({}));
+      if (!activeApproval || activeApproval.request_id !== current.request_id) {
+        return;
+      }
       if (res.ok && data.status === "approved") {
         stopApprovalPolling();
         showBanner("Approved. Opening your mailbox...", "ok");
@@ -213,6 +246,10 @@
         showBanner("Approval request expired or was rejected.", "error");
       }
     } catch {
+    } finally {
+      if (pollAbortController === controller) {
+        pollAbortController = null;
+      }
     }
   }
 
@@ -233,8 +270,10 @@
         return;
       }
       const errData = await res.json().catch(() => ({}));
-      pendingQrTicket = null;
-      qrSection.hidden = true;
+      if (res.status === 400 || res.status === 401 || res.status === 404) {
+        pendingQrTicket = null;
+        qrSection.hidden = true;
+      }
       showBanner(errData.message || "This sign-in link expired or was already used.", "error");
     } catch {
       showBanner("Network error while signing in.", "error");
@@ -279,7 +318,12 @@
   async function init() {
     const hash = window.location.hash || "";
     if (hash.startsWith("#mxr-ticket=")) {
-      const rawTicket = decodeURIComponent(hash.slice("#mxr-ticket=".length)).trim();
+      let rawTicket = "";
+      try {
+        rawTicket = decodeURIComponent(hash.slice("#mxr-ticket=".length)).trim();
+      } catch {
+        rawTicket = "";
+      }
       window.history.replaceState(null, "", window.location.pathname || "/");
       if (/^[0-9a-f]{64}$/i.test(rawTicket)) {
         pendingQrTicket = rawTicket.toLowerCase();
@@ -305,7 +349,7 @@
 
   passkeyBtn.addEventListener("click", signInWithPasskey);
   approvalBtn.addEventListener("click", startDeviceApproval);
-  approvalCancelBtn.addEventListener("click", stopApprovalPolling);
+  approvalCancelBtn.addEventListener("click", cancelDeviceApproval);
   qrClaimBtn.addEventListener("click", claimQrTicket);
   codeForm.addEventListener("submit", submitCliCode);
 

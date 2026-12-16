@@ -28,7 +28,7 @@
 - [TUI](https://mxr.sh/reference/tui.md): seven top-level screens, lenses, modals, panes
 - [Desk and places](https://mxr.sh/reference/desk-and-places.md): desk lanes, Done, placement rules for Newsletters and Notices, JSON output
 - [Time phrases](https://mxr.sh/reference/time-phrases.md): every time phrase mxr accepts and how it resolves
-- [Config](https://mxr.sh/reference/config.md): TOML schema for ~/.config/mxr/config.toml + custom keybindings
+- [Config](https://mxr.sh/reference/config.md): TOML schema for ~/.config/mxr/config.toml (Gmail, Outlook, IMAP, SMTP, JMAP, POP3, TLS modes, certificate pinning, custom keybindings)
 - [HTTP bridge](https://mxr.sh/reference/bridge.md): endpoints, auth, curl recipes
 - [MCP server](https://mxr.sh/reference/mcp.md): local stdio MCP tools, profile safety gates, account allowlists
 - [API route inventory](https://mxr.sh/reference/api-explorer/): read-only list of the daemon HTTP routes in the generated OpenAPI document; some live routes are missing (requires JS)
@@ -74,8 +74,8 @@
 ## Optional
 
 - [Decision log](https://github.com/planetaryescape/mxr/blob/main/docs/blueprint/15-decision-log.md): D001 to D203 settled choices
-- [Public Rust crates](https://mxr.sh/guides/public-rust-crates.md): eight standalone email crates mxr consumes from crates.io
+- [Public Rust crates](https://mxr.sh/guides/public-rust-crates.md): nine public Rust email crates hosted under packages/ and published to crates.io
 - [Adapter development](https://mxr.sh/guides/adapter-development.md): writing a new provider adapter
-- [Conformance tests](https://mxr.sh/reference/conformance.md): the suite every adapter must pass
+- [Conformance tests](https://mxr.sh/reference/conformance.md): 101-test cross-app black-box IMAP, SMTP, TLS, POP3, and JMAP conformance suite plus adapter checks
 - [Bug reports](https://mxr.sh/reference/bug-report.md): how to file something useful
 - [Troubleshooting](https://mxr.sh/troubleshooting.md): common fixes

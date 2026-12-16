@@ -210,7 +210,18 @@ Up to 100 threads at a glance, no bodies: subject, latest sender, latest date (`
 ```
 
 ### `mxr headers [MESSAGE_ID] [OPTIONS]`
-Raw RFC 5322 headers. Same `--search` / pipe semantics as `cat`.
+Raw RFC 5322 headers. Same `--search` / pipe semantics as `cat`. With `--format json`, the response also includes `auth_results` parsed only from `Authentication-Results` headers above the first `Received:` boundary.
+
+### `mxr keywords <MESSAGE_ID> [OPTIONS]`
+Read or update custom IMAP keywords on a message:
+
+```
+mxr keywords <id> --format json           # Read current keywords
+mxr keywords <id> --add '$Important'      # Add one or more keywords
+mxr keywords <id> --remove '$Important'   # Remove one or more keywords
+mxr keywords <id> --set '$Label1' '$Label2' # Replace all keywords
+mxr keywords <id> --clear                 # Clear all keywords
+```
 
 ### `mxr export [THREAD_ID] [OPTIONS]`
 Export thread(s) or search results.
@@ -292,6 +303,8 @@ mxr drafts scheduled      # Pending scheduled sends, soonest first (--format jso
 mxr drafts recover        # List Sending drafts whose outcome needs checking
 mxr drafts resume <id>    # Cannot clear an unknown send outcome; query it first
 mxr drafts edit <id>      # Edit a markdown draft in $EDITOR
+mxr drafts edit <id> --subject "New subject" --body "Updated text" --dry-run
+mxr drafts edit <id> --to a@example.com --cc b@example.com --bcc c@example.com --from me@example.com --attach ./file.pdf --body-stdin
 mxr drafts --format json sync-status [id] # Inspect provider sync state, errors, and conflicts
 mxr drafts retry <id>     # Retry syncing a failed or pending draft (inspect sync-status first)
 mxr drafts --format json resolve <id> --keep-local --dry-run

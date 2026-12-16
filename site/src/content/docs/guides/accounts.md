@@ -1,6 +1,6 @@
 ---
 title: Accounts
-description: Manage runtime accounts and config-backed account definitions across Gmail, Outlook, IMAP, and SMTP.
+description: Manage runtime accounts and config-backed account definitions across Gmail, Outlook, IMAP, JMAP, POP3, and SMTP.
 ---
 
 ## Account model
@@ -34,7 +34,7 @@ The page shows:
 
 - Details on the left
 - Account list on the right
-- Runtime Gmail, Outlook, IMAP, and SMTP-backed accounts
+- Runtime Gmail, Outlook, IMAP, JMAP, POP3, and SMTP-backed accounts
 - Editable config-backed accounts where supported
 - Default-account state
 - Provider kind and enabled state

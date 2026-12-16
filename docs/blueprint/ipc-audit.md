@@ -63,6 +63,7 @@ Current conclusion:
 | `SyncNow` | Request | core-mail | `handler::diagnostics` | `handler::runtime` | move | Mail sync is a core runtime workflow. | Stable mail/runtime surface. |
 | `GetSyncStatus` | Request | core-mail | `handler::diagnostics` | `handler::runtime` | move | Per-account sync state supports mail runtime workflows. | Not admin-only. |
 | `SetFlags` | Request | core-mail | `handler::mutations` | `handler::mutations` | keep | Mail mutation. | Stable. |
+| `SetKeywords` | Request | core-mail | `handler::mutations` | `handler::mutations` | keep | Custom IMAP keyword mutation (`set`, `add`, `remove`, `clear`). | Added in protocol 37 (compatible range `36..=37`). |
 | `Count` | Request | core-mail | `handler::diagnostics` | `handler::runtime` | move | Search count is core mail navigation. | Should not live in diagnostics. |
 | `GetHeaders` | Request | core-mail | `handler::diagnostics` | `handler::runtime` | move | Raw headers are reusable mail data. | Stable read surface. |
 | `ListRuleHistory` | Request | core-mail | `handler::rules` | `handler::rules` | keep | Historical executions are mail-affecting workflow history. | Kept in rules module; conceptually adjacent to mail ops. |
@@ -104,7 +105,7 @@ Current conclusion:
 | `SearchResults` | ResponseData | core-mail | runtime/platform handlers | runtime/platform handlers | keep | Reusable mail search result payload. | Returned by both raw and saved search flows. |
 | `SyncStatus` | ResponseData | core-mail | runtime handlers | runtime handlers | keep | Per-account mail runtime state. | Stable. |
 | `Count` | ResponseData | core-mail | runtime handlers | runtime handlers | keep | Reusable search count payload. | Stable. |
-| `Headers` | ResponseData | core-mail | runtime handlers | runtime handlers | keep | Reusable raw mail header payload. | Stable. |
+| `Headers` | ResponseData | core-mail | runtime handlers | runtime handlers | keep | Reusable raw mail header payload plus boundary-hop `auth_results`. | Stable. |
 | `ReplyContext` | ResponseData | core-mail | mutation handlers | mutation handlers | keep | Reusable compose context. | Stable. |
 | `ForwardContext` | ResponseData | core-mail | mutation handlers | mutation handlers | keep | Reusable compose context. | Stable. |
 | `Drafts` | ResponseData | core-mail | mutation handlers | mutation handlers | keep | Reusable draft listing. | Stable. |

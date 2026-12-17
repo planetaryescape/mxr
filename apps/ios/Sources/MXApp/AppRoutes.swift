@@ -19,6 +19,9 @@ public enum AppRoute: Hashable, Sendable {
     case screener
     case rules
     case rule(ruleID: String?)
+    case accountDetail(accountID: String)
+    case addAccount
+    case settingsSection(SettingsSectionID)
 
     public var showsShellBar: Bool {
         switch self {
@@ -27,6 +30,8 @@ public enum AppRoute: Hashable, Sendable {
         case .thread, .person, .todo, .readingItem, .record, .settings, .accounts, .search, .screener:
             return false
         case .rules, .rule:
+            return false
+        case .accountDetail, .addAccount, .settingsSection:
             return false
         }
     }

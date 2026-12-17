@@ -121,6 +121,9 @@ public struct SettingsView: View {
                 SettingsNotificationsSection()
 
                 MXHairline()
+                SettingsServerSections()
+
+                MXHairline()
                 MXSectionHeader("Server")
 
                 VStack(alignment: .leading, spacing: MXSpace.s) {
@@ -254,38 +257,104 @@ public struct SettingsView: View {
 public struct AccountsSettingsView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.mxTheme) private var theme
+    @State private var load: SettingsLoad<[MxrAccountDetail]> = .loading
 
     public init() {}
 
     public var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                MXSectionHeader("Connected accounts")
-                ForEach(store.accounts) { account in
-                    HStack(spacing: MXSpace.m) {
-                        MXAccountMark(tag: account.shortTag, slot: store.accountSlot(for: account.id))
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(account.name)
-                                .mxFont(.bodyStrong)
-                                .foregroundStyle(theme.text1)
-                            Text(account.email)
-                                .mxFont(.meta)
-                                .foregroundStyle(theme.text2)
-                        }
-                        Spacer()
-                        if let provider = account.provider {
-                            Text(provider)
-                                .mxFont(.meta)
-                                .foregroundStyle(theme.text3)
+        SettingsScaffold("Accounts") {
+            switch load {
+            case .loading:
+                SettingsLoadingView(rows: 3)
+            case .failed(let problem):
+                SettingsProblemView(problem: problem) { Task { await reload() } }
+            case .loaded(let accounts):
+                if accounts.isEmpty {
+                    MXEmptyState(
+                        title: "No accounts yet.",
+                        next: "Connect Gmail, Outlook or any IMAP mailbox to start syncing."
+                    )
+                } else {
+                    HomeSectionTitle("Connected accounts")
+                    HomeCard {
+                        ForEach(Array(accounts.enumerated()), id: \.element.id) { index, account in
+                            NavigationLink(value: AppRoute.accountDetail(accountID: account.account_id)) {
+                                accountRow(account, showsDivider: index < accounts.count - 1)
+                            }
+                            .buttonStyle(.mxRow)
+                            .accessibilityIdentifier("accounts.row.\(account.configKey)")
                         }
                     }
-                    .padding(.horizontal, MXSpace.pageX)
-                    .frame(minHeight: 56)
                 }
+                NavigationLink(value: AppRoute.addAccount) {
+                    Label("Add account", systemImage: MXGlyph.add.systemName)
+                }
+                .buttonStyle(MXPrimaryButtonStyle(fullWidth: true))
+                .disabled(store.isSampleMode)
+                .padding(.horizontal, MXSpace.pageX)
+                .padding(.top, MXSpace.xl)
+                .accessibilityIdentifier("accounts.add")
             }
         }
-        .background(theme.inkDesk.ignoresSafeArea())
-        .mxInlineTitle("Accounts")
+        .refreshable { await reload() }
+        .task { await reload() }
+    }
+
+    private func accountRow(_ account: MxrAccountDetail, showsDivider: Bool) -> some View {
+        let freshness = store.freshness?.accounts.first { $0.account_id == account.account_id }
+        let reading = AccountSyncHealth.reading(freshness, staleAfterSecs: store.freshness?.stale_after_secs ?? 900)
+        let slot = account.identity?.color.map(MXAccountSlot.resolve) ?? store.accountSlot(for: account.account_id)
+        let tag = account.identity?.tag ?? String(account.displayName.prefix(1)).uppercased()
+        var facts = [account.providerTitle]
+        if account.is_default { facts.insert("Default", at: 0) }
+        return HStack(spacing: MXSpace.m) {
+            MXAccountMark(tag: tag, slot: slot)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(account.displayName)
+                    .mxFont(.bodyStrong)
+                    .foregroundStyle(account.enabled ? theme.text1 : theme.text2)
+                Text(account.email)
+                    .mxFont(.meta)
+                    .foregroundStyle(theme.text2)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Text(facts.joined(separator: " · "))
+                    .mxFont(.meta)
+                    .foregroundStyle(theme.text3)
+                if !account.enabled {
+                    Text("Disabled")
+                        .mxFont(.meta)
+                        .foregroundStyle(theme.text3)
+                } else if let reading {
+                    Text(reading.words)
+                        .mxFont(.meta)
+                        .foregroundStyle(reading.tone.color(in: theme))
+                }
+            }
+            Spacer(minLength: MXSpace.s)
+            MXIcon(.chevronRight, size: .meta)
+                .foregroundStyle(theme.text3)
+                .accessibilityHidden(true)
+        }
+        .padding(.horizontal, MXSpace.l)
+        .padding(.vertical, MXSpace.m)
+        .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
+        .contentShape(Rectangle())
+        .overlay(alignment: .bottom) {
+            if showsDivider {
+                MXHairline().padding(.leading, MXSpace.l)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func reload() async {
+        do {
+            load = .loaded(try await store.reloadAccountDetails())
+        } catch {
+            if case .loaded = load { return }
+            load = .failed(SettingsProblem(error, doing: "load your accounts"))
+        }
     }
 }
 

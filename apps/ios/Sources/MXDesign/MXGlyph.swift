@@ -66,6 +66,11 @@ public enum MXGlyph: String, CaseIterable, Sendable {
     case source
     case boxes
     case screener
+    case add
+    case sound
+    case voice
+    case devices
+    case key
 
     public var systemName: String {
         switch self {
@@ -133,6 +138,11 @@ public enum MXGlyph: String, CaseIterable, Sendable {
         case .source: "chevron.left.forwardslash.chevron.right"
         case .boxes: "square.grid.2x2"
         case .screener: "person.crop.circle.badge.questionmark"
+        case .add: "plus"
+        case .sound: "speaker.wave.2"
+        case .voice: "waveform"
+        case .devices: "laptopcomputer.and.iphone"
+        case .key: "key"
         }
     }
 
@@ -202,6 +212,11 @@ public enum MXGlyph: String, CaseIterable, Sendable {
         case .source: "Original source"
         case .boxes: "Boxes"
         case .screener: "Screener"
+        case .add: "Add"
+        case .sound: "Sound"
+        case .voice: "Voice"
+        case .devices: "Devices"
+        case .key: "Key"
         }
     }
 

@@ -192,6 +192,12 @@ public struct MainShellView: View {
             RulesListView(onNavigate: navigate)
         case .rule(let ruleID):
             RuleEditorView(ruleID: ruleID)
+        case .accountDetail(let accountID):
+            AccountDetailView(accountID: accountID)
+        case .addAccount:
+            AddAccountView()
+        case .settingsSection(let section):
+            SettingsSectionView(section: section)
         }
     }
 

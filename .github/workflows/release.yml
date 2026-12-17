@@ -128,14 +128,13 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
-      # No rust-cache: a release runs on a new tag, and caches are scoped to the
-      # ref, so it never restored one (v0.6.114 to v0.6.142, both platforms).
+      # No rust-cache or npm cache: a release runs on a new tag, and caches are
+      # scoped to the ref, so they never restore. On the self-hosted Mac runner,
+      # ~/.npm is already warm on disk and saving it stalls for 20+ minutes.
       - uses: mozilla-actions/sccache-action@v0.0.11
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-          cache: npm
-          cache-dependency-path: apps/web/package-lock.json
 
       - name: Install system dependencies (Linux)
         if: runner.os == 'Linux'

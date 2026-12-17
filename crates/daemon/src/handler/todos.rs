@@ -33,7 +33,7 @@ pub(crate) async fn scan_messages_at(
     message_ids: &[MessageId],
     now: DateTime<Utc>,
 ) {
-    if !state.config_snapshot().todo.enabled || message_ids.is_empty() {
+    if !state.config_snapshot().todos_enabled() || message_ids.is_empty() {
         return;
     }
     let cfg = pass_config(state, now);
@@ -77,7 +77,7 @@ pub(crate) async fn tick(
     now: DateTime<Utc>,
     promise_fingerprints: &mut HashMap<AccountId, String>,
 ) -> Result<bool, HandlerError> {
-    if !state.config_snapshot().todo.enabled {
+    if !state.config_snapshot().todos_enabled() {
         return Ok(false);
     }
     let cfg = pass_config(state, now);

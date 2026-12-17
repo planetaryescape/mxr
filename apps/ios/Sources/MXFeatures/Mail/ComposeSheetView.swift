@@ -1,5 +1,6 @@
 import PhotosUI
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 public struct ComposeSheetView: View {
@@ -13,7 +14,9 @@ public struct ComposeSheetView: View {
     @State private var showsCc = false
     @State private var showsBcc = false
     @State private var photoItems: [PhotosPickerItem] = []
+    @State private var showsPhotoPicker = false
     @State private var showsFileImporter = false
+    @State private var showsCamera = false
     @State private var proof: ComposeProof?
     @State private var showsSendLater = false
     @State private var showsDiscardConfirm = false
@@ -36,48 +39,76 @@ public struct ComposeSheetView: View {
     }
 
     public var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    if store.accounts.count > 1 {
-                        fromRow
-                        MXHairline()
-                    }
-                    ComposeRecipientRow(label: "To", addresses: $model.to, focus: $focus, field: .to) {
-                        HStack(spacing: 0) {
-                            if !showsCc && model.cc.isEmpty {
-                                Button("Cc") { showsCc = true; focus = .cc }
-                                    .buttonStyle(MXQuietButtonStyle(tone: .secondary))
-                            }
-                            if !showsBcc && model.bcc.isEmpty {
-                                Button("Bcc") { showsBcc = true; focus = .bcc }
-                                    .buttonStyle(MXQuietButtonStyle(tone: .secondary))
-                            }
-                        }
-                    }
-                    MXHairline()
-                    if showsCc || !model.cc.isEmpty {
-                        ComposeRecipientRow(label: "Cc", addresses: $model.cc, focus: $focus, field: .cc) { EmptyView() }
-                        MXHairline()
-                    }
-                    if showsBcc || !model.bcc.isEmpty {
-                        ComposeRecipientRow(label: "Bcc", addresses: $model.bcc, focus: $focus, field: .bcc) { EmptyView() }
-                        MXHairline()
-                    }
-                    TextField("Subject", text: $model.subject)
-                        .mxFont(.body)
-                        .foregroundStyle(theme.text1)
-                        .focused($focus, equals: .subject)
-                        .submitLabel(.next)
-                        .onSubmit { focus = .body }
-                        .padding(.horizontal, MXSpace.pageX)
-                        .frame(minHeight: MXHit.min)
-                    MXHairline(strong: true)
-                    bodyEditor
-                    if !model.attachments.isEmpty {
-                        attachmentRows
+        composeWithPickers
+            .sheet(item: $proof) { item in
+                proofSheet(item)
+            }
+            .sheet(isPresented: $showsSendLater) {
+                SnoozeScheduleSheet(title: "When should this send?", actionLabel: "Send later") { date, _ in
+                    Task {
+                        try? await Task.sleep(for: .milliseconds(400))
+                        await beginSend(sendAt: date, doneHere: false)
                     }
                 }
+            }
+            .confirmationDialog("Discard this draft?", isPresented: $showsDiscardConfirm, titleVisibility: .visible) {
+                Button("Discard draft", role: .destructive) {
+                    Task {
+                        await model.discard()
+                        didFinish = true
+                        store.showToast(UndoToastState(message: "Draft discarded", glyphName: MXGlyph.trash.systemName, canUndo: false))
+                        dismiss()
+                    }
+                }
+                Button("Keep writing", role: .cancel) {}
+            } message: {
+                Text("It cannot be brought back.")
+            }
+    }
+
+    private var composeWithPickers: some View {
+        composeWithAutosave
+            .photosPicker(
+                isPresented: $showsPhotoPicker,
+                selection: $photoItems,
+                maxSelectionCount: 10,
+                matching: .any(of: [.images, .videos])
+            )
+            .fileImporter(isPresented: $showsFileImporter, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+                Task { await importFiles(result) }
+            }
+            .sheet(isPresented: $showsCamera) {
+                ComposeCameraPicker { image in
+                    showsCamera = false
+                    guard let image else { return }
+                    attachCapturedPhoto(image)
+                }
+                .ignoresSafeArea()
+            }
+    }
+
+    private var composeWithAutosave: some View {
+        composeShell
+            .onChange(of: model.to) { _, _ in model.scheduleSave() }
+            .onChange(of: model.cc) { _, _ in model.scheduleSave() }
+            .onChange(of: model.bcc) { _, _ in model.scheduleSave() }
+            .onChange(of: model.subject) { _, _ in model.scheduleSave() }
+            .onChange(of: model.body) { _, _ in
+                model.scheduleSave()
+                if sendError != nil { sendError = nil }
+            }
+            .onChange(of: model.accountID) { _, _ in model.scheduleSave() }
+            .onChange(of: photoItems) { _, items in
+                guard !items.isEmpty else { return }
+                Task { await importPhotos(items) }
+            }
+            .onDisappear { closeOut() }
+    }
+
+    private var composeShell: some View {
+        NavigationStack {
+            ScrollView {
+                composeFormContent
             }
             .scrollDismissesKeyboard(.interactively)
             .background(theme.inkLamp.ignoresSafeArea())
@@ -109,52 +140,57 @@ public struct ComposeSheetView: View {
         .interactiveDismissDisabled(isSending)
         .task {
             await model.start(trigger: trigger, store: store)
+            if !trigger.initialWarnings.isEmpty {
+                sendError = trigger.initialWarnings.joined(separator: " ")
+            }
             if model.to.isEmpty {
                 focus = .to
             } else {
                 focus = .body
             }
         }
-        .onChange(of: model.to) { _, _ in model.scheduleSave() }
-        .onChange(of: model.cc) { _, _ in model.scheduleSave() }
-        .onChange(of: model.bcc) { _, _ in model.scheduleSave() }
-        .onChange(of: model.subject) { _, _ in model.scheduleSave() }
-        .onChange(of: model.body) { _, _ in
-            model.scheduleSave()
-            if sendError != nil { sendError = nil }
-        }
-        .onChange(of: model.accountID) { _, _ in model.scheduleSave() }
-        .onChange(of: photoItems) { _, items in
-            guard !items.isEmpty else { return }
-            Task { await importPhotos(items) }
-        }
-        .onDisappear { closeOut() }
-        .fileImporter(isPresented: $showsFileImporter, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
-            Task { await importFiles(result) }
-        }
-        .sheet(item: $proof) { item in
-            proofSheet(item)
-        }
-        .sheet(isPresented: $showsSendLater) {
-            SnoozeScheduleSheet(title: "When should this send?", actionLabel: "Send later") { date, _ in
-                Task {
-                    try? await Task.sleep(for: .milliseconds(400))
-                    await beginSend(sendAt: date, doneHere: false)
+    }
+
+    private var composeFormContent: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if store.accounts.count > 1 {
+                fromRow
+                MXHairline()
+            }
+            ComposeRecipientRow(label: "To", addresses: $model.to, focus: $focus, field: .to) {
+                HStack(spacing: 0) {
+                    if !showsCc && model.cc.isEmpty {
+                        Button("Cc") { showsCc = true; focus = .cc }
+                            .buttonStyle(MXQuietButtonStyle(tone: .secondary))
+                    }
+                    if !showsBcc && model.bcc.isEmpty {
+                        Button("Bcc") { showsBcc = true; focus = .bcc }
+                            .buttonStyle(MXQuietButtonStyle(tone: .secondary))
+                    }
                 }
             }
-        }
-        .confirmationDialog("Discard this draft?", isPresented: $showsDiscardConfirm, titleVisibility: .visible) {
-            Button("Discard draft", role: .destructive) {
-                Task {
-                    await model.discard()
-                    didFinish = true
-                    store.showToast(UndoToastState(message: "Draft discarded", glyphName: MXGlyph.trash.systemName, canUndo: false))
-                    dismiss()
-                }
+            MXHairline()
+            if showsCc || !model.cc.isEmpty {
+                ComposeRecipientRow(label: "Cc", addresses: $model.cc, focus: $focus, field: .cc) { EmptyView() }
+                MXHairline()
             }
-            Button("Keep writing", role: .cancel) {}
-        } message: {
-            Text("It cannot be brought back.")
+            if showsBcc || !model.bcc.isEmpty {
+                ComposeRecipientRow(label: "Bcc", addresses: $model.bcc, focus: $focus, field: .bcc) { EmptyView() }
+                MXHairline()
+            }
+            TextField("Subject", text: $model.subject)
+                .mxFont(.body)
+                .foregroundStyle(theme.text1)
+                .focused($focus, equals: .subject)
+                .submitLabel(.next)
+                .onSubmit { focus = .body }
+                .padding(.horizontal, MXSpace.pageX)
+                .frame(minHeight: MXHit.min)
+            MXHairline(strong: true)
+            bodyEditor
+            if !model.attachments.isEmpty {
+                attachmentRows
+            }
         }
     }
 
@@ -332,27 +368,45 @@ public struct ComposeSheetView: View {
                     .padding(.horizontal, MXSpace.pageX)
                     .padding(.top, MXSpace.s)
             }
-            HStack(spacing: MXSpace.xs) {
-                PhotosPicker(selection: $photoItems, maxSelectionCount: 10, matching: .images) {
-                    Label("Photos", systemImage: MXGlyph.attachment.systemName)
-                        .labelStyle(.iconOnly)
-                        .frame(minWidth: MXHit.min, minHeight: MXHit.min)
-                }
-                .foregroundStyle(theme.text2)
-                .accessibilityLabel("Attach photos")
-                Button {
-                    showsFileImporter = true
+            HStack(spacing: MXSpace.s) {
+                Menu {
+                    Button {
+                        showsFileImporter = true
+                    } label: {
+                        Label("Choose files", systemImage: MXGlyph.folder.systemName)
+                    }
+                    Button {
+                        showsPhotoPicker = true
+                    } label: {
+                        Label("Photo & video library", systemImage: "photo.on.rectangle")
+                    }
+                    if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                        Button {
+                            showsCamera = true
+                        } label: {
+                            Label("Take photo", systemImage: "camera")
+                        }
+                    }
                 } label: {
-                    Label("Files", systemImage: MXGlyph.folder.systemName)
-                        .labelStyle(.iconOnly)
-                        .frame(minWidth: MXHit.min, minHeight: MXHit.min)
+                    HStack(spacing: MXSpace.xs) {
+                        MXIcon(.attachment, size: .row)
+                        Text(model.attachments.isEmpty ? "Attach" : "Attach (\(model.attachments.count))")
+                            .mxFont(.bodyStrong)
+                    }
+                    .foregroundStyle(theme.text1)
+                    .padding(.horizontal, MXSpace.m)
+                    .frame(minHeight: MXHit.min)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: MXRadius.control, style: .continuous)
+                            .strokeBorder(theme.rule, lineWidth: 1)
+                    )
+                    .contentShape(Rectangle())
                 }
-                .foregroundStyle(theme.text2)
-                .accessibilityLabel("Attach files")
+                .accessibilityLabel("Attach")
                 Spacer()
                 sendButton
             }
-            .padding(.horizontal, MXSpace.pageX - MXSpace.s)
+            .padding(.horizontal, MXSpace.pageX)
             .padding(.vertical, MXSpace.s)
         }
         .background(theme.inkLamp)
@@ -496,24 +550,74 @@ public struct ComposeSheetView: View {
         }
     }
 
+    private func attachCapturedPhoto(_ image: UIImage) {
+        guard let data = image.jpegData(compressionQuality: 0.88) else {
+            reportImportProblems(["Could not read the captured photo."])
+            return
+        }
+        let name = "Photo \(model.attachments.count + 1).jpg"
+        if let problem = model.addAttachment(name: name, mimeType: "image/jpeg", data: data) {
+            reportImportProblems([problem])
+        }
+    }
+
     private func importPhotos(_ items: [PhotosPickerItem]) async {
         photoItems = []
         var problems: [String] = []
         for item in items {
             let contentType = item.supportedContentTypes.first
-            let data: Data
+            var loadedData: Data?
+            var loadedExt = contentType?.preferredFilenameExtension
+            var loadedName: String?
+
             do {
-                guard let loaded = try await item.loadTransferable(type: Data.self) else {
-                    problems.append("A photo could not be read.")
+                if let file = try await item.loadTransferable(type: ImportedMediaFile.self) {
+                    if let tooLargeBytes = file.tooLargeBytes {
+                        let label = file.filename ?? "Selected item"
+                        problems.append("\(label) is \(MailText.bytes(tooLargeBytes)). Attachments must be 25 MB or smaller.")
+                        continue
+                    }
+                    if let url = file.url {
+                        defer { try? FileManager.default.removeItem(at: url) }
+                        let values = try? url.resourceValues(forKeys: [.fileSizeKey])
+                        if let size = values?.fileSize, size > MxrAPIClient.maxAttachmentBytes {
+                            let label = file.filename ?? url.lastPathComponent
+                            problems.append("\(label) is \(MailText.bytes(UInt64(size))). Attachments must be 25 MB or smaller.")
+                            continue
+                        }
+                        if let fileData = try? Data(contentsOf: url), !fileData.isEmpty {
+                            loadedData = fileData
+                            if !url.pathExtension.isEmpty {
+                                loadedExt = url.pathExtension
+                            }
+                            if let name = file.filename, !name.isEmpty {
+                                loadedName = name
+                            }
+                        }
+                    }
+                }
+            } catch {}
+
+            if loadedData == nil {
+                do {
+                    if let raw = try await item.loadTransferable(type: Data.self), !raw.isEmpty {
+                        loadedData = raw
+                    }
+                } catch {
+                    problems.append("An item could not be read. \(error.localizedDescription)")
                     continue
                 }
-                data = loaded
-            } catch {
-                problems.append("A photo could not be read. \(error.localizedDescription)")
+            }
+
+            guard let data = loadedData else {
+                problems.append("A photo or video could not be read.")
                 continue
             }
-            let ext = contentType?.preferredFilenameExtension ?? "jpg"
-            let name = "Photo \(model.attachments.count + 1).\(ext)"
+
+            let isMovie = contentType?.conforms(to: .movie) == true
+            let ext = loadedExt ?? (isMovie ? "mov" : "jpg")
+            let fallbackPrefix = isMovie ? "Video" : "Photo"
+            let name = loadedName ?? "\(fallbackPrefix) \(model.attachments.count + 1).\(ext)"
             let mime = ComposeAttachment.mimeType(forFilename: name, contentType: contentType)
             if let problem = model.addAttachment(name: name, mimeType: mime, data: data) {
                 problems.append(problem)
@@ -784,5 +888,66 @@ struct ComposeRecipientRow<Accessory: View>: View {
         guard !Task.isCancelled else { return }
         let existing = Set(addresses.map { ComposeAddress.bare($0).lowercased() })
         suggestions = found.filter { !existing.contains($0.email.lowercased()) }
+    }
+}
+
+private struct ImportedMediaFile: Transferable, Sendable {
+    let url: URL?
+    let filename: String?
+    let tooLargeBytes: UInt64?
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(importedContentType: .item) { received in
+            let originalName = received.file.lastPathComponent.isEmpty ? nil : received.file.lastPathComponent
+            let values = try? received.file.resourceValues(forKeys: [.fileSizeKey])
+            if let size = values?.fileSize, size > MxrAPIClient.maxAttachmentBytes {
+                return Self(url: nil, filename: originalName, tooLargeBytes: UInt64(size))
+            }
+            let ext = received.file.pathExtension
+            let filename = ext.isEmpty ? UUID().uuidString : "\(UUID().uuidString).\(ext)"
+            let copy = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
+            if FileManager.default.fileExists(atPath: copy.path) {
+                try? FileManager.default.removeItem(at: copy)
+            }
+            try FileManager.default.copyItem(at: received.file, to: copy)
+            return Self(url: copy, filename: originalName, tooLargeBytes: nil)
+        }
+    }
+}
+
+private struct ComposeCameraPicker: UIViewControllerRepresentable {
+    let onFinish: (UIImage?) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onFinish: onFinish)
+    }
+
+    func makeUIViewController(context: Context) -> UIImagePickerController {
+        let picker = UIImagePickerController()
+        picker.sourceType = .camera
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: UIImagePickerController, context: Context) {}
+
+    final class Coordinator: NSObject, UINavigationControllerDelegate, UIImagePickerControllerDelegate {
+        let onFinish: (UIImage?) -> Void
+
+        init(onFinish: @escaping (UIImage?) -> Void) {
+            self.onFinish = onFinish
+        }
+
+        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
+            onFinish(nil)
+        }
+
+        func imagePickerController(
+            _ picker: UIImagePickerController,
+            didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]
+        ) {
+            let image = (info[.editedImage] ?? info[.originalImage]) as? UIImage
+            onFinish(image)
+        }
     }
 }

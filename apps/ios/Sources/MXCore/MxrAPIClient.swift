@@ -1218,17 +1218,22 @@ public actor MxrAPIClient {
         )
     }
 
-    public func registerPushDevice(deviceToken: String, bundleID: String, sandbox: Bool) async throws {
+    @discardableResult
+    public func registerPushDevice(deviceToken: String, bundleID: String, sandbox: Bool) async throws -> Bool {
         struct Body: Encodable {
             let device_token: String
             let bundle_id: String
             let sandbox: Bool
         }
-        struct Resp: Decodable { let ok: Bool? }
-        let _: Resp = try await post(
+        struct Resp: Decodable {
+            let ok: Bool?
+            let apns_configured: Bool?
+        }
+        let resp: Resp = try await post(
             "/api/v1/remote/push/register",
             body: Body(device_token: deviceToken, bundle_id: bundleID, sandbox: sandbox)
         )
+        return resp.apns_configured ?? false
     }
 
     public func unregisterPushDevice(deviceToken: String) async throws {

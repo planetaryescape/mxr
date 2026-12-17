@@ -86,8 +86,8 @@ classify_path() {
     crates/web/*|crates/protocol/*)
       web=true
       ;;
-    # The Raycast extension typechecks against the web app's generated types.
-    apps/raycast/*)
+    # The Raycast extension and TypeScript SDK share generated bridge types.
+    apps/raycast/*|packages/mxr-client/*|scripts/check-mxr-client.sh)
       web=true
       ;;
     # Web unit tests check these docs against the web keymap and TUI parity.

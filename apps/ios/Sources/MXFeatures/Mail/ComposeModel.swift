@@ -98,6 +98,9 @@ final class ComposeModel {
     @ObservationIgnored private weak var store: AppStore?
     @ObservationIgnored private var debounceTask: Task<Void, Never>?
     @ObservationIgnored private var saveChain: Task<Void, Never>?
+    @ObservationIgnored private var startTask: Task<Void, Never>?
+    @ObservationIgnored private var serverAccountID: String?
+    @ObservationIgnored private var sharedPayloadID: String?
     @ObservationIgnored private var hasSavedLocally = false
 
     var isServerBacked: Bool { draftPath != nil && draftID != nil }
@@ -160,6 +163,7 @@ final class ComposeModel {
     }
 
     private func performUpload(_ id: UUID) async {
+        await startTask?.value
         guard let index = attachments.firstIndex(where: { $0.id == id }) else { return }
         let item = attachments[index]
         guard let data = item.data else {
@@ -174,14 +178,39 @@ final class ComposeModel {
             setAttachment(id, state: .uploaded(path: "sample:\(item.name)", sizeBytes: item.size), dropData: true)
             return
         }
+        if draftPath == nil || draftID == nil {
+            if let session = try? await store.api.startComposeSession(
+                kind: kind,
+                messageID: replyToMessageID,
+                to: to.first
+            ) {
+                let previousLocalID = localDraftID
+                draftPath = session.draftPath.isEmpty ? nil : session.draftPath
+                draftID = session.draftId
+                localDraftID = session.draftId
+                revision = session.revision
+                serverAccountID = session.accountId
+                if !session.accountId.isEmpty && accountID.isEmpty {
+                    accountID = session.accountId
+                }
+                if previousLocalID != localDraftID {
+                    await store.cache.deleteLocalDraft(id: previousLocalID)
+                }
+                await performSave()
+            }
+        }
         guard let draftPath, let draftID else {
             setAttachment(id, state: .failed("This draft is only on this phone. Attachments upload once the server has it."))
             return
         }
+        if let serverAccountID, !serverAccountID.isEmpty, serverAccountID != accountID {
+            await performSave()
+        }
+        let uploadAccountID = serverAccountID?.isEmpty == false ? serverAccountID! : accountID
         do {
             let uploaded = try await store.api.uploadComposeAttachment(
                 draftPath: draftPath,
-                accountID: accountID,
+                accountID: uploadAccountID,
                 draftID: draftID,
                 filename: item.name,
                 mimeType: item.mimeType,
@@ -190,6 +219,7 @@ final class ComposeModel {
             revision = uploaded.revision
             if !uploaded.draft_id.isEmpty { self.draftID = uploaded.draft_id }
             setAttachment(id, state: .uploaded(path: uploaded.path, sizeBytes: uploaded.size_bytes), dropData: true)
+            cleanupSharedPayloadIfUploaded()
         } catch is CancellationError {
             setAttachment(id, state: .failed("Upload stopped."))
         } catch {
@@ -207,9 +237,27 @@ final class ComposeModel {
         guard !hasStarted else { return }
         hasStarted = true
         self.store = store
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return }
+            await self.performStart(trigger: trigger, store: store)
+        }
+        startTask = task
+        await task.value
+    }
+
+    private func cleanupSharedPayloadIfUploaded() {
+        guard let sharedID = sharedPayloadID else { return }
+        if uploadingCount == 0 && failedAttachments.isEmpty {
+            MXSharedCompose.cleanup(id: sharedID)
+            sharedPayloadID = nil
+        }
+    }
+
+    private func performStart(trigger: ComposeTrigger, store: AppStore) async {
         kind = trigger.kind
         threadID = trigger.threadID
         replyToMessageID = trigger.messageID
+        sharedPayloadID = trigger.sharedPayloadID
         accountID = store.selectedAccountID ?? store.accounts.first?.id ?? ""
         fromAddress = store.account(for: accountID)?.email
         isStarting = true
@@ -222,12 +270,14 @@ final class ComposeModel {
             if !creds.isSampleMode, let session = try? await store.api.restoreComposeSession(draftID: draftID) {
                 apply(session)
                 localDraftID = session.draftId
+                enqueueInitialAttachments(trigger.initialAttachments)
                 return
             }
             let locals = await store.cache.listLocalDrafts(namespace: namespace)
             if let local = locals.first(where: { $0.id == draftID }) {
                 apply(local)
             }
+            enqueueInitialAttachments(trigger.initialAttachments)
             return
         }
 
@@ -238,6 +288,7 @@ final class ComposeModel {
             if let initialBody = trigger.initialBody, !initialBody.isEmpty, !body.contains(initialBody) {
                 body = initialBody
             }
+            enqueueInitialAttachments(trigger.initialAttachments)
             return
         }
 
@@ -252,6 +303,10 @@ final class ComposeModel {
                 if let initialBody = trigger.initialBody, !initialBody.isEmpty {
                     body = body.isEmpty ? initialBody : initialBody + "\n\n" + body
                 }
+                if !subject.isEmpty || !body.isEmpty {
+                    scheduleSave()
+                }
+                enqueueInitialAttachments(trigger.initialAttachments)
                 return
             } catch {
                 saveError = "The server is out of reach. This draft stays on this phone for now."
@@ -266,6 +321,7 @@ final class ComposeModel {
         subject = trigger.initialSubject ?? ""
         body = trigger.initialBody ?? ""
         await addressFromThread(trigger)
+        enqueueInitialAttachments(trigger.initialAttachments)
     }
 
     private func addressFromThread(_ trigger: ComposeTrigger) async {
@@ -284,8 +340,25 @@ final class ComposeModel {
         }
     }
 
+    private func enqueueInitialAttachments(_ initial: [InitialComposeAttachment]) {
+        guard !initial.isEmpty else { return }
+        var problems: [String] = []
+        for item in initial {
+            if let problem = addAttachment(name: item.name, mimeType: item.mimeType, data: item.data) {
+                problems.append(problem)
+            }
+        }
+        if !problems.isEmpty {
+            saveError = problems.joined(separator: " ")
+        }
+        cleanupSharedPayloadIfUploaded()
+    }
+
     private func apply(_ session: MxrComposeSession) {
-        if !session.accountId.isEmpty { accountID = session.accountId }
+        if !session.accountId.isEmpty {
+            accountID = session.accountId
+            serverAccountID = session.accountId
+        }
         fromAddress = session.frontmatter.from ?? fromAddress
         to = session.frontmatter.to
         cc = session.frontmatter.cc
@@ -383,6 +456,7 @@ final class ComposeModel {
             )
             revision = session.revision
             if !session.draftPath.isEmpty { self.draftPath = session.draftPath }
+            if !session.accountId.isEmpty { self.serverAccountID = session.accountId }
             saveError = nil
             let refreshed = LocalDraftRecord(
                 id: localDraftID,
@@ -407,6 +481,10 @@ final class ComposeModel {
     func discard() async {
         debounceTask?.cancel()
         await saveChain?.value
+        if let sharedID = sharedPayloadID {
+            MXSharedCompose.cleanup(id: sharedID)
+            sharedPayloadID = nil
+        }
         guard let store else { return }
         await store.cache.deleteLocalDraft(id: localDraftID)
         if let draftPath, !store.isSampleMode {

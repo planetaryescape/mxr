@@ -418,4 +418,120 @@ password_ref = "mxr/minimal-pop3"
             })
         ));
     }
+
+    #[test]
+    fn workflow_module_flags_default_enabled_and_respect_modes_master_switch() {
+        let defaults = MxrConfig::default();
+        assert!(defaults.modes_enabled());
+        assert!(defaults.messages_enabled());
+        assert!(defaults.todos_enabled());
+        assert!(defaults.notices_enabled());
+        assert!(defaults.newsletters_enabled());
+        assert!(defaults.records_enabled());
+        assert!(defaults.deliveries_enabled());
+        assert!(defaults.snooze_enabled());
+        assert!(defaults.reminders_enabled());
+        assert!(defaults.screener_enabled());
+        assert!(defaults.relationships_enabled());
+        assert!(defaults.assistant_enabled());
+        assert!(defaults.humanizer_enabled());
+        assert!(defaults.safety_enabled());
+
+        let toml_str = r#"
+[modes]
+enabled = false
+
+[deliveries]
+enabled = false
+
+[snooze]
+enabled = false
+
+[reminders]
+enabled = false
+
+[screener]
+enabled = false
+
+[relationships]
+enabled = false
+
+[assistant]
+enabled = false
+
+[humanizer]
+enabled = false
+
+[safety]
+enabled = false
+"#;
+        let disabled = load_config_from_str(toml_str).expect("load disabled modules config");
+        assert!(!disabled.modes_enabled());
+        assert!(!disabled.messages_enabled());
+        assert!(!disabled.todos_enabled());
+        assert!(!disabled.notices_enabled());
+        assert!(!disabled.newsletters_enabled());
+        assert!(!disabled.records_enabled());
+        assert!(!disabled.deliveries_enabled());
+        assert!(!disabled.snooze_enabled());
+        assert!(!disabled.reminders_enabled());
+        assert!(!disabled.screener_enabled());
+        assert!(!disabled.relationships_enabled());
+        assert!(!disabled.assistant_enabled());
+        assert!(!disabled.humanizer_enabled());
+        assert!(!disabled.safety_enabled());
+
+        let per_mode = load_config_from_str(
+            r#"
+[messages]
+enabled = false
+
+[todos]
+enabled = false
+
+[notices]
+enabled = false
+
+[newsletters]
+enabled = false
+
+[records]
+enabled = false
+"#,
+        )
+        .expect("load per-mode disabled config");
+        assert!(per_mode.modes_enabled());
+        assert!(!per_mode.messages_enabled());
+        assert!(!per_mode.todos_enabled());
+        assert!(!per_mode.notices_enabled());
+        assert!(!per_mode.newsletters_enabled());
+        assert!(!per_mode.records_enabled());
+    }
+
+    #[test]
+    fn sparse_save_writes_only_changed_module_flags() {
+        let tmp = TempDir::new().expect("create temp dir");
+        let path = tmp.path().join("config.toml");
+        std::fs::write(&path, "[general]\nsync_interval = 60\n").expect("write config");
+
+        update_config_at_path(&path, |config| {
+            config.modes.enabled = false;
+            config.snooze.enabled = false;
+            Ok::<_, ConfigError>(())
+        })
+        .expect("update config");
+
+        let saved = std::fs::read_to_string(&path).expect("read saved config");
+        assert!(saved.contains("[modes]"), "{saved}");
+        assert!(saved.contains("[snooze]"), "{saved}");
+        assert!(!saved.contains("[screener]"), "{saved}");
+        assert!(!saved.contains("[reminders]"), "{saved}");
+        assert!(!saved.contains("[relationships]"), "{saved}");
+        assert!(!saved.contains("[assistant]"), "{saved}");
+
+        let reloaded = load_config_from_path(&path).expect("reload config");
+        assert!(!reloaded.modes_enabled());
+        assert!(!reloaded.snooze_enabled());
+        assert!(reloaded.screener_enabled());
+    }
 }

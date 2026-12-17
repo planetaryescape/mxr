@@ -36,7 +36,7 @@ pub(crate) fn pass_config(now: DateTime<Utc>) -> PassConfig<Local> {
 }
 
 fn enabled(state: &AppState) -> bool {
-    state.config_snapshot().records.enabled
+    state.config_snapshot().records_enabled()
 }
 
 #[cfg(test)]
@@ -118,8 +118,7 @@ pub(crate) async fn tick(state: &AppState, now: DateTime<Utc>) -> Result<bool, H
                 .map_err(|error| HandlerError::Message(error.to_string()))?;
         }
     }
-    let todo = state.config_snapshot().todo;
-    if todo.enabled {
+    if state.config_snapshot().todos_enabled() {
         let candidates = mxr_records::renewal_tasks::plan(
             &state.store,
             &accounts,

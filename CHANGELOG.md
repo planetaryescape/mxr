@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.6.347](https://github.com/planetaryescape/mxr/compare/v0.6.346...v0.6.347) (2026-12-17)
+
+
+### Features
+
+* **sdk:** configure public npm publishing for @planetaryescape/mxr-client and drop tag-scoped release npm cache ([#1308](https://github.com/planetaryescape/mxr/issues/1308)) ([921ae75](https://github.com/planetaryescape/mxr/commit/921ae7512bcf18daced416b5a194da6f0e892869))
+
+## [0.6.346](https://github.com/planetaryescape/mxr/compare/v0.6.345...v0.6.346) (2026-12-17)
+
+
+### Features
+
+* **ios:** add share extension, push entitlements, and compose attach menu ([#1303](https://github.com/planetaryescape/mxr/issues/1303)) ([03ae471](https://github.com/planetaryescape/mxr/commit/03ae471a86f97ad7518e3a93da18db72beb97920))
+
+## [0.6.345](https://github.com/planetaryescape/mxr/compare/v0.6.344...v0.6.345) (2026-12-17)
+
+
+### Features
+
+* local-first email infrastructure positioning, optional workflow flags, complete OpenAPI, and TypeScript bridge SDK ([#1304](https://github.com/planetaryescape/mxr/issues/1304)) ([c4c317b](https://github.com/planetaryescape/mxr/commit/c4c317bf34f6630cf2e36f8d39d529ccc6cbee33))
+
 ## [0.6.344](https://github.com/planetaryescape/mxr/compare/v0.6.343...v0.6.344) (2026-12-17)
 
 

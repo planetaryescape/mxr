@@ -25,6 +25,8 @@ mod messages_routes;
 mod middleware;
 mod mode_routes;
 mod openapi;
+mod openapi_narrow;
+mod openapi_schemas;
 mod place_routes;
 mod promise_routes;
 mod reading_routes;
@@ -4243,8 +4245,8 @@ async fn list_subscriptions(
     }
 }
 
-#[derive(Debug, Deserialize)]
-struct CreateSavedSearchBody {
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub(crate) struct CreateSavedSearchBody {
     name: String,
     query: String,
     #[serde(default)]
@@ -4279,8 +4281,8 @@ async fn create_saved_search(
     }
 }
 
-#[derive(Debug, Deserialize)]
-struct DeleteSavedSearchBody {
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub(crate) struct DeleteSavedSearchBody {
     name: String,
 }
 
@@ -4298,8 +4300,8 @@ async fn delete_saved_search(
     .await
 }
 
-#[derive(Debug, Deserialize)]
-struct UpdateSavedSearchBody {
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub(crate) struct UpdateSavedSearchBody {
     name: String,
     #[serde(default)]
     new_name: Option<String>,
@@ -4346,8 +4348,8 @@ async fn update_saved_search(
     }
 }
 
-#[derive(Debug, Deserialize)]
-struct CreateLabelBody {
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub(crate) struct CreateLabelBody {
     name: String,
     #[serde(default)]
     color: Option<String>,
@@ -4380,8 +4382,8 @@ async fn create_label(
     )
 }
 
-#[derive(Debug, Deserialize)]
-struct RenameLabelBody {
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub(crate) struct RenameLabelBody {
     old: String,
     new: String,
     #[serde(default)]
@@ -4413,8 +4415,8 @@ async fn rename_label(
     )
 }
 
-#[derive(Debug, Deserialize)]
-struct DeleteLabelBody {
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub(crate) struct DeleteLabelBody {
     name: String,
     #[serde(default)]
     account_id: Option<String>,
@@ -5050,8 +5052,8 @@ async fn reopen_delivery(
     }
 }
 
-#[derive(serde::Deserialize)]
-struct ScanDeliveriesRequest {
+#[derive(serde::Deserialize, utoipa::ToSchema)]
+pub(crate) struct ScanDeliveriesRequest {
     since_days: Option<u32>,
     #[serde(default)]
     dry_run: bool,
@@ -5214,8 +5216,8 @@ async fn trigger_semantic_reindex(
 #[cfg(test)]
 mod tests;
 
-#[derive(Deserialize)]
-struct RuleTreatmentRequest {
+#[derive(Deserialize, utoipa::ToSchema)]
+pub(crate) struct RuleTreatmentRequest {
     form: mxr_protocol::RuleFormData,
     preview_token: Option<String>,
 }
@@ -5240,8 +5242,8 @@ async fn rule_treatment(
     }
 }
 
-#[derive(Deserialize)]
-struct RuleCategoriesRequest {
+#[derive(Deserialize, utoipa::ToSchema)]
+pub(crate) struct RuleCategoriesRequest {
     form: mxr_protocol::RuleFormData,
     preview_token: Option<String>,
     #[serde(default)]

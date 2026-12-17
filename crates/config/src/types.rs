@@ -40,6 +40,116 @@ pub struct MxrConfig {
     #[serde(alias = "newsletters")]
     pub reading: ReadingConfig,
     pub safety: SafetyConfig,
+    pub screener: ScreenerConfig,
+    pub reminders: RemindersConfig,
+    pub relationships: RelationshipsConfig,
+    pub assistant: AssistantConfig,
+}
+
+impl MxrConfig {
+    pub fn modes_enabled(&self) -> bool {
+        self.modes.enabled
+    }
+
+    pub fn messages_enabled(&self) -> bool {
+        self.modes.enabled && self.messages.enabled
+    }
+
+    pub fn todos_enabled(&self) -> bool {
+        self.modes.enabled && self.todo.enabled
+    }
+
+    pub fn notices_enabled(&self) -> bool {
+        self.modes.enabled && self.updates.enabled
+    }
+
+    pub fn newsletters_enabled(&self) -> bool {
+        self.modes.enabled && self.reading.enabled
+    }
+
+    pub fn records_enabled(&self) -> bool {
+        self.modes.enabled && self.records.enabled
+    }
+
+    pub fn deliveries_enabled(&self) -> bool {
+        self.deliveries.enabled
+    }
+
+    pub fn snooze_enabled(&self) -> bool {
+        self.snooze.enabled
+    }
+
+    pub fn reminders_enabled(&self) -> bool {
+        self.reminders.enabled
+    }
+
+    pub fn screener_enabled(&self) -> bool {
+        self.screener.enabled
+    }
+
+    pub fn relationships_enabled(&self) -> bool {
+        self.relationships.enabled
+    }
+
+    pub fn assistant_enabled(&self) -> bool {
+        self.assistant.enabled
+    }
+
+    pub fn humanizer_enabled(&self) -> bool {
+        self.humanizer.enabled
+    }
+
+    pub fn safety_enabled(&self) -> bool {
+        self.safety.enabled
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct ScreenerConfig {
+    pub enabled: bool,
+}
+
+impl Default for ScreenerConfig {
+    fn default() -> Self {
+        Self { enabled: true }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct RemindersConfig {
+    pub enabled: bool,
+}
+
+impl Default for RemindersConfig {
+    fn default() -> Self {
+        Self { enabled: true }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct RelationshipsConfig {
+    pub enabled: bool,
+}
+
+impl Default for RelationshipsConfig {
+    fn default() -> Self {
+        Self { enabled: true }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct AssistantConfig {
+    pub enabled: bool,
+}
+
+impl Default for AssistantConfig {
+    fn default() -> Self {
+        Self { enabled: true }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -105,6 +215,7 @@ impl Default for RecordsConfig {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ModesConfig {
+    pub enabled: bool,
     /// Done in the last mode holding a thread also archives it at the
     /// provider. Off: done only leaves the mode, and archiving is its own
     /// action.
@@ -114,6 +225,7 @@ pub struct ModesConfig {
 impl Default for ModesConfig {
     fn default() -> Self {
         Self {
+            enabled: true,
             archive_on_last_done: true,
         }
     }
@@ -124,6 +236,7 @@ impl Default for ModesConfig {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct MessagesConfig {
+    pub enabled: bool,
     /// A thread with more recipients than this on one message, that you
     /// never wrote in, is copied: it goes to Notices, not Messages.
     pub large_thread_recipients: usize,
@@ -133,15 +246,17 @@ pub struct MessagesConfig {
 impl Default for MessagesConfig {
     fn default() -> Self {
         Self {
+            enabled: true,
             large_thread_recipients: 10,
             recent_days: 30,
         }
     }
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct ReadingConfig {
+    pub enabled: bool,
     /// Marginalia, the reading app items can be sent to, such as
     /// `https://reader.example.com`. Unset until connected; the token is
     /// kept in the secrets file, never here.
@@ -149,15 +264,35 @@ pub struct ReadingConfig {
     pub marginalia_url: Option<String>,
 }
 
+impl Default for ReadingConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            marginalia_url: None,
+        }
+    }
+}
+
 /// Pre-send safety tuning (`[safety]`). Mirrors `mxr_safety::SafetyConfig`;
 /// the daemon converts it when it runs the send-path checks. This crate
 /// cannot name `mxr-safety`, so the defaults here are kept equal to the
 /// crate's by a daemon test.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct SafetyConfig {
+    pub enabled: bool,
     pub recipients: SafetyRecipientConfig,
     pub tone: SafetyToneConfig,
+}
+
+impl Default for SafetyConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            recipients: SafetyRecipientConfig::default(),
+            tone: SafetyToneConfig::default(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -189,6 +324,7 @@ impl Default for SafetyToneConfig {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct UpdatesConfig {
+    pub enabled: bool,
     /// When the digest is gathered each day, local time: one to four
     /// "HH:MM" times. A bad list falls back to the defaults with a warning.
     pub cuts: Vec<String>,
@@ -202,6 +338,7 @@ pub struct UpdatesConfig {
 impl Default for UpdatesConfig {
     fn default() -> Self {
         Self {
+            enabled: true,
             cuts: vec!["08:00".to_string(), "16:30".to_string()],
             auto_todo_alerts: true,
         }
@@ -924,6 +1061,7 @@ pub struct SemanticConfig {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SnoozeConfig {
+    pub enabled: bool,
     pub morning_hour: u8,
     pub evening_hour: u8,
     pub weekend_day: String,

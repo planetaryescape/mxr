@@ -199,12 +199,30 @@ pub(crate) struct RemotePushService {
 
 impl RemotePushService {
     pub(crate) fn new(socket_path: &Path) -> Arc<Self> {
-        let store_path = socket_path
-            .parent()
-            .unwrap_or_else(|| Path::new("."))
-            .join("remote-push-devices.json");
+        let store_path = std::env::var("MXR_APNS_DEVICES_PATH")
+            .ok()
+            .map(|value| value.trim().to_owned())
+            .filter(|value| !value.is_empty())
+            .map_or_else(
+                || {
+                    socket_path
+                        .parent()
+                        .unwrap_or_else(|| Path::new("."))
+                        .join("remote-push-devices.json")
+                },
+                PathBuf::from,
+            );
         let existing = load_devices(&store_path);
         let signer = ApnsSigner::from_env();
+        if let Some(active) = signer.as_ref() {
+            tracing::info!(
+                key_id = %active.key_id,
+                team_id = %active.team_id,
+                devices = existing.len(),
+                store = %store_path.display(),
+                "APNs push dispatcher enabled"
+            );
+        }
         let service = Arc::new(Self {
             store_path,
             devices: RwLock::new(existing),
@@ -372,15 +390,26 @@ impl RemotePushService {
                 .send()
                 .await;
             match response {
-                Ok(resp) if resp.status().is_success() => {}
+                Ok(resp) if resp.status().is_success() => {
+                    tracing::info!(
+                        sandbox = device.sandbox,
+                        topic = %topic,
+                        "APNs notification delivered"
+                    );
+                }
                 Ok(resp)
                     if resp.status() == reqwest::StatusCode::GONE
                         || resp.status() == reqwest::StatusCode::BAD_REQUEST =>
                 {
+                    let status = resp.status();
+                    let detail = resp.text().await.unwrap_or_default();
+                    tracing::warn!(%status, %detail, "APNs rejected device token; removing");
                     self.remove_dead_token(&device.device_token);
                 }
                 Ok(resp) => {
-                    tracing::warn!(status = %resp.status(), "APNs delivery rejected");
+                    let status = resp.status();
+                    let detail = resp.text().await.unwrap_or_default();
+                    tracing::warn!(%status, %detail, "APNs delivery rejected");
                 }
                 Err(error) => {
                     tracing::warn!(%error, "APNs delivery failed");
@@ -398,11 +427,20 @@ pub(crate) async fn register_push(
         return StatusCode::UNAUTHORIZED.into_response();
     };
     match push.register(&proof.id, &body.device_token, &body.bundle_id, body.sandbox) {
-        Ok(()) => Json(json!({
-            "ok": true,
-            "apns_configured": push.apns_configured(),
-        }))
-        .into_response(),
+        Ok(()) => {
+            tracing::info!(
+                client_id = %proof.id,
+                bundle_id = %body.bundle_id,
+                sandbox = body.sandbox,
+                apns_configured = push.apns_configured(),
+                "registered APNs push device"
+            );
+            Json(json!({
+                "ok": true,
+                "apns_configured": push.apns_configured(),
+            }))
+            .into_response()
+        }
         Err(status) => status.into_response(),
     }
 }

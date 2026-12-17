@@ -52,6 +52,7 @@ impl Default for SemanticConfig {
 impl Default for SnoozeConfig {
     fn default() -> Self {
         Self {
+            enabled: true,
             morning_hour: 9,
             evening_hour: 18,
             weekend_day: "saturday".to_string(),

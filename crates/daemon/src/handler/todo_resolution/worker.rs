@@ -41,7 +41,7 @@ pub(in crate::handler) async fn drain(
     now: DateTime<Utc>,
 ) -> Result<bool, sqlx::Error> {
     let llm = state.llm.for_feature(LlmFeature::Commitments).pin();
-    if !state.config_snapshot().todo.enabled
+    if !state.config_snapshot().todos_enabled()
         || !llm.is_configured()
         || llm.blocked_reason().is_some()
     {
@@ -127,7 +127,7 @@ pub(in crate::handler) async fn drain(
             break;
         }
         let llm = state.llm.for_feature(LlmFeature::Commitments).pin();
-        if !state.config_snapshot().todo.enabled
+        if !state.config_snapshot().todos_enabled()
             || !llm.is_configured()
             || llm.blocked_reason().is_some()
         {

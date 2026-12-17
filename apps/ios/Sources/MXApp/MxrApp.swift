@@ -57,8 +57,25 @@ struct MxrApp: App {
                         handleIncomingURL(url)
                     }
                     Task {
-                        await MXNotificationManager.shared.refreshStatus()
+                        if store.isConnected && !store.isSampleMode {
+                            _ = await MXNotificationManager.shared.requestAuthorizationIfNotDetermined()
+                        } else {
+                            await MXNotificationManager.shared.refreshStatus()
+                        }
                         await store.syncPushRegistration()
+                    }
+                }
+                .onChange(of: store.isConnected) { _, connected in
+                    guard connected else { return }
+                    if let pendingShareID = store.pendingShareID {
+                        store.pendingShareID = nil
+                        openSharedCompose(id: pendingShareID)
+                    }
+                    if !store.isSampleMode {
+                        Task {
+                            _ = await MXNotificationManager.shared.requestAuthorizationIfNotDetermined()
+                            await store.syncPushRegistration()
+                        }
                     }
                 }
                 .onChange(of: store.hapticsEnabled) { _, enabled in
@@ -71,6 +88,16 @@ struct MxrApp: App {
     }
 
     private func handleIncomingURL(_ url: URL) {
+        if url.scheme?.lowercased() == "mxr", url.host?.lowercased() == "share" {
+            let shareID = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            guard !shareID.isEmpty else { return }
+            if store.isConnected {
+                openSharedCompose(id: shareID)
+            } else {
+                store.pendingShareID = shareID
+            }
+            return
+        }
         guard store.isConnected else { return }
         if url.scheme?.lowercased() == "mailto" {
             let raw = url.absoluteString.replacingOccurrences(of: "mailto:", with: "", options: [.caseInsensitive, .anchored])
@@ -112,6 +139,23 @@ struct MxrApp: App {
         default:
             break
         }
+    }
+
+    private func openSharedCompose(id shareID: String) {
+        guard let payload = MXSharedCompose.load(id: shareID) else {
+            store.showToast(UndoToastState(message: "Could not open the shared item.", glyphName: "exclamationmark.triangle", canUndo: false))
+            return
+        }
+        store.showSearchSheet = false
+        store.showSyncSheet = false
+        store.activeCompose = ComposeTrigger(
+            kind: "new",
+            initialSubject: payload.subject,
+            initialBody: payload.body,
+            initialAttachments: payload.attachments,
+            initialWarnings: payload.warnings,
+            sharedPayloadID: payload.id
+        )
     }
 
     private func scheduleBackgroundRefresh() {

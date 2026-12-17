@@ -823,6 +823,15 @@ public enum SampleMailboxProvider {
             )
         ]
         let sidebar = MxrSidebarPayload(sections: [
+            MxrSidebarSection(id: "system", title: "System", items: [
+                MxrSidebarItem(id: "inbox", label: "Inbox", unread: 2, total: 4, lens: MxrSidebarLens(kind: "inbox")),
+                MxrSidebarItem(id: "starred", label: "Starred", unread: 0, total: 1, lens: MxrSidebarLens(kind: "starred")),
+                MxrSidebarItem(id: "sent", label: "Sent", unread: 0, total: 26, lens: MxrSidebarLens(kind: "label", labelId: "lbl-sent")),
+                MxrSidebarItem(id: "drafts", label: "Drafts", unread: 0, total: 1, lens: MxrSidebarLens(kind: "label", labelId: "lbl-drafts")),
+                MxrSidebarItem(id: "spam", label: "Spam", unread: 0, total: 3, lens: MxrSidebarLens(kind: "label", labelId: "lbl-spam")),
+                MxrSidebarItem(id: "trash", label: "Trash", unread: 0, total: 7, lens: MxrSidebarLens(kind: "label", labelId: "lbl-trash")),
+                MxrSidebarItem(id: "all-mail", label: "All Mail", unread: 2, total: 140, lens: MxrSidebarLens(kind: "all_mail"))
+            ]),
             MxrSidebarSection(id: "labels", title: "Labels", items: [
                 MxrSidebarItem(id: "lbl-family", label: "Family", unread: 1, total: 12, lens: MxrSidebarLens(kind: "label", labelId: "lbl-family"), color: "#69d7a1"),
                 MxrSidebarItem(id: "lbl-work", label: "Work", unread: 4, total: 38, lens: MxrSidebarLens(kind: "label", labelId: "lbl-work"), color: "#5cd5fc"),

@@ -1,7 +1,10 @@
+import { SseParser, type ParsedSseMessage } from "@planetaryescape/mxr-client";
 import type { DaemonEvent, DaemonEventHandler } from "@/api/events";
 import { tryLocalHandshake } from "@/lib/localHandshake";
 import { getBridgeBaseUrl, getBridgeWsUrl, getToken, onTokenChange } from "@/lib/tokenStorage";
 import { observeWorkspace, onWorkspaceChanged, parseWorkspace } from "@/lib/workspaceOwner";
+
+export { SseParser, type ParsedSseMessage };
 
 export type ConnectionState =
   | "connecting"
@@ -28,67 +31,6 @@ const STABLE_CONNECTION_MS = 5_000;
 const WS_PATH = "/api/v1/events";
 const SSE_PATH = "/api/v1/events/stream";
 const LAST_EVENT_ID_STORAGE_PREFIX = "mxr.events.lastEventId:";
-
-export interface ParsedSseMessage {
-  id?: string;
-  event: string;
-  data: string;
-  isComment: boolean;
-}
-
-export class SseParser {
-  private buffer = "";
-  private eventType = "message";
-  private eventId: string | undefined;
-  private dataLines: string[] = [];
-
-  feed(chunk: string): ParsedSseMessage[] {
-    const out: ParsedSseMessage[] = [];
-    this.buffer += chunk.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
-    let newlineIndex = this.buffer.indexOf("\n");
-    while (newlineIndex !== -1) {
-      const line = this.buffer.slice(0, newlineIndex);
-      this.buffer = this.buffer.slice(newlineIndex + 1);
-      if (line === "") {
-        if (
-          this.dataLines.length > 0 ||
-          this.eventId !== undefined ||
-          this.eventType !== "message"
-        ) {
-          out.push({
-            id: this.eventId,
-            event: this.eventType,
-            data: this.dataLines.join("\n"),
-            isComment: false,
-          });
-        }
-        this.eventType = "message";
-        this.eventId = undefined;
-        this.dataLines = [];
-      } else if (line.startsWith(":")) {
-        out.push({
-          event: "comment",
-          data: line.slice(1).trim(),
-          isComment: true,
-        });
-      } else {
-        const colon = line.indexOf(":");
-        const field = colon === -1 ? line : line.slice(0, colon);
-        let value = colon === -1 ? "" : line.slice(colon + 1);
-        if (value.startsWith(" ")) value = value.slice(1);
-        if (field === "event") {
-          this.eventType = value || "message";
-        } else if (field === "data") {
-          this.dataLines.push(value);
-        } else if (field === "id" && !value.includes("\0")) {
-          this.eventId = value;
-        }
-      }
-      newlineIndex = this.buffer.indexOf("\n");
-    }
-    return out;
-  }
-}
 
 function safeSessionStorage(): Storage | null {
   if (typeof window === "undefined") return null;

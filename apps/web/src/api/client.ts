@@ -1,4 +1,10 @@
 import {
+  BridgeRequestError,
+  parseBridgeError,
+  parseJsonObject,
+  type paths,
+} from "@planetaryescape/mxr-client";
+import {
   assertTarget,
   assertWorkspaceBinding,
   observeWorkspace,
@@ -10,29 +16,16 @@ import {
 } from "@/lib/workspaceOwner";
 import createClient, { type Middleware } from "openapi-fetch";
 
-import type { paths } from "./generated";
 import { tryLocalHandshake } from "@/lib/localHandshake";
 import { getBridgeBaseUrl, getToken } from "@/lib/tokenStorage";
 import { OFFLINE_HEADER } from "@/pwa/offlineReads";
+
+export { BridgeRequestError };
 
 export class UnauthorizedError extends Error {
   constructor() {
     super("Unauthorized");
     this.name = "UnauthorizedError";
-  }
-}
-
-export class BridgeRequestError extends Error {
-  readonly status: number;
-  readonly code?: string;
-  readonly details: Record<string, unknown>;
-
-  constructor(status: number, message: string, code?: string, details?: Record<string, unknown>) {
-    super(message);
-    this.name = "BridgeRequestError";
-    this.status = status;
-    this.code = code;
-    this.details = details ?? {};
   }
 }
 
@@ -79,13 +72,13 @@ async function sendToBridge(
 
 async function failureFrom(res: Response): Promise<Error> {
   const text = await res.text().catch(() => "");
-  const failure = bridgeRequestError(res.status, res.statusText, text);
+  const failure = parseBridgeError(res.status, res.statusText, text);
   if (res.status === 403 && res.headers.get("x-mxr-tailnet-required") === "1") {
     return new DaemonUnavailableError({ cause: failure });
   }
   if (res.status < 500) return failure;
   if (res.headers.get(OFFLINE_HEADER) === "1") return failure;
-  const isJson = jsonObject(text) !== null;
+  const isJson = parseJsonObject(text) !== null;
   const unreachable =
     failure.code === "connect" ||
     text.trim() === "" ||
@@ -93,26 +86,6 @@ async function failureFrom(res: Response): Promise<Error> {
       (res.status >= 502 || text.includes("ECONNREFUSED") || text.includes("fetch failed")));
   reportReachability(!unreachable);
   return unreachable ? new DaemonUnavailableError({ cause: failure }) : failure;
-}
-
-function bridgeRequestError(status: number, statusText: string, body: string): BridgeRequestError {
-  const fallback = `${status} ${statusText}${body ? `: ${body}` : ""}`;
-  const details = jsonObject(body);
-  if (!details) return new BridgeRequestError(status, fallback);
-  const message = typeof details.error === "string" ? details.error : "";
-  const code = typeof details.code === "string" ? details.code : undefined;
-  return new BridgeRequestError(status, message || fallback, code, details);
-}
-
-function jsonObject(body: string): Record<string, unknown> | null {
-  try {
-    const parsed: unknown = JSON.parse(body);
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
-      : null;
-  } catch {
-    return null;
-  }
 }
 
 interface RequestOwnerContext {

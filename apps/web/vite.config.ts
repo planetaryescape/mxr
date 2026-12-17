@@ -1,6 +1,3 @@
-import { existsSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { join } from "node:path";
 import { fileURLToPath, URL } from "node:url";
 
 import tailwind from "@tailwindcss/vite";
@@ -10,44 +7,14 @@ import { visualizer } from "rollup-plugin-visualizer";
 import { defineConfig } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
 
+import { resolveLocalBridgeUrlSync } from "../../packages/mxr-client/src/discovery.ts";
 import { mxrVersion } from "./scripts/mxr-version";
 import { keymapModules } from "./src/lib/actions/keymapPlugin";
 import { pwaOptions } from "./src/lib/pwaConfig";
 
-function configCandidates(): string[] {
-  if (process.env.MXR_BRIDGE_PORT_PATH) return [process.env.MXR_BRIDGE_PORT_PATH];
-  if (process.env.MXR_CONFIG_DIR) {
-    return [join(process.env.MXR_CONFIG_DIR, "bridge-port")];
-  }
-  const home = homedir();
-  const candidates: string[] = [];
-  const instance = process.env.MXR_INSTANCE?.trim() || "mxr-dev";
-  if (process.platform === "darwin") {
-    candidates.push(join(home, "Library", "Application Support", instance, "bridge-port"));
-  } else if (process.platform === "win32") {
-    const appdata = process.env.APPDATA ?? join(home, "AppData", "Roaming");
-    candidates.push(join(appdata, instance, "bridge-port"));
-  } else {
-    candidates.push(join(home, ".config", instance, "bridge-port"));
-  }
-  candidates.push(join(home, ".config", instance, "bridge-port"));
-  return candidates;
-}
-
-function resolveBridgeTarget(): string {
-  if (process.env.MXR_BRIDGE_URL) return process.env.MXR_BRIDGE_URL;
-  for (const portFile of configCandidates()) {
-    if (!existsSync(portFile)) continue;
-    const raw = readFileSync(portFile, "utf8").trim();
-    const port = Number.parseInt(raw, 10);
-    if (Number.isInteger(port) && port > 0 && port < 65_536) {
-      return `http://127.0.0.1:${port}`;
-    }
-  }
-  return "http://127.0.0.1:42829";
-}
-
-const BRIDGE_TARGET = resolveBridgeTarget();
+const BRIDGE_TARGET = resolveLocalBridgeUrlSync({
+  instance: process.env.MXR_INSTANCE?.trim() || "mxr-dev",
+});
 const BRIDGE_WS_TARGET = BRIDGE_TARGET.replace(/^http/, "ws");
 
 export default defineConfig({
@@ -71,6 +38,15 @@ export default defineConfig({
   resolve: {
     alias: {
       "@": fileURLToPath(new URL("./src", import.meta.url)),
+      "@planetaryescape/mxr-client/generated": fileURLToPath(
+        new URL("../../packages/mxr-client/src/generated.ts", import.meta.url),
+      ),
+      "@planetaryescape/mxr-client/node": fileURLToPath(
+        new URL("../../packages/mxr-client/src/node.ts", import.meta.url),
+      ),
+      "@planetaryescape/mxr-client": fileURLToPath(
+        new URL("../../packages/mxr-client/src/index.ts", import.meta.url),
+      ),
     },
   },
   build: {

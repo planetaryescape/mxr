@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.347](https://github.com/planetaryescape/mxr/compare/v0.6.346...v0.6.347) (2026-12-17)
+
+
+### Features
+
+* **sdk:** configure public npm publishing for @planetaryescape/mxr-client and drop tag-scoped release npm cache ([#1308](https://github.com/planetaryescape/mxr/issues/1308)) ([921ae75](https://github.com/planetaryescape/mxr/commit/921ae7512bcf18daced416b5a194da6f0e892869))
+
 ## [0.6.346](https://github.com/planetaryescape/mxr/compare/v0.6.345...v0.6.346) (2026-12-17)
 
 

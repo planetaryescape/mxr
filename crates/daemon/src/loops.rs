@@ -1045,35 +1045,38 @@ pub(crate) async fn post_sync_fanout(
     {
         tracing::error!(account = %account_id, %error, "semantic indexing enqueue failed");
     }
-    if let Err(error) = state
-        .contacts_refresh
-        .enqueue_accounts(std::slice::from_ref(&account_id))
-        .await
-    {
-        tracing::warn!(account = %account_id, %error, "contacts refresh enqueue failed");
-    }
-    if !contacts_handed_over && !initial_backfill_in_progress {
+    let config = state.config_snapshot();
+    if config.relationships_enabled() {
         if let Err(error) = state
-            .relationship
-            .enqueue_contacts_from_messages(&upserted_message_ids)
+            .contacts_refresh
+            .enqueue_accounts(std::slice::from_ref(&account_id))
             .await
         {
-            tracing::warn!(account = %account_id, %error, "relationship profile enqueue failed");
+            tracing::warn!(account = %account_id, %error, "contacts refresh enqueue failed");
         }
-    }
-
-    if !initial_backfill_in_progress {
-        let voice_state = Arc::clone(&state);
-        let voice_account = account_id.clone();
-        tokio::spawn(async move {
-            if let Err(error) = voice_state
+        if !contacts_handed_over && !initial_backfill_in_progress {
+            if let Err(error) = state
                 .relationship
-                .refresh_voice_after_sync(&voice_state.store, &voice_account)
+                .enqueue_contacts_from_messages(&upserted_message_ids)
                 .await
             {
-                tracing::warn!(account = %voice_account, %error, "user voice profile rebuild failed");
+                tracing::warn!(account = %account_id, %error, "relationship profile enqueue failed");
             }
-        });
+        }
+
+        if !initial_backfill_in_progress {
+            let voice_state = Arc::clone(&state);
+            let voice_account = account_id.clone();
+            tokio::spawn(async move {
+                if let Err(error) = voice_state
+                    .relationship
+                    .refresh_voice_after_sync(&voice_state.store, &voice_account)
+                    .await
+                {
+                    tracing::warn!(account = %voice_account, %error, "user voice profile rebuild failed");
+                }
+            });
+        }
     }
 
     post_sync_classification(
@@ -1101,46 +1104,57 @@ pub(crate) async fn post_sync_classification(
     initial_backfill_in_progress: bool,
     now: chrono::DateTime<chrono::Utc>,
 ) {
+    let config = state.config_snapshot();
     if let Err(error) =
         apply_rules_to_messages(state, account_id, provider, upserted_message_ids).await
     {
         tracing::error!(account = %account_id, %error, "rule execution failed");
     }
 
-    let delivery_summary =
-        crate::handler::deliveries::scan_messages(state, upserted_message_ids).await;
-    if delivery_summary.created > 0 || delivery_summary.updated > 0 {
-        tracing::info!(
-            account = %account_id,
-            created = delivery_summary.created,
-            updated = delivery_summary.updated,
-            shortlisted = delivery_summary.shortlisted,
-            "post-sync delivery scan"
-        );
+    if config.deliveries_enabled() {
+        let delivery_summary =
+            crate::handler::deliveries::scan_messages(state, upserted_message_ids).await;
+        if delivery_summary.created > 0 || delivery_summary.updated > 0 {
+            tracing::info!(
+                account = %account_id,
+                created = delivery_summary.created,
+                updated = delivery_summary.updated,
+                shortlisted = delivery_summary.shortlisted,
+                "post-sync delivery scan"
+            );
+        }
     }
 
-    crate::handler::todos::scan_messages_at(state, upserted_message_ids, now).await;
+    if config.todos_enabled() {
+        crate::handler::todos::scan_messages_at(state, upserted_message_ids, now).await;
+    }
 
-    crate::handler::records::scan_messages_at(state, upserted_message_ids, now).await;
+    if config.records_enabled() {
+        crate::handler::records::scan_messages_at(state, upserted_message_ids, now).await;
+    }
 
-    if !initial_backfill_in_progress {
+    if !initial_backfill_in_progress && config.newsletters_enabled() {
         Box::pin(crate::handler::reading::after_sync(state, account_id, now)).await;
     }
 
-    crate::handler::updates::scan_messages(state, upserted_message_ids, now).await;
-
-    if let Err(error) = crate::handler::assessments::reconcile_messages_at(
-        state,
-        account_id,
-        upserted_message_ids,
-        now,
-    )
-    .await
-    {
-        tracing::warn!(account = %account_id, %error, "assessment reconciliation pending after sync");
+    if config.notices_enabled() {
+        crate::handler::updates::scan_messages(state, upserted_message_ids, now).await;
     }
-    if let Err(error) = crate::handler::arrivals::place_pending(state, account_id).await {
-        tracing::warn!(account = %account_id, %error, "placing arrivals failed");
+
+    if config.modes_enabled() {
+        if let Err(error) = crate::handler::assessments::reconcile_messages_at(
+            state,
+            account_id,
+            upserted_message_ids,
+            now,
+        )
+        .await
+        {
+            tracing::warn!(account = %account_id, %error, "assessment reconciliation pending after sync");
+        }
+        if let Err(error) = crate::handler::arrivals::place_pending(state, account_id).await {
+            tracing::warn!(account = %account_id, %error, "placing arrivals failed");
+        }
     }
     crate::allocator::purge_unused();
 }
@@ -1160,19 +1174,21 @@ async fn post_delete_fanout(
         "clearing derived data of deleted messages"
     );
     crate::message_deletion::drain_pending_forgets_coalesced(&state).await;
-    if let Err(error) = state
-        .contacts_refresh
-        .enqueue_accounts(std::slice::from_ref(&account_id))
-        .await
-    {
-        tracing::warn!(account = %account_id, %error, "contacts refresh enqueue failed");
-    }
-    if let Err(error) = state
-        .relationship
-        .enqueue_contacts(deleted.counterparties)
-        .await
-    {
-        tracing::warn!(account = %account_id, %error, "relationship profile enqueue failed");
+    if state.config_snapshot().relationships_enabled() {
+        if let Err(error) = state
+            .contacts_refresh
+            .enqueue_accounts(std::slice::from_ref(&account_id))
+            .await
+        {
+            tracing::warn!(account = %account_id, %error, "contacts refresh enqueue failed");
+        }
+        if let Err(error) = state
+            .relationship
+            .enqueue_contacts(deleted.counterparties)
+            .await
+        {
+            tracing::warn!(account = %account_id, %error, "relationship profile enqueue failed");
+        }
     }
 }
 
@@ -1812,6 +1828,9 @@ pub async fn reply_pair_reconciler_loop(
                 continue;
             }
         }
+        if !state.config_snapshot().relationships_enabled() {
+            continue;
+        }
         match reconcile_changed_reply_pairs(&state.store, &mut reconciled_from).await {
             Ok(None | Some(0)) => {}
             Ok(Some(n)) => {
@@ -1849,6 +1868,9 @@ pub async fn contacts_refresher_loop(state: Arc<AppState>, mut shutdown_rx: watc
                 }
                 continue;
             }
+        }
+        if !state.config_snapshot().relationships_enabled() {
+            continue;
         }
         match refresh_queued_contacts(&state).await {
             Ok(Some(n)) => tracing::debug!(rows = n, "contacts refresher updated table"),
@@ -1927,7 +1949,7 @@ pub async fn wrapped_warmer_loop(state: Arc<AppState>, mut shutdown_rx: watch::R
                 continue;
             }
         }
-        if state.wrapped_cache_has_entries() {
+        if state.config_snapshot().relationships_enabled() && state.wrapped_cache_has_entries() {
             warm_default_wrapped(&state, &mut warmed_from).await;
         }
     }
@@ -2564,6 +2586,9 @@ pub async fn auto_reminders_loop(state: Arc<AppState>, mut shutdown_rx: watch::R
                 continue;
             }
         }
+        if !state.config_snapshot().reminders_enabled() {
+            continue;
+        }
         match process_due_timers(&state, chrono::Utc::now()).await {
             Ok(0) => {}
             Ok(n) => tracing::debug!(conversations = n, "timers brought conversations back"),
@@ -2584,7 +2609,7 @@ pub async fn microsoft_todo_loop(state: Arc<AppState>, mut shutdown_rx: watch::R
             () = tokio::time::sleep(wait) => {},
             _ = shutdown_rx.changed() => break,
         }
-        if state.is_restore_pending() {
+        if state.is_restore_pending() || !state.config_snapshot().todos_enabled() {
             continue;
         }
         let active = tokio::select! {
@@ -2682,6 +2707,9 @@ pub async fn snooze_loop(state: Arc<AppState>, mut shutdown_rx: watch::Receiver<
         let _ = mxr_html_worker::reap_idle();
         let _ = state.store.shrink_memory().await;
         crate::allocator::purge_unused();
+        if !state.config_snapshot().snooze_enabled() {
+            continue;
+        }
         match state.store.get_due_snoozes(chrono::Utc::now()).await {
             Ok(snoozed) => {
                 for item in snoozed {

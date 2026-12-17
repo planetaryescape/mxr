@@ -465,6 +465,9 @@ pub(crate) async fn refresher_loop(state: Arc<AppState>, mut shutdown_rx: watch:
                 }
             }
         }
+        if !state.config_snapshot().modes_enabled() {
+            continue;
+        }
         state.mode_cache.refresh(&state).await;
     }
 }

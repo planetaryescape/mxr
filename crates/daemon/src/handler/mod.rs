@@ -67,6 +67,7 @@ mod draft_voice;
 mod error;
 mod expert;
 mod exports;
+mod feature_gate;
 mod forward;
 mod freshness;
 mod gist_kind;
@@ -336,7 +337,10 @@ pub async fn handle_request_with_peer(
                             | mxr_protocol::RemoteRequest::CloseSession { .. }
                     }
                 );
-                if !request_is_read_only(req) && !presence_only {
+                if !request_is_read_only(req)
+                    && !presence_only
+                    && state.config_snapshot().modes_enabled()
+                {
                     state.mode_cache.note_mutation();
                 }
 
@@ -412,6 +416,10 @@ async fn dispatch(
     }
     if let Err(message) = enforce_client_profile(state, &config, source, req).await {
         tracing::warn!(request, account_id, account_key, source = source.as_str(), error = %message, "request rejected by client profile");
+        return Response::error(message);
+    }
+    if let Err(message) = feature_gate::enforce(&config, req) {
+        tracing::warn!(request, account_id, account_key, error = %message, "request rejected because module is disabled");
         return Response::error(message);
     }
 

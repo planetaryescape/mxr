@@ -1,9 +1,32 @@
 {
   "name": "@planetaryescape/mxr-client",
   "version": "0.1.0",
-  "private": true,
   "description": "Typed TypeScript client for the mxr local HTTP bridge.",
   "license": "MIT OR Apache-2.0",
+  "homepage": "https://mxr.sh/reference/bridge/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/planetaryescape/mxr.git",
+    "directory": "packages/mxr-client"
+  },
+  "bugs": {
+    "url": "https://github.com/planetaryescape/mxr/issues"
+  },
+  "keywords": [
+    "mxr",
+    "email",
+    "mail",
+    "client",
+    "sdk",
+    "local-first",
+    "openapi",
+    "sse",
+    "typescript"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
   "type": "module",
   "sideEffects": false,
   "engines": {
@@ -43,6 +66,8 @@
   },
   "files": [
     "dist",
+    "LICENSE-APACHE",
+    "LICENSE-MIT",
     "README.md"
   ],
   "scripts": {

@@ -6,11 +6,15 @@ import { fileURLToPath } from "node:url";
 
 const pkgRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
-test("package.json has zero runtime deps, sideEffects false, and valid exports targets", () => {
+test("package.json has zero runtime deps, public publish metadata, sideEffects false, and valid exports targets", () => {
   const pkg = JSON.parse(readFileSync(join(pkgRoot, "package.json"), "utf8"));
+  assert.notEqual(pkg.private, true);
+  assert.equal(pkg.publishConfig?.access, "public");
   assert.equal(pkg.type, "module");
   assert.equal(pkg.sideEffects, false);
   assert.equal(pkg.dependencies, undefined);
+  assert.ok(existsSync(join(pkgRoot, "LICENSE-MIT")), "missing LICENSE-MIT");
+  assert.ok(existsSync(join(pkgRoot, "LICENSE-APACHE")), "missing LICENSE-APACHE");
 
   for (const [subpath, target] of Object.entries(pkg.exports)) {
     assert.equal(typeof target, "object", `export ${subpath} must be conditional object`);

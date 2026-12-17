@@ -17,12 +17,16 @@ public enum AppRoute: Hashable, Sendable {
     case todos
     case reading
     case screener
+    case rules
+    case rule(ruleID: String?)
 
     public var showsShellBar: Bool {
         switch self {
         case .updates, .archive, .mailbox, .messages, .todos, .reading, .arrivals:
             return true
         case .thread, .person, .todo, .readingItem, .record, .settings, .accounts, .search, .screener:
+            return false
+        case .rules, .rule:
             return false
         }
     }

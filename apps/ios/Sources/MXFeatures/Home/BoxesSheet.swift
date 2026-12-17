@@ -108,6 +108,10 @@ public struct BoxesSheet: View {
                     HomeSectionTitle("You")
                     HomeCard {
                         listRow(glyph: .accounts, title: "Accounts", count: store.accounts.count, showsDivider: true, action: onManageAccounts)
+                        listRow(glyph: .tune, title: "Rules", count: 0, showsDivider: true) {
+                            onNavigate(.rules)
+                        }
+                        .accessibilityIdentifier("boxes.rules")
                         listRow(glyph: .settings, title: "Settings", count: 0, showsDivider: false) {
                             onNavigate(.settings)
                         }

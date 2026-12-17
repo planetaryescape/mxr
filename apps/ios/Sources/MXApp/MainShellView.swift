@@ -188,6 +188,10 @@ public struct MainShellView: View {
             ReadingView(onNavigate: navigate, onManageAccounts: openAccounts)
         case .screener:
             ScreenerView()
+        case .rules:
+            RulesListView(onNavigate: navigate)
+        case .rule(let ruleID):
+            RuleEditorView(ruleID: ruleID)
         }
     }
 

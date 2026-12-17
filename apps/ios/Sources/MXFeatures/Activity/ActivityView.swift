@@ -129,17 +129,37 @@ public struct ActivityView: View {
     @State private var isRedacting = false
 
     private let onManageAccounts: (() -> Void)?
+    private let embedded: Bool
 
-    public init(onManageAccounts: (() -> Void)? = nil) {
+    public init(onManageAccounts: (() -> Void)? = nil, embedded: Bool = false) {
         self.onManageAccounts = onManageAccounts
+        self.embedded = embedded
     }
 
     private var entries: [MxrActivityEntry] { load.value ?? [] }
 
     public var body: some View {
+        if embedded {
+            page
+        } else {
+            page
+                .navigationTitle("")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ModeRootToolbar(onManageAccounts: onManageAccounts) { pageMenuItems }
+                }
+                .mxOfflineBanner(store.offlineBannerMessage)
+        }
+    }
+
+    private var page: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                ModeRootHeader("Activity", detail: headerDetail)
+                if embedded {
+                    embeddedHeader
+                } else {
+                    ModeRootHeader("Activity", detail: headerDetail)
+                }
                 windowChips
                 searchBox
                 if isSelecting { selectionBar }
@@ -149,27 +169,6 @@ public struct ActivityView: View {
         }
         .background(theme.inkDesk.ignoresSafeArea())
         .refreshable { await reload() }
-        .navigationTitle("")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ModeRootToolbar(onManageAccounts: onManageAccounts) {
-                if let isPaused {
-                    Button {
-                        Task { await setRecording(paused: !isPaused) }
-                    } label: {
-                        Label(isPaused ? "Resume recording" : "Pause recording", systemImage: (isPaused ? MXGlyph.resume : MXGlyph.pause).systemName)
-                    }
-                    .disabled(isChangingRecording)
-                }
-                Button(isSelecting ? "Stop selecting" : "Select to redact") {
-                    isSelecting.toggle()
-                    selected.removeAll()
-                }
-                .disabled(entries.isEmpty)
-                Button("Refresh") { Task { await reload() } }
-            }
-        }
-        .mxOfflineBanner(store.offlineBannerMessage)
         .task(id: LoadKey(window: window, query: submittedQuery)) { await reload(resetting: true) }
         .sheet(item: $preview) { preview in
             MXProofSheet(
@@ -190,6 +189,53 @@ public struct ActivityView: View {
                 onCancel: { self.preview = nil }
             )
         }
+    }
+
+    @ViewBuilder
+    private var pageMenuItems: some View {
+        if let isPaused {
+            Button {
+                Task { await setRecording(paused: !isPaused) }
+            } label: {
+                Label(isPaused ? "Resume recording" : "Pause recording", systemImage: (isPaused ? MXGlyph.resume : MXGlyph.pause).systemName)
+            }
+            .disabled(isChangingRecording)
+        }
+        Button(isSelecting ? "Stop selecting" : "Select to redact") {
+            isSelecting.toggle()
+            selected.removeAll()
+        }
+        .disabled(entries.isEmpty)
+        Button("Refresh") { Task { await reload() } }
+    }
+
+    private var embeddedHeader: some View {
+        HStack(alignment: .top, spacing: MXSpace.s) {
+            VStack(alignment: .leading, spacing: MXSpace.xxs) {
+                Text("A record of what you did in mxr. It stays on the computer that runs mxr.")
+                    .mxFont(.body)
+                    .foregroundStyle(theme.text2)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let headerDetail {
+                    Text(headerDetail)
+                        .mxFont(.meta)
+                        .foregroundStyle(theme.text3)
+                }
+            }
+            Spacer(minLength: MXSpace.s)
+            Menu {
+                pageMenuItems
+            } label: {
+                MXIcon(.more, size: .toolbar)
+                    .foregroundStyle(theme.text2)
+                    .frame(minWidth: MXHit.min, minHeight: MXHit.min)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Activity menu")
+            .accessibilityIdentifier("activity.menu")
+        }
+        .padding(.horizontal, MXSpace.pageX)
+        .padding(.top, MXSpace.s)
     }
 
     private var headerDetail: String? {

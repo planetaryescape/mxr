@@ -22,6 +22,7 @@ mod activity_filters;
 mod arrival_routes;
 mod compose_and_scheduling;
 mod draft_attachment_bytes;
+mod invite_routes;
 mod merged_mailboxes;
 mod place_routes;
 mod record_routes;

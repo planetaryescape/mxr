@@ -212,6 +212,7 @@ public final class AppStore {
 
     private var toastDismissTask: Task<Void, Never>?
     private var sseStarted: Bool = false
+    @ObservationIgnored private var askListeners: [UUID: AsyncStream<MxrAskLiveEvent>.Continuation] = [:]
 
     public init() {
         self.sse = MxrSSEClient(apiClient: api)
@@ -673,6 +674,9 @@ public final class AppStore {
         case .disconnected:
             isSSEConnected = false
         case .event(_, let ev):
+            if let live = ev.assistant {
+                for listener in askListeners.values { listener.yield(live) }
+            }
             if ev.event == "ServerStopping" {
                 lastErrorBanner = "Server is restarting. Reconnecting."
             } else if ev.event == "NewMessages" || ev.event == "ModesChanged" || ev.event == "SyncCompleted" || ev.event == "MessageUnsnoozed" {
@@ -682,6 +686,16 @@ public final class AppStore {
                 await refreshAll()
             }
         }
+    }
+
+    public func askEvents() -> AsyncStream<MxrAskLiveEvent> {
+        let (stream, continuation) = AsyncStream.makeStream(of: MxrAskLiveEvent.self, bufferingPolicy: .bufferingNewest(64))
+        let id = UUID()
+        askListeners[id] = continuation
+        continuation.onTermination = { [weak self] _ in
+            Task { @MainActor in self?.askListeners[id] = nil }
+        }
+        return stream
     }
 
     public func markRowLanded(_ id: String) {

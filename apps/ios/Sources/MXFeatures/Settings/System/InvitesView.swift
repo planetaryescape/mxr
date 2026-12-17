@@ -117,6 +117,21 @@ public struct InvitesView: View {
                 }
             }
             .accessibilityElement(children: .combine)
+            if let threadID = invite.thread_id {
+                Button {
+                    onNavigate(.thread(threadID: threadID))
+                } label: {
+                    HStack(spacing: MXSpace.xs) {
+                        MXIcon(.read, size: .meta)
+                            .accessibilityHidden(true)
+                        Text("Open email")
+                    }
+                }
+                .buttonStyle(MXQuietButtonStyle(tone: .signal))
+                .padding(.leading, 28 + MXSpace.leadGap - MXSpace.s)
+                .accessibilityLabel("Open the email for \(meta.title)")
+                .accessibilityIdentifier("invites.open.\(invite.id)")
+            }
             if meta.canReply && store.hasCapability("mail_send") {
                 HStack(spacing: MXSpace.s) {
                     ForEach(MxrInviteAction.allCases) { action in

@@ -4939,9 +4939,34 @@ async fn list_invites(
     )
     .await?
     {
-        ResponseData::Invites { invites } => Ok(Json(json!({ "invites": invites }))),
+        ResponseData::Invites { invites } => {
+            let message_ids = invites
+                .iter()
+                .map(|invite| invite.message_id.clone())
+                .collect::<Vec<_>>();
+            let threads = list_envelopes_by_message_ids(&state.config.socket_path, &message_ids)
+                .await?
+                .into_iter()
+                .map(|envelope| (envelope.id, envelope.thread_id))
+                .collect::<HashMap<_, _>>();
+            let invites = invites
+                .iter()
+                .map(|invite| InviteView {
+                    thread_id: threads.get(&invite.message_id),
+                    invite,
+                })
+                .collect::<Vec<_>>();
+            Ok(Json(json!({ "invites": invites })))
+        }
         _ => Err(BridgeError::UnexpectedResponse),
     }
+}
+
+#[derive(Serialize)]
+struct InviteView<'a> {
+    #[serde(flatten)]
+    invite: &'a mxr_protocol::CalendarInviteData,
+    thread_id: Option<&'a ThreadId>,
 }
 
 #[derive(serde::Deserialize)]

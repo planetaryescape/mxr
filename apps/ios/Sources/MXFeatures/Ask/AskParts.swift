@@ -59,6 +59,7 @@ struct AskAnswerView: View {
                 }
                 .padding(.horizontal, MXSpace.pageX)
             }
+            AskCitedLinks(citations: MxrAskText.citations(in: item.text, excluding: item.rows), onOpen: onOpen)
             if !item.rows.isEmpty {
                 AskRowsCard(rows: item.rows, onOpen: onOpen)
             }
@@ -135,6 +136,7 @@ struct AskReadoutRowView: View {
         }
         .buttonStyle(.mxRow)
         .disabled(target == nil)
+        .askLinkPreview(target, title: row.title, onOpen: onOpen)
     }
 }
 
@@ -191,6 +193,7 @@ struct AskStepsView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.mxTheme) private var theme
     @Environment(\.mxReducesMotion) private var reduceMotion
+    let conversationID: String
     let items: [MxrAskItem]
     let onOpen: (MxrAskLinkTarget) -> Void
 
@@ -307,16 +310,12 @@ struct AskStepsView: View {
                             .multilineTextAlignment(.trailing)
                     }
                 }
-                if !readout.rows.isEmpty {
-                    AskRowsCard(rows: readout.rows, onOpen: onOpen)
-                        .padding(.horizontal, -MXSpace.pageX)
-                    let more = Int(readout.total ?? 0) - readout.rows.count
-                    if more > 0 {
-                        Text("and \(more) more")
-                            .mxFont(.meta)
-                            .foregroundStyle(theme.text3)
-                    }
-                }
+                AskReadoutRowsView(
+                    rows: readout.rows,
+                    total: readout.total,
+                    loadRest: loadRest(for: item),
+                    onOpen: onOpen
+                )
             }
             AskDisclosure(title: "Details") {
                 VStack(alignment: .leading, spacing: MXSpace.xs) {
@@ -341,6 +340,14 @@ struct AskStepsView: View {
                 }
             }
         }
+    }
+
+    private func loadRest(for item: MxrAskItem) -> (() async throws -> MxrAskStepRows)? {
+        guard let callID = item.call_id, !conversationID.isEmpty else { return nil }
+        let api = store.api
+        let conversationID = conversationID
+        let seq = item.seq
+        return { try await api.fetchAskStepRows(conversationID: conversationID, callID: callID, seq: seq) }
     }
 
     static func pretty(_ raw: String) -> String {

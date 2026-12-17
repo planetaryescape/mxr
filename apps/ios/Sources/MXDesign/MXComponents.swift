@@ -1537,7 +1537,7 @@ public struct MXWhyHereLine: View {
         self.onMoveSender = onMoveSender
     }
 
-    public static func cleanReason(_ raw: String) -> String {
+    public nonisolated static func cleanReason(_ raw: String) -> String {
         var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         while true {
             let lowered = text.lowercased()

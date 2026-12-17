@@ -322,12 +322,15 @@ struct ModeActions {
             }
             if !line.message_ids.isEmpty {
                 let res = try await store.api.mutateRead(messageIDs: line.message_ids, read: true)
-                let mid = res.result?.mutation_id
-                let store = store
-                toast("Marked seen", glyph: MXGlyph.seen.systemName, undo: mid == nil ? nil : {
-                    _ = try? await store.api.undoMutation(mutationID: mid!)
-                    await store.refreshUpdatesOnly()
-                })
+                if let mid = res.result?.mutation_id {
+                    let store = store
+                    toast("Marked seen", glyph: MXGlyph.seen.systemName) {
+                        _ = try? await store.api.undoMutation(mutationID: mid)
+                        await store.refreshUpdatesOnly()
+                    }
+                } else {
+                    toast("Marked seen", glyph: MXGlyph.seen.systemName)
+                }
             } else {
                 toast("Marked seen", glyph: MXGlyph.seen.systemName)
             }

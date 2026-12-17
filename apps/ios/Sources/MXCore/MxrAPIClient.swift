@@ -1261,7 +1261,7 @@ public actor MxrAPIClient {
         return req
     }
 
-    private func get<T: Decodable>(_ path: String, query: [URLQueryItem] = []) async throws -> T {
+    func get<T: Decodable>(_ path: String, query: [URLQueryItem] = []) async throws -> T {
         guard let creds = credentials else { throw MxrAPIError.unauthorized("Not signed in.") }
         let base = try Self.normalizeBaseURL(creds.serverURL)
         let cleanPath = path.hasPrefix("/") ? String(path.dropFirst()) : path
@@ -1279,7 +1279,7 @@ public actor MxrAPIClient {
         return try decode(T.self, from: data)
     }
 
-    private func post<B: Encodable, T: Decodable>(_ path: String, body: B, requireWorkspace: Bool = false) async throws -> T {
+    func post<B: Encodable, T: Decodable>(_ path: String, body: B, requireWorkspace: Bool = false) async throws -> T {
         guard let creds = credentials else { throw MxrAPIError.unauthorized("Not signed in.") }
         let base = try Self.normalizeBaseURL(creds.serverURL)
         let cleanPath = path.hasPrefix("/") ? String(path.dropFirst()) : path
@@ -1298,7 +1298,7 @@ public actor MxrAPIClient {
         return try decode(T.self, from: data)
     }
 
-    private func postRawData<B: Encodable>(_ path: String, body: B, requireWorkspace: Bool = false) async throws -> Data {
+    func postRawData<B: Encodable>(_ path: String, body: B, requireWorkspace: Bool = false) async throws -> Data {
         guard let creds = credentials else { throw MxrAPIError.unauthorized("Not signed in.") }
         let base = try Self.normalizeBaseURL(creds.serverURL)
         let cleanPath = path.hasPrefix("/") ? String(path.dropFirst()) : path
@@ -1317,7 +1317,7 @@ public actor MxrAPIClient {
         return data
     }
 
-    private func delete(_ path: String, query: [URLQueryItem] = []) async throws {
+    func delete(_ path: String, query: [URLQueryItem] = []) async throws {
         guard let creds = credentials else { throw MxrAPIError.unauthorized("Not signed in.") }
         let base = try Self.normalizeBaseURL(creds.serverURL)
         let cleanPath = path.hasPrefix("/") ? String(path.dropFirst()) : path

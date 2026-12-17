@@ -1,0 +1,297 @@
+import Foundation
+import UIKit
+import UserNotifications
+
+public struct MXNotificationCandidate: Sendable, Equatable {
+    public let id: String
+    public let title: String
+    public let body: String
+    public let deepLink: String
+    public let category: String
+
+    public init(id: String, title: String, body: String, deepLink: String, category: String) {
+        self.id = id
+        self.title = title
+        self.body = body
+        self.deepLink = deepLink
+        self.category = category
+    }
+}
+
+public struct MXNotificationPreferences: Sendable, Equatable {
+    public var peopleEnabled: Bool
+    public var todosEnabled: Bool
+    public var codesEnabled: Bool
+
+    public init(peopleEnabled: Bool = true, todosEnabled: Bool = true, codesEnabled: Bool = true) {
+        self.peopleEnabled = peopleEnabled
+        self.todosEnabled = todosEnabled
+        self.codesEnabled = codesEnabled
+    }
+}
+
+@MainActor
+@Observable
+public final class MXNotificationManager {
+    public static let shared = MXNotificationManager()
+
+    public var authorizationStatus: UNAuthorizationStatus = .notDetermined
+    public var apnsDeviceToken: String?
+    public var lastRegistrationError: String?
+    public var peopleEnabled: Bool {
+        didSet { UserDefaults.standard.set(peopleEnabled, forKey: Keys.peopleEnabled) }
+    }
+    public var todosEnabled: Bool {
+        didSet { UserDefaults.standard.set(todosEnabled, forKey: Keys.todosEnabled) }
+    }
+    public var codesEnabled: Bool {
+        didSet { UserDefaults.standard.set(codesEnabled, forKey: Keys.codesEnabled) }
+    }
+
+    public var onOpenDeepLink: (@MainActor (URL) -> Void)?
+
+    private enum Keys {
+        static let peopleEnabled = "mxr.notify.people"
+        static let todosEnabled = "mxr.notify.todos"
+        static let codesEnabled = "mxr.notify.codes"
+        static let notifiedIDs = "mxr.notify.deliveredIDs"
+        static let apnsToken = "mxr.notify.apnsToken"
+    }
+
+    private init() {
+        let d = UserDefaults.standard
+        self.peopleEnabled = d.object(forKey: Keys.peopleEnabled) as? Bool ?? true
+        self.todosEnabled = d.object(forKey: Keys.todosEnabled) as? Bool ?? true
+        self.codesEnabled = d.object(forKey: Keys.codesEnabled) as? Bool ?? true
+        self.apnsDeviceToken = d.string(forKey: Keys.apnsToken)
+    }
+
+    public var preferences: MXNotificationPreferences {
+        MXNotificationPreferences(
+            peopleEnabled: peopleEnabled,
+            todosEnabled: todosEnabled,
+            codesEnabled: codesEnabled
+        )
+    }
+
+    public var statusLabel: String {
+        switch authorizationStatus {
+        case .authorized, .provisional, .ephemeral:
+            return apnsDeviceToken != nil ? "Push and background active" : "Allowed on this phone"
+        case .denied:
+            return "Blocked in iOS Settings"
+        case .notDetermined:
+            return "Not enabled"
+        @unknown default:
+            return "Not enabled"
+        }
+    }
+
+    public var isAuthorized: Bool {
+        switch authorizationStatus {
+        case .authorized, .provisional, .ephemeral:
+            return true
+        default:
+            return false
+        }
+    }
+
+    public func refreshStatus() async {
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        authorizationStatus = settings.authorizationStatus
+        if isAuthorized {
+            UIApplication.shared.registerForRemoteNotifications()
+        }
+    }
+
+    @discardableResult
+    public func requestAuthorization() async -> Bool {
+        do {
+            let granted = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
+            await refreshStatus()
+            return granted
+        } catch {
+            await refreshStatus()
+            return false
+        }
+    }
+
+    public func didRegisterForRemoteNotifications(deviceToken: Data) {
+        let hex = deviceToken.map { String(format: "%02x", $0) }.joined()
+        apnsDeviceToken = hex
+        UserDefaults.standard.set(hex, forKey: Keys.apnsToken)
+    }
+
+    public func syncPushRegistration(with api: MxrAPIClient, isSampleMode: Bool) async {
+        guard !isSampleMode, isAuthorized, let token = apnsDeviceToken, !token.isEmpty else { return }
+        let bundleID = Bundle.main.bundleIdentifier ?? "xyz.planetaryescape.Mxr"
+        #if DEBUG
+        let sandbox = true
+        #else
+        let sandbox = false
+        #endif
+        do {
+            try await api.registerPushDevice(deviceToken: token, bundleID: bundleID, sandbox: sandbox)
+            lastRegistrationError = nil
+        } catch {
+            lastRegistrationError = error.localizedDescription
+        }
+    }
+
+    public func unregisterPush(with api: MxrAPIClient, isSampleMode: Bool) async {
+        guard !isSampleMode, let token = apnsDeviceToken, !token.isEmpty else { return }
+        try? await api.unregisterPushDevice(deviceToken: token)
+    }
+
+    public func sendTestNotification() async -> Bool {
+        if !isAuthorized {
+            let granted = await requestAuthorization()
+            guard granted else { return false }
+        }
+        let content = UNMutableNotificationContent()
+        content.title = "mxr notifications are active"
+        content.body = "New people, due items, and sign-in codes will appear here."
+        content.sound = .default
+        content.userInfo = ["deep_link": "mxr://now"]
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 1, repeats: false)
+        let request = UNNotificationRequest(identifier: "mxr.test.\(UUID().uuidString)", content: content, trigger: trigger)
+        do {
+            try await UNUserNotificationCenter.current().add(request)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    public nonisolated static func collectNewCandidates(
+        from now: MxrNowData,
+        codes: [MxrOneTimeCode] = [],
+        preferences: MXNotificationPreferences,
+        seenIDs: Set<String>
+    ) -> [MXNotificationCandidate] {
+        var candidates: [MXNotificationCandidate] = []
+        if preferences.codesEnabled {
+            for code in codes {
+                let id = "code:\(code.message_id)"
+                guard !seenIDs.contains(id) else { continue }
+                let label = code.sender_name.isEmpty ? code.sender_host : code.sender_name
+                candidates.append(MXNotificationCandidate(
+                    id: id,
+                    title: "\(label) sign-in code",
+                    body: code.code,
+                    deepLink: "mxr://now",
+                    category: "code"
+                ))
+            }
+        }
+        if preferences.peopleEnabled {
+            for item in now.people.rows {
+                let row = item.row
+                let id = "person:\(row.thread_id)"
+                guard !seenIDs.contains(id) else { continue }
+                let sender = row.counterparty_name?.isEmpty == false ? (row.counterparty_name ?? row.counterparty_email) : row.counterparty_email
+                let body = row.subject.isEmpty ? row.reason : row.subject
+                candidates.append(MXNotificationCandidate(
+                    id: id,
+                    title: sender,
+                    body: body.isEmpty ? "Waiting on your reply" : body,
+                    deepLink: "mxr://thread/\(row.thread_id)",
+                    category: "person"
+                ))
+            }
+        }
+        if preferences.todosEnabled {
+            for item in now.due_soon.todos {
+                let todo = item.todo
+                guard todo.overdue || todo.when_label.localizedCaseInsensitiveContains("today") else { continue }
+                let id = "todo:\(todo.id)"
+                guard !seenIDs.contains(id) else { continue }
+                let detail = [todo.person_label ?? "", todo.when_label].filter { !$0.isEmpty }.joined(separator: " · ")
+                candidates.append(MXNotificationCandidate(
+                    id: id,
+                    title: todo.title,
+                    body: detail.isEmpty ? "Due soon" : detail,
+                    deepLink: "mxr://todos",
+                    category: "todo"
+                ))
+            }
+        }
+        return candidates
+    }
+
+    public func seedDeliveredIDs(from now: MxrNowData, codes: [MxrOneTimeCode] = []) {
+        var seen = loadDeliveredIDs()
+        for code in codes { seen.insert("code:\(code.message_id)") }
+        for item in now.people.rows { seen.insert("person:\(item.row.thread_id)") }
+        for item in now.due_soon.todos { seen.insert("todo:\(item.todo.id)") }
+        saveDeliveredIDs(seen)
+    }
+
+    public func processBackgroundNow(_ now: MxrNowData, codes: [MxrOneTimeCode] = []) async {
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        guard settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional else {
+            return
+        }
+        var seen = loadDeliveredIDs()
+        let fresh = Self.collectNewCandidates(from: now, codes: codes, preferences: preferences, seenIDs: seen)
+        guard !fresh.isEmpty else { return }
+        for item in fresh.prefix(4) {
+            let content = UNMutableNotificationContent()
+            content.title = item.title
+            content.body = item.body
+            content.sound = .default
+            content.userInfo = ["deep_link": item.deepLink]
+            let request = UNNotificationRequest(identifier: "mxr.\(item.id)", content: content, trigger: nil)
+            try? await UNUserNotificationCenter.current().add(request)
+            seen.insert(item.id)
+        }
+        saveDeliveredIDs(seen)
+    }
+
+    private func loadDeliveredIDs() -> Set<String> {
+        Set(UserDefaults.standard.stringArray(forKey: Keys.notifiedIDs) ?? [])
+    }
+
+    private func saveDeliveredIDs(_ ids: Set<String>) {
+        let trimmed = Array(ids.suffix(500))
+        UserDefaults.standard.set(trimmed, forKey: Keys.notifiedIDs)
+    }
+}
+
+public final class MxrAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate, @unchecked Sendable {
+    public func application(
+        _ application: UIApplication,
+        didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
+    ) -> Bool {
+        UNUserNotificationCenter.current().delegate = self
+        return true
+    }
+
+    public func application(
+        _ application: UIApplication,
+        didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data
+    ) {
+        Task { @MainActor in
+            MXNotificationManager.shared.didRegisterForRemoteNotifications(deviceToken: deviceToken)
+        }
+    }
+
+    public nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification
+    ) async -> UNNotificationPresentationOptions {
+        [.banner, .sound]
+    }
+
+    public nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        didReceive response: UNNotificationResponse
+    ) async {
+        let link = response.notification.request.content.userInfo["deep_link"] as? String
+            ?? response.notification.request.content.userInfo["url"] as? String
+        guard let link, let url = URL(string: link) else { return }
+        await MainActor.run {
+            MXNotificationManager.shared.onOpenDeepLink?(url)
+        }
+    }
+}

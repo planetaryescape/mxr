@@ -63,6 +63,8 @@ public enum MXGlyph: String, CaseIterable, Sendable {
     case tune
     case seen
     case folder
+    case print
+    case source
 
     public var systemName: String {
         switch self {
@@ -127,6 +129,8 @@ public enum MXGlyph: String, CaseIterable, Sendable {
         case .tune: "slider.horizontal.3"
         case .seen: "eye"
         case .folder: "folder"
+        case .print: "printer"
+        case .source: "chevron.left.forwardslash.chevron.right"
         }
     }
 
@@ -193,6 +197,8 @@ public enum MXGlyph: String, CaseIterable, Sendable {
         case .tune: "Tune"
         case .seen: "Mark seen"
         case .folder: "Folder"
+        case .print: "Print"
+        case .source: "Original source"
         }
     }
 

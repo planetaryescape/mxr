@@ -217,6 +217,7 @@ public final class AppStore {
     public var showSyncSheet: Bool = false
     public var showQuickAccountSheet: Bool = false
     public var showSearchSheet: Bool = false
+    public var pendingDeepLinkRoute: AppRoute?
 
     private var toastDismissTask: Task<Void, Never>?
     private var sseStarted: Bool = false
@@ -405,6 +406,7 @@ public final class AppStore {
         await sse.stop()
         sseStarted = false
         if let creds = credentials, !creds.isSampleMode {
+            await MXNotificationManager.shared.unregisterPush(with: api, isSampleMode: false)
             await api.deregisterSelf()
             await cache.clearNamespace(creds.cacheNamespace)
         }
@@ -513,6 +515,8 @@ public final class AppStore {
             isOffline = false
             lastErrorBanner = nil
             lastSyncedAt = Date()
+            MXNotificationManager.shared.seedDeliveredIDs(from: now, codes: cds)
+            Task { await syncPushRegistration() }
 
             if let updated = await api.currentCredentials(), updated != credentials {
                 credentials = updated
@@ -925,6 +929,56 @@ public final class AppStore {
             return true
         } catch {
             showToast(UndoToastState(message: "Could not save change.", glyphName: "exclamationmark.triangle", canUndo: false))
+            return false
+        }
+    }
+
+    public func syncPushRegistration() async {
+        guard isConnected, !isSampleMode else { return }
+        await MXNotificationManager.shared.syncPushRegistration(with: api, isSampleMode: isSampleMode)
+    }
+
+    public func modifyLabels(messageIDs: [String], add: [String], remove: [String], summary: String) async {
+        if isSampleMode {
+            showToast(UndoToastState(message: summary, glyphName: "tag", canUndo: false))
+            return
+        }
+        do {
+            let res = try await api.modifyLabels(messageIDs: messageIDs, add: add, remove: remove)
+            let mid = res.result?.mutation_id
+            showToast(UndoToastState(message: summary, glyphName: "tag", canUndo: mid != nil) { [weak self] in
+                guard let self, let mid else { return }
+                _ = try? await self.api.undoMutation(mutationID: mid)
+                await self.refreshAll()
+            })
+            await refreshSecondaryModes()
+        } catch {
+            showToast(UndoToastState(message: "Could not update labels.", glyphName: "exclamationmark.triangle", canUndo: false))
+        }
+    }
+
+    public func saveSearch(name: String, query: String, mode: String) async -> Bool {
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedName.isEmpty, !trimmedQuery.isEmpty else { return false }
+        if isSampleMode {
+            let item = MxrSavedSearch(name: trimmedName, query: trimmedQuery, unread_count: nil)
+            if !savedSearches.contains(where: { $0.name.caseInsensitiveCompare(trimmedName) == .orderedSame }) {
+                savedSearches.insert(item, at: 0)
+            }
+            showToast(UndoToastState(message: "Saved search: \(trimmedName)", glyphName: "bookmark", canUndo: false))
+            return true
+        }
+        do {
+            if let created = try await api.createSavedSearch(name: trimmedName, query: trimmedQuery, searchMode: mode) {
+                savedSearches.insert(created, at: 0)
+            } else if let fresh = try? await api.fetchSavedSearches() {
+                savedSearches = fresh
+            }
+            showToast(UndoToastState(message: "Saved search: \(trimmedName)", glyphName: "bookmark", canUndo: false))
+            return true
+        } catch {
+            showToast(UndoToastState(message: "Could not save search.", glyphName: "exclamationmark.triangle", canUndo: false))
             return false
         }
     }

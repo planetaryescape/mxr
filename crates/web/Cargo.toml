@@ -33,6 +33,8 @@ base64 = { workspace = true }
 chrono = { workspace = true }
 constant_time_eq = { workspace = true }
 qrcode = { workspace = true }
+reqwest = { workspace = true }
+ring = "0.17"
 webauthn-rs = { workspace = true }
 futures = { workspace = true }
 serde = { workspace = true }

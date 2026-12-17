@@ -214,15 +214,17 @@ public struct UpdatesView: View {
                             secondary: ModeText.joined([line.source_name, tracker.detail, tracker.tracking_number]),
                             isUnread: line.unread ?? false,
                             isLit: expanded,
-                            accessibilityLabel: ModeText.joined([line.fact, tracker.state_label, tracker.detail, time])
+                            status: tracker.state_label,
+                            statusTone: isDelivered(tracker) ? .ok : .secondary,
+                            accessibilityLabel: ModeText.joined([line.fact, tracker.state_label, line.source_name, tracker.detail, time])
                         ) {
                             MXIcon(.archive, size: .row)
                                 .foregroundStyle(theme.text2)
                         } trail: {
-                            Text(tracker.state_label)
-                                .mxFont(.meta)
-                                .foregroundStyle(isDelivered(tracker) ? theme.ok : theme.text2)
-                                .lineLimit(1)
+                            if store.isMixingAccounts {
+                                MXAccountMark(tag: store.accountTag(for: line.account_id), slot: store.accountSlot(for: line.account_id))
+                            }
+                            MXRowTime(time)
                         }
                     } else {
                         MXRow(
@@ -427,8 +429,7 @@ private struct TuneSourceSheet: View {
                 Spacer()
             }
             .background(theme.inkOverlay.ignoresSafeArea())
-            .navigationTitle("Tune \(line.source_name)")
-            .navigationBarTitleDisplayMode(.inline)
+            .mxInlineTitle("Tune \(line.source_name)")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }

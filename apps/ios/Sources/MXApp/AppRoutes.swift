@@ -615,8 +615,7 @@ public struct SyncStatusSheet: View {
                 .padding(.vertical, MXSpace.l)
             }
             .background(theme.inkOverlay.ignoresSafeArea())
-            .navigationTitle("Freshness")
-            .navigationBarTitleDisplayMode(.inline)
+            .mxInlineTitle("Freshness")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }

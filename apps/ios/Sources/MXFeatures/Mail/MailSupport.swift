@@ -243,38 +243,6 @@ struct MailAdvanceAnimator {
     }
 }
 
-extension MxrAPIClient {
-    func unsubscribeFromList(messageID: String) async throws {
-        guard let creds = currentCredentials() else { throw MxrAPIError.unauthorized("Not signed in.") }
-        let base = try Self.normalizeBaseURL(creds.serverURL)
-        var request = URLRequest(url: base.appendingPathComponent("api/v1/mail/actions/unsubscribe"))
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.setValue("Bearer \(creds.accessToken)", forHTTPHeaderField: "Authorization")
-        if let workspace = creds.workspaceHeaderJSON {
-            request.setValue(workspace, forHTTPHeaderField: "x-mxr-workspace")
-        }
-        request.httpBody = try JSONEncoder().encode(["message_id": messageID])
-        let data: Data
-        let response: URLResponse
-        do {
-            (data, response) = try await URLSession.shared.data(for: request)
-        } catch {
-            throw MxrAPIError.unreachable(base.host ?? creds.serverURL)
-        }
-        guard let http = response as? HTTPURLResponse else {
-            throw MxrAPIError.unreachable(base.host ?? creds.serverURL)
-        }
-        guard (200...299).contains(http.statusCode) else {
-            let payload = try? JSONDecoder().decode(MxrAPIErrorPayload.self, from: data)
-            let message = payload?.error ?? HTTPURLResponse.localizedString(forStatusCode: http.statusCode)
-            if http.statusCode == 401 { throw MxrAPIError.unauthorized(message) }
-            throw MxrAPIError.serverError(status: http.statusCode, code: payload?.code, message: message)
-        }
-    }
-}
-
 extension AppStore {
     var allReadingItems: [MxrReadingItem] {
         guard let data = readingData else { return [] }
@@ -398,7 +366,7 @@ extension AppStore {
             return true
         }
         do {
-            try await api.unsubscribeFromList(messageID: item.message_id)
+            try await api.unsubscribe(messageID: item.message_id)
         } catch {
             MXHaptics.shared.failure()
             showToast(UndoToastState(message: "Could not unsubscribe from \(name). \(error.localizedDescription)", glyphName: MXGlyph.warning.systemName, canUndo: false))

@@ -132,6 +132,55 @@ struct MxrWireDecodingTests {
         #expect(MxrAPIClient.validateAccessKeyShape("client-1:short") != nil)
         #expect(MxrAPIClient.validateAccessKeyShape("client-1:" + String(repeating: "a", count: 64)) == nil)
     }
+
+    @Test func attachmentChunkPlanSplitsBytesAndComputesSHA256() {
+        let payload = Data("hello mxr attachment".utf8)
+        let plan = MxrAPIClient.buildAttachmentChunkPlan(data: payload, resourceID: "res-1", chunkSize: 8)
+        #expect(plan.resourceID == "res-1")
+        #expect(plan.totalBytes == UInt64(payload.count))
+        #expect(plan.sha256Hex.count == 64)
+        #expect(plan.chunks.count == 3)
+        #expect(plan.chunks.map(\.offset) == [0, 8, 16])
+        var rebuilt = Data()
+        for chunk in plan.chunks {
+            if let decoded = Data(base64Encoded: chunk.base64) {
+                rebuilt.append(decoded)
+            }
+        }
+        #expect(rebuilt == payload)
+    }
+
+    @Test func notificationCandidateDiffFiltersSeenAndRespectsPreferences() {
+        let now = SampleMailboxProvider.nowData()
+        let codes = SampleMailboxProvider.codes()
+        let all = MXNotificationManager.collectNewCandidates(
+            from: now,
+            codes: codes,
+            preferences: MXNotificationPreferences(peopleEnabled: true, todosEnabled: true, codesEnabled: true),
+            seenIDs: []
+        )
+        #expect(all.contains(where: { $0.category == "person" }))
+        #expect(all.contains(where: { $0.category == "todo" }))
+        #expect(all.contains(where: { $0.category == "code" }))
+
+        let seen = Set(all.map(\.id))
+        let secondPass = MXNotificationManager.collectNewCandidates(
+            from: now,
+            codes: codes,
+            preferences: MXNotificationPreferences(peopleEnabled: true, todosEnabled: true, codesEnabled: true),
+            seenIDs: seen
+        )
+        #expect(secondPass.isEmpty)
+
+        let peopleOnly = MXNotificationManager.collectNewCandidates(
+            from: now,
+            codes: codes,
+            preferences: MXNotificationPreferences(peopleEnabled: true, todosEnabled: false, codesEnabled: false),
+            seenIDs: []
+        )
+        #expect(!peopleOnly.isEmpty)
+        #expect(peopleOnly.allSatisfy { $0.category == "person" })
+    }
 }
 
 private final class BundleFinder {}

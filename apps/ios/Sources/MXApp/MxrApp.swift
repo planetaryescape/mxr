@@ -3,6 +3,7 @@ import SwiftUI
 
 @main
 struct MxrApp: App {
+    @UIApplicationDelegateAdaptor(MxrAppDelegate.self) private var appDelegate
     @State private var store = AppStore()
     @Environment(\.scenePhase) private var scenePhase
 
@@ -17,8 +18,15 @@ struct MxrApp: App {
                 return
             }
             Task { @MainActor in
-                let client = MxrAPIClient(credentials: KeychainStore().load())
-                _ = try? await client.fetchNow()
+                if let creds = KeychainStore().load(), !creds.isSampleMode {
+                    let client = MxrAPIClient(credentials: creds)
+                    async let nowTask = try? client.fetchNow()
+                    async let codesTask = (try? client.fetchCodes()) ?? []
+                    if let now = await nowTask {
+                        let codes = await codesTask
+                        await MXNotificationManager.shared.processBackgroundNow(now, codes: codes)
+                    }
+                }
                 refreshTask.setTaskCompleted(success: true)
             }
         }
@@ -46,9 +54,19 @@ struct MxrApp: App {
                 }
                 .onAppear {
                     MXHaptics.shared.isEnabled = store.hapticsEnabled
+                    MXNotificationManager.shared.onOpenDeepLink = { url in
+                        handleIncomingURL(url)
+                    }
+                    Task {
+                        await MXNotificationManager.shared.refreshStatus()
+                        await store.syncPushRegistration()
+                    }
                 }
                 .onChange(of: store.hapticsEnabled) { _, enabled in
                     MXHaptics.shared.isEnabled = enabled
+                }
+                .onChange(of: MXNotificationManager.shared.apnsDeviceToken) { _, _ in
+                    Task { await store.syncPushRegistration() }
                 }
         }
     }
@@ -87,6 +105,12 @@ struct MxrApp: App {
             store.selectedTab = .reading
         case "search":
             store.showSearchSheet = true
+        case "thread":
+            let threadID = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            if !threadID.isEmpty {
+                store.selectedTab = .now
+                store.pendingDeepLinkRoute = .thread(threadID: threadID, listThreadIDs: [threadID], index: 0)
+            }
         default:
             break
         }

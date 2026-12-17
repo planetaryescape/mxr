@@ -142,6 +142,8 @@ public struct MXRow<Lead: View, Trail: View>: View {
     private let count: Int?
     private let hasDraft: Bool
     private let secondaryLineLimit: Int
+    private let status: String?
+    private let statusTone: MXTone
     private let leadWidth: CGFloat?
     private let leadAlignment: Alignment
     private let accessibilityText: String?
@@ -162,6 +164,8 @@ public struct MXRow<Lead: View, Trail: View>: View {
         count: Int? = nil,
         hasDraft: Bool = false,
         secondaryLineLimit: Int = 1,
+        status: String? = nil,
+        statusTone: MXTone = .secondary,
         leadWidth: CGFloat? = MXSpace.leadW,
         leadAlignment: Alignment = .center,
         accessibilityLabel: String? = nil,
@@ -177,6 +181,8 @@ public struct MXRow<Lead: View, Trail: View>: View {
         self.count = count
         self.hasDraft = hasDraft
         self.secondaryLineLimit = max(secondaryLineLimit, 1)
+        self.status = status.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+        self.statusTone = statusTone
         self.leadWidth = leadWidth
         self.leadAlignment = leadAlignment
         self.accessibilityText = accessibilityLabel
@@ -186,7 +192,7 @@ public struct MXRow<Lead: View, Trail: View>: View {
 
     public var body: some View {
         let axLayout = dynamicTypeSize.isAccessibilitySize
-        let hasSecondary = secondary != nil || hasDraft
+        let hasSecondary = secondary != nil || hasDraft || status != nil
         HStack(alignment: axLayout ? .top : .center, spacing: MXSpace.leadGap) {
             if let leadWidth {
                 lead
@@ -257,6 +263,19 @@ public struct MXRow<Lead: View, Trail: View>: View {
                     .foregroundStyle(theme.signal)
                     .fixedSize()
             }
+            if let status {
+                Text(status)
+                    .mxFont(.meta, weight: 600)
+                    .foregroundStyle(statusTone.color(in: theme))
+                    .lineLimit(1)
+                    .fixedSize()
+                if secondary != nil {
+                    Text("·")
+                        .mxFont(.meta)
+                        .foregroundStyle(theme.text3)
+                        .accessibilityHidden(true)
+                }
+            }
             if let secondary {
                 Text(secondary)
                     .mxFont(.body)
@@ -279,6 +298,8 @@ extension MXRow where Trail == EmptyView {
         count: Int? = nil,
         hasDraft: Bool = false,
         secondaryLineLimit: Int = 1,
+        status: String? = nil,
+        statusTone: MXTone = .secondary,
         leadWidth: CGFloat? = MXSpace.leadW,
         leadAlignment: Alignment = .center,
         accessibilityLabel: String? = nil,
@@ -294,6 +315,8 @@ extension MXRow where Trail == EmptyView {
             count: count,
             hasDraft: hasDraft,
             secondaryLineLimit: secondaryLineLimit,
+            status: status,
+            statusTone: statusTone,
             leadWidth: leadWidth,
             leadAlignment: leadAlignment,
             accessibilityLabel: accessibilityLabel,
@@ -552,16 +575,18 @@ public struct MXPrimaryButtonStyle: ButtonStyle {
     }
 
     public func makeBody(configuration: Configuration) -> some View {
-        configuration.label
+        let shape = RoundedRectangle(cornerRadius: MXRadius.control, style: .continuous)
+        return configuration.label
             .mxFont(.control, weight: 600)
-            .foregroundStyle(theme.onSignal)
+            .foregroundStyle(isEnabled ? theme.onSignal : theme.text3)
             .padding(.horizontal, MXSpace.l)
             .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: MXHit.min)
             .background(
-                RoundedRectangle(cornerRadius: MXRadius.control, style: .continuous)
-                    .fill(theme.signal.opacity(configuration.isPressed ? 0.85 : 1))
+                shape.fill(isEnabled ? theme.signal.opacity(configuration.isPressed ? 0.85 : 1) : theme.inkFill)
             )
-            .opacity(isEnabled ? 1 : 0.5)
+            .overlay(
+                shape.strokeBorder(isEnabled ? Color.clear : theme.rule, lineWidth: 1)
+            )
             .contentShape(Rectangle())
     }
 }

@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UserNotifications
 
 public struct SettingsView: View {
     @Environment(AppStore.self) private var store
@@ -118,6 +119,9 @@ public struct SettingsView: View {
                 .padding(.vertical, MXSpace.m)
 
                 MXHairline()
+                SettingsNotificationsSection()
+
+                MXHairline()
                 MXSectionHeader("Server")
 
                 VStack(alignment: .leading, spacing: MXSpace.s) {
@@ -150,8 +154,7 @@ public struct SettingsView: View {
             .padding(.bottom, 80)
         }
         .background(theme.inkDesk.ignoresSafeArea())
-        .navigationTitle("Settings")
-        .navigationBarTitleDisplayMode(.inline)
+        .mxInlineTitle("Settings")
         .toolbar(.hidden, for: .tabBar)
         .sheet(isPresented: $showSignOutProof) {
             MXProofSheet(
@@ -285,8 +288,131 @@ public struct AccountsSettingsView: View {
             }
         }
         .background(theme.inkDesk.ignoresSafeArea())
-        .navigationTitle("Accounts")
-        .navigationBarTitleDisplayMode(.inline)
+        .mxInlineTitle("Accounts")
         .toolbar(.hidden, for: .tabBar)
+    }
+}
+
+struct SettingsNotificationsSection: View {
+    @Environment(AppStore.self) private var store
+    @Environment(\.mxTheme) private var theme
+    @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
+
+    @State private var isRequesting = false
+    @State private var isSendingTest = false
+    @State private var note: String?
+
+    var body: some View {
+        @Bindable var notifications = MXNotificationManager.shared
+
+        VStack(alignment: .leading, spacing: 0) {
+            MXSectionHeader("Notifications")
+
+            VStack(alignment: .leading, spacing: MXSpace.m) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Status")
+                        .mxFont(.body)
+                        .foregroundStyle(theme.text2)
+                    Spacer()
+                    Text(notifications.statusLabel)
+                        .mxFont(.meta)
+                        .foregroundStyle(notifications.authorizationStatus == .denied ? theme.danger : theme.text1)
+                        .multilineTextAlignment(.trailing)
+                }
+                .frame(minHeight: 34)
+
+                switch notifications.authorizationStatus {
+                case .notDetermined:
+                    Text("Get a nudge when someone is waiting on you, a to-do comes due, or a sign-in code arrives.")
+                        .mxFont(.meta)
+                        .foregroundStyle(theme.text3)
+                        .fixedSize(horizontal: false, vertical: true)
+                    MXPrimaryButton(isRequesting ? "Asking..." : "Enable notifications", fullWidth: true) {
+                        Task { await enable() }
+                    }
+                    .disabled(isRequesting)
+                case .denied:
+                    Text("iOS is blocking notifications for mxr. Turn them on in iOS Settings.")
+                        .mxFont(.meta)
+                        .foregroundStyle(theme.text3)
+                        .fixedSize(horizontal: false, vertical: true)
+                    MXSecondaryButton("Open iOS Settings", fullWidth: true) {
+                        if let url = URL(string: UIApplication.openSettingsURLString) {
+                            openURL(url)
+                        }
+                    }
+                default:
+                    if notifications.isAuthorized {
+                        toggleRow("People waiting on you", isOn: $notifications.peopleEnabled)
+                        toggleRow("Due and overdue to-dos", isOn: $notifications.todosEnabled)
+                        toggleRow("Sign-in codes", isOn: $notifications.codesEnabled)
+                        if let error = notifications.lastRegistrationError {
+                            Text("Push registration failed: \(error)")
+                                .mxFont(.meta)
+                                .foregroundStyle(theme.cue)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        HStack(spacing: MXSpace.s) {
+                            Button(isSendingTest ? "Sending..." : "Send test notification") {
+                                Task { await sendTest() }
+                            }
+                            .buttonStyle(MXQuietButtonStyle(tone: .signal))
+                            .disabled(isSendingTest)
+                            .padding(.leading, -MXSpace.s)
+                            Spacer()
+                        }
+                    }
+                }
+
+                if let note {
+                    Text(note)
+                        .mxFont(.meta)
+                        .foregroundStyle(theme.text3)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(.horizontal, MXSpace.pageX)
+            .padding(.vertical, MXSpace.m)
+        }
+        .task {
+            await MXNotificationManager.shared.refreshStatus()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .active else { return }
+            Task { await MXNotificationManager.shared.refreshStatus() }
+        }
+    }
+
+    private func toggleRow(_ title: String, isOn: Binding<Bool>) -> some View {
+        Toggle(isOn: isOn) {
+            Text(title)
+                .mxFont(.body)
+                .foregroundStyle(theme.text1)
+        }
+        .tint(theme.signal)
+        .frame(minHeight: MXHit.min)
+    }
+
+    private func enable() async {
+        guard !isRequesting else { return }
+        isRequesting = true
+        defer { isRequesting = false }
+        note = nil
+        let granted = await MXNotificationManager.shared.requestAuthorization()
+        if granted {
+            await store.syncPushRegistration()
+        } else {
+            note = "Notifications stay off. You can turn them on later in iOS Settings."
+        }
+    }
+
+    private func sendTest() async {
+        guard !isSendingTest else { return }
+        isSendingTest = true
+        defer { isSendingTest = false }
+        let sent = await MXNotificationManager.shared.sendTestNotification()
+        note = sent ? "Test sent. It arrives in a moment." : "Could not send a test notification."
+        if !sent { MXHaptics.shared.failure() }
     }
 }

@@ -1,5 +1,6 @@
 import QuickLook
 import SwiftUI
+import UIKit
 
 public struct ThreadReaderView: View {
     @Environment(AppStore.self) private var store
@@ -33,6 +34,10 @@ public struct ThreadReaderView: View {
     @State private var replyProof: ComposeProof?
     @State private var replyError: String?
     @State private var isSendingReply = false
+    @State private var showsLabels = false
+    @State private var showsSource = false
+    @State private var blockTarget: ThreadBlockTarget?
+    @State private var labelOverride: Set<String>?
     @FocusState private var replyFocused: Bool
 
     private static let topID = "thread.top"
@@ -77,6 +82,25 @@ public struct ThreadReaderView: View {
 
     private var currentMode: String {
         modes?.modes.first?.mode ?? "inbox"
+    }
+
+    private var threadAccountID: String {
+        response?.thread.account_id ?? messages.last?.account_id ?? ""
+    }
+
+    private var appliedLabels: Set<String> {
+        if let labelOverride { return labelOverride }
+        return Set(messages.flatMap(\.labels).filter { $0.kind == "user" }.map(\.name))
+    }
+
+    private var bodiesByID: [String: MxrMessageBody] {
+        guard let response else { return [:] }
+        return Dictionary(response.bodies.map { ($0.message_id, $0) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    private var blockCandidate: MxrMessageRow? {
+        let me = myEmail
+        return messages.last(where: { ThreadPeople.email($0).lowercased() != me })
     }
 
     public var body: some View {
@@ -165,6 +189,31 @@ public struct ThreadReaderView: View {
         }
         .sheet(item: $replyProof) { item in
             replyProofSheet(item)
+        }
+        .sheet(isPresented: $showsLabels) {
+            ThreadLabelsSheet(
+                messageIDs: messages.map(\.id),
+                accountID: threadAccountID,
+                initial: appliedLabels
+            ) { applied in
+                labelOverride = applied
+            }
+        }
+        .sheet(isPresented: $showsSource) {
+            ThreadSourceSheet(subject: subject, messages: messages, bodies: bodiesByID)
+        }
+        .sheet(item: $blockTarget) { target in
+            MXProofSheet(
+                title: "Block \(target.name)?",
+                explanation: "The screener blocks new mail from this address.",
+                items: [MXProofItem(id: target.email, primary: target.name, secondary: target.email)],
+                applyTitle: "Block sender",
+                isApplying: isActing,
+                onApply: {
+                    Task { await block(target) }
+                },
+                onCancel: { blockTarget = nil }
+            )
         }
     }
 
@@ -476,7 +525,34 @@ public struct ThreadReaderView: View {
                 } label: {
                     Label("Move…", systemImage: MXGlyph.move.systemName)
                 }
+                Button {
+                    showsLabels = true
+                } label: {
+                    Label("Labels…", systemImage: MXGlyph.label.systemName)
+                }
                 Divider()
+                Button {
+                    printThread()
+                } label: {
+                    Label("Print", systemImage: MXGlyph.print.systemName)
+                }
+                Button {
+                    showsSource = true
+                } label: {
+                    Label("Show original source", systemImage: MXGlyph.source.systemName)
+                }
+                Divider()
+                if let candidate = blockCandidate {
+                    Button(role: .destructive) {
+                        blockTarget = ThreadBlockTarget(
+                            accountID: candidate.account_id,
+                            email: ThreadPeople.email(candidate),
+                            name: candidate.sender
+                        )
+                    } label: {
+                        Label("Block sender", systemImage: MXGlyph.block.systemName)
+                    }
+                }
                 Button(role: .destructive) {
                     Task { await trash() }
                 } label: {
@@ -685,6 +761,7 @@ public struct ThreadReaderView: View {
             modes = nil
             expandedIDs = []
             starOverride = nil
+            labelOverride = nil
             gistOpen = true
             resetReply()
             store.litRowID = list[target]
@@ -714,6 +791,22 @@ public struct ThreadReaderView: View {
         defer { isActing = false }
         await store.trashMessages(messages.map(\.id), threadID: currentThreadID, label: subject)
         await advanceAfterAction()
+    }
+
+    private func printThread() {
+        guard !messages.isEmpty else { return }
+        if !ThreadPrinter.present(subject: subject, messages: messages, bodies: bodiesByID) {
+            MXHaptics.shared.failure()
+            store.showToast(UndoToastState(message: "Printing is not available on this phone.", glyphName: MXGlyph.warning.systemName, canUndo: false))
+        }
+    }
+
+    private func block(_ target: ThreadBlockTarget) async {
+        guard !isActing else { return }
+        isActing = true
+        await store.blockSender(accountID: target.accountID, senderEmail: target.email, label: target.name)
+        isActing = false
+        blockTarget = nil
     }
 
     private func toggleStar() async {
@@ -1130,8 +1223,7 @@ private struct ThreadMessageCard: View {
                 .padding(.vertical, MXSpace.l)
             }
             .background(theme.inkOverlay.ignoresSafeArea())
-            .navigationTitle("Blocked on this message")
-            .navigationBarTitleDisplayMode(.inline)
+            .mxInlineTitle("Blocked on this message")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close") { showsShield = false }
@@ -1332,6 +1424,13 @@ private struct ThreadTodoTarget: Identifiable {
     let messageID: String
     let title: String
     var id: String { messageID }
+}
+
+private struct ThreadBlockTarget: Identifiable {
+    let accountID: String
+    let email: String
+    let name: String
+    var id: String { "\(accountID).\(email)" }
 }
 
 private struct ThreadMoveTarget: Identifiable {

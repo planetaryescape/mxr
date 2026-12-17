@@ -56,6 +56,17 @@ node apps/ios/scripts/release.mjs "Short beta release notes for testers."
 
 If you already built a signed archive and only want to upload that archive, set `RELEASE_STAMP=<timestamp>` and run `node apps/ios/scripts/release.mjs`.
 
+## Push notifications
+
+The iOS app delivers background notifications for new People messages, due items, and sign-in codes through `BGAppRefreshTask` as soon as you enable notifications in Settings.
+
+To enable instant APNs push delivery from `mxr serve`, set these environment variables on the host running `mxr serve`:
+
+- `MXR_APNS_KEY_PATH`: Path to your Apple APNs `.p8` private key file.
+- `MXR_APNS_KEY_ID`: Your 10-character APNs Key ID.
+- `MXR_APNS_TEAM_ID`: Your 10-character Apple Developer Team ID.
+- `MXR_APNS_TOPIC`: Optional bundle identifier override. Defaults to the app bundle identifier registered by each phone.
+
 ## Architecture
 
 - `Sources/MXCore/`: Keychain storage, typed API client, SSE event stream, SQLite WAL and FTS5 cache, outbox queue, HTML email canvas with tracker blocking, and bundled sample data.

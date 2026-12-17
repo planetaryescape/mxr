@@ -3250,24 +3250,44 @@ public struct MxrComposeFrontmatter: Codable, Sendable {
     public let cc: [String]
     public let bcc: [String]
     public let subject: String
+    public let attach: [String]
 
-    enum CodingKeys: String, CodingKey { case from, to, cc, bcc, subject }
+    enum CodingKeys: String, CodingKey { case from, to, cc, bcc, subject, attach }
 
-    public init(from: String? = nil, to: [String] = [], cc: [String] = [], bcc: [String] = [], subject: String = "") {
+    public init(
+        from: String? = nil,
+        to: [String] = [],
+        cc: [String] = [],
+        bcc: [String] = [],
+        subject: String = "",
+        attach: [String] = []
+    ) {
         self.from = from
         self.to = to
         self.cc = cc
         self.bcc = bcc
         self.subject = subject
+        self.attach = attach
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         from = try c.decodeIfPresent(String.self, forKey: .from)
-        to = try c.decodeIfPresent([String].self, forKey: .to) ?? []
-        cc = try c.decodeIfPresent([String].self, forKey: .cc) ?? []
-        bcc = try c.decodeIfPresent([String].self, forKey: .bcc) ?? []
+        to = Self.decodeAddressList(c, forKey: .to)
+        cc = Self.decodeAddressList(c, forKey: .cc)
+        bcc = Self.decodeAddressList(c, forKey: .bcc)
         subject = try c.decodeIfPresent(String.self, forKey: .subject) ?? ""
+        attach = (try? c.decodeIfPresent([String].self, forKey: .attach)) ?? []
+    }
+
+    private static func decodeAddressList(_ c: KeyedDecodingContainer<CodingKeys>, forKey key: CodingKeys) -> [String] {
+        if let list = try? c.decode([String].self, forKey: key) {
+            return list
+        }
+        if let raw = try? c.decode(String.self, forKey: key) {
+            return raw.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        }
+        return []
     }
 }
 

@@ -12,7 +12,6 @@ public struct ComposeSheetView: View {
     @State private var model = ComposeModel()
     @State private var showsCc = false
     @State private var showsBcc = false
-    @State private var attachments: [ComposeAttachment] = []
     @State private var photoItems: [PhotosPickerItem] = []
     @State private var showsFileImporter = false
     @State private var proof: ComposeProof?
@@ -75,7 +74,7 @@ public struct ComposeSheetView: View {
                         .frame(minHeight: MXHit.min)
                     MXHairline(strong: true)
                     bodyEditor
-                    if !attachments.isEmpty {
+                    if !model.attachments.isEmpty {
                         attachmentRows
                     }
                 }
@@ -83,8 +82,7 @@ public struct ComposeSheetView: View {
             .scrollDismissesKeyboard(.interactively)
             .background(theme.inkLamp.ignoresSafeArea())
             .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
-            .navigationTitle(navigationTitle)
-            .navigationBarTitleDisplayMode(.inline)
+            .mxInlineTitle(navigationTitle)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close") { dismiss() }
@@ -132,7 +130,7 @@ public struct ComposeSheetView: View {
         }
         .onDisappear { closeOut() }
         .fileImporter(isPresented: $showsFileImporter, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
-            importFiles(result)
+            Task { await importFiles(result) }
         }
         .sheet(item: $proof) { item in
             proofSheet(item)
@@ -229,42 +227,93 @@ public struct ComposeSheetView: View {
     private var attachmentRows: some View {
         VStack(alignment: .leading, spacing: 0) {
             MXHairline()
-            ForEach(attachments) { attachment in
-                HStack(spacing: MXSpace.m) {
+            ForEach(model.attachments) { attachment in
+                attachmentRow(attachment)
+                MXHairline()
+                    .padding(.leading, MXSpace.pageX)
+            }
+        }
+    }
+
+    private func attachmentRow(_ attachment: ComposeAttachment) -> some View {
+        HStack(spacing: MXSpace.m) {
+            Group {
+                if attachment.isUploading {
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(theme.text3)
+                } else if attachment.failure != nil {
+                    MXIcon(.warning, size: .row)
+                        .foregroundStyle(theme.danger)
+                } else {
                     MXIcon(.attachment, size: .row)
                         .foregroundStyle(theme.text3)
-                    Text(attachment.name)
-                        .mxFont(.body)
-                        .foregroundStyle(theme.text1)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    Spacer(minLength: MXSpace.s)
-                    Text(MailText.bytes(attachment.size))
-                        .mxFont(.meta)
-                        .foregroundStyle(theme.text3)
-                    Button {
-                        attachments.removeAll { $0.id == attachment.id }
-                    } label: {
-                        MXIcon(.close, size: .meta)
-                            .foregroundStyle(theme.text3)
-                            .frame(minWidth: MXHit.min, minHeight: MXHit.min)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Remove \(attachment.name)")
                 }
-                .padding(.leading, MXSpace.pageX)
-                .frame(minHeight: MXHit.min)
             }
-            Text("Attachments added on this phone do not reach the server yet. Share a link instead, or attach from mxr on your computer.")
-                .mxFont(.meta)
-                .foregroundStyle(theme.cue)
-                .padding(.horizontal, MXSpace.pageX)
-                .padding(.vertical, MXSpace.s)
+            .frame(width: 20)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(attachment.name)
+                    .mxFont(.body)
+                    .foregroundStyle(theme.text1)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Text(attachmentDetail(attachment))
+                    .mxFont(.meta)
+                    .foregroundStyle(attachment.failure != nil ? theme.danger : theme.text3)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: MXSpace.s)
+            if attachment.failure != nil {
+                Button {
+                    sendError = nil
+                    model.retryAttachment(attachment.id)
+                } label: {
+                    MXIcon(.retry, size: .meta)
+                        .foregroundStyle(theme.signal)
+                        .frame(minWidth: MXHit.min, minHeight: MXHit.min)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(isSending)
+                .accessibilityLabel("Retry \(attachment.name)")
+            }
+            Button {
+                sendError = nil
+                model.removeAttachment(attachment.id)
+            } label: {
+                MXIcon(.close, size: .meta)
+                    .foregroundStyle(theme.text3)
+                    .frame(minWidth: MXHit.min, minHeight: MXHit.min)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(isSending)
+            .accessibilityLabel("Remove \(attachment.name)")
+        }
+        .padding(.leading, MXSpace.pageX)
+        .padding(.vertical, MXSpace.xs)
+        .frame(minHeight: MXHit.min)
+        .accessibilityElement(children: .contain)
+    }
+
+    private func attachmentDetail(_ attachment: ComposeAttachment) -> String {
+        switch attachment.state {
+        case .uploading:
+            return "\(MailText.bytes(attachment.size)) · Uploading"
+        case .uploaded(_, let sizeBytes):
+            return MailText.bytes(sizeBytes)
+        case .failed(let reason):
+            return "Did not upload. \(reason)"
         }
     }
 
     private var statusLine: String? {
         if let sendError { return sendError }
+        let uploading = model.uploadingCount
+        if uploading > 0 {
+            return "Uploading \(MailText.plural(uploading, "attachment")). Send unlocks when it finishes."
+        }
         if let saveError = model.saveError { return saveError }
         if model.hasStarted && !model.isStarting && !store.isSampleMode && !model.isServerBacked && !model.isEmpty {
             return "Saved on this phone. Not on the server yet."
@@ -326,7 +375,7 @@ public struct ComposeSheetView: View {
         } label: {
             HStack(spacing: MXSpace.s) {
                 if isSending {
-                    ProgressView().tint(theme.onSignal)
+                    ProgressView().tint(theme.text2)
                 } else {
                     MXIcon(.send, size: .row)
                 }
@@ -337,28 +386,13 @@ public struct ComposeSheetView: View {
         }
         .menuStyle(.button)
         .buttonStyle(.mxPrimary)
-        .disabled(isSending || model.isStarting)
+        .disabled(isSending || model.isStarting || model.uploadingCount > 0)
         .accessibilityHint("Long press for Send later")
     }
 
     @ViewBuilder
     private func proofSheet(_ item: ComposeProof) -> some View {
         switch item.kind {
-        case .attachments:
-            MXProofSheet(
-                title: "Send without \(MailText.plural(attachments.count, "attachment"))?",
-                explanation: "The server does not take attachments from this phone yet. These stay behind.",
-                items: attachments.map { MXProofItem(id: $0.id.uuidString, primary: $0.name, trailing: MailText.bytes($0.size)) },
-                applyTitle: "Send without them",
-                onApply: {
-                    proof = nil
-                    Task {
-                        try? await Task.sleep(for: .milliseconds(400))
-                        await continueSend(item.pending)
-                    }
-                },
-                onCancel: { proof = nil }
-            )
         case .safety(let report):
             MXProofSheet(
                 title: "Check before sending",
@@ -366,11 +400,12 @@ public struct ComposeSheetView: View {
                 items: report.warnings.map { warning in
                     MXProofItem(id: warning.id, primary: MailText.safetyKind(warning.kind), secondary: warning.message)
                 },
-                applyTitle: "Send anyway",
+                applyTitle: item.pending.sendAt == nil ? "Send anyway" : "Send now anyway",
                 isApplying: isSending,
                 collapsedCount: 6,
                 onApply: {
-                    Task { await deliver(item.pending, overrideToken: report.override_safety_token) }
+                    let pending = PendingSend(sendAt: nil, doneHere: item.pending.doneHere)
+                    Task { await deliver(pending, overrideToken: report.override_safety_token) }
                 },
                 onCancel: { proof = nil }
             )
@@ -391,12 +426,15 @@ public struct ComposeSheetView: View {
             sendError = "\(bad) is not a valid address."
             return
         }
-        let pending = PendingSend(sendAt: sendAt, doneHere: doneHere)
-        if !attachments.isEmpty {
-            proof = ComposeProof(kind: .attachments, pending: pending)
+        if model.uploadingCount > 0 {
+            sendError = "Wait for the attachments to finish uploading."
             return
         }
-        await continueSend(pending)
+        if let failed = model.failedAttachments.first {
+            sendError = "\(failed.name) did not upload. Retry it or remove it."
+            return
+        }
+        await continueSend(PendingSend(sendAt: sendAt, doneHere: doneHere))
     }
 
     private func continueSend(_ pending: PendingSend) async {
@@ -460,27 +498,86 @@ public struct ComposeSheetView: View {
 
     private func importPhotos(_ items: [PhotosPickerItem]) async {
         photoItems = []
-        var index = attachments.count
+        var problems: [String] = []
         for item in items {
-            guard let data = try? await item.loadTransferable(type: Data.self) else { continue }
-            index += 1
-            let ext = item.supportedContentTypes.first?.preferredFilenameExtension ?? "jpg"
-            attachments.append(ComposeAttachment(name: "Photo \(index).\(ext)", size: UInt64(data.count)))
+            let contentType = item.supportedContentTypes.first
+            let data: Data
+            do {
+                guard let loaded = try await item.loadTransferable(type: Data.self) else {
+                    problems.append("A photo could not be read.")
+                    continue
+                }
+                data = loaded
+            } catch {
+                problems.append("A photo could not be read. \(error.localizedDescription)")
+                continue
+            }
+            let ext = contentType?.preferredFilenameExtension ?? "jpg"
+            let name = "Photo \(model.attachments.count + 1).\(ext)"
+            let mime = ComposeAttachment.mimeType(forFilename: name, contentType: contentType)
+            if let problem = model.addAttachment(name: name, mimeType: mime, data: data) {
+                problems.append(problem)
+            }
         }
+        reportImportProblems(problems)
     }
 
-    private func importFiles(_ result: Result<[URL], Error>) {
+    private func importFiles(_ result: Result<[URL], Error>) async {
         switch result {
         case .success(let urls):
+            var problems: [String] = []
             for url in urls {
-                let accessed = url.startAccessingSecurityScopedResource()
-                defer { if accessed { url.stopAccessingSecurityScopedResource() } }
-                let size: Int = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
-                attachments.append(ComposeAttachment(name: url.lastPathComponent, size: UInt64(max(size, 0))))
+                let name = url.lastPathComponent
+                switch await ComposeFileReader.read(url) {
+                case .loaded(let data, let contentType):
+                    let mime = ComposeAttachment.mimeType(forFilename: name, contentType: contentType)
+                    if let problem = model.addAttachment(name: name, mimeType: mime, data: data) {
+                        problems.append(problem)
+                    }
+                case .tooLarge(let size):
+                    problems.append("\(name) is \(MailText.bytes(size)). Attachments must be 25 MB or smaller.")
+                case .unreadable(let reason):
+                    problems.append("Could not read \(name). \(reason)")
+                }
             }
+            reportImportProblems(problems)
         case .failure(let error):
             sendError = "Could not attach that file. \(error.localizedDescription)"
         }
+    }
+
+    private func reportImportProblems(_ problems: [String]) {
+        guard !problems.isEmpty else { return }
+        MXHaptics.shared.failure()
+        sendError = problems.joined(separator: " ")
+    }
+}
+
+enum ComposeFileReader {
+    enum Outcome: Sendable {
+        case loaded(Data, UTType?)
+        case tooLarge(UInt64)
+        case unreadable(String)
+    }
+
+    static func read(_ url: URL) async -> Outcome {
+        await Task.detached(priority: .userInitiated) {
+            let accessed = url.startAccessingSecurityScopedResource()
+            defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+            let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentTypeKey])
+            if let size = values?.fileSize, size > MxrAPIClient.maxAttachmentBytes {
+                return Outcome.tooLarge(UInt64(size))
+            }
+            do {
+                let data = try Data(contentsOf: url)
+                if data.count > MxrAPIClient.maxAttachmentBytes {
+                    return Outcome.tooLarge(UInt64(data.count))
+                }
+                return Outcome.loaded(data, values?.contentType)
+            } catch {
+                return Outcome.unreadable(error.localizedDescription)
+            }
+        }.value
     }
 }
 
@@ -492,12 +589,6 @@ enum ComposeField: Hashable {
     case body
 }
 
-struct ComposeAttachment: Identifiable {
-    let id = UUID()
-    let name: String
-    let size: UInt64
-}
-
 struct PendingSend {
     let sendAt: Date?
     let doneHere: Bool
@@ -505,7 +596,6 @@ struct PendingSend {
 
 struct ComposeProof: Identifiable {
     enum Kind {
-        case attachments
         case safety(MxrSafetyReport)
     }
 

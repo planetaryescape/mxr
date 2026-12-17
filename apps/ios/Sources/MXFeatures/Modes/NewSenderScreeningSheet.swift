@@ -52,8 +52,7 @@ public struct NewSenderScreeningSheet: View {
             }
             .background(theme.inkOverlay.ignoresSafeArea())
             .mxLowTideWork(place: "screening", hasWork: current != nil)
-            .navigationTitle(current == nil ? "New senders" : "New sender · \(index + 1) of \(senders.count)")
-            .navigationBarTitleDisplayMode(.inline)
+            .mxInlineTitle(current == nil ? "New senders" : "New sender · \(index + 1) of \(senders.count)")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }

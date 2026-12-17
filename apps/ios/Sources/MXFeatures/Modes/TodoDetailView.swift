@@ -49,8 +49,7 @@ public struct TodoDetailView: View {
             }
         }
         .background(theme.inkDesk.ignoresSafeArea())
-        .navigationTitle(todo?.title ?? "To do")
-        .navigationBarTitleDisplayMode(.inline)
+        .mxInlineTitle(todo?.title ?? "To do")
         .toolbar(.hidden, for: .tabBar)
         .toolbar { bottomBar }
         .task(id: todo?.thread_id) { await loadSource() }
@@ -390,8 +389,7 @@ private struct TodoEditSheet: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .background(theme.inkOverlay.ignoresSafeArea())
-            .navigationTitle("Edit to do")
-            .navigationBarTitleDisplayMode(.inline)
+            .mxInlineTitle("Edit to do")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }

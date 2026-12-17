@@ -50,6 +50,7 @@ targets:
           UIColorName: LaunchInk
         UIBackgroundModes:
           - fetch
+          - remote-notification
         BGTaskSchedulerPermittedIdentifiers:
           - xyz.planetaryescape.Mxr.refresh
         NSLocalNetworkUsageDescription: Connect to an mxr server running on your local network.

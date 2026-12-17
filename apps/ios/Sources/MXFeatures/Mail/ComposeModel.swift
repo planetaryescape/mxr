@@ -1,10 +1,12 @@
 import Foundation
 import SwiftUI
+import UniformTypeIdentifiers
 
 enum ComposeError: LocalizedError {
     case notOnServer
     case rejected(String)
     case blocked([String])
+    case overrideNeedsSendNow
 
     var errorDescription: String? {
         switch self {
@@ -14,6 +16,8 @@ enum ComposeError: LocalizedError {
             return reason
         case .blocked(let reasons):
             return reasons.isEmpty ? "Safety Check stopped this email." : reasons.joined(separator: " ")
+        case .overrideNeedsSendNow:
+            return "Send later cannot skip Safety Check. Send it now, or fix what Safety Check found."
         }
     }
 }
@@ -21,6 +25,51 @@ enum ComposeError: LocalizedError {
 @MainActor
 final class UndoSendFlag {
     var undone = false
+}
+
+struct ComposeAttachment: Identifiable {
+    enum UploadState: Equatable {
+        case uploading
+        case uploaded(path: String, sizeBytes: UInt64)
+        case failed(String)
+    }
+
+    let id: UUID
+    let name: String
+    let mimeType: String
+    let size: UInt64
+    var state: UploadState
+    var data: Data?
+
+    init(id: UUID = UUID(), name: String, mimeType: String, size: UInt64, state: UploadState, data: Data?) {
+        self.id = id
+        self.name = name
+        self.mimeType = mimeType
+        self.size = size
+        self.state = state
+        self.data = data
+    }
+
+    var uploadedPath: String? {
+        if case .uploaded(let path, _) = state { return path }
+        return nil
+    }
+
+    var isUploading: Bool { state == .uploading }
+
+    var failure: String? {
+        if case .failed(let reason) = state { return reason }
+        return nil
+    }
+
+    static func mimeType(forFilename name: String, contentType: UTType? = nil) -> String {
+        if let mime = contentType?.preferredMIMEType { return mime }
+        let ext = (name as NSString).pathExtension
+        if !ext.isEmpty, let type = UTType(filenameExtension: ext), let mime = type.preferredMIMEType {
+            return mime
+        }
+        return "application/octet-stream"
+    }
 }
 
 @MainActor
@@ -44,6 +93,7 @@ final class ComposeModel {
     var hasStarted = false
     var saveError: String?
     var startedFromDraft = false
+    var attachments: [ComposeAttachment] = []
 
     @ObservationIgnored private weak var store: AppStore?
     @ObservationIgnored private var debounceTask: Task<Void, Never>?
@@ -53,12 +103,105 @@ final class ComposeModel {
     var isServerBacked: Bool { draftPath != nil && draftID != nil }
 
     var isEmpty: Bool {
-        to.isEmpty && cc.isEmpty && bcc.isEmpty
+        attachments.isEmpty && to.isEmpty && cc.isEmpty && bcc.isEmpty
             && subject.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     var allRecipients: [String] { to + cc + bcc }
+
+    var uploadedAttachmentPaths: [String] { attachments.compactMap(\.uploadedPath) }
+
+    var uploadingCount: Int { attachments.filter(\.isUploading).count }
+
+    var failedAttachments: [ComposeAttachment] { attachments.filter { $0.failure != nil } }
+
+    @discardableResult
+    func addAttachment(name: String, mimeType: String, data: Data) -> String? {
+        guard data.count <= MxrAPIClient.maxAttachmentBytes else {
+            return "\(name) is \(MailText.bytes(UInt64(data.count))). Attachments must be 25 MB or smaller."
+        }
+        guard !data.isEmpty else {
+            return "\(name) is empty, so it was not attached."
+        }
+        let item = ComposeAttachment(
+            name: name,
+            mimeType: mimeType,
+            size: UInt64(data.count),
+            state: .uploading,
+            data: data
+        )
+        attachments.append(item)
+        Task { [weak self] in await self?.upload(item.id) }
+        return nil
+    }
+
+    func retryAttachment(_ id: UUID) {
+        guard let index = attachments.firstIndex(where: { $0.id == id }), attachments[index].failure != nil else { return }
+        attachments[index].state = .uploading
+        Task { [weak self] in await self?.upload(id) }
+    }
+
+    func removeAttachment(_ id: UUID) {
+        guard let index = attachments.firstIndex(where: { $0.id == id }) else { return }
+        let removed = attachments.remove(at: index)
+        guard removed.uploadedPath != nil || removed.isUploading else { return }
+        Task { [weak self] in await self?.saveNow() }
+    }
+
+    private func upload(_ id: UUID) async {
+        let previous = saveChain
+        let task = Task { [weak self] in
+            await previous?.value
+            await self?.performUpload(id)
+        }
+        saveChain = task
+        await task.value
+    }
+
+    private func performUpload(_ id: UUID) async {
+        guard let index = attachments.firstIndex(where: { $0.id == id }) else { return }
+        let item = attachments[index]
+        guard let data = item.data else {
+            setAttachment(id, state: .failed("The file is no longer on this phone. Remove it and attach it again."))
+            return
+        }
+        guard let store, let creds = store.credentials else {
+            setAttachment(id, state: .failed("Not signed in."))
+            return
+        }
+        if creds.isSampleMode {
+            setAttachment(id, state: .uploaded(path: "sample:\(item.name)", sizeBytes: item.size), dropData: true)
+            return
+        }
+        guard let draftPath, let draftID else {
+            setAttachment(id, state: .failed("This draft is only on this phone. Attachments upload once the server has it."))
+            return
+        }
+        do {
+            let uploaded = try await store.api.uploadComposeAttachment(
+                draftPath: draftPath,
+                accountID: accountID,
+                draftID: draftID,
+                filename: item.name,
+                mimeType: item.mimeType,
+                data: data
+            )
+            revision = uploaded.revision
+            if !uploaded.draft_id.isEmpty { self.draftID = uploaded.draft_id }
+            setAttachment(id, state: .uploaded(path: uploaded.path, sizeBytes: uploaded.size_bytes), dropData: true)
+        } catch is CancellationError {
+            setAttachment(id, state: .failed("Upload stopped."))
+        } catch {
+            setAttachment(id, state: .failed(error.localizedDescription))
+        }
+    }
+
+    private func setAttachment(_ id: UUID, state: ComposeAttachment.UploadState, dropData: Bool = false) {
+        guard let index = attachments.firstIndex(where: { $0.id == id }) else { return }
+        attachments[index].state = state
+        if dropData { attachments[index].data = nil }
+    }
 
     func start(trigger: ComposeTrigger, store: AppStore) async {
         guard !hasStarted else { return }
@@ -135,6 +278,18 @@ final class ComposeModel {
         draftPath = session.draftPath.isEmpty ? nil : session.draftPath
         draftID = session.draftId
         revision = session.revision
+        if !session.frontmatter.attach.isEmpty {
+            attachments = session.frontmatter.attach.map { ref in
+                let displayName = ref.split(separator: "/").last.map(String.init) ?? ref
+                return ComposeAttachment(
+                    name: displayName,
+                    mimeType: "application/octet-stream",
+                    size: 0,
+                    state: .uploaded(path: ref, sizeBytes: 0),
+                    data: nil
+                )
+            }
+        }
         if let sessionKind = session.kind, !sessionKind.isEmpty { kind = sessionKind }
     }
 
@@ -206,7 +361,8 @@ final class ComposeModel {
                 cc: cc,
                 bcc: bcc,
                 subject: subject,
-                body: body
+                body: body,
+                attach: uploadedAttachmentPaths
             )
             revision = session.revision
             if !session.draftPath.isEmpty { self.draftPath = session.draftPath }
@@ -259,6 +415,10 @@ final class ComposeModel {
         let reopenThread = threadID
         let reopenMessage = replyToMessageID
 
+        if overrideToken != nil, sendAt != nil {
+            throw ComposeError.overrideNeedsSendNow
+        }
+
         if let sendAt {
             try await store.api.scheduleSend(draftID: draftID, sendAt: sendAt, expectedRevision: revision, undoWindow: false)
             await store.cache.deleteLocalDraft(id: localID)
@@ -273,7 +433,7 @@ final class ComposeModel {
                     store.showToast(UndoToastState(message: "Could not cancel the scheduled send. \(error.localizedDescription)", glyphName: MXGlyph.warning.systemName, canUndo: false))
                 }
             })
-        } else if store.undoSendSeconds > 0 {
+        } else if store.undoSendSeconds > 0 && overrideToken == nil {
             let seconds = store.undoSendSeconds
             try await store.api.scheduleSend(
                 draftID: draftID,

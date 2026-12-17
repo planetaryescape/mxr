@@ -835,7 +835,8 @@ public actor MxrAPIClient {
         cc: [String],
         bcc: [String],
         subject: String,
-        body: String
+        body: String,
+        attach: [String] = []
     ) async throws -> MxrComposeSession {
         struct Body: Encodable {
             let draft_path: String
@@ -847,6 +848,7 @@ public actor MxrAPIClient {
             let bcc: String
             let subject: String
             let body: String
+            let attach: [String]
         }
         let env: MxrComposeSessionEnvelope = try await post(
             "/api/v1/mail/compose/session/update",
@@ -859,11 +861,168 @@ public actor MxrAPIClient {
                 cc: cc.joined(separator: ", "),
                 bcc: bcc.joined(separator: ", "),
                 subject: subject,
-                body: body
+                body: body,
+                attach: attach
             ),
             requireWorkspace: true
         )
         return env.session
+    }
+
+    public struct MxrUploadedAttachment: Decodable, Sendable, Equatable {
+        public let draft_id: String
+        public let revision: Int64
+        public let path: String
+        public let filename: String
+        public let size_bytes: UInt64
+
+        public init(draft_id: String, revision: Int64, path: String, filename: String, size_bytes: UInt64) {
+            self.draft_id = draft_id
+            self.revision = revision
+            self.path = path
+            self.filename = filename
+            self.size_bytes = size_bytes
+        }
+    }
+
+    public struct MxrDraftAttachmentChunkPlan: Sendable, Equatable {
+        public let resourceID: String
+        public let sha256Hex: String
+        public let totalBytes: UInt64
+        public let chunks: [(offset: UInt64, base64: String)]
+
+        public static func == (lhs: MxrDraftAttachmentChunkPlan, rhs: MxrDraftAttachmentChunkPlan) -> Bool {
+            lhs.resourceID == rhs.resourceID
+                && lhs.sha256Hex == rhs.sha256Hex
+                && lhs.totalBytes == rhs.totalBytes
+                && lhs.chunks.count == rhs.chunks.count
+                && zip(lhs.chunks, rhs.chunks).allSatisfy { $0.offset == $1.offset && $0.base64 == $1.base64 }
+        }
+    }
+
+    public static let maxAttachmentBytes: Int = 25 * 1024 * 1024
+    public static let attachmentChunkBytes: Int = 256 * 1024
+
+    public static func buildAttachmentChunkPlan(
+        data: Data,
+        resourceID: String = UUID().uuidString.lowercased(),
+        chunkSize: Int = attachmentChunkBytes
+    ) -> MxrDraftAttachmentChunkPlan {
+        let digest = SHA256.hash(data: data)
+        let sha256Hex = digest.map { String(format: "%02x", $0) }.joined()
+        var chunks: [(offset: UInt64, base64: String)] = []
+        let step = max(chunkSize, 1)
+        var offset = 0
+        while offset < data.count {
+            let end = min(offset + step, data.count)
+            let slice = data.subdata(in: offset..<end)
+            chunks.append((offset: UInt64(offset), base64: slice.base64EncodedString()))
+            offset = end
+        }
+        return MxrDraftAttachmentChunkPlan(
+            resourceID: resourceID,
+            sha256Hex: sha256Hex,
+            totalBytes: UInt64(data.count),
+            chunks: chunks
+        )
+    }
+
+    public func uploadComposeAttachment(
+        draftPath: String,
+        accountID: String,
+        draftID: String,
+        filename: String,
+        mimeType: String,
+        data: Data
+    ) async throws -> MxrUploadedAttachment {
+        guard data.count <= Self.maxAttachmentBytes else {
+            throw MxrAPIError.serverError(
+                status: 413,
+                code: "attachment_too_large",
+                message: "Attachments must be 25 MB or smaller."
+            )
+        }
+        let plan = Self.buildAttachmentChunkPlan(data: data)
+        struct AttachmentMeta: Encodable {
+            let id: String
+            let draft_id: String
+            let account_id: String
+            let filename: String
+            let mime_type: String
+            let length_bytes: UInt64
+            let sha256: String
+        }
+        struct BeginBody: Encodable {
+            let draft_path: String
+            let account_id: String
+            let operation: String
+            let metadata: AttachmentMeta
+        }
+        struct BeginResp: Decodable {
+            let draft_id: String
+            let revision: Int64
+        }
+        let declared: BeginResp = try await post(
+            "/api/v1/mail/compose/session/attachment",
+            body: BeginBody(
+                draft_path: draftPath,
+                account_id: accountID,
+                operation: "begin",
+                metadata: AttachmentMeta(
+                    id: plan.resourceID,
+                    draft_id: draftID,
+                    account_id: accountID,
+                    filename: filename,
+                    mime_type: mimeType.isEmpty ? "application/octet-stream" : mimeType,
+                    length_bytes: plan.totalBytes,
+                    sha256: plan.sha256Hex
+                )
+            ),
+            requireWorkspace: true
+        )
+
+        struct ChunkBody: Encodable {
+            let draft_path: String
+            let account_id: String
+            let operation: String
+            let resource_id: String
+            let offset: UInt64
+            let content_base64: String
+        }
+        struct ChunkResp: Decodable { let ok: Bool }
+        for chunk in plan.chunks {
+            let _: ChunkResp = try await post(
+                "/api/v1/mail/compose/session/attachment",
+                body: ChunkBody(
+                    draft_path: draftPath,
+                    account_id: accountID,
+                    operation: "chunk",
+                    resource_id: plan.resourceID,
+                    offset: chunk.offset,
+                    content_base64: chunk.base64
+                ),
+                requireWorkspace: true
+            )
+        }
+
+        struct FinalizeBody: Encodable {
+            let draft_path: String
+            let account_id: String
+            let operation: String
+            let resource_id: String
+            let expected_revision: Int64
+        }
+        return try await post(
+            "/api/v1/mail/compose/session/attachment",
+            body: FinalizeBody(
+                draft_path: draftPath,
+                account_id: accountID,
+                operation: "finalize",
+                resource_id: plan.resourceID,
+                expected_revision: declared.revision
+            ),
+            requireWorkspace: true
+        )
     }
 
     public func safetyCheckCompose(draftPath: String, accountID: String, expectedRevision: Int64?) async throws -> MxrSafetyReport {
@@ -907,17 +1066,30 @@ public actor MxrAPIClient {
         )
     }
 
-    public func scheduleSend(draftID: String, sendAt: Date, expectedRevision: Int64?, undoWindow: Bool) async throws {
+    public func scheduleSend(
+        draftID: String,
+        sendAt: Date,
+        expectedRevision: Int64?,
+        undoWindow: Bool,
+        managedAttachmentsReviewed: Bool = true
+    ) async throws {
         struct Body: Encodable {
             let draft_id: String
             let send_at: Date
             let expected_revision: Int64?
             let undo_window: Bool
+            let managed_attachments_reviewed: Bool
         }
         struct Resp: Decodable { let ok: Bool? }
         let _: Resp = try await post(
             "/api/v1/mail/scheduled-sends",
-            body: Body(draft_id: draftID, send_at: sendAt, expected_revision: expectedRevision, undo_window: undoWindow)
+            body: Body(
+                draft_id: draftID,
+                send_at: sendAt,
+                expected_revision: expectedRevision,
+                undo_window: undoWindow,
+                managed_attachments_reviewed: managedAttachmentsReviewed
+            )
         )
     }
 
@@ -955,6 +1127,107 @@ public actor MxrAPIClient {
     public func fetchSavedSearches() async throws -> [MxrSavedSearch] {
         let env: MxrSavedSearchesEnvelope = try await get("/api/v1/platform/saved-searches")
         return env.searches
+    }
+
+    public func createSavedSearch(name: String, query: String, searchMode: String = "hybrid") async throws -> MxrSavedSearch? {
+        struct Body: Encodable {
+            let name: String
+            let query: String
+            let search_mode: String
+        }
+        let data = try await postRawData(
+            "/api/v1/platform/saved-searches/create",
+            body: Body(name: name, query: query, search_mode: searchMode)
+        )
+        return try? decoder.decode(MxrSavedSearch.self, from: data)
+    }
+
+    public func deleteSavedSearch(id: String) async throws {
+        struct Body: Encodable { let id: String }
+        struct Resp: Decodable { let ok: Bool? }
+        let _: Resp = try await post("/api/v1/platform/saved-searches/delete", body: Body(id: id))
+    }
+
+    public struct MxrSemanticStatus: Decodable, Sendable, Equatable {
+        public let enabled: Bool
+        public let ready: Bool
+        public let indexed_messages: UInt64
+        public let total_messages: UInt64
+        public let state: String?
+
+        private struct ProfileRow: Decodable {
+            let profile: String?
+            let status: String?
+            let progress_completed: UInt64?
+            let progress_total: UInt64?
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case enabled, ready, indexed_messages, total_messages, state, active_profile, profiles
+        }
+
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            enabled = (try? c.decode(Bool.self, forKey: .enabled)) ?? false
+            let activeProfile = try? c.decode(String.self, forKey: .active_profile)
+            let profiles = (try? c.decode([ProfileRow].self, forKey: .profiles)) ?? []
+            if let matched = profiles.first(where: { $0.profile == activeProfile }) ?? profiles.first {
+                let statusText = matched.status
+                state = statusText
+                ready = statusText?.lowercased() == "ready"
+                indexed_messages = matched.progress_completed ?? 0
+                total_messages = matched.progress_total ?? 0
+            } else {
+                ready = (try? c.decode(Bool.self, forKey: .ready)) ?? false
+                indexed_messages = (try? c.decode(UInt64.self, forKey: .indexed_messages)) ?? 0
+                total_messages = (try? c.decode(UInt64.self, forKey: .total_messages)) ?? 0
+                state = try? c.decode(String.self, forKey: .state)
+            }
+        }
+    }
+
+    public func fetchSemanticStatus() async throws -> MxrSemanticStatus {
+        struct Env: Decodable { let status: MxrSemanticStatus }
+        let env: Env = try await get("/api/v1/platform/semantic/status")
+        return env.status
+    }
+
+    public func unsubscribe(messageID: String) async throws {
+        struct Body: Encodable { let message_id: String }
+        struct Resp: Decodable { let ok: Bool? }
+        let _: Resp = try await post("/api/v1/mail/actions/unsubscribe", body: Body(message_id: messageID))
+    }
+
+    public func modifyLabels(messageIDs: [String], add: [String] = [], remove: [String] = []) async throws -> MxrMutationEnvelope {
+        struct Body: Encodable {
+            let message_ids: [String]
+            let add: [String]
+            let remove: [String]
+        }
+        return try await post(
+            "/api/v1/mail/mutations/labels",
+            body: Body(message_ids: messageIDs, add: add, remove: remove)
+        )
+    }
+
+    public func registerPushDevice(deviceToken: String, bundleID: String, sandbox: Bool) async throws {
+        struct Body: Encodable {
+            let device_token: String
+            let bundle_id: String
+            let sandbox: Bool
+        }
+        struct Resp: Decodable { let ok: Bool? }
+        let _: Resp = try await post(
+            "/api/v1/remote/push/register",
+            body: Body(device_token: deviceToken, bundle_id: bundleID, sandbox: sandbox)
+        )
+    }
+
+    public func unregisterPushDevice(deviceToken: String) async throws {
+        try await delete(
+            "/api/v1/remote/push/register",
+            query: [URLQueryItem(name: "device_token", value: deviceToken)]
+        )
     }
 
     public func autocompleteContacts(query text: String) async throws -> [MxrContactSuggestion] {
@@ -1023,6 +1296,25 @@ public actor MxrAPIClient {
         req.httpBody = try encoder.encode(body)
         let (data, _) = try await performRaw(req, baseHost: base.host ?? creds.serverURL, captureWorkspace: false)
         return try decode(T.self, from: data)
+    }
+
+    private func postRawData<B: Encodable>(_ path: String, body: B, requireWorkspace: Bool = false) async throws -> Data {
+        guard let creds = credentials else { throw MxrAPIError.unauthorized("Not signed in.") }
+        let base = try Self.normalizeBaseURL(creds.serverURL)
+        let cleanPath = path.hasPrefix("/") ? String(path.dropFirst()) : path
+        var req = URLRequest(url: base.appendingPathComponent(cleanPath))
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        req.setValue("Bearer \(creds.accessToken)", forHTTPHeaderField: "Authorization")
+        if let wsHeader = creds.workspaceHeaderJSON {
+            req.setValue(wsHeader, forHTTPHeaderField: "x-mxr-workspace")
+        } else if requireWorkspace {
+            throw MxrAPIError.workspaceConflict("Workspace identity is missing. Refresh first.")
+        }
+        req.httpBody = try encoder.encode(body)
+        let (data, _) = try await performRaw(req, baseHost: base.host ?? creds.serverURL, captureWorkspace: false)
+        return data
     }
 
     private func delete(_ path: String, query: [URLQueryItem] = []) async throws {

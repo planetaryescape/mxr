@@ -114,8 +114,7 @@ public struct NewsletterReaderView: View {
         .environment(\.mxReaderFontOffset, min(max(store.readerFontOffset, MXFontFactory.readerOffsetRange.lowerBound), MXFontFactory.readerOffsetRange.upperBound))
         .environment(\.openURL, OpenURLAction { url in MainActor.assumeIsolated { handle(url) } })
         .background(theme.inkLamp.ignoresSafeArea())
-        .navigationTitle(item?.source ?? "Reading")
-        .navigationBarTitleDisplayMode(.inline)
+        .mxInlineTitle(item?.source ?? "Reading")
         .toolbar(.hidden, for: .tabBar)
         .toolbar { topToolbar }
         .toolbar { bottomToolbar }
@@ -638,8 +637,7 @@ private struct ReaderTextSheet: View {
             .padding(.horizontal, MXSpace.pageX)
             .padding(.top, MXSpace.l)
             .background(theme.inkOverlay.ignoresSafeArea())
-            .navigationTitle("Reader")
-            .navigationBarTitleDisplayMode(.inline)
+            .mxInlineTitle("Reader")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }

@@ -17,6 +17,11 @@ public struct SearchView: View {
     @State private var isSearching = false
     @State private var generation = 0
     @State private var searchTask: Task<Void, Never>?
+    @State private var semanticStatus: MxrAPIClient.MxrSemanticStatus?
+    @State private var didRequestSemanticStatus = false
+    @State private var showsSaveSearch = false
+    @State private var saveName = ""
+    @State private var isSavingSearch = false
 
     public init(onNavigate: @escaping (AppRoute) -> Void) {
         self.onNavigate = onNavigate
@@ -44,6 +49,16 @@ public struct SearchView: View {
                 .accessibilityLabel("Search mode")
                 .padding(.horizontal, MXSpace.pageX)
                 .padding(.top, MXSpace.s)
+                if let indexNotice {
+                    Text(indexNotice)
+                        .mxFont(.meta)
+                        .foregroundStyle(theme.text3)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, MXSpace.pageX)
+                        .padding(.top, MXSpace.s)
+                        .accessibilityAddTraits(.updatesFrequently)
+                }
                 if let submittedQuery {
                     resultsSection(for: submittedQuery)
                 } else {
@@ -68,6 +83,18 @@ public struct SearchView: View {
         }
         .mxOfflineBanner(store.offlineBannerMessage)
         .task { await refreshSavedSearches() }
+        .task(id: modeRaw) { await loadSemanticStatus() }
+        .alert("Save this search", isPresented: $showsSaveSearch) {
+            TextField("Name", text: $saveName)
+                .textInputAutocapitalization(.sentences)
+            Button("Save") {
+                Task { await saveCurrentSearch() }
+            }
+            .disabled(saveName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("It shows under Saved when the search box is empty.")
+        }
         .onDisappear { searchTask?.cancel() }
     }
 
@@ -79,12 +106,29 @@ public struct SearchView: View {
                 .lineLimit(1)
                 .accessibilityAddTraits(.isHeader)
             if let submittedQuery {
-                Text("Results for \"\(submittedQuery)\"")
-                    .mxFont(.meta)
-                    .foregroundStyle(theme.text2)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .frame(minHeight: MXHit.min, alignment: .leading)
+                HStack(spacing: MXSpace.s) {
+                    Text("Results for \"\(submittedQuery)\"")
+                        .mxFont(.meta)
+                        .foregroundStyle(theme.text2)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Spacer(minLength: MXSpace.s)
+                    if isSaved(submittedQuery) {
+                        Text("Saved")
+                            .mxFont(.meta)
+                            .foregroundStyle(theme.text3)
+                    } else if canSaveSearch {
+                        Button(isSavingSearch ? "Saving..." : "Save search") {
+                            saveName = submittedQuery
+                            showsSaveSearch = true
+                        }
+                        .buttonStyle(MXQuietButtonStyle(tone: .signal))
+                        .disabled(isSavingSearch)
+                        .padding(.trailing, -MXSpace.s)
+                        .accessibilityHint("Name this search and keep it under Saved")
+                    }
+                }
+                .frame(minHeight: MXHit.min, alignment: .leading)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -240,6 +284,48 @@ public struct SearchView: View {
             lines.append("\(mode.title) needs the server. These are exact matches.")
         }
         return lines.joined(separator: " ")
+    }
+
+    private var indexNotice: String? {
+        guard !searchesOnPhone, mode != .exact, let status = semanticStatus else { return nil }
+        guard !status.ready, status.total_messages > 0 else { return nil }
+        let indexed = min(status.indexed_messages, status.total_messages)
+        let ready = indexed.formatted()
+        let total = status.total_messages.formatted()
+        return "Meaning index: \(ready) of \(total) messages ready. \(mode.title) results may miss mail until it finishes."
+    }
+
+    private var canSaveSearch: Bool {
+        store.isSampleMode || (!store.isOffline && store.credentials != nil)
+    }
+
+    private func isSaved(_ text: String) -> Bool {
+        store.savedSearches.contains { $0.query.trimmingCharacters(in: .whitespacesAndNewlines) == text }
+    }
+
+    private func saveCurrentSearch() async {
+        guard let text = submittedQuery, !isSavingSearch else { return }
+        let name = saveName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        isSavingSearch = true
+        defer { isSavingSearch = false }
+        if await store.saveSearch(name: name, query: text, mode: mode.apiValue) {
+            saveName = ""
+        } else {
+            MXHaptics.shared.failure()
+        }
+    }
+
+    private func loadSemanticStatus() async {
+        guard mode != .exact, !didRequestSemanticStatus, !searchesOnPhone else { return }
+        didRequestSemanticStatus = true
+        do {
+            semanticStatus = try await store.api.fetchSemanticStatus()
+        } catch is CancellationError {
+            didRequestSemanticStatus = false
+        } catch {
+            semanticStatus = nil
+        }
     }
 
     private var emptyNext: String {

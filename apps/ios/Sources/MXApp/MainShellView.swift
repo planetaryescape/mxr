@@ -159,6 +159,10 @@ public struct MainShellView: View {
                 Task { await undo() }
             }
         }
+        .onChange(of: store.pendingDeepLinkRoute, initial: true) { _, route in
+            guard let route else { return }
+            openDeepLink(route)
+        }
         .sheet(item: shellComposeBinding) { trigger in
             ComposeSheetView(trigger: trigger)
         }
@@ -285,6 +289,16 @@ public struct MainShellView: View {
         store.showSearchSheet = false
         store.selectedTab = .more
         morePath = [.accounts]
+    }
+
+    private func openDeepLink(_ route: AppRoute) {
+        store.pendingDeepLinkRoute = nil
+        store.showSearchSheet = false
+        store.showSyncSheet = false
+        store.selectedTab = .now
+        if nowPath.last != route {
+            nowPath.append(route)
+        }
     }
 
     private func popToRoot(tab: MxrTab) {

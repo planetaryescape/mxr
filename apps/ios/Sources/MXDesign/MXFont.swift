@@ -340,6 +340,34 @@ extension View {
     }
 }
 
+public struct MXInlineTitleModifier: ViewModifier {
+    let title: String
+
+    @Environment(\.mxTheme) private var theme
+
+    public func body(content: Content) -> some View {
+        content
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Text(title)
+                        .mxFont(.title)
+                        .foregroundStyle(theme.text1)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .accessibilityAddTraits(.isHeader)
+                }
+            }
+    }
+}
+
+extension View {
+    public func mxInlineTitle(_ title: String) -> some View {
+        modifier(MXInlineTitleModifier(title: title))
+    }
+}
+
 @MainActor
 public enum MXNavigationBarStyle {
     public static func apply(theme: MXTheme, traitCollection: UITraitCollection = .current) {

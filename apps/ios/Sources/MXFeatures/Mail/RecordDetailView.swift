@@ -55,8 +55,7 @@ public struct RecordDetailView: View {
             .padding(.bottom, 120)
         }
         .background(theme.inkLamp.ignoresSafeArea())
-        .navigationTitle(record?.kind_label ?? subscription?.title ?? "Record")
-        .navigationBarTitleDisplayMode(.inline)
+        .mxInlineTitle(record?.kind_label ?? subscription?.title ?? "Record")
         .toolbar(.hidden, for: .tabBar)
         .toolbar {
             if let record {

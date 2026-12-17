@@ -46,9 +46,12 @@ Google rejects it for mxr's Desktop OAuth client with `invalid_client`.
 
 ## Sound previews
 
-The web app plays each tone in the browser before you pick it. The phone saves
-the same setting but does not play mxr's tones, so it has no preview. No server
-change is needed. The phone would need its own copies of the tones.
+**Status:** fixed on `t3/mxr-ios-r2-extras`
+
+Settings > Sound on the phone now plays each tone, and the All done tone,
+before you pick it. The phone makes the tones with the same partials as the
+web app (`apps/web/src/features/sound/voices.ts`), at the saved volume. The
+tones use the ambient audio category, so the silent switch mutes them.
 
 ## Not applicable on the phone
 

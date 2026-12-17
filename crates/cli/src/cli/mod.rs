@@ -198,6 +198,32 @@ pub enum ServeClientAction {
         #[arg(long)]
         confirm: bool,
     },
+    /// Preview by default; --confirm adds grants to a paired device or access key
+    #[command(group(clap::ArgGroup::new("grants").required(true).multiple(true).args(["allow_send", "allow_triage", "allow_ai", "allow_admin"])))]
+    Grant {
+        client_id: String,
+        #[arg(long, help = "Allow drafts, attachments and reviewed sends")]
+        allow_send: bool,
+        #[arg(
+            long,
+            help = "Allow mail organization, modes, todos and host views such as Activity and Analytics changes"
+        )]
+        allow_triage: bool,
+        #[arg(
+            long,
+            help = "Allow summaries, drafting help and other mail intelligence"
+        )]
+        allow_ai: bool,
+        #[arg(
+            long,
+            help = "Allow managing devices, pairings, passkeys and access keys. Only grant this to a device you fully trust"
+        )]
+        allow_admin: bool,
+        #[arg(long, conflicts_with = "confirm")]
+        dry_run: bool,
+        #[arg(long)]
+        confirm: bool,
+    },
 }
 #[derive(Subcommand)]
 pub enum ServeKeyAction {
@@ -213,6 +239,12 @@ pub enum ServeKeyAction {
         no_triage: bool,
         #[arg(long, conflicts_with = "read_only")]
         no_ai: bool,
+        #[arg(
+            long,
+            conflicts_with = "read_only",
+            help = "Also allow managing devices, pairings, passkeys and access keys. Off by default; only grant this to a device you fully trust"
+        )]
+        allow_admin: bool,
     },
     /// List created host access keys
     List,

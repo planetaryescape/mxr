@@ -1475,6 +1475,9 @@ const MIGRATIONS: &[Migration] = &[
         MigrationStep::Sql(include_str!("../migrations/128_learned_corrections.sql")),
     ]) },
     Migration { version: 129, name: "remote_passkeys_and_approvals", kind: MigrationKind::Sql(include_str!("../migrations/129_remote_passkeys_and_approvals.sql")) },
+    Migration { version: 130, name: "remote_admin_grant", kind: MigrationKind::Composite(&[
+        MigrationStep::AddColumn { table: "remote_clients", column: "allow_admin", sql: "ALTER TABLE remote_clients ADD COLUMN allow_admin INTEGER NOT NULL DEFAULT 0 CHECK(allow_admin IN (0,1))" },
+    ]) },
 ];
 
 /// Each account's colour slot and stored tag (blueprint 33). Both are set when
@@ -2340,7 +2343,7 @@ pub(crate) mod tests {
                 (83..=106)
                     .chain([
                         108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122,
-                        123, 124, 125, 126, 127, 128, 129
+                        123, 124, 125, 126, 127, 128, 129, 130
                     ])
                     .collect::<Vec<_>>(),
                 "from {from}"

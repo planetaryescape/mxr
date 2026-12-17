@@ -58,8 +58,12 @@ fn pairing(row: &sqlx::sqlite::SqliteRow) -> PendingPairing {
     }
 }
 fn client(row: &sqlx::sqlite::SqliteRow) -> RegisteredClient {
+    let mut grants = capabilities(row);
+    if row.get::<bool, _>("allow_admin") {
+        grants.push(RemoteCapability::RemoteAdmin);
+    }
     RegisteredClient {
-        capabilities: capabilities(row),
+        capabilities: grants,
         client_id: row.get("client_id"),
         name: row.get("name"),
         created_at: row.get("created_at"),
@@ -86,9 +90,13 @@ fn validate_capabilities(
     let has_send = capabilities.contains(&RemoteCapability::MailSend);
     let has_triage = capabilities.contains(&RemoteCapability::MailTriage);
     let has_ai = capabilities.contains(&RemoteCapability::MailAi);
+    let has_admin = capabilities.contains(&RemoteCapability::RemoteAdmin);
     if !(has_read
         && capabilities.len()
-            == 1 + usize::from(has_send) + usize::from(has_triage) + usize::from(has_ai))
+            == 1 + usize::from(has_send)
+                + usize::from(has_triage)
+                + usize::from(has_ai)
+                + usize::from(has_admin))
     {
         return Err(denied());
     }
@@ -101,6 +109,9 @@ fn validate_capabilities(
     }
     if has_ai {
         grants.push(RemoteCapability::MailAi);
+    }
+    if has_admin {
+        grants.push(RemoteCapability::RemoteAdmin);
     }
     Ok(grants)
 }
@@ -226,7 +237,7 @@ impl crate::Store {
             revoked_at: None,
         };
         let pairing_id = format!("{ACCESS_KEY_PAIRING_PREFIX}{client_id}");
-        sqlx::query("INSERT INTO remote_clients(client_id,pairing_id,name,mail_verifier,cleanup_verifier,created_at,expires_at,revoked_at,allow_send,allow_triage,allow_ai) VALUES(?,?,?,?,?,?,?,NULL,?,?,?)")
+        sqlx::query("INSERT INTO remote_clients(client_id,pairing_id,name,mail_verifier,cleanup_verifier,created_at,expires_at,revoked_at,allow_send,allow_triage,allow_ai,allow_admin) VALUES(?,?,?,?,?,?,?,NULL,?,?,?,?)")
             .bind(&result.client_id)
             .bind(&pairing_id)
             .bind(&result.name)
@@ -237,6 +248,7 @@ impl crate::Store {
             .bind(result.capabilities.contains(&RemoteCapability::MailSend))
             .bind(result.capabilities.contains(&RemoteCapability::MailTriage))
             .bind(result.capabilities.contains(&RemoteCapability::MailAi))
+            .bind(result.capabilities.contains(&RemoteCapability::RemoteAdmin))
             .execute(&mut *tx)
             .await?;
         tx.commit().await?;
@@ -497,6 +509,47 @@ impl crate::Store {
         if !dry_run {
             revoke_registration(&mut tx, id, now).await?;
             result.revoked_at = Some(result.revoked_at.unwrap_or(now));
+        }
+        tx.commit().await?;
+        Ok(result)
+    }
+    pub async fn grant_remote_client(
+        &self,
+        id: &str,
+        added: &[RemoteCapability],
+        dry_run: bool,
+        now: i64,
+    ) -> Result<RegisteredClient, sqlx::Error> {
+        if added.is_empty() {
+            return Err(denied());
+        }
+        let mut tx = self.writer().begin().await?;
+        valid_owner(&mut tx).await?;
+        let row = sqlx::query(
+            "SELECT * FROM remote_clients WHERE client_id=? AND revoked_at IS NULL AND expires_at>?",
+        )
+        .bind(id)
+        .bind(now)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(denied)?;
+        let mut result = client(&row);
+        let mut wanted = result.capabilities.clone();
+        for capability in added {
+            if !wanted.contains(capability) {
+                wanted.push(capability.clone());
+            }
+        }
+        result.capabilities = validate_capabilities(&wanted)?;
+        if !dry_run {
+            sqlx::query("UPDATE remote_clients SET allow_send=?,allow_triage=?,allow_ai=?,allow_admin=? WHERE client_id=?")
+                .bind(result.capabilities.contains(&RemoteCapability::MailSend))
+                .bind(result.capabilities.contains(&RemoteCapability::MailTriage))
+                .bind(result.capabilities.contains(&RemoteCapability::MailAi))
+                .bind(result.capabilities.contains(&RemoteCapability::RemoteAdmin))
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
         }
         tx.commit().await?;
         Ok(result)

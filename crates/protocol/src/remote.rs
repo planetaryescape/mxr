@@ -6,7 +6,7 @@ use mxr_core::{
 use serde::{Deserialize, Serialize};
 
 mod workflow_policy;
-pub use workflow_policy::{remote_ai_allowed, remote_triage_allowed};
+pub use workflow_policy::{remote_admin_allowed, remote_ai_allowed, remote_triage_allowed};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -74,6 +74,11 @@ pub enum RemoteRequest {
     },
     RevokeClient {
         client_id: String,
+        dry_run: bool,
+    },
+    GrantClient {
+        client_id: String,
+        capabilities: Vec<RemoteCapability>,
         dry_run: bool,
     },
     AbandonPairing {
@@ -159,6 +164,7 @@ impl RemoteRequest {
                 | Self::AccessKeys
                 | Self::ApprovePairing { .. }
                 | Self::RevokeClient { .. }
+                | Self::GrantClient { .. }
                 | Self::ListPasskeys
                 | Self::GetPasskey { .. }
                 | Self::HasPasskeys
@@ -189,6 +195,7 @@ impl RemoteRequest {
                 | Self::AccessKeys
                 | Self::ApprovePairing { dry_run: true, .. }
                 | Self::RevokeClient { dry_run: true, .. }
+                | Self::GrantClient { dry_run: true, .. }
                 | Self::Authenticate { .. }
                 | Self::ListPasskeys
                 | Self::GetPasskey { .. }
@@ -381,6 +388,17 @@ pub fn remote_read_allowed(request: &crate::Request) -> bool {
                 generate: false,
                 ..
             }
+            | crate::Request::ListActivity { .. }
+            | crate::Request::CountActivity { .. }
+            | crate::Request::ListStorageBreakdown { .. }
+            | crate::Request::ListLargestMessages { .. }
+            | crate::Request::ListStaleThreads { .. }
+            | crate::Request::ListContactAsymmetry { .. }
+            | crate::Request::ListContactDecay { .. }
+            | crate::Request::ListResponseTime { .. }
+            | crate::Request::Wrapped { .. }
+            | crate::Request::ListCadenceDrift { .. }
+            | crate::Request::ListCadenceWatch { .. }
             | crate::Request::GetRemoteReady
             | crate::Request::Ping
             | crate::Request::Search { .. }
@@ -551,6 +569,160 @@ mod compatibility_tests {
 #[cfg(test)]
 mod workflow_policy_tests {
     use super::*;
+    #[test]
+    fn host_views_read_with_mail_read_and_change_with_triage() {
+        let account_id = mxr_core::AccountId::new();
+        for request in [
+            crate::Request::ListActivity {
+                filter: crate::ActivityFilter::default(),
+                limit: 10,
+                cursor: None,
+            },
+            crate::Request::CountActivity {
+                filter: crate::ActivityFilter::default(),
+            },
+            crate::Request::ListLargestMessages {
+                account_id: None,
+                since_days: None,
+                limit: 10,
+            },
+            crate::Request::Wrapped {
+                account_id: None,
+                since_unix: 0,
+                until_unix: 1,
+                label: "wrapped".into(),
+            },
+            crate::Request::ListCadenceDrift {
+                account_id: account_id.clone(),
+            },
+            crate::Request::ListCadenceWatch {
+                account_id: account_id.clone(),
+            },
+        ] {
+            assert!(remote_read_allowed(&request), "{request:?}");
+            assert!(!remote_triage_allowed(&request), "{request:?}");
+        }
+        for request in [
+            crate::Request::RedactActivity {
+                ids: vec![1],
+                filter: None,
+                dry_run: true,
+            },
+            crate::Request::PauseActivity { until_ts: None },
+            crate::Request::ResumeActivity,
+            crate::Request::RebuildAnalytics,
+            crate::Request::WatchCadence {
+                account_id: account_id.clone(),
+                email: "a@example.com".into(),
+                expected_days: None,
+                note: None,
+                allow_list_sender: false,
+            },
+            crate::Request::UnwatchCadence {
+                account_id: account_id.clone(),
+                email: "a@example.com".into(),
+            },
+            crate::Request::ScanDeliveries {
+                account_id: None,
+                since_days: None,
+                dry_run: true,
+            },
+        ] {
+            assert!(!remote_read_allowed(&request), "{request:?}");
+            assert!(remote_triage_allowed(&request), "{request:?}");
+            assert!(!remote_admin_allowed(&request), "{request:?}");
+        }
+        for request in [
+            crate::Request::ExportActivity {
+                filter: crate::ActivityFilter::default(),
+                format: crate::ActivityExportFormat::Json,
+                path: None,
+            },
+            crate::Request::PruneActivity {
+                before_ts: 0,
+                tier: None,
+                dry_run: true,
+            },
+        ] {
+            assert!(!remote_read_allowed(&request));
+            assert!(!remote_triage_allowed(&request));
+            assert!(!remote_admin_allowed(&request));
+        }
+    }
+    #[test]
+    fn admin_policy_covers_device_management_and_nothing_that_mints_owner_sessions() {
+        for inner in [
+            RemoteRequest::Clients,
+            RemoteRequest::AccessKeys,
+            RemoteRequest::CreateAccessKey {
+                name: "phone".into(),
+                capabilities: vec![mxr_core::RemoteCapability::MailRead],
+            },
+            RemoteRequest::RevokeClient {
+                client_id: "c".into(),
+                dry_run: true,
+            },
+            RemoteRequest::Pairings,
+            RemoteRequest::ApprovePairing {
+                request_id: "p".into(),
+                dry_run: true,
+            },
+            RemoteRequest::RejectPairing {
+                request_id: "p".into(),
+            },
+            RemoteRequest::ListBrowserApprovals,
+            RemoteRequest::ApproveBrowserApproval {
+                request_id: "b".into(),
+                approved_by: "phone".into(),
+            },
+            RemoteRequest::RejectBrowserApproval {
+                request_id: "b".into(),
+            },
+            RemoteRequest::ListPasskeys,
+            RemoteRequest::DeletePasskey {
+                credential_id: "k".into(),
+            },
+        ] {
+            let request = crate::Request::RemoteAuthority { request: inner };
+            assert!(remote_admin_allowed(&request), "{request:?}");
+            assert!(!remote_read_allowed(&request));
+            assert!(!remote_triage_allowed(&request));
+            assert!(!remote_send_allowed(&request));
+            assert!(!remote_ai_allowed(&request));
+        }
+        for inner in [
+            RemoteRequest::Status,
+            RemoteRequest::Sessions,
+            RemoteRequest::Drain {
+                dry_run: true,
+                deadline_seconds: 1,
+            },
+            RemoteRequest::ResumeHosting,
+            RemoteRequest::GrantClient {
+                client_id: "c".into(),
+                capabilities: vec![mxr_core::RemoteCapability::RemoteAdmin],
+                dry_run: true,
+            },
+            RemoteRequest::IssueQrTicket {
+                created_by: "phone".into(),
+            },
+            RemoteRequest::StartBrowserApproval {
+                device_name: "phone".into(),
+            },
+            RemoteRequest::GetPasskey {
+                credential_id: "k".into(),
+            },
+            RemoteRequest::RenamePasskey {
+                credential_id: "k".into(),
+                name: "n".into(),
+            },
+        ] {
+            assert!(inner.is_local_admin(), "{inner:?}");
+            assert!(!remote_admin_allowed(&crate::Request::RemoteAuthority {
+                request: inner
+            }));
+        }
+    }
     #[test]
     fn generation_needs_ai_and_mutations_need_triage() {
         let read = crate::Request::GetThreadGists {

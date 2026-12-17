@@ -11309,7 +11309,12 @@ export interface components {
             note?: string | null;
         };
         /** @enum {string} */
-        RemoteCapability: "mail_read" | "mail_send" | "mail_triage" | "mail_ai";
+        RemoteCapability:
+            | "mail_read"
+            | "mail_send"
+            | "mail_triage"
+            | "mail_ai"
+            | "remote_admin";
         RemotePasskeyRecord: {
             aaguid: string;
             backed_up: boolean;
@@ -11439,6 +11444,13 @@ export interface components {
             | {
                   /** @enum {string} */
                   action: "RevokeClient";
+                  client_id: string;
+                  dry_run: boolean;
+              }
+            | {
+                  /** @enum {string} */
+                  action: "GrantClient";
+                  capabilities: components["schemas"]["RemoteCapability"][];
                   client_id: string;
                   dry_run: boolean;
               }

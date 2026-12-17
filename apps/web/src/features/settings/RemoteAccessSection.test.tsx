@@ -94,6 +94,14 @@ describe("RemoteAccessSection", () => {
                   expires_at: 1805226000,
                   revoked_at: null,
                 },
+                {
+                  client_id: "client-2",
+                  name: "Hume iPhone",
+                  capabilities: ["mail_read", "remote_admin"],
+                  created_at: 1797450000,
+                  expires_at: 1805226000,
+                  revoked_at: null,
+                },
               ],
             }),
             { status: 200, headers: { "Content-Type": "application/json" } },
@@ -124,6 +132,7 @@ describe("RemoteAccessSection", () => {
     expect(screen.getByText("K7M9-P2W4")).toBeInTheDocument();
     expect(screen.getByText("Hume CLI")).toBeInTheDocument();
     expect(screen.getByText("Hume")).toBeInTheDocument();
+    expect(screen.getByText(/Read, Manage devices/)).toBeInTheDocument();
 
     await waitFor(() => {
       expect(signalSpy).toHaveBeenCalledWith({

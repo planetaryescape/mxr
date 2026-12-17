@@ -282,6 +282,18 @@ pub(super) async fn handle(
                 dry_run: *dry_run,
             }
         }
+        RemoteRequest::GrantClient {
+            client_id,
+            capabilities,
+            dry_run,
+        } => RemoteResponse::Client {
+            client: state
+                .store
+                .grant_remote_client(client_id, capabilities, *dry_run, now)
+                .await
+                .map_err(authority_error)?,
+            dry_run: *dry_run,
+        },
         RemoteRequest::AbandonPairing { cleanup_secret } => {
             state
                 .store
@@ -542,50 +554,171 @@ pub(super) async fn handle(
 }
 
 fn grant_denial(
-    granted: &[mxr_core::RemoteCapability],
+    client: &mxr_core::RegisteredClient,
     request: &mxr_protocol::Request,
-) -> Option<String> {
-    use mxr_core::RemoteCapability::{MailAi, MailSend, MailTriage};
+) -> Option<super::HandlerError> {
+    use mxr_core::RemoteCapability::{MailAi, MailSend, MailTriage, RemoteAdmin};
     if mxr_protocol::remote_read_allowed(request) {
         return None;
     }
     let grants = [
-        (
-            MailSend,
-            mxr_protocol::remote_send_allowed(request),
-            "--allow-send",
-        ),
-        (
-            MailTriage,
-            mxr_protocol::remote_triage_allowed(request),
-            "--allow-triage",
-        ),
-        (
-            MailAi,
-            mxr_protocol::remote_ai_allowed(request),
-            "--allow-ai",
-        ),
+        (MailSend, mxr_protocol::remote_send_allowed(request)),
+        (MailTriage, mxr_protocol::remote_triage_allowed(request)),
+        (MailAi, mxr_protocol::remote_ai_allowed(request)),
+        (RemoteAdmin, mxr_protocol::remote_admin_allowed(request)),
     ];
     if grants
         .iter()
-        .any(|(capability, allowed, _)| *allowed && granted.contains(capability))
+        .any(|(capability, allowed)| *allowed && client.capabilities.contains(capability))
     {
         return None;
     }
     let operation = super::request_kind(request);
-    let missing: Vec<&str> = grants
+    let missing: Vec<&mxr_core::RemoteCapability> = grants
         .iter()
-        .filter(|(_, allowed, _)| *allowed)
-        .map(|(_, _, flag)| *flag)
+        .filter(|(_, allowed)| *allowed)
+        .map(|(capability, _)| capability)
         .collect();
-    Some(if missing.is_empty() {
-        format!("Remote operation `{operation}` runs only on the host; run it on the host machine")
+    let Some(first) = missing.first() else {
+        return Some(super::HandlerError::RemoteAuthorityDenied(format!(
+            "Remote operation `{operation}` runs only on the host; run it on the host machine"
+        )));
+    };
+    let flags: Vec<&str> = missing.iter().map(|c| grant_flag(c)).collect();
+    let grant_command = format!(
+        "mxr serve clients grant {} {} --confirm",
+        client.client_id,
+        grant_flag(first)
+    );
+    let message = if missing.contains(&&RemoteAdmin) {
+        format!(
+            "Remote operation `{operation}` needs a host-approved grant this connection lacks; only the host can grant it: run {grant_command} on the host"
+        )
     } else {
         format!(
-            "Remote operation `{operation}` needs a host-approved grant this connection lacks; pair again with mxr connect <host> {} and approve it on the host",
-            missing.join(" or ")
+            "Remote operation `{operation}` needs a host-approved grant this connection lacks; grant it on the host with {grant_command}, or pair again with mxr connect <host> {} and approve it on the host",
+            flags.join(" or ")
         )
-    })
+    };
+    Some(super::HandlerError::RemoteResponse(Box::new(
+        mxr_protocol::Response::Error {
+            message,
+            kind: mxr_protocol::IpcErrorKind::Auth,
+            code: "remote_grant_required".into(),
+            retryable: false,
+            details: Some(serde_json::json!({
+                "operation": operation,
+                "missing_capabilities": missing,
+                "client_id": client.client_id,
+                "grant_command": grant_command,
+            })),
+        },
+    )))
+}
+
+fn grant_flag(capability: &mxr_core::RemoteCapability) -> &'static str {
+    match capability {
+        mxr_core::RemoteCapability::MailRead => "--allow-read",
+        mxr_core::RemoteCapability::MailSend => "--allow-send",
+        mxr_core::RemoteCapability::MailTriage => "--allow-triage",
+        mxr_core::RemoteCapability::MailAi => "--allow-ai",
+        mxr_core::RemoteCapability::RemoteAdmin => "--allow-admin",
+    }
+}
+
+fn admin_refusal(message: &str) -> super::HandlerError {
+    super::HandlerError::RemoteResponse(Box::new(mxr_protocol::Response::Error {
+        message: message.into(),
+        kind: mxr_protocol::IpcErrorKind::Policy,
+        code: "remote_admin_refused".into(),
+        retryable: false,
+        details: None,
+    }))
+}
+
+async fn remote_admin(
+    state: &AppState,
+    client: &mxr_core::RegisteredClient,
+    request: &RemoteRequest,
+) -> HandlerResult {
+    use mxr_core::RemoteCapability::{MailAi, MailRead, MailSend, MailTriage, RemoteAdmin};
+    if !client.capabilities.contains(&RemoteAdmin)
+        || !mxr_protocol::remote_admin_allowed(&mxr_protocol::Request::RemoteAuthority {
+            request: request.clone(),
+        })
+    {
+        return Err(super::HandlerError::RemoteAuthorityDenied(
+            "Device management needs the remote_admin grant from the host".into(),
+        ));
+    }
+    let now = chrono::Utc::now().timestamp();
+    let holds_all = |wanted: &[mxr_core::RemoteCapability]| {
+        wanted
+            .iter()
+            .all(|capability| client.capabilities.contains(capability))
+    };
+    let request = match request {
+        RemoteRequest::CreateAccessKey { capabilities, .. } => {
+            if capabilities.contains(&RemoteAdmin) {
+                return Err(admin_refusal(
+                    "Only the computer that runs mxr can grant device management",
+                ));
+            }
+            if !holds_all(capabilities) {
+                return Err(admin_refusal(
+                    "A device cannot create a key with access it does not have",
+                ));
+            }
+            request.clone()
+        }
+        RemoteRequest::RevokeClient { client_id, .. } if *client_id == client.client_id => {
+            return Err(admin_refusal(
+                "A device cannot revoke itself here; sign out on that device instead",
+            ));
+        }
+        RemoteRequest::ApprovePairing { request_id, .. } => {
+            let pairings = state
+                .store
+                .remote_pairings(now)
+                .await
+                .map_err(authority_error)?;
+            if let Some(pairing) = pairings.iter().find(|p| p.request_id == *request_id) {
+                if pairing.capabilities.contains(&RemoteAdmin) {
+                    return Err(admin_refusal(
+                        "Only the computer that runs mxr can grant device management",
+                    ));
+                }
+                if !holds_all(&pairing.capabilities) {
+                    return Err(admin_refusal(
+                        "A device cannot approve a pairing with access it does not have",
+                    ));
+                }
+            }
+            request.clone()
+        }
+        RemoteRequest::ApproveBrowserApproval { request_id, .. } => {
+            if !holds_all(&[MailRead, MailSend, MailTriage, MailAi]) {
+                return Err(admin_refusal(
+                    "Approving a browser sign-in needs read, send, triage and AI access on this device",
+                ));
+            }
+            RemoteRequest::ApproveBrowserApproval {
+                request_id: request_id.clone(),
+                approved_by: client.name.clone(),
+            }
+        }
+        other => other.clone(),
+    };
+    let mut data = handle(state, &PeerInfo::local(), &request).await?;
+    if let ResponseData::RemoteAuthority {
+        response: RemoteResponse::Passkeys { passkeys, .. },
+    } = &mut data
+    {
+        for passkey in passkeys {
+            passkey.passkey_json.clear();
+        }
+    }
+    Ok(data)
 }
 
 #[cfg(test)]
@@ -645,8 +778,8 @@ pub(super) async fn read_owned_as(
             ),
         }))
     })?;
-    if let Some(message) = grant_denial(&client.capabilities, request) {
-        return Err(super::HandlerError::RemoteAuthorityDenied(message));
+    if let Some(denial) = grant_denial(&client, request) {
+        return Err(denial);
     }
     if matches!(request, Request::ApplyComposeProposal { .. })
         && !client
@@ -736,6 +869,9 @@ pub(super) async fn read_owned_as(
         return Err(super::HandlerError::RemoteResponse(Box::new(
             Response::error(message),
         )));
+    }
+    if let Request::RemoteAuthority { request } = request {
+        return remote_admin(state, &client, request).await;
     }
     if let Request::CheckDraftSafety { draft, context } = request {
         let ResponseData::DraftPreview { report, .. } =

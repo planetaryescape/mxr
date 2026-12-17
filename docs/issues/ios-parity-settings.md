@@ -1,6 +1,6 @@
 # The iPhone app cannot reach some account and settings features the web app has
 
-**Status:** open · **Found:** iPhone settings parity work on `t3/mxr-ios-parity-settings`
+**Status:** partly fixed · **Found:** iPhone settings parity work on `t3/mxr-ios-parity-settings`
 
 The iPhone app now has Accounts, Add account, account details and these
 settings pages: Compose and signatures, Snippets, Language model, Voice, Sound,
@@ -9,6 +9,18 @@ the phone. The server does not offer a way for the phone to do them, so the
 phone shows an explanation and, where it helps, a link to the web app.
 
 ## Devices, passkeys and device approvals
+
+**Status:** fixed on `t3/mxr-ios-r2-remote`. A new `remote_admin` capability,
+granted only on the host, opens `/api/v1/remote/admin/*` to a phone key. The
+phone lists devices and access keys, approves or denies pairings and browser
+sign-ins, removes passkeys, creates keys and revokes other devices and keys.
+The daemon checks every request: a device cannot grant `remote_admin`, cannot
+give a key or pairing access it does not hold, cannot approve a browser
+sign-in without all four mail grants, and cannot revoke itself there.
+Registering or renaming passkeys and issuing sign-in QR codes stay in the
+browser and on the host.
+
+The original finding:
 
 The web app lists signed-in browsers and phones, revokes them, manages passkeys
 and approves new devices through `/api/v1/remote/access/*`. Those routes accept
@@ -21,6 +33,11 @@ the server refuses them.
   the web app when the server hosts it, and the CLI commands to copy.
 
 ## Access keys (list, create, revoke)
+
+**Status:** fixed on `t3/mxr-ios-r2-remote` with the same `remote_admin`
+capability. The secret shows once on the phone.
+
+The original finding:
 
 Access keys exist only as local admin requests: `RemoteRequest::Clients`,
 `AccessKeys`, `CreateAccessKey` and `RevokeClient`. `is_local_admin` marks them

@@ -27299,7 +27299,8 @@
           "mail_read",
           "mail_send",
           "mail_triage",
-          "mail_ai"
+          "mail_ai",
+          "remote_admin"
         ]
       },
       "RemotePasskeyRecord": {
@@ -27802,6 +27803,35 @@
                 "enum": [
                   "RevokeClient"
                 ]
+              },
+              "client_id": {
+                "type": "string"
+              },
+              "dry_run": {
+                "type": "boolean"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "client_id",
+              "capabilities",
+              "dry_run",
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "GrantClient"
+                ]
+              },
+              "capabilities": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/RemoteCapability"
+                }
               },
               "client_id": {
                 "type": "string"

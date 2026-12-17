@@ -170,6 +170,10 @@ fn help_cases() -> &'static [(&'static str, &'static [&'static str])] {
             "cli_help_serve_clients_revoke",
             &["serve", "clients", "revoke", "--help"],
         ),
+        (
+            "cli_help_serve_clients_grant",
+            &["serve", "clients", "grant", "--help"],
+        ),
         ("cli_help_serve_key", &["serve", "key", "--help"]),
         (
             "cli_help_serve_key_create",

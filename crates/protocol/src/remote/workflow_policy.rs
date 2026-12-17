@@ -80,6 +80,33 @@ pub fn remote_triage_allowed(request: &crate::Request) -> bool {
             | crate::Request::SweepPlace { .. }
             | crate::Request::ResolveDeskItems { .. }
             | crate::Request::DeferThreads { .. }
+            | crate::Request::ScanDeliveries { .. }
+            | crate::Request::RedactActivity { .. }
+            | crate::Request::PauseActivity { .. }
+            | crate::Request::ResumeActivity
+            | crate::Request::RebuildAnalytics
+            | crate::Request::WatchCadence { .. }
+            | crate::Request::UnwatchCadence { .. }
+    )
+}
+
+pub fn remote_admin_allowed(request: &crate::Request) -> bool {
+    matches!(
+        request,
+        crate::Request::RemoteAuthority {
+            request: crate::RemoteRequest::Clients
+                | crate::RemoteRequest::AccessKeys
+                | crate::RemoteRequest::CreateAccessKey { .. }
+                | crate::RemoteRequest::RevokeClient { .. }
+                | crate::RemoteRequest::Pairings
+                | crate::RemoteRequest::ApprovePairing { .. }
+                | crate::RemoteRequest::RejectPairing { .. }
+                | crate::RemoteRequest::ListBrowserApprovals
+                | crate::RemoteRequest::ApproveBrowserApproval { .. }
+                | crate::RemoteRequest::RejectBrowserApproval { .. }
+                | crate::RemoteRequest::ListPasskeys
+                | crate::RemoteRequest::DeletePasskey { .. }
+        }
     )
 }
 

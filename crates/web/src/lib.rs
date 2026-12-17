@@ -29,6 +29,7 @@ mod place_routes;
 mod promise_routes;
 mod reading_routes;
 mod record_routes;
+mod remote_admin;
 mod remote_authority;
 mod remote_browser;
 pub mod remote_gateway;
@@ -2828,6 +2829,18 @@ fn map_bridge_error(error: ClientError) -> BridgeError {
             details,
             ..
         } if code == "draft_revision_conflict" => BridgeError::DraftConflict { message, details },
+        ClientError::Daemon {
+            message,
+            code,
+            details,
+            ..
+        } if code == "remote_grant_required" || code == "remote_admin_refused" => {
+            BridgeError::Forbidden {
+                message,
+                code,
+                details,
+            }
+        }
         ClientError::Daemon {
             message,
             kind,

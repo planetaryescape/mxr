@@ -845,6 +845,101 @@ public enum SampleMailboxProvider {
         )
     }
 
+    public static func mailbox(lensKind: String, labelID: String?, savedQuery: String?) -> MxrMailboxResponse {
+        let base = mailboxInbox()
+        let inbox = base.mailbox.groups.flatMap(\.rows)
+        let sent = sentRows()
+        let rows: [MxrMessageRow]
+        switch lensKind {
+        case "inbox":
+            rows = inbox
+        case "all_mail":
+            rows = (inbox + sent).sorted { $0.date > $1.date }
+        case "starred":
+            rows = inbox.filter(\.starred)
+        case "sent":
+            rows = sent
+        case "label":
+            switch labelID {
+            case "lbl-sent": rows = sent
+            case "lbl-family": rows = inbox.filter { $0.thread_id == "thr-maya-visit" }
+            case "lbl-work": rows = inbox.filter { $0.account_id == workAccountID }
+            case "lbl-receipts": rows = inbox.filter { $0.thread_id == "thr-inv-2847" }
+            default: rows = []
+            }
+        case "category":
+            switch labelID {
+            case "cat-travel": rows = inbox.filter { $0.thread_id == "thr-maya-visit" }
+            case "cat-money": rows = inbox.filter { $0.thread_id == "thr-inv-2847" }
+            default: rows = []
+            }
+        case "saved_search":
+            rows = savedQuery.map { query in inbox.filter { matches($0, query: query) } } ?? []
+        default:
+            rows = []
+        }
+        return MxrMailboxResponse(
+            sidebar: base.sidebar,
+            mailbox: MxrMailboxPage(
+                lensLabel: labelID ?? lensKind,
+                view: "threads",
+                counts: MxrMailboxCounts(unread: UInt64(rows.filter(\.unread).count), total: UInt64(rows.count)),
+                has_more: false,
+                groups: rows.isEmpty ? [] : [MxrMessageGroup(id: "recent", label: "Recent", rows: rows)]
+            )
+        )
+    }
+
+    static func matches(_ row: MxrMessageRow, query: String) -> Bool {
+        query.split(separator: " ").allSatisfy { token in
+            let parts = token.split(separator: ":", maxSplits: 1).map { $0.lowercased() }
+            if parts.count == 2 {
+                switch parts[0] {
+                case "from":
+                    return row.sender.lowercased().contains(parts[1]) || (row.sender_detail ?? "").lowercased().contains(parts[1])
+                case "subject":
+                    return row.subject.lowercased().contains(parts[1])
+                case "has":
+                    return parts[1] != "attachment" || row.has_attachments
+                default:
+                    return true
+                }
+            }
+            let word = token.lowercased()
+            return [row.sender, row.subject, row.snippet].contains { $0.lowercased().contains(word) }
+        }
+    }
+
+    static func sentRows() -> [MxrMessageRow] {
+        let now = Date()
+        return [
+            MxrMessageRow(
+                id: "msg-sent-pat",
+                account_id: workAccountID,
+                thread_id: "thr-pat-rustconf",
+                sender: "You",
+                subject: "Re: RustConf 2026 invite",
+                snippet: "Thanks Pat. I will check the dates and confirm by Thursday.",
+                date: now.addingTimeInterval(-10800),
+                to: [MxrAddress(name: "Pat Colleague", email: "pat@studio.example")],
+                message_count: 2,
+                message_ids: ["msg-sent-pat"]
+            ),
+            MxrMessageRow(
+                id: "msg-sent-maya",
+                account_id: personalAccountID,
+                thread_id: "thr-maya-visit",
+                sender: "You",
+                subject: "Re: Saturday arrival details",
+                snippet: "Perfect. I will meet you at arrivals in T5.",
+                date: now.addingTimeInterval(-252000),
+                to: [MxrAddress(name: "Maya Ortiz", email: "maya@family.example")],
+                message_count: 4,
+                message_ids: ["msg-sent-maya"]
+            )
+        ]
+    }
+
     public static func thread(for threadID: String) -> MxrThreadResponse {
         let now = Date()
         let subject: String
@@ -935,14 +1030,25 @@ public enum SampleMailboxProvider {
         )
     }
 
-    public static func snoozePresets() -> [MxrSnoozePreset] {
-        let now = Date()
-        return [
-            MxrSnoozePreset(id: "later_today", name: "Later today", label: "18:00", wakeAt: now.addingTimeInterval(10800)),
-            MxrSnoozePreset(id: "tonight", name: "Tonight", label: "21:00", wakeAt: now.addingTimeInterval(21600)),
-            MxrSnoozePreset(id: "tomorrow", name: "Tomorrow morning", label: "08:00", wakeAt: now.addingTimeInterval(57600)),
-            MxrSnoozePreset(id: "weekend", name: "Weekend", label: "Sat 09:00", wakeAt: now.addingTimeInterval(172800)),
-            MxrSnoozePreset(id: "next_week", name: "Next Monday", label: "Mon 08:00", wakeAt: now.addingTimeInterval(345600))
+    public static func snoozePresets(now: Date = Date(), calendar: Calendar = .current) -> [MxrSnoozePreset] {
+        let today = calendar.startOfDay(for: now)
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: today) ?? now
+        func at(_ hour: Int, on day: Date) -> Date? {
+            calendar.date(bySettingHour: hour, minute: 0, second: 0, of: day)
+        }
+        func next(weekday: Int, hour: Int) -> Date? {
+            calendar.nextDate(after: tomorrow, matching: DateComponents(hour: hour, minute: 0, weekday: weekday), matchingPolicy: .nextTime)
+        }
+        let candidates: [(String, String, String, Date?)] = [
+            ("later_today", "Later today", "18:00", at(18, on: today)),
+            ("tonight", "Tonight", "21:00", at(21, on: today)),
+            ("tomorrow", "Tomorrow morning", "08:00", at(8, on: tomorrow)),
+            ("weekend", "Weekend", "Sat 09:00", next(weekday: 7, hour: 9)),
+            ("next_week", "Next Monday", "Mon 08:00", next(weekday: 2, hour: 8))
         ]
+        return candidates.compactMap { id, name, label, wakeAt in
+            guard let wakeAt, wakeAt > now else { return nil }
+            return MxrSnoozePreset(id: id, name: name, label: label, wakeAt: wakeAt)
+        }
     }
 }

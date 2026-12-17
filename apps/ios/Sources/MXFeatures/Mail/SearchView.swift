@@ -22,6 +22,8 @@ public struct SearchView: View {
     @State private var showsSaveSearch = false
     @State private var saveName = ""
     @State private var isSavingSearch = false
+    @State private var snoozeTarget: MailThreadRowModel?
+    @State private var swipeCoordinator = MXSwipeCoordinator()
 
     public init(onNavigate: @escaping (AppRoute) -> Void) {
         self.onNavigate = onNavigate
@@ -67,6 +69,7 @@ public struct SearchView: View {
             }
             .padding(.bottom, 120)
         }
+        .environment(swipeCoordinator)
         .scrollDismissesKeyboard(.immediately)
         .background(theme.inkDesk.ignoresSafeArea())
         .navigationTitle("")
@@ -100,6 +103,11 @@ public struct SearchView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("It shows under Saved when the search box is empty.")
+        }
+        .sheet(item: $snoozeTarget) { target in
+            SnoozeScheduleSheet(title: "When should this come back?", actionLabel: "Snooze") { date, label in
+                snooze(target, until: date, label: label)
+            }
         }
         .onDisappear { searchTask?.cancel() }
     }
@@ -305,8 +313,8 @@ public struct SearchView: View {
                     isLit: store.litRowID == model.id,
                     isEditing: false,
                     isSelected: false,
-                    leading: nil,
-                    trailing: nil,
+                    leading: swipeEdges(model).leading,
+                    trailing: swipeEdges(model).trailing,
                     onTap: { open(model, at: offset, in: ids) }
                 )
                 MXHairline()
@@ -376,6 +384,57 @@ public struct SearchView: View {
             return "Only mail stored on this phone was searched. Try fewer words."
         }
         return mode == .meaning ? "Try Exact, or fewer words." : "Try Meaning, or fewer words."
+    }
+
+    private func swipeEdges(_ model: MailThreadRowModel) -> (leading: MXSwipeEdge?, trailing: MXSwipeEdge?) {
+        guard model.threadID != nil, !model.messageIDs.isEmpty else { return (nil, nil) }
+        let markRead = model.unread
+        let read = MXSwipeAction(
+            id: "read",
+            title: markRead ? "Mark read" : "Mark unread",
+            glyph: markRead ? .read : .unread,
+            tone: markRead ? .signal : .neutral,
+            removesRow: false
+        ) {
+            replace(model, with: model.with(unread: !markRead))
+            Task { await store.toggleRead(messageIDs: model.messageIDs, read: markRead) }
+        }
+        let star = MXSwipeAction(
+            id: "star",
+            title: model.starred ? "Remove star" : "Star",
+            glyph: model.starred ? .star : .starred,
+            tone: .cue,
+            removesRow: false
+        ) {
+            replace(model, with: model.with(starred: !model.starred))
+            Task { await store.toggleStar(messageIDs: model.messageIDs, starred: !model.starred) }
+        }
+        let done = MXSwipeAction(id: "done", title: "Done here", glyph: .doneHere, tone: .signal) {
+            guard let threadID = model.threadID else { return }
+            drop(model)
+            Task { await store.archiveMessages(model.messageIDs, threadID: threadID, label: model.secondary ?? model.primary) }
+        }
+        let snooze = MXSwipeAction(id: "snooze", title: "Snooze", glyph: .snooze, tone: .cue, opensSheet: true) {
+            snoozeTarget = model
+        }
+        return store.mailSwipes.edges([.read: read, .star: star, .done: done, .snooze: snooze])
+    }
+
+    private func replace(_ model: MailThreadRowModel, with updated: MailThreadRowModel) {
+        guard let index = results.firstIndex(where: { $0.id == model.id }) else { return }
+        results[index] = updated
+    }
+
+    private func drop(_ model: MailThreadRowModel) {
+        guard results.contains(where: { $0.id == model.id }) else { return }
+        results.removeAll { $0.id == model.id }
+        totalCount = max(0, totalCount - 1)
+    }
+
+    private func snooze(_ model: MailThreadRowModel, until date: Date, label: String) {
+        guard let threadID = model.threadID, let messageID = model.latestMessageID else { return }
+        drop(model)
+        Task { await store.snooze(messageID: messageID, threadID: threadID, until: MailText.iso(date), label: label) }
     }
 
     private func open(_ model: MailThreadRowModel, at offset: Int, in ids: [String]) {

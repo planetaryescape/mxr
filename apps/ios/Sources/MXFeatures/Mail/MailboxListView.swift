@@ -24,6 +24,8 @@ public struct MailboxListView: View {
     @State private var snoozeTarget: MailThreadRowModel?
     @State private var discardTarget: MxrDraftSummary?
     @State private var swipeCoordinator = MXSwipeCoordinator()
+    @State private var rowFrames: [String: CGRect] = [:]
+    @State private var rangeSelection: MXRangeSelection?
 
     public init(
         lensKind: String,
@@ -151,6 +153,9 @@ public struct MailboxListView: View {
                                 trailing: trailingEdge(model),
                                 onTap: { tap(model, at: offset, in: rows) }
                             )
+                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.rowSpace)) } action: { frame in
+                                rowFrames[model.id] = frame
+                            }
                             MXHairline()
                                 .padding(.leading, MXSpace.rowX + MXSpace.leadW + MXSpace.leadGap)
                         }
@@ -175,7 +180,17 @@ public struct MailboxListView: View {
                 }
             }
             .padding(.bottom, 140)
+            .coordinateSpace(.named(Self.rowSpace))
+            .gesture(
+                MXTwoFingerSelectGesture(
+                    isEnabled: canSelect,
+                    onBegan: { beginRangeSelection(at: $0.y, in: rows) },
+                    onChanged: { extendRangeSelection(to: $0.y, in: rows) },
+                    onEnded: { rangeSelection = nil }
+                )
+            )
         }
+        .scrollDisabled(rangeSelection != nil)
         .environment(swipeCoordinator)
         .background(theme.inkDesk.ignoresSafeArea())
         .navigationTitle("")
@@ -225,6 +240,33 @@ public struct MailboxListView: View {
 
     private var isDraftsOrSnoozed: Bool { lensKind == "drafts" || lensKind == "snoozed" }
 
+    private static let rowSpace = "mailbox.rows"
+
+    private var canSelect: Bool { !isDraftsOrSnoozed && !models.isEmpty }
+
+    private func beginRangeSelection(at y: CGFloat, in rows: [MailThreadRowModel]) {
+        let ids = rows.map(\.id)
+        guard canSelect, let index = MXRangeSelection.index(at: y, ids: ids, frames: rowFrames) else { return }
+        swipeCoordinator.settleAll()
+        if !isEditing {
+            withAnimation(MXMotion.easeOut(duration: MXMotion.fast)) { isEditing = true }
+        }
+        let range = MXRangeSelection(anchor: index, base: selection)
+        rangeSelection = range
+        selection = range.selection(to: index, ids: ids)
+        MXHaptics.shared.rowSelected()
+    }
+
+    private func extendRangeSelection(to y: CGFloat, in rows: [MailThreadRowModel]) {
+        let ids = rows.map(\.id)
+        guard let rangeSelection, let index = MXRangeSelection.index(at: y, ids: ids, frames: rowFrames) else { return }
+        let next = rangeSelection.selection(to: index, ids: ids)
+        if next != selection {
+            selection = next
+            MXHaptics.shared.rowSelected()
+        }
+    }
+
     @ToolbarContentBuilder
     private var navigationToolbar: some ToolbarContent {
         if showsAccountMenu && !isEditing {
@@ -243,7 +285,7 @@ public struct MailboxListView: View {
                 .foregroundStyle(theme.signal)
             } else {
                 Menu {
-                    if !isDraftsOrSnoozed && !models.isEmpty {
+                    if canSelect {
                         Button {
                             withAnimation(MXMotion.easeOut(duration: MXMotion.fast)) { isEditing = true }
                         } label: {
@@ -291,6 +333,7 @@ public struct MailboxListView: View {
                 Text(selection.isEmpty ? "Select conversations" : "\(selection.count) selected")
                     .mxFont(.meta)
                     .foregroundStyle(theme.text2)
+                    .fixedSize()
                 Spacer()
                 Button(role: .destructive) {
                     stage(.trash)
@@ -350,6 +393,10 @@ public struct MailboxListView: View {
 
     private func leadingEdge(_ model: MailThreadRowModel) -> MXSwipeEdge? {
         guard !isDraftsOrSnoozed, lensKind != "trash" else { return nil }
+        return configuredEdges(model).leading
+    }
+
+    private func configuredEdges(_ model: MailThreadRowModel) -> (leading: MXSwipeEdge?, trailing: MXSwipeEdge?) {
         let markRead = model.unread
         let readAction = MXSwipeAction(
             id: "read",
@@ -369,7 +416,13 @@ public struct MailboxListView: View {
         ) {
             setStar(model, starred: !model.starred)
         }
-        return MXSwipeEdge(short: readAction, long: starAction)
+        let done = MXSwipeAction(id: "done", title: "Done here", glyph: .doneHere, tone: .signal) {
+            doneHere(model)
+        }
+        let snooze = MXSwipeAction(id: "snooze", title: "Snooze", glyph: .snooze, tone: .cue, opensSheet: true) {
+            snoozeTarget = model
+        }
+        return store.mailSwipes.edges([.read: readAction, .star: starAction, .done: done, .snooze: snooze])
     }
 
     private func trailingEdge(_ model: MailThreadRowModel) -> MXSwipeEdge? {
@@ -386,13 +439,7 @@ public struct MailboxListView: View {
         case "trash":
             return nil
         default:
-            let done = MXSwipeAction(id: "done", title: "Done here", glyph: .doneHere, tone: .signal) {
-                doneHere(model)
-            }
-            let snooze = MXSwipeAction(id: "snooze", title: "Snooze", glyph: .snooze, tone: .cue, opensSheet: true) {
-                snoozeTarget = model
-            }
-            return MXSwipeEdge(short: done, long: snooze)
+            return configuredEdges(model).trailing
         }
     }
 

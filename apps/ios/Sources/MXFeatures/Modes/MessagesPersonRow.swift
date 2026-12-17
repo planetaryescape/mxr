@@ -113,13 +113,10 @@ struct MessagesPersonRow: View {
                 Task { await store.togglePersonPinned(accountID: accountID, email: email, pinned: !pinned, name: name) }
             }
         }
-        var leading: MXSwipeEdge?
-        if let read {
-            leading = MXSwipeEdge(short: read, long: pin)
-        } else if let pin {
-            leading = MXSwipeEdge(short: pin)
-        }
-        guard let threadID = row.primaryThreadID else { return (leading, nil) }
+        var available: [SwipeVerb: MXSwipeAction] = [:]
+        available[.read] = read
+        available[.pin] = pin
+        guard let threadID = row.primaryThreadID else { return store.personSwipes.edges(available) }
         let done = MXSwipeAction(id: "done", title: "Done here", glyph: .doneHere, tone: .signal) {
             Task { await store.markModeDone(mode: "messages", threadID: threadID, label: label) }
         }
@@ -134,7 +131,9 @@ struct MessagesPersonRow: View {
                 }
             }
         }
-        return (leading, MXSwipeEdge(short: done, long: later))
+        available[.done] = done
+        available[.replyLater] = later
+        return store.personSwipes.edges(available)
     }
 
 }

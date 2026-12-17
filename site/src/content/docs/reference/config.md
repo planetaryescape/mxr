@@ -90,6 +90,7 @@ changes the wait in seconds; `0` turns it off.
 [llm]
 [llm.fallback]
 [llm.overrides.answer_coverage]
+[safety]
 [safety.recipients]
 [safety.tone]
 [deliveries]
@@ -99,6 +100,10 @@ changes the wait in seconds; `0` turns it off.
 [records]
 [notices]
 [newsletters]
+[reminders]
+[screener]
+[relationships]
+[assistant]
 
 [accounts.work]
 ```
@@ -140,6 +145,7 @@ max_pending_jobs = 256
 query_timeout_ms = 1500
 
 [snooze]
+enabled = true
 morning_hour = 9
 evening_hour = 18
 weekend_day = "saturday"
@@ -191,6 +197,9 @@ allow_cloud_relationship_data = false     # true lets relationship features use 
 # under [llm].
 # enabled = true
 # model = "gpt-6-luna"                    # key from `mxr llm key set openai`
+
+[safety]
+enabled = true
 
 [safety.recipients]
 internal_domains = ["company.com"]        # paired with internal markers in body
@@ -1005,6 +1014,71 @@ Tone match needs at least 3 prior messages to a recipient — fewer than
 that and the check silently skips (no point warning when there's no
 stable baseline to compare against).
 
+## Optional workflow modules
+
+Every opinionated workflow module is enabled by default (`enabled = true`). To
+run mxr as a bare sync, search and send runtime for your own client or scripts,
+disable the modules you do not want and restart the daemon with `mxr restart`:
+
+```toml
+[modes]
+enabled = false
+
+[deliveries]
+enabled = false
+
+[snooze]
+enabled = false
+
+[reminders]
+enabled = false
+
+[screener]
+enabled = false
+
+[relationships]
+enabled = false
+
+[assistant]
+enabled = false
+
+[humanizer]
+enabled = false
+
+[safety]
+enabled = false
+```
+
+| Module key | Default | What it controls |
+|---|---|---|
+| `modes.enabled` | `true` | Master switch for the five email modes, desk, arrivals, classification reconciler and mode cache |
+| `messages.enabled` | `true` | Messages mode and person merge views (also off when `modes.enabled = false`) |
+| `todos.enabled` | `true` | Automatic to-do extraction, to-do APIs and Microsoft To Do sync (also off when `modes.enabled = false`) |
+| `notices.enabled` | `true` | Notices digest and post-sync update facts (also off when `modes.enabled = false`) |
+| `newsletters.enabled` | `true` | Newsletters edition, highlights and Marginalia sync (also off when `modes.enabled = false`) |
+| `records.enabled` | `true` | Automatic record filing, PDF prefetch and records APIs (also off when `modes.enabled = false`) |
+| `deliveries.enabled` | `true` | Shipment detection and deliveries APIs |
+| `snooze.enabled` | `true` | Snooze wake loop and snooze APIs |
+| `reminders.enabled` | `true` | Auto-reminder timer loop, deferrals, reply-later queue and owed replies |
+| `screener.enabled` | `true` | Sender screener queue and decisions |
+| `relationships.enabled` | `true` | Contacts refresh, reply-pair reconciliation, relationship profiles, cadence, briefings and Wrapped analytics |
+| `assistant.enabled` | `true` | Built-in assistant conversations and actions |
+| `humanizer.enabled` | `true` | Draft humanizer scoring and rewrites |
+| `safety.enabled` | `true` | Pre-send draft safety checks |
+
+You can inspect or change any module flag from the CLI:
+
+```bash
+mxr config set modes.enabled false
+mxr config get modes.enabled
+mxr restart
+```
+
+When a module is disabled, its background loops and post-sync scans skip work,
+and requests for that module return an error naming the config key that turned
+it off. Core sync, search, threads, envelopes, labels, categories, rules,
+drafts, send, attachments, export and saved searches stay available.
+
 ## `deliveries`
 
 Controls package/shipment detection. See the [Deliveries guide](/guides/deliveries/) for the full pipeline.
@@ -1025,27 +1099,33 @@ mxr deliveries list                              # what's been found
 
 ```toml
 [modes]
+enabled = true
 archive_on_last_done = true
 ```
 
-When the last active mode finishes with a conversation, also archive it at
-the provider. With `false`, finishing only changes mode state; provider
-archiving stays a separate action. Preview with
+`enabled` is the master switch for the five email modes, desk, arrivals and
+background classification. Default `true`.
+
+When the last active mode finishes with a conversation, `archive_on_last_done`
+also archives it at the provider. With `false`, finishing only changes mode
+state; provider archiving stays a separate action. Preview with
 `mxr modes done THREAD_ID --mode messages --dry-run`.
 
 ## `messages`
 
 ```toml
 [messages]
+enabled = true
 large_thread_recipients = 10
 recent_days = 30
 ```
 
-Threads with more than `large_thread_recipients` recipients go to Notices
-unless you wrote in the thread and a later reply is addressed to you.
-`recent_days` bounds the Recent/Quiet window; conversations whose turn it
-is and ones brought back by your timers can be older. Explicit corrections
-still take precedence. See [Messages](/guides/messages/).
+`enabled` controls Messages mode (default `true`; also disabled when
+`modes.enabled = false`). Threads with more than `large_thread_recipients`
+recipients go to Notices unless you wrote in the thread and a later reply is
+addressed to you. `recent_days` bounds the Recent/Quiet window; conversations
+whose turn it is and ones brought back by your timers can be older. Explicit
+corrections still take precedence. See [Messages](/guides/messages/).
 
 ## `todos`
 
@@ -1086,9 +1166,13 @@ local time.
 
 ```toml
 [notices]
+enabled = true
 cuts = ["08:00", "16:30"]
 auto_todo_alerts = true
 ```
+
+- `enabled`: default `true` (also disabled when `modes.enabled = false`).
+  Controls Notices digest requests and post-sync update fact extraction.
 
 - `auto_todo_alerts`: default `true`. Allows automatic alert to-dos only
   with genuine receiver evidence, earlier sender history and a fresh
@@ -1115,11 +1199,37 @@ check the token with Marginalia first.
 
 ```toml
 [newsletters]
+enabled = true
 marginalia_url = "https://reader.example.com/"
 ```
 
+- `enabled`: default `true` (also disabled when `modes.enabled = false`).
+  Controls Newsletters edition requests, highlights, post-sync newsletter scans
+  and Marginalia sync.
+
 - `marginalia_url`: Marginalia's address. Unset by default, and nothing is
   sent anywhere. The token is kept in the secrets file, never here.
+
+## `reminders`, `screener`, `relationships`, `assistant`
+
+Each section accepts one `enabled` boolean (default `true`):
+
+```toml
+[reminders]
+enabled = true
+
+[screener]
+enabled = true
+
+[relationships]
+enabled = true
+
+[assistant]
+enabled = true
+```
+
+See [Optional workflow modules](#optional-workflow-modules) for what each flag
+controls.
 
 ## Custom keybindings
 

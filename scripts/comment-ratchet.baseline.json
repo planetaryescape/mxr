@@ -9,7 +9,7 @@
   "apps/web/e2e/html-rendering.spec.ts": 2,
   "apps/web/playwright.config.ts": 6,
   "apps/web/scripts/e2e-owned-processes.test.mjs": 1,
-  "apps/web/scripts/gen-bridge-types.mjs": 2,
+  "apps/web/scripts/gen-bridge-types.mjs": 1,
   "apps/web/src/App.tsx": 1,
   "apps/web/src/components/AppShell.tsx": 1,
   "apps/web/src/components/HelpDialog.tsx": 1,

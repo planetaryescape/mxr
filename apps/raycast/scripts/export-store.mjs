@@ -33,7 +33,11 @@ function selectSchemas(source) {
   const replies = new Set(Array.from(source.matchAll(/\bReply<"(\w+)">/g), (match) => match[1]));
   const names = new Set(Array.from(source.matchAll(/\bSchemas\["(\w+)"\]/g), (match) => match[1]));
   const response = schemas.ResponseData;
-  response.oneOf = response.oneOf.filter((item) => replies.has(item.properties.kind.enum[0]));
+  const resolveKind = (item) => {
+    const target = item.$ref ? schemas[item.$ref.split("/").at(-1)] : item;
+    return target?.properties?.kind?.enum?.[0];
+  };
+  response.oneOf = response.oneOf.filter((item) => replies.has(resolveKind(item)));
   if (response.oneOf.length !== replies.size)
     throw new Error("Unknown Raycast reply in the bridge schema.");
   const selected = {};
@@ -89,7 +93,9 @@ write("tsconfig.json", JSON.stringify(tsconfig, null, 2) + "\n");
 
 let source = "";
 for (const file of globSync("src/**/*.{ts,tsx}", { cwd: app }).sort()) {
-  const text = read(file).replaceAll("../../../web/src/", "../shared/");
+  const text = read(file)
+    .replaceAll("../../../web/src/", "../shared/")
+    .replaceAll("../../../../packages/mxr-client/src/", "../shared/mxr-client/");
   source += text;
   await formatFile(file, text);
 }
@@ -102,6 +108,13 @@ for (const file of [
   const text = read("../web/src/features/" + file);
   source += text;
   await formatFile("src/shared/features/" + file, text);
+}
+for (const file of ["discovery.ts", "errors.ts", "localToken.ts", "workspace.ts"]) {
+  const text = read("../../packages/mxr-client/src/" + file)
+    .replaceAll('"./generated.js"', '"../api/generated"')
+    .replaceAll('"./workspace.js"', '"./workspace"');
+  source += text;
+  await formatFile("src/shared/mxr-client/" + file, text);
 }
 const ast = await generate({
   openapi: "3.1.0",

@@ -8,9 +8,18 @@
   <a href="https://mxr.sh/reference/api-explorer/">API</a>
 </p>
 
-mxr (say “Mixer”) syncs Gmail, Outlook, IMAP, JMAP and POP3 to your computer.
-Search across accounts offline, pipe results into scripts or build a client
-on the local API. You keep your address. Your provider still hosts your mail.
+mxr (say “Mixer”) is local-first email infrastructure for your existing
+accounts. It syncs Gmail, Outlook, IMAP, JMAP and POP3 to your computer and
+serves them over one local API. Use the built-in CLI, terminal UI, Mac app and
+Raycast extension, or build your own email client without writing a sync engine
+or search index. You keep your address. Your provider still hosts your mail.
+
+Like PostgreSQL for databases, mxr gives you one local engine, built-in clients
+and an open local protocol for custom tools. Opinionated workflow modules
+(email modes, snooze, reminders, screener, deliveries, relationships and
+assistant) are on by default and can be turned off in
+[config](https://mxr.sh/reference/config/#optional-workflow-modules) when you
+want a bare mail runtime.
 
 ## Find two failed builds in 2,000 sample messages
 

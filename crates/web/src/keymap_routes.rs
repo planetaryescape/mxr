@@ -19,8 +19,8 @@ async fn get_keymap(
 }
 
 /// Body of `POST /api/v1/platform/keymap`.
-#[derive(Debug, Deserialize)]
-struct KeysUpdateBody {
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub(crate) struct KeysUpdateBody {
     change: KeysChangeData,
     /// True previews the change and its conflicts without writing.
     #[serde(default)]

@@ -167,7 +167,7 @@ export function useRowGist(threadId: string): RowGist | undefined {
 function onDaemonEvent(event: DaemonEvent): void {
   switch (event.type) {
     case "ThreadGistReady":
-      if (isGistEvent(event)) putGist(event.gist);
+      if (isValidGist(event.gist)) putGist(event.gist);
       break;
     case "NewMessages": {
       const { envelopes = [], total = 0 } = event as {
@@ -191,8 +191,7 @@ function onDaemonEvent(event: DaemonEvent): void {
   }
 }
 
-function isGistEvent(event: DaemonEvent): event is { type: string; gist: ThreadGist } {
-  const gist = (event as { gist?: unknown }).gist;
+function isValidGist(gist: unknown): gist is ThreadGist {
   if (typeof gist !== "object" || gist === null) return false;
   const { thread_id, status, gist: text } = gist as Record<string, unknown>;
   return (

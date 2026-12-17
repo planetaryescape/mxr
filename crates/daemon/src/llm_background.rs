@@ -131,32 +131,37 @@ pub(crate) async fn rerun_deferred(state: &AppState, features: &[LlmFeature]) {
             Vec::new()
         }
     };
-    let contacts: Vec<_> = take(LlmFeature::RelationshipSummary)
-        .iter()
-        .filter_map(|key| mxr_relationship::summary::parse_attempt_key(key))
-        .collect();
-    if !contacts.is_empty() {
-        tracing::info!(
-            contacts = contacts.len(),
-            "re-running relationship summaries put off while the LLM endpoint was out"
-        );
-        for (account_id, email) in contacts {
-            if let Err(error) = state.relationship.rebuild_contact(account_id, email).await {
-                tracing::warn!(%error, "could not re-run a relationship summary");
+    let config = state.config_snapshot();
+    if config.relationships_enabled() {
+        let contacts: Vec<_> = take(LlmFeature::RelationshipSummary)
+            .iter()
+            .filter_map(|key| mxr_relationship::summary::parse_attempt_key(key))
+            .collect();
+        if !contacts.is_empty() {
+            tracing::info!(
+                contacts = contacts.len(),
+                "re-running relationship summaries put off while the LLM endpoint was out"
+            );
+            for (account_id, email) in contacts {
+                if let Err(error) = state.relationship.rebuild_contact(account_id, email).await {
+                    tracing::warn!(%error, "could not re-run a relationship summary");
+                }
             }
         }
     }
 
-    let messages: Vec<MessageId> = take(LlmFeature::DeliveryExtraction)
-        .iter()
-        .filter_map(|key| MessageId::from_str(key).ok())
-        .collect();
-    if !messages.is_empty() {
-        tracing::info!(
-            messages = messages.len(),
-            "re-scanning deliveries put off while the LLM endpoint was out"
-        );
-        crate::handler::deliveries::rescan_put_off(state, &messages).await;
+    if config.deliveries_enabled() {
+        let messages: Vec<MessageId> = take(LlmFeature::DeliveryExtraction)
+            .iter()
+            .filter_map(|key| MessageId::from_str(key).ok())
+            .collect();
+        if !messages.is_empty() {
+            tracing::info!(
+                messages = messages.len(),
+                "re-scanning deliveries put off while the LLM endpoint was out"
+            );
+            crate::handler::deliveries::rescan_put_off(state, &messages).await;
+        }
     }
 }
 

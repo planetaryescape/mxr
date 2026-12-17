@@ -121,42 +121,95 @@ pub(crate) fn feature_statuses(state: &AppState) -> Vec<LlmFeatureStatusData> {
                 && !demo
                 && (routed
                     || !mxr_llm::is_loopback_endpoint(&effective.base_url)
-                    || chain.as_ref().is_some_and(|chain| !chain.routes.is_empty()));
-            let statuses = routes.map_or_else(Vec::new, |routes| {
-                mxr_llm::route_statuses(&routes, &keys, state.llm.route_health())
-                    .into_iter()
-                    .map(|status| route_status_data(&status, now))
-                    .collect()
-            });
-            let (endpoint, fallback_routes) = chain.as_ref().map_or((None, Vec::new()), |chain| {
-                let endpoint = mxr_llm::EndpointRoute::new(
-                    &effective.base_url,
-                    &effective.model,
-                    &effective.api_key_env,
-                );
-                let (endpoint, routes) = mxr_llm::chain_statuses(
-                    &endpoint,
-                    &chain.routes,
-                    &keys,
-                    state.llm.route_health(),
-                );
-                (
-                    Some(endpoint_status_data(&endpoint, now)),
-                    routes
+                    || chain
+                        .as_ref()
+                        .is_some_and(crate::state::LlmFallbackChain::has_cloud_target));
+            let trailing_routes =
+                |chain: &crate::state::LlmFallbackChain| -> Vec<mxr_llm::EndpointRoute> {
+                    chain
+                        .endpoints
                         .iter()
-                        .map(|status| route_status_data(status, now))
-                        .collect(),
-                )
-            });
-            let fallback_withheld =
+                        .map(|endpoint| {
+                            mxr_llm::EndpointRoute::new(
+                                &endpoint.base_url,
+                                &endpoint.model,
+                                &endpoint.api_key_env,
+                            )
+                        })
+                        .collect()
+                };
+            let (statuses, endpoint, fallback_routes, fallback_endpoints) =
+                match (routes, chain.as_ref()) {
+                    (Some(routes), Some(chain)) if !chain.endpoints.is_empty() => {
+                        let trailing = trailing_routes(chain);
+                        let (route_list, endpoint_list) = mxr_llm::route_statuses_with_endpoints(
+                            &routes,
+                            &trailing,
+                            &keys,
+                            state.llm.route_health(),
+                        );
+                        (
+                            route_list
+                                .iter()
+                                .map(|status| route_status_data(status, now))
+                                .collect(),
+                            None,
+                            Vec::new(),
+                            endpoint_list
+                                .iter()
+                                .map(|status| endpoint_status_data(status, now))
+                                .collect(),
+                        )
+                    }
+                    (Some(routes), _) => (
+                        mxr_llm::route_statuses(&routes, &keys, state.llm.route_health())
+                            .into_iter()
+                            .map(|status| route_status_data(&status, now))
+                            .collect(),
+                        None,
+                        Vec::new(),
+                        Vec::new(),
+                    ),
+                    (None, Some(chain)) => {
+                        let endpoint = mxr_llm::EndpointRoute::new(
+                            &effective.base_url,
+                            &effective.model,
+                            &effective.api_key_env,
+                        );
+                        let trailing = trailing_routes(chain);
+                        let (endpoint, routes, endpoint_list) =
+                            mxr_llm::chain_statuses_with_endpoints(
+                                &endpoint,
+                                &chain.routes,
+                                &trailing,
+                                &keys,
+                                state.llm.route_health(),
+                            );
+                        (
+                            Vec::new(),
+                            Some(endpoint_status_data(&endpoint, now)),
+                            routes
+                                .iter()
+                                .map(|status| route_status_data(status, now))
+                                .collect(),
+                            endpoint_list
+                                .iter()
+                                .map(|status| endpoint_status_data(status, now))
+                                .collect(),
+                        )
+                    }
+                    (None, None) => (Vec::new(), None, Vec::new(), Vec::new()),
+                };
+            let cloud_withheld = fallback.as_ref().is_some_and(|full| {
                 chain
                     .as_ref()
-                    .filter(|chain| chain.routes.is_empty())
-                    .map(|_| {
-                        "relationship data stays off the cloud fallback; set \
+                    .is_some_and(|active| full.has_cloud_target() && !active.has_cloud_target())
+            });
+            let fallback_withheld = cloud_withheld.then(|| {
+                "relationship data stays off the cloud fallback; set \
                  llm.allow_cloud_relationship_data=true to permit it"
-                            .to_string()
-                    });
+                    .to_string()
+            });
             LlmFeatureStatusData {
                 feature: feature.key().to_string(),
                 enabled: effective.enabled,
@@ -168,6 +221,7 @@ pub(crate) fn feature_statuses(state: &AppState) -> Vec<LlmFeatureStatusData> {
                 blocked,
                 endpoint,
                 fallback: fallback_routes,
+                fallback_endpoints,
                 fallback_withheld,
             }
         })

@@ -191,23 +191,7 @@ fn features_table(features: &[LlmFeatureStatusData]) -> String {
         } else if let Some(endpoint) = &feature.endpoint {
             chain_label(endpoint, feature)
         } else if feature.routed {
-            feature
-                .routes
-                .iter()
-                .map(|route| format!("{}: {}", route.provider.key(), route_label(route)))
-                .collect::<Vec<_>>()
-                .join(" → ")
-                + &feature.routes.iter().find(|route| route.next).map_or_else(
-                    || {
-                        none_available(
-                            feature
-                                .routes
-                                .iter()
-                                .map(|route| (route.provider.key(), route.state, route.retry_at)),
-                        )
-                    },
-                    |route| format!("  [now: {}]", route.provider.key()),
-                )
+            routed_label(feature)
         } else {
             let place = if feature.cloud { "cloud" } else { "local" };
             format!(
@@ -227,6 +211,68 @@ fn features_table(features: &[LlmFeatureStatusData]) -> String {
     out
 }
 
+fn endpoint_target_label(endpoint: &LlmEndpointStatusData) -> String {
+    let url = if endpoint.base_url.is_empty() {
+        "endpoint"
+    } else {
+        endpoint.base_url.as_str()
+    };
+    format!(
+        "{url} ({}): {}",
+        endpoint.model,
+        state_label(
+            endpoint.state,
+            endpoint.reason.as_deref(),
+            endpoint.retry_at
+        )
+    )
+}
+
+fn endpoint_now_name(endpoint: &LlmEndpointStatusData) -> &str {
+    if endpoint.base_url.is_empty() {
+        endpoint.model.as_str()
+    } else {
+        endpoint.base_url.as_str()
+    }
+}
+
+fn routed_label(feature: &LlmFeatureStatusData) -> String {
+    let mut parts: Vec<String> = feature
+        .routes
+        .iter()
+        .map(|route| format!("{}: {}", route.provider.key(), route_label(route)))
+        .collect();
+    parts.extend(feature.fallback_endpoints.iter().map(endpoint_target_label));
+    let now = feature
+        .routes
+        .iter()
+        .find(|route| route.next)
+        .map(|route| format!("  [now: {}]", route.provider.key()))
+        .or_else(|| {
+            feature
+                .fallback_endpoints
+                .iter()
+                .find(|endpoint| endpoint.next)
+                .map(|endpoint| format!("  [now: {}]", endpoint_now_name(endpoint)))
+        })
+        .unwrap_or_else(|| {
+            none_available(
+                feature
+                    .routes
+                    .iter()
+                    .map(|route| (route.provider.key(), route.state, route.retry_at))
+                    .chain(feature.fallback_endpoints.iter().map(|endpoint| {
+                        (
+                            endpoint_now_name(endpoint),
+                            endpoint.state,
+                            endpoint.retry_at,
+                        )
+                    })),
+            )
+        });
+    parts.join(" → ") + &now
+}
+
 fn chain_label(endpoint: &LlmEndpointStatusData, feature: &LlmFeatureStatusData) -> String {
     let mut parts = vec![format!(
         "{}: {}",
@@ -243,26 +289,34 @@ fn chain_label(endpoint: &LlmEndpointStatusData, feature: &LlmFeatureStatusData)
             .iter()
             .map(|route| format!("{}: {}", route.provider.key(), route_label(route))),
     );
+    parts.extend(feature.fallback_endpoints.iter().map(endpoint_target_label));
     let now = if endpoint.next {
         "  [now: base_url]".to_string()
+    } else if let Some(route) = feature.fallback.iter().find(|route| route.next) {
+        format!("  [now: {}]", route.provider.key())
+    } else if let Some(fallback_ep) = feature
+        .fallback_endpoints
+        .iter()
+        .find(|endpoint| endpoint.next)
+    {
+        format!("  [now: {}]", endpoint_now_name(fallback_ep))
     } else {
-        feature
-            .fallback
-            .iter()
-            .find(|route| route.next)
-            .map_or_else(
-                || {
-                    none_available(
-                        std::iter::once(("base_url", endpoint.state, endpoint.retry_at)).chain(
-                            feature
-                                .fallback
-                                .iter()
-                                .map(|route| (route.provider.key(), route.state, route.retry_at)),
-                        ),
+        none_available(
+            std::iter::once(("base_url", endpoint.state, endpoint.retry_at))
+                .chain(
+                    feature
+                        .fallback
+                        .iter()
+                        .map(|route| (route.provider.key(), route.state, route.retry_at)),
+                )
+                .chain(feature.fallback_endpoints.iter().map(|endpoint| {
+                    (
+                        endpoint_now_name(endpoint),
+                        endpoint.state,
+                        endpoint.retry_at,
                     )
-                },
-                |route| format!("  [now: {}]", route.provider.key()),
-            )
+                })),
+        )
     };
     let withheld = feature
         .fallback_withheld

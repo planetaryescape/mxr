@@ -8676,6 +8676,7 @@ export interface components {
              *     Empty without a fallback or when `fallback_withheld` says why.
              */
             fallback?: components["schemas"]["LlmRouteStatusData"][];
+            fallback_endpoints?: components["schemas"]["LlmEndpointStatusData"][];
             /**
              * @description Why this feature keeps to `base_url` although a fallback is
              *     configured: its data may not go to a cloud model.

@@ -449,12 +449,21 @@ impl Default for LlmConfig {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct LlmFallbackConfig {
-    /// A model id mxr routes to a hosted provider with a stored key, e.g.
-    /// `gpt-6-luna` (OpenAI, then OpenRouter).
     pub model: String,
-    /// The fallback model's context window. Prompts are built to fit the
-    /// smaller of this and the endpoint's. Defaults to the endpoint's.
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub context_window: Option<u32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub endpoints: Vec<LlmFallbackEndpointConfig>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LlmFallbackEndpointConfig {
+    pub base_url: String,
+    pub model: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub api_key_env: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context_window: Option<u32>,
 }
 
@@ -465,6 +474,7 @@ impl Default for LlmFallbackConfig {
         Self {
             model: DEFAULT_LLM_FALLBACK_MODEL.to_string(),
             context_window: None,
+            endpoints: Vec::new(),
         }
     }
 }

@@ -816,6 +816,13 @@ model = "gemma4:latest"
 # Omit the table for no fallback. Used while base_url is out.
 model = "gpt-6-luna"                # the default when the table is present
 # context_window = 128000           # defaults to llm.context_window
+
+# Optional OpenAI-compatible endpoints tried after hosted fallback routes.
+# [[llm.fallback.endpoints]]
+# base_url = "https://ollama.example/v1"
+# model = "gemma4:latest"
+# api_key_env = ""                  # optional; omit or leave empty for no auth header
+# context_window = 32768            # optional; defaults to llm.context_window
 ```
 
 The API key is read from `api_key_env` at runtime and is never persisted
@@ -849,11 +856,15 @@ a cheap `GET /models` check first.
 
 `model` defaults to `gpt-6-luna` and must be an id the routing table sends to
 a hosted provider with the default `base_url`: `gpt-<number>`, `claude-*`,
-`anthropic/<model>`, or a `<vendor>/<model>` id from the listed vendors.
-`context_window` defaults to the feature's own `context_window` (its
-override's, if it sets one), and prompts are built to fit the smaller of the
-two. `context_window = 0` is rejected. Relationship features use the fallback
-only with `allow_cloud_relationship_data = true`.
+`anthropic/<model>`, or a `<vendor>/<model>` id from the listed vendors. Set
+`model = ""` when you want only `[[llm.fallback.endpoints]]` without a hosted
+middle tier. Each `[[llm.fallback.endpoints]]` entry names an OpenAI-compatible
+`base_url` and `model` (plus optional `api_key_env` and `context_window`) tried
+in order after the hosted routes. `context_window` defaults to the feature's
+own `context_window` (its override's, if it sets one), and prompts are built to
+fit the smaller of the configured windows. `context_window = 0` is rejected.
+Relationship features use hosted or non-local fallbacks only with
+`allow_cloud_relationship_data = true`.
 
 `mxr config set llm.fallback.model <id>` sets it and refuses an id mxr can't
 route; an empty value removes the table. A bad `[llm.fallback]` in a

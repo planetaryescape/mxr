@@ -328,3 +328,75 @@ fn a_remote_endpoint_without_the_opt_in_still_blocks_relationship_features() {
         assert_eq!(row(&snapshot, "summarize").fallback.len(), 2);
     });
 }
+
+#[test]
+fn trailing_fallback_endpoints_appear_in_status_and_respect_relationship_data_privacy() {
+    isolated(|state| async move {
+        let mut config = state.config_snapshot();
+        config.llm.enabled = true;
+        config.llm.model = "gpt-6-luna".to_string();
+        config.llm.base_url = "https://gateway.example/v1".to_string();
+        config.llm.allow_cloud_relationship_data = true;
+        config.llm.fallback = Some(mxr_config::LlmFallbackConfig {
+            model: "gpt-6-luna".to_string(),
+            context_window: None,
+            endpoints: vec![mxr_config::LlmFallbackEndpointConfig {
+                base_url: "https://ollama.example/v1".to_string(),
+                model: GEMMA.to_string(),
+                api_key_env: String::new(),
+                context_window: Some(32_768),
+            }],
+        });
+        state.set_config_for_test(config).await;
+
+        let snapshot = status(&state).await;
+        let summarize = row(&snapshot, "summarize");
+        assert_eq!(
+            summarize.endpoint.as_ref().unwrap().base_url,
+            "https://gateway.example/v1"
+        );
+        assert_eq!(summarize.fallback.len(), 2);
+        assert_eq!(summarize.fallback_endpoints.len(), 1);
+        assert_eq!(
+            summarize.fallback_endpoints[0].base_url,
+            "https://ollama.example/v1"
+        );
+        assert_eq!(summarize.fallback_endpoints[0].model, GEMMA);
+        assert!(!summarize.fallback_endpoints[0].next);
+
+        let mut local_config = state.config_snapshot();
+        local_config.llm.model = GEMMA.to_string();
+        local_config.llm.base_url = LOCAL.to_string();
+        local_config.llm.allow_cloud_relationship_data = false;
+        local_config.llm.fallback = Some(mxr_config::LlmFallbackConfig {
+            model: "gpt-6-luna".to_string(),
+            context_window: None,
+            endpoints: vec![
+                mxr_config::LlmFallbackEndpointConfig {
+                    base_url: "https://ollama.example/v1".to_string(),
+                    model: GEMMA.to_string(),
+                    api_key_env: String::new(),
+                    context_window: None,
+                },
+                mxr_config::LlmFallbackEndpointConfig {
+                    base_url: "http://127.0.0.1:11435/v1".to_string(),
+                    model: "qwen4:local".to_string(),
+                    api_key_env: String::new(),
+                    context_window: None,
+                },
+            ],
+        });
+        state.set_config_for_test(local_config).await;
+
+        let snapshot = status(&state).await;
+        let relationship = row(&snapshot, "relationship_summary");
+        assert!(!relationship.cloud);
+        assert!(relationship.fallback.is_empty());
+        assert_eq!(relationship.fallback_endpoints.len(), 1);
+        assert_eq!(
+            relationship.fallback_endpoints[0].base_url,
+            "http://127.0.0.1:11435/v1"
+        );
+        assert!(relationship.fallback_withheld.is_some());
+    });
+}

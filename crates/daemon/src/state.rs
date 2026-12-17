@@ -253,6 +253,34 @@ impl RuntimeTasks {
 /// the hosted fallback's routes behind it; an empty chain keeps the
 /// endpoint alone but under route health (a feature whose data must not
 /// reach the fallback). `chain` is ignored for a model mxr routes itself.
+fn fallback_endpoint_targets(
+    endpoints: &[LlmFallbackEndpoint],
+    default_context_window: u32,
+    timeout: std::time::Duration,
+) -> Vec<mxr_llm::EndpointTargetConfig> {
+    endpoints
+        .iter()
+        .map(|endpoint| {
+            let api_key_env = endpoint.api_key_env.trim();
+            let api_key = if api_key_env.is_empty() {
+                None
+            } else {
+                std::env::var(api_key_env).ok().filter(|s| !s.is_empty())
+            };
+            mxr_llm::EndpointTargetConfig {
+                config: mxr_llm::OpenAiCompatibleConfig {
+                    base_url: endpoint.base_url.clone(),
+                    api_key,
+                    model: endpoint.model.clone(),
+                    context_window: endpoint.context_window.unwrap_or(default_context_window),
+                    request_timeout: timeout,
+                },
+                api_key_env: endpoint.api_key_env.clone(),
+            }
+        })
+        .collect()
+}
+
 pub(crate) fn build_llm_provider(
     config: &mxr_config::EffectiveLlmConfig,
     chain: Option<&LlmFallbackChain>,
@@ -266,16 +294,19 @@ pub(crate) fn build_llm_provider(
     }
     let timeout = std::time::Duration::from_secs(config.request_timeout_secs);
     if let Some(routes) = llm_model_routes(config) {
-        return Arc::new(mxr_llm::RoutedProvider::new(
-            mxr_llm::RoutedProviderConfig::new(
-                config.model.trim().to_string(),
-                routes,
-                config.context_window,
-                timeout,
-                Arc::new(crate::llm_keys::LlmKeys::at_default_path()),
-                health.clone(),
-            ),
-        ));
+        let mut routed = mxr_llm::RoutedProviderConfig::new(
+            config.model.trim().to_string(),
+            routes,
+            config.context_window,
+            timeout,
+            Arc::new(crate::llm_keys::LlmKeys::at_default_path()),
+            health.clone(),
+        );
+        if let Some(chain) = chain {
+            routed.fallback_endpoints =
+                fallback_endpoint_targets(&chain.endpoints, config.context_window, timeout);
+        }
+        return Arc::new(mxr_llm::RoutedProvider::new(routed));
     }
     let api_key_env = config.api_key_env.trim();
     let api_key = if api_key_env.is_empty() {
@@ -303,50 +334,105 @@ pub(crate) fn build_llm_provider(
     );
     routed.endpoint = Some(endpoint);
     routed.endpoint_api_key_env = config.api_key_env.clone();
+    routed.fallback_endpoints =
+        fallback_endpoint_targets(&chain.endpoints, config.context_window, timeout);
     Arc::new(mxr_llm::RoutedProvider::new(routed))
 }
 
-/// The hosted model `[llm.fallback]` names and the routes it goes through,
-/// in order. `routes` is empty for a feature withheld from the fallback.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LlmFallbackEndpoint {
+    pub base_url: String,
+    pub model: String,
+    pub api_key_env: String,
+    pub context_window: Option<u32>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LlmFallbackChain {
     pub model: String,
     pub routes: Vec<mxr_llm::Route>,
     pub context_window: Option<u32>,
+    pub endpoints: Vec<LlmFallbackEndpoint>,
 }
 
 impl LlmFallbackChain {
     fn withheld(&self) -> Self {
         Self {
             routes: Vec::new(),
+            endpoints: self
+                .endpoints
+                .iter()
+                .filter(|endpoint| mxr_llm::is_loopback_endpoint(&endpoint.base_url))
+                .cloned()
+                .collect(),
             ..self.clone()
         }
     }
+
+    pub(crate) fn has_cloud_target(&self) -> bool {
+        !self.routes.is_empty()
+            || self
+                .endpoints
+                .iter()
+                .any(|endpoint| !mxr_llm::is_loopback_endpoint(&endpoint.base_url))
+    }
 }
 
-/// `[llm.fallback]` resolved to routes, `Ok(None)` when it is absent, or why
-/// it can't be used. The model must be one mxr routes to a hosted provider
-/// itself; anything else would go to `base_url`, the endpoint it stands in
-/// for.
 pub fn llm_fallback(
     config: &mxr_config::LlmConfig,
 ) -> std::result::Result<Option<LlmFallbackChain>, String> {
     let Some(fallback) = &config.fallback else {
         return Ok(None);
     };
-    let model = fallback.model.trim();
-    if model.is_empty() {
-        return Err(format!(
-            "llm.fallback.model is empty; name a hosted model such as {} or remove [llm.fallback]",
-            mxr_config::DEFAULT_LLM_FALLBACK_MODEL
-        ));
+    let mut endpoints = Vec::with_capacity(fallback.endpoints.len());
+    for (index, endpoint) in fallback.endpoints.iter().enumerate() {
+        let base_url = endpoint.base_url.trim();
+        if base_url.is_empty() {
+            return Err(format!(
+                "llm.fallback.endpoints[{index}].base_url is empty; set an endpoint URL or remove the entry"
+            ));
+        }
+        if !base_url.starts_with("http://") && !base_url.starts_with("https://") {
+            return Err(format!(
+                "llm.fallback.endpoints[{index}].base_url `{base_url}` must start with http:// or https://"
+            ));
+        }
+        let model = endpoint.model.trim();
+        if model.is_empty() {
+            return Err(format!(
+                "llm.fallback.endpoints[{index}].model is empty; name a model served by {base_url} or remove the entry"
+            ));
+        }
+        if endpoint.context_window == Some(0) {
+            return Err(format!(
+                "llm.fallback.endpoints[{index}].context_window is 0; set the model's window or remove the key"
+            ));
+        }
+        endpoints.push(LlmFallbackEndpoint {
+            base_url: base_url.to_string(),
+            model: model.to_string(),
+            api_key_env: endpoint.api_key_env.trim().to_string(),
+            context_window: endpoint.context_window,
+        });
     }
-    let Some(routes) = mxr_llm::routes_for_model(model, mxr_llm::Endpoint::Default) else {
-        return Err(format!(
-            "llm.fallback.model `{model}` is not a hosted model mxr can route: use an OpenAI id \
-             (gpt-6-luna), an Anthropic id (claude-haiku-5-5) or an OpenRouter vendor/model id, \
-             or remove [llm.fallback]"
-        ));
+    let model = fallback.model.trim();
+    let routes = if model.is_empty() {
+        if endpoints.is_empty() {
+            return Err(format!(
+                "llm.fallback.model is empty; name a hosted model such as {} or remove [llm.fallback]",
+                mxr_config::DEFAULT_LLM_FALLBACK_MODEL
+            ));
+        }
+        Vec::new()
+    } else {
+        let Some(routes) = mxr_llm::routes_for_model(model, mxr_llm::Endpoint::Default) else {
+            return Err(format!(
+                "llm.fallback.model `{model}` is not a hosted model mxr can route: use an OpenAI id \
+                 (gpt-6-luna), an Anthropic id (claude-haiku-5-5) or an OpenRouter vendor/model id, \
+                 or remove [llm.fallback]"
+            ));
+        };
+        routes
     };
     if fallback.context_window == Some(0) {
         return Err(
@@ -358,15 +444,10 @@ pub fn llm_fallback(
         model: model.to_string(),
         routes,
         context_window: fallback.context_window,
+        endpoints,
     }))
 }
 
-/// The chain `feature` runs with under `effective`: none when there is no
-/// usable fallback or the model is one mxr routes itself (it has its own
-/// fallback); the endpoint alone when the feature's data may not reach the
-/// fallback. A step from the user's endpoint to the cloud passes the same
-/// gate a cloud model does: relationship data needs
-/// `llm.allow_cloud_relationship_data`.
 pub(crate) fn llm_fallback_chain(
     config: &mxr_config::LlmConfig,
     fallback: Option<&LlmFallbackChain>,
@@ -374,11 +455,27 @@ pub(crate) fn llm_fallback_chain(
     effective: &mxr_config::EffectiveLlmConfig,
 ) -> Option<LlmFallbackChain> {
     let fallback = fallback?;
-    if !effective.enabled || llm_model_routes(effective).is_some() {
+    if !effective.enabled {
         return None;
     }
     let withheld =
         feature.is_some_and(relationship_data_feature) && !config.allow_cloud_relationship_data;
+    if llm_model_routes(effective).is_some() {
+        if fallback.endpoints.is_empty() {
+            return None;
+        }
+        let endpoints_only = LlmFallbackChain {
+            model: String::new(),
+            routes: Vec::new(),
+            context_window: None,
+            endpoints: fallback.endpoints.clone(),
+        };
+        return Some(if withheld {
+            endpoints_only.withheld()
+        } else {
+            endpoints_only
+        });
+    }
     Some(if withheld {
         fallback.withheld()
     } else {
@@ -4174,5 +4271,98 @@ mod llm_fallback_tests {
             error.contains("`gemma4:latest` is not a hosted model mxr can route"),
             "{error}"
         );
+    }
+
+    #[test]
+    fn fallback_endpoints_can_run_behind_hosted_fallback_or_on_their_own() {
+        let chained = mxr_config::LlmConfig {
+            fallback: Some(mxr_config::LlmFallbackConfig {
+                model: "gpt-6-luna".to_string(),
+                context_window: None,
+                endpoints: vec![mxr_config::LlmFallbackEndpointConfig {
+                    base_url: "https://ollama.example/v1".to_string(),
+                    model: "gemma4:latest".to_string(),
+                    api_key_env: String::new(),
+                    context_window: Some(32_768),
+                }],
+            }),
+            ..Default::default()
+        };
+        let parsed = llm_fallback(&chained).unwrap().unwrap();
+        assert_eq!(parsed.routes.len(), 2);
+        assert_eq!(parsed.endpoints.len(), 1);
+        assert_eq!(parsed.endpoints[0].base_url, "https://ollama.example/v1");
+        assert_eq!(parsed.endpoints[0].model, "gemma4:latest");
+
+        let endpoints_only = mxr_config::LlmConfig {
+            fallback: Some(mxr_config::LlmFallbackConfig {
+                model: String::new(),
+                context_window: None,
+                endpoints: vec![mxr_config::LlmFallbackEndpointConfig {
+                    base_url: "http://127.0.0.1:11434/v1".to_string(),
+                    model: "gemma4:latest".to_string(),
+                    api_key_env: String::new(),
+                    context_window: None,
+                }],
+            }),
+            ..Default::default()
+        };
+        let parsed = llm_fallback(&endpoints_only).unwrap().unwrap();
+        assert!(parsed.routes.is_empty());
+        assert_eq!(parsed.endpoints.len(), 1);
+    }
+
+    #[test]
+    fn invalid_fallback_endpoint_entries_are_refused() {
+        let bad_url = mxr_config::LlmConfig {
+            fallback: Some(mxr_config::LlmFallbackConfig {
+                model: "gpt-6-luna".to_string(),
+                context_window: None,
+                endpoints: vec![mxr_config::LlmFallbackEndpointConfig {
+                    base_url: "ollama.example/v1".to_string(),
+                    model: "gemma4:latest".to_string(),
+                    api_key_env: String::new(),
+                    context_window: None,
+                }],
+            }),
+            ..Default::default()
+        };
+        assert!(llm_fallback(&bad_url)
+            .unwrap_err()
+            .contains("must start with http:// or https://"));
+
+        let bad_model = mxr_config::LlmConfig {
+            fallback: Some(mxr_config::LlmFallbackConfig {
+                model: "gpt-6-luna".to_string(),
+                context_window: None,
+                endpoints: vec![mxr_config::LlmFallbackEndpointConfig {
+                    base_url: "https://ollama.example/v1".to_string(),
+                    model: String::new(),
+                    api_key_env: String::new(),
+                    context_window: None,
+                }],
+            }),
+            ..Default::default()
+        };
+        assert!(llm_fallback(&bad_model)
+            .unwrap_err()
+            .contains("llm.fallback.endpoints[0].model is empty"));
+
+        let zero_window = mxr_config::LlmConfig {
+            fallback: Some(mxr_config::LlmFallbackConfig {
+                model: "gpt-6-luna".to_string(),
+                context_window: None,
+                endpoints: vec![mxr_config::LlmFallbackEndpointConfig {
+                    base_url: "https://ollama.example/v1".to_string(),
+                    model: "gemma4:latest".to_string(),
+                    api_key_env: String::new(),
+                    context_window: Some(0),
+                }],
+            }),
+            ..Default::default()
+        };
+        assert!(llm_fallback(&zero_window)
+            .unwrap_err()
+            .contains("context_window is 0"));
     }
 }

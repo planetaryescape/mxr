@@ -242,7 +242,8 @@ public struct ThreadReaderView: View {
                     content: response?.body(for: row.id),
                     myEmail: myEmail,
                     onOpenURL: openFromCanvas,
-                    onFold: { withAnimation(toggleAnimation) { _ = expandedIDs.remove(row.id) } }
+                    onFold: { withAnimation(toggleAnimation) { _ = expandedIDs.remove(row.id) } },
+                    onOpenSender: { openSender(row) }
                 )
                 .id(row.id)
                 .padding(.vertical, MXSpace.l)
@@ -258,7 +259,8 @@ public struct ThreadReaderView: View {
                 content: response?.body(for: latest.id),
                 myEmail: myEmail,
                 onOpenURL: openFromCanvas,
-                onFold: nil
+                onFold: nil,
+                onOpenSender: { openSender(latest) }
             )
             .id(latest.id)
             .padding(.top, MXSpace.l)
@@ -700,6 +702,10 @@ public struct ThreadReaderView: View {
         return false
     }
 
+    private func openSender(_ row: MxrMessageRow) {
+        onNavigate(.sender(email: ThreadPeople.email(row), accountID: row.account_id, name: row.sender))
+    }
+
     private func openFromCanvas(_ url: URL) {
         if !route(url) {
             systemOpenURL(url)
@@ -1032,6 +1038,7 @@ private struct ThreadMessageCard: View {
     let myEmail: String?
     let onOpenURL: (URL) -> Void
     let onFold: (() -> Void)?
+    var onOpenSender: (() -> Void)? = nil
 
     @State private var analysis: EmailHTMLAnalysis?
     @State private var showsQuoted = false
@@ -1133,12 +1140,28 @@ private struct ThreadMessageCard: View {
 
     private var header: some View {
         HStack(alignment: .top, spacing: MXSpace.leadGap) {
-            MXAvatar(name: row.sender)
+            Button {
+                onOpenSender?()
+            } label: {
+                MXAvatar(name: row.sender)
+            }
+            .buttonStyle(.plain)
+            .disabled(onOpenSender == nil)
+            .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: MXSpace.xxs) {
-                Text(row.sender)
-                    .mxFont(.heading)
-                    .foregroundStyle(theme.text1)
-                    .lineLimit(2)
+                Button {
+                    onOpenSender?()
+                } label: {
+                    Text(row.sender)
+                        .mxFont(.heading)
+                        .foregroundStyle(theme.text1)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                }
+                .buttonStyle(.plain)
+                .disabled(onOpenSender == nil)
+                .accessibilityHint(onOpenSender == nil ? "" : "Shows who this sender is and their mail")
+                .accessibilityIdentifier("reader.sender")
                 Text(metaLine)
                     .mxFont(.meta)
                     .foregroundStyle(theme.text2)

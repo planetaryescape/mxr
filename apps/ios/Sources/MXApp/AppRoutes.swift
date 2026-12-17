@@ -29,14 +29,23 @@ public enum AppRoute: Hashable, Sendable {
     case activity
     case analytics
     case analyticsDashboard(id: String)
+    case ask(initialQuestion: String? = nil)
+    case sender(email: String, accountID: String? = nil, name: String? = nil)
+    case subscriptions
+    case jobs
+    case diagnostics
+    case invites
+    case recovery
 
     public var showsShellBar: Bool {
         switch self {
-        case .updates, .archive, .mailbox, .messages, .todos, .reading, .arrivals:
+        case .updates, .archive, .mailbox, .messages, .todos, .reading, .arrivals, .subscriptions:
             return true
         case .owed, .deliveries, .promises, .activity, .analytics:
             return true
         case .thread, .person, .todo, .readingItem, .record, .settings, .accounts, .search, .screener:
+        case .thread, .person, .todo, .readingItem, .record, .settings, .accounts, .search, .screener,
+             .ask, .sender, .jobs, .diagnostics, .invites, .recovery:
             return false
         case .rules, .rule:
             return false

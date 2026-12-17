@@ -47,7 +47,8 @@ public struct BoxesSheet: View {
             Box(id: "drafts", title: "Drafts", glyph: .drafts, count: store.drafts.count, route: .mailbox(lensKind: "drafts", title: "Drafts")),
             Box(id: "sent", title: "Sent", glyph: .sent, count: 0, route: .mailbox(lensKind: "sent", title: "Sent")),
             Box(id: "all_mail", title: "All mail", glyph: .allMail, count: 0, route: .mailbox(lensKind: "all_mail", title: "All mail")),
-            Box(id: "trash", title: "Trash", glyph: .trash, count: 0, route: .mailbox(lensKind: "trash", title: "Trash"))
+            Box(id: "trash", title: "Trash", glyph: .trash, count: 0, route: .mailbox(lensKind: "trash", title: "Trash")),
+            Box(id: "subscriptions", title: "Subscriptions", glyph: .subscriptions, count: 0, route: .subscriptions)
         ]
     }
 
@@ -67,6 +68,12 @@ public struct BoxesSheet: View {
             .first(where: { $0.id == "labels" })?.items ?? []
     }
 
+    private var categories: [MxrSidebarItem] {
+        (store.mailboxCache["inbox"]?.sidebar?.sections
+            .first(where: { $0.id == "categories" })?.items ?? [])
+            .filter { $0.lens.categoryId != nil }
+    }
+
     public var body: some View {
         NavigationStack {
             ScrollView {
@@ -82,11 +89,41 @@ public struct BoxesSheet: View {
                     .padding(.horizontal, MXSpace.pageX)
                     .padding(.top, MXSpace.s)
 
+                    HomeCard {
+                        listRow(glyph: .ask, title: "Ask", count: 0, showsDivider: false) {
+                            onNavigate(.ask())
+                        }
+                        .accessibilityIdentifier("boxes.ask")
+                    }
+                    .padding(.top, MXSpace.m)
+
                     HomeSectionTitle("Mailboxes")
                     HomeCard {
                         ForEach(Array(mailBoxes.enumerated()), id: \.element.id) { index, box in
                             listRow(glyph: box.glyph, title: box.title, count: box.count, showsDivider: index < mailBoxes.count - 1) {
                                 onNavigate(box.route)
+                            }
+                            .accessibilityIdentifier("boxes.mailbox.\(box.id)")
+                        }
+                    }
+
+                    if !categories.isEmpty {
+                        HomeSectionTitle("Categories")
+                        HomeCard {
+                            ForEach(Array(categories.enumerated()), id: \.element.id) { index, category in
+                                listRow(
+                                    glyph: .category,
+                                    title: category.label,
+                                    count: Int(category.unread),
+                                    showsDivider: index < categories.count - 1
+                                ) {
+                                    onNavigate(.mailbox(
+                                        lensKind: "category",
+                                        title: category.label,
+                                        labelID: category.lens.categoryId ?? category.id
+                                    ))
+                                }
+                                .accessibilityIdentifier("boxes.category.\(category.id)")
                             }
                         }
                     }
@@ -120,8 +157,13 @@ public struct BoxesSheet: View {
                                     count: Int(search.unread_count ?? 0),
                                     showsDivider: index < store.savedSearches.count - 1
                                 ) {
-                                    onSearch(search.query)
+                                    onNavigate(.mailbox(
+                                        lensKind: "saved_search",
+                                        title: search.name,
+                                        labelID: search.name
+                                    ))
                                 }
+                                .accessibilityIdentifier("boxes.saved.\(search.name)")
                             }
                         }
                     }

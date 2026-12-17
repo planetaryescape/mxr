@@ -827,6 +827,10 @@ public enum SampleMailboxProvider {
                 MxrSidebarItem(id: "lbl-family", label: "Family", unread: 1, total: 12, lens: MxrSidebarLens(kind: "label", labelId: "lbl-family"), color: "#69d7a1"),
                 MxrSidebarItem(id: "lbl-work", label: "Work", unread: 4, total: 38, lens: MxrSidebarLens(kind: "label", labelId: "lbl-work"), color: "#5cd5fc"),
                 MxrSidebarItem(id: "lbl-receipts", label: "Receipts", unread: 0, total: 94, lens: MxrSidebarLens(kind: "label", labelId: "lbl-receipts"), color: "#f8ca65")
+            ]),
+            MxrSidebarSection(id: "categories", title: "Categories", items: [
+                MxrSidebarItem(id: "cat-travel", label: "Travel", unread: 1, total: 9, lens: MxrSidebarLens(kind: "category", categoryId: "cat-travel")),
+                MxrSidebarItem(id: "cat-money", label: "Money", unread: 0, total: 21, lens: MxrSidebarLens(kind: "category", categoryId: "cat-money"))
             ])
         ])
         return MxrMailboxResponse(

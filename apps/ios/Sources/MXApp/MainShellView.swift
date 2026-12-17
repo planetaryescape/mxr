@@ -212,6 +212,20 @@ public struct MainShellView: View {
             AnalyticsListView(onNavigate: navigate)
         case .analyticsDashboard(let id):
             AnalyticsDashboardView(id: id, onNavigate: navigate)
+        case .ask(let initialQuestion):
+            AskView(initialQuestion: initialQuestion, onNavigate: navigate)
+        case .sender(let email, let accountID, let name):
+            SenderPageView(email: email, accountID: accountID, name: name, onNavigate: navigate)
+        case .subscriptions:
+            SubscriptionsView(onNavigate: navigate)
+        case .jobs:
+            JobsView()
+        case .diagnostics:
+            DiagnosticsView()
+        case .invites:
+            InvitesView(onNavigate: navigate)
+        case .recovery:
+            RecoveryView()
         }
     }
 

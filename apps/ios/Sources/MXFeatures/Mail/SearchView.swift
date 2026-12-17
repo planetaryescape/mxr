@@ -143,10 +143,44 @@ public struct SearchView: View {
         .padding(.bottom, MXSpace.s)
     }
 
+    private func askRow(question: String?) -> some View {
+        Button {
+            onNavigate(.ask(initialQuestion: question))
+        } label: {
+            HStack(spacing: MXSpace.m) {
+                MXIcon(.ask, size: .row)
+                    .foregroundStyle(theme.signal)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(question.map { "Ask: \($0)" } ?? "Ask about your mail")
+                        .mxFont(.body)
+                        .foregroundStyle(theme.text1)
+                        .lineLimit(1)
+                    Text(question == nil ? "Get an answer with the emails it comes from" : "Get an answer instead of a list")
+                        .mxFont(.meta)
+                        .foregroundStyle(theme.text2)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: MXSpace.s)
+                MXIcon(.chevronRight, size: .meta)
+                    .foregroundStyle(theme.text3)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, MXSpace.rowX)
+            .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.mxRow)
+        .accessibilityIdentifier("search.ask")
+    }
+
     @ViewBuilder
     private var startSection: some View {
         let saved = store.savedSearches
         let recent = store.recentSearches
+        askRow(question: nil)
+            .padding(.top, MXSpace.s)
+        MXHairline()
         if saved.isEmpty && recent.isEmpty {
             MXEmptyState(
                 title: "Search all your mail.",
@@ -240,6 +274,9 @@ public struct SearchView: View {
 
     @ViewBuilder
     private func resultsSection(for text: String) -> some View {
+        askRow(question: text)
+            .padding(.top, MXSpace.s)
+        MXHairline()
         if let notice = phoneNotice {
             Text(notice)
                 .mxFont(.meta)

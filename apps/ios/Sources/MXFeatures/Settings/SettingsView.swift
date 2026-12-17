@@ -151,6 +151,16 @@ public struct SettingsView: View {
                 }
                 .padding(.horizontal, MXSpace.pageX)
                 .padding(.vertical, MXSpace.m)
+
+                MXHairline()
+                MXSectionHeader("System")
+
+                VStack(alignment: .leading, spacing: 0) {
+                    systemRow(.jobs, title: "Jobs", detail: "Long mail operations and their progress", route: .jobs, id: "jobs")
+                    systemRow(.diagnostics, title: "Diagnostics", detail: "Server health, sync, logs and events", route: .diagnostics, id: "diagnostics")
+                    systemRow(.invite, title: "Invites", detail: "Calendar invites found in your mail", route: .invites, id: "invites")
+                    systemRow(.recovery, title: "Recovery", detail: "Restore a profile from a backup", route: .recovery, id: "recovery")
+                }
             }
             .padding(.bottom, 80)
         }
@@ -174,6 +184,34 @@ public struct SettingsView: View {
                 }
             )
         }
+    }
+
+    private func systemRow(_ glyph: MXGlyph, title: String, detail: String, route: AppRoute, id: String) -> some View {
+        NavigationLink(value: route) {
+            HStack(spacing: MXSpace.m) {
+                MXIcon(glyph, size: .row)
+                    .foregroundStyle(theme.signal)
+                    .frame(width: 28)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .mxFont(.body)
+                        .foregroundStyle(theme.text1)
+                    Text(detail)
+                        .mxFont(.meta)
+                        .foregroundStyle(theme.text2)
+                }
+                Spacer(minLength: MXSpace.s)
+                MXIcon(.chevronRight, size: .meta)
+                    .foregroundStyle(theme.text3)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, MXSpace.pageX)
+            .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.mxRow)
+        .accessibilityIdentifier("settings.system.\(id)")
     }
 
     private func themeSwatch(_ id: MXThemeID) -> some View {

@@ -665,9 +665,17 @@ public actor MxrAPIClient {
             URLQueryItem(name: "limit", value: String(limit)),
             URLQueryItem(name: "offset", value: String(offset))
         ]
-        if let labelID { query.append(URLQueryItem(name: "label_id", value: labelID)) }
+        if let labelID { query.append(URLQueryItem(name: Self.mailboxLensParameter(lensKind), value: labelID)) }
         if let accountID { query.append(URLQueryItem(name: "account", value: accountID)) }
         return try await get("/api/v1/mail/mailbox", query: query)
+    }
+
+    public static func mailboxLensParameter(_ lensKind: String) -> String {
+        switch lensKind {
+        case "category": "category_id"
+        case "saved_search": "saved_search"
+        default: "label_id"
+        }
     }
 
     public func fetchThread(threadID: String, limit: Int = 50) async throws -> MxrThreadResponse {

@@ -38,7 +38,7 @@ enum RuleEditorRules {
         ("treatment:reading", "Sort into Reading")
     ]
 
-    static let actionPresets: [String] = ["archive", "mark-read,archive", "label:Receipts", "star", "trash"]
+    static let actionPresets: [String] = ["archive", "mark-read,archive", "label:Receipts", "move:Archive", "star", "trash", "spam"]
 
     static func isCategory(form: MxrRuleForm, saved: MxrRuleForm?) -> Bool {
         MxrRuleActions.hasCategoryActions(form.action) || MxrRuleActions.hasCategoryActions(saved?.action ?? "")

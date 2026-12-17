@@ -166,6 +166,8 @@ public struct MxrSubscription: Decodable, Sendable, Equatable, Identifiable {
     public let sender_name: String?
     public let sender_email: String
     public let message_count: UInt32
+    public let opened_count: UInt32?
+    public let archived_unread_count: UInt32?
     public let latest_message_id: String
     public let latest_thread_id: String
     public let latest_subject: String
@@ -175,8 +177,9 @@ public struct MxrSubscription: Decodable, Sendable, Equatable, Identifiable {
     public let unread: Bool
 
     enum CodingKeys: String, CodingKey {
-        case account_id, sender_name, sender_email, message_count, latest_message_id, latest_thread_id
-        case latest_subject, latest_snippet, latest_date, latest_has_attachments, unread
+        case account_id, sender_name, sender_email, message_count, opened_count, archived_unread_count
+        case latest_message_id, latest_thread_id, latest_subject, latest_snippet, latest_date
+        case latest_has_attachments, unread
     }
 
     public init(
@@ -184,6 +187,8 @@ public struct MxrSubscription: Decodable, Sendable, Equatable, Identifiable {
         sender_name: String?,
         sender_email: String,
         message_count: UInt32,
+        opened_count: UInt32? = nil,
+        archived_unread_count: UInt32? = nil,
         latest_message_id: String,
         latest_thread_id: String,
         latest_subject: String,
@@ -196,6 +201,8 @@ public struct MxrSubscription: Decodable, Sendable, Equatable, Identifiable {
         self.sender_name = sender_name
         self.sender_email = sender_email
         self.message_count = message_count
+        self.opened_count = opened_count
+        self.archived_unread_count = archived_unread_count
         self.latest_message_id = latest_message_id
         self.latest_thread_id = latest_thread_id
         self.latest_subject = latest_subject
@@ -211,6 +218,8 @@ public struct MxrSubscription: Decodable, Sendable, Equatable, Identifiable {
         sender_name = try c.decodeIfPresent(String.self, forKey: .sender_name)
         sender_email = try c.decode(String.self, forKey: .sender_email)
         message_count = try c.decodeIfPresent(UInt32.self, forKey: .message_count) ?? 0
+        opened_count = try c.decodeIfPresent(UInt32.self, forKey: .opened_count)
+        archived_unread_count = try c.decodeIfPresent(UInt32.self, forKey: .archived_unread_count)
         latest_message_id = try c.decode(String.self, forKey: .latest_message_id)
         latest_thread_id = try c.decode(String.self, forKey: .latest_thread_id)
         latest_subject = try c.decodeIfPresent(String.self, forKey: .latest_subject) ?? ""
@@ -223,6 +232,15 @@ public struct MxrSubscription: Decodable, Sendable, Equatable, Identifiable {
     public var displayName: String {
         if let name = sender_name?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty { return name }
         return sender_email
+    }
+
+    public var openRate: Double? {
+        guard let opened_count, message_count > 0 else { return nil }
+        return min(Double(opened_count) / Double(message_count), 1)
+    }
+
+    public var openRateText: String? {
+        openRate.map { "\(Int(($0 * 100).rounded()))% read" }
     }
 }
 
@@ -325,12 +343,14 @@ public struct MxrUnsubscribePurgeResult: Decodable, Sendable, Equatable {
 
 public enum MxrSubscriptionSort: String, CaseIterable, Sendable {
     case volume
+    case leastOpened
     case recent
     case name
 
     public var title: String {
         switch self {
         case .volume: "Volume"
+        case .leastOpened: "Least read"
         case .recent: "Recent"
         case .name: "Name"
         }
@@ -338,6 +358,22 @@ public enum MxrSubscriptionSort: String, CaseIterable, Sendable {
 
     public func sorted(_ items: [MxrSubscription]) -> [MxrSubscription] {
         switch self {
+        case .leastOpened:
+            items.sorted { a, b in
+                switch (a.openRate, b.openRate) {
+                case let (left?, right?) where left != right:
+                    return left < right
+                case (nil, .some):
+                    return false
+                case (.some, nil):
+                    return true
+                default:
+                    if a.archived_unread_count != b.archived_unread_count {
+                        return (a.archived_unread_count ?? 0) > (b.archived_unread_count ?? 0)
+                    }
+                    return a.message_count > b.message_count
+                }
+            }
         case .volume:
             items.sorted {
                 $0.message_count != $1.message_count ? $0.message_count > $1.message_count : $0.latest_date > $1.latest_date

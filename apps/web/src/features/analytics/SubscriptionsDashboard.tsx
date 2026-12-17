@@ -151,7 +151,7 @@ const rowId = (row: SubscriptionSummary) => `${row.account_id ?? ""}:${row.sende
 
 function openRate(row: SubscriptionSummary): number {
   if (!row.message_count) return 0;
-  return (row.opened_count ?? 0) / row.message_count;
+  return row.opened_count / row.message_count;
 }
 
 function openRateLabel(row: SubscriptionSummary): string {

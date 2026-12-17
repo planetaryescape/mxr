@@ -8,8 +8,12 @@ public struct MxrRuleSummary: Decodable, Sendable, Identifiable, Equatable {
     public let priority: Int
     public let condition: String?
     public let action: String?
+    public let last_fired_at: String?
+    public let fire_count: Int
 
-    enum CodingKeys: String, CodingKey { case id, account_id, name, enabled, priority, condition, action }
+    enum CodingKeys: String, CodingKey {
+        case id, account_id, name, enabled, priority, condition, action, last_fired_at, fire_count
+    }
 
     public init(
         id: String,
@@ -18,7 +22,9 @@ public struct MxrRuleSummary: Decodable, Sendable, Identifiable, Equatable {
         enabled: Bool = true,
         priority: Int = 100,
         condition: String?,
-        action: String?
+        action: String?,
+        last_fired_at: String? = nil,
+        fire_count: Int = 0
     ) {
         self.id = id
         self.account_id = account_id
@@ -27,6 +33,8 @@ public struct MxrRuleSummary: Decodable, Sendable, Identifiable, Equatable {
         self.priority = priority
         self.condition = condition
         self.action = action
+        self.last_fired_at = last_fired_at
+        self.fire_count = fire_count
     }
 
     public init(from decoder: Decoder) throws {
@@ -38,6 +46,16 @@ public struct MxrRuleSummary: Decodable, Sendable, Identifiable, Equatable {
         priority = try c.decodeIfPresent(Int.self, forKey: .priority) ?? 100
         condition = try c.decodeIfPresent(String.self, forKey: .condition)
         action = try c.decodeIfPresent(String.self, forKey: .action)
+        last_fired_at = try c.decodeIfPresent(String.self, forKey: .last_fired_at)
+        fire_count = try c.decodeIfPresent(Int.self, forKey: .fire_count) ?? 0
+    }
+
+    public var lastFiredDate: Date? { last_fired_at.flatMap(MXDate.parseISO8601) }
+
+    public func runSummary(now: Date = .now) -> String {
+        guard fire_count > 0, let lastFiredDate else { return "Never ran" }
+        let matches = fire_count == 1 ? "1 match" : "\(fire_count) matches"
+        return "Ran \(MXDate.relativeShort(lastFiredDate, now: now)) · \(matches)"
     }
 
     public var form: MxrRuleForm? {

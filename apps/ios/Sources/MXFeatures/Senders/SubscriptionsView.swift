@@ -105,7 +105,7 @@ public struct SubscriptionsView: View {
             } label: {
                 MXRow(
                     primary: item.displayName,
-                    secondary: "\(MailText.plural(Int(item.message_count), "email")) · \(item.latest_subject.isEmpty ? "No subject" : item.latest_subject)",
+                    secondary: secondary(for: item),
                     isUnread: item.unread,
                     isLit: store.litRowID == item.id
                 ) {
@@ -138,6 +138,16 @@ public struct SubscriptionsView: View {
                 Label("Unsubscribe", systemImage: MXGlyph.unsubscribe.systemName)
             }
         }
+    }
+
+    private func secondary(for item: MxrSubscription) -> String {
+        [
+            MailText.plural(Int(item.message_count), "email"),
+            item.openRateText,
+            item.latest_subject.isEmpty ? "No subject" : item.latest_subject
+        ]
+        .compactMap { $0 }
+        .joined(separator: " · ")
     }
 
     private func target(for item: MxrSubscription) -> UnsubscribeTarget {

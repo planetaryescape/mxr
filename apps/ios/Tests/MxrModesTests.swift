@@ -194,6 +194,18 @@ struct MxrModesTextTests {
         #expect(SubscriptionsDashboardView.sorted(rows, by: .recent).first?.sender_email == "ignored@x")
     }
 
+    @Test func subscriptionsDashboardLeavesUnknownOpenRatesLast() {
+        let date = Date(timeIntervalSince1970: 0)
+        let rows = [
+            MxrSenderSubscription(account_id: "a", sender_email: "unknown@x", sender_name: nil, message_count: 90, opened_count: nil, latest_message_id: "1", latest_subject: "", latest_date: date),
+            MxrSenderSubscription(account_id: "a", sender_email: "quiet@x", sender_name: nil, message_count: 4, opened_count: 0, archived_unread_count: 1, latest_message_id: "2", latest_subject: "", latest_date: date),
+            MxrSenderSubscription(account_id: "a", sender_email: "buried@x", sender_name: nil, message_count: 4, opened_count: 0, archived_unread_count: 4, latest_message_id: "3", latest_subject: "", latest_date: date)
+        ]
+        #expect(SubscriptionsDashboardView.sorted(rows, by: .lowOpen).map(\.sender_email) == ["buried@x", "quiet@x", "unknown@x"])
+        #expect(SubscriptionsDashboardView.openedText(rows[0]) == nil)
+        #expect(SubscriptionsDashboardView.openedText(rows[1]) == "0% opened")
+    }
+
     @Test func modeCountsReadPlainly() {
         #expect(ModeCount.plural(1, "entry", "entries") == "1 entry")
         #expect(ModeCount.plural(3, "entry", "entries") == "3 entries")

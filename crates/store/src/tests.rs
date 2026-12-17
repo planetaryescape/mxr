@@ -1798,3 +1798,41 @@ async fn message_id_dedup_and_reply_pairs_match_case_and_angle_brackets() {
             .unwrap();
     assert_eq!(chosen_parent, competing.id.as_str());
 }
+
+#[tokio::test]
+async fn rule_fire_stats_count_every_run_and_keep_the_newest_time() {
+    let store = Store::in_memory().await.unwrap();
+    let base = chrono::Utc.with_ymd_and_hms(2026, 12, 1, 9, 0, 0).unwrap();
+    for (rule_id, offset_secs, success) in [
+        ("rule-a", 0, true),
+        ("rule-a", 3_600, false),
+        ("rule-a", 60, true),
+        ("rule-b", 30, true),
+    ] {
+        store
+            .insert_rule_log(RuleLogInput {
+                rule_id,
+                rule_name: rule_id,
+                message_id: "message-1",
+                actions_applied_json: "[]",
+                timestamp: base + Duration::seconds(offset_secs),
+                success,
+                error: None,
+            })
+            .await
+            .unwrap();
+    }
+
+    let stats = store.rule_fire_stats().await.unwrap();
+
+    assert_eq!(stats.len(), 2);
+    assert_eq!(
+        stats["rule-a"],
+        RuleFireStats {
+            last_fired_at: (base + Duration::seconds(3_600)).to_rfc3339(),
+            fire_count: 3,
+        }
+    );
+    assert_eq!(stats["rule-b"].fire_count, 1);
+    assert!(!stats.contains_key("rule-c"));
+}

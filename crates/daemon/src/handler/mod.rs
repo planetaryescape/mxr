@@ -2501,7 +2501,7 @@ enum LabelRefs {
     ProviderIds,
 }
 
-fn role_for_system_ref(reference: &str) -> Option<mxr_core::types::Role> {
+pub(crate) fn role_for_system_ref(reference: &str) -> Option<mxr_core::types::Role> {
     match reference.to_ascii_uppercase().as_str() {
         "INBOX" => Some(mxr_core::types::Role::Inbox),
         "TRASH" => Some(mxr_core::types::Role::Trash),

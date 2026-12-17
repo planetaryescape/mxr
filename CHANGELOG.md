@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.343](https://github.com/planetaryescape/mxr/compare/v0.6.342...v0.6.343) (2026-12-17)
+
+
+### Bug Fixes
+
+* **todos:** sort overdue items first and highlight them red across web and Raycast ([#1296](https://github.com/planetaryescape/mxr/issues/1296)) ([c922c9a](https://github.com/planetaryescape/mxr/commit/c922c9aac509c1fc51dd6a9a2274a5a68ea96d78))
+
 ## [0.6.342](https://github.com/planetaryescape/mxr/compare/v0.6.341...v0.6.342) (2026-12-16)
 
 

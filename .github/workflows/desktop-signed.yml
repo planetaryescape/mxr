@@ -96,11 +96,11 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ inputs.target }}
+      # No npm cache: this runs on the self-hosted Mac runner where ~/.npm is
+      # already warm on disk; saving a tag-scoped cache stalls for 20+ minutes.
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-          cache: npm
-          cache-dependency-path: apps/desktop/package-lock.json
 
       - name: Install the Tauri CLI
         working-directory: apps/desktop

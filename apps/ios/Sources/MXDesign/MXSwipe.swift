@@ -155,6 +155,8 @@ public struct MXSwipeRow<Content: View>: View {
             MXSwipePanGesture(
                 isEnabled: !isCommitting && (leading != nil || trailing != nil),
                 isRightToLeft: layoutDirection == .rightToLeft,
+                allowsLeading: leading != nil,
+                allowsTrailing: trailing != nil,
                 onBegan: began,
                 onChanged: changed,
                 onEnded: ended,
@@ -376,6 +378,8 @@ struct MXCollapseLayout: Layout {
 struct MXSwipePanGesture: UIGestureRecognizerRepresentable {
     let isEnabled: Bool
     let isRightToLeft: Bool
+    let allowsLeading: Bool
+    let allowsTrailing: Bool
     let onBegan: () -> Void
     let onChanged: (CGFloat) -> Void
     let onEnded: (CGFloat, CGFloat) -> Void
@@ -390,12 +394,16 @@ struct MXSwipePanGesture: UIGestureRecognizerRepresentable {
         recognizer.maximumNumberOfTouches = 1
         recognizer.delegate = context.coordinator
         context.coordinator.isRightToLeft = isRightToLeft
+        context.coordinator.allowsLeading = allowsLeading
+        context.coordinator.allowsTrailing = allowsTrailing
         recognizer.isEnabled = isEnabled
         return recognizer
     }
 
     func updateUIGestureRecognizer(_ recognizer: UIPanGestureRecognizer, context: Context) {
         context.coordinator.isRightToLeft = isRightToLeft
+        context.coordinator.allowsLeading = allowsLeading
+        context.coordinator.allowsTrailing = allowsTrailing
         recognizer.isEnabled = isEnabled
     }
 
@@ -421,6 +429,8 @@ struct MXSwipePanGesture: UIGestureRecognizerRepresentable {
 @MainActor
 final class MXSwipePanDelegate: NSObject, UIGestureRecognizerDelegate {
     var isRightToLeft = false
+    var allowsLeading = true
+    var allowsTrailing = true
 
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         guard let pan = gestureRecognizer as? UIPanGestureRecognizer, let window = pan.view?.window else { return false }
@@ -431,12 +441,18 @@ final class MXSwipePanDelegate: NSObject, UIGestureRecognizerDelegate {
         if fromLeadingEdge < MXSwipeMetrics.edgeIgnore { return false }
         var horizontal = abs(translation.x)
         var vertical = abs(translation.y)
+        var signedX = translation.x
         if hypot(horizontal, vertical) < 1 {
             let velocity = pan.velocity(in: window)
             horizontal = abs(velocity.x)
             vertical = abs(velocity.y)
+            signedX = velocity.x
         }
-        return horizontal >= vertical * MXSwipeMetrics.axisLockRatio
+        guard horizontal >= vertical * MXSwipeMetrics.axisLockRatio else { return false }
+        let travel = isRightToLeft ? -signedX : signedX
+        if travel > 0 && !allowsLeading { return false }
+        if travel < 0 && !allowsTrailing { return false }
+        return true
     }
 
     func gestureRecognizer(

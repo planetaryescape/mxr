@@ -103,7 +103,12 @@ public struct UpdatesView: View {
         .mxOfflineBanner(store.offlineBannerMessage)
         .mxLowTideWork(place: "updates", hasWork: !(digest?.isEmpty ?? true))
         .task {
-            if store.updatesData == nil { await load() }
+            await load()
+        }
+        .onAppear {
+            if store.updatesData != nil {
+                Task { await load() }
+            }
         }
         .sheet(item: $sheets.tuneLine) { line in
             TuneSourceSheet(line: line) { setting, label in
@@ -253,13 +258,20 @@ public struct UpdatesView: View {
                 .buttonStyle(.mxRow)
                 .accessibilityValue(expanded ? "Expanded" : "Folded")
                 if expanded {
-                    peek(line)
+                    peek(line, actions: actions)
                         .transition(.opacity)
                 }
             }
         }
         .contextMenu {
             MXSwipeActionButtons(leading: edges.leading, trailing: edges.trailing)
+            if actions.canTriage && (line.unread ?? false) && !line.message_ids.isEmpty {
+                Button {
+                    screen.tuneLine = line
+                } label: {
+                    Label("Tune \(line.source_name)", systemImage: MXGlyph.tune.systemName)
+                }
+            }
         }
     }
 
@@ -267,7 +279,7 @@ public struct UpdatesView: View {
         tracker.state == "delivered" || tracker.outcome == "delivered"
     }
 
-    private func peek(_ line: MxrUpdateLine) -> some View {
+    private func peek(_ line: MxrUpdateLine, actions: ModeActions) -> some View {
         VStack(alignment: .leading, spacing: MXSpace.s) {
             Text(line.fact)
                 .mxFont(.reading)
@@ -277,18 +289,31 @@ public struct UpdatesView: View {
             if !ModeText.reason(line.why).isEmpty {
                 MXWhyHereLine(modeGlyph: .updates, reason: ModeText.reason(line.why))
             }
-            HStack(alignment: .center, spacing: MXSpace.s) {
-                Text(MXDate.received(line.latest_at))
-                    .mxFont(.meta)
-                    .foregroundStyle(theme.text2)
-                Spacer(minLength: MXSpace.s)
+            Text(MXDate.received(line.latest_at))
+                .mxFont(.meta)
+                .foregroundStyle(theme.text2)
+            MailFlowLayout(spacing: MXSpace.xs) {
+                if actions.canTriage {
+                    MXQuietButton("Done", glyph: .check, tone: .signal) {
+                        Task { await actions.letGoSource(line) }
+                    }
+                    .fixedSize()
+                }
+                if actions.canTriage && (line.unread ?? false) && !line.message_ids.isEmpty {
+                    MXQuietButton("Mark seen", glyph: .seen, tone: .secondary) {
+                        Task { await actions.markSeen(line) }
+                    }
+                    .fixedSize()
+                }
                 if let threadID = line.latest_thread_id ?? line.thread_ids.first {
                     MXQuietButton("Open email", glyph: .inbox) {
                         let index = line.thread_ids.firstIndex(of: threadID) ?? 0
                         onNavigate(.thread(threadID: threadID, listThreadIDs: line.thread_ids, index: index))
                     }
+                    .fixedSize()
                 }
             }
+            .padding(.leading, -MXSpace.s)
         }
         .padding(.leading, MXSpace.rowX + MXSpace.leadW + MXSpace.leadGap)
         .padding(.trailing, MXSpace.rowX)
@@ -298,20 +323,19 @@ public struct UpdatesView: View {
     private func lineEdges(_ line: MxrUpdateLine, actions: ModeActions) -> (leading: MXSwipeEdge?, trailing: MXSwipeEdge?) {
         guard actions.canTriage else { return (nil, nil) }
         let screen = self.screen
-        var leading: MXSwipeEdge?
+        let done = MXSwipeAction(id: "let-go", title: "Done", glyph: .check, tone: .signal) {
+            Task { await actions.letGoSource(line) }
+        }
         if line.unread ?? false, !line.message_ids.isEmpty {
-            let seen = MXSwipeAction(id: "seen", title: "Mark seen", glyph: .seen, tone: .signal, removesRow: false) {
+            let seen = MXSwipeAction(id: "seen", title: "Mark seen", glyph: .seen, tone: .neutral, removesRow: false) {
                 Task { await actions.markSeen(line) }
             }
-            leading = MXSwipeEdge(short: seen)
-        }
-        let letGo = MXSwipeAction(id: "let-go", title: "Let go of this source", glyph: .letGo, tone: .signal) {
-            Task { await actions.letGoSource(line) }
+            return (nil, MXSwipeEdge(short: done, long: seen))
         }
         let tune = MXSwipeAction(id: "tune", title: "Tune \(line.source_name)", glyph: .tune, tone: .neutral, opensSheet: true) {
             screen.tuneLine = line
         }
-        return (leading, MXSwipeEdge(short: letGo, long: tune))
+        return (nil, MXSwipeEdge(short: done, long: tune))
     }
 
     private func load() async {
@@ -343,6 +367,7 @@ public struct UpdatesView: View {
                 let result = try await store.api.letGoUpdates(
                     accountID: store.selectedAccountID,
                     sourceKey: nil,
+                    cut: data.cut.at,
                     selectionToken: data.selection_token.isEmpty ? nil : data.selection_token,
                     dryRun: false
                 )

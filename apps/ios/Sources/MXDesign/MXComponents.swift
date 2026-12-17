@@ -67,6 +67,7 @@ public struct MXAccountMark: View {
             .mxFont(.meta, weight: 700)
             .foregroundStyle(colors.ink)
             .lineLimit(1)
+            .fixedSize()
             .padding(.horizontal, 5)
             .frame(minWidth: MXSize.accountMarkHeight, minHeight: MXSize.accountMarkHeight)
             .background(RoundedRectangle(cornerRadius: MXRadius.control, style: .continuous).fill(colors.fill))
@@ -1536,13 +1537,29 @@ public struct MXWhyHereLine: View {
         self.onMoveSender = onMoveSender
     }
 
+    public nonisolated static func cleanReason(_ raw: String) -> String {
+        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        while true {
+            let lowered = text.lowercased()
+            if lowered.hasPrefix("here because:") {
+                text = String(text.dropFirst("here because:".count)).trimmingCharacters(in: .whitespacesAndNewlines)
+            } else if lowered.hasPrefix("here because ") {
+                text = String(text.dropFirst("here because ".count)).trimmingCharacters(in: .whitespacesAndNewlines)
+            } else {
+                break
+            }
+        }
+        return text
+    }
+
     public var body: some View {
+        let cleaned = Self.cleanReason(reason)
         VStack(alignment: .leading, spacing: MXSpace.xs) {
             HStack(alignment: .firstTextBaseline, spacing: MXSpace.s) {
                 MXIcon(modeGlyph, size: .meta)
                     .foregroundStyle(theme.text3)
                     .accessibilityHidden(true)
-                Text("Here because \(reason)")
+                Text(cleaned.isEmpty ? "Here by rule" : "Here because \(cleaned)")
                     .mxFont(.meta)
                     .foregroundStyle(theme.text2)
                     .fixedSize(horizontal: false, vertical: true)

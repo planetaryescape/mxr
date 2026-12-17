@@ -198,6 +198,20 @@ public struct MainShellView: View {
             AddAccountView()
         case .settingsSection(let section):
             SettingsSectionView(section: section)
+        case .owed:
+            OwedView(onNavigate: navigate)
+        case .focus:
+            FocusView(onNavigate: navigate)
+        case .deliveries:
+            DeliveriesView(onNavigate: navigate)
+        case .promises:
+            PromisesView(onNavigate: navigate)
+        case .activity:
+            ActivityView()
+        case .analytics:
+            AnalyticsListView(onNavigate: navigate)
+        case .analyticsDashboard(let id):
+            AnalyticsDashboardView(id: id, onNavigate: navigate)
         }
     }
 

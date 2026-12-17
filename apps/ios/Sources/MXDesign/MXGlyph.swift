@@ -71,6 +71,15 @@ public enum MXGlyph: String, CaseIterable, Sendable {
     case voice
     case devices
     case key
+    case owed
+    case deliveries
+    case promises
+    case focus
+    case activity
+    case analytics
+    case openExternal
+    case pause
+    case resume
 
     public var systemName: String {
         switch self {
@@ -143,6 +152,15 @@ public enum MXGlyph: String, CaseIterable, Sendable {
         case .voice: "waveform"
         case .devices: "laptopcomputer.and.iphone"
         case .key: "key"
+        case .owed: "person.wave.2"
+        case .deliveries: "shippingbox"
+        case .promises: "hand.raised"
+        case .focus: "scope"
+        case .activity: "clock.arrow.circlepath"
+        case .analytics: "chart.bar"
+        case .openExternal: "arrow.up.right.square"
+        case .pause: "pause.circle"
+        case .resume: "play.circle"
         }
     }
 
@@ -217,6 +235,15 @@ public enum MXGlyph: String, CaseIterable, Sendable {
         case .voice: "Voice"
         case .devices: "Devices"
         case .key: "Key"
+        case .owed: "Owed"
+        case .deliveries: "Deliveries"
+        case .promises: "Promises"
+        case .focus: "Focus"
+        case .activity: "Activity"
+        case .analytics: "Analytics"
+        case .openExternal: "Open in Safari"
+        case .pause: "Pause"
+        case .resume: "Resume"
         }
     }
 

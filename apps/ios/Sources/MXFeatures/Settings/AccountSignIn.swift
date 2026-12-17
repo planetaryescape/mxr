@@ -9,28 +9,41 @@ final class AccountSignInFlow {
     private(set) var isStarting = false
     private(set) var isFinishing = false
     private(set) var isFinished = false
+    private(set) var usesInAppBrowser = false
+    private(set) var finishedOnItsOwn = false
 
     private var config: MxrAccountConfigInput?
     private var reauthorize = false
     private var pollTask: Task<Void, Never>?
+    private var listener: LoopbackRedirectListener?
+    private var redirectTask: Task<Void, Never>?
+    private let browser = GoogleSignInBrowser()
+    private static let googleWindow: TimeInterval = 600
 
     var isActive: Bool { session != nil || isStarting || problem != nil }
 
     func start(api: MxrAPIClient, config: MxrAccountConfigInput, reauthorize: Bool) async {
         stopPolling()
+        tearDownGoogle()
         self.config = config
         self.reauthorize = reauthorize
         session = nil
         problem = nil
         isFinished = false
+        finishedOnItsOwn = false
+        usesInAppBrowser = config.isGmail
         isStarting = true
         defer { isStarting = false }
+        if config.isGmail {
+            await startGoogle(api: api, config: config, reauthorize: reauthorize)
+            return
+        }
         do {
             let started = try await api.startAuthSession(config, reauthorize: reauthorize)
             session = started
             poll(api: api)
         } catch {
-            problem = SettingsProblem(error, doing: "start sign-in").message
+            problem = Self.startProblem(error)
         }
     }
 
@@ -61,6 +74,7 @@ final class AccountSignInFlow {
 
     func cancel(api: MxrAPIClient) async {
         stopPolling()
+        tearDownGoogle()
         if let id = session?.session_id, session?.isTerminal == false {
             try? await api.cancelAuthSession(id: id)
         }
@@ -71,6 +85,126 @@ final class AccountSignInFlow {
     func stopPolling() {
         pollTask?.cancel()
         pollTask = nil
+    }
+
+    private static func startProblem(_ error: Error) -> String {
+        if case MxrAPIError.serverError(_, _, let message) = error, message.contains("runs only on the host") {
+            return "Your computer does not let a paired phone sign in to mail accounts. Do it in mxr on that computer, or connect this phone with the computer's host token."
+        }
+        return SettingsProblem(error, doing: "start sign-in").message
+    }
+
+    private func startGoogle(api: MxrAPIClient, config: MxrAccountConfigInput, reauthorize: Bool) async {
+        let listener = LoopbackRedirectListener()
+        self.listener = listener
+        let port: UInt16
+        do {
+            port = try await listener.start()
+        } catch {
+            guard self.listener === listener else { return }
+            self.listener = nil
+            problem = "This phone could not get ready for Google sign-in. Try again."
+            return
+        }
+        let started: MxrAuthSession
+        do {
+            started = try await api.startGmailLoopbackSession(config, reauthorize: reauthorize, redirectPort: port)
+        } catch {
+            listener.stop()
+            guard self.listener === listener else { return }
+            self.listener = nil
+            problem = Self.startProblem(error)
+            return
+        }
+        guard self.listener === listener else {
+            listener.stop()
+            try? await api.cancelAuthSession(id: started.session_id)
+            return
+        }
+        session = started
+        if started.state == "authorized" || started.isTerminal {
+            listener.stop()
+            self.listener = nil
+            return
+        }
+        guard let url = started.auth_url.flatMap(URL.init(string:)),
+              let expectedState = LoopbackRedirect.expectedState(authURL: url, port: port) else {
+            await abandonGoogle(api: api, sessionID: started.session_id, problem: "Update mxr on your computer to sign in to Gmail from this phone.")
+            return
+        }
+        let opened = browser.open(url) { [weak self] in
+            guard let self, self.listener === listener else { return }
+            Task { await self.abandonGoogle(api: api, sessionID: started.session_id, problem: "Sign-in was cancelled.") }
+        }
+        guard opened else {
+            await abandonGoogle(api: api, sessionID: started.session_id, problem: "Could not open Google sign-in. Try again.")
+            return
+        }
+        redirectTask = Task { [weak self] in
+            let result: Result<LoopbackRedirect.Outcome, Error>
+            do {
+                result = .success(try await listener.waitForRedirect(expectedState: expectedState, timeout: Self.googleWindow))
+            } catch {
+                result = .failure(error)
+            }
+            await self?.handleRedirect(result, from: listener, api: api, sessionID: started.session_id)
+        }
+    }
+
+    private func handleRedirect(
+        _ result: Result<LoopbackRedirect.Outcome, Error>,
+        from listener: LoopbackRedirectListener,
+        api: MxrAPIClient,
+        sessionID: String
+    ) async {
+        guard self.listener === listener else { return }
+        switch result {
+        case .success(.code(let code, let state)):
+            self.listener = nil
+            redirectTask = nil
+            browser.close()
+            isFinishing = true
+            defer { isFinishing = false }
+            do {
+                let done = try await api.completeAuthSession(id: sessionID, code: code, state: state)
+                session = done
+                if done.state == "authorized" {
+                    isFinished = true
+                    finishedOnItsOwn = true
+                }
+            } catch {
+                problem = SettingsProblem(error, doing: "finish sign-in").message
+                if let latest = try? await api.fetchAuthSession(id: sessionID) {
+                    session = latest
+                }
+            }
+        case .success(.denied(let reason)):
+            let text = reason == "access_denied"
+                ? "Google sign-in was not allowed. Try again when you are ready."
+                : "Google stopped the sign-in (\(reason)). Try again."
+            await abandonGoogle(api: api, sessionID: sessionID, problem: text)
+        case .failure(LoopbackRedirectError.timedOut):
+            await abandonGoogle(api: api, sessionID: sessionID, problem: "Google sign-in took too long. Try again.")
+        case .failure(LoopbackRedirectError.stopped), .failure(is CancellationError):
+            return
+        case .failure:
+            await abandonGoogle(api: api, sessionID: sessionID, problem: "This phone stopped waiting for Google. Try again.")
+        }
+    }
+
+    private func abandonGoogle(api: MxrAPIClient, sessionID: String, problem text: String) async {
+        tearDownGoogle()
+        session = nil
+        problem = text
+        try? await api.cancelAuthSession(id: sessionID)
+    }
+
+    private func tearDownGoogle() {
+        redirectTask?.cancel()
+        redirectTask = nil
+        listener?.stop()
+        listener = nil
+        browser.close()
     }
 
     private func poll(api: MxrAPIClient) {
@@ -132,7 +266,7 @@ struct AccountSignInPanel: View {
                     .foregroundStyle(statusColor(session))
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("accounts.signin.status")
-                if let url = session.signInURL, !session.isTerminal {
+                if let url = session.signInURL, !session.isTerminal, !flow.usesInAppBrowser {
                     MXSecondaryButton("Open \(provider) sign-in", glyph: .share, fullWidth: true) {
                         openURL(url)
                     }
@@ -162,6 +296,15 @@ struct AccountSignInPanel: View {
                     MXSecondaryButton("Start over", glyph: .retry, fullWidth: true) {
                         Task { await flow.restart(api: store.api) }
                     }
+                }
+                if flow.usesInAppBrowser && flow.isFinishing {
+                    HStack(spacing: MXSpace.s) {
+                        ProgressView().tint(theme.text3)
+                        Text("Saving your Gmail account.")
+                            .mxFont(.body)
+                            .foregroundStyle(theme.text2)
+                    }
+                    .accessibilityIdentifier("accounts.signin.saving")
                 }
             } else if flow.isStarting {
                 HStack(spacing: MXSpace.s) {
@@ -198,6 +341,11 @@ struct AccountSignInPanel: View {
         )
         .padding(.horizontal, MXSpace.pageX)
         .onDisappear { flow.stopPolling() }
+        .onChange(of: flow.finishedOnItsOwn) { _, finished in
+            guard finished else { return }
+            MXHaptics.shared.pairingApproved()
+            onFinished()
+        }
     }
 
     private func statusColor(_ session: MxrAuthSession) -> Color {

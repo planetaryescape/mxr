@@ -310,12 +310,16 @@ pub(super) struct StartAuthSessionRequest {
     pub(super) reauthorize: bool,
     #[serde(default)]
     pub(super) flow: mxr_protocol::AuthFlowData,
+    #[serde(default)]
+    pub(super) redirect_port: Option<u16>,
 }
 
 #[derive(Debug, Deserialize)]
 pub(super) struct CompleteAuthSessionRequest {
     #[serde(default)]
     pub(super) save_account: bool,
+    #[serde(default)]
+    pub(super) authorization: Option<mxr_protocol::AuthCodeData>,
 }
 
 #[derive(Debug, Deserialize, utoipa::ToSchema)]

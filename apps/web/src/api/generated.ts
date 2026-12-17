@@ -6017,6 +6017,10 @@ export interface components {
             /** @description Lowercase hexadecimal SHA-256 of the complete attachment. */
             sha256: string;
         };
+        AuthCodeData: {
+            code: string;
+            state: string;
+        };
         /** @enum {string} */
         AuthFlowData: "auto" | "installed" | "device";
         AuthSessionData: {
@@ -12052,6 +12056,8 @@ export interface components {
                   cmd: "StartAuthSession";
                   flow?: components["schemas"]["AuthFlowData"];
                   reauthorize: boolean;
+                  /** Format: int32 */
+                  redirect_port?: number | null;
               }
             | {
                   /** @enum {string} */
@@ -12064,6 +12070,7 @@ export interface components {
                   session_id: components["schemas"]["AuthSessionId"];
               }
             | {
+                  authorization?: components["schemas"]["AuthCodeData"] | null;
                   /** @enum {string} */
                   cmd: "CompleteAuthSession";
                   save_account: boolean;

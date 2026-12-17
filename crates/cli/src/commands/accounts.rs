@@ -576,6 +576,7 @@ async fn authorize_and_save_account(
             account,
             reauthorize,
             flow: detect_auth_flow(),
+            redirect_port: None,
         },
     )
     .await?;
@@ -585,6 +586,7 @@ async fn authorize_and_save_account(
         Request::CompleteAuthSession {
             session_id: authorized.session_id,
             save_account: true,
+            authorization: None,
         },
     )
     .await?;

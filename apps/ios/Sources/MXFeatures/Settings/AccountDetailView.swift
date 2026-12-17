@@ -14,7 +14,6 @@ struct AccountDetailView: View {
     @State private var signatureDefaults: [MxrSignatureDefault] = []
     @State private var signatureProblem: String?
     @State private var signIn = AccountSignInFlow()
-    @State private var showsGoogleNote = false
     @State private var newAddress = ""
     @State private var busy: String?
     @State private var testResult: MxrAccountOperationResult?
@@ -109,10 +108,6 @@ struct AccountDetailView: View {
                 store.settingsToast("Signed in again")
                 Task { await reloadAll() }
             }
-        }
-        if showsGoogleNote {
-            HomeSectionTitle("Sign in")
-            googleNote
         }
         syncSection(account)
         mailboxSection(account)
@@ -263,27 +258,6 @@ struct AccountDetailView: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("accounts.detail.test.result")
-    }
-
-    private var googleNote: some View {
-        VStack(alignment: .leading, spacing: MXSpace.m) {
-            Text("Finish Google sign-in on your computer.")
-                .mxFont(.bodyStrong)
-                .foregroundStyle(theme.text1)
-            Text("Google sends you back to the computer that runs mxr after you approve, so this phone cannot finish it. On that computer, open mxr, go to Accounts, open this account and choose Sign in again.")
-                .mxFont(.body)
-                .foregroundStyle(theme.text2)
-                .fixedSize(horizontal: false, vertical: true)
-            Button("Got it") { showsGoogleNote = false }
-                .buttonStyle(MXQuietButtonStyle(tone: .secondary))
-        }
-        .padding(MXSpace.l)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: MXRadius.card, style: .continuous)
-                .fill(theme.inkLamp)
-        )
-        .padding(.horizontal, MXSpace.pageX)
     }
 
     private func mailboxSection(_ account: MxrAccountDetail) -> some View {
@@ -506,15 +480,8 @@ struct AccountDetailView: View {
 
     private func startSignIn(_ account: MxrAccountDetail) {
         guard !store.isSampleMode else { return }
-        switch account.oauthProvider {
-        case .microsoft:
-            showsGoogleNote = false
-            Task { await signIn.start(api: store.api, config: account.config(), reauthorize: true) }
-        case .google:
-            showsGoogleNote = true
-        case nil:
-            break
-        }
+        guard account.oauthProvider != nil else { return }
+        Task { await signIn.start(api: store.api, config: account.config(), reauthorize: true) }
     }
 
     private func reloadAll() async {

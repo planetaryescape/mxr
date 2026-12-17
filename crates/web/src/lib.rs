@@ -2501,6 +2501,7 @@ async fn start_auth_session(
             account: request.account,
             reauthorize: request.reauthorize,
             flow: request.flow,
+            redirect_port: request.redirect_port,
         },
     )
     .await?
@@ -2563,6 +2564,7 @@ async fn complete_auth_session(
         Request::CompleteAuthSession {
             session_id: mxr_protocol::AuthSessionId(session_id),
             save_account: request.save_account,
+            authorization: request.authorization,
         },
     )
     .await?

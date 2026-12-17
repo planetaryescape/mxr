@@ -1,11 +1,15 @@
 use super::account_config::{resolve_gmail_credentials, upsert_account_config};
-use super::HandlerResult;
-use crate::state::{AppState, AuthSessionRuntime};
+use super::{HandlerError, HandlerResult};
+use crate::state::{
+    AppState, AuthCodeExchange, AuthCodeExchangeRequest, AuthCodeGrant, AuthSessionRuntime,
+};
+use base64::Engine as _;
 use mxr_protocol::{
-    AccountConfigData, AccountSyncConfigData, AuthFlowData, AuthSessionData, AuthSessionId,
-    AuthSessionStateData, ResponseData,
+    AccountConfigData, AccountSyncConfigData, AuthCodeData, AuthFlowData, AuthSessionData,
+    AuthSessionId, AuthSessionStateData, ResponseData,
 };
 use parking_lot::Mutex as ParkingMutex;
+use sha2::{Digest, Sha256};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -18,7 +22,14 @@ pub(super) async fn start_auth_session(
     account: AccountConfigData,
     reauthorize: bool,
     requested_flow: AuthFlowData,
+    redirect_port: Option<u16>,
 ) -> HandlerResult {
+    if redirect_port.is_some() && !matches!(account.sync, Some(AccountSyncConfigData::Gmail { .. }))
+    {
+        return Err(HandlerError::InvalidRequest(
+            "A redirect port applies only to Gmail sign-in.".into(),
+        ));
+    }
     match account.sync.clone() {
         Some(AccountSyncConfigData::Gmail {
             credential_source,
@@ -31,6 +42,7 @@ pub(super) async fn start_auth_session(
                 account,
                 reauthorize,
                 requested_flow,
+                redirect_port,
                 credential_source,
                 client_id,
                 client_secret,
@@ -75,6 +87,7 @@ struct GmailAuthSessionRequest<'a> {
     account: AccountConfigData,
     reauthorize: bool,
     requested_flow: AuthFlowData,
+    redirect_port: Option<u16>,
     credential_source: mxr_protocol::GmailCredentialSourceData,
     client_id: String,
     client_secret: Option<String>,
@@ -87,6 +100,7 @@ async fn start_gmail_auth_session(request: GmailAuthSessionRequest<'_>) -> Handl
         account,
         reauthorize,
         requested_flow,
+        redirect_port,
         credential_source,
         client_id,
         client_secret,
@@ -94,6 +108,19 @@ async fn start_gmail_auth_session(request: GmailAuthSessionRequest<'_>) -> Handl
     } = request;
     let (client_id, client_secret) =
         resolve_gmail_credentials(credential_source, client_id, client_secret)?;
+    if let Some(port) = redirect_port {
+        return start_gmail_code_session(GmailCodeSessionRequest {
+            state,
+            account,
+            reauthorize,
+            port,
+            client_id,
+            client_secret,
+            token_ref,
+            owner: caller_owner(),
+        })
+        .await;
+    }
     // The daemon has no controlling terminal, so `AuthFlow::auto_detect()` here
     // would always pick the device-code flow, and Google then rejects our Desktop
     // OAuth client with "invalid_client: Invalid client type". Clients resolve
@@ -178,10 +205,173 @@ async fn start_gmail_auth_session(request: GmailAuthSessionRequest<'_>) -> Handl
             account,
             status,
             handle,
+            code_grant: None,
         },
     );
 
     Ok(ResponseData::AuthSession { session })
+}
+
+const CODE_SESSION_TTL_SECS: i64 = 600;
+
+struct GmailCodeSessionRequest<'a> {
+    state: &'a Arc<AppState>,
+    account: AccountConfigData,
+    reauthorize: bool,
+    port: u16,
+    client_id: String,
+    client_secret: String,
+    token_ref: String,
+    owner: Option<String>,
+}
+
+async fn start_gmail_code_session(request: GmailCodeSessionRequest<'_>) -> HandlerResult {
+    let GmailCodeSessionRequest {
+        state,
+        account,
+        reauthorize,
+        port,
+        client_id,
+        client_secret,
+        token_ref,
+        owner,
+    } = request;
+    if port == 0 {
+        return Err(HandlerError::InvalidRequest(
+            "The redirect port must be between 1 and 65535.".into(),
+        ));
+    }
+    let session_id = AuthSessionId(uuid::Uuid::now_v7().to_string());
+    let mut session = AuthSessionData {
+        session_id: session_id.clone(),
+        state: AuthSessionStateData::WaitingForUser,
+        flow: AuthFlowData::Installed,
+        account_key: account.key.clone(),
+        auth_url: None,
+        user_code: None,
+        verification_uri: None,
+        expires_at_unix: None,
+        poll_interval_secs: None,
+        message: Some("Open the Google authorization URL.".into()),
+        error: None,
+    };
+
+    if !reauthorize {
+        let mut existing = crate::provider_credentials::gmail_auth(
+            client_id.clone(),
+            client_secret.clone(),
+            token_ref.clone(),
+        );
+        if existing.load_existing().await.is_ok() {
+            session.state = AuthSessionStateData::Authorized;
+            session.message = Some("Gmail authorization completed.".into());
+            insert_auth_session(
+                state,
+                session_id,
+                AuthSessionRuntime {
+                    account,
+                    status: Arc::new(ParkingMutex::new(session.clone())),
+                    handle: tokio::spawn(async {}),
+                    code_grant: None,
+                },
+            );
+            return Ok(ResponseData::AuthSession { session });
+        }
+    }
+
+    let redirect_uri = format!("http://127.0.0.1:{port}");
+    let oauth_state = random_secret();
+    let code_verifier = random_secret();
+    let code_challenge = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .encode(Sha256::digest(code_verifier.as_bytes()));
+    let auth = crate::provider_credentials::gmail_auth(
+        client_id.clone(),
+        client_secret.clone(),
+        token_ref.clone(),
+    );
+    let auth_url = auth
+        .loopback_authorization_url(&mxr_provider_gmail::auth::LoopbackRequest {
+            redirect_uri: &redirect_uri,
+            state: &oauth_state,
+            code_challenge: &code_challenge,
+            login_hint: Some(&account.email),
+        })
+        .map_err(|error| error.to_string())?;
+    let expires_at_unix = chrono::Utc::now().timestamp() + CODE_SESSION_TTL_SECS;
+    session.auth_url = Some(auth_url);
+    session.expires_at_unix = Some(expires_at_unix);
+
+    let status = Arc::new(ParkingMutex::new(session.clone()));
+    let expiry_status = status.clone();
+    let handle = tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(
+            CODE_SESSION_TTL_SECS.unsigned_abs(),
+        ))
+        .await;
+        update_session(&expiry_status, |session| {
+            if session.state == AuthSessionStateData::WaitingForUser {
+                session.state = AuthSessionStateData::Failed;
+                session.message = None;
+                session.error = Some("Gmail sign-in expired. Start over.".into());
+            }
+        });
+    });
+
+    insert_auth_session(
+        state,
+        session_id,
+        AuthSessionRuntime {
+            account,
+            status,
+            handle,
+            code_grant: Some(AuthCodeGrant {
+                state: oauth_state,
+                code_verifier,
+                redirect_uri,
+                expires_at_unix,
+                owner,
+                used: false,
+                exchange: gmail_code_exchange(client_id, client_secret, token_ref),
+            }),
+        },
+    );
+
+    Ok(ResponseData::AuthSession { session })
+}
+
+fn gmail_code_exchange(
+    client_id: String,
+    client_secret: String,
+    token_ref: String,
+) -> AuthCodeExchange {
+    Arc::new(move |request: AuthCodeExchangeRequest| {
+        let mut auth = crate::provider_credentials::gmail_auth(
+            client_id.clone(),
+            client_secret.clone(),
+            token_ref.clone(),
+        );
+        Box::pin(async move {
+            auth.exchange_loopback_code(&mxr_provider_gmail::auth::LoopbackGrant {
+                code: &request.code,
+                redirect_uri: &request.redirect_uri,
+                code_verifier: &request.code_verifier,
+            })
+            .await
+            .map_err(|error| super::account_config::friendly_gmail_auth_error(&error.to_string()))
+        }) as Pin<Box<dyn Future<Output = Result<(), String>> + Send>>
+    })
+}
+
+fn random_secret() -> String {
+    format!(
+        "{}{}",
+        uuid::Uuid::new_v4().simple(),
+        uuid::Uuid::new_v4().simple()
+    )
+}
+
+fn caller_owner() -> Option<String> {
+    super::remote::captured_proof().map(|proof| proof.client_id)
 }
 
 async fn start_outlook_auth_session(
@@ -265,6 +455,7 @@ async fn start_outlook_auth_session(
             account,
             status,
             handle,
+            code_grant: None,
         },
     );
 
@@ -324,7 +515,28 @@ pub(super) async fn complete_auth_session(
     state: &Arc<AppState>,
     session_id: &AuthSessionId,
     save_account: bool,
+    authorization: Option<&AuthCodeData>,
 ) -> HandlerResult {
+    complete_auth_session_as(
+        state,
+        session_id,
+        save_account,
+        authorization,
+        caller_owner(),
+    )
+    .await
+}
+
+async fn complete_auth_session_as(
+    state: &Arc<AppState>,
+    session_id: &AuthSessionId,
+    save_account: bool,
+    authorization: Option<&AuthCodeData>,
+    caller: Option<String>,
+) -> HandlerResult {
+    if let Some(authorization) = authorization {
+        submit_code(state, session_id, authorization, caller).await?;
+    }
     let (account, status) = {
         let sessions = state.auth_sessions.lock();
         let Some(runtime) = sessions.get(session_id) else {
@@ -355,6 +567,93 @@ pub(super) async fn complete_auth_session(
 
     let session = status.lock().clone();
     Ok(ResponseData::AuthSession { session })
+}
+
+async fn submit_code(
+    state: &Arc<AppState>,
+    session_id: &AuthSessionId,
+    authorization: &AuthCodeData,
+    caller: Option<String>,
+) -> Result<(), HandlerError> {
+    let rejected = |status: &Arc<ParkingMutex<AuthSessionData>>, reason: &str| {
+        update_session(status, |session| {
+            session.state = AuthSessionStateData::Failed;
+            session.message = None;
+            session.error = Some(reason.to_string());
+        });
+        HandlerError::InvalidRequest(reason.to_string())
+    };
+    let (status, exchange, request) = {
+        let mut sessions = state.auth_sessions.lock();
+        let Some(runtime) = sessions.get_mut(session_id) else {
+            return Err(format!("auth session '{}' not found", session_id.0).into());
+        };
+        let Some(grant) = runtime.code_grant.as_mut() else {
+            return Err(HandlerError::InvalidRequest(
+                "This sign-in does not accept an authorization code.".into(),
+            ));
+        };
+        if grant.owner != caller {
+            return Err(HandlerError::InvalidRequest(
+                "This sign-in was started on another device.".into(),
+            ));
+        }
+        if grant.used {
+            return Err(HandlerError::InvalidRequest(
+                "This sign-in already used its authorization code. Start over.".into(),
+            ));
+        }
+        grant.used = true;
+        if chrono::Utc::now().timestamp() >= grant.expires_at_unix {
+            return Err(rejected(
+                &runtime.status,
+                "Gmail sign-in expired. Start over.",
+            ));
+        }
+        if !constant_time_eq::constant_time_eq(
+            grant.state.as_bytes(),
+            authorization.state.as_bytes(),
+        ) {
+            return Err(rejected(
+                &runtime.status,
+                "The Google reply does not match this sign-in. Start over.",
+            ));
+        }
+        if authorization.code.trim().is_empty() {
+            return Err(rejected(
+                &runtime.status,
+                "Google did not send an authorization code. Start over.",
+            ));
+        }
+        update_session(&runtime.status, |session| {
+            session.state = AuthSessionStateData::Starting;
+            session.message = Some("Finishing Gmail authorization.".into());
+            session.error = None;
+        });
+        (
+            runtime.status.clone(),
+            grant.exchange.clone(),
+            AuthCodeExchangeRequest {
+                code: authorization.code.clone(),
+                redirect_uri: grant.redirect_uri.clone(),
+                code_verifier: grant.code_verifier.clone(),
+            },
+        )
+    };
+    let result = exchange(request).await;
+    update_session(&status, |session| match result {
+        Ok(()) => {
+            session.state = AuthSessionStateData::Authorized;
+            session.message = Some("Gmail authorization completed.".into());
+            session.error = None;
+        }
+        Err(error) => {
+            session.state = AuthSessionStateData::Failed;
+            session.message = None;
+            session.error = Some(error);
+        }
+    });
+    Ok(())
 }
 
 fn auth_flow_data(flow: mxr_provider_gmail::auth::AuthFlow) -> AuthFlowData {
@@ -425,5 +724,304 @@ impl DeviceFlowDelegate for SessionDeviceDelegate {
                 session.error = None;
             });
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn gmail_account() -> AccountConfigData {
+        AccountConfigData {
+            key: "gmail-person@example.com".into(),
+            name: "person@example.com".into(),
+            email: "person@example.com".into(),
+            enabled: true,
+            sync: Some(AccountSyncConfigData::Gmail {
+                credential_source: mxr_protocol::GmailCredentialSourceData::Custom,
+                client_id: "synthetic-client".into(),
+                client_secret: Some("synthetic-secret".into()),
+                token_ref: "gmail-person%40example%2Ecom".into(),
+            }),
+            send: None,
+            is_default: false,
+            color: None,
+            tag: None,
+        }
+    }
+
+    struct Started {
+        state: Arc<AppState>,
+        session: AuthSessionData,
+        oauth_state: String,
+        exchanges: Arc<ParkingMutex<Vec<(String, String, String)>>>,
+    }
+
+    async fn started(owner: Option<&str>, outcome: Result<(), String>) -> Started {
+        let state = Arc::new(AppState::in_memory_without_accounts().await.unwrap());
+        let ResponseData::AuthSession { session } = start_auth_session(
+            &state,
+            gmail_account(),
+            true,
+            AuthFlowData::Auto,
+            Some(53111),
+        )
+        .await
+        .unwrap() else {
+            panic!("expected an auth session");
+        };
+        let exchanges = Arc::new(ParkingMutex::new(Vec::new()));
+        let recorded = exchanges.clone();
+        let exchange: AuthCodeExchange = Arc::new(move |request: AuthCodeExchangeRequest| {
+            recorded
+                .lock()
+                .push((request.code, request.redirect_uri, request.code_verifier));
+            let outcome = outcome.clone();
+            Box::pin(async move { outcome })
+                as Pin<Box<dyn Future<Output = Result<(), String>> + Send>>
+        });
+        let oauth_state = {
+            let mut sessions = state.auth_sessions.lock();
+            let grant = sessions
+                .get_mut(&session.session_id)
+                .and_then(|runtime| runtime.code_grant.as_mut())
+                .unwrap();
+            grant.exchange = exchange;
+            grant.owner = owner.map(str::to_owned);
+            grant.state.clone()
+        };
+        Started {
+            state,
+            session,
+            oauth_state,
+            exchanges,
+        }
+    }
+
+    fn code(state: &str) -> AuthCodeData {
+        AuthCodeData {
+            code: "synthetic-code".into(),
+            state: state.into(),
+        }
+    }
+
+    async fn submit(
+        started: &Started,
+        authorization: &AuthCodeData,
+        caller: Option<&str>,
+    ) -> Result<AuthSessionData, String> {
+        match complete_auth_session_as(
+            &started.state,
+            &started.session.session_id,
+            false,
+            Some(authorization),
+            caller.map(str::to_owned),
+        )
+        .await
+        {
+            Ok(ResponseData::AuthSession { session }) => Ok(session),
+            Ok(_) => Err("unexpected response".into()),
+            Err(error) => Err(error.to_string()),
+        }
+    }
+
+    fn current(started: &Started) -> AuthSessionData {
+        let ResponseData::AuthSession { session } =
+            get_auth_session(&started.state, &started.session.session_id).unwrap()
+        else {
+            panic!("expected an auth session");
+        };
+        session
+    }
+
+    #[tokio::test]
+    async fn start_asks_google_to_return_to_the_callers_loopback_port_with_pkce() {
+        let started = started(None, Ok(())).await;
+        let url = url::Url::parse(started.session.auth_url.as_deref().unwrap()).unwrap();
+        let pairs: std::collections::HashMap<_, _> = url.query_pairs().into_owned().collect();
+        let verifier = {
+            let sessions = started.state.auth_sessions.lock();
+            let grant = sessions[&started.session.session_id]
+                .code_grant
+                .as_ref()
+                .unwrap();
+            assert_eq!(grant.redirect_uri, "http://127.0.0.1:53111");
+            grant.code_verifier.clone()
+        };
+
+        assert_eq!(started.session.state, AuthSessionStateData::WaitingForUser);
+        assert_eq!(pairs["redirect_uri"], "http://127.0.0.1:53111");
+        assert_eq!(pairs["state"], started.oauth_state);
+        assert_eq!(started.oauth_state.len(), 64);
+        assert_eq!(pairs["code_challenge_method"], "S256");
+        assert_eq!(
+            pairs["code_challenge"],
+            base64::engine::general_purpose::URL_SAFE_NO_PAD
+                .encode(Sha256::digest(verifier.as_bytes()))
+        );
+        assert!(!pairs["code_challenge"].contains(&verifier));
+        assert!(started.session.expires_at_unix.is_some());
+    }
+
+    #[tokio::test]
+    async fn a_matching_code_is_exchanged_once_with_the_sessions_verifier() {
+        let started = started(Some("phone"), Ok(())).await;
+
+        let session = submit(&started, &code(&started.oauth_state), Some("phone"))
+            .await
+            .unwrap();
+
+        assert_eq!(session.state, AuthSessionStateData::Authorized);
+        let exchanges = started.exchanges.lock().clone();
+        assert_eq!(exchanges.len(), 1);
+        assert_eq!(exchanges[0].0, "synthetic-code");
+        assert_eq!(exchanges[0].1, "http://127.0.0.1:53111");
+        assert_eq!(exchanges[0].2.len(), 64);
+    }
+
+    #[tokio::test]
+    async fn a_wrong_state_is_refused_and_burns_the_session() {
+        let started = started(None, Ok(())).await;
+
+        let error = submit(&started, &code("forged-state"), None)
+            .await
+            .unwrap_err();
+
+        assert!(error.contains("does not match"), "{error}");
+        assert_eq!(current(&started).state, AuthSessionStateData::Failed);
+        let retry = submit(&started, &code(&started.oauth_state), None)
+            .await
+            .unwrap_err();
+        assert!(retry.contains("already used"), "{retry}");
+        assert!(started.exchanges.lock().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_replayed_code_is_refused_after_success() {
+        let started = started(None, Ok(())).await;
+        submit(&started, &code(&started.oauth_state), None)
+            .await
+            .unwrap();
+
+        let error = submit(&started, &code(&started.oauth_state), None)
+            .await
+            .unwrap_err();
+
+        assert!(error.contains("already used"), "{error}");
+        assert_eq!(started.exchanges.lock().len(), 1);
+        assert_eq!(current(&started).state, AuthSessionStateData::Authorized);
+    }
+
+    #[tokio::test]
+    async fn an_expired_session_refuses_the_code() {
+        let started = started(None, Ok(())).await;
+        started
+            .state
+            .auth_sessions
+            .lock()
+            .get_mut(&started.session.session_id)
+            .and_then(|runtime| runtime.code_grant.as_mut())
+            .unwrap()
+            .expires_at_unix = chrono::Utc::now().timestamp() - 1;
+
+        let error = submit(&started, &code(&started.oauth_state), None)
+            .await
+            .unwrap_err();
+
+        assert!(error.contains("expired"), "{error}");
+        assert_eq!(current(&started).state, AuthSessionStateData::Failed);
+        assert!(started.exchanges.lock().is_empty());
+    }
+
+    #[tokio::test]
+    async fn another_client_cannot_complete_the_session() {
+        let started = started(Some("phone"), Ok(())).await;
+
+        for caller in [Some("other-phone"), None] {
+            let error = submit(&started, &code(&started.oauth_state), caller)
+                .await
+                .unwrap_err();
+            assert!(error.contains("another device"), "{error}");
+        }
+        assert_eq!(
+            current(&started).state,
+            AuthSessionStateData::WaitingForUser
+        );
+        assert!(started.exchanges.lock().is_empty());
+
+        let session = submit(&started, &code(&started.oauth_state), Some("phone"))
+            .await
+            .unwrap();
+        assert_eq!(session.state, AuthSessionStateData::Authorized);
+    }
+
+    #[tokio::test]
+    async fn a_failed_exchange_fails_the_session_with_the_reason() {
+        let started = started(None, Err("Google refused the code.".into())).await;
+
+        let session = submit(&started, &code(&started.oauth_state), None)
+            .await
+            .unwrap();
+
+        assert_eq!(session.state, AuthSessionStateData::Failed);
+        assert_eq!(session.error.as_deref(), Some("Google refused the code."));
+    }
+
+    #[tokio::test]
+    async fn a_session_without_a_code_grant_refuses_a_code() {
+        let state = Arc::new(AppState::in_memory_without_accounts().await.unwrap());
+        let session_id = AuthSessionId("synthetic-device-session".into());
+        let status = Arc::new(ParkingMutex::new(AuthSessionData {
+            session_id: session_id.clone(),
+            state: AuthSessionStateData::WaitingForUser,
+            flow: AuthFlowData::Device,
+            account_key: "gmail-person@example.com".into(),
+            auth_url: None,
+            user_code: Some("SYNTHETIC".into()),
+            verification_uri: None,
+            expires_at_unix: None,
+            poll_interval_secs: None,
+            message: None,
+            error: None,
+        }));
+        insert_auth_session(
+            &state,
+            session_id.clone(),
+            AuthSessionRuntime {
+                account: gmail_account(),
+                status,
+                handle: tokio::spawn(async {}),
+                code_grant: None,
+            },
+        );
+
+        let error = complete_auth_session_as(&state, &session_id, false, Some(&code("any")), None)
+            .await
+            .unwrap_err()
+            .to_string();
+
+        assert!(error.contains("does not accept"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn redirect_ports_are_validated() {
+        let state = Arc::new(AppState::in_memory_without_accounts().await.unwrap());
+        let zero = start_auth_session(&state, gmail_account(), true, AuthFlowData::Auto, Some(0))
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(zero.contains("between 1 and 65535"), "{zero}");
+
+        let mut outlook = gmail_account();
+        outlook.sync = Some(AccountSyncConfigData::OutlookPersonal {
+            client_id: Some("synthetic-client".into()),
+            token_ref: "outlook-person".into(),
+        });
+        let error = start_auth_session(&state, outlook, true, AuthFlowData::Device, Some(53111))
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("only to Gmail"), "{error}");
+        assert!(state.auth_sessions.lock().is_empty());
     }
 }

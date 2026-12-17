@@ -384,6 +384,17 @@ public struct ThreadReaderView: View {
                 Button {
                     Task { await openCompose(kind: replyModel?.kind ?? replyKind(latest)) }
                 } label: {
+                    MXIcon(.attachment, size: .meta)
+                        .foregroundStyle(theme.text2)
+                        .frame(width: MXHit.min, height: MXHit.min)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(replyModel?.isStarting == true || isSendingReply)
+                .accessibilityLabel("Attach files in full composer")
+                Button {
+                    Task { await openCompose(kind: replyModel?.kind ?? replyKind(latest)) }
+                } label: {
                     MXIcon(.expand, size: .meta)
                         .foregroundStyle(theme.text2)
                         .frame(width: MXHit.min, height: MXHit.min)

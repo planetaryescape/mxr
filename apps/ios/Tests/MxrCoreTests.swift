@@ -181,6 +181,41 @@ struct MxrWireDecodingTests {
         #expect(!peopleOnly.isEmpty)
         #expect(peopleOnly.allSatisfy { $0.category == "person" })
     }
+
+    @Test func sharedComposeStageLoadAndCleanup() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mxr-shared-compose-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let pdfData = Data("%PDF-1.7 test document".utf8)
+        let staged = try MXSharedCompose.stage(
+            subject: "Shared invoice",
+            body: "https://example.com/invoice",
+            files: [
+                MXSharedCompose.InputFile(filename: "../invoice.pdf", mimeType: "application/pdf", data: pdfData),
+                MXSharedCompose.InputFile(filename: "empty.txt", mimeType: "text/plain", data: Data())
+            ],
+            baseOverride: root
+        )
+
+        #expect(staged.attachments.count == 1)
+        #expect(staged.attachments[0].filename == "invoice.pdf")
+        #expect(staged.warnings.count == 1)
+
+        let loaded = MXSharedCompose.load(id: staged.id, baseOverride: root)
+        #expect(loaded != nil)
+        #expect(loaded?.subject == "Shared invoice")
+        #expect(loaded?.body == "https://example.com/invoice")
+        #expect(loaded?.attachments.count == 1)
+        #expect(loaded?.attachments[0].name == "invoice.pdf")
+        #expect(loaded?.attachments[0].mimeType == "application/pdf")
+        #expect(loaded?.attachments[0].data == pdfData)
+
+        #expect(MXSharedCompose.load(id: "../escape", baseOverride: root) == nil)
+
+        MXSharedCompose.cleanup(id: staged.id, baseOverride: root)
+        #expect(MXSharedCompose.load(id: staged.id, baseOverride: root) == nil)
+    }
 }
 
 private final class BundleFinder {}

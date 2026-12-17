@@ -112,6 +112,9 @@ public struct ComposeTrigger: Identifiable, Hashable, Sendable {
     public let initialSubject: String?
     public let initialBody: String?
     public let draftID: String?
+    public let initialAttachments: [InitialComposeAttachment]
+    public let initialWarnings: [String]
+    public let sharedPayloadID: String?
 
     public init(
         kind: String = "new",
@@ -120,7 +123,10 @@ public struct ComposeTrigger: Identifiable, Hashable, Sendable {
         initialTo: String? = nil,
         initialSubject: String? = nil,
         initialBody: String? = nil,
-        draftID: String? = nil
+        draftID: String? = nil,
+        initialAttachments: [InitialComposeAttachment] = [],
+        initialWarnings: [String] = [],
+        sharedPayloadID: String? = nil
     ) {
         self.kind = kind
         self.messageID = messageID
@@ -129,6 +135,9 @@ public struct ComposeTrigger: Identifiable, Hashable, Sendable {
         self.initialSubject = initialSubject
         self.initialBody = initialBody
         self.draftID = draftID
+        self.initialAttachments = initialAttachments
+        self.initialWarnings = initialWarnings
+        self.sharedPayloadID = sharedPayloadID
     }
 }
 
@@ -218,6 +227,7 @@ public final class AppStore {
     public var showQuickAccountSheet: Bool = false
     public var showSearchSheet: Bool = false
     public var pendingDeepLinkRoute: AppRoute?
+    public var pendingShareID: String?
 
     private var toastDismissTask: Task<Void, Never>?
     private var sseStarted: Bool = false
@@ -409,6 +419,8 @@ public final class AppStore {
             await MXNotificationManager.shared.unregisterPush(with: api, isSampleMode: false)
             await api.deregisterSelf()
             await cache.clearNamespace(creds.cacheNamespace)
+        } else {
+            MXNotificationManager.shared.resetServerRegistrationState()
         }
         keychain.delete()
         await api.updateCredentials(nil)
@@ -645,6 +657,7 @@ public final class AppStore {
         case .active:
             if credentials != nil && !isSampleMode {
                 Task {
+                    await MXNotificationManager.shared.refreshStatus()
                     await refreshAll()
                     startSSEIfNeeded()
                 }

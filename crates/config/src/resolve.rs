@@ -999,6 +999,7 @@ mod tests {
             Some(crate::types::LlmFallbackConfig {
                 model: "gpt-6-luna".into(),
                 context_window: None,
+                endpoints: Vec::new(),
             })
         );
 
@@ -1017,6 +1018,29 @@ mod tests {
         assert_eq!(
             named.llm.fallback.expect("fallback kept").context_window,
             Some(200_000)
+        );
+
+        let chained = load_config_from_str(
+            "[llm]\n[llm.fallback]\nmodel = \"gpt-6-luna\"\n\
+             [[llm.fallback.endpoints]]\nbase_url = \"https://ollama.example/v1\"\n\
+             model = \"gemma4:latest\"\ncontext_window = 32768\n",
+        )
+        .expect("chained config loads");
+        let saved = toml::to_string(&chained).expect("chained config serializes");
+        let reloaded = load_config_from_str(&saved).expect("reloaded chained config loads");
+        assert_eq!(reloaded.llm.fallback, chained.llm.fallback);
+        assert_eq!(
+            reloaded
+                .llm
+                .fallback
+                .expect("fallback endpoints kept")
+                .endpoints,
+            vec![crate::types::LlmFallbackEndpointConfig {
+                base_url: "https://ollama.example/v1".into(),
+                model: "gemma4:latest".into(),
+                api_key_env: String::new(),
+                context_window: Some(32_768),
+            }]
         );
     }
 }

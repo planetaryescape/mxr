@@ -336,3 +336,134 @@ async fn a_withheld_feature_waits_for_its_endpoint_and_resumes_there() {
     );
     assert_eq!(pinned.base_url(), Some(rig.endpoint.base_url.as_str()));
 }
+
+#[tokio::test]
+async fn three_tier_chain_falls_back_from_primary_through_cloud_to_trailing_endpoint_and_recovers()
+{
+    let gateway = MockServer::start().await;
+    let openai = MockServer::start().await;
+    let openrouter = MockServer::start().await;
+    let hume = MockServer::start().await;
+    let keys = openrouter_only();
+    let health = RouteHealth::default();
+
+    let gateway_url = format!("{}/v1", gateway.uri());
+    let hume_url = format!("{}/v1", hume.uri());
+    let routes = routes_for_model(FALLBACK_MODEL, Endpoint::Default).unwrap();
+    let mut config = RoutedProviderConfig::new(
+        FALLBACK_MODEL.to_string(),
+        routes.clone(),
+        128_000,
+        Duration::from_secs(10),
+        keys.clone(),
+        health.clone(),
+    );
+    config.openai_base_url = openai.uri();
+    config.openrouter_base_url = openrouter.uri();
+    config.endpoint = Some(OpenAiCompatibleConfig {
+        base_url: gateway_url.clone(),
+        api_key: None,
+        model: FALLBACK_MODEL.to_string(),
+        context_window: 64_000,
+        request_timeout: Duration::from_secs(10),
+    });
+    config
+        .fallback_endpoints
+        .push(mxr_llm::EndpointTargetConfig {
+            config: OpenAiCompatibleConfig {
+                base_url: hume_url.clone(),
+                api_key: None,
+                model: LOCAL_MODEL.to_string(),
+                context_window: 32_768,
+                request_timeout: Duration::from_secs(10),
+            },
+            api_key_env: String::new(),
+        });
+    let provider = Arc::new(RoutedProvider::new(config));
+    let runtime = Arc::new(LlmRuntime::with_route_health(provider, health.clone()));
+
+    let pinned = runtime.for_feature(LlmFeature::Summarize).pin();
+    assert_eq!(runtime.capabilities().context_window, 32_768);
+    assert!(pinned.leaves_machine());
+
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .respond_with(out_for_a_second())
+        .mount(&gateway)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1/models"))
+        .respond_with(out_for_a_second())
+        .mount(&gateway)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/chat/completions"))
+        .respond_with(ResponseTemplate::new(429))
+        .mount(&openrouter)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .respond_with(completion(LOCAL_MODEL, "from hume"))
+        .mount(&hume)
+        .await;
+
+    let response = runtime
+        .for_feature(LlmFeature::Summarize)
+        .complete_background(request())
+        .await
+        .unwrap();
+    assert_eq!(response.content, "from hume");
+    assert_eq!(response.model, LOCAL_MODEL);
+
+    let hume_bodies = bodies(&hume).await;
+    assert_eq!(hume_bodies.len(), 1);
+    assert_eq!(hume_bodies[0]["model"], LOCAL_MODEL);
+    assert!(hume_bodies[0]["temperature"].is_number());
+
+    let primary_route = EndpointRoute::new(&gateway_url, FALLBACK_MODEL, "");
+    let hume_route = EndpointRoute::new(&hume_url, LOCAL_MODEL, "");
+    let (primary_status, hosted_statuses, trailing_statuses) =
+        mxr_llm::chain_statuses_with_endpoints(
+            &primary_route,
+            &routes,
+            &[hume_route],
+            keys.as_ref(),
+            &health,
+        );
+    assert_eq!(primary_status.view.state, RouteState::Cooling);
+    assert!(!primary_status.next);
+    assert!(hosted_statuses.iter().all(|route| !route.next));
+    assert_eq!(trailing_statuses.len(), 1);
+    assert_eq!(trailing_statuses[0].view.state, RouteState::Ok);
+    assert!(trailing_statuses[0].next);
+
+    let second = runtime
+        .for_feature(LlmFeature::Summarize)
+        .complete_background(request())
+        .await
+        .unwrap();
+    assert_eq!(second.content, "from hume");
+    assert_eq!(calls(&gateway).await.len(), 1);
+    assert_eq!(calls(&openrouter).await.len(), 1);
+    assert_eq!(calls(&hume).await.len(), 2);
+
+    gateway.reset().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .respond_with(completion(FALLBACK_MODEL, "from gateway"))
+        .mount(&gateway)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1/models"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data": []})))
+        .mount(&gateway)
+        .await;
+    wait_past_the_retry_after().await;
+
+    let recovered = runtime
+        .for_feature(LlmFeature::Summarize)
+        .complete_background(request())
+        .await
+        .unwrap();
+    assert_eq!(recovered.content, "from gateway");
+}

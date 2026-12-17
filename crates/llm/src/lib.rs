@@ -80,8 +80,8 @@ pub use route::{
     ApiKeySource, Endpoint, EndpointRoute, Route, RouteKey, RouteProvider,
 };
 pub use routed::{
-    chain_statuses, route_statuses, EndpointStatus, RouteStatus, RoutedProvider,
-    RoutedProviderConfig,
+    chain_statuses, chain_statuses_with_endpoints, route_statuses, route_statuses_with_endpoints,
+    EndpointStatus, EndpointTargetConfig, RouteStatus, RoutedProvider, RoutedProviderConfig,
 };
 pub type TextCallback<'a> = &'a (dyn for<'t> Fn(&'t str) + Send + Sync);
 

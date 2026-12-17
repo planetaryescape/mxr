@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 export type LlmFeatureStatus = components["schemas"]["LlmFeatureStatusData"];
 export type LlmKeyStatus = components["schemas"]["LlmKeyStatusData"];
 type LlmRouteStatus = components["schemas"]["LlmRouteStatusData"];
+type LlmEndpointStatus = components["schemas"]["LlmEndpointStatusData"];
 
 type BadgeVariant = "success" | "warning" | "destructive" | "secondary" | "outline";
 
@@ -26,7 +27,7 @@ export function LlmRoutesPanel({
   keys: LlmKeyStatus[] | undefined;
 }) {
   const rows = features ?? [];
-  const anyRouted = rows.some((feature) => feature.routed);
+  const anyRouted = rows.some((feature) => feature.routed || (feature.fallback?.length ?? 0) > 0);
   if (rows.length === 0) return null;
 
   return (
@@ -63,6 +64,16 @@ export function LlmRoutesPanel({
   );
 }
 
+function endpointBadgeLabel(endpoint: LlmEndpointStatus, includeModel: boolean): string {
+  const base = endpoint.base_url || "mail host";
+  const target = includeModel
+    ? endpoint.base_url
+      ? `${endpoint.base_url} (${endpoint.model})`
+      : endpoint.model
+    : base;
+  return `${target}: ${stateLabel(endpoint.state, endpoint.reason, endpoint.retry_at)}${endpoint.next ? " (in use)" : ""}`;
+}
+
 function FeatureRoutes({ feature }: { feature: LlmFeatureStatus }) {
   if (!feature.enabled) {
     return <span className="text-2xs text-muted-foreground">Off</span>;
@@ -70,6 +81,38 @@ function FeatureRoutes({ feature }: { feature: LlmFeatureStatus }) {
   const blocked = feature.blocked ? (
     <span className="text-2xs text-warning">Blocked: {feature.blocked}</span>
   ) : null;
+  const fallbackEndpoints = feature.fallback_endpoints ?? [];
+  if (feature.endpoint) {
+    const fallbackRoutes = feature.fallback ?? [];
+    return (
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge variant={routeVariants[feature.endpoint.state] ?? "outline"}>
+          {endpointBadgeLabel(feature.endpoint, false)}
+        </Badge>
+        {fallbackRoutes.map((route) => (
+          <span key={route.provider} className="flex items-center gap-2">
+            <ArrowRight aria-hidden className="size-3 text-muted-foreground" />
+            <Badge variant={routeVariants[route.state] ?? "outline"}>
+              {providerName(route.provider)}: {routeLabel(route)}
+              {route.next ? " (in use)" : ""}
+            </Badge>
+          </span>
+        ))}
+        {fallbackEndpoints.map((endpoint) => (
+          <span key={`${endpoint.base_url}:${endpoint.model}`} className="flex items-center gap-2">
+            <ArrowRight aria-hidden className="size-3 text-muted-foreground" />
+            <Badge variant={routeVariants[endpoint.state] ?? "outline"}>
+              {endpointBadgeLabel(endpoint, true)}
+            </Badge>
+          </span>
+        ))}
+        {feature.fallback_withheld ? (
+          <span className="text-2xs text-muted-foreground">{feature.fallback_withheld}</span>
+        ) : null}
+        {blocked}
+      </div>
+    );
+  }
   if (!feature.routed) {
     return (
       <div className="flex flex-wrap items-center gap-2">
@@ -89,6 +132,14 @@ function FeatureRoutes({ feature }: { feature: LlmFeatureStatus }) {
           <Badge variant={routeVariants[route.state] ?? "outline"}>
             {providerName(route.provider)}: {routeLabel(route)}
             {route.next ? " (in use)" : ""}
+          </Badge>
+        </span>
+      ))}
+      {fallbackEndpoints.map((endpoint) => (
+        <span key={`${endpoint.base_url}:${endpoint.model}`} className="flex items-center gap-2">
+          <ArrowRight aria-hidden className="size-3 text-muted-foreground" />
+          <Badge variant={routeVariants[endpoint.state] ?? "outline"}>
+            {endpointBadgeLabel(endpoint, true)}
           </Badge>
         </span>
       ))}
@@ -116,22 +167,30 @@ function KeyList({ keys }: { keys: LlmKeyStatus[] }) {
 }
 
 function routeLabel(route: LlmRouteStatus): string {
-  const reason = route.reason ? ` (${route.reason})` : "";
-  switch (route.state) {
+  return stateLabel(route.state, route.reason, route.retry_at);
+}
+
+function stateLabel(
+  state: LlmRouteStatus["state"],
+  reasonText: string | null | undefined,
+  retryAt: string | null | undefined,
+): string {
+  const reason = reasonText ? ` (${reasonText})` : "";
+  switch (state) {
     case "ok":
       return "ok";
     case "no_key":
       return "no key";
     case "cooling":
-      return `cooling until ${clockTime(route.retry_at)}${reason}`;
+      return `cooling until ${clockTime(retryAt)}${reason}`;
     case "broken":
-      return `broken: ${route.reason ?? "needs attention"}`;
+      return `broken: ${reasonText ?? "needs attention"}`;
     case "recovering":
       return `retry due${reason}`;
     case "probing":
       return `being retried${reason}`;
     default:
-      return String(route.state);
+      return String(state);
   }
 }
 

@@ -242,7 +242,13 @@ fn set_config_value(
         }
         "llm.fallback.model" => {
             if value.trim().is_empty() {
-                config.llm.fallback = None;
+                if let Some(fallback) = config.llm.fallback.as_mut() {
+                    if fallback.endpoints.is_empty() {
+                        config.llm.fallback = None;
+                    } else {
+                        fallback.model.clear();
+                    }
+                }
             } else {
                 let fallback = config.llm.fallback.get_or_insert_with(Default::default);
                 fallback.model = value.trim().to_string();

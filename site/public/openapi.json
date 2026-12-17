@@ -19934,6 +19934,12 @@
             },
             "description": "The fallback model's routes, tried in order while `base_url` is out.\nEmpty without a fallback or when `fallback_withheld` says why."
           },
+          "fallback_endpoints": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LlmEndpointStatusData"
+            }
+          },
           "fallback_withheld": {
             "type": [
               "string",

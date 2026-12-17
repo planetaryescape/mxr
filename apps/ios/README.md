@@ -45,6 +45,8 @@ The release script registers the bundle identifier (`xyz.planetaryescape.Mxr`) w
 
 Before the first upload, create the App record for `xyz.planetaryescape.Mxr` once in App Store Connect. Apple does not expose app record creation over the App Store Connect API.
 
+Sign in to Xcode (Settings › Accounts) with an Apple account on the team before you release. The archive step and the App Store Connect calls use the API key, but the export step signs with Xcode's account, because the key cannot use cloud-managed distribution certificates.
+
 Run the release script from the repository root:
 
 ```bash

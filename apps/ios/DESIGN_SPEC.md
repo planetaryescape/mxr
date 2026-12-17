@@ -74,9 +74,9 @@ All tokens live in one Swift module, `MXDesign`, as static values read through t
 | Scrim | `scrim` | `#000000` at 50% | `#000000` at 20% | `#020203` at 55% | `#28221a` at 18% | Behind custom overlays (system sheets use their own) |
 | Text 1 | `text1` | `#f2f2f5` | `#111114` | `#dadade` | `#28221a` | Unread primary lines, titles, body |
 | Text 2 | `text2` | `#a1a1aa` | `#5d5d66` | `#aaa9b0` | `#585147` | Read rows, secondary lines, meta |
-| Text 3 | `text3` | `#75757e` | `#7c7c85` | `#85858e` | `#70695f` | Faint meta, glyphs, eyebrows. Never under 13 pt on `inkOverlay`. |
+| Text 3 | `text3` | `#8a8a93` | `#6c6c75` | `#85858e` | `#70695f` | Faint meta, glyphs, eyebrows. Never under 13 pt on `inkOverlay`. |
 | Signal | `signal` | `#4d9bff` | `#0a66e8` | `#ed9ee5` | `#aa3a18` | Focus, the one primary action, links, change landing, glyph tiles |
-| On signal | `onSignal` | `#ffffff` | `#ffffff` | `#200f1f` | `#f8f5f2` | Text and glyphs on a signal fill |
+| On signal | `onSignal` | `#001a22` | `#ffffff` | `#200f1f` | `#f8f5f2` | Text and glyphs on a signal fill |
 | Signal soft | `signalSoft` | `#10233d` | `#e6f0ff` | `#391a37` | `#fae0d9` | Selected segment, text selection, swipe "done" fill, glyph tile fill |
 | Cue | `cue` | `#f5b544` | `#a35f00` | `#f8ca65` | `#7a5400` | Due today, your turn, `new` mark, gaps. Under 3% of a screen. |
 | Danger | `danger` | `#ff6961` | `#d70015` | `#fd8a8b` | `#b4242f` | Overdue, failures, destructive verbs. Never filled. |

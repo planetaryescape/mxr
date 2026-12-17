@@ -62,7 +62,7 @@ public struct ReadingView: View {
                     if visibleItems.isEmpty {
                         emptyState
                     } else {
-                        VStack(spacing: MXSpace.m) {
+                        LazyVStack(spacing: MXSpace.m) {
                             ForEach(visibleItems) { item in
                                 row(item)
                             }

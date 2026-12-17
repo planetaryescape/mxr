@@ -72,6 +72,7 @@ public struct MainShellView: View {
         .onChange(of: store.pendingHomeReset, initial: true) { _, reset in
             guard reset else { return }
             store.pendingHomeReset = false
+            store.activeCompose = nil
             dismissOverlays()
             path.removeAll()
         }

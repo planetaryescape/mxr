@@ -38,7 +38,16 @@ public struct InboxHomeView: View {
                     yourTurn(data)
                     bundles
                     pinnedAndRecent(data)
+                } else if store.messagesLoadFailed {
+                    MXErrorState(
+                        title: "Could not load the people who wrote to you.",
+                        stillWorks: "Your boxes and search still work.",
+                        fixTitle: "Try again",
+                        onFix: { Task { await store.refreshSecondaryModes() } }
+                    )
+                    bundles
                 } else {
+                    bundles
                     MXSkeletonList(isLoading: true, rowCount: 8, hasLead: true) { EmptyView() }
                 }
             }

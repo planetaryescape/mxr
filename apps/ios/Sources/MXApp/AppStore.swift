@@ -189,6 +189,7 @@ public final class AppStore {
     public var pendingHomeReset: Bool = false
     public var pendingSearchQuery: String?
     public var isSelectingRows: Bool = false
+    public var messagesLoadFailed: Bool = false
 
     private var toastDismissTask: Task<Void, Never>?
     private var sseStarted: Bool = false
@@ -505,7 +506,10 @@ public final class AppStore {
 
         if let msgs = try? await api.fetchMessages(accountID: scope) {
             messagesData = msgs
+            messagesLoadFailed = false
             await cache.saveSnapshot(msgs, key: "messages", namespace: ns)
+        } else {
+            messagesLoadFailed = messagesData == nil
         }
         if let tds = try? await api.fetchTodos(accountID: scope) {
             todosData = tds

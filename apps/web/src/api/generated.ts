@@ -9939,6 +9939,16 @@ export interface components {
             /** Format: double */
             waiting_days: number;
         };
+        PendingBrowserApproval: {
+            approved: boolean;
+            code: string;
+            /** Format: int64 */
+            created_at: number;
+            device_name: string;
+            /** Format: int64 */
+            expires_at: number;
+            request_id: string;
+        };
         PendingPairing: {
             approved: boolean;
             capabilities: components["schemas"]["RemoteCapability"][];
@@ -11299,6 +11309,23 @@ export interface components {
         };
         /** @enum {string} */
         RemoteCapability: "mail_read" | "mail_send" | "mail_triage" | "mail_ai";
+        RemotePasskeyRecord: {
+            aaguid: string;
+            backed_up: boolean;
+            /** Format: int64 */
+            created_at: number;
+            credential_id: string;
+            device_type: string;
+            /** Format: int64 */
+            last_used_at?: number | null;
+            name: string;
+            transports: string[];
+            user_id: string;
+        };
+        RemotePasskeyStored: {
+            passkey_json: string;
+            record: components["schemas"]["RemotePasskeyRecord"];
+        };
         RemotePresence: {
             active: boolean;
             client_id: string;
@@ -11424,6 +11451,101 @@ export interface components {
                   action: "Cleanup";
                   cleanup_secret: components["schemas"]["RemoteSecret"];
                   client_id: string;
+              }
+            | {
+                  /** @enum {string} */
+                  action: "ListPasskeys";
+              }
+            | {
+                  /** @enum {string} */
+                  action: "GetPasskey";
+                  credential_id: string;
+              }
+            | {
+                  /** @enum {string} */
+                  action: "HasPasskeys";
+              }
+            | {
+                  /** @enum {string} */
+                  action: "RegisterPasskey";
+                  passkey_json: string;
+                  record: components["schemas"]["RemotePasskeyRecord"];
+              }
+            | {
+                  /** @enum {string} */
+                  action: "CompletePasskeyAuth";
+                  backed_up: boolean;
+                  credential_id: string;
+                  expected_passkey_json: string;
+                  passkey_json: string;
+                  replace_session?: [string, string] | null;
+              }
+            | {
+                  /** @enum {string} */
+                  action: "RenamePasskey";
+                  credential_id: string;
+                  name: string;
+              }
+            | {
+                  /** @enum {string} */
+                  action: "DeletePasskey";
+                  credential_id: string;
+              }
+            | {
+                  /** @enum {string} */
+                  action: "StartBrowserApproval";
+                  device_name: string;
+              }
+            | {
+                  /** @enum {string} */
+                  action: "ListBrowserApprovals";
+              }
+            | {
+                  /** @enum {string} */
+                  action: "ApproveBrowserApproval";
+                  approved_by: string;
+                  request_id: string;
+              }
+            | {
+                  /** @enum {string} */
+                  action: "RejectBrowserApproval";
+                  request_id: string;
+              }
+            | {
+                  /** @enum {string} */
+                  action: "CancelBrowserApproval";
+                  claim_secret: components["schemas"]["RemoteSecret"];
+                  request_id: string;
+              }
+            | {
+                  /** @enum {string} */
+                  action: "RevokeBrowserSession";
+                  mail_secret: components["schemas"]["RemoteSecret"];
+                  session_id: string;
+              }
+            | {
+                  /** @enum {string} */
+                  action: "PollBrowserApproval";
+                  claim_secret: components["schemas"]["RemoteSecret"];
+                  replace_session?: [string, string] | null;
+                  request_id: string;
+              }
+            | {
+                  /** @enum {string} */
+                  action: "RejectPairing";
+                  request_id: string;
+              }
+            | {
+                  /** @enum {string} */
+                  action: "IssueQrTicket";
+                  created_by: string;
+              }
+            | {
+                  /** @enum {string} */
+                  action: "ClaimQrTicket";
+                  label: string;
+                  replace_session?: [string, string] | null;
+                  ticket: components["schemas"]["RemoteSecret"];
               };
         RemoteResponse:
             | {
@@ -11501,6 +11623,64 @@ export interface components {
                   client_id: string;
                   /** @enum {string} */
                   result: "Cleaned";
+              }
+            | {
+                  passkeys: components["schemas"]["RemotePasskeyStored"][];
+                  /** @enum {string} */
+                  result: "Passkeys";
+                  workspace_id?: string | null;
+              }
+            | {
+                  passkey?: components["schemas"]["RemotePasskeyStored"] | null;
+                  /** @enum {string} */
+                  result: "Passkey";
+              }
+            | {
+                  has_passkeys: boolean;
+                  /** @enum {string} */
+                  result: "HasPasskeys";
+                  workspace_id?: string | null;
+              }
+            | {
+                  passkey: components["schemas"]["RemotePasskeyRecord"];
+                  /** @enum {string} */
+                  result: "PasskeyRecord";
+              }
+            | {
+                  /** @enum {string} */
+                  result: "Deleted";
+              }
+            | {
+                  approval: components["schemas"]["PendingBrowserApproval"];
+                  claim_secret: components["schemas"]["RemoteSecret"];
+                  /** @enum {string} */
+                  result: "BrowserApprovalStarted";
+              }
+            | {
+                  approvals: components["schemas"]["PendingBrowserApproval"][];
+                  /** @enum {string} */
+                  result: "BrowserApprovals";
+              }
+            | {
+                  approval: components["schemas"]["PendingBrowserApproval"];
+                  /** @enum {string} */
+                  result: "BrowserApproval";
+              }
+            | {
+                  /** Format: int64 */
+                  expires_at?: number | null;
+                  mail_secret?: components["schemas"]["RemoteSecret"] | null;
+                  /** @enum {string} */
+                  result: "BrowserApprovalPoll";
+                  session_id?: string | null;
+                  status: string;
+              }
+            | {
+                  /** Format: int64 */
+                  expires_at: number;
+                  /** @enum {string} */
+                  result: "QrTicket";
+                  ticket: components["schemas"]["RemoteSecret"];
               };
         /** @description Credential or verifier on the wire. Debug output never reveals its contents. */
         RemoteSecret: string;
@@ -17112,7 +17292,7 @@ export interface components {
             /** @description Eligible ask uncertainty only; collapsed by clients and never a Now task. */
             might_need_you?: components["schemas"]["TodoUncertainData"][];
             next_surface?: components["schemas"]["TodoNextData"] | null;
-            /** @description Shown now, by act-by; overdue rows after the ones still in time. */
+            /** @description Shown now, overdue rows first, then by act-by. */
             now: components["schemas"]["TodoData"][];
             /** @description No date. */
             whenever: components["schemas"]["TodoData"][];

@@ -239,17 +239,18 @@ fn action(record: &TodoRecord, kind: TodoKind) -> Option<TodoActionData> {
 
 pub(super) fn now_order(a: &TodoRecord, b: &TodoRecord, now: DateTime<Utc>) -> std::cmp::Ordering {
     let late = |record: &TodoRecord| record.due_at.is_some_and(|due| due < now);
+    let deadline = |record: &TodoRecord| record.act_by_at.or(record.due_at);
     let promise_last = |record: &TodoRecord| u8::from(record.kind != "promise");
-    late(a)
-        .cmp(&late(b))
-        .then_with(|| match (a.act_by_at, b.act_by_at) {
+    late(b)
+        .cmp(&late(a))
+        .then_with(|| match (deadline(a), deadline(b)) {
             (Some(x), Some(y)) => x.date_naive().cmp(&y.date_naive()),
             (Some(_), None) => std::cmp::Ordering::Less,
             (None, Some(_)) => std::cmp::Ordering::Greater,
             (None, None) => std::cmp::Ordering::Equal,
         })
         .then_with(|| promise_last(a).cmp(&promise_last(b)))
-        .then_with(|| a.act_by_at.cmp(&b.act_by_at))
+        .then_with(|| deadline(a).cmp(&deadline(b)))
         .then_with(|| a.id.cmp(&b.id))
 }
 
@@ -506,5 +507,39 @@ mod tests {
         assert_eq!(action.label, "Open email to pay");
         assert_eq!(action.domain.as_deref(), Some("camden-gov.uk"));
         assert_eq!(action.message_id, lookalike.source_message_id);
+    }
+
+    #[test]
+    fn overdue_todos_sort_before_in_time_now_rows_with_oldest_overdue_first() {
+        let now = at(10, 15, 12);
+
+        let mut act_now = record("a-act-now", "payment_failed");
+        act_now.title = "Fix failed payment".to_string();
+        act_now.due_at = None;
+        act_now.act_by_at = Some(at(10, 14, 9));
+        act_now.surface_at = Some(at(10, 14, 9));
+
+        let mut older_overdue = record("b-older", "bill");
+        older_overdue.title = "Pay October levy".to_string();
+        older_overdue.due_at = Some(at(10, 1, 23));
+        older_overdue.act_by_at = Some(at(10, 1, 23));
+        older_overdue.surface_at = Some(at(9, 28, 9));
+
+        let mut recent_overdue = record("c-recent", "bill");
+        recent_overdue.title = "Pay recent invoice".to_string();
+        recent_overdue.due_at = Some(at(10, 14, 23));
+        recent_overdue.act_by_at = None;
+        recent_overdue.surface_at = Some(at(10, 11, 9));
+
+        let result = bands(vec![act_now, recent_overdue, older_overdue], now, &London);
+        let ids: Vec<&str> = result.now.iter().map(|t| t.id.as_str()).collect();
+        assert_eq!(ids, vec!["b-older", "c-recent", "a-act-now"]);
+        assert!(result.now[0].overdue);
+        assert!(result.now[1].overdue);
+        assert!(!result.now[2].overdue);
+        assert_eq!(
+            result.first_now.as_ref().map(|t| t.id.as_str()),
+            Some("b-older")
+        );
     }
 }

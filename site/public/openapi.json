@@ -48415,7 +48415,7 @@
             "items": {
               "$ref": "#/components/schemas/TodoData"
             },
-            "description": "Shown now, by act-by; overdue rows after the ones still in time."
+            "description": "Shown now, overdue rows first, then by act-by."
           },
           "whenever": {
             "type": "array",

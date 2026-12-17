@@ -6161,6 +6161,10 @@ export interface components {
             mime_type: string;
             sha256: string;
         };
+        AuthCodeData: {
+            code: string;
+            state: string;
+        };
         /** @enum {string} */
         AuthFlowData: "auto" | "installed" | "device";
         AuthSessionData: {
@@ -7511,6 +7515,7 @@ export interface components {
         /** @enum {string} */
         CommitmentStatusData: "open" | "resolved" | "expired";
         CompleteAuthSessionRequest: {
+            authorization?: components["schemas"]["AuthCodeData"] | null;
             save_account?: boolean;
         };
         ComposeApplyBody: {
@@ -10855,7 +10860,12 @@ export interface components {
             note?: string | null;
         };
         /** @enum {string} */
-        RemoteCapability: "mail_read" | "mail_send" | "mail_triage" | "mail_ai";
+        RemoteCapability:
+            | "mail_read"
+            | "mail_send"
+            | "mail_triage"
+            | "mail_ai"
+            | "remote_admin";
         RemotePasskeyRecord: {
             aaguid: string;
             backed_up: boolean;
@@ -12486,6 +12496,8 @@ export interface components {
             account: components["schemas"]["AccountConfigData"];
             flow?: components["schemas"]["AuthFlowData"];
             reauthorize?: boolean;
+            /** Format: int32 */
+            redirect_port?: number | null;
         };
         StartMutationJobBody: components["schemas"]["MutationCommand"] & {
             client_correlation_id?: string | null;

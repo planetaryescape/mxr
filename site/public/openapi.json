@@ -22212,6 +22212,16 @@
       "CompleteAuthSessionRequest": {
         "type": "object",
         "properties": {
+          "authorization": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AuthCodeData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "save_account": {
             "type": "boolean"
           }
@@ -52751,6 +52761,14 @@
           },
           "reauthorize": {
             "type": "boolean"
+          },
+          "redirect_port": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
           }
         }
       },

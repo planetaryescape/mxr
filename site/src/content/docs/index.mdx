@@ -1,12 +1,12 @@
 ---
-title: "Make your email programmable."
-description: "Keep your provider. Search email offline and build tools on a local API for Gmail, Outlook and IMAP."
+title: "Local-first email infrastructure."
+description: "Sync Gmail, Outlook, IMAP, JMAP and POP3 to your computer. Use the built-in clients or build your own email client on one local API."
 template: splash
 hero:
   title: |
-    Make your email
-    <span class="hero-accent">programmable.</span>
-  tagline: "mxr syncs Gmail, Outlook and IMAP to your computer. Search offline with the CLI or build on the local API."
+    Local-first email
+    <span class="hero-accent">infrastructure.</span>
+  tagline: "mxr syncs Gmail, Outlook, IMAP, JMAP and POP3 to your computer and exposes one local API. Use the built-in clients, or build your own without writing a sync engine or search index. You keep your address. Your provider still hosts your mail."
 ---
 
 import examples from '../../../scripts/demo-search-examples.json';
@@ -31,7 +31,8 @@ import TuiPreview from '../../components/previews/TuiPreview.astro';
 <section id="tools" aria-labelledby="tools-title">
   <div class="story-intro">
     <h2 id="tools-title">One mailbox, many clients.</h2>
-    <p>Your editor and terminal share a Git repo. With mxr, your shell, <a href="/guides/raycast/">Raycast</a> and an agent share a local mailbox.</p>
+    <p>Like PostgreSQL for databases, mxr separates the local engine from the clients. Your shell, <a href="/guides/raycast/">Raycast</a>, the Mac app and your own custom client share one local mailbox and protocol.</p>
+    <p>Focus on the interface you want while mxr handles provider sync, local storage and search. Turn off optional workflow modules in <a href="/reference/config/#optional-workflow-modules">config</a> when you want a bare runtime.</p>
     <a href="/reference/bridge/">Build a client →</a>
     <a href="/reference/mcp/">Explore the MCP tools →</a>
   </div>

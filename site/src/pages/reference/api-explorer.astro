@@ -5,19 +5,17 @@ import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
 <StarlightPage
   frontmatter={{
     title: 'API route inventory',
-    description: 'Read-only route inventory from the checked-in OpenAPI export, checked against mxr-web in CI. Some live routes are not declared.',
+    description: 'Read-only route inventory from the checked-in OpenAPI 3.1 export, verified against mxr-web in CI.',
     template: 'splash',
     pagefind: false,
   }}
 >
   <p>
-    A read-only list of the mxr daemon HTTP routes described in the generated
-    OpenAPI document. That document carries paths, methods, and the protocol
-    schemas. Some operations include typed parameters and request/response
-    schemas; others carry metadata only. Some live routes are not declared.
-    A fresh export does not establish complete API contracts.
-    The <a href="/reference/bridge/">HTTP bridge reference</a> documents the
-    request and response shapes.
+    A read-only list of every local mxr daemon HTTP route in the generated
+    OpenAPI 3.1 document. Each operation includes typed parameters, request
+    bodies, and narrowed response schemas, verified against <code>mxr-web</code>
+    in CI. The <a href="/reference/bridge/">HTTP bridge reference</a> documents
+    auth, streaming, and operational recipes.
   </p>
 
   <p>

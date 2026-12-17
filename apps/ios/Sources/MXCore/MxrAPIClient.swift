@@ -576,8 +576,7 @@ public actor MxrAPIClient {
     }
 
     public func fetchReadingItem(itemKey: String) async throws -> MxrReadingItemDetail {
-        let encoded = itemKey.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? itemKey
-        let env: MxrReadingItemEnvelope = try await get("/api/v1/mail/reading/items/\(encoded)")
+        let env: MxrReadingItemEnvelope = try await get(segments: ["api", "v1", "mail", "reading", "items", itemKey])
         return env.item
     }
 
@@ -610,7 +609,7 @@ public actor MxrAPIClient {
     }
 
     public func fetchRecordDetail(recordID: String) async throws -> MxrRecordItem {
-        let env: MxrRecordEnvelope = try await get("/api/v1/mail/records/\(recordID)")
+        let env: MxrRecordEnvelope = try await get(segments: ["api", "v1", "mail", "records", recordID])
         return env.record
     }
 
@@ -705,7 +704,7 @@ public actor MxrAPIClient {
 
     public func fetchThread(threadID: String, limit: Int = 50) async throws -> MxrThreadResponse {
         try await get(
-            "/api/v1/mail/threads/\(threadID)",
+            segments: ["api", "v1", "mail", "threads", threadID],
             query: [URLQueryItem(name: "limit", value: String(limit))]
         )
     }
@@ -1299,6 +1298,36 @@ public actor MxrAPIClient {
         return req
     }
 
+    public static func buildURL(base: URL, pathSegments: [String], query: [URLQueryItem] = []) throws -> URL {
+        guard var components = URLComponents(url: base, resolvingAgainstBaseURL: false) else {
+            throw MxrAPIError.invalidURL
+        }
+        var allowed = CharacterSet.urlPathAllowed
+        allowed.remove(charactersIn: "/:")
+        let encodedSegments = pathSegments.map { segment in
+            segment.addingPercentEncoding(withAllowedCharacters: allowed) ?? segment
+        }
+        var prefix = components.percentEncodedPath
+        while prefix.hasSuffix("/") {
+            prefix.removeLast()
+        }
+        components.percentEncodedPath = prefix + "/" + encodedSegments.joined(separator: "/")
+        if !query.isEmpty {
+            components.queryItems = query
+        }
+        guard let url = components.url else {
+            throw MxrAPIError.invalidURL
+        }
+        return url
+    }
+
+    private func get<T: Decodable>(segments: [String], query: [URLQueryItem] = []) async throws -> T {
+        guard let creds = credentials else { throw MxrAPIError.unauthorized("Not signed in.") }
+        let base = try Self.normalizeBaseURL(creds.serverURL)
+        let url = try Self.buildURL(base: base, pathSegments: segments, query: query)
+        return try await performGET(url: url, base: base, creds: creds)
+    }
+
     private func get<T: Decodable>(_ path: String, query: [URLQueryItem] = []) async throws -> T {
         guard let creds = credentials else { throw MxrAPIError.unauthorized("Not signed in.") }
         let base = try Self.normalizeBaseURL(creds.serverURL)
@@ -1306,6 +1335,10 @@ public actor MxrAPIClient {
         var components = URLComponents(url: base.appendingPathComponent(cleanPath), resolvingAgainstBaseURL: false)
         if !query.isEmpty { components?.queryItems = query }
         guard let url = components?.url else { throw MxrAPIError.invalidURL }
+        return try await performGET(url: url, base: base, creds: creds)
+    }
+
+    private func performGET<T: Decodable>(url: URL, base: URL, creds: MxrServerCredentials) async throws -> T {
         var req = URLRequest(url: url)
         req.httpMethod = "GET"
         req.setValue("application/json", forHTTPHeaderField: "Accept")

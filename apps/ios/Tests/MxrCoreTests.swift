@@ -302,6 +302,73 @@ struct MxrWireDecodingTests {
         #expect(store.updatesData?.message_count == 0)
         #expect(store.updatesData?.source_count == 0)
     }
+
+    @Test func buildURLEncodesReadingItemKeyOnceWithoutDoubleEncoding() throws {
+        let base = try #require(URL(string: "https://mxr.justlivin.life"))
+        let url = try MxrAPIClient.buildURL(
+            base: base,
+            pathSegments: ["api", "v1", "mail", "reading", "items", "24ebe26b-f61b-5188-8593-428ef8c901f6:0"]
+        )
+        #expect(
+            url.absoluteString
+                == "https://mxr.justlivin.life/api/v1/mail/reading/items/24ebe26b-f61b-5188-8593-428ef8c901f6%3A0"
+        )
+        #expect(!url.absoluteString.contains("%253A"))
+
+        let subpathBase = try #require(URL(string: "https://mxr.justlivin.life/subpath/"))
+        let subpathURL = try MxrAPIClient.buildURL(
+            base: subpathBase,
+            pathSegments: ["api", "v1", "mail", "reading", "items", "a/b:0"]
+        )
+        #expect(
+            subpathURL.absoluteString
+                == "https://mxr.justlivin.life/subpath/api/v1/mail/reading/items/a%2Fb%3A0"
+        )
+    }
+
+    @Test func readingItemEnvelopeDecodesLiveShape() throws {
+        let json = """
+        {
+          "item": {
+            "item": {
+              "item_key": "24ebe26b-f61b-5188-8593-428ef8c901f6:0",
+              "account_id": "073db41d-233a-521a-933b-f8cd8add9cd1",
+              "message_id": "24ebe26b-f61b-5188-8593-428ef8c901f6",
+              "thread_id": "24ebe26b-f61b-5188-8593-428ef8c901f6",
+              "kind": "issue",
+              "shape": "digest",
+              "title": "3-2-1: On living a beautiful life",
+              "standfirst": "Here are 3 ideas...",
+              "source": "James Clear",
+              "sender_email": "james@jamesclear.com",
+              "words": 476,
+              "minutes": 1,
+              "arrived_at": "2026-12-17T20:47:24Z",
+              "why": "Here because: has List-Unsubscribe (rule).",
+              "fades": "Fades Thu 31 Dec unless you keep it.",
+              "on_later": false,
+              "progress": 0.0,
+              "opened": false,
+              "finished": false
+            },
+            "paragraphs": [
+              {"kind": "heading", "text": "3 Ideas"},
+              {"kind": "text", "text": "Happy 3-2-1 Thursday!"}
+            ],
+            "html": "<p>Happy 3-2-1 Thursday!</p>",
+            "minutes_left": 1,
+            "pace_wpm": 600
+          }
+        }
+        """
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let decoded = try decoder.decode(MxrReadingItemEnvelope.self, from: Data(json.utf8))
+        #expect(decoded.item.item.item_key == "24ebe26b-f61b-5188-8593-428ef8c901f6:0")
+        #expect(decoded.item.paragraphs.count == 2)
+        #expect(decoded.item.paragraphs.first?.kind == "heading")
+        #expect(decoded.item.minutes_left == 1)
+    }
 }
 
 private final class BundleFinder {}

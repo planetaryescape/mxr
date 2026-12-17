@@ -1,0 +1,406 @@
+import SwiftUI
+
+public struct SearchView: View {
+    @Environment(AppStore.self) private var store
+    @Environment(\.mxTheme) private var theme
+
+    private let onNavigate: (AppRoute) -> Void
+
+    @AppStorage("mxr.search.mode") private var modeRaw: String = SearchMode.hybrid.rawValue
+
+    @State private var query = ""
+    @State private var submittedQuery: String?
+    @State private var results: [MailThreadRowModel] = []
+    @State private var totalCount = 0
+    @State private var ranOnPhone = false
+    @State private var serverFailure: String?
+    @State private var isSearching = false
+    @State private var generation = 0
+    @State private var searchTask: Task<Void, Never>?
+
+    public init(onNavigate: @escaping (AppRoute) -> Void) {
+        self.onNavigate = onNavigate
+    }
+
+    private var mode: SearchMode { SearchMode(rawValue: modeRaw) ?? .hybrid }
+
+    private var modeBinding: Binding<SearchMode> {
+        Binding(
+            get: { SearchMode(rawValue: modeRaw) ?? .hybrid },
+            set: { modeRaw = $0.rawValue }
+        )
+    }
+
+    private var searchesOnPhone: Bool { store.isSampleMode || store.isOffline }
+
+    public var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                header
+                MXSegmentedControl(
+                    selection: modeBinding,
+                    segments: SearchMode.allCases.map { MXSegment($0, title: $0.title) }
+                )
+                .accessibilityLabel("Search mode")
+                .padding(.horizontal, MXSpace.pageX)
+                .padding(.top, MXSpace.s)
+                if let submittedQuery {
+                    resultsSection(for: submittedQuery)
+                } else {
+                    startSection
+                }
+            }
+            .padding(.bottom, 120)
+        }
+        .scrollDismissesKeyboard(.immediately)
+        .background(theme.inkDesk.ignoresSafeArea())
+        .navigationTitle("")
+        .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $query, prompt: "Search mail")
+        .onSubmit(of: .search) { run(query) }
+        .onChange(of: query) { _, newValue in
+            if newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                clearResults()
+            }
+        }
+        .onChange(of: modeRaw) { _, _ in
+            if let submittedQuery { run(submittedQuery) }
+        }
+        .mxOfflineBanner(store.offlineBannerMessage)
+        .task { await refreshSavedSearches() }
+        .onDisappear { searchTask?.cancel() }
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: MXSpace.xxs) {
+            Text("Search")
+                .mxFont(.largeTitle)
+                .foregroundStyle(theme.text1)
+                .lineLimit(1)
+                .accessibilityAddTraits(.isHeader)
+            if let submittedQuery {
+                Text("Results for \"\(submittedQuery)\"")
+                    .mxFont(.meta)
+                    .foregroundStyle(theme.text2)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .frame(minHeight: MXHit.min, alignment: .leading)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, MXSpace.pageX)
+        .padding(.top, MXSpace.xs)
+        .padding(.bottom, MXSpace.s)
+    }
+
+    @ViewBuilder
+    private var startSection: some View {
+        let saved = store.savedSearches
+        let recent = store.recentSearches
+        if saved.isEmpty && recent.isEmpty {
+            MXEmptyState(
+                title: "Search all your mail.",
+                next: searchesOnPhone
+                    ? "Without the server, Exact search looks through what's on this phone."
+                    : "Exact matches words. Meaning finds mail about the same thing."
+            )
+        } else {
+            if !saved.isEmpty {
+                MXSectionHeader("Saved")
+                ForEach(saved) { search in
+                    savedRow(search)
+                }
+            }
+            if !recent.isEmpty {
+                MXSectionHeader("Recent")
+                ForEach(recent, id: \.self) { text in
+                    recentRow(text)
+                }
+            }
+        }
+    }
+
+    private func savedRow(_ search: MxrSavedSearch) -> some View {
+        Button {
+            query = search.query
+            run(search.query)
+        } label: {
+            HStack(spacing: MXSpace.m) {
+                MXIcon(.search, size: .meta)
+                    .foregroundStyle(theme.text3)
+                    .accessibilityHidden(true)
+                Text(search.name)
+                    .mxFont(.body)
+                    .foregroundStyle(theme.text1)
+                    .lineLimit(1)
+                Spacer(minLength: MXSpace.s)
+                if let unread = search.unread_count, unread > 0 {
+                    Text("\(unread)")
+                        .mxFont(.meta)
+                        .foregroundStyle(theme.text3)
+                }
+            }
+            .padding(.horizontal, MXSpace.rowX)
+            .frame(maxWidth: .infinity, minHeight: MXHit.min, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.mxRow)
+        .accessibilityLabel(search.name)
+        .accessibilityHint("Runs this saved search")
+    }
+
+    private func recentRow(_ text: String) -> some View {
+        HStack(spacing: 0) {
+            Button {
+                query = text
+                run(text)
+            } label: {
+                HStack(spacing: MXSpace.m) {
+                    MXIcon(.search, size: .meta)
+                        .foregroundStyle(theme.text3)
+                        .accessibilityHidden(true)
+                    Text(text)
+                        .mxFont(.body)
+                        .foregroundStyle(theme.text1)
+                        .lineLimit(1)
+                    Spacer(minLength: MXSpace.s)
+                }
+                .padding(.leading, MXSpace.rowX)
+                .frame(maxWidth: .infinity, minHeight: MXHit.min, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.mxRow)
+            .accessibilityLabel(text)
+            .accessibilityHint("Searches again")
+            Button {
+                withAnimation(MXMotion.easeOut(duration: MXMotion.fast)) {
+                    store.removeRecentSearch(text)
+                }
+            } label: {
+                MXIcon(.close, size: .meta)
+                    .foregroundStyle(theme.text3)
+                    .frame(minWidth: MXHit.min, minHeight: MXHit.min)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.trailing, MXSpace.xs)
+            .accessibilityLabel("Remove \(text) from recent searches")
+        }
+    }
+
+    @ViewBuilder
+    private func resultsSection(for text: String) -> some View {
+        if let notice = phoneNotice {
+            Text(notice)
+                .mxFont(.meta)
+                .foregroundStyle(theme.text2)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, MXSpace.pageX)
+                .padding(.top, MXSpace.m)
+                .accessibilityAddTraits(.updatesFrequently)
+        }
+        if isSearching && results.isEmpty {
+            MXSkeletonList(isLoading: true, rowCount: 6, hasLead: true) {
+                EmptyView()
+            }
+            .padding(.top, MXSpace.m)
+        } else if results.isEmpty {
+            MXEmptyState(
+                title: "No mail matches \"\(text)\".",
+                next: emptyNext
+            )
+        } else {
+            MXSectionHeader(MailText.plural(totalCount, "conversation"))
+            let ids = results.compactMap(\.threadID)
+            ForEach(Array(results.enumerated()), id: \.element.id) { offset, model in
+                MailThreadRowView(
+                    model: model,
+                    isLit: store.litRowID == model.id,
+                    isEditing: false,
+                    isSelected: false,
+                    leading: nil,
+                    trailing: nil,
+                    onTap: { open(model, at: offset, in: ids) }
+                )
+                MXHairline()
+                    .padding(.leading, MXSpace.rowX + MXSpace.leadW + MXSpace.leadGap)
+            }
+        }
+    }
+
+    private var phoneNotice: String? {
+        guard ranOnPhone else { return nil }
+        var lines: [String] = []
+        if let serverFailure {
+            lines.append("The server did not answer, so this searched what's on this phone. \(serverFailure)")
+        } else {
+            lines.append("Searching what's on this phone.")
+        }
+        if mode != .exact {
+            lines.append("\(mode.title) needs the server. These are exact matches.")
+        }
+        return lines.joined(separator: " ")
+    }
+
+    private var emptyNext: String {
+        if ranOnPhone {
+            return "Only mail stored on this phone was searched. Try fewer words."
+        }
+        return mode == .meaning ? "Try Exact, or fewer words." : "Try Meaning, or fewer words."
+    }
+
+    private func open(_ model: MailThreadRowModel, at offset: Int, in ids: [String]) {
+        guard let threadID = model.threadID else { return }
+        store.litRowID = model.id
+        let index = ids.firstIndex(of: threadID) ?? offset
+        onNavigate(.thread(threadID: threadID, listThreadIDs: ids, index: index))
+    }
+
+    private func clearResults() {
+        searchTask?.cancel()
+        searchTask = nil
+        generation += 1
+        submittedQuery = nil
+        results = []
+        totalCount = 0
+        ranOnPhone = false
+        serverFailure = nil
+        isSearching = false
+    }
+
+    private func run(_ raw: String) {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else {
+            clearResults()
+            return
+        }
+        searchTask?.cancel()
+        generation += 1
+        let ticket = generation
+        if submittedQuery != text {
+            results = []
+            totalCount = 0
+        }
+        submittedQuery = text
+        isSearching = true
+        let selectedMode = mode
+        searchTask = Task {
+            await perform(text, mode: selectedMode, ticket: ticket)
+        }
+    }
+
+    private func perform(_ text: String, mode selectedMode: SearchMode, ticket: Int) async {
+        store.addRecentSearch(text)
+        if searchesOnPhone {
+            let rows = await searchPhone(text)
+            guard ticket == generation, !Task.isCancelled else { return }
+            show(rows, total: rows.count, onPhone: true, failure: nil)
+            return
+        }
+        do {
+            let page = try await store.api.search(
+                query: text,
+                mode: selectedMode.apiValue,
+                accountID: store.selectedAccountID
+            )
+            guard ticket == generation, !Task.isCancelled else { return }
+            let models = Self.models(from: page, showSnippet: true)
+            let total = max(Int(page.total), models.count)
+            show(models, total: total, onPhone: false, failure: nil)
+        } catch is CancellationError {
+            return
+        } catch {
+            guard ticket == generation, !Task.isCancelled else { return }
+            let rows = await searchPhone(text)
+            guard ticket == generation, !Task.isCancelled else { return }
+            show(rows, total: rows.count, onPhone: true, failure: error.localizedDescription)
+        }
+    }
+
+    private func show(_ models: [MailThreadRowModel], total: Int, onPhone: Bool, failure: String?) {
+        results = models
+        totalCount = total
+        ranOnPhone = onPhone
+        serverFailure = failure
+        isSearching = false
+    }
+
+    private func searchPhone(_ text: String) async -> [MailThreadRowModel] {
+        guard let namespace = store.credentials?.cacheNamespace else { return [] }
+        guard let accountID = store.selectedAccountID else {
+            let rows = await store.cache.searchOffline(query: text, namespace: namespace)
+            return Self.models(from: rows)
+        }
+        let rows = await store.cache.searchOffline(query: text, namespace: namespace, limit: 500)
+            .filter { $0.accountID == accountID }
+            .prefix(50)
+        return Self.models(from: Array(rows))
+    }
+
+    private func refreshSavedSearches() async {
+        guard !store.isSampleMode, !store.isOffline, store.credentials != nil else { return }
+        if let fresh = try? await store.api.fetchSavedSearches() {
+            store.savedSearches = fresh
+        }
+    }
+
+    private static func models(from page: MxrSearchPage, showSnippet: Bool) -> [MailThreadRowModel] {
+        var seen = Set<String>()
+        return page.groups
+            .flatMap(\.rows)
+            .filter { seen.insert($0.thread_id).inserted }
+            .map { row in
+                MailThreadRowModel(
+                    row: row,
+                    lensKind: "search",
+                    showSnippet: showSnippet,
+                    readOverride: nil,
+                    starOverride: nil
+                )
+            }
+    }
+
+    private static func models(from rows: [CachedSearchRow]) -> [MailThreadRowModel] {
+        var seen = Set<String>()
+        return rows
+            .filter { seen.insert($0.threadID).inserted }
+            .map { row in
+                let sender = row.sender.trimmingCharacters(in: .whitespacesAndNewlines)
+                let subject = row.subject.trimmingCharacters(in: .whitespacesAndNewlines)
+                let snippet = row.snippet.trimmingCharacters(in: .whitespacesAndNewlines)
+                let subjectText = subject.isEmpty ? "No subject" : subject
+                return MailThreadRowModel(
+                    id: row.threadID,
+                    threadID: row.threadID,
+                    accountID: row.accountID,
+                    primary: sender.isEmpty ? "Unknown sender" : sender,
+                    secondary: snippet.isEmpty ? subjectText : "\(subjectText) · \(snippet)",
+                    date: row.date,
+                    unread: row.unread,
+                    avatarName: sender.isEmpty ? "?" : sender
+                )
+            }
+    }
+}
+
+private enum SearchMode: String, CaseIterable, Hashable {
+    case exact
+    case hybrid
+    case meaning
+
+    var title: String {
+        switch self {
+        case .exact: "Exact"
+        case .hybrid: "Hybrid"
+        case .meaning: "Meaning"
+        }
+    }
+
+    var apiValue: String {
+        switch self {
+        case .exact: "lexical"
+        case .hybrid: "hybrid"
+        case .meaning: "semantic"
+        }
+    }
+}

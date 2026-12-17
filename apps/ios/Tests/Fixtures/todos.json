@@ -1,0 +1,574 @@
+{
+  "kind": "TodoRunway",
+  "runway": {
+    "catchup_count": 4,
+    "coming_up": [
+      {
+        "label": "wk of 14 Dec",
+        "todos": [
+          {
+            "account_id": "66564acb-a31b-5f53-8945-ecf0e09d3bf9",
+            "act_by_at": "2026-12-19T23:59:59Z",
+            "counterparty": "Ruth Vega",
+            "created_at": "2026-12-17T00:38:30Z",
+            "due_at": "2026-12-19T23:59:59Z",
+            "due_words": "before Saturday 19 December",
+            "fields": [
+              {
+                "checked": true,
+                "evidence": "the due date",
+                "field": "act_by_at",
+                "source": "table",
+                "source_label": "the lead-time table"
+              },
+              {
+                "checked": true,
+                "evidence": "b36c0a86053320bd4b628017ad801e9becdabbb4f0e9840a4a1055d369d0844c",
+                "field": "asks_fingerprint",
+                "source": "rule",
+                "source_label": "a pattern in the email"
+              },
+              {
+                "checked": true,
+                "evidence": "asks-r2c-18:cbeacd8c-11c0-5889-bd23-245083caf1d0:unit:2:zone:1:10..83",
+                "field": "asks_provenance",
+                "source": "rule",
+                "source_label": "a pattern in the email"
+              }
+            ],
+            "id": "todo_48aa2ea896d34b7fb067e3b124b57cba",
+            "kind": "other",
+            "origin": "rule",
+            "overdue": false,
+            "person_label": "Ruth Vega asked",
+            "relevant_until": "2026-12-26T23:59:59Z",
+            "runway": 0.0,
+            "seen_revision": "d193401ab0a8cbb94ba3b195dc1e071ea419c9eb5befee50d7f4f00ae79de9c8",
+            "source_date": "2026-12-16T20:43:11Z",
+            "source_message_id": "cbeacd8c-11c0-5889-bd23-245083caf1d0",
+            "state": "open",
+            "surface_at": "2026-12-17T09:00:00Z",
+            "thread_id": "7e541093-2b72-569e-aa2c-e4f53790af40",
+            "title": "Send me the updated headcount numbers before Saturday 19 December",
+            "unread": true,
+            "updated_at": "2026-12-17T00:38:30Z",
+            "user_touched": false,
+            "verb": "send",
+            "when_label": "shows up Thu 17 Dec \u00b7 act by Sat 19 Dec",
+            "why": "Please send me the updated headcount numbers before Saturday 19 December."
+          },
+          {
+            "account_id": "190b5fb4-5733-5322-8aa6-5f775e603573",
+            "act_by_at": "2026-12-19T23:59:59Z",
+            "counterparty": "Sam Okafor",
+            "created_at": "2026-12-17T00:38:30Z",
+            "due_at": "2026-12-19T23:59:59Z",
+            "due_words": "by 19 December 2026",
+            "fields": [
+              {
+                "checked": true,
+                "evidence": "the due date",
+                "field": "act_by_at",
+                "source": "table",
+                "source_label": "the lead-time table"
+              },
+              {
+                "checked": true,
+                "evidence": "b2a7eee63530b1837c39490afc956c3118494827fba9fd27260e39b119c049cc",
+                "field": "asks_fingerprint",
+                "source": "rule",
+                "source_label": "a pattern in the email"
+              },
+              {
+                "checked": true,
+                "evidence": "asks-r2c-18:0b4d3589-bdf1-5ea1-9eef-6c51c8b3b32f:unit:3:zone:1:49..98",
+                "field": "asks_provenance",
+                "source": "rule",
+                "source_label": "a pattern in the email"
+              }
+            ],
+            "id": "todo_517bb8c14cfe423da45eae19f9bfabc5",
+            "kind": "sign",
+            "next": "When the confirmation arrives, the row says it looks done.",
+            "origin": "rule",
+            "overdue": false,
+            "person_label": "Sam Okafor asked",
+            "relevant_until": "2026-12-26T23:59:59Z",
+            "runway": 0.0,
+            "seen_revision": "72c3f847e1b1a13f0b976d0f9337662785e3dd31ccb512be4c865b5a873cc41f",
+            "source_date": "2026-12-16T21:37:11Z",
+            "source_message_id": "0b4d3589-bdf1-5ea1-9eef-6c51c8b3b32f",
+            "state": "open",
+            "surface_at": "2026-12-17T09:00:00Z",
+            "thread_id": "d849669a-9c7c-5479-bd2f-f2522cf8c316",
+            "title": "Sign and send it back by 19 December 2026",
+            "unread": true,
+            "updated_at": "2026-12-17T00:38:30Z",
+            "user_touched": false,
+            "verb": "sign",
+            "when_label": "shows up Thu 17 Dec \u00b7 act by Sat 19 Dec",
+            "why": "Please sign and send it back by 19 December 2026."
+          },
+          {
+            "account_id": "190b5fb4-5733-5322-8aa6-5f775e603573",
+            "act_by_at": "2026-12-19T23:59:59Z",
+            "counterparty": "Priya Raman",
+            "created_at": "2026-12-17T00:38:30Z",
+            "due_at": "2026-12-19T23:59:59Z",
+            "due_words": "by Saturday 19 December",
+            "fields": [
+              {
+                "checked": true,
+                "evidence": "the due date",
+                "field": "act_by_at",
+                "source": "table",
+                "source_label": "the lead-time table"
+              },
+              {
+                "checked": true,
+                "evidence": "01881da25aa430f03aa7df5de94b06e09b2ff016134894b4d79209bd263299c8",
+                "field": "asks_fingerprint",
+                "source": "rule",
+                "source_label": "a pattern in the email"
+              },
+              {
+                "checked": true,
+                "evidence": "asks-r2c-18:cfd6c9b8-a9c0-5200-ad89-2731e26dedb8:unit:1:zone:1:0..135",
+                "field": "asks_provenance",
+                "source": "rule",
+                "source_label": "a pattern in the email"
+              }
+            ],
+            "id": "todo_71bab4e13317440e8ed0915390fe5d3a",
+            "kind": "other",
+            "origin": "rule",
+            "overdue": false,
+            "person_label": "Priya Raman asked",
+            "relevant_until": "2026-12-26T23:59:59Z",
+            "runway": 0.0,
+            "seen_revision": "fa98dd84620a6d0c88a936f937cdd5f652b33b3ec0dacd0dad85ff8385224f53",
+            "source_date": "2026-12-16T18:39:11Z",
+            "source_message_id": "cfd6c9b8-a9c0-5200-ad89-2731e26dedb8",
+            "state": "open",
+            "surface_at": "2026-12-17T09:00:00Z",
+            "thread_id": "838ddec7-3e2b-5f2e-b98a-81810ac4251a",
+            "title": "Complete security training",
+            "unread": true,
+            "updated_at": "2026-12-17T00:38:30Z",
+            "user_touched": false,
+            "verb": "review",
+            "when_label": "shows up Thu 17 Dec \u00b7 act by Sat 19 Dec",
+            "why": "Hi Alex, a reminder that the security training must be completed by Saturday 19 December. Please finish it and send me the certificate."
+          }
+        ],
+        "week_start": "2026-12-14"
+      },
+      {
+        "label": "wk of 21 Dec",
+        "todos": [
+          {
+            "account_id": "66564acb-a31b-5f53-8945-ecf0e09d3bf9",
+            "act_by_at": "2026-12-27T23:59:59Z",
+            "action": {
+              "domain": "mxr.local",
+              "kind": "open_email",
+              "label": "Open email to pay",
+              "message_id": "6d3b054d-4f4d-528d-821e-13bb3c4dac8b",
+              "trusted": false,
+              "url": "https://billing.demo.mxr.local/pay/INV-60288"
+            },
+            "amount": {
+              "currency": "GBP",
+              "display": "\u00a3124.84",
+              "minor": 12484
+            },
+            "counterparty": "Fernhill Hosting",
+            "created_at": "2026-12-17T00:38:30Z",
+            "due_at": "2026-12-27T23:59:59Z",
+            "due_words": "due on Sunday 27 December",
+            "fields": [
+              {
+                "checked": true,
+                "evidence": "the due date",
+                "field": "act_by_at",
+                "source": "table",
+                "source_label": "the lead-time table"
+              },
+              {
+                "checked": true,
+                "evidence": "\u00a3124.84",
+                "field": "amount",
+                "source": "rule",
+                "source_label": "a pattern in the email"
+              },
+              {
+                "checked": true,
+                "evidence": "97d8bd8fa13fbbfa4871fa13d42a8e8fa69c75b2bc5c75510fcf7558022f5b02",
+                "field": "asks_fingerprint",
+                "source": "rule",
+                "source_label": "a pattern in the email"
+              }
+            ],
+            "id": "todo_11abb915e53949218a9b2f0bbb1e95c1",
+            "kind": "bill",
+            "next": "When the receipt arrives, the row says it looks done.",
+            "origin": "rule",
+            "overdue": false,
+            "person_label": "Fernhill Hosting asked",
+            "relevant_until": "2027-01-10T23:59:59Z",
+            "runway": 0.0,
+            "seen_revision": "00e7534a95861926105d3d03ed4b84759b9b766b38cdc86c2efd66620424a167",
+            "source_date": "2026-12-16T19:59:11Z",
+            "source_message_id": "6d3b054d-4f4d-528d-821e-13bb3c4dac8b",
+            "state": "open",
+            "surface_at": "2026-12-24T09:00:00Z",
+            "thread_id": "f316a9e7-a634-5c5f-b31f-a6bd0e996a79",
+            "title": "Pay Fernhill Hosting",
+            "unread": true,
+            "updated_at": "2026-12-17T00:38:30Z",
+            "user_touched": false,
+            "verb": "pay",
+            "when_label": "shows up Thu 24 Dec \u00b7 act by Sun 27 Dec",
+            "why": "A friendly note that your bill of \u00a3124.84 is due on Sunday 27 December."
+          },
+          {
+            "account_id": "190b5fb4-5733-5322-8aa6-5f775e603573",
+            "act_by_at": "2026-12-27T23:59:59Z",
+            "action": {
+              "domain": "mxr.local",
+              "kind": "open_email",
+              "label": "Open email to pay",
+              "message_id": "6fd67b5f-17a6-5c1b-b93b-1af5c85fc4d3",
+              "trusted": false,
+              "url": "https://billing.demo.mxr.local/pay/INV-74388"
+            },
+            "amount": {
+              "currency": "GBP",
+              "display": "\u00a364.84",
+              "minor": 6484
+            },
+            "counterparty": "Fernhill Hosting",
+            "created_at": "2026-12-17T00:43:53Z",
+            "due_at": "2026-12-27T23:59:59Z",
+            "due_words": "due on Sunday 27 December",
+            "fields": [
+              {
+                "checked": true,
+                "evidence": "the due date",
+                "field": "act_by_at",
+                "source": "table",
+                "source_label": "the lead-time table"
+              },
+              {
+                "checked": true,
+                "evidence": "\u00a364.84",
+                "field": "amount",
+                "source": "rule",
+                "source_label": "a pattern in the email"
+              },
+              {
+                "checked": true,
+                "evidence": "7d06b11ea7efc8c2be1a5aaeec7b0b38ea8da8fbe9eb490756416fdebe016b6f",
+                "field": "asks_fingerprint",
+                "source": "rule",
+                "source_label": "a pattern in the email"
+              }
+            ],
+            "id": "todo_1e7fce3820f3458b8cb9fa8fdc84364f",
+            "kind": "bill",
+            "next": "When the receipt arrives, the row says it looks done.",
+            "origin": "rule",
+            "overdue": false,
+            "person_label": "Fernhill Hosting asked",
+            "relevant_until": "2027-01-10T23:59:59Z",
+            "runway": 0.0,
+            "seen_revision": "dffc01b774088c1ba3e8c9766209a7ce2ad41359838400110d18829f2e527ea4",
+            "source_date": "2026-12-16T20:59:11Z",
+            "source_message_id": "6fd67b5f-17a6-5c1b-b93b-1af5c85fc4d3",
+            "state": "open",
+            "surface_at": "2026-12-24T09:00:00Z",
+            "thread_id": "bd48c411-a997-510b-a83c-2c1ba832e683",
+            "title": "Pay Fernhill Hosting",
+            "unread": true,
+            "updated_at": "2026-12-17T00:43:53Z",
+            "user_touched": false,
+            "verb": "pay",
+            "when_label": "shows up Thu 24 Dec \u00b7 act by Sun 27 Dec",
+            "why": "A friendly note that your bill of \u00a364.84 is due on Sunday 27 December."
+          },
+          {
+            "account_id": "190b5fb4-5733-5322-8aa6-5f775e603573",
+            "act_by_at": "2026-12-27T23:59:59Z",
+            "action": {
+              "domain": "mxr.local",
+              "kind": "open_email",
+              "label": "Open email to pay",
+              "message_id": "daae88c2-d747-5d7b-9437-f507dada9b97",
+              "trusted": false,
+              "url": "https://billing.demo.mxr.local/pay/INV-93468"
+            },
+            "amount": {
+              "currency": "GBP",
+              "display": "\u00a3424.24",
+              "minor": 42424
+            },
+            "counterparty": "Fernhill Hosting",
+            "created_at": "2026-12-17T00:38:30Z",
+            "due_at": "2026-12-27T23:59:59Z",
+            "due_words": "due on Sunday 27 December",
+            "fields": [
+              {
+                "checked": true,
+                "evidence": "the due date",
+                "field": "act_by_at",
+                "source": "table",
+                "source_label": "the lead-time table"
+              },
+              {
+                "checked": true,
+                "evidence": "\u00a3424.24",
+                "field": "amount",
+                "source": "rule",
+                "source_label": "a pattern in the email"
+              },
+              {
+                "checked": true,
+                "evidence": "905f8494595b326267deaabca20c8c742c9a5f581e2f5f1552757d742837cc97",
+                "field": "asks_fingerprint",
+                "source": "rule",
+                "source_label": "a pattern in the email"
+              }
+            ],
+            "id": "todo_353d0c2821cf44b8a4772d89db9e9b13",
+            "kind": "bill",
+            "next": "When the receipt arrives, the row says it looks done.",
+            "origin": "rule",
+            "overdue": false,
+            "person_label": "Fernhill Hosting asked",
+            "relevant_until": "2027-01-10T23:59:59Z",
+            "runway": 0.0,
+            "seen_revision": "8cc6dc615120ca6dc0b792426256e7c9b7ba6667076aa71e0174475d08780963",
+            "source_date": "2026-12-16T20:59:11Z",
+            "source_message_id": "daae88c2-d747-5d7b-9437-f507dada9b97",
+            "state": "open",
+            "surface_at": "2026-12-24T09:00:00Z",
+            "thread_id": "d11e1403-81a2-5235-9b93-bebec7bdf5a9",
+            "title": "Pay Fernhill Hosting",
+            "unread": true,
+            "updated_at": "2026-12-17T00:38:30Z",
+            "user_touched": false,
+            "verb": "pay",
+            "when_label": "shows up Thu 24 Dec \u00b7 act by Sun 27 Dec",
+            "why": "Your payment of \u00a3424.24 is due on Sunday 27 December."
+          }
+        ],
+        "week_start": "2026-12-21"
+      }
+    ],
+    "done_this_week": [],
+    "empty_state": "Nothing needs you. Next: send me the updated headcount numbers before Saturday 19 December shows up Thu 17 Dec.",
+    "expired_since_last_looked": 0,
+    "first_run": {
+      "complete": false,
+      "reached": "2026-11-30T06:23:11Z",
+      "scanned": 3100
+    },
+    "generated_at": "2026-12-17T00:51:36.808953262Z",
+    "header": "Things email asked you to do, ordered by when to act.",
+    "headline": "",
+    "later": [],
+    "might_need_you": [
+      {
+        "asks": {
+          "input_fingerprint": "cffbfcaf88229a873c78267c8f11a72bea6fcd805f66aa601ba33068b8f13fbc",
+          "message_id": "d4c188ce-86be-5004-b8a5-f00eeedbfbae",
+          "more_units": false,
+          "pending_body": false,
+          "policy_version": "asks-r2c-18",
+          "units": [
+            {
+              "amount": null,
+              "answer": "not_sure",
+              "author": "accounts@fernhill.demo.mxr.local",
+              "due": null,
+              "quote": "Your Fernhill Hosting bill is ready",
+              "reference": null,
+              "span": {
+                "end": 35,
+                "start": 0
+              },
+              "tags": null,
+              "unit": 0,
+              "zone": 0
+            },
+            {
+              "amount": null,
+              "answer": "not_sure",
+              "author": "accounts@fernhill.demo.mxr.local",
+              "due": null,
+              "quote": "Your bill for this period is \u00a3184.64.",
+              "reference": null,
+              "span": {
+                "end": 51,
+                "start": 13
+              },
+              "tags": null,
+              "unit": 2,
+              "zone": 1
+            },
+            {
+              "amount": null,
+              "answer": "not_sure",
+              "author": "accounts@fernhill.demo.mxr.local",
+              "due": null,
+              "quote": "Payment is due by Sunday 27 December.",
+              "reference": null,
+              "span": {
+                "end": 89,
+                "start": 52
+              },
+              "tags": null,
+              "unit": 3,
+              "zone": 1
+            }
+          ]
+        },
+        "subject": "Your Fernhill Hosting bill is ready",
+        "thread_id": "36ddf176-6ae3-512f-81a8-4b907aeb1e98"
+      },
+      {
+        "asks": {
+          "input_fingerprint": "19ad8f3805aac1b1720ef019a5cc80ca25555728dc6fcf18739babd064a01960",
+          "message_id": "ec6f0b2d-4ed0-52cc-9d4d-0eba226a5395",
+          "more_units": false,
+          "pending_body": false,
+          "policy_version": "asks-r2c-18",
+          "units": [
+            {
+              "amount": null,
+              "answer": "not_sure",
+              "author": "accounts@fernhill.demo.mxr.local",
+              "due": null,
+              "quote": "Your Fernhill Hosting bill is ready",
+              "reference": null,
+              "span": {
+                "end": 35,
+                "start": 0
+              },
+              "tags": null,
+              "unit": 0,
+              "zone": 0
+            },
+            {
+              "amount": null,
+              "answer": "not_sure",
+              "author": "accounts@fernhill.demo.mxr.local",
+              "due": null,
+              "quote": "Your bill for this period is \u00a3184.64.",
+              "reference": null,
+              "span": {
+                "end": 51,
+                "start": 13
+              },
+              "tags": null,
+              "unit": 2,
+              "zone": 1
+            },
+            {
+              "amount": null,
+              "answer": "not_sure",
+              "author": "accounts@fernhill.demo.mxr.local",
+              "due": null,
+              "quote": "Payment is due by Sunday 27 December.",
+              "reference": null,
+              "span": {
+                "end": 89,
+                "start": 52
+              },
+              "tags": null,
+              "unit": 3,
+              "zone": 1
+            }
+          ]
+        },
+        "subject": "Your Fernhill Hosting bill is ready",
+        "thread_id": "2d3edc26-7131-59fa-b700-1f559d298da9"
+      },
+      {
+        "asks": {
+          "input_fingerprint": "269f19d0acfbdb2bcdec39e28341ac8c5fec6320b830cd881d3a1ca6fb4cf830",
+          "message_id": "ad068e3d-3bef-53ab-9f5f-d3543576c8ef",
+          "more_units": false,
+          "pending_body": false,
+          "policy_version": "asks-r2c-18",
+          "units": [
+            {
+              "amount": null,
+              "answer": "not_sure",
+              "author": "accounts@fernhill.demo.mxr.local",
+              "due": null,
+              "quote": "There is nothing you need to do;",
+              "reference": null,
+              "span": {
+                "end": 72,
+                "start": 40
+              },
+              "tags": null,
+              "unit": 2,
+              "zone": 1
+            }
+          ]
+        },
+        "subject": "A change to your tariff",
+        "thread_id": "9ca04eac-518d-57a9-b6c3-43bc3169b973"
+      }
+    ],
+    "next_surface": {
+      "at": "2026-12-17T09:00:00Z",
+      "label": "Thu 17 Dec",
+      "title": "Send me the updated headcount numbers before Saturday 19 December",
+      "todo_id": "todo_48aa2ea896d34b7fb067e3b124b57cba"
+    },
+    "now": [],
+    "whenever": [
+      {
+        "account_id": "190b5fb4-5733-5322-8aa6-5f775e603573",
+        "counterparty": "Priya Shah",
+        "created_at": "2026-12-17T00:47:23Z",
+        "fields": [
+          {
+            "checked": true,
+            "evidence": "you set it",
+            "field": "kind",
+            "source": "user",
+            "source_label": "you"
+          },
+          {
+            "checked": true,
+            "evidence": "you set it",
+            "field": "title",
+            "source": "user",
+            "source_label": "you"
+          }
+        ],
+        "id": "todo_ae5264f647284e1194625da2e4711927",
+        "kind": "promise",
+        "origin": "manual",
+        "overdue": false,
+        "person_label": "you promised Priya Shah",
+        "seen_revision": "cd90dccd0b6af90814b45fde8af65a04a6045ec74b6eefb28b291178291ce0c1",
+        "source_date": "2026-12-15T00:37:11Z",
+        "source_message_id": "7f712fcf-723d-5f34-a61e-b8d7cc2f88f5",
+        "state": "open",
+        "thread_id": "25097de2-7238-5906-863e-6ed526c1559c",
+        "title": "Send the signed engagement form",
+        "unread": true,
+        "updated_at": "2026-12-17T00:47:23Z",
+        "user_touched": true,
+        "verb": "send",
+        "when_label": "no date",
+        "why": "Here because: you added it."
+      }
+    ]
+  }
+}

@@ -1,0 +1,441 @@
+import SwiftUI
+
+public struct UpdatesView: View {
+    private struct Digest {
+        let onTheWay: [MxrUpdateLine]
+        let needsALook: [MxrUpdateLine]
+        let changed: [MxrUpdateLine]
+        let routine: [MxrUpdateLine]
+
+        var all: [MxrUpdateLine] { onTheWay + needsALook + changed + routine }
+        var isEmpty: Bool { all.isEmpty }
+        var updateCount: Int { all.reduce(0) { $0 + max(Int($1.count), 1) } }
+    }
+
+    @Environment(AppStore.self) private var store
+    @Environment(\.mxTheme) private var theme
+    @State private var swipeCoordinator = MXSwipeCoordinator()
+    @State private var screen = ModeScreenState()
+    @State private var expandedIDs: Set<String> = []
+    @State private var routineFolded = true
+    @State private var showsLetGoProof = false
+    @State private var isLettingGo = false
+    @State private var showsAbout = false
+    @State private var loadFailed = false
+
+    private let onNavigate: (AppRoute) -> Void
+
+    public init(onNavigate: @escaping (AppRoute) -> Void) {
+        self.onNavigate = onNavigate
+    }
+
+    private var digest: Digest? {
+        guard let data = store.updatesData else { return nil }
+        let all = data.needs_a_look + data.changed + data.routine
+        return Digest(
+            onTheWay: all.filter { $0.tracker != nil },
+            needsALook: data.needs_a_look.filter { $0.tracker == nil },
+            changed: data.changed.filter { $0.tracker == nil },
+            routine: data.routine.filter { $0.tracker == nil }
+        )
+    }
+
+    private var headerDetail: String? {
+        guard let data = store.updatesData else { return nil }
+        let lines = digest?.all.count ?? 0
+        if lines == 0 { return data.cut.label }
+        let sources = Set(digest?.all.map(\.source_key) ?? []).count
+        let updates = digest?.updateCount ?? 0
+        return "\(data.cut.label) · \(updates) \(updates == 1 ? "update" : "updates") from \(sources) \(sources == 1 ? "source" : "sources")"
+    }
+
+    public var body: some View {
+        @Bindable var sheets = screen
+        let actions = ModeActions(store: store)
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ModeRootHeader("Updates", detail: headerDetail)
+                if !store.freshCodes.isEmpty {
+                    VStack(spacing: 1) {
+                        ForEach(store.freshCodes) { code in
+                            ModeCodeView(code: code, style: .banner)
+                        }
+                    }
+                    .padding(.top, MXSpace.s)
+                }
+                if let digest, let data = store.updatesData {
+                    if digest.isEmpty {
+                        MXEmptyState(
+                            title: emptyTitle(data),
+                            next: data.cut.next_label.isEmpty ? nil : "Next digest at \(data.cut.next_label).",
+                            lowTidePlace: "updates"
+                        )
+                    } else {
+                        sections(digest, data: data, actions: actions)
+                    }
+                } else if loadFailed {
+                    MXErrorState(
+                        title: "Could not load Updates.",
+                        stillWorks: "Your other modes still work.",
+                        fixTitle: "Try again",
+                        onFix: { Task { await load() } }
+                    )
+                } else {
+                    MXSkeletonList(isLoading: true, rowCount: 6) { EmptyView() }
+                }
+            }
+            .padding(.bottom, 140)
+            .environment(swipeCoordinator)
+        }
+        .background(theme.inkDesk.ignoresSafeArea())
+        .refreshable { await store.triggerServerSync() }
+        .navigationTitle("")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ModeRootToolbar(onManageAccounts: nil) {
+                if actions.canTriage, let digest, !digest.isEmpty {
+                    Button("Let go of this digest") { showsLetGoProof = true }
+                }
+                Button("Sync now") { Task { await store.triggerServerSync() } }
+                Button("About this page") { showsAbout = true }
+            }
+        }
+        .mxOfflineBanner(store.offlineBannerMessage)
+        .mxLowTideWork(place: "updates", hasWork: !(digest?.isEmpty ?? true))
+        .task {
+            if store.updatesData == nil { await load() }
+        }
+        .sheet(item: $sheets.tuneLine) { line in
+            TuneSourceSheet(line: line) { setting, label in
+                Task { await actions.tune(line, setting: setting, label: label) }
+            }
+        }
+        .sheet(isPresented: $showsLetGoProof) {
+            if let digest, let data = store.updatesData {
+                MXProofSheet(
+                    title: "Let go of \(digest.updateCount) \(digest.updateCount == 1 ? "update" : "updates")",
+                    explanation: "These leave Updates. They stay in Inbox and search.",
+                    items: digest.all.map { line in
+                        MXProofItem(
+                            id: line.id,
+                            primary: line.source_name,
+                            secondary: line.fact,
+                            trailing: line.time_label ?? MXDate.compact(line.latest_at)
+                        )
+                    },
+                    applyTitle: "Let go of \(digest.updateCount)",
+                    isApplying: isLettingGo,
+                    onApply: { letGoDigest(data: data, count: digest.updateCount, actions: actions) },
+                    onCancel: { showsLetGoProof = false }
+                )
+            }
+        }
+        .alert("About this page", isPresented: $showsAbout) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(aboutText)
+        }
+    }
+
+    private var aboutText: String {
+        let header = store.updatesData?.header.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return header.isEmpty ? "Notifications gathered twice a day. One line per source says the thing." : header
+    }
+
+    private func emptyTitle(_ data: MxrUpdatesDigestData) -> String {
+        if let empty = data.empty_state, !empty.isEmpty { return empty }
+        return "This digest is let go."
+    }
+
+    @ViewBuilder
+    private func sections(_ digest: Digest, data: MxrUpdatesDigestData, actions: ModeActions) -> some View {
+        if !digest.onTheWay.isEmpty {
+            MXSectionHeader("On the way")
+            ForEach(digest.onTheWay) { line in lineRow(line, actions: actions) }
+        }
+        if !digest.needsALook.isEmpty {
+            MXSectionHeader("Needs a look", count: digest.needsALook.count)
+            ForEach(digest.needsALook) { line in lineRow(line, actions: actions) }
+        }
+        if !digest.changed.isEmpty {
+            MXSectionHeader("Changed", count: digest.changed.count)
+            ForEach(digest.changed) { line in lineRow(line, actions: actions) }
+        }
+        if !digest.routine.isEmpty {
+            let sources = Set(digest.routine.map(\.source_key)).count
+            MXSectionHeader(
+                "Routine",
+                detail: "\(sources) \(sources == 1 ? "source" : "sources")",
+                isFolded: routineFolded
+            ) {
+                withAnimation(MXMotion.easeOut(duration: MXMotion.fast)) { routineFolded.toggle() }
+            }
+            if !routineFolded {
+                ForEach(digest.routine) { line in lineRow(line, actions: actions) }
+            }
+        }
+        if let hidden = data.hidden_line, !hidden.isEmpty {
+            Text(hidden)
+                .mxFont(.meta)
+                .foregroundStyle(theme.text3)
+                .padding(.horizontal, MXSpace.pageX)
+                .padding(.top, MXSpace.m)
+        }
+        if actions.canTriage {
+            MXHairline()
+                .padding(.horizontal, MXSpace.pageX)
+                .padding(.top, MXSpace.xl)
+            MXSecondaryButton("Let go of this digest", glyph: .letGo, fullWidth: true) {
+                showsLetGoProof = true
+            }
+            .padding(.horizontal, MXSpace.pageX)
+            .padding(.top, MXSpace.l)
+        }
+    }
+
+    private func lineRow(_ line: MxrUpdateLine, actions: ModeActions) -> some View {
+        let edges = lineEdges(line, actions: actions)
+        let expanded = expandedIDs.contains(line.id)
+        let time = line.time_label ?? MXDate.compact(line.latest_at)
+        return MXSwipeRow(id: line.id, leading: edges.leading, trailing: edges.trailing) {
+            VStack(alignment: .leading, spacing: 0) {
+                Button {
+                    withAnimation(MXMotion.easeOut(duration: MXMotion.fast)) {
+                        if expanded {
+                            expandedIDs.remove(line.id)
+                        } else {
+                            expandedIDs.insert(line.id)
+                        }
+                    }
+                } label: {
+                    if let tracker = line.tracker {
+                        MXRow(
+                            primary: line.fact,
+                            secondary: ModeText.joined([line.source_name, tracker.detail, tracker.tracking_number]),
+                            isUnread: line.unread ?? false,
+                            isLit: expanded,
+                            accessibilityLabel: ModeText.joined([line.fact, tracker.state_label, tracker.detail, time])
+                        ) {
+                            MXIcon(.archive, size: .row)
+                                .foregroundStyle(theme.text2)
+                        } trail: {
+                            Text(tracker.state_label)
+                                .mxFont(.meta)
+                                .foregroundStyle(isDelivered(tracker) ? theme.ok : theme.text2)
+                                .lineLimit(1)
+                        }
+                    } else {
+                        MXRow(
+                            primary: line.source_name,
+                            secondary: line.fact,
+                            isUnread: line.unread ?? false,
+                            isLit: expanded,
+                            count: line.count > 1 ? Int(line.count) : nil,
+                            accessibilityLabel: ModeText.joined([
+                                line.source_name,
+                                (line.unread ?? false) ? "Unseen" : nil,
+                                line.fact,
+                                time
+                            ])
+                        ) {
+                            MXIcon(.updates, size: .row)
+                                .foregroundStyle(theme.text2)
+                        } trail: {
+                            if store.isMixingAccounts {
+                                MXAccountMark(tag: store.accountTag(for: line.account_id), slot: store.accountSlot(for: line.account_id))
+                            }
+                            MXRowTime(time)
+                        }
+                    }
+                }
+                .buttonStyle(.mxRow)
+                .accessibilityValue(expanded ? "Expanded" : "Folded")
+                if expanded {
+                    peek(line)
+                        .transition(.opacity)
+                }
+            }
+        }
+        .contextMenu {
+            MXSwipeActionButtons(leading: edges.leading, trailing: edges.trailing)
+        }
+    }
+
+    private func isDelivered(_ tracker: MxrUpdateTracker) -> Bool {
+        tracker.state == "delivered" || tracker.outcome == "delivered"
+    }
+
+    private func peek(_ line: MxrUpdateLine) -> some View {
+        VStack(alignment: .leading, spacing: MXSpace.s) {
+            Text(line.fact)
+                .mxFont(.reading)
+                .foregroundStyle(theme.text1)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+            if !ModeText.reason(line.why).isEmpty {
+                MXWhyHereLine(modeGlyph: .updates, reason: ModeText.reason(line.why))
+            }
+            HStack(alignment: .center, spacing: MXSpace.s) {
+                Text(MXDate.received(line.latest_at))
+                    .mxFont(.meta)
+                    .foregroundStyle(theme.text2)
+                Spacer(minLength: MXSpace.s)
+                if let threadID = line.latest_thread_id ?? line.thread_ids.first {
+                    MXQuietButton("Open email", glyph: .inbox) {
+                        let index = line.thread_ids.firstIndex(of: threadID) ?? 0
+                        onNavigate(.thread(threadID: threadID, listThreadIDs: line.thread_ids, index: index))
+                    }
+                }
+            }
+        }
+        .padding(.leading, MXSpace.rowX + MXSpace.leadW + MXSpace.leadGap)
+        .padding(.trailing, MXSpace.rowX)
+        .padding(.bottom, MXSpace.m)
+    }
+
+    private func lineEdges(_ line: MxrUpdateLine, actions: ModeActions) -> (leading: MXSwipeEdge?, trailing: MXSwipeEdge?) {
+        guard actions.canTriage else { return (nil, nil) }
+        let screen = self.screen
+        var leading: MXSwipeEdge?
+        if line.unread ?? false, !line.message_ids.isEmpty {
+            let seen = MXSwipeAction(id: "seen", title: "Mark seen", glyph: .seen, tone: .signal, removesRow: false) {
+                Task { await actions.markSeen(line) }
+            }
+            leading = MXSwipeEdge(short: seen)
+        }
+        let letGo = MXSwipeAction(id: "let-go", title: "Let go of this source", glyph: .letGo, tone: .signal) {
+            Task { await actions.letGoSource(line) }
+        }
+        let tune = MXSwipeAction(id: "tune", title: "Tune \(line.source_name)", glyph: .tune, tone: .neutral, opensSheet: true) {
+            screen.tuneLine = line
+        }
+        return (leading, MXSwipeEdge(short: letGo, long: tune))
+    }
+
+    private func load() async {
+        guard !store.isSampleMode else { return }
+        do {
+            store.updatesData = try await store.api.fetchUpdates(accountID: store.selectedAccountID)
+            loadFailed = false
+        } catch is CancellationError {
+            return
+        } catch {
+            loadFailed = store.updatesData == nil
+        }
+    }
+
+    private func letGoDigest(data: MxrUpdatesDigestData, count: Int, actions: ModeActions) {
+        guard !isLettingGo else { return }
+        let store = self.store
+        let title = "Let go of \(count) \(count == 1 ? "update" : "updates")"
+        if store.isSampleMode {
+            actions.removeUpdateLinesLocally { _ in true }
+            showsLetGoProof = false
+            actions.toast(title, glyph: MXGlyph.letGo.systemName, undo: actions.restoreSample())
+            return
+        }
+        isLettingGo = true
+        Task {
+            defer { isLettingGo = false }
+            do {
+                let result = try await store.api.letGoUpdates(
+                    accountID: store.selectedAccountID,
+                    sourceKey: nil,
+                    selectionToken: data.selection_token.isEmpty ? nil : data.selection_token,
+                    dryRun: false
+                )
+                actions.removeUpdateLinesLocally { _ in true }
+                showsLetGoProof = false
+                let message = result.line.isEmpty ? title : result.line
+                if let mutationID = result.mutation_id {
+                    actions.toast(message, glyph: MXGlyph.letGo.systemName) {
+                        _ = try? await store.api.undoMutation(mutationID: mutationID)
+                        await store.refreshSecondaryModes()
+                    }
+                } else {
+                    actions.toast(message, glyph: MXGlyph.letGo.systemName)
+                }
+                await store.refreshSecondaryModes()
+            } catch {
+                showsLetGoProof = false
+                actions.failed("Could not let go of this digest. Nothing changed.")
+                await store.refreshSecondaryModes()
+            }
+        }
+    }
+}
+
+private struct TuneSourceSheet: View {
+    private struct Option: Identifiable {
+        let id: String
+        let title: String
+        let detail: String
+    }
+
+    let line: MxrUpdateLine
+    let onPick: (String, String) -> Void
+
+    @Environment(\.mxTheme) private var theme
+    @Environment(\.dismiss) private var dismiss
+
+    private let options: [Option] = [
+        Option(id: "every_digest", title: "Every digest", detail: "Show every update from this source."),
+        Option(id: "changes_only", title: "Changes only", detail: "Only when something changed or needs a look."),
+        Option(id: "breakthrough", title: "Needs a look", detail: "Always at the top, with a suggested to do."),
+        Option(id: "muted", title: "Hide", detail: "Never in the digest. Mail still reaches Archive and search.")
+    ]
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Applies to future mail from \(line.source_name). It shows in What you taught.")
+                    .mxFont(.body)
+                    .foregroundStyle(theme.text2)
+                    .padding(.horizontal, MXSpace.pageX)
+                    .padding(.vertical, MXSpace.l)
+                MXHairline()
+                ForEach(options) { option in
+                    Button {
+                        MXHaptics.shared.screeningChoice()
+                        dismiss()
+                        if option.id != line.setting {
+                            onPick(option.id, option.title)
+                        }
+                    } label: {
+                        HStack(alignment: .center, spacing: MXSpace.m) {
+                            VStack(alignment: .leading, spacing: MXSpace.xxs) {
+                                Text(option.title)
+                                    .mxFont(.bodyStrong)
+                                    .foregroundStyle(theme.text1)
+                                Text(option.detail)
+                                    .mxFont(.meta)
+                                    .foregroundStyle(theme.text2)
+                            }
+                            Spacer(minLength: MXSpace.s)
+                            if option.id == line.setting {
+                                MXIcon(.check, size: .row)
+                                    .foregroundStyle(theme.signal)
+                            }
+                        }
+                        .padding(.horizontal, MXSpace.pageX)
+                        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.mxRow)
+                    .accessibilityAddTraits(option.id == line.setting ? .isSelected : [])
+                }
+                Spacer()
+            }
+            .background(theme.inkOverlay.ignoresSafeArea())
+            .navigationTitle("Tune \(line.source_name)")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                        .foregroundStyle(theme.text2)
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+}

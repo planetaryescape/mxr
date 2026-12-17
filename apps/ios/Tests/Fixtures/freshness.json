@@ -1,0 +1,102 @@
+{
+  "freshness": {
+    "accounts": [
+      {
+        "account_id": "190b5fb4-5733-5322-8aa6-5f775e603573",
+        "account_name": "Demo Personal",
+        "health": "ok",
+        "label": "alex@demo.mxr.local",
+        "last_sync_attempt_at": "2026-12-17T00:49:10Z",
+        "last_sync_ok_at": "2026-12-17T00:49:10Z",
+        "newest_message_at": "2026-12-17T00:17:11Z",
+        "sync_in_progress": false
+      },
+      {
+        "account_id": "66564acb-a31b-5f53-8945-ecf0e09d3bf9",
+        "account_name": "Demo Work",
+        "health": "ok",
+        "label": "alex@work.demo.mxr.local",
+        "last_sync_attempt_at": "2026-12-17T00:49:27Z",
+        "last_sync_ok_at": "2026-12-17T00:49:27Z",
+        "newest_message_at": "2026-12-16T23:46:11Z",
+        "sync_in_progress": false
+      }
+    ],
+    "arrivals": [
+      {
+        "account_id": "190b5fb4-5733-5322-8aa6-5f775e603573",
+        "from": {
+          "email": "sam@okafor-lettings.example",
+          "name": "Sam Okafor"
+        },
+        "in_inbox": false,
+        "message_id": "dad26bb7-b9cd-5583-903d-d03037b6b5d1",
+        "modes": [
+          {
+            "also_in": "Also in Notices",
+            "early": false,
+            "key": "g u",
+            "mode": "updates",
+            "name": "Notices",
+            "reason": "Here because: copied to you, or sent to a crowd, and not your turn.",
+            "tag": "copied"
+          }
+        ],
+        "received_at": "2026-12-17T00:17:11Z",
+        "subject": "Boiler service at the flat",
+        "thread_id": "770d2705-a042-5bf1-8074-44e594d37c67"
+      },
+      {
+        "account_id": "190b5fb4-5733-5322-8aa6-5f775e603573",
+        "from": {
+          "email": "sam@okafor-lettings.example",
+          "name": "Sam Okafor"
+        },
+        "in_inbox": false,
+        "message_id": "cb35c506-47d9-5637-870c-1b8115217721",
+        "modes": [
+          {
+            "also_in": "Also in Newsletters",
+            "early": false,
+            "key": "g r",
+            "mode": "reading",
+            "name": "Newsletters",
+            "reason": "Here because: has List-Unsubscribe.",
+            "tag": "list"
+          }
+        ],
+        "received_at": "2026-12-16T23:57:11Z",
+        "subject": "Okafor Lettings: tenant news for October",
+        "thread_id": "f64fde48-b82d-5abc-a0eb-209ba5749d24"
+      },
+      {
+        "account_id": "190b5fb4-5733-5322-8aa6-5f775e603573",
+        "from": {
+          "email": "accounts@fernhill.demo.mxr.local",
+          "name": "Fernhill Hosting"
+        },
+        "in_inbox": false,
+        "message_id": "3fc32b8f-c881-5ddc-be15-abfaab3f96c6",
+        "modes": [
+          {
+            "also_in": "Also in Notices",
+            "early": false,
+            "key": "g u",
+            "mode": "updates",
+            "name": "Notices",
+            "reason": "Here because: a bill, receipt or payment notice.",
+            "tag": "content"
+          }
+        ],
+        "received_at": "2026-12-16T23:46:11Z",
+        "subject": "We've received your payment",
+        "thread_id": "a7bb7411-f83b-5e3c-a1f9-368590cd010b"
+      }
+    ],
+    "generated_at": "2026-12-17T00:49:39.962828731Z",
+    "newest_message_at": "2026-12-17T00:17:11Z",
+    "stale_after_secs": 900,
+    "worst_account_id": "66564acb-a31b-5f53-8945-ecf0e09d3bf9"
+  },
+  "kind": "Freshness"
+}

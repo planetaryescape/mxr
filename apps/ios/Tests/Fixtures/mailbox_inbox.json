@@ -1,0 +1,294 @@
+{
+  "shell": {
+    "accountLabel": "Demo Personal",
+    "commandHint": "Ctrl-p",
+    "statusMessage": "Local-first and ready",
+    "syncLabel": "Synced"
+  },
+  "sidebar": {
+    "sections": [
+      {
+        "id": "system",
+        "items": [
+          {
+            "active": true,
+            "id": "inbox",
+            "label": "Inbox",
+            "lens": {
+              "kind": "inbox",
+              "labelId": null
+            },
+            "total": 36887,
+            "unread": 154
+          },
+          {
+            "active": false,
+            "id": "starred",
+            "label": "Starred",
+            "lens": {
+              "kind": "label",
+              "labelId": "01a2816e-7ce7-7275-90ad-967505e10f51"
+            },
+            "total": 2780,
+            "unread": 6
+          },
+          {
+            "active": false,
+            "id": "sent",
+            "label": "Sent",
+            "lens": {
+              "kind": "label",
+              "labelId": "01a2816e-7ce7-7275-90ad-9672d4b46fd5"
+            },
+            "total": 11253,
+            "unread": 0
+          }
+        ],
+        "title": "System"
+      },
+      {
+        "id": "labels",
+        "items": [
+          {
+            "accountId": "190b5fb4-5733-5322-8aa6-5f775e603573",
+            "active": false,
+            "id": "alerts-190b5fb4-5733-5322-8aa6-5f775e603573",
+            "label": "Alerts",
+            "lens": {
+              "kind": "label",
+              "labelId": "01a2816e-7ce7-7275-90ad-967b88217ed4"
+            },
+            "total": 771,
+            "unread": 3
+          },
+          {
+            "accountId": "66564acb-a31b-5f53-8945-ecf0e09d3bf9",
+            "active": false,
+            "id": "alerts-66564acb-a31b-5f53-8945-ecf0e09d3bf9",
+            "label": "Alerts",
+            "lens": {
+              "kind": "label",
+              "labelId": "01a2816e-7cf1-7250-bb92-abc559c6a1f6"
+            },
+            "total": 634,
+            "unread": 3
+          },
+          {
+            "accountId": "190b5fb4-5733-5322-8aa6-5f775e603573",
+            "active": false,
+            "id": "family",
+            "label": "family",
+            "lens": {
+              "kind": "label",
+              "labelId": "64691252-988b-5dde-8d66-5371764042ea"
+            },
+            "total": 0,
+            "unread": 0
+          }
+        ],
+        "title": "Labels"
+      },
+      {
+        "id": "saved-searches",
+        "items": [
+          {
+            "active": false,
+            "id": "saved-search-unread-today",
+            "label": "Unread today",
+            "lens": {
+              "kind": "saved_search",
+              "savedSearch": "Unread today"
+            },
+            "total": 0,
+            "unread": 0
+          },
+          {
+            "active": false,
+            "id": "saved-search-from-boss",
+            "label": "From boss",
+            "lens": {
+              "kind": "saved_search",
+              "savedSearch": "From boss"
+            },
+            "total": 0,
+            "unread": 0
+          },
+          {
+            "active": false,
+            "id": "saved-search-owed-replies",
+            "label": "Owed replies",
+            "lens": {
+              "kind": "saved_search",
+              "savedSearch": "Owed replies"
+            },
+            "total": 0,
+            "unread": 0
+          }
+        ],
+        "title": "Saved Searches"
+      }
+    ]
+  },
+  "mailbox": {
+    "lensLabel": "Inbox",
+    "view": "threads",
+    "counts": {
+      "unread": 154,
+      "total": 36887
+    },
+    "has_more": true,
+    "next_offset": 20,
+    "groups": [
+      {
+        "id": "yesterday",
+        "label": "Yesterday",
+        "rows": [
+          {
+            "id": "94a0b3eb-8124-5d9c-b4d8-c93d1dc3924b",
+            "kind": "thread",
+            "account_id": "66564acb-a31b-5f53-8945-ecf0e09d3bf9",
+            "thread_id": "2d3edc26-7131-59fa-b700-1f559d298da9",
+            "provider_id": "demo-msg-10638",
+            "sender": "Fernhill Hosting",
+            "sender_detail": "accounts@fernhill.demo.mxr.local",
+            "subject": "Payment received, thank you",
+            "snippet": "Thanks, we've received your payment of \u00a3184.64 on 16 December. Your account is up to date. Fernhill Hosting",
+            "date": "2026-12-16T23:46:11Z",
+            "date_label": "Dec 16 11:46pm",
+            "date_full": "Dec 16, 2026, 11:46 PM",
+            "date_relative": "1 hour ago",
+            "to": [
+              {
+                "name": "Alex Work",
+                "email": "alex@work.demo.mxr.local"
+              }
+            ],
+            "labels": [
+              {
+                "id": "01a2816e-7cf1-7250-bb92-abbb24587e65",
+                "name": "Inbox",
+                "kind": "system",
+                "color": null
+              },
+              {
+                "id": "01a2816e-7cf1-7250-bb92-abc3cbe6e26d",
+                "name": "Receipts",
+                "kind": "user",
+                "color": "#f59e0b"
+              }
+            ],
+            "unread": true,
+            "starred": false,
+            "has_attachments": true,
+            "message_count": 2,
+            "message_ids": [
+              "ec6f0b2d-4ed0-52cc-9d4d-0eba226a5395",
+              "94a0b3eb-8124-5d9c-b4d8-c93d1dc3924b"
+            ],
+            "starred_message_ids": [],
+            "participants": [
+              {
+                "name": "Fernhill Hosting",
+                "email": "accounts@fernhill.demo.mxr.local"
+              }
+            ]
+          },
+          {
+            "id": "0ad4f396-a51f-528e-b92d-04337dba7b59",
+            "kind": "thread",
+            "account_id": "190b5fb4-5733-5322-8aa6-5f775e603573",
+            "thread_id": "ea377ef9-c6bf-5bf2-a0fd-f2666fef26fe",
+            "provider_id": "demo-msg-19",
+            "sender": "Noor Haddad",
+            "sender_detail": "noor@tidewater.example",
+            "subject": "Introduction from Tidewater",
+            "snippet": "Hi Alex,\n\nMaya suggested I get in touch about the sync engine talk. Would you have twenty minutes next week?\n\nNoor",
+            "date": "2026-12-16T23:37:11Z",
+            "date_label": "Dec 16 11:37pm",
+            "date_full": "Dec 16, 2026, 11:37 PM",
+            "date_relative": "1 hour ago",
+            "to": [
+              {
+                "name": "Alex Demo",
+                "email": "alex@demo.mxr.local"
+              }
+            ],
+            "labels": [
+              {
+                "id": "01a2816e-7ce7-7275-90ad-9671a5773eeb",
+                "name": "Inbox",
+                "kind": "system",
+                "color": null
+              }
+            ],
+            "unread": true,
+            "starred": false,
+            "has_attachments": false,
+            "message_count": 1,
+            "message_ids": [
+              "0ad4f396-a51f-528e-b92d-04337dba7b59"
+            ],
+            "starred_message_ids": [],
+            "participants": [
+              {
+                "name": "Noor Haddad",
+                "email": "noor@tidewater.example"
+              }
+            ]
+          },
+          {
+            "id": "fa24e881-007d-5d0e-8b60-29223698eb47",
+            "kind": "thread",
+            "account_id": "66564acb-a31b-5f53-8945-ecf0e09d3bf9",
+            "thread_id": "ceabaf68-c2c1-5dba-a32b-56b7681f1684",
+            "provider_id": "demo-msg-11699",
+            "sender": "Fernhill Hosting",
+            "sender_detail": "accounts@fernhill.demo.mxr.local",
+            "subject": "Price changes from next month",
+            "snippet": "We're changing some prices from next month. Nothing to do on your side. Fernhill Hosting",
+            "date": "2026-12-16T23:16:11Z",
+            "date_label": "Dec 16 11:16pm",
+            "date_full": "Dec 16, 2026, 11:16 PM",
+            "date_relative": "1 hour ago",
+            "to": [
+              {
+                "name": "Alex Work",
+                "email": "alex@work.demo.mxr.local"
+              }
+            ],
+            "labels": [
+              {
+                "id": "01a2816e-7cf1-7250-bb92-abbb24587e65",
+                "name": "Inbox",
+                "kind": "system",
+                "color": null
+              },
+              {
+                "id": "01a2816e-7cf1-7250-bb92-abc3cbe6e26d",
+                "name": "Receipts",
+                "kind": "user",
+                "color": "#f59e0b"
+              }
+            ],
+            "unread": true,
+            "starred": false,
+            "has_attachments": true,
+            "message_count": 4,
+            "message_ids": [
+              "987c8ade-cad0-5578-b67c-1958041a4733",
+              "570a2471-3431-5811-a3ae-1d945fce15de",
+              "f9712dda-b910-5ddf-860d-5954be170232"
+            ],
+            "starred_message_ids": [],
+            "participants": [
+              {
+                "name": "Fernhill Hosting",
+                "email": "accounts@fernhill.demo.mxr.local"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

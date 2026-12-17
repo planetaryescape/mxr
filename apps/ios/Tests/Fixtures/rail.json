@@ -1,0 +1,54 @@
+{
+  "kind": "Rail",
+  "rail": {
+    "entries": [
+      {
+        "badge": 4,
+        "count": 4,
+        "group": "home",
+        "header": "The few things that need you now, from every mode.",
+        "id": "now",
+        "key": "g h",
+        "name": "Now",
+        "status": "built"
+      },
+      {
+        "count": 4,
+        "group": "modes",
+        "header": "Conversations that need your attention. Reply or mark done.",
+        "id": "messages",
+        "key": "g m",
+        "name": "Messages",
+        "quiet": 6848,
+        "status": "built"
+      },
+      {
+        "count": 0,
+        "group": "modes",
+        "header": "Things email asked you to do, ordered by when to act.",
+        "id": "todo",
+        "key": "g x",
+        "name": "Todos",
+        "status": "built"
+      }
+    ],
+    "generated_at": "2026-12-17T00:46:45.956444486Z",
+    "more": [
+      {
+        "id": "screener",
+        "key": "g S",
+        "name": "Screener",
+        "note": "Every sender you've decided on. A new sender is asked about on their row."
+      },
+      {
+        "id": "snoozed",
+        "name": "Snoozed"
+      },
+      {
+        "id": "invites",
+        "key": "g v",
+        "name": "Invites"
+      }
+    ]
+  }
+}

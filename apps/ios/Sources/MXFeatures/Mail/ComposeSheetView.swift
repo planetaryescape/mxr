@@ -1,0 +1,698 @@
+import PhotosUI
+import SwiftUI
+import UniformTypeIdentifiers
+
+public struct ComposeSheetView: View {
+    @Environment(AppStore.self) private var store
+    @Environment(\.mxTheme) private var theme
+    @Environment(\.dismiss) private var dismiss
+
+    private let trigger: ComposeTrigger
+
+    @State private var model = ComposeModel()
+    @State private var showsCc = false
+    @State private var showsBcc = false
+    @State private var attachments: [ComposeAttachment] = []
+    @State private var photoItems: [PhotosPickerItem] = []
+    @State private var showsFileImporter = false
+    @State private var proof: ComposeProof?
+    @State private var showsSendLater = false
+    @State private var showsDiscardConfirm = false
+    @State private var isSending = false
+    @State private var sendError: String?
+    @State private var didFinish = false
+    @FocusState private var focus: ComposeField?
+
+    public init(trigger: ComposeTrigger) {
+        self.trigger = trigger
+    }
+
+    private var navigationTitle: String {
+        switch model.kind {
+        case "reply": "Reply"
+        case "reply_all": "Reply all"
+        case "forward": "Forward"
+        default: "New message"
+        }
+    }
+
+    public var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    if store.accounts.count > 1 {
+                        fromRow
+                        MXHairline()
+                    }
+                    ComposeRecipientRow(label: "To", addresses: $model.to, focus: $focus, field: .to) {
+                        HStack(spacing: 0) {
+                            if !showsCc && model.cc.isEmpty {
+                                Button("Cc") { showsCc = true; focus = .cc }
+                                    .buttonStyle(MXQuietButtonStyle(tone: .secondary))
+                            }
+                            if !showsBcc && model.bcc.isEmpty {
+                                Button("Bcc") { showsBcc = true; focus = .bcc }
+                                    .buttonStyle(MXQuietButtonStyle(tone: .secondary))
+                            }
+                        }
+                    }
+                    MXHairline()
+                    if showsCc || !model.cc.isEmpty {
+                        ComposeRecipientRow(label: "Cc", addresses: $model.cc, focus: $focus, field: .cc) { EmptyView() }
+                        MXHairline()
+                    }
+                    if showsBcc || !model.bcc.isEmpty {
+                        ComposeRecipientRow(label: "Bcc", addresses: $model.bcc, focus: $focus, field: .bcc) { EmptyView() }
+                        MXHairline()
+                    }
+                    TextField("Subject", text: $model.subject)
+                        .mxFont(.body)
+                        .foregroundStyle(theme.text1)
+                        .focused($focus, equals: .subject)
+                        .submitLabel(.next)
+                        .onSubmit { focus = .body }
+                        .padding(.horizontal, MXSpace.pageX)
+                        .frame(minHeight: MXHit.min)
+                    MXHairline(strong: true)
+                    bodyEditor
+                    if !attachments.isEmpty {
+                        attachmentRows
+                    }
+                }
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .background(theme.inkLamp.ignoresSafeArea())
+            .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
+            .navigationTitle(navigationTitle)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") { dismiss() }
+                        .foregroundStyle(theme.text2)
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button(role: .destructive) {
+                            showsDiscardConfirm = true
+                        } label: {
+                            Label("Discard draft", systemImage: MXGlyph.trash.systemName)
+                        }
+                    } label: {
+                        MXIcon(.more, size: .toolbar)
+                            .foregroundStyle(theme.text2)
+                            .frame(minWidth: MXHit.min, minHeight: MXHit.min)
+                    }
+                    .accessibilityLabel("More")
+                }
+            }
+        }
+        .presentationDetents([.large])
+        .presentationBackground(theme.inkLamp)
+        .interactiveDismissDisabled(isSending)
+        .task {
+            await model.start(trigger: trigger, store: store)
+            if model.to.isEmpty {
+                focus = .to
+            } else {
+                focus = .body
+            }
+        }
+        .onChange(of: model.to) { _, _ in model.scheduleSave() }
+        .onChange(of: model.cc) { _, _ in model.scheduleSave() }
+        .onChange(of: model.bcc) { _, _ in model.scheduleSave() }
+        .onChange(of: model.subject) { _, _ in model.scheduleSave() }
+        .onChange(of: model.body) { _, _ in
+            model.scheduleSave()
+            if sendError != nil { sendError = nil }
+        }
+        .onChange(of: model.accountID) { _, _ in model.scheduleSave() }
+        .onChange(of: photoItems) { _, items in
+            guard !items.isEmpty else { return }
+            Task { await importPhotos(items) }
+        }
+        .onDisappear { closeOut() }
+        .fileImporter(isPresented: $showsFileImporter, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+            importFiles(result)
+        }
+        .sheet(item: $proof) { item in
+            proofSheet(item)
+        }
+        .sheet(isPresented: $showsSendLater) {
+            SnoozeScheduleSheet(title: "When should this send?", actionLabel: "Send later") { date, _ in
+                Task {
+                    try? await Task.sleep(for: .milliseconds(400))
+                    await beginSend(sendAt: date, doneHere: false)
+                }
+            }
+        }
+        .confirmationDialog("Discard this draft?", isPresented: $showsDiscardConfirm, titleVisibility: .visible) {
+            Button("Discard draft", role: .destructive) {
+                Task {
+                    await model.discard()
+                    didFinish = true
+                    store.showToast(UndoToastState(message: "Draft discarded", glyphName: MXGlyph.trash.systemName, canUndo: false))
+                    dismiss()
+                }
+            }
+            Button("Keep writing", role: .cancel) {}
+        } message: {
+            Text("It cannot be brought back.")
+        }
+    }
+
+    private var fromRow: some View {
+        Menu {
+            ForEach(store.accounts) { account in
+                Button {
+                    model.accountID = account.id
+                    model.fromAddress = account.email
+                } label: {
+                    if account.id == model.accountID {
+                        Label("\(account.name) · \(account.email)", systemImage: MXGlyph.check.systemName)
+                    } else {
+                        Text("\(account.name) · \(account.email)")
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: MXSpace.s) {
+                Text("From")
+                    .mxFont(.meta)
+                    .foregroundStyle(theme.text3)
+                    .frame(width: 40, alignment: .leading)
+                if let account = store.account(for: model.accountID) {
+                    MXAccountMark(tag: account.shortTag, slot: store.accountSlot(for: account.id))
+                    Text("\(account.name) · \(model.fromAddress ?? account.email)")
+                        .mxFont(.body)
+                        .foregroundStyle(theme.text1)
+                        .lineLimit(1)
+                } else {
+                    Text(model.fromAddress ?? "Choose an account")
+                        .mxFont(.body)
+                        .foregroundStyle(theme.text1)
+                }
+                Spacer(minLength: MXSpace.s)
+                MXIcon(.chevronDown, size: .meta)
+                    .foregroundStyle(theme.text3)
+            }
+            .padding(.horizontal, MXSpace.pageX)
+            .frame(minHeight: MXHit.min)
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel("From \(model.fromAddress ?? "")")
+    }
+
+    private var bodyEditor: some View {
+        ZStack(alignment: .topLeading) {
+            if model.body.isEmpty {
+                Text("Write your message.")
+                    .mxFont(.reading)
+                    .foregroundStyle(theme.text3)
+                    .padding(.top, 8)
+                    .padding(.leading, 5)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+            TextEditor(text: $model.body)
+                .mxFont(.reading)
+                .foregroundStyle(theme.text1)
+                .scrollContentBackground(.hidden)
+                .scrollDisabled(true)
+                .focused($focus, equals: .body)
+                .frame(minHeight: 260)
+                .accessibilityLabel("Message")
+        }
+        .padding(.horizontal, MXSpace.pageX - 5)
+        .padding(.top, MXSpace.s)
+    }
+
+    private var attachmentRows: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            MXHairline()
+            ForEach(attachments) { attachment in
+                HStack(spacing: MXSpace.m) {
+                    MXIcon(.attachment, size: .row)
+                        .foregroundStyle(theme.text3)
+                    Text(attachment.name)
+                        .mxFont(.body)
+                        .foregroundStyle(theme.text1)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Spacer(minLength: MXSpace.s)
+                    Text(MailText.bytes(attachment.size))
+                        .mxFont(.meta)
+                        .foregroundStyle(theme.text3)
+                    Button {
+                        attachments.removeAll { $0.id == attachment.id }
+                    } label: {
+                        MXIcon(.close, size: .meta)
+                            .foregroundStyle(theme.text3)
+                            .frame(minWidth: MXHit.min, minHeight: MXHit.min)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Remove \(attachment.name)")
+                }
+                .padding(.leading, MXSpace.pageX)
+                .frame(minHeight: MXHit.min)
+            }
+            Text("Attachments added on this phone do not reach the server yet. Share a link instead, or attach from mxr on your computer.")
+                .mxFont(.meta)
+                .foregroundStyle(theme.cue)
+                .padding(.horizontal, MXSpace.pageX)
+                .padding(.vertical, MXSpace.s)
+        }
+    }
+
+    private var statusLine: String? {
+        if let sendError { return sendError }
+        if let saveError = model.saveError { return saveError }
+        if model.hasStarted && !model.isStarting && !store.isSampleMode && !model.isServerBacked && !model.isEmpty {
+            return "Saved on this phone. Not on the server yet."
+        }
+        return nil
+    }
+
+    private var bottomBar: some View {
+        VStack(spacing: 0) {
+            MXHairline(strong: true)
+            if let statusLine {
+                Text(statusLine)
+                    .mxFont(.meta)
+                    .foregroundStyle(sendError != nil ? theme.danger : theme.text3)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, MXSpace.pageX)
+                    .padding(.top, MXSpace.s)
+            }
+            HStack(spacing: MXSpace.xs) {
+                PhotosPicker(selection: $photoItems, maxSelectionCount: 10, matching: .images) {
+                    Label("Photos", systemImage: MXGlyph.attachment.systemName)
+                        .labelStyle(.iconOnly)
+                        .frame(minWidth: MXHit.min, minHeight: MXHit.min)
+                }
+                .foregroundStyle(theme.text2)
+                .accessibilityLabel("Attach photos")
+                Button {
+                    showsFileImporter = true
+                } label: {
+                    Label("Files", systemImage: MXGlyph.folder.systemName)
+                        .labelStyle(.iconOnly)
+                        .frame(minWidth: MXHit.min, minHeight: MXHit.min)
+                }
+                .foregroundStyle(theme.text2)
+                .accessibilityLabel("Attach files")
+                Spacer()
+                sendButton
+            }
+            .padding(.horizontal, MXSpace.pageX - MXSpace.s)
+            .padding(.vertical, MXSpace.s)
+        }
+        .background(theme.inkLamp)
+    }
+
+    private var sendButton: some View {
+        Menu {
+            Button {
+                showsSendLater = true
+            } label: {
+                Label("Send later", systemImage: MXGlyph.calendar.systemName)
+            }
+            if model.threadID != nil {
+                Button {
+                    Task { await beginSend(sendAt: nil, doneHere: true) }
+                } label: {
+                    Label("Send and done here", systemImage: MXGlyph.doneHere.systemName)
+                }
+            }
+        } label: {
+            HStack(spacing: MXSpace.s) {
+                if isSending {
+                    ProgressView().tint(theme.onSignal)
+                } else {
+                    MXIcon(.send, size: .row)
+                }
+                Text("Send")
+            }
+        } primaryAction: {
+            Task { await beginSend(sendAt: nil, doneHere: false) }
+        }
+        .menuStyle(.button)
+        .buttonStyle(.mxPrimary)
+        .disabled(isSending || model.isStarting)
+        .accessibilityHint("Long press for Send later")
+    }
+
+    @ViewBuilder
+    private func proofSheet(_ item: ComposeProof) -> some View {
+        switch item.kind {
+        case .attachments:
+            MXProofSheet(
+                title: "Send without \(MailText.plural(attachments.count, "attachment"))?",
+                explanation: "The server does not take attachments from this phone yet. These stay behind.",
+                items: attachments.map { MXProofItem(id: $0.id.uuidString, primary: $0.name, trailing: MailText.bytes($0.size)) },
+                applyTitle: "Send without them",
+                onApply: {
+                    proof = nil
+                    Task {
+                        try? await Task.sleep(for: .milliseconds(400))
+                        await continueSend(item.pending)
+                    }
+                },
+                onCancel: { proof = nil }
+            )
+        case .safety(let report):
+            MXProofSheet(
+                title: "Check before sending",
+                explanation: "Safety Check found \(MailText.plural(report.warnings.count, "thing")) to look at.",
+                items: report.warnings.map { warning in
+                    MXProofItem(id: warning.id, primary: MailText.safetyKind(warning.kind), secondary: warning.message)
+                },
+                applyTitle: "Send anyway",
+                isApplying: isSending,
+                collapsedCount: 6,
+                onApply: {
+                    Task { await deliver(item.pending, overrideToken: report.override_safety_token) }
+                },
+                onCancel: { proof = nil }
+            )
+        }
+    }
+
+    private func beginSend(sendAt: Date?, doneHere: Bool) async {
+        guard !isSending else { return }
+        MXHaptics.shared.sendPressed()
+        sendError = nil
+        let recipients = model.allRecipients
+        guard !recipients.isEmpty else {
+            sendError = "Add at least one recipient."
+            focus = .to
+            return
+        }
+        if let bad = recipients.first(where: { !ComposeAddress.isValid($0) }) {
+            sendError = "\(bad) is not a valid address."
+            return
+        }
+        let pending = PendingSend(sendAt: sendAt, doneHere: doneHere)
+        if !attachments.isEmpty {
+            proof = ComposeProof(kind: .attachments, pending: pending)
+            return
+        }
+        await continueSend(pending)
+    }
+
+    private func continueSend(_ pending: PendingSend) async {
+        if store.isSampleMode {
+            didFinish = true
+            await model.discard()
+            store.showToast(UndoToastState(message: "Sample mail: nothing was sent.", glyphName: MXGlyph.send.systemName, canUndo: false))
+            dismiss()
+            return
+        }
+        isSending = true
+        defer { isSending = false }
+        do {
+            let report = try await model.safetyCheck()
+            if report.blocked {
+                throw ComposeError.blocked(report.warnings.map(\.message))
+            }
+            if !report.warnings.isEmpty {
+                proof = ComposeProof(kind: .safety(report), pending: pending)
+                return
+            }
+        } catch {
+            MXHaptics.shared.failure()
+            sendError = error.localizedDescription
+            return
+        }
+        await deliver(pending, overrideToken: nil)
+    }
+
+    private func deliver(_ pending: PendingSend, overrideToken: String?) async {
+        isSending = true
+        defer { isSending = false }
+        do {
+            try await model.deliver(overrideToken: overrideToken, sendAt: pending.sendAt, doneHere: pending.doneHere)
+            proof = nil
+            didFinish = true
+            dismiss()
+        } catch {
+            proof = nil
+            MXHaptics.shared.failure()
+            sendError = error.localizedDescription
+        }
+    }
+
+    private func closeOut() {
+        guard !didFinish else { return }
+        let model = model
+        let isFreshEmpty = model.isEmpty && trigger.draftID == nil
+        let store = store
+        Task {
+            if isFreshEmpty {
+                await model.discard()
+            } else {
+                await model.saveNow()
+                if !store.isSampleMode, let drafts = try? await store.api.fetchDrafts() {
+                    store.drafts = drafts
+                }
+            }
+        }
+    }
+
+    private func importPhotos(_ items: [PhotosPickerItem]) async {
+        photoItems = []
+        var index = attachments.count
+        for item in items {
+            guard let data = try? await item.loadTransferable(type: Data.self) else { continue }
+            index += 1
+            let ext = item.supportedContentTypes.first?.preferredFilenameExtension ?? "jpg"
+            attachments.append(ComposeAttachment(name: "Photo \(index).\(ext)", size: UInt64(data.count)))
+        }
+    }
+
+    private func importFiles(_ result: Result<[URL], Error>) {
+        switch result {
+        case .success(let urls):
+            for url in urls {
+                let accessed = url.startAccessingSecurityScopedResource()
+                defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+                let size: Int = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+                attachments.append(ComposeAttachment(name: url.lastPathComponent, size: UInt64(max(size, 0))))
+            }
+        case .failure(let error):
+            sendError = "Could not attach that file. \(error.localizedDescription)"
+        }
+    }
+}
+
+enum ComposeField: Hashable {
+    case to
+    case cc
+    case bcc
+    case subject
+    case body
+}
+
+struct ComposeAttachment: Identifiable {
+    let id = UUID()
+    let name: String
+    let size: UInt64
+}
+
+struct PendingSend {
+    let sendAt: Date?
+    let doneHere: Bool
+}
+
+struct ComposeProof: Identifiable {
+    enum Kind {
+        case attachments
+        case safety(MxrSafetyReport)
+    }
+
+    let id = UUID()
+    let kind: Kind
+    let pending: PendingSend
+}
+
+struct ComposeRecipientRow<Accessory: View>: View {
+    @Environment(AppStore.self) private var store
+    @Environment(\.mxTheme) private var theme
+
+    let label: String
+    @Binding var addresses: [String]
+    var focus: FocusState<ComposeField?>.Binding
+    let field: ComposeField
+    @ViewBuilder let accessory: () -> Accessory
+
+    @State private var input = ""
+    @State private var suggestions: [MxrContactSuggestion] = []
+
+    init(
+        label: String,
+        addresses: Binding<[String]>,
+        focus: FocusState<ComposeField?>.Binding,
+        field: ComposeField,
+        @ViewBuilder accessory: @escaping () -> Accessory
+    ) {
+        self.label = label
+        self._addresses = addresses
+        self.focus = focus
+        self.field = field
+        self.accessory = accessory
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: MXSpace.s) {
+                Text(label)
+                    .mxFont(.meta)
+                    .foregroundStyle(theme.text3)
+                    .frame(width: 40, alignment: .leading)
+                    .frame(minHeight: MXHit.min)
+                MailFlowLayout {
+                    ForEach(Array(addresses.enumerated()), id: \.offset) { offset, address in
+                        chip(address, at: offset)
+                    }
+                    TextField(addresses.isEmpty ? "Type a name or address" : "", text: $input)
+                        .mxFont(.body)
+                        .foregroundStyle(theme.text1)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .keyboardType(.emailAddress)
+                        .textContentType(.emailAddress)
+                        .submitLabel(.next)
+                        .focused(focus, equals: field)
+                        .frame(minWidth: 140, minHeight: MXHit.min)
+                        .onSubmit { commit() }
+                        .onChange(of: input) { _, value in
+                            if let last = value.last, last == "," || last == ";" || (last == " " && value.contains("@")) {
+                                commit()
+                            }
+                        }
+                        .onKeyPress(.delete) {
+                            guard input.isEmpty, !addresses.isEmpty else { return .ignored }
+                            addresses.removeLast()
+                            return .handled
+                        }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                accessory()
+            }
+            .padding(.horizontal, MXSpace.pageX)
+            .padding(.vertical, MXSpace.xxs)
+
+            if !suggestions.isEmpty && focus.wrappedValue == field {
+                VStack(spacing: 0) {
+                    ForEach(suggestions.prefix(5)) { suggestion in
+                        Button {
+                            add(suggestion.name.map { "\($0) <\(suggestion.email)>" } ?? suggestion.email)
+                        } label: {
+                            HStack(spacing: MXSpace.m) {
+                                MXAvatar(name: suggestion.name ?? suggestion.email, size: 28)
+                                VStack(alignment: .leading, spacing: 0) {
+                                    Text(suggestion.name ?? suggestion.email)
+                                        .mxFont(.body)
+                                        .foregroundStyle(theme.text1)
+                                        .lineLimit(1)
+                                    if suggestion.name != nil {
+                                        Text(suggestion.email)
+                                            .mxFont(.meta)
+                                            .foregroundStyle(theme.text3)
+                                            .lineLimit(1)
+                                    }
+                                }
+                                Spacer()
+                            }
+                            .padding(.horizontal, MXSpace.pageX)
+                            .frame(minHeight: MXHit.min)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.mxRow)
+                    }
+                }
+                .background(theme.inkOverlay)
+            }
+        }
+        .task(id: input) {
+            await lookUp(input)
+        }
+        .onChange(of: focus.wrappedValue) { _, newValue in
+            if newValue != field, !input.trimmingCharacters(in: .whitespaces).isEmpty {
+                commit()
+            }
+        }
+    }
+
+    private func chip(_ address: String, at offset: Int) -> some View {
+        let valid = ComposeAddress.isValid(address)
+        let display = displayName(address)
+        return HStack(spacing: MXSpace.xs) {
+            Text(MXInitials.from(display))
+                .mxFont(.meta, weight: 650)
+                .foregroundStyle(theme.text3)
+            Text(display)
+                .mxFont(.meta)
+                .foregroundStyle(valid ? theme.text1 : theme.danger)
+                .lineLimit(1)
+            Button {
+                addresses.remove(at: offset)
+            } label: {
+                MXIcon(.close, size: .meta)
+                    .foregroundStyle(theme.text3)
+                    .frame(width: 24, height: 24)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Remove \(display)")
+        }
+        .padding(.leading, MXSpace.s)
+        .padding(.trailing, MXSpace.xxs)
+        .frame(minHeight: MXSize.chipHeight - 4)
+        .overlay(
+            RoundedRectangle(cornerRadius: MXRadius.control, style: .continuous)
+                .strokeBorder(valid ? theme.rule : theme.danger, lineWidth: 1)
+        )
+        .padding(.vertical, 6)
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(valid ? "" : "Not a valid address")
+    }
+
+    private func displayName(_ address: String) -> String {
+        let trimmed = address.trimmingCharacters(in: .whitespaces)
+        if let open = trimmed.lastIndex(of: "<"), open > trimmed.startIndex {
+            let name = trimmed[..<open].trimmingCharacters(in: CharacterSet(charactersIn: " \""))
+            if !name.isEmpty { return name }
+        }
+        return ComposeAddress.bare(trimmed)
+    }
+
+    private func commit() {
+        let cleaned = input.trimmingCharacters(in: CharacterSet(charactersIn: " ,;\n\t"))
+        input = ""
+        guard !cleaned.isEmpty else { return }
+        add(cleaned)
+    }
+
+    private func add(_ address: String) {
+        let bare = ComposeAddress.bare(address).lowercased()
+        if !addresses.contains(where: { ComposeAddress.bare($0).lowercased() == bare }) {
+            addresses.append(address)
+        }
+        input = ""
+        suggestions = []
+    }
+
+    private func lookUp(_ text: String) async {
+        let query = text.trimmingCharacters(in: .whitespaces)
+        guard query.count >= 2, !store.isSampleMode else {
+            suggestions = []
+            return
+        }
+        try? await Task.sleep(for: .milliseconds(200))
+        guard !Task.isCancelled else { return }
+        let found = (try? await store.api.autocompleteContacts(query: query)) ?? []
+        guard !Task.isCancelled else { return }
+        let existing = Set(addresses.map { ComposeAddress.bare($0).lowercased() })
+        suggestions = found.filter { !existing.contains($0.email.lowercased()) }
+    }
+}

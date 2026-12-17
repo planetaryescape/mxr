@@ -188,6 +188,12 @@ public struct MainShellView: View {
             ReadingView(onNavigate: navigate, onManageAccounts: openAccounts)
         case .screener:
             ScreenerView()
+        case .accountDetail(let accountID):
+            AccountDetailView(accountID: accountID)
+        case .addAccount:
+            AddAccountView()
+        case .settingsSection(let section):
+            SettingsSectionView(section: section)
         }
     }
 

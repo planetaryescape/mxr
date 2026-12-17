@@ -142,12 +142,16 @@ public final class MXNotificationManager {
     public func didRegisterForRemoteNotifications(deviceToken: Data) {
         let hex = deviceToken.map { String(format: "%02x", $0) }.joined()
         apnsDeviceToken = hex
-        lastRegistrationError = nil
         UserDefaults.standard.set(hex, forKey: Keys.apnsToken)
     }
 
     public func didFailToRegisterForRemoteNotifications(error: Error) {
         lastRegistrationError = error.localizedDescription
+    }
+
+    public func resetServerRegistrationState() {
+        serverPushConfigured = nil
+        lastRegistrationError = nil
     }
 
     public func syncPushRegistration(with api: MxrAPIClient, isSampleMode: Bool) async {
@@ -168,6 +172,7 @@ public final class MXNotificationManager {
     }
 
     public func unregisterPush(with api: MxrAPIClient, isSampleMode: Bool) async {
+        defer { resetServerRegistrationState() }
         guard !isSampleMode, let token = apnsDeviceToken, !token.isEmpty else { return }
         try? await api.unregisterPushDevice(deviceToken: token)
     }

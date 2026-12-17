@@ -570,18 +570,33 @@ public struct ComposeSheetView: View {
             var loadedExt = contentType?.preferredFilenameExtension
             var loadedName: String?
 
-            if let file = try? await item.loadTransferable(type: ImportedMediaFile.self) {
-                if let fileData = try? Data(contentsOf: file.url), !fileData.isEmpty {
-                    loadedData = fileData
-                    if !file.url.pathExtension.isEmpty {
-                        loadedExt = file.url.pathExtension
+            do {
+                if let file = try await item.loadTransferable(type: ImportedMediaFile.self) {
+                    if let tooLargeBytes = file.tooLargeBytes {
+                        let label = file.filename ?? "Selected item"
+                        problems.append("\(label) is \(MailText.bytes(tooLargeBytes)). Attachments must be 25 MB or smaller.")
+                        continue
                     }
-                    if !file.url.lastPathComponent.isEmpty {
-                        loadedName = file.url.lastPathComponent
+                    if let url = file.url {
+                        defer { try? FileManager.default.removeItem(at: url) }
+                        let values = try? url.resourceValues(forKeys: [.fileSizeKey])
+                        if let size = values?.fileSize, size > MxrAPIClient.maxAttachmentBytes {
+                            let label = file.filename ?? url.lastPathComponent
+                            problems.append("\(label) is \(MailText.bytes(UInt64(size))). Attachments must be 25 MB or smaller.")
+                            continue
+                        }
+                        if let fileData = try? Data(contentsOf: url), !fileData.isEmpty {
+                            loadedData = fileData
+                            if !url.pathExtension.isEmpty {
+                                loadedExt = url.pathExtension
+                            }
+                            if let name = file.filename, !name.isEmpty {
+                                loadedName = name
+                            }
+                        }
                     }
                 }
-                try? FileManager.default.removeItem(at: file.url)
-            }
+            } catch {}
 
             if loadedData == nil {
                 do {
@@ -877,10 +892,17 @@ struct ComposeRecipientRow<Accessory: View>: View {
 }
 
 private struct ImportedMediaFile: Transferable, Sendable {
-    let url: URL
+    let url: URL?
+    let filename: String?
+    let tooLargeBytes: UInt64?
 
     static var transferRepresentation: some TransferRepresentation {
         FileRepresentation(importedContentType: .item) { received in
+            let originalName = received.file.lastPathComponent.isEmpty ? nil : received.file.lastPathComponent
+            let values = try? received.file.resourceValues(forKeys: [.fileSizeKey])
+            if let size = values?.fileSize, size > MxrAPIClient.maxAttachmentBytes {
+                return Self(url: nil, filename: originalName, tooLargeBytes: UInt64(size))
+            }
             let ext = received.file.pathExtension
             let filename = ext.isEmpty ? UUID().uuidString : "\(UUID().uuidString).\(ext)"
             let copy = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
@@ -888,7 +910,7 @@ private struct ImportedMediaFile: Transferable, Sendable {
                 try? FileManager.default.removeItem(at: copy)
             }
             try FileManager.default.copyItem(at: received.file, to: copy)
-            return Self(url: copy)
+            return Self(url: copy, filename: originalName, tooLargeBytes: nil)
         }
     }
 }

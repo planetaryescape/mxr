@@ -54,7 +54,7 @@ final class ShareViewController: UIViewController {
             }
             if let content = item.attributedContentText?.string.trimmingCharacters(in: .whitespacesAndNewlines),
                !content.isEmpty,
-               (item.attachments ?? []).isEmpty {
+               !bodyParts.contains(content) {
                 bodyParts.append(content)
             }
             for provider in item.attachments ?? [] {
@@ -129,26 +129,34 @@ final class ShareViewController: UIViewController {
 
     private func triggerOpen() {
         guard let url = handoffURL else { return }
-        if openHostApp(url: url) {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+        if !openHostApp(url: url, completion: { [weak self] opened in
+            if opened {
                 self?.extensionContext?.completeRequest(returningItems: nil)
+            } else {
+                self?.state.summary = "Tap Open in mxr to finish."
             }
-        } else {
+        }) {
             extensionContext?.open(url) { [weak self] opened in
                 DispatchQueue.main.async {
                     if opened {
                         self?.extensionContext?.completeRequest(returningItems: nil)
+                    } else {
+                        self?.state.summary = "Tap Open in mxr to finish."
                     }
                 }
             }
         }
     }
 
-    private func openHostApp(url: URL) -> Bool {
+    private func openHostApp(url: URL, completion: @escaping @MainActor (Bool) -> Void) -> Bool {
         var responder: UIResponder? = self
         while let current = responder {
             if let application = current as? UIApplication {
-                application.open(url, options: [:], completionHandler: nil)
+                application.open(url, options: [:]) { opened in
+                    Task { @MainActor in
+                        completion(opened)
+                    }
+                }
                 return true
             }
             responder = current.next
@@ -323,7 +331,8 @@ private enum ShareItemExtractor {
         await withCheckedContinuation { continuation in
             provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { url, error in
                 guard let url, error == nil else {
-                    continuation.resume(returning: .empty)
+                    let label = suggestedName ?? fallbackBase
+                    continuation.resume(returning: .warning("Could not read \(label)."))
                     return
                 }
                 let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentTypeKey])

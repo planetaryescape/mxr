@@ -419,6 +419,8 @@ public final class AppStore {
             await MXNotificationManager.shared.unregisterPush(with: api, isSampleMode: false)
             await api.deregisterSelf()
             await cache.clearNamespace(creds.cacheNamespace)
+        } else {
+            MXNotificationManager.shared.resetServerRegistrationState()
         }
         keychain.delete()
         await api.updateCredentials(nil)

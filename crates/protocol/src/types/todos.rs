@@ -289,7 +289,7 @@ pub struct TodoRunwayData {
     /// Set when Now is empty: what lands here, or when the next thing does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub empty_state: Option<String>,
-    /// Shown now, by act-by; overdue rows after the ones still in time.
+    /// Shown now, overdue rows first, then by act-by.
     pub now: Vec<TodoData>,
     /// Showing up in the next 30 days, by week.
     pub coming_up: Vec<TodoWeekData>,

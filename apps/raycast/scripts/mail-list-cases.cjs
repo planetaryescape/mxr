@@ -6,6 +6,7 @@ const { waitForView } = require("./wait-for-view.cjs");
 const { default: Messages } = require("../src/messages.tsx");
 const { default: Inbox } = require("../src/inbox.tsx");
 const { default: Archive } = require("../src/archive.tsx");
+const { default: Todo } = require("../src/todo.tsx");
 
 const items = (view) => view.root.findAllByType("List.Item");
 const list = (view) => view.root.findByType("List").props;
@@ -127,5 +128,43 @@ module.exports = ({ bridge, mount, row }) => {
     await act(async () => error.findByProps({ title: "Try Again" }).props.onAction());
     await waitForView(() => assert.equal(items(view)[1]?.props.subtitle, "Invoice copy"));
     assert.equal(attempts, 2);
+  });
+
+  test("Todo puts overdue rows first and highlights their due label in red", async () => {
+    bridge((url) => {
+      assert.equal(url.pathname, "/api/v1/mail/todos");
+      return Response.json({
+        runway: {
+          now: [
+            {
+              id: "in-time",
+              account_id: "work",
+              title: "Fix failed payment",
+              when_label: "act now",
+              overdue: false,
+            },
+            {
+              id: "late",
+              account_id: "work",
+              title: "Pay levy invoice",
+              when_label: "was due Sun 1 Nov",
+              overdue: true,
+            },
+          ],
+          coming_up: [],
+          later: [],
+          whenever: [],
+          done_this_week: [],
+        },
+      });
+    });
+    const view = await mount(createElement(Todo));
+    const rows = items(view);
+    assert.equal(rows[0]?.props.title, "Pay levy invoice");
+    assert.equal(rows[1]?.props.title, "Fix failed payment");
+    const overdueTag = rows[0]?.props.accessories?.find((a) => a.tag?.value === "was due Sun 1 Nov");
+    assert.equal(overdueTag?.tag?.color, "Red");
+    const inTimeText = rows[1]?.props.accessories?.find((a) => a.text === "act now");
+    assert.ok(inTimeText);
   });
 };

@@ -169,4 +169,31 @@ describe("TodoRow", () => {
     expect(props.onDone).not.toHaveBeenCalled();
     expect(props.onSelect).not.toHaveBeenCalled();
   });
+
+  test("overdue rows highlight in danger red while non-overdue due-today rows keep cue amber", () => {
+    const { row, rerender } = renderRow(
+      todoFixture({
+        id: "todo-overdue",
+        overdue: true,
+        when_label: "was due Sun 1 Nov",
+      }),
+      "now",
+    );
+    expect(within(row).getByTestId("todo-when")).toHaveClass("text-danger");
+    expect(within(row).getByTestId("todo-mobile-when")).toHaveClass("text-danger");
+    expect(within(row).getByTestId("todo-done")).toHaveClass("border-danger/70");
+
+    const nowIso = new Date().toISOString();
+    rerender(
+      todoFixture({
+        id: "todo-today",
+        overdue: false,
+        due_at: nowIso,
+        act_by_at: nowIso,
+        when_label: "act now",
+      }),
+    );
+    expect(within(row).getByTestId("todo-when")).toHaveClass("text-cue");
+    expect(within(row).getByTestId("todo-when")).not.toHaveClass("text-danger");
+  });
 });

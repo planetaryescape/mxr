@@ -367,7 +367,12 @@ export const TodoRow = memo(function TodoRow({
           title={done ? "Reopen" : withKey("Tick off", "todo.done")}
           onClick={(event) => event.stopPropagation()}
           onCheckedChange={(checked) => (checked ? onDone(todo, "pointer") : onRestore(todo))}
-          className="size-4 border-text-3 bg-transparent shadow-none hover:border-text-1"
+          className={cn(
+            "size-4 bg-transparent shadow-none",
+            todo.overdue && !done
+              ? "border-danger/70 hover:border-danger"
+              : "border-text-3 hover:border-text-1",
+          )}
         />
       }
       primary={
@@ -399,7 +404,10 @@ export const TodoRow = memo(function TodoRow({
           <span
             data-testid="todo-mobile-when"
             title={todo.when_label}
-            className={cn("shrink-0 sm:hidden", cue && !done && "text-cue")}
+            className={cn(
+              "shrink-0 sm:hidden",
+              !done && (todo.overdue ? "text-danger" : cue && "text-cue"),
+            )}
           >
             {actBy(todo.when_label)}
           </span>
@@ -427,7 +435,7 @@ export const TodoRow = memo(function TodoRow({
           title={todo.when_label}
           className={cn(
             "hidden max-w-[16rem] truncate sm:inline @3xl/list:max-w-[24rem]",
-            cue && !done && "text-cue",
+            !done && (todo.overdue ? "text-danger" : cue && "text-cue"),
           )}
         >
           {todo.when_label}

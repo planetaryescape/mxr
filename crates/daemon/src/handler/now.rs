@@ -120,7 +120,10 @@ where
         .collect();
     let bands = bands(records, now, tz);
     let mut due_now = bands.now;
-    due_now.sort_by_key(|todo| (!todo.overdue, todo.act_by_at.is_none(), todo.act_by_at));
+    due_now.sort_by_key(|todo| {
+        let deadline = todo.act_by_at.or(todo.due_at);
+        (!todo.overdue, deadline.is_none(), deadline)
+    });
     let snapshot = Arc::new(NowSnapshot {
         turn: desk.turn_units(),
         due_now,

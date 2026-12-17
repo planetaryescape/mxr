@@ -196,7 +196,12 @@ export const TodoRow = memo(function TodoRow({
               event.stopPropagation();
               state.onDone(item, "pointer");
             }}
-            className="grid size-4 shrink-0 place-items-center rounded-sm border border-text-3 hover:border-text-1 focus-visible:border-signal"
+            className={cn(
+              "grid size-4 shrink-0 place-items-center rounded-sm border focus-visible:border-signal",
+              todo.overdue
+                ? "border-danger/70 hover:border-danger"
+                : "border-text-3 hover:border-text-1",
+            )}
           />
         </Tip>
       }
@@ -213,7 +218,7 @@ export const TodoRow = memo(function TodoRow({
       time={
         <span
           data-testid="now-due"
-          className={cn("whitespace-nowrap", dueByToday(todo) && "text-cue")}
+          className={cn("whitespace-nowrap", todo.overdue ? "text-danger" : dueByToday(todo) && "text-cue")}
         >
           {todo.when_label}
         </span>

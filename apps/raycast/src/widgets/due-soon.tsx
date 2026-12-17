@@ -12,7 +12,9 @@ export default function DueSoon() {
       actions={actions}
     >
       {empty}
-      {now?.due_soon.todos.map(({ todo }) => (
+      {[...(now?.due_soon.todos ?? [])]
+        .sort((a, b) => Number(Boolean(b.todo.overdue)) - Number(Boolean(a.todo.overdue)))
+        .map(({ todo }) => (
         <Widget.List.Item
           key={todo.id}
           id={todo.id}

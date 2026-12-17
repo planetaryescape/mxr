@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 
 import { spawnSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, "../../..");
-const target = resolve(here, "..", "src/api/generated.ts");
+const target = resolve(repoRoot, "packages/mxr-client/src/generated.ts");
 
 console.info("[gen:types] building OpenAPI spec exporter…");
 const build = spawnSync(
@@ -45,8 +45,19 @@ if (dump.status !== 0) {
 
 mkdirSync(dirname(target), { recursive: true });
 
+const tmpRawSpec = resolve(here, "..", ".openapi-spec.raw.tmp.json");
 const tmpSpec = resolve(here, "..", ".openapi-spec.tmp.json");
-writeFileSync(tmpSpec, dump.stdout);
+writeFileSync(tmpRawSpec, dump.stdout);
+
+const prep = spawnSync(
+  process.execPath,
+  [resolve(here, "prepare-openapi-for-ts.mjs"), tmpRawSpec, tmpSpec],
+  { cwd: repoRoot, stdio: "inherit" },
+);
+if (prep.status !== 0) {
+  console.error("[gen:types] prepare-openapi-for-ts failed");
+  process.exit(prep.status ?? 1);
+}
 
 console.info("[gen:types] running openapi-typescript…");
 const gen = spawnSync("npx", ["--yes", "openapi-typescript", tmpSpec, "--output", target], {
@@ -58,11 +69,12 @@ if (gen.status !== 0) {
   process.exit(gen.status ?? 1);
 }
 
-// Preserve the generated file's existing four-space formatting, including unions.
 const format = spawnSync("npx", ["--no-install", "prettier", "--tab-width", "4", "--write", target], {
   cwd: resolve(here, ".."),
   stdio: "inherit",
 });
+rmSync(tmpRawSpec, { force: true });
+rmSync(tmpSpec, { force: true });
 if (format.status !== 0) process.exit(format.status ?? 1);
 
 console.info(`[gen:types] wrote ${target}`);

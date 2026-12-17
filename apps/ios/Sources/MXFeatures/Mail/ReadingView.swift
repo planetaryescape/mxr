@@ -143,6 +143,11 @@ public struct ReadingView: View {
             .accessibilityLabel(accessibilityText(item))
             .contextMenu {
                 MXSwipeActionButtons(leading: leading, trailing: trailing)
+                Button {
+                    onNavigate(.sender(email: item.sender_email, accountID: item.account_id, name: sourceName(item)))
+                } label: {
+                    Label("About this sender", systemImage: MXGlyph.sender.systemName)
+                }
             }
         }
     }

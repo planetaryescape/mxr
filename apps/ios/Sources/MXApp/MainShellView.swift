@@ -188,6 +188,20 @@ public struct MainShellView: View {
             ReadingView(onNavigate: navigate, onManageAccounts: openAccounts)
         case .screener:
             ScreenerView()
+        case .ask(let initialQuestion):
+            AskView(initialQuestion: initialQuestion, onNavigate: navigate)
+        case .sender(let email, let accountID, let name):
+            SenderPageView(email: email, accountID: accountID, name: name, onNavigate: navigate)
+        case .subscriptions:
+            SubscriptionsView(onNavigate: navigate)
+        case .jobs:
+            JobsView()
+        case .diagnostics:
+            DiagnosticsView()
+        case .invites:
+            InvitesView(onNavigate: navigate)
+        case .recovery:
+            RecoveryView()
         }
     }
 

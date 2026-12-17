@@ -259,7 +259,16 @@ public struct UpdatesView: View {
         }
         .contextMenu {
             MXSwipeActionButtons(leading: edges.leading, trailing: edges.trailing)
+            Button {
+                openSender(line)
+            } label: {
+                Label("About this sender", systemImage: MXGlyph.sender.systemName)
+            }
         }
+    }
+
+    private func openSender(_ line: MxrUpdateLine) {
+        onNavigate(.sender(email: line.sender_email, accountID: line.account_id, name: line.source_name))
     }
 
     private func isDelivered(_ tracker: MxrUpdateTracker) -> Bool {
@@ -281,6 +290,10 @@ public struct UpdatesView: View {
                     .mxFont(.meta)
                     .foregroundStyle(theme.text2)
                 Spacer(minLength: MXSpace.s)
+                MXQuietButton("Sender", glyph: .sender) {
+                    openSender(line)
+                }
+                .accessibilityIdentifier("updates.sender.\(line.id)")
                 if let threadID = line.latest_thread_id ?? line.thread_ids.first {
                     MXQuietButton("Open email", glyph: .inbox) {
                         let index = line.thread_ids.firstIndex(of: threadID) ?? 0

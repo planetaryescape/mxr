@@ -322,6 +322,8 @@ public struct MailboxListView: View {
         case "snoozed": "Snoozed mail comes back to Inbox at its time."
         case "reply_later": "Mark a conversation Reply later from its menu."
         case "drafts": "Drafts you start on any device show here."
+        case "saved_search": "A saved search runs again each time you open it."
+        case "category": "Mail sorted into this category shows here."
         default: nil
         }
     }

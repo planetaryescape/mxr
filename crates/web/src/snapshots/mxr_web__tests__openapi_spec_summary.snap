@@ -116,6 +116,7 @@ expression: summary
     "AttachmentMeta",
     "AttachmentRequest",
     "AttachmentTransferMetadata",
+    "AuthCodeData",
     "AuthFlowData",
     "AuthSessionData",
     "AuthSessionId",

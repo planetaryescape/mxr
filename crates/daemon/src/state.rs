@@ -1060,7 +1060,33 @@ pub(crate) struct AuthSessionRuntime {
     pub account: AccountConfigData,
     pub status: Arc<ParkingMutex<AuthSessionData>>,
     pub handle: JoinHandle<()>,
+    pub code_grant: Option<AuthCodeGrant>,
 }
+
+pub(crate) struct AuthCodeGrant {
+    pub state: String,
+    pub code_verifier: String,
+    pub redirect_uri: String,
+    pub expires_at_unix: i64,
+    pub owner: Option<String>,
+    pub used: bool,
+    pub exchange: AuthCodeExchange,
+}
+
+pub(crate) struct AuthCodeExchangeRequest {
+    pub code: String,
+    pub redirect_uri: String,
+    pub code_verifier: String,
+}
+
+pub(crate) type AuthCodeExchange = Arc<
+    dyn Fn(
+            AuthCodeExchangeRequest,
+        ) -> std::pin::Pin<
+            Box<dyn std::future::Future<Output = std::result::Result<(), String>> + Send>,
+        > + Send
+        + Sync,
+>;
 
 /// Resolve the active locale at startup. Honors `MXR_LOCALE` first, falls
 /// back to the config `general.locale` key, then to `"en"`. Trimmed +

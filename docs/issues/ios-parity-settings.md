@@ -49,17 +49,48 @@ as local only, and no HTTP route serves them.
 
 ## Adding or signing in again to a Gmail account
 
-Gmail sign-in uses the loopback redirect flow. Google sends the browser back to
-`http://127.0.0.1:<port>` on the computer that runs mxr. A phone, and Safari on
-the phone, cannot reach that address. The device-code flow is not an option:
-Google rejects it for mxr's Desktop OAuth client with `invalid_client`.
+**Status:** fixed on `t3/mxr-ios-r2-gmail`
 
-- Server path checked: `crates/daemon/src/handler/auth_sessions.rs`
-  (`start_gmail_auth_session`, flow choice), `crates/provider-gmail/src/auth.rs`
-  (`AuthFlow`).
-- The phone says to add or sign in to Gmail on the computer. Outlook and
-  Microsoft 365 use the device-code flow and work on the phone. IMAP, iCloud
-  and Fastmail use a password form and work on the phone.
+The phone now adds Gmail accounts and signs in to them again. The phone
+listens on `http://127.0.0.1:<port>` itself, on a port the system gives it.
+It starts the session with `redirect_port`. The daemon makes the Google
+authorization URL with that redirect, a random `state` and a PKCE S256
+challenge, and keeps the verifier and the client secret. The phone opens the
+URL in `ASWebAuthenticationSession`. Google sends the browser back to the
+phone's own listener. The phone checks `state`, then posts `code` and `state`
+to `POST /api/v1/platform/auth/sessions/{id}/complete` in `authorization`.
+The daemon checks the session owner, single use, the 10 minute expiry and
+`state`, then exchanges the code with the verifier.
+
+- Google rule: loopback redirects (`http://127.0.0.1:<any port>`) are allowed
+  for the Desktop app client type that mxr uses. Google deprecates them only
+  for the iOS, Android and Chrome app client types.
+  `https://developers.google.com/identity/protocols/oauth2/native-app`
+- Server paths: `crates/daemon/src/handler/auth_sessions.rs`
+  (`start_gmail_code_session`, `submit_code`),
+  `crates/provider-gmail/src/auth/loopback.rs`.
+- Phone paths: `apps/ios/Sources/MXCore/LoopbackRedirect*.swift`,
+  `apps/ios/Sources/MXFeatures/Settings/AccountSignIn.swift`,
+  `GoogleSignInBrowser.swift`.
+- Checked on the iOS 27 simulator: `ASWebAuthenticationSession` loaded an
+  `https` page that redirected to `http://127.0.0.1:<port>/?state=…&code=…`,
+  and the app's `NWListener` got the request while the sheet was open.
+  `NWParameters.acceptLocalOnly` makes iOS drop loopback connections, so the
+  listener binds to `127.0.0.1` with `requiredLocalEndpoint` instead. Not yet
+  checked on a physical iPhone with a real Google account.
+
+### Still open: sign-in from a paired phone
+
+A phone paired with a `client-id:secret` key still cannot start any account
+sign-in, for Gmail, Outlook or Microsoft 365. The daemon refuses
+`StartAuthSession`, `GetAuthSession`, `CancelAuthSession` and
+`CompleteAuthSession` with "Remote operation `…` runs only on the host",
+because they are in neither `remote_read_allowed` nor a grant list
+(`crates/protocol/src/remote.rs`, `crates/daemon/src/handler/remote.rs`
+`grant_denial`). A host-token connection works. Allowing it is a policy
+decision: a paired phone would then change the computer's account
+credentials. The phone says the computer does not let a paired phone sign in,
+and points to mxr on the computer or a host-token connection.
 
 ## Sound previews
 

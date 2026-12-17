@@ -16808,6 +16808,21 @@
           }
         }
       },
+      "AuthCodeData": {
+        "type": "object",
+        "required": [
+          "code",
+          "state"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          }
+        }
+      },
       "AuthFlowData": {
         "type": "string",
         "enum": [
@@ -39349,6 +39364,14 @@
               },
               "reauthorize": {
                 "type": "boolean"
+              },
+              "redirect_port": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32",
+                "minimum": 0
               }
             }
           },
@@ -39396,6 +39419,16 @@
               "cmd"
             ],
             "properties": {
+              "authorization": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/AuthCodeData"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "cmd": {
                 "type": "string",
                 "enum": [

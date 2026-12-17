@@ -701,7 +701,17 @@ async fn dispatch(
             account,
             reauthorize,
             flow,
-        } => auth_sessions::start_auth_session(state, account.clone(), *reauthorize, *flow).await,
+            redirect_port,
+        } => {
+            auth_sessions::start_auth_session(
+                state,
+                account.clone(),
+                *reauthorize,
+                *flow,
+                *redirect_port,
+            )
+            .await
+        }
         Request::GetAuthSession { session_id } => {
             auth_sessions::get_auth_session(state, session_id)
         }
@@ -711,7 +721,16 @@ async fn dispatch(
         Request::CompleteAuthSession {
             session_id,
             save_account,
-        } => auth_sessions::complete_auth_session(state, session_id, *save_account).await,
+            authorization,
+        } => {
+            auth_sessions::complete_auth_session(
+                state,
+                session_id,
+                *save_account,
+                authorization.as_ref(),
+            )
+            .await
+        }
         Request::UpsertAccountConfig { account } => {
             accounts::upsert_account(state, account.clone(), !scoped_caller).await
         }

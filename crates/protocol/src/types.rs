@@ -960,6 +960,8 @@ pub enum Request {
         reauthorize: bool,
         #[serde(default)]
         flow: AuthFlowData,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        redirect_port: Option<u16>,
     },
     GetAuthSession {
         session_id: AuthSessionId,
@@ -970,6 +972,8 @@ pub enum Request {
     CompleteAuthSession {
         session_id: AuthSessionId,
         save_account: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        authorization: Option<AuthCodeData>,
     },
     UpsertAccountConfig {
         account: AccountConfigData,
@@ -6251,6 +6255,22 @@ pub struct AccountIdentityData {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct AuthSessionId(pub String);
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct AuthCodeData {
+    pub code: String,
+    pub state: String,
+}
+
+impl std::fmt::Debug for AuthCodeData {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AuthCodeData")
+            .field("code", &"<redacted>")
+            .field("state", &"<redacted>")
+            .finish()
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]

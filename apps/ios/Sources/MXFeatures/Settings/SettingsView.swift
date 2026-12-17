@@ -113,6 +113,9 @@ public struct SettingsView: View {
                         .mxFont(.body)
                         .foregroundStyle(theme.text1)
                         .tint(theme.signal)
+
+                    swipeRows(.mail, layout: $bindableStore.mailSwipes)
+                    swipeRows(.person, layout: $bindableStore.personSwipes)
                 }
                 .padding(.horizontal, MXSpace.pageX)
                 .padding(.vertical, MXSpace.m)
@@ -259,6 +262,26 @@ public struct SettingsView: View {
             RoundedRectangle(cornerRadius: MXRadius.control, style: .continuous)
                 .strokeBorder(theme.rule, lineWidth: 1)
         )
+    }
+
+    private func swipeRows(_ list: SwipeList, layout: Binding<SwipeLayout>) -> some View {
+        VStack(alignment: .leading, spacing: MXSpace.s) {
+            Text("Swipes on \(list.title.lowercased())")
+                .mxFont(.meta)
+                .foregroundStyle(theme.text2)
+                .padding(.top, MXSpace.s)
+            ForEach(SwipeSlot.allCases) { slot in
+                pickerRow(
+                    title: slot.title,
+                    selection: Binding(
+                        get: { layout.wrappedValue[slot].rawValue },
+                        set: { layout.wrappedValue[slot] = SwipeVerb(rawValue: $0) ?? .none }
+                    ),
+                    options: list.verbs.map { ($0.rawValue, $0.title) }
+                )
+                .accessibilityIdentifier("settings.swipes.\(list.rawValue).\(slot.rawValue)")
+            }
+        }
     }
 
     private func pickerRow(title: String, selection: Binding<String>, options: [(String, String)]) -> some View {

@@ -144,7 +144,7 @@ public struct InboxHomeView: View {
             .padding(.horizontal, MXSpace.pageX)
             .padding(.top, MXSpace.s)
             .accessibilityElement(children: .combine)
-            .accessibilityLabel("\(senders.count) new senders want in. Screen them.")
+            .accessibilityLabel(senders.count == 1 ? "1 new sender wants in. Screen them." : "\(senders.count) new senders want in. Screen them.")
             .accessibilityIdentifier("inbox.screener")
         }
     }

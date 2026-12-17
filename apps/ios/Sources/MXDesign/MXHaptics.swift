@@ -58,6 +58,12 @@ public final class MXHaptics {
         selection.prepare()
     }
 
+    public func rowSelected() {
+        guard isEnabled else { return }
+        selection.selectionChanged()
+        selection.prepare()
+    }
+
     public func todoTick() {
         guard isEnabled else { return }
         soft.impactOccurred(intensity: 0.5)

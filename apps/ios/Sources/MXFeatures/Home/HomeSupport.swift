@@ -4,7 +4,8 @@ extension AppStore {
     var newSenders: [MxrNotSureItem] {
         var seen = Set<String>()
         return (arrivalsData?.not_sure ?? []).filter { item in
-            seen.insert(item.sender_email.lowercased()).inserted
+            let email = item.sender_email.lowercased()
+            return !(isSampleMode && sampleScreenedSenders.contains(email)) && seen.insert(email).inserted
         }
     }
 

@@ -1,0 +1,225 @@
+import Foundation
+import Testing
+@testable import Mxr
+
+struct ReplyAddressingTests {
+    private let me = "bk@studio.example"
+
+    private func row(sender: String, to: [String], cc: [String] = [], subject: String = "Plan") -> MxrMessageRow {
+        MxrMessageRow(
+            id: "m1",
+            account_id: "acct",
+            thread_id: "t1",
+            sender: "Sender",
+            sender_detail: sender,
+            subject: subject,
+            snippet: "",
+            date: Date(),
+            to: to.map { MxrAddress(email: $0) },
+            cc: cc.map { MxrAddress(email: $0) }
+        )
+    }
+
+    @Test func replyGoesToTheSender() {
+        let addressing = ReplyAddressing(kind: "reply", message: row(sender: "pat@studio.example", to: [me, "wendy@platform.example"]), ownAddresses: [me])
+        #expect(addressing.to == ["pat@studio.example"])
+        #expect(addressing.cc.isEmpty)
+        #expect(addressing.subject == "Re: Plan")
+    }
+
+    @Test func replyAllCopiesEveryoneButMe() {
+        let message = row(sender: "pat@studio.example", to: [me, "wendy@platform.example"], cc: ["PAT@studio.example", "ops@platform.example"])
+        let addressing = ReplyAddressing(kind: "reply_all", message: message, ownAddresses: [me])
+        #expect(addressing.to == ["pat@studio.example"])
+        #expect(addressing.cc == ["wendy@platform.example", "ops@platform.example"])
+    }
+
+    @Test func replyToMyOwnMessageGoesToItsRecipients() {
+        let addressing = ReplyAddressing(kind: "reply", message: row(sender: "BK <\(me)>", to: ["maya@family.example"]), ownAddresses: [me])
+        #expect(addressing.to == ["maya@family.example"])
+    }
+
+    @Test func forwardLeavesRecipientsEmptyAndKeepsOnePrefix() {
+        let addressing = ReplyAddressing(kind: "forward", message: row(sender: "pat@studio.example", to: [me]), ownAddresses: [me])
+        #expect(addressing.to.isEmpty)
+        #expect(addressing.subject == "Fwd: Plan")
+        #expect(ReplyAddressing.subject("Re: Plan", kind: "reply") == "Re: Plan")
+        #expect(ReplyAddressing.subject("FW: Plan", kind: "forward") == "FW: Plan")
+        #expect(ReplyAddressing.subject("  ", kind: "reply") == "")
+    }
+}
+
+struct SampleMailboxLensTests {
+    private func threads(_ lensKind: String, _ labelID: String? = nil, query: String? = nil) -> [String] {
+        SampleMailboxProvider.mailbox(lensKind: lensKind, labelID: labelID, savedQuery: query)
+            .mailbox.groups.flatMap(\.rows).map(\.thread_id)
+    }
+
+    @Test func eachLensShowsItsOwnRows() {
+        #expect(threads("inbox").count == 4)
+        #expect(Set(threads("starred")) == ["thr-wendy-api", "thr-maya-visit"])
+        #expect(threads("trash").isEmpty)
+        #expect(threads("label", "lbl-trash").isEmpty)
+        #expect(threads("label", "lbl-receipts") == ["thr-inv-2847"])
+        #expect(threads("category", "cat-travel") == ["thr-maya-visit"])
+        #expect(threads("all_mail").count == 6)
+    }
+
+    @Test func sentRowsNameTheirRecipients() {
+        let rows = SampleMailboxProvider.mailbox(lensKind: "sent", labelID: nil, savedQuery: nil).mailbox.groups.flatMap(\.rows)
+        #expect(!rows.isEmpty)
+        #expect(rows.allSatisfy { !$0.to.isEmpty })
+        #expect(threads("label", "lbl-sent") == rows.map(\.thread_id))
+    }
+
+    @Test func savedSearchesFilterBySampleQuery() {
+        #expect(threads("saved_search", "Invoices this year", query: "subject:invoice newer_than:365d") == ["thr-inv-2847"])
+        #expect(threads("saved_search", "From Pat", query: "from:pat@studio.example has:attachment") == ["thr-pat-rustconf"])
+        #expect(threads("saved_search", "Unknown", query: nil).isEmpty)
+    }
+
+    @Test func countsMatchTheRows() {
+        let page = SampleMailboxProvider.mailbox(lensKind: "starred", labelID: nil, savedQuery: nil).mailbox
+        #expect(page.counts.total == 2)
+        #expect(page.counts.unread == 1)
+    }
+}
+
+struct SampleSnoozePresetTests {
+    private var calendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Europe/London") ?? .gmt
+        return calendar
+    }
+
+    private func date(_ day: Int, _ hour: Int) -> Date {
+        calendar.date(from: DateComponents(year: 2026, month: 12, day: day, hour: hour)) ?? Date()
+    }
+
+    @Test func wakeTimesMatchTheirLabels() {
+        let presets = SampleMailboxProvider.snoozePresets(now: date(17, 10), calendar: calendar)
+        let byID = Dictionary(uniqueKeysWithValues: presets.map { ($0.id, $0.wakeAt) })
+        #expect(byID["later_today"] == date(17, 18))
+        #expect(byID["tonight"] == date(17, 21))
+        #expect(byID["tomorrow"] == date(18, 8))
+        #expect(byID["weekend"] == date(19, 9))
+        #expect(byID["next_week"] == date(21, 8))
+    }
+
+    @Test func pastPresetsAreDropped() {
+        let presets = SampleMailboxProvider.snoozePresets(now: date(17, 22), calendar: calendar)
+        #expect(!presets.contains { $0.id == "later_today" || $0.id == "tonight" })
+        #expect(presets.allSatisfy { $0.wakeAt > date(17, 22) })
+    }
+}
+
+struct PrefetchTargetTests {
+    @Test func targetsFollowHomePeopleThenTodoOrderWithoutRepeats() {
+        let now = SampleMailboxProvider.nowData()
+        let messages = SampleMailboxProvider.messages()
+        let todos = SampleMailboxProvider.todos()
+        let targets = AppStore.prefetchTargets(now: now, messages: messages, todos: todos)
+        let ids = targets.map(\.threadID)
+        #expect(!ids.isEmpty)
+        #expect(Set(ids).count == ids.count)
+        #expect(ids.first == now.people.rows.first?.row.thread_id)
+    }
+
+    @Test func targetsStopAtTheLimit() {
+        let targets = AppStore.prefetchTargets(
+            now: SampleMailboxProvider.nowData(),
+            messages: SampleMailboxProvider.messages(),
+            todos: SampleMailboxProvider.todos(),
+            limit: 2
+        )
+        #expect(targets.count == 2)
+    }
+
+    @Test func noDataMeansNoTargets() {
+        #expect(AppStore.prefetchTargets(now: nil, messages: nil, todos: nil).isEmpty)
+    }
+}
+
+@MainActor
+struct SwipeLayoutTests {
+    private func action(_ id: String) -> MXSwipeAction {
+        MXSwipeAction(id: id, title: id, glyph: .doneHere, tone: .signal) {}
+    }
+
+    private var all: [SwipeVerb: MXSwipeAction] {
+        [.read: action("read"), .pin: action("pin"), .done: action("done"), .replyLater: action("later")]
+    }
+
+    @Test func defaultsMatchTheSpecTable() {
+        let edges = SwipeList.person.defaultLayout.edges(all)
+        #expect(edges.leading?.short.id == "read")
+        #expect(edges.leading?.long?.id == "pin")
+        #expect(edges.trailing?.short.id == "done")
+        #expect(edges.trailing?.long?.id == "later")
+    }
+
+    @Test func aMissingShortVerbPromotesTheLongOne() {
+        var available = all
+        available[.read] = nil
+        let edges = SwipeList.person.defaultLayout.edges(available)
+        #expect(edges.leading?.short.id == "pin")
+        #expect(edges.leading?.long == nil)
+    }
+
+    @Test func aVerbIsUsedOnlyOnce() {
+        let layout = SwipeLayout(leadingShort: .done, leadingLong: .none, trailingShort: .done, trailingLong: .pin)
+        let edges = layout.edges(all)
+        #expect(edges.leading?.short.id == "done")
+        #expect(edges.trailing?.short.id == "pin")
+        #expect(edges.trailing?.long == nil)
+    }
+
+    @Test func rawRoundTripsAndRejectsVerbsFromAnotherList() {
+        let layout = SwipeLayout(leadingShort: .star, leadingLong: .none, trailingShort: .snooze, trailingLong: .done)
+        #expect(SwipeLayout(raw: layout.raw, list: .mail) == layout)
+        let mixed = SwipeLayout(raw: "pin,none,done,snooze", list: .mail)
+        #expect(mixed.leadingShort == SwipeList.mail.defaultLayout.leadingShort)
+        #expect(mixed.trailingLong == .snooze)
+        #expect(SwipeLayout(raw: "garbage", list: .person) == SwipeList.person.defaultLayout)
+        #expect(SwipeLayout(raw: nil, list: .mail) == SwipeList.mail.defaultLayout)
+    }
+
+    @Test func noneEverywhereMeansNoSwipes() {
+        let layout = SwipeLayout(leadingShort: .none, leadingLong: .none, trailingShort: .none, trailingLong: .none)
+        let edges = layout.edges(all)
+        #expect(edges.leading == nil)
+        #expect(edges.trailing == nil)
+    }
+}
+
+struct RangeSelectionTests {
+    private let ids = ["a", "b", "c", "d"]
+    private var frames: [String: CGRect] {
+        Dictionary(uniqueKeysWithValues: ids.enumerated().map { ($1, CGRect(x: 0, y: CGFloat($0) * 60, width: 300, height: 60)) })
+    }
+
+    @Test func findsTheRowUnderTheFinger() {
+        #expect(MXRangeSelection.index(at: 10, ids: ids, frames: frames) == 0)
+        #expect(MXRangeSelection.index(at: 130, ids: ids, frames: frames) == 2)
+        #expect(MXRangeSelection.index(at: 400, ids: ids, frames: frames) == nil)
+    }
+
+    @Test func selectsEveryRowBetweenAnchorAndFingerInBothDirections() {
+        let range = MXRangeSelection(anchor: 1, base: [])
+        #expect(range.selection(to: 3, ids: ids) == ["b", "c", "d"])
+        #expect(range.selection(to: 0, ids: ids) == ["a", "b"])
+    }
+
+    @Test func keepsWhatWasSelectedBefore() {
+        let range = MXRangeSelection(anchor: 2, base: ["a"])
+        #expect(range.selection(to: 2, ids: ids) == ["a", "c"])
+        #expect(range.selection(to: 9, ids: ids) == ["a"])
+    }
+}
+
+struct RowAccessibilityTests {
+    @Test func partsEndingInPunctuationAreNotDoubled() {
+        #expect(MailThreadRowModel.sentences(["Pat", "Unread", "Can you confirm by Friday?", "Thanks.", "2h ago"]) == "Pat. Unread. Can you confirm by Friday? Thanks. 2h ago")
+        #expect(MailThreadRowModel.sentences([]) == "")
+    }
+}

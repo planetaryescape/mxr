@@ -208,7 +208,7 @@ public struct MessagesView: View {
         }
         .buttonStyle(.mxRow)
         .padding(.top, MXSpace.m)
-        .accessibilityLabel("\(newSenders.count) new senders to sort")
+        .accessibilityLabel(newSenders.count == 1 ? "1 new sender to sort" : "\(newSenders.count) new senders to sort")
     }
 
     @ViewBuilder

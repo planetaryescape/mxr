@@ -530,7 +530,12 @@ mod tests {
             Err(StatusCode::BAD_REQUEST)
         );
         service
-            .register("client-1", &token_a.to_uppercase(), "xyz.planetaryescape.Mxr", true)
+            .register(
+                "client-1",
+                &token_a.to_uppercase(),
+                "xyz.planetaryescape.Mxr",
+                true,
+            )
             .unwrap();
         service
             .register("client-2", &token_b, "xyz.planetaryescape.Mxr", false)

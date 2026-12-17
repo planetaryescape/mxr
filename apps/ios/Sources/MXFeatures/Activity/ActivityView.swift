@@ -127,6 +127,8 @@ public struct ActivityView: View {
     @State private var preview: RedactPreview?
     @State private var isPreparing = false
     @State private var isRedacting = false
+    @State private var permission: MxrPermissionRequired?
+    @State private var permissionAfterPreview: MxrPermissionRequired?
 
     private let onManageAccounts: (() -> Void)?
     private let embedded: Bool
@@ -170,7 +172,8 @@ public struct ActivityView: View {
         .background(theme.inkDesk.ignoresSafeArea())
         .refreshable { await reload() }
         .task(id: LoadKey(window: window, query: submittedQuery)) { await reload(resetting: true) }
-        .sheet(item: $preview) { preview in
+        .permissionSheet($permission)
+        .sheet(item: $preview, onDismiss: showPermissionAfterPreview) { preview in
             MXProofSheet(
                 title: "Redact \(ModeCount.plural(preview.count, "entry", "entries"))",
                 explanation: "Their details are removed for good. The entries stay as a record that something happened.",
@@ -195,6 +198,7 @@ public struct ActivityView: View {
     private var pageMenuItems: some View {
         if let isPaused {
             Button {
+                guard canTriage() else { return }
                 Task { await setRecording(paused: !isPaused) }
             } label: {
                 Label(isPaused ? "Resume recording" : "Pause recording", systemImage: (isPaused ? MXGlyph.resume : MXGlyph.pause).systemName)
@@ -202,6 +206,7 @@ public struct ActivityView: View {
             .disabled(isChangingRecording)
         }
         Button(isSelecting ? "Stop selecting" : "Select to redact") {
+            guard isSelecting || canTriage() else { return }
             isSelecting.toggle()
             selected.removeAll()
         }
@@ -401,7 +406,11 @@ public struct ActivityView: View {
             }
             preview = RedactPreview(entries: chosen, count: Int(result.count))
         } catch {
-            ModeFeedback.failed(store, "Could not check the entries to redact.")
+            if let needed = MxrPermissionRequired.from(error) {
+                permission = needed
+            } else {
+                ModeFeedback.failed(store, "Could not check the entries to redact.")
+            }
         }
     }
 
@@ -422,7 +431,12 @@ public struct ActivityView: View {
             ModeFeedback.done(store, "Redacted \(ModeCount.plural(result.count, "entry", "entries"))", glyph: .check)
             await reload()
         } catch {
-            ModeFeedback.failed(store, "Could not redact those entries.")
+            if let needed = MxrPermissionRequired.from(error) {
+                permissionAfterPreview = needed
+                self.preview = nil
+            } else {
+                ModeFeedback.failed(store, "Could not redact those entries.")
+            }
         }
     }
 
@@ -445,8 +459,26 @@ public struct ActivityView: View {
             ModeFeedback.done(store, paused ? "Recording paused" : "Recording resumed", glyph: paused ? .pause : .resume)
             await reload()
         } catch {
-            ModeFeedback.failed(store, paused ? "Could not pause recording." : "Could not resume recording.")
+            if let needed = MxrPermissionRequired.from(error) {
+                permission = needed
+            } else {
+                ModeFeedback.failed(store, paused ? "Could not pause recording." : "Could not resume recording.")
+            }
         }
+    }
+
+    private func showPermissionAfterPreview() {
+        guard let needed = permissionAfterPreview else { return }
+        permissionAfterPreview = nil
+        permission = needed
+    }
+
+    private func canTriage() -> Bool {
+        guard store.hasCapability(MxrRemoteCapability.triage) else {
+            permission = store.permissionNeeded(MxrRemoteCapability.triage)
+            return false
+        }
+        return true
     }
 
     private func query(cursor: MxrActivityCursor? = nil) -> MxrActivityQuery {

@@ -64,7 +64,7 @@ Create a reusable host access key on the server so any browser can sign in witho
 mxr serve key create --name "Personal browsers" --format json
 ```
 
-Save the returned `access_key` once (for example in a password manager). Open your server's HTTPS URL in any browser, paste the key into the sign-in form, and select Connect. The browser keeps a 30-day `HttpOnly` session cookie. Pass `--read-only`, `--no-send`, `--no-triage`, or `--no-ai` to limit what a key can do.
+Save the returned `access_key` once (for example in a password manager). Open your server's HTTPS URL in any browser, paste the key into the sign-in form, and select Connect. The browser keeps a 30-day `HttpOnly` session cookie. Pass `--read-only`, `--no-send`, `--no-triage`, or `--no-ai` to limit what a key can do. Pass `--allow-admin` only for a device you fully trust: it lets the key manage devices, pairings, passkeys and access keys. Keys never include it by default.
 
 List or revoke keys from the host:
 
@@ -123,6 +123,13 @@ To remove a registration, preview its exact ID before revoking it:
 ```sh
 mxr serve clients revoke <client-id> --dry-run
 mxr serve clients revoke <client-id> --confirm
+```
+
+To add a grant to a registration or key, preview it first:
+
+```sh
+mxr serve clients grant <client-id> --allow-triage --dry-run
+mxr serve clients grant <client-id> --allow-triage --confirm
 ```
 
 ## Stop remote access while local sync continues

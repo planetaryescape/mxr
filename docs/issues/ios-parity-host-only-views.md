@@ -1,6 +1,6 @@
 # A paired iPhone cannot open Activity, most Analytics, Cadence or delivery scan
 
-**Status:** open · **Found:** iPhone parity work for Owed, Focus, Deliveries, Promises, Activity and Analytics
+**Status:** fixed (main items) · **Found:** iPhone parity work for Owed, Focus, Deliveries, Promises, Activity and Analytics · **Fixed:** branch `t3/mxr-ios-r2-remote`
 
 ## What is missing
 
@@ -30,7 +30,34 @@ A decision is needed for each group: allow it as a read, put it behind a
 grant, or keep it host only. Activity holds a private log of actions, so it may
 need its own grant.
 
+## Fix
+
+**Status:** fixed on `t3/mxr-ios-r2-remote`.
+
+- `remote_read_allowed` now lists `ListActivity`, `CountActivity`,
+  `ListStorageBreakdown`, `ListLargestMessages`, `ListStaleThreads`,
+  `ListContactAsymmetry`, `ListContactDecay`, `ListResponseTime`, `Wrapped`,
+  `ListCadenceDrift` and `ListCadenceWatch`. Every paired key holds
+  `mail_read`, so these load on the phone.
+- `remote_triage_allowed` now lists `RedactActivity`, `PauseActivity`,
+  `ResumeActivity`, `RebuildAnalytics`, `WatchCadence`, `UnwatchCadence` and
+  `ScanDeliveries`. `mail_triage` already means "change how mail is organised
+  and tracked", and these change the host's derived views or the activity
+  record. They do not touch credentials, host settings or files. `mail_ai`
+  does not fit: none of them call a model.
+- `ExportActivity` and `PruneActivity` stay host only. Export writes or
+  returns the raw log, and prune hard-deletes rows.
+- A missing grant now returns `remote_grant_required` (HTTP 403) with the
+  missing capability and the host command
+  `mxr serve clients grant <client-id> --allow-triage --confirm`. The new
+  `grant` command adds a grant to an existing registration.
+- The phone shows real data on Activity, Analytics, Wrapped and Cadence, a
+  Deliveries scan with a preview, and a permission state with the grant
+  command and a "Check again" action when a write needs `mail_triage`.
+
 ## Two smaller server gaps
+
+These two items are still open. They are outside the remote permission work.
 
 - **Activity has no undo.** `ActivityEntry` carries no `mutation_id`, so the
   phone cannot undo an action from the log. The web view has no undo either.

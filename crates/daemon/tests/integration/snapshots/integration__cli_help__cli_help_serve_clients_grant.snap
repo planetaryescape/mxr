@@ -1,0 +1,20 @@
+---
+source: crates/daemon/tests/integration/cli_help.rs
+expression: stdout
+---
+Preview by default; --confirm adds grants to a paired device or access key
+
+Usage: mxr serve clients grant [OPTIONS] <--allow-send|--allow-triage|--allow-ai|--allow-admin> <CLIENT_ID>
+
+Arguments:
+  <CLIENT_ID>
+
+Options:
+      --allow-send       Allow drafts, attachments and reviewed sends
+      --allow-triage     Allow mail organization, modes, todos and host views such as Activity and Analytics changes
+      --allow-ai         Allow summaries, drafting help and other mail intelligence
+      --allow-admin      Allow managing devices, pairings, passkeys and access keys. Only grant this to a device you fully trust
+      --dry-run
+      --confirm
+      --format <FORMAT>  Structured output (json or jsonl) [possible values: table, json, jsonl, csv, ids]
+  -h, --help             Print help

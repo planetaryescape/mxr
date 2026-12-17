@@ -5,7 +5,7 @@ description: Pair each client with a private HTTPS host, approve its mail permis
 
 One computer runs the daemon and owns its mail providers, database and search index. Other computers pair with it through private HTTPS and request host approval for the mail workflows they need. The host must stay awake, online and running mxr.
 
-Default pairings support reading, search and portable attachment downloads. Add host-approved grants for sending, mail organization and AI features. Web and desktop sessions inherit the grants of the paired installation that opens them. Host configuration, credentials, executable rules, process control, recovery administration and activity history stay on the host.
+Default pairings support reading, search and portable attachment downloads. Add host-approved grants for sending, mail organization, AI features and device management. Web and desktop sessions inherit the grants of the paired installation that opens them. Host configuration, credentials, executable rules, process control, recovery administration, activity export and activity pruning stay on the host.
 
 ## Run the daemon and gateway on the host
 
@@ -99,20 +99,46 @@ mxr connect https://mail-host.example-tailnet.ts.net:8443 \
 
 | Client flag | Host-approved grant | Workflows |
 | --- | --- | --- |
-| None | `mail_read` | Read, search, modes, todos, received attachments and mailbox status |
+| None | `mail_read` | Read, search, modes, todos, received attachments, mailbox status, the activity list, analytics, Wrapped and the cadence watchlist |
 | `--allow-send` | `mail_send` | Drafts, portable uploads, signatures, snippets, previews, sending, scheduled sending and outcome recovery |
-| `--allow-triage` | `mail_triage` | Archive, labels, snooze, mode moves, todo changes, reviewed batches and sync |
+| `--allow-triage` | `mail_triage` | Archive, labels, snooze, mode moves, todo changes, reviewed batches, sync, delivery scans, activity redaction, pausing activity recording, analytics rebuilds and cadence watch changes |
 | `--allow-ai` | `mail_ai` | Summaries, writing help, mail questions and the assistant |
+| Host only: `mxr serve clients grant` or `mxr serve key create --allow-admin` | `remote_admin` | List and revoke other devices and access keys, approve or deny pairings and browser sign-ins, remove passkeys, and create access keys |
 
 The flags set the whole grant list. An approved request replaces this installation's registration, so a request with only `--allow-send` drops `mail_triage` and `mail_ai`. Pass every grant the client should keep, and check `capabilities` in the `--dry-run` output before you confirm.
 
-When the host refuses an operation, the error names the operation. An error that says the connection lacks a host-approved grant also names the flag to request. An error that says the operation runs only on the host means no grant covers it. `mxr doctor` is an example. Run it on the host computer.
+When the host refuses an operation, the error names the operation. An error that says the connection lacks a host-approved grant also names the grant and the host command that adds it to this registration, for example `mxr serve clients grant CLIENT_ID --allow-triage --confirm`. An error that says the operation runs only on the host means no grant covers it. `mxr doctor` is an example. Run it on the host computer.
+
+### Add a grant to an existing device
+
+Preview, then confirm, on the host:
+
+```sh
+mxr serve clients grant CLIENT_ID --allow-triage --dry-run --format json
+mxr serve clients grant CLIENT_ID --allow-triage --confirm --format json
+```
+
+`grant` adds grants and keeps the ones the registration has. Its browser sessions get the new grants on their next request. Combine `--allow-send`, `--allow-triage`, `--allow-ai` and `--allow-admin` as needed.
+
+### Device management stays a host decision
+
+`remote_admin` lets a paired phone or browser manage devices, pairings, passkeys and access keys. No pairing request can ask for it, and no other grant includes it. Only the host adds it, with `mxr serve clients grant CLIENT_ID --allow-admin --confirm` or `mxr serve key create --allow-admin`. Give it only to a device you fully trust.
+
+A device with `remote_admin` still cannot:
+
+- create a key or approve a pairing with a grant that the device does not have itself;
+- give `remote_admin` to anything;
+- approve a browser sign-in unless it has `mail_read`, `mail_send`, `mail_triage` and `mail_ai`;
+- revoke itself through device management (sign out on that device instead);
+- add grants, register or rename passkeys, issue sign-in QR codes, or stop hosting.
+
+A device without it gets `403` with the `remote_grant_required` code and the host command to run.
 
 `mxr status` and `mxr sync --status` work from a paired client. The host leaves out its process id, build id and recovery status, and it replaces sync error text with a generic message. Run `mxr status` on the host computer for those details.
 
 `mxr --local-read <command>` works from a paired client. The host enforces the limit for that connection, whatever grants the pairing has. See [Local-read mode](/guides/for-agents/#local-read-mode).
 
-The host records completed mail actions from paired clients in its local `mxr activity` log. Paired clients cannot read that log.
+The host records completed mail actions from paired clients in its local `mxr activity` log. Paired clients can list and count that log with `mail_read`. Redacting rows and pausing or resuming recording need `mail_triage`. Export and pruning stay on the host.
 
 The grants are independent. AI access follows the host's configured models and privacy policy; it does not grant sending or mail changes. Applying writing help to a stored draft also needs `mail_send`. Assistant tools check the originating registration and its grants for every operation, including after a turn starts. Assistant history belongs to that paired installation: its browser sessions share the history, while local host conversations and other installations remain separate. Re-pairing creates a new registration and does not adopt the previous registration's conversations. Continue a remote conversation from its paired client; the host refuses to resume it with local tool privileges.
 

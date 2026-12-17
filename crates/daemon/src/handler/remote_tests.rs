@@ -1,4 +1,5 @@
 mod activity;
+mod admin;
 mod mail_view_cache;
 use super::remote;
 use crate::{

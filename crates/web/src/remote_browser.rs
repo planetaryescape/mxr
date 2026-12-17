@@ -294,6 +294,7 @@ pub(super) fn router_with_authority(
             "/api/v1/remote/access/sign-out",
             post(crate::remote_passkey::sign_out).with_state(state.clone()),
         )
+        .merge(crate::remote_admin::routes(state.clone()))
         .layer(axum::middleware::from_fn_with_state(state, authorize))
         .layer(axum::middleware::from_fn(browser_security_headers)))
 }
@@ -324,6 +325,7 @@ pub(super) fn native_bearer_router(authority_client: Arc<RemoteAuthority>) -> Ro
                 .delete(crate::remote_push::unregister_push)
                 .with_state(push),
         )
+        .merge(crate::remote_admin::routes(state.clone()))
         .layer(axum::middleware::from_fn_with_state(
             state,
             authorize_native_bearer,

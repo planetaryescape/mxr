@@ -38,6 +38,7 @@ function formatCapabilities(caps: string[]): string {
     mail_send: "Send",
     mail_triage: "Triage",
     mail_ai: "AI",
+    remote_admin: "Manage devices",
   };
   return caps.map((c) => labels[c] ?? c).join(", ");
 }

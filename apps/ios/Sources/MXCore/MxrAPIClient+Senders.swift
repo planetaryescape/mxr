@@ -12,11 +12,6 @@ extension MxrAPIClient {
         return env.profile
     }
 
-    public func resolveCommitment(id: String) async throws {
-        struct Empty: Encodable {}
-        _ = try await postRawData("/api/v1/mail/commitments/\(id)/resolve", body: Empty())
-    }
-
     public func fetchSubscriptions(accountID: String? = nil) async throws -> [MxrSubscription] {
         var query = [URLQueryItem(name: "limit", value: "100")]
         if let accountID { query.append(URLQueryItem(name: "account", value: accountID)) }

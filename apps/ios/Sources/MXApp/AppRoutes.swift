@@ -43,7 +43,6 @@ public enum AppRoute: Hashable, Sendable {
             return true
         case .owed, .deliveries, .promises, .activity, .analytics:
             return true
-        case .thread, .person, .todo, .readingItem, .record, .settings, .accounts, .search, .screener:
         case .thread, .person, .todo, .readingItem, .record, .settings, .accounts, .search, .screener,
              .ask, .sender, .jobs, .diagnostics, .invites, .recovery:
             return false

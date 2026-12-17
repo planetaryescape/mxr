@@ -156,33 +156,6 @@ public struct MxrRelationshipDrift: Decodable, Sendable, Equatable {
     public let reason: String
 }
 
-public struct MxrCommitment: Decodable, Sendable, Equatable, Identifiable {
-    public let id: String
-    public let thread_id: String
-    public let direction: String
-    public let status: String
-    public let who_owes: String
-    public let what: String
-    public let by_when: Date?
-    public let date_unverified: Bool
-
-    enum CodingKeys: String, CodingKey {
-        case id, thread_id, direction, status, who_owes, what, by_when, date_unverified
-    }
-
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        id = try c.decode(String.self, forKey: .id)
-        thread_id = try c.decode(String.self, forKey: .thread_id)
-        direction = try c.decodeIfPresent(String.self, forKey: .direction) ?? "theirs"
-        status = try c.decodeIfPresent(String.self, forKey: .status) ?? "open"
-        who_owes = try c.decodeIfPresent(String.self, forKey: .who_owes) ?? ""
-        what = try c.decodeIfPresent(String.self, forKey: .what) ?? ""
-        by_when = try c.decodeIfPresent(Date.self, forKey: .by_when)
-        date_unverified = try c.decodeIfPresent(Bool.self, forKey: .date_unverified) ?? false
-    }
-}
-
 public struct MxrSubscriptionsEnvelope: Decodable, Sendable {
     public let subscriptions: [MxrSubscription]
 }

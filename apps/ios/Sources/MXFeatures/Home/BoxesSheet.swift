@@ -12,6 +12,7 @@ public struct BoxesSheet: View {
     @Environment(AppStore.self) private var store
     @Environment(\.mxTheme) private var theme
     @Environment(\.dismiss) private var dismiss
+    @State private var confirmsLeavingSample = false
 
     private let onNavigate: (AppRoute) -> Void
     private let onManageAccounts: () -> Void
@@ -38,18 +39,49 @@ public struct BoxesSheet: View {
         ]
     }
 
-    private var mailBoxes: [Box] {
-        [
-            Box(id: "inbox", title: "All inbox", glyph: .inbox, count: Int(store.mailboxCache["inbox"]?.mailbox.counts.unread ?? 0), route: .mailbox(lensKind: "inbox", title: "Inbox")),
-            Box(id: "starred", title: "Starred", glyph: .star, count: 0, route: .mailbox(lensKind: "starred", title: "Starred")),
-            Box(id: "snoozed", title: "Snoozed", glyph: .snooze, count: store.snoozed.count, route: .mailbox(lensKind: "snoozed", title: "Snoozed")),
-            Box(id: "reply_later", title: "Reply later", glyph: .replyLater, count: 0, route: .mailbox(lensKind: "reply_later", title: "Reply later")),
-            Box(id: "drafts", title: "Drafts", glyph: .drafts, count: store.drafts.count, route: .mailbox(lensKind: "drafts", title: "Drafts")),
-            Box(id: "sent", title: "Sent", glyph: .sent, count: 0, route: .mailbox(lensKind: "sent", title: "Sent")),
-            Box(id: "all_mail", title: "All mail", glyph: .allMail, count: 0, route: .mailbox(lensKind: "all_mail", title: "All mail")),
-            Box(id: "trash", title: "Trash", glyph: .trash, count: 0, route: .mailbox(lensKind: "trash", title: "Trash")),
-            Box(id: "subscriptions", title: "Subscriptions", glyph: .subscriptions, count: 0, route: .subscriptions)
+    struct MailboxEntry {
+        let id: String
+        let title: String
+        let glyph: MXGlyph
+        let route: AppRoute
+    }
+
+    static func mailboxEntries(sidebar: MxrSidebarPayload?) -> [MailboxEntry] {
+        let system = sidebar?.sections.first(where: { $0.id == "system" })?.items ?? []
+        func labelID(_ id: String) -> String? {
+            system.first(where: { $0.id == id && $0.lens.kind == "label" })?.lens.labelId
+        }
+        func systemLabel(_ id: String, title: String, glyph: MXGlyph) -> MailboxEntry? {
+            labelID(id).map { MailboxEntry(id: id, title: title, glyph: glyph, route: .mailbox(lensKind: id, title: title, labelID: $0)) }
+        }
+        let entries: [MailboxEntry?] = [
+            MailboxEntry(id: "inbox", title: "All inbox", glyph: .inbox, route: .mailbox(lensKind: "inbox", title: "Inbox")),
+            MailboxEntry(id: "starred", title: "Starred", glyph: .star, route: .mailbox(lensKind: "starred", title: "Starred", labelID: labelID("starred"))),
+            MailboxEntry(id: "snoozed", title: "Snoozed", glyph: .snooze, route: .mailbox(lensKind: "snoozed", title: "Snoozed")),
+            MailboxEntry(id: "reply_later", title: "Reply later", glyph: .replyLater, route: .mailbox(lensKind: "reply_later", title: "Reply later")),
+            MailboxEntry(id: "drafts", title: "Drafts", glyph: .drafts, route: .mailbox(lensKind: "drafts", title: "Drafts")),
+            systemLabel("sent", title: "Sent", glyph: .sent),
+            MailboxEntry(id: "all_mail", title: "All mail", glyph: .allMail, route: .mailbox(lensKind: "all_mail", title: "All mail")),
+            systemLabel("spam", title: "Spam", glyph: .block),
+            systemLabel("trash", title: "Trash", glyph: .trash),
+            MailboxEntry(id: "subscriptions", title: "Subscriptions", glyph: .subscriptions, route: .subscriptions)
         ]
+        return entries.compactMap { $0 }
+    }
+
+    private var mailBoxes: [Box] {
+        Self.mailboxEntries(sidebar: store.mailboxCache["inbox"]?.sidebar).map { entry in
+            Box(id: entry.id, title: entry.title, glyph: entry.glyph, count: count(forMailbox: entry.id), route: entry.route)
+        }
+    }
+
+    private func count(forMailbox id: String) -> Int {
+        switch id {
+        case "inbox": Int(store.mailboxCache["inbox"]?.mailbox.counts.unread ?? 0)
+        case "snoozed": store.snoozed.count
+        case "drafts": store.drafts.count
+        default: 0
+        }
     }
 
     private var moreBoxes: [Box] {
@@ -182,11 +214,21 @@ public struct BoxesSheet: View {
 
                     if store.isSampleMode {
                         MXPrimaryButton("Connect your server", fullWidth: true) {
-                            dismiss()
-                            Task { await store.signOut() }
+                            confirmsLeavingSample = true
                         }
+                        .accessibilityIdentifier("boxes.connectServer")
                         .padding(.horizontal, MXSpace.pageX)
                         .padding(.top, MXSpace.xl)
+                        .confirmationDialog("Leave sample mail?", isPresented: $confirmsLeavingSample, titleVisibility: .visible) {
+                            Button("Leave and connect", role: .destructive) {
+                                dismiss()
+                                Task { await store.signOut() }
+                            }
+                            .accessibilityIdentifier("boxes.connectServer.confirm")
+                            Button("Keep exploring", role: .cancel) {}
+                        } message: {
+                            Text("Changes you made to the sample mail are lost. You can try it again from the start screen.")
+                        }
                     }
                 }
                 .padding(.bottom, MXSpace.xxl)

@@ -691,15 +691,38 @@ public actor MxrAPIClient {
         limit: Int = 50,
         offset: Int = 0
     ) async throws -> MxrMailboxResponse {
+        let query = try Self.mailboxQuery(lensKind: lensKind, labelID: labelID, accountID: accountID, limit: limit, offset: offset)
+        return try await get("/api/v1/mail/mailbox", query: query)
+    }
+
+    public static func mailboxQuery(
+        lensKind: String,
+        labelID: String? = nil,
+        accountID: String? = nil,
+        limit: Int = 50,
+        offset: Int = 0
+    ) throws -> [URLQueryItem] {
+        let serverKind = mailboxServerLensKind(lensKind, labelID: labelID)
+        if serverKind == "label" && (labelID ?? "").isEmpty {
+            throw MxrAPIError.serverError(status: 404, code: "mailbox_not_found", message: "This mailbox is not on the server.")
+        }
         var query = [
-            URLQueryItem(name: "lens_kind", value: lensKind),
+            URLQueryItem(name: "lens_kind", value: serverKind),
             URLQueryItem(name: "view", value: "threads"),
             URLQueryItem(name: "limit", value: String(limit)),
             URLQueryItem(name: "offset", value: String(offset))
         ]
-        if let labelID { query.append(URLQueryItem(name: Self.mailboxLensParameter(lensKind), value: labelID)) }
+        if let labelID { query.append(URLQueryItem(name: Self.mailboxLensParameter(serverKind), value: labelID)) }
         if let accountID { query.append(URLQueryItem(name: "account", value: accountID)) }
-        return try await get("/api/v1/mail/mailbox", query: query)
+        return query
+    }
+
+    public static func mailboxServerLensKind(_ lensKind: String, labelID: String?) -> String {
+        switch lensKind {
+        case "sent", "spam", "trash": "label"
+        case "starred": labelID == nil ? "starred" : "label"
+        default: lensKind
+        }
     }
 
     public static func mailboxLensParameter(_ lensKind: String) -> String {

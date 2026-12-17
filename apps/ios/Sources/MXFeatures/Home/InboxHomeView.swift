@@ -43,7 +43,7 @@ public struct InboxHomeView: View {
                         title: "Could not load the people who wrote to you.",
                         stillWorks: "Your boxes and search still work.",
                         fixTitle: "Try again",
-                        onFix: { Task { await store.refreshSecondaryModes() } }
+                        onFix: { Task { await store.refreshAll() } }
                     )
                     bundles
                 } else {

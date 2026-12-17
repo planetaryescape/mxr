@@ -453,6 +453,7 @@ public final class AppStore {
         }
         isSyncing = true
         defer { isSyncing = false }
+        if messagesData == nil { messagesLoadFailed = false }
 
         let ns = creds.cacheNamespace
         let scope = selectedAccountID
@@ -493,9 +494,11 @@ public final class AppStore {
             }
         } catch let err as MxrAPIError {
             handleAPIError(err)
+            messagesLoadFailed = messagesData == nil
         } catch {
             isOffline = true
             lastErrorBanner = error.localizedDescription
+            messagesLoadFailed = messagesData == nil
         }
     }
 

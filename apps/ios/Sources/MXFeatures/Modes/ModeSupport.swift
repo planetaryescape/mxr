@@ -3,11 +3,7 @@ import UIKit
 
 enum ModeText {
     static func reason(_ raw: String) -> String {
-        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        for prefix in ["Here because:", "Here because"] where text.hasPrefix(prefix) {
-            text = String(text.dropFirst(prefix.count)).trimmingCharacters(in: .whitespaces)
-            break
-        }
+        var text = MXWhyHereLine.cleanReason(raw)
         while text.hasSuffix(".") {
             text.removeLast()
         }
@@ -246,16 +242,22 @@ struct ModeActions {
 
     func removeUpdateLinesLocally(where shouldRemove: (MxrUpdateLine) -> Bool) {
         guard let digest = store.updatesData else { return }
+        let nextNeeds = digest.needs_a_look.filter { !shouldRemove($0) }
+        let nextChanged = digest.changed.filter { !shouldRemove($0) }
+        let nextRoutine = digest.routine.filter { !shouldRemove($0) }
+        let remainingAll = nextNeeds + nextChanged + nextRoutine
+        let nextMsgCount = remainingAll.reduce(UInt32(0)) { $0 + max($1.count, 1) }
+        let nextSrcCount = UInt32(Set(remainingAll.map(\.source_key)).count)
         store.updatesData = MxrUpdatesDigestData(
             generated_at: digest.generated_at,
             header: digest.header,
             cut: digest.cut,
             headline: digest.headline,
-            message_count: digest.message_count,
-            source_count: digest.source_count,
-            needs_a_look: digest.needs_a_look.filter { !shouldRemove($0) },
-            changed: digest.changed.filter { !shouldRemove($0) },
-            routine: digest.routine.filter { !shouldRemove($0) },
+            message_count: nextMsgCount,
+            source_count: nextSrcCount,
+            needs_a_look: nextNeeds,
+            changed: nextChanged,
+            routine: nextRoutine,
             hidden_line: digest.hidden_line,
             let_go_line: digest.let_go_line,
             selection_token: digest.selection_token,
@@ -264,37 +266,63 @@ struct ModeActions {
     }
 
     func letGoSource(_ line: MxrUpdateLine) async {
-        let token = store.updatesData?.selection_token
+        let cut = store.updatesData?.cut.at
         removeUpdateLinesLocally { $0.source_key == line.source_key && $0.account_id == line.account_id }
         if store.isSampleMode {
-            toast("Let go: \(line.source_name)", glyph: MXGlyph.letGo.systemName, undo: restoreSample())
+            toast("Done: \(line.source_name)", glyph: MXGlyph.letGo.systemName, undo: restoreSample())
             return
         }
         do {
+            let preview = try await store.api.letGoUpdates(
+                accountID: line.account_id,
+                sourceKey: line.source_key,
+                cut: cut,
+                selectionToken: nil,
+                dryRun: true
+            )
+            let token = preview.selection_token.isEmpty ? nil : preview.selection_token
             let result = try await store.api.letGoUpdates(
                 accountID: line.account_id,
                 sourceKey: line.source_key,
-                selectionToken: token?.isEmpty == false ? token : nil,
+                cut: cut,
+                selectionToken: token,
                 dryRun: false
             )
             if let mutationID = result.mutation_id {
                 let store = store
-                toast(result.line.isEmpty ? "Let go: \(line.source_name)" : result.line, glyph: MXGlyph.letGo.systemName) {
+                toast(result.line.isEmpty ? "Done: \(line.source_name)" : result.line, glyph: MXGlyph.letGo.systemName) {
                     _ = try? await store.api.undoMutation(mutationID: mutationID)
-                    await store.refreshSecondaryModes()
+                    await store.refreshUpdatesOnly()
                 }
             } else {
-                toast(result.line.isEmpty ? "Let go: \(line.source_name)" : result.line, glyph: MXGlyph.letGo.systemName)
+                toast(result.line.isEmpty ? "Done: \(line.source_name)" : result.line, glyph: MXGlyph.letGo.systemName)
             }
         } catch {
-            failed("Could not let go of \(line.source_name).")
+            failed("Could not clear \(line.source_name).")
         }
-        await store.refreshSecondaryModes()
+        await store.refreshUpdatesOnly()
     }
 
     func markSeen(_ line: MxrUpdateLine) async {
-        guard !line.message_ids.isEmpty else { return }
-        await store.toggleRead(messageIDs: line.message_ids, read: true)
+        guard !line.message_ids.isEmpty || line.seen_revision != nil else { return }
+        store.markUpdatesReadOptimistically(messageIDs: line.message_ids, read: true)
+        if store.isSampleMode {
+            toast("Marked seen", glyph: MXGlyph.seen.systemName)
+            return
+        }
+        if let revision = line.seen_revision, !revision.isEmpty {
+            try? await store.api.markModeRowSeen(
+                accountID: line.account_id,
+                mode: "updates",
+                rowID: line.id,
+                revision: revision
+            )
+        }
+        if !line.message_ids.isEmpty {
+            await store.toggleRead(messageIDs: line.message_ids, read: true)
+        } else {
+            toast("Marked seen", glyph: MXGlyph.seen.systemName)
+        }
     }
 
     func tune(_ line: MxrUpdateLine, setting: String, label: String) async {
@@ -497,10 +525,14 @@ enum ModeTodoDue {
     static func label(_ todo: MxrTodoItem, now: Date = .now) -> (text: String, tone: MXTone) {
         let target = todo.act_by_at ?? todo.due_at
         let fallback = target.map { MXDate.compact($0, now: now) } ?? ""
-        let text = todo.when_label.isEmpty ? fallback : todo.when_label
-        if todo.overdue { return (text, .danger) }
-        if todo.isDueToday { return (text, .cue) }
-        return (text, .secondary)
+        let trimmed = todo.when_label.trimmingCharacters(in: .whitespacesAndNewlines)
+        let raw = trimmed.isEmpty ? fallback : trimmed
+        if raw.caseInsensitiveCompare("no date") == .orderedSame {
+            return ("", .secondary)
+        }
+        if todo.overdue { return (raw, .danger) }
+        if todo.isDueToday { return (raw, .cue) }
+        return (raw, .secondary)
     }
 
     static func secondary(_ todo: MxrTodoItem) -> String? {
@@ -532,29 +564,67 @@ struct ModeTodoRow: View {
 
     @Environment(AppStore.self) private var store
     @Environment(\.mxTheme) private var theme
+    @Environment(\.mxDensity) private var density
 
     var body: some View {
         let due = ModeTodoDue.label(todo)
-        MXRow(
-            primary: ModeTodoDue.primary(todo),
-            secondary: ModeTodoDue.secondary(todo),
-            isUnread: !isChecked,
-            accessibilityLabel: accessibilityText(due: due.text)
-        ) {
+        let secondary = ModeTodoDue.secondary(todo)
+        let showAccount = store.isMixingAccounts
+
+        HStack(alignment: .top, spacing: MXSpace.leadGap) {
             MXCheckbox(
                 isChecked: isChecked,
                 isOverdue: todo.overdue,
                 label: isChecked ? "Reopen \(todo.title)" : "Done: \(todo.title)",
                 action: onToggle
             )
-        } trail: {
-            if store.isMixingAccounts {
-                MXAccountMark(tag: store.accountTag(for: todo.account_id), slot: store.accountSlot(for: todo.account_id))
+            .frame(width: MXSpace.leadW, alignment: .center)
+            .padding(.top, -10)
+
+            VStack(alignment: .leading, spacing: MXSpace.xs) {
+                Text(ModeTodoDue.primary(todo))
+                    .mxFont(isChecked ? .body : .bodyStrong)
+                    .foregroundStyle(isChecked ? theme.text2 : theme.text1)
+                    .lineLimit(3)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                if !due.text.isEmpty {
+                    Text(due.text)
+                        .mxFont(.meta)
+                        .foregroundStyle(due.tone.color(in: theme))
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                if showAccount || secondary != nil {
+                    HStack(alignment: .firstTextBaseline, spacing: MXSpace.xs) {
+                        if showAccount {
+                            MXAccountMark(
+                                tag: store.accountTag(for: todo.account_id),
+                                slot: store.accountSlot(for: todo.account_id)
+                            )
+                        }
+                        if let secondary {
+                            Text(secondary)
+                                .mxFont(.meta)
+                                .foregroundStyle(theme.text2)
+                                .lineLimit(2)
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
             }
-            if !due.text.isEmpty {
-                MXRowTime(due.text, tone: due.tone)
-            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(accessibilityText(due: due.text))
         }
+        .padding(.horizontal, MXSpace.rowX)
+        .padding(.vertical, MXSpace.m)
+        .frame(maxWidth: .infinity, minHeight: density.twoLineHeight, alignment: .leading)
+        .contentShape(Rectangle())
     }
 
     private func accessibilityText(due: String) -> String {

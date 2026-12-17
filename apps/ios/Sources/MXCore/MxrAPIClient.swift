@@ -507,18 +507,51 @@ public actor MxrAPIClient {
         return env.digest
     }
 
-    public func letGoUpdates(accountID: String?, sourceKey: String?, selectionToken: String?, dryRun: Bool) async throws -> MxrUpdatesLetGoData {
+    public func letGoUpdates(
+        accountID: String?,
+        sourceKey: String?,
+        cut: Date? = nil,
+        selectionToken: String?,
+        dryRun: Bool
+    ) async throws -> MxrUpdatesLetGoData {
         struct Body: Encodable {
             let account_id: String?
+            let cut: Date?
             let source_key: String?
             let selection_token: String?
             let dry_run: Bool
         }
         let env: MxrUpdatesLetGoEnvelope = try await post(
             "/api/v1/mail/updates/let-go",
-            body: Body(account_id: accountID, source_key: sourceKey, selection_token: selectionToken, dry_run: dryRun)
+            body: Body(
+                account_id: accountID,
+                cut: cut,
+                source_key: sourceKey,
+                selection_token: selectionToken,
+                dry_run: dryRun
+            )
         )
         return env.result
+    }
+
+    public func markModeRowSeen(
+        accountID: String,
+        mode: String,
+        rowID: String,
+        revision: String
+    ) async throws {
+        struct Body: Encodable {
+            let account_id: String
+            let mode: String
+            let row_id: String
+            let revision: String
+            let dry_run: Bool
+        }
+        struct Resp: Decodable { let ok: Bool? }
+        let _: Resp = try await post(
+            "/api/v1/mail/rows/seen",
+            body: Body(account_id: accountID, mode: mode, row_id: rowID, revision: revision, dry_run: false)
+        )
     }
 
     public func tuneUpdateSource(accountID: String?, source: String, setting: String) async throws {

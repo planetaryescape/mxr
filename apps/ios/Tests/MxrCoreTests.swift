@@ -216,6 +216,92 @@ struct MxrWireDecodingTests {
         MXSharedCompose.cleanup(id: staged.id, baseOverride: root)
         #expect(MXSharedCompose.load(id: staged.id, baseOverride: root) == nil)
     }
+
+    @Test func todoDueLabelHidesNoDateAndPreservesScheduleText() {
+        let undated = MxrTodoItem(
+            id: "t1",
+            account_id: "acc1",
+            title: "Review the TestFlight Terms of Service update",
+            when_label: "no date",
+            overdue: false
+        )
+        let undatedResult = ModeTodoDue.label(undated)
+        #expect(undatedResult.text.isEmpty)
+
+        let scheduled = MxrTodoItem(
+            id: "t2",
+            account_id: "acc1",
+            title: "Reply to Pombili about the budget",
+            when_label: "shows up Sat 16 Jan · act by Mon 18 Jan",
+            overdue: false
+        )
+        let scheduledResult = ModeTodoDue.label(scheduled)
+        #expect(scheduledResult.text == "shows up Sat 16 Jan · act by Mon 18 Jan")
+
+        let overdue = MxrTodoItem(
+            id: "t3",
+            account_id: "acc1",
+            title: "Review AppleCare renewal",
+            when_label: "estimated renewal Tue 15 Dec",
+            overdue: true
+        )
+        let overdueResult = ModeTodoDue.label(overdue)
+        #expect(overdueResult.text == "estimated renewal Tue 15 Dec")
+        #expect(overdueResult.tone == .danger)
+    }
+
+    @Test func whyHereLineStripsDuplicatePrefixesCaseInsensitively() {
+        #expect(
+            MXWhyHereLine.cleanReason("here because: sent by a work tool (rule).")
+                == "sent by a work tool (rule)."
+        )
+        #expect(
+            MXWhyHereLine.cleanReason("Here because here because: sent by a work tool (rule).")
+                == "sent by a work tool (rule)."
+        )
+        #expect(
+            MXWhyHereLine.cleanReason("sent by a work tool (rule).")
+                == "sent by a work tool (rule)."
+        )
+    }
+
+    @MainActor
+    @Test func appStoreOptimisticallyPrunesAndMarksUpdatesRead() {
+        let store = AppStore()
+        let line = MxrUpdateLine(
+            id: "u1",
+            section: "needs_a_look",
+            account_id: "acc1",
+            source_key: "gitlab.com",
+            source_name: "GitLab",
+            fact: "Failed pipeline",
+            count: 2,
+            message_ids: ["m1", "m2"],
+            thread_ids: ["th1", "th2"],
+            latest_message_id: "m1",
+            latest_thread_id: "th1",
+            unread: true
+        )
+        store.updatesData = MxrUpdatesDigestData(
+            message_count: 2,
+            source_count: 1,
+            needs_a_look: [line]
+        )
+
+        store.markUpdatesReadOptimistically(messageIDs: ["m1"], read: true)
+        #expect(store.updatesData?.needs_a_look.first?.unread == false)
+
+        store.pruneUpdatesOptimistically(threadID: "th1", messageIDs: ["m1"])
+        #expect(store.updatesData?.needs_a_look.count == 1)
+        #expect(store.updatesData?.needs_a_look.first?.count == 1)
+        #expect(store.updatesData?.needs_a_look.first?.thread_ids == ["th2"])
+        #expect(store.updatesData?.message_count == 1)
+
+        store.pruneUpdatesOptimistically(threadID: "th2", messageIDs: ["m2"])
+        #expect(store.updatesData?.needs_a_look.isEmpty == true)
+        #expect(store.updatesData?.message_count == 0)
+        #expect(store.updatesData?.source_count == 0)
+    }
 }
 
 private final class BundleFinder {}

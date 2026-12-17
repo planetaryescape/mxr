@@ -1338,7 +1338,7 @@ public actor MxrAPIClient {
         return try await performGET(url: url, base: base, creds: creds)
     }
 
-    private func performGET<T: Decodable>(url: URL, base: URL, creds: MxrServerCredentials) async throws -> T {
+    private func performGET<T: Decodable>(url: URL, base: URL, creds: MxrCredentials) async throws -> T {
         var req = URLRequest(url: url)
         req.httpMethod = "GET"
         req.setValue("application/json", forHTTPHeaderField: "Accept")

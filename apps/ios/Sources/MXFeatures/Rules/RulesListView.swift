@@ -121,9 +121,10 @@ public struct RulesListView: View {
                         .mxFont(.body)
                         .foregroundStyle(theme.text2)
                         .lineLimit(1)
-                    Text(rule.enabled ? "Priority \(rule.priority)" : "Priority \(rule.priority) · Off")
+                    Text(meta(rule))
                         .mxFont(.meta)
                         .foregroundStyle(theme.text3)
+                        .lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
@@ -160,6 +161,11 @@ public struct RulesListView: View {
             }
         }
         .accessibilityAction(named: Text("Delete")) { requestDelete(rule) }
+    }
+
+    private func meta(_ rule: MxrRuleSummary) -> String {
+        let parts = ["Priority \(rule.priority)", rule.enabled ? nil : "Off", rule.runSummary()]
+        return parts.compactMap { $0 }.joined(separator: " · ")
     }
 
     private func load() async {

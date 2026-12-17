@@ -1517,6 +1517,11 @@ async fn execute_rule_action(
         .map_err(|e| e.to_string())?
         .ok_or_else(|| format!("Provider ID not found for message {message_id}"))?;
 
+    let relabel = match action {
+        RuleAction::Spam => Some((vec!["SPAM".to_string()], vec!["INBOX".to_string()])),
+        RuleAction::Move { label } => Some(rule_move_refs(labels, label)?),
+        _ => None,
+    };
     let mutation_id = uuid::Uuid::now_v7().to_string();
     let mutation_to_apply = match action {
         RuleAction::AddLabel { label } => Some(mxr_core::Mutation::ModifyLabels {
@@ -1549,6 +1554,15 @@ async fn execute_rule_action(
             provider_message_id: provider_message_id.clone(),
             read: false,
         }),
+        RuleAction::Spam | RuleAction::Move { .. } => {
+            relabel
+                .as_ref()
+                .map(|(add, remove)| mxr_core::Mutation::ModifyLabels {
+                    provider_message_id: provider_message_id.clone(),
+                    add: add.clone(),
+                    remove: remove.clone(),
+                })
+        }
         RuleAction::AddCategory { .. }
         | RuleAction::RemoveCategory { .. }
         | RuleAction::SetTreatment { .. }
@@ -1626,6 +1640,11 @@ async fn execute_rule_action(
                 .await
                 .map_err(|e| e.to_string())?;
         }
+        RuleAction::Spam | RuleAction::Move { .. } => {
+            if let Some((add, remove)) = &relabel {
+                persist_rule_relabel(state, message_id, labels, add, remove).await?;
+            }
+        }
         RuleAction::Snooze { duration } => {
             let wake_at = match duration {
                 mxr_rules::SnoozeDuration::Hours { count } => {
@@ -1665,6 +1684,68 @@ async fn execute_rule_action(
         }
     }
 
+    Ok(())
+}
+
+fn rule_label<'a>(labels: &'a [mxr_core::Label], reference: &str) -> Option<&'a mxr_core::Label> {
+    labels
+        .iter()
+        .find(|label| label.provider_id == reference || label.name == reference)
+        .or_else(|| {
+            labels.iter().find(|label| {
+                label.role.is_some()
+                    && (label.provider_id.eq_ignore_ascii_case(reference)
+                        || label.name.eq_ignore_ascii_case(reference))
+            })
+        })
+        .or_else(|| {
+            let role = crate::handler::role_for_system_ref(reference)?;
+            labels.iter().find(|label| label.role == Some(role))
+        })
+}
+
+fn rule_move_refs(
+    labels: &[mxr_core::Label],
+    target: &str,
+) -> Result<(Vec<String>, Vec<String>), String> {
+    let inbox = vec!["INBOX".to_string()];
+    match rule_label(labels, target) {
+        Some(label) if label.role == Some(mxr_core::Role::Inbox) => {
+            Ok((vec![label.provider_id.clone()], Vec::new()))
+        }
+        Some(label) => Ok((vec![label.provider_id.clone()], inbox)),
+        None if crate::handler::role_for_system_ref(target) == Some(mxr_core::Role::Archive) => {
+            Ok((Vec::new(), inbox))
+        }
+        None => Err(format!("Label not found: {target}")),
+    }
+}
+
+async fn persist_rule_relabel(
+    state: &AppState,
+    message_id: &mxr_core::MessageId,
+    labels: &[mxr_core::Label],
+    add: &[String],
+    remove: &[String],
+) -> Result<(), String> {
+    for reference in remove {
+        if let Some(label) = rule_label(labels, reference) {
+            state
+                .store
+                .remove_message_label(message_id, &label.id, mxr_core::EventSource::RuleEngine)
+                .await
+                .map_err(|e| e.to_string())?;
+        }
+    }
+    for reference in add {
+        if let Some(label) = rule_label(labels, reference) {
+            state
+                .store
+                .add_message_label(message_id, &label.id, mxr_core::EventSource::RuleEngine)
+                .await
+                .map_err(|e| e.to_string())?;
+        }
+    }
     Ok(())
 }
 

@@ -912,6 +912,7 @@ async fn reconciled_message_matches_case_and_angle_bracket_variants() {
     assert_eq!(reconciled, moved.id);
 }
 
+mod rule_actions;
 mod rule_treatment;
 mod rule_trust;
 

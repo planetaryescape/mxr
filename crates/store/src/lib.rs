@@ -226,7 +226,8 @@ pub use records::{
 pub use relationship_watchlist::{CadenceDriftRow, RelationshipWatchEntry};
 pub use rethread::ThreadingRow;
 pub use rules::{
-    row_to_rule_json, row_to_rule_log_json, RuleLogInput, RuleRecordInput, RuleTreatmentInput,
+    row_to_rule_json, row_to_rule_log_json, RuleFireStats, RuleLogInput, RuleRecordInput,
+    RuleTreatmentInput,
 };
 pub use scheduled_sends::PendingScheduledSend;
 pub use screener::{ScreenerDecision, ScreenerDisposition, ScreenerQueueEntry};

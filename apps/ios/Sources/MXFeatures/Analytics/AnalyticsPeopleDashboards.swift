@@ -234,7 +234,7 @@ struct SubscriptionsDashboardView: View {
                             id: $0.id,
                             label: $0.displayName,
                             value: Double($0.message_count),
-                            display: "\($0.message_count) · \(AnalyticsText.percent($0.openRate)) opened"
+                            display: ["\($0.message_count)", Self.openedText($0)].compactMap { $0 }.joined(separator: " · ")
                         )
                     }
                 )
@@ -269,10 +269,25 @@ struct SubscriptionsDashboardView: View {
             case .recent:
                 return a.latest_date > b.latest_date
             case .lowOpen:
-                if a.openRate != b.openRate { return a.openRate < b.openRate }
-                return a.message_count > b.message_count
+                switch (a.openRate, b.openRate) {
+                case let (left?, right?) where left != right:
+                    return left < right
+                case (nil, .some):
+                    return false
+                case (.some, nil):
+                    return true
+                default:
+                    if a.archived_unread_count != b.archived_unread_count {
+                        return (a.archived_unread_count ?? 0) > (b.archived_unread_count ?? 0)
+                    }
+                    return a.message_count > b.message_count
+                }
             }
         }
+    }
+
+    nonisolated static func openedText(_ row: MxrSenderSubscription) -> String? {
+        row.openRate.map { "\(AnalyticsText.percent($0)) opened" }
     }
 
     private func subscriptionRow(_ row: MxrSenderSubscription) -> some View {
@@ -280,7 +295,7 @@ struct SubscriptionsDashboardView: View {
             title: row.displayName,
             meta: ModeText.joined([
                 ModeCount.plural(row.message_count, "message"),
-                "\(AnalyticsText.percent(row.openRate)) opened",
+                Self.openedText(row),
                 row.latest_subject
             ]),
             aside: MXDate.compact(row.latest_date),

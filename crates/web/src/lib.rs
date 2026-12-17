@@ -3764,6 +3764,8 @@ fn subscription_summary_view(subscription: SubscriptionSummary) -> serde_json::V
         "sender_name": subscription.sender_name,
         "sender_email": subscription.sender_email,
         "message_count": subscription.message_count,
+        "opened_count": subscription.opened_count,
+        "archived_unread_count": subscription.archived_unread_count,
         "latest_message_id": subscription.latest_message_id,
         "latest_thread_id": subscription.latest_thread_id,
         "latest_subject": subscription.latest_subject,

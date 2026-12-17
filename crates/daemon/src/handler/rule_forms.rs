@@ -293,6 +293,18 @@ fn parse_rule_action_string(value: &str) -> Result<RuleAction, String> {
     if matches!(lower.as_str(), "mark-unread" | "unread") {
         return Ok(RuleAction::MarkUnread);
     }
+    if lower == "spam" {
+        return Ok(RuleAction::Spam);
+    }
+    if let Some(label) = strip_action_prefix(trimmed, "move:") {
+        let label = label.trim();
+        if label.is_empty() {
+            return Err("move action requires a label".to_string());
+        }
+        return Ok(RuleAction::Move {
+            label: label.to_string(),
+        });
+    }
     if let Some(label) = strip_action_prefix(trimmed, "add-label:")
         .or_else(|| strip_action_prefix(trimmed, "label:"))
     {
@@ -368,6 +380,8 @@ fn rule_action_to_string(action: &RuleAction) -> Result<String, String> {
         RuleAction::Star => Ok("star".to_string()),
         RuleAction::MarkRead => Ok("mark-read".to_string()),
         RuleAction::MarkUnread => Ok("mark-unread".to_string()),
+        RuleAction::Spam => Ok("spam".to_string()),
+        RuleAction::Move { label } => Ok(format!("move:{label}")),
         RuleAction::AddLabel { label } => Ok(format!("add-label:{label}")),
         RuleAction::RemoveLabel { label } => Ok(format!("remove-label:{label}")),
         RuleAction::ShellHook { command } => Ok(format!("shell:{command}")),

@@ -77,6 +77,26 @@ struct SendersModelsTests {
         #expect(MxrSubscriptionSort.name.sorted(items).map(\.displayName) == ["Alpha", "b@x.example"])
     }
 
+    @Test func subscriptionsShowOpenRateAndSortLeastOpenedFirst() throws {
+        let json = """
+        {"subscriptions":[
+          {"account_id":"a","sender_name":"Read","sender_email":"read@x.example","message_count":10,"opened_count":9,"archived_unread_count":0,"latest_message_id":"m1","latest_thread_id":"t1","latest_subject":"","latest_snippet":"","latest_date":"2026-12-10T00:00:00Z"},
+          {"account_id":"a","sender_name":"Ignored","sender_email":"ignored@x.example","message_count":4,"opened_count":0,"archived_unread_count":1,"latest_message_id":"m2","latest_thread_id":"t2","latest_subject":"","latest_snippet":"","latest_date":"2026-12-01T00:00:00Z"},
+          {"account_id":"a","sender_name":"Buried","sender_email":"buried@x.example","message_count":8,"opened_count":0,"archived_unread_count":8,"latest_message_id":"m3","latest_thread_id":"t3","latest_subject":"","latest_snippet":"","latest_date":"2026-12-02T00:00:00Z"},
+          {"account_id":"a","sender_name":"Old","sender_email":"old@x.example","message_count":50,"latest_message_id":"m4","latest_thread_id":"t4","latest_subject":"","latest_snippet":"","latest_date":"2026-12-03T00:00:00Z"}
+        ]}
+        """
+        let items = try decode(MxrSubscriptionsEnvelope.self, json).subscriptions
+        #expect(items[0].openRateText == "90% read")
+        #expect(items[1].openRateText == "0% read")
+        #expect(items[3].opened_count == nil)
+        #expect(items[3].openRateText == nil)
+        #expect(MxrSubscriptionSort.leastOpened.title == "Least read")
+        #expect(MxrSubscriptionSort.leastOpened.sorted(items).map(\.sender_email) == [
+            "buried@x.example", "ignored@x.example", "read@x.example", "old@x.example"
+        ])
+    }
+
     @Test func decodesEveryUnsubscribeMethodShape() throws {
         #expect(try decode(MxrUnsubscribeMethod.self, #""None""#) == .none)
         #expect(try decode(MxrUnsubscribeMethod.self, #"{"OneClick":{"url":"https://x.example/u"}}"#) == .oneClick(url: "https://x.example/u"))

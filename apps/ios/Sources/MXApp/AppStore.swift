@@ -2,33 +2,6 @@ import Foundation
 import SwiftUI
 import UIKit
 
-public enum MxrTab: String, CaseIterable, Hashable, Sendable {
-    case now
-    case messages
-    case todo
-    case reading
-    case more
-    case search
-}
-
-public enum FourthTabChoice: String, CaseIterable, Codable, Sendable, Identifiable {
-    case reading
-    case updates
-    case archive
-    case inbox
-
-    public var id: String { rawValue }
-
-    public var title: String {
-        switch self {
-        case .reading: return "Reading"
-        case .updates: return "Updates"
-        case .archive: return "Archive"
-        case .inbox: return "Inbox"
-        }
-    }
-}
-
 public enum AfterActionChoice: String, CaseIterable, Codable, Sendable, Identifiable {
     case nextItem
     case previousItem
@@ -141,7 +114,6 @@ public final class AppStore {
     public let sse: MxrSSEClient
 
     public var credentials: MxrCredentials?
-    public var selectedTab: MxrTab = .now
     public var selectedAccountID: String?
 
     public var themeModeRaw: String {
@@ -161,9 +133,6 @@ public final class AppStore {
     }
     public var showInboxSnippet: Bool {
         didSet { UserDefaults.standard.set(showInboxSnippet, forKey: "mxr.showInboxSnippet") }
-    }
-    public var fourthTabRaw: String {
-        didSet { UserDefaults.standard.set(fourthTabRaw, forKey: "mxr.fourthTab") }
     }
     public var afterActionRaw: String {
         didSet { UserDefaults.standard.set(afterActionRaw, forKey: "mxr.afterAction") }
@@ -215,9 +184,11 @@ public final class AppStore {
     public var activeToast: UndoToastState?
     public var activeCompose: ComposeTrigger?
     public var showSyncSheet: Bool = false
-    public var showQuickAccountSheet: Bool = false
     public var showSearchSheet: Bool = false
     public var pendingDeepLinkRoute: AppRoute?
+    public var pendingHomeReset: Bool = false
+    public var pendingSearchQuery: String?
+    public var isSelectingRows: Bool = false
 
     private var toastDismissTask: Task<Void, Never>?
     private var sseStarted: Bool = false
@@ -231,7 +202,6 @@ public final class AppStore {
         self.densityRaw = defaults.string(forKey: "mxr.density") ?? "regular"
         self.readerFontOffset = defaults.integer(forKey: "mxr.readerFontOffset")
         self.showInboxSnippet = defaults.object(forKey: "mxr.showInboxSnippet") as? Bool ?? true
-        self.fourthTabRaw = defaults.string(forKey: "mxr.fourthTab") ?? FourthTabChoice.reading.rawValue
         self.afterActionRaw = defaults.string(forKey: "mxr.afterAction") ?? AfterActionChoice.nextItem.rawValue
         self.htmlDefaultRaw = defaults.string(forKey: "mxr.htmlDefault") ?? HTMLDefaultChoice.auto.rawValue
         self.remoteImagePolicyRaw = defaults.string(forKey: "mxr.remoteImagePolicy") ?? RemoteImagePolicy.ask.rawValue
@@ -272,22 +242,9 @@ public final class AppStore {
 
     public var isConnected: Bool { credentials != nil }
     public var isSampleMode: Bool { credentials?.isSampleMode ?? false }
-    public var fourthTab: FourthTabChoice { FourthTabChoice(rawValue: fourthTabRaw) ?? .reading }
     public var afterAction: AfterActionChoice { AfterActionChoice(rawValue: afterActionRaw) ?? .nextItem }
     public var htmlDefault: HTMLDefaultChoice { HTMLDefaultChoice(rawValue: htmlDefaultRaw) ?? .auto }
     public var remoteImagePolicy: RemoteImagePolicy { RemoteImagePolicy(rawValue: remoteImagePolicyRaw) ?? .ask }
-
-    public var nowBadgeCount: Int {
-        Int(nowData?.item_count ?? 0)
-    }
-
-    public var messagesBadgeCount: Int {
-        messagesData?.your_turn.count ?? 0
-    }
-
-    public var todosBadgeCount: Int {
-        todosData?.now.count ?? 0
-    }
 
     public var freshCodes: [MxrOneTimeCode] {
         let cutoff = Date().addingTimeInterval(-900)

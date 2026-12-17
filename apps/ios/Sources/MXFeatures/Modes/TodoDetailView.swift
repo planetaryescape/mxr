@@ -50,7 +50,6 @@ public struct TodoDetailView: View {
         }
         .background(theme.inkDesk.ignoresSafeArea())
         .mxInlineTitle(todo?.title ?? "To do")
-        .toolbar(.hidden, for: .tabBar)
         .toolbar { bottomBar }
         .task(id: todo?.thread_id) { await loadSource() }
         .sheet(isPresented: $showsSchedule) {

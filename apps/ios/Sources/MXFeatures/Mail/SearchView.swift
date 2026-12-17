@@ -73,6 +73,12 @@ public struct SearchView: View {
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $query, prompt: "Search mail")
         .onSubmit(of: .search) { run(query) }
+        .task(id: store.pendingSearchQuery) {
+            guard let pending = store.pendingSearchQuery else { return }
+            store.pendingSearchQuery = nil
+            query = pending
+            run(pending)
+        }
         .onChange(of: query) { _, newValue in
             if newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 clearResults()

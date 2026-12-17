@@ -94,7 +94,6 @@ public struct SettingsView: View {
 
                 VStack(alignment: .leading, spacing: MXSpace.m) {
                     pickerRow(title: "After an action", selection: $bindableStore.afterActionRaw, options: AfterActionChoice.allCases.map { ($0.rawValue, $0.title) })
-                    pickerRow(title: "Fourth tab", selection: $bindableStore.fourthTabRaw, options: FourthTabChoice.allCases.map { ($0.rawValue, $0.title) })
 
                     HStack {
                         Text("Undo send window")
@@ -146,7 +145,6 @@ public struct SettingsView: View {
                     let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
                     let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
                     keyValueRow("Version", "\(version) (\(build))")
-                    keyValueRow("Font", "Recursive (SIL OFL)")
                 }
                 .padding(.horizontal, MXSpace.pageX)
                 .padding(.vertical, MXSpace.m)
@@ -155,7 +153,6 @@ public struct SettingsView: View {
         }
         .background(theme.inkDesk.ignoresSafeArea())
         .mxInlineTitle("Settings")
-        .toolbar(.hidden, for: .tabBar)
         .sheet(isPresented: $showSignOutProof) {
             MXProofSheet(
                 title: "Sign out of this server?",
@@ -289,7 +286,6 @@ public struct AccountsSettingsView: View {
         }
         .background(theme.inkDesk.ignoresSafeArea())
         .mxInlineTitle("Accounts")
-        .toolbar(.hidden, for: .tabBar)
     }
 }
 

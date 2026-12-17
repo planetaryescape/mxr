@@ -337,9 +337,6 @@ struct ModeRootToolbar<Items: View>: ToolbarContent {
             }
         }
         ToolbarItem(placement: .topBarTrailing) {
-            RootSearchButton()
-        }
-        ToolbarItem(placement: .topBarTrailing) {
             Menu {
                 items
             } label: {
@@ -349,21 +346,6 @@ struct ModeRootToolbar<Items: View>: ToolbarContent {
             }
             .accessibilityLabel("Page menu")
         }
-    }
-}
-
-struct RootSearchButton: View {
-    @Environment(AppStore.self) private var store
-
-    var body: some View {
-        Button {
-            store.showSearchSheet = true
-        } label: {
-            MXIcon(.search, size: .toolbar)
-                .frame(minWidth: MXHit.min, minHeight: MXHit.min)
-                .contentShape(Rectangle())
-        }
-        .accessibilityLabel("Search")
     }
 }
 

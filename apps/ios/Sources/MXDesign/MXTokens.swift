@@ -22,7 +22,6 @@ public enum MXSpace {
     public static let readerTop: CGFloat = 20
     public static let thumbFraction: CGFloat = 0.4
     public static let toastGap: CGFloat = 8
-    public static let floatInset: CGFloat = 16
 
     public static func pageX(forWidth width: CGFloat) -> CGFloat {
         width >= wideScreenWidth ? pageXWide : pageX
@@ -31,17 +30,16 @@ public enum MXSpace {
 
 public enum MXRadius {
     public static let none: CGFloat = 0
-    public static let control: CGFloat = 3
+    public static let control: CGFloat = 10
+    public static let card: CGFloat = 18
 }
 
 public enum MXHit {
     public static let min: CGFloat = 44
     public static let gap: CGFloat = 8
-    public static let composeFloat: CGFloat = 56
 }
 
 public enum MXSize {
-    public static let composeFloat: CGFloat = 52
     public static let checkbox: CGFloat = 22
     public static let accountMarkHeight: CGFloat = 18
     public static let liveDot: CGFloat = 7

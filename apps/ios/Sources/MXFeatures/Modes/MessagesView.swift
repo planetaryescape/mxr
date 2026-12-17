@@ -46,7 +46,6 @@ public struct MessagesView: View {
     @State private var filtered: MxrMessagesData?
     @State private var filterFailed = false
     @State private var quietFolded = true
-    @State private var showsScreening = false
     @State private var showsAbout = false
 
     private let onNavigate: (AppRoute) -> Void
@@ -71,12 +70,7 @@ public struct MessagesView: View {
         filterKey.isActive ? filtered : store.messagesData
     }
 
-    private var newSenders: [MxrNotSureItem] {
-        var seen = Set<String>()
-        return (store.arrivalsData?.not_sure ?? []).filter { item in
-            seen.insert(item.sender_email.lowercased()).inserted
-        }
-    }
+    private var newSenders: [MxrNotSureItem] { store.newSenders }
 
     private var headerDetail: String? {
         guard let data = store.messagesData else { return nil }
@@ -88,7 +82,7 @@ public struct MessagesView: View {
         let actions = ModeActions(store: store)
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                ModeRootHeader("Messages", detail: headerDetail)
+                ModeRootHeader("People", detail: headerDetail)
                 filterBar
                 if filterKey.isActive {
                     filterSummary
@@ -120,7 +114,7 @@ public struct MessagesView: View {
             ModeRootToolbar(onManageAccounts: onManageAccounts) {
                 Button("Sync now") { Task { await store.triggerServerSync() } }
                 if !newSenders.isEmpty {
-                    Button("Sort new senders") { showsScreening = true }
+                    Button("Screen new senders") { onNavigate(.screener) }
                 }
                 Button("Arrivals") { onNavigate(.arrivals(initialTab: "since")) }
                 if filterKey.isActive {
@@ -134,9 +128,6 @@ public struct MessagesView: View {
         .task(id: filterKey) { await loadFiltered() }
         .onChange(of: store.messagesData?.generated_at) { _, _ in
             screen.hiddenIDs.removeAll()
-        }
-        .sheet(isPresented: $showsScreening) {
-            NewSenderScreeningSheet(senders: newSenders)
         }
         .sheet(item: $sheets.moveTarget) { target in
             MoveToModeSheet(
@@ -197,7 +188,7 @@ public struct MessagesView: View {
 
     private var newSendersRow: some View {
         Button {
-            showsScreening = true
+            onNavigate(.screener)
         } label: {
             HStack(spacing: MXSpace.xs) {
                 Text("New senders")
@@ -235,16 +226,16 @@ public struct MessagesView: View {
         }
         if !yourTurn.isEmpty {
             MXSectionHeader("Your turn")
-            ForEach(yourTurn) { row in personRow(row, actions: actions) }
+            ForEach(yourTurn) { row in MessagesPersonRow(row: row, screen: screen, onNavigate: onNavigate) }
         }
         if !pinned.isEmpty {
             MXSectionHeader("Pinned")
-            ForEach(pinned) { row in personRow(row, actions: actions) }
+            ForEach(pinned) { row in MessagesPersonRow(row: row, screen: screen, onNavigate: onNavigate) }
         }
         if !recent.isEmpty {
             let more = Int(data.recent_total) - recent.count
             MXSectionHeader("Recent", detail: more > 0 ? "\(more) more" : nil)
-            ForEach(recent) { row in personRow(row, actions: actions) }
+            ForEach(recent) { row in MessagesPersonRow(row: row, screen: screen, onNavigate: onNavigate) }
         }
         if !quiet.isEmpty {
             MXSectionHeader(
@@ -255,7 +246,7 @@ public struct MessagesView: View {
                 withAnimation(MXMotion.easeOut(duration: MXMotion.fast)) { quietFolded.toggle() }
             }
             if !quietFolded {
-                ForEach(quiet) { row in personRow(row, actions: actions) }
+                ForEach(quiet) { row in MessagesPersonRow(row: row, screen: screen, onNavigate: onNavigate) }
             }
         }
         if filterKey.isActive && yourTurn.isEmpty && pinned.isEmpty && recent.isEmpty && quiet.isEmpty {
@@ -281,134 +272,6 @@ public struct MessagesView: View {
 
     private func visibleCount(_ data: MxrMessagesData) -> Int {
         visible(data.your_turn).count + visible(data.pinned).count + visible(data.recent).count + visible(data.quiet).count
-    }
-
-    private func secondaryLine(_ row: MxrMessagesRow) -> String? {
-        if let draft = row.draft {
-            return draft.text
-        }
-        if let preview = row.preview, !preview.text.isEmpty {
-            return "\u{201C}\(preview.text)\u{201D}"
-        }
-        return row.topics.first?.subject
-    }
-
-    private func personRow(_ row: MxrMessagesRow, actions: ModeActions) -> some View {
-        let edges = rowEdges(row, actions: actions)
-        let time = MXDate.compact(row.last_at)
-        let groupCount = row.kind == "group" ? Int(row.topics.first?.message_count ?? 0) : nil
-        return MXSwipeRow(id: row.id, leading: edges.leading, trailing: edges.trailing) {
-            Button {
-                store.litRowID = row.id
-                onNavigate(.person(
-                    personKey: row.person?.id ?? row.id,
-                    accountID: row.account_id,
-                    initialTopicID: row.primaryThreadID
-                ))
-            } label: {
-                MXRow(
-                    primary: row.title,
-                    secondary: secondaryLine(row),
-                    isUnread: row.unread,
-                    isLit: store.litRowID == row.id,
-                    count: groupCount,
-                    hasDraft: row.draft != nil,
-                    accessibilityLabel: ModeText.joined([
-                        row.title,
-                        row.unread ? "Unread" : nil,
-                        row.draft != nil ? "Draft" : nil,
-                        secondaryLine(row),
-                        time,
-                        row.your_turn ? "Your turn" : nil,
-                        row.pace_label
-                    ])
-                ) {
-                    MXAvatar(name: row.title)
-                } trail: {
-                    if row.pinned {
-                        MXIcon(.pinned, size: .meta)
-                            .foregroundStyle(theme.text3)
-                    }
-                    if store.isMixingAccounts {
-                        MXAccountMark(tag: store.accountTag(for: row.account_id), slot: store.accountSlot(for: row.account_id))
-                    }
-                    MXRowTime(time, tone: row.overdue ? .cue : .faint)
-                }
-            }
-            .buttonStyle(.mxRow)
-        }
-        .contextMenu {
-            MXSwipeActionButtons(leading: edges.leading, trailing: edges.trailing)
-            if let messageID = row.preview?.message_id ?? row.topics.first?.reply_to_message_id {
-                Button {
-                    screen.moveTarget = ModeMoveTarget(
-                        messageID: messageID,
-                        senderLabel: row.title,
-                        subjectLabel: row.topics.first?.subject ?? row.title,
-                        senderRule: false
-                    )
-                } label: {
-                    Label("Move email…", systemImage: MXGlyph.move.systemName)
-                }
-            }
-        }
-    }
-
-    private func rowEdges(_ row: MxrMessagesRow, actions: ModeActions) -> (leading: MXSwipeEdge?, trailing: MXSwipeEdge?) {
-        guard actions.canTriage else { return (nil, nil) }
-        let store = self.store
-        let screen = self.screen
-        let messageIDs = row.topics.flatMap(\.message_ids)
-        let label = row.topics.first?.subject ?? row.title
-        var read: MXSwipeAction?
-        if !messageIDs.isEmpty {
-            read = MXSwipeAction(
-                id: "read",
-                title: row.unread ? "Mark read" : "Mark unread",
-                glyph: row.unread ? .read : .unread,
-                tone: .neutral,
-                removesRow: false
-            ) {
-                Task { await store.toggleRead(messageIDs: messageIDs, read: row.unread) }
-            }
-        }
-        var pin: MXSwipeAction?
-        if let email = row.person?.addresses.first, !email.isEmpty {
-            let accountID = row.account_id
-            let pinned = row.pinned
-            let name = row.person?.name ?? row.title
-            pin = MXSwipeAction(
-                id: "pin",
-                title: pinned ? "Unpin" : "Pin",
-                glyph: pinned ? .pinned : .pin,
-                tone: .cue,
-                removesRow: false
-            ) {
-                Task { await store.togglePersonPinned(accountID: accountID, email: email, pinned: !pinned, name: name) }
-            }
-        }
-        var leading: MXSwipeEdge?
-        if let read {
-            leading = MXSwipeEdge(short: read, long: pin)
-        } else if let pin {
-            leading = MXSwipeEdge(short: pin)
-        }
-        guard let threadID = row.primaryThreadID else { return (leading, nil) }
-        let done = MXSwipeAction(id: "done", title: "Done here", glyph: .doneHere, tone: .signal) {
-            Task { await store.markModeDone(mode: "messages", threadID: threadID, label: label) }
-        }
-        var later: MXSwipeAction?
-        if let replyTo = row.topics.first?.reply_to_message_id, !replyTo.isEmpty {
-            let rowID = row.id
-            later = MXSwipeAction(id: "reply-later", title: "Reply later", glyph: .replyLater, tone: .cue) {
-                screen.hide(rowID)
-                Task {
-                    let ok = await actions.replyLater(messageID: replyTo, label: label)
-                    if !ok { screen.unhide(rowID) }
-                }
-            }
-        }
-        return (leading, MXSwipeEdge(short: done, long: later))
     }
 
     private func clearFilters() {

@@ -13,12 +13,16 @@ public enum AppRoute: Hashable, Sendable {
     case settings
     case accounts
     case search
+    case messages
+    case todos
+    case reading
+    case screener
 
-    public var hidesTabBar: Bool {
+    public var showsShellBar: Bool {
         switch self {
-        case .thread, .person, .todo, .readingItem, .record, .settings, .accounts, .arrivals:
+        case .updates, .archive, .mailbox, .messages, .todos, .reading, .arrivals:
             return true
-        case .updates, .archive, .mailbox, .search:
+        case .thread, .person, .todo, .readingItem, .record, .settings, .accounts, .search, .screener:
             return false
         }
     }

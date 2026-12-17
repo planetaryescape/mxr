@@ -2,7 +2,6 @@ import SwiftUI
 import UIKit
 
 public enum MXGlyph: String, CaseIterable, Sendable {
-    case now
     case messages
     case todo
     case updates
@@ -65,10 +64,11 @@ public enum MXGlyph: String, CaseIterable, Sendable {
     case folder
     case print
     case source
+    case boxes
+    case screener
 
     public var systemName: String {
         switch self {
-        case .now: "sun.max"
         case .messages: "bubble.left.and.bubble.right"
         case .todo: "checklist"
         case .updates: "bell"
@@ -131,12 +131,13 @@ public enum MXGlyph: String, CaseIterable, Sendable {
         case .folder: "folder"
         case .print: "printer"
         case .source: "chevron.left.forwardslash.chevron.right"
+        case .boxes: "square.grid.2x2"
+        case .screener: "person.crop.circle.badge.questionmark"
         }
     }
 
     public var label: String {
         switch self {
-        case .now: "Now"
         case .messages: "Messages"
         case .todo: "To do"
         case .updates: "Updates"
@@ -199,6 +200,8 @@ public enum MXGlyph: String, CaseIterable, Sendable {
         case .folder: "Folder"
         case .print: "Print"
         case .source: "Original source"
+        case .boxes: "Boxes"
+        case .screener: "Screener"
         }
     }
 

@@ -141,9 +141,14 @@ public struct ThreadReaderView: View {
         })
         .background(theme.inkDesk.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.hidden, for: .tabBar)
         .toolbar { topToolbar }
-        .toolbar { bottomToolbar }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if response != nil && !replyFocused {
+                actionPill
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(toggleAnimation, value: replyFocused)
         .task(id: currentThreadID) {
             await load()
         }
@@ -510,26 +515,6 @@ public struct ThreadReaderView: View {
                 } label: {
                     Label("Mark unread", systemImage: MXGlyph.unread.systemName)
                 }
-                Button {
-                    Task { await replyLater() }
-                } label: {
-                    Label("Reply later", systemImage: MXGlyph.replyLater.systemName)
-                }
-                Button {
-                    openTodo()
-                } label: {
-                    Label("Make a to do", systemImage: MXGlyph.todo.systemName)
-                }
-                Button {
-                    if let latest = messages.last { openMove(latest, senderRule: false) }
-                } label: {
-                    Label("Move…", systemImage: MXGlyph.move.systemName)
-                }
-                Button {
-                    showsLabels = true
-                } label: {
-                    Label("Labels…", systemImage: MXGlyph.label.systemName)
-                }
                 Divider()
                 Button {
                     printThread()
@@ -566,53 +551,88 @@ public struct ThreadReaderView: View {
         }
     }
 
-    @ToolbarContentBuilder
-    private var bottomToolbar: some ToolbarContent {
-        ToolbarItemGroup(placement: .bottomBar) {
-            Button {
-                Task { await doneHere() }
-            } label: {
-                Label("Done here", systemImage: MXGlyph.doneHere.systemName)
-            }
-            Spacer()
-            Button {
-                showsSnooze = true
-            } label: {
-                Label("Snooze", systemImage: MXGlyph.snooze.systemName)
-            }
-            Spacer()
-            Button {
-                openTodo()
-            } label: {
-                Label("To do", systemImage: MXGlyph.todo.systemName)
-            }
-            Spacer()
-            Button {
-                if let latest = messages.last { openMove(latest, senderRule: false) }
-            } label: {
-                Label("Move", systemImage: MXGlyph.move.systemName)
-            }
-            Spacer()
-            Menu {
-                Button {
-                    Task { await openCompose(kind: "reply_all") }
+    private var actionPill: some View {
+        GlassEffectContainer(spacing: MXSpace.s) {
+            HStack(spacing: 0) {
+                Menu {
+                    Button {
+                        Task { await openCompose(kind: "reply_all") }
+                    } label: {
+                        Label("Reply all", systemImage: MXGlyph.replyAll.systemName)
+                    }
+                    Button {
+                        Task { await openCompose(kind: "forward") }
+                    } label: {
+                        Label("Forward", systemImage: MXGlyph.forward.systemName)
+                    }
                 } label: {
-                    Label("Reply all", systemImage: MXGlyph.replyAll.systemName)
+                    pillLabel("Reply", glyph: .reply)
+                } primaryAction: {
+                    Task { await openCompose(kind: "reply") }
                 }
+                .accessibilityHint("Long press for Reply all and Forward")
+                .accessibilityIdentifier("reader.reply")
+
                 Button {
-                    Task { await openCompose(kind: "forward") }
+                    showsSnooze = true
                 } label: {
-                    Label("Forward", systemImage: MXGlyph.forward.systemName)
+                    pillLabel("Later", glyph: .snooze)
                 }
-            } label: {
-                Label("Reply", systemImage: MXGlyph.reply.systemName)
-            } primaryAction: {
-                Task { await openCompose(kind: "reply") }
+                .accessibilityHint("Snooze until a time you pick")
+                .accessibilityIdentifier("reader.later")
+
+                Button {
+                    Task { await doneHere() }
+                } label: {
+                    pillLabel("Done", glyph: .doneHere)
+                }
+                .accessibilityIdentifier("reader.done")
+
+                Menu {
+                    Button {
+                        Task { await replyLater() }
+                    } label: {
+                        Label("Reply later", systemImage: MXGlyph.replyLater.systemName)
+                    }
+                    Button {
+                        openTodo()
+                    } label: {
+                        Label("Make a to do", systemImage: MXGlyph.todo.systemName)
+                    }
+                    Button {
+                        if let latest = messages.last { openMove(latest, senderRule: false) }
+                    } label: {
+                        Label("Move", systemImage: MXGlyph.move.systemName)
+                    }
+                    Button {
+                        showsLabels = true
+                    } label: {
+                        Label("Labels", systemImage: MXGlyph.label.systemName)
+                    }
+                } label: {
+                    pillLabel("More", glyph: .more)
+                }
+                .accessibilityIdentifier("reader.more")
             }
-            .menuStyle(.button)
-            .buttonStyle(.mxPrimary)
-            .accessibilityHint("Long press for Reply all and Forward")
+            .buttonStyle(.plain)
+            .disabled(isActing)
+            .padding(.horizontal, MXSpace.xs)
+            .glassEffect(.regular.interactive(), in: Capsule())
         }
+        .padding(.horizontal, MXSpace.pageX)
+        .padding(.top, MXSpace.s)
+        .padding(.bottom, MXSpace.xs)
+    }
+
+    private func pillLabel(_ title: String, glyph: MXGlyph) -> some View {
+        VStack(spacing: 2) {
+            MXIcon(glyph, size: .row)
+            Text(title)
+                .mxFont(.meta, weight: 600, mono: false)
+        }
+        .foregroundStyle(theme.text1)
+        .frame(maxWidth: .infinity, minHeight: 56)
+        .contentShape(Rectangle())
     }
 
     private var toggleAnimation: Animation {

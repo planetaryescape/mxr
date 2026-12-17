@@ -240,8 +240,7 @@ public struct UpdatesView: View {
                                 time
                             ])
                         ) {
-                            MXIcon(.updates, size: .row)
-                                .foregroundStyle(theme.text2)
+                            MXAvatar(name: line.source_name)
                         } trail: {
                             if store.isMixingAccounts {
                                 MXAccountMark(tag: store.accountTag(for: line.account_id), slot: store.accountSlot(for: line.account_id))

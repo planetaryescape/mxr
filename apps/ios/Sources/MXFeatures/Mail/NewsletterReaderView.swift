@@ -115,7 +115,6 @@ public struct NewsletterReaderView: View {
         .environment(\.openURL, OpenURLAction { url in MainActor.assumeIsolated { handle(url) } })
         .background(theme.inkLamp.ignoresSafeArea())
         .mxInlineTitle(item?.source ?? "Reading")
-        .toolbar(.hidden, for: .tabBar)
         .toolbar { topToolbar }
         .toolbar { bottomToolbar }
         .task(id: currentKey) {

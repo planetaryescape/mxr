@@ -182,7 +182,10 @@ public struct MailboxListView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { navigationToolbar }
         .toolbar { batchToolbar }
-        .toolbar(isEditing ? .hidden : .automatic, for: .tabBar)
+        .onChange(of: isEditing, initial: true) { _, editing in
+            store.isSelectingRows = editing
+        }
+        .onDisappear { store.isSelectingRows = false }
         .mxOfflineBanner(store.offlineBannerMessage)
         .refreshable { await reload() }
         .task(id: cacheKey) { await reload() }
@@ -227,11 +230,6 @@ public struct MailboxListView: View {
         if showsAccountMenu && !isEditing {
             ToolbarItem(placement: .topBarLeading) {
                 AccountMenuButton(onManageAccounts: onManageAccounts)
-            }
-        }
-        if !isEditing {
-            ToolbarItem(placement: .topBarTrailing) {
-                RootSearchButton()
             }
         }
         ToolbarItem(placement: .topBarTrailing) {

@@ -56,7 +56,6 @@ public struct RecordDetailView: View {
         }
         .background(theme.inkLamp.ignoresSafeArea())
         .mxInlineTitle(record?.kind_label ?? subscription?.title ?? "Record")
-        .toolbar(.hidden, for: .tabBar)
         .toolbar {
             if let record {
                 ToolbarItemGroup(placement: .bottomBar) {

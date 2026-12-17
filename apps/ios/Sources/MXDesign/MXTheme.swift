@@ -25,7 +25,7 @@ public enum MXThemeID: String, CaseIterable, Codable, Sendable {
 
     public var displayName: String {
         switch self {
-        case .midnight: "Midnight"
+        case .midnight: "Dark"
         case .light: "Light"
         case .eclipse: "Eclipse"
         case .paper: "Paper"
@@ -43,7 +43,7 @@ public enum MXThemeMode: String, CaseIterable, Codable, Sendable {
     public var displayName: String {
         switch self {
         case .system: "Match system"
-        case .midnight: "Midnight"
+        case .midnight: "Dark"
         case .light: "Light"
         case .eclipse: "Eclipse"
         case .paper: "Paper"
@@ -206,10 +206,6 @@ public struct MXTheme: Sendable, Equatable {
 
     public var neutralMarks: Bool { id == .paper }
 
-    public var badgeBackground: Color { neutralMarks ? inkDesk : signal }
-
-    public var badgeForeground: Color { neutralMarks ? text1 : onSignal }
-
     public func accountColors(for slot: MXAccountSlot) -> MXAccountColors {
         isDark ? slot.darkColors : slot.lightColors
     }
@@ -222,8 +218,8 @@ public struct MXTheme: Sendable, Equatable {
         guard !isIncreasedContrast else { return self }
         let boost: (text2: UInt32, text3: UInt32, rule: UInt32, ruleStrong: UInt32, inputBorder: UInt32, inkFill: UInt32, signal: UInt32?) =
             switch id {
-            case .midnight: (0xc1cedb, 0xb2bfcb, 0x53616e, 0x73818f, 0x73818f, 0x212d39, nil)
-            case .light: (0x364b60, 0x394b5c, 0x92aab8, 0x768d9a, 0x677e8b, 0xdcf2ff, 0x006182)
+            case .midnight: (0xc7c7cf, 0xb0b0b8, 0x48484e, 0x6a6a72, 0x7a7a82, 0x2c2c2e, nil)
+            case .light: (0x3a3a42, 0x48484f, 0xa8a8ae, 0x8a8a90, 0x6e6e75, 0xe5e5ea, 0x0050c0)
             case .eclipse: (0xc4c4cb, 0xb5b5bc, 0x515057, 0x706f77, 0x706f77, 0x1f1e25, nil)
             case .paper: (0x4d473d, 0x4d473d, 0xada291, 0x908574, 0x817666, 0xf6ead7, 0xa1320e)
             }
@@ -280,57 +276,57 @@ public struct MXTheme: Sendable, Equatable {
     public static let midnight = MXTheme(
         id: .midnight,
         isIncreasedContrast: false,
-        inkRoom: Color(mxHex: 0x070f18),
-        inkDesk: Color(mxHex: 0x0d161f),
-        inkLamp: Color(mxHex: 0x161f29),
-        inkOverlay: Color(mxHex: 0x1f2933),
-        inkFill: Color(mxHex: 0x1b2632),
-        scrim: Color(mxHex: 0x04090f, alpha: 0.55),
-        text1: Color(mxHex: 0xe3e9f0),
-        text2: Color(mxHex: 0xa6b2bf),
-        text3: Color(mxHex: 0x7f8f9f),
-        signal: Color(mxHex: 0x5cd5fc),
-        onSignal: Color(mxHex: 0x001a22),
-        signalSoft: Color(mxHex: 0x013b4a),
-        cue: Color(mxHex: 0xf8ca65),
-        danger: Color(mxHex: 0xfd8a8b),
-        ok: Color(mxHex: 0x69d7a1),
-        star: Color(mxHex: 0xf8ca65),
-        pending: Color(mxHex: 0xbaaaf8),
-        ruleSoft: Color(mxHex: 0x1f2a35),
-        rule: Color(mxHex: 0x2b3743),
-        ruleStrong: Color(mxHex: 0x434f5b),
-        inputBorder: Color(mxHex: 0x6b7885),
-        selection: Color(mxHex: 0x1d2d39),
+        inkRoom: Color(mxHex: 0x000000),
+        inkDesk: Color(mxHex: 0x000000),
+        inkLamp: Color(mxHex: 0x1c1c1e),
+        inkOverlay: Color(mxHex: 0x1c1c1e),
+        inkFill: Color(mxHex: 0x1c1c1e),
+        scrim: Color(mxHex: 0x000000, alpha: 0.5),
+        text1: Color(mxHex: 0xf2f2f5),
+        text2: Color(mxHex: 0xa1a1aa),
+        text3: Color(mxHex: 0x75757e),
+        signal: Color(mxHex: 0x4d9bff),
+        onSignal: Color(mxHex: 0xffffff),
+        signalSoft: Color(mxHex: 0x10233d),
+        cue: Color(mxHex: 0xf5b544),
+        danger: Color(mxHex: 0xff6961),
+        ok: Color(mxHex: 0x4fd18b),
+        star: Color(mxHex: 0xf5b544),
+        pending: Color(mxHex: 0xb5a4ff),
+        ruleSoft: Color(mxHex: 0x222226),
+        rule: Color(mxHex: 0x2c2c30),
+        ruleStrong: Color(mxHex: 0x3a3a3f),
+        inputBorder: Color(mxHex: 0x5a5a62),
+        selection: Color(mxHex: 0x13253d),
         overlayShadow: nil
     )
 
     public static let light = MXTheme(
         id: .light,
         isIncreasedContrast: false,
-        inkRoom: Color(mxHex: 0xe9f0f5),
-        inkDesk: Color(mxHex: 0xf4f9fc),
-        inkLamp: Color(mxHex: 0xe6f0f6),
-        inkOverlay: Color(mxHex: 0xfdfeff),
-        inkFill: Color(mxHex: 0xe3f0f8),
-        scrim: Color(mxHex: 0x10263b, alpha: 0.18),
-        text1: Color(mxHex: 0x10263b),
-        text2: Color(mxHex: 0x40566b),
-        text3: Color(mxHex: 0x5b6d80),
-        signal: Color(mxHex: 0x006f93),
-        onSignal: Color(mxHex: 0xf4f9fc),
-        signalSoft: Color(mxHex: 0xd9edf7),
-        cue: Color(mxHex: 0x7a5400),
-        danger: Color(mxHex: 0xb4242f),
-        ok: Color(mxHex: 0x1f7a4d),
-        star: Color(mxHex: 0xb07801),
+        inkRoom: Color(mxHex: 0xf2f2f7),
+        inkDesk: Color(mxHex: 0xffffff),
+        inkLamp: Color(mxHex: 0xf2f2f7),
+        inkOverlay: Color(mxHex: 0xffffff),
+        inkFill: Color(mxHex: 0xf2f2f7),
+        scrim: Color(mxHex: 0x000000, alpha: 0.2),
+        text1: Color(mxHex: 0x111114),
+        text2: Color(mxHex: 0x5d5d66),
+        text3: Color(mxHex: 0x7c7c85),
+        signal: Color(mxHex: 0x0a66e8),
+        onSignal: Color(mxHex: 0xffffff),
+        signalSoft: Color(mxHex: 0xe6f0ff),
+        cue: Color(mxHex: 0xa35f00),
+        danger: Color(mxHex: 0xd70015),
+        ok: Color(mxHex: 0x1f8a4c),
+        star: Color(mxHex: 0xc98500),
         pending: Color(mxHex: 0x5b45c4),
-        ruleSoft: Color(mxHex: 0xd8e5ed),
-        rule: Color(mxHex: 0xc0cdd4),
-        ruleStrong: Color(mxHex: 0xc0cdd4),
-        inputBorder: Color(mxHex: 0x7c888f),
-        selection: Color(mxHex: 0xd9edf7),
-        overlayShadow: Color(mxHex: 0x10263b, alpha: 0.28)
+        ruleSoft: Color(mxHex: 0xe9e9ee),
+        rule: Color(mxHex: 0xdcdce1),
+        ruleStrong: Color(mxHex: 0xc7c7cc),
+        inputBorder: Color(mxHex: 0xaeaeb4),
+        selection: Color(mxHex: 0xe6f0ff),
+        overlayShadow: Color(mxHex: 0x000000, alpha: 0.12)
     )
 
     public static let eclipse = MXTheme(

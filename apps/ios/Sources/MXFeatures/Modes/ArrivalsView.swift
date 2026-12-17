@@ -80,7 +80,6 @@ public struct ArrivalsView: View {
         }
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.hidden, for: .tabBar)
         .task(id: arrivals?.generated_at) {
             screen.hiddenIDs.removeAll()
             await loadList()

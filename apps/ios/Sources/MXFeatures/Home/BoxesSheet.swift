@@ -1,0 +1,249 @@
+import SwiftUI
+
+public struct BoxesSheet: View {
+    private struct Box: Identifiable {
+        let id: String
+        let title: String
+        let glyph: MXGlyph
+        let count: Int
+        let route: AppRoute
+    }
+
+    @Environment(AppStore.self) private var store
+    @Environment(\.mxTheme) private var theme
+    @Environment(\.dismiss) private var dismiss
+
+    private let onNavigate: (AppRoute) -> Void
+    private let onManageAccounts: () -> Void
+    private let onSearch: (String) -> Void
+
+    public init(
+        onNavigate: @escaping (AppRoute) -> Void,
+        onManageAccounts: @escaping () -> Void,
+        onSearch: @escaping (String) -> Void
+    ) {
+        self.onNavigate = onNavigate
+        self.onManageAccounts = onManageAccounts
+        self.onSearch = onSearch
+    }
+
+    private var smartBoxes: [Box] {
+        [
+            Box(id: "people", title: "People", glyph: .messages, count: store.messagesData?.your_turn.count ?? 0, route: .messages),
+            Box(id: "todo", title: "To do", glyph: .todo, count: store.todosData?.now.count ?? 0, route: .todos),
+            Box(id: "updates", title: "Updates", glyph: .updates, count: store.updatesUnseenCount, route: .updates),
+            Box(id: "reading", title: "Reading", glyph: .reading, count: store.tonightReading.count, route: .reading),
+            Box(id: "archive", title: "Archive", glyph: .archive, count: 0, route: .archive),
+            Box(id: "arrivals", title: "Arrivals", glyph: .arrivals, count: Int(store.arrivalsData?.total ?? 0), route: .arrivals(initialTab: "since"))
+        ]
+    }
+
+    private var mailBoxes: [Box] {
+        [
+            Box(id: "inbox", title: "All inbox", glyph: .inbox, count: Int(store.mailboxCache["inbox"]?.mailbox.counts.unread ?? 0), route: .mailbox(lensKind: "inbox", title: "Inbox")),
+            Box(id: "starred", title: "Starred", glyph: .star, count: 0, route: .mailbox(lensKind: "starred", title: "Starred")),
+            Box(id: "snoozed", title: "Snoozed", glyph: .snooze, count: store.snoozed.count, route: .mailbox(lensKind: "snoozed", title: "Snoozed")),
+            Box(id: "reply_later", title: "Reply later", glyph: .replyLater, count: 0, route: .mailbox(lensKind: "reply_later", title: "Reply later")),
+            Box(id: "drafts", title: "Drafts", glyph: .drafts, count: store.drafts.count, route: .mailbox(lensKind: "drafts", title: "Drafts")),
+            Box(id: "sent", title: "Sent", glyph: .sent, count: 0, route: .mailbox(lensKind: "sent", title: "Sent")),
+            Box(id: "all_mail", title: "All mail", glyph: .allMail, count: 0, route: .mailbox(lensKind: "all_mail", title: "All mail")),
+            Box(id: "trash", title: "Trash", glyph: .trash, count: 0, route: .mailbox(lensKind: "trash", title: "Trash"))
+        ]
+    }
+
+    private var userLabels: [MxrSidebarItem] {
+        store.mailboxCache["inbox"]?.sidebar?.sections
+            .first(where: { $0.id == "labels" })?.items ?? []
+    }
+
+    public var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    LazyVGrid(
+                        columns: [GridItem(.flexible(), spacing: MXSpace.m), GridItem(.flexible(), spacing: MXSpace.m)],
+                        spacing: MXSpace.m
+                    ) {
+                        ForEach(smartBoxes) { box in
+                            tile(box)
+                        }
+                    }
+                    .padding(.horizontal, MXSpace.pageX)
+                    .padding(.top, MXSpace.s)
+
+                    HomeSectionTitle("Mailboxes")
+                    HomeCard {
+                        ForEach(Array(mailBoxes.enumerated()), id: \.element.id) { index, box in
+                            listRow(glyph: box.glyph, title: box.title, count: box.count, showsDivider: index < mailBoxes.count - 1) {
+                                onNavigate(box.route)
+                            }
+                        }
+                    }
+
+                    if !userLabels.isEmpty {
+                        HomeSectionTitle("Labels")
+                        HomeCard {
+                            ForEach(Array(userLabels.enumerated()), id: \.element.id) { index, label in
+                                labelRow(label, showsDivider: index < userLabels.count - 1)
+                            }
+                        }
+                    }
+
+                    if !store.savedSearches.isEmpty {
+                        HomeSectionTitle("Saved searches")
+                        HomeCard {
+                            ForEach(Array(store.savedSearches.enumerated()), id: \.element.id) { index, search in
+                                listRow(
+                                    glyph: .search,
+                                    title: search.name,
+                                    count: Int(search.unread_count ?? 0),
+                                    showsDivider: index < store.savedSearches.count - 1
+                                ) {
+                                    onSearch(search.query)
+                                }
+                            }
+                        }
+                    }
+
+                    HomeSectionTitle("You")
+                    HomeCard {
+                        listRow(glyph: .accounts, title: "Accounts", count: store.accounts.count, showsDivider: true, action: onManageAccounts)
+                        listRow(glyph: .settings, title: "Settings", count: 0, showsDivider: false) {
+                            onNavigate(.settings)
+                        }
+                    }
+
+                    if store.isSampleMode {
+                        MXPrimaryButton("Connect your server", fullWidth: true) {
+                            dismiss()
+                            Task { await store.signOut() }
+                        }
+                        .padding(.horizontal, MXSpace.pageX)
+                        .padding(.top, MXSpace.xl)
+                    }
+                }
+                .padding(.bottom, MXSpace.xxl)
+            }
+            .background(theme.inkOverlay.ignoresSafeArea())
+            .navigationTitle("Boxes")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                        .foregroundStyle(theme.signal)
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .presentationBackground(theme.inkOverlay)
+    }
+
+    private func tile(_ box: Box) -> some View {
+        Button {
+            onNavigate(box.route)
+        } label: {
+            VStack(alignment: .leading, spacing: MXSpace.m) {
+                HStack(alignment: .top) {
+                    HomeGlyphTile(glyph: box.glyph, size: 34)
+                    Spacer(minLength: 0)
+                    if box.count > 0 {
+                        Text("\(box.count)")
+                            .mxFont(.title)
+                            .monospacedDigit()
+                            .foregroundStyle(theme.text1)
+                    }
+                }
+                Text(box.title)
+                    .mxFont(.bodyStrong)
+                    .foregroundStyle(theme.text1)
+                    .lineLimit(1)
+            }
+            .padding(MXSpace.m)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: MXRadius.card, style: .continuous)
+                    .fill(theme.inkLamp)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: MXRadius.card, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(box.count > 0 ? "\(box.title), \(box.count)" : box.title)
+        .accessibilityIdentifier("boxes.\(box.id)")
+    }
+
+    private func listRow(glyph: MXGlyph, title: String, count: Int, showsDivider: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: MXSpace.m) {
+                MXIcon(glyph, size: .row)
+                    .foregroundStyle(theme.signal)
+                    .frame(width: 28)
+                    .accessibilityHidden(true)
+                Text(title)
+                    .mxFont(.body)
+                    .foregroundStyle(theme.text1)
+                Spacer(minLength: MXSpace.s)
+                if count > 0 {
+                    Text("\(count)")
+                        .mxFont(.meta)
+                        .monospacedDigit()
+                        .foregroundStyle(theme.text2)
+                }
+                MXIcon(.chevronRight, size: .meta)
+                    .foregroundStyle(theme.text3)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, MXSpace.l)
+            .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.mxRow)
+        .overlay(alignment: .bottom) {
+            if showsDivider {
+                MXHairline()
+                    .padding(.leading, MXSpace.l + 28 + MXSpace.m)
+            }
+        }
+        .accessibilityLabel(count > 0 ? "\(title), \(count)" : title)
+    }
+
+    private func labelRow(_ label: MxrSidebarItem, showsDivider: Bool) -> some View {
+        Button {
+            onNavigate(.mailbox(
+                lensKind: "label",
+                title: label.label,
+                labelID: label.lens.labelId ?? label.id,
+                labelColor: label.color
+            ))
+        } label: {
+            HStack(spacing: MXSpace.m) {
+                MXLabelSquare(MailColor.label(label.color, fallback: theme.signal))
+                    .frame(width: 28)
+                Text(label.label)
+                    .mxFont(.body)
+                    .foregroundStyle(theme.text1)
+                Spacer(minLength: MXSpace.s)
+                if label.unread > 0 {
+                    Text("\(label.unread)")
+                        .mxFont(.meta)
+                        .monospacedDigit()
+                        .foregroundStyle(theme.text2)
+                }
+                MXIcon(.chevronRight, size: .meta)
+                    .foregroundStyle(theme.text3)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, MXSpace.l)
+            .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.mxRow)
+        .overlay(alignment: .bottom) {
+            if showsDivider {
+                MXHairline()
+                    .padding(.leading, MXSpace.l + 28 + MXSpace.m)
+            }
+        }
+        .accessibilityLabel(label.unread > 0 ? "\(label.label), \(label.unread) unread" : label.label)
+    }
+}

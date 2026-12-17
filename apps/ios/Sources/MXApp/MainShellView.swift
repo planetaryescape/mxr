@@ -3,42 +3,17 @@ import SwiftUI
 public struct MainShellView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.mxTheme) private var theme
+    @Environment(\.mxReducesMotion) private var reduceMotion
 
-    @State private var nowPath: [AppRoute] = []
-    @State private var messagesPath: [AppRoute] = []
-    @State private var todoPath: [AppRoute] = []
-    @State private var fourthPath: [AppRoute] = []
-    @State private var morePath: [AppRoute] = []
+    @State private var path: [AppRoute] = []
     @State private var searchSheetPath: [AppRoute] = []
+    @State private var showsBoxes = false
+    @State private var searchAfterBoxes: String?
 
     public init() {}
 
-    private var activeTabSelection: Binding<MxrTab> {
-        Binding(
-            get: { store.selectedTab },
-            set: { newTab in
-                if newTab == store.selectedTab {
-                    popToRoot(tab: newTab)
-                } else {
-                    store.selectedTab = newTab
-                }
-            }
-        )
-    }
-
-    private var showComposeFloat: Bool {
-        switch store.selectedTab {
-        case .now: return nowPath.isEmpty
-        case .messages: return messagesPath.isEmpty
-        case .todo: return todoPath.isEmpty
-        case .reading:
-            return store.fourthTab == .inbox && fourthPath.isEmpty
-        case .more:
-            if case .mailbox = morePath.last { return true }
-            return false
-        case .search:
-            return false
-        }
+    private var showsBar: Bool {
+        !store.isSelectingRows && (path.last?.showsShellBar ?? true)
     }
 
     private var activeMXToastBinding: Binding<MXToast?> {
@@ -66,95 +41,26 @@ public struct MainShellView: View {
     public var body: some View {
         @Bindable var bindableStore = store
 
-        TabView(selection: activeTabSelection) {
-            Tab("Now", systemImage: MXGlyph.now.systemName, value: MxrTab.now) {
-                NavigationStack(path: $nowPath) {
-                    NowView(
-                        onNavigate: { nowPath.append($0) },
-                        onManageAccounts: openAccounts
-                    )
-                    .navigationDestination(for: AppRoute.self) { route in
-                        destinationView(for: route, path: $nowPath)
-                    }
-                    .toolbar(tabBarVisibility(for: nowPath), for: .tabBar)
-                }
-            }
-
-            Tab("Messages", systemImage: MXGlyph.messages.systemName, value: MxrTab.messages) {
-                NavigationStack(path: $messagesPath) {
-                    MessagesView(
-                        onNavigate: { messagesPath.append($0) },
-                        onManageAccounts: openAccounts
-                    )
-                    .navigationDestination(for: AppRoute.self) { route in
-                        destinationView(for: route, path: $messagesPath)
-                    }
-                    .toolbar(tabBarVisibility(for: messagesPath), for: .tabBar)
-                }
-            }
-
-            Tab("To do", systemImage: MXGlyph.todo.systemName, value: MxrTab.todo) {
-                NavigationStack(path: $todoPath) {
-                    TodosView(
-                        onNavigate: { todoPath.append($0) },
-                        onManageAccounts: openAccounts
-                    )
-                    .navigationDestination(for: AppRoute.self) { route in
-                        destinationView(for: route, path: $todoPath)
-                    }
-                    .toolbar(tabBarVisibility(for: todoPath), for: .tabBar)
-                }
-            }
-
-            Tab(store.fourthTab.title, systemImage: fourthTabGlyph.systemName, value: MxrTab.reading) {
-                NavigationStack(path: $fourthPath) {
-                    fourthTabRootView(path: $fourthPath)
-                        .navigationDestination(for: AppRoute.self) { route in
-                            destinationView(for: route, path: $fourthPath)
-                        }
-                        .toolbar(tabBarVisibility(for: fourthPath), for: .tabBar)
-                }
-            }
-
-            Tab("More", systemImage: MXGlyph.more.systemName, value: MxrTab.more) {
-                NavigationStack(path: $morePath) {
-                    MoreRootView(onNavigate: { morePath.append($0) })
-                        .navigationDestination(for: AppRoute.self) { route in
-                            destinationView(for: route, path: $morePath)
-                        }
-                        .toolbar(tabBarVisibility(for: morePath), for: .tabBar)
-                }
+        NavigationStack(path: $path) {
+            InboxHomeView(
+                onNavigate: { path.append($0) },
+                onManageAccounts: openAccounts
+            )
+            .navigationDestination(for: AppRoute.self) { route in
+                destinationView(for: route, path: $path)
             }
         }
-        .tabBarMinimizeBehavior(.onScrollDown)
-        .overlay(alignment: .bottomTrailing) {
-            if showComposeFloat && store.hasCapability("mail_send") {
-                MXComposeFloat(isHidden: false) {
-                    store.activeCompose = ComposeTrigger(kind: "new")
-                } menu: {
-                    Button("New message") {
-                        store.activeCompose = ComposeTrigger(kind: "new")
-                    }
-                    if store.accounts.count > 1 {
-                        Divider()
-                        ForEach(store.accounts) { acc in
-                            Button("From \(acc.name) (\(acc.email))") {
-                                store.activeCompose = ComposeTrigger(kind: "new")
-                            }
-                        }
-                    }
-                    if let latestDraft = store.drafts.first {
-                        Divider()
-                        Button("Resume: \(latestDraft.subject.isEmpty ? "Draft" : latestDraft.subject)") {
-                            store.activeCompose = ComposeTrigger(kind: "new", draftID: latestDraft.id)
-                        }
-                    }
-                }
-                .padding(.trailing, MXSpace.pageX)
-                .padding(.bottom, store.activeToast != nil ? 128 : 68)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if showsBar {
+                ShellBottomBar(
+                    onBoxes: { showsBoxes = true },
+                    onSearch: { store.showSearchSheet = true }
+                )
+                .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .mxUndoToast(activeMXToastBinding, bottomPadding: 64) { _ in
+        .animation(reduceMotion ? .linear(duration: MXMotion.fast) : MXMotion.easeOut(duration: MXMotion.fast), value: showsBar)
+        .mxUndoToast(activeMXToastBinding, bottomPadding: showsBar ? 76 : 64) { _ in
             if let undo = store.activeToast?.onUndo {
                 Task { await undo() }
             }
@@ -162,6 +68,28 @@ public struct MainShellView: View {
         .onChange(of: store.pendingDeepLinkRoute, initial: true) { _, route in
             guard let route else { return }
             openDeepLink(route)
+        }
+        .onChange(of: store.pendingHomeReset, initial: true) { _, reset in
+            guard reset else { return }
+            store.pendingHomeReset = false
+            dismissOverlays()
+            path.removeAll()
+        }
+        .sheet(isPresented: $showsBoxes, onDismiss: openSearchAfterBoxes) {
+            BoxesSheet(
+                onNavigate: { route in
+                    showsBoxes = false
+                    path = [route]
+                },
+                onManageAccounts: {
+                    showsBoxes = false
+                    openAccounts()
+                },
+                onSearch: { query in
+                    searchAfterBoxes = query
+                    showsBoxes = false
+                }
+            )
         }
         .sheet(item: shellComposeBinding) { trigger in
             ComposeSheetView(trigger: trigger)
@@ -196,69 +124,42 @@ public struct MainShellView: View {
         )
     }
 
-    private var fourthTabGlyph: MXGlyph {
-        switch store.fourthTab {
-        case .reading: return .reading
-        case .updates: return .updates
-        case .archive: return .archive
-        case .inbox: return .inbox
-        }
-    }
-
-    @ViewBuilder
-    private func fourthTabRootView(path: Binding<[AppRoute]>) -> some View {
-        switch store.fourthTab {
-        case .reading:
-            ReadingView(onNavigate: { path.wrappedValue.append($0) }, onManageAccounts: openAccounts)
-        case .updates:
-            UpdatesView(onNavigate: { path.wrappedValue.append($0) })
-        case .archive:
-            ArchiveView(onNavigate: { path.wrappedValue.append($0) }, onManageAccounts: openAccounts)
-        case .inbox:
-            MailboxListView(
-                lensKind: "inbox",
-                title: "Inbox",
-                onNavigate: { path.wrappedValue.append($0) },
-                onManageAccounts: openAccounts
-            )
-        }
-    }
-
     @ViewBuilder
     private func destinationView(for route: AppRoute, path: Binding<[AppRoute]>) -> some View {
+        let navigate: (AppRoute) -> Void = { path.wrappedValue.append($0) }
         switch route {
         case .thread(let threadID, let listIDs, let index):
             ThreadReaderView(
                 threadID: threadID,
                 listThreadIDs: listIDs,
                 initialIndex: index,
-                onNavigate: { path.wrappedValue.append($0) }
+                onNavigate: navigate
             )
         case .person(let personKey, let accountID, let initialTopicID):
             PersonPageView(
                 personKey: personKey,
                 accountID: accountID,
                 initialTopicID: initialTopicID,
-                onNavigate: { path.wrappedValue.append($0) }
+                onNavigate: navigate
             )
         case .todo(let todoID):
-            TodoDetailView(todoID: todoID, onNavigate: { path.wrappedValue.append($0) })
+            TodoDetailView(todoID: todoID, onNavigate: navigate)
         case .readingItem(let itemKey, let listKeys, let index):
             NewsletterReaderView(
                 itemKey: itemKey,
                 listKeys: listKeys,
                 initialIndex: index,
-                onNavigate: { path.wrappedValue.append($0) }
+                onNavigate: navigate
             )
         case .record(let recordID):
-            RecordDetailView(recordID: recordID, onNavigate: { path.wrappedValue.append($0) })
+            RecordDetailView(recordID: recordID, onNavigate: navigate)
         case .arrivals(let initialTab):
-            ArrivalsView(initialTab: initialTab, onNavigate: { path.wrappedValue.append($0) })
+            ArrivalsView(initialTab: initialTab, onNavigate: navigate)
         case .updates:
-            UpdatesView(onNavigate: { path.wrappedValue.append($0) })
+            UpdatesView(onNavigate: navigate)
         case .archive:
             ArchiveView(
-                onNavigate: { path.wrappedValue.append($0) },
+                onNavigate: navigate,
                 onManageAccounts: openAccounts,
                 showsAccountMenu: false
             )
@@ -268,7 +169,7 @@ public struct MainShellView: View {
                 title: title,
                 labelID: labelID,
                 labelColor: labelColor,
-                onNavigate: { path.wrappedValue.append($0) },
+                onNavigate: navigate,
                 onManageAccounts: openAccounts,
                 showsAccountMenu: false
             )
@@ -277,219 +178,124 @@ public struct MainShellView: View {
         case .accounts:
             AccountsSettingsView()
         case .search:
-            SearchView(onNavigate: { path.wrappedValue.append($0) })
+            SearchView(onNavigate: navigate)
+        case .messages:
+            MessagesView(onNavigate: navigate, onManageAccounts: openAccounts)
+        case .todos:
+            TodosView(onNavigate: navigate, onManageAccounts: openAccounts)
+        case .reading:
+            ReadingView(onNavigate: navigate, onManageAccounts: openAccounts)
+        case .screener:
+            ScreenerView()
         }
     }
 
-    private func tabBarVisibility(for path: [AppRoute]) -> Visibility {
-        path.last?.hidesTabBar == true ? .hidden : .automatic
+    private func openSearchAfterBoxes() {
+        guard let query = searchAfterBoxes else { return }
+        searchAfterBoxes = nil
+        store.pendingSearchQuery = query
+        store.showSearchSheet = true
     }
 
     private func openAccounts() {
+        dismissOverlays()
+        path = [.accounts]
+    }
+
+    private func dismissOverlays() {
         store.showSearchSheet = false
-        store.selectedTab = .more
-        morePath = [.accounts]
+        store.showSyncSheet = false
+        showsBoxes = false
     }
 
     private func openDeepLink(_ route: AppRoute) {
         store.pendingDeepLinkRoute = nil
-        store.showSearchSheet = false
-        store.showSyncSheet = false
-        store.selectedTab = .now
-        if nowPath.last != route {
-            nowPath.append(route)
-        }
-    }
-
-    private func popToRoot(tab: MxrTab) {
-        switch tab {
-        case .now: nowPath.removeAll()
-        case .messages: messagesPath.removeAll()
-        case .todo: todoPath.removeAll()
-        case .reading: fourthPath.removeAll()
-        case .more: morePath.removeAll()
-        case .search: searchSheetPath.removeAll()
+        dismissOverlays()
+        if path.last != route {
+            path = [route]
         }
     }
 }
 
-public struct MoreRootView: View {
+struct ShellBottomBar: View {
     @Environment(AppStore.self) private var store
     @Environment(\.mxTheme) private var theme
-    public let onNavigate: (AppRoute) -> Void
 
-    public init(onNavigate: @escaping (AppRoute) -> Void) {
-        self.onNavigate = onNavigate
-    }
+    let onBoxes: () -> Void
+    let onSearch: () -> Void
 
-    private var userLabels: [MxrSidebarItem] {
-        store.mailboxCache["inbox"]?.sidebar?.sections
-            .first(where: { $0.id == "labels" })?.items ?? []
-    }
+    var body: some View {
+        GlassEffectContainer(spacing: MXSpace.s) {
+            HStack(spacing: MXSpace.s) {
+                Button(action: onBoxes) {
+                    MXIcon(.boxes, size: .toolbar)
+                        .foregroundStyle(theme.text1)
+                        .frame(width: 52, height: 52)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .glassEffect(.regular.interactive(), in: Circle())
+                .accessibilityLabel("Boxes")
+                .accessibilityHint("Every mailbox, label and setting")
+                .accessibilityIdentifier("shell.boxes")
 
-    public var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                ModeRootHeader("More")
-                MXSectionHeader("Modes")
-                if store.fourthTab != .updates {
-                    moreRow(
-                        glyph: .updates,
-                        title: "Updates",
-                        meta: store.updatesData?.cut.label
-                    ) { onNavigate(.updates) }
-                }
-                if store.fourthTab != .archive {
-                    moreRow(
-                        glyph: .archive,
-                        title: "Archive",
-                        meta: store.recordsData.map { "\($0.total)" }
-                    ) { onNavigate(.archive) }
-                }
-                if store.fourthTab != .reading {
-                    moreRow(
-                        glyph: .reading,
-                        title: "Reading",
-                        meta: nil
-                    ) { onNavigate(.mailbox(lensKind: "reading", title: "Reading")) }
-                }
-                moreRow(
-                    glyph: .arrivals,
-                    title: "Arrivals",
-                    meta: store.arrivalsData.map { "\($0.total) since \($0.since_label)" }
-                ) { onNavigate(.arrivals(initialTab: "since")) }
-
-                MXHairline().padding(.top, MXSpace.m)
-                MXSectionHeader("Mail")
-
-                moreRow(
-                    glyph: .inbox,
-                    title: "Inbox",
-                    meta: store.mailboxCache["inbox"].map { "\($0.mailbox.counts.total)" }
-                ) { onNavigate(.mailbox(lensKind: "inbox", title: "Inbox")) }
-
-                moreRow(glyph: .star, title: "Starred", meta: nil) {
-                    onNavigate(.mailbox(lensKind: "starred", title: "Starred"))
-                }
-                moreRow(glyph: .sent, title: "Sent", meta: nil) {
-                    onNavigate(.mailbox(lensKind: "sent", title: "Sent"))
-                }
-                moreRow(
-                    glyph: .drafts,
-                    title: "Drafts",
-                    meta: store.drafts.isEmpty ? nil : "\(store.drafts.count)"
-                ) {
-                    onNavigate(.mailbox(lensKind: "drafts", title: "Drafts"))
-                }
-                moreRow(
-                    glyph: .snooze,
-                    title: "Snoozed",
-                    meta: store.snoozed.isEmpty ? nil : "\(store.snoozed.count)"
-                ) {
-                    onNavigate(.mailbox(lensKind: "snoozed", title: "Snoozed"))
-                }
-                moreRow(glyph: .replyLater, title: "Reply later", meta: nil) {
-                    onNavigate(.mailbox(lensKind: "reply_later", title: "Reply later"))
-                }
-                moreRow(glyph: .allMail, title: "All mail", meta: nil) {
-                    onNavigate(.mailbox(lensKind: "all_mail", title: "All mail"))
-                }
-                moreRow(glyph: .trash, title: "Trash", meta: nil) {
-                    onNavigate(.mailbox(lensKind: "trash", title: "Trash"))
-                }
-
-                if !userLabels.isEmpty {
-                    MXHairline().padding(.top, MXSpace.m)
-                    MXSectionHeader("Labels")
-                    ForEach(userLabels) { label in
-                        Button {
-                            onNavigate(.mailbox(
-                                lensKind: "label",
-                                title: label.label,
-                                labelID: label.lens.labelId ?? label.id,
-                                labelColor: label.color
-                            ))
-                        } label: {
-                            HStack(spacing: MXSpace.m) {
-                                MXLabelSquare(labelSwiftColor(label.color))
-                                    .frame(width: 24)
-                                Text(label.label)
-                                    .mxFont(.body)
-                                    .foregroundStyle(theme.text1)
-                                Spacer()
-                                if label.unread > 0 {
-                                    Text("\(label.unread)")
-                                        .mxFont(.meta)
-                                        .foregroundStyle(theme.text3)
-                                }
-                            }
-                            .padding(.horizontal, MXSpace.pageX)
-                            .frame(minHeight: 48)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.mxRow)
+                Button(action: onSearch) {
+                    HStack(spacing: MXSpace.s) {
+                        MXIcon(.search, size: .row)
+                        Text("Search")
+                            .mxFont(.body)
+                        Spacer(minLength: 0)
                     }
-                }
-
-                MXHairline().padding(.top, MXSpace.m)
-
-                moreRow(glyph: .settings, title: "Settings", meta: nil) {
-                    onNavigate(.settings)
-                }
-                moreRow(
-                    glyph: .accounts,
-                    title: "Accounts",
-                    meta: "\(store.accounts.count)"
-                ) {
-                    onNavigate(.accounts)
-                }
-
-                if store.isSampleMode {
-                    MXHairline().padding(.top, MXSpace.m)
-                    MXPrimaryButton("Connect your server", fullWidth: true) {
-                        Task { await store.signOut() }
-                    }
-                    .padding(.horizontal, MXSpace.pageX)
-                    .padding(.vertical, MXSpace.l)
-                }
-            }
-            .padding(.bottom, 140)
-        }
-        .background(theme.inkDesk.ignoresSafeArea())
-        .navigationTitle("")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                RootSearchButton()
-            }
-        }
-        .mxOfflineBanner(store.offlineBannerMessage)
-    }
-
-    private func moreRow(glyph: MXGlyph, title: String, meta: String?, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: MXSpace.m) {
-                MXIcon(glyph, size: .row)
                     .foregroundStyle(theme.text2)
-                    .frame(width: 24)
-                Text(title)
-                    .mxFont(.body)
-                    .foregroundStyle(theme.text1)
-                Spacer()
-                if let meta, !meta.isEmpty {
-                    Text(meta)
-                        .mxFont(.meta)
-                        .foregroundStyle(theme.text3)
+                    .padding(.horizontal, MXSpace.l)
+                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .glassEffect(.regular.interactive(), in: Capsule())
+                .accessibilityLabel("Search mail")
+                .accessibilityIdentifier("shell.search")
+
+                if store.hasCapability("mail_send") {
+                    composeButton
                 }
             }
-            .padding(.horizontal, MXSpace.pageX)
-            .frame(minHeight: 48)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.mxRow)
+        .padding(.horizontal, MXSpace.pageX)
+        .padding(.top, MXSpace.s)
+        .padding(.bottom, MXSpace.xs)
     }
 
-    private func labelSwiftColor(_ hex: String?) -> Color {
-        MailColor.label(hex, fallback: theme.signal)
+    private var composeButton: some View {
+        Menu {
+            Button {
+                store.activeCompose = ComposeTrigger(kind: "new")
+            } label: {
+                Label("New message", systemImage: MXGlyph.compose.systemName)
+            }
+            if let latestDraft = store.drafts.first {
+                Button {
+                    store.activeCompose = ComposeTrigger(kind: "new", draftID: latestDraft.id)
+                } label: {
+                    Label(
+                        "Resume: \(latestDraft.subject.isEmpty ? "Draft" : latestDraft.subject)",
+                        systemImage: MXGlyph.drafts.systemName
+                    )
+                }
+            }
+        } label: {
+            MXIcon(.compose, size: .toolbar)
+                .foregroundStyle(theme.onSignal)
+                .frame(width: 52, height: 52)
+                .contentShape(Circle())
+        } primaryAction: {
+            MXHaptics.shared.screeningChoice()
+            store.activeCompose = ComposeTrigger(kind: "new")
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.tint(theme.signal).interactive(), in: Circle())
+        .accessibilityLabel("Compose")
+        .accessibilityHint("Long press to resume a draft")
+        .accessibilityIdentifier("shell.compose")
     }
 }

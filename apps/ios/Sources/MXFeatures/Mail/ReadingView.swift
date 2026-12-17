@@ -62,10 +62,10 @@ public struct ReadingView: View {
                     if visibleItems.isEmpty {
                         emptyState
                     } else {
-                        ForEach(visibleItems) { item in
-                            row(item)
-                            MXHairline()
-                                .padding(.leading, MXSpace.rowX + MXSpace.leadW + MXSpace.leadGap)
+                        VStack(spacing: MXSpace.m) {
+                            ForEach(visibleItems) { item in
+                                row(item)
+                            }
                         }
                     }
                 }
@@ -79,9 +79,6 @@ public struct ReadingView: View {
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 AccountMenuButton(onManageAccounts: onManageAccounts)
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                RootSearchButton()
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
@@ -140,25 +137,73 @@ public struct ReadingView: View {
             Button {
                 open(item)
             } label: {
-                MXRow(
-                    primary: item.source.isEmpty ? item.sender_email : item.source,
-                    secondary: dek(item),
-                    isUnread: !item.opened,
-                    isLit: store.litRowID == item.item_key,
-                    secondaryLineLimit: 2,
-                    accessibilityLabel: accessibilityText(item)
-                ) {
-                    MXIcon(.reading, size: .row)
-                        .foregroundStyle(theme.text3)
-                } trail: {
-                    MXRowTime(timeText(item))
-                }
+                feedCard(item)
             }
-            .buttonStyle(.mxRow)
+            .buttonStyle(.plain)
+            .accessibilityLabel(accessibilityText(item))
             .contextMenu {
                 MXSwipeActionButtons(leading: leading, trailing: trailing)
             }
         }
+    }
+
+    private func sourceName(_ item: MxrReadingItem) -> String {
+        item.source.isEmpty ? item.sender_email : item.source
+    }
+
+    private func feedCard(_ item: MxrReadingItem) -> some View {
+        VStack(alignment: .leading, spacing: MXSpace.s) {
+            HStack(spacing: MXSpace.s) {
+                MXAvatar(name: sourceName(item), size: 24)
+                Text(sourceName(item))
+                    .mxFont(.meta, weight: 600, mono: false)
+                    .foregroundStyle(theme.text2)
+                    .lineLimit(1)
+                Spacer(minLength: MXSpace.s)
+                Text(MXDate.compact(item.arrived_at))
+                    .mxFont(.meta)
+                    .foregroundStyle(theme.text3)
+            }
+            if !item.title.isEmpty {
+                Text(item.title)
+                    .mxFont(.title)
+                    .foregroundStyle(item.opened ? theme.text2 : theme.text1)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let standfirst = item.standfirst, !standfirst.isEmpty {
+                Text(standfirst)
+                    .mxFont(.body)
+                    .foregroundStyle(theme.text2)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(3)
+            }
+            HStack(spacing: MXSpace.s) {
+                MXIcon(.reading, size: .meta)
+                    .accessibilityHidden(true)
+                Text(timeText(item))
+                    .mxFont(.meta)
+                if let domain = item.domain, !domain.isEmpty {
+                    Text("· \(domain)")
+                        .mxFont(.meta)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(theme.text3)
+            if item.progress > 0.02 && item.progress < 0.98 {
+                ProgressView(value: item.progress)
+                    .tint(theme.signal)
+            }
+        }
+        .padding(MXSpace.l)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: MXRadius.card, style: .continuous)
+                .fill(store.litRowID == item.item_key ? theme.selection : theme.inkLamp)
+        )
+        .contentShape(RoundedRectangle(cornerRadius: MXRadius.card, style: .continuous))
+        .padding(.horizontal, MXSpace.pageX)
     }
 
     private func dek(_ item: MxrReadingItem) -> String {

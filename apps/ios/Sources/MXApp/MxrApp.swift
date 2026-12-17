@@ -8,7 +8,6 @@ struct MxrApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
-        MXFontFactory.registerBundledFont()
         BGTaskScheduler.shared.register(
             forTaskWithIdentifier: "xyz.planetaryescape.Mxr.refresh",
             using: nil
@@ -95,20 +94,19 @@ struct MxrApp: App {
         switch url.host?.lowercased() {
         case "compose":
             store.activeCompose = ComposeTrigger(kind: "new")
-        case "now":
-            store.selectedTab = .now
+        case "now", "inbox":
+            store.pendingHomeReset = true
         case "messages":
-            store.selectedTab = .messages
+            store.pendingDeepLinkRoute = .messages
         case "todos", "todo":
-            store.selectedTab = .todo
+            store.pendingDeepLinkRoute = .todos
         case "reading":
-            store.selectedTab = .reading
+            store.pendingDeepLinkRoute = .reading
         case "search":
             store.showSearchSheet = true
         case "thread":
             let threadID = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
             if !threadID.isEmpty {
-                store.selectedTab = .now
                 store.pendingDeepLinkRoute = .thread(threadID: threadID, listThreadIDs: [threadID], index: 0)
             }
         default:

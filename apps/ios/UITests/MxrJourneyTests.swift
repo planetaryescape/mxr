@@ -30,28 +30,33 @@ final class MxrJourneyTests: XCTestCase {
         }
     }
 
-    private func showTab(_ name: String, in app: XCUIApplication) {
-        let tab = app.tabBars.buttons[name]
-        var attempts = 0
-        while !tab.waitForExistence(timeout: 1) && attempts < 4 {
-            let collapsedMore = app.tabBars.buttons["More"]
-            if collapsedMore.exists {
-                collapsedMore.tap()
-                sleep(1)
-                if tab.exists { break }
-                app.swipeDown()
-                sleep(1)
-            } else {
-                let backButton = app.navigationBars.buttons["BackButton"]
-                if backButton.exists {
-                    backButton.tap()
-                } else {
-                    tapBack(in: app)
-                }
-            }
-            attempts += 1
+    private func launchSample(theme: String) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(en)", "-mxr.themeMode", theme]
+        app.launchEnvironment["MXR_TEST_SAMPLE_MODE"] = "1"
+        app.launch()
+        return app
+    }
+
+    private func openBox(_ id: String, in app: XCUIApplication) -> Bool {
+        let boxes = app.buttons["shell.boxes"]
+        guard boxes.waitForExistence(timeout: 5) else { return false }
+        boxes.tap()
+        let tile = app.buttons["boxes.\(id)"]
+        guard tile.waitForExistence(timeout: 5) else { return false }
+        tile.tap()
+        sleep(1)
+        return true
+    }
+
+    private func closeSheet(in app: XCUIApplication) {
+        for title in ["Close", "Cancel", "Done"] where app.buttons[title].exists {
+            app.buttons[title].tap()
+            sleep(1)
+            return
         }
-        tab.tap()
+        app.swipeDown()
+        sleep(1)
     }
 
     func testFullVisualJourneyAndScreenshots() {
@@ -63,165 +68,115 @@ final class MxrJourneyTests: XCTestCase {
         capture("01-onboarding")
         onboardingApp.terminate()
 
-        let app = XCUIApplication()
-        app.launchArguments = ["-mxr.themeMode", "midnight"]
-        app.launchEnvironment["MXR_TEST_SAMPLE_MODE"] = "1"
-        app.launch()
+        let app = launchSample(theme: "midnight")
 
-        XCTAssertTrue(app.tabBars.buttons["Now"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["shell.boxes"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["shell.search"].exists)
+        XCTAssertFalse(app.tabBars.firstMatch.exists)
         sleep(1)
-        capture("02-now-midnight")
+        capture("02-inbox-dark")
+        app.swipeUp()
+        sleep(1)
+        capture("03-inbox-dark-bundles")
+        app.swipeDown()
+        sleep(1)
 
-        if app.buttons["New message"].waitForExistence(timeout: 3) {
-            app.buttons["New message"].tap()
+        let screener = app.buttons["inbox.screener"]
+        if screener.waitForExistence(timeout: 3) {
+            screener.tap()
+            XCTAssertTrue(app.buttons["screener.in"].waitForExistence(timeout: 5))
             sleep(1)
-            capture("13-compose")
-            if app.buttons["Close"].exists {
-                app.buttons["Close"].tap()
-            } else if app.buttons["Cancel"].exists {
-                app.buttons["Cancel"].tap()
-            } else {
-                app.swipeDown()
-            }
+            capture("04-screener")
+            app.buttons["screener.in"].tap()
+            sleep(1)
+            capture("05-screener-next")
+            tapBack(in: app)
             sleep(1)
         }
 
-        let searchButton = app.navigationBars.buttons["Search"]
-        if searchButton.waitForExistence(timeout: 3) {
-            searchButton.tap()
-            sleep(1)
-            capture("14-search")
-            if app.buttons["Close"].exists {
-                app.buttons["Close"].tap()
-            } else if app.buttons["Done"].exists {
-                app.buttons["Done"].tap()
-            } else {
-                tapBack(in: app)
-            }
-            sleep(1)
-        }
-
-        app.tabBars.buttons["Messages"].tap()
+        let compose = app.buttons["shell.compose"]
+        XCTAssertTrue(compose.waitForExistence(timeout: 3))
+        compose.tap()
         sleep(1)
-        capture("03-messages")
+        capture("06-compose")
+        closeSheet(in: app)
 
+        app.buttons["shell.search"].tap()
+        sleep(1)
+        capture("07-search")
+        closeSheet(in: app)
+
+        app.buttons["shell.boxes"].tap()
+        XCTAssertTrue(app.buttons["boxes.people"].waitForExistence(timeout: 5))
+        sleep(1)
+        capture("08-boxes")
+        closeSheet(in: app)
+
+        XCTAssertTrue(openBox("people", in: app))
+        capture("09-people")
         let patCell = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Pat Colleague'")).firstMatch
         if patCell.waitForExistence(timeout: 3) {
             patCell.tap()
             sleep(1)
-            capture("04-person-page")
+            capture("10-person-page")
             tapBack(in: app)
             sleep(1)
         }
 
-        app.tabBars.buttons["To do"].tap()
+        XCTAssertTrue(openBox("todo", in: app))
+        capture("11-todos")
+
+        XCTAssertTrue(openBox("reading", in: app))
+        capture("12-reading")
+        let issue = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'This Week in Rust' OR label CONTAINS[c] 'SQLite' OR label CONTAINS[c] 'Changelog'")).firstMatch
+        if issue.waitForExistence(timeout: 3) {
+            issue.tap()
+            sleep(1)
+            capture("13-newsletter-reader")
+            tapBack(in: app)
+            sleep(1)
+        }
+
+        XCTAssertTrue(openBox("updates", in: app))
+        capture("14-updates")
+
+        XCTAssertTrue(openBox("archive", in: app))
+        capture("15-archive")
+
+        app.buttons["shell.boxes"].tap()
+        let inboxRow = app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] 'All inbox'")).firstMatch
+        XCTAssertTrue(inboxRow.waitForExistence(timeout: 5))
+        inboxRow.tap()
         sleep(1)
-        capture("05-todos")
-
-        app.tabBars.buttons["Reading"].tap()
-        sleep(1)
-        capture("06-reading")
-
-        let changelog = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'This Week in Rust' OR label CONTAINS[c] 'SQLite' OR label CONTAINS[c] 'Changelog'")).firstMatch
-        if changelog.waitForExistence(timeout: 3) {
-            changelog.tap()
+        capture("16-all-inbox")
+        let firstThread = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Pat Colleague' OR label CONTAINS[c] 'RustConf' OR label CONTAINS[c] 'Invoice'")).firstMatch
+        if firstThread.waitForExistence(timeout: 3) {
+            firstThread.tap()
+            XCTAssertTrue(app.buttons["reader.reply"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.buttons["reader.done"].exists)
+            XCTAssertFalse(app.buttons["shell.boxes"].exists)
             sleep(1)
-            capture("07-newsletter-reader")
+            capture("17-thread-reader")
             tapBack(in: app)
             sleep(1)
         }
 
-        app.tabBars.buttons["More"].tap()
-        sleep(1)
-        capture("08-more")
-
-        let updatesRow = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Updates'")).firstMatch
-        if updatesRow.waitForExistence(timeout: 3) {
-            updatesRow.tap()
-            sleep(1)
-            capture("09-updates")
-            tapBack(in: app)
-            sleep(1)
-        }
-
-        let archiveRow = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Archive'")).firstMatch
-        if archiveRow.waitForExistence(timeout: 3) {
-            archiveRow.tap()
-            sleep(1)
-            capture("10-archive")
-            tapBack(in: app)
-            sleep(1)
-        }
-
-        let inboxRow = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Inbox'")).firstMatch
-        if inboxRow.waitForExistence(timeout: 3) {
-            inboxRow.tap()
-            sleep(1)
-            capture("11-inbox")
-            let firstThread = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Pat Colleague' OR label CONTAINS[c] 'RustConf' OR label CONTAINS[c] 'Invoice'")).firstMatch
-            if firstThread.waitForExistence(timeout: 3) {
-                firstThread.tap()
-                sleep(2)
-                capture("12-thread-reader")
-                tapBack(in: app)
-                sleep(1)
-            }
-            tapBack(in: app)
-            sleep(1)
-        }
-
+        app.buttons["shell.boxes"].tap()
         app.swipeUp()
-        sleep(1)
-        let settingsRow = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Settings'")).firstMatch
+        let settingsRow = app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] 'Settings'")).firstMatch
         if settingsRow.waitForExistence(timeout: 3) {
             settingsRow.tap()
             sleep(1)
-            capture("15-settings")
+            capture("18-settings")
+        }
+        app.terminate()
 
-            let lightSwatch = app.buttons["Light"].firstMatch
-            if lightSwatch.waitForExistence(timeout: 3) {
-                lightSwatch.tap()
-                sleep(1)
-                showTab("Now", in: app)
-                sleep(1)
-                capture("16-now-light")
-            }
-
-            showTab("More", in: app)
+        for (index, theme) in ["light", "paper", "eclipse"].enumerated() {
+            let themed = launchSample(theme: theme)
+            XCTAssertTrue(themed.buttons["shell.boxes"].waitForExistence(timeout: 10))
             sleep(1)
-            app.swipeUp()
-            sleep(1)
-            let settingsAgain = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Settings'")).firstMatch
-            if settingsAgain.waitForExistence(timeout: 3) {
-                settingsAgain.tap()
-                sleep(1)
-            }
-            let paperSwatch = app.buttons["Paper"].firstMatch
-            if paperSwatch.waitForExistence(timeout: 3) {
-                paperSwatch.tap()
-                sleep(1)
-                showTab("Now", in: app)
-                sleep(1)
-                capture("17-now-paper")
-            }
-
-            showTab("More", in: app)
-            sleep(1)
-            app.swipeUp()
-            sleep(1)
-            let settingsThird = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Settings'")).firstMatch
-            if settingsThird.waitForExistence(timeout: 3) {
-                settingsThird.tap()
-                sleep(1)
-            }
-            let eclipseSwatch = app.buttons["Eclipse"].firstMatch
-            if eclipseSwatch.waitForExistence(timeout: 3) {
-                eclipseSwatch.tap()
-                sleep(1)
-                showTab("Now", in: app)
-                sleep(1)
-                capture("18-now-eclipse")
-            }
+            capture("\(19 + index)-inbox-\(theme)")
+            themed.terminate()
         }
     }
 
@@ -237,13 +192,13 @@ final class MxrJourneyTests: XCTestCase {
         app.launchEnvironment["MXR_TEST_ACCESS_TOKEN"] = token
         app.launch()
 
-        XCTAssertTrue(app.tabBars.buttons["Now"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["shell.boxes"].waitForExistence(timeout: 15))
         sleep(3)
         XCTAssertFalse(app.staticTexts["Sample mail. Nothing here is real."].exists)
-        capture("19-live-gateway-now")
+        capture("30-live-gateway-inbox")
 
-        app.tabBars.buttons["Messages"].tap()
+        XCTAssertTrue(openBox("people", in: app))
         sleep(2)
-        capture("20-live-gateway-messages")
+        capture("31-live-gateway-people")
     }
 }

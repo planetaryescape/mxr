@@ -761,7 +761,7 @@ public final class AppStore {
     }
 
     public func archiveMessages(_ messageIDs: [String], threadID: String, label: String) async {
-        removeOptimistically(threadID: threadID, mode: "inbox")
+        removeOptimistically(threadID: threadID, messageIDs: messageIDs, mode: "inbox")
         if isSampleMode {
             showToast(UndoToastState(message: "Done here: \(label)", glyphName: "checkmark") { [weak self] in
                 self?.enterSampleMode()
@@ -777,6 +777,9 @@ public final class AppStore {
                 _ = try? await self.api.undoMutation(mutationID: mid)
                 await self.refreshAll()
             })
+            Task { [weak self] in
+                await self?.refreshUpdatesOnly()
+            }
         } catch {
             let payload = (try? String(data: JSONEncoder().encode(messageIDs), encoding: .utf8)) ?? "[]"
             await cache.enqueueAction(PendingActionRecord(namespace: creds.cacheNamespace, kind: "archive", payloadJSON: payload))
@@ -797,7 +800,9 @@ public final class AppStore {
                 _ = try? await self.api.undoMutation(mutationID: mid)
                 await self.refreshAll()
             })
-            await refreshSecondaryModes()
+            Task { [weak self] in
+                await self?.refreshSecondaryModes()
+            }
         }
     }
 
@@ -812,25 +817,46 @@ public final class AppStore {
     }
 
     public func trashMessages(_ messageIDs: [String], threadID: String, label: String) async {
-        removeOptimistically(threadID: threadID, mode: "inbox")
+        let prevNow = nowData
+        let prevMessages = messagesData
+        let prevUpdates = updatesData
+        let prevReading = readingData
+        let prevMailboxes = mailboxCache
+        removeOptimistically(threadID: threadID, messageIDs: messageIDs, mode: "inbox")
         if isSampleMode {
             showToast(UndoToastState(message: "Moved to Trash: \(label)", glyphName: "trash") { [weak self] in
                 self?.enterSampleMode()
             })
             return
         }
-        if let res = try? await api.mutateTrash(messageIDs: messageIDs) {
+        do {
+            let res = try await api.mutateTrash(messageIDs: messageIDs)
             let mid = res.result?.mutation_id
             showToast(UndoToastState(message: "Moved to Trash: \(label)", glyphName: "trash", canUndo: mid != nil) { [weak self] in
                 guard let self, let mid else { return }
                 _ = try? await self.api.undoMutation(mutationID: mid)
                 await self.refreshAll()
             })
+            Task { [weak self] in
+                await self?.refreshUpdatesOnly()
+            }
+        } catch {
+            nowData = prevNow
+            messagesData = prevMessages
+            updatesData = prevUpdates
+            readingData = prevReading
+            mailboxCache = prevMailboxes
+            showToast(UndoToastState(message: "Could not move to Trash right now.", glyphName: "exclamationmark.triangle", canUndo: false))
         }
     }
 
     public func snooze(messageID: String, threadID: String, until: String, label: String) async {
-        removeOptimistically(threadID: threadID, mode: "inbox")
+        let prevNow = nowData
+        let prevMessages = messagesData
+        let prevUpdates = updatesData
+        let prevReading = readingData
+        let prevMailboxes = mailboxCache
+        removeOptimistically(threadID: threadID, messageIDs: [messageID], mode: "inbox", singleMessageOnly: true)
         if isSampleMode {
             showToast(UndoToastState(message: "Snoozed until \(label)", glyphName: "clock") { [weak self] in
                 self?.enterSampleMode()
@@ -844,7 +870,15 @@ public final class AppStore {
                 _ = try? await self.api.wakeSnoozed(messageID: messageID)
                 await self.refreshAll()
             })
+            Task { [weak self] in
+                await self?.refreshUpdatesOnly()
+            }
         } catch {
+            nowData = prevNow
+            messagesData = prevMessages
+            updatesData = prevUpdates
+            readingData = prevReading
+            mailboxCache = prevMailboxes
             showToast(UndoToastState(message: "Could not snooze right now.", glyphName: "exclamationmark.triangle", canUndo: false))
         }
     }
@@ -1013,7 +1047,162 @@ public final class AppStore {
         pendingOutboxCount = await cache.listPendingActions(namespace: creds.cacheNamespace).count
     }
 
-    private func removeOptimistically(threadID: String, mode: String) {
+    public func refreshUpdatesOnly() async {
+        guard let creds = credentials, !creds.isSampleMode else { return }
+        let scope = selectedAccountID
+        if let upds = try? await api.fetchUpdates(accountID: scope) {
+            guard selectedAccountID == scope else { return }
+            updatesData = upds
+            await cache.saveSnapshot(upds, key: "updates", namespace: creds.cacheNamespace)
+        }
+    }
+
+    public func setUpdateLineUnreadOptimistically(lineID: String, unread: Bool) {
+        guard let digest = updatesData else { return }
+        let transform: (MxrUpdateLine) -> MxrUpdateLine = { line in
+            guard line.id == lineID else { return line }
+            return MxrUpdateLine(
+                id: line.id,
+                section: line.section,
+                account_id: line.account_id,
+                source_key: line.source_key,
+                source_name: line.source_name,
+                sender_email: line.sender_email,
+                fact: line.fact,
+                code: line.code,
+                signal: line.signal,
+                count: line.count,
+                message_ids: line.message_ids,
+                thread_ids: line.thread_ids,
+                latest_message_id: line.latest_message_id,
+                latest_thread_id: line.latest_thread_id,
+                latest_at: line.latest_at,
+                time_label: line.time_label,
+                unread: unread,
+                seen_revision: line.seen_revision,
+                tracker: line.tracker,
+                why: line.why,
+                setting: line.setting
+            )
+        }
+        updatesData = MxrUpdatesDigestData(
+            generated_at: digest.generated_at,
+            header: digest.header,
+            cut: digest.cut,
+            headline: digest.headline,
+            message_count: digest.message_count,
+            source_count: digest.source_count,
+            needs_a_look: digest.needs_a_look.map(transform),
+            changed: digest.changed.map(transform),
+            routine: digest.routine.map(transform),
+            hidden_line: digest.hidden_line,
+            let_go_line: digest.let_go_line,
+            selection_token: digest.selection_token,
+            empty_state: digest.empty_state
+        )
+    }
+
+    public func pruneUpdatesOptimistically(threadID: String, messageIDs: [String], singleMessageOnly: Bool = false) {
+        guard let digest = updatesData else { return }
+        let msgSet = Set(messageIDs)
+        let pruneList: ([MxrUpdateLine]) -> [MxrUpdateLine] = { lines in
+            lines.compactMap { line in
+                let matchesThread = !threadID.isEmpty && (line.thread_ids.contains(threadID) || line.latest_thread_id == threadID)
+                let matchesMsg = !msgSet.isEmpty && (line.message_ids.contains(where: { msgSet.contains($0) }) || (line.latest_message_id.map { msgSet.contains($0) } ?? false))
+                guard matchesThread || matchesMsg else { return line }
+                let remainingMessages = line.message_ids.filter { !msgSet.contains($0) }
+                let removeThread = !singleMessageOnly || remainingMessages.isEmpty
+                let remainingThreads = removeThread ? line.thread_ids.filter { $0 != threadID } : line.thread_ids
+                let removedCount: UInt32
+                if !line.message_ids.isEmpty {
+                    removedCount = UInt32(max(line.message_ids.count - remainingMessages.count, removeThread && matchesThread ? 1 : 0))
+                } else {
+                    removedCount = 1
+                }
+                let nextCount = line.count > removedCount ? line.count - removedCount : 0
+                if nextCount == 0 || (remainingThreads.isEmpty && remainingMessages.isEmpty) {
+                    return nil
+                }
+                let nextLatestMessage = remainingMessages.first ?? line.latest_message_id
+                let nextLatestThread: String?
+                if !removeThread {
+                    nextLatestThread = line.latest_thread_id
+                } else {
+                    nextLatestThread = remainingThreads.first ?? (line.latest_thread_id == threadID ? nil : line.latest_thread_id)
+                }
+                return MxrUpdateLine(
+                    id: line.id,
+                    section: line.section,
+                    account_id: line.account_id,
+                    source_key: line.source_key,
+                    source_name: line.source_name,
+                    sender_email: line.sender_email,
+                    fact: line.fact,
+                    code: line.code,
+                    signal: line.signal,
+                    count: nextCount,
+                    message_ids: remainingMessages,
+                    thread_ids: remainingThreads,
+                    latest_message_id: nextLatestMessage,
+                    latest_thread_id: nextLatestThread,
+                    latest_at: line.latest_at,
+                    time_label: line.time_label,
+                    unread: line.unread,
+                    seen_revision: line.seen_revision,
+                    tracker: line.tracker,
+                    why: line.why,
+                    setting: line.setting
+                )
+            }
+        }
+        let nextNeeds = pruneList(digest.needs_a_look)
+        let nextChanged = pruneList(digest.changed)
+        let nextRoutine = pruneList(digest.routine)
+        let remainingAll = nextNeeds + nextChanged + nextRoutine
+        let nextMsgCount = remainingAll.reduce(UInt32(0)) { $0 + $1.count }
+        let nextSrcCount = UInt32(Set(remainingAll.filter { $0.tracker == nil }.map { "\($0.account_id)::\($0.source_key)" }).count)
+        updatesData = MxrUpdatesDigestData(
+            generated_at: digest.generated_at,
+            header: digest.header,
+            cut: digest.cut,
+            headline: digest.headline,
+            message_count: nextMsgCount,
+            source_count: nextSrcCount,
+            needs_a_look: nextNeeds,
+            changed: nextChanged,
+            routine: nextRoutine,
+            hidden_line: digest.hidden_line,
+            let_go_line: digest.let_go_line,
+            selection_token: digest.selection_token,
+            empty_state: digest.empty_state
+        )
+    }
+
+    private func removeOptimistically(
+        threadID: String,
+        messageIDs: [String] = [],
+        mode: String,
+        singleMessageOnly: Bool = false
+    ) {
+        if mode == "inbox" {
+            pruneUpdatesOptimistically(threadID: threadID, messageIDs: messageIDs, singleMessageOnly: singleMessageOnly)
+            if let reading = readingData {
+                let nextBands = reading.bands.compactMap { group -> MxrReadingBandGroup? in
+                    let kept = group.items.filter { $0.thread_id != threadID }
+                    return kept.isEmpty ? nil : MxrReadingBandGroup(band: group.band, label: group.label, note: group.note, items: kept)
+                }
+                let nextLater = reading.later.filter { $0.thread_id != threadID }
+                readingData = MxrReadingEditionData(
+                    generated_at: reading.generated_at,
+                    header: reading.header,
+                    bands: nextBands,
+                    later: nextLater,
+                    later_count: UInt32(nextLater.count),
+                    pace_wpm: reading.pace_wpm,
+                    empty: reading.empty
+                )
+            }
+        }
         if let now = nowData {
             let filteredPeople = now.people.rows.filter { $0.row.thread_id != threadID }
             nowData = MxrNowData(
@@ -1037,7 +1226,7 @@ public final class AppStore {
                 coming_up: now.coming_up
             )
         }
-        if mode == "messages", let msgs = messagesData {
+        if let msgs = messagesData {
             messagesData = MxrMessagesData(
                 generated_at: msgs.generated_at,
                 header: msgs.header,

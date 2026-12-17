@@ -1080,7 +1080,7 @@ One custom row gesture, `MXSwipe`, built on a `UIPanGestureRecognizer` through `
 | Inbox, mailboxes, search results | Mark read or unread | Star | Done here | Snooze (sheet) | Yes |
 | People and the Inbox home (person row) | Mark read or unread | Pin | Done here | Reply later | Yes |
 | To do | Done | Tomorrow morning | Schedule (sheet) | Not a to do | No |
-| Updates (source line) | Mark seen | n/a | Let go of this source | Tune source (sheet) | No |
+| Updates (source line) | n/a | n/a | Done (lets go of this source) | Mark seen while unseen, otherwise Tune source (sheet) | No |
 | Reading (issue) | Later | n/a | Let go | Unsubscribe (proof sheet) | No |
 | Archive (record) | n/a | n/a | Open email | n/a | No |
 | Drafts | n/a | n/a | Discard (asks once) | n/a | No |

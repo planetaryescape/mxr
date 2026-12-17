@@ -147,6 +147,12 @@ commit_all 'Raycast extension change'
 assert_scope pull_request "$baseline" HEAD false true false false false
 
 reset_fixture
+mkdir -p packages/mxr-client/src
+echo sdk >packages/mxr-client/src/client.ts
+commit_all 'TypeScript SDK change'
+assert_scope pull_request "$baseline" HEAD false true false false false
+
+reset_fixture
 mkdir -p docs/reference
 echo '{}' >docs/reference/tui-keymap.json
 commit_all 'TUI keymap reference change'

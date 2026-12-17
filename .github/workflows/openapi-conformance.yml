@@ -12,6 +12,9 @@ on:
       - "Cargo.toml"
       - "Cargo.lock"
       - "site/public/openapi.json"
+      - "packages/mxr-client/src/generated.ts"
+      - "apps/web/scripts/gen-bridge-types.mjs"
+      - "apps/web/scripts/prepare-openapi-for-ts.mjs"
       - "site/scripts/dump-openapi-spec.sh"
       - "site/scripts/openapi-artifact.mjs"
       - "scripts/openapi-*.test.mjs"
@@ -27,6 +30,9 @@ on:
       - "Cargo.toml"
       - "Cargo.lock"
       - "site/public/openapi.json"
+      - "packages/mxr-client/src/generated.ts"
+      - "apps/web/scripts/gen-bridge-types.mjs"
+      - "apps/web/scripts/prepare-openapi-for-ts.mjs"
       - "site/scripts/dump-openapi-spec.sh"
       - "site/scripts/openapi-artifact.mjs"
       - "scripts/openapi-*.test.mjs"
@@ -87,6 +93,17 @@ jobs:
       # Check the checkout before any generation or release fixture can update it.
       - name: Verify committed OpenAPI freshness
         run: bash site/scripts/dump-openapi-spec.sh --check
+
+      - name: Verify generated TypeScript SDK types freshness
+        run: |
+          set -euo pipefail
+          npm --prefix apps/web ci --ignore-scripts
+          tmp_spec="${RUNNER_TEMP}/openapi-ts.json"
+          tmp_gen="${RUNNER_TEMP}/generated.ts"
+          node apps/web/scripts/prepare-openapi-for-ts.mjs site/public/openapi.json "${tmp_spec}"
+          npx --prefix apps/web openapi-typescript "${tmp_spec}" --output "${tmp_gen}"
+          npx --prefix apps/web prettier --tab-width 4 --write "${tmp_gen}"
+          diff -u packages/mxr-client/src/generated.ts "${tmp_gen}"
 
       - name: Test artifact freshness and atomic generation
         run: node --test scripts/openapi-freshness.test.mjs

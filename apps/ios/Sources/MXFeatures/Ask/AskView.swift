@@ -18,7 +18,14 @@ public struct AskView: View {
     @State private var sendingText: String?
     @State private var decidingCallIDs: Set<String> = []
     @State private var isCancelling = false
-    @State private var pollTask: Task<Void, Never>?
+    @State private var live = MxrAskLiveState()
+    @State private var phraseSince = Date()
+    @State private var isRefetching = false
+    @State private var refetchAgain = false
+    @State private var changedCounts: [String: Int] = [:]
+    @State private var models: MxrAskModels?
+    @State private var showsServicePicker = false
+    @State private var isChangingService = false
     @State private var didSendInitial = false
     @State private var showsHistory = false
     @State private var showsTrustInfo = false
@@ -80,12 +87,15 @@ public struct AskView: View {
         })
         .refreshable { await refresh() }
         .task { await loadAvailability() }
-        .onAppear {
-            if conversation?.isRunning == true { startPolling() }
-        }
-        .onDisappear {
-            pollTask?.cancel()
-            pollTask = nil
+        .task { await listen() }
+        .task(id: followKey) { await follow() }
+        .onChange(of: live.line) { _, _ in phraseSince = .now }
+        .sheet(isPresented: $showsServicePicker) {
+            if let models {
+                AskServicePicker(models: models) { choice in
+                    Task { await pickService(choice) }
+                }
+            }
         }
         .sheet(isPresented: $showsHistory) {
             AskHistorySheet(currentID: conversation?.id) { id in
@@ -105,7 +115,11 @@ public struct AskView: View {
     private var scrollToken: String {
         let items = conversation?.items.count ?? 0
         let pending = conversation?.activePending.count ?? 0
-        return "\(conversation?.id ?? "")-\(items)-\(pending)-\(conversation?.status ?? "")-\(sendingText ?? "")"
+        return "\(conversation?.id ?? "")-\(items)-\(pending)-\(conversation?.status ?? "")-\(sendingText ?? "")-\(live.writing?.count ?? 0)"
+    }
+
+    private var followKey: String {
+        "\(conversation?.id ?? "")|\(conversation?.isRunning == true)|\(store.isSSEConnected)"
     }
 
     private var header: some View {
@@ -228,6 +242,9 @@ public struct AskView: View {
             if let sendingText {
                 AskUserBubble(text: sendingText)
             }
+            if isRunning, sendingText == nil, let writing = live.writing, !writing.isEmpty {
+                AskLiveAnswer(text: writing)
+            }
             if isRunning {
                 liveLine
             } else if let conversation {
@@ -270,7 +287,7 @@ public struct AskView: View {
         case .summary(let item):
             AskSummaryRow(text: item.text)
         case .steps(let items):
-            AskStepsView(items: items, onOpen: open)
+            AskStepsView(conversationID: conversation.id, items: items, onOpen: open)
         }
     }
 
@@ -284,6 +301,7 @@ public struct AskView: View {
                 .lineLimit(2)
                 .accessibilityAddTraits(.updatesFrequently)
             Spacer(minLength: MXSpace.s)
+            AskElapsed(startedAt: live.startedAt, phraseSince: phraseSince, serviceName: serviceName)
             if conversation?.isRunning == true {
                 Button {
                     Task { await stop() }
@@ -300,8 +318,13 @@ public struct AskView: View {
         .frame(minHeight: MXHit.min)
     }
 
+    private var serviceName: String? {
+        models?.currentChoice?.label ?? availability?.model
+    }
+
     private var liveLineText: String {
         guard let conversation, sendingText == nil else { return "Reading your request" }
+        if live.progress != nil || live.writing != nil { return live.line }
         let lastUser = conversation.items.lastIndex { $0.kind == "user" } ?? -1
         let afterUser = conversation.items.suffix(from: max(lastUser + 1, 0))
         if let running = afterUser.last(where: { $0.isToolCall && $0.state == "running" }) {
@@ -347,6 +370,14 @@ public struct AskView: View {
                 Text("Sending this declines what is waiting above.")
                     .mxFont(.meta)
                     .foregroundStyle(theme.cue)
+            }
+            if !store.isSampleMode, availability?.available == true {
+                AskServiceButton(
+                    availability: availability,
+                    models: models,
+                    isChanging: isChangingService,
+                    onTap: { showsServicePicker = true }
+                )
             }
             HStack(alignment: .bottom, spacing: MXSpace.s) {
                 TextField(composerPlaceholder, text: $draft, axis: .vertical)
@@ -469,6 +500,9 @@ public struct AskView: View {
         do {
             availability = try await store.api.fetchAskAvailability()
             availabilityError = nil
+            if availability?.available == true {
+                models = try? await store.api.fetchAskModels()
+            }
             if availability?.available == true, !didSendInitial,
                let question = initialQuestion?.trimmingCharacters(in: .whitespacesAndNewlines), !question.isEmpty {
                 didSendInitial = true
@@ -482,29 +516,27 @@ public struct AskView: View {
     private func refresh() async {
         await loadAvailability()
         guard let id = conversation?.id else { return }
-        if let fresh = try? await store.api.fetchAskConversation(id: id) {
-            conversation = fresh
-            if fresh.isRunning { startPolling() }
+        if let fresh = try? await store.api.fetchAskConversation(id: id), conversation?.id == id {
+            await apply(fresh)
         }
     }
 
     private func startNew() {
-        pollTask?.cancel()
-        pollTask = nil
+        live = MxrAskLiveState()
         conversation = nil
         conversationError = nil
         draft = ""
     }
 
     private func openConversation(id: String) async {
-        pollTask?.cancel()
+        live = MxrAskLiveState()
         isLoadingConversation = true
         conversationError = nil
         defer { isLoadingConversation = false }
         do {
             let loaded = try await store.api.fetchAskConversation(id: id)
             conversation = loaded
-            if loaded.isRunning { startPolling() }
+            changedCounts[loaded.id] = Self.changedCount(loaded)
         } catch {
             conversation = nil
             conversationError = error.localizedDescription
@@ -520,10 +552,10 @@ public struct AskView: View {
         MXHaptics.shared.screeningChoice()
         do {
             let updated = try await store.api.sendAsk(message: message, conversationID: conversation?.id)
-            conversation = updated
+            if conversation?.id != updated.id { live = MxrAskLiveState() }
             conversationError = nil
             sendingText = nil
-            if updated.isRunning { startPolling() }
+            await apply(updated)
         } catch {
             sendingText = nil
             if draft.isEmpty { draft = typed.isEmpty ? message : typed }
@@ -548,10 +580,8 @@ public struct AskView: View {
         defer { decidingCallIDs.remove(callID) }
         do {
             let updated = try await store.api.decideAsk(conversationID: id, decisions: [decision])
-            conversation = updated
             if case .approve = decision { MXHaptics.shared.screeningChoice() }
-            if updated.isRunning { startPolling() }
-            await landChanges(updated)
+            await apply(updated)
         } catch {
             MXHaptics.shared.failure()
             store.showToast(UndoToastState(
@@ -559,7 +589,7 @@ public struct AskView: View {
                 glyphName: MXGlyph.warning.systemName,
                 canUndo: false
             ))
-            if let fresh = try? await store.api.fetchAskConversation(id: id) { conversation = fresh }
+            if let fresh = try? await store.api.fetchAskConversation(id: id), conversation?.id == id { await apply(fresh) }
         }
     }
 
@@ -568,11 +598,8 @@ public struct AskView: View {
         isCancelling = true
         defer { isCancelling = false }
         do {
-            conversation = try await store.api.cancelAsk(conversationID: id)
-            if conversation?.isRunning == false {
-                pollTask?.cancel()
-                pollTask = nil
-            }
+            let stopped = try await store.api.cancelAsk(conversationID: id)
+            if conversation?.id == id { await apply(stopped) }
         } catch {
             store.showToast(UndoToastState(
                 message: "Could not stop. \(error.localizedDescription)",
@@ -600,49 +627,96 @@ public struct AskView: View {
         }
     }
 
-    private func startPolling() {
-        pollTask?.cancel()
-        guard let id = conversation?.id else { return }
-        let api = store.api
-        pollTask = Task { @MainActor in
-            var failures = 0
-            var changedCount = conversation?.items.filter { $0.undoMutationID != nil }.count ?? 0
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(1200))
-                guard !Task.isCancelled else { return }
-                do {
-                    let fresh = try await api.fetchAskConversation(id: id)
-                    guard !Task.isCancelled, conversation?.id == id else { return }
-                    failures = 0
-                    conversation = fresh
-                    let nowChanged = fresh.items.filter { $0.undoMutationID != nil }.count
-                    if nowChanged != changedCount {
-                        changedCount = nowChanged
-                        await store.refreshSecondaryModes()
-                    }
-                    if !fresh.isRunning {
-                        pollTask = nil
-                        return
-                    }
-                } catch {
-                    failures += 1
-                    if failures >= 5 {
-                        store.showToast(UndoToastState(
-                            message: "Lost touch with the server. Pull down to check again.",
-                            glyphName: MXGlyph.offline.systemName,
-                            canUndo: false
-                        ))
-                        pollTask = nil
-                        return
-                    }
+    private func listen() async {
+        for await event in store.askEvents() {
+            guard let current = conversation, event.conversation_id == current.id else { continue }
+            if event.isRunning {
+                live = live.applying(event)
+            }
+            if MxrAskLiveState.needsRefetch(event) {
+                Task { await refetch(current.id) }
+            }
+        }
+    }
+
+    private func follow() async {
+        guard let id = conversation?.id, conversation?.isRunning == true else { return }
+        let streaming = store.isSSEConnected
+        if streaming { await refetch(id) }
+        var failures = 0
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(streaming ? 10 : 2))
+            guard !Task.isCancelled else { return }
+            do {
+                let fresh = try await store.api.fetchAskConversation(id: id)
+                guard !Task.isCancelled, conversation?.id == id else { return }
+                failures = 0
+                await apply(fresh)
+                if !fresh.isRunning { return }
+            } catch {
+                failures += 1
+                if failures >= 5 {
+                    store.showToast(UndoToastState(
+                        message: "Lost touch with the server. Pull down to check again.",
+                        glyphName: MXGlyph.offline.systemName,
+                        canUndo: false
+                    ))
+                    return
                 }
             }
         }
     }
 
-    private func landChanges(_ updated: MxrAskConversation) async {
-        if updated.items.contains(where: { $0.undoMutationID != nil }) {
+    private func refetch(_ id: String) async {
+        if isRefetching {
+            refetchAgain = true
+            return
+        }
+        isRefetching = true
+        defer { isRefetching = false }
+        repeat {
+            refetchAgain = false
+            guard let fresh = try? await store.api.fetchAskConversation(id: id), conversation?.id == id else { return }
+            await apply(fresh)
+        } while refetchAgain
+    }
+
+    private func apply(_ fresh: MxrAskConversation) async {
+        let previous = changedCounts[fresh.id] ?? (conversation?.id == fresh.id ? Self.changedCount(conversation) : 0)
+        conversation = fresh
+        if !fresh.isRunning {
+            live = MxrAskLiveState()
+        }
+        let now = Self.changedCount(fresh)
+        changedCounts[fresh.id] = now
+        if now != previous {
             await store.refreshSecondaryModes()
+        }
+    }
+
+    static func changedCount(_ conversation: MxrAskConversation?) -> Int {
+        conversation?.items.filter { $0.undoMutationID != nil }.count ?? 0
+    }
+
+    private func pickService(_ choice: MxrAskModelChoice) async {
+        showsServicePicker = false
+        isChangingService = true
+        defer { isChangingService = false }
+        do {
+            models = try await store.api.setAskModel(choice.id)
+            if let fresh = try? await store.api.fetchAskAvailability() { availability = fresh }
+            store.showToast(UndoToastState(
+                message: "\(choice.label) answers from the next message.",
+                glyphName: MXGlyph.check.systemName,
+                canUndo: false
+            ))
+        } catch {
+            MXHaptics.shared.failure()
+            store.showToast(UndoToastState(
+                message: "Could not change who answers. \(error.localizedDescription)",
+                glyphName: MXGlyph.warning.systemName,
+                canUndo: false
+            ))
         }
     }
 }

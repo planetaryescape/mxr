@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.345](https://github.com/planetaryescape/mxr/compare/v0.6.344...v0.6.345) (2026-12-17)
+
+
+### Features
+
+* local-first email infrastructure positioning, optional workflow flags, complete OpenAPI, and TypeScript bridge SDK ([#1304](https://github.com/planetaryescape/mxr/issues/1304)) ([c4c317b](https://github.com/planetaryescape/mxr/commit/c4c317bf34f6630cf2e36f8d39d529ccc6cbee33))
+
 ## [0.6.344](https://github.com/planetaryescape/mxr/compare/v0.6.343...v0.6.344) (2026-12-17)
 
 

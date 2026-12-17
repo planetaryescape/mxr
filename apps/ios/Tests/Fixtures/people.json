@@ -1,0 +1,159 @@
+{
+  "kind": "Messages",
+  "messages": {
+    "filter": {
+      "past_pace": false,
+      "unread": false
+    },
+    "generated_at": "2026-12-17T00:51:35.686690460Z",
+    "header": "Conversations that need your attention. Reply or mark done.",
+    "matched": 4,
+    "merge_suggestion_count": 0,
+    "pinned": [],
+    "quiet": [],
+    "quiet_total": 0,
+    "recent": [],
+    "recent_total": 0,
+    "row_count": 4,
+    "thread_count": 4,
+    "your_turn": [
+      {
+        "account_id": "190b5fb4-5733-5322-8aa6-5f775e603573",
+        "band": "your_turn",
+        "closeness": "close",
+        "id": "person:samir@launchpad.example",
+        "kind": "person",
+        "last_at": "2026-12-16T08:37:11Z",
+        "overdue": true,
+        "pace_label": "usually 47m",
+        "person": {
+          "addresses": [
+            "samir@launchpad.example"
+          ],
+          "id": "samir@launchpad.example",
+          "name": "Samir Patel"
+        },
+        "pinned": false,
+        "preview": {
+          "kind": "latest",
+          "message_id": "9ec389f4-4fab-525c-ad88-75b8b1604b6f",
+          "text": "Hi Alex, Thanks for sending the renewal draft over. I went through it with legal this morning and most of it is fine as written. Two things\u2026"
+        },
+        "title": "Samir Patel",
+        "topics": [
+          {
+            "account_id": "190b5fb4-5733-5322-8aa6-5f775e603573",
+            "last_at": "2026-12-16T08:37:11Z",
+            "message_count": 2,
+            "message_ids": [
+              "81e16f76-ffe2-54b5-9d47-34632569e09a",
+              "9ec389f4-4fab-525c-ad88-75b8b1604b6f"
+            ],
+            "reply_to_message_id": "9ec389f4-4fab-525c-ad88-75b8b1604b6f",
+            "shape": "one_to_one",
+            "state": "your_turn",
+            "subject": "Contract renewal",
+            "thread_id": "ec0899ca-23fa-5c05-9c66-031e99f253ef"
+          }
+        ],
+        "turn_since": "2026-12-16T08:37:11Z",
+        "unread": true,
+        "usual_reply_seconds": 2820,
+        "why": "Here because: Samir replied to your message, and you write to each other often (rule).",
+        "your_turn": true
+      },
+      {
+        "account_id": "190b5fb4-5733-5322-8aa6-5f775e603573",
+        "band": "your_turn",
+        "closeness": "close",
+        "id": "person:jon@papertrail.example",
+        "kind": "person",
+        "last_at": "2026-12-16T16:37:11Z",
+        "overdue": true,
+        "pace_label": "usually 47m",
+        "person": {
+          "addresses": [
+            "jon@papertrail.example"
+          ],
+          "id": "jon@papertrail.example",
+          "name": "Jon Bell"
+        },
+        "pinned": false,
+        "preview": {
+          "kind": "latest",
+          "message_id": "57593c1e-dc01-5570-b263-4198c4c2f4cc",
+          "text": "Does the pricing copy read right to you?"
+        },
+        "title": "Jon Bell",
+        "topics": [
+          {
+            "account_id": "190b5fb4-5733-5322-8aa6-5f775e603573",
+            "last_at": "2026-12-16T16:37:11Z",
+            "message_count": 2,
+            "message_ids": [
+              "17767b09-c798-5464-bb8f-2ed6486380d8",
+              "57593c1e-dc01-5570-b263-4198c4c2f4cc"
+            ],
+            "reply_to_message_id": "57593c1e-dc01-5570-b263-4198c4c2f4cc",
+            "shape": "one_to_one",
+            "state": "your_turn",
+            "subject": "Pricing copy for the docs",
+            "thread_id": "fc2ba9d8-8357-5c94-9ee4-c15990a4262d"
+          }
+        ],
+        "turn_since": "2026-12-16T16:37:11Z",
+        "unread": true,
+        "usual_reply_seconds": 2820,
+        "why": "Here because: Jon replied to your message, and you write to each other often (rule).",
+        "your_turn": true
+      },
+      {
+        "account_id": "190b5fb4-5733-5322-8aa6-5f775e603573",
+        "band": "your_turn",
+        "closeness": "occasional",
+        "id": "person:sam@okafor-lettings.example",
+        "kind": "person",
+        "last_at": "2026-12-16T21:37:11Z",
+        "overdue": false,
+        "person": {
+          "addresses": [
+            "sam@okafor-lettings.example"
+          ],
+          "id": "sam@okafor-lettings.example",
+          "name": "Sam Okafor"
+        },
+        "pinned": false,
+        "preview": {
+          "kind": "latest",
+          "message_id": "0b4d3589-bdf1-5ea1-9eef-6c51c8b3b32f",
+          "text": "Hi Alex, The renewal for next year is attached. Please sign and send it back by 19 December 2026. Also, are you around Thursday? The boiler\u2026"
+        },
+        "title": "Sam Okafor",
+        "topics": [
+          {
+            "account_id": "190b5fb4-5733-5322-8aa6-5f775e603573",
+            "last_at": "2026-12-16T21:37:11Z",
+            "message_count": 2,
+            "message_ids": [
+              "27bfc039-28f3-56dd-96d9-85633f3d2264",
+              "0b4d3589-bdf1-5ea1-9eef-6c51c8b3b32f"
+            ],
+            "reply_to_message_id": "0b4d3589-bdf1-5ea1-9eef-6c51c8b3b32f",
+            "shape": "one_to_one",
+            "state": "your_turn",
+            "subject": "Lease renewal",
+            "thread_id": "d849669a-9c7c-5479-bd2f-f2522cf8c316"
+          }
+        ],
+        "turn_since": "2026-12-16T21:37:11Z",
+        "unread": true,
+        "why": "Here because: Sam replied to your message, and you've written before (rule).",
+        "your_turn": true
+      }
+    ],
+    "your_turn_split": {
+      "others": 1,
+      "write_with": 3
+    }
+  }
+}

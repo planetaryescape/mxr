@@ -1,0 +1,186 @@
+import Foundation
+import Testing
+@testable import Mxr
+
+struct MxrWireDecodingTests {
+    private func fixtureData(_ name: String) throws -> Data {
+        let bundle = Bundle(for: BundleFinder.self)
+        if let url = bundle.url(forResource: name, withExtension: "json", subdirectory: "Fixtures")
+            ?? bundle.url(forResource: name, withExtension: "json") {
+            return try Data(contentsOf: url)
+        }
+        let fallback = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .appendingPathComponent("Fixtures")
+            .appendingPathComponent("\(name).json")
+        return try Data(contentsOf: fallback)
+    }
+
+    @Test func decodesLiveMxrFixtures() throws {
+        let decoder = MxrJSON.makeDecoder()
+
+        let health = try decoder.decode(MxrHealthResponse.self, from: fixtureData("health"))
+        #expect(health.protocol_version >= MxrAPIClient.minSupportedProtocol)
+
+        let ready = try decoder.decode(MxrRemoteReadyResponse.self, from: fixtureData("ready"))
+        #expect(!ready.workspace.workspace_id.isEmpty)
+        #expect(ready.capabilities.contains("mail_read"))
+
+        let accounts = try decoder.decode(MxrAccountsEnvelope.self, from: fixtureData("accounts"))
+        #expect(!accounts.accounts.isEmpty)
+        #expect(accounts.accounts.first?.color_slot != nil)
+
+        let freshness = try decoder.decode(MxrFreshnessEnvelope.self, from: fixtureData("freshness"))
+        #expect(!freshness.freshness.accounts.isEmpty)
+
+        let rail = try decoder.decode(MxrRailEnvelope.self, from: fixtureData("rail"))
+        #expect(!rail.rail.entries.isEmpty)
+
+        let now = try decoder.decode(MxrNowEnvelope.self, from: fixtureData("now"))
+        #expect(!now.now.header.isEmpty)
+
+        let arrivals = try decoder.decode(MxrArrivalsEnvelope.self, from: fixtureData("arrivals"))
+        #expect(!arrivals.arrivals.line.isEmpty)
+
+        let people = try decoder.decode(MxrMessagesEnvelope.self, from: fixtureData("people"))
+        #expect(!people.messages.header.isEmpty)
+
+        let todos = try decoder.decode(MxrTodoRunwayEnvelope.self, from: fixtureData("todos"))
+        #expect(!todos.runway.header.isEmpty)
+
+        let updates = try decoder.decode(MxrUpdatesEnvelope.self, from: fixtureData("updates"))
+        #expect(!updates.digest.header.isEmpty)
+
+        let reading = try decoder.decode(MxrReadingEnvelope.self, from: fixtureData("reading"))
+        #expect(!reading.edition.header.isEmpty)
+
+        let records = try decoder.decode(MxrRecordLedgerEnvelope.self, from: fixtureData("records"))
+        #expect(!records.ledger.header.isEmpty)
+
+        let subs = try decoder.decode(MxrRecordSubscriptionsEnvelope.self, from: fixtureData("records_subs"))
+        #expect(!subs.subscriptions.header.isEmpty)
+
+        let inbox = try decoder.decode(MxrMailboxResponse.self, from: fixtureData("mailbox_inbox"))
+        #expect(!inbox.mailbox.groups.isEmpty)
+
+        let thread = try decoder.decode(MxrThreadResponse.self, from: fixtureData("thread"))
+        #expect(!thread.messages.isEmpty)
+
+        let search = try decoder.decode(MxrSearchPage.self, from: fixtureData("search"))
+        #expect(search.total >= 0)
+
+        let saved = try decoder.decode(MxrSavedSearchesEnvelope.self, from: fixtureData("saved_searches"))
+        #expect(!saved.searches.isEmpty)
+
+        let snoozed = try decoder.decode(MxrSnoozedEnvelope.self, from: fixtureData("snoozed"))
+        #expect(!snoozed.snoozed.isEmpty)
+
+        let presets = try decoder.decode(MxrSnoozePresetsEnvelope.self, from: fixtureData("snooze_presets"))
+        #expect(!presets.presets.isEmpty)
+
+        let changes = try decoder.decode(MxrChangesResponse.self, from: fixtureData("changes"))
+        #expect(!changes.cursor.isEmpty)
+    }
+
+    @Test func cacheStoreRoundTripsSnapshotsFTSAndOutbox() async {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let store = MxrCacheStore(directory: dir)
+        let ns = "https://mxr.example::ws1::1"
+
+        let sample = SampleMailboxProvider.nowData()
+        await store.saveSnapshot(sample, key: "now", namespace: ns)
+        let loaded = await store.loadSnapshot(MxrNowData.self, key: "now", namespace: ns)
+        #expect(loaded?.value.headline == sample.headline)
+
+        let inboxRows = SampleMailboxProvider.mailboxInbox().mailbox.groups.flatMap(\.rows)
+        await store.indexMessages(inboxRows, namespace: ns)
+        let hits = await store.searchOffline(query: "RustConf", namespace: ns)
+        #expect(hits.count == 1)
+        #expect(hits.first?.threadID == "thr-pat-rustconf")
+
+        let action = PendingActionRecord(namespace: ns, kind: "archive", payloadJSON: "[\"m1\"]")
+        await store.enqueueAction(action)
+        let pending = await store.listPendingActions(namespace: ns)
+        #expect(pending.count == 1)
+        await store.removePendingAction(id: action.id)
+        let afterRemove = await store.listPendingActions(namespace: ns)
+        #expect(afterRemove.isEmpty)
+        try? FileManager.default.removeItem(at: dir)
+    }
+
+    @Test func htmlAnalysisBlocksTrackersAndRewritesCID() {
+        let raw = """
+        <table width="600"><tr><td>
+        <script>alert(1)</script>
+        <img src="https://track.hubspot.com/open.gif" width="1" height="1" />
+        <img src="cid:hero@mail" />
+        <div class="gmail_quote">Earlier quoted text</div>
+        </td></tr></table>
+        """
+        let result = EmailHTMLAnalysis.analyze(rawHTML: raw, allowRemoteImages: false, showQuotedText: false)
+        #expect(result.isComplexHTML)
+        #expect(result.trackerCount == 1)
+        #expect(result.blockedHosts.contains("track.hubspot.com"))
+        #expect(result.hasQuotedText)
+        #expect(!result.sanitizedHTML.contains("<script"))
+        #expect(result.sanitizedHTML.contains("mxr-cid://asset/hero@mail"))
+    }
+
+    @Test func accessKeyValidationCatchesInvalidShapes() {
+        #expect(MxrAPIClient.validateAccessKeyShape("") != nil)
+        #expect(MxrAPIClient.validateAccessKeyShape("browser:123:" + String(repeating: "a", count: 64)) != nil)
+        #expect(MxrAPIClient.validateAccessKeyShape("client-1:short") != nil)
+        #expect(MxrAPIClient.validateAccessKeyShape("client-1:" + String(repeating: "a", count: 64)) == nil)
+    }
+
+    @Test func attachmentChunkPlanSplitsBytesAndComputesSHA256() {
+        let payload = Data("hello mxr attachment".utf8)
+        let plan = MxrAPIClient.buildAttachmentChunkPlan(data: payload, resourceID: "res-1", chunkSize: 8)
+        #expect(plan.resourceID == "res-1")
+        #expect(plan.totalBytes == UInt64(payload.count))
+        #expect(plan.sha256Hex.count == 64)
+        #expect(plan.chunks.count == 3)
+        #expect(plan.chunks.map(\.offset) == [0, 8, 16])
+        var rebuilt = Data()
+        for chunk in plan.chunks {
+            if let decoded = Data(base64Encoded: chunk.base64) {
+                rebuilt.append(decoded)
+            }
+        }
+        #expect(rebuilt == payload)
+    }
+
+    @Test func notificationCandidateDiffFiltersSeenAndRespectsPreferences() {
+        let now = SampleMailboxProvider.nowData()
+        let codes = SampleMailboxProvider.codes()
+        let all = MXNotificationManager.collectNewCandidates(
+            from: now,
+            codes: codes,
+            preferences: MXNotificationPreferences(peopleEnabled: true, todosEnabled: true, codesEnabled: true),
+            seenIDs: []
+        )
+        #expect(all.contains(where: { $0.category == "person" }))
+        #expect(all.contains(where: { $0.category == "todo" }))
+        #expect(all.contains(where: { $0.category == "code" }))
+
+        let seen = Set(all.map(\.id))
+        let secondPass = MXNotificationManager.collectNewCandidates(
+            from: now,
+            codes: codes,
+            preferences: MXNotificationPreferences(peopleEnabled: true, todosEnabled: true, codesEnabled: true),
+            seenIDs: seen
+        )
+        #expect(secondPass.isEmpty)
+
+        let peopleOnly = MXNotificationManager.collectNewCandidates(
+            from: now,
+            codes: codes,
+            preferences: MXNotificationPreferences(peopleEnabled: true, todosEnabled: false, codesEnabled: false),
+            seenIDs: []
+        )
+        #expect(!peopleOnly.isEmpty)
+        #expect(peopleOnly.allSatisfy { $0.category == "person" })
+    }
+}
+
+private final class BundleFinder {}

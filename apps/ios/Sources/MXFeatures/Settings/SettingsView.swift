@@ -1,0 +1,418 @@
+import SwiftUI
+import UIKit
+import UserNotifications
+
+public struct SettingsView: View {
+    @Environment(AppStore.self) private var store
+    @Environment(\.mxTheme) private var theme
+    @State private var showSignOutProof: Bool = false
+
+    public init() {}
+
+    public var body: some View {
+        @Bindable var bindableStore = store
+
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                MXSectionHeader("Appearance")
+
+                VStack(alignment: .leading, spacing: MXSpace.m) {
+                    HStack(spacing: MXSpace.m) {
+                        ForEach(MXThemeID.allCases, id: \.self) { id in
+                            themeSwatch(id)
+                        }
+                    }
+
+                    Toggle(isOn: Binding(
+                        get: { store.themeMode == .system },
+                        set: { on in store.themeModeRaw = on ? MXThemeMode.system.rawValue : MXThemeMode.midnight.rawValue }
+                    )) {
+                        Text("Match system appearance")
+                            .mxFont(.body)
+                            .foregroundStyle(theme.text1)
+                    }
+                    .tint(theme.signal)
+
+                    VStack(alignment: .leading, spacing: MXSpace.xs) {
+                        Text("Density")
+                            .mxFont(.meta)
+                            .foregroundStyle(theme.text2)
+                        MXSegmentedControl(
+                            selection: $bindableStore.densityRaw,
+                            segments: [
+                                MXSegment(MXDensity.compact.rawValue, title: "Compact"),
+                                MXSegment(MXDensity.regular.rawValue, title: "Regular"),
+                                MXSegment(MXDensity.comfortable.rawValue, title: "Comfortable")
+                            ]
+                        )
+                    }
+
+                    Toggle("Show snippet in Inbox", isOn: $bindableStore.showInboxSnippet)
+                        .mxFont(.body)
+                        .foregroundStyle(theme.text1)
+                        .tint(theme.signal)
+
+                    HStack {
+                        Text("App icon")
+                            .mxFont(.body)
+                            .foregroundStyle(theme.text1)
+                        Spacer()
+                        HStack(spacing: MXSpace.s) {
+                            iconChoice("Midnight", name: nil)
+                            iconChoice("Paper", name: "AppIconPaper")
+                            iconChoice("Eclipse", name: "AppIconEclipse")
+                        }
+                    }
+                }
+                .padding(.horizontal, MXSpace.pageX)
+                .padding(.vertical, MXSpace.m)
+
+                MXHairline()
+                MXSectionHeader("Reading")
+
+                VStack(alignment: .leading, spacing: MXSpace.m) {
+                    Stepper(value: $bindableStore.readerFontOffset, in: -2...4) {
+                        HStack {
+                            Text("Reader text size")
+                                .mxFont(.body)
+                                .foregroundStyle(theme.text1)
+                            Spacer()
+                            Text(store.readerFontOffset == 0 ? "Default" : String(format: "%+d pt", store.readerFontOffset))
+                                .mxFont(.meta)
+                                .foregroundStyle(theme.text2)
+                        }
+                    }
+
+                    pickerRow(title: "HTML mail", selection: $bindableStore.htmlDefaultRaw, options: HTMLDefaultChoice.allCases.map { ($0.rawValue, $0.title) })
+                    pickerRow(title: "Load remote images", selection: $bindableStore.remoteImagePolicyRaw, options: RemoteImagePolicy.allCases.map { ($0.rawValue, $0.title) })
+                }
+                .padding(.horizontal, MXSpace.pageX)
+                .padding(.vertical, MXSpace.m)
+
+                MXHairline()
+                MXSectionHeader("Triage and compose")
+
+                VStack(alignment: .leading, spacing: MXSpace.m) {
+                    pickerRow(title: "After an action", selection: $bindableStore.afterActionRaw, options: AfterActionChoice.allCases.map { ($0.rawValue, $0.title) })
+                    pickerRow(title: "Fourth tab", selection: $bindableStore.fourthTabRaw, options: FourthTabChoice.allCases.map { ($0.rawValue, $0.title) })
+
+                    HStack {
+                        Text("Undo send window")
+                            .mxFont(.body)
+                            .foregroundStyle(theme.text1)
+                        Spacer()
+                        Picker("Undo send window", selection: $bindableStore.undoSendSeconds) {
+                            Text("Off").tag(0)
+                            Text("5 s").tag(5)
+                            Text("10 s").tag(10)
+                            Text("30 s").tag(30)
+                        }
+                        .tint(theme.signal)
+                    }
+
+                    Toggle("Haptics", isOn: $bindableStore.hapticsEnabled)
+                        .mxFont(.body)
+                        .foregroundStyle(theme.text1)
+                        .tint(theme.signal)
+                }
+                .padding(.horizontal, MXSpace.pageX)
+                .padding(.vertical, MXSpace.m)
+
+                MXHairline()
+                SettingsNotificationsSection()
+
+                MXHairline()
+                MXSectionHeader("Server")
+
+                VStack(alignment: .leading, spacing: MXSpace.s) {
+                    keyValueRow("Server", store.credentials?.serverURL ?? "Not connected")
+                    keyValueRow("Phone", store.credentials?.deviceName ?? UIDevice.current.name)
+                    keyValueRow("Workspace", store.credentials?.workspaceID ?? "Pending")
+                    keyValueRow("Capabilities", (store.credentials?.capabilities ?? []).joined(separator: ", "))
+                    keyValueRow("Event stream", store.isSSEConnected ? "Connected" : "Reconnecting")
+
+                    MXDestructiveButton("Sign out of this server") {
+                        showSignOutProof = true
+                    }
+                    .padding(.top, MXSpace.s)
+                }
+                .padding(.horizontal, MXSpace.pageX)
+                .padding(.vertical, MXSpace.m)
+
+                MXHairline()
+                MXSectionHeader("About")
+
+                VStack(alignment: .leading, spacing: MXSpace.xs) {
+                    let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
+                    let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
+                    keyValueRow("Version", "\(version) (\(build))")
+                    keyValueRow("Font", "Recursive (SIL OFL)")
+                }
+                .padding(.horizontal, MXSpace.pageX)
+                .padding(.vertical, MXSpace.m)
+            }
+            .padding(.bottom, 80)
+        }
+        .background(theme.inkDesk.ignoresSafeArea())
+        .mxInlineTitle("Settings")
+        .toolbar(.hidden, for: .tabBar)
+        .sheet(isPresented: $showSignOutProof) {
+            MXProofSheet(
+                title: "Sign out of this server?",
+                explanation: "This removes cached mail and credentials from this phone and asks the server to forget this registration.",
+                items: [
+                    MXProofItem(id: "server", primary: store.credentials?.serverURL ?? "Server", secondary: "Deregister this phone"),
+                    MXProofItem(id: "cache", primary: "Local SQLite cache", secondary: "Cleared from this device")
+                ],
+                applyTitle: "Sign out",
+                onApply: {
+                    showSignOutProof = false
+                    Task { await store.signOut() }
+                },
+                onCancel: {
+                    showSignOutProof = false
+                }
+            )
+        }
+    }
+
+    private func themeSwatch(_ id: MXThemeID) -> some View {
+        let preview = id.theme
+        let selected = store.themeModeRaw == id.rawValue
+        return Button {
+            MXHaptics.shared.screeningChoice()
+            store.themeModeRaw = id.rawValue
+        } label: {
+            VStack(spacing: MXSpace.xs) {
+                VStack(spacing: 0) {
+                    preview.inkDesk.frame(height: 16)
+                    preview.inkLamp.frame(height: 12)
+                    HStack(spacing: 0) {
+                        preview.text1
+                        preview.signal
+                    }
+                    .frame(height: 16)
+                }
+                .frame(width: 52, height: 44)
+                .clipShape(RoundedRectangle(cornerRadius: MXRadius.control, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: MXRadius.control, style: .continuous)
+                        .strokeBorder(selected ? theme.signal : theme.rule, lineWidth: selected ? 2 : 1)
+                )
+
+                Text(id.displayName)
+                    .mxFont(.meta)
+                    .foregroundStyle(selected ? theme.text1 : theme.text2)
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func iconChoice(_ title: String, name: String?) -> some View {
+        Button(title) {
+            UIApplication.shared.setAlternateIconName(name)
+        }
+        .mxFont(.meta)
+        .foregroundStyle(theme.signal)
+        .padding(.horizontal, MXSpace.s)
+        .padding(.vertical, 6)
+        .overlay(
+            RoundedRectangle(cornerRadius: MXRadius.control, style: .continuous)
+                .strokeBorder(theme.rule, lineWidth: 1)
+        )
+    }
+
+    private func pickerRow(title: String, selection: Binding<String>, options: [(String, String)]) -> some View {
+        HStack {
+            Text(title)
+                .mxFont(.body)
+                .foregroundStyle(theme.text1)
+            Spacer()
+            Picker(title, selection: selection) {
+                ForEach(options, id: \.0) { value, label in
+                    Text(label).tag(value)
+                }
+            }
+            .tint(theme.signal)
+        }
+        .frame(minHeight: MXHit.min)
+    }
+
+    private func keyValueRow(_ key: String, _ value: String) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(key)
+                .mxFont(.body)
+                .foregroundStyle(theme.text2)
+            Spacer()
+            Text(value)
+                .mxFont(.meta)
+                .foregroundStyle(theme.text1)
+                .multilineTextAlignment(.trailing)
+        }
+        .frame(minHeight: 34)
+    }
+}
+
+public struct AccountsSettingsView: View {
+    @Environment(AppStore.self) private var store
+    @Environment(\.mxTheme) private var theme
+
+    public init() {}
+
+    public var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                MXSectionHeader("Connected accounts")
+                ForEach(store.accounts) { account in
+                    HStack(spacing: MXSpace.m) {
+                        MXAccountMark(tag: account.shortTag, slot: store.accountSlot(for: account.id))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(account.name)
+                                .mxFont(.bodyStrong)
+                                .foregroundStyle(theme.text1)
+                            Text(account.email)
+                                .mxFont(.meta)
+                                .foregroundStyle(theme.text2)
+                        }
+                        Spacer()
+                        if let provider = account.provider {
+                            Text(provider)
+                                .mxFont(.meta)
+                                .foregroundStyle(theme.text3)
+                        }
+                    }
+                    .padding(.horizontal, MXSpace.pageX)
+                    .frame(minHeight: 56)
+                }
+            }
+        }
+        .background(theme.inkDesk.ignoresSafeArea())
+        .mxInlineTitle("Accounts")
+        .toolbar(.hidden, for: .tabBar)
+    }
+}
+
+struct SettingsNotificationsSection: View {
+    @Environment(AppStore.self) private var store
+    @Environment(\.mxTheme) private var theme
+    @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
+
+    @State private var isRequesting = false
+    @State private var isSendingTest = false
+    @State private var note: String?
+
+    var body: some View {
+        @Bindable var notifications = MXNotificationManager.shared
+
+        VStack(alignment: .leading, spacing: 0) {
+            MXSectionHeader("Notifications")
+
+            VStack(alignment: .leading, spacing: MXSpace.m) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Status")
+                        .mxFont(.body)
+                        .foregroundStyle(theme.text2)
+                    Spacer()
+                    Text(notifications.statusLabel)
+                        .mxFont(.meta)
+                        .foregroundStyle(notifications.authorizationStatus == .denied ? theme.danger : theme.text1)
+                        .multilineTextAlignment(.trailing)
+                }
+                .frame(minHeight: 34)
+
+                switch notifications.authorizationStatus {
+                case .notDetermined:
+                    Text("Get a nudge when someone is waiting on you, a to-do comes due, or a sign-in code arrives.")
+                        .mxFont(.meta)
+                        .foregroundStyle(theme.text3)
+                        .fixedSize(horizontal: false, vertical: true)
+                    MXPrimaryButton(isRequesting ? "Asking..." : "Enable notifications", fullWidth: true) {
+                        Task { await enable() }
+                    }
+                    .disabled(isRequesting)
+                case .denied:
+                    Text("iOS is blocking notifications for mxr. Turn them on in iOS Settings.")
+                        .mxFont(.meta)
+                        .foregroundStyle(theme.text3)
+                        .fixedSize(horizontal: false, vertical: true)
+                    MXSecondaryButton("Open iOS Settings", fullWidth: true) {
+                        if let url = URL(string: UIApplication.openSettingsURLString) {
+                            openURL(url)
+                        }
+                    }
+                default:
+                    if notifications.isAuthorized {
+                        toggleRow("People waiting on you", isOn: $notifications.peopleEnabled)
+                        toggleRow("Due and overdue to-dos", isOn: $notifications.todosEnabled)
+                        toggleRow("Sign-in codes", isOn: $notifications.codesEnabled)
+                        if let error = notifications.lastRegistrationError {
+                            Text("Push registration failed: \(error)")
+                                .mxFont(.meta)
+                                .foregroundStyle(theme.cue)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        HStack(spacing: MXSpace.s) {
+                            Button(isSendingTest ? "Sending..." : "Send test notification") {
+                                Task { await sendTest() }
+                            }
+                            .buttonStyle(MXQuietButtonStyle(tone: .signal))
+                            .disabled(isSendingTest)
+                            .padding(.leading, -MXSpace.s)
+                            Spacer()
+                        }
+                    }
+                }
+
+                if let note {
+                    Text(note)
+                        .mxFont(.meta)
+                        .foregroundStyle(theme.text3)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(.horizontal, MXSpace.pageX)
+            .padding(.vertical, MXSpace.m)
+        }
+        .task {
+            await MXNotificationManager.shared.refreshStatus()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .active else { return }
+            Task { await MXNotificationManager.shared.refreshStatus() }
+        }
+    }
+
+    private func toggleRow(_ title: String, isOn: Binding<Bool>) -> some View {
+        Toggle(isOn: isOn) {
+            Text(title)
+                .mxFont(.body)
+                .foregroundStyle(theme.text1)
+        }
+        .tint(theme.signal)
+        .frame(minHeight: MXHit.min)
+    }
+
+    private func enable() async {
+        guard !isRequesting else { return }
+        isRequesting = true
+        defer { isRequesting = false }
+        note = nil
+        let granted = await MXNotificationManager.shared.requestAuthorization()
+        if granted {
+            await store.syncPushRegistration()
+        } else {
+            note = "Notifications stay off. You can turn them on later in iOS Settings."
+        }
+    }
+
+    private func sendTest() async {
+        guard !isSendingTest else { return }
+        isSendingTest = true
+        defer { isSendingTest = false }
+        let sent = await MXNotificationManager.shared.sendTestNotification()
+        note = sent ? "Test sent. It arrives in a moment." : "Could not send a test notification."
+        if !sent { MXHaptics.shared.failure() }
+    }
+}

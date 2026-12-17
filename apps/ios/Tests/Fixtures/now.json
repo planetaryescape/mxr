@@ -1,0 +1,316 @@
+{
+  "kind": "Now",
+  "now": {
+    "coming_up": [
+      {
+        "at": "2026-12-07T12:00:00Z",
+        "group_id": "sub_8affeadd4ba700b5",
+        "kind": "missed_charge",
+        "label": "No Headspace charge since 7 Nov; expected around 7 Dec",
+        "record_id": "rec_f3b75391a0974b3f9620fe1f7022ff81"
+      },
+      {
+        "at": "2026-12-15T12:00:00Z",
+        "group_id": "sub_0003bc419b93a05d",
+        "kind": "price_change",
+        "label": "Netflix went up from \u00a310.99 to \u00a312.99 on 15 Dec",
+        "record_id": "rec_78ea320158b64ac69a2a6b73aab0658d"
+      },
+      {
+        "at": "2026-12-20T00:37:11Z",
+        "group_id": "grp_f63557116ad4433683ba31c94f668a25",
+        "kind": "trip",
+        "label": "Lisbon, December 2026 \u00b7 in 3 days",
+        "record_id": "rec_0d44f835a9ad46f8be96d603fc5ad9d3"
+      }
+    ],
+    "due_soon": {
+      "todos": [],
+      "total": 0
+    },
+    "first_run": {
+      "complete": false,
+      "reached": "2026-11-30T06:23:11Z",
+      "scanned": 3000
+    },
+    "generated_at": "2026-12-17T00:51:29.004026621Z",
+    "header": "The few things that need you now, from every mode.",
+    "headline": "Thursday night. 4 people waiting on you.",
+    "item_count": 4,
+    "next_at": "2026-12-17T09:00:00Z",
+    "not_now": "Not now: Newsletters 92 this week",
+    "people": {
+      "more_line": "and 1 more in Messages",
+      "rows": [
+        {
+          "row": {
+            "account_id": "190b5fb4-5733-5322-8aa6-5f775e603573",
+            "age_seconds": 58458,
+            "counterparty_email": "samir@launchpad.example",
+            "counterparty_name": "Samir Patel",
+            "lane": "owed",
+            "message_id": "9ec389f4-4fab-525c-ad88-75b8b1604b6f",
+            "message_ids": [
+              "81e16f76-ffe2-54b5-9d47-34632569e09a",
+              "9ec389f4-4fab-525c-ad88-75b8b1604b6f"
+            ],
+            "overdue": true,
+            "reason": "replied to your message",
+            "since": "2026-12-16T08:37:11Z",
+            "starred": false,
+            "subject": "Contract renewal",
+            "thread_id": "ec0899ca-23fa-5c05-9c66-031e99f253ef",
+            "unread": true,
+            "usual_samples": 451,
+            "usual_seconds": 2820
+          },
+          "why": "your turn since yesterday"
+        },
+        {
+          "row": {
+            "account_id": "190b5fb4-5733-5322-8aa6-5f775e603573",
+            "age_seconds": 29658,
+            "counterparty_email": "jon@papertrail.example",
+            "counterparty_name": "Jon Bell",
+            "lane": "owed",
+            "message_id": "57593c1e-dc01-5570-b263-4198c4c2f4cc",
+            "message_ids": [
+              "17767b09-c798-5464-bb8f-2ed6486380d8",
+              "57593c1e-dc01-5570-b263-4198c4c2f4cc"
+            ],
+            "overdue": true,
+            "reason": "replied to your message",
+            "since": "2026-12-16T16:37:11Z",
+            "starred": false,
+            "subject": "Pricing copy for the docs",
+            "thread_id": "fc2ba9d8-8357-5c94-9ee4-c15990a4262d",
+            "unread": true,
+            "usual_samples": 582,
+            "usual_seconds": 2820
+          },
+          "why": "your turn since yesterday"
+        },
+        {
+          "row": {
+            "account_id": "190b5fb4-5733-5322-8aa6-5f775e603573",
+            "age_seconds": 11658,
+            "counterparty_email": "sam@okafor-lettings.example",
+            "counterparty_name": "Sam Okafor",
+            "lane": "owed",
+            "message_id": "0b4d3589-bdf1-5ea1-9eef-6c51c8b3b32f",
+            "message_ids": [
+              "27bfc039-28f3-56dd-96d9-85633f3d2264",
+              "0b4d3589-bdf1-5ea1-9eef-6c51c8b3b32f"
+            ],
+            "overdue": false,
+            "reason": "replied to your message",
+            "since": "2026-12-16T21:37:11Z",
+            "starred": false,
+            "subject": "Lease renewal",
+            "thread_id": "d849669a-9c7c-5479-bd2f-f2522cf8c316",
+            "unread": true,
+            "usual_samples": 0
+          },
+          "why": "your turn since yesterday"
+        }
+      ],
+      "split": {
+        "others": 1,
+        "write_with": 3
+      },
+      "total": 4
+    },
+    "updates": {
+      "cut_label": "16:30",
+      "early": false,
+      "headline": "18 need a look, 12 changed. 4530 routine from 61 sources.",
+      "let_go_line": "Let go of 14754 updates from 52 sources, 533 of them not shown (tuned or expired); 3 also in Todos stay there.",
+      "line": "14228 updates from 50 sources. Most from Fernhill Hosting, Nora Kim and Leo Park.",
+      "lines": [
+        {
+          "account_id": "190b5fb4-5733-5322-8aa6-5f775e603573",
+          "auto_todo": {
+            "reason_code": "not_recorded",
+            "reason_text": "Not created automatically: it arrived before mxr kept sender checks.",
+            "state": "not_created"
+          },
+          "count": 1,
+          "fact": "Security alert: New sign-in from Chrome on Windows",
+          "fact_message_id": "fda244fd-d5c2-5a2d-9bb7-29898eb2173c",
+          "fact_source": "subject",
+          "id": "190b5fb4-5733-5322-8aa6-5f775e603573|google.com|needs|security alert: new sign-in from chrome on windows",
+          "latest_at": "2026-12-16T14:48:00Z",
+          "latest_message_id": "fda244fd-d5c2-5a2d-9bb7-29898eb2173c",
+          "latest_message_pinned": false,
+          "latest_thread_id": "105e59a4-77f9-57a0-bc94-69b7ab7236e3",
+          "message_ids": [
+            "fda244fd-d5c2-5a2d-9bb7-29898eb2173c"
+          ],
+          "provenance": [
+            {
+              "evidence": "the subject, cleaned",
+              "field": "fact",
+              "source": "rule"
+            },
+            {
+              "evidence": "sign-in alert default",
+              "field": "window",
+              "source": "default"
+            }
+          ],
+          "section": "needs_a_look",
+          "seen_revision": "ded1dc887b720c75e3f4ea2f0095c4cdd28411065531adc8c14996d851c59c3a",
+          "sender_email": "no-reply@accounts.google.com",
+          "setting": "every_digest",
+          "signal": "needs_you",
+          "source_key": "google.com",
+          "source_name": "Google (accounts.google.com)",
+          "thread_ids": [
+            "105e59a4-77f9-57a0-bc94-69b7ab7236e3"
+          ],
+          "time_label": "14:48",
+          "todo_suggestion": "Suggested to-do: new sign-in alert from Google (accounts.google.com) (rule). t adds it. Not created automatically: it arrived before mxr kept sender checks.",
+          "todo_title": "Check new sign-in to Google (accounts.google.com)",
+          "unread": true,
+          "why": "Here because: an account security notice (rule). In the 16:30 digest."
+        },
+        {
+          "account_id": "190b5fb4-5733-5322-8aa6-5f775e603573",
+          "auto_todo": {
+            "reason_code": "not_recorded",
+            "reason_text": "Not created automatically: it arrived before mxr kept sender checks.",
+            "state": "not_created"
+          },
+          "count": 1,
+          "fact": "Payout of R 4,210.00 failed: bank declined",
+          "fact_message_id": "cca21e29-fe95-597a-90c1-28316b60dc29",
+          "fact_source": "subject",
+          "id": "190b5fb4-5733-5322-8aa6-5f775e603573|stripe.com|needs|payout of r <n> failed: bank declined",
+          "latest_at": "2026-12-16T13:06:00Z",
+          "latest_message_id": "cca21e29-fe95-597a-90c1-28316b60dc29",
+          "latest_message_pinned": false,
+          "latest_thread_id": "98461bfe-9da9-5b36-ac53-0ced1fe0af6d",
+          "message_ids": [
+            "cca21e29-fe95-597a-90c1-28316b60dc29"
+          ],
+          "numbers": [
+            {
+              "raw": "R 4,210.00",
+              "unit": "ZAR",
+              "value": 4210.0
+            }
+          ],
+          "provenance": [
+            {
+              "evidence": "the subject, cleaned",
+              "field": "fact",
+              "source": "rule"
+            },
+            {
+              "evidence": "quoted from the email: R 4,210.00",
+              "field": "numbers",
+              "source": "rule"
+            }
+          ],
+          "section": "needs_a_look",
+          "seen_revision": "6dee9bad6ee48aa7cb1d0e3ea8b2c722f2c99935523038e75f9b799e65c222c9",
+          "sender_email": "notifications@stripe.com",
+          "setting": "every_digest",
+          "signal": "needs_you",
+          "source_key": "stripe.com",
+          "source_name": "Stripe (stripe.com)",
+          "thread_ids": [
+            "98461bfe-9da9-5b36-ac53-0ced1fe0af6d"
+          ],
+          "time_label": "13:06",
+          "todo_suggestion": "Suggested to-do: failed payment from Stripe (stripe.com) (rule). t adds it. Not created automatically: it arrived before mxr kept sender checks.",
+          "todo_title": "Fix failed payment to Stripe (stripe.com)",
+          "unread": true,
+          "why": "Here because: automated sender (rule). In the 16:30 digest."
+        },
+        {
+          "account_id": "190b5fb4-5733-5322-8aa6-5f775e603573",
+          "auto_todo": {
+            "reason_code": "not_recorded",
+            "reason_text": "Not created automatically: it arrived before mxr kept sender checks.",
+            "state": "not_created"
+          },
+          "count": 1,
+          "fact": "We can't process your payment",
+          "fact_message_id": "8ae4f1e5-406c-5fa9-b138-f995447af67b",
+          "fact_source": "subject",
+          "id": "190b5fb4-5733-5322-8aa6-5f775e603573|spotify.com|needs|we can't process your payment",
+          "latest_at": "2026-12-16T00:37:11Z",
+          "latest_message_id": "8ae4f1e5-406c-5fa9-b138-f995447af67b",
+          "latest_message_pinned": false,
+          "latest_thread_id": "ed97d893-13e8-5bba-b7e2-09c0331b0f7d",
+          "message_ids": [
+            "8ae4f1e5-406c-5fa9-b138-f995447af67b"
+          ],
+          "numbers": [
+            {
+              "raw": "\u00a311.99",
+              "unit": "GBP",
+              "value": 11.99
+            }
+          ],
+          "provenance": [
+            {
+              "evidence": "the subject, cleaned",
+              "field": "fact",
+              "source": "rule"
+            },
+            {
+              "evidence": "quoted from the email: \u00a311.99",
+              "field": "numbers",
+              "source": "rule"
+            }
+          ],
+          "section": "needs_a_look",
+          "seen_revision": "e7e7e69975d0953cc4dbe57db063625cf64cbe8d78ab341b023b203897a43eaa",
+          "sender_email": "no-reply@spotify.com",
+          "setting": "every_digest",
+          "signal": "needs_you",
+          "source_key": "spotify.com",
+          "source_name": "Spotify (spotify.com)",
+          "thread_ids": [
+            "ed97d893-13e8-5bba-b7e2-09c0331b0f7d"
+          ],
+          "time_label": "00:37",
+          "todo_suggestion": "Suggested to-do: failed payment from Spotify (spotify.com) (rule). t adds it. Not created automatically: it arrived before mxr kept sender checks.",
+          "todo_title": "Fix failed payment to Spotify (spotify.com)",
+          "unread": true,
+          "why": "Here because: repeated subject templates with bulk precedence, and no correspondence history (rule). In the 16:30 digest."
+        }
+      ],
+      "message_count": 14228,
+      "more_line": "+27 more, 4530 routine",
+      "selection_token": "1b26ddec42a64bb8",
+      "since": "2026-12-16T16:30:00Z",
+      "source_count": 50,
+      "thread_ids": [
+        "105e59a4-77f9-57a0-bc94-69b7ab7236e3",
+        "98461bfe-9da9-5b36-ac53-0ced1fe0af6d",
+        "ed97d893-13e8-5bba-b7e2-09c0331b0f7d"
+      ],
+      "title": "Yesterday afternoon's digest",
+      "top_sources": [
+        {
+          "count": 8968,
+          "sender_email": "accounts@fernhill.demo.mxr.local",
+          "sender_name": "Fernhill Hosting"
+        },
+        {
+          "count": 433,
+          "sender_email": "nora@foundry.example",
+          "sender_name": "Nora Kim"
+        },
+        {
+          "count": 428,
+          "sender_email": "leo@workbench.example",
+          "sender_name": "Leo Park"
+        }
+      ]
+    }
+  }
+}

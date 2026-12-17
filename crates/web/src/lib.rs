@@ -35,6 +35,7 @@ pub mod remote_gateway;
 #[cfg(test)]
 mod remote_gateway_tests;
 mod remote_passkey;
+mod remote_push;
 mod request_types;
 mod routes_v6;
 mod row_labels;

@@ -1,0 +1,123 @@
+name: Mxr
+options:
+  bundleIdPrefix: xyz.planetaryescape
+  deploymentTarget:
+    iOS: "26.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    DEVELOPMENT_TEAM: $(MXR_DEVELOPMENT_TEAM)
+    MXR_DEVELOPMENT_TEAM: WAVMJLFY95
+    MXR_APP_BUNDLE_ID: xyz.planetaryescape.Mxr
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    CODE_SIGN_STYLE: Automatic
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+    STRING_CATALOG_GENERATE_SYMBOLS: NO
+targets:
+  Mxr:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources
+      - path: Resources
+        excludes:
+          - "**/*.md"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(MXR_APP_BUNDLE_ID)
+        PRODUCT_NAME: Mxr
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: YES
+        INFOPLIST_KEY_CFBundleDisplayName: mxr
+        SWIFT_STRICT_CONCURRENCY: complete
+      configs:
+        Debug:
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG
+    info:
+      path: Config/Info.plist
+      properties:
+        CFBundleDisplayName: mxr
+        CFBundleName: Mxr
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ITSAppUsesNonExemptEncryption: false
+        UIAppFonts:
+          - RecursiveVariable.ttf
+        UILaunchScreen:
+          UIColorName: LaunchInk
+        UIBackgroundModes:
+          - fetch
+          - remote-notification
+        BGTaskSchedulerPermittedIdentifiers:
+          - xyz.planetaryescape.Mxr.refresh
+        NSLocalNetworkUsageDescription: Connect to an mxr server running on your local network.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        CFBundleURLTypes:
+          - CFBundleURLName: xyz.planetaryescape.Mxr
+            CFBundleURLSchemes:
+              - mxr
+              - mailto
+        UIApplicationShortcutItems:
+          - UIApplicationShortcutItemType: mxr://compose
+            UIApplicationShortcutItemTitle: New message
+            UIApplicationShortcutItemIconSymbolName: square.and.pencil
+          - UIApplicationShortcutItemType: mxr://now
+            UIApplicationShortcutItemTitle: Now
+            UIApplicationShortcutItemIconSymbolName: sun.max
+          - UIApplicationShortcutItemType: mxr://messages
+            UIApplicationShortcutItemTitle: Messages
+            UIApplicationShortcutItemIconSymbolName: bubble.left.and.bubble.right
+          - UIApplicationShortcutItemType: mxr://todos
+            UIApplicationShortcutItemTitle: To do
+            UIApplicationShortcutItemIconSymbolName: checklist
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+  MxrTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests
+    dependencies:
+      - target: Mxr
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: xyz.planetaryescape.MxrTests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/Mxr.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Mxr
+        BUNDLE_LOADER: $(TEST_HOST)
+  MxrUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests
+    dependencies:
+      - target: Mxr
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: xyz.planetaryescape.MxrUITests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: Mxr
+schemes:
+  Mxr:
+    build:
+      targets:
+        Mxr: all
+    test:
+      targets:
+        - MxrTests
+        - MxrUITests
+    archive:
+      config: Release

@@ -199,8 +199,15 @@ pub(super) fn router_with_authority(
         passkeys,
         sign_in_limiter: Arc::new(SignInLimiter::new()),
     });
+    let push = crate::remote_push::RemotePushService::new(state.authority_client.socket());
     Ok(crate::router::app_with_state(app)
         .route("/api/v1/remote/ready", get(ready).with_state(state.clone()))
+        .route(
+            "/api/v1/remote/push/register",
+            post(crate::remote_push::register_push)
+                .delete(crate::remote_push::unregister_push)
+                .with_state(push),
+        )
         .route(
             "/api/v1/remote/browser-session",
             post(claim).with_state(state.clone()),
@@ -300,6 +307,7 @@ pub(super) fn native_bearer_router(authority_client: Arc<RemoteAuthority>) -> Ro
     let config = WebServerConfig::new(authority_client.socket().to_path_buf(), token)
         .with_auto_local_token(false);
     let app = AppState::new(config);
+    let push = crate::remote_push::RemotePushService::new(authority_client.socket());
     let state = Arc::new(BrowserState {
         app: app.clone(),
         origin: String::new(),
@@ -310,6 +318,12 @@ pub(super) fn native_bearer_router(authority_client: Arc<RemoteAuthority>) -> Ro
     });
     crate::router::native_api_with_state(app)
         .route("/api/v1/remote/ready", get(ready).with_state(state.clone()))
+        .route(
+            "/api/v1/remote/push/register",
+            post(crate::remote_push::register_push)
+                .delete(crate::remote_push::unregister_push)
+                .with_state(push),
+        )
         .layer(axum::middleware::from_fn_with_state(
             state,
             authorize_native_bearer,

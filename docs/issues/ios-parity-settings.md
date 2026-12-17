@@ -46,7 +46,7 @@ Google rejects it for mxr's Desktop OAuth client with `invalid_client`.
 
 ## Sound previews
 
-**Status:** fixed on `t3/mxr-ios-r2-extras`
+**Status:** fixed in c888b894c
 
 Settings > Sound on the phone now plays each tone, and the All done tone,
 before you pick it. The phone makes the tones with the same partials as the

@@ -51,6 +51,17 @@ public struct BoxesSheet: View {
         ]
     }
 
+    private var moreBoxes: [Box] {
+        [
+            Box(id: "owed", title: "Owed", glyph: .owed, count: 0, route: .owed),
+            Box(id: "focus", title: "Focus", glyph: .focus, count: 0, route: .focus),
+            Box(id: "promises", title: "Promises", glyph: .promises, count: 0, route: .promises),
+            Box(id: "deliveries", title: "Deliveries", glyph: .deliveries, count: 0, route: .deliveries),
+            Box(id: "activity", title: "Activity", glyph: .activity, count: 0, route: .activity),
+            Box(id: "analytics", title: "Analytics", glyph: .analytics, count: 0, route: .analytics)
+        ]
+    }
+
     private var userLabels: [MxrSidebarItem] {
         store.mailboxCache["inbox"]?.sidebar?.sections
             .first(where: { $0.id == "labels" })?.items ?? []
@@ -77,6 +88,16 @@ public struct BoxesSheet: View {
                             listRow(glyph: box.glyph, title: box.title, count: box.count, showsDivider: index < mailBoxes.count - 1) {
                                 onNavigate(box.route)
                             }
+                        }
+                    }
+
+                    HomeSectionTitle("More")
+                    HomeCard {
+                        ForEach(Array(moreBoxes.enumerated()), id: \.element.id) { index, box in
+                            listRow(glyph: box.glyph, title: box.title, count: box.count, showsDivider: index < moreBoxes.count - 1) {
+                                onNavigate(box.route)
+                            }
+                            .accessibilityIdentifier("boxes.\(box.id)")
                         }
                     }
 

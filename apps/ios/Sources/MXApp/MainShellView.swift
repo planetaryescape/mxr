@@ -188,6 +188,20 @@ public struct MainShellView: View {
             ReadingView(onNavigate: navigate, onManageAccounts: openAccounts)
         case .screener:
             ScreenerView()
+        case .owed:
+            OwedView(onNavigate: navigate)
+        case .focus:
+            FocusView(onNavigate: navigate)
+        case .deliveries:
+            DeliveriesView(onNavigate: navigate)
+        case .promises:
+            PromisesView(onNavigate: navigate)
+        case .activity:
+            ActivityView()
+        case .analytics:
+            AnalyticsListView(onNavigate: navigate)
+        case .analyticsDashboard(let id):
+            AnalyticsDashboardView(id: id, onNavigate: navigate)
         }
     }
 

@@ -347,6 +347,12 @@ struct SettingsNotificationsSection: View {
                         toggleRow("People waiting on you", isOn: $notifications.peopleEnabled)
                         toggleRow("Due and overdue to-dos", isOn: $notifications.todosEnabled)
                         toggleRow("Sign-in codes", isOn: $notifications.codesEnabled)
+                        if notifications.apnsDeviceToken == nil && notifications.lastRegistrationError == nil {
+                            Text("Waiting for an Apple Push token from iOS. Background checks still run.")
+                                .mxFont(.meta)
+                                .foregroundStyle(theme.text3)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                         if let error = notifications.lastRegistrationError {
                             Text("Push registration failed: \(error)")
                                 .mxFont(.meta)

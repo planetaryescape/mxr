@@ -37,6 +37,7 @@ public final class MXNotificationManager {
 
     public var authorizationStatus: UNAuthorizationStatus = .notDetermined
     public var apnsDeviceToken: String?
+    public var serverPushConfigured: Bool?
     public var lastRegistrationError: String?
     public var peopleEnabled: Bool {
         didSet { UserDefaults.standard.set(peopleEnabled, forKey: Keys.peopleEnabled) }
@@ -77,7 +78,16 @@ public final class MXNotificationManager {
     public var statusLabel: String {
         switch authorizationStatus {
         case .authorized, .provisional, .ephemeral:
-            return apnsDeviceToken != nil ? "Push and background active" : "Allowed on this phone"
+            if apnsDeviceToken != nil {
+                if serverPushConfigured == true {
+                    return "Instant push active"
+                }
+                if serverPushConfigured == false {
+                    return "Background active (server APNs off)"
+                }
+                return "Push and background active"
+            }
+            return "Allowed on this phone"
         case .denied:
             return "Blocked in iOS Settings"
         case .notDetermined:
@@ -116,10 +126,28 @@ public final class MXNotificationManager {
         }
     }
 
+    @discardableResult
+    public func requestAuthorizationIfNotDetermined() async -> Bool {
+        if ProcessInfo.processInfo.environment["MXR_TEST_SAMPLE_MODE"] == "1"
+            || ProcessInfo.processInfo.environment["MXR_TEST_DISABLE_NOTIFICATIONS"] == "1"
+            || ProcessInfo.processInfo.environment["MXR_TEST_SERVER_URL"] != nil {
+            await refreshStatus()
+            return isAuthorized
+        }
+        await refreshStatus()
+        guard authorizationStatus == .notDetermined else { return isAuthorized }
+        return await requestAuthorization()
+    }
+
     public func didRegisterForRemoteNotifications(deviceToken: Data) {
         let hex = deviceToken.map { String(format: "%02x", $0) }.joined()
         apnsDeviceToken = hex
+        lastRegistrationError = nil
         UserDefaults.standard.set(hex, forKey: Keys.apnsToken)
+    }
+
+    public func didFailToRegisterForRemoteNotifications(error: Error) {
+        lastRegistrationError = error.localizedDescription
     }
 
     public func syncPushRegistration(with api: MxrAPIClient, isSampleMode: Bool) async {
@@ -131,7 +159,8 @@ public final class MXNotificationManager {
         let sandbox = false
         #endif
         do {
-            try await api.registerPushDevice(deviceToken: token, bundleID: bundleID, sandbox: sandbox)
+            let configured = try await api.registerPushDevice(deviceToken: token, bundleID: bundleID, sandbox: sandbox)
+            serverPushConfigured = configured
             lastRegistrationError = nil
         } catch {
             lastRegistrationError = error.localizedDescription
@@ -273,6 +302,15 @@ public final class MxrAppDelegate: NSObject, UIApplicationDelegate, UNUserNotifi
     ) {
         Task { @MainActor in
             MXNotificationManager.shared.didRegisterForRemoteNotifications(deviceToken: deviceToken)
+        }
+    }
+
+    public func application(
+        _ application: UIApplication,
+        didFailToRegisterForRemoteNotificationsWithError error: Error
+    ) {
+        Task { @MainActor in
+            MXNotificationManager.shared.didFailToRegisterForRemoteNotifications(error: error)
         }
     }
 

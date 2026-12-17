@@ -29,6 +29,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(MXR_APP_BUNDLE_ID)
         PRODUCT_NAME: Mxr
+        CODE_SIGN_ENTITLEMENTS: Config/Mxr.entitlements
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: YES
         INFOPLIST_KEY_CFBundleDisplayName: mxr
@@ -36,6 +37,9 @@ targets:
       configs:
         Debug:
           SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG
+    dependencies:
+      - target: MxrShareExtension
+        embed: true
     info:
       path: Config/Info.plist
       properties:
@@ -54,6 +58,8 @@ targets:
         BGTaskSchedulerPermittedIdentifiers:
           - xyz.planetaryescape.Mxr.refresh
         NSLocalNetworkUsageDescription: Connect to an mxr server running on your local network.
+        NSCameraUsageDescription: Take a photo to attach to an email.
+        NSPhotoLibraryUsageDescription: Attach photos and videos to your emails.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
         CFBundleURLTypes:
@@ -85,6 +91,23 @@ targets:
           - UIInterfaceOrientationLandscapeRight
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
+  MxrShareExtension:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: ShareExtension
+        excludes:
+          - Info.plist
+      - path: Sources/Shared/SharedComposeHandoff.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(MXR_APP_BUNDLE_ID).ShareExtension
+        PRODUCT_NAME: MxrShareExtension
+        INFOPLIST_FILE: ShareExtension/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Config/MxrShareExtension.entitlements
+        SKIP_INSTALL: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SWIFT_STRICT_CONCURRENCY: complete
   MxrTests:
     type: bundle.unit-test
     platform: iOS

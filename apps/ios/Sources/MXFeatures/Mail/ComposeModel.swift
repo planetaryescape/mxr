@@ -265,6 +265,23 @@ final class ComposeModel {
         }
         subject = trigger.initialSubject ?? ""
         body = trigger.initialBody ?? ""
+        await addressFromThread(trigger)
+    }
+
+    private func addressFromThread(_ trigger: ComposeTrigger) async {
+        guard trigger.kind != "new", let store, let threadID = trigger.threadID,
+              let thread = await store.loadThread(threadID: threadID) else { return }
+        let rows = thread.messages.sorted { $0.date < $1.date }
+        guard let source = rows.first(where: { $0.id == trigger.messageID }) ?? rows.last else { return }
+        let own = Set(store.accounts.map { ComposeAddress.bare($0.email).lowercased() })
+        let addressing = ReplyAddressing(kind: trigger.kind, message: source, ownAddresses: own)
+        if to.isEmpty { to = addressing.to }
+        if cc.isEmpty { cc = addressing.cc }
+        if subject.isEmpty { subject = addressing.subject }
+        if !source.account_id.isEmpty, let account = store.account(for: source.account_id) {
+            accountID = account.id
+            fromAddress = account.email
+        }
     }
 
     private func apply(_ session: MxrComposeSession) {
@@ -508,5 +525,48 @@ enum ComposeAddress {
               !parts[1].hasPrefix("."), !parts[1].hasSuffix("."),
               !address.contains(where: { $0.isWhitespace }) else { return false }
         return true
+    }
+}
+
+struct ReplyAddressing: Equatable {
+    let to: [String]
+    let cc: [String]
+    let subject: String
+
+    init(kind: String, message: MxrMessageRow, ownAddresses: Set<String>) {
+        let senderRaw = message.sender_detail.flatMap { $0.contains("@") ? $0 : nil } ?? message.sender
+        let sender = ComposeAddress.bare(senderRaw)
+        let fromMe = ownAddresses.contains(sender.lowercased())
+        let recipients = message.to.map { ComposeAddress.bare($0.email) }
+        let copied = message.cc.map { ComposeAddress.bare($0.email) }
+        var seen = Set<String>()
+        func keep(_ list: [String]) -> [String] {
+            list.filter { address in
+                let key = address.lowercased()
+                return ComposeAddress.isValid(address) && !ownAddresses.contains(key) && seen.insert(key).inserted
+            }
+        }
+        switch kind {
+        case "forward":
+            to = []
+            cc = []
+        case "reply_all":
+            to = keep(fromMe ? recipients : [sender])
+            cc = keep((fromMe ? [] : recipients) + copied)
+        default:
+            to = keep(fromMe ? recipients : [sender])
+            cc = []
+        }
+        subject = Self.subject(message.subject, kind: kind)
+    }
+
+    static func subject(_ original: String, kind: String) -> String {
+        let trimmed = original.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "" }
+        let lower = trimmed.lowercased()
+        if kind == "forward" {
+            return lower.hasPrefix("fwd:") || lower.hasPrefix("fw:") ? trimmed : "Fwd: " + trimmed
+        }
+        return lower.hasPrefix("re:") ? trimmed : "Re: " + trimmed
     }
 }

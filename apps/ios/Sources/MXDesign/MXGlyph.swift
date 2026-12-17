@@ -66,6 +66,28 @@ public enum MXGlyph: String, CaseIterable, Sendable {
     case source
     case boxes
     case screener
+    case add
+    case sound
+    case voice
+    case devices
+    case key
+    case owed
+    case deliveries
+    case promises
+    case focus
+    case activity
+    case analytics
+    case openExternal
+    case pause
+    case resume
+    case ask
+    case category
+    case sender
+    case subscriptions
+    case jobs
+    case diagnostics
+    case recovery
+    case invite
 
     public var systemName: String {
         switch self {
@@ -133,6 +155,28 @@ public enum MXGlyph: String, CaseIterable, Sendable {
         case .source: "chevron.left.forwardslash.chevron.right"
         case .boxes: "square.grid.2x2"
         case .screener: "person.crop.circle.badge.questionmark"
+        case .add: "plus"
+        case .sound: "speaker.wave.2"
+        case .voice: "waveform"
+        case .devices: "laptopcomputer.and.iphone"
+        case .key: "key"
+        case .owed: "person.wave.2"
+        case .deliveries: "shippingbox"
+        case .promises: "hand.raised"
+        case .focus: "scope"
+        case .activity: "clock.arrow.circlepath"
+        case .analytics: "chart.bar"
+        case .openExternal: "arrow.up.right.square"
+        case .pause: "pause.circle"
+        case .resume: "play.circle"
+        case .ask: "questionmark.bubble"
+        case .category: "square.stack"
+        case .sender: "building.2"
+        case .subscriptions: "envelope.badge.person.crop"
+        case .jobs: "gearshape.2"
+        case .diagnostics: "stethoscope"
+        case .recovery: "lifepreserver"
+        case .invite: "calendar.badge.clock"
         }
     }
 
@@ -202,6 +246,28 @@ public enum MXGlyph: String, CaseIterable, Sendable {
         case .source: "Original source"
         case .boxes: "Boxes"
         case .screener: "Screener"
+        case .add: "Add"
+        case .sound: "Sound"
+        case .voice: "Voice"
+        case .devices: "Devices"
+        case .key: "Key"
+        case .owed: "Owed"
+        case .deliveries: "Deliveries"
+        case .promises: "Promises"
+        case .focus: "Focus"
+        case .activity: "Activity"
+        case .analytics: "Analytics"
+        case .openExternal: "Open in Safari"
+        case .pause: "Pause"
+        case .resume: "Resume"
+        case .ask: "Ask"
+        case .category: "Category"
+        case .sender: "Sender"
+        case .subscriptions: "Subscriptions"
+        case .jobs: "Jobs"
+        case .diagnostics: "Diagnostics"
+        case .recovery: "Recovery"
+        case .invite: "Invite"
         }
     }
 

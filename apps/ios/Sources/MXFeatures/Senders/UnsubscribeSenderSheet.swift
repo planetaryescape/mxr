@@ -1,0 +1,192 @@
+import SwiftUI
+
+struct UnsubscribeTarget: Identifiable, Hashable {
+    let address: String
+    let name: String
+    let accountID: String?
+
+    var id: String { "\(accountID ?? "all"):\(address.lowercased())" }
+}
+
+struct UnsubscribeSenderSheet: View {
+    @Environment(AppStore.self) private var store
+    @Environment(\.mxTheme) private var theme
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
+
+    let target: UnsubscribeTarget
+    let onDone: (MxrUnsubscribePurgeResult) -> Void
+
+    @State private var preview: MxrUnsubscribePurgeResult?
+    @State private var loadError: String?
+    @State private var isLoading = false
+    @State private var committing: Bool?
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: MXSpace.m) {
+                    Text("Unsubscribe from \(target.name)?")
+                        .mxFont(.title)
+                        .foregroundStyle(theme.text1)
+                        .accessibilityAddTraits(.isHeader)
+                    Text(target.address)
+                        .mxFont(.meta)
+                        .foregroundStyle(theme.text2)
+                    content
+                }
+                .padding(.horizontal, MXSpace.pageX)
+                .padding(.vertical, MXSpace.l)
+            }
+            .background(theme.inkOverlay.ignoresSafeArea())
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                        .foregroundStyle(theme.text2)
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .task { await loadPreview() }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if store.isSampleMode {
+            Text("Connect your server to unsubscribe. Sample mail has no real senders.")
+                .mxFont(.body)
+                .foregroundStyle(theme.text2)
+        } else if let preview {
+            VStack(alignment: .leading, spacing: MXSpace.s) {
+                Text(preview.method.summary)
+                    .mxFont(.body)
+                    .foregroundStyle(theme.text1)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(countLine(preview))
+                    .mxFont(.meta)
+                    .foregroundStyle(theme.text2)
+            }
+            MXHairline()
+            if preview.hasMethod {
+                MXPrimaryButton(committing == false ? "Unsubscribing" : "Unsubscribe", fullWidth: true) {
+                    Task { await commit(preview, archive: false) }
+                }
+                .disabled(committing != nil)
+                .accessibilityIdentifier("unsubscribe.commit")
+            }
+            if preview.message_count > 0 {
+                MXSecondaryButton(
+                    archiveTitle(preview),
+                    fullWidth: true
+                ) {
+                    Task { await commit(preview, archive: true) }
+                }
+                .disabled(committing != nil)
+                .accessibilityIdentifier("unsubscribe.commitArchive")
+            }
+            if !preview.hasMethod && preview.message_count == 0 {
+                Text("There is nothing to do for this sender.")
+                    .mxFont(.body)
+                    .foregroundStyle(theme.text2)
+            }
+            Text("Archived mail stays in All mail and search. Undo works for a minute.")
+                .mxFont(.meta)
+                .foregroundStyle(theme.text3)
+                .fixedSize(horizontal: false, vertical: true)
+        } else if let loadError {
+            MXErrorState(
+                title: "Could not check this sender.",
+                stillWorks: "Nothing has changed.",
+                fixTitle: "Try again",
+                onFix: { Task { await loadPreview() } },
+                details: loadError
+            )
+        } else {
+            HStack(spacing: MXSpace.s) {
+                ProgressView().tint(theme.text3)
+                Text("Checking how to unsubscribe")
+                    .mxFont(.body)
+                    .foregroundStyle(theme.text2)
+            }
+            .frame(minHeight: MXHit.min)
+        }
+    }
+
+    private func countLine(_ preview: MxrUnsubscribePurgeResult) -> String {
+        preview.message_count == 0
+            ? "No mail from this sender is in Inbox."
+            : "\(MailText.plural(Int(preview.message_count), "email")) from this sender in Inbox."
+    }
+
+    private func archiveTitle(_ preview: MxrUnsubscribePurgeResult) -> String {
+        let count = Int(preview.message_count)
+        if committing == true { return "Working" }
+        return preview.hasMethod ? "Unsubscribe and archive \(count)" : "Archive \(count)"
+    }
+
+    private func loadPreview() async {
+        guard !store.isSampleMode, preview == nil, !isLoading else { return }
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            preview = try await store.api.previewUnsubscribe(address: target.address, accountID: target.accountID)
+            loadError = nil
+        } catch {
+            loadError = error.localizedDescription
+        }
+    }
+
+    private func commit(_ preview: MxrUnsubscribePurgeResult, archive: Bool) async {
+        guard let token = preview.preview_token else {
+            loadError = "The preview expired. Check again."
+            self.preview = nil
+            return
+        }
+        committing = archive
+        defer { committing = nil }
+        do {
+            let result = try await store.api.commitUnsubscribe(
+                address: target.address,
+                accountID: target.accountID,
+                previewToken: token,
+                archive: archive,
+                archiveOnNoMethod: !preview.hasMethod
+            )
+            MXHaptics.shared.screeningChoice()
+            dismiss()
+            if let page = result.method.opensPage ?? preview.method.opensPage, let url = URL(string: page), result.status != "archive_only" {
+                openURL(url)
+            }
+            onDone(result)
+        } catch {
+            MXHaptics.shared.failure()
+            self.preview = nil
+            loadError = error.localizedDescription
+        }
+    }
+}
+
+extension AppStore {
+    func announceUnsubscribe(_ result: MxrUnsubscribePurgeResult, name: String) {
+        let archived = Int(result.archived_count)
+        let message: String
+        switch result.status {
+        case "archive_only": message = "Archived \(MailText.plural(archived, "email")) from \(name)"
+        case "no_method": message = "No unsubscribe link for \(name)"
+        default:
+            message = archived > 0
+                ? "Unsubscribed from \(name) and archived \(archived)"
+                : "Unsubscribed from \(name)"
+        }
+        let mutationID = result.mutation_id
+        showToast(UndoToastState(
+            message: message,
+            glyphName: MXGlyph.unsubscribe.systemName,
+            canUndo: mutationID != nil && archived > 0
+        ) { [weak self] in
+            guard let self, let mutationID else { return }
+            _ = try? await self.api.undoMutation(mutationID: mutationID)
+            await self.refreshAll()
+        })
+    }
+}

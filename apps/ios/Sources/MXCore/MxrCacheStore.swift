@@ -187,6 +187,18 @@ public actor MxrCacheStore {
         sqlite3_step(stmt)
     }
 
+    public func snapshotUpdatedAt(key: String, namespace: String) -> Date? {
+        guard let db else { return nil }
+        let sql = "SELECT updated_at FROM snapshots WHERE namespace = ?1 AND cache_key = ?2 LIMIT 1;"
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return nil }
+        defer { sqlite3_finalize(stmt) }
+        bindText(stmt, 1, namespace)
+        bindText(stmt, 2, key)
+        guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
+        return Date(timeIntervalSince1970: sqlite3_column_double(stmt, 0))
+    }
+
     public func loadSnapshot<T: Decodable>(_ type: T.Type, key: String, namespace: String) -> (value: T, updatedAt: Date)? {
         guard let db else { return nil }
         let sql = "SELECT payload, updated_at FROM snapshots WHERE namespace = ?1 AND cache_key = ?2 LIMIT 1;"

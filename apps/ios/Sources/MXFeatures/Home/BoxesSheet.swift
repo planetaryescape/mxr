@@ -47,13 +47,31 @@ public struct BoxesSheet: View {
             Box(id: "drafts", title: "Drafts", glyph: .drafts, count: store.drafts.count, route: .mailbox(lensKind: "drafts", title: "Drafts")),
             Box(id: "sent", title: "Sent", glyph: .sent, count: 0, route: .mailbox(lensKind: "sent", title: "Sent")),
             Box(id: "all_mail", title: "All mail", glyph: .allMail, count: 0, route: .mailbox(lensKind: "all_mail", title: "All mail")),
-            Box(id: "trash", title: "Trash", glyph: .trash, count: 0, route: .mailbox(lensKind: "trash", title: "Trash"))
+            Box(id: "trash", title: "Trash", glyph: .trash, count: 0, route: .mailbox(lensKind: "trash", title: "Trash")),
+            Box(id: "subscriptions", title: "Subscriptions", glyph: .subscriptions, count: 0, route: .subscriptions)
+        ]
+    }
+
+    private var moreBoxes: [Box] {
+        [
+            Box(id: "owed", title: "Owed", glyph: .owed, count: 0, route: .owed),
+            Box(id: "focus", title: "Focus", glyph: .focus, count: 0, route: .focus),
+            Box(id: "promises", title: "Promises", glyph: .promises, count: 0, route: .promises),
+            Box(id: "deliveries", title: "Deliveries", glyph: .deliveries, count: 0, route: .deliveries),
+            Box(id: "activity", title: "Activity", glyph: .activity, count: 0, route: .activity),
+            Box(id: "analytics", title: "Analytics", glyph: .analytics, count: 0, route: .analytics)
         ]
     }
 
     private var userLabels: [MxrSidebarItem] {
         store.mailboxCache["inbox"]?.sidebar?.sections
             .first(where: { $0.id == "labels" })?.items ?? []
+    }
+
+    private var categories: [MxrSidebarItem] {
+        (store.mailboxCache["inbox"]?.sidebar?.sections
+            .first(where: { $0.id == "categories" })?.items ?? [])
+            .filter { $0.lens.categoryId != nil }
     }
 
     public var body: some View {
@@ -71,12 +89,52 @@ public struct BoxesSheet: View {
                     .padding(.horizontal, MXSpace.pageX)
                     .padding(.top, MXSpace.s)
 
+                    HomeCard {
+                        listRow(glyph: .ask, title: "Ask", count: 0, showsDivider: false) {
+                            onNavigate(.ask())
+                        }
+                        .accessibilityIdentifier("boxes.ask")
+                    }
+                    .padding(.top, MXSpace.m)
+
                     HomeSectionTitle("Mailboxes")
                     HomeCard {
                         ForEach(Array(mailBoxes.enumerated()), id: \.element.id) { index, box in
                             listRow(glyph: box.glyph, title: box.title, count: box.count, showsDivider: index < mailBoxes.count - 1) {
                                 onNavigate(box.route)
                             }
+                            .accessibilityIdentifier("boxes.mailbox.\(box.id)")
+                        }
+                    }
+
+                    if !categories.isEmpty {
+                        HomeSectionTitle("Categories")
+                        HomeCard {
+                            ForEach(Array(categories.enumerated()), id: \.element.id) { index, category in
+                                listRow(
+                                    glyph: .category,
+                                    title: category.label,
+                                    count: Int(category.unread),
+                                    showsDivider: index < categories.count - 1
+                                ) {
+                                    onNavigate(.mailbox(
+                                        lensKind: "category",
+                                        title: category.label,
+                                        labelID: category.lens.categoryId ?? category.id
+                                    ))
+                                }
+                                .accessibilityIdentifier("boxes.category.\(category.id)")
+                            }
+                        }
+                    }
+
+                    HomeSectionTitle("More")
+                    HomeCard {
+                        ForEach(Array(moreBoxes.enumerated()), id: \.element.id) { index, box in
+                            listRow(glyph: box.glyph, title: box.title, count: box.count, showsDivider: index < moreBoxes.count - 1) {
+                                onNavigate(box.route)
+                            }
+                            .accessibilityIdentifier("boxes.\(box.id)")
                         }
                     }
 
@@ -99,8 +157,13 @@ public struct BoxesSheet: View {
                                     count: Int(search.unread_count ?? 0),
                                     showsDivider: index < store.savedSearches.count - 1
                                 ) {
-                                    onSearch(search.query)
+                                    onNavigate(.mailbox(
+                                        lensKind: "saved_search",
+                                        title: search.name,
+                                        labelID: search.name
+                                    ))
                                 }
+                                .accessibilityIdentifier("boxes.saved.\(search.name)")
                             }
                         }
                     }
@@ -108,6 +171,10 @@ public struct BoxesSheet: View {
                     HomeSectionTitle("You")
                     HomeCard {
                         listRow(glyph: .accounts, title: "Accounts", count: store.accounts.count, showsDivider: true, action: onManageAccounts)
+                        listRow(glyph: .tune, title: "Rules", count: 0, showsDivider: true) {
+                            onNavigate(.rules)
+                        }
+                        .accessibilityIdentifier("boxes.rules")
                         listRow(glyph: .settings, title: "Settings", count: 0, showsDivider: false) {
                             onNavigate(.settings)
                         }

@@ -180,6 +180,71 @@ final class MxrJourneyTests: XCTestCase {
         }
     }
 
+    private func reveal(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
+        guard element.waitForExistence(timeout: 5) else { return false }
+        var swipes = 0
+        while !element.isHittable && swipes < 8 {
+            app.swipeUp()
+            swipes += 1
+        }
+        return element.isHittable
+    }
+
+    private func assertStillSignedIn(_ app: XCUIApplication, _ name: String) {
+        XCTAssertEqual(app.state, .runningForeground, "\(name) closed the app")
+        XCTAssertFalse(app.buttons["Try with sample mail"].exists, "\(name) signed the phone out")
+    }
+
+    func testParityScreensRender() throws {
+        let boxScreens: [(String, String)] = [
+            ("boxes.rules", "30-rules"),
+            ("boxes.owed", "31-owed"),
+            ("boxes.focus", "32-focus"),
+            ("boxes.promises", "33-promises"),
+            ("boxes.deliveries", "34-deliveries"),
+            ("boxes.activity", "35-activity"),
+            ("boxes.analytics", "36-analytics"),
+            ("boxes.ask", "37-ask"),
+            ("boxes.mailbox.subscriptions", "38-subscriptions")
+        ]
+        for (id, name) in boxScreens {
+            let app = launchSample(theme: "midnight")
+            XCTAssertTrue(app.buttons["shell.boxes"].waitForExistence(timeout: 10))
+            app.buttons["shell.boxes"].tap()
+            let row = app.buttons[id]
+            XCTAssertTrue(reveal(row, in: app), "\(id) is not reachable in Boxes")
+            row.tap()
+            sleep(2)
+            capture(name)
+            assertStillSignedIn(app, name)
+            if id == "boxes.rules", app.buttons["rules.new"].waitForExistence(timeout: 3) {
+                app.buttons["rules.new"].tap()
+                sleep(2)
+                capture("30b-rule-editor")
+                assertStillSignedIn(app, "rule editor")
+            }
+            app.terminate()
+        }
+
+        let settingsScreens = SettingsScreens.all
+        for (id, name) in settingsScreens {
+            let app = launchSample(theme: "midnight")
+            XCTAssertTrue(app.buttons["shell.boxes"].waitForExistence(timeout: 10))
+            app.buttons["shell.boxes"].tap()
+            let settingsRow = app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] 'Settings'")).firstMatch
+            XCTAssertTrue(reveal(settingsRow, in: app))
+            settingsRow.tap()
+            sleep(1)
+            let row = app.buttons[id]
+            XCTAssertTrue(reveal(row, in: app), "\(id) is not reachable in Settings")
+            row.tap()
+            sleep(2)
+            capture(name)
+            assertStillSignedIn(app, name)
+            app.terminate()
+        }
+    }
+
     func testLiveRemoteGatewayConnection() throws {
         guard let serverURL = ProcessInfo.processInfo.environment["MXR_LIVE_SERVER_URL"],
               let token = ProcessInfo.processInfo.environment["MXR_LIVE_ACCESS_TOKEN"],
@@ -201,4 +266,20 @@ final class MxrJourneyTests: XCTestCase {
         sleep(2)
         capture("31-live-gateway-people")
     }
+}
+
+private enum SettingsScreens {
+    static let all: [(String, String)] = [
+        ("settings.section.compose", "40-compose"),
+        ("settings.section.snippets", "41-snippets"),
+        ("settings.section.languageModel", "42-language-model"),
+        ("settings.section.voice", "43-voice"),
+        ("settings.section.sound", "44-sound"),
+        ("settings.section.marginalia", "45-marginalia"),
+        ("settings.section.devices", "46-devices"),
+        ("settings.system.jobs", "47-jobs"),
+        ("settings.system.diagnostics", "48-diagnostics"),
+        ("settings.system.invites", "49-invites"),
+        ("settings.system.recovery", "50-recovery")
+    ]
 }

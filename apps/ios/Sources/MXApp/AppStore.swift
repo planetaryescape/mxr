@@ -111,6 +111,8 @@ public final class AppStore {
     public let keychain = KeychainStore()
     public let cache = MxrCacheStore()
     public let api = MxrAPIClient()
+    public let networkPath = MxrNetworkPath()
+    @ObservationIgnored var prefetchTask: Task<Void, Never>?
     public let sse: MxrSSEClient
 
     public var credentials: MxrCredentials?
@@ -137,6 +139,12 @@ public final class AppStore {
     public var afterActionRaw: String {
         didSet { UserDefaults.standard.set(afterActionRaw, forKey: "mxr.afterAction") }
     }
+    public var mailSwipes: SwipeLayout {
+        didSet { UserDefaults.standard.set(mailSwipes.raw, forKey: SwipeList.mail.defaultsKey) }
+    }
+    public var personSwipes: SwipeLayout {
+        didSet { UserDefaults.standard.set(personSwipes.raw, forKey: SwipeList.person.defaultsKey) }
+    }
     public var htmlDefaultRaw: String {
         didSet { UserDefaults.standard.set(htmlDefaultRaw, forKey: "mxr.htmlDefault") }
     }
@@ -156,6 +164,7 @@ public final class AppStore {
     public var codes: [MxrOneTimeCode] = []
     public var nowData: MxrNowData?
     public var arrivalsData: MxrArrivalsData?
+    public var sampleScreenedSenders: Set<String> = []
     public var messagesData: MxrMessagesData?
     public var todosData: MxrTodoRunwayData?
     public var updatesData: MxrUpdatesDigestData?
@@ -204,6 +213,8 @@ public final class AppStore {
         self.readerFontOffset = defaults.integer(forKey: "mxr.readerFontOffset")
         self.showInboxSnippet = defaults.object(forKey: "mxr.showInboxSnippet") as? Bool ?? true
         self.afterActionRaw = defaults.string(forKey: "mxr.afterAction") ?? AfterActionChoice.nextItem.rawValue
+        self.mailSwipes = SwipeLayout(raw: defaults.string(forKey: SwipeList.mail.defaultsKey), list: .mail)
+        self.personSwipes = SwipeLayout(raw: defaults.string(forKey: SwipeList.person.defaultsKey), list: .person)
         self.htmlDefaultRaw = defaults.string(forKey: "mxr.htmlDefault") ?? HTMLDefaultChoice.auto.rawValue
         self.remoteImagePolicyRaw = defaults.string(forKey: "mxr.remoteImagePolicy") ?? RemoteImagePolicy.ask.rawValue
         self.undoSendSeconds = defaults.object(forKey: "mxr.undoSendSeconds") as? Int ?? 10
@@ -306,6 +317,7 @@ public final class AppStore {
         codes = SampleMailboxProvider.codes()
         nowData = SampleMailboxProvider.nowData()
         arrivalsData = SampleMailboxProvider.arrivals()
+        sampleScreenedSenders = []
         messagesData = SampleMailboxProvider.messages()
         todosData = SampleMailboxProvider.todos()
         updatesData = SampleMailboxProvider.updates()
@@ -361,6 +373,8 @@ public final class AppStore {
     }
 
     public func signOut() async {
+        prefetchTask?.cancel()
+        prefetchTask = nil
         await sse.stop()
         sseStarted = false
         if let creds = credentials, !creds.isSampleMode {
@@ -557,14 +571,16 @@ public final class AppStore {
         if let r = try? await api.fetchRail() {
             rail = r
         }
+        schedulePrefetch()
     }
 
     public func loadMailbox(lensKind: String, labelID: String? = nil) async -> MxrMailboxResponse? {
         let key = labelID.map { "\(lensKind):\($0)" } ?? lensKind
         if isSampleMode {
-            let base = SampleMailboxProvider.mailboxInbox()
-            mailboxCache[key] = base
-            return base
+            let savedQuery = lensKind == "saved_search" ? savedSearches.first { $0.name == labelID }?.query : nil
+            let page = SampleMailboxProvider.mailbox(lensKind: lensKind, labelID: labelID, savedQuery: savedQuery)
+            mailboxCache[key] = page
+            return page
         }
         guard let creds = credentials else { return nil }
         do {
@@ -734,7 +750,7 @@ public final class AppStore {
     public func archiveMessages(_ messageIDs: [String], threadID: String, label: String) async {
         removeOptimistically(threadID: threadID, mode: "inbox")
         if isSampleMode {
-            showToast(UndoToastState(message: "Archived: \(label)", glyphName: "archivebox") { [weak self] in
+            showToast(UndoToastState(message: "Done here: \(label)", glyphName: "checkmark") { [weak self] in
                 self?.enterSampleMode()
             })
             return
@@ -822,6 +838,9 @@ public final class AppStore {
 
     public func moveMessage(messageID: String, toMode: String, senderRule: Bool, label: String) async {
         if isSampleMode {
+            if senderRule, let item = arrivalsData?.not_sure.first(where: { $0.message_id == messageID }) {
+                sampleScreenedSenders.insert(item.sender_email.lowercased())
+            }
             showToast(UndoToastState(message: "Moved to \(toMode.capitalized)", glyphName: "arrow.right") { [weak self] in
                 self?.enterSampleMode()
             })
@@ -869,6 +888,7 @@ public final class AppStore {
 
     public func blockSender(accountID: String, senderEmail: String, label: String) async {
         if isSampleMode {
+            sampleScreenedSenders.insert(senderEmail.lowercased())
             showToast(UndoToastState(message: "Blocked \(label)", glyphName: "hand.raised", canUndo: false))
             return
         }

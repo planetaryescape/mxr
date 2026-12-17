@@ -188,6 +188,44 @@ public struct MainShellView: View {
             ReadingView(onNavigate: navigate, onManageAccounts: openAccounts)
         case .screener:
             ScreenerView()
+        case .rules:
+            RulesListView(onNavigate: navigate)
+        case .rule(let ruleID):
+            RuleEditorView(ruleID: ruleID)
+        case .accountDetail(let accountID):
+            AccountDetailView(accountID: accountID)
+        case .addAccount:
+            AddAccountView()
+        case .settingsSection(let section):
+            SettingsSectionView(section: section)
+        case .owed:
+            OwedView(onNavigate: navigate)
+        case .focus:
+            FocusView(onNavigate: navigate)
+        case .deliveries:
+            DeliveriesView(onNavigate: navigate)
+        case .promises:
+            PromisesView(onNavigate: navigate)
+        case .activity:
+            ActivityView()
+        case .analytics:
+            AnalyticsListView(onNavigate: navigate)
+        case .analyticsDashboard(let id):
+            AnalyticsDashboardView(id: id, onNavigate: navigate)
+        case .ask(let initialQuestion):
+            AskView(initialQuestion: initialQuestion, onNavigate: navigate)
+        case .sender(let email, let accountID, let name):
+            SenderPageView(email: email, accountID: accountID, name: name, onNavigate: navigate)
+        case .subscriptions:
+            SubscriptionsView(onNavigate: navigate)
+        case .jobs:
+            JobsView()
+        case .diagnostics:
+            DiagnosticsView()
+        case .invites:
+            InvitesView(onNavigate: navigate)
+        case .recovery:
+            RecoveryView()
         }
     }
 

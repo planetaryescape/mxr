@@ -347,7 +347,7 @@ One toast at a time, `MXUndoToast`, attached to `MainShellView` over the one nav
 These rules shape every screen, so they sit here rather than in each screen.
 
 - **Transport.** HTTPS to the server URL. Every request sends the access credential as the bearer token. The mail API is under `/api/v1/mail/...`. Changes stream over SSE from `/api/v1/events/stream`, and `/api/v1/changes` catches up from a cursor after a gap. Before writing a client call, check the handler (AGENTS.md, "Source of truth"); this spec names routes to orient the builder, not to define them.
-- **Cache.** A local SQLite store (`MxrCacheStore`, on the system SQLite3 library) keyed by server and workspace (`cacheNamespace`). It keeps a snapshot of what each screen shows: the Inbox home's data, people, to-dos, updates digest, reading edition, records and mailbox pages. A thread and its bodies are cached when BK opens it. Cold start reads the cache before the first frame. The app does not prefetch bodies before a thread is opened ([issue](../../docs/issues/ios-body-prefetch.md)).
+- **Cache.** A local SQLite store (`MxrCacheStore`, on the system SQLite3 library) keyed by server and workspace (`cacheNamespace`). It keeps a snapshot of what each screen shows: the Inbox home's data, people, to-dos, updates digest, reading edition, records and mailbox pages. A thread and its bodies are cached when BK opens it. After each refresh on a network that is not expensive or constrained (Wi-Fi, in practice), the app fetches the threads behind the top 50 rows of the Inbox home, People and To do into the cache (`AppStore+Prefetch.swift`). It skips a thread whose cached copy is newer than its row. Cold start reads the cache before the first frame.
 - **Offline.** Reading, searching the cache (Exact only) and drafting work offline. Triage verbs work offline and queue in an outbox with idempotency keys. Rows act at once and the freshness line counts the waiting changes. Sends offline queue and say so in the toast: `Queued. Sends when you're back online.` A queued change that the server rejects later comes back as a toast with the reason and the row returns to its place.
 - **Offline banner.** Under the navigation bar on root pages, as an overlay that never shifts the list: one line of meta on `inkRoom`, `Offline. Showing mail from 21:04.` A server that answers with a protocol mismatch says `This server runs an older mxr. Update it to 0.x or later.` with the version the app needs.
 - **Credentials.** In the Keychain, `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`, never in `UserDefaults` or the cache. Signing out runs the server's `Cleanup` with the cleanup secret, then deletes the Keychain items and the cache.
@@ -885,7 +885,7 @@ The title names the change in words. The rows are the exact items, from the same
 - **Data.** `/api/v1/mail/places/{place}`, `/places/{place}/sweep`, plus the mailbox routes in `routes_v6.rs`.
 - **Row.** Avatar, senders with count, mode marks and time in the trail, subject as the secondary line. Settings › Density › "Show snippet" adds the snippet after the subject on the same line in `text3`.
 - **One unit.** Lists count conversations, and the reader says `2 of 49` in the same unit (D132).
-- **Multi-select.** Select in the ⋯ menu selects rows. Drafts and Snoozed do not offer it. A two-finger pan down the avatars is not built yet ([issue](../../docs/issues/ios-two-finger-select.md)). Selected rows show a `selection` fill and a 22 pt check in the lead. The bottom bar hides and a bottom toolbar takes its place: Done here, Mark read, the selection count (`3 selected`), and Trash. A batch of more than 10 conversations goes through the proof sheet first. A smaller batch applies at once and shows the Undo toast.
+- **Multi-select.** Select in the ⋯ menu selects rows, and so does a two-finger pan down the list, as in Mail: the first row under the fingers and every row the pan crosses join the selection. Drafts and Snoozed do not offer either. Selected rows show a `selection` fill and a 22 pt check in the lead. The bottom bar hides and a bottom toolbar takes its place: Done here, Mark read, the selection count (`3 selected`), and Trash. A batch of more than 10 conversations goes through the proof sheet first. A smaller batch applies at once and shows the Undo toast.
 - **Starred.** Same rows, star glyph in `star`.
 - **Sent.** Row shows recipients (`To Pat, Ann`) as the primary line.
 - **Drafts.** Row primary is the recipients or `No recipients`, secondary the subject or first line, trail the last-saved time. A draft edited on two devices shows `Changed elsewhere` in `cue`. Opening it asks once: **Keep this one**, **Use the other**, or **Keep both** (the second becomes its own draft).
@@ -1077,8 +1077,8 @@ One custom row gesture, `MXSwipe`, built on a `UIPanGestureRecognizer` through `
 
 | List | Leading short | Leading long | Trailing short | Trailing long | Configurable |
 |---|---|---|---|---|---|
-| Inbox, mailboxes, search results | Mark read or unread | Star | Done here | Snooze (sheet) | Not yet |
-| People and the Inbox home (person row) | Mark read or unread | Pin | Done here | Reply later | Not yet |
+| Inbox, mailboxes, search results | Mark read or unread | Star | Done here | Snooze (sheet) | Yes |
+| People and the Inbox home (person row) | Mark read or unread | Pin | Done here | Reply later | Yes |
 | To do | Done | Tomorrow morning | Schedule (sheet) | Not a to do | No |
 | Updates (source line) | Mark seen | n/a | Let go of this source | Tune source (sheet) | No |
 | Reading (issue) | Later | n/a | Let go | Unsubscribe (proof sheet) | No |
@@ -1087,7 +1087,9 @@ One custom row gesture, `MXSwipe`, built on a `UIPanGestureRecognizer` through `
 | Trash | Restore | n/a | Delete now (proof sheet) | n/a | No |
 | Arrivals, Needs sorting | Keep where it is | n/a | Move (sheet) | n/a | No |
 
-The person row (`rowEdges` in `MessagesPersonRow.swift`) drops a slot when the row lacks what the verb needs. With no message ids, Pin moves to leading short. With no address, there is no Pin. With no thread, there is no trailing edge. With no message to reply to, there is no Reply later. Without the Triage capability, the row has no swipes. No list has a setting for its swipes yet ([issue](../../docs/issues/ios-configurable-swipes.md)).
+The person row (`rowEdges` in `MessagesPersonRow.swift`) drops a slot when the row lacks what the verb needs. With no message ids, Pin moves to leading short. With no address, there is no Pin. With no thread, there is no trailing edge. With no message to reply to, there is no Reply later. Without the Triage capability, the row has no swipes.
+
+Settings, Triage and compose, has a picker for each of the four slots of the two configurable lists (`SwipeLayout.swift`). Each picker offers that list's verbs and None. A verb is used once: a later slot that repeats it is empty. When a short slot is empty, the long verb on that side moves to short, as the person row does. Search results found in the phone's own index (offline, or sample mail) have no swipes, because that index keeps no message ids.
 
 Every swipe action is also a long-press menu item and a VoiceOver custom action with the same name.
 

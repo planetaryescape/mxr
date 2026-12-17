@@ -665,9 +665,17 @@ public actor MxrAPIClient {
             URLQueryItem(name: "limit", value: String(limit)),
             URLQueryItem(name: "offset", value: String(offset))
         ]
-        if let labelID { query.append(URLQueryItem(name: "label_id", value: labelID)) }
+        if let labelID { query.append(URLQueryItem(name: Self.mailboxLensParameter(lensKind), value: labelID)) }
         if let accountID { query.append(URLQueryItem(name: "account", value: accountID)) }
         return try await get("/api/v1/mail/mailbox", query: query)
+    }
+
+    public static func mailboxLensParameter(_ lensKind: String) -> String {
+        switch lensKind {
+        case "category": "category_id"
+        case "saved_search": "saved_search"
+        default: "label_id"
+        }
     }
 
     public func fetchThread(threadID: String, limit: Int = 50) async throws -> MxrThreadResponse {
@@ -1261,7 +1269,7 @@ public actor MxrAPIClient {
         return req
     }
 
-    private func get<T: Decodable>(_ path: String, query: [URLQueryItem] = []) async throws -> T {
+    func get<T: Decodable>(_ path: String, query: [URLQueryItem] = []) async throws -> T {
         guard let creds = credentials else { throw MxrAPIError.unauthorized("Not signed in.") }
         let base = try Self.normalizeBaseURL(creds.serverURL)
         let cleanPath = path.hasPrefix("/") ? String(path.dropFirst()) : path
@@ -1279,11 +1287,14 @@ public actor MxrAPIClient {
         return try decode(T.self, from: data)
     }
 
-    private func post<B: Encodable, T: Decodable>(_ path: String, body: B, requireWorkspace: Bool = false) async throws -> T {
+    func post<B: Encodable, T: Decodable>(_ path: String, body: B, query: [URLQueryItem] = [], requireWorkspace: Bool = false) async throws -> T {
         guard let creds = credentials else { throw MxrAPIError.unauthorized("Not signed in.") }
         let base = try Self.normalizeBaseURL(creds.serverURL)
         let cleanPath = path.hasPrefix("/") ? String(path.dropFirst()) : path
-        var req = URLRequest(url: base.appendingPathComponent(cleanPath))
+        var components = URLComponents(url: base.appendingPathComponent(cleanPath), resolvingAgainstBaseURL: false)
+        if !query.isEmpty { components?.queryItems = query }
+        guard let url = components?.url else { throw MxrAPIError.invalidURL }
+        var req = URLRequest(url: url)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -1298,7 +1309,7 @@ public actor MxrAPIClient {
         return try decode(T.self, from: data)
     }
 
-    private func postRawData<B: Encodable>(_ path: String, body: B, requireWorkspace: Bool = false) async throws -> Data {
+    func postRawData<B: Encodable>(_ path: String, body: B, requireWorkspace: Bool = false) async throws -> Data {
         guard let creds = credentials else { throw MxrAPIError.unauthorized("Not signed in.") }
         let base = try Self.normalizeBaseURL(creds.serverURL)
         let cleanPath = path.hasPrefix("/") ? String(path.dropFirst()) : path
@@ -1317,7 +1328,8 @@ public actor MxrAPIClient {
         return data
     }
 
-    private func delete(_ path: String, query: [URLQueryItem] = []) async throws {
+    @discardableResult
+    func delete(_ path: String, query: [URLQueryItem] = []) async throws -> Data {
         guard let creds = credentials else { throw MxrAPIError.unauthorized("Not signed in.") }
         let base = try Self.normalizeBaseURL(creds.serverURL)
         let cleanPath = path.hasPrefix("/") ? String(path.dropFirst()) : path
@@ -1330,7 +1342,8 @@ public actor MxrAPIClient {
         if let wsHeader = creds.workspaceHeaderJSON {
             req.setValue(wsHeader, forHTTPHeaderField: "x-mxr-workspace")
         }
-        _ = try await performRaw(req, baseHost: base.host ?? creds.serverURL, captureWorkspace: false)
+        let (data, _) = try await performRaw(req, baseHost: base.host ?? creds.serverURL, captureWorkspace: false)
+        return data
     }
 
     private func performRaw(

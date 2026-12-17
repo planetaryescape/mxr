@@ -288,7 +288,7 @@ struct MxrWireDecodingTests {
             needs_a_look: [line]
         )
 
-        store.markUpdatesReadOptimistically(messageIDs: ["m1"], read: true)
+        store.setUpdateLineUnreadOptimistically(lineID: "u1", unread: false)
         #expect(store.updatesData?.needs_a_look.first?.unread == false)
 
         store.pruneUpdatesOptimistically(threadID: "th1", messageIDs: ["m1"])

@@ -292,7 +292,7 @@ public struct UpdatesView: View {
             Text(MXDate.received(line.latest_at))
                 .mxFont(.meta)
                 .foregroundStyle(theme.text2)
-            HStack(alignment: .center, spacing: MXSpace.xs) {
+            MailFlowLayout(spacing: MXSpace.xs) {
                 if actions.canTriage {
                     MXQuietButton("Done", glyph: .check, tone: .signal) {
                         Task { await actions.letGoSource(line) }
@@ -312,7 +312,6 @@ public struct UpdatesView: View {
                     }
                     .fixedSize()
                 }
-                Spacer(minLength: 0)
             }
             .padding(.leading, -MXSpace.s)
         }

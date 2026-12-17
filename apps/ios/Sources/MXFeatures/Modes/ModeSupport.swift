@@ -246,8 +246,8 @@ struct ModeActions {
         let nextChanged = digest.changed.filter { !shouldRemove($0) }
         let nextRoutine = digest.routine.filter { !shouldRemove($0) }
         let remainingAll = nextNeeds + nextChanged + nextRoutine
-        let nextMsgCount = remainingAll.reduce(UInt32(0)) { $0 + max($1.count, 1) }
-        let nextSrcCount = UInt32(Set(remainingAll.map(\.source_key)).count)
+        let nextMsgCount = remainingAll.reduce(UInt32(0)) { $0 + $1.count }
+        let nextSrcCount = UInt32(Set(remainingAll.filter { $0.tracker == nil }.map { "\($0.account_id)::\($0.source_key)" }).count)
         store.updatesData = MxrUpdatesDigestData(
             generated_at: digest.generated_at,
             header: digest.header,
@@ -305,23 +305,35 @@ struct ModeActions {
 
     func markSeen(_ line: MxrUpdateLine) async {
         guard !line.message_ids.isEmpty || line.seen_revision != nil else { return }
-        store.markUpdatesReadOptimistically(messageIDs: line.message_ids, read: true)
+        let wasUnread = line.unread ?? true
+        store.setUpdateLineUnreadOptimistically(lineID: line.id, unread: false)
         if store.isSampleMode {
             toast("Marked seen", glyph: MXGlyph.seen.systemName)
             return
         }
-        if let revision = line.seen_revision, !revision.isEmpty {
-            try? await store.api.markModeRowSeen(
-                accountID: line.account_id,
-                mode: "updates",
-                rowID: line.id,
-                revision: revision
-            )
-        }
-        if !line.message_ids.isEmpty {
-            await store.toggleRead(messageIDs: line.message_ids, read: true)
-        } else {
-            toast("Marked seen", glyph: MXGlyph.seen.systemName)
+        do {
+            if let revision = line.seen_revision, !revision.isEmpty {
+                try await store.api.markModeRowSeen(
+                    accountID: line.account_id,
+                    mode: "updates",
+                    rowID: line.id,
+                    revision: revision
+                )
+            }
+            if !line.message_ids.isEmpty {
+                let res = try await store.api.mutateRead(messageIDs: line.message_ids, read: true)
+                let mid = res.result?.mutation_id
+                let store = store
+                toast("Marked seen", glyph: MXGlyph.seen.systemName, undo: mid == nil ? nil : {
+                    _ = try? await store.api.undoMutation(mutationID: mid!)
+                    await store.refreshUpdatesOnly()
+                })
+            } else {
+                toast("Marked seen", glyph: MXGlyph.seen.systemName)
+            }
+        } catch {
+            store.setUpdateLineUnreadOptimistically(lineID: line.id, unread: wasUnread)
+            failed("Could not mark \(line.source_name) seen.")
         }
     }
 

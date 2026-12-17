@@ -12,6 +12,7 @@ public enum MxrAPIError: Error, LocalizedError, Sendable, Equatable {
     case pairingPending
     case pairingRejected
     case pairingExpired
+    case permissionRequired(MxrPermissionRequired)
 
     public var errorDescription: String? {
         switch self {
@@ -35,6 +36,8 @@ public enum MxrAPIError: Error, LocalizedError, Sendable, Equatable {
             return "The computer turned this request down."
         case .pairingExpired:
             return "This request expired after 10 minutes."
+        case .permissionRequired(let permission):
+            return permission.message
         }
     }
 }
@@ -1384,6 +1387,11 @@ public actor MxrAPIClient {
             throw MxrAPIError.serverError(status: 409, code: parsed?.code, message: message)
         case 426:
             throw MxrAPIError.protocolMismatch(serverVersion: 0, requiredMin: Self.minSupportedProtocol)
+        case 403:
+            if let permission = MxrPermissionRequired.parse(status: 403, data: data, decoder: decoder) {
+                throw MxrAPIError.permissionRequired(permission)
+            }
+            throw MxrAPIError.serverError(status: 403, code: parsed?.code, message: message)
         default:
             throw MxrAPIError.serverError(status: http.statusCode, code: parsed?.code, message: message)
         }

@@ -215,7 +215,40 @@ struct MxrModesTextTests {
             isOffline: false
         )
         #expect(grant.kind == .needsGrant)
+        #expect(grant.canRetry)
+        #expect(grant.title(for: "Activity") == "This phone does not have permission.")
         #expect(ModeLoadError(MxrAPIError.unreachable("down"), isOffline: false).kind == .offline)
+    }
+
+    @Test func permissionErrorsKeepTheCapabilityAndCommand() {
+        let permission = MxrPermissionRequired(
+            capability: "mail_triage",
+            grantCommand: "mxr serve clients grant phone-1 --allow-triage --confirm",
+            message: "Remote operation `RedactActivity` needs a host-approved grant this connection lacks"
+        )
+        let error = ModeLoadError(MxrAPIError.permissionRequired(permission), isOffline: false)
+        #expect(error.kind == .needsGrant)
+        #expect(error.permission == permission)
+        #expect(error.stillWorks == "Grant Triage on your computer, then check again.")
+
+        let legacy = ModeLoadError(
+            MxrAPIError.serverError(
+                status: 403,
+                code: nil,
+                message: "Remote operation `ManageClients` needs a host-approved grant this connection lacks; only the host can grant it: run mxr serve clients grant phone-1 --allow-admin --confirm on the host"
+            ),
+            isOffline: false
+        )
+        #expect(legacy.kind == .needsGrant)
+        #expect(legacy.permission?.capability == "remote_admin")
+        #expect(legacy.permission?.grantCommand == "mxr serve clients grant phone-1 --allow-admin --confirm")
+
+        let hostOnly = ModeLoadError(
+            MxrAPIError.serverError(status: 403, code: "remote_authority_denied", message: "ExportActivity runs only on the host"),
+            isOffline: false
+        )
+        #expect(hostOnly.kind == .hostOnly)
+        #expect(hostOnly.permission == nil)
     }
 }
 

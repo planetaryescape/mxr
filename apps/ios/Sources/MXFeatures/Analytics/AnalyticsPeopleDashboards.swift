@@ -16,6 +16,7 @@ struct CadenceDashboardView: View {
     @State private var version = 0
     @State private var isSaving = false
     @State private var sampleWatchlist = SampleMailboxProvider.cadenceWatchlist()
+    @State private var permission: MxrPermissionRequired?
 
     private var key: Key { Key(accountID: store.selectedAccountID, refresh: refresh, version: version) }
 
@@ -95,7 +96,10 @@ struct CadenceDashboardView: View {
                 .frame(width: 56)
                 .accessibilityLabel("Expected days between messages, optional")
                 .accessibilityIdentifier("analytics.cadence.days")
-            Button("Watch") { Task { await watch() } }
+            Button("Watch") {
+                guard canTriage() else { return }
+                Task { await watch() }
+            }
                 .buttonStyle(MXQuietButtonStyle(tone: .signal))
                 .disabled(trimmedEmail.isEmpty || isSaving)
                 .accessibilityIdentifier("analytics.cadence.watch")
@@ -106,6 +110,7 @@ struct CadenceDashboardView: View {
         .background(RoundedRectangle(cornerRadius: MXRadius.control, style: .continuous).fill(theme.inkLamp))
         .padding(.horizontal, MXSpace.pageX)
         .padding(.vertical, MXSpace.s)
+        .permissionSheet($permission)
     }
 
     private var trimmedEmail: String { email.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -121,7 +126,10 @@ struct CadenceDashboardView: View {
                 ]),
                 aside: nil
             )
-            Button("Unwatch") { Task { await unwatch(entry) } }
+            Button("Unwatch") {
+                guard canTriage() else { return }
+                Task { await unwatch(entry) }
+            }
                 .buttonStyle(MXQuietButtonStyle(tone: .secondary))
                 .disabled(isSaving)
                 .accessibilityLabel("Stop watching \(entry.email)")
@@ -155,8 +163,20 @@ struct CadenceDashboardView: View {
             version += 1
             ModeFeedback.done(store, "Watching \(target)", glyph: .check)
         } catch {
-            ModeFeedback.failed(store, "Could not watch \(target).")
+            if let needed = MxrPermissionRequired.from(error) {
+                permission = needed
+            } else {
+                ModeFeedback.failed(store, "Could not watch \(target).")
+            }
         }
+    }
+
+    private func canTriage() -> Bool {
+        guard store.hasCapability(MxrRemoteCapability.triage) else {
+            permission = store.permissionNeeded(MxrRemoteCapability.triage)
+            return false
+        }
+        return true
     }
 
     private func unwatch(_ entry: MxrCadenceWatchEntry) async {
@@ -181,7 +201,11 @@ struct CadenceDashboardView: View {
                 }
             }
         } catch {
-            ModeFeedback.failed(store, "Could not stop watching \(entry.email).")
+            if let needed = MxrPermissionRequired.from(error) {
+                permission = needed
+            } else {
+                ModeFeedback.failed(store, "Could not stop watching \(entry.email).")
+            }
         }
     }
 }

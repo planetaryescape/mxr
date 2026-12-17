@@ -3,6 +3,7 @@ import SwiftUI
 public struct AnalyticsListView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.mxTheme) private var theme
+    @State private var permission: MxrPermissionRequired?
 
     private let onNavigate: (AppRoute) -> Void
     private let onManageAccounts: (() -> Void)?
@@ -44,20 +45,27 @@ public struct AnalyticsListView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ModeRootToolbar(onManageAccounts: onManageAccounts) {
-                AnalyticsRebuildButton()
+                AnalyticsRebuildButton(permission: $permission)
             }
         }
+        .permissionSheet($permission)
         .mxOfflineBanner(store.offlineBannerMessage)
     }
 }
 
 struct AnalyticsRebuildButton: View {
     @Environment(AppStore.self) private var store
+    @Binding var permission: MxrPermissionRequired?
 
     var body: some View {
         Button("Rebuild analytics") {
+            guard store.hasCapability(MxrRemoteCapability.triage) else {
+                permission = store.permissionNeeded(MxrRemoteCapability.triage)
+                return
+            }
             Task { await rebuild() }
         }
+        .accessibilityIdentifier("analytics.rebuild")
     }
 
     private func rebuild() async {
@@ -69,6 +77,10 @@ struct AnalyticsRebuildButton: View {
             try await store.api.rebuildAnalytics()
             ModeFeedback.done(store, "Analytics rebuild started", glyph: .analytics)
         } catch {
+            if let needed = MxrPermissionRequired.from(error) {
+                permission = needed
+                return
+            }
             let failure = ModeLoadError(error, isOffline: store.isOffline)
             ModeFeedback.failed(store, failure.kind == .hostOnly ? failure.title(for: "Rebuild") : "Could not rebuild analytics.")
         }
@@ -80,6 +92,7 @@ public struct AnalyticsDashboardView: View {
     @Environment(\.mxTheme) private var theme
     @State private var range: AnalyticsRange = .quarter
     @State private var refresh = 0
+    @State private var permission: MxrPermissionRequired?
 
     private let dashboard: AnalyticsDashboard?
     private let onNavigate: (AppRoute) -> Void
@@ -116,7 +129,7 @@ public struct AnalyticsDashboardView: View {
                             }
                         }
                         Button("Refresh") { refresh += 1 }
-                        AnalyticsRebuildButton()
+                        AnalyticsRebuildButton(permission: $permission)
                     } label: {
                         MXIcon(.more, size: .toolbar)
                             .frame(minWidth: MXHit.min, minHeight: MXHit.min)
@@ -127,6 +140,7 @@ public struct AnalyticsDashboardView: View {
                 }
             }
         }
+        .permissionSheet($permission)
         .mxOfflineBanner(store.offlineBannerMessage)
     }
 

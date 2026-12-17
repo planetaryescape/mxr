@@ -77,6 +77,8 @@ struct SettingsProblem: Error, Equatable {
                 self.init(title: "You are offline.", detail: "Could not reach your server to \(action). Check your connection, then try again.")
             case .unauthorized(let message):
                 self.init(title: "Your server did not accept this phone.", detail: "Sign in again from Settings.", raw: message)
+            case .permissionRequired(let permission):
+                self.init(title: "This phone does not have permission.", detail: "Grant \(permission.plainName) on your computer: \(permission.command(clientID: nil))", raw: permission.message)
             case .serverError(let status, _, let message) where status == 403:
                 self.init(title: "This phone cannot \(action).", detail: "Your server keeps this to computers you sign in to.", raw: message)
             case .serverError(let status, _, let message) where status == 404:

@@ -88,9 +88,13 @@ policy/unit identifiers are under **Diagnostics**; the TUI's peek leaves them
 out, and they remain available in `mxr todos why TODO_ID --format json`.
 
 Bills, failed payments, sign or verification requests, promises and annual
-renewal reviews can become tasks automatically. An alert in Notices offers
-`t` to create a task when you choose; it does not automatically create one
-merely because it appears in `Needs a look`.
+renewal reviews can become tasks automatically. Newsletters, promotional and
+spam mail, cold outreach, support footers, automated booking or review buttons,
+form submission receipts and delivery-only signature notices stay out of Todos.
+When mxr upgrades its asks policy, superseded open automatic rows withdraw
+automatically without changing tasks you edited or completed. An alert in
+Notices offers `t` to create a task when you choose; it does not automatically
+create one merely because it appears in `Needs a look`.
 
 A reminder for the same bill updates its task. mxr tells bills from one sender
 apart by the account, invoice, policy, order or payment reference in the email,

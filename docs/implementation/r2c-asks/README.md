@@ -13,10 +13,18 @@ history. The [release workflow](https://github.com/planetaryescape/mxr/actions/r
 records artifact publication and installation checks. Earlier round notes below
 retain their original verification limits as implementation history.
 
-The current asks policy is `asks-r2c-18`. If the owner has no observed display
+The current asks policy is `asks-r2c-19`. It excludes classifier-detected list,
+promotional, and spam mail (including spam calendar invites), restricts
+open-ended conversational verbs (`contact`, `book`, `review`, `change`) to
+reply-capable human mail, requires explicit request phrasing for automated
+`send`, `provide`, and `upload` asks, and guards against phrasal sign verbs
+(`sign out`/`sign in to`), delivery-only `Signature required` notices, form
+receipts, and unanchored `now` in prose. If the owner has no observed display
 name, a salutation alone no longer overrides the sole owned To recipient.
 Known name mismatches, the sender's name, named copied addressees, shared recipients and context-only
-quotes remain excluded. Inspect the stored answer with `mxr modes why MESSAGE_ID --format json`.
+quotes remain excluded. Upgrading the policy hides stale automatic rows on read
+and withdraws superseded open automatic rows during reconciliation. Inspect the
+stored answer with `mxr modes why MESSAGE_ID --format json`.
 
 ## Inspect the stored answer and correct a task
 
@@ -54,8 +62,8 @@ No uncertain row becomes a Now task.
 
 ## Home and asks commit together
 
-`asks-r2c-18` covers received and sent messages in the existing assessment
-storage envelope. `r3-1` is the inbound home policy. Home-version
+`asks-r2c-19` covers received and sent messages in the existing assessment
+storage envelope. `r4-1` is the inbound home policy. Home-version
 reports exclude the reserved asks namespace, and outbound asks cannot
 create a home. Both facets share one generation CAS, transaction and dirty
 acknowledgement. A shared read takes both facets from one SQLite snapshot.

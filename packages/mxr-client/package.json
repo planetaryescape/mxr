@@ -1,5 +1,5 @@
 {
-  "name": "@planetaryescape/mxr-client",
+  "name": "mxr-client",
   "version": "0.1.1",
   "description": "Typed TypeScript client for the mxr local HTTP bridge.",
   "license": "MIT OR Apache-2.0",

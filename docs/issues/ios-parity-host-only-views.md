@@ -54,6 +54,13 @@ need its own grant.
 - The phone shows real data on Activity, Analytics, Wrapped and Cadence, a
   Deliveries scan with a preview, and a permission state with the grant
   command and a "Check again" action when a write needs `mail_triage`.
+- Every iPhone screen that writes through these endpoints opens the same
+  permission sheet on `remote_grant_required`, also when Undo in a toast
+  gets the 403 (for example, watching a contact again after Unwatch in
+  Cadence). Rules, Accounts, Settings, Owed, Focus, Promises, Deliveries,
+  Activity, Analytics, Subscriptions, Ask, Invites, Recovery and Diagnostics
+  share this path. `apps/ios/Tests/PermissionResponseTests.swift` drives the
+  real 403 parsing in `MxrAPIClient` through a stubbed `URLProtocol`.
 
 ## Two smaller server gaps
 

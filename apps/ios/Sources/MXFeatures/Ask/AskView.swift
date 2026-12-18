@@ -25,6 +25,7 @@ public struct AskView: View {
     @State private var changedCounts: [String: Int] = [:]
     @State private var models: MxrAskModels?
     @State private var showsServicePicker = false
+    @State private var permission: MxrPermissionRequired?
     @State private var isChangingService = false
     @State private var didSendInitial = false
     @State private var showsHistory = false
@@ -105,6 +106,7 @@ public struct AskView: View {
                 if conversation?.id == id { startNew() }
             }
         }
+        .permissionSheet($permission)
         .alert(trustTitle, isPresented: $showsTrustInfo) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -560,6 +562,10 @@ public struct AskView: View {
             sendingText = nil
             if draft.isEmpty { draft = typed.isEmpty ? message : typed }
             MXHaptics.shared.failure()
+            if let needed = MxrPermissionRequired.from(error) {
+                permission = needed
+                return
+            }
             store.showToast(UndoToastState(
                 message: "Could not send. \(error.localizedDescription)",
                 glyphName: MXGlyph.warning.systemName,
@@ -584,6 +590,10 @@ public struct AskView: View {
             await apply(updated)
         } catch {
             MXHaptics.shared.failure()
+            if let needed = MxrPermissionRequired.from(error) {
+                permission = needed
+                return
+            }
             store.showToast(UndoToastState(
                 message: "Could not do that. \(error.localizedDescription)",
                 glyphName: MXGlyph.warning.systemName,
@@ -601,6 +611,10 @@ public struct AskView: View {
             let stopped = try await store.api.cancelAsk(conversationID: id)
             if conversation?.id == id { await apply(stopped) }
         } catch {
+            if let needed = MxrPermissionRequired.from(error) {
+                permission = needed
+                return
+            }
             store.showToast(UndoToastState(
                 message: "Could not stop. \(error.localizedDescription)",
                 glyphName: MXGlyph.warning.systemName,
@@ -619,6 +633,10 @@ public struct AskView: View {
                 canUndo: false
             ))
         } catch {
+            if let needed = MxrPermissionRequired.from(error) {
+                permission = needed
+                return
+            }
             store.showToast(UndoToastState(
                 message: "Could not change that. \(error.localizedDescription)",
                 glyphName: MXGlyph.warning.systemName,
@@ -712,6 +730,10 @@ public struct AskView: View {
             ))
         } catch {
             MXHaptics.shared.failure()
+            if let needed = MxrPermissionRequired.from(error) {
+                permission = needed
+                return
+            }
             store.showToast(UndoToastState(
                 message: "Could not change who answers. \(error.localizedDescription)",
                 glyphName: MXGlyph.warning.systemName,

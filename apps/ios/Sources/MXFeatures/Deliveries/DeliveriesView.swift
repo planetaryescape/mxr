@@ -225,7 +225,7 @@ public struct DeliveriesView: View {
                     try await store.api.reopenDelivery(id: id)
                     hidden.show(id)
                 } catch {
-                    ModeFeedback.failed(store, "Could not bring \(title) back.")
+                    ModeFeedback.failed(store, error, "Could not bring \(title) back.")
                 }
             }
             if keepsRow { await reload() }

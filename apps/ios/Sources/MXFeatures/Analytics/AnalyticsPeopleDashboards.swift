@@ -193,11 +193,13 @@ struct CadenceDashboardView: View {
         do {
             try await store.api.unwatchCadence(accountID: accountID, email: entry.email)
             version += 1
+            let reload = $version
             ModeFeedback.done(store, "Stopped watching \(entry.email)", glyph: .close) {
                 do {
                     try await store.api.watchCadence(accountID: accountID, email: entry.email, expectedDays: entry.expected_days)
+                    reload.wrappedValue += 1
                 } catch {
-                    ModeFeedback.failed(store, "Could not watch \(entry.email) again.")
+                    ModeFeedback.failed(store, error, "Could not watch \(entry.email) again.")
                 }
             }
         } catch {
@@ -229,6 +231,7 @@ struct SubscriptionsDashboardView: View {
     @State private var confirm: MxrSenderSubscription?
     @State private var isUnsubscribing = false
     @State private var hidden = ModeHiddenRows()
+    @State private var permission: MxrPermissionRequired?
 
     var body: some View {
         MXSegmentedControl(selection: $sort, segments: [
@@ -283,6 +286,7 @@ struct SubscriptionsDashboardView: View {
                 onCancel: { confirm = nil }
             )
         }
+        .permissionSheet($permission)
     }
 
     nonisolated static func sorted(_ rows: [MxrSenderSubscription], by sort: Sort) -> [MxrSenderSubscription] {
@@ -358,7 +362,12 @@ struct SubscriptionsDashboardView: View {
             hidden.hide(row.id)
             ModeFeedback.done(store, "Unsubscribe requested for \(row.displayName)", glyph: .unsubscribe)
         } catch {
-            ModeFeedback.failed(store, "Could not unsubscribe from \(row.displayName).")
+            if let needed = MxrPermissionRequired.from(error) {
+                confirm = nil
+                permission = needed
+            } else {
+                ModeFeedback.failed(store, "Could not unsubscribe from \(row.displayName).")
+            }
         }
     }
 }

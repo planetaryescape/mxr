@@ -115,7 +115,18 @@ public struct MainShellView: View {
             .sheet(item: $bindableStore.activeCompose) { trigger in
                 ComposeSheetView(trigger: trigger)
             }
+            .permissionSheet($bindableStore.permissionPrompt)
         }
+        .sheet(item: shellPermissionBinding) { permission in
+            PermissionNeededSheet(permission: permission) {}
+        }
+    }
+
+    private var shellPermissionBinding: Binding<MxrPermissionRequired?> {
+        Binding(
+            get: { store.showSearchSheet ? nil : store.permissionPrompt },
+            set: { store.permissionPrompt = $0 }
+        )
     }
 
     private var shellComposeBinding: Binding<ComposeTrigger?> {

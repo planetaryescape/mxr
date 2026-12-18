@@ -418,8 +418,7 @@ public struct SenderPageView: View {
             store.showToast(UndoToastState(message: "Resolved: \(commitment.what)", glyphName: MXGlyph.check.systemName, canUndo: false))
             await load()
         } catch {
-            MXHaptics.shared.failure()
-            store.showToast(UndoToastState(message: "Could not resolve this. \(error.localizedDescription)", glyphName: MXGlyph.warning.systemName, canUndo: false))
+            ModeFeedback.failed(store, error, "Could not resolve this. \(error.localizedDescription)")
         }
     }
 }

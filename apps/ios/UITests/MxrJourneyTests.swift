@@ -246,7 +246,16 @@ final class MxrJourneyTests: XCTestCase {
             ("boxes.mailbox.subscriptions", "38-subscriptions"),
             ("boxes.mailbox.sent", "39-sent"),
             ("boxes.mailbox.reply_later", "39b-reply-later"),
-            ("boxes.mailbox.trash", "39c-trash")
+            ("boxes.mailbox.trash", "39c-trash"),
+            ("boxes.mailbox.spam", "39e-spam"),
+            ("boxes.mailbox.starred", "39f-starred")
+        ]
+        let countedBoxes = ["boxes.owed": "Owed", "boxes.promises": "Promises", "boxes.deliveries": "Deliveries"]
+        let mailboxSubjects: [String: String] = [
+            "boxes.mailbox.sent": "Re: API design discussion for sync cursors",
+            "boxes.mailbox.trash": "Lunch moved to next week",
+            "boxes.mailbox.spam": "You were picked for a $500 gift card",
+            "boxes.mailbox.starred": "Saturday arrival details"
         ]
         for (id, name) in boxScreens {
             let app = launchSample(theme: "midnight")
@@ -254,8 +263,22 @@ final class MxrJourneyTests: XCTestCase {
             app.buttons["shell.boxes"].tap()
             let row = app.buttons[id]
             XCTAssertTrue(reveal(row, in: app), "\(id) is not reachable in Boxes")
+            if let title = countedBoxes[id] {
+                XCTAssertTrue(
+                    row.label.range(of: "^\(title), [1-9][0-9]*$", options: .regularExpression) != nil,
+                    "\(id) shows no count: \(row.label)"
+                )
+            }
             tapWhenSettled(row)
             sleep(2)
+            if let subject = mailboxSubjects[id] {
+                let match = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", subject)).firstMatch
+                XCTAssertTrue(match.waitForExistence(timeout: 5), "\(id) does not show \(subject)")
+                XCTAssertFalse(
+                    app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Invoice 2847")).firstMatch.exists,
+                    "\(id) shows the inbox"
+                )
+            }
             capture(name)
             assertStillSignedIn(app, name)
             if id == "boxes.rules", app.buttons["rules.new"].waitForExistence(timeout: 3) {

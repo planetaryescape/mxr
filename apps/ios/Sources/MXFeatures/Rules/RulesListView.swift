@@ -10,6 +10,7 @@ public struct RulesListView: View {
     @State private var togglingIDs: Set<String> = []
     @State private var deleteTarget: MxrRuleSummary?
     @State private var isDeleting = false
+    @State private var permission: MxrPermissionRequired?
 
     private let onNavigate: (AppRoute) -> Void
 
@@ -42,6 +43,7 @@ public struct RulesListView: View {
             }
         }
         .mxOfflineBanner(store.offlineBannerMessage)
+        .permissionSheet($permission)
         .onAppear { Task { await load() } }
         .confirmationDialog(
             deleteTarget.map { "Delete \($0.name)?" } ?? "Delete rule?",
@@ -209,6 +211,10 @@ public struct RulesListView: View {
             await load()
         } catch {
             MXHaptics.shared.failure()
+            if let needed = MxrPermissionRequired.from(error) {
+                permission = needed
+                return
+            }
             store.showToast(UndoToastState(
                 message: "Could not update \(rule.name). \(RulesService.message(for: error))",
                 glyphName: MXGlyph.warning.systemName,
@@ -235,6 +241,10 @@ public struct RulesListView: View {
             await load()
         } catch {
             MXHaptics.shared.failure()
+            if let needed = MxrPermissionRequired.from(error) {
+                permission = needed
+                return
+            }
             store.showToast(UndoToastState(
                 message: "Delete failed. \(RulesService.message(for: error))",
                 glyphName: MXGlyph.warning.systemName,

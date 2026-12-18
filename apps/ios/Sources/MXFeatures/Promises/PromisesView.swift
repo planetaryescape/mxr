@@ -205,7 +205,7 @@ public struct PromisesView: View {
             ModeFeedback.done(store, "Marked done: \(commitment.what)", glyph: .check)
         } catch {
             hidden.show(id)
-            ModeFeedback.failed(store, "Could not mark it done.")
+            ModeFeedback.failed(store, error, "Could not mark it done.")
         }
     }
 

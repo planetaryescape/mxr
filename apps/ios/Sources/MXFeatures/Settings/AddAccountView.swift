@@ -348,6 +348,7 @@ struct AddAccountView: View {
             result = outcome
             if !outcome.ok { MXHaptics.shared.failure() }
         } catch {
+            if store.askForPermission(ifNeededBy: error) { return }
             MXHaptics.shared.failure()
             problem = SettingsProblem(error, doing: "test the connection").message
         }
@@ -374,6 +375,7 @@ struct AddAccountView: View {
             }
             await finished("Account connected")
         } catch {
+            if store.askForPermission(ifNeededBy: error) { return }
             MXHaptics.shared.failure()
             problem = SettingsProblem(error, doing: "connect the account").message
         }

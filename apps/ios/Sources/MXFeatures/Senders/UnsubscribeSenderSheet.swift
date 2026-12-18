@@ -21,6 +21,7 @@ struct UnsubscribeSenderSheet: View {
     @State private var loadError: String?
     @State private var isLoading = false
     @State private var committing: Bool?
+    @State private var permission: MxrPermissionRequired?
 
     var body: some View {
         NavigationStack {
@@ -56,6 +57,11 @@ struct UnsubscribeSenderSheet: View {
             Text("Connect your server to unsubscribe. Sample mail has no real senders.")
                 .mxFont(.body)
                 .foregroundStyle(theme.text2)
+        } else if let permission {
+            PermissionNeededView(permission: permission) {
+                self.permission = nil
+                Task { await loadPreview() }
+            }
         } else if let preview {
             VStack(alignment: .leading, spacing: MXSpace.s) {
                 Text(preview.method.summary)
@@ -132,6 +138,7 @@ struct UnsubscribeSenderSheet: View {
             preview = try await store.api.previewUnsubscribe(address: target.address, accountID: target.accountID)
             loadError = nil
         } catch {
+            permission = MxrPermissionRequired.from(error)
             loadError = error.localizedDescription
         }
     }
@@ -161,6 +168,7 @@ struct UnsubscribeSenderSheet: View {
         } catch {
             MXHaptics.shared.failure()
             self.preview = nil
+            permission = MxrPermissionRequired.from(error)
             loadError = error.localizedDescription
         }
     }
@@ -185,7 +193,11 @@ extension AppStore {
             canUndo: mutationID != nil && archived > 0
         ) { [weak self] in
             guard let self, let mutationID else { return }
-            _ = try? await self.api.undoMutation(mutationID: mutationID)
+            do {
+                _ = try await self.api.undoMutation(mutationID: mutationID)
+            } catch {
+                ModeFeedback.failed(self, error, "Could not undo.")
+            }
             await self.refreshAll()
         })
     }

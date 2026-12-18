@@ -275,12 +275,14 @@ struct DiagnosticsSemanticSection: View {
             MXHaptics.shared.screeningChoice()
             store.showToast(UndoToastState(message: job.doneMessage(), glyphName: MXGlyph.check.systemName, canUndo: false))
         } catch {
-            MXHaptics.shared.failure()
-            store.showToast(UndoToastState(
-                message: "Could not do that. \(SystemText.errorMessage(error))",
-                glyphName: MXGlyph.warning.systemName,
-                canUndo: false
-            ))
+            if !store.askForPermission(ifNeededBy: error) {
+                MXHaptics.shared.failure()
+                store.showToast(UndoToastState(
+                    message: "Could not do that. \(SystemText.errorMessage(error))",
+                    glyphName: MXGlyph.warning.systemName,
+                    canUndo: false
+                ))
+            }
         }
         await load()
     }

@@ -547,6 +547,7 @@ struct AccountDetailView: View {
                 store.settingsToast(message)
             }
         } catch {
+            if store.askForPermission(ifNeededBy: error) { return }
             MXHaptics.shared.failure()
             store.settingsToast(SettingsProblem(error, doing: action).message, glyph: .warning)
         }
@@ -650,6 +651,7 @@ struct RemoveAccountSheet: View {
     @State private var previewedPurge: Bool?
     @State private var isApplying = false
     @State private var applyProblem: String?
+    @State private var permission: MxrPermissionRequired?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -734,6 +736,7 @@ struct RemoveAccountSheet: View {
         .presentationBackground(theme.inkOverlay)
         .presentationDragIndicator(.visible)
         .task(id: purgeLocalData) { await loadPreview() }
+        .permissionSheet($permission) { Task { await loadPreview() } }
     }
 
     private var canApply: Bool {
@@ -756,6 +759,7 @@ struct RemoveAccountSheet: View {
             previewedPurge = purge
         } catch {
             guard purge == purgeLocalData else { return }
+            permission = MxrPermissionRequired.from(error)
             preview = .failed(SettingsProblem(error, doing: "preview the removal"))
         }
     }
@@ -776,6 +780,7 @@ struct RemoveAccountSheet: View {
             onRemoved()
         } catch {
             MXHaptics.shared.failure()
+            permission = MxrPermissionRequired.from(error)
             applyProblem = SettingsProblem(error, doing: "remove the account").message
         }
     }
@@ -793,6 +798,7 @@ struct AccountIdentitySheet: View {
     @State private var tag: String
     @State private var isSaving = false
     @State private var problem: String?
+    @State private var permission: MxrPermissionRequired?
 
     init(account: MxrAccountDetail, onSaved: @escaping () -> Void) {
         self.account = account
@@ -869,6 +875,7 @@ struct AccountIdentitySheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+        .permissionSheet($permission)
     }
 
     private func save() async {
@@ -888,6 +895,7 @@ struct AccountIdentitySheet: View {
             dismiss()
         } catch {
             MXHaptics.shared.failure()
+            permission = MxrPermissionRequired.from(error)
             problem = SettingsProblem(error, doing: "save the colour and tag").message
         }
     }
@@ -905,6 +913,7 @@ struct AccountPasswordSheet: View {
     @State private var smtpPassword = ""
     @State private var isSaving = false
     @State private var problem: String?
+    @State private var permission: MxrPermissionRequired?
 
     var body: some View {
         NavigationStack {
@@ -949,6 +958,7 @@ struct AccountPasswordSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+        .permissionSheet($permission)
     }
 
     private var hasSeparateSend: Bool {
@@ -990,6 +1000,7 @@ struct AccountPasswordSheet: View {
             dismiss()
         } catch {
             MXHaptics.shared.failure()
+            permission = MxrPermissionRequired.from(error)
             problem = SettingsProblem(error, doing: "save the password").message
         }
     }

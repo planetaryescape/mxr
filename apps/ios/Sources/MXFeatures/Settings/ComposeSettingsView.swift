@@ -229,9 +229,9 @@ struct ComposeSettingsView: View {
                 if draft.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "Write the signature text." }
                 return nil
             },
-            save: { draft in
+            save: { draft, onPermission in
                 let name = draft.name.trimmingCharacters(in: .whitespacesAndNewlines)
-                let saved = await store.settingsChange(doing: "save the signature", success: "Signature saved") {
+                let saved = await store.settingsChange(doing: "save the signature", success: "Signature saved", onPermission: onPermission) {
                     try await store.api.saveSignature(name: name, body: draft.body)
                 }
                 if saved { await reload() }

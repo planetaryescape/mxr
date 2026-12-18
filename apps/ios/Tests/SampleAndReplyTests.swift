@@ -58,18 +58,37 @@ struct SampleMailboxLensTests {
     @Test func eachLensShowsItsOwnRows() {
         #expect(threads("inbox").count == 4)
         #expect(Set(threads("starred")) == ["thr-wendy-api", "thr-maya-visit"])
-        #expect(threads("trash").isEmpty)
-        #expect(threads("label", "lbl-trash").isEmpty)
         #expect(threads("label", "lbl-receipts") == ["thr-inv-2847"])
+        #expect(Set(threads("label", "lbl-work")) == ["thr-pat-rustconf", "thr-wendy-api", "thr-inv-2847"])
+        #expect(threads("label", "lbl-family") == ["thr-maya-visit"])
         #expect(threads("category", "cat-travel") == ["thr-maya-visit"])
-        #expect(threads("all_mail").count == 6)
+        #expect(threads("category", "cat-money") == ["thr-inv-2847"])
+        #expect(Set(threads("all_mail")) == Set(threads("inbox")))
+        #expect(threads("label", "lbl-unknown").isEmpty)
     }
 
-    @Test func sentRowsNameTheirRecipients() {
-        let rows = SampleMailboxProvider.mailbox(lensKind: "sent", labelID: nil, savedQuery: nil).mailbox.groups.flatMap(\.rows)
-        #expect(!rows.isEmpty)
-        #expect(rows.allSatisfy { !$0.to.isEmpty })
+    @Test func trashAndSpamHoldTheirOwnMessages() {
+        let trash = threads("trash", "lbl-trash")
+        let spam = threads("spam", "lbl-spam")
+        #expect(trash.count == 2)
+        #expect(spam.count == 2)
+        #expect(threads("label", "lbl-trash") == trash)
+        #expect(threads("label", "lbl-spam") == spam)
+        #expect(Set(trash).isDisjoint(with: threads("inbox")))
+        #expect(Set(spam).isDisjoint(with: threads("all_mail")))
+        #expect(Set(trash).isDisjoint(with: spam))
+    }
+
+    @Test func sentRowsComeFromTheUserAndNameTheirRecipients() {
+        let rows = SampleMailboxProvider.mailbox(lensKind: "sent", labelID: "lbl-sent", savedQuery: nil).mailbox.groups.flatMap(\.rows)
+        #expect(rows.count == 3)
+        #expect(rows.allSatisfy { $0.sender == "You" && !$0.to.isEmpty })
         #expect(threads("label", "lbl-sent") == rows.map(\.thread_id))
+    }
+
+    @Test func accountScopeFiltersRows() {
+        let personal = SampleMailboxProvider.mailbox(lensKind: "inbox", labelID: nil, savedQuery: nil, accountID: SampleMailboxProvider.personalAccountID)
+        #expect(personal.mailbox.groups.flatMap(\.rows).map(\.thread_id) == ["thr-maya-visit"])
     }
 
     @Test func savedSearchesFilterBySampleQuery() {
@@ -82,6 +101,21 @@ struct SampleMailboxLensTests {
         let page = SampleMailboxProvider.mailbox(lensKind: "starred", labelID: nil, savedQuery: nil).mailbox
         #expect(page.counts.total == 2)
         #expect(page.counts.unread == 1)
+        let sidebar = SampleMailboxProvider.mailboxInbox().sidebar?.sections.flatMap(\.items) ?? []
+        for (id, kind, labelID) in [("trash", "trash", "lbl-trash"), ("spam", "spam", "lbl-spam"), ("sent", "sent", "lbl-sent"), ("lbl-work", "label", "lbl-work")] {
+            let item = sidebar.first { $0.id == id }
+            let total = SampleMailboxProvider.mailbox(lensKind: kind, labelID: labelID, savedQuery: nil).mailbox.counts.total
+            #expect(item.map { UInt64($0.total) } == total, "\(id)")
+        }
+    }
+
+    @Test func trashedAndSpamThreadsOpenTheirOwnMessage() {
+        let spam = SampleMailboxProvider.thread(for: "thr-spam-prize")
+        #expect(spam.messages.count == 1)
+        #expect(spam.thread.subject == "You were picked for a $500 gift card")
+        #expect(spam.summary == nil)
+        #expect(SampleMailboxProvider.thread(for: "thr-maya-visit").messages.first?.sender == "Maya Ortiz")
+        #expect(SampleMailboxProvider.thread(for: "thr-pat-rustconf").messages.count == 2)
     }
 }
 

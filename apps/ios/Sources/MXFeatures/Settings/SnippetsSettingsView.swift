@@ -127,9 +127,9 @@ struct SnippetsSettingsView: View {
                 if draft.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "Write the snippet text." }
                 return nil
             },
-            save: { draft in
+            save: { draft, onPermission in
                 let name = draft.name.trimmingCharacters(in: .whitespacesAndNewlines)
-                let saved = await store.settingsChange(doing: "save the snippet", success: "Snippet saved") {
+                let saved = await store.settingsChange(doing: "save the snippet", success: "Snippet saved", onPermission: onPermission) {
                     try await store.api.saveSnippet(name: name, body: draft.body, vars: vars)
                 }
                 if saved { await reload() }

@@ -1,6 +1,6 @@
 # A paired iPhone cannot open Activity, most Analytics, Cadence or delivery scan
 
-**Status:** fixed (main items) · **Found:** iPhone parity work for Owed, Focus, Deliveries, Promises, Activity and Analytics · **Fixed:** branch `t3/mxr-ios-r2-remote`
+**Status:** fixed in e36d62739 · **Found:** iPhone parity work for Owed, Focus, Deliveries, Promises, Activity and Analytics · **Fixed:** branch `t3/mxr-ios-r2-remote`
 
 ## What is missing
 
@@ -57,13 +57,14 @@ need its own grant.
 
 ## Two smaller server gaps
 
-These two items are still open. They are outside the remote permission work.
+**Status:** fixed in e36d62739
 
-- **Activity has no undo.** `ActivityEntry` carries no `mutation_id`, so the
-  phone cannot undo an action from the log. The web view has no undo either.
-- **A resolved promise cannot be reopened.** There is
-  `POST /api/v1/mail/commitments/{id}/resolve` and no reopen route, so the
-  phone's "Mark done" on a promise has no undo toast.
+- **Activity undo.** `ActivityEntry` now carries `mutation_id` while the undo
+  for that action is still live. The phone and the web Activity view show
+  Undo on those rows.
+- **Promise reopen.** `POST /api/v1/mail/commitments/{id}/reopen` reopens a
+  resolved promise and the tasks its resolve closed. The phone's "Mark done"
+  swipe and the web "done" actions show an Undo that calls it.
 
 ## Server paths checked
 

@@ -1,12 +1,11 @@
 # The iPhone app cannot reach some account and settings features the web app has
 
-**Status:** partly fixed · **Found:** iPhone settings parity work on `t3/mxr-ios-parity-settings`
+**Status:** fixed in e36d62739 · **Found:** iPhone settings parity work on `t3/mxr-ios-parity-settings`
 
 The iPhone app now has Accounts, Add account, account details and these
 settings pages: Compose and signatures, Snippets, Language model, Voice, Sound,
-Marginalia, and Devices and access keys. The items below are still missing on
-the phone. The server does not offer a way for the phone to do them, so the
-phone shows an explanation and, where it helps, a link to the web app.
+Marginalia, and Devices and access keys. The items below were missing on the
+phone. Each section records how it was fixed.
 
 ## Devices, passkeys and device approvals
 
@@ -79,18 +78,22 @@ The daemon checks the session owner, single use, the 10 minute expiry and
   listener binds to `127.0.0.1` with `requiredLocalEndpoint` instead. Not yet
   checked on a physical iPhone with a real Google account.
 
-### Still open: sign-in from a paired phone
+### Sign-in from a paired phone
 
-A phone paired with a `client-id:secret` key still cannot start any account
-sign-in, for Gmail, Outlook or Microsoft 365. The daemon refuses
-`StartAuthSession`, `GetAuthSession`, `CancelAuthSession` and
-`CompleteAuthSession` with "Remote operation `…` runs only on the host",
-because they are in neither `remote_read_allowed` nor a grant list
-(`crates/protocol/src/remote.rs`, `crates/daemon/src/handler/remote.rs`
-`grant_denial`). A host-token connection works. Allowing it is a policy
-decision: a paired phone would then change the computer's account
-credentials. The phone says the computer does not let a paired phone sign in,
-and points to mxr on the computer or a host-token connection.
+**Status:** fixed in e36d62739
+
+A phone holding the host-granted `remote_admin` capability can now start,
+poll, finish and cancel an account sign-in for Gmail, Outlook or
+Microsoft 365. A sign-in belongs to the device that started it. Another
+device gets "This sign-in was started on another device." The same grant now
+covers the other account changes: add, test, repair, disable, remove, set the
+default, change the identity and manage addresses. It also covers choosing
+who answers in Ask and the semantic search jobs. Signatures stay under
+`mail_send`. `ListAccountsConfig` stays host only because it returns
+credentials. Without `remote_admin` the daemon answers with
+`remote_grant_required` and the `mxr serve clients grant <id> --allow-admin`
+command, and the phone shows the permission card on Accounts, Add account,
+the Ask service picker and the Diagnostics semantic controls.
 
 ## Sound previews
 

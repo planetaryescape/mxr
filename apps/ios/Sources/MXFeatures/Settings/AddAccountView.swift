@@ -24,7 +24,7 @@ struct AddAccountView: View {
 
         var detail: String {
             switch self {
-            case .gmail: "Google sign-in. Finish it on your computer."
+            case .gmail: "Sign in with Google."
             case .outlook: "Outlook.com, Hotmail and Live, with a sign-in code."
             case .microsoft365: "Work or school Microsoft accounts, with a sign-in code."
             case .icloud: "Needs an app-specific password."
@@ -95,16 +95,22 @@ struct AddAccountView: View {
     @State private var isTesting = false
     @State private var result: MxrAccountOperationResult?
     @State private var problem: String?
+    @State private var permission: MxrPermissionRequired?
 
     var body: some View {
         SettingsScaffold("Add account") {
-            if let provider {
+            if let permission {
+                needsPermission(permission)
+            } else if let provider {
                 chosen(provider)
             } else {
                 chooser
             }
         }
         .task {
+            if !store.hasCapability(MxrRemoteCapability.admin) {
+                permission = store.permissionNeeded(MxrRemoteCapability.admin)
+            }
             guard !didChooseDefault else { return }
             didChooseDefault = true
             makeDefault = store.accounts.isEmpty
@@ -123,6 +129,25 @@ struct AddAccountView: View {
                 }
             }
         }
+    }
+
+    private func needsPermission(_ needed: MxrPermissionRequired) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Adding an account changes the mail accounts on your computer, so this phone needs permission first.")
+                .mxFont(.body)
+                .foregroundStyle(theme.text2)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, MXSpace.pageX)
+                .padding(.top, MXSpace.l)
+            HomeCard {
+                PermissionNeededView(permission: needed) {
+                    permission = nil
+                }
+                .padding(MXSpace.l)
+            }
+            .padding(.top, MXSpace.m)
+        }
+        .accessibilityIdentifier("accounts.add.permission")
     }
 
     private var chooser: some View {
@@ -151,10 +176,8 @@ struct AddAccountView: View {
     @ViewBuilder
     private func chosen(_ provider: Provider) -> some View {
         HomeSectionTitle(provider.title)
-        if provider == .gmail {
-            gmailNote
-        } else if signIn.isActive {
-            AccountSignInPanel(flow: signIn, provider: "Microsoft") {
+        if signIn.isActive {
+            AccountSignInPanel(flow: signIn, provider: provider == .gmail ? "Google" : "Microsoft") {
                 Task { await finished("Account connected") }
             }
         } else if provider.usesPassword && showsImapForm {
@@ -162,27 +185,6 @@ struct AddAccountView: View {
         } else {
             emailStep(provider)
         }
-    }
-
-    private var gmailNote: some View {
-        VStack(alignment: .leading, spacing: MXSpace.m) {
-            Text("Add Gmail on the computer that runs mxr.")
-                .mxFont(.bodyStrong)
-                .foregroundStyle(theme.text1)
-            Text("After you approve, Google sends you back to that computer, so this phone cannot finish the sign-in. On the computer, open mxr, go to Accounts and choose Add account. The new account shows up here once it syncs.")
-                .mxFont(.body)
-                .foregroundStyle(theme.text2)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("accounts.add.gmail.note")
-            MXSecondaryButton("Back to Accounts", fullWidth: true) { dismiss() }
-        }
-        .padding(MXSpace.l)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: MXRadius.card, style: .continuous)
-                .fill(theme.inkLamp)
-        )
-        .padding(.horizontal, MXSpace.pageX)
     }
 
     private func emailStep(_ provider: Provider) -> some View {
@@ -202,7 +204,12 @@ struct AddAccountView: View {
             MXPrimaryButton("Continue", fullWidth: true) { continueTapped(provider) }
                 .disabled(!emailLooksValid)
                 .accessibilityIdentifier("accounts.add.continue")
-            if !provider.usesPassword {
+            if provider == .gmail {
+                Text("Google's sign-in page opens here. Approve access, and mxr saves the account on your computer.")
+                    .mxFont(.meta)
+                    .foregroundStyle(theme.text3)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if !provider.usesPassword {
                 Text("You get a code to enter on Microsoft's sign-in page. Open it in Safari, sign in, then come back here.")
                     .mxFont(.meta)
                     .foregroundStyle(theme.text3)
@@ -245,7 +252,8 @@ struct AddAccountView: View {
             form = next
             showsImapForm = true
         case .gmail:
-            break
+            let config = MxrAccountConfigInput.gmail(email: address, isDefault: makeDefault)
+            Task { await signIn.start(api: store.api, config: config, reauthorize: false) }
         }
     }
 
@@ -365,7 +373,12 @@ struct AddAccountView: View {
             result = outcome
             if !outcome.ok { MXHaptics.shared.failure() }
         } catch {
+            if store.askForPermission(ifNeededBy: error) { return }
             MXHaptics.shared.failure()
+            if let needed = MxrPermissionRequired.from(error) {
+                permission = needed
+                return
+            }
             problem = SettingsProblem(error, doing: "test the connection").message
         }
     }
@@ -391,7 +404,12 @@ struct AddAccountView: View {
             }
             await finished("Account connected")
         } catch {
+            if store.askForPermission(ifNeededBy: error) { return }
             MXHaptics.shared.failure()
+            if let needed = MxrPermissionRequired.from(error) {
+                permission = needed
+                return
+            }
             problem = SettingsProblem(error, doing: "connect the account").message
         }
     }

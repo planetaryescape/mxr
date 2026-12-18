@@ -24,7 +24,9 @@ enum RulePreviewPlan: Hashable, Sendable {
             return isCategory ? .categories(form, deleting: deleting) : .sorting(form)
         }
         guard !condition.isEmpty else { return .empty }
-        if let saved, let savedKey, condition == saved.condition.trimmingCharacters(in: .whitespacesAndNewlines) {
+        if let saved, let savedKey,
+           condition == saved.condition.trimmingCharacters(in: .whitespacesAndNewlines),
+           form.account_id == saved.account_id {
             return .dryRun(rule: savedKey)
         }
         return .search(condition: condition, accountID: form.account_id)
@@ -38,7 +40,7 @@ enum RuleEditorRules {
         ("treatment:reading", "Sort into Reading")
     ]
 
-    static let actionPresets: [String] = ["archive", "mark-read,archive", "label:Receipts", "star", "trash"]
+    static let actionPresets: [String] = ["archive", "mark-read,archive", "label:Receipts", "move:Archive", "star", "trash", "spam"]
 
     static func isCategory(form: MxrRuleForm, saved: MxrRuleForm?) -> Bool {
         MxrRuleActions.hasCategoryActions(form.action) || MxrRuleActions.hasCategoryActions(saved?.action ?? "")
@@ -94,6 +96,8 @@ enum RuleField: Hashable {
 
 @MainActor
 struct RulesService {
+    static let applyLimit = 50
+
     let store: AppStore
 
     var isSample: Bool { store.isSampleMode }
@@ -152,9 +156,9 @@ struct RulesService {
                 mode: "lexical",
                 scope: "messages",
                 accountID: accountID,
-                limit: 50
+                limit: Self.applyLimit + 1
             )
-            return MxrRulePreview(search: page)
+            return MxrRulePreview(search: page, limit: Self.applyLimit)
         }
     }
 
@@ -183,7 +187,7 @@ struct RulesService {
         }
     }
 
-    func applyMailActions(_ actions: [MxrRuleMailAction], messageIDs: [String]) async throws -> MxrMutationEnvelope {
+    func applyMailActions(_ actions: [MxrRuleMailAction], messageIDs: [String]) async throws -> MxrRuleApplyResult {
         try await store.api.runRuleMailActions(actions, messageIDs: messageIDs)
     }
 

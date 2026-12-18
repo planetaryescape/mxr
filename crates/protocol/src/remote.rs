@@ -6,7 +6,7 @@ use mxr_core::{
 use serde::{Deserialize, Serialize};
 
 mod workflow_policy;
-pub use workflow_policy::{remote_ai_allowed, remote_triage_allowed};
+pub use workflow_policy::{remote_admin_allowed, remote_ai_allowed, remote_triage_allowed};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -74,6 +74,11 @@ pub enum RemoteRequest {
     },
     RevokeClient {
         client_id: String,
+        dry_run: bool,
+    },
+    GrantClient {
+        client_id: String,
+        capabilities: Vec<RemoteCapability>,
         dry_run: bool,
     },
     AbandonPairing {
@@ -159,6 +164,7 @@ impl RemoteRequest {
                 | Self::AccessKeys
                 | Self::ApprovePairing { .. }
                 | Self::RevokeClient { .. }
+                | Self::GrantClient { .. }
                 | Self::ListPasskeys
                 | Self::GetPasskey { .. }
                 | Self::HasPasskeys
@@ -189,6 +195,7 @@ impl RemoteRequest {
                 | Self::AccessKeys
                 | Self::ApprovePairing { dry_run: true, .. }
                 | Self::RevokeClient { dry_run: true, .. }
+                | Self::GrantClient { dry_run: true, .. }
                 | Self::Authenticate { .. }
                 | Self::ListPasskeys
                 | Self::GetPasskey { .. }
@@ -307,6 +314,111 @@ pub struct RemoteSessions {
 
 /// Remote mailbox read policy.
 /// Deliberately enumerate operations: categories include private diagnostics/exports.
+/// Peers older than this protocol reject `RemoteCapability::RemoteAdmin`.
+pub const REMOTE_ADMIN_PROTOCOL_VERSION: u32 = 39;
+
+/// Peers older than this protocol cannot decode an unsubscribe page handoff.
+pub const UNSUBSCRIBE_PAGE_PROTOCOL_VERSION: u32 = 39;
+
+/// HTTP header a remote client sends to declare its IPC protocol version.
+pub const PEER_PROTOCOL_HEADER: &str = "x-mxr-protocol";
+
+/// The protocol a remote HTTP client declared in `PEER_PROTOCOL_HEADER`.
+/// A client that sends no valid header predates the header, so it gets the
+/// oldest compatible protocol.
+pub fn declared_peer_protocol(header: Option<&str>) -> u32 {
+    header
+        .and_then(|value| value.trim().parse::<u32>().ok())
+        .unwrap_or(crate::MIN_COMPATIBLE_IPC_PROTOCOL_VERSION)
+}
+
+/// Remove grants a peer on `peer_protocol` cannot decode from a list.
+pub fn project_capability_list_for_peer(
+    capabilities: &mut Vec<RemoteCapability>,
+    peer_protocol: u32,
+) {
+    if peer_protocol < REMOTE_ADMIN_PROTOCOL_VERSION {
+        capabilities.retain(|capability| *capability != RemoteCapability::RemoteAdmin);
+    }
+}
+
+/// Remove grants a peer on `peer_protocol` cannot decode from an authority
+/// response.
+pub fn project_remote_response_for_peer(response: &mut RemoteResponse, peer_protocol: u32) {
+    let strip = |capabilities: &mut Vec<RemoteCapability>| {
+        project_capability_list_for_peer(capabilities, peer_protocol);
+    };
+    match response {
+        RemoteResponse::Clients { clients } => {
+            for client in clients {
+                strip(&mut client.capabilities);
+            }
+        }
+        RemoteResponse::Client { client, .. } | RemoteResponse::AccessKey { client, .. } => {
+            strip(&mut client.capabilities);
+        }
+        RemoteResponse::Pairings { pairings } => {
+            for pairing in pairings {
+                strip(&mut pairing.capabilities);
+            }
+        }
+        RemoteResponse::Pairing { pairing, .. } => strip(&mut pairing.capabilities),
+        _ => (),
+    }
+}
+
+/// Rewrite an unsubscribe page handoff for a peer on `peer_protocol` that
+/// cannot decode it. The peer gets the failure it understands, and the page
+/// address goes in the error details.
+pub fn project_unsubscribe_page_for_peer(response: &mut crate::Response, peer_protocol: u32) {
+    const MESSAGE: &str = "Open the sender's unsubscribe page on this device to finish. The mxr host did not open it. Update mxr on this device to open it for you.";
+    if peer_protocol >= UNSUBSCRIBE_PAGE_PROTOCOL_VERSION {
+        return;
+    }
+    let crate::Response::Ok { data } = response else {
+        return;
+    };
+    match data {
+        crate::ResponseData::UnsubscribePage { url } => {
+            *response = crate::Response::Error {
+                message: MESSAGE.into(),
+                kind: crate::IpcErrorKind::Provider,
+                code: "unsubscribe_open_page".into(),
+                retryable: false,
+                details: Some(serde_json::json!({ "url": url })),
+            };
+        }
+        crate::ResponseData::UnsubscribePurgeResult { result } => {
+            result.open_url = None;
+            if result.status == crate::UnsubscribePurgeStatusData::OpenPage {
+                result.status = crate::UnsubscribePurgeStatusData::Failed;
+                result.error = Some(MESSAGE.into());
+            }
+        }
+        _ => (),
+    }
+}
+
+/// Remove grants a peer on `peer_protocol` cannot decode from a response.
+pub fn project_capabilities_for_peer(response: &mut crate::Response, peer_protocol: u32) {
+    if peer_protocol >= REMOTE_ADMIN_PROTOCOL_VERSION {
+        return;
+    }
+    let crate::Response::Ok { data } = response else {
+        return;
+    };
+    let strip = |capabilities: &mut Vec<RemoteCapability>| {
+        project_capability_list_for_peer(capabilities, peer_protocol);
+    };
+    match data {
+        crate::ResponseData::RemoteReady { capabilities, .. } => strip(capabilities),
+        crate::ResponseData::RemoteAuthority { response } => {
+            project_remote_response_for_peer(response, peer_protocol);
+        }
+        _ => (),
+    }
+}
+
 pub fn remote_read_allowed(request: &crate::Request) -> bool {
     matches!(
         request,
@@ -355,6 +467,7 @@ pub fn remote_read_allowed(request: &crate::Request) -> bool {
             | crate::Request::GetTodoCatchup { .. }
             | crate::Request::GetKeymap
             | crate::Request::GetLlmStatus
+            | crate::Request::GetSemanticStatus
             | crate::Request::GetNotificationChimes
             | crate::Request::GetModeGuide { .. }
             | crate::Request::GetNow { .. }
@@ -381,6 +494,17 @@ pub fn remote_read_allowed(request: &crate::Request) -> bool {
                 generate: false,
                 ..
             }
+            | crate::Request::ListActivity { .. }
+            | crate::Request::CountActivity { .. }
+            | crate::Request::ListStorageBreakdown { .. }
+            | crate::Request::ListLargestMessages { .. }
+            | crate::Request::ListStaleThreads { .. }
+            | crate::Request::ListContactAsymmetry { .. }
+            | crate::Request::ListContactDecay { .. }
+            | crate::Request::ListResponseTime { .. }
+            | crate::Request::Wrapped { .. }
+            | crate::Request::ListCadenceDrift { .. }
+            | crate::Request::ListCadenceWatch { .. }
             | crate::Request::GetRemoteReady
             | crate::Request::Ping
             | crate::Request::Search { .. }
@@ -552,6 +676,262 @@ mod compatibility_tests {
 mod workflow_policy_tests {
     use super::*;
     #[test]
+    fn host_views_read_with_mail_read_change_with_triage_and_activity_controls_need_admin() {
+        let account_id = mxr_core::AccountId::new();
+        for request in [
+            crate::Request::ListActivity {
+                filter: crate::ActivityFilter::default(),
+                limit: 10,
+                cursor: None,
+            },
+            crate::Request::CountActivity {
+                filter: crate::ActivityFilter::default(),
+            },
+            crate::Request::ListLargestMessages {
+                account_id: None,
+                since_days: None,
+                limit: 10,
+            },
+            crate::Request::Wrapped {
+                account_id: None,
+                since_unix: 0,
+                until_unix: 1,
+                label: "wrapped".into(),
+            },
+            crate::Request::ListCadenceDrift {
+                account_id: account_id.clone(),
+            },
+            crate::Request::ListCadenceWatch {
+                account_id: account_id.clone(),
+            },
+        ] {
+            assert!(remote_read_allowed(&request), "{request:?}");
+            assert!(!remote_triage_allowed(&request), "{request:?}");
+        }
+        for request in [
+            crate::Request::RedactActivity {
+                ids: vec![1],
+                filter: None,
+                dry_run: true,
+            },
+            crate::Request::PauseActivity { until_ts: None },
+            crate::Request::ResumeActivity,
+        ] {
+            assert!(!remote_read_allowed(&request), "{request:?}");
+            assert!(!remote_triage_allowed(&request), "{request:?}");
+            assert!(remote_admin_allowed(&request), "{request:?}");
+        }
+        for request in [
+            crate::Request::RebuildAnalytics,
+            crate::Request::WatchCadence {
+                account_id: account_id.clone(),
+                email: "a@example.com".into(),
+                expected_days: None,
+                note: None,
+                allow_list_sender: false,
+            },
+            crate::Request::UnwatchCadence {
+                account_id: account_id.clone(),
+                email: "a@example.com".into(),
+            },
+            crate::Request::ScanDeliveries {
+                account_id: None,
+                since_days: None,
+                dry_run: true,
+            },
+        ] {
+            assert!(!remote_read_allowed(&request), "{request:?}");
+            assert!(remote_triage_allowed(&request), "{request:?}");
+            assert!(!remote_admin_allowed(&request), "{request:?}");
+        }
+        for request in [
+            crate::Request::ExportActivity {
+                filter: crate::ActivityFilter::default(),
+                format: crate::ActivityExportFormat::Json,
+                path: None,
+            },
+            crate::Request::PruneActivity {
+                before_ts: 0,
+                tier: None,
+                dry_run: true,
+            },
+        ] {
+            assert!(!remote_read_allowed(&request));
+            assert!(!remote_triage_allowed(&request));
+            assert!(!remote_admin_allowed(&request));
+        }
+    }
+    #[test]
+    fn admin_policy_covers_device_management_and_nothing_that_mints_owner_sessions() {
+        for inner in [
+            RemoteRequest::Clients,
+            RemoteRequest::AccessKeys,
+            RemoteRequest::CreateAccessKey {
+                name: "phone".into(),
+                capabilities: vec![mxr_core::RemoteCapability::MailRead],
+            },
+            RemoteRequest::RevokeClient {
+                client_id: "c".into(),
+                dry_run: true,
+            },
+            RemoteRequest::Pairings,
+            RemoteRequest::ApprovePairing {
+                request_id: "p".into(),
+                dry_run: true,
+            },
+            RemoteRequest::RejectPairing {
+                request_id: "p".into(),
+            },
+            RemoteRequest::ListBrowserApprovals,
+            RemoteRequest::ApproveBrowserApproval {
+                request_id: "b".into(),
+                approved_by: "phone".into(),
+            },
+            RemoteRequest::RejectBrowserApproval {
+                request_id: "b".into(),
+            },
+            RemoteRequest::ListPasskeys,
+            RemoteRequest::DeletePasskey {
+                credential_id: "k".into(),
+            },
+        ] {
+            let request = crate::Request::RemoteAuthority { request: inner };
+            assert!(remote_admin_allowed(&request), "{request:?}");
+            assert!(!remote_read_allowed(&request));
+            assert!(!remote_triage_allowed(&request));
+            assert!(!remote_send_allowed(&request));
+            assert!(!remote_ai_allowed(&request));
+        }
+        for inner in [
+            RemoteRequest::Status,
+            RemoteRequest::Sessions,
+            RemoteRequest::Drain {
+                dry_run: true,
+                deadline_seconds: 1,
+            },
+            RemoteRequest::ResumeHosting,
+            RemoteRequest::GrantClient {
+                client_id: "c".into(),
+                capabilities: vec![mxr_core::RemoteCapability::RemoteAdmin],
+                dry_run: true,
+            },
+            RemoteRequest::IssueQrTicket {
+                created_by: "phone".into(),
+            },
+            RemoteRequest::StartBrowserApproval {
+                device_name: "phone".into(),
+            },
+            RemoteRequest::GetPasskey {
+                credential_id: "k".into(),
+            },
+            RemoteRequest::RenamePasskey {
+                credential_id: "k".into(),
+                name: "n".into(),
+            },
+        ] {
+            assert!(inner.is_local_admin(), "{inner:?}");
+            assert!(!remote_admin_allowed(&crate::Request::RemoteAuthority {
+                request: inner
+            }));
+        }
+    }
+    #[test]
+    fn host_configuration_needs_admin_and_no_mail_grant() {
+        let account = crate::AccountConfigData {
+            key: "work".into(),
+            name: "Work".into(),
+            email: "work@example.com".into(),
+            enabled: true,
+            sync: None,
+            send: None,
+            is_default: false,
+            color: None,
+            tag: None,
+        };
+        let session_id = crate::AuthSessionId("s".into());
+        let account_id = mxr_core::AccountId::new();
+        for request in [
+            crate::Request::StartAuthSession {
+                account: account.clone(),
+                reauthorize: true,
+                flow: crate::AuthFlowData::Auto,
+                redirect_port: Some(4000),
+            },
+            crate::Request::GetAuthSession {
+                session_id: session_id.clone(),
+            },
+            crate::Request::CancelAuthSession {
+                session_id: session_id.clone(),
+            },
+            crate::Request::CompleteAuthSession {
+                session_id,
+                save_account: true,
+                authorization: None,
+            },
+            crate::Request::AuthorizeAccountConfig {
+                account: account.clone(),
+                reauthorize: false,
+            },
+            crate::Request::UpsertAccountConfig {
+                account: account.clone(),
+            },
+            crate::Request::TestAccountConfig {
+                account: account.clone(),
+            },
+            crate::Request::RepairAccountConfig { account },
+            crate::Request::DisableAccountConfig { key: "work".into() },
+            crate::Request::RemoveAccountConfig {
+                key: "work".into(),
+                purge_local_data: false,
+                dry_run: true,
+            },
+            crate::Request::SetDefaultAccount { key: "work".into() },
+            crate::Request::SetAccountIdentity {
+                key: "work".into(),
+                color: None,
+                tag: Some("W".into()),
+                dry_run: false,
+            },
+            crate::Request::AddAccountAddress {
+                account_id: account_id.clone(),
+                email: "alias@example.com".into(),
+                primary: false,
+                dry_run: false,
+            },
+            crate::Request::RemoveAccountAddress {
+                account_id: account_id.clone(),
+                email: "alias@example.com".into(),
+                dry_run: false,
+            },
+            crate::Request::SetPrimaryAccountAddress {
+                account_id,
+                email: "alias@example.com".into(),
+            },
+            crate::Request::SetAssistantModel {
+                model: "local".into(),
+                dry_run: false,
+            },
+            crate::Request::EnableSemantic { enabled: true },
+            crate::Request::BackfillSemantic,
+            crate::Request::ReindexSemantic { force: false },
+            crate::Request::InstallSemanticProfile {
+                profile: mxr_core::SemanticProfile::BgeSmallEnV15,
+            },
+            crate::Request::UseSemanticProfile {
+                profile: mxr_core::SemanticProfile::BgeSmallEnV15,
+            },
+        ] {
+            assert!(remote_admin_allowed(&request), "{request:?}");
+            assert!(!remote_read_allowed(&request), "{request:?}");
+            assert!(!remote_send_allowed(&request), "{request:?}");
+            assert!(!remote_triage_allowed(&request), "{request:?}");
+            assert!(!remote_ai_allowed(&request), "{request:?}");
+        }
+        assert!(remote_read_allowed(&crate::Request::GetSemanticStatus));
+        assert!(!remote_read_allowed(&crate::Request::ListAccountsConfig));
+        assert!(!remote_admin_allowed(&crate::Request::ListAccountsConfig));
+    }
+    #[test]
     fn generation_needs_ai_and_mutations_need_triage() {
         let read = crate::Request::GetThreadGists {
             thread_ids: vec![],
@@ -591,5 +971,217 @@ mod workflow_policy_tests {
             assert!(!remote_triage_allowed(&request));
             assert!(!remote_ai_allowed(&request));
         }
+    }
+}
+
+#[cfg(test)]
+mod peer_projection_tests {
+    use super::*;
+
+    #[derive(Debug, Deserialize)]
+    enum Protocol38Capability {
+        #[serde(rename = "mail_read")]
+        Read,
+        #[serde(rename = "mail_send")]
+        Send,
+        #[serde(rename = "mail_triage")]
+        Triage,
+        #[serde(rename = "mail_ai")]
+        Ai,
+    }
+
+    #[derive(Debug, Deserialize)]
+    struct Protocol38Ready {
+        capabilities: Vec<Protocol38Capability>,
+    }
+
+    fn ready() -> crate::Response {
+        crate::Response::Ok {
+            data: crate::ResponseData::RemoteReady {
+                accepting_mail: true,
+                shutdown_deadline_at: None,
+                boot_id: "boot".into(),
+                attachment_transfer_supported: true,
+                capabilities: vec![RemoteCapability::MailRead, RemoteCapability::RemoteAdmin],
+                draft_attachment_upload_supported: true,
+                draft_revision_supported: true,
+                send_outcome_supported: true,
+                protocol_version: crate::IPC_PROTOCOL_VERSION,
+                min_protocol_version: Some(crate::MIN_COMPATIBLE_IPC_PROTOCOL_VERSION),
+                host_id: "host".into(),
+                workspace: crate::ArchiveWorkspaceData {
+                    workspace_id: "workspace".into(),
+                    recovery_generation: "generation".into(),
+                },
+                client_id: "client".into(),
+            },
+        }
+    }
+
+    fn data_json(response: &crate::Response) -> serde_json::Value {
+        match response {
+            crate::Response::Ok { data } => serde_json::to_value(data).expect("readiness JSON"),
+            crate::Response::Error { .. } => serde_json::Value::Null,
+        }
+    }
+
+    #[test]
+    fn a_protocol_38_peer_decodes_readiness_once_admin_is_projected_out() {
+        let unprojected = ready();
+        assert!(serde_json::from_value::<Protocol38Ready>(data_json(&unprojected)).is_err());
+
+        let mut projected = ready();
+        project_capabilities_for_peer(&mut projected, 38);
+        let decoded: Protocol38Ready =
+            serde_json::from_value(data_json(&projected)).expect("protocol 38 readiness");
+        assert!(matches!(
+            decoded.capabilities.as_slice(),
+            [Protocol38Capability::Read]
+        ));
+
+        let mut current = ready();
+        project_capabilities_for_peer(&mut current, REMOTE_ADMIN_PROTOCOL_VERSION);
+        assert_eq!(data_json(&current), data_json(&ready()));
+    }
+
+    #[test]
+    fn a_protocol_38_peer_sees_device_lists_without_the_admin_grant() {
+        let admin = RegisteredClient {
+            capabilities: vec![RemoteCapability::MailRead, RemoteCapability::RemoteAdmin],
+            client_id: "admin".into(),
+            name: "admin".into(),
+            created_at: 1,
+            expires_at: 2,
+            revoked_at: None,
+        };
+        let mut response = crate::Response::Ok {
+            data: crate::ResponseData::RemoteAuthority {
+                response: RemoteResponse::Clients {
+                    clients: vec![admin.clone()],
+                },
+            },
+        };
+        project_capabilities_for_peer(&mut response, 38);
+        assert!(matches!(
+            response,
+            crate::Response::Ok {
+                data: crate::ResponseData::RemoteAuthority {
+                    response: RemoteResponse::Clients { clients },
+                },
+            } if clients[0].capabilities == [RemoteCapability::MailRead]
+        ));
+    }
+
+    #[test]
+    fn a_missing_or_invalid_protocol_header_counts_as_the_oldest_compatible_peer() {
+        assert_eq!(
+            declared_peer_protocol(None),
+            crate::MIN_COMPATIBLE_IPC_PROTOCOL_VERSION
+        );
+        assert_eq!(
+            declared_peer_protocol(Some("soon")),
+            crate::MIN_COMPATIBLE_IPC_PROTOCOL_VERSION
+        );
+        assert_eq!(declared_peer_protocol(Some(" 39 ")), 39);
+    }
+
+    #[test]
+    fn a_protocol_38_peer_decodes_a_claimed_client_once_admin_is_projected_out() {
+        #[derive(Debug, Deserialize)]
+        struct Protocol38Client {
+            capabilities: Vec<Protocol38Capability>,
+        }
+        let claimed = || RemoteResponse::Client {
+            client: RegisteredClient {
+                capabilities: vec![RemoteCapability::MailRead, RemoteCapability::RemoteAdmin],
+                client_id: "phone".into(),
+                name: "phone".into(),
+                created_at: 1,
+                expires_at: 2,
+                revoked_at: None,
+            },
+            dry_run: false,
+        };
+        let client_json = |response: &RemoteResponse| match response {
+            RemoteResponse::Client { client, .. } => {
+                serde_json::to_value(client).expect("client JSON")
+            }
+            _ => serde_json::Value::Null,
+        };
+        assert!(serde_json::from_value::<Protocol38Client>(client_json(&claimed())).is_err());
+
+        let mut projected = claimed();
+        project_remote_response_for_peer(&mut projected, 38);
+        let decoded: Protocol38Client =
+            serde_json::from_value(client_json(&projected)).expect("protocol 38 client");
+        assert!(matches!(
+            decoded.capabilities.as_slice(),
+            [Protocol38Capability::Read]
+        ));
+
+        let mut current = claimed();
+        project_remote_response_for_peer(&mut current, REMOTE_ADMIN_PROTOCOL_VERSION);
+        assert_eq!(client_json(&current), client_json(&claimed()));
+    }
+
+    fn purge(status: crate::UnsubscribePurgeStatusData) -> crate::Response {
+        crate::Response::Ok {
+            data: crate::ResponseData::UnsubscribePurgeResult {
+                result: crate::UnsubscribePurgeResultData {
+                    address: "news@example.com".into(),
+                    query: "from:news@example.com".into(),
+                    account_id: None,
+                    dry_run: false,
+                    method: mxr_core::types::UnsubscribeMethod::HttpLink {
+                        url: "https://example.com/unsubscribe".into(),
+                    },
+                    status,
+                    message_count: 2,
+                    archived_count: 2,
+                    message_ids: Vec::new(),
+                    mutation_id: None,
+                    error: None,
+                    preview_token: None,
+                    open_url: Some("https://example.com/unsubscribe".into()),
+                },
+            },
+        }
+    }
+
+    #[test]
+    fn a_protocol_38_peer_gets_a_failure_it_can_decode_instead_of_an_unsubscribe_page() {
+        let mut page = crate::Response::Ok {
+            data: crate::ResponseData::UnsubscribePage {
+                url: "https://example.com/unsubscribe".into(),
+            },
+        };
+        project_unsubscribe_page_for_peer(&mut page, 38);
+        assert!(matches!(
+            &page,
+            crate::Response::Error { code, details: Some(details), .. }
+                if code == "unsubscribe_open_page"
+                    && details["url"] == "https://example.com/unsubscribe"
+        ));
+
+        let mut opened = purge(crate::UnsubscribePurgeStatusData::OpenPage);
+        project_unsubscribe_page_for_peer(&mut opened, 38);
+        assert!(matches!(
+            &opened,
+            crate::Response::Ok {
+                data: crate::ResponseData::UnsubscribePurgeResult { result },
+            } if result.status == crate::UnsubscribePurgeStatusData::Failed
+                && result.open_url.is_none()
+                && result.archived_count == 2
+        ));
+        let json = data_json(&opened);
+        assert_eq!(json["result"]["status"], "failed");
+        assert!(json["result"].get("open_url").is_none());
+
+        let mut current = purge(crate::UnsubscribePurgeStatusData::OpenPage);
+        project_unsubscribe_page_for_peer(&mut current, UNSUBSCRIBE_PAGE_PROTOCOL_VERSION);
+        assert_eq!(
+            data_json(&current),
+            data_json(&purge(crate::UnsubscribePurgeStatusData::OpenPage))
+        );
     }
 }

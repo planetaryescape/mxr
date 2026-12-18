@@ -45,6 +45,19 @@ pub(super) enum BridgeError {
     /// has to fix the draft; retrying cannot help, and the daemon is fine.
     #[error("{0}")]
     InvalidDraft(String),
+    #[error("{message}")]
+    Forbidden {
+        message: String,
+        code: String,
+        details: Option<serde_json::Value>,
+    },
+    /// A device-management target is gone, expired or locked.
+    #[error("{message}")]
+    RemoteTarget {
+        status: StatusCode,
+        message: String,
+        code: String,
+    },
     #[error("unauthorized")]
     Unauthorized,
     #[error("unexpected response from daemon")]
@@ -94,7 +107,9 @@ impl BridgeError {
             "error": self.to_string(),
             "code": self.code(),
             "details": match self {
-                Self::DraftConflict { details, .. } | Self::ArchiveConflict { details, .. } => details.clone(),
+                Self::DraftConflict { details, .. }
+                | Self::ArchiveConflict { details, .. }
+                | Self::Forbidden { details, .. } => details.clone(),
                 Self::UnsupportedProtocol { required, actual } => Some(json!({
                     "required_protocol": required,
                     "actual_protocol": actual,
@@ -117,6 +132,8 @@ impl BridgeError {
                 }
             }
             Self::Unauthorized => StatusCode::UNAUTHORIZED,
+            Self::Forbidden { .. } => StatusCode::FORBIDDEN,
+            Self::RemoteTarget { status, .. } => *status,
             Self::BadRequest(_) => StatusCode::BAD_REQUEST,
             Self::InvalidDraft(_) => StatusCode::UNPROCESSABLE_ENTITY,
             Self::Connect(_) => StatusCode::SERVICE_UNAVAILABLE,
@@ -139,7 +156,9 @@ impl BridgeError {
     pub(super) fn code(&self) -> &str {
         match self {
             Self::ComposeRecovery { source, .. } => source.code(),
-            Self::ArchiveConflict { code, .. } => code,
+            Self::ArchiveConflict { code, .. }
+            | Self::Forbidden { code, .. }
+            | Self::RemoteTarget { code, .. } => code,
             Self::DraftConflict { .. } => "draft_revision_conflict",
             Self::UnsupportedProtocol { .. } => "protocol_mismatch",
             Self::Daemon { kind, .. } => kind.as_code(),
@@ -259,6 +278,8 @@ pub(super) fn bridge_error_kind(error: &BridgeError) -> &'static str {
         BridgeError::UnsupportedProtocol { .. } => "protocol_mismatch",
         BridgeError::BadRequest(_) => "bad_request",
         BridgeError::InvalidDraft(_) => "invalid_draft",
+        BridgeError::Forbidden { .. } => "forbidden",
+        BridgeError::RemoteTarget { .. } => "remote_target",
         BridgeError::Unauthorized => "unauthorized",
         BridgeError::UnexpectedResponse => "unexpected_response",
     }

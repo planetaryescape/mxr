@@ -319,6 +319,8 @@ public struct AccountsSettingsView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.mxTheme) private var theme
     @State private var load: SettingsLoad<[MxrAccountDetail]> = .loading
+    @State private var loadPermission: MxrPermissionRequired?
+    @State private var canManage = true
 
     public init() {}
 
@@ -328,7 +330,15 @@ public struct AccountsSettingsView: View {
             case .loading:
                 SettingsLoadingView(rows: 3)
             case .failed(let problem):
-                SettingsProblemView(problem: problem) { Task { await reload() } }
+                if let loadPermission {
+                    HomeCard {
+                        PermissionNeededView(permission: loadPermission) { Task { await reload() } }
+                            .padding(MXSpace.l)
+                    }
+                    .padding(.top, MXSpace.m)
+                } else {
+                    SettingsProblemView(problem: problem) { Task { await reload() } }
+                }
             case .loaded(let accounts):
                 if accounts.isEmpty {
                     MXEmptyState(
@@ -355,6 +365,17 @@ public struct AccountsSettingsView: View {
                 .padding(.horizontal, MXSpace.pageX)
                 .padding(.top, MXSpace.xl)
                 .accessibilityIdentifier("accounts.add")
+                if !canManage {
+                    HomeSectionTitle("Changing accounts")
+                    HomeCard {
+                        PermissionNeededView(permission: store.permissionNeeded(MxrRemoteCapability.admin)) {
+                            canManage = store.hasCapability(MxrRemoteCapability.admin)
+                        }
+                        .padding(MXSpace.l)
+                    }
+                    .accessibilityIdentifier("accounts.permission")
+                    SettingsNote("This phone can see your accounts. Adding, signing in again, or changing an account needs Manage this computer.")
+                }
             }
         }
         .refreshable { await reload() }
@@ -410,10 +431,13 @@ public struct AccountsSettingsView: View {
     }
 
     private func reload() async {
+        canManage = store.hasCapability(MxrRemoteCapability.admin)
         do {
             load = .loaded(try await store.reloadAccountDetails())
+            loadPermission = nil
         } catch {
             if case .loaded = load { return }
+            loadPermission = MxrPermissionRequired.from(error)
             load = .failed(SettingsProblem(error, doing: "load your accounts"))
         }
     }

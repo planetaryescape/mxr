@@ -127,19 +127,42 @@ public struct ActivityView: View {
     @State private var preview: RedactPreview?
     @State private var isPreparing = false
     @State private var isRedacting = false
+    @State private var permission: MxrPermissionRequired?
+    @State private var permissionAfterPreview: MxrPermissionRequired?
+    @State private var undoing: Set<Int64> = []
 
     private let onManageAccounts: (() -> Void)?
+    private let embedded: Bool
 
-    public init(onManageAccounts: (() -> Void)? = nil) {
+    public init(onManageAccounts: (() -> Void)? = nil, embedded: Bool = false) {
         self.onManageAccounts = onManageAccounts
+        self.embedded = embedded
     }
 
     private var entries: [MxrActivityEntry] { load.value ?? [] }
 
     public var body: some View {
+        if embedded {
+            page
+        } else {
+            page
+                .navigationTitle("")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ModeRootToolbar(onManageAccounts: onManageAccounts) { pageMenuItems }
+                }
+                .mxOfflineBanner(store.offlineBannerMessage)
+        }
+    }
+
+    private var page: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                ModeRootHeader("Activity", detail: headerDetail)
+                if embedded {
+                    embeddedHeader
+                } else {
+                    ModeRootHeader("Activity", detail: headerDetail)
+                }
                 windowChips
                 searchBox
                 if isSelecting { selectionBar }
@@ -149,29 +172,9 @@ public struct ActivityView: View {
         }
         .background(theme.inkDesk.ignoresSafeArea())
         .refreshable { await reload() }
-        .navigationTitle("")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ModeRootToolbar(onManageAccounts: onManageAccounts) {
-                if let isPaused {
-                    Button {
-                        Task { await setRecording(paused: !isPaused) }
-                    } label: {
-                        Label(isPaused ? "Resume recording" : "Pause recording", systemImage: (isPaused ? MXGlyph.resume : MXGlyph.pause).systemName)
-                    }
-                    .disabled(isChangingRecording)
-                }
-                Button(isSelecting ? "Stop selecting" : "Select to redact") {
-                    isSelecting.toggle()
-                    selected.removeAll()
-                }
-                .disabled(entries.isEmpty)
-                Button("Refresh") { Task { await reload() } }
-            }
-        }
-        .mxOfflineBanner(store.offlineBannerMessage)
         .task(id: LoadKey(window: window, query: submittedQuery)) { await reload(resetting: true) }
-        .sheet(item: $preview) { preview in
+        .permissionSheet($permission)
+        .sheet(item: $preview, onDismiss: showPermissionAfterPreview) { preview in
             MXProofSheet(
                 title: "Redact \(ModeCount.plural(preview.count, "entry", "entries"))",
                 explanation: "Their details are removed for good. The entries stay as a record that something happened.",
@@ -190,6 +193,55 @@ public struct ActivityView: View {
                 onCancel: { self.preview = nil }
             )
         }
+    }
+
+    @ViewBuilder
+    private var pageMenuItems: some View {
+        if let isPaused {
+            Button {
+                guard canManageRecording() else { return }
+                Task { await setRecording(paused: !isPaused) }
+            } label: {
+                Label(isPaused ? "Resume recording" : "Pause recording", systemImage: (isPaused ? MXGlyph.resume : MXGlyph.pause).systemName)
+            }
+            .disabled(isChangingRecording)
+        }
+        Button(isSelecting ? "Stop selecting" : "Select to redact") {
+            guard isSelecting || canManageRecording() else { return }
+            isSelecting.toggle()
+            selected.removeAll()
+        }
+        .disabled(entries.isEmpty)
+        Button("Refresh") { Task { await reload() } }
+    }
+
+    private var embeddedHeader: some View {
+        HStack(alignment: .top, spacing: MXSpace.s) {
+            VStack(alignment: .leading, spacing: MXSpace.xxs) {
+                Text("A record of what you did in mxr. It stays on the computer that runs mxr.")
+                    .mxFont(.body)
+                    .foregroundStyle(theme.text2)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let headerDetail {
+                    Text(headerDetail)
+                        .mxFont(.meta)
+                        .foregroundStyle(theme.text3)
+                }
+            }
+            Spacer(minLength: MXSpace.s)
+            Menu {
+                pageMenuItems
+            } label: {
+                MXIcon(.more, size: .toolbar)
+                    .foregroundStyle(theme.text2)
+                    .frame(minWidth: MXHit.min, minHeight: MXHit.min)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Activity menu")
+            .accessibilityIdentifier("activity.menu")
+        }
+        .padding(.horizontal, MXSpace.pageX)
+        .padding(.top, MXSpace.s)
     }
 
     private var headerDetail: String? {
@@ -319,7 +371,16 @@ public struct ActivityView: View {
                     .foregroundStyle(entry.redacted ? theme.text3 : theme.text2)
             }
         } trail: {
-            MXRowTime(MXDate.compact(entry.date))
+            HStack(spacing: MXSpace.xs) {
+                if !isSelecting, entry.mutation_id != nil {
+                    Button("Undo") { Task { await undo(entry) } }
+                        .buttonStyle(MXQuietButtonStyle(tone: .signal))
+                        .disabled(undoing.contains(entry.id))
+                        .accessibilityLabel("Undo \(ActivityText.describe(entry.action))")
+                        .accessibilityIdentifier("activity.undo.\(entry.id)")
+                }
+                MXRowTime(MXDate.compact(entry.date))
+            }
         }
         if isSelecting {
             Button { toggle(entry.id) } label: { row }
@@ -355,7 +416,11 @@ public struct ActivityView: View {
             }
             preview = RedactPreview(entries: chosen, count: Int(result.count))
         } catch {
-            ModeFeedback.failed(store, "Could not check the entries to redact.")
+            if let needed = MxrPermissionRequired.from(error) {
+                permission = needed
+            } else {
+                ModeFeedback.failed(store, "Could not check the entries to redact.")
+            }
         }
     }
 
@@ -376,7 +441,37 @@ public struct ActivityView: View {
             ModeFeedback.done(store, "Redacted \(ModeCount.plural(result.count, "entry", "entries"))", glyph: .check)
             await reload()
         } catch {
-            ModeFeedback.failed(store, "Could not redact those entries.")
+            if let needed = MxrPermissionRequired.from(error) {
+                permissionAfterPreview = needed
+                self.preview = nil
+            } else {
+                ModeFeedback.failed(store, "Could not redact those entries.")
+            }
+        }
+    }
+
+    private func undo(_ entry: MxrActivityEntry) async {
+        guard let mutationID = entry.mutation_id, canTriage() else { return }
+        let label = ActivityText.describe(entry.action)
+        if store.isSampleMode {
+            ModeFeedback.done(store, "Undone: \(label)", glyph: .undo)
+            return
+        }
+        undoing.insert(entry.id)
+        defer { undoing.remove(entry.id) }
+        do {
+            try await store.api.undoMutation(mutationID: mutationID)
+            MXHaptics.shared.undo()
+            ModeFeedback.done(store, "Undone: \(label)", glyph: .undo)
+            await store.refreshAll()
+            await reload()
+        } catch {
+            if let needed = MxrPermissionRequired.from(error) {
+                permission = needed
+            } else {
+                ModeFeedback.failed(store, "Could not undo it. It may be too late to undo.")
+                await reload()
+            }
         }
     }
 
@@ -399,8 +494,34 @@ public struct ActivityView: View {
             ModeFeedback.done(store, paused ? "Recording paused" : "Recording resumed", glyph: paused ? .pause : .resume)
             await reload()
         } catch {
-            ModeFeedback.failed(store, paused ? "Could not pause recording." : "Could not resume recording.")
+            if let needed = MxrPermissionRequired.from(error) {
+                permission = needed
+            } else {
+                ModeFeedback.failed(store, paused ? "Could not pause recording." : "Could not resume recording.")
+            }
         }
+    }
+
+    private func showPermissionAfterPreview() {
+        guard let needed = permissionAfterPreview else { return }
+        permissionAfterPreview = nil
+        permission = needed
+    }
+
+    private func canManageRecording() -> Bool {
+        guard store.hasCapability(MxrRemoteCapability.admin) else {
+            permission = store.permissionNeeded(MxrRemoteCapability.admin)
+            return false
+        }
+        return true
+    }
+
+    private func canTriage() -> Bool {
+        guard store.hasCapability(MxrRemoteCapability.triage) else {
+            permission = store.permissionNeeded(MxrRemoteCapability.triage)
+            return false
+        }
+        return true
     }
 
     private func query(cursor: MxrActivityCursor? = nil) -> MxrActivityQuery {

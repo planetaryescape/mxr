@@ -132,6 +132,15 @@ CLI counts it as skipped, so a command that opened pages and sent nothing else
 exits non-zero. The TUI and web app show the same text under the heading
 "Unsubscribe not finished".
 
+A request from a paired device never opens a browser on the host. This covers the
+iPhone app, a remote browser session and a client connected to a remote host. For
+a browser method, the host answers with the page instead, and the device opens
+it. `mxr unsubscribe` gets the page as `UnsubscribePage` and prints it. A sender
+unsubscribe gets the status `open_page` and the page in `open_url`, and its
+dry run already carries `open_url`. The host writes no receipt and keeps no
+claim, so a retry hands the page over again. A client older than IPC protocol 39
+gets the error code `unsubscribe_open_page` with the page in `details.url`.
+
 Failure text names neither the unsubscribe URL nor your address, because those
 carry tokens and the error is logged. If the send went out but mxr could not
 write the receipt, the error code is `unsubscribe_sent_not_recorded`, not

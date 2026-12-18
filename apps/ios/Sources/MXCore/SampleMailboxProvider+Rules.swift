@@ -9,7 +9,9 @@ public extension SampleMailboxProvider {
                 name: "Label receipts",
                 priority: 10,
                 condition: "from:orders@kestrelbooks.example",
-                action: "label:Receipts"
+                action: "label:Receipts",
+                last_fired_at: ISO8601DateFormatter().string(from: Date().addingTimeInterval(-3_600)),
+                fire_count: 14
             ),
             MxrRuleSummary(
                 id: "sample-rule-github",
@@ -17,7 +19,9 @@ public extension SampleMailboxProvider {
                 name: "Quiet GitHub notifications",
                 priority: 50,
                 condition: "from:notifications@github.com",
-                action: "mark-read,archive"
+                action: "mark-read,archive",
+                last_fired_at: ISO8601DateFormatter().string(from: Date().addingTimeInterval(-86_400)),
+                fire_count: 236
             ),
             MxrRuleSummary(
                 id: "sample-rule-changelog",

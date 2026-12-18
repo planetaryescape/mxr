@@ -15,7 +15,7 @@ extension MxrAPIClient {
     }
 
     public func fetchAskConversation(id: String) async throws -> MxrAskConversation {
-        let env: MxrAskConversationEnvelope = try await get("/api/v1/mail/assistant/conversations/\(id)")
+        let env: MxrAskConversationEnvelope = try await get(segments: ["api", "v1", "mail", "assistant", "conversations", id])
         return env.conversation
     }
 
@@ -45,7 +45,7 @@ extension MxrAPIClient {
     public func decideAsk(conversationID: String, decisions: [MxrAskDecision]) async throws -> MxrAskConversation {
         struct Body: Encodable { let decisions: [MxrAskDecision] }
         let env: MxrAskConversationEnvelope = try await post(
-            "/api/v1/mail/assistant/conversations/\(conversationID)/decide",
+            segments: ["api", "v1", "mail", "assistant", "conversations", conversationID, "decide"],
             body: Body(decisions: decisions)
         )
         return env.conversation
@@ -54,7 +54,7 @@ extension MxrAPIClient {
     public func cancelAsk(conversationID: String) async throws -> MxrAskConversation {
         struct Empty: Encodable {}
         let env: MxrAskConversationEnvelope = try await post(
-            "/api/v1/mail/assistant/conversations/\(conversationID)/cancel",
+            segments: ["api", "v1", "mail", "assistant", "conversations", conversationID, "cancel"],
             body: Empty()
         )
         return env.conversation
@@ -63,7 +63,7 @@ extension MxrAPIClient {
     public func setAskAutoApprove(conversationID: String, enabled: Bool) async throws -> MxrAskConversation {
         struct Body: Encodable { let enabled: Bool }
         let env: MxrAskConversationEnvelope = try await post(
-            "/api/v1/mail/assistant/conversations/\(conversationID)/auto-approve",
+            segments: ["api", "v1", "mail", "assistant", "conversations", conversationID, "auto-approve"],
             body: Body(enabled: enabled)
         )
         return env.conversation
@@ -72,7 +72,7 @@ extension MxrAPIClient {
     public func deleteAskConversation(id: String, dryRun: Bool) async throws -> MxrAskDeleteResult {
         struct Body: Encodable { let dry_run: Bool }
         let env: MxrAskDeleteEnvelope = try await post(
-            "/api/v1/mail/assistant/conversations/\(id)/delete",
+            segments: ["api", "v1", "mail", "assistant", "conversations", id, "delete"],
             body: Body(dry_run: dryRun)
         )
         return env.delete

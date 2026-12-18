@@ -1,6 +1,6 @@
 # A paired iPhone cannot open Activity, most Analytics, Cadence or delivery scan
 
-**Status:** open · **Found:** iPhone parity work for Owed, Focus, Deliveries, Promises, Activity and Analytics
+**Status:** fixed in e36d62739 · **Found:** iPhone parity work for Owed, Focus, Deliveries, Promises, Activity and Analytics · **Fixed:** branch `t3/mxr-ios-r2-remote`
 
 ## What is missing
 
@@ -30,13 +30,53 @@ A decision is needed for each group: allow it as a read, put it behind a
 grant, or keep it host only. Activity holds a private log of actions, so it may
 need its own grant.
 
+## Fix
+
+**Status:** fixed on `t3/mxr-ios-r2-remote`.
+
+- `remote_read_allowed` now lists `ListActivity`, `CountActivity`,
+  `ListStorageBreakdown`, `ListLargestMessages`, `ListStaleThreads`,
+  `ListContactAsymmetry`, `ListContactDecay`, `ListResponseTime`, `Wrapped`,
+  `ListCadenceDrift` and `ListCadenceWatch`. Every paired key holds
+  `mail_read`, so these load on the phone.
+- `remote_triage_allowed` now lists `RedactActivity`, `PauseActivity`,
+  `ResumeActivity`, `RebuildAnalytics`, `WatchCadence`, `UnwatchCadence` and
+  `ScanDeliveries`. `mail_triage` already means "change how mail is organised
+  and tracked", and these change the host's derived views or the activity
+  record. They do not touch credentials, host settings or files. `mail_ai`
+  does not fit: none of them call a model.
+- Superseded on `t3/mxr-ios-review-server`: `RedactActivity`, `PauseActivity`
+  and `ResumeActivity` now need `remote_admin`, not `mail_triage`. They change
+  the record of what devices did, so a triage key must not hide its own
+  actions. The host always records a remote pause, resume or redaction with
+  `remote_client_id`, and a remote redaction never removes `activity.*` rows.
+- `ExportActivity` and `PruneActivity` stay host only. Export writes or
+  returns the raw log, and prune hard-deletes rows.
+- A missing grant now returns `remote_grant_required` (HTTP 403) with the
+  missing capability and the host command
+  `mxr serve clients grant <client-id> --allow-triage --confirm`. The new
+  `grant` command adds a grant to an existing registration.
+- The phone shows real data on Activity, Analytics, Wrapped and Cadence, a
+  Deliveries scan with a preview, and a permission state with the grant
+  command and a "Check again" action when a write needs `mail_triage`.
+- Every iPhone screen that writes through these endpoints opens the same
+  permission sheet on `remote_grant_required`, also when Undo in a toast
+  gets the 403 (for example, watching a contact again after Unwatch in
+  Cadence). Rules, Accounts, Settings, Owed, Focus, Promises, Deliveries,
+  Activity, Analytics, Subscriptions, Ask, Invites, Recovery and Diagnostics
+  share this path. `apps/ios/Tests/PermissionResponseTests.swift` drives the
+  real 403 parsing in `MxrAPIClient` through a stubbed `URLProtocol`.
+
 ## Two smaller server gaps
 
-- **Activity has no undo.** `ActivityEntry` carries no `mutation_id`, so the
-  phone cannot undo an action from the log. The web view has no undo either.
-- **A resolved promise cannot be reopened.** There is
-  `POST /api/v1/mail/commitments/{id}/resolve` and no reopen route, so the
-  phone's "Mark done" on a promise has no undo toast.
+**Status:** fixed in e36d62739
+
+- **Activity undo.** `ActivityEntry` now carries `mutation_id` while the undo
+  for that action is still live. The phone and the web Activity view show
+  Undo on those rows.
+- **Promise reopen.** `POST /api/v1/mail/commitments/{id}/reopen` reopens a
+  resolved promise and the tasks its resolve closed. The phone's "Mark done"
+  swipe and the web "done" actions show an Undo that calls it.
 
 ## Server paths checked
 

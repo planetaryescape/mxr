@@ -26,6 +26,33 @@ struct MxrRulesTests {
         #expect(env.rules[1].form == nil)
     }
 
+    @Test func decodesRunCountsAndSaysWhenARuleLastRan() throws {
+        let env = try decode(MxrRulesEnvelope.self, """
+        {"rules":[
+          {"id":"r1","name":"Receipts","enabled":true,"priority":10,"condition":"from:a","action":"archive",
+           "last_fired_at":"2026-12-17T09:59:30.123456789+00:00","fire_count":14},
+          {"id":"r2","name":"Idle","enabled":true,"priority":20,"condition":"from:b","action":"spam",
+           "last_fired_at":null,"fire_count":0},
+          {"id":"r3","name":"Older server","enabled":true,"priority":30,"condition":"from:c","action":"star"}
+        ]}
+        """)
+        let now = try #require(MxrJSON.parseDate("2026-12-17T12:00:00Z"))
+        #expect(env.rules[0].fire_count == 14)
+        #expect(env.rules[0].runSummary(now: now) == "Ran 2h ago · 14 matches")
+        #expect(env.rules[1].runSummary(now: now) == "Never ran")
+        #expect(env.rules[2].fire_count == 0)
+        #expect(env.rules[2].runSummary(now: now) == "Never ran")
+        let once = MxrRuleSummary(id: "r4", name: "Once", condition: "from:d", action: "trash", last_fired_at: "2026-12-14T12:00:00Z", fire_count: 1)
+        #expect(once.runSummary(now: now) == "Ran 3d ago · 1 match")
+    }
+
+    @Test func editorOffersSpamAndMovePresets() {
+        #expect(RuleEditorRules.actionPresets.contains("spam"))
+        #expect(RuleEditorRules.actionPresets.contains("move:Archive"))
+        #expect(MxrRuleActions.describe("spam") == "Mark as spam")
+        #expect(MxrRuleActions.describe("move:Archive") == "Move to Archive")
+    }
+
     @Test func formEncodingSendsExplicitNulls() throws {
         let form = MxrRuleForm(name: "News", condition: "from:a", action: "archive")
         let data = try JSONEncoder().encode(form)
@@ -131,6 +158,19 @@ struct MxrRulesTests {
         var droppedCategory = category
         droppedCategory.action = "archive"
         #expect(RulePreviewPlan.make(form: droppedCategory, saved: category, savedKey: "r2", deleting: false) == .categories(droppedCategory, deleting: false))
+    }
+
+    @Test func previewPlanSearchesTheNewAccountWhenOnlyTheAccountChanged() {
+        let saved = MxrRuleForm(account_id: "work", id: "r1", name: "News", condition: "from:a", action: "archive")
+        var moved = saved
+        moved.account_id = "home"
+        #expect(RulePreviewPlan.make(form: moved, saved: saved, savedKey: "r1", deleting: false) == .search(condition: "from:a", accountID: "home"))
+        moved.account_id = nil
+        #expect(RulePreviewPlan.make(form: moved, saved: saved, savedKey: "r1", deleting: false) == .search(condition: "from:a", accountID: nil))
+        var renamed = saved
+        renamed.name = "Newsletters"
+        renamed.action = "trash"
+        #expect(RulePreviewPlan.make(form: renamed, saved: saved, savedKey: "r1", deleting: false) == .dryRun(rule: "r1"))
     }
 
     @Test func validatesFieldsAndRoutesServerErrors() {

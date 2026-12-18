@@ -14,6 +14,78 @@ fn secret() -> Result<RemoteSecret, sqlx::Error> {
     Ok(RemoteSecret::new(base16ct::lower::encode_string(&bytes)))
 }
 
+/// A browser session that a paired device approved belongs to that device:
+/// it inherits the device's grants and ends when the device is revoked.
+pub(super) async fn insert_device_child_session(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    parent: &str,
+    previous: Option<&(String, RemoteSecret)>,
+    now: i64,
+) -> Result<Option<(String, RemoteSecret, i64)>, sqlx::Error> {
+    let Some(parent_expires) = sqlx::query_scalar::<_, i64>(
+        "SELECT expires_at FROM remote_clients WHERE client_id=? AND revoked_at IS NULL AND expires_at>?",
+    )
+    .bind(parent)
+    .bind(now)
+    .fetch_optional(&mut **tx)
+    .await?
+    else {
+        return Ok(None);
+    };
+    sqlx::query("DELETE FROM remote_browser_sessions WHERE expires_at<=?")
+        .bind(now)
+        .execute(&mut **tx)
+        .await?;
+    if let Some((id, mail)) = previous {
+        if let (Some(id), Ok(prev_proof)) = (id.strip_prefix("browser:"), verifier(mail)) {
+            sqlx::query(
+                "DELETE FROM remote_browser_sessions WHERE session_id=? AND mail_verifier=?",
+            )
+            .bind(id)
+            .bind(&prev_proof)
+            .execute(&mut **tx)
+            .await?;
+            sqlx::query(
+                "DELETE FROM remote_passkey_sessions WHERE session_id=? AND mail_verifier=?",
+            )
+            .bind(id)
+            .bind(prev_proof)
+            .execute(&mut **tx)
+            .await?;
+        }
+    }
+    let count: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM remote_browser_sessions WHERE parent_client_id=?")
+            .bind(parent)
+            .fetch_one(&mut **tx)
+            .await?;
+    if count >= 16 {
+        sqlx::query(
+            "DELETE FROM remote_browser_sessions WHERE session_id IN (
+                SELECT session_id FROM remote_browser_sessions
+                WHERE parent_client_id=?
+                ORDER BY expires_at ASC, session_id ASC
+                LIMIT ?
+            )",
+        )
+        .bind(parent)
+        .bind(count - 15)
+        .execute(&mut **tx)
+        .await?;
+    }
+    let id = uuid::Uuid::now_v7().to_string();
+    let mail = secret()?;
+    let expires = (now + SESSION_TTL).min(parent_expires);
+    sqlx::query("INSERT INTO remote_browser_sessions(session_id,mail_verifier,parent_client_id,expires_at) VALUES(?,?,?,?)")
+        .bind(&id)
+        .bind(verifier(&mail)?)
+        .bind(parent)
+        .bind(expires)
+        .execute(&mut **tx)
+        .await?;
+    Ok(Some((format!("browser:{id}"), mail, expires)))
+}
+
 impl crate::Store {
     pub async fn issue_browser_code(
         &self,

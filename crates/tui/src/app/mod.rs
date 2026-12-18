@@ -1430,6 +1430,7 @@ pub(crate) fn remote_capability_flag(capability: &mxr_core::RemoteCapability) ->
         mxr_core::RemoteCapability::MailTriage => "--allow-triage",
         mxr_core::RemoteCapability::MailSend => "--allow-send",
         mxr_core::RemoteCapability::MailAi => "--allow-ai",
+        mxr_core::RemoteCapability::RemoteAdmin => "--allow-admin",
     }
 }
 

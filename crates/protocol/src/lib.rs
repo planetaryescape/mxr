@@ -38,6 +38,8 @@
 //!
 //! Protocol 35 adds `RestrictToLocalReads`, which limits one connection to
 //! strict local reads (`mxr --local-read`).
+//!
+//! Protocol 39 adds `ReopenCommitment`, the undo of a resolved promise.
 
 mod archive;
 mod codec;
@@ -59,7 +61,7 @@ pub use types::*;
 /// capability that older protocol versions cannot provide; additive fields
 /// stay decodable across versions via serde defaults. New enum variants require
 /// a bump because older peers reject unknown variants.
-pub const IPC_PROTOCOL_VERSION: u32 = 38;
+pub const IPC_PROTOCOL_VERSION: u32 = 39;
 pub const MIN_COMPATIBLE_IPC_PROTOCOL_VERSION: u32 = 36;
 
 pub const fn is_ipc_protocol_compatible(

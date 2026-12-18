@@ -53,6 +53,8 @@ public struct RuleEditorView: View {
     @State private var deletingPreview = false
     @State private var proof: ProofKind?
     @State private var confirmsDelete = false
+    @State private var permission: MxrPermissionRequired?
+    @State private var previewPermission: MxrPermissionRequired?
 
     public init(ruleID: String?) {
         _ruleKey = State(initialValue: ruleID)
@@ -172,6 +174,7 @@ public struct RuleEditorView: View {
         .sheet(item: $proof, onDismiss: { deletingPreview = false }) { kind in
             proofSheet(kind)
         }
+        .permissionSheet($permission)
     }
 
     private var editor: some View {
@@ -456,6 +459,10 @@ public struct RuleEditorView: View {
                 .padding(.horizontal, MXSpace.pageX)
                 .padding(.top, MXSpace.m)
             }
+        } else if case .failed(let failedPlan, _) = preview, failedPlan == plan, let previewPermission {
+            PermissionNeededView(permission: previewPermission) { previewReload += 1 }
+                .padding(.horizontal, MXSpace.pageX)
+                .padding(.vertical, MXSpace.s)
         } else if case .failed(let failedPlan, let message) = preview, failedPlan == plan {
             MXErrorState(
                 title: "The dry run failed.",
@@ -497,6 +504,9 @@ public struct RuleEditorView: View {
         }
         if !isSorting, parsedActions == nil, !form.action.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return "Apply now works with archive, trash, spam, star, read, unread, label:Name, unlabel:Name and move:Name. The server still runs other actions during sync."
+        }
+        if !isSorting, let currentPreview, !currentPreview.complete, let notice = currentPreview.notice {
+            return notice
         }
         return nil
     }
@@ -683,7 +693,11 @@ public struct RuleEditorView: View {
         if isSorting {
             return "Saves this rule and applies only its sorting to exactly this preview. Personal choices stay."
         }
-        return "Runs \(MxrRuleActions.describe(form.action, categories: categories).lowercased()) on exactly these messages. You can undo from the toast."
+        let runs = "Runs \(MxrRuleActions.describe(form.action, categories: categories).lowercased()) on exactly these messages. You can undo from the toast."
+        if let currentPreview, !currentPreview.complete, let notice = currentPreview.notice {
+            return "\(runs) \(notice)"
+        }
+        return runs
     }
 
     private func start() async {
@@ -732,9 +746,11 @@ public struct RuleEditorView: View {
         do {
             let result = try await service.preview(plan)
             guard !Task.isCancelled else { return }
+            previewPermission = nil
             preview = result.map { .loaded(plan, $0) } ?? .idle
         } catch {
             guard !Task.isCancelled else { return }
+            previewPermission = MxrPermissionRequired.from(error)
             preview = .failed(plan, RulesService.message(for: error))
         }
     }
@@ -785,8 +801,14 @@ public struct RuleEditorView: View {
 
     private func show(error: Error) {
         MXHaptics.shared.failure()
+        if let needed = MxrPermissionRequired.from(error) {
+            permission = needed
+            return
+        }
         let message = RulesService.message(for: error)
-        if let field = RuleEditorRules.field(forServerError: message) {
+        if error is MxrRuleApplyError {
+            formError = message
+        } else if let field = RuleEditorRules.field(forServerError: message) {
             fieldErrors[field] = message
         } else {
             formError = message
@@ -828,19 +850,23 @@ public struct RuleEditorView: View {
             } else {
                 guard let actions = parsedActions else { return }
                 let ids = ready.messageIDs
-                let response = try await service.applyMailActions(actions, messageIDs: ids)
+                let result = try await service.applyMailActions(actions, messageIDs: ids)
                 proof = nil
                 MXHaptics.shared.screeningChoice()
-                let applied = Int(response.result?.succeeded ?? UInt32(ids.count))
-                let mutationID = response.result?.mutation_id
+                let applied = result.succeeded ?? ids.count
+                let mutationIDs = result.mutationIDs
                 let store = self.store
                 store.showToast(UndoToastState(
                     message: applied == 1 ? "Applied to 1 message" : "Applied to \(applied) messages",
                     glyphName: MXGlyph.check.systemName,
-                    canUndo: mutationID != nil
+                    canUndo: result.canUndo
                 ) {
-                    guard let mutationID else { return }
-                    _ = try? await store.api.undoMutation(mutationID: mutationID)
+                    guard !mutationIDs.isEmpty else { return }
+                    do {
+                        try await store.api.undoMutations(mutationIDs)
+                    } catch {
+                        ModeFeedback.failed(store, error, "Could not undo.")
+                    }
                     await store.refreshAll()
                 })
                 previewReload += 1
@@ -850,6 +876,7 @@ public struct RuleEditorView: View {
             proof = nil
             previewReload += 1
             show(error: error)
+            if error is MxrRuleApplyError { await store.refreshAll() }
         }
     }
 

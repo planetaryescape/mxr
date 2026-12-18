@@ -20,7 +20,12 @@ const api = vi.hoisted(() => ({
   undoMutation: vi.fn<(id: string) => Promise<void>>(),
   unsubscribeAndClearSender: vi.fn<(input: PurgeInput) => Promise<UnsubscribePurgeResponse>>(),
   unsubscribeFromSender:
-    vi.fn<(input: { messageId: string; archive: boolean }) => Promise<unknown>>(),
+    vi.fn<
+      (input: {
+        messageId: string;
+        archive: boolean;
+      }) => Promise<{ ok: boolean; open_url?: string }>
+    >(),
 }));
 vi.mock("@/features/mailbox/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/features/mailbox/api")>()),
@@ -33,6 +38,9 @@ const toast = vi.hoisted(() => ({
       (message: string, options?: { action?: { label: string; onClick: () => void } }) => void
     >(),
   error: vi.fn<(message: string, options?: unknown) => void>(),
+  info: vi.fn<
+    (message: string, options?: { action?: { label: string; onClick: () => void } }) => void
+  >(),
 }));
 vi.mock("sonner", () => ({ toast }));
 
@@ -147,6 +155,59 @@ describe("UnsubscribeDialog", () => {
     await vi.waitFor(() =>
       expect(toast.success).toHaveBeenCalledWith("Unsubscribed from Weekly Digest"),
     );
+  });
+
+  test("a remote session gets the sender's page back and opens it on this device", async () => {
+    const page = "https://digest.example/leave";
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    api.unsubscribeAndClearSender
+      .mockResolvedValueOnce(preview({ method: { HttpLink: { url: page } }, open_url: page }))
+      .mockResolvedValueOnce(
+        preview({
+          status: "open_page",
+          method: { HttpLink: { url: page } },
+          archived_count: 12,
+          mutation_id: "mut-8",
+          open_url: page,
+        }),
+      );
+    renderDialog();
+    await screen.findByText("Unsubscribe and archive 12 messages");
+
+    press("e");
+
+    expect(open).toHaveBeenCalledWith(page, "_blank", "noopener,noreferrer");
+    await vi.waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(
+        "Opened the unsubscribe page and archived 12 messages",
+        expect.objectContaining({ action: expect.objectContaining({ label: "Undo archive" }) }),
+      ),
+    );
+    expect(toast.info).not.toHaveBeenCalled();
+    open.mockRestore();
+  });
+
+  test("u offers to open the page the host handed back instead of claiming success", async () => {
+    const page = "https://digest.example/leave";
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    api.unsubscribeAndClearSender.mockResolvedValue(preview());
+    api.unsubscribeFromSender.mockResolvedValue({ ok: true, open_url: page });
+    renderDialog();
+    await screen.findByText("Unsubscribe and archive 12 messages");
+
+    press("u");
+
+    await vi.waitFor(() =>
+      expect(toast.info).toHaveBeenCalledWith(
+        "Open the unsubscribe page for Weekly Digest to finish.",
+        expect.objectContaining({ action: expect.objectContaining({ label: "Open page" }) }),
+      ),
+    );
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
+    toast.info.mock.lastCall?.[1]?.action?.onClick();
+    expect(open).toHaveBeenCalledWith(page, "_blank", "noopener,noreferrer");
+    open.mockRestore();
   });
 
   test("a sender with no unsubscribe method says archiving is all it does", async () => {

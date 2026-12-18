@@ -189,6 +189,8 @@ public final class AppStore {
     public var recentSearches: [String] = []
     public var senderCanvasOverrides: [String: EmailCanvasMode] = [:]
     public var trustedImageSenders: Set<String> = []
+    public var permissionPrompt: MxrPermissionRequired?
+    public var boxCounts: MxrBoxCounts?
 
     public var isSyncing: Bool = false
     public var isOffline: Bool = false
@@ -212,6 +214,7 @@ public final class AppStore {
 
     private var toastDismissTask: Task<Void, Never>?
     private var sseStarted: Bool = false
+    @ObservationIgnored private var askListeners: [UUID: AsyncStream<MxrAskLiveEvent>.Continuation] = [:]
 
     public init() {
         self.sse = MxrSSEClient(apiClient: api)
@@ -336,6 +339,7 @@ public final class AppStore {
         subscriptionsData = SampleMailboxProvider.subscriptions()
         corrections = SampleMailboxProvider.corrections()
         mailboxCache["inbox"] = SampleMailboxProvider.mailboxInbox()
+        boxCounts = nil
         snoozePresets = SampleMailboxProvider.snoozePresets()
         savedSearches = [
             MxrSavedSearch(name: "Invoices this year", query: "subject:invoice newer_than:365d"),
@@ -411,6 +415,8 @@ public final class AppStore {
         mailboxCache = [:]
         drafts = []
         snoozed = []
+        boxCounts = nil
+        permissionPrompt = nil
         isOffline = false
         isSSEConnected = false
     }
@@ -468,6 +474,7 @@ public final class AppStore {
         if let snap = await cache.loadSnapshot(MxrMailboxResponse.self, key: "mailbox:inbox", namespace: namespace) {
             mailboxCache["inbox"] = snap.value
         }
+        await restoreBoxCounts(namespace: namespace)
         pendingOutboxCount = await cache.listPendingActions(namespace: namespace).count
     }
 
@@ -590,7 +597,7 @@ public final class AppStore {
         let key = labelID.map { "\(lensKind):\($0)" } ?? lensKind
         if isSampleMode {
             let savedQuery = lensKind == "saved_search" ? savedSearches.first { $0.name == labelID }?.query : nil
-            let page = SampleMailboxProvider.mailbox(lensKind: lensKind, labelID: labelID, savedQuery: savedQuery)
+            let page = SampleMailboxProvider.mailbox(lensKind: lensKind, labelID: labelID, savedQuery: savedQuery, accountID: selectedAccountID)
             mailboxCache[key] = page
             return page
         }
@@ -673,6 +680,9 @@ public final class AppStore {
         case .disconnected:
             isSSEConnected = false
         case .event(_, let ev):
+            if let live = ev.assistant {
+                for listener in askListeners.values { listener.yield(live) }
+            }
             if ev.event == "ServerStopping" {
                 lastErrorBanner = "Server is restarting. Reconnecting."
             } else if ev.event == "NewMessages" || ev.event == "ModesChanged" || ev.event == "SyncCompleted" || ev.event == "MessageUnsnoozed" {
@@ -682,6 +692,16 @@ public final class AppStore {
                 await refreshAll()
             }
         }
+    }
+
+    public func askEvents() -> AsyncStream<MxrAskLiveEvent> {
+        let (stream, continuation) = AsyncStream.makeStream(of: MxrAskLiveEvent.self, bufferingPolicy: .bufferingNewest(64))
+        let id = UUID()
+        askListeners[id] = continuation
+        continuation.onTermination = { [weak self] _ in
+            Task { @MainActor in self?.askListeners[id] = nil }
+        }
+        return stream
     }
 
     public func markRowLanded(_ id: String) {

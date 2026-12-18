@@ -2874,6 +2874,7 @@ mod draft_revision_compatibility_tests {
             account: gmail_cfg,
             reauthorize: false,
             flow: mxr_protocol::AuthFlowData::default(),
+            redirect_port: None,
         })
         .is_err());
         let fake_cfg = mxr_protocol::AccountConfigData {

@@ -1307,11 +1307,11 @@
         },
         "responses": {
           "200": {
-            "description": "Unsubscribed",
+            "description": "Unsubscribed, or the page to open for a remote caller",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/OkResponse"
+                  "$ref": "#/components/schemas/UnsubscribeResponse"
                 }
               }
             }
@@ -3172,6 +3172,38 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/BridgeReplyRecordedPromise"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid bridge token"
+          }
+        }
+      }
+    },
+    "/api/v1/mail/commitments/{commitment_id}/reopen": {
+      "post": {
+        "tags": [],
+        "summary": "Reopen a resolved commitment",
+        "operationId": "mail_commitments_reopen",
+        "parameters": [
+          {
+            "name": "commitment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ack",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BridgeReplyAck"
                 }
               }
             }
@@ -14138,6 +14170,12 @@
             "type": "integer",
             "format": "int64"
           },
+          "mutation_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "redacted": {
             "type": "boolean"
           },
@@ -16805,6 +16843,21 @@
           "sha256": {
             "type": "string",
             "description": "Lowercase hexadecimal SHA-256 of the complete attachment."
+          }
+        }
+      },
+      "AuthCodeData": {
+        "type": "object",
+        "required": [
+          "code",
+          "state"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
           }
         }
       },
@@ -22197,6 +22250,16 @@
       "CompleteAuthSessionRequest": {
         "type": "object",
         "properties": {
+          "authorization": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AuthCodeData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "save_account": {
             "type": "boolean"
           }
@@ -36471,7 +36534,8 @@
           "mail_read",
           "mail_send",
           "mail_triage",
-          "mail_ai"
+          "mail_ai",
+          "remote_admin"
         ]
       },
       "RemotePasskeyRecord": {
@@ -36974,6 +37038,35 @@
                 "enum": [
                   "RevokeClient"
                 ]
+              },
+              "client_id": {
+                "type": "string"
+              },
+              "dry_run": {
+                "type": "boolean"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "client_id",
+              "capabilities",
+              "dry_run",
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "GrantClient"
+                ]
+              },
+              "capabilities": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/RemoteCapability"
+                }
               },
               "client_id": {
                 "type": "string"
@@ -39319,6 +39412,14 @@
               },
               "reauthorize": {
                 "type": "boolean"
+              },
+              "redirect_port": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32",
+                "minimum": 0
               }
             }
           },
@@ -39366,6 +39467,16 @@
               "cmd"
             ],
             "properties": {
+              "authorization": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/AuthCodeData"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "cmd": {
                 "type": "string",
                 "enum": [
@@ -42585,6 +42696,24 @@
                 "type": "string",
                 "enum": [
                   "ResolveCommitment"
+                ]
+              },
+              "commitment_id": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "commitment_id",
+              "cmd"
+            ],
+            "properties": {
+              "cmd": {
+                "type": "string",
+                "enum": [
+                  "ReopenCommitment"
                 ]
               },
               "commitment_id": {
@@ -48775,6 +48904,25 @@
           },
           {
             "type": "object",
+            "description": "Returned by `Request::Unsubscribe` to a remote caller whose message\nunsubscribes through a web page: the caller opens `url` on its own\ndevice. Host-local callers get `Ack` after the host opens the page.",
+            "required": [
+              "url",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "UnsubscribePage"
+                ]
+              },
+              "url": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
             "required": [
               "plan",
               "kind"
@@ -52688,6 +52836,14 @@
           },
           "reauthorize": {
             "type": "boolean"
+          },
+          "redirect_port": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
           }
         }
       },
@@ -55877,6 +56033,13 @@
               "null"
             ]
           },
+          "open_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The sender's unsubscribe page, for a remote caller to open on its own\ndevice. Set on a remote caller's preview and on an `OpenPage` commit."
+          },
           "preview_token": {
             "type": [
               "string",
@@ -55899,7 +56062,8 @@
           "unsubscribed",
           "no_method",
           "archive_only",
-          "failed"
+          "failed",
+          "open_page"
         ]
       },
       "UnsubscribeRequest": {
@@ -55910,6 +56074,24 @@
         "properties": {
           "message_id": {
             "type": "string"
+          }
+        }
+      },
+      "UnsubscribeResponse": {
+        "type": "object",
+        "required": [
+          "ok"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "open_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The sender's unsubscribe page, for a remote caller to open on its own\ndevice. The host opens the page itself for host-local callers."
           }
         }
       },

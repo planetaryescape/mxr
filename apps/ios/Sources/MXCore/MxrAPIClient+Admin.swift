@@ -28,12 +28,13 @@ extension MxrAPIClient {
         return env.lines
     }
 
-    public func fetchEvents(limit: Int = 50, offset: Int = 0, level: String? = nil, since: Int64? = nil) async throws -> [MxrAdminEventEntry] {
+    public func fetchEvents(limit: Int = 50, offset: Int = 0, level: String? = nil, category: String? = nil, since: Int64? = nil) async throws -> [MxrAdminEventEntry] {
         var query = [
             URLQueryItem(name: "limit", value: String(limit)),
             URLQueryItem(name: "offset", value: String(offset))
         ]
         if let level, !level.isEmpty { query.append(URLQueryItem(name: "level", value: level)) }
+        if let category, !category.isEmpty { query.append(URLQueryItem(name: "category", value: category)) }
         if let since { query.append(URLQueryItem(name: "since", value: String(since))) }
         let env: MxrAdminEventsEnvelope = try await get("/api/v1/admin/events", query: query)
         return env.entries

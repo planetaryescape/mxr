@@ -493,6 +493,28 @@ impl crate::Store {
         approved_by: &str,
         now: i64,
     ) -> Result<PendingBrowserApproval, sqlx::Error> {
+        self.approve_browser_approval_as(request_id, approved_by, None, now)
+            .await
+    }
+
+    /// A device's approval makes the new browser session that device's child.
+    pub async fn approve_browser_approval_for_client(
+        &self,
+        request_id: &str,
+        client: &RegisteredClient,
+        now: i64,
+    ) -> Result<PendingBrowserApproval, sqlx::Error> {
+        self.approve_browser_approval_as(request_id, &client.name, Some(&client.client_id), now)
+            .await
+    }
+
+    async fn approve_browser_approval_as(
+        &self,
+        request_id: &str,
+        approved_by: &str,
+        parent_client_id: Option<&str>,
+        now: i64,
+    ) -> Result<PendingBrowserApproval, sqlx::Error> {
         let mut tx = self.writer().begin().await?;
         valid_owner(&mut tx).await?;
         let row = sqlx::query(
@@ -505,9 +527,10 @@ impl crate::Store {
         .ok_or_else(denied)?;
         let mut approval = approval_from_row(&row);
         sqlx::query(
-            "UPDATE remote_browser_approvals SET approved=1, approved_by=? WHERE request_id=?",
+            "UPDATE remote_browser_approvals SET approved=1, approved_by=?, approved_by_client_id=? WHERE request_id=?",
         )
         .bind(clean_label(approved_by, "owner"))
+        .bind(parent_client_id)
         .bind(request_id)
         .execute(&mut *tx)
         .await?;
@@ -581,7 +604,7 @@ impl crate::Store {
             .execute(&mut *tx)
             .await?;
         let Some(row) = sqlx::query(
-            "SELECT device_name, claim_verifier, approved FROM remote_browser_approvals WHERE request_id=? AND expires_at>?",
+            "SELECT device_name, claim_verifier, approved, approved_by_client_id FROM remote_browser_approvals WHERE request_id=? AND expires_at>?",
         )
         .bind(request_id)
         .bind(now)
@@ -600,12 +623,28 @@ impl crate::Store {
             return Ok(BrowserApprovalPoll::Pending);
         }
         let device_name: String = row.get("device_name");
+        let parent: Option<String> = row.get("approved_by_client_id");
         sqlx::query("DELETE FROM remote_browser_approvals WHERE request_id=?")
             .bind(request_id)
             .execute(&mut *tx)
             .await?;
-        let (session_id, mail_secret, expires_at) =
-            insert_owner_session(&mut tx, None, &device_name, replace_session, now).await?;
+        let (session_id, mail_secret, expires_at) = match parent {
+            Some(parent) => {
+                let Some(session) = super::browser::insert_device_child_session(
+                    &mut tx,
+                    &parent,
+                    replace_session,
+                    now,
+                )
+                .await?
+                else {
+                    tx.commit().await?;
+                    return Ok(BrowserApprovalPoll::Expired);
+                };
+                session
+            }
+            None => insert_owner_session(&mut tx, None, &device_name, replace_session, now).await?,
+        };
         tx.commit().await?;
         Ok(BrowserApprovalPoll::Approved {
             session_id,
@@ -805,5 +844,67 @@ mod tests {
             .claim_qr_ticket(&ticket, "Replay", None, 207)
             .await
             .is_err());
+    }
+
+    #[tokio::test]
+    async fn a_device_approved_browser_session_is_that_devices_child() {
+        let store = crate::Store::in_memory().await.unwrap();
+        let grants = [
+            RemoteCapability::MailRead,
+            RemoteCapability::MailSend,
+            RemoteCapability::MailTriage,
+            RemoteCapability::MailAi,
+            RemoteCapability::RemoteAdmin,
+        ];
+        let (device, _) = store
+            .create_remote_access_key("admin phone", &grants, 200)
+            .await
+            .unwrap();
+        let (approval, claim_secret) = store
+            .start_browser_approval("Safari on iPad", 201)
+            .await
+            .unwrap();
+        store
+            .approve_browser_approval_for_client(&approval.request_id, &device, 202)
+            .await
+            .unwrap();
+        let BrowserApprovalPoll::Approved {
+            session_id,
+            mail_secret,
+            ..
+        } = store
+            .poll_browser_approval(&approval.request_id, &claim_secret, None, 203)
+            .await
+            .unwrap()
+        else {
+            panic!("expected approved browser session");
+        };
+        let child = store
+            .authenticate_remote_client(&session_id, &mail_secret, 204)
+            .await
+            .unwrap();
+        assert_eq!(child.client_id, device.client_id);
+        assert_eq!(child.capabilities, device.capabilities);
+
+        let (late, late_secret) = store.start_browser_approval("Firefox", 205).await.unwrap();
+        store
+            .approve_browser_approval_for_client(&late.request_id, &device, 206)
+            .await
+            .unwrap();
+        store
+            .revoke_remote_client(&device.client_id, false, 207)
+            .await
+            .unwrap();
+        assert!(store
+            .authenticate_remote_client(&session_id, &mail_secret, 208)
+            .await
+            .is_err());
+        assert!(matches!(
+            store
+                .poll_browser_approval(&late.request_id, &late_secret, None, 208)
+                .await
+                .unwrap(),
+            BrowserApprovalPoll::Expired
+        ));
     }
 }

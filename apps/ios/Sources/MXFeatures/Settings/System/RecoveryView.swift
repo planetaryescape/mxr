@@ -360,6 +360,7 @@ public struct RecoveryView: View {
     }
 
     private func handle(_ error: Error, clearsActivation: Bool) {
+        if store.askForPermission(ifNeededBy: error) { return }
         MXHaptics.shared.failure()
         if let api = error as? MxrAPIError, api.isWorkspaceConflict {
             if clearsActivation { activationPreview = nil } else { draftPreview = nil }

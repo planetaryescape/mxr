@@ -66,6 +66,7 @@ public struct MxrActivityEntry: Codable, Sendable, Identifiable, Hashable {
     public let tier: String
     public let context: MxrLooseJSON?
     public let redacted: Bool
+    public let mutation_id: String?
 
     public init(
         id: Int64,
@@ -77,7 +78,8 @@ public struct MxrActivityEntry: Codable, Sendable, Identifiable, Hashable {
         target_id: String? = nil,
         tier: String = "standard",
         context: MxrLooseJSON? = nil,
-        redacted: Bool = false
+        redacted: Bool = false,
+        mutation_id: String? = nil
     ) {
         self.id = id
         self.ts = ts
@@ -89,6 +91,7 @@ public struct MxrActivityEntry: Codable, Sendable, Identifiable, Hashable {
         self.tier = tier
         self.context = context
         self.redacted = redacted
+        self.mutation_id = mutation_id
     }
 
     public var date: Date { Date(timeIntervalSince1970: TimeInterval(ts) / 1000) }

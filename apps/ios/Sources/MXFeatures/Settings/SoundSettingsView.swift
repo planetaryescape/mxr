@@ -9,7 +9,7 @@ struct SoundSettingsView: View {
 
     var body: some View {
         SettingsScaffold("Sound") {
-            SettingsNote("Short, soft tones in the web app and the terminal app on your computer. This phone does not play them.")
+            SettingsNote("Short, soft tones in the web app and the terminal app on your computer. Play one here to hear it. The silent switch mutes it.")
                 .padding(.top, MXSpace.s)
             switch load {
             case .loading:
@@ -69,7 +69,7 @@ struct SoundSettingsView: View {
                 ForEach(Array(MxrChimeEvent.allCases.enumerated()), id: \.element) { index, event in
                     let current = settings.sound(for: event)
                     let title = MxrChimeSettings.sounds.first { $0.value == current }?.title ?? current
-                    SettingsRow(title: event.title, detail: event.detail, showsDivider: index < MxrChimeEvent.allCases.count - 1) {
+                    SettingsRow(title: event.title, detail: event.detail, showsDivider: true) {
                         Menu {
                             ForEach(MxrChimeSettings.sounds, id: \.value) { sound in
                                 Button {
@@ -95,9 +95,40 @@ struct SoundSettingsView: View {
                         .accessibilityLabel("\(event.title) sound")
                         .accessibilityValue(title)
                         .accessibilityIdentifier("settings.sound.\(event.rawValue)")
+                        playButton(current == "none" ? nil : current, label: "Play the \(event.title.lowercased()) sound", identifier: "settings.sound.play.\(event.rawValue)")
                     }
                 }
+                SettingsRow(title: "All done", detail: "Two soft notes when there is nothing left to do.", showsDivider: false) {
+                    playButton(MxrTone.allDone, label: "Play the all done sound", identifier: "settings.sound.play.allDone")
+                }
             }
+        }
+    }
+
+    private func playButton(_ voice: String?, label: String, identifier: String) -> some View {
+        Button {
+            guard let voice else { return }
+            preview(voice)
+        } label: {
+            MXIcon(.resume, size: .row)
+                .foregroundStyle(voice == nil ? theme.text3 : theme.signal)
+                .frame(width: MXHit.min, height: MXHit.min)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(voice == nil)
+        .accessibilityLabel(label)
+        .accessibilityIdentifier(identifier)
+    }
+
+    private func preview(_ voice: String) {
+        do {
+            try MxrTonePlayer.shared.play(voice, volume: volume)
+        } catch .noSound {
+            store.showToast(UndoToastState(message: "Volume is at 0%.", glyphName: MXGlyph.sound.systemName, canUndo: false))
+        } catch {
+            MXHaptics.shared.failure()
+            store.showToast(UndoToastState(message: "Could not play the sound on this phone.", glyphName: MXGlyph.warning.systemName, canUndo: false))
         }
     }
 

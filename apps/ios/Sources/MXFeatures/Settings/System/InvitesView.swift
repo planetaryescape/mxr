@@ -19,6 +19,7 @@ public struct InvitesView: View {
     @State private var previewingID: String?
     @State private var pending: PendingReply?
     @State private var isSending = false
+    @State private var permission: MxrPermissionRequired?
 
     public init(onNavigate: @escaping (AppRoute) -> Void) {
         self.onNavigate = onNavigate
@@ -53,6 +54,7 @@ public struct InvitesView: View {
                 onCancel: { pending = nil }
             )
         }
+        .permissionSheet($permission)
     }
 
     @ViewBuilder
@@ -117,6 +119,21 @@ public struct InvitesView: View {
                 }
             }
             .accessibilityElement(children: .combine)
+            if let threadID = invite.thread_id {
+                Button {
+                    onNavigate(.thread(threadID: threadID))
+                } label: {
+                    HStack(spacing: MXSpace.xs) {
+                        MXIcon(.read, size: .meta)
+                            .accessibilityHidden(true)
+                        Text("Open email")
+                    }
+                }
+                .buttonStyle(MXQuietButtonStyle(tone: .signal))
+                .padding(.leading, 28 + MXSpace.leadGap - MXSpace.s)
+                .accessibilityLabel("Open the email for \(meta.title)")
+                .accessibilityIdentifier("invites.open.\(invite.id)")
+            }
             if meta.canReply && store.hasCapability("mail_send") {
                 HStack(spacing: MXSpace.s) {
                     ForEach(MxrInviteAction.allCases) { action in
@@ -161,6 +178,10 @@ public struct InvitesView: View {
             pending = PendingReply(invite: invite, action: action, preview: preview)
         } catch {
             MXHaptics.shared.failure()
+            if let needed = MxrPermissionRequired.from(error) {
+                permission = needed
+                return
+            }
             store.showToast(UndoToastState(
                 message: "Could not prepare the reply. \(SystemText.errorMessage(error))",
                 glyphName: MXGlyph.warning.systemName,
@@ -180,6 +201,10 @@ public struct InvitesView: View {
         } catch {
             MXHaptics.shared.failure()
             pending = nil
+            if let needed = MxrPermissionRequired.from(error) {
+                permission = needed
+                return
+            }
             store.showToast(UndoToastState(
                 message: "The reply did not send. \(SystemText.errorMessage(error))",
                 glyphName: MXGlyph.warning.systemName,

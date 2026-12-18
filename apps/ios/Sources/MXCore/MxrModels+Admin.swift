@@ -597,12 +597,13 @@ public struct MxrInvite: Decodable, Sendable, Identifiable, Equatable {
     public let id: String
     public let account_id: String
     public let message_id: String
+    public let thread_id: String?
     public let metadata: MxrInviteMetadata
     public let created_at: Int64
     public let updated_at: Int64
 
     enum CodingKeys: String, CodingKey {
-        case id, account_id, message_id, metadata, created_at, updated_at
+        case id, account_id, message_id, thread_id, metadata, created_at, updated_at
     }
 
     public init(from decoder: Decoder) throws {
@@ -610,6 +611,7 @@ public struct MxrInvite: Decodable, Sendable, Identifiable, Equatable {
         id = try c.decode(String.self, forKey: .id)
         account_id = c.lenient(String.self, .account_id, "")
         message_id = try c.decode(String.self, forKey: .message_id)
+        thread_id = c.optional(String.self, .thread_id).flatMap { $0.isEmpty ? nil : $0 }
         metadata = c.lenient(MxrInviteMetadata.self, .metadata, MxrInviteMetadata())
         created_at = c.lenient(Int64.self, .created_at, 0)
         updated_at = c.lenient(Int64.self, .updated_at, 0)

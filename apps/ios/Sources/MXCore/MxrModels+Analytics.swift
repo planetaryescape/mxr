@@ -294,7 +294,8 @@ public struct MxrSenderSubscription: Codable, Sendable, Identifiable, Hashable {
     public let sender_email: String
     public let sender_name: String?
     public let message_count: Int64
-    public let opened_count: Int64
+    public let opened_count: Int64?
+    public let archived_unread_count: Int64?
     public let latest_message_id: String
     public let latest_subject: String
     public let latest_date: Date
@@ -304,7 +305,8 @@ public struct MxrSenderSubscription: Codable, Sendable, Identifiable, Hashable {
         sender_email: String,
         sender_name: String?,
         message_count: Int64,
-        opened_count: Int64,
+        opened_count: Int64?,
+        archived_unread_count: Int64? = nil,
         latest_message_id: String,
         latest_subject: String,
         latest_date: Date
@@ -314,6 +316,7 @@ public struct MxrSenderSubscription: Codable, Sendable, Identifiable, Hashable {
         self.sender_name = sender_name
         self.message_count = message_count
         self.opened_count = opened_count
+        self.archived_unread_count = archived_unread_count
         self.latest_message_id = latest_message_id
         self.latest_subject = latest_subject
         self.latest_date = latest_date
@@ -325,14 +328,16 @@ public struct MxrSenderSubscription: Codable, Sendable, Identifiable, Hashable {
         sender_email = try c.decode(String.self, forKey: .sender_email)
         sender_name = try c.decodeIfPresent(String.self, forKey: .sender_name)
         message_count = try c.decodeIfPresent(Int64.self, forKey: .message_count) ?? 0
-        opened_count = try c.decodeIfPresent(Int64.self, forKey: .opened_count) ?? 0
+        opened_count = try c.decodeIfPresent(Int64.self, forKey: .opened_count)
+        archived_unread_count = try c.decodeIfPresent(Int64.self, forKey: .archived_unread_count)
         latest_message_id = try c.decode(String.self, forKey: .latest_message_id)
         latest_subject = try c.decodeIfPresent(String.self, forKey: .latest_subject) ?? ""
         latest_date = try c.decode(Date.self, forKey: .latest_date)
     }
 
-    public var openRate: Double {
-        message_count > 0 ? Double(opened_count) / Double(message_count) : 0
+    public var openRate: Double? {
+        guard let opened_count, message_count > 0 else { return nil }
+        return min(Double(opened_count) / Double(message_count), 1)
     }
 
     public var displayName: String {

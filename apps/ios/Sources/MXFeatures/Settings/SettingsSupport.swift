@@ -77,6 +77,8 @@ struct SettingsProblem: Error, Equatable {
                 self.init(title: "You are offline.", detail: "Could not reach your server to \(action). Check your connection, then try again.")
             case .unauthorized(let message):
                 self.init(title: "Your server did not accept this phone.", detail: "Sign in again from Settings.", raw: message)
+            case .permissionRequired(let permission):
+                self.init(title: "This phone does not have permission.", detail: "Grant \(permission.plainName) on your computer: \(permission.command(clientID: nil))", raw: permission.message)
             case .serverError(let status, _, let message) where status == 403:
                 self.init(title: "This phone cannot \(action).", detail: "Your server keeps this to computers you sign in to.", raw: message)
             case .serverError(let status, _, let message) where status == 404:
@@ -112,7 +114,12 @@ extension AppStore {
     }
 
     @discardableResult
-    func settingsChange(doing action: String, success: String? = nil, _ work: () async throws -> Void) async -> Bool {
+    func settingsChange(
+        doing action: String,
+        success: String? = nil,
+        onPermission: (@MainActor (MxrPermissionRequired) -> Void)? = nil,
+        _ work: () async throws -> Void
+    ) async -> Bool {
         guard !isSampleMode else {
             settingsToast("Sample data cannot be changed. Connect your server first.", glyph: .warning)
             return false
@@ -122,6 +129,12 @@ extension AppStore {
             if let success { settingsToast(success) }
             return true
         } catch {
+            if let needed = MxrPermissionRequired.from(error), let onPermission {
+                MXHaptics.shared.failure()
+                onPermission(needed)
+                return false
+            }
+            if askForPermission(ifNeededBy: error) { return false }
             MXHaptics.shared.failure()
             settingsToast(SettingsProblem(error, doing: action).message, glyph: .warning)
             return false
@@ -144,12 +157,13 @@ struct SettingsTextEditorSheet: View {
     let isRenamable: Bool
     let identifier: String
     let validate: (Draft) -> String?
-    let save: (Draft) async -> Bool
+    let save: @MainActor (Draft, @escaping @MainActor (MxrPermissionRequired) -> Void) async -> Bool
 
     @Environment(\.mxTheme) private var theme
     @Environment(\.dismiss) private var dismiss
     @State private var draft: Draft
     @State private var isSaving = false
+    @State private var permission: MxrPermissionRequired?
 
     init(
         title: String,
@@ -162,7 +176,7 @@ struct SettingsTextEditorSheet: View {
         isRenamable: Bool,
         identifier: String,
         validate: @escaping (Draft) -> String?,
-        save: @escaping (Draft) async -> Bool
+        save: @escaping @MainActor (Draft, @escaping @MainActor (MxrPermissionRequired) -> Void) async -> Bool
     ) {
         self.title = title
         self.nameLabel = nameLabel
@@ -222,7 +236,7 @@ struct SettingsTextEditorSheet: View {
                     Button {
                         Task {
                             isSaving = true
-                            let saved = await save(draft)
+                            let saved = await save(draft) { permission = $0 }
                             isSaving = false
                             if saved { dismiss() }
                         }
@@ -237,6 +251,7 @@ struct SettingsTextEditorSheet: View {
         }
         .presentationDetents([.large])
         .interactiveDismissDisabled(isSaving)
+        .permissionSheet($permission)
     }
 }
 

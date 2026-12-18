@@ -14,7 +14,6 @@ struct AccountDetailView: View {
     @State private var signatureDefaults: [MxrSignatureDefault] = []
     @State private var signatureProblem: String?
     @State private var signIn = AccountSignInFlow()
-    @State private var showsGoogleNote = false
     @State private var newAddress = ""
     @State private var busy: String?
     @State private var testResult: MxrAccountOperationResult?
@@ -24,6 +23,8 @@ struct AccountDetailView: View {
     @State private var showsPassword = false
     @State private var showsErrorDetails = false
     @State private var addressToRemove: MxrAccountAddressItem?
+    @State private var permission: MxrPermissionRequired?
+    @State private var permissionAfterSheet: MxrPermissionRequired?
 
     var body: some View {
         SettingsScaffold(title) {
@@ -43,6 +44,7 @@ struct AccountDetailView: View {
         }
         .refreshable { await reloadAll() }
         .task { await reloadAll() }
+        .permissionSheet($permission) { Task { await reloadAll() } }
         .onDisappear {
             let flow = signIn
             let api = store.api
@@ -65,9 +67,9 @@ struct AccountDetailView: View {
         } message: { _ in
             Text("You can no longer send mail from this address until you add it again.")
         }
-        .sheet(isPresented: $showsRemove) {
+        .sheet(isPresented: $showsRemove, onDismiss: showPermissionAfterSheet) {
             if let account = load.value ?? nil {
-                RemoveAccountSheet(account: account) {
+                RemoveAccountSheet(account: account, onPermission: { permissionAfterSheet = $0 }) {
                     showsRemove = false
                     Task {
                         _ = try? await store.reloadAccountDetails()
@@ -76,16 +78,16 @@ struct AccountDetailView: View {
                 }
             }
         }
-        .sheet(isPresented: $showsIdentity) {
+        .sheet(isPresented: $showsIdentity, onDismiss: showPermissionAfterSheet) {
             if let account = load.value ?? nil {
-                AccountIdentitySheet(account: account) {
+                AccountIdentitySheet(account: account, onPermission: { permissionAfterSheet = $0 }) {
                     Task { await reloadAll() }
                 }
             }
         }
-        .sheet(isPresented: $showsPassword) {
+        .sheet(isPresented: $showsPassword, onDismiss: showPermissionAfterSheet) {
             if let account = load.value ?? nil {
-                AccountPasswordSheet(account: account) {
+                AccountPasswordSheet(account: account, onPermission: { permissionAfterSheet = $0 }) {
                     Task { await reloadAll() }
                 }
             }
@@ -109,10 +111,6 @@ struct AccountDetailView: View {
                 store.settingsToast("Signed in again")
                 Task { await reloadAll() }
             }
-        }
-        if showsGoogleNote {
-            HomeSectionTitle("Sign in")
-            googleNote
         }
         syncSection(account)
         mailboxSection(account)
@@ -233,7 +231,7 @@ struct AccountDetailView: View {
                 .disabled(signIn.isActive || store.isSampleMode)
                 .accessibilityIdentifier("accounts.detail.fix.signin")
         } else if reading.needsSignIn, account.usesPassword {
-            MXPrimaryButton("Update password", glyph: .key, fullWidth: true) { showsPassword = true }
+            MXPrimaryButton("Update password", glyph: .key, fullWidth: true) { if canManage() { showsPassword = true } }
                 .disabled(store.isSampleMode)
                 .accessibilityIdentifier("accounts.detail.fix.password")
         } else {
@@ -263,27 +261,6 @@ struct AccountDetailView: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("accounts.detail.test.result")
-    }
-
-    private var googleNote: some View {
-        VStack(alignment: .leading, spacing: MXSpace.m) {
-            Text("Finish Google sign-in on your computer.")
-                .mxFont(.bodyStrong)
-                .foregroundStyle(theme.text1)
-            Text("Google sends you back to the computer that runs mxr after you approve, so this phone cannot finish it. On that computer, open mxr, go to Accounts, open this account and choose Sign in again.")
-                .mxFont(.body)
-                .foregroundStyle(theme.text2)
-                .fixedSize(horizontal: false, vertical: true)
-            Button("Got it") { showsGoogleNote = false }
-                .buttonStyle(MXQuietButtonStyle(tone: .secondary))
-        }
-        .padding(MXSpace.l)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: MXRadius.card, style: .continuous)
-                .fill(theme.inkLamp)
-        )
-        .padding(.horizontal, MXSpace.pageX)
     }
 
     private func mailboxSection(_ account: MxrAccountDetail) -> some View {
@@ -322,7 +299,7 @@ struct AccountDetailView: View {
         HomeSectionTitle("Sending identity")
         HomeCard {
             Button {
-                showsIdentity = true
+                if canManage() { showsIdentity = true }
             } label: {
                 HStack(spacing: MXSpace.m) {
                     Text("Colour and tag")
@@ -398,7 +375,7 @@ struct AccountDetailView: View {
                     }
                 }
                 Button(role: .destructive) {
-                    addressToRemove = address
+                    if canManage() { addressToRemove = address }
                 } label: {
                     Label("Remove", systemImage: MXGlyph.trash.systemName)
                 }
@@ -482,7 +459,7 @@ struct AccountDetailView: View {
                 .accessibilityIdentifier("accounts.detail.default")
             }
             if account.enabled {
-                MXSecondaryButton("Disable", fullWidth: true) { showsDisableConfirm = true }
+                MXSecondaryButton("Disable", fullWidth: true) { if canManage() { showsDisableConfirm = true } }
                     .disabled(busy != nil || account.key == nil || store.isSampleMode)
                     .accessibilityIdentifier("accounts.detail.disable")
             } else if account.isFullyEditable {
@@ -493,28 +470,35 @@ struct AccountDetailView: View {
                 .accessibilityIdentifier("accounts.detail.enable")
             }
             if account.usesPassword && !(AccountSyncHealth.reading(store.freshness?.accounts.first { $0.account_id == account.account_id }, staleAfterSecs: store.freshness?.stale_after_secs ?? 900)?.needsSignIn ?? false) {
-                MXSecondaryButton("Update password", glyph: .key, fullWidth: true) { showsPassword = true }
+                MXSecondaryButton("Update password", glyph: .key, fullWidth: true) { if canManage() { showsPassword = true } }
                     .disabled(busy != nil || store.isSampleMode)
                     .accessibilityIdentifier("accounts.detail.password")
             }
-            MXDestructiveButton("Remove account", glyph: .trash, fullWidth: true) { showsRemove = true }
+            MXDestructiveButton("Remove account", glyph: .trash, fullWidth: true) { if canManage() { showsRemove = true } }
                 .disabled(busy != nil || account.key == nil || store.isSampleMode)
                 .accessibilityIdentifier("accounts.detail.remove")
         }
         .padding(.horizontal, MXSpace.pageX)
     }
 
+    private func canManage() -> Bool {
+        guard store.hasCapability(MxrRemoteCapability.admin) else {
+            permission = store.permissionNeeded(MxrRemoteCapability.admin)
+            return false
+        }
+        return true
+    }
+
+    private func showPermissionAfterSheet() {
+        guard let needed = permissionAfterSheet else { return }
+        permissionAfterSheet = nil
+        permission = needed
+    }
+
     private func startSignIn(_ account: MxrAccountDetail) {
         guard !store.isSampleMode else { return }
-        switch account.oauthProvider {
-        case .microsoft:
-            showsGoogleNote = false
-            Task { await signIn.start(api: store.api, config: account.config(), reauthorize: true) }
-        case .google:
-            showsGoogleNote = true
-        case nil:
-            break
-        }
+        guard account.oauthProvider != nil, canManage() else { return }
+        Task { await signIn.start(api: store.api, config: account.config(), reauthorize: true) }
     }
 
     private func reloadAll() async {
@@ -571,8 +555,9 @@ struct AccountDetailView: View {
         labelCount = try? await store.api.countAccountLabels(accountID: account.account_id)
     }
 
-    private func run(_ id: String, doing action: String, _ work: () async throws -> String?) async {
+    private func run(_ id: String, doing action: String, manages: Bool = true, _ work: () async throws -> String?) async {
         guard !store.isSampleMode else { return }
+        if manages, !canManage() { return }
         busy = id
         defer { busy = nil }
         do {
@@ -580,6 +565,10 @@ struct AccountDetailView: View {
                 store.settingsToast(message)
             }
         } catch {
+            if let needed = MxrPermissionRequired.from(error) {
+                permission = needed
+                return
+            }
             MXHaptics.shared.failure()
             store.settingsToast(SettingsProblem(error, doing: action).message, glyph: .warning)
         }
@@ -654,7 +643,7 @@ struct AccountDetailView: View {
     }
 
     private func setSignature(_ name: String, kind: MxrSignatureKind, account: MxrAccountDetail) async {
-        await run("signature", doing: "change the signature") {
+        await run("signature", doing: "change the signature", manages: false) {
             try await store.api.setSignatureDefault(name: name, kind: kind, accountID: account.account_id)
             await loadSignatures()
             return "Signature for \(kind.title.lowercased()) updated"
@@ -662,7 +651,7 @@ struct AccountDetailView: View {
     }
 
     private func clearSignature(_ kind: MxrSignatureKind, account: MxrAccountDetail) async {
-        await run("signature", doing: "change the signature") {
+        await run("signature", doing: "change the signature", manages: false) {
             try await store.api.clearSignatureDefault(kind: kind, accountID: account.account_id)
             await loadSignatures()
             return "Uses the general default now"
@@ -672,6 +661,7 @@ struct AccountDetailView: View {
 
 struct RemoveAccountSheet: View {
     let account: MxrAccountDetail
+    let onPermission: (MxrPermissionRequired) -> Void
     let onRemoved: () -> Void
 
     @Environment(AppStore.self) private var store
@@ -683,6 +673,7 @@ struct RemoveAccountSheet: View {
     @State private var previewedPurge: Bool?
     @State private var isApplying = false
     @State private var applyProblem: String?
+    @State private var permission: MxrPermissionRequired?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -767,6 +758,7 @@ struct RemoveAccountSheet: View {
         .presentationBackground(theme.inkOverlay)
         .presentationDragIndicator(.visible)
         .task(id: purgeLocalData) { await loadPreview() }
+        .permissionSheet($permission) { Task { await loadPreview() } }
     }
 
     private var canApply: Bool {
@@ -789,6 +781,11 @@ struct RemoveAccountSheet: View {
             previewedPurge = purge
         } catch {
             guard purge == purgeLocalData else { return }
+            if let needed = MxrPermissionRequired.from(error) {
+                onPermission(needed)
+                dismiss()
+                return
+            }
             preview = .failed(SettingsProblem(error, doing: "preview the removal"))
         }
     }
@@ -808,7 +805,13 @@ struct RemoveAccountSheet: View {
             store.settingsToast(purge ? "Account removed and its mail deleted" : "Account removed", glyph: .trash)
             onRemoved()
         } catch {
+            if let needed = MxrPermissionRequired.from(error) {
+                onPermission(needed)
+                dismiss()
+                return
+            }
             MXHaptics.shared.failure()
+            permission = MxrPermissionRequired.from(error)
             applyProblem = SettingsProblem(error, doing: "remove the account").message
         }
     }
@@ -816,6 +819,7 @@ struct RemoveAccountSheet: View {
 
 struct AccountIdentitySheet: View {
     let account: MxrAccountDetail
+    let onPermission: (MxrPermissionRequired) -> Void
     let onSaved: () -> Void
 
     @Environment(AppStore.self) private var store
@@ -826,9 +830,11 @@ struct AccountIdentitySheet: View {
     @State private var tag: String
     @State private var isSaving = false
     @State private var problem: String?
+    @State private var permission: MxrPermissionRequired?
 
-    init(account: MxrAccountDetail, onSaved: @escaping () -> Void) {
+    init(account: MxrAccountDetail, onPermission: @escaping (MxrPermissionRequired) -> Void, onSaved: @escaping () -> Void) {
         self.account = account
+        self.onPermission = onPermission
         self.onSaved = onSaved
         _slot = State(initialValue: account.identity?.color.map(MXAccountSlot.resolve) ?? .slate)
         _tag = State(initialValue: account.identity?.tag ?? "")
@@ -902,6 +908,7 @@ struct AccountIdentitySheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+        .permissionSheet($permission)
     }
 
     private func save() async {
@@ -920,7 +927,13 @@ struct AccountIdentitySheet: View {
             onSaved()
             dismiss()
         } catch {
+            if let needed = MxrPermissionRequired.from(error) {
+                onPermission(needed)
+                dismiss()
+                return
+            }
             MXHaptics.shared.failure()
+            permission = MxrPermissionRequired.from(error)
             problem = SettingsProblem(error, doing: "save the colour and tag").message
         }
     }
@@ -928,6 +941,7 @@ struct AccountIdentitySheet: View {
 
 struct AccountPasswordSheet: View {
     let account: MxrAccountDetail
+    let onPermission: (MxrPermissionRequired) -> Void
     let onSaved: () -> Void
 
     @Environment(AppStore.self) private var store
@@ -938,6 +952,7 @@ struct AccountPasswordSheet: View {
     @State private var smtpPassword = ""
     @State private var isSaving = false
     @State private var problem: String?
+    @State private var permission: MxrPermissionRequired?
 
     var body: some View {
         NavigationStack {
@@ -982,6 +997,7 @@ struct AccountPasswordSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+        .permissionSheet($permission)
     }
 
     private var hasSeparateSend: Bool {
@@ -1022,7 +1038,13 @@ struct AccountPasswordSheet: View {
             onSaved()
             dismiss()
         } catch {
+            if let needed = MxrPermissionRequired.from(error) {
+                onPermission(needed)
+                dismiss()
+                return
+            }
             MXHaptics.shared.failure()
+            permission = MxrPermissionRequired.from(error)
             problem = SettingsProblem(error, doing: "save the password").message
         }
     }

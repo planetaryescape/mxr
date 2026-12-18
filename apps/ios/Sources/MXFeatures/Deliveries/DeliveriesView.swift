@@ -12,6 +12,14 @@ public struct DeliveriesView: View {
         let accountID: String?
     }
 
+    struct ScanPreview: Identifiable {
+        let id = UUID()
+        let sinceDays: Int
+        let summary: MxrDeliveryScanSummary
+    }
+
+    static let scanWindowDays = 90
+
     @Environment(AppStore.self) private var store
     @Environment(\.mxTheme) private var theme
     @Environment(\.openURL) private var openURL
@@ -19,6 +27,10 @@ public struct DeliveriesView: View {
     @State private var load: ModeLoad<[MxrDelivery]> = .loading
     @State private var filter: Filter = .active
     @State private var hidden = ModeHiddenRows()
+    @State private var scanPreview: ScanPreview?
+    @State private var isPreparingScan = false
+    @State private var isScanning = false
+    @State private var permission: MxrPermissionRequired?
 
     private let onNavigate: (AppRoute) -> Void
     private let onManageAccounts: (() -> Void)?
@@ -55,8 +67,31 @@ public struct DeliveriesView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ModeRootToolbar(onManageAccounts: onManageAccounts) {
+                Button {
+                    guard store.hasCapability(MxrRemoteCapability.triage) else {
+                        permission = store.permissionNeeded(MxrRemoteCapability.triage)
+                        return
+                    }
+                    Task { await prepareScan() }
+                } label: {
+                    Label("Scan mail for deliveries", systemImage: MXGlyph.search.systemName)
+                }
+                .disabled(isPreparingScan || isScanning)
+                .accessibilityIdentifier("deliveries.scan")
                 Button("Refresh") { Task { await reload() } }
             }
+        }
+        .permissionSheet($permission)
+        .sheet(item: $scanPreview) { preview in
+            MXProofSheet(
+                title: "Scan the last \(preview.sinceDays) days",
+                explanation: DeliveryScanText.explanation(preview.summary),
+                items: DeliveryScanText.items(preview.summary),
+                applyTitle: "Scan and save",
+                isApplying: isScanning,
+                onApply: { Task { await commitScan(preview) } },
+                onCancel: { scanPreview = nil }
+            )
         }
         .mxOfflineBanner(store.offlineBannerMessage)
         .task(id: LoadKey(filter: filter, accountID: store.selectedAccountID)) { await reload(resetting: true) }
@@ -190,13 +225,64 @@ public struct DeliveriesView: View {
                     try await store.api.reopenDelivery(id: id)
                     hidden.show(id)
                 } catch {
-                    ModeFeedback.failed(store, "Could not bring \(title) back.")
+                    ModeFeedback.failed(store, error, "Could not bring \(title) back.")
                 }
             }
             if keepsRow { await reload() }
         } catch {
             hidden.show(id)
-            ModeFeedback.failed(store, delivered ? "Could not mark \(title) delivered." : "Could not dismiss \(title).")
+            if let needed = MxrPermissionRequired.from(error) {
+                permission = needed
+            } else {
+                ModeFeedback.failed(store, delivered ? "Could not mark \(title) delivered." : "Could not dismiss \(title).")
+            }
+        }
+    }
+
+    private func prepareScan() async {
+        let days = Self.scanWindowDays
+        if store.isSampleMode {
+            scanPreview = ScanPreview(sinceDays: days, summary: SampleMailboxProvider.deliveryScanPreview())
+            return
+        }
+        isPreparingScan = true
+        defer { isPreparingScan = false }
+        do {
+            let summary = try await store.api.scanDeliveries(sinceDays: days, dryRun: true)
+            guard summary.created + summary.updated > 0 else {
+                ModeFeedback.done(store, "No new deliveries in the last \(days) days.", glyph: .deliveries)
+                return
+            }
+            scanPreview = ScanPreview(sinceDays: days, summary: summary)
+        } catch {
+            if let needed = MxrPermissionRequired.from(error) {
+                permission = needed
+            } else {
+                ModeFeedback.failed(store, "Could not check your mail for deliveries.")
+            }
+        }
+    }
+
+    private func commitScan(_ preview: ScanPreview) async {
+        if store.isSampleMode {
+            scanPreview = nil
+            ModeFeedback.done(store, "Sample mail: nothing was saved.", glyph: .deliveries)
+            return
+        }
+        isScanning = true
+        defer { isScanning = false }
+        do {
+            let summary = try await store.api.scanDeliveries(sinceDays: preview.sinceDays, dryRun: false)
+            scanPreview = nil
+            ModeFeedback.done(store, DeliveryScanText.result(summary), glyph: .deliveries)
+            await reload()
+        } catch {
+            if let needed = MxrPermissionRequired.from(error) {
+                scanPreview = nil
+                permission = needed
+            } else {
+                ModeFeedback.failed(store, "Could not scan your mail for deliveries.")
+            }
         }
     }
 
@@ -220,5 +306,29 @@ public struct DeliveriesView: View {
                 ModeFeedback.failed(store, "Could not refresh Deliveries.")
             }
         }
+    }
+}
+
+enum DeliveryScanText {
+    static func explanation(_ summary: MxrDeliveryScanSummary) -> String {
+        "Checked \(ModeCount.plural(summary.scanned, "message")). Saving adds new deliveries and updates ones you already track. Some may be skipped after a closer check."
+    }
+
+    static func items(_ summary: MxrDeliveryScanSummary) -> [MXProofItem] {
+        [
+            MXProofItem(id: "created", primary: "New deliveries", trailing: String(summary.created)),
+            MXProofItem(id: "updated", primary: "Updated deliveries", trailing: String(summary.updated))
+        ]
+    }
+
+    static func result(_ summary: MxrDeliveryScanSummary) -> String {
+        if summary.created + summary.updated == 0 {
+            return "No new deliveries found."
+        }
+        var parts: [String] = []
+        if summary.created > 0 { parts.append("added \(ModeCount.plural(summary.created, "delivery", "deliveries"))") }
+        if summary.updated > 0 { parts.append("updated \(summary.updated)") }
+        let text = parts.joined(separator: ", ")
+        return text.prefix(1).uppercased() + text.dropFirst()
     }
 }

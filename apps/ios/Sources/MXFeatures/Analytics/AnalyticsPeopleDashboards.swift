@@ -16,6 +16,7 @@ struct CadenceDashboardView: View {
     @State private var version = 0
     @State private var isSaving = false
     @State private var sampleWatchlist = SampleMailboxProvider.cadenceWatchlist()
+    @State private var permission: MxrPermissionRequired?
 
     private var key: Key { Key(accountID: store.selectedAccountID, refresh: refresh, version: version) }
 
@@ -95,7 +96,10 @@ struct CadenceDashboardView: View {
                 .frame(width: 56)
                 .accessibilityLabel("Expected days between messages, optional")
                 .accessibilityIdentifier("analytics.cadence.days")
-            Button("Watch") { Task { await watch() } }
+            Button("Watch") {
+                guard canTriage() else { return }
+                Task { await watch() }
+            }
                 .buttonStyle(MXQuietButtonStyle(tone: .signal))
                 .disabled(trimmedEmail.isEmpty || isSaving)
                 .accessibilityIdentifier("analytics.cadence.watch")
@@ -106,6 +110,7 @@ struct CadenceDashboardView: View {
         .background(RoundedRectangle(cornerRadius: MXRadius.control, style: .continuous).fill(theme.inkLamp))
         .padding(.horizontal, MXSpace.pageX)
         .padding(.vertical, MXSpace.s)
+        .permissionSheet($permission)
     }
 
     private var trimmedEmail: String { email.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -121,7 +126,10 @@ struct CadenceDashboardView: View {
                 ]),
                 aside: nil
             )
-            Button("Unwatch") { Task { await unwatch(entry) } }
+            Button("Unwatch") {
+                guard canTriage() else { return }
+                Task { await unwatch(entry) }
+            }
                 .buttonStyle(MXQuietButtonStyle(tone: .secondary))
                 .disabled(isSaving)
                 .accessibilityLabel("Stop watching \(entry.email)")
@@ -155,8 +163,20 @@ struct CadenceDashboardView: View {
             version += 1
             ModeFeedback.done(store, "Watching \(target)", glyph: .check)
         } catch {
-            ModeFeedback.failed(store, "Could not watch \(target).")
+            if let needed = MxrPermissionRequired.from(error) {
+                permission = needed
+            } else {
+                ModeFeedback.failed(store, "Could not watch \(target).")
+            }
         }
+    }
+
+    private func canTriage() -> Bool {
+        guard store.hasCapability(MxrRemoteCapability.triage) else {
+            permission = store.permissionNeeded(MxrRemoteCapability.triage)
+            return false
+        }
+        return true
     }
 
     private func unwatch(_ entry: MxrCadenceWatchEntry) async {
@@ -173,15 +193,21 @@ struct CadenceDashboardView: View {
         do {
             try await store.api.unwatchCadence(accountID: accountID, email: entry.email)
             version += 1
+            let reload = $version
             ModeFeedback.done(store, "Stopped watching \(entry.email)", glyph: .close) {
                 do {
                     try await store.api.watchCadence(accountID: accountID, email: entry.email, expectedDays: entry.expected_days)
+                    reload.wrappedValue += 1
                 } catch {
-                    ModeFeedback.failed(store, "Could not watch \(entry.email) again.")
+                    ModeFeedback.failed(store, error, "Could not watch \(entry.email) again.")
                 }
             }
         } catch {
-            ModeFeedback.failed(store, "Could not stop watching \(entry.email).")
+            if let needed = MxrPermissionRequired.from(error) {
+                permission = needed
+            } else {
+                ModeFeedback.failed(store, "Could not stop watching \(entry.email).")
+            }
         }
     }
 }
@@ -203,7 +229,6 @@ struct SubscriptionsDashboardView: View {
     @Environment(AppStore.self) private var store
     @State private var sort: Sort = .lowOpen
     @State private var confirm: MxrSenderSubscription?
-    @State private var isUnsubscribing = false
     @State private var hidden = ModeHiddenRows()
 
     var body: some View {
@@ -234,7 +259,7 @@ struct SubscriptionsDashboardView: View {
                             id: $0.id,
                             label: $0.displayName,
                             value: Double($0.message_count),
-                            display: "\($0.message_count) · \(AnalyticsText.percent($0.openRate)) opened"
+                            display: ["\($0.message_count)", Self.openedText($0)].compactMap { $0 }.joined(separator: " · ")
                         )
                     }
                 )
@@ -242,22 +267,11 @@ struct SubscriptionsDashboardView: View {
             }
         }
         .sheet(item: $confirm) { row in
-            MXProofSheet(
-                title: "Unsubscribe from \(row.displayName)?",
-                explanation: "mxr uses the newest message's unsubscribe method. That may send a request for you or open the sender's page.",
-                items: [
-                    MXProofItem(
-                        id: row.id,
-                        primary: row.displayName,
-                        secondary: AnalyticsText.subject(row.latest_subject),
-                        trailing: ModeCount.plural(row.message_count, "message")
-                    )
-                ],
-                applyTitle: "Unsubscribe",
-                isApplying: isUnsubscribing,
-                onApply: { Task { await unsubscribe(row) } },
-                onCancel: { confirm = nil }
-            )
+            let target = UnsubscribeTarget(address: row.sender_email, name: row.displayName, accountID: row.account_id)
+            UnsubscribeSenderSheet(target: target) { result in
+                if result.status != "no_method" { hidden.hide(row.id) }
+                store.announceUnsubscribe(result, name: target.name)
+            }
         }
     }
 
@@ -269,10 +283,25 @@ struct SubscriptionsDashboardView: View {
             case .recent:
                 return a.latest_date > b.latest_date
             case .lowOpen:
-                if a.openRate != b.openRate { return a.openRate < b.openRate }
-                return a.message_count > b.message_count
+                switch (a.openRate, b.openRate) {
+                case let (left?, right?) where left != right:
+                    return left < right
+                case (nil, .some):
+                    return false
+                case (.some, nil):
+                    return true
+                default:
+                    if a.archived_unread_count != b.archived_unread_count {
+                        return (a.archived_unread_count ?? 0) > (b.archived_unread_count ?? 0)
+                    }
+                    return a.message_count > b.message_count
+                }
             }
         }
+    }
+
+    nonisolated static func openedText(_ row: MxrSenderSubscription) -> String? {
+        row.openRate.map { "\(AnalyticsText.percent($0)) opened" }
     }
 
     private func subscriptionRow(_ row: MxrSenderSubscription) -> some View {
@@ -280,7 +309,7 @@ struct SubscriptionsDashboardView: View {
             title: row.displayName,
             meta: ModeText.joined([
                 ModeCount.plural(row.message_count, "message"),
-                "\(AnalyticsText.percent(row.openRate)) opened",
+                Self.openedText(row),
                 row.latest_subject
             ]),
             aside: MXDate.compact(row.latest_date),
@@ -301,25 +330,6 @@ struct SubscriptionsDashboardView: View {
                     Label("Unsubscribe", systemImage: MXGlyph.unsubscribe.systemName)
                 }
             }
-        }
-    }
-
-    private func unsubscribe(_ row: MxrSenderSubscription) async {
-        if store.isSampleMode {
-            confirm = nil
-            hidden.hide(row.id)
-            ModeFeedback.done(store, "Sample mail: no request was sent to \(row.displayName).", glyph: .unsubscribe)
-            return
-        }
-        isUnsubscribing = true
-        defer { isUnsubscribing = false }
-        do {
-            try await store.api.unsubscribe(messageID: row.latest_message_id)
-            confirm = nil
-            hidden.hide(row.id)
-            ModeFeedback.done(store, "Unsubscribe requested for \(row.displayName)", glyph: .unsubscribe)
-        } catch {
-            ModeFeedback.failed(store, "Could not unsubscribe from \(row.displayName).")
         }
     }
 }

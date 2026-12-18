@@ -197,6 +197,7 @@ fn response_variants_for(op_id: &str) -> Option<&'static [&'static str]> {
         "mail_commitments_list" => Some(&["CommitmentList"]),
         "mail_commitments_record" => Some(&["RecordedPromise"]),
         "mail_commitments_resolve" => Some(&["Ack"]),
+        "mail_commitments_reopen" => Some(&["Ack"]),
         "mail_contacts_briefing" => Some(&["RecipientBriefing"]),
         "mail_contacts_expert" => Some(&["ExpertSuggestions"]),
         "mail_corrections" => Some(&["Corrections"]),

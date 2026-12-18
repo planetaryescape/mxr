@@ -23,6 +23,7 @@ public struct MailboxListView: View {
     @State private var isApplyingBatch = false
     @State private var snoozeTarget: MailThreadRowModel?
     @State private var discardTarget: MxrDraftSummary?
+    @State private var replyQueue: [MxrReplyQueueMessage]?
     @State private var swipeCoordinator = MXSwipeCoordinator()
     @State private var rowFrames: [String: CGRect] = [:]
     @State private var rangeSelection: MXRangeSelection?
@@ -54,8 +55,30 @@ public struct MailboxListView: View {
         return (response?.mailbox.groups.flatMap(\.rows) ?? []).filter { seen.insert($0.thread_id).inserted }
     }
 
+    private var feed: MailboxFeed { MailboxFeed(lensKind: lensKind) }
+
+    private var scopedReplyQueue: [MxrReplyQueueMessage] {
+        let items = replyQueue ?? []
+        guard let scope = store.selectedAccountID else { return items }
+        return items.filter { $0.account_id == nil || $0.account_id == scope }
+    }
+
     private var models: [MailThreadRowModel] {
         switch lensKind {
+        case "reply_later":
+            return scopedReplyQueue.map { message in
+                MailThreadRowModel(
+                    id: message.id,
+                    threadID: message.thread_id,
+                    accountID: message.account_id ?? "",
+                    primary: message.senderName,
+                    secondary: message.subject.isEmpty ? "No subject" : message.subject,
+                    date: message.date ?? Date(),
+                    messageIDs: [message.id],
+                    avatarName: message.senderName,
+                    trailText: message.date.map { MXDate.compact($0) }
+                )
+            }
         case "drafts":
             return store.drafts.map { draft in
                 let recipients = draft.recipients.isEmpty ? "No recipients" : draft.recipients.prefix(3).joined(separator: ", ")
@@ -103,6 +126,7 @@ public struct MailboxListView: View {
         switch lensKind {
         case "drafts": return store.drafts.count
         case "snoozed": return store.snoozed.count
+        case "reply_later": return scopedReplyQueue.count
         default:
             if let total = response?.mailbox.counts.total, total > 0 { return Int(total) }
             return threadRows.count
@@ -110,7 +134,11 @@ public struct MailboxListView: View {
     }
 
     private var headerDetail: String {
-        lensKind == "drafts" ? MailText.plural(conversationCount, "draft") : MailText.plural(conversationCount, "conversation")
+        switch lensKind {
+        case "drafts": MailText.plural(conversationCount, "draft")
+        case "reply_later": MailText.plural(conversationCount, "message")
+        default: MailText.plural(conversationCount, "conversation")
+        }
     }
 
     private var headerAccent: Color? {
@@ -118,9 +146,10 @@ public struct MailboxListView: View {
     }
 
     private var hasData: Bool {
-        switch lensKind {
-        case "drafts", "snoozed": return true
-        default: return response != nil
+        switch feed {
+        case .drafts, .snoozed: return true
+        case .replyLater: return replyQueue != nil
+        case .mailbox: return response != nil
         }
     }
 
@@ -159,7 +188,7 @@ public struct MailboxListView: View {
                             MXHairline()
                                 .padding(.leading, MXSpace.rowX + MXSpace.leadW + MXSpace.leadGap)
                         }
-                        if response?.mailbox.has_more == true && !isDraftsOrSnoozed {
+                        if response?.mailbox.has_more == true && !isDedicatedFeed {
                             Button {
                                 Task { await loadMore() }
                             } label: {
@@ -238,11 +267,11 @@ public struct MailboxListView: View {
         }
     }
 
-    private var isDraftsOrSnoozed: Bool { lensKind == "drafts" || lensKind == "snoozed" }
+    private var isDedicatedFeed: Bool { feed != .mailbox }
 
-    private static let rowSpace = "mailbox.rows"
+    nonisolated private static let rowSpace = "mailbox.rows"
 
-    private var canSelect: Bool { !isDraftsOrSnoozed && !models.isEmpty }
+    private var canSelect: Bool { !isDedicatedFeed && !models.isEmpty }
 
     private func beginRangeSelection(at y: CGFloat, in rows: [MailThreadRowModel]) {
         let ids = rows.map(\.id)
@@ -354,6 +383,7 @@ public struct MailboxListView: View {
         case "snoozed": "Nothing is snoozed."
         case "reply_later": "Nothing to reply to later."
         case "trash": "Trash is empty."
+        case "spam": "No spam."
         case "all_mail": "No mail yet."
         default: "Nothing in \(title)."
         }
@@ -392,7 +422,7 @@ public struct MailboxListView: View {
     }
 
     private func leadingEdge(_ model: MailThreadRowModel) -> MXSwipeEdge? {
-        guard !isDraftsOrSnoozed, lensKind != "trash" else { return nil }
+        guard !isDedicatedFeed, lensKind != "trash" else { return nil }
         return configuredEdges(model).leading
     }
 
@@ -435,6 +465,10 @@ public struct MailboxListView: View {
         case "snoozed":
             return MXSwipeEdge(short: MXSwipeAction(id: "wake", title: "Wake now", glyph: .inbox, tone: .signal) {
                 wake(model)
+            })
+        case "reply_later":
+            return MXSwipeEdge(short: MXSwipeAction(id: "replied", title: "Done", glyph: .doneHere, tone: .signal) {
+                leaveReplyQueue(model)
             })
         case "trash":
             return nil
@@ -485,6 +519,33 @@ public struct MailboxListView: View {
                 store.snoozed.append(contentsOf: removed)
                 MXHaptics.shared.failure()
                 store.showToast(UndoToastState(message: "Could not wake this conversation. \(error.localizedDescription)", glyphName: MXGlyph.warning.systemName, canUndo: false))
+            }
+        }
+    }
+
+    private func leaveReplyQueue(_ model: MailThreadRowModel) {
+        guard let removed = replyQueue?.first(where: { $0.id == model.id }) else { return }
+        replyQueue?.removeAll { $0.id == model.id }
+        let subject = model.secondary ?? model.primary
+        if store.isSampleMode {
+            store.showToast(UndoToastState(message: "Out of Reply later: \(subject)", glyphName: MXGlyph.doneHere.systemName, canUndo: false))
+            return
+        }
+        Task {
+            do {
+                try await store.api.setReplyLater(messageID: removed.id, flag: false)
+                store.showToast(UndoToastState(message: "Out of Reply later: \(subject)", glyphName: MXGlyph.doneHere.systemName) {
+                    do {
+                        try await store.api.setReplyLater(messageID: removed.id, flag: true)
+                        await reload()
+                    } catch {
+                        store.showToast(UndoToastState(message: "Could not put it back. \(error.localizedDescription)", glyphName: MXGlyph.warning.systemName, canUndo: false))
+                    }
+                })
+            } catch {
+                replyQueue?.append(removed)
+                MXHaptics.shared.failure()
+                store.showToast(UndoToastState(message: "Could not update Reply later. \(error.localizedDescription)", glyphName: MXGlyph.warning.systemName, canUndo: false))
             }
         }
     }
@@ -574,8 +635,19 @@ public struct MailboxListView: View {
     private func reload() async {
         isLoading = true
         defer { isLoading = false }
-        switch lensKind {
-        case "drafts":
+        switch feed {
+        case .replyLater:
+            if store.isSampleMode {
+                if replyQueue == nil { replyQueue = SampleMailboxProvider.replyQueue() }
+                return
+            }
+            do {
+                replyQueue = try await store.api.fetchReplyQueue()
+                loadError = nil
+            } catch {
+                loadError = error.localizedDescription
+            }
+        case .drafts:
             guard !store.isSampleMode else { return }
             do {
                 store.drafts = try await store.api.fetchDrafts()
@@ -583,7 +655,7 @@ public struct MailboxListView: View {
             } catch {
                 loadError = error.localizedDescription
             }
-        case "snoozed":
+        case .snoozed:
             guard !store.isSampleMode else { return }
             do {
                 store.snoozed = try await store.api.fetchSnoozed()
@@ -591,7 +663,7 @@ public struct MailboxListView: View {
             } catch {
                 loadError = error.localizedDescription
             }
-        default:
+        case .mailbox:
             let before = response?.mailbox.groups.count
             let result = await store.loadMailbox(lensKind: lensKind, labelID: labelID)
             if result == nil {
@@ -604,7 +676,7 @@ public struct MailboxListView: View {
     }
 
     private func loadMore() async {
-        guard !store.isSampleMode, let current = response, let offset = current.mailbox.next_offset else { return }
+        guard feed == .mailbox, !store.isSampleMode, let current = response, let offset = current.mailbox.next_offset else { return }
         isLoadingMore = true
         defer { isLoadingMore = false }
         do {
@@ -632,6 +704,22 @@ public struct MailboxListView: View {
             }
         } catch {
             store.showToast(UndoToastState(message: "Could not load more. \(error.localizedDescription)", glyphName: MXGlyph.warning.systemName, canUndo: false))
+        }
+    }
+}
+
+enum MailboxFeed: Equatable {
+    case mailbox
+    case drafts
+    case snoozed
+    case replyLater
+
+    init(lensKind: String) {
+        switch lensKind {
+        case "drafts": self = .drafts
+        case "snoozed": self = .snoozed
+        case "reply_later": self = .replyLater
+        default: self = .mailbox
         }
     }
 }

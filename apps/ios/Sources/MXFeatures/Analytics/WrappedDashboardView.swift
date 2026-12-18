@@ -51,6 +51,11 @@ enum WrappedText {
         return lines.joined(separator: "\n")
     }
 
+    static func step(_ index: Int, by step: Int, count: Int) -> Int {
+        guard count > 0 else { return 0 }
+        return min(max(index + step, 0), count - 1)
+    }
+
     static func busiestHour(_ hour: Int?) -> String {
         guard let hour else { return "n/a" }
         return String(format: "%02d:00", hour)
@@ -248,7 +253,7 @@ struct WrappedStoryView: View {
             }
             HStack(spacing: MXSpace.s) {
                 Button {
-                    index = max(index - 1, 0)
+                    move(-1)
                 } label: {
                     MXIcon(.chevronRight, size: .row)
                         .rotationEffect(.degrees(180))
@@ -258,7 +263,7 @@ struct WrappedStoryView: View {
                 .disabled(index == 0)
                 .accessibilityLabel("Previous")
                 Button {
-                    index = min(index + 1, tiles.count - 1)
+                    move(1)
                 } label: {
                     MXIcon(.chevronRight, size: .row)
                         .frame(minWidth: MXHit.min, minHeight: MXHit.min)
@@ -271,10 +276,22 @@ struct WrappedStoryView: View {
         .padding(MXSpace.l)
         .frame(maxWidth: .infinity, minHeight: 280, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: MXRadius.control, style: .continuous).fill(theme.inkLamp))
+        .contentShape(Rectangle())
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 24).onEnded { value in
+                let dx = value.translation.width
+                guard abs(dx) > abs(value.translation.height) * 1.5 else { return }
+                move(dx < 0 ? 1 : -1)
+            }
+        )
         .padding(.horizontal, MXSpace.pageX)
         .padding(.vertical, MXSpace.m)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Wrapped story")
         .accessibilityIdentifier("analytics.wrapped.storyCard")
+    }
+
+    private func move(_ step: Int) {
+        index = WrappedText.step(index, by: step, count: tiles.count)
     }
 }

@@ -6,12 +6,14 @@ public struct DiagnosticsView: View {
         case overview
         case logs
         case events
+        case activity
 
         var title: String {
             switch self {
             case .overview: "Overview"
             case .logs: "Logs"
             case .events: "Events"
+            case .activity: "Activity"
             }
         }
     }
@@ -44,6 +46,7 @@ public struct DiagnosticsView: View {
                 case .overview: DiagnosticsOverview()
                 case .logs: DiagnosticsLogs()
                 case .events: DiagnosticsEvents()
+                case .activity: ActivityView(embedded: true)
                 }
             }
         }
@@ -120,7 +123,7 @@ private struct DiagnosticsOverview: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                SystemIntro("Server health, sync and the doctor's findings.")
+                SystemIntro("Server health, sync, semantic search and the doctor's findings.")
                 MXSkeletonList(isLoading: !didLoad, rowCount: 6, hasLead: false) {
                     if status == nil && report == nil, let statusError {
                         MXErrorState(
@@ -134,6 +137,7 @@ private struct DiagnosticsOverview: View {
                         daemonSection
                         syncSection
                         featureSection
+                        DiagnosticsSemanticSection()
                         doctorSection
                     }
                 }
@@ -351,6 +355,7 @@ private struct DiagnosticsLogs: View {
     @State private var lines: [MxrAdminLogLine]?
     @State private var loadError: String?
     @State private var isLoading = false
+    @State private var follows = true
 
     private let levels: [(String, String)] = [
         ("", "All levels"),
@@ -394,51 +399,83 @@ private struct DiagnosticsLogs: View {
             .padding(.bottom, MXSpace.xxl)
         }
         .refreshable { await load() }
-        .task(id: "\(level)|\(submittedSearch)") { await load() }
+        .task(id: "\(level)|\(submittedSearch)|\(follows)") {
+            await load()
+            while follows && !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(3))
+                guard !Task.isCancelled else { return }
+                await load()
+            }
+        }
     }
 
     private var controls: some View {
-        HStack(spacing: MXSpace.s) {
-            Menu {
-                ForEach(levels, id: \.0) { value, title in
-                    Button {
-                        level = value
-                    } label: {
-                        if level == value {
-                            Label(title, systemImage: MXGlyph.check.systemName)
-                        } else {
-                            Text(title)
-                        }
-                    }
+        VStack(alignment: .leading, spacing: MXSpace.xs) {
+            HStack(spacing: MXSpace.s) {
+                filterControls
+            }
+            HStack(spacing: MXSpace.s) {
+                MXFilterChip(follows ? "Live" : "Paused", isOn: follows, glyph: follows ? .pause : .resume) {
+                    follows.toggle()
                 }
-            } label: {
-                MXFilterChipLabel(title: levels.first { $0.0 == level }?.1 ?? "All levels", isOn: !level.isEmpty, glyph: .tune)
+                .accessibilityLabel(follows ? "Pause live logs" : "Follow live logs")
+                .accessibilityIdentifier("diagnostics.logs.follow")
+                Text(followLine)
+                    .mxFont(.meta)
+                    .foregroundStyle(theme.text3)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
             }
-            .accessibilityIdentifier("diagnostics.logs.level")
-            TextField("Search log lines", text: $search)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .submitLabel(.search)
-                .onSubmit { submittedSearch = search.trimmingCharacters(in: .whitespacesAndNewlines) }
-                .mxFont(.body)
-                .foregroundStyle(theme.text1)
-                .padding(.horizontal, MXSpace.m)
-                .frame(minHeight: MXHit.min)
-                .background(theme.inkFill, in: RoundedRectangle(cornerRadius: MXRadius.control, style: .continuous))
-                .accessibilityIdentifier("diagnostics.logs.search")
-            Button {
-                Task { await load() }
-            } label: {
-                MXIcon(.retry, size: .row)
-                    .foregroundStyle(theme.signal)
-                    .frame(width: MXHit.min, height: MXHit.min)
-            }
-            .buttonStyle(.plain)
-            .disabled(isLoading)
-            .accessibilityLabel("Refresh logs")
         }
         .padding(.horizontal, MXSpace.pageX)
         .padding(.vertical, MXSpace.s)
+    }
+
+    private var followLine: String {
+        let count = lines?.count ?? 0
+        let shown = count == 1 ? "1 line" : "\(count) lines"
+        return follows ? "\(shown) · refreshing every 3s" : "\(shown) · paused"
+    }
+
+    @ViewBuilder
+    private var filterControls: some View {
+        Menu {
+            ForEach(levels, id: \.0) { value, title in
+                Button {
+                    level = value
+                } label: {
+                    if level == value {
+                        Label(title, systemImage: MXGlyph.check.systemName)
+                    } else {
+                        Text(title)
+                    }
+                }
+            }
+        } label: {
+            MXFilterChipLabel(title: levels.first { $0.0 == level }?.1 ?? "All levels", isOn: !level.isEmpty, glyph: .tune)
+        }
+        .accessibilityIdentifier("diagnostics.logs.level")
+        TextField("Search log lines", text: $search)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .submitLabel(.search)
+            .onSubmit { submittedSearch = search.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .mxFont(.body)
+            .foregroundStyle(theme.text1)
+            .padding(.horizontal, MXSpace.m)
+            .frame(minHeight: MXHit.min)
+            .background(theme.inkFill, in: RoundedRectangle(cornerRadius: MXRadius.control, style: .continuous))
+            .accessibilityIdentifier("diagnostics.logs.search")
+        Button {
+            Task { await load() }
+        } label: {
+            MXIcon(.retry, size: .row)
+                .foregroundStyle(theme.signal)
+                .frame(width: MXHit.min, height: MXHit.min)
+        }
+        .buttonStyle(.plain)
+        .disabled(isLoading)
+        .accessibilityLabel("Refresh logs")
     }
 
     private func logRow(_ line: MxrAdminLogLine) -> some View {
@@ -527,6 +564,8 @@ private struct DiagnosticsEvents: View {
 
     @State private var window: Window = .day
     @State private var level = ""
+    @State private var category = ""
+    @State private var categories: [String] = []
     @State private var page = 0
     @State private var entries: [MxrAdminEventEntry]?
     @State private var loadError: String?
@@ -568,11 +607,21 @@ private struct DiagnosticsEvents: View {
             }
             .padding(.bottom, MXSpace.xxl)
         }
-        .refreshable { await load() }
-        .task(id: "\(window.rawValue)|\(level)|\(page)") { await load() }
+        .refreshable {
+            await load()
+            await loadCategories()
+        }
+        .task(id: "\(window.rawValue)|\(level)|\(category)|\(page)") { await load() }
+        .task { await loadCategories() }
     }
 
     private var controls: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            filterChips
+        }
+    }
+
+    private var filterChips: some View {
         HStack(spacing: MXSpace.s) {
             Menu {
                 ForEach(Window.allCases, id: \.self) { option in
@@ -608,10 +657,50 @@ private struct DiagnosticsEvents: View {
                 MXFilterChipLabel(title: level.isEmpty ? "All levels" : level.capitalized, isOn: !level.isEmpty, glyph: .tune)
             }
             .accessibilityIdentifier("diagnostics.events.level")
+            Menu {
+                Button {
+                    category = ""
+                    page = 0
+                } label: {
+                    if category.isEmpty {
+                        Label("All categories", systemImage: MXGlyph.check.systemName)
+                    } else {
+                        Text("All categories")
+                    }
+                }
+                ForEach(categoryChoices, id: \.self) { value in
+                    Button {
+                        category = value
+                        page = 0
+                    } label: {
+                        if category == value {
+                            Label(value, systemImage: MXGlyph.check.systemName)
+                        } else {
+                            Text(value)
+                        }
+                    }
+                }
+            } label: {
+                MXFilterChipLabel(title: category.isEmpty ? "All categories" : category, isOn: !category.isEmpty, glyph: .category)
+            }
+            .accessibilityIdentifier("diagnostics.events.category")
             Spacer(minLength: 0)
         }
         .padding(.horizontal, MXSpace.pageX)
         .padding(.vertical, MXSpace.s)
+    }
+
+    private var categoryChoices: [String] {
+        if category.isEmpty || categories.contains(category) { return categories }
+        return [category] + categories
+    }
+
+    private func loadCategories() async {
+        do {
+            categories = try await store.api.fetchEventCategories().sorted()
+        } catch {
+            categories = []
+        }
     }
 
     private func eventRow(_ entry: MxrAdminEventEntry) -> some View {
@@ -689,7 +778,7 @@ private struct DiagnosticsEvents: View {
         defer { isLoading = false }
         let since = window.seconds.map { Int64(Date().timeIntervalSince1970) - $0 }
         do {
-            entries = try await store.api.fetchEvents(limit: pageSize, offset: page * pageSize, level: level, since: since)
+            entries = try await store.api.fetchEvents(limit: pageSize, offset: page * pageSize, level: level, category: category, since: since)
             loadError = nil
         } catch is CancellationError {
             return

@@ -18,6 +18,13 @@ import { useUndo } from "@/state/undoStore";
 import { invalidateMailQueries } from "../mailMutations";
 import { performUndo, registerUndo } from "../mailUndo";
 import type { MailTarget } from "../target";
+import {
+  announceUnsubscribed,
+  archivedMessage,
+  openPreviewedPage,
+  pageToFinish,
+  remindUnopenedPage,
+} from "../unsubscribePage";
 import { announceMovedOverlayKey, optionLetter, pressedOverlayKey } from "@/lib/keys/overlayKeys";
 import { useKeymapVersion } from "@/state/keymapStore";
 
@@ -49,11 +56,12 @@ export function UnsubscribeDialog({
     if (!target.primary) return;
     onClose();
     unsubscribeFromSender({ messageId: target.primary.id, archive: false })
-      .then(() => toast.success(`Unsubscribed from ${sender.name ?? address}`))
+      .then((response) => announceUnsubscribed(sender.name ?? address, response.open_url))
       .catch((error: Error) => toast.error("Unsubscribe not finished", { description: error.message }));
   };
 
   const unsubscribeAndArchive = () => {
+    const opened = openPreviewedPage(result);
     onClose();
     onDone?.();
     unsubscribeAndClearSender({ address, accountId: target.accountId, archiveOnNoMethod: noMethod })
@@ -70,10 +78,13 @@ export function UnsubscribeDialog({
           ? registerUndo((expiresAt) => performUndo(mutationId, expiresAt), { mutationId })
           : null;
         if (!undo) useUndo.getState().recordNoUndo();
-        toast.success(`Unsubscribed and archived ${plural(outcome.archived_count, "message")}`, {
+        const page = pageToFinish(outcome);
+        const archived = plural(outcome.archived_count, "message");
+        toast.success(archivedMessage(archived, page, opened), {
           duration: undo ? UNDO_TOAST_DURATION_MS : undefined,
           action: undo ? { label: "Undo archive", onClick: () => void undo() } : undefined,
         });
+        remindUnopenedPage(sender.name ?? address, page, opened);
         void invalidateMailQueries();
       })
       .catch((error: Error) => toast.error("Unsubscribe not finished", { description: error.message }));

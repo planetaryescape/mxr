@@ -531,6 +531,7 @@ the events stream and refetch the conversation.
 | `POST` | `/mail/relationships/rebuild` | JSON `{account_id?, since_days?, dry_run}` — rebuild every contact with mail in the last `since_days` days (default 30); `dry_run` counts contacts and model calls |
 | `GET` | `/mail/commitments?account_id=...&email=...&status=...` | List open commitments |
 | `POST` | `/mail/commitments/{commitment_id}/resolve` | Mark a commitment resolved |
+| `POST` | `/mail/commitments/{commitment_id}/reopen` | Reopen a resolved commitment and the tasks its resolve closed |
 
 ### Stored drafts (local IPC parity)
 

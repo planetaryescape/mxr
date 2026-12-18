@@ -179,6 +179,15 @@ async fn unsubscribe_by_address_to(
             Response::Ok {
                 data: ResponseData::Ack,
             } => plan.succeeded += 1,
+            Response::Ok {
+                data: ResponseData::UnsubscribePage { url },
+            } => {
+                eprintln!(
+                    "Open this page to finish unsubscribing {}: {url}",
+                    plan.address
+                );
+                plan.succeeded += 1;
+            }
             Response::Error { message, .. } => {
                 eprintln!("Skipped {} ({message})", message_id.as_str());
                 plan.errors.push(BatchMutationError {

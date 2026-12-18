@@ -31,10 +31,12 @@ struct ModeLoadError: Error, Equatable {
 
     let kind: Kind
     let detail: String
+    let permission: MxrPermissionRequired?
 
-    init(kind: Kind, detail: String) {
+    init(kind: Kind, detail: String, permission: MxrPermissionRequired? = nil) {
         self.kind = kind
         self.detail = detail
+        self.permission = permission
     }
 
     init(_ error: Error, isOffline: Bool) {
@@ -45,8 +47,10 @@ struct ModeLoadError: Error, Equatable {
                 self.init(kind: .offline, detail: message)
             case .serverError(_, _, let text) where text.contains("runs only on the host"):
                 self.init(kind: .hostOnly, detail: text)
+            case .permissionRequired(let permission):
+                self.init(kind: .needsGrant, detail: permission.message, permission: permission)
             case .serverError(_, _, let text) where text.contains("host-approved grant"):
-                self.init(kind: .needsGrant, detail: text)
+                self.init(kind: .needsGrant, detail: text, permission: MxrPermissionRequired.fromMessage(text))
             default:
                 self.init(kind: isOffline ? .offline : .server, detail: message)
             }
@@ -59,7 +63,7 @@ struct ModeLoadError: Error, Equatable {
         switch kind {
         case .offline: "\(place) needs a connection."
         case .hostOnly: "\(place) opens only on the computer that runs mxr."
-        case .needsGrant: "This phone is not allowed to change \(place)."
+        case .needsGrant: "This phone does not have permission."
         case .server: "Could not load \(place)."
         }
     }
@@ -68,7 +72,7 @@ struct ModeLoadError: Error, Equatable {
         switch kind {
         case .offline: "Your mail on this phone still works. Try again when you are back online."
         case .hostOnly: "Open mxr on that computer to see it. Mail on this phone still works."
-        case .needsGrant: "Pair this phone again and approve the Triage permission on the computer."
+        case .needsGrant: "Grant \(MxrRemoteCapability.plainName(permission?.capability ?? MxrRemoteCapability.triage)) on your computer, then check again."
         case .server: "The rest of mxr still works."
         }
     }
@@ -82,6 +86,23 @@ struct ModeLoadFailureView: View {
     let retry: () -> Void
 
     var body: some View {
+        if error.kind == .needsGrant {
+            PermissionNeededView(
+                permission: error.permission ?? MxrPermissionRequired(
+                    capability: MxrRemoteCapability.triage,
+                    grantCommand: nil,
+                    message: error.detail
+                ),
+                onGranted: retry
+            )
+            .padding(.horizontal, MXSpace.pageX)
+            .padding(.top, MXSpace.xl)
+        } else {
+            failure
+        }
+    }
+
+    private var failure: some View {
         MXErrorState(
             title: error.title(for: place),
             stillWorks: error.stillWorks,
@@ -97,6 +118,11 @@ enum ModeFeedback {
     static func failed(_ store: AppStore, _ message: String) {
         MXHaptics.shared.failure()
         store.showToast(UndoToastState(message: message, glyphName: MXGlyph.warning.systemName, canUndo: false))
+    }
+
+    static func failed(_ store: AppStore, _ error: Error, _ message: String) {
+        if store.askForPermission(ifNeededBy: error) { return }
+        failed(store, message)
     }
 
     static func done(_ store: AppStore, _ message: String, glyph: MXGlyph, undo: (@MainActor @Sendable () async -> Void)? = nil) {

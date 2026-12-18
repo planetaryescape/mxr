@@ -310,6 +310,16 @@ pub(crate) struct SnoozeResponse {
 
 #[derive(Debug, Serialize, Deserialize, ToSchema)]
 #[allow(dead_code)]
+pub(crate) struct UnsubscribeResponse {
+    pub ok: bool,
+    /// The sender's unsubscribe page, for a remote caller to open on its own
+    /// device. The host opens the page itself for host-local callers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open_url: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[allow(dead_code)]
 pub(crate) struct UnsubscribePurgeResponse {
     pub ok: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]

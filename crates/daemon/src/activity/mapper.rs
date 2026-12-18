@@ -34,6 +34,28 @@ fn truncate(input: &str, max: usize) -> String {
     }
 }
 
+pub fn attach_undo(entry: &mut OwnedEntry, response: &mxr_protocol::Response) {
+    let mxr_protocol::Response::Ok { data } = response else {
+        return;
+    };
+    let mutation_id = match data {
+        mxr_protocol::ResponseData::MutationResult { result } => result.mutation_id.as_deref(),
+        mxr_protocol::ResponseData::DeskItemsResolved { mutation_id, .. }
+        | mxr_protocol::ResponseData::ThreadsDeferred { mutation_id, .. }
+        | mxr_protocol::ResponseData::ModeDone { mutation_id, .. } => mutation_id.as_deref(),
+        _ => None,
+    };
+    let Some(mutation_id) = mutation_id else {
+        return;
+    };
+    let context = entry
+        .context
+        .get_or_insert_with(|| serde_json::Value::Object(serde_json::Map::new()));
+    if let Some(fields) = context.as_object_mut() {
+        fields.insert("mutation_id".into(), mutation_id.into());
+    }
+}
+
 pub fn map_request(
     req: &Request,
     source: ClientKind,
@@ -1154,6 +1176,7 @@ pub fn map_request(
             );
         }
         Request::ResolveCommitment { .. }
+        | Request::ReopenCommitment { .. }
         | Request::RecordPromise { .. }
         | Request::WatchCadence { .. }
         | Request::UnwatchCadence { .. } => {

@@ -8,8 +8,12 @@ public struct MxrRuleSummary: Decodable, Sendable, Identifiable, Equatable {
     public let priority: Int
     public let condition: String?
     public let action: String?
+    public let last_fired_at: String?
+    public let fire_count: Int
 
-    enum CodingKeys: String, CodingKey { case id, account_id, name, enabled, priority, condition, action }
+    enum CodingKeys: String, CodingKey {
+        case id, account_id, name, enabled, priority, condition, action, last_fired_at, fire_count
+    }
 
     public init(
         id: String,
@@ -18,7 +22,9 @@ public struct MxrRuleSummary: Decodable, Sendable, Identifiable, Equatable {
         enabled: Bool = true,
         priority: Int = 100,
         condition: String?,
-        action: String?
+        action: String?,
+        last_fired_at: String? = nil,
+        fire_count: Int = 0
     ) {
         self.id = id
         self.account_id = account_id
@@ -27,6 +33,8 @@ public struct MxrRuleSummary: Decodable, Sendable, Identifiable, Equatable {
         self.priority = priority
         self.condition = condition
         self.action = action
+        self.last_fired_at = last_fired_at
+        self.fire_count = fire_count
     }
 
     public init(from decoder: Decoder) throws {
@@ -38,6 +46,16 @@ public struct MxrRuleSummary: Decodable, Sendable, Identifiable, Equatable {
         priority = try c.decodeIfPresent(Int.self, forKey: .priority) ?? 100
         condition = try c.decodeIfPresent(String.self, forKey: .condition)
         action = try c.decodeIfPresent(String.self, forKey: .action)
+        last_fired_at = try c.decodeIfPresent(String.self, forKey: .last_fired_at)
+        fire_count = try c.decodeIfPresent(Int.self, forKey: .fire_count) ?? 0
+    }
+
+    public var lastFiredDate: Date? { last_fired_at.flatMap(MXDate.parseISO8601) }
+
+    public func runSummary(now: Date = .now) -> String {
+        guard fire_count > 0, let lastFiredDate else { return "Never ran" }
+        let matches = fire_count == 1 ? "1 match" : "\(fire_count) matches"
+        return "Ran \(MXDate.relativeShort(lastFiredDate, now: now)) · \(matches)"
     }
 
     public var form: MxrRuleForm? {
@@ -325,12 +343,23 @@ public struct MxrRulePreview: Sendable, Equatable {
         )
     }
 
-    public init(search: MxrSearchPage) {
+    public init(search: MxrSearchPage, limit: Int) {
+        let rows = search.groups.flatMap(\.rows)
+        let shown = Array(rows.prefix(limit))
+        let hasMore = search.has_more || rows.count > shown.count
         self.init(
-            matches: search.groups.flatMap(\.rows).map {
+            matches: shown.map {
                 MxrRulePreviewMatch(messageID: $0.id, from: $0.sender, subject: $0.subject)
-            }
+            },
+            complete: !hasMore,
+            scanLimit: limit,
+            notice: hasMore ? Self.partialNotice(shown: shown.count, total: Int(search.total)) : nil
         )
+    }
+
+    static func partialNotice(shown: Int, total: Int) -> String {
+        let first = total > shown ? "Showing the first \(shown) of \(total)." : "Showing the first \(shown). More mail matches."
+        return "\(first) Apply acts on these \(shown). Run it again for the rest."
     }
 
     public init(treatment: MxrRuleTreatmentPreview) {
@@ -388,6 +417,23 @@ public enum MxrRuleMailAction: Sendable, Equatable {
     case labelAdd(String)
     case labelRemove(String)
     case move(String)
+}
+
+extension MxrRuleMailAction {
+    public var title: String {
+        switch self {
+        case .archive: "Archive"
+        case .trash: "Move to Trash"
+        case .spam: "Mark as spam"
+        case .star: "Star"
+        case .read: "Mark read"
+        case .unread: "Mark unread"
+        case .readAndArchive: "Mark read and archive"
+        case .labelAdd(let label): "Label \(label)"
+        case .labelRemove(let label): "Remove label \(label)"
+        case .move(let label): "Move to \(label)"
+        }
+    }
 }
 
 public enum MxrRuleActions {
@@ -478,19 +524,7 @@ public enum MxrRuleActions {
         if lower.hasPrefix("shell:") {
             return "Run a shell hook"
         }
-        switch mailAction(part) {
-        case .archive: return "Archive"
-        case .trash: return "Move to Trash"
-        case .spam: return "Mark as spam"
-        case .star: return "Star"
-        case .read: return "Mark read"
-        case .unread: return "Mark unread"
-        case .readAndArchive: return "Mark read and archive"
-        case .labelAdd(let label): return "Label \(label)"
-        case .labelRemove(let label): return "Remove label \(label)"
-        case .move(let label): return "Move to \(label)"
-        case nil: return part
-        }
+        return mailAction(part)?.title ?? part
     }
 
     public static func modeName(_ mode: String) -> String {

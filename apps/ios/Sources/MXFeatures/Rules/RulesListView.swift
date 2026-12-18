@@ -10,6 +10,7 @@ public struct RulesListView: View {
     @State private var togglingIDs: Set<String> = []
     @State private var deleteTarget: MxrRuleSummary?
     @State private var isDeleting = false
+    @State private var permission: MxrPermissionRequired?
 
     private let onNavigate: (AppRoute) -> Void
 
@@ -42,6 +43,7 @@ public struct RulesListView: View {
             }
         }
         .mxOfflineBanner(store.offlineBannerMessage)
+        .permissionSheet($permission)
         .onAppear { Task { await load() } }
         .confirmationDialog(
             deleteTarget.map { "Delete \($0.name)?" } ?? "Delete rule?",
@@ -121,9 +123,10 @@ public struct RulesListView: View {
                         .mxFont(.body)
                         .foregroundStyle(theme.text2)
                         .lineLimit(1)
-                    Text(rule.enabled ? "Priority \(rule.priority)" : "Priority \(rule.priority) · Off")
+                    Text(meta(rule))
                         .mxFont(.meta)
                         .foregroundStyle(theme.text3)
+                        .lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
@@ -160,6 +163,11 @@ public struct RulesListView: View {
             }
         }
         .accessibilityAction(named: Text("Delete")) { requestDelete(rule) }
+    }
+
+    private func meta(_ rule: MxrRuleSummary) -> String {
+        let parts = ["Priority \(rule.priority)", rule.enabled ? nil : "Off", rule.runSummary()]
+        return parts.compactMap { $0 }.joined(separator: " · ")
     }
 
     private func load() async {
@@ -203,6 +211,10 @@ public struct RulesListView: View {
             await load()
         } catch {
             MXHaptics.shared.failure()
+            if let needed = MxrPermissionRequired.from(error) {
+                permission = needed
+                return
+            }
             store.showToast(UndoToastState(
                 message: "Could not update \(rule.name). \(RulesService.message(for: error))",
                 glyphName: MXGlyph.warning.systemName,
@@ -229,6 +241,10 @@ public struct RulesListView: View {
             await load()
         } catch {
             MXHaptics.shared.failure()
+            if let needed = MxrPermissionRequired.from(error) {
+                permission = needed
+                return
+            }
             store.showToast(UndoToastState(
                 message: "Delete failed. \(RulesService.message(for: error))",
                 glyphName: MXGlyph.warning.systemName,

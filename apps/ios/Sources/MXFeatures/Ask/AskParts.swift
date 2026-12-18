@@ -59,6 +59,7 @@ struct AskAnswerView: View {
                 }
                 .padding(.horizontal, MXSpace.pageX)
             }
+            AskCitedLinks(citations: MxrAskText.citations(in: item.text, excluding: item.rows), onOpen: onOpen)
             if !item.rows.isEmpty {
                 AskRowsCard(rows: item.rows, onOpen: onOpen)
             }
@@ -135,6 +136,7 @@ struct AskReadoutRowView: View {
         }
         .buttonStyle(.mxRow)
         .disabled(target == nil)
+        .askLinkPreview(target, title: row.title, onOpen: onOpen)
     }
 }
 
@@ -191,6 +193,7 @@ struct AskStepsView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.mxTheme) private var theme
     @Environment(\.mxReducesMotion) private var reduceMotion
+    let conversationID: String
     let items: [MxrAskItem]
     let onOpen: (MxrAskLinkTarget) -> Void
 
@@ -307,16 +310,12 @@ struct AskStepsView: View {
                             .multilineTextAlignment(.trailing)
                     }
                 }
-                if !readout.rows.isEmpty {
-                    AskRowsCard(rows: readout.rows, onOpen: onOpen)
-                        .padding(.horizontal, -MXSpace.pageX)
-                    let more = Int(readout.total ?? 0) - readout.rows.count
-                    if more > 0 {
-                        Text("and \(more) more")
-                            .mxFont(.meta)
-                            .foregroundStyle(theme.text3)
-                    }
-                }
+                AskReadoutRowsView(
+                    rows: readout.rows,
+                    total: readout.total,
+                    loadRest: loadRest(for: item),
+                    onOpen: onOpen
+                )
             }
             AskDisclosure(title: "Details") {
                 VStack(alignment: .leading, spacing: MXSpace.xs) {
@@ -343,6 +342,14 @@ struct AskStepsView: View {
         }
     }
 
+    private func loadRest(for item: MxrAskItem) -> (() async throws -> MxrAskStepRows)? {
+        guard let callID = item.call_id, !conversationID.isEmpty else { return nil }
+        let api = store.api
+        let conversationID = conversationID
+        let seq = item.seq
+        return { try await api.fetchAskStepRows(conversationID: conversationID, callID: callID, seq: seq) }
+    }
+
     static func pretty(_ raw: String) -> String {
         guard let data = raw.data(using: .utf8), let json = try? JSONDecoder().decode(MxrAskJSON.self, from: data) else { return raw }
         let text = json.prettyPrinted
@@ -358,6 +365,7 @@ struct AskStepsView: View {
             store.showToast(UndoToastState(message: "Undone.", glyphName: MXGlyph.undo.systemName, canUndo: false))
             await store.refreshSecondaryModes()
         } catch {
+            if store.askForPermission(ifNeededBy: error) { return }
             MXHaptics.shared.failure()
             store.showToast(UndoToastState(
                 message: "Could not undo that. Its undo window may have passed.",
@@ -701,6 +709,7 @@ struct AskHistorySheet: View {
     @State private var isLoading = false
     @State private var deleteProof: MxrAskDeleteResult?
     @State private var deletingID: String?
+    @State private var permission: MxrPermissionRequired?
 
     var body: some View {
         NavigationStack {
@@ -733,6 +742,7 @@ struct AskHistorySheet: View {
                 Text("Delete \"\(proof.title.isEmpty ? "Untitled" : proof.title)\" and its \(proof.message_count) messages? This can't be undone.")
             }
         }
+        .permissionSheet($permission)
         .task { await load() }
         .presentationDetents([.medium, .large])
         .presentationBackground(theme.inkOverlay)
@@ -831,6 +841,10 @@ struct AskHistorySheet: View {
         do {
             deleteProof = try await store.api.deleteAskConversation(id: summary.id, dryRun: true)
         } catch {
+            if let needed = MxrPermissionRequired.from(error) {
+                permission = needed
+                return
+            }
             store.showToast(UndoToastState(
                 message: "Could not delete this conversation. \(error.localizedDescription)",
                 glyphName: MXGlyph.warning.systemName,
@@ -852,6 +866,10 @@ struct AskHistorySheet: View {
             }
         } catch {
             MXHaptics.shared.failure()
+            if let needed = MxrPermissionRequired.from(error) {
+                permission = needed
+                return
+            }
             store.showToast(UndoToastState(
                 message: "Could not delete this conversation. \(error.localizedDescription)",
                 glyphName: MXGlyph.warning.systemName,

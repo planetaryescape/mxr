@@ -74,6 +74,18 @@ fn parse_action(value: &str) -> anyhow::Result<RuleAction> {
     if matches!(lower.as_str(), "mark-unread" | "unread") {
         return Ok(RuleAction::MarkUnread);
     }
+    if lower == "spam" {
+        return Ok(RuleAction::Spam);
+    }
+    if let Some(label) = strip_action_prefix(trimmed, "move:") {
+        let label = label.trim();
+        if label.is_empty() {
+            anyhow::bail!("move action requires a label");
+        }
+        return Ok(RuleAction::Move {
+            label: label.to_string(),
+        });
+    }
     if let Some(label) = strip_action_prefix(trimmed, "add-label:")
         .or_else(|| strip_action_prefix(trimmed, "label:"))
     {
@@ -700,6 +712,17 @@ mod tests {
             actions[2],
             RuleAction::AddLabel { ref label } if label == "Follow Up"
         ));
+    }
+
+    #[test]
+    fn parse_actions_accepts_spam_and_move() {
+        let actions = parse_actions("spam;Move: Archive").unwrap();
+        assert!(matches!(actions[0], RuleAction::Spam));
+        assert!(matches!(
+            actions[1],
+            RuleAction::Move { ref label } if label == "Archive"
+        ));
+        assert!(parse_actions("move:").is_err());
     }
 
     #[test]

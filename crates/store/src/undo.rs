@@ -246,6 +246,28 @@ impl super::Store {
         Ok(())
     }
 
+    pub async fn live_undo_ids(
+        &self,
+        mutation_ids: &[String],
+        now: i64,
+    ) -> Result<std::collections::HashSet<String>, sqlx::Error> {
+        if mutation_ids.is_empty() {
+            return Ok(std::collections::HashSet::new());
+        }
+        let mut query = sqlx::QueryBuilder::<sqlx::Sqlite>::new(
+            "SELECT mutation_id FROM mutation_undo_log WHERE expires_at > ",
+        );
+        query.push_bind(now);
+        query.push(" AND mutation_id IN (");
+        let mut ids = query.separated(", ");
+        for id in mutation_ids {
+            ids.push_bind(id);
+        }
+        ids.push_unseparated(")");
+        let live: Vec<String> = query.build_query_scalar().fetch_all(self.reader()).await?;
+        Ok(live.into_iter().collect())
+    }
+
     /// Drop every entry whose `expires_at` is at or before `now`. Bounds
     /// the table size under heavy mutation traffic.
     pub async fn prune_expired_undo_entries(&self, now: i64) -> Result<u64, sqlx::Error> {

@@ -21,7 +21,7 @@ extension MxrAPIClient {
     }
 
     public func deleteSignature(name: String) async throws {
-        try await delete("/api/v1/mail/signatures/\(name)")
+        try await delete(segments: ["api", "v1", "mail", "signatures", name])
     }
 
     public func setSignatureDefault(name: String, kind: MxrSignatureKind, accountID: String?) async throws {
@@ -65,7 +65,7 @@ extension MxrAPIClient {
     }
 
     public func deleteSnippet(name: String) async throws {
-        try await delete("/api/v1/mail/snippets/\(name)")
+        try await delete(segments: ["api", "v1", "mail", "snippets", name])
     }
 
     public func fetchChimeSettings() async throws -> MxrChimeSettings {

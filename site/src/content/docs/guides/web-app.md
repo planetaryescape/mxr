@@ -185,9 +185,7 @@ Port conflicts fail fast unless you pass `mxr web --auto-port`.
 
 ## Open a paired mailbox
 
-Follow [Read and reply from another computer](/guides/remote-mailbox/) to
-pair this installation. Run `mxr web` after the host approves the pairing.
-Enter the single-use code from the terminal in the browser within two minutes.
+Follow [Use one hosted mailbox from your other devices](/guides/remote-mailbox/) to set up your HTTPS gateway. Open the gateway URL in a browser to sign in with a passkey, approve the browser from an already signed-in device, scan a QR code from `Settings` → `Devices & passkeys` (`/settings/devices`), or paste a host access key (`mxr serve key create`) or a two-minute `mxr web` code.
 
 Typed times follow the browser, not the server. The web app sends its
 time zone with every time it resolves, so "tomorrow 9am" typed in London

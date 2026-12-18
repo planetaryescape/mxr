@@ -54,10 +54,23 @@ build.
   bridge or spawning a detached one. `mxr web stop` stops a detached bridge;
   `--foreground` keeps it attached.
 - Remote: a saved `mxr connect` selection opens the selected origin's
-  `/api/v1/remote/browser-launch` form. The two-minute single-use code is
-  printed in the terminal and typed into that page; the launch URL carries no
-  code. `--remote-host` legacy token URLs are rejected with an instruction to
-  use `mxr connect`. Nothing binds locally; TLS is the remote operator's job.
+  `/api/v1/remote/browser-launch` sign-in page (`crates/web/src/remote_signin.{html,css,js}`).
+  The page supports WebAuthn passkeys (`crates/web/src/remote_passkey.rs`, `webauthn-rs 0.6.3`),
+  fragment-based two-minute QR tickets (`#mxr-ticket=<hex>`), five-minute in-browser
+  `XXXX-XXXX` device approvals, reusable host access keys (`mxr serve key create`),
+  and two-minute 64-character `mxr web` codes (printed in the terminal, never placed
+  in the launch URL). `--remote-host` legacy token URLs are rejected with an instruction
+  to use `mxr connect`. Nothing binds locally; TLS is the remote operator's job.
+- Hosted management: `Settings` → `Devices & passkeys` (`/settings/devices`,
+  `apps/web/src/features/settings/RemoteAccessSection.tsx`) calls `/api/v1/remote/access/*`
+  to register, rename, and delete passkeys (with WebAuthn Signal API sync), issue QR
+  codes, approve or reject waiting browsers and `mxr connect` pairings, revoke paired
+  CLI clients, and sign out with server-side session revocation and `Clear-Site-Data`.
+  Management routes under `/api/v1/remote/access/*` require `ProofKind::BrowserCookie`
+  with strict same-origin `Origin` (rejecting `NativeBearer` callers); device- and
+  key-backed cookies also require `remote_admin`, plus all four mail grants
+  (`mail_read`, `mail_send`, `mail_triage`, `mail_ai`) to register or rename passkeys,
+  issue QR codes, or approve waiting browsers.
 
 `mxr web` on a paired installation does not use the local bridge token. The
 browser receives `__Host-mxr-session` after the POST; the native credential
@@ -166,7 +179,7 @@ exact origin, query string included.
 | `/now`, `/messages/<thread?>`, `/todos/<thread?>`, `/newsletters` and `/newsletters/<thread>` | The modes; `/newsletters/item/<key>` is an item's reader. The old paths `/todo`, `/reading`, `/updates` and `/archive` redirect, keeping the thread, item and query string. |
 | `/arrivals` | Arrival ledger with view and window switchers (`Since last visit`, `Today`, `Last 7 days`, `Needs sorting`, `What you taught`), a mode filter strip, mode-native thread links, and one-click Undo on past corrections |
 | `/notices` and `/notices/<thread>` | Notices: the digest as Needs a look, Changed and Routine, with since below; the reader opens beside it. `/paper-trail` redirects here, keeping the thread |
-| `/analytics/<dashboard>`, `/rules`, `/accounts`, `/diagnostics`, `/activity`, `/jobs`, `/settings/<section>` | Tools |
+| `/analytics/<dashboard>`, `/rules`, `/accounts`, `/diagnostics`, `/activity`, `/jobs`, `/settings/<section>` (including `/settings/devices`) | Tools |
 | `/compose/new`, `/compose/<draft>` | Deep links that open the compose host |
 | `/sender/<address>` | Sender profile page |
 | `/records` | The answer box, the ledger of records by month and the record card. Not All Mail, which is `/m/archive` |

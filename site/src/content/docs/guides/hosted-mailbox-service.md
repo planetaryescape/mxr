@@ -76,6 +76,30 @@ mxr serve key revoke <client-id> --confirm
 
 Revoking a key ends every browser session created from it immediately.
 
+## Sign in with passkeys, QR codes, or browser approval
+
+Once you sign in to the hosted web app with a host owner session (passkey or QR code) or with a host access key or paired device that has `remote_admin` (`--allow-admin`) and all four mail grants, open `Settings` → `Devices & passkeys` (`/settings/devices`) to set up passwordless sign-in for your browsers and phones:
+
+1. Select `Add passkey` to register Touch ID, Face ID, 1Password, or a hardware security key. Passkeys bind to the configured `--public-origin` domain (`rp_id`) and create a discoverable credential. Deleting a passkey immediately ends every browser session it created.
+2. Select `Show QR code` to mint a single-use two-minute sign-in link (`https://<origin>/#mxr-ticket=<hex>`). The ticket stays in the URL fragment so it never reaches reverse-proxy logs or `Referer` headers. Point your phone camera at the code and select `Continue to mxr`.
+3. On a new browser without a passkey, open the gateway's HTTPS URL and select `Approve from another device`. Compare the `XXXX-XXXX` code (valid for five minutes) with the request shown under `Pending approvals` in `Settings` → `Devices & passkeys`, then select `Approve` or `Reject`.
+4. Under `Pending approvals`, you can also compare the challenge and `Approve` or `Reject` pending `mxr connect` CLI pairings, or revoke paired CLI clients under `Paired CLI and app devices`.
+5. Select `Sign out` under `This browser session` to revoke the current `__Host-mxr-session` cookie server-side and clear cached mail and browser storage (`Clear-Site-Data`).
+
+Check that the gateway advertises passkey support for your configured domain:
+
+```sh
+curl -fsS https://mail.example.com/api/v1/remote/auth/status
+```
+
+Expected response shape:
+
+```json
+{"has_passkeys":true,"passkeys_supported":true,"rp_id":"mail.example.com"}
+```
+
+Passkeys require a domain name on `--public-origin`. An HTTPS IP-literal origin returns `passkeys_supported: false` and keeps QR sign-in, in-browser approval, host access keys, and `mxr web` codes available. Management endpoints under `/api/v1/remote/access/*` require a signed-in browser cookie and same-origin `Origin`; access-key and paired-device browser sessions also need `remote_admin` (plus all four mail grants to register or rename passkeys, issue QR codes, or approve browser sign-ins). Native Bearer tokens use the scoped device API and cannot register passkeys or issue QR codes. See [Browser sessions follow the device that signed them in](/guides/remote-mailbox/#browser-sessions-follow-the-device-that-signed-them-in).
+
 ## Restart the host after an upgrade
 
 A package upgrade replaces the `mxr` binary. The daemon and gateway that are already running keep the old build until they restart. After you upgrade the host, restart both through the service manager that runs them.
@@ -157,7 +181,7 @@ mxr serve stop --all --confirm
 
 `mxr daemon stop --confirm` also stops the full hosted profile. A full stop persists disabled daemon intent. Client commands cannot reverse it through autostart; use `mxr serve start --confirm` to resume hosting, or `mxr daemon` to start only the local owner.
 
-Follow the [backup and recovery guide](/guides/backup-recovery/) after stopping the source. Restore into an empty destination profile, provision credentials there, inspect its paused recovery state, confirm that the source owner remains stopped, and activate the destination explicitly. Re-pair clients; portable backups do not carry remote credentials. Hosting setup does not copy a mailbox or transfer ownership.
+Follow the [backup and recovery guide](/guides/backup-recovery/) after stopping the source. Restore into an empty destination profile, provision credentials there, inspect its paused recovery state, confirm that the source owner remains stopped, and activate the destination explicitly. Re-pair clients and register passkeys again; portable backups exclude remote clients, host access keys, passkeys, approval requests, QR tickets, and browser sessions. Hosting setup does not copy a mailbox or transfer ownership.
 
 ## Retry incomplete setup without replacing other services
 

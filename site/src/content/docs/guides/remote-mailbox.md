@@ -5,7 +5,7 @@ description: Pair each client with a private HTTPS host, approve its mail permis
 
 One computer runs the daemon and owns its mail providers, database and search index. Other computers pair with it through private HTTPS and request host approval for the mail workflows they need. The host must stay awake, online and running mxr.
 
-Default pairings support reading, search and portable attachment downloads. Add host-approved grants for sending, mail organization, AI features and device management. Web and desktop sessions inherit the grants of the paired installation that opens them. Host configuration, credentials, executable rules, process control, recovery administration, activity export and activity pruning stay on the host.
+Default pairings support reading, search and portable attachment downloads. Add host-approved grants for sending, mail organization, AI features and device management. Browser sessions opened from `mxr web`, a host access key, or a paired-device approval inherit that registration's grants. Browser sessions opened with a host passkey or QR code are host owner sessions with full mail and access management. Host configuration, credentials, executable rules, process control, recovery administration, activity export and activity pruning stay on the host.
 
 ## Run the daemon and gateway on the host
 
@@ -59,7 +59,7 @@ mxr serve pair list --format json
 mxr serve pair approve REQUEST_ID --dry-run --format json
 ```
 
-Compare the complete challenge on both computers. If they match, approve on the host:
+Compare the complete challenge on both computers. If they match, approve on the host terminal (or under `Pending approvals` in `Settings` → `Devices & passkeys` from a host owner browser or a browser with `remote_admin` and the requested grants):
 
 ```sh
 mxr serve pair approve REQUEST_ID --confirm --format json
@@ -211,17 +211,22 @@ The proxy must preserve the original `Host` header. Requests from another browse
 
 The proxy also needs to resolve the gateway's tailnet name. A Caddy instance in an LXC often resolves through the LAN gateway, which does not answer MagicDNS; the result is a 502 with `lookup <host>: no such host` while the gateway is healthy. Add `resolvers 100.100.100.100` to the upstream `transport http` block, or point the upstream at the tailnet IP and keep `tls_server_name` set to the Tailscale Serve name. Check the proxy's own resolver, not the host's.
 
-On the paired client, open the selected host:
+Open the configured HTTPS origin in a browser to sign in with any of four methods:
+
+- Passkey: select `Sign in with passkey` once you have added a passkey in `Settings` → `Devices & passkeys`.
+- Another signed-in browser: select `Approve from another device` on the waiting browser and confirm the `XXXX-XXXX` code in `Settings` → `Devices & passkeys` (from a host owner browser or a browser with `remote_admin` and all four mail grants), or scan a two-minute QR code from `Show QR code`.
+- Host access key: expand `Use an access key or CLI code` and paste a reusable key created on the host with `mxr serve key create`.
+- Paired CLI code: run `mxr web` on a paired computer, open `/api/v1/remote/browser-launch`, and paste the two-minute 64-character single-use code:
 
 ```sh
 mxr web
 ```
 
-Enter the single-use code printed in the terminal into the host's dedicated `/api/v1/remote/browser-launch` connection form. This form always opens, including when the browser profile already has another parent registration's session cookie. The code expires after two minutes. The browser receives a secure, HTTP-only session cookie lasting up to thirty days; the native mail credential stays on the paired client. Neither credential appears in the launch URL. Run `mxr web` again to replace an expired code or session. To sign in from any browser without pairing a CLI client first, create a reusable host access key on the server with `mxr serve key create`; see [Sign in from any browser with a host access key](/guides/hosted-mailbox-service/#sign-in-from-any-browser-with-a-host-access-key).
+See [Sign in from any browser with a host access key](/guides/hosted-mailbox-service/#sign-in-from-any-browser-with-a-host-access-key) and [Sign in with passkeys, QR codes, or browser approval](/guides/hosted-mailbox-service/#sign-in-with-passkeys-qr-codes-or-browser-approval) for setup. Every browser sign-in issues a host-only, `HttpOnly` `__Host-mxr-session` cookie lasting up to thirty days. Neither `mxr web` codes nor QR tickets are sent in query strings.
 
 Launch the [desktop app](/guides/desktop-app/) on the paired computer to use the same selected host. It exchanges its single-use code at the selected HTTPS origin automatically. External links still open in your normal browser.
 
-Browser sessions use the same mail grants and workspace checks as terminal clients. Inline images and received attachments travel as bounded bytes; compose attachments use portable uploads. Switching the parent installation away or revoking it denies subsequent browser requests and closes its event connection. Other independently paired clients keep their access.
+Browser sessions follow the same mail grants and workspace checks as terminal clients. Inline images and received attachments travel as bounded bytes; compose attachments use portable uploads. Signing out in `Settings` → `Devices & passkeys` revokes the cookie session server-side immediately. Switching or revoking a paired installation denies browser sessions created from it, and deleting a passkey ends every browser session created by that passkey. Other independently paired clients keep their access.
 
 ## The CLI, TUI, MCP and Raycast use the saved connection
 

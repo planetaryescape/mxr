@@ -308,3 +308,97 @@ fn security_notice_is_not_identity_work_but_independent_tasks_remain() {
         answers(&judge("Please verify your email address.", false)).contains(&AskAnswer::AsksYou)
     );
 }
+
+#[test]
+fn automated_footer_promo_and_boilerplate_lines_do_not_create_tasks() {
+    let account = AccountId::new();
+    let owner = Address {
+        name: Some("Owner".into()),
+        email: "owner@example.com".into(),
+    };
+    let sender = Address {
+        name: Some("Acme".into()),
+        email: "no-reply@acme.example".into(),
+    };
+    let owner_addresses = vec!["owner@example.com".to_string()];
+    let is_owner = |email: &str| email.eq_ignore_ascii_case("owner@example.com");
+    let judge_machine = |subject: &str, body: &str| {
+        let message = MessageId::new();
+        assess(
+            &AskInput {
+                message_id: &message,
+                account_id: &account,
+                subject,
+                body: Some(body),
+                from: &sender,
+                to: std::slice::from_ref(&owner),
+                cc: &[],
+                bcc: &[],
+                list_mail: false,
+                bulk: false,
+                owner_names: &["Owner".into()],
+                owner_addresses: &owner_addresses,
+                is_owner: &is_owner,
+                sent: chrono::TimeZone::with_ymd_and_hms(&Utc, 2026, 12, 18, 9, 0, 0)
+                    .single()
+                    .expect("date"),
+                predecessor: None,
+                owner_replied_afterwards: false,
+                reply_capable: false,
+            },
+            &Utc,
+            "machine-test".into(),
+        )
+    };
+
+    for (subject, body) in [
+        ("Order confirmed", "Contact us\nCONTACT US\nContact us at support@acme.example."),
+        ("Summer deals", "BOOK YOUR SUNBREAK TODAY\nBook a Consultation\nBook your next great meal."),
+        ("Policy update", "Review the updated Terms and Conditions.\nPlease review our Terms."),
+        ("Booking confirmed", "Please review your attached booking confirmation carefully.\nTo update your payment details, always go directly to our site."),
+        ("January energy prices", "Energy is now the only sector where profits are capped, around 2.5p in every £1 of a typical bill."),
+        ("Bike booking", "Car park is privately run please pay at the meter, over the phone or on the app."),
+        ("Dispatch Notification W1234", "Your parcel is on its way.\nSignature required"),
+        ("Thanks for filling out this form: Survey", "Please provide your full UK address, including your postcode."),
+        ("Welcome", "Send your first email.\nUpload a photo to preview."),
+        ("Support", "If you need\nassistance, then please contact our friendly team.\nShould you have any queries, please contact us."),
+        ("Session notes", "We will\nsend you a written summary afterwards."),
+    ] {
+        let assessed = judge_machine(subject, body);
+        assert!(
+            !answers(&assessed).contains(&AskAnswer::AsksYou),
+            "{subject} / {body}: {assessed:?}"
+        );
+    }
+
+    assert!(
+        !answers(&judge("Please sign out of Cursor and Grok Bot.", false))
+            .contains(&AskAnswer::AsksYou)
+    );
+    assert!(!answers(&judge(
+        "Also please check your spam or junk folder in case it's filtered there.",
+        false
+    ))
+    .contains(&AskAnswer::AsksYou));
+    assert!(!answers(&judge(
+        "Please feel free to book a time that works best for your team.",
+        false
+    ))
+    .contains(&AskAnswer::AsksYou));
+
+    assert!(answers(&judge_machine(
+        "Folder shared with you",
+        "May you please upload your latest CV in this folder."
+    ))
+    .contains(&AskAnswer::AsksYou));
+    assert!(answers(&judge_machine(
+        "Please Sign Documents",
+        "CongaSign: Please Sign Documents"
+    ))
+    .contains(&AskAnswer::AsksYou));
+    assert!(answers(&judge_machine(
+        "Payment unsuccessful",
+        "Please update your billing information to continue your subscription."
+    ))
+    .contains(&AskAnswer::AsksYou));
+}

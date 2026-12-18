@@ -147,3 +147,83 @@ async fn review3_failed_payment_and_polite_remediation_have_one_stored_task() {
     assert_eq!(again.len(), 1);
     assert_eq!(again[0].id, tasks[0].id);
 }
+
+#[tokio::test]
+async fn newsletter_and_machine_footer_boilerplate_create_no_todos_and_withdraw_stale_ones() {
+    let fx = Fixture::new().await;
+    let promo = fx
+        .message(
+            &ThreadId::new(),
+            "hello@news.shop.example",
+            ME,
+            Duration::minutes(10),
+            None,
+        )
+        .await;
+    replace(
+        &fx,
+        &promo,
+        "Big sale this week!\n\nBOOK YOUR HOLIDAY TODAY\n\nContact us\nUnsubscribe: https://shop.example/unsub",
+    )
+    .await;
+
+    let receipt = fx
+        .message(
+            &ThreadId::new(),
+            "no-reply@airline.example",
+            ME,
+            Duration::minutes(5),
+            None,
+        )
+        .await;
+    replace(
+        &fx,
+        &receipt,
+        "Your flight booking is confirmed.\n\nPlease review your attached booking confirmation carefully.\n\nCONTACT US",
+    )
+    .await;
+
+    let stale_id = "todo_stale_contact_us";
+    let field_sources = serde_json::json!({
+        "asks_fingerprint": {"source": "rule", "evidence": "old-r2c-18-fp"},
+        "asks_provenance": {"source": "rule", "evidence": format!("asks-r2c-18:{}:unit:2:zone:1:0..10", receipt.id.as_str())}
+    })
+    .to_string();
+    let ts = receipt.date.timestamp();
+    sqlx::query(
+        "INSERT INTO todos (id, account_id, thread_id, source_message_id, source_date, kind, verb, title, counterparty, state, origin, reason, field_sources, user_edited, rules_version, dedup_key, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, 'other', 'contact', 'Contact us', 'no-reply@airline.example', 'open', 'rule', 'CONTACT US', ?6, 0, ?7, 'asks|contact|contact us', ?5, ?5)",
+    )
+    .bind(stale_id)
+    .bind(fx.account.as_str())
+    .bind(receipt.thread_id.as_str())
+    .bind(receipt.id.as_str())
+    .bind(ts)
+    .bind(&field_sources)
+    .bind(mxr_todo::RULES_VERSION)
+    .execute(fx.state.store.writer())
+    .await
+    .unwrap();
+
+    settle(&fx, &promo).await;
+    settle(&fx, &receipt).await;
+
+    let open = fx
+        .state
+        .store
+        .list_todos_in_state(Some(&fx.account), TodoState::Open, 100)
+        .await
+        .unwrap();
+    assert!(
+        open.is_empty(),
+        "expected no open noise todos, got {open:?}"
+    );
+
+    let stored = fx
+        .state
+        .store
+        .get_todo(stale_id)
+        .await
+        .unwrap()
+        .expect("stale todo row");
+    assert_eq!(stored.state, TodoState::Expired);
+}

@@ -41,8 +41,8 @@ locale           en-US                              emails     18 expected     0
 locale           en-ZA                              emails      4 expected     4 found     4 tp     4 fp     0 fn     0 precision 100.0% recall 100.0%
 phrasing         held_out                           emails      4 expected     2 found     2 tp     2 fp     0 fn     0 precision 100.0% recall 100.0%
 phrasing         visible                            emails    181 expected    34 found    34 tp    34 fp     0 fn     0 precision 100.0% recall 100.0%
-rules_abstained  no                                 emails    167 expected    26 found    26 tp    26 fp     0 fn     0 precision 100.0% recall 100.0%
-rules_abstained  yes                                emails     18 expected    10 found    10 tp    10 fp     0 fn     0 precision 100.0% recall 100.0%
+rules_abstained  no                                 emails    168 expected    26 found    26 tp    26 fp     0 fn     0 precision 100.0% recall 100.0%
+rules_abstained  yes                                emails     17 expected    10 found    10 tp    10 fp     0 fn     0 precision 100.0% recall 100.0%
 sender_kind      list                               emails     37 expected     0 found     0 tp     0 fp     0 fn     0 precision      - recall      -
 sender_kind      organisation                       emails     85 expected    22 found    22 tp    22 fp     0 fn     0 precision 100.0% recall 100.0%
 sender_kind      person                             emails     43 expected    11 found    11 tp    11 fp     0 fn     0 precision 100.0% recall 100.0%

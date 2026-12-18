@@ -53,15 +53,12 @@ where
     candidates::extract(&mut facts, input.sent.with_timezone(tz), &input.from.email);
     let mut units = Vec::new();
     for (zone, source) in facts.zones.iter().enumerate() {
-        if !matches!(
-            source.kind,
-            ZoneKind::Authored | ZoneKind::Subject | ZoneKind::Advertising
-        ) {
+        if !matches!(source.kind, ZoneKind::Authored | ZoneKind::Subject) {
             continue;
         }
         for span in facts::unit_spans(&source.text) {
             let text = &source.text[span.start..span.end];
-            let document = document::read(text, zone, &span, &facts);
+            let document = document::read(text, zone, &span, &facts, input.reply_capable);
             let votes = votes::label(
                 text,
                 &source.text[..span.start],
@@ -151,7 +148,8 @@ where
             previous.span.end = unit.span.end;
             let source = &facts.zones[unit.zone].text;
             let text = &source[previous.span.start..previous.span.end];
-            previous.document = document::read(text, unit.zone, &previous.span, &facts);
+            previous.document =
+                document::read(text, unit.zone, &previous.span, &facts, input.reply_capable);
             previous.votes = votes::label(
                 text,
                 &source[..previous.span.start],

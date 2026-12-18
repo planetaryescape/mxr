@@ -28,7 +28,7 @@ pattern!(
 );
 pattern!(
     CONDITIONAL,
-    r"(?i)(?:^if(?-u:\b)|(?-u:\b)(?:might|maybe|perhaps|would have|could have)(?-u:\b)|(?-u:\b)let (?:me|us) know if you have (?:any )?questions(?-u:\b))"
+    r"(?i)(?:^if(?-u:\b)|(?-u:\b)(?:might|maybe|perhaps|would have|could have|feel free to|(?:don't|do not) hesitate to|should you (?:have|need|wish|want|require)|in case (?:of|you|it|they|this|that))(?-u:\b)|(?-u:\b)let (?:me|us) know if you have (?:any )?questions(?-u:\b))"
 );
 pattern!(IF_WORD, r"(?i)(?-u:\b)(?:if|unless)(?-u:\b)");
 pattern!(
@@ -51,6 +51,23 @@ pattern!(
 pattern!(
     SIGN_REQUIREMENT,
     r"(?i)(?-u:\b)(?:signature (?:required|requested)|awaiting your signature|(?:form|document|contract|agreement) must be signed)(?-u:\b)|^(?:a|the|your) document to review and sign(?-u:\b)|(?-u:\b)sent you (?:a |the |your )?document(?: \S+){0,3} to review and sign(?-u:\b)"
+);
+pattern!(SIGN_PHRASAL_TAIL, r"(?i)^\s+(?:in|out|up|off|on)(?-u:\b)");
+pattern!(
+    SUPPORT_CONTACT,
+    r"(?i)(?-u:\b)contact (?:me(?-u:\b)|us(?-u:\b)|our (?:support|customer|help|sales|team|call centre|call center|adviser|advisor|friendly))(?-u:\b)"
+);
+pattern!(
+    FORM_RECEIPT_SUBJECT,
+    r"(?i)^(?:thanks for (?:filling out|submitting|completing)|copy of your response|your response to|form submission receipt)(?-u:\b)"
+);
+pattern!(
+    SHIPPING_SUBJECT,
+    r"(?i)(?-u:\b)(?:(?:dispatch|shipping|shipment|delivery|tracking)\s+(?:notification|update|confirmation|notice)|has shipped|out for delivery|on its way)(?-u:\b)"
+);
+pattern!(
+    DELIVERY_SIGNATURE_ONLY,
+    r"(?i)^\s*signature\s+required[.!:\s]*$"
 );
 pattern!(
     VERIFY,
@@ -143,6 +160,43 @@ fn has_letter_after(text: &str, pattern: &Regex) -> bool {
             .next()
             .is_some_and(char::is_alphabetic)
     })
+}
+
+fn find_sign(text: &str) -> Option<usize> {
+    for found in SIGN.find_iter(text) {
+        if found.as_str().to_ascii_lowercase().ends_with("sign")
+            && SIGN_PHRASAL_TAIL.is_match(&text[found.end()..])
+        {
+            continue;
+        }
+        return Some(found.start());
+    }
+    None
+}
+
+fn is_wrapped_continuation(text: &str, prefix: &str) -> bool {
+    let starts_lower = text
+        .trim_start()
+        .chars()
+        .next()
+        .is_some_and(|ch| ch.is_ascii_lowercase());
+    if !starts_lower
+        || prefix.is_empty()
+        || prefix.ends_with("\n\n")
+        || prefix.ends_with("\r\n\r\n")
+    {
+        return false;
+    }
+    prefix
+        .trim_end()
+        .chars()
+        .next_back()
+        .is_some_and(|ch| !matches!(ch, '.' | '?' | '!' | ':' | ';'))
+}
+
+fn preceding_sentence_clause(prefix: &str) -> &str {
+    let paragraph = prefix.rsplit("\n\n").next().unwrap_or_default();
+    paragraph.rsplit(['.', '?', '!']).next().unwrap_or_default()
 }
 
 fn action_speech(
@@ -262,20 +316,23 @@ pub(super) fn label(
             Actor::Nobody,
         )];
     }
+    let automated = !facts.owner_authored && !input.reply_capable;
+    if automated && FORM_RECEIPT_SUBJECT.is_match(input.subject) {
+        return vec![vote(
+            "form_receipt",
+            Act::Information,
+            AskState::Done,
+            ActionKind::Other,
+            Actor::Nobody,
+        )];
+    }
     let state = if CANCELLED.is_match(text) {
         AskState::Cancelled
     } else if DONE.is_match(text) {
         AskState::Done
     } else if !REQUEST.is_match(text) && inherited_offer(prefix) {
         AskState::Hypothetical
-    } else if conditional_scope(text)
-        || conditional_scope(
-            prefix
-                .rsplit(['.', '?', '!', '\n'])
-                .next()
-                .unwrap_or_default(),
-        )
-    {
+    } else if conditional_scope(text) || conditional_scope(preceding_sentence_clause(prefix)) {
         AskState::Conditional
     } else {
         AskState::Pending
@@ -357,21 +414,23 @@ pub(super) fn label(
         _ => {}
     }
     let lower = text.to_ascii_lowercase();
-    let imperative = [
-        "send ",
-        "provide ",
-        "upload ",
-        "book ",
-        "contact ",
-        "review ",
-        "sign ",
-        "sign:",
-        "verify ",
-        "confirm ",
-        "activate ",
-    ]
-    .iter()
-    .any(|verb| lower.starts_with(verb));
+    let wrapped = is_wrapped_continuation(text, prefix);
+    let imperative = !wrapped
+        && [
+            "send ",
+            "provide ",
+            "upload ",
+            "book ",
+            "contact ",
+            "review ",
+            "sign ",
+            "sign:",
+            "verify ",
+            "confirm ",
+            "activate ",
+        ]
+        .iter()
+        .any(|verb| lower.starts_with(verb));
     let explicit = REQUEST.is_match(action_text) || promise || imperative;
     for (pattern, needs_tail, action, rule) in [
         (&*SIGN, false, ActionKind::Sign, "sign"),
@@ -383,7 +442,36 @@ pub(super) fn label(
         (&*REVIEW, true, ActionKind::Other, "review"),
         (&*CONTACT, false, ActionKind::Contact, "contact"),
     ] {
-        let start = if needs_tail {
+        if automated
+            && matches!(
+                action,
+                ActionKind::Contact | ActionKind::Book | ActionKind::Other
+            )
+        {
+            continue;
+        }
+        if automated
+            && action == ActionKind::Sign
+            && DELIVERY_SIGNATURE_ONLY.is_match(action_text)
+            && SHIPPING_SUBJECT.is_match(input.subject)
+        {
+            continue;
+        }
+        if action == ActionKind::Contact && SUPPORT_CONTACT.is_match(action_text) {
+            continue;
+        }
+        let action_explicit = if automated
+            && matches!(
+                action,
+                ActionKind::Send | ActionKind::Provide | ActionKind::Upload
+            ) {
+            REQUEST.is_match(action_text) || promise
+        } else {
+            explicit
+        };
+        let start = if action == ActionKind::Sign {
+            find_sign(action_text)
+        } else if needs_tail {
             find_with_tail(action_text, pattern, &['?', '!', '.', '\n'])
         } else {
             pattern.find(action_text).map(|m| m.start())
@@ -394,7 +482,7 @@ pub(super) fn label(
                 promise_actor,
                 actor,
                 promise,
-                explicit,
+                action_explicit,
                 action == ActionKind::Sign && SIGN_REQUIREMENT.is_match(action_text),
             ) else {
                 continue;
@@ -452,6 +540,7 @@ pub(super) fn label(
         ));
     }
     if votes.is_empty()
+        && !automated
         && (REQUEST.is_match(action_text) || imperative)
         && find_with_tail(action_text, &CHANGE, &['?', '!', '.']).is_some()
         && !REPLY.is_match(action_text)
@@ -662,7 +751,7 @@ pub(super) fn eligible_uncertainty(text: &str, doc: &DocumentReading) -> bool {
             doc.kind,
             DocumentKind::Bill | DocumentKind::Statement | DocumentKind::FailedPayment
         )
-        || SIGN.is_match(text)
+        || find_sign(text).is_some()
         || VERIFY.is_match(text)
 }
 

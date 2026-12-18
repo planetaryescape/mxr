@@ -85,8 +85,8 @@ async fn desk(
     passthrough(response)
 }
 
-#[derive(Debug, Deserialize)]
-struct DeskThreadsBody {
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub(crate) struct DeskThreadsBody {
     thread_ids: Vec<ThreadId>,
     #[serde(default)]
     dry_run: bool,
@@ -272,8 +272,8 @@ async fn send_time(
     passthrough(response)
 }
 
-#[derive(Debug, Deserialize)]
-struct ArchiveAskBody {
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub(crate) struct ArchiveAskBody {
     question: String,
     #[serde(default)]
     filters: ArchiveAskFiltersData,
@@ -330,8 +330,8 @@ async fn cadence_watch_list(
     passthrough(ipc_request(socket_path, Request::ListCadenceWatch { account_id }).await?)
 }
 
-#[derive(Debug, Deserialize)]
-struct WatchCadenceBody {
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub(crate) struct WatchCadenceBody {
     #[serde(default, alias = "account")]
     account_id: Option<String>,
     email: String,
@@ -364,8 +364,8 @@ async fn cadence_watch(
     .await
 }
 
-#[derive(Debug, Deserialize)]
-struct UnwatchCadenceBody {
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub(crate) struct UnwatchCadenceBody {
     #[serde(default, alias = "account")]
     account_id: Option<String>,
     email: String,

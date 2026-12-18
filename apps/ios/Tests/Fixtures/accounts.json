@@ -1,0 +1,64 @@
+{
+  "accounts": [
+    {
+      "account_id": "190b5fb4-5733-5322-8aa6-5f775e603573",
+      "capabilities": {
+        "batch_operations": false,
+        "delta_sync": false,
+        "labels": true,
+        "native_thread_ids": true,
+        "push": false,
+        "server_search": false,
+        "supports_local_drafts": true,
+        "supports_send": true,
+        "supports_server_drafts": true
+      },
+      "editable": "full",
+      "email": "alex@demo.mxr.local",
+      "enabled": true,
+      "identity": {
+        "color": "sky",
+        "tag": "DP"
+      },
+      "is_default": true,
+      "key": "personal",
+      "name": "Demo Personal",
+      "provider_kind": "fake",
+      "send": null,
+      "send_kind": "fake",
+      "source": "both",
+      "sync": null,
+      "sync_kind": "fake"
+    },
+    {
+      "account_id": "66564acb-a31b-5f53-8945-ecf0e09d3bf9",
+      "capabilities": {
+        "batch_operations": false,
+        "delta_sync": false,
+        "labels": true,
+        "native_thread_ids": true,
+        "push": false,
+        "server_search": false,
+        "supports_local_drafts": true,
+        "supports_send": true,
+        "supports_server_drafts": true
+      },
+      "editable": "full",
+      "email": "alex@work.demo.mxr.local",
+      "enabled": true,
+      "identity": {
+        "color": "amber",
+        "tag": "DW"
+      },
+      "is_default": false,
+      "key": "work",
+      "name": "Demo Work",
+      "provider_kind": "fake",
+      "send": null,
+      "send_kind": "fake",
+      "source": "both",
+      "sync": null,
+      "sync_kind": "fake"
+    }
+  ]
+}

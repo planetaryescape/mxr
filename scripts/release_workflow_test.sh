@@ -118,6 +118,22 @@ if grep -Fq 'Swatinem/rust-cache' "$desktop_workflow"; then
     echo "Desktop signed workflow must not run Swatinem/rust-cache on the self-hosted runner." >&2
     exit 1
 fi
+if grep -Fq 'cache: npm' "$workflow"; then
+    echo "Release workflow runs on new tags and must not save tag-scoped npm caches." >&2
+    exit 1
+fi
+if grep -Fq 'cache: npm' "$desktop_workflow"; then
+    echo "Desktop signed workflow must not save tag-scoped npm caches on the self-hosted runner." >&2
+    exit 1
+fi
+
+publish_packages_workflow=".github/workflows/publish-packages.yml"
+if ! grep -Fq '"mxr-client-v*"' "$publish_packages_workflow" \
+    || ! grep -Fq 'publish-npm:' "$publish_packages_workflow" \
+    || ! grep -Fq 'id-token: write' "$publish_packages_workflow"; then
+    echo "Publish Packages workflow must publish mxr-client-v* tags with OIDC provenance." >&2
+    exit 1
+fi
 
 desktop_notary_block="$(sed -n '/name: Notarise and staple the dmg/,/name: Verify the signature/p' "$desktop_workflow")"
 if [[ "$(grep -Fc 'xcrun notarytool submit "$DMG"' <<<"$desktop_notary_block")" -ne 1 ]] \

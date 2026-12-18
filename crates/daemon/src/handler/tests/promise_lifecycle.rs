@@ -164,6 +164,73 @@ async fn review2_desk_done_and_undo_restore_both_promise_and_task() {
 }
 
 #[tokio::test]
+async fn reopening_a_promise_desk_done_resolved_withdraws_that_undo() {
+    let fx = Fixture::new().await;
+    let mail = source(&fx, QUOTE).await;
+    settle(&fx, &mail).await;
+    let id = accept(&fx, &mail).await;
+    let ResponseData::DeskItemsResolved {
+        mutation_id: Some(mutation_id),
+        items,
+        ..
+    } = request(
+        &fx,
+        Request::ResolveDeskItems {
+            items: vec![mxr_protocol::DeskDoneItemData {
+                thread_id: mail.thread_id.clone(),
+                lane: Some(mxr_protocol::DeskLaneKind::Due),
+                commitment_id: Some(id.clone()),
+            }],
+            dry_run: false,
+        },
+    )
+    .await
+    else {
+        panic!("desk done")
+    };
+    assert!(items[0].error.is_none(), "{items:?}");
+    let entry = fx
+        .state
+        .store
+        .read_undo_entry(&mutation_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(entry.desk.as_ref().unwrap().promise_resolutions.len(), 1);
+
+    request(
+        &fx,
+        Request::ReopenCommitment {
+            commitment_id: id.clone(),
+        },
+    )
+    .await;
+
+    let left = fx
+        .state
+        .store
+        .read_undo_entry(&mutation_id)
+        .await
+        .unwrap()
+        .expect("the thread dismissal keeps the undo entry");
+    let desk = left.desk.unwrap_or_default();
+    assert!(desk.promise_resolutions.is_empty(), "{desk:?}");
+    assert!(desk.commitments.is_empty(), "{desk:?}");
+    assert_eq!(desk.dismissals.len(), 1, "{desk:?}");
+    request(&fx, Request::UndoMutation { mutation_id }).await;
+    assert_eq!(
+        fx.state
+            .store
+            .get_contact_commitment(&id)
+            .await
+            .unwrap()
+            .unwrap()
+            .status,
+        CommitmentStatus::Open
+    );
+}
+
+#[tokio::test]
 async fn review6_recorded_date_updates_an_accepted_task_after_title_only_correction() {
     let fx = Fixture::new().await;
     accepted_date_journey(&fx).await;

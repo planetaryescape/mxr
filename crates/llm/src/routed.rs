@@ -51,24 +51,21 @@ pub(crate) fn with_thinking_headroom(max_tokens: Option<u32>) -> u32 {
 /// the caller's own timeout cuts the call off without a verdict.
 const BACKGROUND_BUDGET_SHARE: f64 = 0.9;
 
+pub struct EndpointTargetConfig {
+    pub config: OpenAiCompatibleConfig,
+    pub api_key_env: String,
+}
+
 pub struct RoutedProviderConfig {
     pub model: String,
-    /// In the order they are tried. See [`crate::routes_for_model`]. May be
-    /// empty when `endpoint` is set: the endpoint alone, with route health
-    /// (a feature whose data must stay off the cloud).
     pub routes: Vec<Route>,
     pub context_window: u32,
-    /// The user's own endpoint, tried before `routes`, with its own key and
-    /// context window. `None` for a hosted model on its own.
     pub endpoint: Option<OpenAiCompatibleConfig>,
-    /// The variable the endpoint's key is read from (`api_key_env`), so its
-    /// health is kept per key. Empty for no key.
     pub endpoint_api_key_env: String,
+    pub fallback_endpoints: Vec<EndpointTargetConfig>,
     pub request_timeout: Duration,
     pub keys: Arc<dyn ApiKeySource>,
     pub health: RouteHealth,
-    /// Where each provider lives. The public APIs unless a test points them
-    /// at a local server.
     pub anthropic_base_url: String,
     pub openai_base_url: String,
     pub openrouter_base_url: String,
@@ -89,6 +86,7 @@ impl RoutedProviderConfig {
             context_window,
             endpoint: None,
             endpoint_api_key_env: String::new(),
+            fallback_endpoints: Vec::new(),
             request_timeout,
             keys,
             health,
@@ -104,6 +102,7 @@ pub struct RoutedProvider {
     routes: Vec<Route>,
     context_window: u32,
     endpoint: Option<EndpointLeg>,
+    fallback_endpoints: Vec<EndpointLeg>,
     keys: Arc<dyn ApiKeySource>,
     health: RouteHealth,
     anthropic: AnthropicClient,
@@ -134,15 +133,14 @@ impl RoutedProvider {
                 .map(|client| client.for_openai(openai_tools_need_no_reasoning(&config.model))),
             openrouter: client_for(RouteProvider::OpenRouter, &config.openrouter_base_url)
                 .map(|client| client.for_openrouter(openai_tools_need_no_reasoning(&config.model))),
-            endpoint: config.endpoint.map(|endpoint| EndpointLeg {
-                key: RouteKey::Endpoint(EndpointRoute::new(
-                    &endpoint.base_url,
-                    &endpoint.model,
-                    &config.endpoint_api_key_env,
-                )),
-                context_window: endpoint.context_window,
-                client: OpenAiCompatibleProvider::new(endpoint),
-            }),
+            endpoint: config
+                .endpoint
+                .map(|endpoint| EndpointLeg::new(endpoint, &config.endpoint_api_key_env)),
+            fallback_endpoints: config
+                .fallback_endpoints
+                .into_iter()
+                .map(|endpoint| EndpointLeg::new(endpoint.config, &endpoint.api_key_env))
+                .collect(),
             model: config.model,
             routes: config.routes,
             context_window: config.context_window,
@@ -160,6 +158,16 @@ impl RoutedProvider {
             RouteKey::Endpoint(endpoint) => Some(endpoint),
             RouteKey::Hosted(_) => None,
         }
+    }
+
+    pub fn fallback_endpoints(&self) -> Vec<&EndpointRoute> {
+        self.fallback_endpoints
+            .iter()
+            .filter_map(|leg| match &leg.key {
+                RouteKey::Endpoint(endpoint) => Some(endpoint),
+                RouteKey::Hosted(_) => None,
+            })
+            .collect()
     }
 
     /// The request as the routes want it. Claude 5.x and OpenAI's current
@@ -195,7 +203,7 @@ impl RoutedProvider {
                         let model = model_of(&mut response);
                         *model = answered_by(route.provider, model, &route.model);
                     }
-                    Target::Endpoint(endpoint) => {
+                    Target::Endpoint(endpoint, _) => {
                         let model = model_of(&mut response);
                         if hosted_answer(model) {
                             *model = endpoint.client.model_name().to_string();
@@ -229,7 +237,7 @@ impl RoutedProvider {
         timeout: Option<Duration>,
     ) -> Result<CompletionResponse, AttemptError> {
         let (route, key) = match target {
-            Target::Endpoint(endpoint) => {
+            Target::Endpoint(endpoint, _) => {
                 return endpoint
                     .client
                     .attempt(endpoint_req, endpoint.client.api_key.as_deref(), timeout)
@@ -261,7 +269,7 @@ impl RoutedProvider {
         timeout: Option<Duration>,
     ) -> Result<ToolChatResponse, AttemptError> {
         let (route, key) = match target {
-            Target::Endpoint(endpoint) => {
+            Target::Endpoint(endpoint, _) => {
                 return endpoint
                     .client
                     .chat_attempt(req, endpoint.client.api_key.as_deref(), timeout)
@@ -291,7 +299,8 @@ impl RoutedProvider {
         req: CompletionRequest,
         kind: CallKind,
     ) -> Result<CompletionResponse, LlmError> {
-        let endpoint_req = self.endpoint.is_some().then(|| req.clone());
+        let has_endpoint = self.endpoint.is_some() || !self.fallback_endpoints.is_empty();
+        let endpoint_req = has_endpoint.then(|| req.clone());
         let req = self.prepare(req);
         let endpoint_req = endpoint_req.as_ref().unwrap_or(&req);
         self.run_routes(
@@ -310,7 +319,7 @@ impl RoutedProvider {
         on_text: TextCallback<'_>,
     ) -> Result<ToolChatResponse, AttemptError> {
         let (route, key) = match target {
-            Target::Endpoint(endpoint) => {
+            Target::Endpoint(endpoint, _) => {
                 return endpoint
                     .client
                     .chat_stream_attempt(req, endpoint.client.api_key.as_deref(), timeout, on_text)
@@ -408,7 +417,7 @@ impl RoutedProvider {
             let ticket = match self.health.admit(target.key()) {
                 Admission::Use(ticket) => ticket,
                 Admission::Probe(ticket) => match target {
-                    Target::Endpoint(endpoint) => {
+                    Target::Endpoint(endpoint, _) => {
                         match self.probe_endpoint(endpoint, ticket, share(index)).await {
                             ProbeOutcome::Up(ticket) => ticket,
                             ProbeOutcome::Down { error, failure } => {
@@ -473,16 +482,18 @@ impl RoutedProvider {
         Err(all_routes_out(&failed, &skipped))
     }
 
-    /// Where a request can go now, in order: the user's endpoint, then each
-    /// hosted route with a key. Keys are read once per request: a key
-    /// stored or removed while this request runs applies to the next one.
     fn targets(&self) -> Vec<Target<'_>> {
         self.endpoint
             .iter()
-            .map(Target::Endpoint)
+            .map(|endpoint| Target::Endpoint(endpoint, true))
             .chain(self.routes.iter().filter_map(|route| {
                 Some(Target::Hosted(route, self.keys.api_key(route.provider)?))
             }))
+            .chain(
+                self.fallback_endpoints
+                    .iter()
+                    .map(|endpoint| Target::Endpoint(endpoint, false)),
+            )
             .collect()
     }
 
@@ -527,24 +538,40 @@ struct EndpointLeg {
     client: OpenAiCompatibleProvider,
 }
 
+impl EndpointLeg {
+    fn new(endpoint: OpenAiCompatibleConfig, api_key_env: &str) -> Self {
+        Self {
+            key: RouteKey::Endpoint(EndpointRoute::new(
+                &endpoint.base_url,
+                &endpoint.model,
+                api_key_env,
+            )),
+            context_window: endpoint.context_window,
+            client: OpenAiCompatibleProvider::new(endpoint),
+        }
+    }
+}
+
 #[derive(Clone)]
 enum Target<'a> {
-    Endpoint(&'a EndpointLeg),
+    Endpoint(&'a EndpointLeg, bool),
     Hosted(&'a Route, ApiKey),
 }
 
-impl Target<'_> {
+impl<'a> Target<'a> {
     fn key(&self) -> RouteKey {
         match self {
-            Self::Endpoint(endpoint) => endpoint.key.clone(),
+            Self::Endpoint(endpoint, _) => endpoint.key.clone(),
             Self::Hosted(route, _) => RouteKey::Hosted((*route).clone()),
         }
     }
 
-    /// How errors and logs name it.
-    fn name(&self) -> &'static str {
+    fn name(&self) -> &'a str {
         match self {
-            Self::Endpoint(_) => "base_url",
+            Self::Endpoint(_, true) => "base_url",
+            Self::Endpoint(endpoint, false) => {
+                endpoint.client.base_url().unwrap_or("fallback_endpoint")
+            }
             Self::Hosted(route, _) => route.provider.key(),
         }
     }
@@ -599,14 +626,15 @@ impl LlmProvider for RoutedProvider {
 
     fn capabilities(&self) -> LlmCapabilities {
         let hosted = (!self.routes.is_empty()).then_some(self.context_window);
-        let endpoint = self
+        let endpoints = self
             .endpoint
-            .as_ref()
+            .iter()
+            .chain(&self.fallback_endpoints)
             .map(|endpoint| endpoint.context_window);
         LlmCapabilities {
             context_window: hosted
                 .into_iter()
-                .chain(endpoint)
+                .chain(endpoints)
                 .min()
                 .unwrap_or(self.context_window),
             supports_streaming: false,
@@ -619,30 +647,29 @@ impl LlmProvider for RoutedProvider {
             .map_or(&self.model, |endpoint| endpoint.client.model_name())
     }
 
-    /// Only the user's endpoint, with no hosted route behind it: its URL,
-    /// as the plain provider would say.
     fn base_url(&self) -> Option<&str> {
         match &self.endpoint {
-            Some(endpoint) if self.routes.is_empty() => endpoint.client.base_url(),
+            Some(endpoint) if self.routes.is_empty() && self.fallback_endpoints.is_empty() => {
+                endpoint.client.base_url()
+            }
             _ => None,
         }
     }
 
-    /// Any hosted route can be used (a key may be stored at any moment), so
-    /// a chain with one leaves the machine whether or not the endpoint is
-    /// local.
     fn leaves_machine(&self) -> bool {
         !self.routes.is_empty()
             || self
                 .endpoint
-                .as_ref()
-                .and_then(|endpoint| endpoint.client.base_url())
-                .is_some_and(|url| !is_loopback_endpoint(url))
+                .iter()
+                .chain(&self.fallback_endpoints)
+                .any(|endpoint| {
+                    endpoint
+                        .client
+                        .base_url()
+                        .is_some_and(|url| !is_loopback_endpoint(url))
+                })
     }
 
-    /// The hosted routes of a Claude or OpenAI model add room for thinking
-    /// (see `prepare`); the endpoint gets the request as written but shares
-    /// the window, so the larger reserve holds.
     fn answer_tokens(&self, max_tokens: u32) -> u32 {
         let hosted = if !self.routes.is_empty()
             && (is_claude_model(&self.model) || is_openai_model(&self.model))
@@ -651,21 +678,39 @@ impl LlmProvider for RoutedProvider {
         } else {
             max_tokens
         };
-        let endpoint = self.endpoint.as_ref().map_or(max_tokens, |endpoint| {
-            endpoint.client.answer_tokens(max_tokens)
-        });
-        hosted.max(endpoint)
+        self.endpoint
+            .iter()
+            .chain(&self.fallback_endpoints)
+            .map(|endpoint| endpoint.client.answer_tokens(max_tokens))
+            .fold(hosted, u32::max)
     }
 
-    /// The endpoint answers under its own name and a hosted route under
-    /// `answered_by`'s label, so the label says which one this was.
     fn answered_on_this_machine(&self, answered_model: &str) -> bool {
-        !hosted_answer(answered_model)
-            && self
-                .endpoint
-                .as_ref()
-                .and_then(|endpoint| endpoint.client.base_url())
-                .is_some_and(is_loopback_endpoint)
+        if hosted_answer(answered_model) {
+            return false;
+        }
+        let mut saw_loopback = false;
+        let mut saw_remote = false;
+        let mut loopback_matches = false;
+        let mut remote_matches = false;
+        for endpoint in self.endpoint.iter().chain(&self.fallback_endpoints) {
+            let is_loopback = endpoint.client.base_url().is_some_and(is_loopback_endpoint);
+            let matches = endpoint.client.model_name() == answered_model;
+            if is_loopback {
+                saw_loopback = true;
+                loopback_matches |= matches;
+            } else {
+                saw_remote = true;
+                remote_matches |= matches;
+            }
+        }
+        if saw_loopback && !saw_remote {
+            true
+        } else if !saw_loopback {
+            false
+        } else {
+            loopback_matches && !remote_matches
+        }
     }
 
     fn tracks_route_health(&self) -> bool {
@@ -736,12 +781,11 @@ fn no_key_message(routes: &[Route]) -> String {
     )
 }
 
-/// One line naming each route and why it didn't answer.
 fn all_routes_out(
     failed: &[(Target<'_>, RouteFailure)],
     skipped: &[(Target<'_>, RouteView)],
 ) -> LlmError {
-    let mut parts: Vec<(&'static str, String)> = Vec::new();
+    let mut parts: Vec<(&str, String)> = Vec::new();
     for (target, failure) in failed {
         let reason = match failure {
             RouteFailure::Cooling { reason, .. } | RouteFailure::Broken { reason } => reason,
@@ -788,14 +832,24 @@ pub struct RouteStatus {
     pub next: bool,
 }
 
-/// The routes in order with their keys and health, marking the one a
-/// request would use now.
 pub fn route_statuses(
     routes: &[Route],
     keys: &dyn ApiKeySource,
     health: &RouteHealth,
 ) -> Vec<RouteStatus> {
-    statuses_after(routes, keys, health, false)
+    statuses_after(routes, keys, health, &mut false)
+}
+
+pub fn route_statuses_with_endpoints(
+    routes: &[Route],
+    fallback_endpoints: &[EndpointRoute],
+    keys: &dyn ApiKeySource,
+    health: &RouteHealth,
+) -> (Vec<RouteStatus>, Vec<EndpointStatus>) {
+    let mut found_next = false;
+    let route_list = statuses_after(routes, keys, health, &mut found_next);
+    let endpoints = endpoint_statuses_after(fallback_endpoints, health, &mut found_next);
+    (route_list, endpoints)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -805,31 +859,62 @@ pub struct EndpointStatus {
     pub next: bool,
 }
 
-/// A fallback chain in order: the user's endpoint, then the hosted routes,
-/// marking the one a request would use now.
 pub fn chain_statuses(
     endpoint: &EndpointRoute,
     routes: &[Route],
     keys: &dyn ApiKeySource,
     health: &RouteHealth,
 ) -> (EndpointStatus, Vec<RouteStatus>) {
+    let (primary, routes, _) = chain_statuses_with_endpoints(endpoint, routes, &[], keys, health);
+    (primary, routes)
+}
+
+pub fn chain_statuses_with_endpoints(
+    endpoint: &EndpointRoute,
+    routes: &[Route],
+    fallback_endpoints: &[EndpointRoute],
+    keys: &dyn ApiKeySource,
+    health: &RouteHealth,
+) -> (EndpointStatus, Vec<RouteStatus>, Vec<EndpointStatus>) {
     let view = health.view(endpoint);
     let next = matches!(view.state, RouteState::Ok | RouteState::Recovering);
-    (
-        EndpointStatus {
-            route: endpoint.clone(),
-            view,
-            next,
-        },
-        statuses_after(routes, keys, health, next),
-    )
+    let mut found_next = next;
+    let primary = EndpointStatus {
+        route: endpoint.clone(),
+        view,
+        next,
+    };
+    let hosted = statuses_after(routes, keys, health, &mut found_next);
+    let trailing = endpoint_statuses_after(fallback_endpoints, health, &mut found_next);
+    (primary, hosted, trailing)
+}
+
+fn endpoint_statuses_after(
+    endpoints: &[EndpointRoute],
+    health: &RouteHealth,
+    found_next: &mut bool,
+) -> Vec<EndpointStatus> {
+    endpoints
+        .iter()
+        .map(|endpoint| {
+            let view = health.view(endpoint);
+            let usable = matches!(view.state, RouteState::Ok | RouteState::Recovering);
+            let next = usable && !*found_next;
+            *found_next |= next;
+            EndpointStatus {
+                route: endpoint.clone(),
+                view,
+                next,
+            }
+        })
+        .collect()
 }
 
 fn statuses_after(
     routes: &[Route],
     keys: &dyn ApiKeySource,
     health: &RouteHealth,
-    mut found_next: bool,
+    found_next: &mut bool,
 ) -> Vec<RouteStatus> {
     routes
         .iter()
@@ -838,8 +923,8 @@ fn statuses_after(
             let view = health.view(route);
             let usable =
                 key_present && matches!(view.state, RouteState::Ok | RouteState::Recovering);
-            let next = usable && !found_next;
-            found_next |= next;
+            let next = usable && !*found_next;
+            *found_next |= next;
             RouteStatus {
                 route: route.clone(),
                 key_present,

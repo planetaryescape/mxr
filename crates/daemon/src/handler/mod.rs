@@ -67,6 +67,7 @@ mod draft_voice;
 mod error;
 mod expert;
 mod exports;
+mod feature_gate;
 mod forward;
 mod freshness;
 mod gist_kind;
@@ -336,7 +337,10 @@ pub async fn handle_request_with_peer(
                             | mxr_protocol::RemoteRequest::CloseSession { .. }
                     }
                 );
-                if !request_is_read_only(req) && !presence_only {
+                if !request_is_read_only(req)
+                    && !presence_only
+                    && state.config_snapshot().modes_enabled()
+                {
                     state.mode_cache.note_mutation();
                 }
 
@@ -347,12 +351,13 @@ pub async fn handle_request_with_peer(
                 };
                 let account_id_for_activity =
                     request_account_id(activity_request).map(mxr_core::AccountId::as_str);
-                if let Some(entry) = crate::activity::mapper::map_request(
+                if let Some(mut entry) = crate::activity::mapper::map_request(
                     activity_request,
                     msg.source,
                     account_id_for_activity.as_deref(),
                     ok,
                 ) {
+                    crate::activity::mapper::attach_undo(&mut entry, &response);
                     state.activity.record(entry);
                 }
                 crate::chimes::play_for_request_response(state, msg.source, req, &response);
@@ -412,6 +417,10 @@ async fn dispatch(
     }
     if let Err(message) = enforce_client_profile(state, &config, source, req).await {
         tracing::warn!(request, account_id, account_key, source = source.as_str(), error = %message, "request rejected by client profile");
+        return Response::error(message);
+    }
+    if let Err(message) = feature_gate::enforce(&config, req) {
+        tracing::warn!(request, account_id, account_key, error = %message, "request rejected because module is disabled");
         return Response::error(message);
     }
 
@@ -693,7 +702,17 @@ async fn dispatch(
             account,
             reauthorize,
             flow,
-        } => auth_sessions::start_auth_session(state, account.clone(), *reauthorize, *flow).await,
+            redirect_port,
+        } => {
+            auth_sessions::start_auth_session(
+                state,
+                account.clone(),
+                *reauthorize,
+                *flow,
+                *redirect_port,
+            )
+            .await
+        }
         Request::GetAuthSession { session_id } => {
             auth_sessions::get_auth_session(state, session_id)
         }
@@ -703,7 +722,16 @@ async fn dispatch(
         Request::CompleteAuthSession {
             session_id,
             save_account,
-        } => auth_sessions::complete_auth_session(state, session_id, *save_account).await,
+            authorization,
+        } => {
+            auth_sessions::complete_auth_session(
+                state,
+                session_id,
+                *save_account,
+                authorization.as_ref(),
+            )
+            .await
+        }
         Request::UpsertAccountConfig { account } => {
             accounts::upsert_account(state, account.clone(), !scoped_caller).await
         }
@@ -1384,6 +1412,9 @@ async fn dispatch(
         } => commitments::list_commitments(state, account_id, email.as_deref(), *status).await,
         Request::ResolveCommitment { commitment_id } => {
             commitments::resolve_commitment(state, commitment_id).await
+        }
+        Request::ReopenCommitment { commitment_id } => {
+            commitments::reopen_commitment(state, commitment_id).await
         }
         Request::ListOwedReplies {
             account_id,
@@ -2186,7 +2217,9 @@ async fn dispatch(
         Request::GetDraft { draft_id } => mutations::get_draft(state, draft_id).await,
         Request::UpdateDraft { draft } => mutations::update_draft(state, draft).await,
         Request::SaveDraftToServer { draft } => mutations::save_draft_to_server(state, draft).await,
-        Request::Unsubscribe { message_id } => mutations::unsubscribe(state, message_id).await,
+        Request::Unsubscribe { message_id } => {
+            mutations::unsubscribe(state, message_id, remote::captured_proof().is_some()).await
+        }
         Request::PlanUnsubscribe { message_ids } => {
             unsubscribe_plan::plan_unsubscribe(state, message_ids).await
         }
@@ -2205,6 +2238,7 @@ async fn dispatch(
                 *archive_on_no_method,
                 true,
                 preview_token.as_deref(),
+                remote::captured_proof().is_some(),
             )
             .await
         }
@@ -2223,6 +2257,7 @@ async fn dispatch(
                 *archive_on_no_method,
                 *archive,
                 Some(preview_token),
+                remote::captured_proof().is_some(),
             ))
             .await
         }
@@ -2493,7 +2528,7 @@ enum LabelRefs {
     ProviderIds,
 }
 
-fn role_for_system_ref(reference: &str) -> Option<mxr_core::types::Role> {
+pub(crate) fn role_for_system_ref(reference: &str) -> Option<mxr_core::types::Role> {
     match reference.to_ascii_uppercase().as_str() {
         "INBOX" => Some(mxr_core::types::Role::Inbox),
         "TRASH" => Some(mxr_core::types::Role::Trash),

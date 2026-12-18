@@ -8,6 +8,9 @@ use yup_oauth2::InstalledFlowReturnMethod;
 use crate::auth_refresh::CachedTokenSource;
 use crate::auth_storage::DiskTokenStorage;
 
+mod loopback;
+pub use loopback::{LoopbackGrant, LoopbackRequest};
+
 const GOOGLE_TOKEN_URI: &str = "https://oauth2.googleapis.com/token";
 
 const UNSAFE_TOKEN_REF_CHARS: &[char] = &['\\', ':', '*', '?', '"', '<', '>', '|'];

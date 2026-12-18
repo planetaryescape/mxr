@@ -1,0 +1,339 @@
+{
+  "kind": "RecordLedger",
+  "ledger": {
+    "coming_up": [
+      {
+        "at": "2026-12-07T12:00:00Z",
+        "group_id": "sub_8affeadd4ba700b5",
+        "kind": "missed_charge",
+        "label": "No Headspace charge since 7 Nov; expected around 7 Dec",
+        "record_id": "rec_f3b75391a0974b3f9620fe1f7022ff81"
+      },
+      {
+        "at": "2026-12-15T12:00:00Z",
+        "group_id": "sub_0003bc419b93a05d",
+        "kind": "price_change",
+        "label": "Netflix went up from \u00a310.99 to \u00a312.99 on 15 Dec",
+        "record_id": "rec_78ea320158b64ac69a2a6b73aab0658d"
+      },
+      {
+        "at": "2026-12-20T00:37:11Z",
+        "group_id": "grp_f63557116ad4433683ba31c94f668a25",
+        "kind": "trip",
+        "label": "Lisbon, December 2026 \u00b7 in 3 days",
+        "record_id": "rec_0d44f835a9ad46f8be96d603fc5ad9d3"
+      }
+    ],
+    "facets": {
+      "checked": 0,
+      "has_pdf": 1389,
+      "issuers": [
+        {
+          "count": 622,
+          "label": "Skyway Airlines",
+          "value": "skyway airlines"
+        },
+        {
+          "count": 446,
+          "label": "Railway Tickets",
+          "value": "railway tickets"
+        },
+        {
+          "count": 316,
+          "label": "Lumen Electronics",
+          "value": "lumen electronics"
+        }
+      ],
+      "kinds": [
+        {
+          "count": 464,
+          "label": "Booking",
+          "value": "booking"
+        },
+        {
+          "count": 183,
+          "label": "Invoice",
+          "value": "invoice"
+        },
+        {
+          "count": 697,
+          "label": "Order",
+          "value": "order"
+        }
+      ],
+      "unchecked": 2590,
+      "years": [
+        {
+          "count": 2587,
+          "label": "2026",
+          "value": "2026"
+        },
+        {
+          "count": 3,
+          "label": "2025",
+          "value": "2025"
+        }
+      ]
+    },
+    "filter": {},
+    "header": "Receipts, orders, bookings and documents. Ask for what you need.",
+    "matching": 2590,
+    "months": [
+      {
+        "count": 250,
+        "label": "2026 \u00b7 December",
+        "month": "2026-12",
+        "totals": [
+          {
+            "currency": "GBP",
+            "display": "\u00a346,398.08",
+            "minor": 4639808
+          }
+        ]
+      },
+      {
+        "count": 407,
+        "label": "2026 \u00b7 November",
+        "month": "2026-11",
+        "totals": [
+          {
+            "currency": "GBP",
+            "display": "\u00a369,263.33",
+            "minor": 6926333
+          },
+          {
+            "currency": "USD",
+            "display": "$35.88",
+            "minor": 3588
+          }
+        ]
+      },
+      {
+        "count": 464,
+        "label": "2026 \u00b7 October",
+        "month": "2026-10",
+        "totals": [
+          {
+            "currency": "GBP",
+            "display": "\u00a383,256.21",
+            "minor": 8325621
+          },
+          {
+            "currency": "EUR",
+            "display": "\u20ac656.00",
+            "minor": 65600
+          }
+        ]
+      }
+    ],
+    "records": [
+      {
+        "account_id": "66564acb-a31b-5f53-8945-ecf0e09d3bf9",
+        "checked": false,
+        "date": "2026-12-16T20:45:11Z",
+        "delivered_at": "2026-12-16T20:45:11Z",
+        "dismissed": false,
+        "document_count": 2,
+        "fields": [
+          {
+            "checked": false,
+            "copy": "Wed 16 Dec 2026 20:45",
+            "evidence": "the delivery tracker",
+            "field": "delivered_at",
+            "label": "Delivered",
+            "message_id": "1b7f975c-9294-53e7-acc8-9016bceeaf0a",
+            "source": "delivery",
+            "source_label": "the delivery tracker",
+            "value": "Wed 16 Dec 2026 20:45"
+          },
+          {
+            "checked": false,
+            "copy": "Parcel Supply Co",
+            "evidence": "Parcel Supply Co",
+            "field": "issuer",
+            "label": "From",
+            "message_id": "1b7f975c-9294-53e7-acc8-9016bceeaf0a",
+            "source": "delivery",
+            "source_label": "the delivery tracker",
+            "value": "Parcel Supply Co"
+          },
+          {
+            "checked": false,
+            "copy": "ORD-49595",
+            "evidence": "ORD-49595",
+            "field": "reference",
+            "label": "Order",
+            "message_id": "1b7f975c-9294-53e7-acc8-9016bceeaf0a",
+            "source": "delivery",
+            "source_label": "the delivery tracker",
+            "value": "ORD-49595"
+          }
+        ],
+        "id": "rec_e9beb389269346e1b277b3571e1b85d0",
+        "issuer": "Parcel Supply Co",
+        "kind": "order",
+        "kind_label": "Order",
+        "message_id": "1b7f975c-9294-53e7-acc8-9016bceeaf0a",
+        "origin": "delivery",
+        "pdf": {
+          "attachment_id": "29834c54-1999-5e49-98ec-81f7e4bb5e5c",
+          "filename": "receipt-19.pdf",
+          "is_pdf": true,
+          "message_id": "2c01b3a3-9737-5b57-9537-04d9cf5f85c1",
+          "mime_type": "application/pdf",
+          "on_disk": true,
+          "size_bytes": 23
+        },
+        "reference": "ORD-49595",
+        "reference_label": "Order",
+        "source_count": 3,
+        "stage_line": "shipped \u00b7 delivered 16 Dec",
+        "thread_id": "174dc662-d6d9-54aa-916a-fcbf0fc11865",
+        "unchecked_fields": [
+          "delivered_at"
+        ],
+        "why": "Here because: a delivered parcel (unchecked)."
+      },
+      {
+        "account_id": "190b5fb4-5733-5322-8aa6-5f775e603573",
+        "checked": false,
+        "date": "2026-12-16T20:45:11Z",
+        "delivered_at": "2026-12-16T20:45:11Z",
+        "dismissed": false,
+        "document_count": 2,
+        "fields": [
+          {
+            "checked": false,
+            "copy": "Wed 16 Dec 2026 20:45",
+            "evidence": "the delivery tracker",
+            "field": "delivered_at",
+            "label": "Delivered",
+            "message_id": "ad81603e-27c9-5d30-a71a-6b146eb5b027",
+            "source": "delivery",
+            "source_label": "the delivery tracker",
+            "value": "Wed 16 Dec 2026 20:45"
+          },
+          {
+            "checked": false,
+            "copy": "Parcel Supply Co",
+            "evidence": "Parcel Supply Co",
+            "field": "issuer",
+            "label": "From",
+            "message_id": "ad81603e-27c9-5d30-a71a-6b146eb5b027",
+            "source": "delivery",
+            "source_label": "the delivery tracker",
+            "value": "Parcel Supply Co"
+          },
+          {
+            "checked": false,
+            "copy": "ORD-49595",
+            "evidence": "ORD-49595",
+            "field": "reference",
+            "label": "Order",
+            "message_id": "ad81603e-27c9-5d30-a71a-6b146eb5b027",
+            "source": "delivery",
+            "source_label": "the delivery tracker",
+            "value": "ORD-49595"
+          }
+        ],
+        "id": "rec_0f7bd96140fc48f199097ac291a8f308",
+        "issuer": "Parcel Supply Co",
+        "kind": "order",
+        "kind_label": "Order",
+        "message_id": "ad81603e-27c9-5d30-a71a-6b146eb5b027",
+        "origin": "delivery",
+        "pdf": {
+          "attachment_id": "a7ea47aa-53cf-5efd-952f-8291f40183e7",
+          "filename": "receipt-125.pdf",
+          "is_pdf": true,
+          "message_id": "f1b3dc4c-4226-5e27-b9c7-3269239614a4",
+          "mime_type": "application/pdf",
+          "on_disk": true,
+          "size_bytes": 23
+        },
+        "reference": "ORD-49595",
+        "reference_label": "Order",
+        "source_count": 3,
+        "stage_line": "shipped \u00b7 delivered 16 Dec",
+        "thread_id": "6b2e0db6-ef26-5398-b5e0-52a7ff150caf",
+        "unchecked_fields": [
+          "delivered_at"
+        ],
+        "why": "Here because: a delivered parcel (unchecked)."
+      },
+      {
+        "account_id": "66564acb-a31b-5f53-8945-ecf0e09d3bf9",
+        "amount": {
+          "currency": "GBP",
+          "display": "\u00a3124.64",
+          "minor": 12464
+        },
+        "checked": false,
+        "date": "2026-12-16T12:00:00Z",
+        "dismissed": false,
+        "document_count": 2,
+        "fields": [
+          {
+            "checked": false,
+            "copy": "124.64",
+            "evidence": "\u00a3124.64",
+            "field": "amount",
+            "label": "Amount",
+            "message_id": "8b529d3d-8002-58b9-ba44-fef6846d657b",
+            "source": "rule",
+            "source_label": "a pattern in the email",
+            "value": "\u00a3124.64"
+          },
+          {
+            "checked": false,
+            "copy": "16 Dec 2026",
+            "evidence": "the email's date",
+            "field": "issued_at",
+            "label": "Date",
+            "message_id": "8b529d3d-8002-58b9-ba44-fef6846d657b",
+            "source": "rule",
+            "source_label": "a pattern in the email",
+            "value": "16 Dec 2026"
+          },
+          {
+            "checked": false,
+            "copy": "Fernhill Hosting",
+            "evidence": "Fernhill Hosting",
+            "field": "issuer",
+            "label": "From",
+            "message_id": "8b529d3d-8002-58b9-ba44-fef6846d657b",
+            "source": "rule",
+            "source_label": "a pattern in the email",
+            "value": "Fernhill Hosting"
+          }
+        ],
+        "id": "rec_f46e2e429a0d41a498cd2a4a60c86672",
+        "issuer": "Fernhill Hosting",
+        "kind": "invoice",
+        "kind_label": "Invoice",
+        "message_id": "8b529d3d-8002-58b9-ba44-fef6846d657b",
+        "origin": "rule",
+        "pdf": {
+          "attachment_id": "318aa292-659a-5368-be8c-0b418e32842d",
+          "filename": "receipt-21287.pdf",
+          "is_pdf": true,
+          "message_id": "b364b203-23f4-5e06-ab52-ea6d12bb0fdc",
+          "mime_type": "application/pdf",
+          "on_disk": true,
+          "size_bytes": 23
+        },
+        "reference": "INV-64848",
+        "reference_label": "Invoice",
+        "source_count": 2,
+        "thread_id": "dcfe1bf7-38dc-58ed-a1ab-5d0c223a4e46",
+        "title": "Invoice INV-64848",
+        "unchecked_fields": [
+          "amount",
+          "issued_at"
+        ],
+        "why": "Here because: \"invoice\" in the subject (unchecked)."
+      }
+    ],
+    "total": 2590
+  }
+}

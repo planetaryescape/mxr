@@ -425,6 +425,24 @@ jobs:
           path: target-cli/debug/mxr
           retention-days: 1
 
+  mxr-client:
+    name: TypeScript SDK (mxr-client)
+    runs-on: ubuntu-24.04
+    needs: changes
+    if: needs.changes.outputs.web == 'true' || needs.changes.outputs.expensive == 'true'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Install TypeScript and esbuild tooling
+        working-directory: apps/web
+        run: npm ci --ignore-scripts
+      - name: Build, typecheck, test, bundle, and lint package
+        run: bash scripts/check-mxr-client.sh
+
   raycast:
     name: Raycast Typecheck and Tests
     runs-on: ubuntu-24.04

@@ -159,6 +159,8 @@ pub struct LlmFeatureStatusData {
     /// Empty without a fallback or when `fallback_withheld` says why.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fallback: Vec<LlmRouteStatusData>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fallback_endpoints: Vec<LlmEndpointStatusData>,
     /// Why this feature keeps to `base_url` although a fallback is
     /// configured: its data may not go to a cloud model.
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -361,6 +361,147 @@ async fn resolving_an_accepted_or_canonical_promise_closes_its_task_without_reop
     }
 }
 
+async fn refused(fx: &Fixture, request: Request) -> (String, IpcErrorKind) {
+    let msg = IpcMessage {
+        expected_workspace: None,
+        id: 3,
+        source: ::mxr_protocol::ClientKind::default(),
+        payload: IpcPayload::Request(request),
+    };
+    match handle_request(&fx.state, &msg).await.payload {
+        IpcPayload::Response(Response::Error { code, kind, .. }) => (code, kind),
+        other => panic!("expected an error, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn reopening_a_resolved_promise_reopens_it_and_the_task_its_resolve_closed() {
+    let fx = Fixture::new().await;
+    let mail = source(&fx, QUOTE).await;
+    settle(&fx, &mail).await;
+    let task = fx
+        .state
+        .store
+        .list_promise_todos(&fx.account)
+        .await
+        .unwrap()
+        .remove(0);
+    let id = task.commitment_id.clone().unwrap();
+    let status = |fx: &Fixture, id: String| {
+        let store = fx.state.store.clone();
+        async move {
+            store
+                .get_contact_commitment(&id)
+                .await
+                .unwrap()
+                .unwrap()
+                .status
+        }
+    };
+
+    assert_eq!(
+        refused(
+            &fx,
+            Request::ReopenCommitment {
+                commitment_id: id.clone(),
+            }
+        )
+        .await,
+        (
+            "commitment_not_resolved".to_string(),
+            IpcErrorKind::InvalidRequest
+        )
+    );
+    assert_eq!(status(&fx, id.clone()).await, CommitmentStatus::Open);
+    assert_eq!(
+        refused(
+            &fx,
+            Request::ReopenCommitment {
+                commitment_id: "missing-promise".into(),
+            }
+        )
+        .await,
+        ("commitment_not_found".to_string(), IpcErrorKind::NotFound)
+    );
+
+    request(
+        &fx,
+        Request::ResolveCommitment {
+            commitment_id: id.clone(),
+        },
+    )
+    .await;
+    assert_eq!(status(&fx, id.clone()).await, CommitmentStatus::Resolved);
+    request(
+        &fx,
+        Request::ReopenCommitment {
+            commitment_id: id.clone(),
+        },
+    )
+    .await;
+
+    assert_eq!(status(&fx, id.clone()).await, CommitmentStatus::Open);
+    let commitment = fx
+        .state
+        .store
+        .get_contact_commitment(&id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(commitment.resolved_at, None);
+    let reopened = fx.state.store.get_todo(&task.id).await.unwrap().unwrap();
+    assert_eq!(reopened.state, TodoState::Open);
+    assert_eq!(reopened.done_at, None);
+    assert_eq!(reopened.due_at, task.due_at);
+    settle(&fx, &mail).await;
+    assert_eq!(
+        fx.state
+            .store
+            .get_todo(&task.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .state,
+        TodoState::Open
+    );
+
+    request(
+        &fx,
+        Request::SetTodoState {
+            todo_ids: vec![task.id.clone()],
+            action: mxr_protocol::TodoStateActionData::Dismiss,
+            dry_run: false,
+        },
+    )
+    .await;
+    request(
+        &fx,
+        Request::ResolveCommitment {
+            commitment_id: id.clone(),
+        },
+    )
+    .await;
+    request(
+        &fx,
+        Request::ReopenCommitment {
+            commitment_id: id.clone(),
+        },
+    )
+    .await;
+    assert_eq!(status(&fx, id).await, CommitmentStatus::Open);
+    assert_eq!(
+        fx.state
+            .store
+            .get_todo(&task.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .state,
+        TodoState::Dismissed,
+        "reopen only reopens what the resolve closed"
+    );
+}
+
 #[tokio::test]
 async fn an_ambiguous_promise_fragment_cannot_choose_or_change_either_promise() {
     let fx = Fixture::new().await;

@@ -16,16 +16,17 @@ workflow is not a remote hosting setup.
 The bridge serves an OpenAPI 3.1 spec at
 `http://mxr.localhost:42829/api/v1/openapi.json` (port and host configurable
 in `[bridge]`). The spec is authenticated like the rest of the bridge API. It
-covers most routes and the shared protocol types; a few live routes are still
-missing. The web app uses `openapi-typescript` over the spec, then
-`openapi-fetch` on top. Use the route tables below for operational detail.
+covers every local `/api/v1` route with typed parameters, request bodies, and
+narrowed response schemas. The web app and Raycast extension use the
+zero-dependency TypeScript client under `packages/mxr-client`, generated from
+this spec via `openapi-typescript`. Use the route tables below for operational
+detail.
 
 The [API route inventory](/reference/api-explorer/) reads the website's
-[`/openapi.json`](/openapi.json) download. OpenAPI CI compares that checked-in
-export with `mxr-web` without refreshing the input first. A daemon's
-`/api/v1/openapi.json` describes its installed version, which may differ from
-the website. Freshness does not mean complete contracts: some declared routes
-still lack request/response schemas, and some live routes are not declared.
+[`/openapi.json`](/openapi.json) download. OpenAPI CI checks both that
+checked-in export and `packages/mxr-client/src/generated.ts` against `mxr-web`.
+A daemon's `/api/v1/openapi.json` describes its installed version, which may
+differ from the website.
 
 :::tip[curl-friendly auth]
 Get the auth token from the active profile config directory's
@@ -530,6 +531,7 @@ the events stream and refetch the conversation.
 | `POST` | `/mail/relationships/rebuild` | JSON `{account_id?, since_days?, dry_run}` — rebuild every contact with mail in the last `since_days` days (default 30); `dry_run` counts contacts and model calls |
 | `GET` | `/mail/commitments?account_id=...&email=...&status=...` | List open commitments |
 | `POST` | `/mail/commitments/{commitment_id}/resolve` | Mark a commitment resolved |
+| `POST` | `/mail/commitments/{commitment_id}/reopen` | Reopen a resolved commitment and the tasks its resolve closed |
 
 ### Stored drafts (local IPC parity)
 
@@ -772,9 +774,9 @@ The daemon owns OAuth flows so the renderer never sees a refresh token.
 
 ## Events stream
 
-Connect a WebSocket to `/api/v1/events` and you'll receive a JSON line
-per daemon event. The TypeScript shapes are in
-`apps/web/src/api/generated.ts` under `DaemonEvent`. Common ones:
+Connect a WebSocket to `/api/v1/events` or an SSE stream to `/api/v1/events/stream`
+and you'll receive a JSON event per daemon update. The TypeScript shapes are in
+`packages/mxr-client/src/events.ts` (`DaemonEvent`) and `packages/mxr-client/src/generated.ts`. Common ones:
 
 - `MutationCompleted` — your last mutation landed (or rolled back)
 - `SyncStarted` / `SyncFinished`
@@ -792,6 +794,22 @@ per daemon event. The TypeScript shapes are in
 # Quick subscribe via websocat
 websocat -H "Authorization: Bearer $MXR_TOKEN" \
   ws://mxr.localhost:$MXR_PORT/api/v1/events
+```
+
+## TypeScript client (`packages/mxr-client`)
+
+The repository ships a zero-dependency TypeScript client in `packages/mxr-client`
+(`@planetaryescape/mxr-client`) used by both the web app and the Raycast
+extension. Its root export is runtime-agnostic (browser, Bun, Deno and Node) and
+its `/node` export discovers local `bridge-port` and `bridge-token` files on disk:
+
+```ts
+import { createLocalMxrClient } from "@planetaryescape/mxr-client/node";
+
+const mxr = await createLocalMxrClient();
+const results = await mxr.get("/api/v1/mail/search", {
+  params: { query: { q: 'subject:"Run failed"', limit: 10 } },
+});
 ```
 
 ## Generating a typed client

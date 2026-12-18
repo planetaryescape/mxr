@@ -982,7 +982,8 @@ pub(crate) async fn llm_status(state: &AppState) -> HandlerResult {
     let fallback_model = config
         .fallback
         .as_ref()
-        .map(|fallback| fallback.model.trim().to_string());
+        .map(|fallback| fallback.model.trim().to_string())
+        .filter(|model| !model.is_empty());
     let fallback_error = crate::state::llm_fallback(&config).err();
     let snapshot = mxr_protocol::LlmStatusSnapshot {
         enabled: config.enabled,

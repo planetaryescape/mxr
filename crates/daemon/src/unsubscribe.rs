@@ -56,6 +56,35 @@ fn test_loopback_one_click_allowed() -> bool {
         .unwrap_or(false)
 }
 
+#[cfg(test)]
+tokio::task_local! {
+    static TEST_BROWSER_OPENS: std::sync::Arc<std::sync::Mutex<Vec<String>>>;
+}
+
+#[cfg(test)]
+pub(crate) async fn with_recorded_browser_opens<F: std::future::Future>(
+    fut: F,
+) -> (F::Output, Vec<String>) {
+    let opens = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let output = TEST_BROWSER_OPENS.scope(opens.clone(), fut).await;
+    let opened = opens
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
+    (output, opened)
+}
+
+/// The web page a link method unsubscribes through, checked like the host
+/// checks a page before it opens it. `None` for methods that are not a page.
+pub fn unsubscribe_page(method: &UnsubscribeMethod) -> Option<Result<String, &'static str>> {
+    match method {
+        UnsubscribeMethod::HttpLink { url } | UnsubscribeMethod::BodyLink { url } => {
+            Some(validate_public_url(url, false).map(String::from))
+        }
+        _ => None,
+    }
+}
+
 pub async fn execute_unsubscribe(method: &UnsubscribeMethod, client: &Client) -> UnsubscribeResult {
     match method {
         UnsubscribeMethod::OneClick { url } => {
@@ -325,6 +354,18 @@ fn request_failure_kind(error: &reqwest::Error) -> &'static str {
 }
 
 fn open_in_browser(url: &str) -> Result<(), std::io::Error> {
+    #[cfg(test)]
+    if TEST_BROWSER_OPENS
+        .try_with(|opens| {
+            opens
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push(url.to_owned());
+        })
+        .is_ok()
+    {
+        return Ok(());
+    }
     #[cfg(target_os = "macos")]
     let cmd = "open";
     #[cfg(target_os = "linux")]

@@ -1,0 +1,178 @@
+{
+  "thread": {
+    "id": "2d3edc26-7131-59fa-b700-1f559d298da9",
+    "account_id": "66564acb-a31b-5f53-8945-ecf0e09d3bf9",
+    "subject": "Payment received, thank you",
+    "participants": [
+      {
+        "name": "Fernhill Hosting",
+        "email": "accounts@fernhill.demo.mxr.local"
+      }
+    ],
+    "message_count": 2,
+    "unread_count": 1,
+    "latest_date": "2026-12-16T23:46:11Z",
+    "snippet": "Thanks, we've received your payment of \u00a3184.64 on 16 December. Your account is up to date. Fernhill Hosting",
+    "message_ids": [
+      "ec6f0b2d-4ed0-52cc-9d4d-0eba226a5395",
+      "94a0b3eb-8124-5d9c-b4d8-c93d1dc3924b"
+    ]
+  },
+  "messages": [
+    {
+      "id": "ec6f0b2d-4ed0-52cc-9d4d-0eba226a5395",
+      "kind": "message",
+      "account_id": "66564acb-a31b-5f53-8945-ecf0e09d3bf9",
+      "thread_id": "2d3edc26-7131-59fa-b700-1f559d298da9",
+      "provider_id": "demo-msg-10637",
+      "sender": "Fernhill Hosting",
+      "sender_detail": "accounts@fernhill.demo.mxr.local",
+      "subject": "Your Fernhill Hosting bill is ready",
+      "snippet": "Hello Alex, Your bill for this period is \u00a3184.64. Payment is due by Sunday 27 December. Pay now: https://billing.demo.mx",
+      "date": "2026-12-16T22:59:11Z",
+      "date_label": "Dec 16 10:59pm",
+      "date_full": "Dec 16, 2026, 10:59 PM",
+      "date_relative": "1 hour ago",
+      "to": [
+        {
+          "name": "Alex Work",
+          "email": "alex@work.demo.mxr.local"
+        }
+      ],
+      "labels": [
+        {
+          "id": "01a2816e-7cf1-7250-bb92-abbb24587e65",
+          "name": "Inbox",
+          "kind": "system",
+          "color": null
+        },
+        {
+          "id": "01a2816e-7cf1-7250-bb92-abc3cbe6e26d",
+          "name": "Receipts",
+          "kind": "user",
+          "color": "#f59e0b"
+        }
+      ],
+      "unread": false,
+      "starred": false,
+      "has_attachments": true
+    },
+    {
+      "id": "94a0b3eb-8124-5d9c-b4d8-c93d1dc3924b",
+      "kind": "message",
+      "account_id": "66564acb-a31b-5f53-8945-ecf0e09d3bf9",
+      "thread_id": "2d3edc26-7131-59fa-b700-1f559d298da9",
+      "provider_id": "demo-msg-10638",
+      "sender": "Fernhill Hosting",
+      "sender_detail": "accounts@fernhill.demo.mxr.local",
+      "subject": "Payment received, thank you",
+      "snippet": "Thanks, we've received your payment of \u00a3184.64 on 16 December. Your account is up to date. Fernhill Hosting",
+      "date": "2026-12-16T23:46:11Z",
+      "date_label": "Dec 16 11:46pm",
+      "date_full": "Dec 16, 2026, 11:46 PM",
+      "date_relative": "1 hour ago",
+      "to": [
+        {
+          "name": "Alex Work",
+          "email": "alex@work.demo.mxr.local"
+        }
+      ],
+      "labels": [
+        {
+          "id": "01a2816e-7cf1-7250-bb92-abbb24587e65",
+          "name": "Inbox",
+          "kind": "system",
+          "color": null
+        },
+        {
+          "id": "01a2816e-7cf1-7250-bb92-abc3cbe6e26d",
+          "name": "Receipts",
+          "kind": "user",
+          "color": "#f59e0b"
+        }
+      ],
+      "unread": true,
+      "starred": false,
+      "has_attachments": false
+    }
+  ],
+  "bodies": [
+    {
+      "message_id": "ec6f0b2d-4ed0-52cc-9d4d-0eba226a5395",
+      "text_plain": "Hello Alex,\n\nYour bill for this period is \u00a3184.64. Payment is due by Sunday 27 December.\n\nPay now: https://billing.demo.mxr.local/pay/INV-50748\n\nFernhill Hosting",
+      "text_html": "<!doctype html><html><body><h1>Your Fernhill Hosting bill is ready</h1><p>Hello Alex,<br /><br />Your bill for this period is \u00a3184.64. Payment is due by Sunday 27 December.<br /><br />Pay now: https://billing.demo.mxr.local/pay/INV-50748<br /><br />Fernhill Hosting</p><p><a href=\"https://billing.demo.mxr.local/invoices\">Billing portal</a></p></body></html>",
+      "attachments": [
+        {
+          "id": "de355d0b-71a4-5b07-ba28-4abacda9df5a",
+          "message_id": "ec6f0b2d-4ed0-52cc-9d4d-0eba226a5395",
+          "filename": "receipt-10637.pdf",
+          "mime_type": "application/pdf",
+          "disposition": "attachment",
+          "content_id": null,
+          "content_location": null,
+          "size_bytes": 150637,
+          "local_path": null,
+          "provider_id": "demo-att-10637-1"
+        },
+        {
+          "id": "87e257b7-04bd-5686-8fcf-9c9fd7bf3a94",
+          "message_id": "ec6f0b2d-4ed0-52cc-9d4d-0eba226a5395",
+          "filename": "line-items-10637.csv",
+          "mime_type": "text/csv",
+          "disposition": "attachment",
+          "content_id": null,
+          "content_location": null,
+          "size_bytes": 18637,
+          "local_path": null,
+          "provider_id": "demo-att-10637-2"
+        }
+      ],
+      "fetched_at": "2026-12-17T00:40:35Z",
+      "metadata": {
+        "list_id": null,
+        "auth_results": [],
+        "content_language": [],
+        "text_plain_format": null,
+        "text_plain_source": null,
+        "text_html_source": null,
+        "calendar": null,
+        "raw_headers": null,
+        "reply_to": []
+      }
+    },
+    {
+      "message_id": "94a0b3eb-8124-5d9c-b4d8-c93d1dc3924b",
+      "text_plain": "Thanks, we've received your payment of \u00a3184.64 on 16 December. Your account is up to date.\n\nFernhill Hosting",
+      "text_html": "<!doctype html><html><body><h1>Payment received, thank you</h1><p>Thanks, we've received your payment of \u00a3184.64 on 16 December. Your account is up to date.<br /><br />Fernhill Hosting</p><p><a href=\"https://billing.demo.mxr.local/invoices\">Billing portal</a></p></body></html>",
+      "attachments": [],
+      "fetched_at": "2026-12-17T00:40:35Z",
+      "metadata": {
+        "list_id": null,
+        "auth_results": [],
+        "content_language": [],
+        "text_plain_format": null,
+        "text_plain_source": null,
+        "text_html_source": null,
+        "calendar": null,
+        "raw_headers": null,
+        "reply_to": []
+      }
+    }
+  ],
+  "body_failures": [],
+  "summary": null,
+  "reader_mode": "reader",
+  "right_rail": {
+    "title": "Thread context",
+    "items": [
+      "2 messages",
+      "1 unread",
+      "1 participants"
+    ]
+  },
+  "total_messages": 2,
+  "has_earlier": false,
+  "earlier_before": null,
+  "has_later": false,
+  "later_after": null
+}

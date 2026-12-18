@@ -553,9 +553,14 @@ pub(crate) async fn reconciler_loop(
                 continue;
             }
         }
+        let config = state.config_snapshot();
+        if !config.modes_enabled() {
+            wait = MAX_IDLE_TICK;
+            continue;
+        }
         let shape = super::conversation_shape::shape_config(&state);
         let asks_context = reconciler_context_token();
-        let todo_enabled = state.config_snapshot().todo.enabled;
+        let todo_enabled = config.todos_enabled();
         let config_changed = previous_shape != Some(shape)
             || previous_asks_context != asks_context
             || previous_todo_enabled != Some(todo_enabled);
@@ -737,7 +742,7 @@ async fn replay_projections_at(
     account: &AccountId,
     now: chrono::DateTime<chrono::Utc>,
 ) -> Result<(usize, mxr_todo::pass::PassSummary), HandlerError> {
-    if !state.config_snapshot().todo.enabled {
+    if !state.config_snapshot().todos_enabled() {
         return Ok((0, mxr_todo::pass::PassSummary::default()));
     }
     let mut acknowledged = 0;

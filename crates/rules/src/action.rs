@@ -40,6 +40,10 @@ pub enum RuleAction {
     Star,
     MarkRead,
     MarkUnread,
+    Spam,
+    Move {
+        label: String,
+    },
     Snooze {
         duration: SnoozeDuration,
     },

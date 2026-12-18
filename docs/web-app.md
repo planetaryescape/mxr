@@ -66,8 +66,11 @@ build.
   to register, rename, and delete passkeys (with WebAuthn Signal API sync), issue QR
   codes, approve or reject waiting browsers and `mxr connect` pairings, revoke paired
   CLI clients, and sign out with server-side session revocation and `Clear-Site-Data`.
-  Management routes require a full-capability `ProofKind::BrowserCookie` session with
-  strict same-origin `Origin`; `NativeBearer` callers are rejected.
+  Management routes under `/api/v1/remote/access/*` require `ProofKind::BrowserCookie`
+  with strict same-origin `Origin` (rejecting `NativeBearer` callers); device- and
+  key-backed cookies also require `remote_admin`, plus all four mail grants
+  (`mail_read`, `mail_send`, `mail_triage`, `mail_ai`) to register or rename passkeys,
+  issue QR codes, or approve waiting browsers.
 
 `mxr web` on a paired installation does not use the local bridge token. The
 browser receives `__Host-mxr-session` after the POST; the native credential

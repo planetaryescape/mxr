@@ -105,18 +105,18 @@ pub(super) struct SearchQuery {
     pub(super) token: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub(super) struct MessageIdsRequest {
     pub(super) message_ids: Vec<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub(super) struct StarRequest {
     pub(super) message_ids: Vec<String>,
     pub(super) starred: bool,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub(super) struct ReadRequest {
     pub(super) message_ids: Vec<String>,
     pub(super) read: bool,
@@ -244,7 +244,7 @@ pub(super) struct ComposeSessionAttachmentRequest {
     pub(super) expected_revision: Option<i64>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub(super) struct ModifyLabelsRequest {
     pub(super) message_ids: Vec<String>,
     #[serde(default)]
@@ -253,13 +253,13 @@ pub(super) struct ModifyLabelsRequest {
     pub(super) remove: Vec<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub(super) struct MoveRequest {
     pub(super) message_ids: Vec<String>,
     pub(super) target_label: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub(super) struct RouteRequest {
     pub(super) message_ids: Vec<String>,
     pub(super) to_label: String,
@@ -277,17 +277,17 @@ pub(super) struct RuleQuery {
     pub(super) token: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub(super) struct DeleteRuleRequest {
     pub(super) rule: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub(super) struct UpsertRuleRequest {
     pub(super) rule: serde_json::Value,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub(super) struct UpsertRuleFormRequest {
     pub(super) account_id: Option<mxr_core::AccountId>,
     pub(super) existing_rule: Option<String>,
@@ -298,24 +298,28 @@ pub(super) struct UpsertRuleFormRequest {
     pub(super) enabled: bool,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub(super) struct SetDefaultAccountRequest {
     pub(super) key: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub(super) struct StartAuthSessionRequest {
     pub(super) account: mxr_protocol::AccountConfigData,
     #[serde(default)]
     pub(super) reauthorize: bool,
     #[serde(default)]
     pub(super) flow: mxr_protocol::AuthFlowData,
+    #[serde(default)]
+    pub(super) redirect_port: Option<u16>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub(super) struct CompleteAuthSessionRequest {
     #[serde(default)]
     pub(super) save_account: bool,
+    #[serde(default)]
+    pub(super) authorization: Option<mxr_protocol::AuthCodeData>,
 }
 
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
@@ -342,12 +346,12 @@ pub(super) struct AttachmentChunkQuery {
     pub(super) token: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub(super) struct UnsubscribeRequest {
     pub(super) message_id: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub(super) struct UnsubscribePurgeRequest {
     pub(super) address: String,
     #[serde(default)]
@@ -361,13 +365,13 @@ pub(super) struct UnsubscribePurgeRequest {
     pub(super) preview_token: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub(super) struct SnoozeRequest {
     pub(super) message_id: String,
     pub(super) until: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub(super) struct InviteReplyRequest {
     pub(super) message_id: String,
     pub(super) action: mxr_protocol::CalendarInviteActionData,
@@ -375,7 +379,7 @@ pub(super) struct InviteReplyRequest {
     pub(super) dry_run: bool,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub(super) struct LlmConfigRequest {
     pub(super) enabled: bool,
     pub(super) base_url: String,

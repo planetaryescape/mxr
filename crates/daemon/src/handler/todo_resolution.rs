@@ -31,7 +31,7 @@ struct RuleResolution {
 }
 
 pub(super) async fn scan_messages(state: &AppState, message_ids: &[MessageId]) {
-    if message_ids.is_empty() || !state.config_snapshot().todo.enabled {
+    if message_ids.is_empty() || !state.config_snapshot().todos_enabled() {
         return;
     }
     let mut expanded_ids = message_ids.to_vec();

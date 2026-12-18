@@ -23,6 +23,7 @@ export interface ActivityEntry {
   tier: ActivityTier;
   context: Record<string, unknown> | null;
   redacted: boolean;
+  mutation_id?: string | null;
 }
 
 export interface ActivityCursor {

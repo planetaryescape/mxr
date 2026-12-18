@@ -1,0 +1,645 @@
+{
+  "digest": {
+    "changed": [
+      {
+        "account_id": "190b5fb4-5733-5322-8aa6-5f775e603573",
+        "count": 3,
+        "fact": "Parcel delivered",
+        "fact_source": "rule",
+        "id": "parcel|01a28171-70ce-76c1-a018-3ce2fb2e1349",
+        "latest_at": "2026-12-16T20:45:11Z",
+        "latest_message_pinned": false,
+        "latest_thread_id": "6b2e0db6-ef26-5398-b5e0-52a7ff150caf",
+        "message_ids": [
+          "ad81603e-27c9-5d30-a71a-6b146eb5b027",
+          "0f49f9c8-2208-584f-9d43-e371ff141543",
+          "f1b3dc4c-4226-5e27-b9c7-3269239614a4"
+        ],
+        "provenance": [
+          {
+            "evidence": "delivery status delivered",
+            "field": "state",
+            "source": "heuristic"
+          }
+        ],
+        "section": "changed",
+        "seen_revision": "bcbf8e7d0b44d337442a0604912aedf62c41325743c6a48c88fdef6a2245ba33",
+        "setting": "every_digest",
+        "signal": "changed",
+        "source_key": "parcel:01a28171-70ce-76c1-a018-3ce2fb2e1349",
+        "source_name": "Parcel Supply Co",
+        "thread_ids": [
+          "6b2e0db6-ef26-5398-b5e0-52a7ff150caf"
+        ],
+        "todo_title": "Check delivery from Parcel Supply Co",
+        "tracker": {
+          "delivery_id": "01a28171-70ce-76c1-a018-3ce2fb2e1349",
+          "kind": "parcel",
+          "order_number": "ORD-49595",
+          "outcome": "good",
+          "state": "delivered",
+          "state_label": "delivered",
+          "step": 3,
+          "steps": [
+            "ordered",
+            "shipped",
+            "out for delivery"
+          ]
+        },
+        "unread": true,
+        "why": "Here because: delivery update."
+      },
+      {
+        "account_id": "66564acb-a31b-5f53-8945-ecf0e09d3bf9",
+        "count": 3,
+        "fact": "Parcel delivered",
+        "fact_source": "rule",
+        "id": "parcel|01a28174-0264-720e-a41e-9a251a06141d",
+        "latest_at": "2026-12-16T20:45:11Z",
+        "latest_message_pinned": false,
+        "latest_thread_id": "174dc662-d6d9-54aa-916a-fcbf0fc11865",
+        "message_ids": [
+          "1b7f975c-9294-53e7-acc8-9016bceeaf0a",
+          "7c63683d-b2cc-52ce-914f-7d194dd599f8",
+          "2c01b3a3-9737-5b57-9537-04d9cf5f85c1"
+        ],
+        "provenance": [
+          {
+            "evidence": "delivery status delivered",
+            "field": "state",
+            "source": "heuristic"
+          }
+        ],
+        "section": "changed",
+        "seen_revision": "3c39d4df5fbc40dd7072822502f75be4b2e3222404b5ddf079897481ad00a6ea",
+        "setting": "every_digest",
+        "signal": "changed",
+        "source_key": "parcel:01a28174-0264-720e-a41e-9a251a06141d",
+        "source_name": "Parcel Supply Co",
+        "thread_ids": [
+          "174dc662-d6d9-54aa-916a-fcbf0fc11865"
+        ],
+        "todo_title": "Check delivery from Parcel Supply Co",
+        "tracker": {
+          "delivery_id": "01a28174-0264-720e-a41e-9a251a06141d",
+          "kind": "parcel",
+          "order_number": "ORD-49595",
+          "outcome": "good",
+          "state": "delivered",
+          "state_label": "delivered",
+          "step": 3,
+          "steps": [
+            "ordered",
+            "shipped",
+            "out for delivery"
+          ]
+        },
+        "unread": true,
+        "why": "Here because: delivery update."
+      },
+      {
+        "account_id": "190b5fb4-5733-5322-8aa6-5f775e603573",
+        "count": 1,
+        "fact": "Parcel out for delivery",
+        "fact_source": "rule",
+        "id": "parcel|01a28171-3302-7793-bd7d-54d39740f884",
+        "latest_at": "2026-12-16T19:37:11Z",
+        "latest_message_pinned": false,
+        "latest_thread_id": "75020a8f-4483-5bb2-bd7b-958b6045385c",
+        "link": {
+          "domain": "usps.com",
+          "url": "https://tools.usps.com/go/TrackConfirmAction?tLabels=9400111899560438600329"
+        },
+        "message_ids": [
+          "0820584d-dd40-5da3-a627-ca654655a70c"
+        ],
+        "provenance": [
+          {
+            "evidence": "delivery status out_for_delivery",
+            "field": "state",
+            "source": "heuristic"
+          }
+        ],
+        "section": "changed",
+        "seen_revision": "7ec2ebad122fb258eedcb408266b8a099cf97e0e0e2ebce530f7a5ff75d41517",
+        "setting": "every_digest",
+        "signal": "changed",
+        "source_key": "parcel:01a28171-3302-7793-bd7d-54d39740f884",
+        "source_name": "usps",
+        "thread_ids": [
+          "75020a8f-4483-5bb2-bd7b-958b6045385c"
+        ],
+        "todo_title": "Check delivery from usps",
+        "tracker": {
+          "delivery_id": "01a28171-3302-7793-bd7d-54d39740f884",
+          "detail": "Expected by Wed 16 Dec",
+          "kind": "parcel",
+          "outcome": "progress",
+          "state": "out_for_delivery",
+          "state_label": "out for delivery",
+          "step": 2,
+          "steps": [
+            "ordered",
+            "shipped",
+            "out for delivery"
+          ],
+          "tracking_number": "9400111899560438600329"
+        },
+        "unread": true,
+        "why": "Here because: delivery update."
+      }
+    ],
+    "cut": {
+      "at": "2026-12-16T16:30:00Z",
+      "cuts": [
+        "08:00",
+        "16:30"
+      ],
+      "label": "16:30",
+      "next_at": "2026-12-17T08:00:00Z",
+      "next_label": "08:00",
+      "previous_at": "2026-12-16T08:00:00Z",
+      "title": "Yesterday afternoon's digest"
+    },
+    "expired_count": 0,
+    "generated_at": "2026-12-17T00:51:36.982378481Z",
+    "header": "Notifications gathered twice a day. Read the digest, then let go.",
+    "headline": "18 need a look, 12 changed. 4530 routine from 61 sources.",
+    "let_go_line": "Let go of 14754 updates from 52 sources, 533 of them not shown (tuned or expired); 3 also in Todos stay there.",
+    "message_count": 14228,
+    "muted_total": 0,
+    "needs_a_look": [
+      {
+        "account_id": "190b5fb4-5733-5322-8aa6-5f775e603573",
+        "auto_todo": {
+          "reason_code": "not_recorded",
+          "reason_text": "Not created automatically: it arrived before mxr kept sender checks.",
+          "state": "not_created"
+        },
+        "count": 1,
+        "fact": "Security alert: New sign-in from Chrome on Windows",
+        "fact_message_id": "fda244fd-d5c2-5a2d-9bb7-29898eb2173c",
+        "fact_source": "subject",
+        "id": "190b5fb4-5733-5322-8aa6-5f775e603573|google.com|needs|security alert: new sign-in from chrome on windows",
+        "latest_at": "2026-12-16T14:48:00Z",
+        "latest_message_id": "fda244fd-d5c2-5a2d-9bb7-29898eb2173c",
+        "latest_message_pinned": false,
+        "latest_thread_id": "105e59a4-77f9-57a0-bc94-69b7ab7236e3",
+        "message_ids": [
+          "fda244fd-d5c2-5a2d-9bb7-29898eb2173c"
+        ],
+        "provenance": [
+          {
+            "evidence": "the subject, cleaned",
+            "field": "fact",
+            "source": "rule"
+          },
+          {
+            "evidence": "sign-in alert default",
+            "field": "window",
+            "source": "default"
+          }
+        ],
+        "section": "needs_a_look",
+        "seen_revision": "ded1dc887b720c75e3f4ea2f0095c4cdd28411065531adc8c14996d851c59c3a",
+        "sender_email": "no-reply@accounts.google.com",
+        "setting": "every_digest",
+        "signal": "needs_you",
+        "source_key": "google.com",
+        "source_name": "Google (accounts.google.com)",
+        "thread_ids": [
+          "105e59a4-77f9-57a0-bc94-69b7ab7236e3"
+        ],
+        "time_label": "14:48",
+        "todo_suggestion": "Suggested to-do: new sign-in alert from Google (accounts.google.com) (rule). t adds it. Not created automatically: it arrived before mxr kept sender checks.",
+        "todo_title": "Check new sign-in to Google (accounts.google.com)",
+        "unread": true,
+        "why": "Here because: an account security notice (rule). In the 16:30 digest."
+      },
+      {
+        "account_id": "190b5fb4-5733-5322-8aa6-5f775e603573",
+        "auto_todo": {
+          "reason_code": "not_recorded",
+          "reason_text": "Not created automatically: it arrived before mxr kept sender checks.",
+          "state": "not_created"
+        },
+        "count": 1,
+        "fact": "Payout of R 4,210.00 failed: bank declined",
+        "fact_message_id": "cca21e29-fe95-597a-90c1-28316b60dc29",
+        "fact_source": "subject",
+        "id": "190b5fb4-5733-5322-8aa6-5f775e603573|stripe.com|needs|payout of r <n> failed: bank declined",
+        "latest_at": "2026-12-16T13:06:00Z",
+        "latest_message_id": "cca21e29-fe95-597a-90c1-28316b60dc29",
+        "latest_message_pinned": false,
+        "latest_thread_id": "98461bfe-9da9-5b36-ac53-0ced1fe0af6d",
+        "message_ids": [
+          "cca21e29-fe95-597a-90c1-28316b60dc29"
+        ],
+        "numbers": [
+          {
+            "raw": "R 4,210.00",
+            "unit": "ZAR",
+            "value": 4210.0
+          }
+        ],
+        "provenance": [
+          {
+            "evidence": "the subject, cleaned",
+            "field": "fact",
+            "source": "rule"
+          },
+          {
+            "evidence": "quoted from the email: R 4,210.00",
+            "field": "numbers",
+            "source": "rule"
+          }
+        ],
+        "section": "needs_a_look",
+        "seen_revision": "6dee9bad6ee48aa7cb1d0e3ea8b2c722f2c99935523038e75f9b799e65c222c9",
+        "sender_email": "notifications@stripe.com",
+        "setting": "every_digest",
+        "signal": "needs_you",
+        "source_key": "stripe.com",
+        "source_name": "Stripe (stripe.com)",
+        "thread_ids": [
+          "98461bfe-9da9-5b36-ac53-0ced1fe0af6d"
+        ],
+        "time_label": "13:06",
+        "todo_suggestion": "Suggested to-do: failed payment from Stripe (stripe.com) (rule). t adds it. Not created automatically: it arrived before mxr kept sender checks.",
+        "todo_title": "Fix failed payment to Stripe (stripe.com)",
+        "unread": true,
+        "why": "Here because: automated sender (rule). In the 16:30 digest."
+      },
+      {
+        "account_id": "190b5fb4-5733-5322-8aa6-5f775e603573",
+        "auto_todo": {
+          "reason_code": "not_recorded",
+          "reason_text": "Not created automatically: it arrived before mxr kept sender checks.",
+          "state": "not_created"
+        },
+        "count": 1,
+        "fact": "We can't process your payment",
+        "fact_message_id": "8ae4f1e5-406c-5fa9-b138-f995447af67b",
+        "fact_source": "subject",
+        "id": "190b5fb4-5733-5322-8aa6-5f775e603573|spotify.com|needs|we can't process your payment",
+        "latest_at": "2026-12-16T00:37:11Z",
+        "latest_message_id": "8ae4f1e5-406c-5fa9-b138-f995447af67b",
+        "latest_message_pinned": false,
+        "latest_thread_id": "ed97d893-13e8-5bba-b7e2-09c0331b0f7d",
+        "message_ids": [
+          "8ae4f1e5-406c-5fa9-b138-f995447af67b"
+        ],
+        "numbers": [
+          {
+            "raw": "\u00a311.99",
+            "unit": "GBP",
+            "value": 11.99
+          }
+        ],
+        "provenance": [
+          {
+            "evidence": "the subject, cleaned",
+            "field": "fact",
+            "source": "rule"
+          },
+          {
+            "evidence": "quoted from the email: \u00a311.99",
+            "field": "numbers",
+            "source": "rule"
+          }
+        ],
+        "section": "needs_a_look",
+        "seen_revision": "e7e7e69975d0953cc4dbe57db063625cf64cbe8d78ab341b023b203897a43eaa",
+        "sender_email": "no-reply@spotify.com",
+        "setting": "every_digest",
+        "signal": "needs_you",
+        "source_key": "spotify.com",
+        "source_name": "Spotify (spotify.com)",
+        "thread_ids": [
+          "ed97d893-13e8-5bba-b7e2-09c0331b0f7d"
+        ],
+        "time_label": "00:37",
+        "todo_suggestion": "Suggested to-do: failed payment from Spotify (spotify.com) (rule). t adds it. Not created automatically: it arrived before mxr kept sender checks.",
+        "todo_title": "Fix failed payment to Spotify (spotify.com)",
+        "unread": true,
+        "why": "Here because: repeated subject templates with bulk precedence, and no correspondence history (rule). In the 16:30 digest."
+      }
+    ],
+    "routine": [
+      {
+        "account_id": "190b5fb4-5733-5322-8aa6-5f775e603573",
+        "count": 238,
+        "fact": "Research notes: terminal workflows",
+        "fact_message_id": "b4cc6e9a-b5f3-52f1-85a0-6ae7e646f306",
+        "fact_source": "subject",
+        "id": "190b5fb4-5733-5322-8aa6-5f775e603573|foundry.example|source",
+        "latest_at": "2026-12-16T02:15:11Z",
+        "latest_message_id": "b4cc6e9a-b5f3-52f1-85a0-6ae7e646f306",
+        "latest_message_pinned": false,
+        "latest_thread_id": "080a03cf-08ab-5aca-a5e6-73c9f269800d",
+        "message_ids": [
+          "b4cc6e9a-b5f3-52f1-85a0-6ae7e646f306",
+          "a09fa2b7-2c23-5651-8fed-5d98545580b9",
+          "9af66e26-2972-5be0-97da-3ffafba5a156"
+        ],
+        "provenance": [
+          {
+            "evidence": "the subject, cleaned",
+            "field": "fact",
+            "source": "rule"
+          }
+        ],
+        "section": "routine",
+        "seen_revision": "b78595a719a0f9b64871f69400a72e66f4970510e6e762ca1832613100e04e3d",
+        "sender_email": "nora@foundry.example",
+        "setting": "every_digest",
+        "signal": "routine",
+        "source_key": "foundry.example",
+        "source_name": "Nora Kim",
+        "thread_ids": [
+          "080a03cf-08ab-5aca-a5e6-73c9f269800d",
+          "6392f8a4-7a8b-5de2-a92a-6ced4097c79f",
+          "252ddd12-7e38-5f24-8938-96ddd6884b76"
+        ],
+        "todo_title": "Check Nora Kim (foundry.example): Research notes: terminal workflows",
+        "unread": true,
+        "why": "Here because: copied to you, or sent to a crowd, and not your turn (rule). In the 16:30 digest."
+      },
+      {
+        "account_id": "190b5fb4-5733-5322-8aa6-5f775e603573",
+        "count": 236,
+        "fact": "Research notes: terminal workflows",
+        "fact_message_id": "97e4cff2-2f0d-5fa3-8edf-44d4b86d7af5",
+        "fact_source": "subject",
+        "id": "190b5fb4-5733-5322-8aa6-5f775e603573|workbench.example|source",
+        "latest_at": "2026-12-16T01:28:11Z",
+        "latest_message_id": "97e4cff2-2f0d-5fa3-8edf-44d4b86d7af5",
+        "latest_message_pinned": false,
+        "latest_thread_id": "080a03cf-08ab-5aca-a5e6-73c9f269800d",
+        "message_ids": [
+          "97e4cff2-2f0d-5fa3-8edf-44d4b86d7af5",
+          "40fe52c3-18ff-5347-96e9-d8f7593f3b9a",
+          "69952d48-44f8-527b-ac21-afd4fed19d7f"
+        ],
+        "provenance": [
+          {
+            "evidence": "the subject, cleaned",
+            "field": "fact",
+            "source": "rule"
+          }
+        ],
+        "section": "routine",
+        "seen_revision": "26d823884722ce36d5eb699428309dc60546bc7d3eaaf601a77abb51c4e23c2c",
+        "sender_email": "leo@workbench.example",
+        "setting": "every_digest",
+        "signal": "routine",
+        "source_key": "workbench.example",
+        "source_name": "Leo Park",
+        "thread_ids": [
+          "080a03cf-08ab-5aca-a5e6-73c9f269800d",
+          "7f02c587-a477-580d-bb45-4fba200527fb",
+          "252ddd12-7e38-5f24-8938-96ddd6884b76"
+        ],
+        "todo_title": "Check Leo Park (workbench.example): Research notes: terminal workflows",
+        "unread": true,
+        "why": "Here because: copied to you, or sent to a crowd, and not your turn (rule). In the 16:30 digest."
+      },
+      {
+        "account_id": "190b5fb4-5733-5322-8aa6-5f775e603573",
+        "count": 235,
+        "fact": "Incident note",
+        "fact_message_id": "82595cd4-8678-5ab2-9ecc-5a9596586c17",
+        "fact_source": "subject",
+        "id": "190b5fb4-5733-5322-8aa6-5f775e603573|meridian.example|source",
+        "latest_at": "2026-12-15T18:37:11Z",
+        "latest_message_id": "82595cd4-8678-5ab2-9ecc-5a9596586c17",
+        "latest_message_pinned": false,
+        "latest_thread_id": "17e46cd8-30b1-5e8c-891d-20462805545d",
+        "message_ids": [
+          "82595cd4-8678-5ab2-9ecc-5a9596586c17",
+          "ce6f6528-d098-5015-b899-2875b8286391",
+          "ac60da5b-1cfa-5258-81cd-75b16c6489e0"
+        ],
+        "provenance": [
+          {
+            "evidence": "the subject, cleaned",
+            "field": "fact",
+            "source": "rule"
+          }
+        ],
+        "section": "routine",
+        "seen_revision": "e940eb115ecfd74466744c8fb73232cca056ee36677c4fe7e053fc4431b998d0",
+        "sender_email": "iris@meridian.example",
+        "setting": "every_digest",
+        "signal": "routine",
+        "source_key": "meridian.example",
+        "source_name": "Iris Chen",
+        "thread_ids": [
+          "17e46cd8-30b1-5e8c-891d-20462805545d",
+          "33b4a22c-f365-5f7c-9035-3316f3d7c624",
+          "9fbbc47a-d65c-5568-97f4-86bcb3f2dfbd"
+        ],
+        "todo_title": "Check Iris Chen (meridian.example): Incident note",
+        "unread": true,
+        "why": "Here because: a notice from a work tool (rule). In the 16:30 digest."
+      }
+    ],
+    "selection_token": "1b26ddec42a64bb8",
+    "since": {
+      "label": "arriving for 08:00",
+      "lines": [
+        {
+          "account_id": "66564acb-a31b-5f53-8945-ecf0e09d3bf9",
+          "count": 68,
+          "delta": {
+            "against": "2026-12-16T20:46:11Z",
+            "change": -24.4640811651121,
+            "previous_raw": "\u00a3244.44",
+            "raw": "\u00a3184.64",
+            "text": "down 24% on 16 Dec"
+          },
+          "fact": "Payment received, thank you",
+          "fact_message_id": "94a0b3eb-8124-5d9c-b4d8-c93d1dc3924b",
+          "fact_source": "subject",
+          "id": "66564acb-a31b-5f53-8945-ecf0e09d3bf9|mxr.local|since",
+          "in_todo": "already in Todos",
+          "latest_at": "2026-12-16T23:46:11Z",
+          "latest_message_id": "94a0b3eb-8124-5d9c-b4d8-c93d1dc3924b",
+          "latest_message_pinned": false,
+          "latest_thread_id": "2d3edc26-7131-59fa-b700-1f559d298da9",
+          "message_ids": [
+            "94a0b3eb-8124-5d9c-b4d8-c93d1dc3924b",
+            "fa24e881-007d-5d0e-8b60-29223698eb47",
+            "ec6f0b2d-4ed0-52cc-9d4d-0eba226a5395"
+          ],
+          "numbers": [
+            {
+              "raw": "\u00a3184.64",
+              "unit": "GBP",
+              "value": 184.64
+            }
+          ],
+          "provenance": [
+            {
+              "evidence": "the subject, cleaned",
+              "field": "fact",
+              "source": "rule"
+            },
+            {
+              "evidence": "quoted from the email: \u00a3184.64",
+              "field": "numbers",
+              "source": "rule"
+            },
+            {
+              "evidence": "\u00a3184.64 against \u00a3244.44 on 16 Dec",
+              "field": "delta",
+              "source": "code"
+            }
+          ],
+          "section": "changed",
+          "seen_revision": "78efc34e5ef93c09d6add90021ba8d1a9197195a8f4917280666db839936485b",
+          "sender_email": "accounts@fernhill.demo.mxr.local",
+          "setting": "every_digest",
+          "signal": "changed",
+          "source_key": "mxr.local",
+          "source_name": "Fernhill Hosting",
+          "thread_ids": [
+            "2d3edc26-7131-59fa-b700-1f559d298da9",
+            "ceabaf68-c2c1-5dba-a32b-56b7681f1684",
+            "82ecd312-2957-5324-b1b3-6d3b4da70fdb"
+          ],
+          "todo_id": "todo_9358006f98f24dc89a4f8e4f61972194",
+          "todo_title": "Check Fernhill Hosting (fernhill.demo.mxr.local): Payment received, thank you",
+          "unread": true,
+          "why": "Here because: a bill, receipt or payment notice (rule). In the 08:00 digest."
+        },
+        {
+          "account_id": "190b5fb4-5733-5322-8aa6-5f775e603573",
+          "count": 78,
+          "delta": {
+            "against": "2026-12-16T19:59:11Z",
+            "change": -24.4640811651121,
+            "previous_raw": "\u00a3244.44",
+            "raw": "\u00a3184.64",
+            "text": "down 24% on 16 Dec"
+          },
+          "fact": "Your Fernhill Hosting bill is ready",
+          "fact_message_id": "d4c188ce-86be-5004-b8a5-f00eeedbfbae",
+          "fact_source": "subject",
+          "id": "190b5fb4-5733-5322-8aa6-5f775e603573|mxr.local|since",
+          "in_todo": "already in Todos",
+          "latest_at": "2026-12-16T23:16:11Z",
+          "latest_message_id": "b1b8de0c-0239-50fe-b054-d0720b258f81",
+          "latest_message_pinned": false,
+          "latest_thread_id": "640fd3f1-23b7-553f-8269-f1231e699b1c",
+          "message_ids": [
+            "b1b8de0c-0239-50fe-b054-d0720b258f81",
+            "7934a01a-f4e2-5687-9d4f-b4f757514948",
+            "3be214db-d665-515c-88f7-ed069b0b3c9d"
+          ],
+          "numbers": [
+            {
+              "raw": "\u00a3184.64",
+              "unit": "GBP",
+              "value": 184.64
+            }
+          ],
+          "provenance": [
+            {
+              "evidence": "the subject, cleaned",
+              "field": "fact",
+              "source": "rule"
+            },
+            {
+              "evidence": "quoted from the email: \u00a3184.64",
+              "field": "numbers",
+              "source": "rule"
+            },
+            {
+              "evidence": "\u00a3184.64 against \u00a3244.44 on 16 Dec",
+              "field": "delta",
+              "source": "code"
+            }
+          ],
+          "section": "changed",
+          "seen_revision": "c507b492e2e5e20b1e4999c9c0994ea3c56e45e757b515d39ad5715d53bdcb90",
+          "sender_email": "accounts@fernhill.demo.mxr.local",
+          "setting": "every_digest",
+          "signal": "changed",
+          "source_key": "mxr.local",
+          "source_name": "Fernhill Hosting",
+          "thread_ids": [
+            "640fd3f1-23b7-553f-8269-f1231e699b1c",
+            "09da0b23-5359-50bd-ae43-2ccb3c111424",
+            "a7bb7411-f83b-5e3c-a1f9-368590cd010b"
+          ],
+          "todo_id": "todo_a9ca0005931647ae85306b5ced28a4d1",
+          "todo_title": "Check Fernhill Hosting (fernhill.demo.mxr.local): Your Fernhill Hosting bill is ready",
+          "unread": true,
+          "why": "Here because: a notice about your account (rule). In the 08:00 digest."
+        },
+        {
+          "account_id": "190b5fb4-5733-5322-8aa6-5f775e603573",
+          "count": 1,
+          "fact": "3 issues moved to Done in Q4 Launch",
+          "fact_message_id": "f489d174-5892-57e0-9c8c-ba925a137177",
+          "fact_source": "subject",
+          "id": "190b5fb4-5733-5322-8aa6-5f775e603573|linear.app|since",
+          "latest_at": "2026-12-16T20:33:35Z",
+          "latest_message_id": "f489d174-5892-57e0-9c8c-ba925a137177",
+          "latest_message_pinned": false,
+          "latest_thread_id": "d9a3d40a-ec77-58fa-b391-de2ca2c38d77",
+          "link": {
+            "domain": "linear.app",
+            "url": "https://linear.app/acme/project/q4-launch"
+          },
+          "message_ids": [
+            "f489d174-5892-57e0-9c8c-ba925a137177"
+          ],
+          "numbers": [
+            {
+              "raw": "3 issues",
+              "unit": "issue",
+              "value": 3.0
+            }
+          ],
+          "provenance": [
+            {
+              "evidence": "the subject, cleaned",
+              "field": "fact",
+              "source": "rule"
+            },
+            {
+              "evidence": "quoted from the email: 3 issues",
+              "field": "numbers",
+              "source": "rule"
+            },
+            {
+              "evidence": "the first link named by the words around it",
+              "field": "link",
+              "source": "rule"
+            }
+          ],
+          "section": "changed",
+          "seen_revision": "1811871c04e70404b8ec82f22b034fb10cc39e698d1e0a71b85a1698b45e5f1e",
+          "sender_email": "notifications@linear.app",
+          "setting": "every_digest",
+          "signal": "new_source",
+          "source_key": "linear.app",
+          "source_name": "Linear",
+          "thread_ids": [
+            "d9a3d40a-ec77-58fa-b391-de2ca2c38d77"
+          ],
+          "todo_title": "Check Linear (linear.app): 3 issues moved to Done in Q4 Launch",
+          "unread": true,
+          "why": "Here because: automated sender (rule). In the 08:00 digest."
+        }
+      ],
+      "message_count": 154,
+      "source_count": 8
+    },
+    "source_count": 50,
+    "source_total": 54
+  },
+  "kind": "UpdatesDigest"
+}

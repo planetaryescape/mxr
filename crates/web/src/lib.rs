@@ -25,16 +25,20 @@ mod messages_routes;
 mod middleware;
 mod mode_routes;
 mod openapi;
+mod openapi_narrow;
+mod openapi_schemas;
 mod place_routes;
 mod promise_routes;
 mod reading_routes;
 mod record_routes;
+mod remote_admin;
 mod remote_authority;
 mod remote_browser;
 pub mod remote_gateway;
 #[cfg(test)]
 mod remote_gateway_tests;
 mod remote_passkey;
+mod remote_push;
 mod request_types;
 mod routes_v6;
 mod row_labels;
@@ -1950,14 +1954,18 @@ async fn unsubscribe(
     Json(request): Json<UnsubscribeRequest>,
 ) -> Result<Json<serde_json::Value>, BridgeError> {
     ensure_authorized(&headers, auth.token.as_deref(), &state.config.auth_token)?;
-    let _ = ack_request(
+    match ipc_request(
         &state.config.socket_path,
         Request::Unsubscribe {
             message_id: parse_message_id(&request.message_id)?,
         },
     )
-    .await?;
-    Ok(Json(json!({ "ok": true })))
+    .await?
+    {
+        ResponseData::Ack => Ok(Json(json!({ "ok": true }))),
+        ResponseData::UnsubscribePage { url } => Ok(Json(json!({ "ok": true, "open_url": url }))),
+        _ => Err(BridgeError::UnexpectedResponse),
+    }
 }
 
 async fn unsubscribe_purge(
@@ -2500,6 +2508,7 @@ async fn start_auth_session(
             account: request.account,
             reauthorize: request.reauthorize,
             flow: request.flow,
+            redirect_port: request.redirect_port,
         },
     )
     .await?
@@ -2562,6 +2571,7 @@ async fn complete_auth_session(
         Request::CompleteAuthSession {
             session_id: mxr_protocol::AuthSessionId(session_id),
             save_account: request.save_account,
+            authorization: request.authorization,
         },
     )
     .await?
@@ -2827,6 +2837,35 @@ fn map_bridge_error(error: ClientError) -> BridgeError {
             details,
             ..
         } if code == "draft_revision_conflict" => BridgeError::DraftConflict { message, details },
+        ClientError::Daemon {
+            message,
+            code,
+            details,
+            ..
+        } if code == "remote_grant_required" || code == "remote_admin_refused" => {
+            BridgeError::Forbidden {
+                message,
+                code,
+                details,
+            }
+        }
+        ClientError::Daemon { message, code, .. }
+            if matches!(
+                code.as_str(),
+                "remote_target_not_found" | "remote_request_expired" | "remote_request_conflict"
+            ) =>
+        {
+            let status = match code.as_str() {
+                "remote_target_not_found" => StatusCode::NOT_FOUND,
+                "remote_request_expired" => StatusCode::GONE,
+                _ => StatusCode::CONFLICT,
+            };
+            BridgeError::RemoteTarget {
+                status,
+                message,
+                code,
+            }
+        }
         ClientError::Daemon {
             message,
             kind,
@@ -3763,6 +3802,8 @@ fn subscription_summary_view(subscription: SubscriptionSummary) -> serde_json::V
         "sender_name": subscription.sender_name,
         "sender_email": subscription.sender_email,
         "message_count": subscription.message_count,
+        "opened_count": subscription.opened_count,
+        "archived_unread_count": subscription.archived_unread_count,
         "latest_message_id": subscription.latest_message_id,
         "latest_thread_id": subscription.latest_thread_id,
         "latest_subject": subscription.latest_subject,
@@ -4242,8 +4283,8 @@ async fn list_subscriptions(
     }
 }
 
-#[derive(Debug, Deserialize)]
-struct CreateSavedSearchBody {
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub(crate) struct CreateSavedSearchBody {
     name: String,
     query: String,
     #[serde(default)]
@@ -4278,8 +4319,8 @@ async fn create_saved_search(
     }
 }
 
-#[derive(Debug, Deserialize)]
-struct DeleteSavedSearchBody {
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub(crate) struct DeleteSavedSearchBody {
     name: String,
 }
 
@@ -4297,8 +4338,8 @@ async fn delete_saved_search(
     .await
 }
 
-#[derive(Debug, Deserialize)]
-struct UpdateSavedSearchBody {
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub(crate) struct UpdateSavedSearchBody {
     name: String,
     #[serde(default)]
     new_name: Option<String>,
@@ -4345,8 +4386,8 @@ async fn update_saved_search(
     }
 }
 
-#[derive(Debug, Deserialize)]
-struct CreateLabelBody {
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub(crate) struct CreateLabelBody {
     name: String,
     #[serde(default)]
     color: Option<String>,
@@ -4379,8 +4420,8 @@ async fn create_label(
     )
 }
 
-#[derive(Debug, Deserialize)]
-struct RenameLabelBody {
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub(crate) struct RenameLabelBody {
     old: String,
     new: String,
     #[serde(default)]
@@ -4412,8 +4453,8 @@ async fn rename_label(
     )
 }
 
-#[derive(Debug, Deserialize)]
-struct DeleteLabelBody {
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub(crate) struct DeleteLabelBody {
     name: String,
     #[serde(default)]
     account_id: Option<String>,
@@ -4934,9 +4975,34 @@ async fn list_invites(
     )
     .await?
     {
-        ResponseData::Invites { invites } => Ok(Json(json!({ "invites": invites }))),
+        ResponseData::Invites { invites } => {
+            let message_ids = invites
+                .iter()
+                .map(|invite| invite.message_id.clone())
+                .collect::<Vec<_>>();
+            let threads = list_envelopes_by_message_ids(&state.config.socket_path, &message_ids)
+                .await?
+                .into_iter()
+                .map(|envelope| (envelope.id, envelope.thread_id))
+                .collect::<HashMap<_, _>>();
+            let invites = invites
+                .iter()
+                .map(|invite| InviteView {
+                    thread_id: threads.get(&invite.message_id),
+                    invite,
+                })
+                .collect::<Vec<_>>();
+            Ok(Json(json!({ "invites": invites })))
+        }
         _ => Err(BridgeError::UnexpectedResponse),
     }
+}
+
+#[derive(Serialize)]
+struct InviteView<'a> {
+    #[serde(flatten)]
+    invite: &'a mxr_protocol::CalendarInviteData,
+    thread_id: Option<&'a ThreadId>,
 }
 
 #[derive(serde::Deserialize)]
@@ -5049,8 +5115,8 @@ async fn reopen_delivery(
     }
 }
 
-#[derive(serde::Deserialize)]
-struct ScanDeliveriesRequest {
+#[derive(serde::Deserialize, utoipa::ToSchema)]
+pub(crate) struct ScanDeliveriesRequest {
     since_days: Option<u32>,
     #[serde(default)]
     dry_run: bool,
@@ -5213,8 +5279,8 @@ async fn trigger_semantic_reindex(
 #[cfg(test)]
 mod tests;
 
-#[derive(Deserialize)]
-struct RuleTreatmentRequest {
+#[derive(Deserialize, utoipa::ToSchema)]
+pub(crate) struct RuleTreatmentRequest {
     form: mxr_protocol::RuleFormData,
     preview_token: Option<String>,
 }
@@ -5239,8 +5305,8 @@ async fn rule_treatment(
     }
 }
 
-#[derive(Deserialize)]
-struct RuleCategoriesRequest {
+#[derive(Deserialize, utoipa::ToSchema)]
+pub(crate) struct RuleCategoriesRequest {
     form: mxr_protocol::RuleFormData,
     preview_token: Option<String>,
     #[serde(default)]

@@ -148,8 +148,8 @@ selection and explanations as the CLI and TUI.
 
 Prefer a forward fix if sorting needs repair. Before downgrading to a binary
 without sorting or `cc:` rule support, remove or migrate every account-scoped
-rule, every rule with a `cc:` condition, and every `set_treatment` action using
-the current binary. Disabling rules is insufficient because older binaries
+rule, every rule with a `cc:` condition, and every `set_treatment`, `spam` and
+`move` action using the current binary. Disabling rules is insufficient because older binaries
 deserialize every stored rule before filtering by enabled state and fail on
 unknown condition or action variants. Older binaries also ignore account scope,
 so remaining label, archive, or shell actions could run across accounts.
@@ -163,6 +163,8 @@ binaries that support it.
 - `star`
 - `mark-read`
 - `mark-unread`
+- `spam`
+- `move:NAME` moves the message out of the inbox into the label or folder `NAME`. On Gmail, `move:Archive` archives the message when no label has that name.
 - `add-label:NAME`
 - `remove-label:NAME`
 - `add-category:ID` and `remove-category:ID` (see [Personal categories](/guides/personal-categories/))

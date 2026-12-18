@@ -50,6 +50,10 @@ pub async fn authority(
     let origin = mxr_transport::https_origin(origin)?;
     let mut response = http()?
         .post(format!("{origin}/api/v1/remote/{route}"))
+        .header(
+            mxr_protocol::PEER_PROTOCOL_HEADER,
+            mxr_protocol::IPC_PROTOCOL_VERSION.to_string(),
+        )
         .json(&request)
         .send()
         .await

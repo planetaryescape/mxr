@@ -31,7 +31,7 @@
 - [Config](https://mxr.sh/reference/config.md): TOML schema for ~/.config/mxr/config.toml (Gmail, Outlook, IMAP, SMTP, JMAP, POP3, TLS modes, certificate pinning, custom keybindings)
 - [HTTP bridge](https://mxr.sh/reference/bridge.md): endpoints, auth, curl recipes
 - [MCP server](https://mxr.sh/reference/mcp.md): local stdio MCP tools, profile safety gates, account allowlists
-- [API route inventory](https://mxr.sh/reference/api-explorer/): read-only list of the daemon HTTP routes in the generated OpenAPI document; some live routes are missing (requires JS)
+- [API route inventory](https://mxr.sh/reference/api-explorer/): read-only list of every local daemon HTTP route in the generated OpenAPI 3.1 document (requires JS)
 
 ## Work with your mail
 

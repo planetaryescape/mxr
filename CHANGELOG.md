@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.6.347](https://github.com/planetaryescape/mxr/compare/v0.6.346...v0.6.347) (2026-12-17)
+
+
+### Features
+
+* **sdk:** configure public npm publishing for @planetaryescape/mxr-client and drop tag-scoped release npm cache ([#1308](https://github.com/planetaryescape/mxr/issues/1308)) ([921ae75](https://github.com/planetaryescape/mxr/commit/921ae7512bcf18daced416b5a194da6f0e892869))
+
+## [0.6.346](https://github.com/planetaryescape/mxr/compare/v0.6.345...v0.6.346) (2026-12-17)
+
+
+### Features
+
+* **ios:** add share extension, push entitlements, and compose attach menu ([#1303](https://github.com/planetaryescape/mxr/issues/1303)) ([03ae471](https://github.com/planetaryescape/mxr/commit/03ae471a86f97ad7518e3a93da18db72beb97920))
+
+## [0.6.345](https://github.com/planetaryescape/mxr/compare/v0.6.344...v0.6.345) (2026-12-17)
+
+
+### Features
+
+* local-first email infrastructure positioning, optional workflow flags, complete OpenAPI, and TypeScript bridge SDK ([#1304](https://github.com/planetaryescape/mxr/issues/1304)) ([c4c317b](https://github.com/planetaryescape/mxr/commit/c4c317bf34f6630cf2e36f8d39d529ccc6cbee33))
+
+## [0.6.344](https://github.com/planetaryescape/mxr/compare/v0.6.343...v0.6.344) (2026-12-17)
+
+
+### Features
+
+* **ios:** add native iOS mail app and APNs remote push support ([#1301](https://github.com/planetaryescape/mxr/issues/1301)) ([99a53f4](https://github.com/planetaryescape/mxr/commit/99a53f4edf27145d2ccc57c0f7685ef9df263ec8))
+* support ordered endpoint fallbacks behind LLM routes ([#1299](https://github.com/planetaryescape/mxr/issues/1299)) ([ea2886e](https://github.com/planetaryescape/mxr/commit/ea2886e710f11ab4394f4f3edcb81d53e1e2b2f6))
+
 ## [0.6.343](https://github.com/planetaryescape/mxr/compare/v0.6.342...v0.6.343) (2026-12-17)
 
 

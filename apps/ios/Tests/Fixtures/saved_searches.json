@@ -1,0 +1,38 @@
+{
+  "kind": "SavedSearches",
+  "searches": [
+    {
+      "account_id": null,
+      "created_at": "2026-12-17T00:46:01Z",
+      "icon": null,
+      "id": "01a28176-93f1-7618-ba68-07e1fe002ca3",
+      "name": "Unread today",
+      "position": 0,
+      "query": "is:unread date:today",
+      "search_mode": "lexical",
+      "sort": "DateDesc"
+    },
+    {
+      "account_id": null,
+      "created_at": "2026-12-17T00:46:01Z",
+      "icon": null,
+      "id": "01a28176-9417-73eb-8077-bfadcb3c8a55",
+      "name": "From boss",
+      "position": 0,
+      "query": "from:alice@work.com",
+      "search_mode": "lexical",
+      "sort": "DateDesc"
+    },
+    {
+      "account_id": null,
+      "created_at": "2026-12-17T00:46:01Z",
+      "icon": null,
+      "id": "01a28176-9431-7450-b9f1-1d98c29be624",
+      "name": "Owed replies",
+      "position": 0,
+      "query": "is:owed",
+      "search_mode": "lexical",
+      "sort": "DateDesc"
+    }
+  ]
+}

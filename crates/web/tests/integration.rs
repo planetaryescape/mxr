@@ -229,6 +229,85 @@ async fn openapi_documented_paths_are_reachable_by_documented_method() {
     );
 }
 
+#[tokio::test]
+async fn openapi_operations_declare_path_params_and_200_content() {
+    let temp = TempDir::new().unwrap();
+    let socket = temp.path().join("mxr.sock");
+    let _server = spawn_fake(&socket, |_| None, vec![]);
+    let addr = boot_bridge(socket).await;
+
+    let spec: serde_json::Value = reqwest::Client::new()
+        .get(format!("http://{addr}/api/v1/openapi.json"))
+        .bearer_auth(TEST_TOKEN)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+
+    let paths = spec["paths"].as_object().expect("OpenAPI paths object");
+    let mut problems = Vec::new();
+
+    for (path, methods) in paths {
+        let mut expected_params = std::collections::BTreeSet::new();
+        let mut rest = path.as_str();
+        while let Some(start) = rest.find('{') {
+            let after = &rest[start + 1..];
+            let Some(end) = after.find('}') else { break };
+            expected_params.insert(after[..end].to_string());
+            rest = &after[end + 1..];
+        }
+
+        let Some(methods) = methods.as_object() else {
+            continue;
+        };
+        for (method, op) in methods {
+            if !matches!(method.as_str(), "get" | "post" | "put" | "patch" | "delete") {
+                continue;
+            }
+            let declared_params: std::collections::BTreeSet<String> = op["parameters"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|p| p["in"] == "path")
+                .filter_map(|p| p["name"].as_str().map(ToString::to_string))
+                .collect();
+            if expected_params != declared_params {
+                problems.push(format!(
+                    "{} {} path params mismatch: template={:?}, declared={:?}",
+                    method.to_uppercase(),
+                    path,
+                    expected_params,
+                    declared_params
+                ));
+            }
+            if op["responses"]["200"]["content"].as_object().is_none() {
+                problems.push(format!(
+                    "{} {} missing 200 response content schema",
+                    method.to_uppercase(),
+                    path
+                ));
+            }
+            if op["responses"]["200"]["content"]["application/json"]["schema"]["$ref"].as_str()
+                == Some("#/components/schemas/ResponseData")
+            {
+                problems.push(format!(
+                    "{} {} still returns generic ResponseData union instead of its concrete variant",
+                    method.to_uppercase(),
+                    path
+                ));
+            }
+        }
+    }
+
+    assert!(
+        problems.is_empty(),
+        "OpenAPI operations must declare path parameters and 200 response content:\n{}",
+        problems.join("\n")
+    );
+}
+
 fn sample_path(path: &str) -> String {
     let id = "018f2f9d-1111-7111-8111-111111111111";
     let mut out = String::with_capacity(path.len());

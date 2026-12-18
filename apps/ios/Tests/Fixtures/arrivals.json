@@ -1,0 +1,208 @@
+{
+  "arrivals": {
+    "also": [
+      {
+        "bucket": "todo",
+        "count": 34,
+        "label": "34 in Todos"
+      },
+      {
+        "bucket": "archive",
+        "count": 72,
+        "label": "72 in Records"
+      }
+    ],
+    "classification_report": {
+      "clusters": [
+        {
+          "count": 12,
+          "examples": [
+            "f09e832d-3ff8-517a-b3a1-63e80f5baf5c",
+            "1f13dbde-77ef-548c-b394-697341c270c1",
+            "daae88c2-d747-5d7b-9437-f507dada9b97"
+          ],
+          "facts": {
+            "addressed": true,
+            "auto_generated": false,
+            "body_cached": true,
+            "bulk": false,
+            "has_list_id": false,
+            "has_unsubscribe": false,
+            "recipients": 1,
+            "sender_shape": "role address",
+            "templated_sender": false,
+            "written_to": false
+          },
+          "home": "updates",
+          "rule": "fallback",
+          "who": "machine"
+        },
+        {
+          "count": 4,
+          "examples": [
+            "2731bb04-3d38-513a-9474-9b6f983ff7ce",
+            "0d8c6027-df2a-5c8f-99dc-a6d762fe1947",
+            "d13626a6-300a-5be9-972b-23c265fce7b3"
+          ],
+          "facts": {
+            "addressed": true,
+            "auto_generated": false,
+            "body_cached": true,
+            "bulk": false,
+            "has_list_id": false,
+            "has_unsubscribe": false,
+            "recipients": 1,
+            "sender_shape": "role address",
+            "templated_sender": true,
+            "written_to": false
+          },
+          "home": "updates",
+          "rule": "fallback",
+          "who": "machine"
+        },
+        {
+          "count": 4,
+          "examples": [
+            "56671f74-5ef8-59ce-adc2-53d85d02dece",
+            "4912a411-7dad-5a95-89c8-c3049e918bd6",
+            "dee81768-daf7-5dce-8147-5dd7de313cd6"
+          ],
+          "facts": {
+            "addressed": true,
+            "auto_generated": false,
+            "body_cached": true,
+            "bulk": false,
+            "has_list_id": false,
+            "has_unsubscribe": true,
+            "recipients": 1,
+            "sender_shape": "role address",
+            "templated_sender": true,
+            "written_to": false
+          },
+          "home": "updates",
+          "rule": "fallback",
+          "who": "machine"
+        }
+      ],
+      "examined": 1000,
+      "fallback": 23,
+      "missing": 0,
+      "pending_body": 0,
+      "policy_version": "r4-1",
+      "stale": 0,
+      "truncated": true
+    },
+    "clear_line": "Clear. All 524 emails since 00:00 are accounted for.",
+    "counts": [
+      {
+        "bucket": "messages",
+        "count": 191,
+        "label": "191 Messages"
+      },
+      {
+        "bucket": "updates",
+        "count": 296,
+        "label": "296 Notices"
+      },
+      {
+        "bucket": "reading",
+        "count": 25,
+        "label": "25 Newsletters"
+      }
+    ],
+    "generated_at": "2026-12-17T00:51:35.177605083Z",
+    "latest_at": "2026-12-17T00:44:24Z",
+    "line": "Since 00:00: 524 arrived. 191 Messages \u00b7 296 Notices \u00b7 25 Newsletters \u00b7 12 spam. Also 34 in Todos, 72 in Records.",
+    "never_bury": "Your sorting choices win. List and automation evidence applies to this email, even from someone you've written to. Uncertain personal mail stays accessible; only a directed request or your reply-later timer creates your turn.",
+    "not_sure": [
+      {
+        "account_id": "190b5fb4-5733-5322-8aa6-5f775e603573",
+        "choices": [
+          {
+            "key": "m",
+            "label": "Messages",
+            "mode": "messages"
+          },
+          {
+            "key": "x",
+            "label": "Todos",
+            "mode": "todo"
+          },
+          {
+            "key": "u",
+            "label": "Notices",
+            "mode": "updates"
+          }
+        ],
+        "line": "Jon Bell copied you on \"Customer feedback from the design partner call\". Notices for now.",
+        "message_id": "084cc48b-62f2-56b0-aa79-448f55eb2f77",
+        "mode": "updates",
+        "sender_email": "jon@papertrail.example",
+        "sender_name": "Jon Bell",
+        "subject": "Customer feedback from the design partner call",
+        "thread_id": "ee8b564b-f9d5-50d9-91d2-b2a0c4b8f4de"
+      },
+      {
+        "account_id": "190b5fb4-5733-5322-8aa6-5f775e603573",
+        "choices": [
+          {
+            "key": "m",
+            "label": "Messages",
+            "mode": "messages"
+          },
+          {
+            "key": "x",
+            "label": "Todos",
+            "mode": "todo"
+          },
+          {
+            "key": "u",
+            "label": "Notices",
+            "mode": "updates"
+          }
+        ],
+        "line": "Priya Raman copied you on \"Re: Flight options for the Portland demo day\". Notices for now.",
+        "message_id": "0f5a7771-d6fd-5829-9baf-687bb26eea3e",
+        "mode": "updates",
+        "sender_email": "priya@atlas.example",
+        "sender_name": "Priya Raman",
+        "subject": "Re: Flight options for the Portland demo day",
+        "thread_id": "298a92e9-ffed-5848-9456-680792896ad7"
+      },
+      {
+        "account_id": "190b5fb4-5733-5322-8aa6-5f775e603573",
+        "choices": [
+          {
+            "key": "m",
+            "label": "Messages",
+            "mode": "messages"
+          },
+          {
+            "key": "x",
+            "label": "Todos",
+            "mode": "todo"
+          },
+          {
+            "key": "u",
+            "label": "Notices",
+            "mode": "updates"
+          }
+        ],
+        "line": "Priya Raman copied you on \"Flight options for the Portland demo day\". Notices for now.",
+        "message_id": "17b54e20-c366-5892-9424-e34b5b602ca6",
+        "mode": "updates",
+        "sender_email": "priya@atlas.example",
+        "sender_name": "Priya Raman",
+        "subject": "Flight options for the Portland demo day",
+        "thread_id": "298a92e9-ffed-5848-9456-680792896ad7"
+      }
+    ],
+    "not_sure_hint": "The rules disagreed or left its purpose unknown. X sends it where it belongs: m Messages, x Todos, u Notices, r Newsletters, e Records.",
+    "not_sure_line": "3 emails I wasn't sure about. Where should these go?",
+    "since": "2026-12-17T00:00:00Z",
+    "since_label": "00:00",
+    "total": 524,
+    "until": "2026-12-17T00:51:36.177605083Z"
+  },
+  "kind": "Arrivals"
+}

@@ -119,6 +119,16 @@ pub(crate) struct Proof {
     pub parent: String,
     pub kind: ProofKind,
     pub authority: Arc<RemoteAuthority>,
+    pub peer_protocol: u32,
+}
+
+/// The protocol the remote client declared on this request.
+pub(crate) fn peer_protocol(headers: &HeaderMap) -> u32 {
+    mxr_protocol::declared_peer_protocol(
+        headers
+            .get(mxr_protocol::PEER_PROTOCOL_HEADER)
+            .and_then(|value| value.to_str().ok()),
+    )
 }
 
 tokio::task_local! { static PROOF: Proof; }
@@ -199,8 +209,15 @@ pub(super) fn router_with_authority(
         passkeys,
         sign_in_limiter: Arc::new(SignInLimiter::new()),
     });
+    let push = crate::remote_push::RemotePushService::new(state.authority_client.socket());
     Ok(crate::router::app_with_state(app)
         .route("/api/v1/remote/ready", get(ready).with_state(state.clone()))
+        .route(
+            "/api/v1/remote/push/register",
+            post(crate::remote_push::register_push)
+                .delete(crate::remote_push::unregister_push)
+                .with_state(push),
+        )
         .route(
             "/api/v1/remote/browser-session",
             post(claim).with_state(state.clone()),
@@ -287,6 +304,7 @@ pub(super) fn router_with_authority(
             "/api/v1/remote/access/sign-out",
             post(crate::remote_passkey::sign_out).with_state(state.clone()),
         )
+        .merge(crate::remote_admin::routes(state.clone()))
         .layer(axum::middleware::from_fn_with_state(state, authorize))
         .layer(axum::middleware::from_fn(browser_security_headers)))
 }
@@ -300,6 +318,7 @@ pub(super) fn native_bearer_router(authority_client: Arc<RemoteAuthority>) -> Ro
     let config = WebServerConfig::new(authority_client.socket().to_path_buf(), token)
         .with_auto_local_token(false);
     let app = AppState::new(config);
+    let push = crate::remote_push::RemotePushService::new(authority_client.socket());
     let state = Arc::new(BrowserState {
         app: app.clone(),
         origin: String::new(),
@@ -310,6 +329,13 @@ pub(super) fn native_bearer_router(authority_client: Arc<RemoteAuthority>) -> Ro
     });
     crate::router::native_api_with_state(app)
         .route("/api/v1/remote/ready", get(ready).with_state(state.clone()))
+        .route(
+            "/api/v1/remote/push/register",
+            post(crate::remote_push::register_push)
+                .delete(crate::remote_push::unregister_push)
+                .with_state(push),
+        )
+        .merge(crate::remote_admin::routes(state.clone()))
         .layer(axum::middleware::from_fn_with_state(
             state,
             authorize_native_bearer,
@@ -352,6 +378,7 @@ pub(crate) fn cookie_from_headers(
         parent: String::new(),
         kind: ProofKind::BrowserCookie,
         authority: authority.clone(),
+        peer_protocol: peer_protocol(headers),
     })
 }
 
@@ -388,6 +415,7 @@ fn bearer_proof(request: &Request, authority: &Arc<RemoteAuthority>) -> Option<P
         parent: String::new(),
         kind: ProofKind::NativeBearer,
         authority: authority.clone(),
+        peer_protocol: peer_protocol(request.headers()),
     })
 }
 
@@ -618,12 +646,19 @@ async fn ready(
             host_id,
             workspace,
             client_id,
-            capabilities,
+            mut capabilities,
             accepting_mail,
             shutdown_deadline_at,
             boot_id,
             ..
-        } => Ok(Json(serde_json::json!({
+        } => {
+            mxr_protocol::project_capability_list_for_peer(
+                &mut capabilities,
+                proof().map_or(mxr_protocol::MIN_COMPATIBLE_IPC_PROTOCOL_VERSION, |proof| {
+                    proof.peer_protocol
+                }),
+            );
+            Ok(Json(serde_json::json!({
             "protocol_version": protocol_version,
             "min_protocol_version": min_protocol_version,
             "host_id": host_id,
@@ -634,7 +669,8 @@ async fn ready(
             "shutdown_deadline_at": shutdown_deadline_at,
             "boot_id": boot_id,
             "web_enabled": !state.origin.is_empty(),
-        }))),
+            })))
+        }
         _ => Err(BridgeError::UnexpectedResponse),
     }
 }

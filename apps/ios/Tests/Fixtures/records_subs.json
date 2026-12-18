@@ -1,0 +1,365 @@
+{
+  "kind": "RecordSubscriptions",
+  "subscriptions": {
+    "ended": 1,
+    "header": "Receipts that come every week, month, quarter or year, with the next charge and what they cost.",
+    "live": 4,
+    "signals": [
+      {
+        "at": "2026-12-07T12:00:00Z",
+        "kind": "missed_charge",
+        "label": "No Headspace charge since 7 Nov; expected around 7 Dec",
+        "record_id": "rec_f3b75391a0974b3f9620fe1f7022ff81",
+        "subscription_id": "sub_8affeadd4ba700b5"
+      },
+      {
+        "at": "2026-12-15T12:00:00Z",
+        "kind": "price_change",
+        "label": "Netflix went up from \u00a310.99 to \u00a312.99 on 15 Dec",
+        "record_id": "rec_78ea320158b64ac69a2a6b73aab0658d",
+        "subscription_id": "sub_0003bc419b93a05d"
+      }
+    ],
+    "subscriptions": [
+      {
+        "account_id": "190b5fb4-5733-5322-8aa6-5f775e603573",
+        "amount": {
+          "currency": "USD",
+          "display": "$35.88",
+          "minor": 3588
+        },
+        "cadence": "yearly",
+        "cadence_label": "Yearly",
+        "charge_count": 2,
+        "charges": [
+          {
+            "amount": {
+              "currency": "USD",
+              "display": "$35.88",
+              "minor": 3588
+            },
+            "checked": false,
+            "date": "2025-11-17T12:00:00Z",
+            "record_ids": [
+              "rec_a77020fb608e47bc82aab49014ac0af4"
+            ]
+          },
+          {
+            "amount": {
+              "currency": "USD",
+              "display": "$35.88",
+              "minor": 3588
+            },
+            "checked": false,
+            "date": "2026-11-17T12:00:00Z",
+            "record_ids": [
+              "rec_c1604b4f45564aaaa592be8bcc801e25"
+            ]
+          }
+        ],
+        "confirmed": false,
+        "fields": [
+          {
+            "checked": false,
+            "copy": "1Password",
+            "evidence": "1Password",
+            "field": "issuer",
+            "label": "Issuer",
+            "message_id": "e6de11f8-127a-58f6-8ce6-d828078395bd",
+            "source": "rule",
+            "source_label": "a pattern in the email",
+            "value": "1Password"
+          },
+          {
+            "checked": false,
+            "copy": "a year",
+            "evidence": "seen twice, a year apart; unconfirmed until the next charge",
+            "field": "cadence",
+            "label": "Every",
+            "source": "derived",
+            "source_label": "your 2 charges",
+            "value": "a year"
+          },
+          {
+            "checked": false,
+            "copy": "35.88",
+            "evidence": "$35.88",
+            "field": "amount",
+            "label": "Amount",
+            "message_id": "e6de11f8-127a-58f6-8ce6-d828078395bd",
+            "source": "rule",
+            "source_label": "a pattern in the email",
+            "value": "$35.88"
+          }
+        ],
+        "id": "sub_57776f0f07186c64",
+        "issuer": "1Password",
+        "last_charge": "2026-11-17T12:00:00Z",
+        "message_id": "e6de11f8-127a-58f6-8ce6-d828078395bd",
+        "next_expected": "2027-11-17T12:00:00Z",
+        "one_offs": 0,
+        "record_id": "rec_c1604b4f45564aaaa592be8bcc801e25",
+        "start": "2025-11-17T12:00:00Z",
+        "status": "active",
+        "status_reason": "2 charges about a year apart since Nov 2025",
+        "thread_id": "d739bb8c-235c-5a04-bf1d-483fc17fd9f0",
+        "title": "1Password",
+        "why": "Here because: 2 charges from 1Password about a year apart (worked out from your records).",
+        "yearly_cost": {
+          "currency": "USD",
+          "display": "$35.88",
+          "minor": 3588
+        }
+      },
+      {
+        "account_id": "190b5fb4-5733-5322-8aa6-5f775e603573",
+        "amount": {
+          "currency": "GBP",
+          "display": "\u00a39.99",
+          "minor": 999
+        },
+        "cadence": "monthly",
+        "cadence_label": "Monthly",
+        "charge_count": 3,
+        "charges": [
+          {
+            "amount": {
+              "currency": "GBP",
+              "display": "\u00a39.99",
+              "minor": 999
+            },
+            "checked": false,
+            "date": "2026-09-08T12:00:00Z",
+            "record_ids": [
+              "rec_cf33155dc4ef444db34f89b474d9d315"
+            ]
+          },
+          {
+            "amount": {
+              "currency": "GBP",
+              "display": "\u00a39.99",
+              "minor": 999
+            },
+            "checked": false,
+            "date": "2026-10-08T12:00:00Z",
+            "record_ids": [
+              "rec_d3f09429bf6e45b4935727c62e4bbbf0"
+            ]
+          },
+          {
+            "amount": {
+              "currency": "GBP",
+              "display": "\u00a39.99",
+              "minor": 999
+            },
+            "checked": false,
+            "date": "2026-11-07T12:00:00Z",
+            "record_ids": [
+              "rec_f3b75391a0974b3f9620fe1f7022ff81"
+            ]
+          }
+        ],
+        "confirmed": true,
+        "fields": [
+          {
+            "checked": false,
+            "copy": "Headspace",
+            "evidence": "Headspace",
+            "field": "issuer",
+            "label": "Issuer",
+            "message_id": "eee61004-3fd8-5d03-b44d-b4e86bac5453",
+            "source": "rule",
+            "source_label": "a pattern in the email",
+            "value": "Headspace"
+          },
+          {
+            "checked": false,
+            "copy": "a month",
+            "evidence": "3 charges about a month apart",
+            "field": "cadence",
+            "label": "Every",
+            "source": "derived",
+            "source_label": "your 3 charges",
+            "value": "a month"
+          },
+          {
+            "checked": false,
+            "copy": "9.99",
+            "evidence": "\u00a39.99",
+            "field": "amount",
+            "label": "Amount",
+            "message_id": "eee61004-3fd8-5d03-b44d-b4e86bac5453",
+            "source": "rule",
+            "source_label": "a pattern in the email",
+            "value": "\u00a39.99"
+          }
+        ],
+        "id": "sub_8affeadd4ba700b5",
+        "issuer": "Headspace",
+        "last_charge": "2026-11-07T12:00:00Z",
+        "message_id": "eee61004-3fd8-5d03-b44d-b4e86bac5453",
+        "next_expected": "2026-12-07T12:00:00Z",
+        "one_offs": 0,
+        "record_id": "rec_f3b75391a0974b3f9620fe1f7022ff81",
+        "start": "2026-09-08T12:00:00Z",
+        "status": "overdue",
+        "status_reason": "Expected around 7 Dec 2026; no charge since 7 Nov 2026",
+        "thread_id": "219218d6-c7ba-5788-a87f-b0b901320883",
+        "title": "Headspace",
+        "why": "Here because: 3 charges from Headspace about a month apart (worked out from your records).",
+        "yearly_cost": {
+          "currency": "GBP",
+          "display": "\u00a3119.88",
+          "minor": 11988
+        }
+      },
+      {
+        "account_id": "190b5fb4-5733-5322-8aa6-5f775e603573",
+        "amount": {
+          "currency": "GBP",
+          "display": "\u00a312.99",
+          "minor": 1299
+        },
+        "cadence": "monthly",
+        "cadence_label": "Monthly",
+        "charge_count": 4,
+        "charges": [
+          {
+            "amount": {
+              "currency": "GBP",
+              "display": "\u00a310.99",
+              "minor": 1099
+            },
+            "checked": false,
+            "date": "2026-09-15T12:00:00Z",
+            "record_ids": [
+              "rec_af4a1d7faa00423785a78ae908efacbf"
+            ]
+          },
+          {
+            "amount": {
+              "currency": "GBP",
+              "display": "\u00a310.99",
+              "minor": 1099
+            },
+            "checked": false,
+            "date": "2026-10-16T12:00:00Z",
+            "record_ids": [
+              "rec_fef90ba30cea471a9cf95ef3cf9b74cd"
+            ]
+          },
+          {
+            "amount": {
+              "currency": "GBP",
+              "display": "\u00a310.99",
+              "minor": 1099
+            },
+            "checked": false,
+            "date": "2026-11-15T12:00:00Z",
+            "record_ids": [
+              "rec_b1dc4d6d1fd947cf9d67559d944ef55e"
+            ]
+          }
+        ],
+        "confirmed": true,
+        "fields": [
+          {
+            "checked": false,
+            "copy": "Netflix",
+            "evidence": "Netflix",
+            "field": "issuer",
+            "label": "Issuer",
+            "message_id": "e05bd348-d257-5f86-a109-9c4d07367c04",
+            "source": "rule",
+            "source_label": "a pattern in the email",
+            "value": "Netflix"
+          },
+          {
+            "checked": false,
+            "copy": "a month",
+            "evidence": "4 charges about a month apart",
+            "field": "cadence",
+            "label": "Every",
+            "source": "derived",
+            "source_label": "your 4 charges",
+            "value": "a month"
+          },
+          {
+            "checked": false,
+            "copy": "12.99",
+            "evidence": "\u00a312.99",
+            "field": "amount",
+            "label": "Amount",
+            "message_id": "e05bd348-d257-5f86-a109-9c4d07367c04",
+            "source": "rule",
+            "source_label": "a pattern in the email",
+            "value": "\u00a312.99"
+          }
+        ],
+        "id": "sub_0003bc419b93a05d",
+        "issuer": "Netflix",
+        "last_charge": "2026-12-15T12:00:00Z",
+        "message_id": "e05bd348-d257-5f86-a109-9c4d07367c04",
+        "next_expected": "2027-01-15T12:00:00Z",
+        "one_offs": 0,
+        "price_changes": [
+          {
+            "date": "2026-12-15T12:00:00Z",
+            "from": {
+              "currency": "GBP",
+              "display": "\u00a310.99",
+              "minor": 1099
+            },
+            "label": "\u00a310.99 to \u00a312.99 on 15 Dec 2026",
+            "record_id": "rec_78ea320158b64ac69a2a6b73aab0658d",
+            "to": {
+              "currency": "GBP",
+              "display": "\u00a312.99",
+              "minor": 1299
+            }
+          }
+        ],
+        "record_id": "rec_78ea320158b64ac69a2a6b73aab0658d",
+        "start": "2026-09-15T12:00:00Z",
+        "status": "active",
+        "status_reason": "4 charges about a month apart since Sep 2026",
+        "thread_id": "b0e7e414-f3d1-5aa5-99ea-cd42f037042b",
+        "title": "Netflix",
+        "why": "Here because: 4 charges from Netflix about a month apart (worked out from your records).",
+        "yearly_cost": {
+          "currency": "GBP",
+          "display": "\u00a3155.88",
+          "minor": 15588
+        }
+      }
+    ],
+    "totals": [
+      {
+        "currency": "GBP",
+        "per_month": {
+          "currency": "GBP",
+          "display": "\u00a334.97",
+          "minor": 3497
+        },
+        "per_year": {
+          "currency": "GBP",
+          "display": "\u00a3419.64",
+          "minor": 41964
+        }
+      },
+      {
+        "currency": "USD",
+        "per_month": {
+          "currency": "USD",
+          "display": "$2.99",
+          "minor": 299
+        },
+        "per_year": {
+          "currency": "USD",
+          "display": "$35.88",
+          "minor": 3588
+        }
+      }
+    ]
+  }
+}

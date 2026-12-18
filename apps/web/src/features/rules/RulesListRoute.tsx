@@ -8,6 +8,7 @@ import {
   hasCategoryActions,
   deleteRule,
   fetchRules,
+  ruleRunLabel,
   upsertRuleForm,
   type RuleForm,
   type RuleListItem,
@@ -123,7 +124,7 @@ export function RulesListRoute() {
                     <span className={enabled ? undefined : "text-muted-foreground"}>{name}</span>
                   }
                   meta={`if ${String(rule.condition ?? "?")} then ${String(rule.action ?? "?")}`}
-                  aside={`priority ${rule.priority ?? 0}`}
+                  aside={`priority ${rule.priority ?? 0} · ${ruleRunLabel(rule)}`}
                   onOpen={() => void navigate({ to: "/rules/$id", params: { id: name } })}
                   openLabel={`Edit ${name}`}
                   actions={

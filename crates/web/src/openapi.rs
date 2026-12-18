@@ -4,6 +4,8 @@
 //! declared here so Swagger UI, the docs site, and generated clients see actual
 //! endpoints instead of a schema-only OpenAPI document.
 
+use crate::openapi_narrow::NarrowResponseDataVariants;
+use crate::openapi_schemas::*;
 use crate::request_types::{
     ComposeSessionAudienceRequest, ComposeSessionPathRequest, ComposeSessionResponse,
     ComposeSessionRestoreRequest, ComposeSessionScheduleRequest, ComposeSessionSendRequest,
@@ -25,13 +27,10 @@ use utoipa::{
     info(
         title = "mxr HTTP Bridge",
         description = "Local-first email daemon HTTP/WebSocket surface. \
-                       This document is a route inventory plus protocol \
-                       schemas. Some routes include typed parameters and \
-                       request and response schemas; others list only path \
-                       and method metadata. Some live bridge routes are not \
-                       declared here. \
+                       Every mounted local `/api/v1` route is declared here with \
+                       typed path/query parameters and request/response schemas. \
                        All routes declared in this document except \
-                       /api/v1/health require a bearer \
+                       /api/v1/health and /api/v1/auth/local-token require a bearer \
                        token, read from the `bridge-token` file in the active \
                        profile's config directory (`~/Library/Application \
                        Support/mxr` on macOS, `$XDG_CONFIG_HOME/mxr` or \
@@ -42,10 +41,15 @@ use utoipa::{
         contact(name = "mxr", url = "https://mxr.sh")
     ),
     paths(
-        health, openapi_json, swagger_ui, events_ws, events_stream, changes_poll, client_shell,
-        admin_status, admin_diagnostics, admin_bug_report, admin_events,
+        health, local_token_handshake, i18n_bundle, openapi_json, swagger_ui, events_ws, events_stream, changes_poll, client_shell,
+        admin_status, admin_diagnostics, admin_bug_report, admin_events, admin_events_count, admin_events_categories,
         admin_logs, admin_ping, admin_shutdown,
-        mail_mailbox, mail_search, mail_search_groups, mail_thread, mail_thread_export,
+        admin_activity_list, admin_activity_count, admin_activity_stats, admin_activity_export,
+        admin_activity_redact, admin_activity_prune, admin_activity_pause, admin_activity_resume,
+        admin_activity_saved_list, admin_activity_saved_upsert, admin_activity_saved_get, admin_activity_saved_delete,
+        mail_mailbox, mail_search, mail_triage, mail_search_groups, mail_thread, mail_thread_export,
+        mail_invites, mail_deliveries, mail_delivery_get, mail_deliveries_scan,
+        mail_delivery_resolve, mail_delivery_dismiss, mail_delivery_reopen,
         archive_workspace, archive_preview, archive_submit, archive_query,
         crate::selection_routes::preview_selection, crate::selection_routes::start_selection,
         recovery_status, recovery_activate, recovery_prepare,
@@ -53,7 +57,8 @@ use utoipa::{
         mutation_archive, mutation_trash, mutation_spam, mutation_star,
         mutation_read, mutation_read_archive, mutation_labels, mutation_move,
         mutation_route, mutation_undo, action_snooze_presets, action_snooze,
-        action_unsubscribe, action_unsubscribe_purge, action_commit_unsubscribe_preview, action_invite_reply, attachment_open, attachment_download, attachment_transfer_metadata, attachment_transfer_chunk,
+        action_unsubscribe, action_unsubscribe_purge, action_commit_unsubscribe_preview, action_invite_reply,
+        attachment_open, attachment_download, attachment_transfer_metadata, attachment_transfer_chunk, attachment_transfer_chunk_get,
         label_create, label_rename, label_delete, mail_unsnooze_one,
         categories_list, categories_create, categories_messages, categories_memberships, categories_name_preview,
         categories_rename, categories_assignment_preview, categories_assignment_apply,
@@ -65,7 +70,7 @@ use utoipa::{
         screener_decisions_clear, thread_summarize, mail_draft_compose,
         mail_draft_refine, mail_compose_models, mail_compose_assist, mail_compose_apply, mail_humanizer_score, mail_humanizer_rewrite,
         mail_relationship_profile, mail_relationship_rebuild, mail_relationships_rebuild, mail_commitments_list,
-        mail_commitments_resolve, mail_thread_briefing, mail_contacts_briefing, mail_contacts_expert,
+        mail_commitments_resolve, mail_commitments_reopen, mail_thread_briefing, mail_contacts_briefing, mail_contacts_expert,
         compose_session_start, compose_session_refresh, compose_session_restore, compose_session_audience,
         compose_session_update, compose_session_send, compose_session_safety_check,
         compose_session_collaborators, compose_session_save, compose_session_schedule,
@@ -186,46 +191,149 @@ use utoipa::{
         mxr_core::DraftSyncInfo,
         crate::arrival_routes::ArrivalModesBody,
         crate::arrival_routes::MoveBody,
+        HealthResponse,
+        LocalTokenResponse,
+        I18nBundleResponse,
+        I18nInviteStrings,
+        I18nStatusStrings,
+        OkResponse,
+        MutationAckResponse,
+        PongResponse,
+        ShutdownResponse,
+        AdminStatusResponse,
+        ClientShellResponse,
+        ShellHeaderView,
+        SidebarView,
+        SidebarSectionView,
+        SidebarItemView,
+        SidebarLensView,
+        DiagnosticsResponse,
+        ContentResponse,
+        DeliveriesResponse,
+        DeliveryResponse,
+        InvitesResponse,
+        DeliveryScanResponse,
+        SearchGroupsResponse,
+        DraftsListResponse,
+        DraftSummaryView,
+        SnoozedListResponse,
+        SnoozedSummaryView,
+        SyncAllResponse,
+        SyncPreviewResponse,
+        SnoozePresetsResponse,
+        SnoozePresetView,
+        SnoozeResponse,
+        UnsubscribeResponse,
+        UnsubscribePurgeResponse,
+        InviteReplyResponse,
+        AttachmentFileResponse,
+        LabelMutationResponse,
+        SavedSearchMutationResponse,
+        SubscriptionsListResponse,
+        SubscriptionSummaryView,
+        LlmStatusResponse,
+        LlmConfigResponse,
+        SemanticStatusResponse,
+        RulesListResponse,
+        RuleObjectResponse,
+        RuleFormResponse,
+        RuleHistoryResponse,
+        RuleDryRunResponse,
+        AccountsListResponse,
+        AccountOperationResponse,
+        AuthSessionResponse,
+        CollaboratorSuggestionsResponse,
+        ComposeSessionSendResponse,
+        ComposeSafetyReportResponse,
+        ScheduledSendsResponse,
+        JobStartedResponse,
     )),
-    modifiers(&BearerSecurity),
+    modifiers(&BearerSecurity, &NarrowResponseDataVariants),
     security(("bearer" = []))
 )]
 pub struct ApiDoc;
 
-macro_rules! endpoint {
-    ($method:ident $name:ident $path:literal, $summary:literal) => {
-        #[utoipa::path(
-                            $method,
-                            path = $path,
-                            summary = $summary,
-                            responses(
-                                (status = 200, description = "OK"),
-                                (status = 401, description = "Missing or invalid bridge token")
-                            )
-                        )]
-        #[allow(dead_code)]
-        fn $name() {}
-    };
-}
-
-/// The one route `router::app` serves outside the bearer-auth layer, so its
-/// operation overrides the document-level security requirement.
 #[utoipa::path(
     get,
     path = "/api/v1/health",
     summary = "Unauthenticated bridge liveness probe",
     security(),
+    params(
+        ("nonce" = Option<String>, Query, description = "Optional 16-128 char proof nonce; when valid, includes HMAC-SHA256 `proof`")
+    ),
     responses((
         status = 200,
-        description = "Bridge is up. Returns status, service, and protocol_version"
+        description = "Bridge is up. Returns status, service, protocol versions, build_id, and optional proof",
+        body = HealthResponse
     ))
 )]
 #[allow(dead_code)]
 fn health() {}
 
-endpoint!(get openapi_json "/api/v1/openapi.json", "OpenAPI 3.1 document");
-endpoint!(get swagger_ui "/api/v1/docs", "Swagger UI");
-endpoint!(get events_ws "/api/v1/events", "WebSocket daemon event stream");
+#[utoipa::path(
+    get,
+    path = "/api/v1/auth/local-token",
+    summary = "Same-machine loopback bridge token handshake",
+    security(),
+    responses(
+        (status = 200, description = "Bridge bearer token for same-UID loopback caller", body = LocalTokenResponse),
+        (status = 404, description = "Handshake disabled, disallowed origin, or non-matching peer")
+    )
+)]
+#[allow(dead_code)]
+fn local_token_handshake() {}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/i18n",
+    summary = "Active locale UI strings for the web app",
+    responses(
+        (status = 200, description = "Locale string bundle", body = I18nBundleResponse),
+        (status = 401, description = "Missing or invalid bridge token")
+    )
+)]
+#[allow(dead_code)]
+fn i18n_bundle() {}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/openapi.json",
+    summary = "OpenAPI 3.1 document",
+    responses(
+        (status = 200, description = "OpenAPI 3.1 JSON document", body = serde_json::Value),
+        (status = 401, description = "Missing or invalid bridge token")
+    )
+)]
+#[allow(dead_code)]
+fn openapi_json() {}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/docs",
+    summary = "Swagger UI",
+    responses(
+        (status = 200, description = "Swagger UI HTML page", content_type = "text/html", body = String),
+        (status = 401, description = "Missing or invalid bridge token")
+    )
+)]
+#[allow(dead_code)]
+fn swagger_ui() {}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/events",
+    summary = "WebSocket daemon event stream",
+    params(
+        ("token" = Option<String>, Query, description = "Optional bridge token fallback for WebSocket clients")
+    ),
+    responses(
+        (status = 200, description = "Upgrades to WebSocket carrying DaemonEvent JSON frames", body = DaemonEvent),
+        (status = 401, description = "Missing or invalid bridge token")
+    )
+)]
+#[allow(dead_code)]
+fn events_ws() {}
+
 #[utoipa::path(
     get,
     path = "/api/v1/events/stream",
@@ -234,7 +342,7 @@ endpoint!(get events_ws "/api/v1/events", "WebSocket daemon event stream");
         ("since" = Option<String>, Query, description = "Optional fallback cursor when Last-Event-ID header is not sent")
     ),
     responses(
-        (status = 200, description = "text/event-stream of daemon events, reset notices, and keepalive comments"),
+        (status = 200, description = "text/event-stream of daemon events, reset notices, and keepalive comments", content_type = "text/event-stream", body = String),
         (status = 401, description = "Missing or invalid bridge token")
     )
 )]
@@ -255,15 +363,205 @@ fn events_stream() {}
 )]
 #[allow(dead_code)]
 fn changes_poll() {}
-endpoint!(get client_shell "/api/v1/client/shell", "Client shell manifest");
+#[utoipa::path(get, path = "/api/v1/client/shell", summary = "Client shell manifest",
+    responses((status = 200, description = "Shell header and sidebar sections", body = ClientShellResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn client_shell() {}
 
-endpoint!(get admin_status "/api/v1/admin/status", "Daemon status snapshot");
-endpoint!(get admin_diagnostics "/api/v1/admin/diagnostics", "Diagnostics report");
-endpoint!(get admin_bug_report "/api/v1/admin/diagnostics/bug-report", "Sanitized bug report");
-endpoint!(get admin_events "/api/v1/admin/events", "Persisted daemon events");
-endpoint!(get admin_logs "/api/v1/admin/logs", "Recent daemon logs");
-endpoint!(post admin_ping "/api/v1/admin/ping", "Bridge round-trip ping");
-endpoint!(post admin_shutdown "/api/v1/admin/shutdown", "Request daemon shutdown");
+#[utoipa::path(get, path = "/api/v1/admin/status", summary = "Daemon status snapshot",
+    responses((status = 200, description = "Daemon and bridge capability status", body = AdminStatusResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn admin_status() {}
+
+#[utoipa::path(get, path = "/api/v1/admin/diagnostics", summary = "Diagnostics report",
+    responses((status = 200, description = "Doctor diagnostics report", body = DiagnosticsResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn admin_diagnostics() {}
+
+#[utoipa::path(get, path = "/api/v1/admin/diagnostics/bug-report", summary = "Sanitized bug report",
+    responses((status = 200, description = "Sanitized bug report Markdown", body = ContentResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn admin_bug_report() {}
+
+#[utoipa::path(get, path = "/api/v1/admin/events", summary = "Persisted daemon events",
+    params(
+        ("limit" = Option<u32>, Query),
+        ("level" = Option<String>, Query),
+        ("category" = Option<String>, Query),
+        ("category_prefix" = Option<String>, Query),
+        ("since" = Option<i64>, Query),
+        ("until" = Option<i64>, Query),
+        ("search" = Option<String>, Query),
+        ("offset" = Option<u32>, Query)
+    ),
+    responses((status = 200, description = "The `Events` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn admin_events() {}
+
+#[utoipa::path(get, path = "/api/v1/admin/events/count", summary = "Count persisted daemon events",
+    params(
+        ("level" = Option<String>, Query),
+        ("category" = Option<String>, Query),
+        ("category_prefix" = Option<String>, Query),
+        ("since" = Option<i64>, Query),
+        ("until" = Option<i64>, Query),
+        ("search" = Option<String>, Query)
+    ),
+    responses((status = 200, description = "The `EventCount` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn admin_events_count() {}
+
+#[utoipa::path(get, path = "/api/v1/admin/events/categories", summary = "List daemon event categories",
+    responses((status = 200, description = "The `EventCategories` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn admin_events_categories() {}
+
+#[utoipa::path(get, path = "/api/v1/admin/logs", summary = "Recent daemon logs",
+    params(
+        ("limit" = Option<u32>, Query),
+        ("level" = Option<String>, Query),
+        ("search" = Option<String>, Query)
+    ),
+    responses((status = 200, description = "The `Logs` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn admin_logs() {}
+
+#[utoipa::path(post, path = "/api/v1/admin/ping", summary = "Bridge round-trip ping",
+    responses((status = 200, description = "Daemon ping reply", body = PongResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn admin_ping() {}
+
+#[utoipa::path(post, path = "/api/v1/admin/shutdown", summary = "Request daemon shutdown",
+    responses((status = 200, description = "Shutdown scheduled", body = ShutdownResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn admin_shutdown() {}
+
+#[utoipa::path(get, path = "/api/v1/admin/activity", summary = "List recorded activity log entries",
+    params(
+        ("since" = Option<i64>, Query),
+        ("until" = Option<i64>, Query),
+        ("account" = Option<String>, Query),
+        ("source" = Option<Vec<String>>, Query),
+        ("action" = Option<Vec<String>>, Query),
+        ("prefix" = Option<String>, Query),
+        ("target_kind" = Option<String>, Query),
+        ("target_id" = Option<String>, Query),
+        ("tier" = Option<Vec<String>>, Query),
+        ("query" = Option<String>, Query),
+        ("include_redacted" = Option<bool>, Query),
+        ("limit" = Option<u32>, Query),
+        ("cursor" = Option<String>, Query)
+    ),
+    responses((status = 200, description = "The `ActivityList` variant", body = ResponseData),
+              (status = 400, description = "Invalid filter parameter"),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn admin_activity_list() {}
+
+#[utoipa::path(get, path = "/api/v1/admin/activity/count", summary = "Count recorded activity log entries",
+    params(
+        ("since" = Option<i64>, Query),
+        ("until" = Option<i64>, Query),
+        ("account" = Option<String>, Query),
+        ("source" = Option<Vec<String>>, Query),
+        ("action" = Option<Vec<String>>, Query),
+        ("prefix" = Option<String>, Query),
+        ("target_kind" = Option<String>, Query),
+        ("target_id" = Option<String>, Query),
+        ("tier" = Option<Vec<String>>, Query),
+        ("query" = Option<String>, Query),
+        ("include_redacted" = Option<bool>, Query)
+    ),
+    responses((status = 200, description = "The `ActivityCount` variant", body = ResponseData),
+              (status = 400, description = "Invalid filter parameter"),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn admin_activity_count() {}
+
+#[utoipa::path(get, path = "/api/v1/admin/activity/stats", summary = "Aggregate activity log statistics",
+    params(
+        ("since" = i64, Query),
+        ("until" = i64, Query),
+        ("group_by" = String, Query, description = "action, day, source, target_kind, or hour")
+    ),
+    responses((status = 200, description = "The `ActivityStats` variant", body = ResponseData),
+              (status = 400, description = "Invalid group_by"),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn admin_activity_stats() {}
+
+#[utoipa::path(post, path = "/api/v1/admin/activity/export", summary = "Export activity log entries",
+    request_body = crate::routes_v6::ExportActivityBody,
+    responses((status = 200, description = "The `ActivityExport` variant", body = ResponseData),
+              (status = 400, description = "Invalid export format"),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn admin_activity_export() {}
+
+#[utoipa::path(post, path = "/api/v1/admin/activity/redact", summary = "Redact activity log entries",
+    request_body = crate::routes_v6::RedactBody,
+    responses((status = 200, description = "The `ActivityRedacted` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn admin_activity_redact() {}
+
+#[utoipa::path(post, path = "/api/v1/admin/activity/prune", summary = "Prune old activity log entries",
+    request_body = crate::routes_v6::PruneBody,
+    responses((status = 200, description = "The `ActivityPruned` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn admin_activity_prune() {}
+
+#[utoipa::path(post, path = "/api/v1/admin/activity/pause", summary = "Pause activity logging",
+    request_body = crate::routes_v6::PauseBody,
+    responses((status = 200, description = "The `ActivityPaused` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn admin_activity_pause() {}
+
+#[utoipa::path(post, path = "/api/v1/admin/activity/resume", summary = "Resume activity logging",
+    request_body = crate::routes_v6::ResumeBody,
+    responses((status = 200, description = "The `ActivityResumed` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn admin_activity_resume() {}
+
+#[utoipa::path(get, path = "/api/v1/admin/activity/saved", summary = "List saved activity filters",
+    responses((status = 200, description = "The `SavedActivityFilters` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn admin_activity_saved_list() {}
+
+#[utoipa::path(post, path = "/api/v1/admin/activity/saved", summary = "Create or update a saved activity filter",
+    request_body = crate::routes_v6::UpsertSavedBody,
+    responses((status = 200, description = "The `SavedActivityFilter` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn admin_activity_saved_upsert() {}
+
+#[utoipa::path(get, path = "/api/v1/admin/activity/saved/{slug}", summary = "Get a saved activity filter",
+    params(("slug" = String, Path)),
+    responses((status = 200, description = "The `SavedActivityFilter` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn admin_activity_saved_get() {}
+
+#[utoipa::path(delete, path = "/api/v1/admin/activity/saved/{slug}", summary = "Delete a saved activity filter",
+    params(("slug" = String, Path)),
+    responses((status = 200, description = "Ack", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn admin_activity_saved_delete() {}
 
 #[utoipa::path(get, path = "/api/v1/mail/mailbox", summary = "Mailbox view",
     params(
@@ -297,7 +595,35 @@ fn mail_mailbox() {}
               (status = 400, description = "Invalid request"), (status = 401, description = "Missing or invalid bridge token")))]
 #[allow(dead_code)]
 fn mail_search() {}
-endpoint!(get mail_search_groups "/api/v1/mail/search/groups", "Group a mail search result set");
+#[utoipa::path(get, path = "/api/v1/mail/triage", summary = "Triage mail view",
+    params(
+        ("q" = Option<String>, Query),
+        ("limit" = Option<u32>, Query),
+        ("offset" = Option<u32>, Query),
+        ("mode" = Option<mxr_core::SearchMode>, Query),
+        ("sort" = Option<String>, Query),
+        ("verdict" = Option<String>, Query),
+        ("account" = Option<String>, Query)
+    ),
+    responses((status = 200, description = "Triage search page", body = crate::mail_views::SearchPage),
+              (status = 400, description = "Invalid request"),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_triage() {}
+
+#[utoipa::path(get, path = "/api/v1/mail/search/groups", summary = "Group a mail search result set",
+    params(
+        ("q" = Option<String>, Query),
+        ("limit" = Option<u32>, Query),
+        ("mode" = Option<mxr_core::SearchMode>, Query),
+        ("group_by" = Option<mxr_protocol::SearchAggregationGroupBy>, Query),
+        ("account" = Option<String>, Query)
+    ),
+    responses((status = 200, description = "Grouped search aggregation rows", body = SearchGroupsResponse),
+              (status = 400, description = "Invalid request"),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_search_groups() {}
 #[utoipa::path(get, path = "/api/v1/mail/threads/{thread_id}", summary = "Read a thread",
     params(
         ("thread_id" = String, Path),
@@ -310,51 +636,263 @@ endpoint!(get mail_search_groups "/api/v1/mail/search/groups", "Group a mail sea
               (status = 400, description = "Invalid request"), (status = 401, description = "Missing or invalid bridge token")))]
 #[allow(dead_code)]
 fn mail_thread() {}
-endpoint!(get mail_thread_export "/api/v1/mail/threads/{thread_id}/export", "Export a thread");
-endpoint!(get mail_drafts "/api/v1/mail/drafts", "List drafts");
-endpoint!(get mail_snoozed "/api/v1/mail/snoozed", "List snoozed messages");
-endpoint!(get mail_count "/api/v1/mail/count", "Count matching messages");
-endpoint!(post mail_mutation_jobs "/api/v1/mail/mutation-jobs", "Start a mutation as a background job");
-endpoint!(get mail_jobs "/api/v1/mail/jobs", "List background jobs");
+#[utoipa::path(get, path = "/api/v1/mail/threads/{thread_id}/export", summary = "Export a thread",
+    params(("thread_id" = String, Path)),
+    responses((status = 200, description = "Thread exported as Markdown in JSON", body = ContentResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_thread_export() {}
+
+#[utoipa::path(get, path = "/api/v1/mail/invites", summary = "List detected calendar invites",
+    params(
+        ("limit" = Option<u32>, Query),
+        ("account" = Option<String>, Query)
+    ),
+    responses((status = 200, description = "Detected calendar invites", body = InvitesResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_invites() {}
+
+#[utoipa::path(get, path = "/api/v1/mail/deliveries", summary = "List tracked deliveries",
+    params(
+        ("filter" = Option<String>, Query, description = "active, delivered, all, or dismissed"),
+        ("account" = Option<String>, Query)
+    ),
+    responses((status = 200, description = "Tracked deliveries", body = DeliveriesResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_deliveries() {}
+
+#[utoipa::path(get, path = "/api/v1/mail/deliveries/{delivery_id}", summary = "Get one tracked delivery",
+    params(("delivery_id" = String, Path)),
+    responses((status = 200, description = "Tracked delivery details", body = DeliveryResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_delivery_get() {}
+
+#[utoipa::path(post, path = "/api/v1/mail/deliveries/scan", summary = "Backfill scan for deliveries",
+    request_body = crate::ScanDeliveriesRequest,
+    responses((status = 200, description = "Delivery scan summary", body = DeliveryScanResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_deliveries_scan() {}
+
+#[utoipa::path(post, path = "/api/v1/mail/deliveries/{delivery_id}/resolve", summary = "Mark a delivery resolved",
+    params(("delivery_id" = String, Path)),
+    responses((status = 200, description = "Updated delivery", body = DeliveryResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_delivery_resolve() {}
+
+#[utoipa::path(post, path = "/api/v1/mail/deliveries/{delivery_id}/dismiss", summary = "Dismiss a delivery",
+    params(("delivery_id" = String, Path)),
+    responses((status = 200, description = "Delivery dismissed", body = OkResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_delivery_dismiss() {}
+
+#[utoipa::path(post, path = "/api/v1/mail/deliveries/{delivery_id}/reopen", summary = "Reopen a dismissed or resolved delivery",
+    params(("delivery_id" = String, Path)),
+    responses((status = 200, description = "Reopened delivery", body = DeliveryResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_delivery_reopen() {}
+
+#[utoipa::path(get, path = "/api/v1/mail/drafts", summary = "List drafts",
+    responses((status = 200, description = "Saved drafts", body = DraftsListResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_drafts() {}
+
+#[utoipa::path(get, path = "/api/v1/mail/snoozed", summary = "List snoozed messages",
+    responses((status = 200, description = "Snoozed messages", body = SnoozedListResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_snoozed() {}
+
+#[utoipa::path(get, path = "/api/v1/mail/count", summary = "Count matching messages",
+    params(
+        ("query" = String, Query),
+        ("mode" = Option<String>, Query, description = "lexical, hybrid, or semantic")
+    ),
+    responses((status = 200, description = "The `Count` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_count() {}
+
+#[utoipa::path(post, path = "/api/v1/mail/mutation-jobs", summary = "Start a mutation as a background job",
+    request_body = crate::routes_v6::StartMutationJobBody,
+    responses((status = 200, description = "Started background mutation job", body = JobStartedResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_mutation_jobs() {}
+
+#[utoipa::path(get, path = "/api/v1/mail/jobs", summary = "List background jobs",
+    responses((status = 200, description = "The `Jobs` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_jobs() {}
 #[utoipa::path(get, path = "/api/v1/mail/jobs/{job_id}", summary = "Inspect a background job",
     params(("job_id" = String, Path)),
     responses((status = 200, description = "Job variant with progress and outcome", body = ResponseData),
               (status = 401, description = "Missing or invalid bridge token")))]
 #[allow(dead_code)]
 fn mail_job_detail() {}
-endpoint!(get mail_sync_status "/api/v1/mail/sync/status", "Sync status");
-endpoint!(post mail_sync "/api/v1/mail/sync", "Trigger default-account sync");
-endpoint!(post mail_sync_all "/api/v1/mail/sync/all", "Trigger global sync");
-endpoint!(post mail_sync_preview "/api/v1/mail/sync/preview", "Preview accounts selected for global sync");
+#[utoipa::path(get, path = "/api/v1/mail/sync/status", summary = "Sync status",
+    params(("account_id" = String, Query)),
+    responses((status = 200, description = "The `SyncStatus` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_sync_status() {}
 
-endpoint!(post mutation_archive "/api/v1/mail/mutations/archive", "Archive messages");
-endpoint!(post mutation_trash "/api/v1/mail/mutations/trash", "Trash messages");
-endpoint!(post mutation_spam "/api/v1/mail/mutations/spam", "Mark messages as spam");
-endpoint!(post mutation_star "/api/v1/mail/mutations/star", "Star or unstar messages");
-endpoint!(post mutation_read "/api/v1/mail/mutations/read", "Mark messages read or unread");
-endpoint!(post mutation_read_archive "/api/v1/mail/mutations/read-and-archive", "Read and archive messages");
-endpoint!(post mutation_labels "/api/v1/mail/mutations/labels", "Add or remove labels");
-endpoint!(post mutation_move "/api/v1/mail/mutations/move", "Move messages to a label or folder");
-endpoint!(post mutation_route "/api/v1/mail/mutations/route", "Route messages from a queue to a label");
-endpoint!(post mutation_undo "/api/v1/mail/mutations/undo", "Undo a recent mutation");
+#[utoipa::path(post, path = "/api/v1/mail/sync", summary = "Trigger default-account sync",
+    responses((status = 200, description = "Sync triggered", body = OkResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_sync() {}
 
-endpoint!(get action_snooze_presets "/api/v1/mail/actions/snooze/presets", "List snooze presets");
-endpoint!(post action_snooze "/api/v1/mail/actions/snooze", "Snooze messages");
-endpoint!(post action_unsubscribe "/api/v1/mail/actions/unsubscribe", "Unsubscribe from list mail");
-endpoint!(post action_unsubscribe_purge "/api/v1/mail/actions/unsubscribe-purge", "Unsubscribe and clear sender footprint");
+#[utoipa::path(post, path = "/api/v1/mail/sync/all", summary = "Trigger global sync",
+    responses((status = 200, description = "Per-account sync results", body = SyncAllResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_sync_all() {}
+
+#[utoipa::path(post, path = "/api/v1/mail/sync/preview", summary = "Preview accounts selected for global sync",
+    responses((status = 200, description = "Sync targets preview", body = SyncPreviewResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_sync_preview() {}
+
+#[utoipa::path(post, path = "/api/v1/mail/mutations/archive", summary = "Archive messages",
+    request_body = crate::request_types::MessageIdsRequest,
+    responses((status = 200, description = "Mutation acknowledgement", body = MutationAckResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mutation_archive() {}
+
+#[utoipa::path(post, path = "/api/v1/mail/mutations/trash", summary = "Trash messages",
+    request_body = crate::request_types::MessageIdsRequest,
+    responses((status = 200, description = "Mutation acknowledgement", body = MutationAckResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mutation_trash() {}
+
+#[utoipa::path(post, path = "/api/v1/mail/mutations/spam", summary = "Mark messages as spam",
+    request_body = crate::request_types::MessageIdsRequest,
+    responses((status = 200, description = "Mutation acknowledgement", body = MutationAckResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mutation_spam() {}
+
+#[utoipa::path(post, path = "/api/v1/mail/mutations/star", summary = "Star or unstar messages",
+    request_body = crate::request_types::StarRequest,
+    responses((status = 200, description = "Mutation acknowledgement", body = MutationAckResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mutation_star() {}
+
+#[utoipa::path(post, path = "/api/v1/mail/mutations/read", summary = "Mark messages read or unread",
+    request_body = crate::request_types::ReadRequest,
+    responses((status = 200, description = "Mutation acknowledgement", body = MutationAckResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mutation_read() {}
+
+#[utoipa::path(post, path = "/api/v1/mail/mutations/read-and-archive", summary = "Read and archive messages",
+    request_body = crate::request_types::MessageIdsRequest,
+    responses((status = 200, description = "Mutation acknowledgement", body = MutationAckResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mutation_read_archive() {}
+
+#[utoipa::path(post, path = "/api/v1/mail/mutations/labels", summary = "Add or remove labels",
+    request_body = crate::request_types::ModifyLabelsRequest,
+    responses((status = 200, description = "Mutation acknowledgement", body = MutationAckResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mutation_labels() {}
+
+#[utoipa::path(post, path = "/api/v1/mail/mutations/move", summary = "Move messages to a label or folder",
+    request_body = crate::request_types::MoveRequest,
+    responses((status = 200, description = "Mutation acknowledgement", body = MutationAckResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mutation_move() {}
+
+#[utoipa::path(post, path = "/api/v1/mail/mutations/route", summary = "Route messages from a queue to a label",
+    request_body = crate::request_types::RouteRequest,
+    responses((status = 200, description = "Mutation acknowledgement", body = MutationAckResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mutation_route() {}
+
+#[utoipa::path(post, path = "/api/v1/mail/mutations/undo", summary = "Undo a recent mutation",
+    request_body = crate::routes_v6::UndoMutationBody,
+    responses((status = 200, description = "The `MutationResult` or `Ack` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mutation_undo() {}
+
+#[utoipa::path(get, path = "/api/v1/mail/actions/snooze/presets", summary = "List snooze presets",
+    params(("time_zone" = Option<String>, Query)),
+    responses((status = 200, description = "Available snooze presets", body = SnoozePresetsResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn action_snooze_presets() {}
+
+#[utoipa::path(post, path = "/api/v1/mail/actions/snooze", summary = "Snooze messages",
+    request_body = crate::request_types::SnoozeRequest,
+    responses((status = 200, description = "Message snoozed", body = SnoozeResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn action_snooze() {}
+
+#[utoipa::path(post, path = "/api/v1/mail/actions/unsubscribe", summary = "Unsubscribe from list mail",
+    request_body = crate::request_types::UnsubscribeRequest,
+    responses((status = 200, description = "Unsubscribed, or the page to open for a remote caller", body = UnsubscribeResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn action_unsubscribe() {}
+
+#[utoipa::path(post, path = "/api/v1/mail/actions/unsubscribe-purge", summary = "Unsubscribe and clear sender footprint",
+    request_body = crate::request_types::UnsubscribePurgeRequest,
+    responses((status = 200, description = "Unsubscribe purge result", body = UnsubscribePurgeResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn action_unsubscribe_purge() {}
+
 #[utoipa::path(
     post, path = "/api/v1/mail/actions/unsubscribe-preview/commit",
     summary = "Commit previewed unsubscribe and optionally clear mail",
     request_body = crate::request_types::CommitUnsubscribePreviewRequest,
-    responses((status = 200, description = "Unsubscribe result"),
+    responses((status = 200, description = "Unsubscribe result", body = UnsubscribePurgeResponse),
         (status = 401, description = "Missing or invalid bridge token"),
         (status = 422, description = "Invalid or unsupported preview commit"))
 )]
 #[allow(dead_code)]
 fn action_commit_unsubscribe_preview() {}
-endpoint!(post action_invite_reply "/api/v1/mail/actions/invite/reply", "Reply to a calendar invite");
-endpoint!(post attachment_open "/api/v1/mail/attachments/open", "Open an attachment");
-endpoint!(post attachment_download "/api/v1/mail/attachments/download", "Download an attachment");
+
+#[utoipa::path(post, path = "/api/v1/mail/actions/invite/reply", summary = "Reply to a calendar invite",
+    request_body = crate::request_types::InviteReplyRequest,
+    responses((status = 200, description = "Calendar invite reply preview or result", body = InviteReplyResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn action_invite_reply() {}
+
+#[utoipa::path(post, path = "/api/v1/mail/attachments/open", summary = "Open an attachment",
+    request_body = crate::request_types::AttachmentRequest,
+    responses((status = 200, description = "Materialized attachment file metadata", body = AttachmentFileResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn attachment_open() {}
+
+#[utoipa::path(post, path = "/api/v1/mail/attachments/download", summary = "Download an attachment",
+    request_body = crate::request_types::AttachmentRequest,
+    responses((status = 200, description = "Materialized attachment file metadata", body = AttachmentFileResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn attachment_download() {}
+
 #[utoipa::path(
     post, path = "/api/v1/mail/attachments/transfer/metadata",
     summary = "Get attachment transfer metadata",
@@ -364,6 +902,7 @@ endpoint!(post attachment_download "/api/v1/mail/attachments/download", "Downloa
 )]
 #[allow(dead_code)]
 fn attachment_transfer_metadata() {}
+
 #[utoipa::path(
     post, path = "/api/v1/mail/attachments/transfer/chunk",
     summary = "Read a bounded attachment transfer chunk",
@@ -373,9 +912,45 @@ fn attachment_transfer_metadata() {}
 )]
 #[allow(dead_code)]
 fn attachment_transfer_chunk() {}
-endpoint!(post label_create "/api/v1/mail/labels/create", "Create a label");
-endpoint!(post label_rename "/api/v1/mail/labels/rename", "Rename a label");
-endpoint!(post label_delete "/api/v1/mail/labels/delete", "Delete a label");
+
+#[utoipa::path(
+    get, path = "/api/v1/mail/attachments/transfer/chunk",
+    summary = "Read a cacheable bounded attachment transfer chunk",
+    params(
+        ("message_id" = String, Query),
+        ("attachment_id" = String, Query),
+        ("offset" = u64, Query),
+        ("length" = u32, Query)
+    ),
+    responses(
+        (status = 200, description = "Base64-encoded attachment bytes at the requested offset", body = mxr_protocol::AttachmentChunk),
+        (status = 304, description = "Not modified (ETag match)"),
+        (status = 401, description = "Missing or invalid bridge token")
+    )
+)]
+#[allow(dead_code)]
+fn attachment_transfer_chunk_get() {}
+
+#[utoipa::path(post, path = "/api/v1/mail/labels/create", summary = "Create a label",
+    request_body = crate::CreateLabelBody,
+    responses((status = 200, description = "Created label or acknowledgement", body = LabelMutationResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn label_create() {}
+
+#[utoipa::path(post, path = "/api/v1/mail/labels/rename", summary = "Rename a label",
+    request_body = crate::RenameLabelBody,
+    responses((status = 200, description = "Renamed label or acknowledgement", body = LabelMutationResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn label_rename() {}
+
+#[utoipa::path(post, path = "/api/v1/mail/labels/delete", summary = "Delete a label",
+    request_body = crate::DeleteLabelBody,
+    responses((status = 200, description = "Label deleted", body = OkResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn label_delete() {}
 #[derive(utoipa::ToSchema)]
 #[allow(dead_code)]
 struct CategoriesResponse {
@@ -596,13 +1171,47 @@ fn categories_delete() {}
 )]
 #[allow(dead_code)]
 fn categories_undo() {}
-endpoint!(post mail_unsnooze_one "/api/v1/mail/snoozed/{message_id}/wake", "Wake one snoozed message");
+#[utoipa::path(post, path = "/api/v1/mail/snoozed/{message_id}/wake", summary = "Wake one snoozed message",
+    params(("message_id" = String, Path)),
+    responses((status = 200, description = "Ack", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_unsnooze_one() {}
 
-endpoint!(get reply_later_list "/api/v1/mail/reply-later", "List reply-later messages");
-endpoint!(post reply_later_set "/api/v1/mail/reply-later/{message_id}", "Set or clear reply-later");
-endpoint!(post reminders_set "/api/v1/mail/reminders", "Schedule an auto-reminder");
-endpoint!(delete reminders_cancel "/api/v1/mail/reminders/{message_id}", "Cancel an auto-reminder");
-endpoint!(get scheduled_sends_list "/api/v1/mail/scheduled-sends", "List pending scheduled sends");
+#[utoipa::path(get, path = "/api/v1/mail/reply-later", summary = "List reply-later messages",
+    responses((status = 200, description = "The `ReplyQueue` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn reply_later_list() {}
+
+#[utoipa::path(post, path = "/api/v1/mail/reply-later/{message_id}", summary = "Set or clear reply-later",
+    params(("message_id" = String, Path)),
+    request_body = crate::routes_v6::SetReplyLaterBody,
+    responses((status = 200, description = "Ack", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn reply_later_set() {}
+
+#[utoipa::path(post, path = "/api/v1/mail/reminders", summary = "Schedule an auto-reminder",
+    request_body = crate::routes_v6::SetAutoReminderBody,
+    responses((status = 200, description = "Ack", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn reminders_set() {}
+
+#[utoipa::path(delete, path = "/api/v1/mail/reminders/{message_id}", summary = "Cancel an auto-reminder",
+    params(("message_id" = String, Path)),
+    responses((status = 200, description = "Ack", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn reminders_cancel() {}
+
+#[utoipa::path(get, path = "/api/v1/mail/scheduled-sends", summary = "List pending scheduled sends",
+    params(("account" = Option<String>, Query)),
+    responses((status = 200, description = "Pending scheduled sends", body = ScheduledSendsResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn scheduled_sends_list() {}
 #[utoipa::path(post, path = "/api/v1/mail/scheduled-sends", request_body = crate::request_types::ScheduleStoredDraftRequest, responses((status = 200, description = "Scheduled draft", body = ResponseData), (status = 422, description = "Managed attachments require explicit review")))]
 #[allow(dead_code)]
 fn scheduled_sends_create() {}
@@ -615,7 +1224,7 @@ fn scheduled_sends_create() {}
         ("undo_window" = Option<bool>, Query, description = "The send was held for a client's undo window; kept out of the activity log")
     ),
     responses(
-        (status = 200, description = "OK"),
+        (status = 200, description = "Ack", body = ResponseData),
         (status = 401, description = "Missing or invalid bridge token"),
         (status = 400, description = "The draft id is not valid"),
         (status = 404, description = "No send is waiting for this draft"),
@@ -624,20 +1233,99 @@ fn scheduled_sends_create() {}
 )]
 #[allow(dead_code)]
 fn scheduled_sends_cancel() {}
-endpoint!(get snippets_list "/api/v1/mail/snippets", "List snippets");
-endpoint!(post snippets_set "/api/v1/mail/snippets", "Create or update a snippet");
-endpoint!(delete snippets_delete "/api/v1/mail/snippets/{name}", "Delete a snippet");
-endpoint!(get sender_profile "/api/v1/mail/sender", "Sender profile");
-#[utoipa::path(get, path = "/api/v1/mail/contacts/autocomplete", summary = "Prefix-search known senders", responses((status = 200, description = "Known senders matching the query", body = crate::routes_v6::ContactsAutocompleteResponse), (status = 401, description = "Missing or invalid bridge token")))]
+
+#[utoipa::path(get, path = "/api/v1/mail/snippets", summary = "List snippets",
+    responses((status = 200, description = "The `Snippets` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn snippets_list() {}
+
+#[utoipa::path(post, path = "/api/v1/mail/snippets", summary = "Create or update a snippet",
+    request_body = crate::routes_v6::SetSnippetBody,
+    responses((status = 200, description = "The `SnippetData` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn snippets_set() {}
+
+#[utoipa::path(delete, path = "/api/v1/mail/snippets/{name}", summary = "Delete a snippet",
+    params(("name" = String, Path)),
+    responses((status = 200, description = "Ack", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn snippets_delete() {}
+
+#[utoipa::path(get, path = "/api/v1/mail/sender", summary = "Sender profile",
+    params(
+        ("account_id" = String, Query),
+        ("email" = String, Query)
+    ),
+    responses((status = 200, description = "The `SenderProfile` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn sender_profile() {}
+
+#[utoipa::path(get, path = "/api/v1/mail/contacts/autocomplete", summary = "Prefix-search known senders",
+    params(
+        ("q" = Option<String>, Query),
+        ("limit" = Option<u32>, Query)
+    ),
+    responses((status = 200, description = "Known senders matching the query", body = crate::routes_v6::ContactsAutocompleteResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
 #[allow(dead_code)]
 fn contacts_autocomplete() {}
-endpoint!(get screener_queue "/api/v1/mail/screener/queue", "List screener queue");
-endpoint!(get screener_decisions_list "/api/v1/mail/screener/decisions", "List screener decisions");
-endpoint!(post screener_decisions_set "/api/v1/mail/screener/decisions", "Set screener decision");
-endpoint!(delete screener_decisions_clear "/api/v1/mail/screener/decisions", "Clear screener decision");
-endpoint!(post thread_summarize "/api/v1/mail/threads/{thread_id}/summarize", "Summarize a thread");
-endpoint!(post mail_draft_compose "/api/v1/mail/drafts/compose", "Generate an LLM draft (new message or reply)");
-endpoint!(post mail_draft_refine "/api/v1/mail/drafts/refine", "Refine draft text with LLM");
+
+#[utoipa::path(get, path = "/api/v1/mail/screener/queue", summary = "List screener queue",
+    params(
+        ("account_id" = String, Query),
+        ("limit" = Option<u32>, Query),
+        ("all_senders" = Option<bool>, Query)
+    ),
+    responses((status = 200, description = "The `ScreenerQueue` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn screener_queue() {}
+
+#[utoipa::path(get, path = "/api/v1/mail/screener/decisions", summary = "List screener decisions",
+    params(("account_id" = String, Query)),
+    responses((status = 200, description = "The `ScreenerDecisions` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn screener_decisions_list() {}
+
+#[utoipa::path(post, path = "/api/v1/mail/screener/decisions", summary = "Set screener decision",
+    request_body = crate::routes_v6::SetScreenerDecisionBody,
+    responses((status = 200, description = "Ack", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn screener_decisions_set() {}
+
+#[utoipa::path(delete, path = "/api/v1/mail/screener/decisions", summary = "Clear screener decision",
+    request_body = crate::routes_v6::ClearScreenerDecisionBody,
+    responses((status = 200, description = "Ack", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn screener_decisions_clear() {}
+
+#[utoipa::path(post, path = "/api/v1/mail/threads/{thread_id}/summarize", summary = "Summarize a thread",
+    params(("thread_id" = String, Path)),
+    responses((status = 200, description = "The `ThreadSummary` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn thread_summarize() {}
+
+#[utoipa::path(post, path = "/api/v1/mail/drafts/compose", summary = "Generate an LLM draft (new message or reply)",
+    request_body = crate::routes_v6::DraftComposeBody,
+    responses((status = 200, description = "The `DraftComposed` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_draft_compose() {}
+
+#[utoipa::path(post, path = "/api/v1/mail/drafts/refine", summary = "Refine draft text with LLM",
+    request_body = crate::routes_v6::DraftRefineBody,
+    responses((status = 200, description = "The `DraftRefined` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_draft_refine() {}
 #[utoipa::path(
     post,
     path = "/api/v1/mail/compose/assist",
@@ -664,10 +1352,36 @@ fn mail_compose_assist() {}
 )]
 #[allow(dead_code)]
 fn mail_compose_apply() {}
-endpoint!(post mail_humanizer_score "/api/v1/mail/humanizer/score", "Score draft for human-like voice");
-endpoint!(post mail_humanizer_rewrite "/api/v1/mail/humanizer/rewrite", "Rewrite draft toward target voice");
-endpoint!(get mail_relationship_profile "/api/v1/mail/relationship", "Relationship profile for a contact");
-endpoint!(post mail_relationship_rebuild "/api/v1/mail/relationship/rebuild", "Rebuild relationship analytics");
+#[utoipa::path(post, path = "/api/v1/mail/humanizer/score", summary = "Score draft for human-like voice",
+    request_body = crate::routes_v6::HumanizerTextBody,
+    responses((status = 200, description = "The `HumanizerScore` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_humanizer_score() {}
+
+#[utoipa::path(post, path = "/api/v1/mail/humanizer/rewrite", summary = "Rewrite draft toward target voice",
+    request_body = crate::routes_v6::HumanizerTextBody,
+    responses((status = 200, description = "The `HumanizerRewrite` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_humanizer_rewrite() {}
+
+#[utoipa::path(get, path = "/api/v1/mail/relationship", summary = "Relationship profile for a contact",
+    params(
+        ("account_id" = String, Query),
+        ("email" = String, Query)
+    ),
+    responses((status = 200, description = "The `RelationshipProfile` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_relationship_profile() {}
+
+#[utoipa::path(post, path = "/api/v1/mail/relationship/rebuild", summary = "Rebuild relationship analytics",
+    request_body = crate::routes_v6::RebuildRelationshipBody,
+    responses((status = 200, description = "The `RelationshipProfile` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_relationship_rebuild() {}
 #[utoipa::path(
     post, path = "/api/v1/mail/relationships/rebuild",
     summary = "Rebuild relationship profiles for every contact with recent mail, or count them on a dry run",
@@ -677,15 +1391,102 @@ endpoint!(post mail_relationship_rebuild "/api/v1/mail/relationship/rebuild", "R
 )]
 #[allow(dead_code)]
 fn mail_relationships_rebuild() {}
-endpoint!(get mail_commitments_list "/api/v1/mail/commitments", "List detected commitments");
-endpoint!(post mail_commitments_resolve "/api/v1/mail/commitments/{commitment_id}/resolve", "Resolve a commitment");
-endpoint!(get mail_thread_briefing "/api/v1/mail/threads/{thread_id}/briefing", "Briefing for a dormant thread");
-endpoint!(get mail_contacts_briefing "/api/v1/mail/contacts/briefing", "Recipient briefing for compose context");
-endpoint!(get mail_contacts_expert "/api/v1/mail/contacts/expert", "Find experts who answered similar questions");
-endpoint!(get mail_owed "/api/v1/mail/owed", "List threads that owe a reply");
-endpoint!(get mail_desk "/api/v1/mail/desk", "The desk: owed replies, due promises, waiting threads and new mail from people");
-endpoint!(post mail_desk_dismiss "/api/v1/mail/desk/dismiss", "Done waiting: take threads off the desk's Waiting lane (dry_run previews)");
-endpoint!(post mail_desk_restore "/api/v1/mail/desk/restore", "Undo done waiting");
+#[utoipa::path(get, path = "/api/v1/mail/commitments", summary = "List detected commitments",
+    params(
+        ("account_id" = String, Query),
+        ("email" = Option<String>, Query),
+        ("status" = Option<mxr_protocol::CommitmentStatusData>, Query)
+    ),
+    responses((status = 200, description = "The `Commitments` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_commitments_list() {}
+
+#[utoipa::path(post, path = "/api/v1/mail/commitments/{commitment_id}/resolve", summary = "Resolve a commitment",
+    params(("commitment_id" = String, Path)),
+    responses((status = 200, description = "Ack", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_commitments_resolve() {}
+
+#[utoipa::path(post, path = "/api/v1/mail/commitments/{commitment_id}/reopen", summary = "Reopen a resolved commitment",
+    params(("commitment_id" = String, Path)),
+    responses((status = 200, description = "Ack", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_commitments_reopen() {}
+
+#[utoipa::path(get, path = "/api/v1/mail/threads/{thread_id}/briefing", summary = "Briefing for a dormant thread",
+    params(
+        ("thread_id" = String, Path),
+        ("refresh" = Option<bool>, Query)
+    ),
+    responses((status = 200, description = "The `ThreadBriefing` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_thread_briefing() {}
+
+#[utoipa::path(get, path = "/api/v1/mail/contacts/briefing", summary = "Recipient briefing for compose context",
+    params(
+        ("account_id" = String, Query),
+        ("email" = String, Query),
+        ("refresh" = Option<bool>, Query)
+    ),
+    responses((status = 200, description = "The `RecipientBriefing` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_contacts_briefing() {}
+
+#[utoipa::path(get, path = "/api/v1/mail/contacts/expert", summary = "Find experts who answered similar questions",
+    params(
+        ("account_id" = String, Query),
+        ("query" = String, Query),
+        ("include_self" = Option<bool>, Query),
+        ("limit" = Option<u32>, Query)
+    ),
+    responses((status = 200, description = "The `Experts` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_contacts_expert() {}
+
+#[utoipa::path(get, path = "/api/v1/mail/owed", summary = "List threads that owe a reply",
+    params(
+        ("account" = Option<String>, Query),
+        ("older_than_days" = Option<u32>, Query),
+        ("within_days" = Option<u32>, Query),
+        ("limit" = Option<u32>, Query),
+        ("all" = Option<bool>, Query)
+    ),
+    responses((status = 200, description = "The `OwedReplies` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_owed() {}
+
+#[utoipa::path(get, path = "/api/v1/mail/desk", summary = "The desk: owed replies, due promises, waiting threads and new mail from people",
+    params(
+        ("account" = Option<String>, Query),
+        ("lane_limit" = Option<u32>, Query)
+    ),
+    responses((status = 200, description = "The `Desk` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_desk() {}
+
+#[utoipa::path(post, path = "/api/v1/mail/desk/dismiss", summary = "Done waiting: take threads off the desk's Waiting lane (dry_run previews)",
+    request_body = crate::insight_routes::DeskThreadsBody,
+    responses((status = 200, description = "The `DeskThreadsDismissed` variant", body = ResponseData),
+              (status = 400, description = "Empty thread_ids"),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_desk_dismiss() {}
+
+#[utoipa::path(post, path = "/api/v1/mail/desk/restore", summary = "Undo done waiting",
+    request_body = crate::insight_routes::DeskThreadsBody,
+    responses((status = 200, description = "The `DeskThreadsRestored` variant", body = ResponseData),
+              (status = 400, description = "Empty thread_ids"),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_desk_restore() {}
 
 /// Body of `POST /api/v1/mail/desk/done`.
 #[derive(utoipa::ToSchema)]
@@ -743,9 +1544,37 @@ struct DeskLaterBody {
 )]
 #[allow(dead_code)]
 fn mail_desk_later() {}
-endpoint!(get mail_whois "/api/v1/mail/whois", "Explain a person or term from local evidence");
-endpoint!(get mail_send_time "/api/v1/mail/send-time", "Recommend a send time for recipients");
-endpoint!(post mail_archive_ask "/api/v1/mail/archive-ask", "Ask the archive a question with citations");
+#[utoipa::path(get, path = "/api/v1/mail/whois", summary = "Explain a person or term from local evidence",
+    params(
+        ("query" = String, Query),
+        ("account" = Option<String>, Query),
+        ("limit" = Option<u32>, Query)
+    ),
+    responses((status = 200, description = "The `EntityExplanation` variant", body = ResponseData),
+              (status = 400, description = "Blank query"),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_whois() {}
+
+#[utoipa::path(get, path = "/api/v1/mail/send-time", summary = "Recommend a send time for recipients",
+    params(
+        ("recipients" = String, Query, description = "Comma-separated recipient email addresses"),
+        ("account" = Option<String>, Query),
+        ("proposed_at" = Option<chrono::DateTime<chrono::Utc>>, Query)
+    ),
+    responses((status = 200, description = "The `SendTimeRecommendationResponse` variant", body = ResponseData),
+              (status = 400, description = "Empty recipients"),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_send_time() {}
+
+#[utoipa::path(post, path = "/api/v1/mail/archive-ask", summary = "Ask the archive a question with citations",
+    request_body = crate::insight_routes::ArchiveAskBody,
+    responses((status = 200, description = "The `ArchiveAnswer` variant", body = ResponseData),
+              (status = 400, description = "Blank question"),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_archive_ask() {}
 /// Typed so generated clients get the query and the answer: the web app's
 /// time fields call this on every debounced keystroke.
 #[utoipa::path(
@@ -808,18 +1637,31 @@ fn compose_session_promises() {}
 )]
 #[allow(dead_code)]
 fn mail_commitments_record() {}
-endpoint!(get mail_thread_context "/api/v1/mail/threads/{thread_id}/context", "Store facts for the reader's context block");
-endpoint!(get mail_thread_gist "/api/v1/mail/threads/{thread_id}/context/gist", "Model-written gist and ask for a conversation, cached per newest message");
+#[utoipa::path(get, path = "/api/v1/mail/threads/{thread_id}/context", summary = "Store facts for the reader's context block",
+    params(("thread_id" = String, Path)),
+    responses((status = 200, description = "The `ThreadContext` variant", body = ResponseData),
+              (status = 400, description = "Malformed thread_id"),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_thread_context() {}
 
-/// Body of `POST /api/v1/mail/gists`.
+#[utoipa::path(get, path = "/api/v1/mail/threads/{thread_id}/context/gist", summary = "Model-written gist and ask for a conversation, cached per newest message",
+    params(
+        ("thread_id" = String, Path),
+        ("refresh" = Option<bool>, Query)
+    ),
+    responses((status = 200, description = "The `ThreadGist` variant", body = ResponseData),
+              (status = 400, description = "Malformed thread_id"),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_thread_gist() {}
+
 #[derive(utoipa::ToSchema)]
 #[allow(dead_code)]
 struct ThreadGistsBody {
-    /// At most 100, in the order to write missing gists (visible rows first).
     thread_ids: Vec<String>,
-    /// Queue missing gists for people's conversations; each arrives as a
-    /// `ThreadGistReady` event.
     generate: Option<bool>,
+    automated: Option<bool>,
 }
 
 #[utoipa::path(
@@ -2021,13 +2863,15 @@ fn compose_session_restore() {}
 #[utoipa::path(post, path = "/api/v1/mail/compose/session/update", request_body = ComposeSessionUpdateRequest, responses((status = 200, description = "Saved draft session", body = ComposeSessionResponse), (status = 409, description = "Stale draft revision; preserve unsent text", body = DraftConflictResponse), (status = 422, description = "Invalid draft or unsupported daemon", body = DraftConflictResponse), (status = 500, description = "Daemon operation failed; may carry an accepted draft revision", body = DraftConflictResponse), (status = 502, description = "Bridge IPC failed; may carry an accepted draft revision", body = DraftConflictResponse), (status = 503, description = "Daemon connection failed; may carry an accepted draft revision", body = DraftConflictResponse), (status = 504, description = "Daemon request timed out; may carry an accepted draft revision", body = DraftConflictResponse), (status = 401, description = "Missing bridge token")))]
 #[allow(dead_code)]
 fn compose_session_update() {}
-#[utoipa::path(post, path = "/api/v1/mail/compose/session/send", summary = "Send compose session", request_body = ComposeSessionSendRequest, responses((status = 400, description = "Local recovery requires explicit canonical reopen", body = DraftConflictResponse), (status = 200, description = "Sent compose session"), (status = 409, description = "Stale draft revision; preserve unsent text", body = DraftConflictResponse), (status = 401, description = "Missing bridge token")))]
+#[utoipa::path(post, path = "/api/v1/mail/compose/session/send", summary = "Send compose session", request_body = ComposeSessionSendRequest, responses((status = 400, description = "Local recovery requires explicit canonical reopen", body = DraftConflictResponse), (status = 200, description = "Sent compose session", body = ComposeSessionSendResponse), (status = 409, description = "Stale draft revision; preserve unsent text", body = DraftConflictResponse), (status = 401, description = "Missing bridge token")))]
 #[allow(dead_code)]
 fn compose_session_send() {}
-#[utoipa::path(post, path = "/api/v1/mail/compose/session/safety-check", summary = "Run the pre-send safety report for a compose session", request_body = ComposeSessionSendRequest, responses((status = 400, description = "Local recovery requires explicit canonical reopen", body = DraftConflictResponse), (status = 200, description = "Compose safety report"), (status = 409, description = "Stale draft revision; preserve unsent text", body = DraftConflictResponse), (status = 401, description = "Missing bridge token")))]
+#[utoipa::path(post, path = "/api/v1/mail/compose/session/safety-check", summary = "Run the pre-send safety report for a compose session", request_body = ComposeSessionSendRequest, responses((status = 400, description = "Local recovery requires explicit canonical reopen", body = DraftConflictResponse), (status = 200, description = "Compose safety report", body = ComposeSafetyReportResponse), (status = 409, description = "Stale draft revision; preserve unsent text", body = DraftConflictResponse), (status = 401, description = "Missing bridge token")))]
 #[allow(dead_code)]
 fn compose_session_safety_check() {}
-endpoint!(post compose_session_collaborators "/api/v1/mail/compose/session/collaborators", "Suggest maybe-include recipients for a compose session");
+#[utoipa::path(post, path = "/api/v1/mail/compose/session/collaborators", summary = "Suggest maybe-include recipients for a compose session", request_body = ComposeSessionSendRequest, responses((status = 200, description = "Suggested recipients", body = CollaboratorSuggestionsResponse), (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn compose_session_collaborators() {}
 #[utoipa::path(post, path = "/api/v1/mail/compose/session/save", request_body = ComposeSessionSendRequest, responses((status = 400, description = "Local recovery requires explicit canonical reopen", body = DraftConflictResponse), (status = 200, description = "Saved draft session", body = SavedDraftResponse), (status = 409, description = "Stale draft revision; preserve unsent text", body = DraftConflictResponse), (status = 422, description = "Invalid draft or unsupported daemon", body = DraftConflictResponse), (status = 500, description = "Daemon operation failed; may carry an accepted draft revision", body = DraftConflictResponse), (status = 502, description = "Bridge IPC failed; may carry an accepted draft revision", body = DraftConflictResponse), (status = 503, description = "Daemon connection failed; may carry an accepted draft revision", body = DraftConflictResponse), (status = 504, description = "Daemon request timed out; may carry an accepted draft revision", body = DraftConflictResponse), (status = 401, description = "Missing bridge token")))]
 #[allow(dead_code)]
 fn compose_session_save() {}
@@ -2041,30 +2885,158 @@ fn compose_session_attachment() {}
 #[allow(dead_code)]
 fn compose_session_discard() {}
 
-endpoint!(get rules_list "/api/v1/platform/rules", "List rules");
-endpoint!(get rule_detail "/api/v1/platform/rules/detail", "Rule detail");
-endpoint!(get rule_form "/api/v1/platform/rules/form", "Rule form payload");
-endpoint!(get rule_history "/api/v1/platform/rules/history", "Rule history");
-endpoint!(get rule_dry_run "/api/v1/platform/rules/dry-run", "Dry-run rules");
-endpoint!(post rule_upsert "/api/v1/platform/rules/upsert", "Create or update rule");
-endpoint!(post rule_upsert_form "/api/v1/platform/rules/upsert-form", "Create or update rule from form");
-endpoint!(post rule_treatment "/api/v1/platform/rules/treatment", "Preview or apply account-scoped sorting");
-endpoint!(post rule_delete "/api/v1/platform/rules/delete", "Delete rule");
+#[utoipa::path(get, path = "/api/v1/platform/rules", summary = "List rules",
+    responses((status = 200, description = "Configured rules", body = RulesListResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn rules_list() {}
 
-endpoint!(get saved_searches_list "/api/v1/platform/saved-searches", "List saved searches");
-endpoint!(post saved_searches_create "/api/v1/platform/saved-searches/create", "Create saved search");
-endpoint!(post saved_searches_update "/api/v1/platform/saved-searches/update", "Patch a saved search by name");
-endpoint!(post saved_searches_delete "/api/v1/platform/saved-searches/delete", "Delete saved search");
-endpoint!(post saved_searches_run "/api/v1/platform/saved-searches/run", "Run saved search");
-endpoint!(get saved_searches_unread_counts "/api/v1/platform/saved-searches/unread-counts", "Unread match counts per saved search");
+#[utoipa::path(get, path = "/api/v1/platform/rules/detail", summary = "Rule detail",
+    params(("rule" = String, Query)),
+    responses((status = 200, description = "Rule JSON definition", body = RuleObjectResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn rule_detail() {}
 
-endpoint!(get accounts_list "/api/v1/platform/accounts", "List runtime accounts");
-endpoint!(get accounts_config "/api/v1/platform/accounts/config", "List configured accounts");
-endpoint!(post account_test "/api/v1/platform/accounts/test", "Test account connectivity");
-endpoint!(post account_upsert "/api/v1/platform/accounts/upsert", "Create or update account");
-endpoint!(post account_set_default "/api/v1/platform/accounts/default", "Set default account");
-endpoint!(delete account_remove "/api/v1/platform/accounts/{key}", "Remove account");
-endpoint!(post account_disable "/api/v1/platform/accounts/{key}/disable", "Disable account");
+#[utoipa::path(get, path = "/api/v1/platform/rules/form", summary = "Rule form payload",
+    params(("rule" = String, Query)),
+    responses((status = 200, description = "Editable rule form payload", body = RuleFormResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn rule_form() {}
+
+#[utoipa::path(get, path = "/api/v1/platform/rules/history", summary = "Rule history",
+    params(("rule" = String, Query)),
+    responses((status = 200, description = "Rule execution history entries", body = RuleHistoryResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn rule_history() {}
+
+#[utoipa::path(get, path = "/api/v1/platform/rules/dry-run", summary = "Dry-run rules",
+    params(("rule" = String, Query)),
+    responses((status = 200, description = "Rule dry-run matches", body = RuleDryRunResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn rule_dry_run() {}
+
+#[utoipa::path(post, path = "/api/v1/platform/rules/upsert", summary = "Create or update rule",
+    request_body = crate::request_types::UpsertRuleRequest,
+    responses((status = 200, description = "Saved rule definition", body = RuleObjectResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn rule_upsert() {}
+
+#[utoipa::path(post, path = "/api/v1/platform/rules/upsert-form", summary = "Create or update rule from form",
+    request_body = crate::request_types::UpsertRuleFormRequest,
+    responses((status = 200, description = "Saved rule definition", body = RuleObjectResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn rule_upsert_form() {}
+
+#[utoipa::path(post, path = "/api/v1/platform/rules/treatment", summary = "Preview or apply account-scoped sorting",
+    request_body = crate::RuleTreatmentRequest,
+    responses((status = 200, description = "Rule treatment preview or result", body = mxr_protocol::RuleTreatmentPreviewData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn rule_treatment() {}
+
+#[utoipa::path(post, path = "/api/v1/platform/rules/delete", summary = "Delete rule",
+    request_body = crate::request_types::DeleteRuleRequest,
+    responses((status = 200, description = "Rule deleted", body = OkResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn rule_delete() {}
+
+#[utoipa::path(get, path = "/api/v1/platform/saved-searches", summary = "List saved searches",
+    responses((status = 200, description = "The `SavedSearches` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn saved_searches_list() {}
+
+#[utoipa::path(post, path = "/api/v1/platform/saved-searches/create", summary = "Create saved search",
+    request_body = crate::CreateSavedSearchBody,
+    responses((status = 200, description = "Created saved search or acknowledgement", body = SavedSearchMutationResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn saved_searches_create() {}
+
+#[utoipa::path(post, path = "/api/v1/platform/saved-searches/update", summary = "Patch a saved search by name",
+    request_body = crate::UpdateSavedSearchBody,
+    responses((status = 200, description = "Updated saved search or acknowledgement", body = SavedSearchMutationResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn saved_searches_update() {}
+
+#[utoipa::path(post, path = "/api/v1/platform/saved-searches/delete", summary = "Delete saved search",
+    request_body = crate::DeleteSavedSearchBody,
+    responses((status = 200, description = "Saved search deleted", body = OkResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn saved_searches_delete() {}
+
+#[utoipa::path(post, path = "/api/v1/platform/saved-searches/run", summary = "Run saved search",
+    request_body = crate::routes_v6::RunSavedSearchBody,
+    responses((status = 200, description = "The `SearchResults` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn saved_searches_run() {}
+
+#[utoipa::path(get, path = "/api/v1/platform/saved-searches/unread-counts", summary = "Unread match counts per saved search",
+    responses((status = 200, description = "The `SavedSearchUnreadCounts` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn saved_searches_unread_counts() {}
+
+#[utoipa::path(get, path = "/api/v1/platform/accounts", summary = "List runtime accounts",
+    responses((status = 200, description = "Runtime accounts inventory", body = AccountsListResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn accounts_list() {}
+
+#[utoipa::path(get, path = "/api/v1/platform/accounts/config", summary = "List configured accounts",
+    responses((status = 200, description = "The `AccountsConfig` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn accounts_config() {}
+
+#[utoipa::path(post, path = "/api/v1/platform/accounts/test", summary = "Test account connectivity",
+    request_body = mxr_protocol::AccountConfigData,
+    responses((status = 200, description = "Account connectivity check result", body = AccountOperationResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn account_test() {}
+
+#[utoipa::path(post, path = "/api/v1/platform/accounts/upsert", summary = "Create or update account",
+    request_body = mxr_protocol::AccountConfigData,
+    responses((status = 200, description = "Account upsert result", body = AccountOperationResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn account_upsert() {}
+
+#[utoipa::path(post, path = "/api/v1/platform/accounts/default", summary = "Set default account",
+    request_body = crate::request_types::SetDefaultAccountRequest,
+    responses((status = 200, description = "Default account update result", body = AccountOperationResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn account_set_default() {}
+
+#[utoipa::path(delete, path = "/api/v1/platform/accounts/{key}", summary = "Remove account",
+    params(
+        ("key" = String, Path),
+        ("purge_local_data" = Option<bool>, Query),
+        ("dry_run" = Option<bool>, Query)
+    ),
+    responses((status = 200, description = "The `AccountOperation` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn account_remove() {}
+
+#[utoipa::path(post, path = "/api/v1/platform/accounts/{key}/disable", summary = "Disable account",
+    params(("key" = String, Path)),
+    responses((status = 200, description = "The `AccountOperation` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn account_disable() {}
 #[utoipa::path(
     post,
     path = "/api/v1/platform/accounts/{key}/identity",
@@ -2079,52 +3051,336 @@ endpoint!(post account_disable "/api/v1/platform/accounts/{key}/disable", "Disab
 )]
 #[allow(dead_code)]
 fn account_identity() {}
-endpoint!(get account_addresses_list "/api/v1/platform/accounts/{account_id}/addresses", "List account addresses");
-endpoint!(post account_addresses_add "/api/v1/platform/accounts/{account_id}/addresses", "Add account address");
-endpoint!(post account_addresses_remove "/api/v1/platform/accounts/{account_id}/addresses/remove", "Remove account address");
-endpoint!(post account_addresses_primary "/api/v1/platform/accounts/{account_id}/addresses/primary", "Set primary account address");
+#[utoipa::path(get, path = "/api/v1/platform/accounts/{account_id}/addresses", summary = "List account addresses",
+    params(("account_id" = String, Path)),
+    responses((status = 200, description = "The `AccountAddresses` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn account_addresses_list() {}
 
-endpoint!(post auth_session_start "/api/v1/platform/auth/sessions/start", "Start OAuth session");
-endpoint!(get auth_session_get "/api/v1/platform/auth/sessions/{session_id}", "Get OAuth session");
-endpoint!(post auth_session_cancel "/api/v1/platform/auth/sessions/{session_id}/cancel", "Cancel OAuth session");
-endpoint!(post auth_session_complete "/api/v1/platform/auth/sessions/{session_id}/complete", "Complete OAuth session");
+#[utoipa::path(post, path = "/api/v1/platform/accounts/{account_id}/addresses", summary = "Add account address",
+    params(("account_id" = String, Path)),
+    request_body = crate::routes_v6::AddAddressBody,
+    responses((status = 200, description = "The `AccountAddresses` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn account_addresses_add() {}
 
-endpoint!(get subscriptions_list "/api/v1/platform/subscriptions", "List subscriptions");
-endpoint!(get llm_status "/api/v1/platform/llm/status", "LLM provider status");
-endpoint!(get llm_config_get "/api/v1/platform/llm/config", "Get LLM configuration");
-endpoint!(post llm_config_update "/api/v1/platform/llm/config", "Update LLM configuration");
-endpoint!(get notification_chimes_get "/api/v1/platform/notifications/chimes", "Get the notification chime setting");
-endpoint!(post notification_chimes_update "/api/v1/platform/notifications/chimes", "Change fields of the notification chime setting (the body is a NotificationChimesPatchData)");
-endpoint!(get platform_keymap_get "/api/v1/platform/keymap", "Every key in every client, with the person's keys.toml applied (the Keymap variant)");
-endpoint!(post platform_keymap_update "/api/v1/platform/keymap", "Change keys.toml: an action's keys or the single-key switch; {change: KeysChangeData, dry_run} previews (the KeysUpdate variant)");
-endpoint!(get semantic_status "/api/v1/platform/semantic/status", "Semantic index status");
-endpoint!(post semantic_reindex "/api/v1/platform/semantic/reindex", "Reindex semantic search");
-endpoint!(post semantic_enable "/api/v1/platform/semantic/enable", "Enable semantic search");
-endpoint!(post semantic_profile_install "/api/v1/platform/semantic/profiles/install", "Install semantic profile");
-endpoint!(post semantic_profile_use "/api/v1/platform/semantic/profiles/use", "Use semantic profile");
-endpoint!(post semantic_backfill "/api/v1/platform/semantic/backfill", "Backfill semantic chunks");
+#[utoipa::path(post, path = "/api/v1/platform/accounts/{account_id}/addresses/remove", summary = "Remove account address",
+    params(("account_id" = String, Path)),
+    request_body = crate::routes_v6::RemoveAddressBody,
+    responses((status = 200, description = "The `AccountAddresses` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn account_addresses_remove() {}
 
-endpoint!(get analytics_wrapped "/api/v1/platform/analytics/wrapped", "Wrapped analytics");
-endpoint!(get analytics_storage_breakdown "/api/v1/platform/analytics/storage-breakdown", "Storage breakdown");
-endpoint!(get analytics_largest_messages "/api/v1/platform/analytics/largest-messages", "Largest messages");
-endpoint!(get analytics_stale_threads "/api/v1/platform/analytics/stale-threads", "Stale threads");
-endpoint!(get analytics_contact_asymmetry "/api/v1/platform/analytics/contact-asymmetry", "Contact asymmetry");
-endpoint!(get analytics_contact_decay "/api/v1/platform/analytics/contact-decay", "Contact decay");
-endpoint!(get analytics_response_time "/api/v1/platform/analytics/response-time", "Response-time analytics");
-endpoint!(post analytics_refresh_contacts "/api/v1/platform/analytics/refresh-contacts", "Refresh contacts");
-endpoint!(post analytics_rebuild "/api/v1/platform/analytics/rebuild", "Rebuild analytics");
-endpoint!(get analytics_cadence_drift "/api/v1/platform/analytics/cadence-drift", "Watched contacts past their usual cadence");
-endpoint!(get cadence_watch_list "/api/v1/platform/cadence/watch", "List the cadence watchlist");
-endpoint!(post cadence_watch "/api/v1/platform/cadence/watch", "Add a contact to the cadence watchlist");
-endpoint!(post cadence_unwatch "/api/v1/platform/cadence/unwatch", "Remove a contact from the cadence watchlist");
+#[utoipa::path(post, path = "/api/v1/platform/accounts/{account_id}/addresses/primary", summary = "Set primary account address",
+    params(("account_id" = String, Path)),
+    request_body = crate::routes_v6::EmailBody,
+    responses((status = 200, description = "The `AccountAddresses` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn account_addresses_primary() {}
 
-endpoint!(get mail_message_body "/api/v1/mail/messages/{message_id}/body", "Get message body (IPC GetBody)");
-endpoint!(get mail_message_html_images "/api/v1/mail/messages/{message_id}/html-images", "List HTML-linked image assets");
-endpoint!(get mail_message_inline_image "/api/v1/mail/messages/{message_id}/inline-image", "Bytes of one inline (cid:) image, by its HTML src");
-endpoint!(get mail_message_raw_headers "/api/v1/mail/messages/{message_id}/headers", "Raw RFC headers");
-endpoint!(post mail_message_set_flags "/api/v1/mail/messages/{message_id}/flags", "Set message flags bitmask");
-endpoint!(post mail_export_search "/api/v1/mail/export-search", "Export all threads matching a search");
-endpoint!(get mail_drafts_orphaned_list "/api/v1/mail/drafts/orphaned", "List orphaned mid-send drafts");
+#[utoipa::path(post, path = "/api/v1/platform/auth/sessions/start", summary = "Start OAuth session",
+    request_body = crate::request_types::StartAuthSessionRequest,
+    responses((status = 200, description = "Started auth session", body = AuthSessionResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn auth_session_start() {}
+
+#[utoipa::path(get, path = "/api/v1/platform/auth/sessions/{session_id}", summary = "Get OAuth session",
+    params(("session_id" = String, Path)),
+    responses((status = 200, description = "Auth session state", body = AuthSessionResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn auth_session_get() {}
+
+#[utoipa::path(post, path = "/api/v1/platform/auth/sessions/{session_id}/cancel", summary = "Cancel OAuth session",
+    params(("session_id" = String, Path)),
+    responses((status = 200, description = "Cancelled auth session", body = AuthSessionResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn auth_session_cancel() {}
+
+#[utoipa::path(post, path = "/api/v1/platform/auth/sessions/{session_id}/complete", summary = "Complete OAuth session",
+    params(("session_id" = String, Path)),
+    request_body = crate::request_types::CompleteAuthSessionRequest,
+    responses((status = 200, description = "Completed auth session", body = AuthSessionResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn auth_session_complete() {}
+
+#[utoipa::path(get, path = "/api/v1/platform/subscriptions", summary = "List subscriptions",
+    params(("account" = Option<String>, Query)),
+    responses((status = 200, description = "Detected mailing list subscriptions", body = SubscriptionsListResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn subscriptions_list() {}
+
+#[utoipa::path(get, path = "/api/v1/platform/llm/status", summary = "LLM provider status",
+    responses((status = 200, description = "LLM runtime status snapshot", body = LlmStatusResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn llm_status() {}
+
+#[utoipa::path(get, path = "/api/v1/platform/llm/config", summary = "Get LLM configuration",
+    responses((status = 200, description = "Active LLM configuration", body = LlmConfigResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn llm_config_get() {}
+
+#[utoipa::path(post, path = "/api/v1/platform/llm/config", summary = "Update LLM configuration",
+    request_body = crate::request_types::LlmConfigRequest,
+    responses((status = 200, description = "Updated LLM configuration", body = LlmConfigResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn llm_config_update() {}
+
+#[utoipa::path(get, path = "/api/v1/platform/notifications/chimes", summary = "Get the notification chime setting",
+    responses((status = 200, description = "The `NotificationChimes` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn notification_chimes_get() {}
+
+#[utoipa::path(post, path = "/api/v1/platform/notifications/chimes", summary = "Change fields of the notification chime setting",
+    request_body = mxr_protocol::NotificationChimesPatchData,
+    responses((status = 200, description = "The `NotificationChimes` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn notification_chimes_update() {}
+
+#[utoipa::path(get, path = "/api/v1/platform/keymap", summary = "Every key in every client, with the person's keys.toml applied",
+    responses((status = 200, description = "The `Keymap` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn platform_keymap_get() {}
+
+#[utoipa::path(post, path = "/api/v1/platform/keymap", summary = "Change keys.toml: an action's keys or the single-key switch (dry_run previews)",
+    request_body = crate::keymap_routes::KeysUpdateBody,
+    responses((status = 200, description = "The `KeysUpdate` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn platform_keymap_update() {}
+
+#[utoipa::path(get, path = "/api/v1/platform/semantic/status", summary = "Semantic index status",
+    responses((status = 200, description = "Semantic index status snapshot", body = SemanticStatusResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn semantic_status() {}
+
+#[utoipa::path(post, path = "/api/v1/platform/semantic/reindex", summary = "Reindex semantic search",
+    responses((status = 200, description = "Semantic reindex queued", body = OkResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn semantic_reindex() {}
+
+#[utoipa::path(post, path = "/api/v1/platform/semantic/enable", summary = "Enable semantic search",
+    request_body = crate::routes_v6::EnableSemanticBody,
+    responses((status = 200, description = "Ack", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn semantic_enable() {}
+
+#[utoipa::path(post, path = "/api/v1/platform/semantic/profiles/install", summary = "Install semantic profile",
+    request_body = crate::routes_v6::ProfileBody,
+    responses((status = 200, description = "The `SemanticProfileInstalled` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn semantic_profile_install() {}
+
+#[utoipa::path(post, path = "/api/v1/platform/semantic/profiles/use", summary = "Use semantic profile",
+    request_body = crate::routes_v6::ProfileBody,
+    responses((status = 200, description = "Ack", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn semantic_profile_use() {}
+
+#[utoipa::path(post, path = "/api/v1/platform/semantic/backfill", summary = "Backfill semantic chunks",
+    responses((status = 200, description = "Ack", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn semantic_backfill() {}
+
+#[utoipa::path(get, path = "/api/v1/platform/analytics/wrapped", summary = "Wrapped analytics",
+    params(
+        ("account_id" = Option<String>, Query),
+        ("since_unix" = i64, Query),
+        ("until_unix" = i64, Query),
+        ("label" = Option<String>, Query)
+    ),
+    responses((status = 200, description = "The `Wrapped` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn analytics_wrapped() {}
+
+#[utoipa::path(get, path = "/api/v1/platform/analytics/storage-breakdown", summary = "Storage breakdown",
+    params(
+        ("account_id" = Option<String>, Query),
+        ("group_by" = Option<String>, Query, description = "sender, mimetype, mime, or label"),
+        ("limit" = Option<u32>, Query)
+    ),
+    responses((status = 200, description = "The `StorageBreakdown` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn analytics_storage_breakdown() {}
+
+#[utoipa::path(get, path = "/api/v1/platform/analytics/largest-messages", summary = "Largest messages",
+    params(
+        ("account_id" = Option<String>, Query),
+        ("since_days" = Option<u32>, Query),
+        ("limit" = Option<u32>, Query)
+    ),
+    responses((status = 200, description = "The `LargestMessages` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn analytics_largest_messages() {}
+
+#[utoipa::path(get, path = "/api/v1/platform/analytics/stale-threads", summary = "Stale threads",
+    params(
+        ("account_id" = Option<String>, Query),
+        ("perspective" = Option<String>, Query, description = "mine, user, theirs, or counterparty"),
+        ("older_than_days" = Option<u32>, Query),
+        ("within_days" = Option<u32>, Query),
+        ("limit" = Option<u32>, Query)
+    ),
+    responses((status = 200, description = "The `StaleThreads` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn analytics_stale_threads() {}
+
+#[utoipa::path(get, path = "/api/v1/platform/analytics/contact-asymmetry", summary = "Contact asymmetry",
+    params(
+        ("account_id" = Option<String>, Query),
+        ("min_inbound" = Option<u32>, Query),
+        ("limit" = Option<u32>, Query)
+    ),
+    responses((status = 200, description = "The `ContactAsymmetry` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn analytics_contact_asymmetry() {}
+
+#[utoipa::path(get, path = "/api/v1/platform/analytics/contact-decay", summary = "Contact decay",
+    params(
+        ("account_id" = Option<String>, Query),
+        ("threshold_days" = Option<u32>, Query),
+        ("max_lookback_days" = Option<u32>, Query),
+        ("limit" = Option<u32>, Query)
+    ),
+    responses((status = 200, description = "The `ContactDecay` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn analytics_contact_decay() {}
+
+#[utoipa::path(get, path = "/api/v1/platform/analytics/response-time", summary = "Response-time analytics",
+    params(
+        ("account_id" = Option<String>, Query),
+        ("direction" = Option<String>, Query, description = "they_replied, outgoing, i_replied, or incoming"),
+        ("counterparty" = Option<String>, Query),
+        ("since_days" = Option<u32>, Query)
+    ),
+    responses((status = 200, description = "The `ResponseTime` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn analytics_response_time() {}
+
+#[utoipa::path(post, path = "/api/v1/platform/analytics/refresh-contacts", summary = "Refresh contacts",
+    responses((status = 200, description = "Ack", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn analytics_refresh_contacts() {}
+
+#[utoipa::path(post, path = "/api/v1/platform/analytics/rebuild", summary = "Rebuild analytics",
+    responses((status = 200, description = "Ack", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn analytics_rebuild() {}
+
+#[utoipa::path(get, path = "/api/v1/platform/analytics/cadence-drift", summary = "Watched contacts past their usual cadence",
+    params(("account" = Option<String>, Query)),
+    responses((status = 200, description = "The `CadenceDriftList` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn analytics_cadence_drift() {}
+
+#[utoipa::path(get, path = "/api/v1/platform/cadence/watch", summary = "List the cadence watchlist",
+    params(("account" = Option<String>, Query)),
+    responses((status = 200, description = "The `CadenceWatchList` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn cadence_watch_list() {}
+
+#[utoipa::path(post, path = "/api/v1/platform/cadence/watch", summary = "Add a contact to the cadence watchlist",
+    request_body = crate::insight_routes::WatchCadenceBody,
+    responses((status = 200, description = "Added to cadence watchlist", body = OkResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn cadence_watch() {}
+
+#[utoipa::path(post, path = "/api/v1/platform/cadence/unwatch", summary = "Remove a contact from the cadence watchlist",
+    request_body = crate::insight_routes::UnwatchCadenceBody,
+    responses((status = 200, description = "Removed from cadence watchlist", body = OkResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn cadence_unwatch() {}
+
+#[utoipa::path(get, path = "/api/v1/mail/messages/{message_id}/body", summary = "Get message body",
+    params(("message_id" = String, Path)),
+    responses((status = 200, description = "The `Body` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_message_body() {}
+
+#[utoipa::path(get, path = "/api/v1/mail/messages/{message_id}/html-images", summary = "List HTML-linked image assets",
+    params(
+        ("message_id" = String, Path),
+        ("allow_remote" = Option<bool>, Query)
+    ),
+    responses((status = 200, description = "The `HtmlImageAssets` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_message_html_images() {}
+
+#[utoipa::path(get, path = "/api/v1/mail/messages/{message_id}/inline-image", summary = "Bytes of one inline (cid:) image, by its HTML src",
+    params(
+        ("message_id" = String, Path),
+        ("source" = String, Query, description = "HTML src value, e.g. cid:logo@example.com")
+    ),
+    responses(
+        (status = 200, description = "Raw inline image bytes", content_type = "application/octet-stream", body = Vec<u8>),
+        (status = 304, description = "Not modified (ETag match)"),
+        (status = 401, description = "Missing or invalid bridge token")
+    ))]
+#[allow(dead_code)]
+fn mail_message_inline_image() {}
+
+#[utoipa::path(get, path = "/api/v1/mail/messages/{message_id}/headers", summary = "Raw RFC headers",
+    params(("message_id" = String, Path)),
+    responses((status = 200, description = "The `Headers` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_message_raw_headers() {}
+
+#[utoipa::path(post, path = "/api/v1/mail/messages/{message_id}/flags", summary = "Set message flags bitmask",
+    params(("message_id" = String, Path)),
+    request_body = crate::routes_v6::SetFlagsBody,
+    responses((status = 200, description = "Ack", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_message_set_flags() {}
+
+#[utoipa::path(post, path = "/api/v1/mail/export-search", summary = "Export all threads matching a search",
+    request_body = crate::routes_v6::ExportSearchBody,
+    responses((status = 200, description = "The `ExportedSearch` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_export_search() {}
+
+#[utoipa::path(get, path = "/api/v1/mail/drafts/orphaned", summary = "List orphaned mid-send drafts",
+    responses((status = 200, description = "The `OrphanedDrafts` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_drafts_orphaned_list() {}
 #[utoipa::path(get, path = "/api/v1/mail/drafts/sync-status", params(("account" = Option<String>, Query)), responses((status = 200, description = "List provider sync status for saved drafts", body = ResponseData), (status = 401, description = "Missing or invalid bridge token")))]
 #[allow(dead_code)]
 fn mail_drafts_sync_status_list() {}
@@ -2140,7 +3396,12 @@ fn mail_draft_resolve_conflict() {}
 #[utoipa::path(post, path = "/api/v1/mail/drafts/save-local", request_body = mxr_core::Draft, responses((status = 200, description = "Canonical saved draft", body = ResponseData), (status = 409, description = "Stale revision", body = DraftConflictResponse), (status = 422, description = "Invalid draft or legacy daemon", body = DraftConflictResponse)))]
 #[allow(dead_code)]
 fn mail_drafts_save_local() {}
-endpoint!(post mail_drafts_reset_orphan "/api/v1/mail/drafts/{draft_id}/reset-orphan", "Reset orphaned sending draft");
+#[utoipa::path(post, path = "/api/v1/mail/drafts/{draft_id}/reset-orphan", summary = "Reset orphaned sending draft",
+    params(("draft_id" = String, Path)),
+    responses((status = 200, description = "Ack", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_drafts_reset_orphan() {}
 #[utoipa::path(get, path = "/api/v1/mail/send-outcomes/{operation_id}", params(("operation_id" = String, Path), ("account_id" = String, Query, description = "Owning account ID")), responses((status = 200, description = "Durable send outcome", body = ResponseData), (status = 401, description = "Missing bridge token")))]
 #[allow(dead_code)]
 fn mail_send_outcome() {}
@@ -2154,17 +3415,80 @@ fn mail_drafts_send_stored() {}
 #[utoipa::path(delete, path = "/api/v1/mail/drafts/{draft_id}/stored", params(("draft_id" = String, Path), ("expected_revision" = i64, Query, description = "Revision from the deletion preview")), responses((status = 200, description = "Draft deleted", body = ResponseData), (status = 409, description = "Stale revision", body = DraftConflictResponse), (status = 422, description = "Legacy daemon", body = DraftConflictResponse)))]
 #[allow(dead_code)]
 fn mail_drafts_delete_stored() {}
-endpoint!(get mail_signatures_list "/api/v1/mail/signatures", "List signatures");
-endpoint!(post mail_signatures_upsert "/api/v1/mail/signatures", "Create or update signature");
-endpoint!(get mail_signature_defaults_list "/api/v1/mail/signature-defaults", "List signature defaults");
-endpoint!(post mail_signature_default_set "/api/v1/mail/signatures/default", "Set default signature");
-endpoint!(post mail_signature_default_clear "/api/v1/mail/signatures/default/clear", "Clear default signature");
-endpoint!(post mail_signature_resolve "/api/v1/mail/signatures/resolve", "Resolve signature for compose");
-endpoint!(delete mail_signatures_delete "/api/v1/mail/signatures/{name}", "Delete signature");
-endpoint!(post platform_accounts_authorize "/api/v1/platform/accounts/authorize", "Authorize or re-authorize account config");
-endpoint!(post platform_accounts_repair "/api/v1/platform/accounts/repair", "Repair account credentials in local stores");
-endpoint!(get platform_voice_get "/api/v1/platform/voice", "User voice profile for drafting");
-endpoint!(post platform_voice_rebuild "/api/v1/platform/voice/rebuild", "Rebuild user voice profile from sent mail");
+#[utoipa::path(get, path = "/api/v1/mail/signatures", summary = "List signatures",
+    responses((status = 200, description = "The `Signatures` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_signatures_list() {}
+
+#[utoipa::path(post, path = "/api/v1/mail/signatures", summary = "Create or update signature",
+    request_body = crate::routes_v6::SetSignatureBody,
+    responses((status = 200, description = "The `Signature` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_signatures_upsert() {}
+
+#[utoipa::path(get, path = "/api/v1/mail/signature-defaults", summary = "List signature defaults",
+    responses((status = 200, description = "The `SignatureDefaults` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_signature_defaults_list() {}
+
+#[utoipa::path(post, path = "/api/v1/mail/signatures/default", summary = "Set default signature",
+    request_body = crate::routes_v6::SetSignatureDefaultBody,
+    responses((status = 200, description = "Ack", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_signature_default_set() {}
+
+#[utoipa::path(post, path = "/api/v1/mail/signatures/default/clear", summary = "Clear default signature",
+    request_body = crate::routes_v6::ClearSignatureDefaultBody,
+    responses((status = 200, description = "Ack", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_signature_default_clear() {}
+
+#[utoipa::path(post, path = "/api/v1/mail/signatures/resolve", summary = "Resolve signature for compose",
+    request_body = crate::routes_v6::ResolveSignatureBody,
+    responses((status = 200, description = "The `ResolvedSignature` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_signature_resolve() {}
+
+#[utoipa::path(delete, path = "/api/v1/mail/signatures/{name}", summary = "Delete signature",
+    params(("name" = String, Path)),
+    responses((status = 200, description = "Ack", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_signatures_delete() {}
+
+#[utoipa::path(post, path = "/api/v1/platform/accounts/authorize", summary = "Authorize or re-authorize account config",
+    request_body = crate::routes_v6::AuthorizeAccountBody,
+    responses((status = 200, description = "The `AccountOperation` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn platform_accounts_authorize() {}
+
+#[utoipa::path(post, path = "/api/v1/platform/accounts/repair", summary = "Repair account credentials in local stores",
+    request_body = mxr_protocol::AccountConfigData,
+    responses((status = 200, description = "The `AccountOperation` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn platform_accounts_repair() {}
+
+#[utoipa::path(get, path = "/api/v1/platform/voice", summary = "User voice profile for drafting",
+    params(("account_id" = String, Query)),
+    responses((status = 200, description = "The `UserVoice` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn platform_voice_get() {}
+
+#[utoipa::path(post, path = "/api/v1/platform/voice/rebuild", summary = "Rebuild user voice profile from sent mail",
+    params(("account_id" = String, Query)),
+    responses((status = 200, description = "The `UserVoice` variant", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn platform_voice_rebuild() {}
 
 /// Registers the bearer-token security scheme so the Swagger UI "Authorize"
 /// button works and so generated SDKs know the wire format.
@@ -2255,8 +3579,22 @@ fn archive_submit() {}
 #[allow(dead_code)]
 fn archive_query() {}
 
-endpoint!(post rule_categories "/api/v1/platform/rules/categories", "Preview or apply complete category-rule reconciliation");
-endpoint!(get category_why "/api/v1/mail/categories/why", "Explain category membership and rule provenance");
+#[utoipa::path(post, path = "/api/v1/platform/rules/categories", summary = "Preview or apply complete category-rule reconciliation",
+    request_body = crate::RuleCategoriesRequest,
+    responses((status = 200, description = "Category rule reconciliation preview or result", body = mxr_protocol::RuleCategoriesPreviewData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn rule_categories() {}
+
+#[utoipa::path(get, path = "/api/v1/mail/categories/why", summary = "Explain category membership and rule provenance",
+    params(
+        ("message_id" = mxr_core::MessageId, Query),
+        ("category_id" = mxr_core::CategoryId, Query)
+    ),
+    responses((status = 200, description = "Category membership explanation", body = serde_json::Value),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn category_why() {}
 
 #[utoipa::path(post, path = "/api/v1/mail/todos/{todo_id}/correct", summary = "Correct ownership, task status or details with safe undo", params(("todo_id" = String, Path)), request_body = crate::todo_routes::TodoCorrectionBody, responses((status = 200, description = "The `TodoChange` variant", body = ResponseData)))]
 #[allow(dead_code)]

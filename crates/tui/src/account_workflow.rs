@@ -42,6 +42,7 @@ pub(crate) async fn ipc_start_auth_session(
             account,
             reauthorize,
             flow: mxr_protocol::AuthFlowData::Device,
+            redirect_port: None,
         },
     )
     .await;

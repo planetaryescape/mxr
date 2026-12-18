@@ -31,6 +31,9 @@ pub(super) fn project(
         if let Some(endpoint) = &mut feature.endpoint {
             endpoint.base_url.clear();
         }
+        for endpoint in &mut feature.fallback_endpoints {
+            endpoint.base_url.clear();
+        }
     }
 }
 
@@ -49,7 +52,9 @@ mod tests {
             "features": [{"feature":"summarize", "enabled":true, "model":"visible-model",
                 "routed":false, "cloud":false, "base_url":"https://PRIVATE_ENDPOINT_SENTINEL.invalid/key",
                 "endpoint":{"base_url":"https://PRIVATE_ENDPOINT_SENTINEL.invalid/key", "model":"visible-model",
-                    "state":"cooling", "reason":"unreachable", "next":false}}],
+                    "state":"cooling", "reason":"unreachable", "next":false},
+                "fallback_endpoints":[{"base_url":"https://PRIVATE_FALLBACK_SENTINEL.invalid/v1", "model":"gemma4:latest",
+                    "state":"ok", "next":true}]}],
         })).unwrap()
     }
     #[test]
@@ -62,6 +67,11 @@ mod tests {
             status.features[0].endpoint.as_ref().unwrap().state,
             mxr_protocol::LlmRouteStateData::Cooling
         );
+        assert_eq!(
+            status.features[0].fallback_endpoints[0].model,
+            "gemma4:latest"
+        );
+        assert!(status.features[0].fallback_endpoints[0].base_url.is_empty());
         assert!(!serde_json::to_string(&status).unwrap().contains("SENTINEL"));
         assert!(status.keys.is_empty());
     }

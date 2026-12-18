@@ -1,6 +1,6 @@
 import { Tip } from "@/components/Tip";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Pause, Play, RefreshCw } from "lucide-react";
+import { Pause, Play, RefreshCw, Undo2 } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
@@ -32,6 +32,8 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { invalidateMailQueries } from "@/features/mail-actions/mailQueryInvalidation";
+import { undoHistoryMutation } from "@/features/mailbox/api";
 import { plural } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useHeldPending } from "@/hooks/useDelayedPending";
@@ -138,6 +140,19 @@ export function ActivityBrowser({ embedded = false }: ActivityBrowserProps) {
       void queryClient.invalidateQueries({ queryKey: ["activity"] });
     },
     onError: (error: Error) => toast.error("Redaction failed", { description: error.message }),
+  });
+
+  const undoMut = useMutation({
+    mutationFn: (mutationId: string) => undoHistoryMutation(mutationId),
+    onSuccess: () => {
+      toast.success("Undone");
+      void invalidateMailQueries();
+      void queryClient.invalidateQueries({ queryKey: ["activity"] });
+    },
+    onError: (error: Error) => {
+      toast.error("Could not undo", { description: error.message });
+      void queryClient.invalidateQueries({ queryKey: ["activity"] });
+    },
   });
 
   const entries: ActivityEntry[] = list.data?.entries ?? [];
@@ -294,6 +309,9 @@ export function ActivityBrowser({ embedded = false }: ActivityBrowserProps) {
                   <th className="px-2 py-2 text-left font-normal">Target</th>
                   <th className="px-2 py-2 text-left font-normal">Tier</th>
                   <th className="px-2 py-2 text-left font-normal">Details</th>
+                  <th className="px-2 py-2 text-left font-normal">
+                    <span className="sr-only">Undo</span>
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -331,6 +349,23 @@ export function ActivityBrowser({ embedded = false }: ActivityBrowserProps) {
                         : entry.context
                           ? JSON.stringify(entry.context).slice(0, 120)
                           : ""}
+                    </td>
+                    <td className="px-2 py-1.5">
+                      {entry.mutation_id ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-7 px-2 text-2xs"
+                          disabled={undoMut.isPending}
+                          onClick={() => {
+                            if (entry.mutation_id) undoMut.mutate(entry.mutation_id);
+                          }}
+                        >
+                          <Undo2 className="size-3" />
+                          Undo
+                        </Button>
+                      ) : null}
                     </td>
                   </tr>
                 ))}

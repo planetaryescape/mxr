@@ -135,10 +135,26 @@ fn get_config_value(config: &mxr_config::MxrConfig, key: &str) -> anyhow::Result
             .fallback
             .as_ref()
             .map_or_else(|| "(no fallback)".into(), |fallback| fallback.model.clone())),
+        "snooze.enabled" => Ok(config.snooze.enabled.to_string()),
         "snooze.morning_hour" => Ok(config.snooze.morning_hour.to_string()),
         "snooze.evening_hour" => Ok(config.snooze.evening_hour.to_string()),
         "snooze.weekend_day" => Ok(config.snooze.weekend_day.clone()),
         "snooze.weekend_hour" => Ok(config.snooze.weekend_hour.to_string()),
+        "modes.enabled" => Ok(config.modes.enabled.to_string()),
+        "modes.archive_on_last_done" => Ok(config.modes.archive_on_last_done.to_string()),
+        "messages.enabled" => Ok(config.messages.enabled.to_string()),
+        "todos.enabled" | "todo.enabled" => Ok(config.todo.enabled.to_string()),
+        "notices.enabled" | "updates.enabled" => Ok(config.updates.enabled.to_string()),
+        "newsletters.enabled" | "reading.enabled" => Ok(config.reading.enabled.to_string()),
+        "records.enabled" => Ok(config.records.enabled.to_string()),
+        "deliveries.enabled" => Ok(config.deliveries.enabled.to_string()),
+        "reminders.enabled" => Ok(config.reminders.enabled.to_string()),
+        "screener.enabled" => Ok(config.screener.enabled.to_string()),
+        "relationships.enabled" => Ok(config.relationships.enabled.to_string()),
+        "assistant.enabled" => Ok(config.assistant.enabled.to_string()),
+        "humanizer.enabled" => Ok(config.humanizer.enabled.to_string()),
+        "safety.enabled" => Ok(config.safety.enabled.to_string()),
+        "activity.enabled" => Ok(config.activity.enabled.to_string()),
         "logging.level" => Ok(config.logging.level.clone()),
         "logging.max_size_mb" => Ok(config.logging.max_size_mb.to_string()),
         "logging.max_files" => Ok(config.logging.max_files.to_string()),
@@ -146,7 +162,7 @@ fn get_config_value(config: &mxr_config::MxrConfig, key: &str) -> anyhow::Result
         "logging.event_retention_days" => Ok(config.logging.event_retention_days.to_string()),
         "appearance.theme" => Ok(config.appearance.theme.clone()),
         key if mxr_config::RETIRED_CONFIG_KEYS.contains(&key) => anyhow::bail!(retired_key_message(key)),
-        _ => anyhow::bail!("Unknown config key: {key}\n\nAvailable keys:\n  general.editor, general.default_account, general.sync_interval, general.hook_timeout, general.attachment_dir\n  render.html_command, render.reader_mode, render.show_reader_stats, render.html_remote_content\n  search.default_sort, search.max_results, search.semantic.enabled\n  llm.enabled, llm.base_url, llm.model, llm.compose.model, llm.models, llm.api_key_env, llm.context_window, llm.request_timeout_secs, llm.allow_cloud_relationship_data, llm.fallback.model\n  snooze.morning_hour, snooze.evening_hour, snooze.weekend_day, snooze.weekend_hour\n  logging.level, logging.max_size_mb, logging.max_files, logging.stderr, logging.event_retention_days\n  appearance.theme"),
+        _ => anyhow::bail!("Unknown config key: {key}\n\nAvailable keys:\n  general.editor, general.default_account, general.sync_interval, general.hook_timeout, general.attachment_dir\n  render.html_command, render.reader_mode, render.show_reader_stats, render.html_remote_content\n  search.default_sort, search.max_results, search.semantic.enabled\n  llm.enabled, llm.base_url, llm.model, llm.compose.model, llm.models, llm.api_key_env, llm.context_window, llm.request_timeout_secs, llm.allow_cloud_relationship_data, llm.fallback.model\n  snooze.enabled, snooze.morning_hour, snooze.evening_hour, snooze.weekend_day, snooze.weekend_hour\n  modes.enabled, modes.archive_on_last_done, messages.enabled, todos.enabled, notices.enabled, newsletters.enabled, records.enabled\n  deliveries.enabled, reminders.enabled, screener.enabled, relationships.enabled, assistant.enabled, humanizer.enabled, safety.enabled, activity.enabled\n  logging.level, logging.max_size_mb, logging.max_files, logging.stderr, logging.event_retention_days\n  appearance.theme"),
     }
 }
 
@@ -242,12 +258,21 @@ fn set_config_value(
         }
         "llm.fallback.model" => {
             if value.trim().is_empty() {
-                config.llm.fallback = None;
+                if let Some(fallback) = config.llm.fallback.as_mut() {
+                    if fallback.endpoints.is_empty() {
+                        config.llm.fallback = None;
+                    } else {
+                        fallback.model.clear();
+                    }
+                }
             } else {
                 let fallback = config.llm.fallback.get_or_insert_with(Default::default);
                 fallback.model = value.trim().to_string();
                 check_llm_fallback(&config.llm).map_err(|error| anyhow::anyhow!(error))?;
             }
+        }
+        "snooze.enabled" => {
+            config.snooze.enabled = parse_bool(value)?;
         }
         "snooze.morning_hour" => {
             config.snooze.morning_hour = value
@@ -264,6 +289,51 @@ fn set_config_value(
             config.snooze.weekend_hour = value
                 .parse()
                 .map_err(|_| anyhow::anyhow!("Invalid integer: {value}"))?;
+        }
+        "modes.enabled" => {
+            config.modes.enabled = parse_bool(value)?;
+        }
+        "modes.archive_on_last_done" => {
+            config.modes.archive_on_last_done = parse_bool(value)?;
+        }
+        "messages.enabled" => {
+            config.messages.enabled = parse_bool(value)?;
+        }
+        "todos.enabled" | "todo.enabled" => {
+            config.todo.enabled = parse_bool(value)?;
+        }
+        "notices.enabled" | "updates.enabled" => {
+            config.updates.enabled = parse_bool(value)?;
+        }
+        "newsletters.enabled" | "reading.enabled" => {
+            config.reading.enabled = parse_bool(value)?;
+        }
+        "records.enabled" => {
+            config.records.enabled = parse_bool(value)?;
+        }
+        "deliveries.enabled" => {
+            config.deliveries.enabled = parse_bool(value)?;
+        }
+        "reminders.enabled" => {
+            config.reminders.enabled = parse_bool(value)?;
+        }
+        "screener.enabled" => {
+            config.screener.enabled = parse_bool(value)?;
+        }
+        "relationships.enabled" => {
+            config.relationships.enabled = parse_bool(value)?;
+        }
+        "assistant.enabled" => {
+            config.assistant.enabled = parse_bool(value)?;
+        }
+        "humanizer.enabled" => {
+            config.humanizer.enabled = parse_bool(value)?;
+        }
+        "safety.enabled" => {
+            config.safety.enabled = parse_bool(value)?;
+        }
+        "activity.enabled" => {
+            config.activity.enabled = parse_bool(value)?;
         }
         "logging.level" => config.logging.level = value.to_string(),
         "logging.max_size_mb" => {
@@ -372,5 +442,39 @@ mod tests {
         })
         .unwrap();
         assert!(config.llm.fallback.is_none());
+    }
+
+    #[test]
+    fn gets_and_sets_all_workflow_module_flags() {
+        let mut config = mxr_config::MxrConfig::default();
+        let keys = [
+            "modes.enabled",
+            "modes.archive_on_last_done",
+            "messages.enabled",
+            "todos.enabled",
+            "todo.enabled",
+            "notices.enabled",
+            "updates.enabled",
+            "newsletters.enabled",
+            "reading.enabled",
+            "records.enabled",
+            "deliveries.enabled",
+            "snooze.enabled",
+            "reminders.enabled",
+            "screener.enabled",
+            "relationships.enabled",
+            "assistant.enabled",
+            "humanizer.enabled",
+            "safety.enabled",
+            "activity.enabled",
+        ];
+
+        for key in keys {
+            assert_eq!(get_config_value(&config, key).unwrap(), "true", "{key}");
+            set_config_value(&mut config, key, "false", &|_| Ok(())).unwrap();
+            assert_eq!(get_config_value(&config, key).unwrap(), "false", "{key}");
+            set_config_value(&mut config, key, "true", &|_| Ok(())).unwrap();
+            assert_eq!(get_config_value(&config, key).unwrap(), "true", "{key}");
+        }
     }
 }

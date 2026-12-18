@@ -94,6 +94,33 @@ pub async fn run(
             client_id,
             dry_run: dry_run || !confirm,
         },
+        ServeAction::Clients {
+            action:
+                Some(ServeClientAction::Grant {
+                    client_id,
+                    allow_send,
+                    allow_triage,
+                    allow_ai,
+                    allow_admin,
+                    dry_run,
+                    confirm,
+                }),
+        } => {
+            let capabilities = [
+                (allow_send, RemoteCapability::MailSend),
+                (allow_triage, RemoteCapability::MailTriage),
+                (allow_ai, RemoteCapability::MailAi),
+                (allow_admin, RemoteCapability::RemoteAdmin),
+            ]
+            .into_iter()
+            .filter_map(|(wanted, capability)| wanted.then_some(capability))
+            .collect();
+            RemoteRequest::GrantClient {
+                client_id,
+                capabilities,
+                dry_run: dry_run || !confirm,
+            }
+        }
         ServeAction::Key {
             action:
                 ServeKeyAction::Create {
@@ -102,6 +129,7 @@ pub async fn run(
                     no_send,
                     no_triage,
                     no_ai,
+                    allow_admin,
                 },
         } => {
             let mut capabilities = vec![RemoteCapability::MailRead];
@@ -114,6 +142,9 @@ pub async fn run(
                 }
                 if !no_ai {
                     capabilities.push(RemoteCapability::MailAi);
+                }
+                if allow_admin {
+                    capabilities.push(RemoteCapability::RemoteAdmin);
                 }
             }
             RemoteRequest::CreateAccessKey { name, capabilities }

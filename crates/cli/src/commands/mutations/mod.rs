@@ -788,6 +788,15 @@ pub async fn snooze(
             Response::Ok {
                 data: ResponseData::Ack,
             } => succeeded += 1,
+            Response::Ok {
+                data: ResponseData::UnsubscribePage { url },
+            } => {
+                eprintln!(
+                    "Open this page to finish unsubscribing {}: {url}",
+                    id.as_str()
+                );
+                succeeded += 1;
+            }
             Response::Error { message, kind, .. } => {
                 auth_failed |= kind == IpcErrorKind::Auth;
                 eprintln!("Skipped {} ({message})", id.as_str());
@@ -1194,6 +1203,8 @@ struct UnsubscribePurgeOutput<'a> {
     mutation_id: Option<&'a str>,
     error: Option<&'a str>,
     preview_token: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    open_url: Option<&'a str>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1374,6 +1385,9 @@ fn print_unsubscribe_purge_output(
                 if let Some(error) = &result.error {
                     println!("Note: {error}");
                 }
+                if let Some(url) = &result.open_url {
+                    println!("Open this page to finish unsubscribing: {url}");
+                }
             }
         }
         OutputFormat::Json => println!(
@@ -1389,6 +1403,7 @@ fn print_unsubscribe_purge_output(
                 mutation_id: result.mutation_id.as_deref(),
                 error: result.error.as_deref(),
                 preview_token: result.preview_token.as_deref(),
+                open_url: result.open_url.as_deref(),
             })?
         ),
         OutputFormat::Jsonl => println!(
@@ -1404,6 +1419,7 @@ fn print_unsubscribe_purge_output(
                 mutation_id: result.mutation_id.as_deref(),
                 error: result.error.as_deref(),
                 preview_token: result.preview_token.as_deref(),
+                open_url: result.open_url.as_deref(),
             })?
         ),
         OutputFormat::Csv => {
@@ -1456,6 +1472,7 @@ fn unsubscribe_purge_status_text(status: UnsubscribePurgeStatusData) -> &'static
         UnsubscribePurgeStatusData::NoMethod => "no-method",
         UnsubscribePurgeStatusData::ArchiveOnly => "archive-only",
         UnsubscribePurgeStatusData::Failed => "failed",
+        UnsubscribePurgeStatusData::OpenPage => "open-page",
     }
 }
 

@@ -1,0 +1,666 @@
+import SwiftUI
+import UIKit
+
+enum ModeText {
+    static func reason(_ raw: String) -> String {
+        var text = MXWhyHereLine.cleanReason(raw)
+        while text.hasSuffix(".") {
+            text.removeLast()
+        }
+        return text
+    }
+
+    static func modeTitle(_ mode: String) -> String {
+        switch mode.lowercased() {
+        case "messages", "people": "Messages"
+        case "todo", "todos": "To do"
+        case "updates": "Updates"
+        case "reading": "Reading"
+        case "archive", "records": "Archive"
+        case "inbox": "Inbox"
+        default: mode.capitalized
+        }
+    }
+
+    static func modeGlyph(_ mode: String) -> MXGlyph {
+        switch mode.lowercased() {
+        case "messages", "people": .messages
+        case "todo", "todos": .todo
+        case "updates": .updates
+        case "reading": .reading
+        case "archive", "records": .archive
+        default: .inbox
+        }
+    }
+
+    static func spacedCode(_ raw: String) -> String {
+        let compact = raw.filter { !$0.isWhitespace }
+        guard compact.count > 4 else { return compact }
+        var out = ""
+        for (index, character) in compact.enumerated() {
+            if index > 0 && index % 3 == 0 {
+                out.append("\u{2009}")
+            }
+            out.append(character)
+        }
+        return out
+    }
+
+    static func iso(_ date: Date) -> String {
+        date.formatted(.iso8601)
+    }
+
+    static func firstLines(_ text: String, count: Int) -> String {
+        text.split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+            .prefix(count)
+            .joined(separator: "\n")
+    }
+
+    static func joined(_ parts: [String?]) -> String? {
+        let kept = parts.compactMap { part -> String? in
+            guard let part else { return nil }
+            let trimmed = part.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : trimmed
+        }
+        return kept.isEmpty ? nil : kept.joined(separator: " · ")
+    }
+}
+
+struct ModeMoveTarget: Identifiable, Sendable {
+    let id = UUID()
+    let messageID: String
+    let senderLabel: String
+    let subjectLabel: String
+    let senderRule: Bool
+}
+
+@MainActor
+@Observable
+final class ModeScreenState {
+    var hiddenIDs: Set<String> = []
+    var tickedIDs: Set<String> = []
+    var snoozeRow: MxrDeskRow?
+    var scheduleTodo: MxrTodoItem?
+    var tuneLine: MxrUpdateLine?
+    var moveTarget: ModeMoveTarget?
+
+    func hide(_ id: String) {
+        hiddenIDs.insert(id)
+    }
+
+    func unhide(_ id: String) {
+        hiddenIDs.remove(id)
+    }
+}
+
+@MainActor
+final class ModeSendGate {
+    var isCancelled = false
+}
+
+@MainActor
+struct ModeActions {
+    let store: AppStore
+
+    var canTriage: Bool { store.hasCapability("mail_triage") }
+    var canSend: Bool { store.hasCapability("mail_send") }
+
+    func toast(_ message: String, glyph: String = "checkmark", undo: (@MainActor @Sendable () async -> Void)? = nil) {
+        store.showToast(UndoToastState(message: message, glyphName: glyph, canUndo: undo != nil, onUndo: undo))
+    }
+
+    func failed(_ message: String) {
+        MXHaptics.shared.failure()
+        store.showToast(UndoToastState(message: message, glyphName: "exclamationmark.triangle", canUndo: false))
+    }
+
+    func restoreSample() -> @MainActor @Sendable () async -> Void {
+        let store = store
+        return { store.enterSampleMode() }
+    }
+
+    func tomorrowMorning(now: Date = .now) -> (date: Date, label: String) {
+        if let preset = store.snoozePresets.first(where: {
+            $0.id.lowercased().contains("tomorrow") || $0.name.lowercased().contains("tomorrow")
+        }) {
+            return (preset.wakeAt, preset.label)
+        }
+        let calendar = Calendar.current
+        let start = calendar.startOfDay(for: now)
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: start) ?? now
+        let morning = calendar.date(bySettingHour: 8, minute: 0, second: 0, of: tomorrow) ?? tomorrow
+        return (morning, "Tomorrow morning")
+    }
+
+    func removeTodoLocally(id: String) {
+        if let todos = store.todosData {
+            store.todosData = MxrTodoRunwayData(
+                generated_at: todos.generated_at,
+                header: todos.header,
+                headline: todos.headline,
+                empty_state: todos.empty_state,
+                now: todos.now.filter { $0.id != id },
+                coming_up: todos.coming_up.map { week in
+                    MxrTodoWeek(week_start: week.week_start, label: week.label, todos: week.todos.filter { $0.id != id })
+                },
+                later: todos.later.filter { $0.id != id },
+                whenever: todos.whenever.filter { $0.id != id },
+                done_this_week: todos.done_this_week,
+                catchup_count: todos.catchup_count,
+                expired_since_last_looked: todos.expired_since_last_looked
+            )
+        }
+        if let now = store.nowData {
+            let due = now.due_soon.todos.filter { $0.todo.id != id }
+            store.nowData = MxrNowData(
+                generated_at: now.generated_at,
+                header: now.header,
+                headline: now.headline,
+                people: now.people,
+                due_soon: MxrNowDueData(todos: due, total: UInt32(due.count), more_line: now.due_soon.more_line),
+                updates: now.updates,
+                reading: now.reading,
+                not_now: now.not_now,
+                item_count: UInt32(now.people.rows.count + due.count),
+                empty_state: now.empty_state,
+                next_at: now.next_at,
+                coming_up: now.coming_up
+            )
+        }
+    }
+
+    func scheduleTodo(_ todo: MxrTodoItem, at date: Date, label: String) async {
+        removeTodoLocally(id: todo.id)
+        if store.isSampleMode {
+            toast("Scheduled for \(label): \(todo.title)", glyph: "calendar", undo: restoreSample())
+            return
+        }
+        do {
+            _ = try await store.api.scheduleTodo(todoID: todo.id, when: ModeText.iso(date))
+            store.showToast(UndoToastState(message: "Scheduled for \(label): \(todo.title)", glyphName: "calendar", canUndo: false))
+        } catch {
+            failed("Could not schedule \(todo.title).")
+        }
+        await store.refreshAll()
+    }
+
+    func notATodo(_ todo: MxrTodoItem) async {
+        removeTodoLocally(id: todo.id)
+        if store.isSampleMode {
+            toast("Not a to do: \(todo.title)", glyph: "checklist", undo: restoreSample())
+            return
+        }
+        do {
+            _ = try await store.api.correctTodo(todoID: todo.id, reason: "not_a_todo")
+            let store = store
+            let todoID = todo.id
+            toast("Not a to do: \(todo.title)", glyph: "checklist") {
+                _ = try? await store.api.setTodoState(todoIDs: [todoID], action: "undo")
+                await store.refreshAll()
+            }
+        } catch {
+            failed("Could not change \(todo.title).")
+        }
+        await store.refreshAll()
+    }
+
+    func reopenTodo(_ todo: MxrTodoItem) async {
+        if store.isSampleMode {
+            toast("Back to open: \(todo.title)", glyph: "checklist")
+            return
+        }
+        do {
+            _ = try await store.api.setTodoState(todoIDs: [todo.id], action: "undo")
+            store.showToast(UndoToastState(message: "Back to open: \(todo.title)", glyphName: "checklist", canUndo: false))
+        } catch {
+            failed("Could not reopen \(todo.title).")
+        }
+        await store.refreshAll()
+    }
+
+    func replyLater(messageID: String, label: String) async -> Bool {
+        if store.isSampleMode {
+            toast("Reply later: \(label)", glyph: MXGlyph.replyLater.systemName, undo: restoreSample())
+            return true
+        }
+        do {
+            try await store.api.setReplyLater(messageID: messageID, flag: true)
+            let store = store
+            toast("Reply later: \(label)", glyph: MXGlyph.replyLater.systemName) {
+                try? await store.api.setReplyLater(messageID: messageID, flag: false)
+                await store.refreshAll()
+            }
+            await store.refreshSecondaryModes()
+            return true
+        } catch {
+            failed("Could not set Reply later.")
+            return false
+        }
+    }
+
+    func removeUpdateLinesLocally(where shouldRemove: (MxrUpdateLine) -> Bool) {
+        guard let digest = store.updatesData else { return }
+        let nextNeeds = digest.needs_a_look.filter { !shouldRemove($0) }
+        let nextChanged = digest.changed.filter { !shouldRemove($0) }
+        let nextRoutine = digest.routine.filter { !shouldRemove($0) }
+        let remainingAll = nextNeeds + nextChanged + nextRoutine
+        let nextMsgCount = remainingAll.reduce(UInt32(0)) { $0 + $1.count }
+        let nextSrcCount = UInt32(Set(remainingAll.filter { $0.tracker == nil }.map { "\($0.account_id)::\($0.source_key)" }).count)
+        store.updatesData = MxrUpdatesDigestData(
+            generated_at: digest.generated_at,
+            header: digest.header,
+            cut: digest.cut,
+            headline: digest.headline,
+            message_count: nextMsgCount,
+            source_count: nextSrcCount,
+            needs_a_look: nextNeeds,
+            changed: nextChanged,
+            routine: nextRoutine,
+            hidden_line: digest.hidden_line,
+            let_go_line: digest.let_go_line,
+            selection_token: digest.selection_token,
+            empty_state: digest.empty_state
+        )
+    }
+
+    func letGoSource(_ line: MxrUpdateLine) async {
+        let cut = store.updatesData?.cut.at
+        removeUpdateLinesLocally { $0.source_key == line.source_key && $0.account_id == line.account_id }
+        if store.isSampleMode {
+            toast("Done: \(line.source_name)", glyph: MXGlyph.letGo.systemName, undo: restoreSample())
+            return
+        }
+        do {
+            let preview = try await store.api.letGoUpdates(
+                accountID: line.account_id,
+                sourceKey: line.source_key,
+                cut: cut,
+                selectionToken: nil,
+                dryRun: true
+            )
+            let token = preview.selection_token.isEmpty ? nil : preview.selection_token
+            let result = try await store.api.letGoUpdates(
+                accountID: line.account_id,
+                sourceKey: line.source_key,
+                cut: cut,
+                selectionToken: token,
+                dryRun: false
+            )
+            if let mutationID = result.mutation_id {
+                let store = store
+                toast(result.line.isEmpty ? "Done: \(line.source_name)" : result.line, glyph: MXGlyph.letGo.systemName) {
+                    _ = try? await store.api.undoMutation(mutationID: mutationID)
+                    await store.refreshUpdatesOnly()
+                }
+            } else {
+                toast(result.line.isEmpty ? "Done: \(line.source_name)" : result.line, glyph: MXGlyph.letGo.systemName)
+            }
+        } catch {
+            failed("Could not clear \(line.source_name).")
+        }
+        await store.refreshUpdatesOnly()
+    }
+
+    func markSeen(_ line: MxrUpdateLine) async {
+        guard !line.message_ids.isEmpty || line.seen_revision != nil else { return }
+        let wasUnread = line.unread ?? true
+        store.setUpdateLineUnreadOptimistically(lineID: line.id, unread: false)
+        if store.isSampleMode {
+            toast("Marked seen", glyph: MXGlyph.seen.systemName)
+            return
+        }
+        do {
+            if let revision = line.seen_revision, !revision.isEmpty {
+                try await store.api.markModeRowSeen(
+                    accountID: line.account_id,
+                    mode: "updates",
+                    rowID: line.id,
+                    revision: revision
+                )
+            }
+            if !line.message_ids.isEmpty {
+                let res = try await store.api.mutateRead(messageIDs: line.message_ids, read: true)
+                if let mid = res.result?.mutation_id {
+                    let store = store
+                    toast("Marked seen", glyph: MXGlyph.seen.systemName) {
+                        _ = try? await store.api.undoMutation(mutationID: mid)
+                        await store.refreshUpdatesOnly()
+                    }
+                } else {
+                    toast("Marked seen", glyph: MXGlyph.seen.systemName)
+                }
+            } else {
+                toast("Marked seen", glyph: MXGlyph.seen.systemName)
+            }
+        } catch {
+            store.setUpdateLineUnreadOptimistically(lineID: line.id, unread: wasUnread)
+            failed("Could not mark \(line.source_name) seen.")
+        }
+    }
+
+    func tune(_ line: MxrUpdateLine, setting: String, label: String) async {
+        if store.isSampleMode {
+            toast("\(line.source_name): \(label)", glyph: MXGlyph.tune.systemName)
+            return
+        }
+        do {
+            try await store.api.tuneUpdateSource(accountID: line.account_id, source: line.source_key, setting: setting)
+            toast("\(line.source_name): \(label)", glyph: MXGlyph.tune.systemName)
+            await store.refreshSecondaryModes()
+        } catch {
+            failed("Could not tune \(line.source_name).")
+        }
+    }
+
+    func copyCode(_ code: String) {
+        let compact = code.filter { !$0.isWhitespace }
+        UIPasteboard.general.setItems(
+            [[UIPasteboard.typeAutomatic: compact]],
+            options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(180)]
+        )
+        MXHaptics.shared.codeCopied()
+    }
+}
+
+struct ModeRootToolbar<Items: View>: ToolbarContent {
+    let onManageAccounts: (() -> Void)?
+    let items: Items
+
+    init(onManageAccounts: (() -> Void)?, @ViewBuilder items: () -> Items) {
+        self.onManageAccounts = onManageAccounts
+        self.items = items()
+    }
+
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            if let onManageAccounts {
+                AccountMenuButton(onManageAccounts: onManageAccounts)
+            }
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            Menu {
+                items
+            } label: {
+                MXIcon(.more, size: .toolbar)
+                    .frame(minWidth: MXHit.min, minHeight: MXHit.min)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Page menu")
+        }
+    }
+}
+
+struct ModeRootHeader: View {
+    let title: String
+    let detail: String?
+    let accent: Color?
+
+    @Environment(AppStore.self) private var store
+
+    init(_ title: String, detail: String? = nil, accent: Color? = nil) {
+        self.title = title
+        self.detail = detail
+        self.accent = accent
+    }
+
+    var body: some View {
+        MXRootPageHeader(
+            title: title,
+            freshness: store.freshnessState,
+            detail: detail,
+            accent: accent,
+            onTapFreshness: { store.showSyncSheet = true },
+            onRetry: { Task { await store.triggerServerSync() } }
+        )
+    }
+}
+
+struct ModeCodeView: View {
+    enum Style {
+        case row
+        case banner
+    }
+
+    let code: MxrOneTimeCode
+    let style: Style
+
+    @Environment(AppStore.self) private var store
+    @Environment(\.mxTheme) private var theme
+    @State private var copied = false
+    @State private var resetTask: Task<Void, Never>?
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 30)) { context in
+            switch style {
+            case .row: rowBody(now: context.date)
+            case .banner: bannerBody(now: context.date)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAction(named: Text(copied ? "Copied" : "Copy code")) { copy() }
+    }
+
+    private var spaced: String { ModeText.spacedCode(code.code) }
+
+    private var codeText: some View {
+        Text(spaced)
+            .mxFont(.heading, mono: true)
+            .monospacedDigit()
+            .foregroundStyle(theme.text1)
+            .lineLimit(1)
+            .fixedSize()
+            .textSelection(.enabled)
+    }
+
+    private var copyButton: some View {
+        Button(copied ? "Copied" : "Copy", action: copy)
+            .buttonStyle(MXQuietButtonStyle(tone: copied ? .secondary : .signal))
+            .accessibilityLabel(copied ? "Copied" : "Copy \(code.sender_name) code")
+    }
+
+    private func rowBody(now: Date) -> some View {
+        HStack(alignment: .center, spacing: MXSpace.leadGap) {
+            MXIcon(.code, size: .row)
+                .foregroundStyle(theme.text2)
+                .frame(width: MXSpace.leadW)
+            Text(code.sender_name)
+                .mxFont(.body)
+                .foregroundStyle(theme.text2)
+                .lineLimit(1)
+            codeText
+            Spacer(minLength: MXSpace.s)
+            copyButton
+            MXRowTime(MXDate.compact(code.received_at, now: now))
+        }
+        .padding(.horizontal, MXSpace.rowX)
+        .frame(maxWidth: .infinity, minHeight: MXHit.min + MXSpace.s, alignment: .leading)
+    }
+
+    private func bannerBody(now: Date) -> some View {
+        let minutes = max(Int((code.expires_at.timeIntervalSince(now) / 60).rounded(.up)), 0)
+        return VStack(alignment: .leading, spacing: MXSpace.xs) {
+            HStack(alignment: .firstTextBaseline, spacing: MXSpace.s) {
+                MXIcon(.trackersBlocked, size: .row)
+                    .foregroundStyle(theme.text2)
+                Text("\(code.sender_name) sign-in code")
+                    .mxFont(.body)
+                    .foregroundStyle(theme.text1)
+                    .lineLimit(1)
+                Spacer(minLength: MXSpace.s)
+                codeText
+            }
+            HStack(alignment: .center, spacing: MXSpace.s) {
+                Text(minutes > 0 ? "expires in \(minutes)m" : "expired")
+                    .mxFont(.meta)
+                    .foregroundStyle(minutes > 0 ? theme.text2 : theme.text3)
+                Spacer(minLength: MXSpace.s)
+                copyButton
+                    .padding(.trailing, -MXSpace.s)
+            }
+        }
+        .padding(.horizontal, MXSpace.pageX)
+        .padding(.vertical, MXSpace.m)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(theme.inkLamp)
+    }
+
+    private func copy() {
+        ModeActions(store: store).copyCode(code.code)
+        copied = true
+        resetTask?.cancel()
+        resetTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled else { return }
+            copied = false
+        }
+    }
+}
+
+enum ModeTodoDue {
+    static func label(_ todo: MxrTodoItem, now: Date = .now) -> (text: String, tone: MXTone) {
+        let target = todo.act_by_at ?? todo.due_at
+        let fallback = target.map { MXDate.compact($0, now: now) } ?? ""
+        let trimmed = todo.when_label.trimmingCharacters(in: .whitespacesAndNewlines)
+        let raw = trimmed.isEmpty ? fallback : trimmed
+        if raw.caseInsensitiveCompare("no date") == .orderedSame {
+            return ("", .secondary)
+        }
+        if todo.overdue { return (raw, .danger) }
+        if todo.isDueToday { return (raw, .cue) }
+        return (raw, .secondary)
+    }
+
+    static func secondary(_ todo: MxrTodoItem) -> String? {
+        let fromYou = todo.origin == "manual" || todo.origin == "you"
+        let who = fromYou ? nil : (todo.person_label ?? todo.counterparty)
+        let when = todo.source_date.map { "from \(MXDate.compact($0))" }
+        if fromYou {
+            return ModeText.joined(["from you", todo.next])
+        }
+        return ModeText.joined([who, when])
+    }
+
+    static func primary(_ todo: MxrTodoItem) -> String {
+        if let amount = todo.amount {
+            return "\(todo.title) · \(amount.display)"
+        }
+        return todo.title
+    }
+
+    static func sortKey(_ todo: MxrTodoItem) -> Date {
+        todo.act_by_at ?? todo.due_at ?? todo.scheduled_for ?? .distantFuture
+    }
+}
+
+struct ModeTodoRow: View {
+    let todo: MxrTodoItem
+    let isChecked: Bool
+    let onToggle: () -> Void
+
+    @Environment(AppStore.self) private var store
+    @Environment(\.mxTheme) private var theme
+    @Environment(\.mxDensity) private var density
+
+    var body: some View {
+        let due = ModeTodoDue.label(todo)
+        let secondary = ModeTodoDue.secondary(todo)
+        let showAccount = store.isMixingAccounts
+
+        HStack(alignment: .top, spacing: MXSpace.leadGap) {
+            MXCheckbox(
+                isChecked: isChecked,
+                isOverdue: todo.overdue,
+                label: isChecked ? "Reopen \(todo.title)" : "Done: \(todo.title)",
+                action: onToggle
+            )
+            .frame(width: MXSpace.leadW, alignment: .center)
+            .padding(.top, -10)
+
+            VStack(alignment: .leading, spacing: MXSpace.xs) {
+                Text(ModeTodoDue.primary(todo))
+                    .mxFont(isChecked ? .body : .bodyStrong)
+                    .foregroundStyle(isChecked ? theme.text2 : theme.text1)
+                    .lineLimit(3)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                if !due.text.isEmpty {
+                    Text(due.text)
+                        .mxFont(.meta)
+                        .foregroundStyle(due.tone.color(in: theme))
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                if showAccount || secondary != nil {
+                    HStack(alignment: .firstTextBaseline, spacing: MXSpace.xs) {
+                        if showAccount {
+                            MXAccountMark(
+                                tag: store.accountTag(for: todo.account_id),
+                                slot: store.accountSlot(for: todo.account_id)
+                            )
+                        }
+                        if let secondary {
+                            Text(secondary)
+                                .mxFont(.meta)
+                                .foregroundStyle(theme.text2)
+                                .lineLimit(2)
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(accessibilityText(due: due.text))
+        }
+        .padding(.horizontal, MXSpace.rowX)
+        .padding(.vertical, MXSpace.m)
+        .frame(maxWidth: .infinity, minHeight: density.twoLineHeight, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+
+    private func accessibilityText(due: String) -> String {
+        var parts = [todo.title]
+        if todo.overdue { parts.append("Overdue") }
+        if let amount = todo.amount { parts.append(amount.display) }
+        if let secondary = ModeTodoDue.secondary(todo) { parts.append(secondary) }
+        if !due.isEmpty { parts.append(due) }
+        return parts.joined(separator: ". ")
+    }
+}
+
+@MainActor
+enum ModeTodoSwipes {
+    static func edges(
+        for todo: MxrTodoItem,
+        actions: ModeActions,
+        state: ModeScreenState
+    ) -> (leading: MXSwipeEdge?, trailing: MXSwipeEdge?) {
+        guard actions.canTriage else { return (nil, nil) }
+        let store = actions.store
+        let morning = actions.tomorrowMorning()
+        let done = MXSwipeAction(id: "done", title: "Done", glyph: .check, tone: .signal) {
+            Task { await store.completeTodo(todo) }
+        }
+        let tomorrow = MXSwipeAction(id: "tomorrow", title: "Tomorrow morning", glyph: .snooze, tone: .cue) {
+            Task { await actions.scheduleTodo(todo, at: morning.date, label: morning.label) }
+        }
+        let schedule = MXSwipeAction(id: "schedule", title: "Schedule", glyph: .calendar, tone: .cue, opensSheet: true) {
+            state.scheduleTodo = todo
+        }
+        let notATodo = MXSwipeAction(id: "not-a-todo", title: "Not a to do", glyph: .close, tone: .neutral) {
+            Task { await actions.notATodo(todo) }
+        }
+        return (
+            MXSwipeEdge(short: done, long: tomorrow),
+            MXSwipeEdge(short: schedule, long: notATodo)
+        )
+    }
+}
+
+extension ModeActions: Sendable {}

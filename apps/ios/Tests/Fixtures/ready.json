@@ -1,0 +1,19 @@
+{
+  "accepting_mail": true,
+  "boot_id": "01a2816e-7cf2-74ef-98f8-4566b1af9bb5",
+  "capabilities": [
+    "mail_read",
+    "mail_send",
+    "mail_triage"
+  ],
+  "client_id": "01a28179-e7f6-76b4-83e5-ece35048e288",
+  "host_id": "01a28177-30a9-779f-9ef4-243c77bfa6b8",
+  "min_protocol_version": 36,
+  "protocol_version": 38,
+  "shutdown_deadline_at": null,
+  "web_enabled": false,
+  "workspace": {
+    "recovery_generation": "01a2816e-9daf-75a8-917c-01974daf005c",
+    "workspace_id": "01a2816e-9daf-75a8-917c-0196ae3a25ba"
+  }
+}

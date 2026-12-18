@@ -1,0 +1,34 @@
+{
+  "snoozed": [
+    {
+      "has_attachments": false,
+      "message_id": "dad26bb7-b9cd-5583-903d-d03037b6b5d1",
+      "sender": "Sam Okafor",
+      "snippet": "Hi,\n\nThursday morning works for the service. Alex is copied so they know you're coming.\n\nSam",
+      "subject": "Boiler service at the flat",
+      "thread_id": "770d2705-a042-5bf1-8074-44e594d37c67",
+      "unread": true,
+      "wake_at": "2026-12-18T00:47:21Z"
+    },
+    {
+      "has_attachments": false,
+      "message_id": "cb35c506-47d9-5637-870c-1b8115217721",
+      "sender": "Sam Okafor",
+      "snippet": "Hi Alex,\n\nThis month: the bins move to Tuesdays, and the hallway carpets are cleaned on the 20th.\n\nSam",
+      "subject": "Okafor Lettings: tenant news for October",
+      "thread_id": "f64fde48-b82d-5abc-a0eb-209ba5749d24",
+      "unread": true,
+      "wake_at": "2026-12-19T00:47:21Z"
+    },
+    {
+      "has_attachments": true,
+      "message_id": "351bf627-38f9-516e-91d8-4584d08e7a3d",
+      "sender": "Alex Demo",
+      "snippet": "Hi Maya, Good question. My view is that we keep it as it is for now and revisit once we have more data. Happy to talk it",
+      "subject": "Re: Launch checklist for Project Aurora",
+      "thread_id": "93d1de1e-0556-5bcb-b5d9-9effb317b6b6",
+      "unread": false,
+      "wake_at": "2026-12-20T00:47:21Z"
+    }
+  ]
+}

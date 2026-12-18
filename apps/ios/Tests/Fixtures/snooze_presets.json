@@ -1,0 +1,25 @@
+{
+  "presets": [
+    {
+      "description": "Friday 18 December, 09:00",
+      "id": "tomorrow",
+      "label": "Tomorrow morning",
+      "name": "tomorrow",
+      "wakeAt": "2026-12-18T09:00:00Z"
+    },
+    {
+      "description": "Thursday 17 December, 18:00",
+      "id": "tonight",
+      "label": "Tonight",
+      "name": "tonight",
+      "wakeAt": "2026-12-17T18:00:00Z"
+    },
+    {
+      "description": "Saturday 19 December, 10:00",
+      "id": "weekend",
+      "label": "Weekend",
+      "name": "weekend",
+      "wakeAt": "2026-12-19T10:00:00Z"
+    }
+  ]
+}

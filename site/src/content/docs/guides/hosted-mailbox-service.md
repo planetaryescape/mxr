@@ -64,7 +64,7 @@ Create a reusable host access key on the server so any browser can sign in witho
 mxr serve key create --name "Personal browsers" --format json
 ```
 
-Save the returned `access_key` once (for example in a password manager). Open your server's HTTPS URL in any browser, paste the key into the sign-in form, and select Connect. The browser keeps a 30-day `HttpOnly` session cookie. Pass `--read-only`, `--no-send`, `--no-triage`, or `--no-ai` to limit what a key can do.
+Save the returned `access_key` once (for example in a password manager). Open your server's HTTPS URL in any browser, paste the key into the sign-in form, and select Connect. The browser keeps a 30-day `HttpOnly` session cookie. Pass `--read-only`, `--no-send`, `--no-triage`, or `--no-ai` to limit what a key can do. Pass `--allow-admin` only for a device you fully trust: it lets the key manage devices, pairings, passkeys, access keys and mail accounts, choose who answers in Ask, run semantic indexing, and redact or pause the activity log. A browser signed in with a key needs this grant to use the **Access** pages. Keys never include it by default. See [Browser sessions follow the device that signed them in](/guides/remote-mailbox/#browser-sessions-follow-the-device-that-signed-them-in).
 
 List or revoke keys from the host:
 
@@ -78,7 +78,7 @@ Revoking a key ends every browser session created from it immediately.
 
 ## Sign in with passkeys, QR codes, or browser approval
 
-Once you sign in to the hosted web app with a host access key or `mxr web`, open `Settings` → `Devices & passkeys` (`/settings/devices`) to set up passwordless sign-in for your browsers and phones:
+Once you sign in to the hosted web app with a host owner session (passkey or QR code) or with a host access key or paired device that has `remote_admin` (`--allow-admin`) and all four mail grants, open `Settings` → `Devices & passkeys` (`/settings/devices`) to set up passwordless sign-in for your browsers and phones:
 
 1. Select `Add passkey` to register Touch ID, Face ID, 1Password, or a hardware security key. Passkeys bind to the configured `--public-origin` domain (`rp_id`) and create a discoverable credential. Deleting a passkey immediately ends every browser session it created.
 2. Select `Show QR code` to mint a single-use two-minute sign-in link (`https://<origin>/#mxr-ticket=<hex>`). The ticket stays in the URL fragment so it never reaches reverse-proxy logs or `Referer` headers. Point your phone camera at the code and select `Continue to mxr`.
@@ -98,7 +98,7 @@ Expected response shape:
 {"has_passkeys":true,"passkeys_supported":true,"rp_id":"mail.example.com"}
 ```
 
-Passkeys require a domain name on `--public-origin`. An HTTPS IP-literal origin returns `passkeys_supported: false` and keeps QR sign-in, in-browser approval, host access keys, and `mxr web` codes available. Management endpoints under `/api/v1/remote/access/*` require a signed-in browser cookie with all four mail grants (`mail_read`, `mail_send`, `mail_triage`, `mail_ai`) and same-origin `Origin`. Native Bearer tokens cannot manage passkeys or approvals.
+Passkeys require a domain name on `--public-origin`. An HTTPS IP-literal origin returns `passkeys_supported: false` and keeps QR sign-in, in-browser approval, host access keys, and `mxr web` codes available. Management endpoints under `/api/v1/remote/access/*` require a signed-in browser cookie and same-origin `Origin`; access-key and paired-device browser sessions also need `remote_admin` (plus all four mail grants to register or rename passkeys, issue QR codes, or approve browser sign-ins). Native Bearer tokens use the scoped device API and cannot register passkeys or issue QR codes. See [Browser sessions follow the device that signed them in](/guides/remote-mailbox/#browser-sessions-follow-the-device-that-signed-them-in).
 
 ## Restart the host after an upgrade
 
@@ -147,6 +147,13 @@ To remove a registration, preview its exact ID before revoking it:
 ```sh
 mxr serve clients revoke <client-id> --dry-run
 mxr serve clients revoke <client-id> --confirm
+```
+
+To add a grant to a registration or key, preview it first:
+
+```sh
+mxr serve clients grant <client-id> --allow-triage --dry-run
+mxr serve clients grant <client-id> --allow-triage --confirm
 ```
 
 ## Stop remote access while local sync continues

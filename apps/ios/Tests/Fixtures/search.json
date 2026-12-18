@@ -1,0 +1,147 @@
+{
+  "scope": "threads",
+  "sort": "default",
+  "mode": "lexical",
+  "total": 10,
+  "has_more": true,
+  "next_offset": 10,
+  "groups": [
+    {
+      "id": "today",
+      "label": "Today",
+      "rows": [
+        {
+          "id": "dad26bb7-b9cd-5583-903d-d03037b6b5d1",
+          "kind": "message",
+          "account_id": "190b5fb4-5733-5322-8aa6-5f775e603573",
+          "thread_id": "770d2705-a042-5bf1-8074-44e594d37c67",
+          "provider_id": "demo-msg-21",
+          "sender": "Sam Okafor",
+          "sender_detail": "sam@okafor-lettings.example",
+          "subject": "Boiler service at the flat",
+          "snippet": "Hi,\n\nThursday morning works for the service. Alex is copied so they know you're coming.\n\nSam",
+          "date": "2026-12-17T00:17:11Z",
+          "date_label": "12:17am",
+          "date_full": "Dec 17, 2026, 12:17 AM",
+          "date_relative": "34 minutes ago",
+          "to": [
+            {
+              "name": "HeatRight Boilers",
+              "email": "visits@heatright.example"
+            }
+          ],
+          "cc": [
+            {
+              "name": "Alex Demo",
+              "email": "alex@demo.mxr.local"
+            }
+          ],
+          "unread": true,
+          "starred": false,
+          "has_attachments": false
+        }
+      ]
+    },
+    {
+      "id": "yesterday",
+      "label": "Yesterday",
+      "rows": [
+        {
+          "id": "cb35c506-47d9-5637-870c-1b8115217721",
+          "kind": "message",
+          "account_id": "190b5fb4-5733-5322-8aa6-5f775e603573",
+          "thread_id": "f64fde48-b82d-5abc-a0eb-209ba5749d24",
+          "provider_id": "demo-msg-20",
+          "sender": "Sam Okafor",
+          "sender_detail": "sam@okafor-lettings.example",
+          "subject": "Okafor Lettings: tenant news for October",
+          "snippet": "Hi Alex,\n\nThis month: the bins move to Tuesdays, and the hallway carpets are cleaned on the 20th.\n\nSam",
+          "date": "2026-12-16T23:57:11Z",
+          "date_label": "Dec 16 11:57pm",
+          "date_full": "Dec 16, 2026, 11:57 PM",
+          "date_relative": "54 minutes ago",
+          "to": [
+            {
+              "name": "Alex Demo",
+              "email": "alex@demo.mxr.local"
+            }
+          ],
+          "unread": true,
+          "starred": false,
+          "has_attachments": false
+        },
+        {
+          "id": "94a0b3eb-8124-5d9c-b4d8-c93d1dc3924b",
+          "kind": "message",
+          "account_id": "66564acb-a31b-5f53-8945-ecf0e09d3bf9",
+          "thread_id": "2d3edc26-7131-59fa-b700-1f559d298da9",
+          "provider_id": "demo-msg-10638",
+          "sender": "Fernhill Hosting",
+          "sender_detail": "accounts@fernhill.demo.mxr.local",
+          "subject": "Payment received, thank you",
+          "snippet": "Thanks, we've received your payment of \u00a3184.64 on 16 December. Your account is up to date. Fernhill Hosting",
+          "date": "2026-12-16T23:46:11Z",
+          "date_label": "Dec 16 11:46pm",
+          "date_full": "Dec 16, 2026, 11:46 PM",
+          "date_relative": "1 hour ago",
+          "to": [
+            {
+              "name": "Alex Work",
+              "email": "alex@work.demo.mxr.local"
+            }
+          ],
+          "labels": [
+            {
+              "id": "01a2816e-7cf1-7250-bb92-abbb24587e65",
+              "name": "Inbox",
+              "kind": "system",
+              "color": null
+            },
+            {
+              "id": "01a2816e-7cf1-7250-bb92-abc3cbe6e26d",
+              "name": "Receipts",
+              "kind": "user",
+              "color": "#f59e0b"
+            }
+          ],
+          "unread": true,
+          "starred": false,
+          "has_attachments": false
+        },
+        {
+          "id": "b30ef0c2-4bc8-5a5a-8765-86c89e3f6718",
+          "kind": "message",
+          "account_id": "190b5fb4-5733-5322-8aa6-5f775e603573",
+          "thread_id": "36ddf176-6ae3-512f-81a8-4b907aeb1e98",
+          "provider_id": "demo-msg-10744",
+          "sender": "Fernhill Hosting",
+          "sender_detail": "accounts@fernhill.demo.mxr.local",
+          "subject": "Payment received, thank you",
+          "snippet": "Thanks, we've received your payment of \u00a3184.64 on 16 December. Your account is up to date. Fernhill Hosting",
+          "date": "2026-12-16T23:46:11Z",
+          "date_label": "Dec 16 11:46pm",
+          "date_full": "Dec 16, 2026, 11:46 PM",
+          "date_relative": "1 hour ago",
+          "to": [
+            {
+              "name": "Alex Demo",
+              "email": "alex@demo.mxr.local"
+            }
+          ],
+          "labels": [
+            {
+              "id": "01a2816e-7ce7-7275-90ad-967955dbc829",
+              "name": "Receipts",
+              "kind": "user",
+              "color": "#f59e0b"
+            }
+          ],
+          "unread": true,
+          "starred": false,
+          "has_attachments": false
+        }
+      ]
+    }
+  ],
+  "explain": null
+}

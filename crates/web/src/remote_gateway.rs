@@ -62,6 +62,7 @@ fn router_with_authority(authority: Arc<RemoteAuthority>) -> Router {
 
 async fn pairing(
     State(authority): State<Arc<RemoteAuthority>>,
+    headers: HeaderMap,
     Json(request): Json<RemoteRequest>,
 ) -> Result<Json<Response>, StatusCode> {
     if !matches!(
@@ -70,7 +71,12 @@ async fn pairing(
     ) {
         return Err(StatusCode::FORBIDDEN);
     }
-    public_response(authority.call(Request::RemoteAuthority { request }).await?)
+    let mut response = authority.call(Request::RemoteAuthority { request }).await?;
+    mxr_protocol::project_capabilities_for_peer(
+        &mut response,
+        crate::remote_browser::peer_protocol(&headers),
+    );
+    public_response(response)
 }
 
 async fn cleanup(
@@ -147,6 +153,7 @@ async fn session(
 ) {
     let mut event_conn: Option<IpcConnection> = None;
     let mut declared_kind = None;
+    let mut peer_protocol = mxr_protocol::IPC_PROTOCOL_VERSION;
     let setup_deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
     let mut bytes = BytesMut::new();
     let mut codec = IpcCodec::new();
@@ -200,6 +207,7 @@ async fn session(
                         Ok(Ok(opened)) => {
                             event_conn = Some(opened);
                             declared_kind = Some(kind);
+                            peer_protocol = protocol_version;
                             if !send_frame(
                                 &mut ws,
                                 &mut codec,
@@ -299,6 +307,7 @@ async fn session(
         session_id: session_id.clone(),
         surface,
         declared_kind,
+        peer_protocol,
         worker_pool: Arc::new(Mutex::new(Vec::new())),
     };
     let mut in_flight: JoinSet<DispatchOutcome> = JoinSet::new();
@@ -444,6 +453,7 @@ struct SessionContext {
     session_id: String,
     surface: &'static str,
     declared_kind: ClientKind,
+    peer_protocol: u32,
     worker_pool: Arc<Mutex<Vec<IpcConnection>>>,
 }
 
@@ -542,9 +552,11 @@ async fn dispatch_request(
         .request_response(remote, |_| {}, Some(REQUEST_LIMIT))
         .await
     {
-        Ok(response) => {
+        Ok(mut response) => {
             ctx.authority
                 .observe_response(&ctx.id, &ctx.secret, &response);
+            mxr_protocol::project_capabilities_for_peer(&mut response, ctx.peer_protocol);
+            mxr_protocol::project_unsubscribe_page_for_peer(&mut response, ctx.peer_protocol);
             let mut pool = ctx
                 .worker_pool
                 .lock()

@@ -582,8 +582,8 @@ async fn list_saved_searches(
     passthrough(response)
 }
 
-#[derive(Debug, Deserialize)]
-struct RunSavedSearchBody {
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub(crate) struct RunSavedSearchBody {
     name: String,
     #[serde(default = "default_run_limit")]
     limit: u32,
@@ -742,8 +742,8 @@ async fn list_account_addresses(
     passthrough(response)
 }
 
-#[derive(Debug, Deserialize)]
-struct AddAddressBody {
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub(crate) struct AddAddressBody {
     email: String,
     #[serde(default)]
     primary: bool,
@@ -774,13 +774,13 @@ async fn add_account_address(
     passthrough(response)
 }
 
-#[derive(Debug, Deserialize)]
-struct EmailBody {
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub(crate) struct EmailBody {
     email: String,
 }
 
-#[derive(Debug, Deserialize)]
-struct RemoveAddressBody {
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub(crate) struct RemoveAddressBody {
     email: String,
     #[serde(default)]
     dry_run: bool,
@@ -829,8 +829,8 @@ async fn set_primary_account_address(
     passthrough(response)
 }
 
-#[derive(Debug, Deserialize)]
-struct EnableSemanticBody {
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub(crate) struct EnableSemanticBody {
     enabled: bool,
 }
 
@@ -852,8 +852,8 @@ async fn semantic_enable(
     passthrough(response)
 }
 
-#[derive(Debug, Deserialize)]
-struct ProfileBody {
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub(crate) struct ProfileBody {
     /// `SemanticProfile` is a serde-tagged enum; clients send the same
     /// JSON shape they would over IPC (e.g. `{"profile":"bge-small-en-v1.5"}`).
     profile: SemanticProfile,
@@ -895,8 +895,8 @@ async fn semantic_use_profile(
     passthrough(response)
 }
 
-#[derive(Debug, Deserialize)]
-struct UndoMutationBody {
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub(crate) struct UndoMutationBody {
     mutation_id: String,
 }
 
@@ -921,8 +921,8 @@ async fn undo_mutation(
 /// Body for `POST /mail/mutation-jobs`: a `MutationCommand` in its wire
 /// shape (`{"mutation": "Archive", "message_ids": [...]}`) plus an optional
 /// correlation id echoed into daemon logs.
-#[derive(Debug, Deserialize)]
-struct StartMutationJobBody {
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub(crate) struct StartMutationJobBody {
     #[serde(flatten)]
     mutation: MutationCommand,
     #[serde(default)]
@@ -1271,8 +1271,8 @@ async fn unsnooze(
     passthrough(response)
 }
 
-#[derive(Debug, Deserialize)]
-struct SetReplyLaterBody {
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub(crate) struct SetReplyLaterBody {
     flag: bool,
 }
 
@@ -1313,8 +1313,8 @@ async fn list_reply_queue(
     passthrough(response)
 }
 
-#[derive(Debug, Deserialize)]
-struct SetAutoReminderBody {
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub(crate) struct SetAutoReminderBody {
     sent_message_id: String,
     remind_at: chrono::DateTime<chrono::Utc>,
 }
@@ -1458,8 +1458,8 @@ async fn list_snippets(
     passthrough(response)
 }
 
-#[derive(Debug, Deserialize)]
-struct SetSnippetBody {
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub(crate) struct SetSnippetBody {
     name: String,
     body: String,
     #[serde(default)]
@@ -1638,8 +1638,8 @@ async fn get_relationship_profile(
     passthrough(response)
 }
 
-#[derive(Debug, Deserialize)]
-struct RebuildRelationshipBody {
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub(crate) struct RebuildRelationshipBody {
     account_id: String,
     email: String,
 }
@@ -1734,6 +1734,22 @@ async fn resolve_commitment(
         &headers,
         auth.token.as_deref(),
         Request::ResolveCommitment { commitment_id },
+    )
+    .await?;
+    passthrough(response)
+}
+
+async fn reopen_commitment(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(commitment_id): Path<String>,
+    Query(auth): Query<AuthQuery>,
+) -> Result<Json<Value>, BridgeError> {
+    let response = dispatch(
+        &state,
+        &headers,
+        auth.token.as_deref(),
+        Request::ReopenCommitment { commitment_id },
     )
     .await?;
     passthrough(response)
@@ -1899,8 +1915,8 @@ async fn list_screener_decisions(
     passthrough(response)
 }
 
-#[derive(Debug, Deserialize)]
-struct SetScreenerDecisionBody {
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub(crate) struct SetScreenerDecisionBody {
     account_id: String,
     sender_email: String,
     disposition: ScreenerDispositionData,
@@ -1930,8 +1946,8 @@ async fn set_screener_decision(
     passthrough(response)
 }
 
-#[derive(Debug, Deserialize)]
-struct ClearScreenerDecisionBody {
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub(crate) struct ClearScreenerDecisionBody {
     account_id: String,
     sender_email: String,
 }
@@ -1974,8 +1990,8 @@ async fn summarize_thread(
     passthrough(response)
 }
 
-#[derive(Debug, Deserialize)]
-struct DraftComposeBody {
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub(crate) struct DraftComposeBody {
     /// Required for a new message; derived from the thread otherwise.
     #[serde(default)]
     account_id: Option<String>,
@@ -2037,8 +2053,8 @@ async fn draft_compose(
     passthrough(response)
 }
 
-#[derive(Debug, Deserialize)]
-struct DraftRefineBody {
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub(crate) struct DraftRefineBody {
     draft_id: String,
     knobs: DraftRefineKnobsData,
     /// The editor's current text, when it is ahead of the saved draft.
@@ -2068,8 +2084,8 @@ async fn draft_refine(
     passthrough(response)
 }
 
-#[derive(Debug, Deserialize)]
-struct HumanizerTextBody {
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub(crate) struct HumanizerTextBody {
     text: String,
     #[serde(default)]
     max_iterations: Option<u8>,
@@ -2292,8 +2308,8 @@ async fn get_message_headers_ipc(
     passthrough(response)
 }
 
-#[derive(Debug, Deserialize)]
-struct SetFlagsBody {
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub(crate) struct SetFlagsBody {
     flags: u32,
 }
 
@@ -2325,8 +2341,8 @@ async fn set_message_flags(
     passthrough(response)
 }
 
-#[derive(Debug, Deserialize)]
-struct ExportSearchBody {
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub(crate) struct ExportSearchBody {
     query: String,
     format: ExportFormat,
 }
@@ -2660,8 +2676,8 @@ async fn list_signature_defaults(
     passthrough(response)
 }
 
-#[derive(Debug, Deserialize)]
-struct SetSignatureBody {
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub(crate) struct SetSignatureBody {
     name: String,
     body: String,
 }
@@ -2701,8 +2717,8 @@ async fn delete_signature(
     passthrough(response)
 }
 
-#[derive(Debug, Deserialize)]
-struct SetSignatureDefaultBody {
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub(crate) struct SetSignatureDefaultBody {
     name: String,
     kind: SignatureContextData,
     #[serde(default)]
@@ -2737,8 +2753,8 @@ async fn set_signature_default(
     passthrough(response)
 }
 
-#[derive(Debug, Deserialize)]
-struct ClearSignatureDefaultBody {
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub(crate) struct ClearSignatureDefaultBody {
     kind: SignatureContextData,
     #[serde(default)]
     account_id: Option<String>,
@@ -2771,8 +2787,8 @@ async fn clear_signature_default(
     passthrough(response)
 }
 
-#[derive(Debug, Deserialize)]
-struct ResolveSignatureBody {
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub(crate) struct ResolveSignatureBody {
     #[serde(default)]
     name: Option<String>,
     kind: SignatureContextData,
@@ -2824,8 +2840,8 @@ async fn repair_account_config(
     passthrough(response)
 }
 
-#[derive(Debug, Deserialize)]
-struct AuthorizeAccountBody {
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub(crate) struct AuthorizeAccountBody {
     account: AccountConfigData,
     #[serde(default)]
     reauthorize: bool,
@@ -3090,8 +3106,8 @@ async fn activity_stats(
     passthrough(response)
 }
 
-#[derive(Debug, Deserialize)]
-struct ExportActivityBody {
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub(crate) struct ExportActivityBody {
     #[serde(default)]
     token: Option<String>,
     filter: mxr_protocol::ActivityFilter,
@@ -3125,8 +3141,8 @@ async fn export_activity(
     passthrough(response)
 }
 
-#[derive(Debug, Deserialize)]
-struct RedactBody {
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub(crate) struct RedactBody {
     #[serde(default)]
     token: Option<String>,
     #[serde(default)]
@@ -3156,8 +3172,8 @@ async fn redact_activity(
     passthrough(response)
 }
 
-#[derive(Debug, Deserialize)]
-struct PruneBody {
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub(crate) struct PruneBody {
     #[serde(default)]
     token: Option<String>,
     before_ts: i64,
@@ -3187,8 +3203,8 @@ async fn prune_activity(
     passthrough(response)
 }
 
-#[derive(Debug, Deserialize)]
-struct PauseBody {
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub(crate) struct PauseBody {
     #[serde(default)]
     token: Option<String>,
     #[serde(default)]
@@ -3212,8 +3228,8 @@ async fn pause_activity(
     passthrough(response)
 }
 
-#[derive(Debug, Deserialize)]
-struct ResumeBody {
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub(crate) struct ResumeBody {
     #[serde(default)]
     token: Option<String>,
 }
@@ -3264,8 +3280,8 @@ async fn get_saved_activity_filter(
     passthrough(response)
 }
 
-#[derive(Debug, Deserialize)]
-struct UpsertSavedBody {
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub(crate) struct UpsertSavedBody {
     #[serde(default)]
     token: Option<String>,
     slug: String,
@@ -3418,6 +3434,10 @@ pub fn extend_mail(router: Router<AppState>) -> Router<AppState> {
         .route(
             "/commitments/{commitment_id}/resolve",
             post(resolve_commitment),
+        )
+        .route(
+            "/commitments/{commitment_id}/reopen",
+            post(reopen_commitment),
         )
         .route("/threads/{thread_id}/briefing", get(get_thread_briefing))
         .route("/contacts/briefing", get(get_recipient_briefing))

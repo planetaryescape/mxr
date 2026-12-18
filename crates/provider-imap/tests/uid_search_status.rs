@@ -8,10 +8,10 @@
 //! NO or the connection ends, and a caller diffing against that answer would
 //! take mail that is still there for removed.
 
-use async_std::io::{ReadExt, WriteExt};
-use async_std::net::TcpListener;
 use mxr_provider_imap::config::ImapConfig;
 use mxr_provider_imap::session::{ImapSession, ImapSessionFactory, RealImapSessionFactory};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpListener;
 
 /// Answers each command line with a tagged OK, except `UID SEARCH`: that gets
 /// `* SEARCH 3 1 2 1`, then the tagged `ending`, or with `None` nothing more
@@ -20,7 +20,7 @@ use mxr_provider_imap::session::{ImapSession, ImapSessionFactory, RealImapSessio
 async fn spawn_bridge(ending: Option<&'static str>) -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
-    async_std::task::spawn(async move {
+    tokio::spawn(async move {
         let Ok((mut tcp, _)) = listener.accept().await else {
             return;
         };

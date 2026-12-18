@@ -2175,6 +2175,7 @@ mod tests {
                 .open_authenticated_session()
                 .await
                 .unwrap(),
+            utf8_accept_enabled: false,
         };
 
         let result = tokio::time::timeout(

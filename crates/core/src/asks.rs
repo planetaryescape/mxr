@@ -82,6 +82,15 @@ tags!(AskAnswer {
     Nothing,
     NotSure
 });
+tags!(AskLlmVerdict {
+    AsksYou,
+    AsksYouToReply,
+    YouPromised,
+    YouAskedThem,
+    TheyPromisedYou,
+    ClosingAcknowledgement,
+    NoAction
+});
 tags!(DocumentKind {
     Bill,
     Statement,
@@ -236,6 +245,8 @@ pub struct AskAssessment {
     pub calendar: Option<crate::CalendarMetadata>,
     #[serde(default)]
     pub html: Option<AskHtmlEvidence>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub llm_verdict: Option<AskLlmVerdict>,
     pub facts: AskFacts,
     pub units: Vec<AskUnit>,
 }

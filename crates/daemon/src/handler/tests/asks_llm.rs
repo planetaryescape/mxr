@@ -1,0 +1,400 @@
+use super::desk::{Fixture, ME};
+use crate::handler::asks_llm::enrich_account;
+use chrono::{DateTime, Duration, Utc};
+use mxr_core::asks::{AskAnswer, AskLlmVerdict};
+use mxr_core::types::{Address, EventSource, MessageBody, MessageDirection, MessageFlags};
+use mxr_core::{MessageId, ThreadId};
+use mxr_llm::{
+    CompletionRequest, CompletionResponse, LlmCapabilities, LlmError, LlmProvider,
+    UNTRUSTED_MAIL_BEGIN, UNTRUSTED_MAIL_END, UNTRUSTED_MAIL_GUARD,
+};
+use std::sync::{Arc, Mutex};
+
+struct ScriptedLlm {
+    responses: Mutex<Vec<(String, String)>>,
+    requests: Mutex<Vec<CompletionRequest>>,
+}
+
+impl ScriptedLlm {
+    fn new(rules: Vec<(&str, &str)>) -> Self {
+        Self {
+            responses: Mutex::new(
+                rules
+                    .into_iter()
+                    .map(|(needle, json)| (needle.to_string(), json.to_string()))
+                    .collect(),
+            ),
+            requests: Mutex::new(Vec::new()),
+        }
+    }
+
+    fn calls(&self) -> usize {
+        self.requests.lock().unwrap().len()
+    }
+}
+
+#[async_trait::async_trait]
+impl LlmProvider for ScriptedLlm {
+    async fn complete(&self, req: CompletionRequest) -> Result<CompletionResponse, LlmError> {
+        let user_text = req
+            .messages
+            .iter()
+            .filter(|m| m.role == mxr_llm::ChatRole::User)
+            .map(|m| m.content.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        let units_section = user_text
+            .split("AUTHORED UNITS")
+            .nth(1)
+            .unwrap_or(&user_text);
+        let content = self
+            .responses
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(needle, _)| units_section.contains(needle.as_str()))
+            .map_or_else(
+                || r#"{"verdict":"none","unit":null,"action":null}"#.into(),
+                |(_, json)| json.clone(),
+            );
+        self.requests.lock().unwrap().push(req);
+        Ok(CompletionResponse {
+            content,
+            model: "scripted".into(),
+            finish_reason: Some("stop".into()),
+        })
+    }
+
+    fn capabilities(&self) -> LlmCapabilities {
+        LlmCapabilities {
+            context_window: 8192,
+            supports_streaming: false,
+        }
+    }
+
+    fn model_name(&self) -> &str {
+        "scripted"
+    }
+}
+
+async fn insert_body(fx: &Fixture, id: &MessageId, text: &str, at: DateTime<Utc>) {
+    fx.state
+        .store
+        .insert_body(&MessageBody {
+            message_id: id.clone(),
+            text_plain: Some(text.into()),
+            text_html: None,
+            attachments: vec![],
+            fetched_at: at,
+            metadata: Default::default(),
+        })
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn llm_enriches_casual_followup_into_needs_attention_and_is_idempotent() {
+    let mut config = mxr_config::MxrConfig::default();
+    config.llm.enabled = true;
+    config.llm.allow_cloud_relationship_data = true;
+    let fx = Fixture::with_config(config).await;
+    let now = Utc::now();
+
+    let thread = ThreadId::new();
+    let promise = fx
+        .message(&thread, ME, "dumi@notto.example", Duration::days(3), None)
+        .await;
+    insert_body(
+        &fx,
+        &promise.id,
+        "Hey Dumi,\nI'll create a link they can use to explore the analytics.",
+        now - Duration::days(3),
+    )
+    .await;
+
+    let ack = fx
+        .message(
+            &thread,
+            "dumi@notto.example",
+            ME,
+            Duration::days(2),
+            promise.message_id_header.as_deref(),
+        )
+        .await;
+    insert_body(
+        &fx,
+        &ack.id,
+        "Perfect, thanks BK.\nKind regards\n-Dumi",
+        now - Duration::days(2),
+    )
+    .await;
+
+    let followup = fx
+        .message(
+            &thread,
+            "dumi@notto.example",
+            ME,
+            Duration::hours(2),
+            ack.message_id_header.as_deref(),
+        )
+        .await;
+    insert_body(
+        &fx,
+        &followup.id,
+        "Hi BK,\nReminder in this API link so we share with Lendsqr.\nKind regards\n-Dumi",
+        now - Duration::hours(2),
+    )
+    .await;
+
+    crate::handler::assessments::materialize_threads_at(
+        &fx.state,
+        &fx.account,
+        std::slice::from_ref(&thread),
+        || async { Ok(()) },
+        now,
+    )
+    .await
+    .unwrap();
+
+    let before = fx
+        .state
+        .store
+        .asks_for_messages(&fx.account, &[promise.id.clone(), followup.id.clone()])
+        .await
+        .unwrap();
+    assert!(
+        !before[&followup.id]
+            .units
+            .iter()
+            .any(|u| u.answer == AskAnswer::AsksYouToReply),
+        "deterministic rules miss casual reminder"
+    );
+    let reminder_unit_idx = before[&followup.id]
+        .units
+        .iter()
+        .position(|u| {
+            before[&followup.id]
+                .quote(u)
+                .is_some_and(|q| q.contains("Reminder in this API link"))
+        })
+        .unwrap();
+    let promise_unit_idx = before[&promise.id]
+        .units
+        .iter()
+        .position(|u| {
+            before[&promise.id]
+                .quote(u)
+                .is_some_and(|q| q.contains("create a link"))
+        })
+        .unwrap();
+
+    let llm = Arc::new(ScriptedLlm::new(vec![
+        (
+            "Reminder in this API link",
+            &format!(
+                r#"{{"verdict":"asks_you_to_reply","unit":{reminder_unit_idx},"action":"reply"}}"#
+            ),
+        ),
+        (
+            "Perfect, thanks BK",
+            r#"{"verdict":"closing_acknowledgement","unit":null,"action":null}"#,
+        ),
+        (
+            "create a link",
+            &format!(
+                r#"{{"verdict":"you_promised","unit":{promise_unit_idx},"action":"provide"}}"#
+            ),
+        ),
+    ]));
+    fx.state.llm.replace(llm.clone());
+
+    let first = enrich_account(&fx.state, &fx.account, now).await.unwrap();
+    assert_eq!(first.enriched, 3);
+    assert!(!first.has_more_due);
+    assert_eq!(llm.calls(), 3);
+
+    for req in llm.requests.lock().unwrap().iter() {
+        assert!(req.messages[0].content.contains(UNTRUSTED_MAIL_GUARD));
+        assert!(req.messages[1].content.contains(UNTRUSTED_MAIL_BEGIN));
+        assert!(req.messages[1].content.contains(UNTRUSTED_MAIL_END));
+    }
+
+    let second = enrich_account(&fx.state, &fx.account, now).await.unwrap();
+    assert_eq!(second.enriched, 0);
+    assert_eq!(llm.calls(), 3, "already judged rows are never re-sent");
+
+    let after = fx
+        .state
+        .store
+        .asks_for_messages(
+            &fx.account,
+            &[promise.id.clone(), ack.id.clone(), followup.id.clone()],
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        after[&followup.id].llm_verdict,
+        Some(AskLlmVerdict::AsksYouToReply)
+    );
+    assert!(after[&followup.id]
+        .units
+        .iter()
+        .any(|u| u.answer == AskAnswer::AsksYouToReply));
+    assert_eq!(
+        after[&ack.id].llm_verdict,
+        Some(AskLlmVerdict::ClosingAcknowledgement)
+    );
+    assert_eq!(
+        after[&promise.id].llm_verdict,
+        Some(AskLlmVerdict::YouPromised)
+    );
+    assert!(after[&promise.id]
+        .units
+        .iter()
+        .any(|u| u.answer == AskAnswer::YouPromised));
+
+    fx.state
+        .store
+        .set_read(&followup.id, true, EventSource::User)
+        .await
+        .unwrap();
+    let messages = crate::handler::messages::messages_at(
+        &fx.state,
+        Some(&fx.account),
+        Default::default(),
+        50,
+        now,
+    )
+    .await
+    .unwrap();
+    assert!(
+        messages
+            .your_turn
+            .iter()
+            .flat_map(|row| &row.topics)
+            .any(|topic| topic.thread_id == thread),
+        "LLM-judged follow-up stays in Needs attention even after reading"
+    );
+}
+
+#[tokio::test]
+async fn llm_rejects_wrong_direction_and_out_of_range_unit() {
+    let mut config = mxr_config::MxrConfig::default();
+    config.llm.enabled = true;
+    config.llm.allow_cloud_relationship_data = true;
+    let fx = Fixture::with_config(config).await;
+    let now = Utc::now();
+
+    let thread = ThreadId::new();
+    let inbound = fx
+        .message(&thread, "dumi@notto.example", ME, Duration::hours(1), None)
+        .await;
+    insert_body(
+        &fx,
+        &inbound.id,
+        "Hi BK,\nQuick note on the platform.\nLet us catch up.",
+        now - Duration::hours(1),
+    )
+    .await;
+    crate::handler::assessments::materialize_threads_at(
+        &fx.state,
+        &fx.account,
+        std::slice::from_ref(&thread),
+        || async { Ok(()) },
+        now,
+    )
+    .await
+    .unwrap();
+
+    let llm = Arc::new(ScriptedLlm::new(vec![(
+        "Quick note on the platform",
+        r#"{"verdict":"you_promised","unit":999,"action":"send"}"#,
+    )]));
+    fx.state.llm.replace(llm);
+
+    let result = enrich_account(&fx.state, &fx.account, now).await.unwrap();
+    assert_eq!(result.enriched, 1);
+
+    let after = fx
+        .state
+        .store
+        .asks_for_messages(&fx.account, std::slice::from_ref(&inbound.id))
+        .await
+        .unwrap();
+    assert_eq!(
+        after[&inbound.id].llm_verdict,
+        Some(AskLlmVerdict::NoAction)
+    );
+    assert!(after[&inbound.id]
+        .units
+        .iter()
+        .all(|u| u.answer == AskAnswer::Nothing));
+}
+
+#[tokio::test]
+async fn llm_skips_cc_and_old_mail() {
+    let mut config = mxr_config::MxrConfig::default();
+    config.llm.enabled = true;
+    config.llm.allow_cloud_relationship_data = true;
+    let fx = Fixture::with_config(config).await;
+    let now = Utc::now();
+
+    let cc_thread = ThreadId::new();
+    let mut cc_mail = fx
+        .message(
+            &cc_thread,
+            "dumi@notto.example",
+            "other@notto.example",
+            Duration::hours(2),
+            None,
+        )
+        .await;
+    cc_mail.cc = vec![Address {
+        name: None,
+        email: ME.into(),
+    }];
+    cc_mail.flags = MessageFlags::empty();
+    fx.store_envelope(&cc_mail, MessageDirection::Inbound).await;
+    insert_body(
+        &fx,
+        &cc_mail.id,
+        "Reminder on the link.",
+        now - Duration::hours(2),
+    )
+    .await;
+
+    let old_thread = ThreadId::new();
+    let old_mail = fx
+        .message(
+            &old_thread,
+            "dumi@notto.example",
+            ME,
+            Duration::days(60),
+            None,
+        )
+        .await;
+    insert_body(
+        &fx,
+        &old_mail.id,
+        "Reminder on the old link.",
+        now - Duration::days(60),
+    )
+    .await;
+
+    crate::handler::assessments::materialize_threads_at(
+        &fx.state,
+        &fx.account,
+        &[cc_thread, old_thread],
+        || async { Ok(()) },
+        now,
+    )
+    .await
+    .unwrap();
+
+    let llm = Arc::new(ScriptedLlm::new(vec![]));
+    fx.state.llm.replace(llm.clone());
+
+    let result = enrich_account(&fx.state, &fx.account, now).await.unwrap();
+    assert_eq!(result.enriched, 0);
+    assert_eq!(llm.calls(), 0);
+}

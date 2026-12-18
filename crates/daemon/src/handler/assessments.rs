@@ -661,6 +661,18 @@ pub(crate) async fn reconciler_loop(
                     }
                 }
             }
+            match super::asks_llm::enrich_account(&state, &account.id, chrono::Utc::now()).await {
+                Ok(enriched) => {
+                    if enriched.enriched > 0 {
+                        let _ =
+                            replay_projections_at(&state, &account.id, chrono::Utc::now()).await;
+                    }
+                    did_work |= enriched.enriched > 0 || enriched.has_more_due;
+                }
+                Err(error) => {
+                    tracing::warn!(account = %account.id, %error, "asks LLM enrichment pending");
+                }
+            }
             account_state.push((account, since, settled));
         }
         for (account, since, settled) in account_state {
@@ -735,6 +747,14 @@ pub(crate) async fn reconciler_loop(
         #[cfg(test)]
         let _ = AFTER_RECONCILE_TICK.try_with(|observe| observe());
     }
+}
+
+pub(crate) async fn replay_stored_projections(
+    state: &AppState,
+    account: &AccountId,
+    now: chrono::DateTime<chrono::Utc>,
+) -> Result<(usize, mxr_todo::pass::PassSummary), HandlerError> {
+    replay_projections_at(state, account, now).await
 }
 
 async fn replay_projections_at(

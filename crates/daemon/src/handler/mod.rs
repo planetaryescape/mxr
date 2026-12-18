@@ -19,6 +19,7 @@ mod arrival_placement;
 mod arrival_rules;
 pub(crate) mod arrivals;
 mod ask_assessments;
+pub(crate) mod asks_llm;
 mod asks_upgrade;
 pub(crate) mod assessments;
 mod assistant;

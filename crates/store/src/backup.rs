@@ -244,6 +244,20 @@ DROP TRIGGER contacts_dirty_reply_pair_delete;
 DROP INDEX idx_reply_pairs_contact_refresh;
 DROP TABLE contacts_dirty;";
 
+const PRE_ASK_SUMMARY_LLM_VERDICT: &str = "DROP VIEW IF EXISTS ask_view_summary_projection;
+CREATE VIEW IF NOT EXISTS ask_view_summary_projection AS
+SELECT message_id, account_id, policy_version, input_revision,
+    json_object(
+        'message_id', message_id,
+        'input_fingerprint', input_fingerprint,
+        'owner_authored', CASE json_extract(assessment_json, '$.facts.owner_authored')
+            WHEN 1 THEN json('true') WHEN 0 THEN json('false') ELSE NULL END,
+        'context_token', json_extract(assessment_json, '$.context_token'),
+        'answers', json((SELECT json_group_array(json_extract(u.value, '$.answer'))
+            FROM json_each(assessment_json, '$.units') u))
+    ) AS summary_json
+FROM mail_assessments WHERE policy_version LIKE 'asks-%';";
+
 const PRE_LEARNED_CORRECTIONS: &str = "DROP TRIGGER assessment_input_mode_corrections_insert;
 DROP TRIGGER assessment_input_mode_corrections_update;
 DROP INDEX idx_mode_corrections_learned;
@@ -316,7 +330,7 @@ pub async fn inspect(bundle: &Path) -> BackupResult<BackupManifest> {
     plain_file(&bundle.join("manifest.json"))?;
     let manifest: BackupManifest =
         serde_json::from_slice(&std::fs::read(bundle.join("manifest.json"))?)?;
-    if manifest.format_version != 1 || !(81..=131).contains(&manifest.schema_version) {
+    if manifest.format_version != 1 || !(81..=132).contains(&manifest.schema_version) {
         return Err("Unsupported backup format or schema".into());
     }
     let mut names = BTreeSet::new();
@@ -384,6 +398,11 @@ pub async fn inspect(bundle: &Path) -> BackupResult<BackupManifest> {
         )
         .execute(expected.writer())
         .await?;
+    }
+    if (102..132).contains(&manifest.schema_version) {
+        sqlx::raw_sql(PRE_ASK_SUMMARY_LLM_VERDICT)
+            .execute(expected.writer())
+            .await?;
     }
     if (129..131).contains(&manifest.schema_version) {
         sqlx::raw_sql("ALTER TABLE remote_browser_approvals DROP COLUMN approved_by_client_id;")
@@ -804,7 +823,7 @@ pub async fn populate(source: &Path, stage: &Path) -> BackupResult<BackupManifes
     let version: i64 = sqlx::query_scalar("SELECT MAX(version) FROM source.schema_migrations")
         .fetch_one(&mut *connection)
         .await?;
-    if !(80..=131).contains(&version) {
+    if !(80..=132).contains(&version) {
         return Err("Unsupported source schema; upgrade before backup".into());
     }
     for required in [

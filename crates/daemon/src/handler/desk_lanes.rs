@@ -443,7 +443,8 @@ fn thread_row(
             ));
         }
     }
-    let owes_reply = inputs.asks.get(&inbound.id).is_some_and(|answer| {
+    let ask_summary = inputs.asks.get(&inbound.id);
+    let owes_reply = ask_summary.is_some_and(|answer| {
         answer
             .answers
             .contains(&mxr_core::asks::AskAnswer::AsksYouToReply)
@@ -463,21 +464,30 @@ fn thread_row(
     if inputs.shape(conversation.all) == Shape::Copied {
         return None;
     }
-    if !owes_reply {
-        return None;
-    }
     let email = inbound.from.email.as_str();
     let key = email.to_ascii_lowercase();
     let contact = inputs.contact(email);
     let in_conversation = latest_outbound.is_some() || facts.wrote_to(inputs, email);
+    let unanswered = latest_outbound.map_or(0, |sent| {
+        thread
+            .iter()
+            .filter(|m| !inputs.is_outbound(m) && m.seq > sent.seq)
+            .count()
+    });
+    if !owes_reply
+        && !fail_safe_person_attention(
+            inputs,
+            inbound,
+            latest_outbound,
+            unanswered,
+            ask_summary,
+            in_conversation,
+        )
+    {
+        return None;
+    }
 
     let (lane, reason, pace) = if in_conversation {
-        let unanswered = latest_outbound.map_or(0, |sent| {
-            thread
-                .iter()
-                .filter(|m| !inputs.is_outbound(m) && m.seq > sent.seq)
-                .count()
-        });
         let reason = if unanswered > 1 {
             format!("{unanswered} messages since you last wrote")
         } else if latest_outbound.is_some() {
@@ -532,6 +542,271 @@ fn thread_row(
         ),
         pace,
     })
+}
+
+fn fail_safe_person_attention(
+    inputs: &AccountInputs<'_>,
+    inbound: &DeskMessage,
+    latest_outbound: Option<&DeskMessage>,
+    unanswered_since_outbound: usize,
+    ask_summary: Option<&mxr_store::AskSummary>,
+    in_conversation: bool,
+) -> bool {
+    use mxr_core::asks::{AskAnswer, AskLlmVerdict};
+
+    if !in_conversation
+        || inbound.flags.contains(mxr_core::MessageFlags::READ)
+        || inputs.only_copied(inbound)
+    {
+        return false;
+    }
+    if let Some(summary) = ask_summary {
+        if summary.answers.contains(&AskAnswer::AsksYou) {
+            return false;
+        }
+        if matches!(
+            summary.llm_verdict,
+            Some(AskLlmVerdict::ClosingAcknowledgement | AskLlmVerdict::NoAction)
+        ) {
+            return false;
+        }
+        if summary.answers.contains(&AskAnswer::NotSure) {
+            return true;
+        }
+    }
+    let Some(written) = inbound
+        .evidence
+        .written_text()
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+    else {
+        return false;
+    };
+    if is_closing_or_no_action(written) {
+        return false;
+    }
+    if unanswered_since_outbound == 1 {
+        if let Some(sent) = latest_outbound {
+            let owner_asked = inputs
+                .asks
+                .get(&sent.id)
+                .is_some_and(|summary| summary.answers.contains(&AskAnswer::YouAskedThem))
+                || sent
+                    .evidence
+                    .written_text()
+                    .is_some_and(|text| text.contains('?'));
+            if owner_asked && looks_like_direct_answer(written) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+fn is_closing_or_no_action(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    for phrase in [
+        "no action needed",
+        "no action required",
+        "no need to reply",
+        "no need to respond",
+        "no reply needed",
+        "no response needed",
+        "no reply required",
+        "no response required",
+        "just fyi",
+        "for your information",
+    ] {
+        if lower.contains(phrase) {
+            return true;
+        }
+    }
+    if !lower.contains('?')
+        && (lower == "fyi"
+            || lower.starts_with("fyi ")
+            || lower.starts_with("fyi,")
+            || lower.starts_with("fyi:")
+            || lower.starts_with("fyi."))
+    {
+        return true;
+    }
+    let core = strip_greeting_and_signoff(text);
+    if core.is_empty() || core.contains('?') {
+        return false;
+    }
+    let normalized = normalize_ack(&core);
+    let words: Vec<&str> = normalized.split_whitespace().collect();
+    if words.is_empty() || words.len() > 8 {
+        return false;
+    }
+    if has_ask_cue(&lower) {
+        return false;
+    }
+    const CLOSING_PREFIXES: &[&str] = &[
+        "thanks",
+        "thank you",
+        "many thanks",
+        "perfect thanks",
+        "great thanks",
+        "awesome thanks",
+        "cool thanks",
+        "ok thanks",
+        "okay thanks",
+        "got it",
+        "sounds good",
+        "will do",
+        "noted",
+        "acknowledged",
+        "all good",
+        "appreciated",
+        "much appreciated",
+        "cheers",
+        "ok",
+        "okay",
+        "sure thing",
+        "no problem",
+        "no worries",
+        "youre welcome",
+        "you are welcome",
+        "welcome",
+    ];
+    CLOSING_PREFIXES.iter().any(|prefix| {
+        normalized == *prefix
+            || normalized
+                .strip_prefix(prefix)
+                .is_some_and(|rest| rest.starts_with(' '))
+    })
+}
+
+fn has_ask_cue(lower: &str) -> bool {
+    [
+        "reminder",
+        "follow up",
+        "following up",
+        "please",
+        "could you",
+        "can you",
+        "would you",
+        "let me know",
+        "waiting on",
+        "any update",
+        "need ",
+        "share ",
+        "send ",
+        "check ",
+        "still ",
+        " but ",
+        "however",
+    ]
+    .iter()
+    .any(|cue| lower.contains(cue))
+}
+
+fn looks_like_direct_answer(text: &str) -> bool {
+    let core = strip_greeting_and_signoff(text);
+    let lower = core.to_ascii_lowercase();
+    if lower.is_empty() || lower.contains('?') {
+        return false;
+    }
+    if lower.split_whitespace().count() > 25 {
+        return false;
+    }
+    if has_ask_cue(&lower) {
+        return false;
+    }
+    let normalized = normalize_ack(&core);
+    const ANSWER_STARTERS: &[&str] = &[
+        "yes",
+        "no",
+        "yep",
+        "yeah",
+        "nope",
+        "sure",
+        "correct",
+        "right",
+        "agreed",
+        "confirmed",
+        "looks good",
+        "lgtm",
+        "works for me",
+        "that works",
+        "all set",
+        "done",
+    ];
+    ANSWER_STARTERS.iter().any(|starter| {
+        normalized == *starter
+            || normalized
+                .strip_prefix(starter)
+                .is_some_and(|rest| rest.starts_with(' '))
+    })
+}
+
+fn strip_greeting_and_signoff(text: &str) -> String {
+    let mut lines: Vec<&str> = text
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect();
+    if let Some(first) = lines.first() {
+        let lower = first.to_ascii_lowercase();
+        let is_greeting = [
+            "hi",
+            "hey",
+            "hello",
+            "dear",
+            "good morning",
+            "good afternoon",
+            "good evening",
+        ]
+        .iter()
+        .any(|g| {
+            lower == *g
+                || lower.starts_with(&format!("{g} "))
+                || lower.starts_with(&format!("{g},"))
+        });
+        if is_greeting && first.split_whitespace().count() <= 4 && lines.len() > 1 {
+            lines.remove(0);
+        }
+    }
+    while let Some(last) = lines.last() {
+        let lower = last.to_ascii_lowercase();
+        let is_signoff = lower.starts_with("--")
+            || lower.starts_with('-') && last.split_whitespace().count() <= 2
+            || matches!(
+                lower.trim_end_matches([',', '.', '!']),
+                "regards"
+                    | "kind regards"
+                    | "best regards"
+                    | "warm regards"
+                    | "best"
+                    | "cheers"
+                    | "thanks"
+                    | "thank you"
+                    | "sincerely"
+                    | "sent from my iphone"
+            );
+        if is_signoff && lines.len() > 1 {
+            lines.pop();
+        } else {
+            break;
+        }
+    }
+    lines.join(" ")
+}
+
+fn normalize_ack(text: &str) -> String {
+    text.chars()
+        .map(|ch| {
+            if ch.is_alphanumeric() {
+                ch.to_ascii_lowercase()
+            } else {
+                ' '
+            }
+        })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 pub(super) fn turn_decay(contact: Option<&DeskContact>) -> Duration {
@@ -1123,5 +1398,82 @@ mod tests {
             .iter()
             .any(|r| r.thread_id == owed.thread_id && r.lane == DeskLaneKind::Owed));
         assert!(kept.iter().any(|r| r.thread_id == other.thread_id));
+    }
+
+    #[test]
+    fn fail_safe_surfaces_unread_direct_followup_without_llm_and_clears_on_read() {
+        let thread = ThreadId::new();
+        let mut outbound = message(&thread, ME, "dumi@example.com", 48);
+        outbound.evidence.text = Some("Hey Dumi, I'll create a link they can use.".into());
+        let mut thanks = message(&thread, "dumi@example.com", ME, 47);
+        thanks.evidence.text = Some("Perfect, thanks BK.\nKind regards\n-Dumi".into());
+        let thanks_lanes = lanes(&[outbound.clone(), thanks.clone()], &[]);
+        assert_eq!(lane_of(&thanks_lanes, &thread), None);
+
+        let mut followup = message(&thread, "dumi@example.com", ME, 2);
+        followup.evidence.text = Some(
+            "Hi BK,\nReminder in this API link so we share with Lendsqr.\nKind regards\n-Dumi"
+                .into(),
+        );
+        let followup_lanes = lanes(&[outbound.clone(), thanks.clone(), followup.clone()], &[]);
+        assert_eq!(lane_of(&followup_lanes, &thread), Some(DeskLaneKind::Owed));
+
+        let mut read_followup = followup.clone();
+        read_followup.flags |= mxr_core::MessageFlags::READ;
+        let read_lanes = lanes(&[outbound.clone(), thanks.clone(), read_followup], &[]);
+        assert_eq!(lane_of(&read_lanes, &thread), None);
+
+        let mut copied_followup = followup;
+        copied_followup.to = vec![mxr_core::types::Address {
+            name: None,
+            email: "khetho@example.com".into(),
+        }];
+        copied_followup.cc = vec![mxr_core::types::Address {
+            name: None,
+            email: ME.into(),
+        }];
+        let copied_lanes = lanes(&[outbound, thanks, copied_followup], &[]);
+        assert_eq!(lane_of(&copied_lanes, &thread), None);
+    }
+
+    #[test]
+    fn fail_safe_respects_explicit_llm_no_action_verdict() {
+        let thread = ThreadId::new();
+        let mut outbound = message(&thread, ME, "dumi@example.com", 48);
+        outbound.evidence.text = Some("Sent over the draft notes.".into());
+        let mut inbound = message(&thread, "dumi@example.com", ME, 2);
+        inbound.evidence.text = Some("I forwarded the link to the team for visibility.".into());
+        let messages = vec![outbound, inbound.clone()];
+        let account = AccountId::new();
+        let is_self = |email: &str| email.eq_ignore_ascii_case(ME);
+        let asks = HashMap::from([(
+            inbound.id.clone(),
+            mxr_store::AskSummary {
+                message_id: inbound.id.clone(),
+                input_fingerprint: "fp".into(),
+                owner_authored: false,
+                context_token: "ctx".into(),
+                answers: vec![mxr_core::asks::AskAnswer::Nothing],
+                llm_verdict: Some(mxr_core::asks::AskLlmVerdict::NoAction),
+            },
+        )]);
+        let lanes = thread_lanes(&AccountInputs {
+            pending_threads: &HashSet::new(),
+            assessments: &HashMap::new(),
+            asks: &asks,
+            account_id: &account,
+            messages: &messages,
+            contacts: &HashMap::new(),
+            written_to: &HashSet::new(),
+            screener: &HashMap::new(),
+            dismissed: &HashMap::new(),
+            timers: &DeskTimers::default(),
+            is_self: &is_self,
+            moves: &HashMap::new(),
+            treatments: &HashMap::new(),
+            shape: ShapeConfig::default(),
+            now: now(),
+        });
+        assert_eq!(lane_of(&lanes, &thread), None);
     }
 }

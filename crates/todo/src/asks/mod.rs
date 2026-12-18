@@ -213,6 +213,7 @@ where
         context_token: String::new(),
         calendar: None,
         html: None,
+        llm_verdict: None,
         facts,
         units,
     }

@@ -320,6 +320,8 @@ impl Store {
                AND state = 'open'
                AND user_edited = 0
                AND scheduled_for IS NULL
+               AND due_at IS NULL
+               AND act_by_at IS NULL
                AND origin = 'rule'
                AND kind = 'other'
                AND dedup_key LIKE 'asks|other|%'

@@ -291,12 +291,14 @@ where
         return Ok(summary);
     };
     let mut detections = crate::asks::items::detections(answer, &envelope);
-    if detections.iter().any(|(_, d)| d.kind == TodoKind::Other)
+    if detections
+        .iter()
+        .any(|(_, d)| d.kind == TodoKind::Other && d.due.is_none())
         && store
             .is_non_person_mail_assessment(&row.account_id, &row.id)
             .await?
     {
-        detections.retain(|(_, d)| d.kind != TodoKind::Other);
+        detections.retain(|(_, d)| d.kind != TodoKind::Other || d.due.is_some());
     }
     let previous = if detections
         .iter()

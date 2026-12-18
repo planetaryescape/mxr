@@ -41,6 +41,51 @@ async fn todo(
         .transpose()
 }
 
+async fn forget_promise_undo(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    account: &AccountId,
+    id: &str,
+) -> Result<(), sqlx::Error> {
+    let rows: Vec<(String, String)> = sqlx::query_as(
+        "SELECT mutation_id, desk_state_json FROM mutation_undo_log
+         WHERE desk_state_json IS NOT NULL AND instr(desk_state_json, ?) > 0",
+    )
+    .bind(id)
+    .fetch_all(&mut **tx)
+    .await?;
+    for (mutation_id, desk_json) in rows {
+        let mut desk: crate::DeskUndo = crate::decode_json(&desk_json)?;
+        let before = desk.promise_resolutions.len() + desk.commitments.len();
+        desk.promise_resolutions.retain(|resolution| {
+            !(resolution.after.id == id && resolution.after.account_id == *account)
+        });
+        desk.commitments
+            .retain(|commitment| !(commitment.id == id && commitment.account_id == *account));
+        if desk.promise_resolutions.len() + desk.commitments.len() == before {
+            continue;
+        }
+        let snapshots: i64 = sqlx::query_scalar(
+            "SELECT json_array_length(prior_state_json) FROM mutation_undo_log WHERE mutation_id=?",
+        )
+        .bind(&mutation_id)
+        .fetch_one(&mut **tx)
+        .await?;
+        if desk.is_empty() && snapshots == 0 {
+            sqlx::query("DELETE FROM mutation_undo_log WHERE mutation_id=?")
+                .bind(&mutation_id)
+                .execute(&mut **tx)
+                .await?;
+        } else {
+            sqlx::query("UPDATE mutation_undo_log SET desk_state_json=? WHERE mutation_id=?")
+                .bind(crate::encode_json(&desk)?)
+                .bind(&mutation_id)
+                .execute(&mut **tx)
+                .await?;
+        }
+    }
+    Ok(())
+}
+
 impl Store {
     /// Desk requires Open; an explicit direct command may repair closed history.
     pub async fn resolve_promise_with_todos(
@@ -131,6 +176,7 @@ impl Store {
             .bind(id)
             .execute(&mut *tx)
             .await?;
+        forget_promise_undo(&mut tx, account, id).await?;
         tx.commit().await?;
         Ok(Some(reopened))
     }

@@ -361,6 +361,19 @@ async fn resolving_an_accepted_or_canonical_promise_closes_its_task_without_reop
     }
 }
 
+async fn refused(fx: &Fixture, request: Request) -> (String, IpcErrorKind) {
+    let msg = IpcMessage {
+        expected_workspace: None,
+        id: 3,
+        source: ::mxr_protocol::ClientKind::default(),
+        payload: IpcPayload::Request(request),
+    };
+    match handle_request(&fx.state, &msg).await.payload {
+        IpcPayload::Response(Response::Error { code, kind, .. }) => (code, kind),
+        other => panic!("expected an error, got {other:?}"),
+    }
+}
+
 #[tokio::test]
 async fn reopening_a_resolved_promise_reopens_it_and_the_task_its_resolve_closed() {
     let fx = Fixture::new().await;
@@ -386,14 +399,30 @@ async fn reopening_a_resolved_promise_reopens_it_and_the_task_its_resolve_closed
         }
     };
 
-    request(
-        &fx,
-        Request::ReopenCommitment {
-            commitment_id: id.clone(),
-        },
-    )
-    .await;
+    assert_eq!(
+        refused(
+            &fx,
+            Request::ReopenCommitment {
+                commitment_id: id.clone(),
+            }
+        )
+        .await,
+        (
+            "commitment_not_resolved".to_string(),
+            IpcErrorKind::InvalidRequest
+        )
+    );
     assert_eq!(status(&fx, id.clone()).await, CommitmentStatus::Open);
+    assert_eq!(
+        refused(
+            &fx,
+            Request::ReopenCommitment {
+                commitment_id: "missing-promise".into(),
+            }
+        )
+        .await,
+        ("commitment_not_found".to_string(), IpcErrorKind::NotFound)
+    );
 
     request(
         &fx,

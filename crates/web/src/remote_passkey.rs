@@ -6,7 +6,7 @@ use axum::{
     Json,
 };
 use base64::Engine;
-use mxr_core::{RemoteCapability, RemotePasskeyRecord, RemoteSecret};
+use mxr_core::{RegisteredClient, RemoteCapability, RemotePasskeyRecord, RemoteSecret};
 use mxr_protocol::{RemoteRequest, RemoteResponse, ResponseData};
 use qrcode::{render::svg, QrCode};
 use serde::Deserialize;
@@ -312,7 +312,34 @@ fn render_qr_svg(content: &str) -> Result<String, StatusCode> {
         .build())
 }
 
-async fn require_owner_browser(authority: &RemoteAuthority) -> Result<String, Box<Response>> {
+const OWNER_SESSION_PREFIXES: [&str; 2] = ["host-passkey:", "host-browser:"];
+const MAIL_GRANTS: [RemoteCapability; 4] = [
+    RemoteCapability::MailRead,
+    RemoteCapability::MailSend,
+    RemoteCapability::MailTriage,
+    RemoteCapability::MailAi,
+];
+
+enum AccessActor {
+    Owner(String),
+    Device(RegisteredClient),
+}
+
+enum AccessFailure {
+    Host(StatusCode),
+    Scoped(crate::auth::BridgeError),
+}
+
+impl AccessFailure {
+    fn respond(self, code: &str, message: &str) -> Response {
+        match self {
+            Self::Host(status) => json_error(status, code, message),
+            Self::Scoped(error) => json_error(error.status(), error.code(), &error.to_string()),
+        }
+    }
+}
+
+async fn access_actor(authority: &RemoteAuthority) -> Result<AccessActor, Box<Response>> {
     let Some(proof) = remote_browser::proof() else {
         return Err(Box::new(json_error(
             StatusCode::UNAUTHORIZED,
@@ -350,18 +377,59 @@ async fn require_owner_browser(authority: &RemoteAuthority) -> Result<String, Bo
             "Session is no longer valid",
         )));
     };
-    let full = client.capabilities.contains(&RemoteCapability::MailRead)
-        && client.capabilities.contains(&RemoteCapability::MailSend)
-        && client.capabilities.contains(&RemoteCapability::MailTriage)
-        && client.capabilities.contains(&RemoteCapability::MailAi);
-    if !full {
+    if OWNER_SESSION_PREFIXES
+        .iter()
+        .any(|prefix| client.client_id.starts_with(prefix))
+    {
+        return Ok(AccessActor::Owner(client.name));
+    }
+    if !client.capabilities.contains(&RemoteCapability::RemoteAdmin) {
         return Err(Box::new(json_error(
             StatusCode::FORBIDDEN,
-            "insufficient_capabilities",
-            "Full mail access is required to manage passkeys and devices",
+            "remote_grant_required",
+            &format!(
+                "This browser signed in through '{}', which cannot manage devices. On the computer that runs mxr, run: mxr serve clients grant {} --allow-admin --confirm",
+                client.name, client.client_id
+            ),
         )));
     }
-    Ok(client.name)
+    Ok(AccessActor::Device(client))
+}
+
+async fn require_enroller(authority: &RemoteAuthority) -> Result<String, Box<Response>> {
+    match access_actor(authority).await? {
+        AccessActor::Owner(name) => Ok(name),
+        AccessActor::Device(client)
+            if MAIL_GRANTS
+                .iter()
+                .all(|grant| client.capabilities.contains(grant)) =>
+        {
+            Ok(client.name)
+        }
+        AccessActor::Device(_) => Err(Box::new(json_error(
+            StatusCode::FORBIDDEN,
+            "insufficient_capabilities",
+            "Registering passkeys and issuing sign-in codes needs read, send, triage and AI access",
+        ))),
+    }
+}
+
+async fn access_call(
+    state: &BrowserState,
+    actor: &AccessActor,
+    request: RemoteRequest,
+) -> Result<ResponseData, AccessFailure> {
+    match actor {
+        AccessActor::Owner(_) => state
+            .authority_client
+            .call_authority(request)
+            .await
+            .map_err(AccessFailure::Host),
+        AccessActor::Device(_) => crate::remote_admin::call(state, request)
+            .await
+            .map(|response| ResponseData::RemoteAuthority { response })
+            .map_err(AccessFailure::Scoped),
+    }
 }
 
 pub(crate) async fn auth_status(State(state): State<Arc<BrowserState>>) -> Response {
@@ -752,71 +820,57 @@ pub(crate) async fn qr_claim(
 }
 
 pub(crate) async fn access_overview(State(state): State<Arc<BrowserState>>) -> Response {
-    if let Err(err) = require_owner_browser(&state.authority_client).await {
-        return *err;
-    }
-    let (passkeys, workspace_id) = match state
-        .authority_client
-        .call_authority(RemoteRequest::ListPasskeys)
-        .await
-    {
-        Ok(ResponseData::RemoteAuthority {
-            response:
-                RemoteResponse::Passkeys {
-                    passkeys,
-                    workspace_id,
-                },
-        }) => (passkeys, workspace_id),
-        Err(status) => return json_error(status, "authority_error", "Could not list passkeys"),
-        _ => {
-            return json_error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "unexpected_response",
-                "Unexpected response from mail host",
-            );
-        }
+    let actor = match access_actor(&state.authority_client).await {
+        Ok(actor) => actor,
+        Err(err) => return *err,
     };
+    let (passkeys, workspace_id) =
+        match access_call(&state, &actor, RemoteRequest::ListPasskeys).await {
+            Ok(ResponseData::RemoteAuthority {
+                response:
+                    RemoteResponse::Passkeys {
+                        passkeys,
+                        workspace_id,
+                    },
+            }) => (passkeys, workspace_id),
+            Err(failure) => return failure.respond("authority_error", "Could not list passkeys"),
+            _ => {
+                return json_error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "unexpected_response",
+                    "Unexpected response from mail host",
+                );
+            }
+        };
     let user_id = workspace_id
         .as_deref()
         .map(|id| workspace_user_uuid(id).1)
         .unwrap_or_default();
-    let browser_approvals = match state
-        .authority_client
-        .call_authority(RemoteRequest::ListBrowserApprovals)
-        .await
-    {
-        Ok(ResponseData::RemoteAuthority {
-            response: RemoteResponse::BrowserApprovals { approvals },
-        }) => approvals,
-        Err(status) => {
-            return json_error(
-                status,
-                "authority_error",
-                "Could not load pending browser approvals",
-            );
-        }
-        _ => {
-            return json_error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "unexpected_response",
-                "Unexpected response from mail host",
-            );
-        }
-    };
-    let device_pairings = match state
-        .authority_client
-        .call_authority(RemoteRequest::Pairings)
-        .await
-    {
+    let browser_approvals =
+        match access_call(&state, &actor, RemoteRequest::ListBrowserApprovals).await {
+            Ok(ResponseData::RemoteAuthority {
+                response: RemoteResponse::BrowserApprovals { approvals },
+            }) => approvals,
+            Err(failure) => {
+                return failure.respond(
+                    "authority_error",
+                    "Could not load pending browser approvals",
+                );
+            }
+            _ => {
+                return json_error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "unexpected_response",
+                    "Unexpected response from mail host",
+                );
+            }
+        };
+    let device_pairings = match access_call(&state, &actor, RemoteRequest::Pairings).await {
         Ok(ResponseData::RemoteAuthority {
             response: RemoteResponse::Pairings { pairings },
         }) => pairings,
-        Err(status) => {
-            return json_error(
-                status,
-                "authority_error",
-                "Could not load pending device pairings",
-            );
+        Err(failure) => {
+            return failure.respond("authority_error", "Could not load pending device pairings");
         }
         _ => {
             return json_error(
@@ -826,16 +880,12 @@ pub(crate) async fn access_overview(State(state): State<Arc<BrowserState>>) -> R
             );
         }
     };
-    let clients = match state
-        .authority_client
-        .call_authority(RemoteRequest::Clients)
-        .await
-    {
+    let clients = match access_call(&state, &actor, RemoteRequest::Clients).await {
         Ok(ResponseData::RemoteAuthority {
             response: RemoteResponse::Clients { clients },
         }) => clients,
-        Err(status) => {
-            return json_error(status, "authority_error", "Could not load paired devices");
+        Err(failure) => {
+            return failure.respond("authority_error", "Could not load paired devices");
         }
         _ => {
             return json_error(
@@ -865,7 +915,7 @@ pub(crate) async fn access_overview(State(state): State<Arc<BrowserState>>) -> R
 }
 
 pub(crate) async fn passkey_register_start(State(state): State<Arc<BrowserState>>) -> Response {
-    if let Err(err) = require_owner_browser(&state.authority_client).await {
+    if let Err(err) = require_enroller(&state.authority_client).await {
         return *err;
     }
     let Some(passkeys_svc) = &state.passkeys else {
@@ -967,7 +1017,7 @@ pub(crate) async fn passkey_register_finish(
     headers: HeaderMap,
     Json(body): Json<PasskeyRegisterFinish>,
 ) -> Response {
-    if let Err(err) = require_owner_browser(&state.authority_client).await {
+    if let Err(err) = require_enroller(&state.authority_client).await {
         return *err;
     }
     let Some(passkeys_svc) = &state.passkeys else {
@@ -1062,7 +1112,7 @@ pub(crate) async fn passkey_rename(
     Path(credential_id): Path<String>,
     Json(body): Json<RenamePasskeyBody>,
 ) -> Response {
-    if let Err(err) = require_owner_browser(&state.authority_client).await {
+    if let Err(err) = require_enroller(&state.authority_client).await {
         return *err;
     }
     match state
@@ -1094,13 +1144,16 @@ pub(crate) async fn passkey_delete(
     State(state): State<Arc<BrowserState>>,
     Path(credential_id): Path<String>,
 ) -> Response {
-    if let Err(err) = require_owner_browser(&state.authority_client).await {
-        return *err;
-    }
-    match state
-        .authority_client
-        .call_authority(RemoteRequest::DeletePasskey { credential_id })
-        .await
+    let actor = match access_actor(&state.authority_client).await {
+        Ok(actor) => actor,
+        Err(err) => return *err,
+    };
+    match access_call(
+        &state,
+        &actor,
+        RemoteRequest::DeletePasskey { credential_id },
+    )
+    .await
     {
         Ok(ResponseData::RemoteAuthority {
             response: RemoteResponse::Deleted,
@@ -1110,7 +1163,7 @@ pub(crate) async fn passkey_delete(
             Json(serde_json::json!({ "ok": true })),
         )
             .into_response(),
-        Err(status) => json_error(status, "delete_failed", "Could not delete passkey"),
+        Err(failure) => failure.respond("delete_failed", "Could not delete passkey"),
         _ => json_error(
             StatusCode::INTERNAL_SERVER_ERROR,
             "unexpected_response",
@@ -1120,7 +1173,7 @@ pub(crate) async fn passkey_delete(
 }
 
 pub(crate) async fn issue_qr(State(state): State<Arc<BrowserState>>) -> Response {
-    let owner = match require_owner_browser(&state.authority_client).await {
+    let owner = match require_enroller(&state.authority_client).await {
         Ok(name) => name,
         Err(err) => return *err,
     };
@@ -1164,17 +1217,23 @@ pub(crate) async fn approve_browser(
     State(state): State<Arc<BrowserState>>,
     Path(request_id): Path<String>,
 ) -> Response {
-    let owner = match require_owner_browser(&state.authority_client).await {
-        Ok(name) => name,
+    let actor = match access_actor(&state.authority_client).await {
+        Ok(actor) => actor,
         Err(err) => return *err,
     };
-    match state
-        .authority_client
-        .call_authority(RemoteRequest::ApproveBrowserApproval {
+    let owner = match &actor {
+        AccessActor::Owner(name) => name.clone(),
+        AccessActor::Device(client) => client.name.clone(),
+    };
+    match access_call(
+        &state,
+        &actor,
+        RemoteRequest::ApproveBrowserApproval {
             request_id,
             approved_by: owner,
-        })
-        .await
+        },
+    )
+    .await
     {
         Ok(ResponseData::RemoteAuthority {
             response: RemoteResponse::BrowserApproval { approval },
@@ -1184,8 +1243,7 @@ pub(crate) async fn approve_browser(
             Json(serde_json::json!({ "approval": approval })),
         )
             .into_response(),
-        Err(status) => json_error(
-            status,
+        Err(failure) => failure.respond(
             "approve_failed",
             "Approval request expired or was already handled",
         ),
@@ -1201,13 +1259,16 @@ pub(crate) async fn reject_browser(
     State(state): State<Arc<BrowserState>>,
     Path(request_id): Path<String>,
 ) -> Response {
-    if let Err(err) = require_owner_browser(&state.authority_client).await {
-        return *err;
-    }
-    match state
-        .authority_client
-        .call_authority(RemoteRequest::RejectBrowserApproval { request_id })
-        .await
+    let actor = match access_actor(&state.authority_client).await {
+        Ok(actor) => actor,
+        Err(err) => return *err,
+    };
+    match access_call(
+        &state,
+        &actor,
+        RemoteRequest::RejectBrowserApproval { request_id },
+    )
+    .await
     {
         Ok(ResponseData::RemoteAuthority {
             response: RemoteResponse::Deleted,
@@ -1217,7 +1278,7 @@ pub(crate) async fn reject_browser(
             Json(serde_json::json!({ "ok": true })),
         )
             .into_response(),
-        Err(status) => json_error(status, "reject_failed", "Could not reject request"),
+        Err(failure) => failure.respond("reject_failed", "Could not reject request"),
         _ => json_error(
             StatusCode::INTERNAL_SERVER_ERROR,
             "unexpected_response",
@@ -1230,16 +1291,19 @@ pub(crate) async fn approve_device_pairing(
     State(state): State<Arc<BrowserState>>,
     Path(request_id): Path<String>,
 ) -> Response {
-    if let Err(err) = require_owner_browser(&state.authority_client).await {
-        return *err;
-    }
-    match state
-        .authority_client
-        .call_authority(RemoteRequest::ApprovePairing {
+    let actor = match access_actor(&state.authority_client).await {
+        Ok(actor) => actor,
+        Err(err) => return *err,
+    };
+    match access_call(
+        &state,
+        &actor,
+        RemoteRequest::ApprovePairing {
             request_id,
             dry_run: false,
-        })
-        .await
+        },
+    )
+    .await
     {
         Ok(ResponseData::RemoteAuthority {
             response: RemoteResponse::Pairing { pairing, .. },
@@ -1249,8 +1313,7 @@ pub(crate) async fn approve_device_pairing(
             Json(serde_json::json!({ "pairing": pairing })),
         )
             .into_response(),
-        Err(status) => json_error(
-            status,
+        Err(failure) => failure.respond(
             "approve_failed",
             "Device pairing expired or was already handled",
         ),
@@ -1266,14 +1329,11 @@ pub(crate) async fn reject_device_pairing(
     State(state): State<Arc<BrowserState>>,
     Path(request_id): Path<String>,
 ) -> Response {
-    if let Err(err) = require_owner_browser(&state.authority_client).await {
-        return *err;
-    }
-    match state
-        .authority_client
-        .call_authority(RemoteRequest::RejectPairing { request_id })
-        .await
-    {
+    let actor = match access_actor(&state.authority_client).await {
+        Ok(actor) => actor,
+        Err(err) => return *err,
+    };
+    match access_call(&state, &actor, RemoteRequest::RejectPairing { request_id }).await {
         Ok(ResponseData::RemoteAuthority {
             response: RemoteResponse::Deleted,
         }) => (
@@ -1282,7 +1342,7 @@ pub(crate) async fn reject_device_pairing(
             Json(serde_json::json!({ "ok": true })),
         )
             .into_response(),
-        Err(status) => json_error(status, "reject_failed", "Could not reject device pairing"),
+        Err(failure) => failure.respond("reject_failed", "Could not reject device pairing"),
         _ => json_error(
             StatusCode::INTERNAL_SERVER_ERROR,
             "unexpected_response",
@@ -1295,16 +1355,19 @@ pub(crate) async fn revoke_device_client(
     State(state): State<Arc<BrowserState>>,
     Path(client_id): Path<String>,
 ) -> Response {
-    if let Err(err) = require_owner_browser(&state.authority_client).await {
-        return *err;
-    }
-    match state
-        .authority_client
-        .call_authority(RemoteRequest::RevokeClient {
+    let actor = match access_actor(&state.authority_client).await {
+        Ok(actor) => actor,
+        Err(err) => return *err,
+    };
+    match access_call(
+        &state,
+        &actor,
+        RemoteRequest::RevokeClient {
             client_id,
             dry_run: false,
-        })
-        .await
+        },
+    )
+    .await
     {
         Ok(ResponseData::RemoteAuthority {
             response: RemoteResponse::Client { client, .. },
@@ -1314,7 +1377,7 @@ pub(crate) async fn revoke_device_client(
             Json(serde_json::json!({ "client": client })),
         )
             .into_response(),
-        Err(status) => json_error(status, "revoke_failed", "Could not revoke device"),
+        Err(failure) => failure.respond("revoke_failed", "Could not revoke device"),
         _ => json_error(
             StatusCode::INTERNAL_SERVER_ERROR,
             "unexpected_response",
@@ -1389,3 +1452,6 @@ pub(crate) fn signin_js() -> Response {
     )
         .into_response()
 }
+
+#[cfg(test)]
+mod tests;

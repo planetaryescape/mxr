@@ -82,9 +82,6 @@ pub fn remote_triage_allowed(request: &crate::Request) -> bool {
             | crate::Request::ResolveDeskItems { .. }
             | crate::Request::DeferThreads { .. }
             | crate::Request::ScanDeliveries { .. }
-            | crate::Request::RedactActivity { .. }
-            | crate::Request::PauseActivity { .. }
-            | crate::Request::ResumeActivity
             | crate::Request::RebuildAnalytics
             | crate::Request::WatchCadence { .. }
             | crate::Request::UnwatchCadence { .. }
@@ -128,6 +125,9 @@ pub fn remote_admin_allowed(request: &crate::Request) -> bool {
             | crate::Request::ReindexSemantic { .. }
             | crate::Request::InstallSemanticProfile { .. }
             | crate::Request::UseSemanticProfile { .. }
+            | crate::Request::RedactActivity { .. }
+            | crate::Request::PauseActivity { .. }
+            | crate::Request::ResumeActivity
     )
 }
 

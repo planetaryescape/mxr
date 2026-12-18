@@ -46,7 +46,21 @@ fn proto_filter_to_store(f: &ActivityFilter) -> store::ActivityFilter {
         tiers: f.tiers.iter().map(|t| t.as_str().to_owned()).collect(),
         query: f.query.clone(),
         include_redacted: f.include_redacted,
+        exclude_action_prefix: None,
     }
+}
+
+const LOG_MARKER_PREFIX: &str = "activity.";
+
+fn remote_caller() -> Option<String> {
+    super::remote::captured_proof().map(|proof| proof.owner_client_id)
+}
+
+fn with_remote_caller(mut context: serde_json::Value, remote: Option<&str>) -> serde_json::Value {
+    if let (Some(remote), Some(fields)) = (remote, context.as_object_mut()) {
+        fields.insert("remote_client_id".into(), remote.into());
+    }
+    context
 }
 
 fn store_row_to_proto(r: &store::ActivityRow) -> ActivityEntry {
@@ -321,13 +335,18 @@ pub(super) async fn redact_activity(
     if !ids.is_empty() && filter.is_some() {
         return Err("redact takes `ids` OR `filter`, not both".into());
     }
+    let remote = remote_caller();
+    let protected = remote.as_ref().map(|_| LOG_MARKER_PREFIX);
+    let store_filter = filter.map(|filter| store::ActivityFilter {
+        exclude_action_prefix: protected.map(str::to_owned),
+        ..proto_filter_to_store(filter)
+    });
 
     if dry_run {
-        let count = if !ids.is_empty() {
-            ids.len() as i64
-        } else {
-            let store_filter = proto_filter_to_store(filter.expect("filter checked above"));
-            state.store.count_activity(&store_filter).await?
+        let count = match &store_filter {
+            Some(store_filter) => state.store.count_activity(store_filter).await?,
+            None if protected.is_some() => state.store.count_activity_ids(ids, protected).await?,
+            None => ids.len() as i64,
         };
         return Ok(ResponseData::ActivityAffected {
             count,
@@ -335,16 +354,18 @@ pub(super) async fn redact_activity(
         });
     }
 
-    let (count, by) = if !ids.is_empty() {
-        let n = state.store.redact_activity_by_ids(ids).await?;
-        (n as i64, "ids")
-    } else {
-        let store_filter = proto_filter_to_store(filter.expect("filter checked above"));
-        let n = state.store.redact_activity_by_filter(&store_filter).await?;
-        (n as i64, "filter")
+    let (count, by) = match &store_filter {
+        Some(store_filter) => (
+            state.store.redact_activity_by_filter(store_filter).await? as i64,
+            "filter",
+        ),
+        None => (
+            state.store.redact_activity_by_ids(ids, protected).await? as i64,
+            "ids",
+        ),
     };
 
-    state.activity.record(OwnedEntry {
+    let entry = OwnedEntry {
         ts: current_unix_ms(),
         account_id: None,
         source: ClientKind::Daemon,
@@ -352,8 +373,16 @@ pub(super) async fn redact_activity(
         target_kind: None,
         target_id: None,
         tier: store::Tier::Important,
-        context: Some(serde_json::json!({ "count": count, "by": by })),
-    });
+        context: Some(with_remote_caller(
+            serde_json::json!({ "count": count, "by": by }),
+            remote.as_deref(),
+        )),
+    };
+    if remote.is_some() {
+        state.activity.record_forced(entry);
+    } else {
+        state.activity.record(entry);
+    }
 
     Ok(ResponseData::ActivityAffected {
         count,
@@ -420,10 +449,13 @@ pub(super) async fn pause_activity(state: &Arc<AppState>, until_ts: Option<i64>)
         target_kind: None,
         target_id: None,
         tier: store::Tier::Important,
-        context: Some(serde_json::json!({
-            "until": until_ts,
-            "reason": "user_command",
-        })),
+        context: Some(with_remote_caller(
+            serde_json::json!({
+                "until": until_ts,
+                "reason": "user_command",
+            }),
+            remote_caller().as_deref(),
+        )),
     });
     Ok(ResponseData::Acknowledged)
 }
@@ -490,10 +522,13 @@ pub(super) async fn resume_activity(state: &Arc<AppState>) -> HandlerResult {
         target_kind: None,
         target_id: None,
         tier: store::Tier::Important,
-        context: Some(serde_json::json!({
-            "auto": false,
-            "reason": "user_command",
-        })),
+        context: Some(with_remote_caller(
+            serde_json::json!({
+                "auto": false,
+                "reason": "user_command",
+            }),
+            remote_caller().as_deref(),
+        )),
     });
     Ok(ResponseData::Acknowledged)
 }

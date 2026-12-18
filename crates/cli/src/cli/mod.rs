@@ -206,7 +206,7 @@ pub enum ServeClientAction {
         allow_send: bool,
         #[arg(
             long,
-            help = "Allow mail organization, modes, todos and host views such as Activity and Analytics changes"
+            help = "Allow mail organization, modes, todos and host views such as Analytics changes"
         )]
         allow_triage: bool,
         #[arg(
@@ -216,7 +216,7 @@ pub enum ServeClientAction {
         allow_ai: bool,
         #[arg(
             long,
-            help = "Allow managing devices, access keys and mail accounts, choosing who answers in Ask, and semantic indexing. Only grant this to a device you fully trust"
+            help = "Allow managing devices, access keys and mail accounts, choosing who answers in Ask, semantic indexing, and redacting or pausing the activity log. Only grant this to a device you fully trust"
         )]
         allow_admin: bool,
         #[arg(long, conflicts_with = "confirm")]
@@ -242,7 +242,7 @@ pub enum ServeKeyAction {
         #[arg(
             long,
             conflicts_with = "read_only",
-            help = "Also allow managing devices, access keys and mail accounts, choosing who answers in Ask, and semantic indexing. Off by default; only grant this to a device you fully trust"
+            help = "Also allow managing devices, access keys and mail accounts, choosing who answers in Ask, semantic indexing, and redacting or pausing the activity log. Off by default; only grant this to a device you fully trust"
         )]
         allow_admin: bool,
     },

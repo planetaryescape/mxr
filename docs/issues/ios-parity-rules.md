@@ -15,7 +15,9 @@ rejected both with "Unsupported action". The iPhone editor left them out.
 ## Fix
 
 - `Store::rule_fire_stats` (`crates/store/src/rules.rs`) reads every rule's
-  newest run and run count from `rule_execution_log` in one `GROUP BY` query.
+  newest successful run and its count of successful runs from
+  `rule_execution_log` in one `GROUP BY` query. A failed run is not a match, so
+  it changes neither value.
   `list_rules` (`crates/daemon/src/handler/rules.rs`) adds `last_fired_at`
   (`null` when the rule never ran) and `fire_count` (`0`) to each rule.
 - The web list shows "ran 2 hours ago · 14 matches" or "never ran" next to the
@@ -33,7 +35,7 @@ rejected both with "Unsupported action". The iPhone editor left them out.
 - The iPhone editor offers `move:Archive` and `spam` again.
 
 Tests: `crates/daemon/src/handler/tests/rule_actions.rs`,
-`rule_fire_stats_count_every_run_and_keep_the_newest_time` in
+`rule_fire_stats_count_successful_runs_and_keep_the_newest_success` in
 `crates/store/src/tests.rs`, `parse_actions_accepts_spam_and_move` in
 `crates/cli/src/commands/rules.rs`, `apps/web/src/features/rules/actionList.test.ts`
 and `apps/ios/Tests/MxrRulesTests.swift`.

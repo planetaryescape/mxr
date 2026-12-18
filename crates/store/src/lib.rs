@@ -121,7 +121,7 @@ mod records;
 mod recovery;
 mod relationship_watchlist;
 mod remote_authority;
-pub use remote_authority::BrowserApprovalPoll;
+pub use remote_authority::{BrowserApprovalPoll, RemoteTarget, RemoteTargetState};
 mod reply_pairs;
 mod rethread;
 mod rules;

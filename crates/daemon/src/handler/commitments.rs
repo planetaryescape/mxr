@@ -56,14 +56,34 @@ pub(super) async fn resolve_commitment(state: &AppState, commitment_id: &str) ->
 }
 
 pub(super) async fn reopen_commitment(state: &AppState, commitment_id: &str) -> HandlerResult {
-    if let Some(commitment) = state.store.get_contact_commitment(commitment_id).await? {
-        if let Some(reopened) = state
-            .store
-            .reopen_promise_with_todos(&commitment.account_id, commitment_id, chrono::Utc::now())
-            .await?
-        {
-            super::records::unfile_todos(state, &reopened).await;
-        }
-    }
+    let Some(commitment) = state.store.get_contact_commitment(commitment_id).await? else {
+        return Err(super::HandlerError::RemoteResponse(Box::new(
+            mxr_protocol::Response::Error {
+                message: format!("Promise `{commitment_id}` was not found"),
+                kind: mxr_protocol::IpcErrorKind::NotFound,
+                code: "commitment_not_found".into(),
+                retryable: false,
+                details: None,
+            },
+        )));
+    };
+    let Some(reopened) = state
+        .store
+        .reopen_promise_with_todos(&commitment.account_id, commitment_id, chrono::Utc::now())
+        .await?
+    else {
+        return Err(super::HandlerError::RemoteResponse(Box::new(
+            mxr_protocol::Response::Error {
+                message: format!(
+                    "Promise `{commitment_id}` is not resolved, so there is nothing to reopen"
+                ),
+                kind: mxr_protocol::IpcErrorKind::InvalidRequest,
+                code: "commitment_not_resolved".into(),
+                retryable: false,
+                details: None,
+            },
+        )));
+    };
+    super::records::unfile_todos(state, &reopened).await;
     Ok(ResponseData::Ack)
 }

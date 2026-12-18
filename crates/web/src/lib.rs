@@ -2845,6 +2845,23 @@ fn map_bridge_error(error: ClientError) -> BridgeError {
                 details,
             }
         }
+        ClientError::Daemon { message, code, .. }
+            if matches!(
+                code.as_str(),
+                "remote_target_not_found" | "remote_request_expired" | "remote_request_conflict"
+            ) =>
+        {
+            let status = match code.as_str() {
+                "remote_target_not_found" => StatusCode::NOT_FOUND,
+                "remote_request_expired" => StatusCode::GONE,
+                _ => StatusCode::CONFLICT,
+            };
+            BridgeError::RemoteTarget {
+                status,
+                message,
+                code,
+            }
+        }
         ClientError::Daemon {
             message,
             kind,

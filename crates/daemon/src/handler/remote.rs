@@ -1,3 +1,5 @@
+mod account_secrets;
+mod admin_redaction;
 mod llm_status;
 use super::{HandlerResult, ResponseData};
 use crate::state::AppState;
@@ -626,6 +628,70 @@ fn grant_flag(capability: &mxr_core::RemoteCapability) -> &'static str {
     }
 }
 
+fn admin_target_error(
+    kind: mxr_protocol::IpcErrorKind,
+    code: &str,
+    message: &str,
+) -> super::HandlerError {
+    super::HandlerError::RemoteResponse(Box::new(mxr_protocol::Response::Error {
+        message: message.into(),
+        kind,
+        code: code.into(),
+        retryable: false,
+        details: None,
+    }))
+}
+
+async fn admin_target_refusal(
+    state: &AppState,
+    request: &RemoteRequest,
+    now: i64,
+) -> Result<Option<super::HandlerError>, super::HandlerError> {
+    use mxr_protocol::IpcErrorKind::{InvalidRequest, NotFound};
+    use mxr_store::{RemoteTarget, RemoteTargetState};
+    let (target, noun) = match request {
+        RemoteRequest::RevokeClient { client_id, .. } => {
+            (RemoteTarget::Client(client_id), "device")
+        }
+        RemoteRequest::ApprovePairing { request_id, .. }
+        | RemoteRequest::RejectPairing { request_id } => {
+            (RemoteTarget::Pairing(request_id), "pairing request")
+        }
+        RemoteRequest::ApproveBrowserApproval { request_id, .. }
+        | RemoteRequest::RejectBrowserApproval { request_id } => (
+            RemoteTarget::BrowserApproval(request_id),
+            "browser sign-in request",
+        ),
+        RemoteRequest::DeletePasskey { credential_id } => {
+            (RemoteTarget::Passkey(credential_id), "passkey")
+        }
+        _ => return Ok(None),
+    };
+    let found = state
+        .store
+        .remote_target_state(target, now)
+        .await
+        .map_err(authority_error)?;
+    Ok(match found {
+        RemoteTargetState::Live => None,
+        RemoteTargetState::Missing => Some(admin_target_error(
+            NotFound,
+            "remote_target_not_found",
+            &format!("This {noun} was not found; it may already be handled"),
+        )),
+        RemoteTargetState::Expired => Some(admin_target_error(
+            InvalidRequest,
+            "remote_request_expired",
+            &format!("This {noun} expired; start it again"),
+        )),
+        RemoteTargetState::Locked => Some(admin_target_error(
+            InvalidRequest,
+            "remote_request_conflict",
+            &format!("This {noun} is locked after too many failed claims; start it again"),
+        )),
+    })
+}
+
 fn admin_refusal(message: &str) -> super::HandlerError {
     super::HandlerError::RemoteResponse(Box::new(mxr_protocol::Response::Error {
         message: message.into(),
@@ -652,6 +718,9 @@ async fn remote_admin(
         ));
     }
     let now = chrono::Utc::now().timestamp();
+    if let Some(refusal) = admin_target_refusal(state, request, now).await? {
+        return Err(refusal);
+    }
     let holds_all = |wanted: &[mxr_core::RemoteCapability]| {
         wanted
             .iter()
@@ -702,10 +771,14 @@ async fn remote_admin(
                     "Approving a browser sign-in needs read, send, triage and AI access on this device",
                 ));
             }
-            RemoteRequest::ApproveBrowserApproval {
-                request_id: request_id.clone(),
-                approved_by: client.name.clone(),
-            }
+            let approval = state
+                .store
+                .approve_browser_approval_for_client(request_id, client, now)
+                .await
+                .map_err(authority_error)?;
+            return Ok(ResponseData::RemoteAuthority {
+                response: RemoteResponse::BrowserApproval { approval },
+            });
         }
         other => other.clone(),
     };
@@ -918,6 +991,8 @@ pub(super) async fn read_owned_as(
         .await;
         return sanitize_result(result);
     }
+    let guarded = account_secrets::guard(request)?;
+    let request = guarded.as_ref().unwrap_or(request);
     let response = ADMISSION
         .scope(
             AdmissionProof {
@@ -1045,6 +1120,9 @@ pub(super) async fn read_owned_as(
                     attachment.local_path = None;
                 }
             }
+            if mxr_protocol::remote_admin_allowed(request) {
+                admin_redaction::AdminRedaction::for_request(request).data(&mut data);
+            }
             match &mut data {
                 ResponseData::Draft { draft } => super::draft_preview::require_portable(draft)?,
                 ResponseData::Drafts { drafts } => {
@@ -1055,7 +1133,9 @@ pub(super) async fn read_owned_as(
             Ok(data)
         }
         error if mxr_protocol::remote_admin_allowed(request) => {
-            Err(super::HandlerError::RemoteResponse(Box::new(error)))
+            Err(super::HandlerError::RemoteResponse(Box::new(
+                admin_redaction::AdminRedaction::for_request(request).error(error),
+            )))
         }
         error => Err(sanitize_error(error)),
     }
@@ -1130,6 +1210,8 @@ fn sanitize_error(response: mxr_protocol::Response) -> super::HandlerError {
                 | "draft_revision_conflict"
                 | "send_outcome_unknown"
                 | "send_not_accepted"
+                | "commitment_not_found"
+                | "commitment_not_resolved"
         ) {
             return super::HandlerError::RemoteResponse(Box::new(response));
         }

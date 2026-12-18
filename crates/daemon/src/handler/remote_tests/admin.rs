@@ -107,13 +107,6 @@ async fn host_views_read_with_mail_read_and_change_only_with_triage() {
             .unwrap_or_else(|error| panic!("{request:?} must load for a reader: {error:?}"));
     }
     let writes = [
-        Request::RedactActivity {
-            ids: vec![1],
-            filter: None,
-            dry_run: true,
-        },
-        Request::PauseActivity { until_ts: None },
-        Request::ResumeActivity,
         Request::WatchCadence {
             account_id: account_id.clone(),
             email: "friend@example.com".into(),
@@ -154,6 +147,32 @@ async fn host_views_read_with_mail_read_and_change_only_with_triage() {
         remote::read(&state, &triage.client_id, &triage_secret, request)
             .await
             .unwrap_or_else(|error| panic!("{request:?} must run with triage: {error:?}"));
+    }
+    let (admin, admin_secret) = key(
+        &state,
+        "admin",
+        &[RemoteCapability::MailRead, RemoteCapability::RemoteAdmin],
+    )
+    .await;
+    for request in [
+        Request::RedactActivity {
+            ids: vec![1],
+            filter: None,
+            dry_run: true,
+        },
+        Request::PauseActivity { until_ts: None },
+        Request::ResumeActivity,
+    ] {
+        let (code, _, details) =
+            refusal(remote::read(&state, &triage.client_id, &triage_secret, &request).await);
+        assert_eq!(code, "remote_grant_required", "{request:?}");
+        assert_eq!(
+            details.unwrap()["missing_capabilities"],
+            serde_json::json!(["remote_admin"])
+        );
+        remote::read(&state, &admin.client_id, &admin_secret, &request)
+            .await
+            .unwrap_or_else(|error| panic!("{request:?} must run with admin: {error:?}"));
     }
     for request in [
         Request::ExportActivity {

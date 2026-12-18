@@ -64,7 +64,7 @@ Create a reusable host access key on the server so any browser can sign in witho
 mxr serve key create --name "Personal browsers" --format json
 ```
 
-Save the returned `access_key` once (for example in a password manager). Open your server's HTTPS URL in any browser, paste the key into the sign-in form, and select Connect. The browser keeps a 30-day `HttpOnly` session cookie. Pass `--read-only`, `--no-send`, `--no-triage`, or `--no-ai` to limit what a key can do. Pass `--allow-admin` only for a device you fully trust: it lets the key manage devices, pairings, passkeys, access keys and mail accounts, choose who answers in Ask, and run semantic indexing. Keys never include it by default.
+Save the returned `access_key` once (for example in a password manager). Open your server's HTTPS URL in any browser, paste the key into the sign-in form, and select Connect. The browser keeps a 30-day `HttpOnly` session cookie. Pass `--read-only`, `--no-send`, `--no-triage`, or `--no-ai` to limit what a key can do. Pass `--allow-admin` only for a device you fully trust: it lets the key manage devices, pairings, passkeys, access keys and mail accounts, choose who answers in Ask, run semantic indexing, and redact or pause the activity log. A browser signed in with a key needs this grant to use the **Access** pages. Keys never include it by default. See [Browser sessions follow the device that signed them in](/guides/remote-mailbox/#browser-sessions-follow-the-device-that-signed-them-in).
 
 List or revoke keys from the host:
 

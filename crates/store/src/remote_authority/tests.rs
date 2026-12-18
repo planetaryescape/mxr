@@ -642,3 +642,72 @@ async fn admin_grant_comes_only_from_host_keys_or_host_grants_and_never_from_pai
         .await
         .is_err());
 }
+#[tokio::test]
+async fn target_state_tells_missing_expired_and_locked_requests_apart() {
+    let store = crate::Store::in_memory().await.unwrap();
+    let pairing = start(&store, 100).await;
+    let id = pairing.request_id.as_str();
+    assert_eq!(
+        store
+            .remote_target_state(RemoteTarget::Pairing(id), 101)
+            .await
+            .unwrap(),
+        RemoteTargetState::Live
+    );
+    assert_eq!(
+        store
+            .remote_target_state(RemoteTarget::Pairing(id), 100 + PAIRING_TTL_SECONDS)
+            .await
+            .unwrap(),
+        RemoteTargetState::Expired
+    );
+    assert_eq!(
+        store
+            .remote_target_state(RemoteTarget::Pairing("missing"), 101)
+            .await
+            .unwrap(),
+        RemoteTargetState::Missing
+    );
+    sqlx::query("UPDATE remote_pairings SET failed_attempts=? WHERE request_id=?")
+        .bind(MAX_CLAIM_FAILURES)
+        .bind(id)
+        .execute(store.writer())
+        .await
+        .unwrap();
+    assert_eq!(
+        store
+            .remote_target_state(RemoteTarget::Pairing(id), 101)
+            .await
+            .unwrap(),
+        RemoteTargetState::Locked
+    );
+    let (approval, _) = store.start_browser_approval("Safari", 100).await.unwrap();
+    assert_eq!(
+        store
+            .remote_target_state(
+                RemoteTarget::BrowserApproval(&approval.request_id),
+                100 + 300
+            )
+            .await
+            .unwrap(),
+        RemoteTargetState::Expired
+    );
+    let (client, _) = store
+        .create_remote_access_key("key", &[RemoteCapability::MailRead], 100)
+        .await
+        .unwrap();
+    assert_eq!(
+        store
+            .remote_target_state(RemoteTarget::Client(&client.client_id), 101)
+            .await
+            .unwrap(),
+        RemoteTargetState::Live
+    );
+    assert_eq!(
+        store
+            .remote_target_state(RemoteTarget::Passkey("missing"), 101)
+            .await
+            .unwrap(),
+        RemoteTargetState::Missing
+    );
+}

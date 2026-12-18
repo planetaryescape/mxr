@@ -55,7 +55,7 @@ mxr serve clients grant CLIENT_ID --allow-admin --confirm --format json
 
 `grant` keeps the registration's current grants and adds the ones you name: `--allow-send`, `--allow-triage`, `--allow-ai` or `--allow-admin`. It runs only on the host's local socket. A revoked or expired registration cannot get new grants.
 
-Mail credentials last ninety days. A separate cleanup credential can only revoke its own registration. Its verifier remains after expiry and revocation so an offline client can retry cleanup when a response was lost. Cleanup credentials never authorize mail access. Browser sessions are children of the paired installation. A single-use code expires after two minutes; its secure, HTTP-only cookie lasts at most thirty days and cannot issue another child. Every browser request checks the parent registration and inherits its grants.
+Mail credentials last ninety days. A separate cleanup credential can only revoke its own registration. Its verifier remains after expiry and revocation so an offline client can retry cleanup when a response was lost. Cleanup credentials never authorize mail access. Browser sessions are children of the paired installation. A single-use code expires after two minutes; its secure, HTTP-only cookie lasts at most thirty days and cannot issue another child. Every browser request checks the parent registration and inherits its grants. A browser sign-in that a paired device approves is also a child of that device: it expires with it and stops working when you revoke it.
 
 ## Restart preserves authority and portable restore clears it
 

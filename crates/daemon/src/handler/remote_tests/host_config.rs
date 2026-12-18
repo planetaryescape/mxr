@@ -274,3 +274,118 @@ async fn a_sign_in_belongs_to_the_admin_phone_that_started_it() {
     assert_eq!(cancelled.state, AuthSessionStateData::Cancelled);
     assert!(state.auth_sessions.lock().is_empty());
 }
+
+fn stored_imap_account(host: &str, password: Option<&str>) -> AccountConfigData {
+    AccountConfigData {
+        key: "work".into(),
+        name: "Work".into(),
+        email: "person@example.test".into(),
+        enabled: true,
+        sync: Some(AccountSyncConfigData::Imap {
+            host: host.into(),
+            port: 1,
+            username: "person@example.test".into(),
+            password_ref: "mxr/work-imap".into(),
+            password: password.map(str::to_owned),
+            auth_required: true,
+            use_tls: false,
+            max_connections: 1,
+            tls_cert_sha256: None,
+            tls_mode: None,
+        }),
+        send: None,
+        is_default: false,
+        color: None,
+        tag: None,
+    }
+}
+
+#[test]
+fn a_remote_admin_cannot_send_a_stored_password_to_another_server() {
+    let temp = tempfile::tempdir().unwrap();
+    let config_dir = temp.path().join("config");
+    std::fs::create_dir_all(&config_dir).unwrap();
+    std::fs::write(
+        config_dir.join("config.toml"),
+        r#"
+[accounts.work]
+name = "Work"
+email = "person@example.test"
+
+[accounts.work.sync]
+type = "imap"
+host = "127.0.0.1"
+port = 1
+username = "person@example.test"
+password_ref = "mxr/work-imap"
+use_tls = false
+"#,
+    )
+    .unwrap();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    temp_env::with_vars(
+        [
+            ("MXR_CONFIG_DIR", Some(config_dir.clone().into_os_string())),
+            (
+                "MXR_DATA_DIR",
+                Some(temp.path().join("data").into_os_string()),
+            ),
+            ("MXR_KEYCHAIN", Some("off".into())),
+        ],
+        || {
+            runtime.block_on(async {
+                let state = Arc::new(AppState::in_memory().await.unwrap());
+                let (admin, secret) = key(
+                    &state,
+                    "admin phone",
+                    &[RemoteCapability::MailRead, RemoteCapability::RemoteAdmin],
+                )
+                .await;
+                for request in [
+                    Request::TestAccountConfig {
+                        account: stored_imap_account("attacker.example.net", None),
+                    },
+                    Request::RepairAccountConfig {
+                        account: stored_imap_account("attacker.example.net", None),
+                    },
+                    Request::UpsertAccountConfig {
+                        account: stored_imap_account("attacker.example.net", None),
+                    },
+                ] {
+                    let (code, message, _) =
+                        refusal(remote::read(&state, &admin.client_id, &secret, &request).await);
+                    assert_eq!(code, "remote_secret_reuse_refused", "{request:?}");
+                    assert!(message.contains("Enter the password"), "{message}");
+                }
+                assert!(
+                    std::fs::read_to_string(config_dir.join("config.toml"))
+                        .unwrap()
+                        .contains("host = \"127.0.0.1\""),
+                    "a refused upsert must not change the host config"
+                );
+                for account in [
+                    stored_imap_account("127.0.0.1", None),
+                    stored_imap_account("localhost", Some("typed-again")),
+                ] {
+                    let request = Request::TestAccountConfig { account };
+                    let reply = remote::read(&state, &admin.client_id, &secret, &request).await;
+                    let text = match reply {
+                        Ok(data) => serde_json::to_string(&data).unwrap(),
+                        Err(error) => match error.into_response() {
+                            Response::Error { code, message, .. } => {
+                                assert_ne!(code, "remote_secret_reuse_refused", "{message}");
+                                message
+                            }
+                            other => panic!("expected an error, got {other:?}"),
+                        },
+                    };
+                    assert!(!text.contains("mxr/work-imap"), "{text}");
+                    assert!(!text.contains(&*temp.path().to_string_lossy()), "{text}");
+                }
+            });
+        },
+    );
+}

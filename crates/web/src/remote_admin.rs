@@ -38,7 +38,10 @@ pub(crate) fn routes(state: Arc<BrowserState>) -> Router {
         .with_state(state)
 }
 
-async fn call(state: &BrowserState, request: RemoteRequest) -> Result<RemoteResponse, BridgeError> {
+pub(crate) async fn call(
+    state: &BrowserState,
+    request: RemoteRequest,
+) -> Result<RemoteResponse, BridgeError> {
     if remote_browser::proof().is_none() {
         return Err(BridgeError::Unauthorized);
     }

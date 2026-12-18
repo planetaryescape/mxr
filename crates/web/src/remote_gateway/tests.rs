@@ -75,7 +75,7 @@ async fn fixture(missing_profile: bool) -> Fixture {
                                         mxr_protocol::MIN_COMPATIBLE_IPC_PROTOCOL_VERSION,
                                     ),
                                     host_id: "synthetic-host".into(), workspace: owner(), client_id: client_id.clone(),
-                                    capabilities: vec![], attachment_transfer_supported: false, draft_attachment_upload_supported: false, draft_revision_supported: false, send_outcome_supported: false,
+                                    capabilities: vec![mxr_core::RemoteCapability::MailRead, mxr_core::RemoteCapability::RemoteAdmin], attachment_transfer_supported: false, draft_attachment_upload_supported: false, draft_revision_supported: false, send_outcome_supported: false,
                                 },
                                 Request::Ping => ResponseData::Pong,
                                 Request::GetTodoRunway { .. } => std::future::pending::<ResponseData>().await,
@@ -237,6 +237,50 @@ async fn paired_gateway_preserves_declared_kind_proof_and_workspace_and_rejects_
             before,
             "conflicting identity reached daemon admission"
         );
+        socket.close(None).await.expect("close");
+    }
+}
+
+#[tokio::test]
+async fn paired_gateway_hides_the_admin_grant_from_peers_that_cannot_decode_it() {
+    let fixture = fixture(false).await;
+    for (protocol_version, expected) in [
+        (
+            mxr_protocol::REMOTE_ADMIN_PROTOCOL_VERSION - 1,
+            vec![mxr_core::RemoteCapability::MailRead],
+        ),
+        (
+            IPC_PROTOCOL_VERSION,
+            vec![
+                mxr_core::RemoteCapability::MailRead,
+                mxr_core::RemoteCapability::RemoteAdmin,
+            ],
+        ),
+    ] {
+        let mut socket = connect(&fixture).await;
+        socket
+            .send(encode(
+                1,
+                ClientKind::Cli,
+                Request::DeclareClient {
+                    kind: ClientKind::Cli,
+                    protocol_version,
+                },
+            ))
+            .await
+            .expect("declare");
+        receive(&mut socket).await;
+        socket
+            .send(encode(2, ClientKind::Cli, Request::GetRemoteReady))
+            .await
+            .expect("ready");
+        let IpcPayload::Response(Response::Ok {
+            data: ResponseData::RemoteReady { capabilities, .. },
+        }) = receive(&mut socket).await.payload
+        else {
+            panic!("expected readiness");
+        };
+        assert_eq!(capabilities, expected, "protocol {protocol_version}");
         socket.close(None).await.expect("close");
     }
 }

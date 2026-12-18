@@ -314,6 +314,43 @@ pub struct RemoteSessions {
 
 /// Remote mailbox read policy.
 /// Deliberately enumerate operations: categories include private diagnostics/exports.
+/// Peers older than this protocol reject `RemoteCapability::RemoteAdmin`.
+pub const REMOTE_ADMIN_PROTOCOL_VERSION: u32 = 39;
+
+/// Remove grants a peer on `peer_protocol` cannot decode from a response.
+pub fn project_capabilities_for_peer(response: &mut crate::Response, peer_protocol: u32) {
+    if peer_protocol >= REMOTE_ADMIN_PROTOCOL_VERSION {
+        return;
+    }
+    let crate::Response::Ok { data } = response else {
+        return;
+    };
+    let strip = |capabilities: &mut Vec<RemoteCapability>| {
+        capabilities.retain(|capability| *capability != RemoteCapability::RemoteAdmin);
+    };
+    match data {
+        crate::ResponseData::RemoteReady { capabilities, .. } => strip(capabilities),
+        crate::ResponseData::RemoteAuthority { response } => match response {
+            RemoteResponse::Clients { clients } => {
+                for client in clients {
+                    strip(&mut client.capabilities);
+                }
+            }
+            RemoteResponse::Client { client, .. } | RemoteResponse::AccessKey { client, .. } => {
+                strip(&mut client.capabilities);
+            }
+            RemoteResponse::Pairings { pairings } => {
+                for pairing in pairings {
+                    strip(&mut pairing.capabilities);
+                }
+            }
+            RemoteResponse::Pairing { pairing, .. } => strip(&mut pairing.capabilities),
+            _ => (),
+        },
+        _ => (),
+    }
+}
+
 pub fn remote_read_allowed(request: &crate::Request) -> bool {
     matches!(
         request,
@@ -571,7 +608,7 @@ mod compatibility_tests {
 mod workflow_policy_tests {
     use super::*;
     #[test]
-    fn host_views_read_with_mail_read_and_change_with_triage() {
+    fn host_views_read_with_mail_read_change_with_triage_and_activity_controls_need_admin() {
         let account_id = mxr_core::AccountId::new();
         for request in [
             crate::Request::ListActivity {
@@ -611,6 +648,12 @@ mod workflow_policy_tests {
             },
             crate::Request::PauseActivity { until_ts: None },
             crate::Request::ResumeActivity,
+        ] {
+            assert!(!remote_read_allowed(&request), "{request:?}");
+            assert!(!remote_triage_allowed(&request), "{request:?}");
+            assert!(remote_admin_allowed(&request), "{request:?}");
+        }
+        for request in [
             crate::Request::RebuildAnalytics,
             crate::Request::WatchCadence {
                 account_id: account_id.clone(),
@@ -860,5 +903,104 @@ mod workflow_policy_tests {
             assert!(!remote_triage_allowed(&request));
             assert!(!remote_ai_allowed(&request));
         }
+    }
+}
+
+#[cfg(test)]
+mod peer_projection_tests {
+    use super::*;
+
+    #[derive(Debug, Deserialize)]
+    enum Protocol38Capability {
+        #[serde(rename = "mail_read")]
+        Read,
+        #[serde(rename = "mail_send")]
+        Send,
+        #[serde(rename = "mail_triage")]
+        Triage,
+        #[serde(rename = "mail_ai")]
+        Ai,
+    }
+
+    #[derive(Debug, Deserialize)]
+    struct Protocol38Ready {
+        capabilities: Vec<Protocol38Capability>,
+    }
+
+    fn ready() -> crate::Response {
+        crate::Response::Ok {
+            data: crate::ResponseData::RemoteReady {
+                accepting_mail: true,
+                shutdown_deadline_at: None,
+                boot_id: "boot".into(),
+                attachment_transfer_supported: true,
+                capabilities: vec![RemoteCapability::MailRead, RemoteCapability::RemoteAdmin],
+                draft_attachment_upload_supported: true,
+                draft_revision_supported: true,
+                send_outcome_supported: true,
+                protocol_version: crate::IPC_PROTOCOL_VERSION,
+                min_protocol_version: Some(crate::MIN_COMPATIBLE_IPC_PROTOCOL_VERSION),
+                host_id: "host".into(),
+                workspace: crate::ArchiveWorkspaceData {
+                    workspace_id: "workspace".into(),
+                    recovery_generation: "generation".into(),
+                },
+                client_id: "client".into(),
+            },
+        }
+    }
+
+    fn data_json(response: &crate::Response) -> serde_json::Value {
+        match response {
+            crate::Response::Ok { data } => serde_json::to_value(data).expect("readiness JSON"),
+            crate::Response::Error { .. } => serde_json::Value::Null,
+        }
+    }
+
+    #[test]
+    fn a_protocol_38_peer_decodes_readiness_once_admin_is_projected_out() {
+        let unprojected = ready();
+        assert!(serde_json::from_value::<Protocol38Ready>(data_json(&unprojected)).is_err());
+
+        let mut projected = ready();
+        project_capabilities_for_peer(&mut projected, 38);
+        let decoded: Protocol38Ready =
+            serde_json::from_value(data_json(&projected)).expect("protocol 38 readiness");
+        assert!(matches!(
+            decoded.capabilities.as_slice(),
+            [Protocol38Capability::Read]
+        ));
+
+        let mut current = ready();
+        project_capabilities_for_peer(&mut current, REMOTE_ADMIN_PROTOCOL_VERSION);
+        assert_eq!(data_json(&current), data_json(&ready()));
+    }
+
+    #[test]
+    fn a_protocol_38_peer_sees_device_lists_without_the_admin_grant() {
+        let admin = RegisteredClient {
+            capabilities: vec![RemoteCapability::MailRead, RemoteCapability::RemoteAdmin],
+            client_id: "admin".into(),
+            name: "admin".into(),
+            created_at: 1,
+            expires_at: 2,
+            revoked_at: None,
+        };
+        let mut response = crate::Response::Ok {
+            data: crate::ResponseData::RemoteAuthority {
+                response: RemoteResponse::Clients {
+                    clients: vec![admin.clone()],
+                },
+            },
+        };
+        project_capabilities_for_peer(&mut response, 38);
+        assert!(matches!(
+            response,
+            crate::Response::Ok {
+                data: crate::ResponseData::RemoteAuthority {
+                    response: RemoteResponse::Clients { clients },
+                },
+            } if clients[0].capabilities == [RemoteCapability::MailRead]
+        ));
     }
 }

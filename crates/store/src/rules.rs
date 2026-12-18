@@ -83,7 +83,7 @@ impl super::Store {
     ) -> Result<std::collections::HashMap<String, RuleFireStats>, sqlx::Error> {
         let rows = sqlx::query(
             "SELECT rule_id, MAX(timestamp) AS last_fired_at, COUNT(*) AS fire_count
-             FROM rule_execution_log GROUP BY rule_id",
+             FROM rule_execution_log WHERE success = 1 GROUP BY rule_id",
         )
         .fetch_all(self.reader())
         .await?;

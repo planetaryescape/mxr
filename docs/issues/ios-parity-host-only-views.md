@@ -45,6 +45,11 @@ need its own grant.
   and tracked", and these change the host's derived views or the activity
   record. They do not touch credentials, host settings or files. `mail_ai`
   does not fit: none of them call a model.
+- Superseded on `t3/mxr-ios-review-server`: `RedactActivity`, `PauseActivity`
+  and `ResumeActivity` now need `remote_admin`, not `mail_triage`. They change
+  the record of what devices did, so a triage key must not hide its own
+  actions. The host always records a remote pause, resume or redaction with
+  `remote_client_id`, and a remote redaction never removes `activity.*` rows.
 - `ExportActivity` and `PruneActivity` stay host only. Export writes or
   returns the raw log, and prune hard-deletes rows.
 - A missing grant now returns `remote_grant_required` (HTTP 403) with the

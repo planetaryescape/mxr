@@ -1800,7 +1800,7 @@ async fn message_id_dedup_and_reply_pairs_match_case_and_angle_brackets() {
 }
 
 #[tokio::test]
-async fn rule_fire_stats_count_every_run_and_keep_the_newest_time() {
+async fn rule_fire_stats_count_successful_runs_and_keep_the_newest_success() {
     let store = Store::in_memory().await.unwrap();
     let base = chrono::Utc.with_ymd_and_hms(2026, 12, 1, 9, 0, 0).unwrap();
     for (rule_id, offset_secs, success) in [
@@ -1808,6 +1808,7 @@ async fn rule_fire_stats_count_every_run_and_keep_the_newest_time() {
         ("rule-a", 3_600, false),
         ("rule-a", 60, true),
         ("rule-b", 30, true),
+        ("rule-c", 90, false),
     ] {
         store
             .insert_rule_log(RuleLogInput {
@@ -1829,8 +1830,8 @@ async fn rule_fire_stats_count_every_run_and_keep_the_newest_time() {
     assert_eq!(
         stats["rule-a"],
         RuleFireStats {
-            last_fired_at: (base + Duration::seconds(3_600)).to_rfc3339(),
-            fire_count: 3,
+            last_fired_at: (base + Duration::seconds(60)).to_rfc3339(),
+            fire_count: 2,
         }
     );
     assert_eq!(stats["rule-b"].fire_count, 1);

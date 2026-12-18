@@ -215,16 +215,18 @@ async fn spam_and_move_rules_change_the_provider_and_the_local_labels() {
             .unwrap_or_else(|| panic!("rule {id} not listed"))
             .clone()
     };
-    for id in [&spam_rule, &move_rule, &archive_rule, &missing_rule] {
+    for id in [&spam_rule, &move_rule, &archive_rule] {
         let rule = row(id);
         assert_eq!(rule["fire_count"], 1, "{id}");
         let fired =
             chrono::DateTime::parse_from_rfc3339(rule["last_fired_at"].as_str().unwrap()).unwrap();
         assert!(chrono::Utc::now() - fired.with_timezone(&chrono::Utc) < Duration::minutes(1));
     }
-    let idle = row(&idle_rule);
-    assert_eq!(idle["fire_count"], 0);
-    assert!(idle["last_fired_at"].is_null());
+    for id in [&missing_rule, &idle_rule] {
+        let rule = row(id);
+        assert_eq!(rule["fire_count"], 0, "{id}");
+        assert!(rule["last_fired_at"].is_null(), "{id}");
+    }
 }
 
 #[tokio::test]

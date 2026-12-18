@@ -13,6 +13,22 @@ pub const MAIL_CREDENTIAL_TTL_SECONDS: i64 = 90 * 24 * 60 * 60;
 pub const ACCESS_KEY_TTL_SECONDS: i64 = 10 * 365 * 24 * 60 * 60;
 const ACCESS_KEY_PAIRING_PREFIX: &str = "key:";
 
+#[derive(Debug, Clone, Copy)]
+pub enum RemoteTarget<'a> {
+    Client(&'a str),
+    Pairing(&'a str),
+    BrowserApproval(&'a str),
+    Passkey(&'a str),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RemoteTargetState {
+    Missing,
+    Expired,
+    Locked,
+    Live,
+}
+
 fn denied() -> sqlx::Error {
     sqlx::Error::Protocol("Remote authority denied; inspect pairing or registration state".into())
 }
@@ -194,6 +210,43 @@ impl crate::Store {
     pub async fn remote_pairings(&self, now: i64) -> Result<Vec<PendingPairing>, sqlx::Error> {
         let rows = sqlx::query("SELECT * FROM remote_pairings WHERE expires_at>? AND failed_attempts<? ORDER BY request_id").bind(now).bind(MAX_CLAIM_FAILURES).fetch_all(self.reader()).await?;
         Ok(rows.iter().map(pairing).collect())
+    }
+    /// Why a device-management target cannot be acted on, read without changing it.
+    pub async fn remote_target_state(
+        &self,
+        target: RemoteTarget<'_>,
+        now: i64,
+    ) -> Result<RemoteTargetState, sqlx::Error> {
+        let (sql, id) = match target {
+            RemoteTarget::Client(id) => (
+                "SELECT 0 AS expired, 0 AS locked FROM remote_clients WHERE client_id=?1",
+                id,
+            ),
+            RemoteTarget::Pairing(id) => (
+                "SELECT expires_at<=?2 AS expired, failed_attempts>=?3 AS locked FROM remote_pairings WHERE request_id=?1",
+                id,
+            ),
+            RemoteTarget::BrowserApproval(id) => (
+                "SELECT expires_at<=?2 AS expired, 0 AS locked FROM remote_browser_approvals WHERE request_id=?1",
+                id,
+            ),
+            RemoteTarget::Passkey(id) => (
+                "SELECT 0 AS expired, 0 AS locked FROM remote_passkeys WHERE credential_id=?1",
+                id,
+            ),
+        };
+        let row = sqlx::query(sql)
+            .bind(id)
+            .bind(now)
+            .bind(MAX_CLAIM_FAILURES)
+            .fetch_optional(self.reader())
+            .await?;
+        Ok(match row {
+            None => RemoteTargetState::Missing,
+            Some(row) if row.get::<bool, _>("locked") => RemoteTargetState::Locked,
+            Some(row) if row.get::<bool, _>("expired") => RemoteTargetState::Expired,
+            Some(_) => RemoteTargetState::Live,
+        })
     }
     pub async fn remote_clients(&self) -> Result<Vec<RegisteredClient>, sqlx::Error> {
         let rows = sqlx::query("SELECT * FROM remote_clients ORDER BY client_id")

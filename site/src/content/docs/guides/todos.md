@@ -28,7 +28,8 @@ In the web app and TUI, press `g x`. The runway groups tasks into `Now`,
 checkbox, the task, who it is from ("Frank Billing · arrived Mon", or "from you"
 for a promise you made) and its window in words ("act by Fri"). The verb names
 the date: "arrived" is when the email reached you, while "act by" and "due" are
-deadlines. The window turns amber on the day and after. A later email that may
+deadlines. Overdue tasks sort first in `Now` and carry a red border and red
+timing label; tasks due today turn amber. A later email that may
 change the row says so after the arrival, never in its place. If the email is
 archived outside mxr (in Gmail, say, or another client), the row still shows
 when it arrived and adds "left the inbox 30 Oct". That date is when mxr observed

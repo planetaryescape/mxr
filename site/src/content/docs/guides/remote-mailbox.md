@@ -217,7 +217,7 @@ On the paired client, open the selected host:
 mxr web
 ```
 
-Enter the single-use code printed in the terminal into the host's dedicated `/api/v1/remote/browser-launch` connection form. This form always opens, including when the browser profile already has another parent registration's session cookie. The code expires after two minutes. The browser receives a secure, HTTP-only session cookie lasting up to thirty days; the native mail credential stays on the paired client. Neither credential appears in the launch URL. Run `mxr web` again to replace an expired code or session.
+Enter the single-use code printed in the terminal into the host's dedicated `/api/v1/remote/browser-launch` connection form. This form always opens, including when the browser profile already has another parent registration's session cookie. The code expires after two minutes. The browser receives a secure, HTTP-only session cookie lasting up to thirty days; the native mail credential stays on the paired client. Neither credential appears in the launch URL. Run `mxr web` again to replace an expired code or session. To sign in from any browser without pairing a CLI client first, create a reusable host access key on the server with `mxr serve key create`; see [Sign in from any browser with a host access key](/guides/hosted-mailbox-service/#sign-in-from-any-browser-with-a-host-access-key).
 
 Launch the [desktop app](/guides/desktop-app/) on the paired computer to use the same selected host. It exchanges its single-use code at the selected HTTPS origin automatically. External links still open in your normal browser.
 

@@ -401,4 +401,23 @@ fn automated_footer_promo_and_boilerplate_lines_do_not_create_tasks() {
         "Please update your billing information to continue your subscription."
     ))
     .contains(&AskAnswer::AsksYou));
+    assert!(answers(&judge_machine(
+        "Payment issue",
+        "You need to update your payment details."
+    ))
+    .contains(&AskAnswer::AsksYou));
+    assert!(answers(&judge(
+        "Please review the limited-time pricing before tomorrow.",
+        false
+    ))
+    .contains(&AskAnswer::AsksYou));
+    assert!(answers(&judge("Please sign on the dotted line.", false)).contains(&AskAnswer::AsksYou));
+    assert!(answers(&judge("Please sign in ink.", false)).contains(&AskAnswer::AsksYou));
+    assert!(answers(&judge("Details\n\n  upload your CV.", false)).contains(&AskAnswer::AsksYou));
+    assert!(answers(&judge(
+        "If useful, keep these notes\r\n\r\nPlease upload your CV.",
+        false
+    ))
+    .contains(&AskAnswer::AsksYou));
+    assert!(answers(&judge("Please contact me tomorrow.", false)).contains(&AskAnswer::AsksYou));
 }

@@ -53,7 +53,9 @@ where
     candidates::extract(&mut facts, input.sent.with_timezone(tz), &input.from.email);
     let mut units = Vec::new();
     for (zone, source) in facts.zones.iter().enumerate() {
-        if !matches!(source.kind, ZoneKind::Authored | ZoneKind::Subject) {
+        if !matches!(source.kind, ZoneKind::Authored | ZoneKind::Subject)
+            && !(source.kind == ZoneKind::Advertising && input.reply_capable)
+        {
             continue;
         }
         for span in facts::unit_spans(&source.text) {

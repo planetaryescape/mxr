@@ -52,10 +52,13 @@ pattern!(
     SIGN_REQUIREMENT,
     r"(?i)(?-u:\b)(?:signature (?:required|requested)|awaiting your signature|(?:form|document|contract|agreement) must be signed)(?-u:\b)|^(?:a|the|your) document to review and sign(?-u:\b)|(?-u:\b)sent you (?:a |the |your )?document(?: \S+){0,3} to review and sign(?-u:\b)"
 );
-pattern!(SIGN_PHRASAL_TAIL, r"(?i)^\s+(?:in|out|up|off|on)(?-u:\b)");
+pattern!(
+    SIGN_PHRASAL_TAIL,
+    r"(?i)^\s+(?:(?:out|up|off)(?-u:\b)|in(?:\s+(?:to|with|at|on|here|now|again)(?-u:\b)|[.,!?;:\s]*$)|on\s+to(?-u:\b))"
+);
 pattern!(
     SUPPORT_CONTACT,
-    r"(?i)(?-u:\b)contact (?:me(?-u:\b)|us(?-u:\b)|our (?:support|customer|help|sales|team|call centre|call center|adviser|advisor|friendly))(?-u:\b)"
+    r"(?i)(?:^\s*contact\s+us(?:\s*(?:[:|(\[<]|at\b|for more\b|for details\b|$))|(?-u:\b)contact (?:me|us) (?:with|for|about|regarding) (?:any )?(?:questions|queries|more details|further details|help|support)(?-u:\b)|(?-u:\b)contact our (?:support|customer|help|sales|team|call centre|call center|adviser|advisor|friendly)(?-u:\b))"
 );
 pattern!(
     FORM_RECEIPT_SUBJECT,
@@ -180,14 +183,15 @@ fn is_wrapped_continuation(text: &str, prefix: &str) -> bool {
         .chars()
         .next()
         .is_some_and(|ch| ch.is_ascii_lowercase());
+    let prefix_trimmed = prefix.trim_end_matches([' ', '\t']);
     if !starts_lower
-        || prefix.is_empty()
-        || prefix.ends_with("\n\n")
-        || prefix.ends_with("\r\n\r\n")
+        || prefix_trimmed.is_empty()
+        || prefix_trimmed.ends_with("\n\n")
+        || prefix_trimmed.ends_with("\r\n\r\n")
     {
         return false;
     }
-    prefix
+    prefix_trimmed
         .trim_end()
         .chars()
         .next_back()
@@ -195,7 +199,13 @@ fn is_wrapped_continuation(text: &str, prefix: &str) -> bool {
 }
 
 fn preceding_sentence_clause(prefix: &str) -> &str {
-    let paragraph = prefix.rsplit("\n\n").next().unwrap_or_default();
+    let paragraph = prefix
+        .rsplit("\r\n\r\n")
+        .next()
+        .unwrap_or_default()
+        .rsplit("\n\n")
+        .next()
+        .unwrap_or_default();
     paragraph.rsplit(['.', '?', '!']).next().unwrap_or_default()
 }
 

@@ -34,7 +34,7 @@ pattern!(
 );
 pattern!(
     UPDATE_PAYMENT_ADVICE,
-    r"(?i)(?-u:\b)(?:(?:to|how to) update your (?:card|payment details|payment method|bank details|billing information|billing details)|always go directly|never click|avoid clicking|phishing|scam|fraud)(?-u:\b)"
+    r"(?i)(?:^\s*to update your (?:card|payment details|payment method|bank details|billing information|billing details)|(?-u:\b)(?:how to update your (?:card|payment details|payment method|bank details|billing information|billing details)|always go directly|never click|avoid clicking|phishing|scam|fraud))(?-u:\b)"
 );
 pattern!(FAILED_OF_PREFIX, r"(?i)(?-u:\b)(?:payment|payout) of ");
 pattern!(

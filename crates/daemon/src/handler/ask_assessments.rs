@@ -163,7 +163,17 @@ pub(super) async fn prepare(
                 .map(|(_, _, metadata)| serde_json::from_str(metadata))
                 .transpose()?
                 .unwrap_or_default();
-            let calendar = if !is_owner(&message.from.email) {
+            let signals = senders.signals(message, is_owner);
+            let list_mail = message.list_id.is_some()
+                || message.evidence.headers.list_id.is_some()
+                || (!is_owner(&message.from.email)
+                    && super::mail_kind::is_list_or_promotional(&signals));
+            let bulk = message.evidence.headers.bulk
+                || message.flags.contains(mxr_core::MessageFlags::SPAM);
+            let reply_capable = !message.trashed && super::mail_kind::human_response(&signals);
+            let calendar = if !is_owner(&message.from.email)
+                && !message.flags.contains(mxr_core::MessageFlags::SPAM)
+            {
                 state.store.invite_awaiting_reply(&message.id).await?
             } else {
                 None
@@ -176,14 +186,6 @@ pub(super) async fn prepare(
                 .chain(&message.bcc)
                 .map(|a| (a, is_owner(&a.email)))
                 .collect();
-            let signals = senders.signals(message, is_owner);
-            let list_mail = message.list_id.is_some()
-                || message.evidence.headers.list_id.is_some()
-                || (!is_owner(&message.from.email)
-                    && super::mail_kind::is_list_or_promotional(&signals));
-            let bulk = message.evidence.headers.bulk
-                || message.flags.contains(mxr_core::MessageFlags::SPAM);
-            let reply_capable = !message.trashed && super::mail_kind::human_response(&signals);
             let fingerprint = mxr_store::assessment_fingerprint(&serde_json::json!({
                 "policy": ASKS_POLICY_VERSION,
                 "message": [message.id, message.from, message.to, message.cc, message.bcc, message.subject, message.date, body, bulk, message.evidence.headers.auto_generated, message.list_id, list_mail, reply_capable],

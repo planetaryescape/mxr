@@ -269,7 +269,7 @@ public struct MailboxListView: View {
 
     private var isDedicatedFeed: Bool { feed != .mailbox }
 
-    private static let rowSpace = "mailbox.rows"
+    nonisolated private static let rowSpace = "mailbox.rows"
 
     private var canSelect: Bool { !isDedicatedFeed && !models.isEmpty }
 

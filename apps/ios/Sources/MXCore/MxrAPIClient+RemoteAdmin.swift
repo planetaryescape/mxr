@@ -11,27 +11,27 @@ extension MxrAPIClient {
     }
 
     public func revokeRemoteClient(id: String, dryRun: Bool) async throws -> MxrAdminClientPreview {
-        try await post("/api/v1/remote/admin/clients/\(Self.pathSegment(id))/revoke", body: MxrDryRunBody(dry_run: dryRun))
+        try await post(segments: ["api", "v1", "remote", "admin", "clients", id, "revoke"], body: MxrDryRunBody(dry_run: dryRun))
     }
 
     public func approvePairing(id: String, dryRun: Bool) async throws -> MxrAdminPairingPreview {
-        try await post("/api/v1/remote/admin/pairings/\(Self.pathSegment(id))/approve", body: MxrDryRunBody(dry_run: dryRun))
+        try await post(segments: ["api", "v1", "remote", "admin", "pairings", id, "approve"], body: MxrDryRunBody(dry_run: dryRun))
     }
 
     public func rejectPairing(id: String) async throws {
-        let _: MxrAdminOkResponse = try await post("/api/v1/remote/admin/pairings/\(Self.pathSegment(id))/reject", body: MxrEmptyBody())
+        let _: MxrAdminOkResponse = try await post(segments: ["api", "v1", "remote", "admin", "pairings", id, "reject"], body: MxrEmptyBody())
     }
 
     public func approveBrowserSignIn(id: String) async throws -> MxrAdminBrowserApprovalResult {
-        try await post("/api/v1/remote/admin/browser-approvals/\(Self.pathSegment(id))/approve", body: MxrEmptyBody())
+        try await post(segments: ["api", "v1", "remote", "admin", "browser-approvals", id, "approve"], body: MxrEmptyBody())
     }
 
     public func rejectBrowserSignIn(id: String) async throws {
-        let _: MxrAdminOkResponse = try await post("/api/v1/remote/admin/browser-approvals/\(Self.pathSegment(id))/reject", body: MxrEmptyBody())
+        let _: MxrAdminOkResponse = try await post(segments: ["api", "v1", "remote", "admin", "browser-approvals", id, "reject"], body: MxrEmptyBody())
     }
 
     public func removePasskey(id: String) async throws {
-        try await delete("/api/v1/remote/admin/passkeys/\(Self.pathSegment(id))")
+        try await delete(segments: ["api", "v1", "remote", "admin", "passkeys", id])
     }
 
     public func scanDeliveries(sinceDays: Int?, dryRun: Bool) async throws -> MxrDeliveryScanSummary {

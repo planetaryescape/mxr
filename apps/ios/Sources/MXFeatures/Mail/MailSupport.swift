@@ -358,24 +358,36 @@ extension AppStore {
         }
     }
 
-    func readingUnsubscribe(_ item: MxrReadingItem) async -> Bool {
-        let name = item.source.isEmpty ? item.sender_email : item.source
-        if isSampleMode {
-            removeReadingItem(item.item_key)
-            showToast(UndoToastState(message: "Sample mail: no request was sent to \(name).", glyphName: MXGlyph.unsubscribe.systemName, canUndo: false))
-            return true
+    func readingIssues(from item: MxrReadingItem) -> [MxrReadingItem] {
+        let same = allReadingItems.filter {
+            $0.account_id == item.account_id && $0.sender_email.caseInsensitiveCompare(item.sender_email) == .orderedSame
         }
-        do {
-            try await api.unsubscribe(messageID: item.message_id)
-        } catch {
-            MXHaptics.shared.failure()
-            showToast(UndoToastState(message: "Could not unsubscribe from \(name). \(error.localizedDescription)", glyphName: MXGlyph.warning.systemName, canUndo: false))
-            return false
+        return same.contains { $0.item_key == item.item_key } ? same : [item] + same
+    }
+
+    func readingUnsubscribeTarget(_ item: MxrReadingItem) -> UnsubscribeTarget {
+        UnsubscribeTarget(
+            address: item.sender_email,
+            name: item.source.isEmpty ? item.sender_email : item.source,
+            accountID: item.account_id
+        )
+    }
+
+    func finishReadingUnsubscribe(_ result: MxrUnsubscribePurgeResult, name: String, issues: [MxrReadingItem]) async {
+        for issue in issues { removeReadingItem(issue.item_key) }
+        var seen = Set<String>()
+        let threadIDs = issues.map(\.thread_id).filter { seen.insert($0).inserted }
+        var readingMutationID: String?
+        var note: String?
+        if !threadIDs.isEmpty {
+            do {
+                readingMutationID = try await api.markModeDone(mode: "reading", threadIDs: threadIDs).mutation_id
+            } catch {
+                await reloadReading()
+                note = "The issues stay in Reading. \(error.localizedDescription)"
+            }
         }
-        removeReadingItem(item.item_key)
-        _ = try? await api.markModeDone(mode: "reading", threadIDs: [item.thread_id])
-        showToast(UndoToastState(message: "Unsubscribed from \(name)", glyphName: MXGlyph.unsubscribe.systemName, canUndo: false))
-        return true
+        announceUnsubscribe(result, name: name, readingMutationID: readingMutationID, note: note)
     }
 
     func mailboxKey(lensKind: String, labelID: String?) -> String {

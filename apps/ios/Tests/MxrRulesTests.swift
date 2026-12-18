@@ -160,6 +160,19 @@ struct MxrRulesTests {
         #expect(RulePreviewPlan.make(form: droppedCategory, saved: category, savedKey: "r2", deleting: false) == .categories(droppedCategory, deleting: false))
     }
 
+    @Test func previewPlanSearchesTheNewAccountWhenOnlyTheAccountChanged() {
+        let saved = MxrRuleForm(account_id: "work", id: "r1", name: "News", condition: "from:a", action: "archive")
+        var moved = saved
+        moved.account_id = "home"
+        #expect(RulePreviewPlan.make(form: moved, saved: saved, savedKey: "r1", deleting: false) == .search(condition: "from:a", accountID: "home"))
+        moved.account_id = nil
+        #expect(RulePreviewPlan.make(form: moved, saved: saved, savedKey: "r1", deleting: false) == .search(condition: "from:a", accountID: nil))
+        var renamed = saved
+        renamed.name = "Newsletters"
+        renamed.action = "trash"
+        #expect(RulePreviewPlan.make(form: renamed, saved: saved, savedKey: "r1", deleting: false) == .dryRun(rule: "r1"))
+    }
+
     @Test func validatesFieldsAndRoutesServerErrors() {
         let errors = RuleEditorRules.fieldErrors(form: MxrRuleForm(action: "treatment:reading"), saved: nil)
         #expect(errors[.name] != nil)

@@ -126,6 +126,52 @@ struct SendersModelsTests {
         #expect(!empty.hasMethod)
     }
 
+    @Test func aPageOpenedOnThePhoneKeepsThePreviewedSelection() throws {
+        let json = """
+        {"ok":true,"result":{"address":"news@shop.example","query":"from:news@shop.example","account_id":"acc-1","dry_run":true,
+         "method":{"HttpLink":{"url":"https://shop.example/leave"}},"status":"preview","message_count":2,"archived_count":0,
+         "message_ids":["m1","m2"],"preview_token":"tok-1"}}
+        """
+        let preview = try #require(try decode(MxrUnsubscribePurgeResponse.self, json).result)
+        #expect(preview.method.opensPage == "https://shop.example/leave")
+
+        let kept = preview.openedOnPhone(archived: nil)
+        #expect(kept.status == MxrUnsubscribePurgeResult.openedPageStatus)
+        #expect(kept.archived_count == 0)
+        #expect(kept.mutation_id == nil)
+        #expect(kept.message_ids == ["m1", "m2"])
+        #expect(kept.account_id == "acc-1")
+
+        let archive = try decode(MxrMutationResult.self, #"{"requested":2,"succeeded":2,"mutation_id":"mut-9","undo_unavailable":false}"#)
+        let archived = preview.openedOnPhone(archived: archive)
+        #expect(archived.archived_count == 2)
+        #expect(archived.mutation_id == "mut-9")
+        #expect(!archived.dry_run)
+    }
+
+    @MainActor
+    @Test func readingUnsubscribeListsEveryIssueFromThatSenderAndAccount() {
+        let store = AppStore()
+        func issue(_ key: String, sender: String, account: String = "acc-1", later: Bool = false) -> MxrReadingItem {
+            MxrReadingItem(item_key: key, account_id: account, message_id: "m-\(key)", thread_id: "t-\(key)", title: key, source: "Shop", sender_email: sender, on_later: later)
+        }
+        let current = issue("one", sender: "News@Shop.example")
+        store.readingData = MxrReadingEditionData(
+            bands: [MxrReadingBandGroup(band: "tonight", label: "Tonight", items: [current, issue("other", sender: "hi@elsewhere.example")])],
+            later: [issue("two", sender: "news@shop.example", later: true), issue("three", sender: "news@shop.example", account: "acc-2", later: true)],
+            later_count: 2
+        )
+        #expect(store.readingIssues(from: current).map(\.item_key) == ["one", "two"])
+
+        let detached = issue("gone", sender: "news@shop.example")
+        #expect(store.readingIssues(from: detached).map(\.item_key) == ["gone", "one", "two"])
+
+        let target = store.readingUnsubscribeTarget(current)
+        #expect(target.address == "News@Shop.example")
+        #expect(target.accountID == "acc-1")
+        #expect(target.name == "Shop")
+    }
+
     @Test func mailboxLensParameterMatchesServerQueryNames() {
         #expect(MxrAPIClient.mailboxLensParameter("label") == "label_id")
         #expect(MxrAPIClient.mailboxLensParameter("category") == "category_id")

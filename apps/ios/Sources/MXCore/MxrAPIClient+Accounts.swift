@@ -33,7 +33,7 @@ extension MxrAPIClient {
 
     public func disableAccount(key: String) async throws -> MxrAccountOperationResult {
         struct Empty: Encodable {}
-        let env: MxrAccountOperationEnvelope = try await post("/api/v1/platform/accounts/\(key)/disable", body: Empty())
+        let env: MxrAccountOperationEnvelope = try await post(segments: ["api", "v1", "platform", "accounts", key, "disable"], body: Empty())
         return env.result
     }
 
@@ -44,7 +44,7 @@ extension MxrAPIClient {
             let dry_run: Bool
         }
         let env: MxrAccountOperationEnvelope = try await post(
-            "/api/v1/platform/accounts/\(key)/identity",
+            segments: ["api", "v1", "platform", "accounts", key, "identity"],
             body: Body(color: color, tag: tag, dry_run: false)
         )
         return env.result
@@ -52,7 +52,7 @@ extension MxrAPIClient {
 
     public func removeAccount(key: String, purgeLocalData: Bool, dryRun: Bool) async throws -> MxrAccountOperationResult {
         let data = try await delete(
-            "/api/v1/platform/accounts/\(key)",
+            segments: ["api", "v1", "platform", "accounts", key],
             query: [
                 URLQueryItem(name: "purge_local_data", value: purgeLocalData ? "true" : "false"),
                 URLQueryItem(name: "dry_run", value: dryRun ? "true" : "false")
@@ -79,14 +79,14 @@ extension MxrAPIClient {
     }
 
     public func fetchAuthSession(id: String) async throws -> MxrAuthSession {
-        let env: MxrAuthSessionEnvelope = try await get("/api/v1/platform/auth/sessions/\(id)")
+        let env: MxrAuthSessionEnvelope = try await get(segments: ["api", "v1", "platform", "auth", "sessions", id])
         return env.session
     }
 
     public func completeAuthSession(id: String) async throws -> MxrAuthSession {
         struct Body: Encodable { let save_account: Bool }
         let env: MxrAuthSessionEnvelope = try await post(
-            "/api/v1/platform/auth/sessions/\(id)/complete",
+            segments: ["api", "v1", "platform", "auth", "sessions", id, "complete"],
             body: Body(save_account: true)
         )
         return env.session
@@ -94,11 +94,11 @@ extension MxrAPIClient {
 
     public func cancelAuthSession(id: String) async throws {
         struct Empty: Encodable {}
-        let _: MxrAuthSessionEnvelope = try await post("/api/v1/platform/auth/sessions/\(id)/cancel", body: Empty())
+        let _: MxrAuthSessionEnvelope = try await post(segments: ["api", "v1", "platform", "auth", "sessions", id, "cancel"], body: Empty())
     }
 
     public func fetchAccountAddresses(accountID: String) async throws -> [MxrAccountAddressItem] {
-        let env: MxrAccountAddressesEnvelope = try await get("/api/v1/platform/accounts/\(accountID)/addresses")
+        let env: MxrAccountAddressesEnvelope = try await get(segments: ["api", "v1", "platform", "accounts", accountID, "addresses"])
         return env.addresses
     }
 
@@ -108,19 +108,19 @@ extension MxrAPIClient {
             let primary: Bool
         }
         struct Resp: Decodable { let kind: String? }
-        let _: Resp = try await post("/api/v1/platform/accounts/\(accountID)/addresses", body: Body(email: email, primary: false))
+        let _: Resp = try await post(segments: ["api", "v1", "platform", "accounts", accountID, "addresses"], body: Body(email: email, primary: false))
     }
 
     public func removeAccountAddress(accountID: String, email: String) async throws {
         struct Body: Encodable { let email: String }
         struct Resp: Decodable { let kind: String? }
-        let _: Resp = try await post("/api/v1/platform/accounts/\(accountID)/addresses/remove", body: Body(email: email))
+        let _: Resp = try await post(segments: ["api", "v1", "platform", "accounts", accountID, "addresses", "remove"], body: Body(email: email))
     }
 
     public func setPrimaryAccountAddress(accountID: String, email: String) async throws {
         struct Body: Encodable { let email: String }
         struct Resp: Decodable { let kind: String? }
-        let _: Resp = try await post("/api/v1/platform/accounts/\(accountID)/addresses/primary", body: Body(email: email))
+        let _: Resp = try await post(segments: ["api", "v1", "platform", "accounts", accountID, "addresses", "primary"], body: Body(email: email))
     }
 
     public func countAccountLabels(accountID: String) async throws -> Int {

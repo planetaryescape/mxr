@@ -229,9 +229,7 @@ struct SubscriptionsDashboardView: View {
     @Environment(AppStore.self) private var store
     @State private var sort: Sort = .lowOpen
     @State private var confirm: MxrSenderSubscription?
-    @State private var isUnsubscribing = false
     @State private var hidden = ModeHiddenRows()
-    @State private var permission: MxrPermissionRequired?
 
     var body: some View {
         MXSegmentedControl(selection: $sort, segments: [
@@ -269,24 +267,12 @@ struct SubscriptionsDashboardView: View {
             }
         }
         .sheet(item: $confirm) { row in
-            MXProofSheet(
-                title: "Unsubscribe from \(row.displayName)?",
-                explanation: "mxr uses the newest message's unsubscribe method. That may send a request for you or open the sender's page.",
-                items: [
-                    MXProofItem(
-                        id: row.id,
-                        primary: row.displayName,
-                        secondary: AnalyticsText.subject(row.latest_subject),
-                        trailing: ModeCount.plural(row.message_count, "message")
-                    )
-                ],
-                applyTitle: "Unsubscribe",
-                isApplying: isUnsubscribing,
-                onApply: { Task { await unsubscribe(row) } },
-                onCancel: { confirm = nil }
-            )
+            let target = UnsubscribeTarget(address: row.sender_email, name: row.displayName, accountID: row.account_id)
+            UnsubscribeSenderSheet(target: target) { result in
+                if result.status != "no_method" { hidden.hide(row.id) }
+                store.announceUnsubscribe(result, name: target.name)
+            }
         }
-        .permissionSheet($permission)
     }
 
     nonisolated static func sorted(_ rows: [MxrSenderSubscription], by sort: Sort) -> [MxrSenderSubscription] {
@@ -343,30 +329,6 @@ struct SubscriptionsDashboardView: View {
                 } label: {
                     Label("Unsubscribe", systemImage: MXGlyph.unsubscribe.systemName)
                 }
-            }
-        }
-    }
-
-    private func unsubscribe(_ row: MxrSenderSubscription) async {
-        if store.isSampleMode {
-            confirm = nil
-            hidden.hide(row.id)
-            ModeFeedback.done(store, "Sample mail: no request was sent to \(row.displayName).", glyph: .unsubscribe)
-            return
-        }
-        isUnsubscribing = true
-        defer { isUnsubscribing = false }
-        do {
-            try await store.api.unsubscribe(messageID: row.latest_message_id)
-            confirm = nil
-            hidden.hide(row.id)
-            ModeFeedback.done(store, "Unsubscribe requested for \(row.displayName)", glyph: .unsubscribe)
-        } catch {
-            if let needed = MxrPermissionRequired.from(error) {
-                confirm = nil
-                permission = needed
-            } else {
-                ModeFeedback.failed(store, "Could not unsubscribe from \(row.displayName).")
             }
         }
     }

@@ -343,12 +343,23 @@ public struct MxrRulePreview: Sendable, Equatable {
         )
     }
 
-    public init(search: MxrSearchPage) {
+    public init(search: MxrSearchPage, limit: Int) {
+        let rows = search.groups.flatMap(\.rows)
+        let shown = Array(rows.prefix(limit))
+        let hasMore = search.has_more || rows.count > shown.count
         self.init(
-            matches: search.groups.flatMap(\.rows).map {
+            matches: shown.map {
                 MxrRulePreviewMatch(messageID: $0.id, from: $0.sender, subject: $0.subject)
-            }
+            },
+            complete: !hasMore,
+            scanLimit: limit,
+            notice: hasMore ? Self.partialNotice(shown: shown.count, total: Int(search.total)) : nil
         )
+    }
+
+    static func partialNotice(shown: Int, total: Int) -> String {
+        let first = total > shown ? "Showing the first \(shown) of \(total)." : "Showing the first \(shown). More mail matches."
+        return "\(first) Apply acts on these \(shown). Run it again for the rest."
     }
 
     public init(treatment: MxrRuleTreatmentPreview) {
@@ -406,6 +417,23 @@ public enum MxrRuleMailAction: Sendable, Equatable {
     case labelAdd(String)
     case labelRemove(String)
     case move(String)
+}
+
+extension MxrRuleMailAction {
+    public var title: String {
+        switch self {
+        case .archive: "Archive"
+        case .trash: "Move to Trash"
+        case .spam: "Mark as spam"
+        case .star: "Star"
+        case .read: "Mark read"
+        case .unread: "Mark unread"
+        case .readAndArchive: "Mark read and archive"
+        case .labelAdd(let label): "Label \(label)"
+        case .labelRemove(let label): "Remove label \(label)"
+        case .move(let label): "Move to \(label)"
+        }
+    }
 }
 
 public enum MxrRuleActions {
@@ -496,19 +524,7 @@ public enum MxrRuleActions {
         if lower.hasPrefix("shell:") {
             return "Run a shell hook"
         }
-        switch mailAction(part) {
-        case .archive: return "Archive"
-        case .trash: return "Move to Trash"
-        case .spam: return "Mark as spam"
-        case .star: return "Star"
-        case .read: return "Mark read"
-        case .unread: return "Mark unread"
-        case .readAndArchive: return "Mark read and archive"
-        case .labelAdd(let label): return "Label \(label)"
-        case .labelRemove(let label): return "Remove label \(label)"
-        case .move(let label): return "Move to \(label)"
-        case nil: return part
-        }
+        return mailAction(part)?.title ?? part
     }
 
     public static func modeName(_ mode: String) -> String {

@@ -10,7 +10,6 @@ public struct ReadingView: View {
     @State private var shelf: ReadingShelf = .tonight
     @State private var swipeCoordinator = MXSwipeCoordinator()
     @State private var unsubscribeTarget: MxrReadingItem?
-    @State private var isUnsubscribing = false
     @State private var isLoading = false
 
     enum ReadingShelf: Hashable {
@@ -107,7 +106,11 @@ public struct ReadingView: View {
             if store.readingData == nil { await refresh() }
         }
         .sheet(item: $unsubscribeTarget) { item in
-            unsubscribeProof(item)
+            let issues = store.readingIssues(from: item)
+            let target = store.readingUnsubscribeTarget(item)
+            UnsubscribeSenderSheet(target: target, readingIssues: issues) { result in
+                Task { await store.finishReadingUnsubscribe(result, name: target.name, issues: issues) }
+            }
         }
     }
 
@@ -267,34 +270,6 @@ public struct ReadingView: View {
 
     private func letGo(_ item: MxrReadingItem) {
         Task { await store.readingLetGo(item) }
-    }
-
-    private func unsubscribeProof(_ item: MxrReadingItem) -> some View {
-        let sameSource = (tonightItems + laterItems).filter { $0.sender_email.caseInsensitiveCompare(item.sender_email) == .orderedSame }
-        let items = sameSource.map { issue in
-            MXProofItem(
-                id: issue.item_key,
-                primary: issue.source,
-                secondary: dek(issue),
-                trailing: MXDate.compact(issue.arrived_at)
-            )
-        }
-        return MXProofSheet(
-            title: "Unsubscribe from \(item.source)",
-            explanation: "mxr asks \(item.sender_email) to stop sending. This issue leaves Reading. Earlier issues stay in search.",
-            items: items.isEmpty ? [MXProofItem(id: item.item_key, primary: item.source, secondary: dek(item))] : items,
-            applyTitle: "Unsubscribe",
-            isApplying: isUnsubscribing,
-            onApply: { Task { await unsubscribe(item) } },
-            onCancel: { unsubscribeTarget = nil }
-        )
-    }
-
-    private func unsubscribe(_ item: MxrReadingItem) async {
-        isUnsubscribing = true
-        _ = await store.readingUnsubscribe(item)
-        isUnsubscribing = false
-        unsubscribeTarget = nil
     }
 
     private func refresh() async {

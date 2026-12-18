@@ -9,22 +9,16 @@ extension MxrAPIClient {
     }
 
     public func resolveDelivery(id: String) async throws {
-        let _: MxrDeliveryEnvelope = try await post("/api/v1/mail/deliveries/\(Self.pathSegment(id))/resolve", body: MxrEmptyBody())
+        let _: MxrDeliveryEnvelope = try await post(segments: ["api", "v1", "mail", "deliveries", id, "resolve"], body: MxrEmptyBody())
     }
 
     public func dismissDelivery(id: String) async throws {
         struct Resp: Decodable { let ok: Bool? }
-        let _: Resp = try await post("/api/v1/mail/deliveries/\(Self.pathSegment(id))/dismiss", body: MxrEmptyBody())
+        let _: Resp = try await post(segments: ["api", "v1", "mail", "deliveries", id, "dismiss"], body: MxrEmptyBody())
     }
 
     public func reopenDelivery(id: String) async throws {
-        let _: MxrDeliveryEnvelope = try await post("/api/v1/mail/deliveries/\(Self.pathSegment(id))/reopen", body: MxrEmptyBody())
-    }
-
-    static func pathSegment(_ raw: String) -> String {
-        var allowed = CharacterSet.urlPathAllowed
-        allowed.remove(charactersIn: "/?#")
-        return raw.addingPercentEncoding(withAllowedCharacters: allowed) ?? raw
+        let _: MxrDeliveryEnvelope = try await post(segments: ["api", "v1", "mail", "deliveries", id, "reopen"], body: MxrEmptyBody())
     }
 }
 

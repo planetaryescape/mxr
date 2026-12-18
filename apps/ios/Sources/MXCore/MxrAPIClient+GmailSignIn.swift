@@ -25,7 +25,7 @@ extension MxrAPIClient {
             let authorization: Authorization
         }
         let env: MxrAuthSessionEnvelope = try await post(
-            "/api/v1/platform/auth/sessions/\(id)/complete",
+            segments: ["api", "v1", "platform", "auth", "sessions", id, "complete"],
             body: Body(save_account: true, authorization: Authorization(code: code, state: state))
         )
         return env.session

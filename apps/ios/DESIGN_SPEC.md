@@ -830,7 +830,7 @@ The title names the change in words. The rows are the exact items, from the same
 ```
 
 - **Data.** `/api/v1/mail/records`, `/records/answer`, `/records/subscriptions`, `/records/{id}`, `/records/{id}/field`, `/records/export`.
-- **Ask.** Submitting the field calls `/records/answer`. The answer appears above the ledger as a short paragraph in the reading voice with `ModelMark` (`model · local` or `model · cloud`, D136), and the records it cites as rows under it. The best match is lit. Without the AI capability, the field searches records by text and says nothing about models.
+- **Ask.** Submitting the field calls `/records/answer`. The answer appears above the ledger as a short paragraph in the reading voice with `ModelMark` (`Made on your computer` or `Made in the cloud`, D136), and the records it cites as rows under it. The best match is lit. Without the AI capability, the field searches records by text and says nothing about models.
 - **Amounts.** Meta with tabular figures, right-aligned in the lead column, currency as the record has it. Month totals per currency; mixed currencies show each total on its own line.
 - **Record page** (pushed). Title: issuer and kind. Then each field as a row: label (Meta `text3`), value (Body `text1`), provenance (Meta `text3`: `from the email`, `from a pattern · unchecked`). **Correct a field** opens an edit row with the original shown struck in `text3`. Then the source email collapsed, **Open email**, and `WhyHereLine`. Toolbar: Open email, Share (exports the record and its PDF attachment if any), ⋯.
 - **Subscriptions.** Rows: service name, price and cadence (`£9.99 / month`), next renewal in Meta. A price change shows `was £7.99` in `cue` and a `cue` eyebrow `PRICE CHANGED · 2` at the top. Renewals in the next 7 days sit under `RENEWING SOON`. Tap opens the subscription page with its charge history as a ledger.
@@ -906,7 +906,7 @@ The title names the change in words. The rows are the exact items, from the same
 ├───────────────────────────────────────────────┤
 │ PR review: fix auth middleware                │ Display
 │ You and Mia: 3 emails · your turn since Wed   │ Body text2, relationship line
-│ ┌ model · local ──────────────────────────┐   │ gist, long threads only (D100)
+│ ┌ Made on your computer ──────────────────┐   │ gist, long threads only (D100)
 │ │ Mia approved the change and asks you to │   │ Reading, collapsible
 │ │ merge by Friday.                        │   │
 │ └─────────────────────────────────────────┘   │

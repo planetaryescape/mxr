@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.6.348](https://github.com/planetaryescape/mxr/compare/v0.6.347...v0.6.348) (2026-12-18)
+
+
+### Features
+
+* **ios:** redesign the iPhone app phone-first and match the web app ([#1302](https://github.com/planetaryescape/mxr/issues/1302)) ([8910110](https://github.com/planetaryescape/mxr/commit/89101108ab4f31bc030af7ae4248ad84e0d78d7a))
+* **sdk:** rename bridge SDK package to unscoped mxr-client ([#1316](https://github.com/planetaryescape/mxr/issues/1316)) ([c8b0f8c](https://github.com/planetaryescape/mxr/commit/c8b0f8c9384e24e487aa6c3230811cfc03c0760d))
+
+
+### Bug Fixes
+
+* **ios:** wrap todo titles, dedupe why-here text, fix updates swipes and optimistic state ([#1310](https://github.com/planetaryescape/mxr/issues/1310)) ([fb24305](https://github.com/planetaryescape/mxr/commit/fb243053ed96a1b801a059a5d77667ba7afb97dd))
+
 ## [0.6.347](https://github.com/planetaryescape/mxr/compare/v0.6.346...v0.6.347) (2026-12-17)
 
 

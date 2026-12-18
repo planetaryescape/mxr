@@ -989,7 +989,7 @@ public enum SampleMailboxProvider {
                 item("inbox", "Inbox", MxrSidebarLens(kind: "inbox")),
                 item("starred", "Starred", MxrSidebarLens(kind: "starred")),
                 item("sent", "Sent", MxrSidebarLens(kind: "label", labelId: "lbl-sent")),
-                MxrSidebarItem(id: "drafts", label: "Drafts", lens: MxrSidebarLens(kind: "label", labelId: "lbl-drafts")),
+                MxrSidebarItem(id: "drafts", label: "Drafts", total: UInt32(drafts().count), lens: MxrSidebarLens(kind: "label", labelId: "lbl-drafts")),
                 item("spam", "Spam", MxrSidebarLens(kind: "label", labelId: "lbl-spam")),
                 item("trash", "Trash", MxrSidebarLens(kind: "label", labelId: "lbl-trash")),
                 item("all-mail", "All Mail", MxrSidebarLens(kind: "all_mail"))
@@ -1051,7 +1051,7 @@ public enum SampleMailboxProvider {
     static func singleMessageThread(_ threadID: String) -> MxrThreadResponse? {
         let detailed: Set<String> = ["thr-pat-rustconf", "thr-wendy-api", "thr-inv-2847"]
         guard !detailed.contains(threadID),
-              let row = (inboxRows() + trashRows() + spamRows()).first(where: { $0.thread_id == threadID }) else { return nil }
+              let row = (inboxRows() + trashRows() + spamRows() + snoozedRows()).first(where: { $0.thread_id == threadID }) else { return nil }
         let message = MxrMessageRow(
             id: row.id,
             account_id: row.account_id,

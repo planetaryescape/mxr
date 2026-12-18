@@ -23,7 +23,7 @@ const WORK_PAGE: u32 = 24;
 const MAX_UNIT_CHARS: usize = 600;
 const MAX_PREDECESSOR_CHARS: usize = 600;
 const MAX_UNITS_SHOWN: usize = 40;
-const LLM_VOTE_RULE: &str = "llm:asks:v2";
+const LLM_VOTE_RULE: &str = "llm:asks:v3";
 
 const SYSTEM_PROMPT: &str = "You judge whether a direct person email contains an ask, follow-up, promise, or closing acknowledgement. \
 Output STRICT JSON only with this exact schema:\n\
@@ -31,8 +31,8 @@ Output STRICT JSON only with this exact schema:\n\
 Rules:\n\
 - For inbound mail (from correspondent to owner), valid verdicts are: asks_you_to_reply, asks_you, they_promised_you, closing_acknowledgement, none.\n\
 - Use asks_you_to_reply when the sender expects a reply, answer, decision, confirmation, reminder follow-up, or nudge from the owner in this conversation (for example: \"Reminder in this API link so we share with Lendsqr\", \"Checking in on this\", \"Still waiting on the link\", \"Any update?\"), even when phrased without a question mark.\n\
-- For a cold sender (Relationship says the owner has never written to them): unsolicited sales, recruiting, partnership, SEO/growth, marketing, or SaaS onboarding/check-in outreach is ALWAYS none, NEVER asks_you_to_reply, even when it ends with a question such as \"Worth a quick chat?\" or \"Open to exploring?\" or \"Bringing my last note back up\". Only return asks_you_to_reply for a cold sender when it is a genuine direct personal message, warm introduction, customer inquiry, or real administrative request.\n\
-- Use asks_you only when the sender asks the owner to complete a concrete external task with a specific action and object (for example: sign a contract, upload a document, pay an invoice) rather than a conversational reply.\n\
+- For a cold sender (Relationship says the owner has never written to them): unsolicited sales, recruiting, partnership, SEO/growth, marketing, or SaaS onboarding/check-in outreach is ALWAYS none, NEVER asks_you_to_reply and NEVER asks_you, even when it asks for a call, referral, reply, or action (such as \"Worth a quick chat?\", \"Send anyone strong straight over\", \"Open to exploring?\", or \"Bringing my last note back up\"). Only return asks_you_to_reply or asks_you for a cold sender when it is a genuine direct personal message, warm introduction, customer inquiry, or real administrative request.\n\
+- Use asks_you only when the sender asks the owner to complete a concrete external task with a specific action and object (for example: sign a contract, upload a document, pay an invoice) rather than a conversational reply or unsolicited pitch.\n\
 - Use they_promised_you when the sender commits to doing something themselves.\n\
 - Use closing_acknowledgement for pure thanks, polite closings, or explicit no-action messages (for example: \"Perfect, thanks BK\", \"Got it\", \"Sounds good\", \"FYI, no action needed\").\n\
 - Use none for purely informational notes, unsolicited outreach, or a direct answer to the owner's previous question that introduces no new ask or follow-up.\n\
@@ -111,14 +111,14 @@ pub(crate) async fn enrich_account_with_budget(
             continue;
         }
 
-        let attempt_key = format!("asks:v2:{}", candidate.message_id);
+        let attempt_key = format!("asks:v3:{}", candidate.message_id);
         if !runtime.background_attempt_due(&attempt_key, &candidate.assessment.input_fingerprint) {
             continue;
         }
 
         if calls >= max_calls || Instant::now() >= deadline {
             outcome.has_more_due = candidates[idx..].iter().any(|pending| {
-                let key = format!("asks:v2:{}", pending.message_id);
+                let key = format!("asks:v3:{}", pending.message_id);
                 runtime.background_attempt_due(&key, &pending.assessment.input_fingerprint)
             });
             break;
